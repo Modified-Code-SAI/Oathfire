@@ -9,12 +9,17 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, verticalFov } from '../settings';
+import { DEFAULT_MOOD, type Mood } from './mood';
 
 const FinalShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     texel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
     vignette: { value: 0.3 },
+    saturation: { value: 1.14 },
+    contrast: { value: 0.18 },
+    tintShadows: { value: new THREE.Vector3(0.96, 0.98, 1.06) },
+    tintLights: { value: new THREE.Vector3(1.04, 1.01, 0.95) },
     flashColor: { value: new THREE.Color(1, 0.6, 0.2) },
     flash: { value: 0 },
     frost: { value: 0 },
@@ -31,6 +36,10 @@ const FinalShader = {
     uniform sampler2D tDiffuse;
     uniform vec2 texel;
     uniform float vignette;
+    uniform float saturation;
+    uniform float contrast;
+    uniform vec3 tintShadows;
+    uniform vec3 tintLights;
     uniform vec3 flashColor;
     uniform float flash;
     uniform float frost;
@@ -73,11 +82,12 @@ const FinalShader = {
         vec3 col = texture2D(tDiffuse, vUv).rgb;
       #endif
 
-      // Grade: a touch more colour, warm lights, cool darks.
+      // Grade: the mood's colour strength, a tint for the darks and one for the lights, and its contrast.
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, 1.14);
-      col *= mix(vec3(0.96, 0.98, 1.06), vec3(1.04, 1.01, 0.95), smoothstep(0.15, 0.85, luma));
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
+      col = mix(vec3(luma), col, saturation);
+      col *= mix(tintShadows, tintLights, smoothstep(0.15, 0.85, luma));
+      col = clamp(col, 0.0, 1.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), contrast);
 
       vec2 q = vUv - 0.5;
       float edge = dot(q, q);
@@ -103,6 +113,7 @@ export class GameRenderer {
   private baseFov = 71;
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
+  private mood: Mood = DEFAULT_MOOD;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -144,9 +155,29 @@ export class GameRenderer {
     this.finalPass = new ShaderPass({
       ...FinalShader,
       uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
-      defines: { PAINT_RADIUS: this.profile.painterly },
+      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly) },
     } as unknown as THREE.ShaderMaterialParameters & { uniforms: Record<string, THREE.IUniform> });
     this.composer.addPass(this.finalPass);
+    this.applyGrade();
+  }
+
+  private applyGrade(): void {
+    const g = this.mood.grade, u = this.finalPass.uniforms;
+    u.vignette!.value = g.vignette;
+    u.saturation!.value = g.saturation;
+    u.contrast!.value = g.contrast;
+    (u.tintShadows!.value as THREE.Vector3).set(...g.shadows);
+    (u.tintLights!.value as THREE.Vector3).set(...g.lights);
+  }
+
+  /** Sets the haze, exposure and colour grade that go with a mood. */
+  setMood(mood: Mood): void {
+    const refilter = mood.style.painterly !== this.mood.style.painterly;
+    this.mood = mood;
+    if (refilter) this.setQuality(this.profile);
+    this.scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
+    this.renderer.toneMappingExposure = mood.grade.exposure;
+    this.applyGrade();
   }
 
   setQuality(profile: QualityProfile): void {

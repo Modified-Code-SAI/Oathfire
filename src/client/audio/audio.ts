@@ -628,7 +628,7 @@ export class GameAudio {
     this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.06 });
   }
 
-  /** Flame Lance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
+  /** Scorchlance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
   chargeStart(): void {
     const ctx = this.ctx;
     if (!ctx || !this.live() || this.charge) return;
@@ -708,7 +708,7 @@ export class GameAudio {
     for (const s of c.sources) s.stop(now + 0.12);
   }
 
-  /** Flame Lance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
+  /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
   lance(charge: number): void {
     this.chargeStop();
     if (!this.live()) return;
