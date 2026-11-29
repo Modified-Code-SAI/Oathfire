@@ -1,0 +1,479 @@
+// One match: ten seats, a rules world stepped 60 times a second, and a message
+// to every connected player after each step.
+//
+// A seat is always filled. A bot plays it until a person takes it, and takes it
+// back the moment that person leaves. Nothing here knows about sockets; a
+// player is anything that can be sent bytes, which is what lets the tests run
+// whole matches in memory.
+
+import { TICK_RATE } from '../src/sim/data';
+import { HEROES } from '../src/sim/heroes';
+import type { MapDef } from '../src/sim/map';
+import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT, spawnIndexFor } from '../src/sim/net/arena';
+import {
+  GAP_MAX,
+  GAP_NEVER,
+  type Hello,
+  INPUT_AGE_MAX_MS,
+  INPUT_WINDOW_TICKS,
+  LATE_MAX,
+  LATE_TOO_EARLY,
+  MAX_CLIENT_MESSAGE_BYTES,
+  MSG,
+  PROTOCOL_VERSION,
+  REFUSALS,
+  type RefusalCode,
+  type SeatInfo,
+  type ServerText,
+  type Variant,
+  cleanName,
+  readInputs,
+  writePing,
+  writeSnapshotHeader,
+} from '../src/sim/net/protocol';
+import { type OutgoingEvent, SnapshotEncoder, SnapshotTables } from '../src/sim/net/snapshot';
+import { entityLists } from '../src/sim/net/state';
+import { ByteReader, ByteWriter } from '../src/sim/net/wire';
+import { MapCollision } from '../src/sim/physics';
+import type { InputCmd, Unit } from '../src/sim/types';
+import { Bot, type BotWorld } from './bots/brain';
+import { botName } from './bots/names';
+import { NavGrid } from './bots/nav';
+import { ServerSim } from './netsim';
+
+/** Anything a match can send bytes to. */
+export interface Connection {
+  send(data: Uint8Array | string): void;
+  close(): void;
+  /** Bytes handed to `send` that have not left yet. */
+  readonly backlog: number;
+}
+
+export interface MatchOptions {
+  /** The room code friends join with. */
+  code: string;
+  mapId?: string;
+  /** Practice rules: ultimates fill faster. */
+  practice?: boolean;
+  /** 0 to 1. */
+  botSkill?: number;
+  /** Bots stand where they spawn and do nothing. For testing and for a quiet room. */
+  idleBots?: boolean;
+  /** Send a snapshot every this many ticks. 1 is the smoothest. */
+  snapshotEvery?: number;
+  /** Judge each player's hits against what was on their screen. On unless set false. */
+  lagCompensation?: boolean;
+  /** The furthest back a player's view is honoured, in milliseconds. */
+  maxRewindMs?: number;
+  /** A clock in milliseconds. */
+  now?: () => number;
+  rng?: () => number;
+}
+
+interface WaitingInput {
+  cmd: InputCmd;
+  /** When it arrived, on the match clock. */
+  at: number;
+  /** The server tick the player had on screen when they made it. */
+  viewTick: number;
+}
+
+/** A player this far behind on receiving is not sent more until they catch up. */
+const BACKLOG_PAUSE_BYTES = 96 * 1024;
+/** A player who stays that far behind for this long is dropped. */
+const BACKLOG_DROP_TICKS = TICK_RATE * 8;
+const HELD_EVENTS_MAX = 600;
+
+export class Player {
+  seat!: Seat;
+  /**
+   * Inputs that have arrived, each filed under the tick it is meant for. The
+   * player's game runs a little ahead of the match so that every input is
+   * already waiting here when its tick comes round.
+   */
+  readonly waiting = new Map<number, WaitingInput>();
+  /** The last input used. The match carries on with it when the next one has not arrived. */
+  lastCmd: InputCmd;
+  /** The tick the last input used was for, or -1 before the first. */
+  appliedTick = -1;
+  /** Buttons from inputs that arrived too late, so a tap in them is not lost. */
+  carryButtons = 0;
+  viewTick = -1;
+  inputAge = 0;
+  /** How many ticks too late the worst recent input was. Sent with the next snapshot. */
+  late = 0;
+  stalledTicks = 0;
+  /** Ticks on which the server had no input for this player and repeated the last one. */
+  starvedTicks = 0;
+  /** Inputs that arrived after their tick had been played. */
+  lateInputs = 0;
+  closed = false;
+  readonly encoder = new SnapshotEncoder();
+  readonly held: { tick: number; cause: number; ev: unknown }[] = [];
+
+  constructor(
+    readonly conn: Connection,
+    readonly name: string,
+    facing: number,
+  ) {
+    this.lastCmd = { moveX: 0, moveZ: 0, yaw: facing, pitch: 0, buttons: 0 };
+  }
+}
+
+export interface Seat {
+  index: number;
+  team: number;
+  slot: number;
+  hero: string;
+  variant: Variant;
+  name: string;
+  unit: Unit;
+  bot: Bot;
+  player: Player | null;
+}
+
+const navCache = new Map<string, NavGrid>();
+
+/** The route map bots use on `map`, built the first time it is needed. */
+export const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
+  let nav = navCache.get(map.id);
+  if (!nav) {
+    nav = NavGrid.build(collision, map);
+    navCache.set(map.id, nav);
+  }
+  return nav;
+};
+
+export class Match {
+  readonly code: string;
+  readonly map: MapDef;
+  readonly sim: ServerSim;
+  readonly seats: Seat[] = [];
+  readonly players = new Set<Player>();
+  readonly snapshotEvery: number;
+  readonly practice: boolean;
+  /** Milliseconds each of the recent ticks took, for the status page. */
+  tickCostMs = 0;
+  /** Bytes sent to players since the match began. */
+  bytesOut = 0;
+
+  private readonly collision: MapCollision;
+  private readonly botWorld: BotWorld;
+  private readonly tables = new SnapshotTables();
+  private readonly listNames = new Set<string>();
+  private readonly retired = new Set<number>();
+  private readonly byUnit = new Map<number, Seat>();
+  private readonly inputs = new Map<number, InputCmd>();
+  private readonly out = new ByteWriter(4096);
+  private readonly now: () => number;
+  private readonly rng: () => number;
+  private readonly idleBots: boolean;
+
+  constructor(options: MatchOptions) {
+    this.idleBots = options.idleBots ?? false;
+    this.code = options.code;
+    this.now = options.now ?? (() => performance.now());
+    this.rng = options.rng ?? Math.random;
+    this.practice = options.practice ?? false;
+    this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
+    const map = MAPS[options.mapId ?? DEFAULT_MAP];
+    if (!map) throw new Error(`Unknown map: ${options.mapId}`);
+    this.map = map;
+    this.collision = new MapCollision(map);
+    this.sim = new ServerSim(this.collision, map, { practice: this.practice });
+    this.sim.maxRewindTicks = Math.round(((options.maxRewindMs ?? 200) / 1000) * TICK_RATE);
+    if (options.lagCompensation !== false) {
+      this.sim.views = {
+        viewTick: (unit) => {
+          const player = this.byUnit.get(unit.id)?.player;
+          return player && player.viewTick >= 0 ? player.viewTick : null;
+        },
+      };
+    }
+    this.botWorld = {
+      sim: this.sim,
+      nav: navFor(map, this.collision),
+      rng: this.rng,
+      skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
+    };
+
+    const heroes = Object.keys(HEROES);
+    const taken = new Set<string>();
+    for (let team = 0; team < TEAM_COUNT; team++) {
+      for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
+        const hero = heroes[slot % heroes.length]!;
+        const unit = this.sim.addHero(hero, team, spawnIndexFor(map, team, slot));
+        const name = botName(taken, this.rng);
+        taken.add(name);
+        const seat: Seat = {
+          index: this.seats.length,
+          team,
+          slot,
+          hero,
+          variant: this.rng() < 0.5 ? 'male' : 'female',
+          name,
+          unit,
+          bot: new Bot(this.botWorld, unit),
+          player: null,
+        };
+        this.seats.push(seat);
+        this.byUnit.set(unit.id, seat);
+      }
+    }
+  }
+
+  get tick(): number {
+    return this.sim.tick;
+  }
+
+  get humans(): number {
+    return this.players.size;
+  }
+
+  roster(): SeatInfo[] {
+    return this.seats.map((s) => ({
+      seat: s.index,
+      team: s.team,
+      unit: s.unit.id,
+      hero: s.hero,
+      variant: s.variant,
+      name: s.name,
+      bot: s.player === null,
+    }));
+  }
+
+  // ------------------------------------------------------- joining and leaving
+
+  /** Seats a new player, or says why not. */
+  join(conn: Connection, hello: Hello): Player | RefusalCode {
+    if (hello.v !== PROTOCOL_VERSION) return 'version';
+    const seat = this.freeSeat();
+    if (!seat) return 'room-full';
+
+    const others = new Set(this.seats.filter((s) => s !== seat).map((s) => s.name));
+    let name = cleanName(hello.name);
+    for (let n = 2; others.has(name); n++) name = `${cleanName(hello.name).slice(0, 13)} ${n}`;
+    // The newcomer starts fresh at the spawn point with the hero they chose.
+    const hero = Object.hasOwn(HEROES, hello.hero) ? hello.hero : seat.hero;
+    this.retire(seat.unit);
+    seat.unit = this.sim.addHero(hero, seat.team, spawnIndexFor(this.map, seat.team, seat.slot));
+    const player = new Player(conn, name, seat.unit.yaw);
+    player.seat = seat;
+    seat.hero = hero;
+    seat.variant = hello.variant === 'female' ? 'female' : 'male';
+    seat.name = name;
+    seat.player = player;
+    this.byUnit.set(seat.unit.id, seat);
+    this.players.add(player);
+
+    this.sendText(player, {
+      t: 'welcome',
+      v: PROTOCOL_VERSION,
+      room: this.code,
+      map: this.map.id,
+      tickRate: TICK_RATE,
+      snapshotEvery: this.snapshotEvery,
+      practice: this.practice,
+      seat: seat.index,
+      roster: this.roster(),
+    });
+    this.announceRoster(player);
+    return player;
+  }
+
+  /** The seat a newcomer gets: a bot's seat on the team with fewer people. */
+  private freeSeat(): Seat | null {
+    const people = new Array<number>(TEAM_COUNT).fill(0);
+    for (const s of this.seats) if (s.player) people[s.team]!++;
+    let best: Seat | null = null;
+    for (const s of this.seats) {
+      if (s.player) continue;
+      if (!best || people[s.team]! < people[best.team]!) best = s;
+    }
+    return best;
+  }
+
+  /** Hands a player's seat back to a bot, which carries on with the same hero where it stands. */
+  leave(player: Player): void {
+    if (!this.players.delete(player)) return;
+    player.closed = true;
+    const seat = player.seat;
+    if (seat.player !== player) return;
+    seat.player = null;
+    const taken = new Set(this.seats.map((s) => s.name));
+    seat.name = botName(taken, this.rng);
+    seat.bot.control(seat.unit);
+    this.announceRoster(null);
+  }
+
+  /** Takes a unit out of play for good. The rules have no way to delete one, so it is left dead and out of reach. */
+  private retire(unit: Unit): void {
+    this.retired.add(unit.id);
+    this.byUnit.delete(unit.id);
+    unit.alive = false;
+    unit.respawnTick = -1;
+    unit.team = -1;
+    unit.pos = { x: unit.pos.x, y: -1e5, z: unit.pos.z };
+    unit.vel = { x: 0, y: 0, z: 0 };
+    if (unit.hero) this.collision.removeMover(unit.hero.mover);
+  }
+
+  private announceRoster(except: Player | null): void {
+    const text: ServerText = { t: 'roster', roster: this.roster() };
+    for (const p of this.players) if (p !== except) this.sendText(p, text);
+  }
+
+  private sendText(player: Player, text: ServerText): void {
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    player.conn.send(json);
+  }
+
+  /** Tells a player why they are being let go, then closes their connection. */
+  refuse(player: Player, code: RefusalCode): void {
+    this.sendText(player, { t: 'error', code, message: REFUSALS[code] });
+    this.leave(player);
+    player.conn.close();
+  }
+
+  // ------------------------------------------------------------------ input
+
+  /** Handles one binary message from a player. Returns false if it was malformed. */
+  receive(player: Player, data: Uint8Array): boolean {
+    if (data.length === 0 || data.length > MAX_CLIENT_MESSAGE_BYTES) return false;
+    try {
+      const r = new ByteReader(data);
+      const type = r.u8();
+      if (type === MSG.INPUT) {
+        const msg = readInputs(r);
+        const at = this.now();
+        const played = this.sim.tick;
+        const last = msg.cmds.length - 1;
+        for (let i = 0; i <= last; i++) {
+          const tick = msg.firstTick + i;
+          const cmd = msg.cmds[i]!;
+          if (tick <= played) {
+            // Its tick has already been played with a guess. Too late to use,
+            // but a button tapped in it still counts, and the player's game is
+            // told how late it was so it can run further ahead.
+            player.carryButtons |= cmd.buttons;
+            player.lateInputs++;
+            if (player.late !== LATE_TOO_EARLY) player.late = Math.max(player.late, Math.min(LATE_MAX, played + 1 - tick));
+          } else if (tick > played + INPUT_WINDOW_TICKS) {
+            // Meant for a tick absurdly far off: the two clocks have come apart.
+            player.late = LATE_TOO_EARLY;
+          } else {
+            player.waiting.set(tick, { cmd, at, viewTick: msg.viewTick - (last - i) });
+          }
+        }
+        return true;
+      }
+      if (type === MSG.PING) {
+        const sent = r.f64();
+        const w = new ByteWriter(16);
+        writePing(w, MSG.PONG, sent);
+        this.bytesOut += w.length;
+        player.conn.send(w.finish());
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The input a player's hero uses on `tick`. */
+  private inputFor(player: Player, tick: number, now: number): InputCmd {
+    const next = player.waiting.get(tick);
+    if (!next) {
+      // Nothing arrived for this tick: carry on with what they were doing.
+      if (player.appliedTick >= 0) player.starvedTicks++;
+      if (player.viewTick >= 0) player.viewTick += 1;
+      return player.lastCmd;
+    }
+    player.waiting.delete(tick);
+    player.appliedTick = tick;
+    player.viewTick = next.viewTick;
+    player.inputAge = Math.max(0, Math.min(INPUT_AGE_MAX_MS, Math.round(now - next.at)));
+    player.lastCmd = next.cmd;
+    if (player.carryButtons === 0) return next.cmd;
+    const cmd = { ...next.cmd, buttons: next.cmd.buttons | player.carryButtons };
+    player.carryButtons = 0;
+    return cmd;
+  }
+
+  // ------------------------------------------------------------------- step
+
+  /** Advances the match by one tick and tells every player what changed. */
+  step(): void {
+    const started = this.now();
+    const { sim, inputs } = this;
+    inputs.clear();
+    const next = sim.tick + 1;
+    for (const seat of this.seats) {
+      if (seat.player) inputs.set(seat.unit.id, this.inputFor(seat.player, next, started));
+      else if (!this.idleBots) inputs.set(seat.unit.id, seat.bot.think());
+      else inputs.set(seat.unit.id, { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 });
+    }
+    sim.step(inputs);
+    const events = sim.takeEvents();
+    const tick = sim.tick;
+
+    if (this.players.size > 0) {
+      this.tables.beginTick();
+      const lists = entityLists(sim, this.listNames);
+      const sendNow = tick % this.snapshotEvery === 0;
+      for (const player of this.players) this.update(player, lists, events, tick, sendNow);
+    }
+    const cost = this.now() - started;
+    this.tickCostMs += (cost - this.tickCostMs) * 0.05;
+  }
+
+  private readonly hidden = (list: string, entity: { id: number }): boolean =>
+    list === 'units' && this.retired.has(entity.id);
+
+  private update(
+    player: Player,
+    lists: ReturnType<typeof entityLists>,
+    events: readonly OutgoingEvent[],
+    tick: number,
+    sendNow: boolean,
+  ): void {
+    for (const e of events) player.held.push({ tick, cause: e.cause, ev: e.ev });
+    if (player.conn.backlog > BACKLOG_PAUSE_BYTES) {
+      // Their connection is not keeping up. Sending more would only make it
+      // worse, so wait; the next message will carry everything that changed.
+      player.stalledTicks++;
+      if (player.stalledTicks > BACKLOG_DROP_TICKS || player.held.length > HELD_EVENTS_MAX) this.refuse(player, 'too-slow');
+      return;
+    }
+    player.stalledTicks = 0;
+    if (!sendNow) return;
+
+    const w = this.out;
+    w.reset();
+    writeSnapshotHeader(w, {
+      tick,
+      gap: player.appliedTick < 0 ? GAP_NEVER : Math.min(GAP_MAX, tick - player.appliedTick),
+      inputAge: player.inputAge,
+      late: player.late,
+      unit: player.seat.unit.id,
+    });
+    player.late = 0;
+    player.encoder.writeLists(w, this.tables, lists, player.seat.unit.id, this.hidden);
+    const outgoing: OutgoingEvent[] = player.held.map((h) => ({ cause: h.cause, back: tick - h.tick, ev: h.ev }));
+    player.held.length = 0;
+    player.encoder.writeEvents(w, outgoing);
+    this.bytesOut += w.length;
+    player.conn.send(w.finish());
+  }
+
+  /** Lets go of everything the match holds. */
+  dispose(): void {
+    for (const p of [...this.players]) {
+      this.leave(p);
+      p.conn.close();
+    }
+    this.collision.dispose();
+  }
+}

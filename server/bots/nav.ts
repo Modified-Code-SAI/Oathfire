@@ -1,0 +1,278 @@
+// How bots find their way around a map.
+//
+// Nothing here is drawn by hand. The map is sampled on a grid of points one
+// metre apart, on every level a hero could stand on (the ground, the top of the
+// dais, the watch platform). Two neighbouring points are linked if a hero can
+// actually walk from one to the other, which is checked with the same movement
+// code heroes use, so ramps, stairs and drops off a ledge all come out right.
+// Bots then follow the shortest chain of links.
+
+import { BODY } from '../../src/sim/data';
+import type { MapDef } from '../../src/sim/map';
+import type { MapCollision, Mover } from '../../src/sim/physics';
+import { type V3, v3 } from '../../src/sim/vec';
+
+export interface NavNode {
+  x: number;
+  y: number;
+  z: number;
+  links: number[];
+  costs: number[];
+  /** Can be walked to from a spawn point. */
+  reached: boolean;
+}
+
+const UP = v3(0, 1, 0);
+const DOWN = v3(0, -1, 0);
+const SCAN_TOP = 44;
+const WALKABLE_NORMAL_Y = 0.64;
+const MAX_DROP = 5;
+const MAX_LAYERS = 4;
+const NEIGHBOURS: readonly (readonly [number, number])[] = [
+  [1, 0], [-1, 0], [0, 1], [0, -1],
+  [1, 1], [1, -1], [-1, 1], [-1, -1],
+];
+
+const cellKey = (ix: number, iz: number): number => (ix + 4096) * 8192 + (iz + 4096);
+
+export class NavGrid {
+  readonly nodes: NavNode[] = [];
+  /** Ids of every node a hero can walk to. */
+  readonly reachable: number[] = [];
+  private readonly cells = new Map<number, number[]>();
+
+  private constructor(readonly cell: number) {}
+
+  /** Samples `map` and works out every walkable link. Takes about a second for a small arena. */
+  static build(collision: MapCollision, map: MapDef, cell = 1): NavGrid {
+    const grid = new NavGrid(cell);
+    const probe = collision.createMover(BODY.radius, BODY.height);
+    try {
+      grid.fill(collision, map, probe);
+    } finally {
+      collision.removeMover(probe);
+    }
+    return grid;
+  }
+
+  private fill(collision: MapCollision, map: MapDef, probe: Mover): void {
+    let floor = Infinity;
+    for (const s of map.spawns) floor = Math.min(floor, s.pos.y);
+    floor = Math.max(map.killY, floor - 12);
+
+    const queue: number[] = [];
+    for (const s of map.spawns) {
+      const ix = Math.round(s.pos.x / this.cell), iz = Math.round(s.pos.z / this.cell);
+      const start = this.closestLayer(this.layersAt(collision, probe, ix, iz, floor), s.pos.y);
+      if (start >= 0 && !this.nodes[start]!.reached) {
+        this.nodes[start]!.reached = true;
+        queue.push(start);
+      }
+    }
+
+    for (let head = 0; head < queue.length; head++) {
+      const id = queue[head]!;
+      const a = this.nodes[id]!;
+      const ix = Math.round(a.x / this.cell), iz = Math.round(a.z / this.cell);
+      for (const [dx, dz] of NEIGHBOURS) {
+        for (const other of this.layersAt(collision, probe, ix + dx, iz + dz, floor)) {
+          const b = this.nodes[other]!;
+          if (b.y - a.y > 1.5 || a.y - b.y > MAX_DROP) continue;
+          const cost = walkCost(collision, probe, a, b);
+          if (cost < 0) continue;
+          a.links.push(other);
+          a.costs.push(cost);
+          if (!b.reached) {
+            b.reached = true;
+            queue.push(other);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < this.nodes.length; i++) if (this.nodes[i]!.reached) this.reachable.push(i);
+  }
+
+  /** The standable levels above one grid point, sampled the first time it is asked for. */
+  private layersAt(collision: MapCollision, probe: Mover, ix: number, iz: number, floor: number): number[] {
+    const key = cellKey(ix, iz);
+    const known = this.cells.get(key);
+    if (known) return known;
+    const layers: number[] = [];
+    this.cells.set(key, layers);
+    const x = ix * this.cell, z = iz * this.cell;
+    let y = SCAN_TOP;
+    for (let guard = 0; guard < 400 && y > floor && layers.length < MAX_LAYERS; guard++) {
+      const hit = collision.raycast(v3(x, y, z), DOWN, y - floor);
+      if (!hit) break;
+      if (hit.distance < 1e-4) {
+        y -= 0.3; // Started inside something solid: step down through it.
+        continue;
+      }
+      const ground = y - hit.distance;
+      if (hit.normal.y >= WALKABLE_NORMAL_Y && collision.sweep(probe, v3(x, ground + 0.1, z), UP, 0.05) >= 0.05) {
+        layers.push(this.nodes.length);
+        this.nodes.push({ x, y: ground, z, links: [], costs: [], reached: false });
+      }
+      y = ground - 0.05;
+    }
+    return layers;
+  }
+
+  private closestLayer(layers: readonly number[], y: number): number {
+    let best = -1, bestGap = Infinity;
+    for (const id of layers) {
+      const gap = Math.abs(this.nodes[id]!.y - y);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** The node nearest to a position, preferring ones that lead somewhere. -1 if none is close. */
+  nearest(pos: V3): number {
+    const ix = Math.round(pos.x / this.cell), iz = Math.round(pos.z / this.cell);
+    let best = -1, bestScore = Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const layers = this.cells.get(cellKey(ix + dx, iz + dz));
+        if (!layers) continue;
+        for (const id of layers) {
+          const n = this.nodes[id]!;
+          const dy = Math.abs(n.y - pos.y);
+          let score = Math.hypot(n.x - pos.x, n.z - pos.z) + dy * 2;
+          if (!n.reached) score += 50;
+          if (score < bestScore) {
+            bestScore = score;
+            best = id;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /** The shortest walk from one node to another, as a list of node ids, or null. */
+  path(from: number, to: number): number[] | null {
+    if (from < 0 || to < 0) return null;
+    if (from === to) return [from];
+    const count = this.nodes.length;
+    const g = new Float32Array(count).fill(Infinity);
+    const came = new Int32Array(count).fill(-1);
+    const closed = new Uint8Array(count);
+    const goal = this.nodes[to]!;
+    const heap = new MinHeap();
+    g[from] = 0;
+    heap.push(from, 0);
+    while (heap.size > 0) {
+      const id = heap.pop();
+      if (id === to) break;
+      if (closed[id]) continue;
+      closed[id] = 1;
+      const n = this.nodes[id]!;
+      for (let i = 0; i < n.links.length; i++) {
+        const next = n.links[i]!;
+        if (closed[next]) continue;
+        const cost = g[id]! + n.costs[i]!;
+        if (cost >= g[next]!) continue;
+        g[next] = cost;
+        came[next] = id;
+        const m = this.nodes[next]!;
+        heap.push(next, cost + Math.hypot(m.x - goal.x, m.y - goal.y, m.z - goal.z));
+      }
+    }
+    if (came[to] === -1) return null;
+    const out: number[] = [];
+    for (let id = to; id !== -1; id = came[id]!) out.push(id);
+    return out.reverse();
+  }
+}
+
+/** The cost of walking from `a` to its neighbour `b`, or -1 if a hero cannot. */
+const walkCost = (collision: MapCollision, probe: Mover, a: NavNode, b: NavNode): number => {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const flat = Math.hypot(dx, dz);
+  const dirX = dx / flat, dirZ = dz / flat;
+  // Level ground with nothing in the way is by far the common case and needs no walking test.
+  if (Math.abs(b.y - a.y) < 0.01) {
+    const clear = collision.sweep(probe, v3(a.x, a.y + 0.12, a.z), v3(dirX, 0, dirZ), flat) >= flat - 1e-3;
+    const under = clear ? collision.raycast(v3((a.x + b.x) / 2, a.y + 0.3, (a.z + b.z) / 2), DOWN, 0.6) : null;
+    if (under && Math.abs(under.distance - 0.3) < 0.05) return flat;
+  }
+  const stride = 0.2;
+  const pos = v3(a.x, a.y, a.z);
+  let grounded = true;
+  const limit = Math.ceil(flat / stride) + 6;
+  for (let i = 0; i < limit; i++) {
+    const left = Math.hypot(b.x - pos.x, b.z - pos.z);
+    if (left < 0.12) break;
+    const step = Math.min(stride, left);
+    const moved = collision.move(probe, pos, v3(dirX * step, -0.1, dirZ * step), grounded);
+    const gained = Math.hypot(moved.pos.x - pos.x, moved.pos.z - pos.z);
+    pos.x = moved.pos.x;
+    pos.y = moved.pos.y;
+    pos.z = moved.pos.z;
+    grounded = moved.grounded;
+    if (gained < step * 0.35) return -1; // Something is in the way.
+  }
+  if (Math.hypot(b.x - pos.x, b.z - pos.z) > 0.25) return -1;
+  const above = pos.y - b.y;
+  if (above < -0.3) return -1; // Ended up underneath: a different level.
+  let cost = Math.hypot(flat, b.y - a.y);
+  if (above > 0.3) {
+    // Walked off an edge. Fine as long as the fall is clear and not too far.
+    if (above > MAX_DROP) return -1;
+    if (collision.sweep(probe, pos, DOWN, above) < above - 0.2) return -1;
+    cost += 0.5 + above * 0.3;
+  }
+  return cost;
+};
+
+class MinHeap {
+  private readonly ids: number[] = [];
+  private readonly keys: number[] = [];
+
+  get size(): number {
+    return this.ids.length;
+  }
+
+  push(id: number, key: number): void {
+    const { ids, keys } = this;
+    let i = ids.length;
+    ids.push(id);
+    keys.push(key);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (keys[parent]! <= key) break;
+      ids[i] = ids[parent]!;
+      keys[i] = keys[parent]!;
+      i = parent;
+    }
+    ids[i] = id;
+    keys[i] = key;
+  }
+
+  pop(): number {
+    const { ids, keys } = this;
+    const top = ids[0]!;
+    const lastId = ids.pop()!;
+    const lastKey = keys.pop()!;
+    const n = ids.length;
+    if (n > 0) {
+      let i = 0;
+      for (;;) {
+        let child = i * 2 + 1;
+        if (child >= n) break;
+        if (child + 1 < n && keys[child + 1]! < keys[child]!) child++;
+        if (keys[child]! >= lastKey) break;
+        ids[i] = ids[child]!;
+        keys[i] = keys[child]!;
+        i = child;
+      }
+      ids[i] = lastId;
+      keys[i] = lastKey;
+    }
+    return top;
+  }
+}
