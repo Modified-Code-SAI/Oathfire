@@ -14,6 +14,9 @@ heroes/<class>/female.glb    the same class, other version (same kit, same colou
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
 heroes/<class>/arms_male.glb, arms_female.glb   that hero's two arms alone, for the first-person view
 heroes/shared/anims.glb      24 animation clips for every hero
+heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
+heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
+heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
 props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
 ```
 
@@ -258,6 +261,84 @@ facets where a pauldron, a coat or a fused hand was cut away. A wrist of plain c
 the cuff. On five heroes one arm tore too badly when it was cut free, so it is the mirror image of the
 other arm, texture included: the right arm of `pyromancer/arms_male`, `rogue/arms_male`,
 `rogue/arms_female` and `cleric/arms_female`, and the left arm of `shaman/arms_female`.
+
+## Kit extras
+
+### The necromancer's skeletons
+
+`necromancer/thrall.glb` and `necromancer/giant.glb` are built exactly like hero bodies: a rig node
+(`necromancer_thrall_rig`, `necromancer_giant_rig`) with `hip_height` and `height` in its `extras`, the full
+mesh, a lighter copy with the suffix `_lod1`, and the 23 shared bones. Every clip in `shared/anims.glb` plays
+on them with the same pelvis scaling as a hero. They have no attach nodes and carry nothing.
+
+| File | Stands | `hip_height` | Triangles (full / `_lod1`) | Texture | Size |
+| --- | --- | --- | --- | --- | --- |
+| `thrall.glb` | 1.6 m | 0.746 | 13,300 / 5,000 | 1024 | 367 KB |
+| `giant.glb` | 3.6 m | 1.853 | 18,800 / 11,000 | 2048 | 790 KB |
+
+Both are bent forward by build: their spines keep that curve while a clip plays, because the clips only add
+rotations. Clips that suit them: `idle`, `run_fwd` for the thrall and `walk` for the slower giant,
+`cast_ability` for the thrall's claw, `cast_ult` for the giant's smash, `hit`, `death`.
+
+### The druid's beast forms
+
+`druid/cat.glb` (Dire Cat) and `druid/bear.glb` (Elderbear) each hold a rig node (`druid_cat_rig`,
+`druid_bear_rig`), the full mesh (`druid_cat`, `druid_bear`), a lighter copy with the suffix `_lod1`, and
+**their own clips inside the file** (`gltf.animations`). Origin on the ground under the middle of the body,
+facing +Z, like a hero, so a form can stand in for the hero's model where it is.
+
+| File | Size of the animal | Triangles (full / `_lod1`) | Texture | File |
+| --- | --- | --- | --- | --- |
+| `cat.glb` | 1.15 m at the shoulder, 1.3 m to the ears, 2.1 m long with the tail | 17,900 / 9,000 | 2048 | 656 KB |
+| `bear.glb` | 2.2 m at the shoulder, 2.3 m at the rump, 3.56 m long, 1.4 m wide | 20,000 / 11,000 | 2048 | 608 KB |
+
+`extras` on the rig node: `height`, `length`, `shoulder_height` (metres) and `run_speed` (below).
+
+The two share one four-legged skeleton by name (the cat has four tail bones more):
+
+```
+pelvis                                     (hips; moves the whole body)
+  spine_01 > spine_02 > neck_01 > Head
+    spine_02 > clavicle_l > upperarm_l > lowerarm_l > hand_l      front leg: shoulder blade to paw
+    spine_02 > clavicle_r > ...
+  thigh_l > calf_l > foot_l > ball_l                               hind leg: hip to toes
+  thigh_r > ...
+  tail_01 > tail_02 > tail_03 > tail_04                            cat only
+```
+
+The bones differ in position and rest pose between the two files, so a clip belongs to its own file.
+
+| Clip | Cat | Bear | Plays | What |
+| --- | --- | --- | --- | --- |
+| `idle` | 3.00 s | 3.60 s | loop | Stands square, breathes, looks about; the cat's tail sways |
+| `run` | 0.40 s | 0.70 s | loop | A gallop, in place. The feet match a ground speed of `run_speed` (cat 7.1 m/s, bear 5.4 m/s): scale the clip's speed by actual speed / `run_speed` |
+| `attack` | 0.33 s | 0.60 s | once | A swipe of the right front paw; it lands at about 58 % of the clip (0.19 s, 0.35 s) |
+| `jump` | 0.40 s | | once | Cat only, for the pounce: crouch, spring; ends stretched in the air, so hold the last frame while airborne |
+| `hit` | 0.30 s | 0.33 s | once | A flinch |
+| `death` | 1.30 s | 1.80 s | once | Falls onto its right side and lies there |
+
+All clips are 30 frames a second and start at time 0. They carry a rotation track for every bone and a
+position track for `pelvis`; no scaling is needed.
+
+Known limits: paws are held flat but not locked to the ground, so they slide a little; there is no turn,
+no strafe and no backward clip (the run plays for every direction); the cat's whiskers were removed (the
+generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
+side is its mirror in colour and the bear's face came out paler than in the painting.
+
+### The shaman's totems
+
+Static props: `shaman/totem_water.glb` (Wellspring, 1.5 m), `shaman/totem_stone.glb` (Granite, 1.5 m) and
+`shaman/totem_storm.glb` (Thunderhead, 2.4 m). Origin on the ground at the centre, 5,000 to 6,000
+triangles, one 1024 texture, about 160 to 180 KB each. They fit the radii in the game's data (0.35,
+0.35, 0.5 m).
+
+| Node | What |
+| --- | --- |
+| `totem_water` (or `totem_stone`, `totem_storm`) | The root of the totem, with its textured mesh below it |
+| `crown` | An empty node at 0.85 of the height, where the game's data says the power comes from |
+| `team_band` | A separate mesh: two plain hoops round the totem, in their own untextured material `team_tint` (light grey). Colour it per team: `scene.getObjectByName('team_band').material.color.set(teamColour)` |
+
+The totems were made from one front-view painting each: their backs are plain.
 
 ## Known limits
 

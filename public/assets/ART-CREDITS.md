@@ -10,6 +10,7 @@ Original designs only: no prompt named an existing game, studio or artist.
 | `heroes/*/male.glb`, `heroes/*/female.glb` | The sixteen heroes: two versions of each of the eight classes | Original concept painting (Stable Diffusion XL base 1.0), shape and first texture from the painting (Hunyuan3D-2), then cleaned, repainted from the painting, rigged and packed with Blender and glTF-Transform | See "Generated models" below |
 | `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `heroes/*/arms_male.glb`, `heroes/*/arms_female.glb` | First-person arms of the sixteen heroes | Cut from the hero models above with Blender (no new generation); on five of them one arm is the mirror image of the other | See "Generated models" below |
+| `heroes/necromancer/thrall.glb`, `giant.glb`, `heroes/druid/cat.glb`, `bear.glb`, `heroes/shaman/totem_*.glb` | The necromancer's two skeletons, the druid's cat and bear forms, the shaman's three totems | Same route as the heroes. The cat's and bear's clips and the totems' team hoops were made for this game in Blender | See "Generated models" below |
 | `props/dummy.glb` | Straw training dummy | Same route | See "Generated models" below |
 
 ### Generated models
