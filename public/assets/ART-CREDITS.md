@@ -28,6 +28,16 @@ link, knowing the territory limit above. This records the owner's choice; it is 
 other routes offered were to keep the models off the public link, or to remake them from the same paintings
 with a tool that has no territory limit. Either remains open if the decision changes.
 
+## World props
+
+These rows replace the `props/dummy.glb` row in the table above: the first dummy was a generated model, the
+dummies in the game now are built by hand.
+
+| Files | What | How it was made | Terms |
+| --- | --- | --- | --- |
+| `props/dummy.glb`, `props/dummy_tough.glb` | The two straw training dummies | Built by hand in Blender (lathed sacks, boxes, tubes). Their materials are flat swatches painted by Stable Diffusion XL base 1.0 (burlap, wood, leather, straw, iron) and baked into one texture. No Hunyuan3D-2 output | Stable Diffusion XL terms only (see "Generated models") |
+| `props/weapon_rack.glb`, `market_stall.glb`, `hay_cart.glb`, `well.glb`, `statue_knight.glb` | Weapon stand, market stall, hay cart, well, knight statue | Same route as the heroes: concept painting (Stable Diffusion XL), shape from Hunyuan3D-2, the painting projected back on, then levelled, sized and thinned in Blender. The cart's shafts were added by hand | See "Generated models" above |
+
 ## Animations
 
 | Files | What | Source | Terms |

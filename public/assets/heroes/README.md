@@ -17,7 +17,7 @@ heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
 heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
-props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
+props/                       world props: two training dummies, weapon rack, stall, cart, well, statue (see props/README.md)
 ```
 
 `<class>` is one of `warrior`, `templar`, `pyromancer`, `necromancer`, `rogue`, `druid`, `cleric`, `shaman`.
