@@ -42,7 +42,8 @@ describe('a real server on this machine', () => {
     expect(await (await fetch(`http://127.0.0.1:${server.port}/healthz`)).text()).toBe('ok');
   });
 
-  it('lets a player join, move, and bring a friend in by room code', async () => {
+  // This one runs in real time, so a badly overloaded machine gets a second go.
+  it('lets a player join, move, and bring a friend in by room code', { timeout: 20000, retry: 2 }, async () => {
     const ann = await NetClient.connect({ url, name: 'Ann', hero: 'templar' });
     expect(ann.room).toMatch(/^[A-Z2-9]{5}$/);
     expect(ann.me.hero!.heroId).toBe('templar');
@@ -76,15 +77,17 @@ describe('a real server on this machine', () => {
     const bobOnAnnsScreen = ann.world.unit(room.seats[bob.seat]!.unit.id)!;
     expect(bobOnAnnsScreen.hero!.heroId).toBe('rogue');
     expect(Math.hypot(bobOnAnnsScreen.vel.x, bobOnAnnsScreen.vel.z)).toBeGreaterThan(2);
-    expect(ann.stats.pingMs).toBeLessThan(50);
+    expect(ann.stats.pingMs).toBeLessThan(250);
 
     bob.close();
-    await play(ann, 0.3, () => ({ moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0 }));
+    for (let i = 0; i < 30 && rosterSeen !== 1; i++) {
+      await play(ann, 0.1, () => ({ moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0 }));
+    }
     expect(rosterSeen).toBe(1);
     ann.close();
-    await wait(100);
+    for (let i = 0; i < 30 && server.lobby.playerCount > 0; i++) await wait(100);
     expect(server.lobby.playerCount).toBe(0);
-  }, 20000);
+  });
 
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);

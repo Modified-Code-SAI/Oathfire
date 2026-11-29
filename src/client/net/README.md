@@ -1,0 +1,103 @@
+# The player's side of online play
+
+This folder connects the game to a match server (`server/`). It does not draw
+anything or read the keyboard. It gives the rest of the game a world to draw
+that looks just like the offline one, and takes the player's input each frame.
+
+## Connecting it to the screen
+
+The offline game loop steps a `Sim` and reads it. Online, a `NetClient` stands
+in for both steps:
+
+```ts
+import { NetClient, localServerUrl } from './net/client';
+
+const net = await NetClient.connect({
+  url: localServerUrl(),      // ws://localhost:8787/play
+  name: 'Austin',
+  hero: 'pyromancer',         // any id from HERO_IDS
+  body: 'female',             // optional; the hero's usual one if left out
+  room: null,                 // or a friend's room code
+});
+
+const world = net.world;      // draw this instead of the Sim
+const hero = net.me;          // this player's own hero
+
+function frame(dtSeconds: number) {
+  // Call once per drawn frame. `sample` is asked for the input once per tick
+  // that runs, exactly as the offline loop asks.
+  const alpha = net.frame(dtSeconds, () => input.sample());
+
+  for (const e of net.drainEvents()) play(e.ev);      // graphics and sound
+  for (const ev of net.drainFeedback()) react(ev);    // hit markers, damage numbers
+
+  draw(world, alpha);
+}
+```
+
+`connect` rejects with a message fit to show the player if the server cannot
+be reached, the room code is wrong or the room is full. `net.onClose` is called
+with such a message if the connection is lost later. `net.close()` leaves.
+
+### The world
+
+`net.world` has the same lists the renderer already reads from the rules:
+`units`, `projectiles`, `strikes`, `zones` and `barriers`. Each thing has `pos`,
+and `prevPos` to glide from, so the usual
+`prevPos + (pos - prevPos) * alpha` works for everything, the player's own hero
+included. It also answers the same questions as the rules world: `unit(id)`,
+`isFrozen(u)`, `isStunned(u)`, `hasEffect(u, kind)`, `isImmune(u)`,
+`isPhased(u)`, `isStealthed(u)`, and it has `map` and `collision` for line of
+sight checks.
+
+Two things differ from the offline world:
+
+- The objects in the lists are replaced as the match goes on. Look a thing up
+  by its `id` each frame rather than holding on to the object.
+- The player's own hero runs a little ahead of everyone else. To compare one
+  of a unit's timers with "now", use `world.tickOf(unit)` rather than a single
+  tick for everybody.
+
+### Events
+
+`drainEvents()` hands over everything that happened since the last call, in
+step with what is being drawn. Each has:
+
+- `ev`: the same event the rules produce offline.
+- `predicted`: true when it is this player's own action, shown the instant
+  they pressed the key. Play it straight away; it will not come again.
+- `cause`: the id of the unit whose action led to it.
+- `early`: true when `drainFeedback()` has already handed it over.
+
+`drainFeedback()` gives the server's verdict on things this player did or had
+done to them (a hit landed, damage taken, a kill) the moment it arrives, a
+little before it would be drawn. Use it for anything that should feel instant
+without waiting for the picture: hit markers, damage numbers, a hurt flash.
+Skip those again in `drainEvents()` where `early` is true.
+
+### Other things on offer
+
+- `net.room`: the code a friend types to join.
+- `net.roster` and `net.onRoster`: who is in which seat, on which team, with
+  which hero, and whether they are a bot.
+- `net.stats`: ping, how far in the past others are drawn, whether the
+  connection has stalled, and more, for a small connection readout.
+- `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow
+  connection on a fast one, to feel what it is like.
+
+## How it works
+
+| File | What it does |
+| --- | --- |
+| `client.ts` | The connection and the frame loop: `NetClient` and `NetWorld` |
+| `predict.ts` | Runs the rules for the player's own hero ahead of the server, and puts things right when the server disagrees |
+| `remote.ts` | Everyone else: holds what the server sent and poses it for the moment being drawn |
+| `clock.ts` | Decides which moment others are drawn at, and trims how fast this game runs so inputs arrive on time |
+| `transport.ts` | The WebSocket, a pretend slow connection, and the shape tests plug into |
+
+The player's own hero, and whatever it makes (bolts, shields, zones), come from
+a private run of the real rules, so they appear the instant a key is pressed.
+Each is matched to the server's copy by id. Units a hero summons are run by
+the server; a stand-in is shown until the server's arrives. What happens to
+anyone else (damage, healing, deaths, effects) is always the server's call and
+is never shown early.

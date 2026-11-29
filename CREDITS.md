@@ -13,6 +13,8 @@ sound is synthesised while you play, so no outside art or audio files are used.
 | [Vite](https://vite.dev) | Building the site | MIT |
 | [TypeScript](https://www.typescriptlang.org) | The language | Apache 2.0 |
 | [Vitest](https://vitest.dev) | Running the rules tests | MIT |
+| [ws](https://github.com/websockets/ws) | The match server's WebSocket connections | MIT |
+| [tsx](https://tsx.is) | Starting the match server | MIT |
 
 ## Fonts
 
