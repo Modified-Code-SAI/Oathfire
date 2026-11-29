@@ -8,7 +8,7 @@ Original designs only: no prompt named an existing game, studio or artist.
 | Files | What | How it was made | Terms |
 | --- | --- | --- | --- |
 | `heroes/*/male.glb`, `heroes/*/female.glb` | The sixteen heroes: two versions of each of the eight classes | Original concept painting (Stable Diffusion XL base 1.0), shape and first texture from the painting (Hunyuan3D-2), then cleaned, repainted from the painting, rigged and packed with Blender and glTF-Transform | See "Generated models" below |
-| `heroes/pyromancer/staff.glb` | The pyromancers' flame-fork staff | Same route; display stand removed from the painting | See "Generated models" below |
+| `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `props/dummy.glb` | Straw training dummy | Same route | See "Generated models" below |
 
 ### Generated models
@@ -26,12 +26,12 @@ Original designs only: no prompt named an existing game, studio or artist.
 
 | Files | What | Source | Terms |
 | --- | --- | --- | --- |
-| `heroes/shared/anims.glb` | 21 animation clips on the shared hero skeleton | Universal Animation Library (Standard), by Quaternius, https://quaternius.com/packs/universalanimationlibrary.html | CC0 1.0 Universal (public domain dedication) |
+| `heroes/shared/anims.glb` | 24 animation clips on the shared hero skeleton | Universal Animation Library (Standard), by Quaternius, https://quaternius.com/packs/universalanimationlibrary.html | CC0 1.0 Universal (public domain dedication) |
 
 Changes made to the library's animations: finger and leaf bones removed (23 bones kept), re-baked at 30
 frames a second from frame 0, positions removed except the pelvis, and several clips derived from the
-originals (backward run, strafes, victory). The two right-arm clips `hold_staff` and `staff_fire` were made
-for this game on the same skeleton. The hero skeleton uses the library's bone names and rest orientations so
+originals (backward run, strafes, victory). The right-arm clips `hold_staff` and `staff_fire` and the left-arm clips
+`hold_shield`, `raise_shield` and `shield_up` were made for this game on the same skeleton. The hero skeleton uses the library's bone names and rest orientations so
 that its clips play without retargeting.
 
 ## Tools

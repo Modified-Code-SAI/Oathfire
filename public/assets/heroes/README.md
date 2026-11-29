@@ -12,7 +12,7 @@ Materials: one base-colour texture per file, metallic 0, roughness 1. No normal 
 heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
-heroes/shared/anims.glb      21 animation clips for every hero
+heroes/shared/anims.glb      24 animation clips for every hero
 props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
 ```
 
@@ -110,14 +110,18 @@ mixer.clipAction(clip).play();
 | `dance` | 1.00 s | loop | all | Dance_Loop |
 | `hold_staff` | 2.00 s | loop | right arm only | Made for this game: upper arm hanging, forearm level, so a gripped shaft stands upright |
 | `staff_fire` | 0.40 s | once | right arm only | Made for this game: a forward thrust from the `hold_staff` pose, peak at about 0.09 s |
+| `hold_shield` | pose | loop | left arm only | Made for this game: shield lowered at the left side, its face turned outward |
+| `raise_shield` | 0.23 s | once | left arm only | Made for this game: from the lowered pose to the raised one; play it backwards to lower |
+| `shield_up` | pose | loop | left arm only | Made for this game: shield raised square in front of the body, top at chin height |
 
 The first fourteen are the set the game asked for; the rest are extras.
 
 ### Arm-only clips
 
-`hold_staff` and `staff_fire` carry tracks for `clavicle_r`, `upperarm_r`, `lowerarm_r` and `hand_r` only.
-They sit on top of a full-body clip for a hero who carries a long weapon in the right hand: remove those four
-bones' tracks from the full-body clip, then play both.
+`hold_staff` and `staff_fire` carry tracks for `clavicle_r`, `upperarm_r`, `lowerarm_r` and `hand_r` only;
+the three shield clips carry the same four bones of the left arm. They sit on top of a full-body clip for a
+hero who carries something: remove those bones' tracks from the full-body clip, then play both.
+`hold_staff` suits every one-handed weapon here (mace, sceptre, fork, axe, knife), not only staffs.
 
 ```js
 const armed = new Set(holdClip.tracks.map(t => t.name));
@@ -141,13 +145,36 @@ weapon.position.copy(weapon.getObjectByName('grip').position).multiplyScalar(-1)
 hero.getObjectByName('hand_r_attach').add(weapon);
 ```
 
-Weapons are authored for that call: with `hold_staff` playing, a staff stands upright beside the hero with
-its head facing forward. The attach node's local +Y runs along a gripped shaft (out of the thumb side of
-the fist).
+Weapons are authored for that call: with `hold_staff` playing, a shaft stands upright beside the hero, a
+flat head (fork, winged sceptre, skull) faces forward, and an axe or knife leads with its edge. The attach
+node's local +Y runs along a gripped shaft (out of the thumb side of the fist). Grips are 3.5 to 5 cm
+thick, sized to the heroes' hands.
 
-| File | What | Size | Triangles | `grip` | `tip` |
-| --- | --- | --- | --- | --- | --- |
-| `pyromancer/staff.glb` | Flame-fork staff, 1.9 m | 141 KB | 6,000 | 0.57 m up | 1.77 m up |
+| File | What | Length | Size | Triangles | `grip` | `tip` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `warrior/axe.glb` | Twin-bladed throwing axe | 0.80 m | 80 KB | 4,000 | 0.18 m up | 0.60 m up (between the blades) |
+| `warrior/shield.glb` | Tower shield, 0.73 m wide | 1.35 m | 115 KB | 5,000 | middle of the back | top edge |
+| `templar/mace.glb` | Sunburst mace | 1.00 m | 171 KB | 5,000 | 0.18 m up | 0.85 m up (the head) |
+| `pyromancer/staff.glb` | Flame-fork staff | 1.90 m | 140 KB | 6,000 | 0.46 m up | 1.77 m up (the fork) |
+| `necromancer/scepter.glb` | Skull-topped bone sceptre | 1.20 m | 176 KB | 5,000 | 0.30 m up | 1.08 m up (the skull) |
+| `rogue/knife.glb` | Throwing knife; use one in each hand | 0.45 m | 109 KB | 2,500 | 0.10 m up | 0.44 m up (the point) |
+| `druid/staff.glb` | Short thornwood staff | 1.35 m | 158 KB | 5,000 | 0.27 m up | 1.01 m up (the crystal) |
+| `cleric/scepter.glb` | Winged silver sceptre | 1.25 m | 170 KB | 5,000 | 0.56 m up | 1.10 m up (the crystal) |
+| `shaman/fork.glb` | Two-pronged storm fork | 1.15 m | 135 KB | 5,000 | 0.29 m up | 0.98 m up (between the prongs) |
+
+Each weapon's crisp, painted side is its front (+Z in its own file); backs are plainer.
+
+### The warrior's shield
+
+The shield goes on the left arm with the same call, on `hand_l_attach`. Its `grip` node sits just behind
+the middle of its back, so the forearm lies against it. Three left-arm clips pose it: `hold_shield`
+(lowered at the side, face outward), `raise_shield` (0.23 s, lowered to raised; play it backwards to
+lower) and `shield_up` (raised square in front, top at chin height). Layer them like the staff clips.
+
+### The rogue's knives
+
+One model for both hands: attach a second copy on `hand_l_attach`. There is no left-hand hold clip, so the
+left knife follows the body clip.
 
 ## Known limits
 
