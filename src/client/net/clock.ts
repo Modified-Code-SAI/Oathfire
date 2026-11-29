@@ -74,6 +74,13 @@ export class Pacer {
   speed = 1;
   /** The smallest wait any recent input had at the server, in milliseconds. Negative means one was late. */
   margin = 0;
+  /**
+   * How much earlier than strictly needed inputs may arrive without being
+   * reined in, in milliseconds. Set it to the time between drawn frames: inputs
+   * can only be made when a frame is drawn, so their timing cannot be held any
+   * finer than that, and trying to only makes it swing back and forth.
+   */
+  slackMs = 0;
   private readonly ages = new Float32Array(WINDOW);
   private count = 0;
   private at = 0;
@@ -124,18 +131,18 @@ export class Pacer {
     let low = Infinity;
     for (let i = 0; i < this.count; i++) if (this.ages[i]! < low) low = this.ages[i]!;
     this.margin = this.count > 0 ? low : 0;
-    const miss = low - SAFE_MARGIN_MS;
-    if (this.count === 0 || (this.count < 20 && miss > 0)) {
+    const short = SAFE_MARGIN_MS - low;
+    const over = low - (SAFE_MARGIN_MS + this.slackMs);
+    if (this.count === 0 || (this.count < 20 && short <= 0)) {
       this.speed = 1; // Too early to judge that inputs are arriving sooner than needed.
       return;
     }
-    if (Math.abs(miss) < 2) this.speed = 1;
-    else if (miss < 0) {
+    if (short > 2) {
       // Cutting it too fine: run a touch faster so inputs set off sooner.
-      this.speed = 1 + Math.min(this.missedLately > 0 ? 0.05 : 0.02, -miss * 0.0012);
-    } else {
+      this.speed = 1 + Math.min(this.missedLately > 0 ? 0.05 : 0.02, short * 0.0012);
+    } else if (over > 2) {
       // Earlier than needed: run a touch slower. The further out, the firmer the nudge.
-      this.speed = 1 - Math.min(miss > 100 ? 0.1 : miss > 25 ? 0.05 : 0.02, miss * 0.0012);
-    }
+      this.speed = 1 - Math.min(over > 100 ? 0.1 : over > 25 ? 0.05 : 0.02, over * 0.0012);
+    } else this.speed = 1;
   }
 }

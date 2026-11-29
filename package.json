@@ -8,8 +8,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "test": "vitest run",
+    "server": "tsx server/main.ts",
+    "server:watch": "tsx watch server/main.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

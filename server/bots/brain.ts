@@ -12,7 +12,7 @@ import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
 import type { NavGrid } from './nav';
-import { type BotProfile, profileFor } from './profiles';
+import { type AbilityUse, type BotProfile, type BotSlot, profileFor } from './profiles';
 
 export interface BotWorld {
   sim: Sim;
@@ -26,14 +26,39 @@ export interface BotWorld {
 const DT = 1 / TICK_RATE;
 const SIGHT_RANGE = 70;
 const MEMORY_TICKS = TICK_RATE * 4;
+/** How far away a bot notices that a teammate is hurt. */
+const ALLY_RANGE = 45;
+/** How long after the last blow a bot still counts itself as in a fight. */
+const FIGHT_MEMORY_TICKS = TICK_RATE * 5;
+/** How long ago counts as "just been hit". */
+const UNDER_FIRE_TICKS = Math.round(TICK_RATE * 0.6);
+/** How close the aim must be to a spot on the ground or a teammate before pressing, in radians. */
+const POINT_AIM = 0.1;
+const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
+const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
 /** The state the rules keep for a hero, read loosely so any hero's layout works. */
 interface LooseHero {
   heroId?: string;
   cooldown?: Record<string, number>;
   ult?: number;
+  ultLocked?: boolean;
   targeting?: boolean;
-  charging?: boolean;
+  stance?: string;
+}
+
+/** An ability the bot has decided to use and is in the middle of using. */
+interface Task {
+  slot: BotSlot;
+  use: AbilityUse;
+  /** The teammate it is for, if any. */
+  ally: Unit | null;
+  /** True once the button has gone down. */
+  pressed: boolean;
+  /** Ticks left to keep the button down. */
+  holdLeft: number;
+  /** Give up lining it up after this tick. */
+  deadline: number;
 }
 
 const angleGap = (from: number, to: number): number => blendAngle(from, to, 1) - from;
@@ -61,9 +86,10 @@ export class Bot {
   private wobbleYaw = 0;
   private wobblePitch = 0;
 
-  private altUntil = 0;
-  private altGiveUp = 0;
-  private altNext = 0;
+  private stance = '';
+  private ally: Unit | null = null;
+  private task: Task | null = null;
+  private readonly nextTry: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
   private fireHold = 0;
   private ultSteady = 0;
   private ultSince = 0;
@@ -88,6 +114,7 @@ export class Bot {
   control(unit: Unit): void {
     this.unit = unit;
     this.profile = profileFor(unit.hero?.heroId ?? '');
+    this.stance = '';
     this.yaw = unit.yaw;
     this.pitch = 0;
     this.forget();
@@ -96,9 +123,10 @@ export class Bot {
   private forget(): void {
     this.target = null;
     this.targetSeen = false;
+    this.ally = null;
+    this.task = null;
     this.path = [];
     this.goal = -1;
-    this.altUntil = 0;
     this.ultSteady = 0;
     this.stuck = 0;
   }
@@ -124,6 +152,14 @@ export class Bot {
 
     if ((tick + this.phase) % 6 === 0) this.look(tick);
     const hero = (u.hero ?? {}) as LooseHero;
+    // A hero that has changed shape fights differently.
+    const stance = hero.stance ?? '';
+    if (stance !== this.stance) {
+      this.stance = stance;
+      this.profile = profileFor(hero.heroId ?? '', stance);
+      this.task = null;
+    }
+    const profile = this.profile;
     const eye = v3(u.pos.x, u.pos.y + BODY.eyeHeight, u.pos.z);
     const target = this.target;
     const fighting = target !== null && this.targetSeen && target.alive;
@@ -138,9 +174,14 @@ export class Bot {
       const toX = target.pos.x - u.pos.x, toZ = target.pos.z - u.pos.z;
       const flat = Math.hypot(toX, toZ) || 1;
       const nx = toX / flat, nz = toZ / flat;
-      const keep = this.profile.keepAt;
+      const keep = profile.keepAt;
       let along = 0;
-      if (dist > keep + 4) along = 1;
+      let sideways = 0.9;
+      if (profile.melee) {
+        // A swing has to connect: stay on top of the target and circle only a little.
+        along = dist > keep ? 1 : 0;
+        sideways = dist > keep + 2 ? 0.15 : 0.5;
+      } else if (dist > keep + 4) along = 1;
       else if (dist < keep - 5) along = -0.8;
       if (tick >= this.strafeUntil) {
         this.strafe = rng() < 0.5 ? -1 : 1;
@@ -152,8 +193,8 @@ export class Bot {
         wantX = steer.x;
         wantZ = steer.z;
       } else {
-        wantX = nx * along + -nz * this.strafe * 0.9;
-        wantZ = nz * along + nx * this.strafe * 0.9;
+        wantX = nx * along + -nz * this.strafe * sideways;
+        wantZ = nz * along + nx * this.strafe * sideways;
       }
       if (rng() < 0.004) this.jumpTick = tick;
     } else if (target && tick - this.seenTick < MEMORY_TICKS) {
@@ -169,18 +210,69 @@ export class Bot {
       wantZ = steer.z;
     }
 
+    // ------------------------------------------------------- which ability
+    const cool = hero.cooldown ?? {};
+    let task = this.task;
+    if (task && (tick > task.deadline || (task.ally && !task.ally.alive))) {
+      this.rest(task, tick, 0.5);
+      task = this.task = null;
+    }
+    if (!task && !hero.targeting) {
+      for (const slot of SLOTS) {
+        if (tick < this.nextTry[slot]) continue;
+        const ready = slot === 'ult' ? (hero.ult ?? 0) >= 100 && !hero.ultLocked : cool[slot] === 0;
+        if (!ready) continue;
+        const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
+        if (!use) continue;
+        if (use.chance !== undefined && rng() >= use.chance) continue;
+        task = this.task = {
+          slot,
+          use,
+          ally: use.when === 'allyHurt' || use.aim === 'ally' || use.aim === 'allyFeet' ? this.ally : null,
+          pressed: false,
+          holdLeft: Math.max(1, Math.round((use.hold ?? 0) * TICK_RATE)),
+          deadline: tick + Math.round(1.5 * TICK_RATE),
+        };
+        break;
+      }
+    }
+
     // ---------------------------------------------------------- where to look
     let aimYaw = this.yaw, aimPitch = 0;
     let aimError = Math.PI;
-    if (fighting && target) {
-      const lead = hero.targeting ? 0.6 : Number.isFinite(this.profile.shotSpeed) ? dist / this.profile.shotSpeed : 0;
-      const height = hero.targeting ? 0 : target.height * 0.55;
-      const ax = target.pos.x + target.vel.x * lead - eye.x;
-      const ay = target.pos.y + height - eye.y;
-      const az = target.pos.z + target.vel.z * lead - eye.z;
+    let quick = reacted;
+    // What the hands are busy pointing at: the task's spot, or else the enemy.
+    let point: V3 | null = null;
+    let pointIsEnemy = false;
+    const aim = task?.use.aim ?? 'none';
+    if (task && aim === 'ownFeet') {
+      // A step ahead on the ground, the way the bot is already facing.
+      point = v3(u.pos.x - Math.sin(this.yaw) * 1.5, u.pos.y, u.pos.z - Math.cos(this.yaw) * 1.5);
+    } else if (task && task.ally && aim === 'ally') {
+      point = v3(task.ally.pos.x, task.ally.pos.y + task.ally.height * 0.55, task.ally.pos.z);
+    } else if (task && task.ally && aim === 'allyFeet') {
+      point = v3(task.ally.pos.x, task.ally.pos.y, task.ally.pos.z);
+    } else if (fighting && target) {
+      const feet = hero.targeting || aim === 'enemyFeet';
+      const flight = Number.isFinite(profile.shotSpeed) ? dist / profile.shotSpeed : 0;
+      const lead = feet ? 0.6 : flight;
+      // A lobbed shot drops on the way: aim that much higher.
+      const drop = feet || !profile.shotGravity
+        ? 0
+        : 0.5 * profile.shotGravity * flight * flight - Math.tan(((profile.shotLoftDegrees ?? 0) * Math.PI) / 180) * dist;
+      point = v3(
+        target.pos.x + target.vel.x * lead,
+        target.pos.y + (feet ? 0 : target.height * 0.55) + Math.max(0, drop),
+        target.pos.z + target.vel.z * lead,
+      );
+      pointIsEnemy = true;
+    }
+    if (point) {
+      const ax = point.x - eye.x, ay = point.y - eye.y, az = point.z - eye.z;
       aimYaw = Math.atan2(-ax, -az);
       aimPitch = Math.atan2(ay, Math.hypot(ax, az));
       aimError = Math.hypot(angleGap(this.yaw, aimYaw), aimPitch - this.pitch);
+      if (!pointIsEnemy) quick = true;
       // A hand never holds perfectly still: the aim point drifts around the target.
       const spread = 0.012 + (1 - skill) * 0.045;
       this.wobbleYaw += -this.wobbleYaw * 2.2 * DT + (rng() - 0.5) * spread * 0.9;
@@ -191,7 +283,7 @@ export class Bot {
       this.wobblePitch *= 0.9;
     }
     const turnLimit = (4.5 + skill * 6) * DT;
-    const follow = Math.min(1, (reacted || !fighting ? 9 + skill * 9 : 2) * DT);
+    const follow = Math.min(1, (quick || !fighting ? 9 + skill * 9 : 2) * DT);
     const dYaw = angleGap(this.yaw, aimYaw + this.wobbleYaw) * follow;
     const dPitch = (aimPitch + this.wobblePitch - this.pitch) * follow;
     this.yaw += Math.max(-turnLimit, Math.min(turnLimit, dYaw));
@@ -200,8 +292,8 @@ export class Bot {
 
     // ------------------------------------------------------------- what to press
     let buttons = 0;
-    const cool = hero.cooldown ?? {};
-    const sure = Math.max(0.03, Math.atan2(0.9, Math.max(1, dist)));
+    const sure = profile.melee ? 0.5 : Math.max(0.03, Math.atan2(0.9, Math.max(1, dist)));
+    const onEnemy = pointIsEnemy && aimError < sure;
 
     if (hero.targeting) {
       // The ultimate is waiting for a spot: steady the aim on the ground, then confirm.
@@ -216,31 +308,32 @@ export class Bot {
     } else {
       this.ultSince = 0;
       this.ultSteady = 0;
-      const holdingAlt = tick < this.altUntil || (this.altUntil > 0 && tick < this.altGiveUp && aimError > sure);
-      if (holdingAlt && fighting) buttons |= BTN.ALT;
-      else if (this.altUntil > 0) {
-        this.altUntil = 0;
-        this.altNext = tick + Math.round((1 + rng() * 3) * TICK_RATE);
+      let busy = false;
+      if (task) {
+        const use = task.use;
+        // Abilities aimed at an enemy wait for the bot to have noticed them; the rest only need the aim.
+        const lined =
+          aim === 'none' ||
+          (aim === 'enemy' || aim === 'enemyFeet' ? reacted && (use.hold !== undefined || aimError < Math.max(sure, 0.2)) : aimError < POINT_AIM);
+        if (!task.pressed && lined) task.pressed = true;
+        if (task.pressed) {
+          busy = true;
+          task.holdLeft--;
+          // A charged shot goes off on release, so keep it in until the aim is true (but not for ever).
+          const steadying = use.releaseOnTarget === true && fighting && !onEnemy && task.holdLeft > -TICK_RATE;
+          if (task.holdLeft >= 0 || steadying) buttons |= BUTTON[task.slot];
+          else {
+            this.rest(task, tick);
+            this.task = null;
+          }
+          // Let go of the trigger, so that a click the ability then asks for counts as a new press.
+          if (task.slot === 'ult') this.fireHold = 4;
+        } else if (!pointIsEnemy) busy = true; // Looking somewhere else to line it up.
       }
 
-      if (reacted && target && !(buttons & BTN.ALT)) {
+      if (!busy && reacted) {
         if (this.fireHold > 0) this.fireHold--;
-        else if (dist < this.profile.range && aimError < sure) buttons |= BTN.FIRE;
-
-        const [altNear, altFar] = this.profile.altRange;
-        if (cool.alt === 0 && tick >= this.altNext && dist > altNear && dist < altFar && !hero.charging) {
-          buttons = (buttons & ~BTN.FIRE) | BTN.ALT;
-          this.altUntil = tick + Math.max(1, Math.round(this.profile.altHold * TICK_RATE));
-          this.altGiveUp = this.altUntil + TICK_RATE;
-        }
-        if (this.profile.qWithin > 0 && cool.q === 0 && dist < this.profile.qWithin) buttons |= BTN.Q;
-        if (this.profile.fBeyond > 0 && cool.f === 0 && dist > this.profile.fBeyond && aimError < 0.25 && rng() < 0.03) {
-          buttons |= BTN.F;
-        }
-        if ((hero.ult ?? 0) >= 100 && dist < this.profile.ultRange && rng() < 0.05) {
-          buttons = (buttons & ~BTN.FIRE) | BTN.ULT;
-          this.fireHold = 4; // Let go of the trigger so the confirming click counts as a new press.
-        }
+        else if (dist < profile.range && onEnemy) buttons |= BTN.FIRE;
       }
     }
 
@@ -280,6 +373,37 @@ export class Bot {
     };
   }
 
+  /** True if now is the moment an ability is for. */
+  private isTimeFor(use: AbilityUse, reacted: boolean, dist: number, tick: number): boolean {
+    const u = this.unit;
+    const near = use.near ?? 0, far = use.far ?? Infinity;
+    const hitLately = tick - u.lastDamagedTick;
+    switch (use.when) {
+      case 'enemy':
+        return reacted && dist >= near && dist <= far;
+      case 'underFire':
+        return reacted && dist >= near && dist <= far && hitLately < UNDER_FIRE_TICKS;
+      case 'hurt':
+        return (
+          u.hp < u.maxHp * (use.below ?? 0.5) &&
+          (hitLately < FIGHT_MEMORY_TICKS || tick - this.seenTick < FIGHT_MEMORY_TICKS)
+        );
+      case 'allyHurt': {
+        const ally = this.ally;
+        if (!ally || !ally.alive || ally.hp >= ally.maxHp * (use.below ?? 0.5)) return false;
+        const d = Math.hypot(ally.pos.x - u.pos.x, ally.pos.y - u.pos.y, ally.pos.z - u.pos.z);
+        return d >= near && d <= far;
+      }
+    }
+  }
+
+  /** Puts a button aside for a while after using it (or after failing to line it up). */
+  private rest(task: Task, tick: number, seconds?: number): void {
+    const [low, high] = task.use.rest ?? [0.5, 1.5];
+    const wait = seconds ?? low + this.world.rng() * (high - low);
+    this.nextTry[task.slot] = tick + Math.round(wait * TICK_RATE);
+  }
+
   /** Picks whom to fight: the nearest enemy in plain view, with some loyalty to the current one. */
   private look(tick: number): void {
     const { sim, skill, rng } = this.world;
@@ -287,18 +411,34 @@ export class Bot {
     const eye = v3(u.pos.x, u.pos.y + BODY.eyeHeight, u.pos.z);
     let best: Unit | null = null;
     let bestScore = Infinity;
+    let hurt: Unit | null = null;
+    let hurtShare = 1;
     for (const other of sim.units) {
-      if (other === u || !other.alive || other.team === u.team || other.team < 0) continue;
+      if (other === u || !other.alive || other.removed) continue;
       const d = Math.hypot(other.pos.x - u.pos.x, other.pos.y - u.pos.y, other.pos.z - u.pos.z);
       if (d > SIGHT_RANGE) continue;
       const chest = v3(other.pos.x, other.pos.y + other.height * 0.6, other.pos.z);
+      if (other.team === u.team) {
+        // A teammate: remember the one worst hurt, for heroes who can help.
+        const share = other.hp / other.maxHp;
+        if (other.hero && d <= ALLY_RANGE && share < hurtShare && sim.collision.lineOfSight(eye, chest)) {
+          hurt = other;
+          hurtShare = share;
+        }
+        continue;
+      }
+      // Nobody can fight what they cannot see: the hidden and the untouchable are passed over.
+      if (!sim.canBeTargeted(other)) continue;
       if (!sim.collision.lineOfSight(eye, chest)) continue;
-      const score = other === this.target ? d * 0.7 : d;
+      // Heroes first: a skeleton or a totem is only worth it when nobody else is about.
+      let score = other.hero || other.dummy ? d : d * 1.6 + 6;
+      if (other === this.target) score *= 0.7;
       if (score < bestScore) {
         bestScore = score;
         best = other;
       }
     }
+    this.ally = hurt;
     if (best) {
       if (best !== this.target || !this.targetSeen) {
         // Noticing someone takes a moment, longer for a clumsier bot.

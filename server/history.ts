@@ -46,8 +46,12 @@ export class PoseHistory {
       p.z = u.pos.z;
       p.alive = u.alive;
     }
-    // A unit added since this slot was last used leaves no stale pose behind,
-    // because every living unit is written above. Units are never removed.
+    // Summoned units come and go. Forget any that were here the last time this slot was used.
+    if (frame.poses.size > units.length) {
+      const here = new Set<number>();
+      for (const u of units) here.add(u.id);
+      for (const id of frame.poses.keys()) if (!here.has(id)) frame.poses.delete(id);
+    }
   }
 
   private at(tick: number, id: number): Pose | undefined {

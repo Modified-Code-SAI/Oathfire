@@ -1,0 +1,109 @@
+// The real thing, end to end: a match server listening on this machine and
+// player games joining it over real WebSockets, in real time.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WebSocket as RawSocket } from 'ws';
+import { NetClient } from '../../src/client/net/client';
+import { PROTOCOL_VERSION, SOCKET_PATH } from '../../src/sim/net/protocol';
+import type { InputCmd } from '../../src/sim/types';
+import { type MatchServer, listen } from '../listen';
+
+let server: MatchServer;
+let url = '';
+
+beforeAll(async () => {
+  server = await listen({ port: 0, host: '127.0.0.1', match: { idleBots: true } });
+  url = `ws://127.0.0.1:${server.port}${SOCKET_PATH}`;
+});
+
+afterAll(async () => {
+  await server.close();
+});
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs a player's game loop for `seconds` of real time, as a browser would each frame. */
+const play = async (client: NetClient, seconds: number, input: () => InputCmd): Promise<void> => {
+  const end = performance.now() + seconds * 1000;
+  let last = performance.now();
+  while (performance.now() < end) {
+    await wait(8);
+    const now = performance.now();
+    client.frame((now - last) / 1000, input);
+    last = now;
+  }
+};
+
+describe('a real server on this machine', () => {
+  it('answers its status page', async () => {
+    const status = (await (await fetch(`http://127.0.0.1:${server.port}/`)).json()) as { game: string; protocol: number };
+    expect(status.game).toContain('Oathfire');
+    expect(status.protocol).toBe(PROTOCOL_VERSION);
+    expect(await (await fetch(`http://127.0.0.1:${server.port}/healthz`)).text()).toBe('ok');
+  });
+
+  it('lets a player join, move, and bring a friend in by room code', async () => {
+    const ann = await NetClient.connect({ url, name: 'Ann', hero: 'templar' });
+    expect(ann.room).toMatch(/^[A-Z2-9]{5}$/);
+    expect(ann.me.hero!.heroId).toBe('templar');
+    expect(ann.roster.length).toBe(10);
+    expect(ann.world.units.length).toBe(10);
+
+    const start = { ...ann.me.pos };
+    const yaw = ann.me.yaw;
+    await play(ann, 1.2, () => ({ moveX: 0, moveZ: 1, yaw, pitch: 0, buttons: 0 }));
+    expect(Math.hypot(ann.me.pos.x - start.x, ann.me.pos.z - start.z)).toBeGreaterThan(3);
+    expect(ann.stats.serverTick).toBeGreaterThan(30);
+
+    let rosterSeen = 0;
+    ann.onRoster = (roster) => {
+      rosterSeen = roster.filter((s) => !s.bot).length;
+    };
+    const bob = await NetClient.connect({ url, name: 'Bob', hero: 'rogue', room: ann.room.toLowerCase() });
+    expect(bob.room).toBe(ann.room);
+    await Promise.all([
+      play(ann, 0.8, () => ({ moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0 })),
+      play(bob, 0.8, () => ({ moveX: 1, moveZ: 0, yaw: bob.me.yaw, pitch: 0, buttons: 0 })),
+    ]);
+    expect(rosterSeen).toBe(2);
+    expect(server.lobby.rooms.size).toBe(1);
+    expect(server.lobby.playerCount).toBe(2);
+
+    // Ann stood still, so her screen and the server agree to the millimetre; and she can see Bob moving.
+    const room = server.lobby.rooms.get(ann.room)!;
+    const annSeat = room.seats[ann.seat]!;
+    expect(Math.hypot(ann.me.pos.x - annSeat.unit.pos.x, ann.me.pos.z - annSeat.unit.pos.z)).toBeLessThan(0.01);
+    const bobOnAnnsScreen = ann.world.unit(room.seats[bob.seat]!.unit.id)!;
+    expect(bobOnAnnsScreen.hero!.heroId).toBe('rogue');
+    expect(Math.hypot(bobOnAnnsScreen.vel.x, bobOnAnnsScreen.vel.z)).toBeGreaterThan(2);
+    expect(ann.stats.pingMs).toBeLessThan(50);
+
+    bob.close();
+    await play(ann, 0.3, () => ({ moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0 }));
+    expect(rosterSeen).toBe(1);
+    ann.close();
+    await wait(100);
+    expect(server.lobby.playerCount).toBe(0);
+  }, 20000);
+
+  it('explains itself when a room code is wrong', async () => {
+    await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
+  });
+
+  it('turns away web pages it does not know and connections that never say hello properly', async () => {
+    const outcome = (socket: RawSocket): Promise<string> =>
+      new Promise((resolve) => {
+        socket.on('open', () => resolve('open'));
+        socket.on('error', () => resolve('refused'));
+        socket.on('unexpected-response', () => resolve('refused'));
+      });
+    expect(await outcome(new RawSocket(url, { origin: 'https://somewhere-else.example' }))).toBe('refused');
+
+    const local = new RawSocket(url, { origin: 'http://localhost:5173' });
+    expect(await outcome(local)).toBe('open');
+    const closed = new Promise<void>((resolve) => local.on('close', () => resolve()));
+    local.send('this is not a hello');
+    await closed;
+    expect(server.lobby.playerCount).toBe(0);
+  });
+});

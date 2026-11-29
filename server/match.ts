@@ -6,10 +6,9 @@
 // player is anything that can be sent bytes, which is what lets the tests run
 // whole matches in memory.
 
-import { TICK_RATE } from '../src/sim/data';
-import { HEROES } from '../src/sim/heroes';
+import { type Body, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT, spawnIndexFor } from '../src/sim/net/arena';
+import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
 import {
   GAP_MAX,
   GAP_NEVER,
@@ -25,7 +24,6 @@ import {
   type RefusalCode,
   type SeatInfo,
   type ServerText,
-  type Variant,
   cleanName,
   readInputs,
   writePing,
@@ -35,7 +33,7 @@ import { type OutgoingEvent, SnapshotEncoder, SnapshotTables } from '../src/sim/
 import { entityLists } from '../src/sim/net/state';
 import { ByteReader, ByteWriter } from '../src/sim/net/wire';
 import { MapCollision } from '../src/sim/physics';
-import type { InputCmd, Unit } from '../src/sim/types';
+import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
 import { NavGrid } from './bots/nav';
@@ -124,8 +122,8 @@ export interface Seat {
   index: number;
   team: number;
   slot: number;
-  hero: string;
-  variant: Variant;
+  hero: HeroId;
+  body: Body;
   name: string;
   unit: Unit;
   bot: Bot;
@@ -161,7 +159,6 @@ export class Match {
   private readonly botWorld: BotWorld;
   private readonly tables = new SnapshotTables();
   private readonly listNames = new Set<string>();
-  private readonly retired = new Set<number>();
   private readonly byUnit = new Map<number, Seat>();
   private readonly inputs = new Map<number, InputCmd>();
   private readonly out = new ByteWriter(4096);
@@ -197,12 +194,13 @@ export class Match {
       skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
     };
 
-    const heroes = Object.keys(HEROES);
     const taken = new Set<string>();
     for (let team = 0; team < TEAM_COUNT; team++) {
+      const heroes = this.pickTeam();
       for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
         const hero = heroes[slot % heroes.length]!;
-        const unit = this.sim.addHero(hero, team, spawnIndexFor(map, team, slot));
+        const body: Body = this.rng() < 0.5 ? 'male' : 'female';
+        const unit = this.sim.addHero(hero, team, slot, { body });
         const name = botName(taken, this.rng);
         taken.add(name);
         const seat: Seat = {
@@ -210,7 +208,7 @@ export class Match {
           team,
           slot,
           hero,
-          variant: this.rng() < 0.5 ? 'male' : 'female',
+          body,
           name,
           unit,
           bot: new Bot(this.botWorld, unit),
@@ -220,6 +218,22 @@ export class Match {
         this.byUnit.set(unit.id, seat);
       }
     }
+  }
+
+  /** Heroes for one team of bots: one of each role, then whoever is left, in a shuffled order. */
+  private pickTeam(): HeroId[] {
+    const left = [...HERO_IDS];
+    const take = (from: HeroId[]): HeroId => {
+      const hero = from[Math.floor(this.rng() * from.length)]!;
+      left.splice(left.indexOf(hero), 1);
+      return hero;
+    };
+    const team: HeroId[] = [];
+    for (const role of ['bulwark', 'striker', 'mender', 'prowler'] satisfies Role[]) {
+      team.push(take(left.filter((h) => HERO_DATA[h].role === role)));
+    }
+    while (team.length < SEATS_PER_TEAM && left.length > 0) team.push(take(left));
+    return team;
   }
 
   get tick(): number {
@@ -236,7 +250,7 @@ export class Match {
       team: s.team,
       unit: s.unit.id,
       hero: s.hero,
-      variant: s.variant,
+      body: s.body,
       name: s.name,
       bot: s.player === null,
     }));
@@ -254,13 +268,14 @@ export class Match {
     let name = cleanName(hello.name);
     for (let n = 2; others.has(name); n++) name = `${cleanName(hello.name).slice(0, 13)} ${n}`;
     // The newcomer starts fresh at the spawn point with the hero they chose.
-    const hero = Object.hasOwn(HEROES, hello.hero) ? hello.hero : seat.hero;
+    const hero = (HERO_IDS as readonly string[]).includes(hello.hero) ? (hello.hero as HeroId) : seat.hero;
+    const body: Body = hello.body === 'female' || hello.body === 'male' ? hello.body : HERO_DEFAULT_BODY[hero];
     this.retire(seat.unit);
-    seat.unit = this.sim.addHero(hero, seat.team, spawnIndexFor(this.map, seat.team, seat.slot));
+    seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body });
     const player = new Player(conn, name, seat.unit.yaw);
     player.seat = seat;
     seat.hero = hero;
-    seat.variant = hello.variant === 'female' ? 'female' : 'male';
+    seat.body = body;
     seat.name = name;
     seat.player = player;
     this.byUnit.set(seat.unit.id, seat);
@@ -306,16 +321,32 @@ export class Match {
     this.announceRoster(null);
   }
 
-  /** Takes a unit out of play for good. The rules have no way to delete one, so it is left dead and out of reach. */
+  /**
+   * Takes a hero out of the match for good, along with whatever it had made.
+   * The rules have no way to delete a hero, so it is lifted out of their list.
+   */
   private retire(unit: Unit): void {
-    this.retired.add(unit.id);
+    const { sim } = this;
     this.byUnit.delete(unit.id);
+    for (const other of [...sim.units]) if (other.summon?.owner === unit.id) sim.removeSummon(other, 'expired');
+    for (const barrier of [...sim.barriers]) if (barrier.owner === unit.id) sim.removeBarrier(barrier, 'dropped');
+    for (const { name, list } of entityLists(sim, this.listNames)) {
+      if (name === 'units') continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const thing = list[i] as { id: number; owner?: unknown; kind?: unknown };
+        if (thing.owner !== unit.id) continue;
+        list.splice(i, 1);
+        if (name === 'zones') sim.events.push({ type: 'zoneEnd', zone: thing.id, kind: thing.kind } as SimEvent);
+      }
+    }
     unit.alive = false;
     unit.respawnTick = -1;
     unit.team = -1;
-    unit.pos = { x: unit.pos.x, y: -1e5, z: unit.pos.z };
     unit.vel = { x: 0, y: 0, z: 0 };
     if (unit.hero) this.collision.removeMover(unit.hero.mover);
+    const at = sim.units.indexOf(unit);
+    if (at >= 0) (sim.units as Unit[]).splice(at, 1);
+    for (let i = sim.units.length - 1; i >= 0; i--) if (sim.units[i]!.removed) (sim.units as Unit[]).splice(i, 1);
   }
 
   private announceRoster(except: Player | null): void {
@@ -429,9 +460,6 @@ export class Match {
     this.tickCostMs += (cost - this.tickCostMs) * 0.05;
   }
 
-  private readonly hidden = (list: string, entity: { id: number }): boolean =>
-    list === 'units' && this.retired.has(entity.id);
-
   private update(
     player: Player,
     lists: ReturnType<typeof entityLists>,
@@ -458,9 +486,10 @@ export class Match {
       inputAge: player.inputAge,
       late: player.late,
       unit: player.seat.unit.id,
+      ids: this.sim.ownIds(player.seat.unit.id),
     });
     player.late = 0;
-    player.encoder.writeLists(w, this.tables, lists, player.seat.unit.id, this.hidden);
+    player.encoder.writeLists(w, this.tables, lists, player.seat.unit.id);
     const outgoing: OutgoingEvent[] = player.held.map((h) => ({ cause: h.cause, back: tick - h.tick, ev: h.ev }));
     player.held.length = 0;
     player.encoder.writeEvents(w, outgoing);

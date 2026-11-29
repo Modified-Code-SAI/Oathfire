@@ -2,13 +2,14 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
-import { DT } from '../../sim/data';
+import { type Body, DT } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MAPS } from '../../sim/net/arena';
 import { isServerDecided } from '../../sim/net/events';
 import {
   DEFAULT_PORT,
   type Hello,
+  GAP_NEVER,
   LATE_TOO_EARLY,
   MSG,
   PROTOCOL_VERSION,
@@ -17,7 +18,6 @@ import {
   type SeatInfo,
   type ServerText,
   TICK_MS,
-  type Variant,
   type Welcome,
   quantizeInput,
   readSnapshotHeader,
@@ -28,10 +28,10 @@ import type { IncomingEvent } from '../../sim/net/snapshot';
 import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
 import { MapCollision, initPhysics } from '../../sim/physics';
-import type { InputCmd, Projectile, SimEvent, Strike, Unit } from '../../sim/types';
+import type { Barrier, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
-import { Predictor } from './predict';
+import { Predictor, type ServerWord } from './predict';
 import { RemoteWorld } from './remote';
 import { type LagOptions, type Transport, openSocket, withLag } from './transport';
 
@@ -39,8 +39,10 @@ export interface ConnectOptions {
   /** Where the match server is, for example `ws://localhost:8787/play`. */
   url: string;
   name: string;
+  /** One of the hero ids in the rules, such as `pyromancer`. */
   hero: string;
-  variant?: Variant;
+  /** Which version of the hero to show. Left out, the hero's usual one. */
+  body?: Body;
   /** A friend's room code, or leave out to start a new room with bots. */
   room?: string | null;
   /** Pretend the connection is slow, to feel what that is like. */
@@ -95,8 +97,9 @@ export interface NetStats {
 
 /**
  * The match as this player sees it. It has the same shape the renderer reads
- * from the offline rules world: lists of units, projectiles and strikes, each
- * with `pos` and `prevPos` to glide between.
+ * from the offline rules world: lists of units, projectiles, strikes, zones
+ * and barriers, each thing with `pos` (and `prevPos` to glide from where it
+ * moves), and the same questions answered about a unit.
  */
 export class NetWorld {
   /** The server tick other players are drawn at. */
@@ -104,11 +107,15 @@ export class NetWorld {
   readonly units: Unit[] = [];
   readonly projectiles: Projectile[] = [];
   readonly strikes: Strike[] = [];
+  readonly zones: Zone[] = [];
+  readonly barriers: Barrier[] = [];
   /** Every list of things in the match by name, including any the rules add later. */
   readonly lists = new Map<string, { id: number }[]>([
     ['units', this.units],
     ['projectiles', this.projectiles],
     ['strikes', this.strikes],
+    ['zones', this.zones],
+    ['barriers', this.barriers],
   ]);
   /** This player's own hero. */
   me!: Unit;
@@ -125,11 +132,44 @@ export class NetWorld {
     return this.byId.get(id);
   }
 
-  isFrozen(u: Unit): boolean {
-    return u.frozenUntil > (u === this.me ? this.myTick : this.tick);
+  barrier(id: number): Barrier | undefined {
+    return this.barriers.find((b) => b.id === id);
   }
 
-  /** Used by the connection to refresh the lists each tick. */
+  /** The tick a unit's timers are measured against: the player's own hero runs ahead of everyone else. */
+  tickOf(u: Unit): number {
+    return u === this.me ? this.myTick : this.tick;
+  }
+
+  isFrozen(u: Unit): boolean {
+    return u.frozenUntil > this.tickOf(u);
+  }
+
+  isStunned(u: Unit): boolean {
+    return u.stunnedUntil > this.tickOf(u);
+  }
+
+  hasEffect(u: Unit, kind: EffectKind, ability?: string): boolean {
+    const now = this.tickOf(u);
+    for (const e of u.effects) {
+      if (e.kind === kind && e.until > now && (ability === undefined || e.ability === ability)) return true;
+    }
+    return false;
+  }
+
+  isImmune(u: Unit): boolean {
+    return this.hasEffect(u, 'immune');
+  }
+
+  isPhased(u: Unit): boolean {
+    return this.hasEffect(u, 'phased');
+  }
+
+  isStealthed(u: Unit): boolean {
+    return this.hasEffect(u, 'stealth');
+  }
+
+  /** Used by the connection to refresh the lists each frame. */
   list(name: string): { id: number }[] {
     let l = this.lists.get(name);
     if (!l) {
@@ -147,9 +187,7 @@ export class NetWorld {
 
 /** The most inputs made in one drawn frame. More time than that has gone by only after a stutter. */
 const MAX_TICKS_PER_FRAME = 8;
-/** How many frames back to look when judging how many ticks a normal frame covers. */
-const FRAME_MEMORY = 64;
-/** Before the timing is known, make inputs for this many ticks past the newest snapshot. */
+/** Before the timing is known, make inputs for this many ticks past the newest snapshot, on top of the round trip. */
 const START_LEAD = 2;
 /** Inputs arriving this much earlier than needed are held back rather than gently slowed. */
 const HOLD_ABOVE_MS = 150;
@@ -188,12 +226,13 @@ export class NetClient {
         reject(new Error(message));
       };
       transport.onOpen = () => {
+        client.helloAt = now();
         const hello: Hello = {
           t: 'hello',
           v: PROTOCOL_VERSION,
           name: options.name,
           hero: options.hero,
-          variant: options.variant ?? 'male',
+          body: options.body ?? null,
           room: options.room?.trim() ? options.room.trim().toUpperCase() : null,
         };
         transport.send(JSON.stringify(hello));
@@ -240,10 +279,13 @@ export class NetClient {
   private readonly pacer = new Pacer();
   private predictor: Predictor | null = null;
   private view: Unit | null = null;
-  private readonly stand = new Map<number, Unit>();
   private readonly blend = { x: 0, y: 0, z: 0 };
   private acc = 0;
+  /** The usual time between drawn frames, in milliseconds. */
+  private frameMs = TICK_MS;
 
+  private helloAt = -1;
+  private firstRoundTripMs = 0;
   /** The server tick this player's newest input was made for. */
   private myTick = 0;
   /** True once the server has used an input of this player's, so the timing is known to be roughly right. */
@@ -256,8 +298,8 @@ export class NetClient {
   private lateWorst = 0;
   private lateSeenAt = -1000;
   private rebase = false;
-  private readonly recentTicks = new Uint8Array(FRAME_MEMORY);
-  private recentAt = 0;
+  /** The newest count of ids the server has sent for this player's hero. */
+  private lastIds = 0;
 
   private readonly events: WorldEvent[] = [];
   private readonly feedback: SimEvent[] = [];
@@ -344,6 +386,8 @@ export class NetClient {
   }
 
   private welcomed(w: Welcome): void {
+    // The first measure of the round trip, so the very first inputs can be timed about right.
+    if (this.helloAt >= 0) this.firstRoundTripMs = Math.min(1000, Math.max(0, this.now() - this.helloAt));
     const map = MAPS[w.map];
     if (w.v !== PROTOCOL_VERSION || !map) {
       this.closed = true;
@@ -388,14 +432,27 @@ export class NetClient {
     const events = this.remote.receive(header.tick, data, r.offset);
     this.clock.arrived(header.tick, at);
     this.stats.serverTick = header.tick;
+    this.lastIds = header.ids;
 
-    const mine = this.remote.latest.items('units').get(header.unit);
+    const me = header.unit;
+    const mine = this.remote.latest.items('units').get(me);
     if (mine) {
-      if (!this.predictor || this.predictor.me.id !== header.unit) this.begin(mine, header.tick);
+      const word: ServerWord = { hero: mine, tick: header.tick, gap: header.gap, ids: header.ids, lists: this.remote.latest.lists };
+      const predictor = this.predictor;
+      if (!predictor || predictor.me.id !== me) this.begin(word);
       else {
-        const result = this.predictor.reconcile(mine, header.tick, header.gap);
+        // If the server has got ahead of this game, catch up with it first, so the two are talking about the same ticks.
+        for (const ev of predictor.catchUp(header.tick)) this.events.push({ ev, predicted: true, early: false, cause: me });
+        // What this player's own hero did was shown the moment they pressed the
+        // button. Only what the server has it doing that was not shown is news.
+        for (const e of events) {
+          if (e.cause !== me || isServerDecided(e.ev.type)) continue;
+          if (predictor.claim(header.tick - e.back, e.ev.type as string)) continue;
+          this.events.push({ ev: e.ev as unknown as SimEvent, predicted: false, early: false, cause: me });
+        }
+        const result = predictor.reconcile(word);
         if (result.rolledBack) this.corrected(result.moved);
-        for (const ev of result.late) this.events.push({ ev, predicted: true, early: false, cause: header.unit });
+        for (const ev of result.late) this.events.push({ ev, predicted: true, early: false, cause: me });
         if (result.missed) this.pacer.missed();
         else if (header.gap === 0) {
           this.pacer.report(header.inputAge);
@@ -406,7 +463,6 @@ export class NetClient {
     this.lateness(header.tick, header.late);
 
     // Things this player caused, or that happened to them, are worth knowing at once.
-    const me = header.unit;
     for (const e of events) {
       if (isEarly(e, me)) this.feedback.push(e.ev as unknown as SimEvent);
     }
@@ -417,6 +473,7 @@ export class NetClient {
       this.clock.advance(0, at);
       this.remote.playTo(header.tick);
       this.refresh();
+      this.publish();
       this.onReady();
     }
   }
@@ -449,9 +506,9 @@ export class NetClient {
   }
 
   /** Starts (or restarts) predicting, from the hero exactly as the server sent it. */
-  private begin(server: Plain, tick: number): void {
+  private begin(word: ServerWord): void {
     this.predictor?.dispose();
-    this.predictor = new Predictor(this.world.collision, this.map, { practice: this.practice }, server, tick);
+    this.predictor = new Predictor(this.world.collision, this.map, { practice: this.practice }, word);
     const real = this.predictor.me;
     // What the renderer sees: the real hero, with a drawing position that can be eased.
     const view = Object.create(real) as Unit;
@@ -461,7 +518,7 @@ export class NetClient {
     this.world.me = view;
     this.blend.x = this.blend.y = this.blend.z = 0;
     this.outbox.length = 0;
-    if (!this.synced) this.myTick = tick + START_LEAD;
+    if (!this.synced) this.myTick = word.tick + START_LEAD;
   }
 
   /** Starts over from the server's newest word, when the two clocks have come badly apart. */
@@ -471,7 +528,7 @@ export class NetClient {
     const mine = this.predictor ? this.remote.latest.items('units').get(this.predictor.me.id) : undefined;
     if (!mine) return;
     this.synced = false;
-    this.begin(mine, tick);
+    this.begin({ hero: mine, tick, gap: GAP_NEVER, ids: this.lastIds, lists: this.remote.latest.lists });
     this.pacer.reset();
     this.leap = 0;
     this.leapGuard = this.myTick;
@@ -514,6 +571,11 @@ export class NetClient {
     if (this.rebase) this.startOver();
     const predictor = this.predictor;
 
+    // Inputs can only be made when a frame is drawn, so that is as finely as their timing can be held.
+    const usualMs = this.frameMs;
+    this.frameMs += (Math.min(50, usualMs * 2, Math.max(0, dtSeconds) * 1000) - usualMs) * 0.05;
+    this.pacer.slackMs = this.frameMs;
+
     // How many ticks of time have gone by since the last frame.
     const speed = this.pacer.speed;
     this.acc += Math.min(MAX_GAP_SECONDS, Math.max(0, dtSeconds)) * speed;
@@ -530,16 +592,21 @@ export class NetClient {
       this.clock.advance(sitOut / speed, now);
     }
 
-    // Inputs are made for the newest ticks only. After a stutter, the ticks
-    // that went by while nothing was drawn are in the past: the server has
-    // already played them by repeating this player's last input, so the hero
-    // here is run through them the same way and nothing is sent for them.
-    const real = Math.min(due, this.usualTicks());
-    this.recentTicks[this.recentAt] = Math.min(due, 255);
-    this.recentAt = (this.recentAt + 1) % FRAME_MEMORY;
+    // Each tick due now was meant to be made at a moment already past: the
+    // newest a fraction of a tick ago, the one before it a whole tick earlier,
+    // and so on. On an ordinary frame none is more than a frame late, and the
+    // pacer leaves room for that. One later than that fell in a stutter: the
+    // server has already played it by repeating this player's last input, so
+    // the hero here is run through it the same way and nothing is sent for it.
+    const allowance = ((usualMs + TICK_MS / 2) / 1000) * speed;
+    let real = Math.min(due, 1);
+    while (real < due && real < MAX_TICKS_PER_FRAME && this.acc + real * DT <= allowance) real++;
     const leap = this.leap;
     this.leap = 0;
     this.myTick += due + leap;
+    // Until the server has used an input of this player's, the timing is a
+    // guess from the round trip: far enough ahead that inputs arrive in time.
+    if (!this.synced && due > 0) this.myTick = Math.max(this.myTick, this.remote.newestTick + this.startLead());
     // If the server has got ahead of this game's count, carry on from where it is.
     if (this.myTick - real < predictor.tick) this.myTick = predictor.tick + real;
     const unsent = this.myTick - real - predictor.tick;
@@ -558,6 +625,7 @@ export class NetClient {
       this.tickOnce(sample(), now - ((this.acc + (real - 1 - i) * DT) / speed) * 1000, speed);
     }
 
+    this.publish();
     this.flush();
     if (now - this.lastPing >= PING_EVERY_MS) {
       this.lastPing = now;
@@ -571,17 +639,15 @@ export class NetClient {
   }
 
   /**
-   * The most ticks a normal frame covers on this machine: the largest number
-   * that at least three recent frames reached. One long frame on its own is a
-   * stutter and does not count; a steadily low frame rate does.
+   * How many ticks past the newest snapshot the first inputs are made for. The
+   * snapshot is half a round trip old and an input takes the other half to
+   * arrive, so the lead is a round trip and a little more. Guessing high costs a
+   * moment of extra delay that the pacer then trims; guessing low makes the
+   * first inputs late.
    */
-  private usualTicks(): number {
-    for (let v = MAX_TICKS_PER_FRAME; v > 1; v--) {
-      let n = 0;
-      for (let i = 0; i < FRAME_MEMORY; i++) if (this.recentTicks[i]! >= v) n++;
-      if (n >= 3) return v;
-    }
-    return 1;
+  private startLead(): number {
+    const roundTrip = this.stats.pingMs > 0 ? this.stats.pingMs : this.firstRoundTripMs;
+    return START_LEAD + Math.ceil((roundTrip * 1.2 + this.frameMs) / TICK_MS);
   }
 
   private tickOnce(raw: InputCmd, atMs: number, speed: number): void {
@@ -602,14 +668,18 @@ export class NetClient {
     this.outbox.push(cmd);
   }
 
-  /** Brings the drawn world of other players up to the view clock. */
+  /**
+   * Brings the picture of everyone else up to the view clock, and stands them
+   * in the player's own run of the rules, so that the player's bolts burst on
+   * what is drawn.
+   */
   private refresh(): void {
-    const { remote, world, clock } = this;
+    const { remote, clock } = this;
     const predictor = this.predictor!;
     const me = predictor.me.id;
     const tick = Math.max(0, clock.tick);
     for (const { event } of remote.playTo(Math.floor(tick))) {
-      // This player's own casts were already shown when they pressed the button.
+      // What this player's own hero did was dealt with the moment the server's word arrived.
       if (event.cause === me && !isServerDecided(event.ev.type)) continue;
       this.events.push({
         ev: event.ev as unknown as SimEvent,
@@ -619,15 +689,23 @@ export class NetClient {
       });
     }
     remote.pose(tick);
-    world.tick = Math.floor(tick);
-    world.myTick = predictor.sim.tick;
+    this.world.tick = Math.floor(tick);
+    predictor.setOthers(remote.shown.lists, remote.shownTick);
+  }
 
-    // Rebuild the lists the renderer reads: everyone else from the server,
-    // this player's own hero and its bolts from the local run of the rules.
-    const own = predictor.ownLists();
-    const names = new Set<string>(['units']);
+  /**
+   * Rebuilds the lists the renderer reads: everyone else from the server's
+   * picture, this player's own hero and what it has made from the local run
+   * of the rules.
+   */
+  private publish(): void {
+    const { remote, world } = this;
+    const predictor = this.predictor!;
+    const me = predictor.me.id;
+    world.myTick = predictor.tick;
+    const names = new Set<string>(world.lists.keys());
     for (const name of remote.shown.lists.keys()) names.add(name);
-    for (const l of own) names.add(l.name);
+    for (const name of predictor.listNames()) names.add(name);
     for (const name of names) {
       const out = world.list(name);
       out.length = 0;
@@ -639,37 +717,15 @@ export class NetClient {
           out.push(entry as unknown as { id: number });
         }
       }
-      if (units) out.push(this.view!);
-      else {
-        const mine = own.find((l) => l.name === name);
-        if (mine) for (const e of mine.list) out.push(e);
+      if (units) {
+        out.push(this.view!);
+        // Units the hero has just called up stand where they were placed until the server's own arrive.
+        for (const u of predictor.placeholders()) out.push(u);
+      } else {
+        for (const e of predictor.own(name)) out.push(e);
       }
     }
     world.index();
-
-    // Stand-ins for everyone else in the local rules, so this player's own
-    // bolts burst on what is drawn. Each reads through to the drawn unit, and
-    // anything the local run does to it is forgotten next tick.
-    const { stand } = this;
-    for (const id of stand.keys()) if (!world.unit(id) || id === me) stand.delete(id);
-    for (const u of world.units) {
-      if (u.id === me) continue;
-      let s = stand.get(u.id);
-      if (!s || Object.getPrototypeOf(s) !== u) {
-        s = Object.create(u) as Unit;
-        stand.set(u.id, s);
-      } else {
-        for (const key of Object.keys(s)) delete (s as unknown as Record<string, unknown>)[key];
-      }
-      // Without these the rules would try to run them as heroes or dummies.
-      s.hero = undefined;
-      s.dummy = undefined;
-      // Its own copies, so nothing the local rules do can disturb what is drawn.
-      s.pos = { x: u.pos.x, y: u.pos.y, z: u.pos.z };
-      s.prevPos = { x: u.pos.x, y: u.pos.y, z: u.pos.z };
-      s.vel = u.vel ? { x: u.vel.x, y: u.vel.y, z: u.vel.z } : { x: 0, y: 0, z: 0 };
-    }
-    predictor.setOthers(stand.values());
   }
 
   /** Sets where the player's own hero is drawn: the true position plus whatever correction is still easing out. */

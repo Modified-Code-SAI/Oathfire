@@ -9,8 +9,14 @@
 // 2. Who caused what. Each event is tagged with the unit whose action produced
 //    it, so a player's game can tell "my own cast, which I already showed"
 //    from "something that happened to me".
+//
+// 3. Ids a player's game can guess. Whatever a hero's rules make (a bolt, a
+//    shield, a zone, a summoned unit) is numbered from that hero's own range,
+//    in order. A player's game runs the same rules for its own hero, so it
+//    arrives at the same ids, and its guesses can be matched to the real things.
 
 import type { HeroLogic } from '../src/sim/heroes';
+import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId } from '../src/sim/net/internals';
 import type { OutgoingEvent } from '../src/sim/net/snapshot';
 import { Sim } from '../src/sim/sim';
 import type { InputCmd, Projectile, SimEvent, Unit } from '../src/sim/types';
@@ -43,6 +49,11 @@ export class ServerSim extends Sim {
 
   private causes: (number | undefined)[] = [];
   private depth = 0;
+  /** How far each hero has counted through its own range of ids, by the hero's unit id. */
+  private readonly ownCount = new Map<number, number>();
+  /** While a hero's rules run: that hero's unit id, and the match's own counter to go back to. */
+  private idsFor = 0;
+  private idsSaved = 0;
   private readonly wrapped = new Map<string, HeroLogic>();
   private readonly swaps: Swap[] = [];
   private readonly probe = { x: 0, y: 0, z: 0 };
@@ -58,12 +69,33 @@ export class ServerSim extends Sim {
     const events = this.events;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i] as SimEvent & { unit?: unknown };
-      const cause = this.causes[i] ?? (typeof ev.unit === 'number' ? ev.unit : 0);
+      const cause = this.causes[i] ?? (typeof ev.unit === 'number' ? ev.unit : this.makerOf(ev));
       out.push({ cause, back: 0, ev });
     }
     this.events = [];
     this.causes = [];
     return out;
+  }
+
+  /**
+   * For an event nobody's rules were running for (a wall of light timing out,
+   * say): the hero who made the thing it names, found from the thing's id. 0 if
+   * it names nothing a hero made.
+   */
+  private makerOf(ev: object): number {
+    const bag = ev as Record<string, unknown>;
+    for (const key in bag) {
+      const v = bag[key];
+      if (typeof v !== 'number' || v < OWN_ID_SPAN || !Number.isInteger(v)) continue;
+      const hero = Math.floor(v / OWN_ID_SPAN);
+      if (this.unit(hero)?.hero) return hero;
+    }
+    return 0;
+  }
+
+  /** How many ids the hero with unit id `hero` has used from its own range. A player's game is told this each tick. */
+  ownIds(hero: number): number {
+    return this.ownCount.get(hero) ?? 0;
   }
 
   // ------------------------------------------------------- hero rule wrapping
@@ -129,6 +161,13 @@ export class ServerSim extends Sim {
 
   private begin(actor: Unit): void {
     this.depth++;
+    // Whatever these rules make is numbered from the range of the hero behind them.
+    const hero = actor.summon ? this.unit(actor.summon.owner) : actor;
+    if (hero?.hero) {
+      this.idsFor = hero.id;
+      this.idsSaved = nextIdOf(this);
+      setNextId(this, ownIdBase(hero.id) + this.ownIds(hero.id));
+    }
     const tick = this.rewindTick(actor);
     if (tick < 0) return;
     for (const u of this.units) {
@@ -147,6 +186,11 @@ export class ServerSim extends Sim {
   private end(): void {
     this.depth--;
     if (this.depth > 0) return;
+    if (this.idsFor !== 0) {
+      this.ownCount.set(this.idsFor, (nextIdOf(this) - ownIdBase(this.idsFor)) % OWN_ID_SPAN);
+      setNextId(this, this.idsSaved);
+      this.idsFor = 0;
+    }
     for (const s of this.swaps) {
       const u = s.unit;
       if (u.pos === s.seen) {

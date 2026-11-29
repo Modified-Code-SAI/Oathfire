@@ -4,7 +4,7 @@
 // rarely. Everything sent every tick is binary: inputs going up, snapshots
 // coming down.
 
-import { TICK_RATE } from '../data';
+import { type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
 import { ByteReader, type ByteWriter } from './wire';
 
@@ -17,15 +17,14 @@ export const SOCKET_PATH = '/play';
 export const NAME_MAX = 16;
 export const ROOM_CODE_LENGTH = 5;
 
-export type Variant = 'male' | 'female';
-
 /** First message from a player. */
 export interface Hello {
   t: 'hello';
   v: number;
   name: string;
   hero: string;
-  variant: Variant;
+  /** Which version of the hero to show, or null for that hero's usual one. */
+  body: Body | null;
   /** A room code to join a friend, or null to start a new room. */
   room: string | null;
 }
@@ -36,8 +35,8 @@ export interface SeatInfo {
   team: number;
   /** The id of the unit this seat controls right now. */
   unit: number;
-  hero: string;
-  variant: Variant;
+  hero: HeroId;
+  body: Body;
   name: string;
   bot: boolean;
 }
@@ -194,6 +193,8 @@ export interface SnapshotHeader {
   late: number;
   /** The id of the unit this player controls. */
   unit: number;
+  /** How many ids this player's hero has used from its own range, for numbering what it makes next. */
+  ids: number;
 }
 
 export const writeSnapshotHeader = (w: ByteWriter, h: SnapshotHeader): void => {
@@ -203,6 +204,7 @@ export const writeSnapshotHeader = (w: ByteWriter, h: SnapshotHeader): void => {
   w.u8(h.inputAge);
   w.u8(h.late);
   w.varint(h.unit);
+  w.varint(h.ids);
 };
 
 export const readSnapshotHeader = (r: ByteReader): SnapshotHeader => ({
@@ -211,6 +213,7 @@ export const readSnapshotHeader = (r: ByteReader): SnapshotHeader => ({
   inputAge: r.u8(),
   late: r.u8(),
   unit: r.varint(),
+  ids: r.varint(),
 });
 
 /** A ping carries the sender's clock; the pong sends it straight back. */

@@ -58,7 +58,7 @@ const parseHello = (text: string): Hello | null => {
       v: typeof raw.v === 'number' ? raw.v : -1,
       name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX * 4) : '',
       hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
-      variant: raw.variant === 'female' ? 'female' : 'male',
+      body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
       room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
     };
   } catch {

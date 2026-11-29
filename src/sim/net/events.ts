@@ -13,11 +13,21 @@
  */
 export const SERVER_DECIDES: ReadonlySet<string> = new Set([
   'damage',
+  'heal',
+  'shield',
+  'immune',
   'death',
   'respawn',
   'mend',
+  'effect',
+  'effectEnd',
   'frozen',
+  'stun',
+  'knock',
+  'cleanse',
   'ultReady',
+  'barrierHit',
+  'summonEnd',
 ]);
 
 export const isServerDecided = (type: unknown): boolean => typeof type === 'string' && SERVER_DECIDES.has(type);

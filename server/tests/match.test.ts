@@ -1,0 +1,389 @@
+// The match server on its own, with no network: seats, joining and leaving,
+// what it does with good and bad input, and the bots that fill empty seats.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, TICK_RATE } from '../../src/sim/data';
+import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../../src/sim/net/arena';
+import { OWN_ID_SPAN } from '../../src/sim/net/internals';
+import {
+  type Hello,
+  INPUT_WINDOW_TICKS,
+  LATE_TOO_EARLY,
+  MSG,
+  PROTOCOL_VERSION,
+  type ServerText,
+  openMessage,
+  peekType,
+  quantizeInput,
+  readSnapshotHeader,
+  writeInputs,
+  writePing,
+} from '../../src/sim/net/protocol';
+import { ByteWriter } from '../../src/sim/net/wire';
+import { MapCollision, initPhysics } from '../../src/sim/physics';
+import { BTN, type InputCmd, type SimEvent } from '../../src/sim/types';
+import { type BotSlot, hasProfile, profileFor } from '../bots/profiles';
+import { Lobby } from '../lobby';
+import { type Connection, Match, type Player, navFor } from '../match';
+import { seeded } from './harness';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+interface Wire extends Connection {
+  texts: ServerText[];
+  binary: Uint8Array[];
+  closed: boolean;
+}
+
+const wire = (): Wire => {
+  const w: Wire = {
+    texts: [],
+    binary: [],
+    closed: false,
+    backlog: 0,
+    send: (data) => {
+      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
+      else w.binary.push(data.slice());
+    },
+    close: () => {
+      w.closed = true;
+    },
+  };
+  return w;
+};
+
+const hello = (name: string, hero = 'pyromancer', extra: Partial<Hello> = {}): Hello => ({
+  t: 'hello',
+  v: PROTOCOL_VERSION,
+  name,
+  hero,
+  body: null,
+  room: null,
+  ...extra,
+});
+
+const newMatch = (seed = 3, idleBots = true): Match => new Match({ code: 'ROOM1', idleBots, rng: seeded(seed), now: () => 0 });
+
+const seat = (match: Match, name: string, hero?: string, extra?: Partial<Hello>): { player: Player; conn: Wire } => {
+  const conn = wire();
+  const player = match.join(conn, hello(name, hero, extra));
+  if (typeof player === 'string') throw new Error(`Refused: ${player}`);
+  return { player, conn };
+};
+
+const inputMessage = (firstTick: number, cmds: InputCmd[]): Uint8Array => {
+  const w = new ByteWriter();
+  writeInputs(w, firstTick, Math.max(0, firstTick - 3), cmds.map(quantizeInput));
+  return w.finish();
+};
+
+const still = (buttons = 0): InputCmd => ({ moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons });
+
+describe('seats', () => {
+  it('starts full of bots: two teams, each with every role', () => {
+    const match = newMatch();
+    expect(match.seats.length).toBe(TEAM_COUNT * SEATS_PER_TEAM);
+    for (let team = 0; team < TEAM_COUNT; team++) {
+      const mine = match.seats.filter((s) => s.team === team);
+      expect(mine.length).toBe(SEATS_PER_TEAM);
+      const roles = new Set(mine.map((s) => HERO_DATA[s.hero].role));
+      expect(roles.size).toBe(4);
+      expect(new Set(mine.map((s) => s.hero)).size).toBe(SEATS_PER_TEAM);
+    }
+    expect(new Set(match.seats.map((s) => s.name)).size).toBe(match.seats.length);
+    expect(match.roster().every((s) => s.bot)).toBe(true);
+    match.dispose();
+  });
+
+  it('gives a newcomer a bot\'s seat, the hero they chose, and tells everyone', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'rogue');
+    expect(ann.player.seat.hero).toBe('rogue');
+    expect(ann.player.seat.unit.hero!.heroId).toBe('rogue');
+    expect(ann.player.seat.body).toBe(HERO_DEFAULT_BODY.rogue);
+    const welcome = ann.conn.texts[0]!;
+    expect(welcome.t).toBe('welcome');
+    if (welcome.t !== 'welcome') return;
+    expect(welcome.room).toBe('ROOM1');
+    expect(welcome.map).toBe(DEFAULT_MAP);
+    expect(welcome.roster.filter((s) => !s.bot).map((s) => s.name)).toEqual(['Ann']);
+
+    // The second person goes to the other team, and the first is told.
+    const bob = seat(match, 'Bob', 'cleric', { body: 'male' });
+    expect(bob.player.seat.team).not.toBe(ann.player.seat.team);
+    expect(bob.player.seat.body).toBe('male');
+    const update = ann.conn.texts.at(-1)!;
+    expect(update.t).toBe('roster');
+    if (update.t === 'roster') expect(update.roster.filter((s) => !s.bot).length).toBe(2);
+    expect(match.humans).toBe(2);
+    match.dispose();
+  });
+
+  it('copes with a shared name and a hero that does not exist', () => {
+    const match = newMatch();
+    const first = seat(match, 'Sam');
+    const second = seat(match, 'Sam', 'not-a-hero');
+    expect(first.player.name).toBe('Sam');
+    expect(second.player.name).toBe('Sam 2');
+    expect((HERO_IDS as readonly string[]).includes(second.player.seat.hero)).toBe(true);
+    match.dispose();
+  });
+
+  it('refuses an old game version and a full room', () => {
+    const match = newMatch();
+    expect(match.join(wire(), hello('Old', 'rogue', { v: PROTOCOL_VERSION + 1 }))).toBe('version');
+    for (let i = 0; i < TEAM_COUNT * SEATS_PER_TEAM; i++) seat(match, `P${i}`);
+    expect(match.join(wire(), hello('Late'))).toBe('room-full');
+    const perTeam = [0, 1].map((t) => match.seats.filter((s) => s.team === t && s.player).length);
+    expect(perTeam).toEqual([SEATS_PER_TEAM, SEATS_PER_TEAM]);
+    match.dispose();
+  });
+
+  it('hands the seat back to a bot when a player leaves', () => {
+    const match = newMatch(3, false);
+    const ann = seat(match, 'Ann', 'warrior');
+    const bob = seat(match, 'Bob');
+    const unit = ann.player.seat.unit;
+    for (let i = 0; i < 30; i++) match.step();
+    const start = { ...unit.pos };
+    match.leave(ann.player);
+    expect(match.humans).toBe(1);
+    expect(ann.player.seat.player).toBeNull();
+    expect(ann.player.seat.unit).toBe(unit);
+    expect(ann.player.seat.name).not.toBe('Ann');
+    const update = bob.conn.texts.at(-1)!;
+    expect(update.t === 'roster' && update.roster.filter((s) => !s.bot).length).toBe(1);
+    // The bot carries on with the same hero from where it stands.
+    for (let i = 0; i < TICK_RATE * 6; i++) match.step();
+    expect(Math.hypot(unit.pos.x - start.x, unit.pos.z - start.z)).toBeGreaterThan(3);
+    match.dispose();
+  });
+});
+
+describe('what a player sends', () => {
+  it('uses each input on the tick it is meant for and repeats the last one when none comes', () => {
+    const match = newMatch();
+    const { player } = seat(match, 'Ann');
+    for (let i = 0; i < 5; i++) match.step();
+    const next = match.tick + 1;
+    const run: InputCmd = { moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 };
+    expect(match.receive(player, inputMessage(next, [run, run, run]))).toBe(true);
+    for (let i = 0; i < 3; i++) match.step();
+    expect(player.appliedTick).toBe(next + 2);
+    expect(player.starvedTicks).toBe(0);
+    for (let i = 0; i < 4; i++) match.step();
+    expect(player.starvedTicks).toBe(4);
+    expect(player.lastCmd.moveZ).toBe(1);
+    match.dispose();
+  });
+
+  it('reports a late input and still counts a button tapped in it', () => {
+    const match = newMatch();
+    const { player, conn } = seat(match, 'Ann');
+    for (let i = 0; i < 10; i++) match.step();
+    conn.binary.length = 0;
+    expect(match.receive(player, inputMessage(match.tick - 1, [still(BTN.JUMP)]))).toBe(true);
+    expect(player.lateInputs).toBe(1);
+    expect(player.carryButtons & BTN.JUMP).toBe(BTN.JUMP);
+    match.step();
+    const header = readSnapshotHeader(openMessage(conn.binary[0]!));
+    expect(header.late).toBe(2);
+    expect(header.unit).toBe(player.seat.unit.id);
+
+    // The tap rides along with the next input that is on time.
+    expect(match.receive(player, inputMessage(match.tick + 1, [still()]))).toBe(true);
+    const up = player.seat.unit.pos.y;
+    for (let i = 0; i < 6; i++) match.step();
+    expect(player.carryButtons).toBe(0);
+    expect(player.seat.unit.pos.y).toBeGreaterThan(up + 0.1);
+    match.dispose();
+  });
+
+  it('shrugs off rubbish without falling over', () => {
+    const match = newMatch();
+    const { player, conn } = seat(match, 'Ann');
+    match.step();
+    expect(match.receive(player, new Uint8Array(0))).toBe(false);
+    expect(match.receive(player, new Uint8Array([99, 1, 2, 3]))).toBe(false);
+    expect(match.receive(player, new Uint8Array([MSG.INPUT, 5]))).toBe(false);
+    expect(match.receive(player, new Uint8Array(4000))).toBe(false);
+    expect(match.receive(player, inputMessage(match.tick + INPUT_WINDOW_TICKS + 500, [still()]))).toBe(true);
+    expect(player.late).toBe(LATE_TOO_EARLY);
+    expect(player.waiting.size).toBe(0);
+
+    conn.binary.length = 0;
+    const ping = new ByteWriter();
+    writePing(ping, MSG.PING, 1234.5);
+    expect(match.receive(player, ping.finish())).toBe(true);
+    expect(peekType(conn.binary[0]!)).toBe(MSG.PONG);
+    expect(openMessage(conn.binary[0]!).f64()).toBe(1234.5);
+    for (let i = 0; i < 30; i++) match.step();
+    match.dispose();
+  });
+
+  it('numbers what each hero makes from that hero\'s own range and says who caused what', () => {
+    const match = newMatch();
+    const { player } = seat(match, 'Ann', 'pyromancer');
+    const me = player.seat.unit.id;
+    const seen: { cause: number; ev: SimEvent }[] = [];
+    const take = match.sim.takeEvents.bind(match.sim);
+    match.sim.takeEvents = () => {
+      const out = take();
+      for (const e of out) seen.push({ cause: e.cause, ev: e.ev as SimEvent });
+      return out;
+    };
+    for (let i = 0; i < 40; i++) {
+      match.receive(player, inputMessage(match.tick + 1, [still(BTN.FIRE)]));
+      match.step();
+    }
+    const fired = seen.filter((e) => e.ev.type === 'fire');
+    expect(fired.length).toBeGreaterThan(1);
+    for (const e of fired) {
+      expect(e.cause).toBe(me);
+      if (e.ev.type === 'fire') expect(Math.floor(e.ev.projectile / OWN_ID_SPAN)).toBe(me);
+    }
+    expect(match.sim.ownIds(me)).toBe(fired.length);
+    for (const p of match.sim.projectiles) expect(Math.floor(p.id / OWN_ID_SPAN)).toBe(me);
+    match.dispose();
+  });
+});
+
+describe('rooms', () => {
+  it('opens a room for someone with no code and seats a friend who has it', () => {
+    const lobby = new Lobby({ rng: seeded(11), match: { idleBots: true } });
+    const ann = lobby.enter(wire(), hello('Ann'));
+    expect(ann).not.toBeNull();
+    const code = ann!.match.code;
+    expect(code).toMatch(/^[A-Z2-9]{5}$/);
+    const bob = lobby.enter(wire(), hello('Bob', 'cleric', { room: code.toLowerCase() }));
+    expect(bob!.match).toBe(ann!.match);
+    expect(lobby.playerCount).toBe(2);
+
+    const lost = wire();
+    expect(lobby.enter(lost, hello('Cy', 'rogue', { room: 'ZZZZZ' }))).toBeNull();
+    expect(lost.closed).toBe(true);
+    expect(lost.texts[0]).toMatchObject({ t: 'error', code: 'room-not-found' });
+    lobby.dispose();
+  });
+
+  it('closes a room once everyone has gone, and keeps to its limit', () => {
+    const lobby = new Lobby({ rng: seeded(12), maxRooms: 1, emptyRoomSeconds: 1, match: { idleBots: true } });
+    const ann = lobby.enter(wire(), hello('Ann'))!;
+    const full = wire();
+    expect(lobby.enter(full, hello('Bob'))).toBeNull();
+    expect(full.texts[0]).toMatchObject({ t: 'error', code: 'server-full' });
+    ann.match.leave(ann.player);
+    for (let i = 0; i < TICK_RATE * 2; i++) lobby.step();
+    expect(lobby.rooms.size).toBe(0);
+    lobby.dispose();
+  });
+});
+
+describe('bots', () => {
+  it('has a plan for every hero, with sensible distances', () => {
+    for (const hero of HERO_IDS) {
+      expect(hasProfile(hero), hero).toBe(true);
+      const base = profileFor(hero);
+      const stances = ['', ...Object.keys(base.stances ?? {})];
+      for (const stance of stances) {
+        const p = profileFor(hero, stance);
+        expect(p.range, `${hero} ${stance}`).toBeGreaterThan(0);
+        expect(p.keepAt).toBeGreaterThan(0);
+        expect(p.keepAt).toBeLessThan(p.range + 1);
+        expect(p.shotSpeed).toBeGreaterThan(0);
+        for (const uses of Object.values(p.uses)) {
+          for (const use of uses ?? []) {
+            for (const n of [use.near, use.far, use.below, use.hold, use.chance]) {
+              if (n !== undefined) expect(Number.isFinite(n) && n >= 0, `${hero} ${stance} ${JSON.stringify(use)}`).toBe(true);
+            }
+            if (use.near !== undefined && use.far !== undefined) expect(use.far).toBeGreaterThan(use.near);
+          }
+        }
+      }
+      // Every hero's bot uses all four of its ability buttons in its usual stance.
+      expect(Object.keys(base.uses).sort()).toEqual(['alt', 'f', 'q', 'ult']);
+    }
+    // A hero added later still gets something workable.
+    expect(profileFor('someone-new').range).toBeGreaterThan(0);
+  });
+
+  it('can walk from either team\'s start to the other', () => {
+    const map = MAPS[DEFAULT_MAP]!;
+    const collision = new MapCollision(map);
+    const nav = navFor(map, collision);
+    expect(nav.reachable.length).toBeGreaterThan(200);
+    const starts = map.spawns.map((s) => nav.nearest(s.pos));
+    for (const node of starts) expect(node).toBeGreaterThanOrEqual(0);
+    const south = nav.nearest(map.spawns.find((s) => s.team === 0)!.pos);
+    const north = nav.nearest(map.spawns.find((s) => s.team === 1)!.pos);
+    const path = nav.path(south, north);
+    expect(path).not.toBeNull();
+    expect(path!.length).toBeGreaterThan(10);
+    collision.dispose();
+  });
+
+  it('fights a whole match: every bot moves, hurts the other team and uses every ability', () => {
+    const BUTTONS: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
+    const heroesSeen = new Set<string>();
+    for (const seed of [12345, 777]) {
+      const match = new Match({ code: 'BOTS1', rng: seeded(seed), now: () => 0, practice: true });
+      const stats = new Map(match.seats.map((s) => [s.unit.id, { damage: 0, healing: 0, moved: 0, pressed: 0, x: s.unit.pos.x, z: s.unit.pos.z }]));
+      for (const s of match.seats) {
+        const think = s.bot.think.bind(s.bot);
+        s.bot.think = () => {
+          const cmd = think();
+          stats.get(s.unit.id)!.pressed |= cmd.buttons;
+          return cmd;
+        };
+      }
+      const ownerOf = (id: number): number => match.sim.unit(id)?.summon?.owner ?? id;
+      let deaths = 0;
+      const take = match.sim.takeEvents.bind(match.sim);
+      match.sim.takeEvents = () => {
+        const out = take();
+        for (const { ev } of out as { ev: SimEvent }[]) {
+          if (ev.type === 'damage') {
+            const s = stats.get(ownerOf(ev.source));
+            if (s) s.damage += ev.amount;
+          } else if (ev.type === 'heal') {
+            const s = stats.get(ownerOf(ev.source));
+            if (s) s.healing += ev.amount;
+          } else if (ev.type === 'death' && stats.has(ev.unit)) deaths++;
+        }
+        return out;
+      };
+
+      for (let i = 0; i < TICK_RATE * 150; i++) {
+        match.step();
+        for (const s of match.seats) {
+          const st = stats.get(s.unit.id)!;
+          const d = Math.hypot(s.unit.pos.x - st.x, s.unit.pos.z - st.z);
+          if (d < 1.5) st.moved += d;
+          st.x = s.unit.pos.x;
+          st.z = s.unit.pos.z;
+        }
+      }
+
+      expect(deaths).toBeGreaterThan(10);
+      for (const s of match.seats) {
+        const st = stats.get(s.unit.id)!;
+        const who = `${s.hero} (seed ${seed})`;
+        heroesSeen.add(s.hero);
+        expect(st.moved, `${who} moved`).toBeGreaterThan(150);
+        expect(st.damage, `${who} damage`).toBeGreaterThan(0);
+        if (HERO_DATA[s.hero].role === 'mender') expect(st.healing, `${who} healing`).toBeGreaterThan(0);
+        expect(st.pressed & BTN.FIRE, `${who} fire`).toBe(BTN.FIRE);
+        for (const slot of Object.keys(profileFor(s.hero).uses) as BotSlot[]) {
+          expect(st.pressed & BUTTONS[slot], `${who} ${slot}`).toBe(BUTTONS[slot]);
+        }
+        const p = s.unit.pos;
+        expect(Number.isFinite(p.x + p.y + p.z), `${who} position`).toBe(true);
+        expect(p.y, `${who} fell out of the map`).toBeGreaterThan(-5);
+      }
+      match.dispose();
+    }
+    expect([...heroesSeen].sort()).toEqual([...HERO_IDS].sort());
+  }, 60000);
+});
