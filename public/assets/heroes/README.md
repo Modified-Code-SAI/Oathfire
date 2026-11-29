@@ -3,20 +3,59 @@
 All files are glTF binary, packed for the web: Meshopt compression (geometry and animation), WebP textures.
 The loader needs a Meshopt decoder (`GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` in three.js).
 
-Space: metres, Y up, the model faces +Z, origin on the ground under the middle of the body.
-Materials: one base-colour texture (1024 x 1024), metallic 0, roughness 1. No normal or roughness maps.
+Space: metres, Y up, the model faces +Z, origin on the ground under the pelvis.
+Materials: one base-colour texture per file, metallic 0, roughness 1. No normal or roughness maps.
 
-| File | Triangles | Size | Notes |
-| --- | --- | --- | --- |
-| `ysolde/ysolde.glb` | 20,000 | 315 KB | Skinned, 23 bones, at most 4 weights a vertex. 2.10 m to the top of the hat, eyes at 1.62 m, hat brim 1.06 m across |
-| `ysolde/staff.glb` | 5,000 | 101 KB | 2.0 m long, origin at its foot. Nodes `grip` (0.85 m up) and `tip` (the flame, 1.47 m up) |
-| `shared/anims.glb` | none | 200 KB | 21 clips on the shared skeleton, no mesh |
-| `../props/dummy.glb` | 8,000 | 157 KB | 1.85 m tall, origin at the base, static |
+## Layout
+
+```
+heroes/<class>/male.glb      one hero
+heroes/<class>/female.glb    the same class, other version (same kit, same colour)
+heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
+heroes/shared/anims.glb      21 animation clips for every hero
+props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
+```
+
+`<class>` is one of `warrior`, `templar`, `pyromancer`, `necromancer`, `rogue`, `druid`, `cleric`, `shaman`.
+
+## Inside a hero file
+
+| Node | What |
+| --- | --- |
+| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres |
+| `<class>_<male or female>` | The full mesh: about 29,500 triangles, skinned, at most 4 weights a vertex |
+| `<class>_<male or female>_lod1` | A lighter copy: 11,000 triangles, same skeleton, same material and texture |
+| `hand_r_attach`, `hand_l_attach` | Empty nodes in the palms, children of the hand bones |
+
+Both meshes are in the scene: **show one and hide the other**. The texture is 2048 x 2048.
+Every hero is scaled so the eyes sit at 1.62 m; horns, antlers and helmets rise above the 1.8 m capsule.
+
+| Class | Version | Name | Hip height | Top | File |
+| --- | --- | --- | --- | --- | --- |
+| warrior | male | Ragnor Warbrand | 0.906 | 1.86 | 719 KB |
+| warrior | female | Ragnhild Warbrand | 0.916 | 1.87 | 705 KB |
+| templar | male | Iskren Sunbrand | 0.913 | 1.89 | 784 KB |
+| templar | female | Iskra Sunbrand | 0.971 | 1.80 | 774 KB |
+| pyromancer | male | Sorvan Cinderwrath | 0.881 | 1.78 | 710 KB |
+| pyromancer | female | Sorcha Cinderwrath | 0.943 | 1.83 | 653 KB |
+| necromancer | male | Malrik Gravecall | 0.911 | 1.86 | 714 KB |
+| necromancer | female | Malys Gravecall | 1.021 | 1.94 | 735 KB |
+| rogue | male | Kesh Nightfang | 0.950 | 1.86 | 618 KB |
+| rogue | female | Kessa Nightfang | 0.945 | 1.84 | 595 KB |
+| druid | male | Ulvar Thornhide | 0.918 | 1.96 | 823 KB |
+| druid | female | Ulva Thornhide | 0.930 | 1.93 | 767 KB |
+| cleric | male | Marek Graveward | 0.883 | 1.80 | 722 KB |
+| cleric | female | Maren Graveward | 0.981 | 1.83 | 702 KB |
+| shaman | male | Vokar Stormrend | 0.888 | 1.80 | 658 KB |
+| shaman | female | Vokara Stormrend | 0.923 | 1.89 | 738 KB |
+
+Read `hip_height` from the file rather than from this table.
 
 ## The shared skeleton
 
-Every human-shaped hero carries the same 23 bones, with the same names, hierarchy and rest orientations
-(the skeleton of the Quaternius Universal Animation Library, without fingers). Rest pose is a T-pose.
+Every hero carries the same 23 bones, with the same names, hierarchy and rest orientations (the skeleton of
+the Quaternius Universal Animation Library, without fingers). Rest pose is a T-pose. Note the capital H in
+`Head`.
 
 ```
 root
@@ -31,9 +70,6 @@ root
 
 Only the bone positions differ between heroes (their proportions). That is why one clip file serves all of
 them: a clip stores bone rotations, which are the same for everyone.
-
-The node that holds the skeleton (`ysolde_rig`) carries two numbers in `extras` (three.js: `userData`):
-`hip_height` (metres from the ground to the pelvis bone, 0.7782 for Ysolde) and `height`.
 
 ## Playing a clip on a hero
 
@@ -72,16 +108,16 @@ mixer.clipAction(clip).play();
 | `roll` | 1.47 s | once | all | Roll |
 | `spell_ready` | 2.10 s | loop | all | Spell_Simple_Idle_Loop |
 | `dance` | 1.00 s | loop | all | Dance_Loop |
-| `hold_staff` | 1.67 s | loop | right arm only | Sword_Idle |
-| `staff_fire` | 0.40 s | once | right arm only | Sword_Idle pose with a forward thrust |
+| `hold_staff` | 2.00 s | loop | right arm only | Made for this game: upper arm hanging, forearm level, so a gripped shaft stands upright |
+| `staff_fire` | 0.40 s | once | right arm only | Made for this game: a forward thrust from the `hold_staff` pose, peak at about 0.09 s |
 
 The first fourteen are the set the game asked for; the rest are extras.
 
 ### Arm-only clips
 
 `hold_staff` and `staff_fire` carry tracks for `clavicle_r`, `upperarm_r`, `lowerarm_r` and `hand_r` only.
-They are meant to sit on top of a full-body clip for a hero who carries something in the right hand: remove
-those four bones' tracks from the full-body clip, then play both.
+They sit on top of a full-body clip for a hero who carries a long weapon in the right hand: remove those four
+bones' tracks from the full-body clip, then play both.
 
 ```js
 const armed = new Set(holdClip.tracks.map(t => t.name));
@@ -91,29 +127,39 @@ mixer.clipAction(body).play();
 mixer.clipAction(holdClip).play();
 ```
 
-Without it, Ysolde's staff swings with her arm when she runs.
+Without the layer the right arm follows the body clip and a held staff swings about like a club. The
+left hand stays free, so `cast_primary` (a left-hand cast) works together with `hold_staff`.
 
-## Putting a prop in a hand
+## Putting a weapon in a hand
 
-`hand_r_attach` and `hand_l_attach` sit in the palm. Their local +Y is the way a gripped shaft points (out of
-the thumb side of the fist). A prop's `grip` node marks where the hand closes. To hold the staff:
+A weapon file holds one mesh and two empty nodes: `grip` (where the hand closes) and `tip` (where a bolt
+should leave it; read its world position each time one is fired). To hold a weapon:
 
 ```js
-const staff = staffGltf.scene;
-staff.position.copy(staff.getObjectByName('grip').position).multiplyScalar(-1);
-hero.getObjectByName('hand_r_attach').add(staff);
+const weapon = weaponGltf.scene;
+weapon.position.copy(weapon.getObjectByName('grip').position).multiplyScalar(-1);
+hero.getObjectByName('hand_r_attach').add(weapon);
 ```
 
-`tip` is where a bolt should leave the staff: read its world position each time one is fired.
+Weapons are authored for that call: with `hold_staff` playing, a staff stands upright beside the hero with
+its head facing forward. The attach node's local +Y runs along a gripped shaft (out of the thumb side of
+the fist).
+
+| File | What | Size | Triangles | `grip` | `tip` |
+| --- | --- | --- | --- | --- | --- |
+| `pyromancer/staff.glb` | Flame-fork staff, 1.9 m | 141 KB | 6,000 | 0.57 m up | 1.77 m up |
 
 ## Known limits
 
-- The hands are single blocks: no finger bones, so a held prop passes through a closed fist or sits against
-  an open palm.
-- Skin weights are automatic. Expect some stretching at the shoulders and where the coat meets the legs in
-  wide poses.
-- Heroes are chunkier than the mannequin the clips were made on. Arms and legs are bound a few degrees wider
-  than the clips ask for (14 and 5 degrees for Ysolde) so hands clear the coat; hands can still brush the
-  body in some poses.
-- The face is painted in the texture: no eye, jaw or brow movement.
+- Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
+  invented by the generator. Third-person views from behind will show it.
+- Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
+- Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
+  They do not swing, and they can pass through a leg in a wide stride.
+- Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
+  cut away, which leaves small holes that the arm covers in most poses.
+- Skin weights are automatic. Expect some stretching at the shoulders under big pauldrons.
+- Faces are painted in the texture: no eye, jaw or brow movement.
 - The free part of the animation library has no true strafes or backward run; the derived ones are stand-ins.
+- The two versions of a class are separate paintings of one design, not one model with two bodies, so their
+  armour differs in detail.
