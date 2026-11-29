@@ -186,7 +186,7 @@ a close view. They are 62 to 95 KB each.
 | Node | What |
 | --- | --- |
 | `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
-| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 3,800 to 5,400 triangles each (about 3,200 of them the fist). No lighter copy |
+| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 3,900 to 5,550 triangles each (3,400 of them the fist). No lighter copy |
 | `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
 | `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
 | `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
@@ -225,6 +225,16 @@ down, with a horizontal field of view of 80 degrees; treat that as a starting of
 
 The hands of the body models are lumps meant for a view from a few metres away, so each arm ends at the
 wrist and carries a fist made from scratch: four fingers and a thumb closed round a shaft.
+
+- The fist has the proportions of a real hand: finger bones of 4.4, 2.6 and 2.2 cm (index), fingers about
+  2 cm thick, a palm 10 cm long and 8.4 cm across the knuckles with both pads at its heel, a thumb that
+  lies on the shaft above the index finger. The bones have fixed lengths, so the fingers reach about half
+  way round a 4 cm grip and the heel of the hand closes it from the other side; on a thinner grip they
+  reach further, and with nothing in the hand the tips fold into the palm. Men's hands are 1.02 to 1.12
+  times this size, women's 0.94 to 1.04.
+- It wears what the hero wears: a gauntlet with a plate on the back of the hand, a knuckle guard and a
+  flared cuff (both warriors, the male templar, pyromancer and necromancer), a glove with a soft cuff (the
+  female pyromancer and necromancer, both rogues), or nothing (everyone else).
 
 - A fist stands on its hand's attach node, closed round the attach node's +Y axis. A weapon put on with
   the usual call therefore sits in the grip. Sliding a weapon along its own shaft (as the first-person
