@@ -50,17 +50,18 @@ const sigilMap = (): THREE.Texture =>
       g.lineTo(mid + Math.cos(a) * mid * 0.975, mid + Math.sin(a) * mid * 0.975);
       g.stroke();
     }
-    // Four tongues of flame pointing in from the inner ring.
-    g.fillStyle = 'rgba(255,255,255,0.8)';
+    // Four darts pointing in from the inner ring, in outline so the ground shows through them.
+    g.fillStyle = 'rgba(255,255,255,0.14)';
+    g.lineWidth = 2;
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       const at = (r: number, turn: number): [number, number] => [mid + Math.cos(a + turn) * mid * r, mid + Math.sin(a + turn) * mid * r];
       g.beginPath();
-      g.moveTo(...at(0.52, -0.09));
-      g.lineTo(...at(0.3, 0));
-      g.lineTo(...at(0.52, 0.09));
-      g.closePath();
+      g.moveTo(...at(0.52, -0.065));
+      g.lineTo(...at(0.34, 0));
+      g.lineTo(...at(0.52, 0.065));
       g.fill();
+      g.stroke();
     }
   }));
 
@@ -308,6 +309,8 @@ const SHEET_SPOKES = 40;
 const SHEET_CORNERS = 1 + SHEET_RINGS.length * SHEET_SPOKES;
 /** A drop taller than this between two corners of the sheet is a step, not a slope. */
 const SHEET_STEP = 0.35;
+/** A drop lower than this is not worth telling apart. */
+const SHEET_EVEN = 0.08;
 
 /**
  * A round sheet that lies on the ground whatever its shape, so a mark drawn on it follows
@@ -368,18 +371,28 @@ class GroundSheet {
         // A corner beside a step, above it or below, is slid up to the step's edge, so the sheet
         // runs down the step's face in place of slanting across the gap between the two corners.
         // Beside two steps it is slid to each in turn, and ends at the corner where they meet.
+        // Its neighbours are every corner it shares a triangle with: along its ring, along its
+        // spoke, and across the slant that splits each four-sided patch in two.
         const row = 1 + i * SHEET_SPOKES;
-        const around = [i > 0 ? k - SHEET_SPOKES : 0, row + ((j + 1) % SHEET_SPOKES), row + ((j + SHEET_SPOKES - 1) % SHEET_SPOKES)];
-        if (i < SHEET_RINGS.length - 1) around.push(k + SHEET_SPOKES);
+        const next = (j + 1) % SHEET_SPOKES, last = (j + SHEET_SPOKES - 1) % SHEET_SPOKES;
+        const around = [row + next, row + last];
+        if (i > 0) around.push(k - SHEET_SPOKES, row - SHEET_SPOKES + next);
+        else around.push(0);
+        if (i < SHEET_RINGS.length - 1) around.push(k + SHEET_SPOKES, row + SHEET_SPOKES + last);
         let moved = false;
         for (const n of around) {
-          if (Math.abs(height[n]! - level) <= SHEET_STEP) continue;
-          // Find how far toward the other corner the ground stays at this corner's level.
+          const drop = Math.abs(height[n]! - level);
+          if (drop < SHEET_EVEN) continue;
           const tx = flat[n * 2]! - x, tz = flat[n * 2 + 1]! - z;
+          // A low drop may be a slope or a low step, such as the side of a ramp near its foot.
+          // On a slope the ground half way across is half way up; at a step it is not.
+          if (drop <= SHEET_STEP && Math.abs(groundAt(x + tx / 2, z + tz / 2) - (level + height[n]!) / 2) < drop * 0.3) continue;
+          // Find how far toward the other corner the ground stays at this corner's level.
+          const edge = Math.min(drop, SHEET_STEP) / 2;
           let near = 0, far = 1;
           for (let step = 0; step < 4; step++) {
             const mid = (near + far) / 2;
-            if (Math.abs(groundAt(x + tx * mid, z + tz * mid) - level) > SHEET_STEP / 2) far = mid;
+            if (Math.abs(groundAt(x + tx * mid, z + tz * mid) - level) > edge) far = mid;
             else near = mid;
           }
           x += tx * near;
