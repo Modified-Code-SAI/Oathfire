@@ -48,6 +48,8 @@ export type Piece = BoxPiece | CylinderPiece;
 export interface SpawnPoint {
   pos: V3;
   yaw: number;
+  /** The team that starts here. Left out, any team may. */
+  team?: number;
 }
 
 export interface DummySpawn {

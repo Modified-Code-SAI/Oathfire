@@ -3,7 +3,7 @@
 export type Quality = 'low' | 'medium' | 'high';
 
 export interface Settings {
-  /** Mouse sensitivity, 1 to 100. */
+  /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */
   sensitivity: number;
   /** Horizontal field of view in degrees on a 16:9 screen. */
   fov: number;
@@ -17,7 +17,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  sensitivity: 30,
+  sensitivity: 45,
   fov: 103,
   volume: 0.7,
   quality: 'high',
@@ -26,14 +26,28 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: false,
 };
 
-const KEY = 'oathfire.settings.v1';
+const KEY = 'oathfire.settings.v2';
+/** Settings saved before the mouse speed scale was widened. Read once, then left alone. */
+const OLD_KEY = 'oathfire.settings.v1';
+/** One step of the old mouse speed scale, in steps of the new one. */
+const OLD_SPEED_STEP = 0.0000246 / 0.00006;
+
+const clampSpeed = (value: number): number => Math.max(1, Math.min(100, Math.round(value)));
 
 export const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<Settings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    const old = localStorage.getItem(OLD_KEY);
+    if (!old) return { ...DEFAULT_SETTINGS };
+    // Keep the turning speed the player had already chosen. Anyone who had pushed the old
+    // slider to its end wanted more than it could give, so they start from the new default.
+    const parsed = JSON.parse(old) as Partial<Settings>;
+    const settings = { ...DEFAULT_SETTINGS, ...parsed };
+    if (typeof parsed.sensitivity === 'number') {
+      settings.sensitivity = parsed.sensitivity >= 100 ? DEFAULT_SETTINGS.sensitivity : clampSpeed(parsed.sensitivity * OLD_SPEED_STEP);
+    }
+    return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -47,8 +61,11 @@ export const saveSettings = (settings: Settings): void => {
   }
 };
 
-/** Radians of turn per mouse count at a given sensitivity. 30 is about 27 cm for a full turn at 800 DPI. */
-export const radiansPerCount = (sensitivity: number): number => sensitivity * 0.0000246;
+/**
+ * Radians of turn per mouse count at a given mouse speed. At the default of 45 a full turn
+ * takes about 7 cm of mouse travel at 800 DPI; 12 gives the 27 cm that practised players like.
+ */
+export const radiansPerCount = (sensitivity: number): number => sensitivity * 0.00006;
 
 /** Vertical field of view in degrees for the camera, from the 16:9 horizontal setting. */
 export const verticalFov = (horizontalFov: number): number =>

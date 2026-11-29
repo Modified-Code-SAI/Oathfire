@@ -145,3 +145,46 @@ export const pointSegmentDistance = (p: V3, a: V3, b: V3): number => {
   const t = ab2 > 1e-12 ? clamp((apx * abx + apy * aby + apz * abz) / ab2, 0, 1) : 0;
   return Math.hypot(apx - abx * t, apy - aby * t, apz - abz * t);
 };
+
+/** Level unit vector for a facing. Yaw 0 points down -Z. */
+export const levelDir = (yaw: number): V3 => ({ x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) });
+
+/** The yaw that faces along a level direction. */
+export const yawOf = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
+
+/** Turns a view direction left (positive) or right by `degrees`, keeping its pitch. */
+export const turned = (yaw: number, pitch: number, degrees: number): V3 => aimDir(yaw + (degrees * Math.PI) / 180, pitch);
+
+/**
+ * Distance along a ray to an upright rectangle, or -1 when it misses. The
+ * rectangle is centred on `center`, faces along `yaw`, and is hit from either
+ * side. `dir` must be unit length.
+ */
+export const rayUprightRect = (
+  origin: V3,
+  dir: V3,
+  center: V3,
+  yaw: number,
+  halfWidth: number,
+  halfHeight: number,
+): number => {
+  const nx = -Math.sin(yaw), nz = -Math.cos(yaw);
+  const facing = dir.x * nx + dir.z * nz;
+  if (Math.abs(facing) < 1e-7) return -1;
+  const t = ((center.x - origin.x) * nx + (center.z - origin.z) * nz) / facing;
+  if (t < 0) return -1;
+  const py = origin.y + dir.y * t;
+  if (Math.abs(py - center.y) > halfHeight) return -1;
+  const px = origin.x + dir.x * t - center.x, pz = origin.z + dir.z * t - center.z;
+  // Along the rectangle's own left-to-right axis.
+  const across = px * Math.cos(yaw) - pz * Math.sin(yaw);
+  return Math.abs(across) <= halfWidth ? t : -1;
+};
+
+/** Shortest level (top-down) distance from a point to the segment a-b. */
+export const pointSegmentDistance2D = (px: number, pz: number, ax: number, az: number, bx: number, bz: number): number => {
+  const abx = bx - ax, abz = bz - az;
+  const ab2 = abx * abx + abz * abz;
+  const t = ab2 > 1e-12 ? clamp(((px - ax) * abx + (pz - az) * abz) / ab2, 0, 1) : 0;
+  return Math.hypot(px - ax - abx * t, pz - az - abz * t);
+};

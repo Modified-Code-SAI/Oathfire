@@ -1,5 +1,7 @@
-// Shared shapes for the game rules.
+// Shared shapes for the game rules. Everything here is plain data, so a match
+// can be copied, sent over the network or compared between two runs.
 
+import type { Body, HeroId } from './data';
 import type { DummySpawn, SpawnPoint } from './map';
 import type { Mover } from './physics';
 import type { V3 } from './vec';
@@ -29,8 +31,61 @@ export const NO_INPUT: InputCmd = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, button
 
 export type CooldownSlot = 'alt' | 'q' | 'f';
 
+// ------------------------------------------------------------------ effects
+
+/**
+ * Something that changes a unit for a while.
+ *
+ * - `slow` and `haste`: `value` multiplies movement speed.
+ * - `guard`: `value` multiplies damage taken.
+ * - `immune`: cannot be hurt, slowed, rooted or stunned.
+ * - `phased`: as `immune`, and shots pass straight through.
+ * - `stealth`: invisible, and cannot be picked out by an aimed ability.
+ * - `dot`: `value` damage on every pulse (poison, burning).
+ * - `hot`: `value` healing on every pulse.
+ * - `mark`: the source's next direct hit deals `value` bonus damage.
+ */
+export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark';
+
+export interface Effect {
+  kind: EffectKind;
+  /** The ability that applied it. A unit holds one effect per kind, ability and source. */
+  ability: string;
+  /** Unit id of whoever applied it. */
+  source: number;
+  /** The tick on which it ends. */
+  until: number;
+  value: number;
+  /** Ticks between pulses for `dot` and `hot`, otherwise 0. */
+  interval: number;
+  nextPulse: number;
+}
+
+/** Extra health that soaks damage first and fades when its time is up. */
+export interface Shield {
+  ability: string;
+  source: number;
+  amount: number;
+  until: number;
+}
+
+// -------------------------------------------------------------------- units
+
+/** A movement that overrides walking for a moment: a charge, a dash, a flight. */
+export interface Dash {
+  ability: string;
+  vel: V3;
+  ticks: number;
+  /** False for flight: the dash ignores gravity and can climb. */
+  gravity: boolean;
+  /** True if running into something ends the dash. False for a flight that rises over what is in its way. */
+  stopsAtWalls: boolean;
+}
+
 export interface HeroState {
-  heroId: string;
+  heroId: HeroId;
+  /** Which version of the hero is shown. It changes nothing about how they play. */
+  body: Body;
   lastButtons: number;
   jumpBuffer: number;
   coyote: number;
@@ -47,8 +102,19 @@ export interface HeroState {
   charge: number;
   /** 0 to 100. */
   ult: number;
+  /** True while an ultimate is running, so it cannot refill itself. */
+  ultLocked: boolean;
   targeting: boolean;
   targetPos: V3 | null;
+  /** The hero's current form or pose, for drawing: '' normally, or 'shield', 'mist', 'veiled', 'cat', 'bear'. */
+  stance: string;
+  /** A 0 to 1 meter each hero uses for its own purpose (shield strength, time left in a form). */
+  gauge: number;
+  dash: Dash | null;
+  /** True during a leap: there is no steering until the hero lands. */
+  airLock: boolean;
+  /** State that belongs to this hero's own kit. Plain data. */
+  kit: object;
   mover: Mover;
   spawn: SpawnPoint;
 }
@@ -62,9 +128,25 @@ export interface DummyState {
   lastHurtTick: number;
 }
 
+export type SummonKind = 'thrall' | 'ossuaryGiant' | 'wellspringTotem' | 'graniteTotem' | 'thunderheadTotem';
+
+/** Something a hero called up that stands or fights on its own: a skeleton, a totem. */
+export interface SummonState {
+  kind: SummonKind;
+  /** Unit id of the hero it belongs to. */
+  owner: number;
+  endTick: number;
+  /** Present on summons that walk. */
+  mover: Mover | null;
+  /** Unit id it is chasing, or 0. */
+  target: number;
+  /** The tick of its next attack or pulse. */
+  nextActTick: number;
+}
+
 export interface Unit {
   id: number;
-  kind: 'hero' | 'dummy';
+  kind: 'hero' | 'dummy' | 'summon';
   team: number;
   /** Feet position. */
   pos: V3;
@@ -73,25 +155,53 @@ export interface Unit {
   vel: V3;
   yaw: number;
   pitch: number;
+  /** The size shots are tested against. */
   radius: number;
   height: number;
   hp: number;
   maxHp: number;
+  /** The total of `shields`. */
+  shield: number;
+  shields: Shield[];
+  effects: Effect[];
   alive: boolean;
+  /** True once a summon is gone for good. It leaves the unit list at the end of the tick. */
+  removed: boolean;
   grounded: boolean;
   /** Tick at which a defeated unit comes back, or -1. */
   respawnTick: number;
   /** Rooted in place until this tick. */
   frozenUntil: number;
+  /** The ability behind the current root, for drawing ice or brambles. */
+  rootAbility: string;
+  /** Stunned until this tick: rooted and unable to act. */
+  stunnedUntil: number;
+  /** Knocked back until this tick: steering is weak. */
+  knockUntil: number;
   lastControlTick: number;
   controlChain: number;
+  lastDamagedTick: number;
   hero?: HeroState;
   dummy?: DummyState;
+  summon?: SummonState;
 }
+
+// ----------------------------------------------------- things in the world
+
+export type ProjectileKind =
+  | 'cinderBolt'
+  | 'hurledAxe'
+  | 'sunhammer'
+  | 'marrowLance'
+  | 'knife'
+  | 'venomBlade'
+  | 'thorn'
+  | 'rebuke'
+  | 'skyfork';
 
 export interface Projectile {
   id: number;
-  kind: 'cinderBolt';
+  kind: ProjectileKind;
   owner: number;
   team: number;
   pos: V3;
@@ -100,45 +210,167 @@ export interface Projectile {
   speed: number;
   radius: number;
   dieTick: number;
+  /** Where it was launched from. */
+  origin: V3;
+  /** Downward pull. 0 flies dead straight. */
+  gravity: number;
+  /** True if it carries on through the enemies it hits. */
+  pierce: boolean;
+  /** Units a piercing projectile has already struck. */
+  struck: number[];
+  /** Its direct damage. A barrier that stops it takes this much. */
+  power: number;
 }
 
-/** A delayed area hit, such as a meteor on its way down. */
+export type StrikeKind = 'cinderfall' | 'snaringRoots';
+
+/** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
   id: number;
-  kind: 'cinderfall';
+  kind: StrikeKind;
+  owner: number;
+  team: number;
+  pos: V3;
+  /** Radius of a circle, or half the width of a line. */
+  radius: number;
+  startTick: number;
+  impactTick: number;
+  /** For a line: its direction and length from `pos`. A circle has length 0. */
+  yaw: number;
+  length: number;
+}
+
+export type ZoneKind = 'sunward' | 'aegis' | 'vigil';
+
+/** A circle on the ground that does something to those inside it, pulse after pulse. */
+export interface Zone {
+  id: number;
+  kind: ZoneKind;
   owner: number;
   team: number;
   pos: V3;
   radius: number;
   startTick: number;
-  impactTick: number;
+  endTick: number;
+  /** Ticks between pulses. */
+  interval: number;
+  nextPulse: number;
 }
+
+export type BarrierKind = 'towerShield' | 'lightwall';
+
+/**
+ * An upright rectangle that stops the other team's shots, beams, blasts and
+ * swings. Its own team shoots straight through it, and anyone can walk through.
+ */
+export interface Barrier {
+  id: number;
+  kind: BarrierKind;
+  owner: number;
+  team: number;
+  /** Centre of the rectangle. */
+  pos: V3;
+  /** The way it faces. */
+  yaw: number;
+  halfWidth: number;
+  halfHeight: number;
+  hp: number;
+  maxHp: number;
+  /** Tick on which it fades, or -1 if it stays until removed. */
+  endTick: number;
+}
+
+// ------------------------------------------------------------------- events
 
 /** Things that happened this tick. The rules emit them; graphics and sound react. */
 export type SimEvent =
-  | { type: 'fire'; unit: number; ability: 'cinderBolt'; origin: V3; dir: V3; projectile: number }
-  | { type: 'impact'; kind: 'cinderBolt'; pos: V3; normal: V3; hitUnit: number | null; projectile: number }
+  // Shots.
+  | { type: 'fire'; unit: number; ability: ProjectileKind; origin: V3; dir: V3; projectile: number }
+  | { type: 'impact'; kind: ProjectileKind; pos: V3; normal: V3; hitUnit: number | null; projectile: number }
+  // Health.
   | {
       type: 'damage';
       target: number;
       source: number;
+      /** Everything the hit took off, shield included. */
       amount: number;
+      /** The part of `amount` that a shield soaked up. */
+      absorbed: number;
       pos: V3;
       ability: string;
       killed: boolean;
     }
-  | { type: 'death'; unit: number; pos: V3 }
+  | { type: 'heal'; target: number; source: number; amount: number; ability: string }
+  | { type: 'shield'; target: number; source: number; amount: number; duration: number; ability: string }
+  /** A hit that did nothing because its target cannot be hurt right now. */
+  | { type: 'immune'; target: number; source: number; pos: V3; ability: string }
+  | { type: 'death'; unit: number; pos: V3; killer: number | null }
   | { type: 'respawn'; unit: number }
   | { type: 'mend'; unit: number }
+  // Effects and control.
+  | { type: 'effect'; unit: number; kind: EffectKind; ability: string; source: number; duration: number }
+  | { type: 'effectEnd'; unit: number; kind: EffectKind; ability: string }
+  | { type: 'frozen'; unit: number; duration: number; ability: string }
+  | { type: 'stun'; unit: number; duration: number }
+  | { type: 'knock'; unit: number }
+  | { type: 'cleanse'; unit: number }
+  // Abilities in general.
+  /** An ability was used. `target` is the unit it was used on, if any. */
+  | { type: 'cast'; unit: number; ability: string; pos: V3; dir: V3; target: number | null }
+  /** An ability went off in a circle around `pos`. */
+  | { type: 'burst'; unit: number; ability: string; pos: V3; radius: number; hits: number }
+  /** A swing of claws or a weapon. */
+  | { type: 'melee'; unit: number; ability: string; hits: number }
+  /** A line of lightning between two points. */
+  | { type: 'arc'; unit: number; ability: string; from: V3; to: V3 }
+  | { type: 'channelStart'; unit: number; ability: string; target: number }
+  | { type: 'channelEnd'; unit: number; ability: string }
+  | { type: 'stance'; unit: number; stance: string }
+  /** An aimed ability was pressed with nobody to use it on. Nothing was spent. */
+  | { type: 'noTarget'; unit: number; ability: string }
+  | { type: 'teleport'; unit: number; from: V3; to: V3 }
+  | { type: 'ultReady'; unit: number }
+  // The pyromancer's own.
   | { type: 'chargeStart'; unit: number }
   | { type: 'beam'; unit: number; from: V3; to: V3; charge: number; hits: number }
   | { type: 'frostRing'; unit: number; pos: V3; radius: number; hits: number }
-  | { type: 'frozen'; unit: number; duration: number }
-  | { type: 'teleport'; unit: number; from: V3; to: V3 }
-  | { type: 'ultReady'; unit: number }
   | { type: 'ultTargetStart'; unit: number }
   | { type: 'ultTargetCancel'; unit: number }
   | { type: 'meteorCall'; unit: number; strike: number; pos: V3; radius: number; delay: number }
   | { type: 'meteorImpact'; strike: number; pos: V3; radius: number; hits: number }
+  // Delayed hits other than the meteor.
+  | {
+      type: 'strikeCall';
+      unit: number;
+      strike: number;
+      kind: StrikeKind;
+      pos: V3;
+      radius: number;
+      delay: number;
+      yaw: number;
+      length: number;
+    }
+  | { type: 'strikeLand'; strike: number; kind: StrikeKind; pos: V3; radius: number; yaw: number; length: number; hits: number }
+  // Things placed in the world.
+  | { type: 'zone'; zone: number; kind: ZoneKind; owner: number; team: number; pos: V3; radius: number; duration: number }
+  | { type: 'zoneEnd'; zone: number; kind: ZoneKind }
+  | {
+      type: 'barrier';
+      barrier: number;
+      kind: BarrierKind;
+      owner: number;
+      team: number;
+      pos: V3;
+      yaw: number;
+      halfWidth: number;
+      halfHeight: number;
+      /** Seconds it lasts, or 0 if it stays until removed. */
+      duration: number;
+    }
+  | { type: 'barrierHit'; barrier: number; source: number; amount: number; pos: V3; ability: string; broken: boolean }
+  | { type: 'barrierEnd'; barrier: number; kind: BarrierKind; reason: 'expired' | 'broken' | 'dropped' }
+  | { type: 'summon'; unit: number; kind: SummonKind; owner: number; team: number; pos: V3; duration: number }
+  | { type: 'summonEnd'; unit: number; kind: SummonKind; reason: 'expired' | 'defeated' }
+  // Movement.
   | { type: 'jump'; unit: number }
   | { type: 'land'; unit: number; speed: number };

@@ -1,82 +1,168 @@
-// Sound. Everything here is made on the spot from simple waves and filtered
-// noise, so there are no audio files to download and nothing borrowed.
-// Each ability has its own voice: fire is a warm thump and crackle, frost is
-// glass, the meteor is a falling whistle and a very large boom.
+// Sound. Everything here is made on the spot, so there are no audio files to
+// download and nothing borrowed.
+//
+// Each spell is built from a few layers that say what it is made of. Fire is a
+// puff of rushing air, a low thump and a tail of crackling sparks. Frost is a
+// blast of cold wind, ice cracking and glass chiming. The meteor is a roar that
+// grows as it falls, then a blast with rumble and falling debris. A shared
+// echo puts every sound in the same stone yard.
 
 import type { V3 } from '../../sim/vec';
 
-type Wave = OscillatorType;
+export type Surface = 'grass' | 'stone' | 'wood';
 
-interface ToneSpec {
-  wave?: Wave;
-  /** Start and end pitch in hertz. */
-  from: number;
-  to?: number;
-  time: number;
-  gain: number;
+/**
+ * What a noisy layer is cut from. White is bright hiss, for cracks, cold air and ice. Pink is
+ * rushing air with as much weight low as high, for flame. Brown is deep rumble. Crackle is
+ * scattered snaps and pops.
+ */
+type Source = 'white' | 'pink' | 'brown' | 'crackle';
+
+/** A value over the life of a layer: one number, or [share of its length, value] points starting at share 0. */
+type Curve = number | [number, number][];
+
+interface Shape {
+  /** Seconds to reach full level. */
   attack?: number;
+  /** Seconds held at full level. */
+  hold?: number;
+  /** Seconds to die away. */
+  release: number;
+  gain: number;
+  /** Seconds to wait before starting. */
   delay?: number;
-  at?: V3 | null;
+  /** Rise slowly and then cut off, like a sound played backwards. */
+  swell?: boolean;
+  /** How hard to push the layer into soft distortion, for weight and grit. 1 is gentle, 3 is fierce. */
+  drive?: number;
+}
+
+interface NoiseLayer extends Shape {
+  source?: Source;
+  filter: BiquadFilterType;
+  freq: Curve;
+  q?: number;
+  /** Playback speed of the source. Slower makes crackles heavier. */
+  rate?: number;
+}
+
+interface ToneLayer extends Shape {
+  wave?: OscillatorType;
+  freq: Curve;
   /** Low-pass cut-off, for softening a harsh wave. */
   soften?: number;
 }
 
-interface NoiseSpec {
-  filter: BiquadFilterType;
-  from: number;
-  to?: number;
-  q?: number;
-  time: number;
-  gain: number;
-  attack?: number;
-  delay?: number;
-  at?: V3 | null;
+interface ChargeLoop {
+  sources: AudioScheduledSourceNode[];
+  roarFilter: BiquadFilterNode;
+  roar: GainNode;
+  flutter: GainNode;
+  hum: OscillatorNode;
+  fifth: OscillatorNode;
+  humGain: GainNode;
+  sparks: GainNode;
+  shimmer: GainNode;
+  out: GainNode;
 }
 
-export type Surface = 'grass' | 'stone' | 'wood';
+const SILENT = 0.001;
 
 export class GameAudio {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
+  /** Where every sound is mixed together. */
   private master: GainNode | null = null;
-  private noise: AudioBuffer | null = null;
+  /** The volume knob, last in line. */
+  private level: GainNode | null = null;
+  private echo: AudioNode | null = null;
+  private buffers: Record<Source, AudioBuffer> | null = null;
+  private grit: Float32Array<ArrayBuffer> | null = null;
   private volume = 0.7;
+  /** True when rendering to memory instead of the speakers. */
+  private offline = false;
+  /** Added to the clock while a preview script places sounds in time. */
+  private offset = 0;
   private readonly ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0 };
-  private charge: { low: OscillatorNode; high: OscillatorNode; wobble: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
-  private lastHit = 0;
+  private charge: ChargeLoop | null = null;
+  private lastHit = -1;
   private stepSide = 1;
 
   /** Browsers only allow sound after a click or key press, so call this from one. */
   start(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state === 'suspended') void (this.ctx as AudioContext).resume();
       return;
     }
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
-    const ctx = new Ctor({ latencyHint: 'interactive' });
+    this.attach(new Ctor({ latencyHint: 'interactive' }));
+    this.startWind();
+  }
+
+  /**
+   * Renders sounds to memory without playing them, so they can be measured and looked at.
+   * The script places sounds in time with `at(seconds, play)`.
+   */
+  static async render(
+    seconds: number,
+    script: (audio: GameAudio, at: (time: number, play: () => void) => void) => void,
+    sampleRate = 44100,
+  ): Promise<AudioBuffer> {
+    const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+    const audio = new GameAudio();
+    audio.offline = true;
+    audio.volume = 1;
+    audio.attach(ctx);
+    script(audio, (time, play) => {
+      audio.offset = time;
+      play();
+      audio.offset = 0;
+    });
+    return ctx.startRendering();
+  }
+
+  private attach(ctx: BaseAudioContext): void {
     this.ctx = ctx;
     const squash = ctx.createDynamicsCompressor();
-    squash.threshold.value = -16;
-    squash.knee.value = 12;
-    squash.ratio.value = 5;
-    squash.attack.value = 0.003;
-    squash.release.value = 0.22;
+    squash.threshold.value = -14;
+    squash.knee.value = 10;
+    squash.ratio.value = 4;
+    squash.attack.value = 0.004;
+    squash.release.value = 0.25;
+    // A hard ceiling after the gentle squeeze, so several big sounds at once cannot crackle.
+    const ceiling = ctx.createDynamicsCompressor();
+    ceiling.threshold.value = -5;
+    ceiling.knee.value = 0;
+    ceiling.ratio.value = 20;
+    ceiling.attack.value = 0.001;
+    ceiling.release.value = 0.09;
     this.master = ctx.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(squash).connect(ctx.destination);
+    this.level = ctx.createGain();
+    this.level.gain.value = this.volume;
+    this.master.connect(squash).connect(ceiling).connect(this.level).connect(ctx.destination);
 
-    // Two seconds of hiss, shared by every noisy sound.
-    const length = ctx.sampleRate * 2;
-    this.noise = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = this.noise.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    this.buffers = { white: this.makeWhite(ctx), pink: this.makePink(ctx), brown: this.makeBrown(ctx), crackle: this.makeCrackle(ctx) };
 
-    this.startWind();
+    const room = ctx.createConvolver();
+    room.buffer = this.makeYardEcho(ctx);
+    // Open air throws back little bass, and a boomy echo would smear every thump.
+    const thin = ctx.createBiquadFilter();
+    thin.type = 'highpass';
+    thin.frequency.value = 260;
+    const back = ctx.createGain();
+    back.gain.value = 0.5;
+    room.connect(thin).connect(back).connect(this.master);
+    this.echo = room;
+
+    // A soft-clipping curve shared by every layer that asks for grit.
+    const grit = new Float32Array(1024);
+    for (let i = 0; i < grit.length; i++) grit[i] = Math.tanh(((i / (grit.length - 1)) * 2 - 1) * 2) / Math.tanh(2);
+    this.grit = grit;
   }
 
   setVolume(volume: number): void {
     this.volume = volume;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.03);
+    if (this.level && this.ctx) this.level.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.03);
   }
 
   /** Where the player's head is and which way is to their right. */
@@ -88,79 +174,226 @@ export class GameAudio {
     this.ear.rightZ = -Math.sin(yaw);
   }
 
+  // ------------------------------------------------------------ raw material
+
+  private makeWhite(ctx: BaseAudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+
+  /** Hiss with equal weight in every octave: the raw material for rushing air and flame. */
+  private makePink(ctx: BaseAudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < data.length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856;
+      b4 = 0.55 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.016898;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.2;
+      b6 = white * 0.115926;
+    }
+    // Take out the deep rumble. Weight under a sound is added on purpose, by its own layer.
+    const keep = Math.exp((-2 * Math.PI * 130) / ctx.sampleRate);
+    for (let pass = 0; pass < 2; pass++) {
+      let slow = 0;
+      for (let i = 0; i < data.length; i++) {
+        slow = slow * keep + data[i] * (1 - keep);
+        data[i] -= slow;
+      }
+    }
+    return buffer;
+  }
+
+  /** Hiss with the top rolled off: the raw material for rumbles and roars. */
+  private makeBrown(ctx: BaseAudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let level = 0;
+    for (let i = 0; i < data.length; i++) {
+      level = (level + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+      data[i] = level * 3.5;
+    }
+    return buffer;
+  }
+
+  /** Scattered snaps and pops of every size: sparks, cracking ice, falling debris. */
+  private makeCrackle(ctx: BaseAudioContext): AudioBuffer {
+    const rate = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, rate * 3, rate);
+    const data = buffer.getChannelData(0);
+    let i = 0;
+    while (i < data.length) {
+      i += Math.floor((-Math.log(1 - Math.random()) * rate) / 60);
+      const big = Math.random();
+      const loud = 0.2 + big * big * 0.6;
+      const length = Math.floor(rate * (0.0004 + Math.random() * 0.003 + big * big * 0.004));
+      for (let j = 0; j < length && i + j < data.length; j++) {
+        data[i + j] += loud * (Math.random() * 2 - 1) * Math.exp((-4 * j) / length);
+      }
+    }
+    return buffer;
+  }
+
+  /** How a stone-walled yard answers a sound: a few slaps off the walls, then a short tail that darkens. */
+  private makeYardEcho(ctx: BaseAudioContext): AudioBuffer {
+    const rate = ctx.sampleRate;
+    const length = Math.floor(rate * 1.7);
+    const lead = Math.floor(rate * 0.014);
+    const buffer = ctx.createBuffer(2, length, rate);
+    for (let c = 0; c < 2; c++) {
+      const data = buffer.getChannelData(c);
+      let low = 0;
+      for (let i = lead; i < length; i++) {
+        const t = (i - lead) / (length - lead);
+        const keep = 0.2 + 0.55 * t;
+        low = low * keep + (Math.random() * 2 - 1) * (1 - keep);
+        data[i] = (low / Math.sqrt((1 - keep) / (1 + keep))) * Math.exp(-6.2 * t) * (1 - t) * 0.5;
+      }
+      for (const [time, level] of [[0.033, 0.7], [0.049, -0.55], [0.074, 0.4], [0.101, -0.25]] as const) {
+        const at = Math.floor(rate * (time + c * 0.004));
+        for (let j = 0; j < 40; j++) data[at + j] += level * (Math.random() * 2 - 1) * Math.exp(-j / 9);
+      }
+    }
+    return buffer;
+  }
+
   // ----------------------------------------------------------- building blocks
 
-  /** Output for a sound at a place in the world: quieter with distance, panned left or right. */
-  private outlet(at: V3 | null | undefined): AudioNode {
-    const ctx = this.ctx!, master = this.master!;
-    if (!at) return master;
-    const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z;
-    const d = Math.hypot(dx, dy, dz);
-    const gain = ctx.createGain();
-    gain.gain.value = 1 / (1 + d / 11);
-    const side = d > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / d : 0;
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
-    gain.connect(pan).connect(master);
-    return gain;
+  private live(): boolean {
+    return !!this.ctx && (this.offline || this.ctx.state === 'running');
   }
 
-  private envelope(start: number, attack: number, time: number, peak: number): GainNode {
-    const g = this.ctx!.createGain();
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(peak, start + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + time);
-    return g;
-  }
-
-  private tone(s: ToneSpec): void {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const start = ctx.currentTime + (s.delay ?? 0);
-    const osc = ctx.createOscillator();
-    osc.type = s.wave ?? 'sine';
-    osc.frequency.setValueAtTime(s.from, start);
-    if (s.to !== undefined) osc.frequency.exponentialRampToValueAtTime(Math.max(1, s.to), start + s.time);
-    const env = this.envelope(start, s.attack ?? 0.004, s.time, s.gain);
-    let node: AudioNode = osc;
-    if (s.soften) {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = s.soften;
-      node = osc.connect(lp);
-    }
-    node.connect(env).connect(this.outlet(s.at));
-    osc.start(start);
-    osc.stop(start + s.time + 0.03);
-  }
-
-  private hiss(s: NoiseSpec): void {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.noise) return;
-    const start = ctx.currentTime + (s.delay ?? 0);
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = s.filter;
-    filter.Q.value = s.q ?? 0.8;
-    filter.frequency.setValueAtTime(s.from, start);
-    if (s.to !== undefined) filter.frequency.exponentialRampToValueAtTime(Math.max(10, s.to), start + s.time);
-    const env = this.envelope(start, s.attack ?? 0.004, s.time, s.gain);
-    src.connect(filter).connect(env).connect(this.outlet(s.at));
-    src.start(start, Math.random() * 1.5);
-    src.stop(start + s.time + 0.03);
+  private now(): number {
+    return this.ctx!.currentTime + this.offset;
   }
 
   private vary(amount = 0.06): number {
     return 1 + (Math.random() * 2 - 1) * amount;
   }
 
+  /**
+   * One sound's way out. A sound with a place in the world gets quieter and duller with
+   * distance and sits to the left or right; `echo` is how much of it the yard throws back.
+   */
+  private voice(at: V3 | null | undefined, echo: number, level = 1): GainNode {
+    const ctx = this.ctx!;
+    const input = ctx.createGain();
+    input.gain.value = level;
+    let far = 0;
+    if (at) {
+      const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z;
+      far = Math.hypot(dx, dy, dz);
+      const dull = ctx.createBiquadFilter();
+      dull.type = 'lowpass';
+      dull.frequency.value = 17000 / (1 + far / 16);
+      const fade = ctx.createGain();
+      fade.gain.value = 1 / (1 + far / 12);
+      const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
+      input.connect(dull).connect(fade).connect(pan).connect(this.master!);
+    } else {
+      input.connect(this.master!);
+    }
+    if (echo > 0 && this.echo) {
+      // The echo fades more slowly with distance than the sound itself, so far things sound far.
+      const send = ctx.createGain();
+      send.gain.value = echo / (1 + far / 34);
+      input.connect(send).connect(this.echo);
+    }
+    return input;
+  }
+
+  private ride(param: AudioParam, curve: Curve, start: number, length: number): void {
+    if (typeof curve === 'number') {
+      param.setValueAtTime(curve, start);
+      return;
+    }
+    param.setValueAtTime(curve[0][1], start);
+    for (let i = 1; i < curve.length; i++) param.exponentialRampToValueAtTime(Math.max(1, curve[i][1]), start + curve[i][0] * length);
+  }
+
+  /** Shapes a layer's loudness over time and sends it on its way. */
+  private shape(input: AudioNode, out: AudioNode, s: Shape): void {
+    const ctx = this.ctx!;
+    const start = this.now() + (s.delay ?? 0);
+    const attack = s.attack ?? 0.004, hold = s.hold ?? 0;
+    if (s.drive && this.grit) {
+      const push = ctx.createGain();
+      push.gain.value = s.drive;
+      const clip = ctx.createWaveShaper();
+      clip.curve = this.grit;
+      input = input.connect(push).connect(clip);
+    }
+    const env = ctx.createGain();
+    if (s.swell) {
+      env.gain.setValueAtTime(s.gain * 0.03, start);
+      env.gain.exponentialRampToValueAtTime(s.gain, start + attack);
+    } else {
+      env.gain.setValueAtTime(0, start);
+      env.gain.linearRampToValueAtTime(s.gain, start + attack);
+    }
+    env.gain.setValueAtTime(s.gain, start + attack + hold);
+    env.gain.exponentialRampToValueAtTime(s.gain * SILENT, start + attack + hold + s.release);
+    input.connect(env).connect(out);
+  }
+
+  private span(s: Shape): number {
+    return (s.attack ?? 0.004) + (s.hold ?? 0) + s.release;
+  }
+
+  private noise(out: AudioNode, l: NoiseLayer): void {
+    const ctx = this.ctx!;
+    const start = this.now() + (l.delay ?? 0), length = this.span(l);
+    const src = ctx.createBufferSource();
+    src.buffer = this.buffers![l.source ?? 'pink'];
+    src.loop = true;
+    src.playbackRate.value = l.rate ?? 1;
+    const filter = ctx.createBiquadFilter();
+    filter.type = l.filter;
+    filter.Q.value = l.q ?? 0.8;
+    this.ride(filter.frequency, l.freq, start, length);
+    this.shape(src.connect(filter), out, l);
+    src.start(start, Math.random() * (src.buffer.duration - 0.1));
+    src.stop(start + length + 0.03);
+  }
+
+  private tone(out: AudioNode, l: ToneLayer): void {
+    const ctx = this.ctx!;
+    const start = this.now() + (l.delay ?? 0), length = this.span(l);
+    const osc = ctx.createOscillator();
+    osc.type = l.wave ?? 'sine';
+    this.ride(osc.frequency, l.freq, start, length);
+    let node: AudioNode = osc;
+    if (l.soften) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = l.soften;
+      node = osc.connect(lp);
+    }
+    this.shape(node, out, l);
+    osc.start(start);
+    osc.stop(start + length + 0.03);
+  }
+
+  private loop(source: Source, rate = 1): AudioBufferSourceNode {
+    const src = this.ctx!.createBufferSource();
+    src.buffer = this.buffers![source];
+    src.loop = true;
+    src.playbackRate.value = rate;
+    return src;
+  }
+
   private startWind(): void {
     const ctx = this.ctx!;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = true;
+    const src = this.loop('white');
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 380;
@@ -181,193 +414,301 @@ export class GameAudio {
   }
 
   // ------------------------------------------------------------------ spells
+  //
+  // A note on levels: a plain tone carries far more power than hiss at the same gain,
+  // so tones sit around 0.2 to 0.5 and filtered hiss around 1 to 2.
 
+  /** Cinder Bolt leaving the staff: a puff of flame, the air it pushes aside, and a few sparks. */
   bolt(): void {
-    const k = this.vary();
-    this.hiss({ filter: 'bandpass', from: 2400 * k, to: 520, q: 0.9, time: 0.17, gain: 0.34 });
-    this.tone({ from: 430 * k, to: 120, time: 0.14, gain: 0.34 });
-    this.tone({ wave: 'triangle', from: 1050 * k, to: 340, time: 0.06, gain: 0.13 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.14, 0.55);
+    const k = this.vary(0.07);
+    this.noise(out, { filter: 'lowpass', freq: [[0, 2600 * k], [1, 380]], attack: 0.012, release: 0.3, gain: 1.5 });
+    this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 600 * k], [0.35, 1800 * k], [1, 700]], attack: 0.05, release: 0.34, gain: 1.6 });
+    this.tone(out, { freq: [[0, 150 * k], [1, 55]], release: 0.2, gain: 0.25 });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.01, hold: 0.07, release: 0.45, gain: 0.3 });
   }
 
+  /** Cinder Bolt bursting: a crack, a blast of flame and a spill of sparks. */
   boltImpact(at: V3): void {
+    if (!this.live()) return;
+    const out = this.voice(at, 0.32);
     const k = this.vary(0.1);
-    this.tone({ from: 150 * k, to: 42, time: 0.28, gain: 0.7, at });
-    this.hiss({ filter: 'lowpass', from: 2600, to: 240, time: 0.32, gain: 0.6, at });
-    this.hiss({ filter: 'highpass', from: 3200, time: 0.07, gain: 0.2, at });
+    this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.5 });
+    this.tone(out, { freq: [[0, 120 * k], [1, 42]], drive: 1.5, release: 0.4, gain: 0.5 });
+    this.noise(out, { filter: 'lowpass', freq: [[0, 4200], [1, 240]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.6 });
+    this.noise(out, { filter: 'bandpass', q: 0.7, freq: [[0, 800 * k], [1, 300]], attack: 0.004, release: 0.38, gain: 1.6 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2600, drive: 3, attack: 0.02, hold: 0.12, release: 0.8, gain: 0.4, delay: 0.03 });
   }
 
   /** The "you hit something" tick. A defeat gets a brighter two-note chime. */
   hit(killed: boolean, amount: number): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    if (!killed && ctx.currentTime - this.lastHit < 0.045) return;
-    this.lastHit = ctx.currentTime;
+    if (!this.live()) return;
+    const now = this.now();
+    if (!killed && now - this.lastHit < 0.045) return;
+    this.lastHit = now;
+    const out = this.voice(null, 0);
     if (killed) {
-      this.tone({ wave: 'triangle', from: 880, time: 0.12, gain: 0.26 });
-      this.tone({ wave: 'triangle', from: 1320, time: 0.22, gain: 0.26, delay: 0.075 });
-      this.tone({ from: 230, to: 90, time: 0.14, gain: 0.3 });
+      this.tone(out, { wave: 'triangle', freq: 880, release: 0.2, gain: 0.22 });
+      this.tone(out, { wave: 'triangle', freq: 1320, release: 0.34, gain: 0.22, delay: 0.075 });
+      this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2 });
       return;
     }
     const pitch = 1 + Math.min(0.35, amount / 2600);
-    this.tone({ wave: 'triangle', from: 1480 * pitch, to: 1080 * pitch, time: 0.055, gain: 0.24 });
-    this.tone({ from: 2300 * pitch, time: 0.03, gain: 0.09 });
+    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.18 });
+    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.06 });
   }
 
+  /** Flame Lance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
   chargeStart(): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || this.charge) return;
-    const now = ctx.currentTime;
-    const low = ctx.createOscillator();
-    low.type = 'sawtooth';
-    low.frequency.value = 72;
-    const high = ctx.createOscillator();
-    high.type = 'sine';
-    high.frequency.value = 216;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 320;
-    filter.Q.value = 5;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.16, now + 0.08);
-    const wobble = ctx.createOscillator();
-    wobble.frequency.value = 13;
-    const depth = ctx.createGain();
-    depth.gain.value = 0.06;
-    wobble.connect(depth).connect(gain.gain);
-    low.connect(filter);
-    high.connect(filter);
-    filter.connect(gain).connect(this.master!);
-    low.start();
-    high.start();
-    wobble.start();
-    this.charge = { low, high, wobble, filter, gain };
+    if (!ctx || !this.live() || this.charge) return;
+    const now = this.now();
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, now);
+    out.gain.linearRampToValueAtTime(1, now + 0.06);
+    out.connect(this.voice(null, 0.2));
+
+    const roarSrc = this.loop('pink');
+    const roarFilter = ctx.createBiquadFilter();
+    roarFilter.type = 'bandpass';
+    roarFilter.Q.value = 1.1;
+    roarFilter.frequency.value = 320;
+    const roar = ctx.createGain();
+    roar.gain.value = 0.1;
+    // Very slow rumble used as an unsteady hand on the volume, so the flame flutters instead of droning.
+    const flutterSrc = this.loop('brown', 0.045);
+    const flutter = ctx.createGain();
+    flutter.gain.value = 0.12;
+    flutterSrc.connect(flutter).connect(roar.gain);
+    roarSrc.connect(roarFilter).connect(roar).connect(out);
+
+    const hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.value = 82;
+    const fifth = ctx.createOscillator();
+    fifth.frequency.value = 123;
+    const humGain = ctx.createGain();
+    humGain.gain.value = 0.008;
+    hum.connect(humGain);
+    fifth.connect(humGain);
+    humGain.connect(out);
+
+    const sparkSrc = this.loop('crackle');
+    const sparkFilter = ctx.createBiquadFilter();
+    sparkFilter.type = 'highpass';
+    sparkFilter.frequency.value = 1700;
+    const sparks = ctx.createGain();
+    sparks.gain.value = 0.06;
+    sparkSrc.connect(sparkFilter).connect(sparks).connect(out);
+
+    const shimmerSrc = this.loop('white');
+    const shimmerFilter = ctx.createBiquadFilter();
+    shimmerFilter.type = 'highpass';
+    shimmerFilter.frequency.value = 6500;
+    const shimmer = ctx.createGain();
+    shimmer.gain.value = 0;
+    shimmerSrc.connect(shimmerFilter).connect(shimmer).connect(out);
+
+    const sources = [roarSrc, flutterSrc, hum, fifth, sparkSrc, shimmerSrc];
+    for (const s of sources) s.start(now);
+    this.charge = { sources, roarFilter, roar, flutter, hum, fifth, humGain, sparks, shimmer, out };
   }
 
   chargeSet(charge: number): void {
-    const c = this.charge, ctx = this.ctx;
-    if (!c || !ctx) return;
-    const now = ctx.currentTime;
-    c.low.frequency.setTargetAtTime(72 + charge * 150, now, 0.03);
-    c.high.frequency.setTargetAtTime(216 + charge * 660, now, 0.03);
-    c.filter.frequency.setTargetAtTime(320 + charge * charge * 2600, now, 0.03);
-    c.wobble.frequency.setTargetAtTime(13 + charge * 22, now, 0.05);
+    const c = this.charge;
+    if (!c || !this.ctx) return;
+    const now = this.now(), ease = 0.03;
+    c.roarFilter.frequency.setTargetAtTime(320 + charge * 1000, now, ease);
+    c.roar.gain.setTargetAtTime(0.1 + charge * 0.45, now, ease);
+    c.flutter.gain.setTargetAtTime(0.12 + charge * 0.4, now, ease);
+    c.hum.frequency.setTargetAtTime(82 * (1 + charge), now, ease);
+    c.fifth.frequency.setTargetAtTime(123 * (1 + charge), now, ease);
+    c.humGain.gain.setTargetAtTime(0.008 + charge * 0.01, now, ease);
+    c.sparks.gain.setTargetAtTime(0.06 + charge * 0.4, now, ease);
+    c.shimmer.gain.setTargetAtTime(charge * charge * charge * 0.14, now, ease);
   }
 
   chargeStop(): void {
-    const c = this.charge, ctx = this.ctx;
-    if (!c || !ctx) return;
+    const c = this.charge;
+    if (!c || !this.ctx) return;
     this.charge = null;
-    const now = ctx.currentTime;
-    c.gain.gain.cancelScheduledValues(now);
-    c.gain.gain.setTargetAtTime(0, now, 0.015);
-    for (const osc of [c.low, c.high, c.wobble]) osc.stop(now + 0.12);
+    const now = this.now();
+    c.out.gain.cancelScheduledValues(now);
+    c.out.gain.setTargetAtTime(0, now, 0.015);
+    for (const s of c.sources) s.stop(now + 0.12);
   }
 
+  /** Flame Lance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
   lance(charge: number): void {
     this.chargeStop();
-    this.hiss({ filter: 'highpass', from: 1500, to: 600, time: 0.3 + charge * 0.18, gain: 0.42 + charge * 0.25 });
-    this.tone({ wave: 'sawtooth', from: 1500, to: 130, time: 0.32, gain: 0.26 + charge * 0.2, soften: 3200 });
-    this.tone({ from: 120, to: 36, time: 0.48, gain: 0.55 + charge * 0.35 });
-    this.hiss({ filter: 'bandpass', from: 900, to: 200, q: 1.2, time: 0.55, gain: 0.2 + charge * 0.2, delay: 0.04 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.3 + charge * 0.15);
+    const big = 0.6 + charge * 0.4;
+    this.noise(out, { source: 'white', filter: 'highpass', freq: 2200, release: 0.07, gain: 0.7 * big });
+    this.tone(out, { wave: 'triangle', freq: [[0, 1900], [1, 180]], release: 0.1, gain: 0.18 * big });
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 0.6, freq: [[0, 5200], [0.25, 3400], [1, 1100]], attack: 0.006, hold: 0.1 + charge * 0.08, release: 0.7 + charge * 0.35, gain: 0.9 * big });
+    this.noise(out, { filter: 'bandpass', q: 0.7, freq: [[0, 900], [1, 350]], attack: 0.01, hold: 0.1, release: 0.8, gain: 1.5 * big });
+    this.noise(out, { source: 'brown', filter: 'lowpass', freq: [[0, 1500], [1, 240]], drive: 2.5, attack: 0.01, hold: 0.08, release: 0.9, gain: 0.6 * big });
+    this.tone(out, { freq: [[0, 105], [1, 34]], drive: 1.5, release: 0.7, gain: 0.45 * big });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.03, hold: 0.18, release: 1.0, gain: 0.35 * big, delay: 0.04 });
   }
 
+  /** Frost Ring: a blast of freezing air, ice cracking as it forms, and glass chiming. */
   frost(): void {
-    this.hiss({ filter: 'highpass', from: 5200, to: 1400, time: 0.55, gain: 0.3 });
-    this.tone({ from: 230, to: 68, time: 0.32, gain: 0.42 });
-    const partials = [1760, 2637, 3520, 4186, 5274];
-    partials.forEach((f, i) => {
-      this.tone({ from: f * this.vary(0.01), time: 0.5 + i * 0.12, gain: 0.085, delay: i * 0.022 });
-    });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.5);
+    this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 1300], [1, 480]], attack: 0.01, hold: 0.04, release: 0.5, gain: 2.0 });
+    this.noise(out, { source: 'white', filter: 'highpass', freq: [[0, 2400], [1, 5200]], attack: 0.006, hold: 0.03, release: 0.8, gain: 0.16 });
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 5, freq: [[0, 7400], [0.3, 4200], [1, 2400]], attack: 0.03, hold: 0.05, release: 1.0, gain: 1.2 });
+    this.tone(out, { freq: [[0, 210], [1, 58]], release: 0.4, gain: 0.3 });
+    // Ice forming: a fine, fast crackle on top and a heavier crunch under it.
+    this.noise(out, { source: 'crackle', rate: 1.7, filter: 'highpass', freq: 3800, drive: 3, attack: 0.02, hold: 0.3, release: 0.7, gain: 0.4, delay: 0.03 });
+    this.noise(out, { source: 'crackle', rate: 0.9, filter: 'bandpass', q: 1, freq: 2200, drive: 3, attack: 0.01, hold: 0.08, release: 0.35, gain: 0.45 });
+    // A struck-glass ring under everything, then tinkles as the shards set.
+    for (const [f, gain, time] of [[1568, 0.12, 1.3], [2349, 0.09, 1.1], [3136, 0.07, 0.9]] as const) {
+      this.tone(out, { freq: f * this.vary(0.004), attack: 0.003, release: time, gain });
+    }
+    const chimes = [2093, 2637, 3136, 3951, 4699, 5274, 6272, 7040];
+    for (let i = 0; i < 14; i++) {
+      const f = chimes[Math.floor(Math.random() * chimes.length)] * this.vary(0.012);
+      this.tone(out, { freq: f, attack: 0.002, release: 0.18 + Math.random() * 0.5, gain: 0.06 + Math.random() * 0.08, delay: 0.02 + Math.random() * 0.45 });
+    }
   }
 
+  /** Emberstep: the air snaps shut behind you, then you arrive in a puff of flame. */
   blink(): void {
-    this.hiss({ filter: 'bandpass', from: 480, to: 4400, q: 2.2, time: 0.2, gain: 0.46 });
-    this.tone({ from: 300, to: 1500, time: 0.15, gain: 0.17 });
-    this.hiss({ filter: 'bandpass', from: 3200, to: 700, q: 1.5, time: 0.2, gain: 0.22, delay: 0.1 });
-    this.tone({ from: 190, to: 70, time: 0.16, gain: 0.25, delay: 0.1 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.3, 0.85);
+    this.noise(out, { filter: 'bandpass', q: 2.4, freq: [[0, 420], [1, 5600]], attack: 0.065, swell: true, release: 0.03, gain: 3.0 });
+    this.tone(out, { freq: [[0, 80], [1, 240]], attack: 0.065, swell: true, release: 0.03, gain: 0.14 });
+    const land = 0.06;
+    this.noise(out, { filter: 'lowpass', freq: [[0, 3000], [1, 360]], attack: 0.006, release: 0.45, gain: 1.8, delay: land });
+    this.noise(out, { filter: 'bandpass', q: 1, freq: [[0, 1500], [1, 600]], attack: 0.03, release: 0.32, gain: 1.4, delay: land });
+    this.tone(out, { freq: [[0, 150], [1, 50]], release: 0.25, gain: 0.26, delay: land });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 2200, drive: 3, attack: 0.01, hold: 0.1, release: 0.6, gain: 0.32, delay: land });
   }
 
   ultReady(): void {
+    if (!this.live()) return;
+    const out = this.voice(null, 0.35);
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      this.tone({ wave: 'triangle', from: f, time: 0.42, gain: 0.17, delay: i * 0.085 });
+      this.tone(out, { wave: 'triangle', freq: f, release: 0.6, gain: 0.14, delay: i * 0.085 });
     });
-    this.tone({ from: 261.6, time: 0.9, gain: 0.12, attack: 0.05 });
+    this.tone(out, { freq: 261.6, attack: 0.05, release: 1.2, gain: 0.1 });
+    this.noise(out, { filter: 'bandpass', q: 1.2, freq: [[0, 500], [1, 2400]], attack: 0.3, swell: true, release: 0.4, gain: 0.6 });
   }
 
+  /** Cinderfall, choosing where: the staff flares and holds its breath. */
   targetStart(): void {
-    this.tone({ from: 440, to: 700, time: 0.12, gain: 0.16 });
-    this.hiss({ filter: 'bandpass', from: 700, to: 2200, q: 2, time: 0.16, gain: 0.12 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.25);
+    this.noise(out, { filter: 'bandpass', q: 1.5, freq: [[0, 500], [1, 1900]], attack: 0.14, swell: true, release: 0.22, gain: 1.6 });
+    this.tone(out, { wave: 'triangle', freq: [[0, 110], [1, 165]], attack: 0.12, release: 0.3, gain: 0.035, soften: 700 });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 2400, drive: 3, attack: 0.05, hold: 0.1, release: 0.3, gain: 0.25 });
   }
 
   targetCancel(): void {
-    this.tone({ from: 620, to: 310, time: 0.13, gain: 0.14 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.15);
+    this.noise(out, { filter: 'bandpass', q: 1.4, freq: [[0, 1600], [1, 380]], attack: 0.01, release: 0.26, gain: 1.4 });
+    this.tone(out, { freq: [[0, 160], [1, 80]], release: 0.18, gain: 0.1 });
   }
 
+  /** Cinderfall called: a flare from the staff, then a roar and a falling howl that grow until it lands. */
   meteorCall(at: V3, delay: number): void {
-    this.tone({ wave: 'sawtooth', from: 196, to: 880, time: 0.3, gain: 0.2, soften: 2400 });
-    this.hiss({ filter: 'bandpass', from: 600, to: 2600, q: 1.5, time: 0.3, gain: 0.25 });
-    // The whistle and rumble swell until the moment it lands.
-    this.tone({ from: 2600, to: 240, time: delay, gain: 0.3, attack: delay * 0.85, at });
-    this.hiss({ filter: 'lowpass', from: 140, to: 700, time: delay, gain: 0.55, attack: delay * 0.9, at });
+    if (!this.live()) return;
+    const cast = this.voice(null, 0.35);
+    this.noise(cast, { filter: 'bandpass', q: 1.4, freq: [[0, 380], [1, 2800]], attack: 0.2, swell: true, release: 0.3, gain: 2.0 });
+    this.tone(cast, { wave: 'triangle', freq: [[0, 98], [1, 196]], attack: 0.18, release: 0.5, gain: 0.05, soften: 900 });
+    this.noise(cast, { source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.1, hold: 0.1, release: 0.5, gain: 0.32 });
+    const fall = this.voice(at, 0.45);
+    const rise = delay * 0.97;
+    this.noise(fall, { source: 'brown', filter: 'lowpass', freq: [[0, 220], [1, 1700]], drive: 2.5, attack: rise, swell: true, release: 0.1, gain: 0.75 });
+    this.noise(fall, { source: 'white', filter: 'bandpass', q: 16, freq: [[0, 3600], [1, 480]], attack: rise, swell: true, release: 0.06, gain: 7 });
+    this.noise(fall, { filter: 'bandpass', q: 1, freq: [[0, 600], [1, 2200]], attack: rise, swell: true, release: 0.08, gain: 1.4 });
+    this.noise(fall, { source: 'crackle', filter: 'highpass', freq: 1500, drive: 3, attack: rise, swell: true, release: 0.1, gain: 0.3 });
   }
 
+  /** Cinderfall landing: the biggest sound in the game. Crack, blast, a long rumble, and debris raining down. */
   meteorImpact(at: V3): void {
-    this.tone({ from: 96, to: 23, time: 1.35, gain: 1.25, at });
-    this.hiss({ filter: 'lowpass', from: 3800, to: 110, time: 1.25, gain: 1.1, at });
-    this.hiss({ filter: 'highpass', from: 2600, time: 0.12, gain: 0.45, at });
-    this.hiss({ filter: 'bandpass', from: 1100, to: 380, q: 1, time: 0.95, gain: 0.3, delay: 0.16, at });
+    if (!this.live()) return;
+    const out = this.voice(at, 0.65);
+    this.noise(out, { source: 'white', filter: 'highpass', freq: 1800, release: 0.12, gain: 0.9 });
+    this.tone(out, { freq: [[0, 190], [1, 46]], drive: 1.5, release: 0.3, gain: 0.55 });
+    this.tone(out, { freq: [[0, 82], [1, 24]], drive: 1.5, attack: 0.01, hold: 0.12, release: 2.2, gain: 0.6 });
+    this.noise(out, { filter: 'lowpass', freq: [[0, 5200], [0.3, 900], [1, 140]], drive: 2.5, attack: 0.004, hold: 0.07, release: 2.0, gain: 0.75 });
+    this.noise(out, { filter: 'bandpass', q: 0.6, freq: [[0, 1400], [1, 300]], attack: 0.01, hold: 0.1, release: 1.4, gain: 2.0 });
+    this.noise(out, { source: 'brown', filter: 'lowpass', freq: 170, attack: 0.05, hold: 0.35, release: 3.0, gain: 1.0 });
+    this.noise(out, { source: 'crackle', rate: 0.55, filter: 'bandpass', q: 0.6, freq: [[0, 1800], [1, 600]], drive: 3, attack: 0.05, hold: 0.45, release: 2.2, gain: 0.45, delay: 0.12 });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 2400, drive: 3, attack: 0.05, hold: 0.5, release: 2.4, gain: 0.22, delay: 0.2 });
   }
 
   // ---------------------------------------------------------------- movement
 
   footstep(surface: Surface, speedShare: number): void {
+    if (!this.live()) return;
     const k = this.vary(0.12);
     const loud = 0.5 + speedShare * 0.5;
     this.stepSide = -this.stepSide;
     const at = { x: this.ear.x + this.ear.rightX * 0.5 * this.stepSide, y: this.ear.y - 1.6, z: this.ear.z + this.ear.rightZ * 0.5 * this.stepSide };
+    const out = this.voice(at, 0.06);
     if (surface === 'grass') {
-      this.hiss({ filter: 'lowpass', from: 900 * k, to: 320, time: 0.085, gain: 0.2 * loud, at });
-      this.hiss({ filter: 'highpass', from: 4200, time: 0.04, gain: 0.03 * loud, at });
+      this.noise(out, { filter: 'lowpass', freq: [[0, 1100 * k], [1, 320]], release: 0.13, gain: 0.7 * loud });
+      this.noise(out, { source: 'crackle', filter: 'highpass', freq: 3600, drive: 3, release: 0.1, gain: 0.07 * loud });
     } else if (surface === 'stone') {
-      this.hiss({ filter: 'bandpass', from: 1700 * k, to: 800, q: 1.4, time: 0.06, gain: 0.2 * loud, at });
-      this.tone({ from: 170 * k, to: 85, time: 0.06, gain: 0.16 * loud, at });
+      this.noise(out, { filter: 'bandpass', q: 1.4, freq: [[0, 1700 * k], [1, 800]], release: 0.09, gain: 0.8 * loud });
+      this.tone(out, { freq: [[0, 170 * k], [1, 85]], release: 0.09, gain: 0.1 * loud });
     } else {
-      this.tone({ wave: 'triangle', from: 250 * k, to: 115, time: 0.09, gain: 0.26 * loud, at });
-      this.hiss({ filter: 'lowpass', from: 1100, to: 400, time: 0.06, gain: 0.14 * loud, at });
+      this.tone(out, { wave: 'triangle', freq: [[0, 250 * k], [1, 115]], release: 0.13, gain: 0.16 * loud });
+      this.noise(out, { filter: 'lowpass', freq: [[0, 1300], [1, 400]], release: 0.1, gain: 0.6 * loud });
     }
   }
 
   jump(): void {
-    this.hiss({ filter: 'bandpass', from: 520, to: 1500, q: 1.2, time: 0.13, gain: 0.13 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0.05);
+    this.noise(out, { filter: 'bandpass', q: 1.2, freq: [[0, 520], [1, 1500]], attack: 0.03, release: 0.16, gain: 0.5 });
   }
 
   land(speed: number): void {
+    if (!this.live()) return;
     const loud = Math.min(1, speed / 14);
-    this.tone({ from: 150, to: 52, time: 0.15, gain: 0.16 + loud * 0.4 });
-    this.hiss({ filter: 'lowpass', from: 800, to: 200, time: 0.12, gain: 0.1 + loud * 0.22 });
+    const out = this.voice(null, 0.08);
+    this.tone(out, { freq: [[0, 150], [1, 52]], release: 0.22, gain: 0.1 + loud * 0.25 });
+    this.noise(out, { filter: 'lowpass', freq: [[0, 900], [1, 200]], release: 0.18, gain: 0.4 + loud * 0.8 });
   }
 
   // ----------------------------------------------------------------- targets
 
+  /** A dummy coming apart: a wooden knock and a crunch of straw. */
   dummyBreak(at: V3): void {
-    this.hiss({ filter: 'bandpass', from: 2000, to: 520, q: 0.8, time: 0.28, gain: 0.5, at });
-    this.tone({ wave: 'triangle', from: 320, to: 95, time: 0.14, gain: 0.32, at });
+    if (!this.live()) return;
+    const out = this.voice(at, 0.2);
+    this.tone(out, { wave: 'triangle', freq: [[0, 320], [1, 95]], release: 0.2, gain: 0.2 });
+    this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 2000], [1, 520]], release: 0.36, gain: 1.0 });
+    this.noise(out, { source: 'crackle', rate: 0.8, filter: 'bandpass', q: 0.7, freq: 1500, drive: 3, attack: 0.01, hold: 0.1, release: 0.5, gain: 0.5 });
   }
 
   dummyReturn(at: V3): void {
-    this.tone({ from: 300, to: 760, time: 0.12, gain: 0.2, at });
-    this.hiss({ filter: 'bandpass', from: 900, to: 2400, q: 1.5, time: 0.1, gain: 0.12, at });
+    if (!this.live()) return;
+    const out = this.voice(at, 0.15);
+    this.tone(out, { freq: [[0, 300], [1, 760]], release: 0.18, gain: 0.16 });
+    this.noise(out, { filter: 'bandpass', q: 1.5, freq: [[0, 900], [1, 2400]], release: 0.15, gain: 0.5 });
   }
 
   // ---------------------------------------------------------------- interface
 
   ready(): void {
-    this.tone({ wave: 'triangle', from: 990, time: 0.09, gain: 0.1 });
-    this.tone({ wave: 'triangle', from: 1485, time: 0.14, gain: 0.1, delay: 0.05 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0);
+    this.tone(out, { wave: 'triangle', freq: 990, release: 0.13, gain: 0.1 });
+    this.tone(out, { wave: 'triangle', freq: 1485, release: 0.2, gain: 0.1, delay: 0.05 });
   }
 
   click(): void {
-    this.tone({ from: 720, to: 940, time: 0.05, gain: 0.12 });
+    if (!this.live()) return;
+    const out = this.voice(null, 0);
+    this.tone(out, { freq: [[0, 720], [1, 940]], release: 0.07, gain: 0.12 });
   }
 }
