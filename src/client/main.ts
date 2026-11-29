@@ -125,6 +125,7 @@ const start = async (): Promise<void> => {
   gfx.setMood(mood);
   const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
+  world.dress?.(gfx.renderer, gfx.scene);
 
   const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
   const hero = sim.addHero('pyromancer', 0);
@@ -132,11 +133,14 @@ const start = async (): Promise<void> => {
   const input = new Input(canvas, settings);
   input.setView(hero.yaw, 0);
 
-  const dummies = new DummyVisuals(gfx.scene, sim);
+  const dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
-  // Sorcha's own arms and staff. Until they arrive, or if they cannot be fetched, the drawn hand stands in.
-  view.wear('pyromancer', 'female', 'staff').catch((error: unknown) => console.warn('Oathfire: the hero\'s arms did not load.', error));
+  // Sorcha's own arms and staff, in the looks built around the hero models. Until they arrive, or if they
+  // cannot be fetched, the drawn hand stands in. The painted looks keep the drawn hand.
+  if (mood.realm) {
+    view.wear('pyromancer', 'female', 'staff').catch((error: unknown) => console.warn('Oathfire: the hero\'s arms did not load.', error));
+  }
   /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
   const fx = new Effects(gfx.scene, world.flamePoints);

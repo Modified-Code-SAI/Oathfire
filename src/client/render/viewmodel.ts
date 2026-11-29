@@ -68,8 +68,8 @@ export interface ViewState {
   ult: number;
 }
 
-export const REST_POS = new THREE.Vector3(0.4, -0.24, -0.56);
-export const REST_ROT = new THREE.Euler(-1.05, 0.3, 0.14, 'YXZ');
+export const REST_POS = new THREE.Vector3(0.365, -0.177, -0.56);
+export const REST_ROT = new THREE.Euler(-1.3, 0.29, 0.14, 'YXZ');
 /** The left hand's turn once it is fully raised for a cast. */
 const LEFT_RAISED = new THREE.Euler(-0.75, 0.5, 0.2, 'YXZ');
 /** Turn of the hand around the staff, so the back of the glove faces up and out. */
@@ -79,11 +79,12 @@ const STAFF_HEAD = 0.3;
 export const HOLD: Hold = {
   choke: 0.8,
   spin: 0,
-  weaponScale: 1,
-  wrist: 2.2,
-  rightArm: new THREE.Vector3(0.32, -0.74, 0.5),
+  weaponScale: 0.65,
+  wrist: 2.27,
+  rightArm: new THREE.Vector3(0.5, -0.75, 0.45),
   leftArm: new THREE.Vector3(-0.2, -0.75, 0.6),
   leftRoll: 0,
+  leftAt: new THREE.Vector3(0, 0.22, 0),
 };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 

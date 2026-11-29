@@ -7,36 +7,13 @@ import type { BoxPiece, CylinderPiece, MapDef } from '../../sim/map';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
+import { buildRealWorld } from './realWorld';
 import { Sky } from './sky';
+import { BANNER_SPOTS, HOUSES, PATHS, SUN_DIR, TREE_SPOTS, type WorldVisuals, blockedForGrass, pathDistance } from './yard';
 
-/** Direction pointing toward the sun. Set from the mood when the world is built. */
-export const SUN_DIR = new THREE.Vector3(-0.44, 0.72, 0.5).normalize();
+export { SUN_DIR };
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
-
-/** Paved paths as x1, z1, x2, z2 and a half-width. A zero-length segment is a round pad. */
-const PATHS: Array<[number, number, number, number, number]> = [
-  [0, 19, 0, 19, 3.4],
-  [0, 19, 0, 5.4, 1.9],
-  [0, -4, 0, -4, 8.6],
-  [0, -13, 0, -27.5, 1.6],
-  [-8, -27.5, 8, -27.5, 1.7],
-  [8, -4.5, 17, -5.6, 1.6],
-  [-7, -6, -12, -13, 1.5],
-  [-12, -13, -12, -23.5, 1.6],
-  [-9, -2, -13.8, -2.3, 2.8],
-];
-
-const pathDistance = (x: number, z: number): number => {
-  let best = Infinity;
-  for (const [x1, z1, x2, z2, w] of PATHS) {
-    const bx = x2 - x1, bz = z2 - z1;
-    const len2 = bx * bx + bz * bz;
-    const t = len2 > 1e-6 ? THREE.MathUtils.clamp(((x - x1) * bx + (z - z1) * bz) / len2, 0, 1) : 0;
-    best = Math.min(best, Math.hypot(x - x1 - bx * t, z - z1 - bz * t) - w);
-  }
-  return best;
-};
 
 /** What the player's feet are on, for footstep sounds. */
 export const surfaceUnderfoot = (x: number, y: number, z: number): 'grass' | 'stone' | 'wood' => {
@@ -50,20 +27,13 @@ const STONE: Shade = { vary: 0.09, hueVary: 0.015, gradient: [0.84, 1.06] };
 const WOOD: Shade = { vary: 0.1, hueVary: 0.012, gradient: [0.85, 1.05] };
 const WOOD_DARK: Shade = { tint: 0x8f7f7a, vary: 0.08, gradient: [0.85, 1.05] };
 
-export interface WorldVisuals {
-  group: THREE.Group;
-  sun: THREE.DirectionalLight;
-  sky: Sky;
-  /** Positions of decorative flames, for the effects layer to add sparks to. */
-  flamePoints: THREE.Vector3[];
-  update(time: number): void;
-}
-
 const YARD_SEED = 20261129;
 /** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
 const DRAWS_BEFORE_SCENERY = 2760;
 
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD): WorldVisuals => {
+  // A look that starts from the hero models is built from photographed materials instead of paint.
+  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood);
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();
@@ -356,14 +326,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
     scenery.add('banner', new THREE.PlaneGeometry(1.25, 0.16), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), { tint: mood.trim }, [0, yaw, 0]);
     scenery.add('banner', emblemGeo, at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), { tint: mood.trim }, [0, yaw, 0]);
   };
-  const [ORANGE, TEAL] = mood.banners;
-  const bannerSpots: Array<[number, number, number, number]> = [
-    [-16, -31.95, 0, ORANGE], [-5, -31.95, 0, TEAL], [5.5, -31.95, 0, ORANGE],
-    [-13, 23.95, Math.PI, TEAL], [13, 23.95, Math.PI, ORANGE],
-    [23.95, 15, -Math.PI / 2, ORANGE], [23.95, 5, -Math.PI / 2, TEAL],
-    [-23.95, 15, Math.PI / 2, TEAL], [-23.95, 3, Math.PI / 2, ORANGE], [-23.95, -24, Math.PI / 2, TEAL],
-  ];
-  for (const [x, z, yaw, tint] of bannerSpots) banner(x, z, yaw, tint);
+  for (const [x, z, yaw, which] of BANNER_SPOTS) banner(x, z, yaw, mood.banners[which]);
 
   const BUNTING_COLORS = mood.bunting;
   const bunting = (a: THREE.Vector3, b: THREE.Vector3, sag: number): void => {
@@ -412,13 +375,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
     scenery.add(roof, wobble(roofGeo(w + 1.4, roofH, d + 1.5, roofH * 0.09, false), 0.06, 103), at(0, top - 0.15, 0), { vary: 0.07, hueVary: 0.012, gradient: [0.8, 1.14] }, rot);
     scenery.add('stone', wobble(chunkyBox(0.8, roofH * 0.75, 0.8, 0.1), 0.04, 104), at(w * 0.22, top + roofH * 0.55, d * 0.2), STONE, rot);
   };
-  const houses: Array<[number, number, number, number, number, number, number, 'roofRed' | 'roofTeal']> = [
-    [-34, 15, 0.12, 7, 9, 5.6, 5.4, 'roofRed'], [-36, 1, -0.08, 8, 8, 6.8, 6.2, 'roofTeal'], [-34, -14, 0.06, 7, 9.5, 5.2, 5.8, 'roofRed'], [-37, -29, 0.2, 8, 8, 6.2, 5.4, 'roofTeal'],
-    [34, 13, -0.1, 7.5, 9, 6.2, 5.6, 'roofTeal'], [36, -2, 0.07, 8, 8.5, 5.4, 6, 'roofRed'], [34, -17, -0.05, 7, 9, 6.6, 5.6, 'roofRed'], [37, -31, -0.18, 8, 8, 5.6, 5.8, 'roofTeal'],
-    [-15, 35, 1.5, 7.5, 9, 6, 5.6, 'roofRed'], [2, 37, 1.62, 8, 9, 7, 6.4, 'roofTeal'], [17, 35, 1.52, 7, 9, 5.6, 5.4, 'roofRed'],
-    [-19, -44, 1.48, 8, 9, 6.4, 6, 'roofRed'], [24, -45, 1.66, 7.5, 9, 5.8, 5.6, 'roofTeal'],
-  ];
-  for (const h of houses) house(...h);
+  for (const h of HOUSES) house(...h);
 
   // The keep: the landmark you face from the spawn.
   const keep = (x: number, z: number, radius: number, height: number, roofH: number): void => {
@@ -449,12 +406,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
       scenery.add(key, blobGeo(size, 1, 0.14, 310 + i), V(x + Math.cos(a) * r, trunkH + rand(0.3, 2.2) * s + (i === 0 ? 1.2 * s : 0), z + Math.sin(a) * r), { vary: 0.08, hueVary: 0.02, gradient: [0.66, 1.2] }, undefined, [1, rand(0.78, 0.95), 1]);
     }
   };
-  const treeSpots: Array<[number, number]> = [
-    [-29, 25], [-31, 8], [-30, -7], [-30, -22], [-29, -37], [-42, 22], [-44, -6], [-45, -20],
-    [29, 24], [31, 5], [30, -10], [30, -25], [29, -38], [43, 20], [44, -9], [45, -24],
-    [-8, 30], [9, 31], [-24, 31], [25, 31], [-10, -40], [10, -41], [-30, -52], [32, -54], [0, 46], [-18, 47], [20, 46],
-  ];
-  for (const [x, z] of treeSpots) tree(x + rand(-1.5, 1.5), z + rand(-1.5, 1.5), rand(0.95, 1.5), random() < 0.26);
+  for (const [x, z] of TREE_SPOTS) tree(x + rand(-1.5, 1.5), z + rand(-1.5, 1.5), rand(0.95, 1.5), random() < 0.26);
 
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rand(-0.15, 0.15);
@@ -613,7 +565,6 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
   return {
     group,
     sun,
-    sky,
     flamePoints,
     update(time) {
       paintGlobals.time.value = time;
@@ -626,26 +577,4 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
       }
     },
   };
-};
-
-/** True where a solid piece covers the ground, so no grass grows through it. */
-const blockedForGrass = (map: MapDef, x: number, z: number): boolean => {
-  for (const piece of map.pieces) {
-    if (piece.style === 'ground' || piece.style === 'barrier') continue;
-    if (piece.shape === 'cylinder') {
-      if (piece.pos.y - piece.halfHeight < 0.3 && Math.hypot(x - piece.pos.x, z - piece.pos.z) < piece.radius + 0.25) return true;
-      continue;
-    }
-    if (piece.ramp) {
-      const r = piece.ramp;
-      const minX = Math.min(r.from.x, r.to.x) - r.width / 2 - 0.2, maxX = Math.max(r.from.x, r.to.x) + r.width / 2 + 0.2;
-      const minZ = Math.min(r.from.z, r.to.z) - (r.from.x === r.to.x ? 0.2 : r.width / 2), maxZ = Math.max(r.from.z, r.to.z) + (r.from.x === r.to.x ? 0.2 : r.width / 2);
-      // Only the low end of a ramp touches the grass; under the high end grass is fine.
-      if (x > minX && x < maxX && z > minZ && z < maxZ) return true;
-      continue;
-    }
-    if (piece.pos.y - piece.half.y > 0.3) continue;
-    if (Math.abs(x - piece.pos.x) < piece.half.x + 0.2 && Math.abs(z - piece.pos.z) < piece.half.z + 0.2) return true;
-  }
-  return false;
 };

@@ -22,6 +22,8 @@ export interface Hold {
   leftArm: THREE.Vector3;
   /** Turn of the left fist about its forearm. */
   leftRoll: number;
+  /** Where the left fist sits in its hand rig, in metres. */
+  leftAt: THREE.Vector3;
 }
 
 export interface HeldArms {
@@ -149,7 +151,7 @@ export const loadHeldArms = async (classId: string, body: Body, weapon: string, 
     // The left arm has nothing to hold, so the forearm itself is laid along the line asked, then rolled.
     q.setFromUnitVectors(l.forearm, h.leftArm.clone().normalize());
     q.premultiply(new THREE.Quaternion().setFromAxisAngle(h.leftArm.clone().normalize(), h.leftRoll));
-    l.seated.matrix.copy(turn.makeRotationFromQuaternion(q)).multiply(l.toFist);
+    l.seated.matrix.copy(turn.makeRotationFromQuaternion(q)).multiply(l.toFist).premultiply(turn.makeTranslation(h.leftAt.x, h.leftAt.y, h.leftAt.z));
   };
   seat(hold);
   return { right, left, tip, seat };
