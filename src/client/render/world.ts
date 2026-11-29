@@ -59,12 +59,22 @@ export interface WorldVisuals {
   update(time: number): void;
 }
 
+const YARD_SEED = 20261129;
+/** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
+const DRAWS_BEFORE_SCENERY = 2760;
+
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD): WorldVisuals => {
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();
   setHandMade(mood.style.handMade);
-  const random = rng(20261129);
+  // One stream of dice for the whole yard, counted so the scenery can be kept steady (see below).
+  let stream = rng(YARD_SEED);
+  let draws = 0;
+  const random = (): number => {
+    draws++;
+    return stream();
+  };
   const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
 
   // ----------------------------------------------------------- materials
@@ -314,6 +324,11 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
   }
   const spawn = map.spawns[0]!;
   solid.add('decal', new THREE.RingGeometry(2.3, 2.6, 48).rotateX(-Math.PI / 2), V(spawn.pos.x, 0.012, spawn.pos.z), { tint: 0xd9a55a });
+
+  // A look with finer stonework throws more dice for its walls, and that would reshuffle every tree and
+  // house behind them. So once the yard itself is up, the dice are set to where Storybook Evolved leaves
+  // them, and every look built on it keeps the scenery it was chosen with. Plain Storybook keeps its own.
+  if (mood.style.courses !== 5) stream = rng((YARD_SEED + Math.imul(DRAWS_BEFORE_SCENERY, 0x6d2b79f5)) >>> 0);
 
   // ------------------------------------------------- banners and bunting
   const bannerGeo = (): THREE.BufferGeometry => {
