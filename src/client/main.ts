@@ -147,7 +147,14 @@ const start = async (): Promise<void> => {
   }
   /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
-  const fx = new Effects(gfx.scene, world.flamePoints);
+  // Marks drawn on the ground (the meteor's circle, a frost ring) ask the map where the ground is,
+  // so they follow steps and slopes. Looks down from a little above; inside something solid counts as no ground.
+  const DOWN = { x: 0, y: -1, z: 0 };
+  const groundAt = (x: number, z: number, near: number): number => {
+    const hit = sim.collision.raycast({ x, y: near + 2.5, z }, DOWN, 9);
+    return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
+  };
+  const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   fx.prewarm();
 
   // ------------------------------------------------------------ settings
