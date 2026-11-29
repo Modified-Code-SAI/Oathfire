@@ -16,6 +16,8 @@ import { Hud, type HudFrame, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { DummyVisuals } from './render/dummies';
 import { Effects } from './render/fx';
+import { type HeroModel, loadHero } from './render/heroModel';
+import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { buildWorld, surfaceUnderfoot } from './render/world';
@@ -118,7 +120,10 @@ const start = async (): Promise<void> => {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
-  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap);
+  // The look of the world. A different one can be tried with ?mood= while the choice is open.
+  const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
+  gfx.setMood(mood);
+  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
 
   const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
@@ -129,6 +134,9 @@ const start = async (): Promise<void> => {
 
   const dummies = new DummyVisuals(gfx.scene, sim);
   const view = new ViewModel(gfx.viewScene);
+  view.setMood(mood);
+  /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
+  const bodies: HeroModel[] = [];
   const fx = new Effects(gfx.scene, world.flamePoints);
   fx.prewarm();
 
@@ -190,6 +198,8 @@ const start = async (): Promise<void> => {
   let lastFeetY = hero.pos.y;
   let smoothStep = false;
   let fovKick = 0;
+  /** A longer or wider lens for the picture-taking tools, in degrees. */
+  let lens = 0;
   let focus = 0;
   let trauma = 0;
   let bobPhase = 0;
@@ -405,7 +415,7 @@ const start = async (): Promise<void> => {
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7;
+    gfx.fovOffset = fovKick - focus * 7 + lens;
 
     // ---- hands and staff
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -438,6 +448,7 @@ const start = async (): Promise<void> => {
 
     const worldDt = running ? dt : 0;
     world.update(time);
+    for (const body of bodies) body.update(dt);
     dummies.update(sim, alpha, worldDt);
     fx.setViewport(canvas.height, gfx.camera.fov);
     fx.update(sim, alpha, worldDt, time);
@@ -510,7 +521,18 @@ const start = async (): Promise<void> => {
   if (debug) {
     // A handle for automated play-testing: drive the hero without a real mouse.
     (window as unknown as Record<string, unknown>).__oathfire = {
-      sim, hero, gfx, input, hud, fx, audio, settings, THREE,
+      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world,
+      lens(degrees: number) { lens = degrees; },
+      /** Stands a hero body in the world, for pictures. */
+      async stand(classId: string, body: 'male' | 'female', x: number, y: number, z: number, yaw = 0, clip = 'idle') {
+        const model = await loadHero(classId, body, 'full', mood.style.bandSoft < 0.5);
+        model.root.position.set(x, y, z);
+        model.root.rotation.y = yaw;
+        model.play(clip, 0);
+        gfx.scene.add(model.root);
+        bodies.push(model);
+        return model.clips;
+      },
       play,
       pause() { setRunning(false); },
       cmd(c: Partial<InputCmd>) { debugCmd = c; },

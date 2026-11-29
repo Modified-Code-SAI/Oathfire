@@ -2,6 +2,7 @@
 // clouds lit from the sun's side and a soft glow around the sun.
 
 import * as THREE from 'three';
+import type { SkyColors } from './mood';
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -24,6 +25,9 @@ uniform vec3 cSun;
 uniform vec3 cCloudLit;
 uniform vec3 cCloudMid;
 uniform vec3 cCloudShade;
+uniform float cover;
+uniform float glow;
+uniform float soft;
 uniform float time;
 
 float hash(vec2 p) {
@@ -59,25 +63,27 @@ void main() {
   col = mix(col, cGround, smoothstep(0.0, -0.12, h));
 
   float sd = max(dot(d, sunDir), 0.0);
-  col += cSun * (pow(sd, 5.0) * 0.16 + pow(sd, 40.0) * 0.35);
+  col += cSun * (pow(sd, 5.0) * 0.16 + pow(sd, 40.0) * 0.35) * glow;
 
   if (h > 0.0) {
     vec2 uv = d.xz / (h + 0.2) * 0.75 + vec2(time * 0.0035, time * 0.0012);
     float n = cloudField(uv);
-    float cover = smoothstep(0.47, 0.54, n);
+    float edge = mix(0.6, 0.34, cover);
+    float filled = smoothstep(edge, edge + mix(0.07, 0.2, soft), n);
     // Fake lighting: how quickly the cloud thins toward the sun.
     vec2 toSun = normalize(sunDir.xz + 1e-4) * 0.09;
     float lit = clamp((n - cloudField(uv + toSun)) * 7.0 + 0.55, 0.0, 1.0);
-    lit += (smoothstep(0.54, 0.66, n) - 0.5) * 0.25;
-    // Three flat tones with soft joins, like blocked-in paint.
-    vec3 cc = mix(cCloudShade, cCloudMid, smoothstep(0.3, 0.42, lit));
-    cc = mix(cc, cCloudLit, smoothstep(0.6, 0.72, lit));
+    lit += (smoothstep(edge + 0.07, edge + 0.19, n) - 0.5) * 0.25;
+    // Three tones. With no softness they sit side by side like blocked-in paint; with more they melt together.
+    float join = soft * 0.16;
+    vec3 cc = mix(cCloudShade, cCloudMid, smoothstep(0.3 - join, 0.42 + join, lit));
+    cc = mix(cc, cCloudLit, smoothstep(0.6 - join, 0.72 + join, lit));
     float fade = smoothstep(0.015, 0.2, h);
-    col = mix(col, cc, cover * fade);
+    col = mix(col, cc, filled * fade);
   }
 
   // The sun's disc goes over the clouds so it always reads.
-  col = mix(col, cSun * 5.0, smoothstep(0.99925, 0.9996, sd));
+  col = mix(col, cSun * 5.0, smoothstep(0.99925, 0.9996, sd) * clamp(glow, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -86,7 +92,7 @@ export class Sky {
   readonly mesh: THREE.Mesh;
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(sunDir: THREE.Vector3) {
+  constructor(sunDir: THREE.Vector3, colors: SkyColors) {
     const c = (hex: number): THREE.Color => new THREE.Color(hex);
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -97,14 +103,17 @@ export class Sky {
       fog: false,
       uniforms: {
         sunDir: { value: sunDir.clone().normalize() },
-        cZenith: { value: c(0x2f74dc) },
-        cMid: { value: c(0x6fbcf2) },
-        cHorizon: { value: c(0xffe6bd) },
-        cGround: { value: c(0xb9d2c0) },
-        cSun: { value: c(0xfff1c9) },
-        cCloudLit: { value: c(0xfffaf0) },
-        cCloudMid: { value: c(0xf3dccb) },
-        cCloudShade: { value: c(0xa9aede) },
+        cZenith: { value: c(colors.zenith) },
+        cMid: { value: c(colors.mid) },
+        cHorizon: { value: c(colors.horizon) },
+        cGround: { value: c(colors.ground) },
+        cSun: { value: c(colors.sun) },
+        cCloudLit: { value: c(colors.cloudLit) },
+        cCloudMid: { value: c(colors.cloudMid) },
+        cCloudShade: { value: c(colors.cloudShade) },
+        cover: { value: colors.cover },
+        glow: { value: colors.glow },
+        soft: { value: colors.soft },
         time: { value: 0 },
       },
     });
