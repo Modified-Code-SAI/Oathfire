@@ -12,6 +12,7 @@ Materials: one base-colour texture per file, metallic 0, roughness 1. No normal 
 heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
+heroes/<class>/arms_male.glb, arms_female.glb   that hero's two arms alone, for the first-person view
 heroes/shared/anims.glb      24 animation clips for every hero
 props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
 ```
@@ -176,11 +177,66 @@ lower) and `shield_up` (raised square in front, top at chin height). Layer them 
 One model for both hands: attach a second copy on `hand_l_attach`. There is no left-hand hold clip, so the
 left knife follows the body clip.
 
+## First-person arms
+
+`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms, cut from the body model at
+the middle of the upper arm and closed at the cut. They are 16 to 40 KB each.
+
+| Node | What |
+| --- | --- |
+| `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
+| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 600 to 2,700 triangles each. No lighter copy |
+| `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
+| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
+| `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
+
+Space: metres at real scale, facing +Z like the body, **origin at the midpoint between the two shoulder
+joints**. The eyes are at 1.62 m on every hero, so they sit `1.62 - shoulder_height` above the origin and
+about 0.07 m in front of it.
+
+**There is no texture in these files.** The arms keep the body's texture coordinates and their material
+carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0, roughness 1. Give
+them the body's texture:
+
+```js
+const sheet = bodyMesh.material.map;                       // from male.glb or female.glb
+arms.traverse(o => { if (o.isSkinnedMesh) { o.material.map = sheet; o.material.needsUpdate = true; } });
+```
+
+Clips bind by bone name, as on the body. Keep only the tracks of the eight arm bones (drop `spine_03` and
+everything else, or the arms turn away from the camera and the mixer warns about missing bones):
+
+```js
+const ARM = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
+const forArms = clip.clone();
+forArms.tracks = forArms.tracks.filter(t => ARM.test(t.name));
+```
+
+`hold_staff`, `staff_fire`, `hold_shield`, `raise_shield` and `shield_up` play unchanged, and a full-body
+clip filtered this way (for example `cast_primary` for the left hand) plays under them once the bones the
+arm-only clip drives are removed from it, as shown in "Arm-only clips".
+
+Seen from the true eye position, only the hands and the weapon show at the edges of the view. The check
+pictures were taken with the camera 0.30 m behind and 0.16 m above the arms' origin, looking 14 degrees
+down, with a horizontal field of view of 80 degrees; treat that as a starting offset for a view model.
+
+On five heroes one arm tore too badly when it was cut free (the hand had been fused to the hip or the coat
+in the body model), so it is the mirror image of the other arm, texture included: the right arm of
+`pyromancer/arms_male`, `rogue/arms_male`, `rogue/arms_female` and `cleric/arms_female`, and the left arm of
+`shaman/arms_female`.
+
+**These are stand-ins.** The body models were made to be seen from a few metres away. At arm's length the
+hands are rough lumps with no fingers, the texture is soft, and patched holes show as flat facets. They are
+good for wiring up and tuning the first-person view; hands made for a close view should replace them
+(same file names, same nodes).
+
 ## Known limits
 
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
 - Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
+- The first-person arms are cut from these same bodies, so they share every limit here at a much closer
+  range. See "First-person arms".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
   They do not swing, and they can pass through a leg in a wide stride.
 - Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
