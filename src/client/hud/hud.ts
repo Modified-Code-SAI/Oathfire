@@ -75,6 +75,7 @@ export interface HudLabels {
 export interface HudCallbacks {
   onPlay(): void;
   onSettings(settings: Settings, changed: keyof Settings): void;
+  onSoundTest(): void;
 }
 
 const ULT_CIRCUMFERENCE = 2 * Math.PI * 44;
@@ -109,6 +110,7 @@ export class Hud {
   private readonly tags = new Map<number, Tag>();
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
+  private readonly soundState: HTMLElement;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   private lastHp = -1;
@@ -198,6 +200,7 @@ export class Hud {
                 <label>Mouse speed<input type="range" data-set="sensitivity" min="1" max="100" step="1"><output></output></label>
                 <label>Field of view<input type="range" data-set="fov" min="80" max="110" step="1"><output></output></label>
                 <label>Volume<input type="range" data-set="volume" min="0" max="100" step="1"><output></output></label>
+                <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
                 <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (most painterly)</option></select></label>
                 <label class="check">Flip up / down<input type="checkbox" data-set="invertY"></label>
                 <label class="check">Show frame rate<input type="checkbox" data-set="showFps"></label>
@@ -234,6 +237,7 @@ export class Hud {
     this.tagLayer = q('.tags');
     this.playButton = q('.play');
     this.foot = q('.foot');
+    this.soundState = q('.sound-state');
     const tile = (slot: string): { el: HTMLElement; secs: HTMLElement; cooling: boolean } => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, cooling: false };
@@ -249,6 +253,7 @@ export class Hud {
     }
 
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
+    q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
     this.bindSettings(root);
     if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
   }
@@ -292,6 +297,12 @@ export class Hud {
     this.menu.classList.toggle('hidden', !open);
     this.hud.classList.toggle('hidden', open);
     if (open && !this.playButton.disabled) this.playButton.textContent = paused ? 'Resume' : 'Play';
+  }
+
+  /** The line under the test chime button. */
+  setSound(text: string, warn = false): void {
+    this.soundState.textContent = text;
+    this.soundState.classList.toggle('warn', warn);
   }
 
   setFoot(text: string, warn = false): void {
