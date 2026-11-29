@@ -11,6 +11,7 @@ Original designs only: no prompt named an existing game, studio or artist.
 | `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `heroes/*/arms_male.glb`, `heroes/*/arms_female.glb` | First-person arms of the sixteen heroes | Cut from the hero models above with Blender (no new generation); on five of them one arm is the mirror image of the other | See "Generated models" below |
 | `heroes/necromancer/thrall.glb`, `giant.glb`, `heroes/druid/cat.glb`, `bear.glb`, `heroes/shaman/totem_*.glb` | The necromancer's two skeletons, the druid's cat and bear forms, the shaman's three totems | Same route as the heroes. The cat's and bear's clips and the totems' team hoops were made for this game in Blender | See "Generated models" below |
+| `heroes/druid/paws_cat.glb`, `paws_bear.glb` | First-person front legs of the two beast forms | Cut from the cat and bear models above with Blender (no new generation); clips taken from the forms' own | See "Generated models" below |
 | `props/dummy.glb` | Straw training dummy | Same route | See "Generated models" below |
 
 ### Generated models
