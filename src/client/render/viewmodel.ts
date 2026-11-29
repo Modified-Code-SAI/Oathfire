@@ -122,6 +122,17 @@ export class ViewModel {
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
+  /**
+   * Lights the hands and staff from the world's own sky, in place of the plain light from above and below
+   * that stands in for it. This view is drawn in the eye's own space, so `update` keeps the sky turned
+   * to match the world as the eye turns.
+   */
+  lightFromSky(sky: THREE.Texture, strength: number): void {
+    this.scene.environment = sky;
+    this.scene.environmentIntensity = strength;
+    this.hemi.intensity = 0;
+  }
+
   /** Lights the hands and staff the same way as the world around them. */
   setMood(mood: Mood): void {
     SUN_VIEW.set(...mood.sunDir).normalize();
@@ -132,7 +143,7 @@ export class ViewModel {
     this.hemi.intensity = mood.skyLightIntensity;
   }
 
-  constructor(scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene) {
     const mats = {
       wood: paintMaterial({ paint: 'wood', scale: 5, objectSpace: true }),
       gold: paintMaterial({ paint: 'gold', scale: 6, objectSpace: true }),
@@ -347,6 +358,7 @@ export class ViewModel {
     this.tmpQ.copy(cameraQuaternion).invert();
     this.sun.position.copy(SUN_VIEW).applyQuaternion(this.tmpQ);
     this.hemi.position.set(0, 1, 0).applyQuaternion(this.tmpQ);
+    this.scene.environmentRotation.setFromQuaternion(this.tmpQ);
 
     this.chargePose = ease(this.chargePose, s.charging ? 1 : 0, s.charging ? 9 : 16);
     this.ultPose = ease(this.ultPose, s.targeting ? 1 : 0, 10);

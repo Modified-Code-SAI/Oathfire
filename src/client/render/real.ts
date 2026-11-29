@@ -422,3 +422,99 @@ export const grassMaterial = (sheet: string, sway: number): THREE.MeshStandardMa
   mat.name = 'grass';
   return mat;
 };
+
+export interface CloseOptions {
+  /** A grey grain picture in assets/world/detail: mid grey is flat, darker is a crease, lighter a ridge. */
+  grain: string;
+  /** Metres that one repeat of the grain covers. */
+  size: number;
+  /** How much the fine grain darkens and lightens the colour, and how deep it reads in the light. */
+  strength: number;
+  depth: number;
+  /** How much the same grain, four times larger, mottles the colour: the scuffs and wear of a used thing. */
+  wear?: number;
+  /** How much folds in the shape itself are darkened and its ridges lightened, as dirt and rubbing would. */
+  crease?: number;
+  /** Makes the hot, orange parts of the thing's own picture glow like embers. 0 is none. */
+  glow?: number;
+}
+
+/**
+ * Fine grain for something held at arm's length. A model's own picture is made to read from across a
+ * yard, and is a smear of flat colour when it fills a third of the screen. This lays a photographed grain
+ * (leather, wood) over it by where each point sat when the model was made, so it stays put on fingers
+ * that bend, and lets the light catch it.
+ */
+export const closeDetail = (mat: THREE.MeshStandardMaterial, opts: CloseOptions): void => {
+  const uniforms = {
+    closeGrain: { value: worldTexture(`detail/${opts.grain}.webp`, false) },
+    closeScale: { value: 1 / opts.size },
+    closeStrength: { value: opts.strength },
+    closeDepth: { value: opts.depth },
+    closeWear: { value: opts.wear ?? 0 },
+    closeCrease: { value: opts.crease ?? 0 },
+    closeGlow: { value: opts.glow ?? 0 },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vClosePos;\nvarying vec3 vCloseNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvClosePos = position;\nvCloseNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+varying vec3 vClosePos;
+varying vec3 vCloseNormal;
+uniform sampler2D closeGrain;
+uniform float closeScale;
+uniform float closeStrength;
+uniform float closeDepth;
+uniform float closeWear;
+uniform float closeCrease;
+uniform float closeGlow;
+vec3 gCloseWeights = vec3(0.0, 1.0, 0.0);
+float gCloseHere = 0.5;
+float gCloseHot = 0.0;
+float closeAt(vec3 p) {
+  vec3 q = p * closeScale;
+  return dot(vec3(texture2D(closeGrain, q.zy).r, texture2D(closeGrain, q.xz).r, texture2D(closeGrain, q.xy).r), gCloseWeights);
+}
+// Tips the surface by the slope of the grain, the way three's own bump mapping does.
+vec3 closeBump(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDirection) {
+  vec3 vSigmaX = normalize(dFdx(surfPos.xyz));
+  vec3 vSigmaY = normalize(dFdy(surfPos.xyz));
+  vec3 R1 = cross(vSigmaY, surfNorm);
+  vec3 R2 = cross(surfNorm, vSigmaX);
+  float fDet = dot(vSigmaX, R1) * faceDirection;
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  return normalize(abs(fDet) * surfNorm - vGrad);
+}`)
+      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
+  {
+    vec3 w = pow(abs(normalize(vCloseNormal)), vec3(4.0));
+    gCloseWeights = w / (w.x + w.y + w.z);
+    gCloseHere = closeAt(vClosePos);
+    float worn = closeAt(vClosePos.yzx * 0.23 + 0.37);
+    // Embers: the parts of the picture that are far redder than they are blue.
+    gCloseHot = smoothstep(0.22, 0.55, diffuseColor.r - diffuseColor.b * 1.6 - diffuseColor.g * 0.25) * step(0.0001, closeGlow);
+    diffuseColor.rgb *= 1.0 + ((gCloseHere - 0.5) * closeStrength + (worn - 0.5) * closeWear) * 2.0 * (1.0 - gCloseHot * 0.6);
+  }`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+  {
+    // How sharply the shape itself bends here, per metre: folds are below zero, ridges above.
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+    float bend = (dot(dFdx(normal), px) + dot(dFdy(normal), py)) / max(dot(px, px) + dot(py, py), 1e-9);
+    float fold = clamp(-bend / 260.0, 0.0, 1.0), ridge = clamp(bend / 420.0, 0.0, 1.0);
+    diffuseColor.rgb *= (1.0 - fold * closeCrease) * (1.0 + ridge * closeCrease * 0.4);
+    float hx = closeAt(vClosePos + dFdx(vClosePos)) - gCloseHere;
+    float hy = closeAt(vClosePos + dFdy(vClosePos)) - gCloseHere;
+    normal = closeBump(-vViewPosition, normal, vec2(hx, hy) * closeDepth, faceDirection);
+  }`)
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+  // Ridges are rubbed smoother than the creases between them.
+  roughnessFactor = clamp(roughnessFactor - (gCloseHere - 0.5) * 0.4, 0.25, 1.0);`)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  totalEmissiveRadiance += diffuseColor.rgb * gCloseHot * closeGlow;`);
+  };
+  mat.customProgramCacheKey = () => `close-${opts.glow ? 'g' : 'n'}`;
+  mat.needsUpdate = true;
+};

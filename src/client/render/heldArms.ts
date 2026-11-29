@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { type Body, loadArmClip, loadModel, loadSheet } from './heroModel';
+import { closeDetail } from './real';
 
 export interface Hold {
   /** How far above the weapon's own grip the fist closes, in metres. Held high, the head stays in view. */
@@ -52,8 +53,9 @@ const oneArm = (arms: THREE.Group, clip: THREE.AnimationClip | null, at: number,
     // The arms wear the body's sheet; the file's own material keeps the shading in the folds of the fingers.
     mat.map = sheet;
     mat.metalness = 0;
-    mat.roughness = 0.82;
-    mat.needsUpdate = true;
+    mat.roughness = 0.56;
+    // At arm's length the sheet is flat colour, so the glove gets the grain, wear and creases of leather.
+    closeDetail(mat, { grain: 'leather', size: 0.16, strength: 0.3, depth: 2.2, wear: 0.34, crease: 0.55 });
   });
   if (clip) {
     const mixer = new THREE.AnimationMixer(arms);
@@ -124,7 +126,9 @@ export const loadHeldArms = async (classId: string, body: Body, weapon: string, 
     if (!mesh.isMesh) return;
     const mat = mesh.material as THREE.MeshStandardMaterial;
     mat.metalness = 0;
-    mat.roughness = 0.82;
+    mat.roughness = 0.7;
+    // The weapon gets the grain of old wood, and its hot seams glow.
+    closeDetail(mat, { grain: 'wood', size: 0.2, strength: 0.5, depth: 2, wear: 0.2, glow: 0.4 });
   });
   const turned = new THREE.Group();
   turned.add(held);

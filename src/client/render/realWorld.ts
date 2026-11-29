@@ -825,7 +825,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
         f.rotation.y = time * 1.3 + i;
       }
     },
-    dress(renderer, scene) {
+    thin(share) {
+      tufts.count = Math.round(placed * Math.min(1, Math.max(0, share)));
+    },
+    dress(renderer, scene, lit) {
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light
       // that fills every shadow and shows in every polished surface.
       new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`, (picture) => {
@@ -841,6 +844,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
         generator.dispose();
         picture.dispose();
         fill.intensity = 0;
+        lit?.(scene.environment, realm.skyLight);
       });
     },
   };

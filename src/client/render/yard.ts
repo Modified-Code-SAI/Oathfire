@@ -13,8 +13,13 @@ export interface WorldVisuals {
   /** Positions of decorative flames, for the effects layer to add sparks to. */
   flamePoints: THREE.Vector3[];
   update(time: number): void;
-  /** Sets up anything that belongs to a whole scene rather than to the world's own group, such as its sky. */
-  dress?(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
+  /**
+   * Sets up anything that belongs to a whole scene rather than to the world's own group, such as the light
+   * of its sky. `lit` is told when that light is ready, so the first-person view can be lit by it too.
+   */
+  dress?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, lit?: (sky: THREE.Texture, strength: number) => void): void;
+  /** Draws only a share of the grass, 0 to 1, for computers that struggle with all of it. */
+  thin?(share: number): void;
 }
 
 /** Paved paths as x1, z1, x2, z2 and a half-width. A zero-length segment is a round pad. */

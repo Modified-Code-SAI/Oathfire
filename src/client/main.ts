@@ -3,8 +3,10 @@
 // screen allows and glides between steps. Looking around is applied the moment
 // the mouse moves, so the view never waits for the rules.
 
-import '@fontsource/lilita-one/latin-400.css';
-import '@fontsource-variable/nunito/wght.css';
+import '@fontsource/cinzel/latin-700.css';
+import '@fontsource/alegreya-sans/latin-500.css';
+import '@fontsource/alegreya-sans/latin-700.css';
+import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
 import { BODY, DT, PYROMANCER, TICK_RATE } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
@@ -125,7 +127,7 @@ const start = async (): Promise<void> => {
   gfx.setMood(mood);
   const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
-  world.dress?.(gfx.renderer, gfx.scene);
+  world.thin?.(QUALITY[settings.quality].grass);
 
   const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
   const hero = sim.addHero('pyromancer', 0);
@@ -136,6 +138,8 @@ const start = async (): Promise<void> => {
   const dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
+  // The sky lights the world, and the hands in front of the eye with it.
+  world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => view.lightFromSky(sky, strength));
   // Sorcha's own arms and staff, in the looks built around the hero models. Until they arrive, or if they
   // cannot be fetched, the drawn hand stands in. The painted looks keep the drawn hand.
   if (mood.realm) {
@@ -157,6 +161,7 @@ const start = async (): Promise<void> => {
       shadow.map?.dispose();
       shadow.map = null;
     }
+    world.thin?.(profile.grass);
   };
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
