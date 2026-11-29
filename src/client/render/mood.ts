@@ -44,6 +44,32 @@ export interface Style {
 
 const STORYBOOK_STYLE: Style = { banding: 1, bandSoft: 1, detail: 1, grain: 1, handMade: 1, courses: 5, painterly: 3, blade: 1 };
 
+/**
+ * A world built from photographed materials, to sit with the hero models: real stone, timber, tile and
+ * earth under a real sky. A look without one is painted.
+ */
+export interface Realm {
+  /** Material folders in assets/world, each with the metres one repeat of its picture covers. */
+  wall: [string, number];
+  dressed: [string, number];
+  paving: [string, number];
+  roof: [string, number];
+  towerRoof: [string, number];
+  /** Tints laid over the photographed colour of a kind of surface. Anything left out stays as photographed. */
+  tint: Record<string, number>;
+  /** Brightens a kind of surface that was photographed darker than it is wanted. 1 leaves it alone. */
+  lift?: Record<string, number>;
+  /** The sky panorama in assets/world/sky, and how far across it (0 to 1) its sun sits. */
+  sky: string;
+  skySun: number;
+  /** How strongly the sky lights the world, and how bright the sky itself is drawn. */
+  skyLight: number;
+  skyBright: number;
+  /** Share of the trees that have turned for autumn, and how brightly the windows beyond the walls are lit. */
+  autumn: number;
+  windowGlow: number;
+}
+
 export interface Mood {
   id: string;
   name: string;
@@ -71,6 +97,7 @@ export interface Mood {
   trim: number;
   bunting: number[];
   flowers: boolean;
+  realm?: Realm;
   grade: {
     exposure: number;
     saturation: number;
@@ -273,6 +300,7 @@ const between = (id: string, name: string, a: Mood, b: Mood, t: number): Mood =>
     trim: mixHex(a.trim, b.trim, t),
     bunting: a.bunting,
     flowers: a.flowers,
+    realm: a.realm,
     grade: {
       exposure: lerp(a.grade.exposure, b.grade.exposure, t),
       saturation: lerp(a.grade.saturation, b.grade.saturation, t),
@@ -289,9 +317,59 @@ const evolvedThird = between('third', 'Storybook Evolved, a third more real', st
 /** The same again but further, to compare against. */
 const evolvedHalf = between('half', 'Storybook Evolved, half more real', storybookEvolved, stoneAndSteel, 0.55);
 
+// ---------------------------------------------------------------------------
+// The world that starts from the hero models. The heroes are detailed, weathered and realistically
+// proportioned, so it builds the yard from photographed stone, timber and tile under a real sky
+// and lights it the way the heroes are lit. Nothing is banded, wobbled or brushed over.
+
+const REAL_STYLE: Style = { banding: 0, bandSoft: 1, detail: 1, grain: 1, handMade: 0, courses: 5, painterly: 0, blade: 0.4 };
+
+/**
+ * Golden Hour, the look Austin chose: pale golden stone in the last warm hour of sun, with long shadows,
+ * clay and slate roofs, autumn in the trees and lit windows beyond the walls.
+ */
+const goldenHour: Mood = {
+  ...storybook,
+  id: 'gold',
+  name: 'Golden Hour',
+  sunDir: [-0.72, 0.4, 0.4],
+  sunColor: 0xffc98c,
+  sunIntensity: 3.4,
+  // The sky's own light, for the hands in the first-person view and for the moment before the sky picture arrives.
+  skyLight: 0xc9c4d6,
+  groundLight: 0x66583c,
+  skyLightIntensity: 1.7,
+  fogColor: 0xd9c7b4,
+  fogDensity: 0.005,
+  style: REAL_STYLE,
+  mountains: { haze: 0xb39f98, rock: 0x776e6e, snow: 0xfbeedd },
+  banners: [0x8e1f1a, 0x1d4c63],
+  trim: 0xc9a24a,
+  bunting: [],
+  flowers: true,
+  realm: {
+    wall: ['sandstone_blocks_05', 2.6],
+    dressed: ['large_floor_tiles_02', 2.4],
+    paving: ['cobblestone_floor_04', 2.6],
+    roof: ['clay_roof_tiles_02', 2.4],
+    towerRoof: ['roof_slates_03', 2.2],
+    tint: { dressed: 0xf2e6d0, plaster: 0xf1e6d2, field: 0x86ad7c, roof: 0xd9dde0 },
+    lift: { dressed: 1.8 },
+    sky: 'kloppenheim_06_puresky',
+    skySun: 0.5795,
+    skyLight: 1.25,
+    skyBright: 1.1,
+    autumn: 0.4,
+    windowGlow: 1.6,
+  },
+  grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
+};
+
+/** The game's look is Golden Hour. The painted looks are kept for now, to compare against, behind `?mood=`. */
 export const MOODS: Record<string, Mood> = {
+  gold: goldenHour,
   storybook, painted: paintedRealm, cel: sunlitCel, evolved: storybookEvolved, stone: stoneAndSteel,
   third: evolvedThird, half: evolvedHalf,
 };
 
-export const DEFAULT_MOOD = storybook;
+export const DEFAULT_MOOD = goldenHour;

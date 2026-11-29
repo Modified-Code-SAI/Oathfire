@@ -78,10 +78,12 @@ export interface QualityProfile {
   /** Radius of the painterly filter in pixels. 0 turns it off. */
   painterly: number;
   bloom: boolean;
+  /** Share of the grass that is drawn. */
+  grass: number;
 }
 
 export const QUALITY: Record<Quality, QualityProfile> = {
-  low: { pixelRatioCap: 1, msaa: 0, shadowMap: 1024, painterly: 0, bloom: false },
-  medium: { pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, painterly: 2, bloom: true },
-  high: { pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, painterly: 3, bloom: true },
+  low: { pixelRatioCap: 1, msaa: 0, shadowMap: 1024, painterly: 0, bloom: false, grass: 0.4 },
+  medium: { pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, painterly: 2, bloom: true, grass: 0.7 },
+  high: { pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, painterly: 3, bloom: true, grass: 1 },
 };

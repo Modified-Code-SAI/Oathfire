@@ -7,6 +7,7 @@ import type { Sim } from '../../sim/sim';
 import type { Unit } from '../../sim/types';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
 import { paintMaterial } from './paint';
+import { realMaterial } from './real';
 
 const OUTLINE_VERT = /* glsl */ `
 uniform float thickness;
@@ -20,13 +21,24 @@ uniform vec3 tint;
 void main() { gl_FragColor = vec4(tint, 1.0); }
 `;
 
+/** Any material that can flash when hit. */
+type Glowing = THREE.MeshToonMaterial | THREE.MeshStandardMaterial;
+
+const outlineMaterial = (thickness: number, tint: THREE.Color): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+  vertexShader: OUTLINE_VERT,
+  fragmentShader: OUTLINE_FRAG,
+  side: THREE.BackSide,
+  uniforms: { thickness: { value: thickness }, tint: { value: tint } },
+  toneMapped: false,
+});
+
 interface DummyView {
   unit: Unit;
   root: THREE.Group;
   /** The part that leans when hit. */
   body: THREE.Group;
   ice: THREE.Group;
-  materials: THREE.MeshToonMaterial[];
+  materials: Glowing[];
   lean: THREE.Vector2;
   leanVel: THREE.Vector2;
   flash: number;
@@ -36,14 +48,28 @@ interface DummyView {
   popTime: number;
 }
 
-const buildDummy = (tough: boolean, onRail: boolean): { root: THREE.Group; body: THREE.Group; ice: THREE.Group; materials: THREE.MeshToonMaterial[] } => {
-  const mats = {
-    wood: paintMaterial({ paint: 'wood', scale: 1.1, objectSpace: true }),
-    burlap: paintMaterial({ paint: 'burlap', scale: 1.4, objectSpace: true }),
-    hay: paintMaterial({ paint: 'hay', scale: 1.8, objectSpace: true }),
-    cloth: paintMaterial({ paint: 'cloth', scale: 1.5, objectSpace: true }),
-    metal: paintMaterial({ paint: 'metal', scale: 1.5, objectSpace: true }),
-  };
+/**
+ * A straw dummy. `real` builds it from photographed sacking, timber and straw, to stand beside the hero
+ * models; otherwise it is the painted storybook doll.
+ */
+const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THREE.Group; body: THREE.Group; ice: THREE.Group; materials: Glowing[] } => {
+  const mats: Record<string, Glowing> = real
+    ? {
+      wood: realMaterial({ set: 'rough_wood', size: 0.9, color: 0xa39280, objectSpace: true }),
+      burlap: realMaterial({ set: 'hessian_380', size: 0.42, color: 0xcdbd9f, relief: 1.6, objectSpace: true }),
+      hay: realMaterial({ set: 'thatch_roof_angled', size: 0.5, objectSpace: true }),
+      cloth: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
+      metal: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x8f8c86, metalness: 1, roughness: 0.8, objectSpace: true }),
+    }
+    : {
+      wood: paintMaterial({ paint: 'wood', scale: 1.1, objectSpace: true }),
+      burlap: paintMaterial({ paint: 'burlap', scale: 1.4, objectSpace: true }),
+      hay: paintMaterial({ paint: 'hay', scale: 1.8, objectSpace: true }),
+      cloth: paintMaterial({ paint: 'cloth', scale: 1.5, objectSpace: true }),
+      metal: paintMaterial({ paint: 'metal', scale: 1.5, objectSpace: true }),
+    };
+  /** A lump of sack: faceted for the painted doll, smooth for the real one. */
+  const sack = (radius: number, seed: number): THREE.BufferGeometry => (real ? new THREE.SphereGeometry(radius, 22, 16) : blobGeo(radius, 2, 0.07, seed));
   const stand = new Batcher(5);
   const b = new Batcher(6);
   const DARK = { tint: 0x8a7468 };
@@ -62,8 +88,8 @@ const buildDummy = (tough: boolean, onRail: boolean): { root: THREE.Group; body:
   b.add('wood', cylinderGeo(0.06, 0.075, 1.25, 8), [0, 0.7, 0], DARK);
   b.add('wood', flat(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8).rotateZ(Math.PI / 2)), [0, 1.42, 0], DARK);
   // Sack body and head.
-  b.add('burlap', blobGeo(0.37, 2, 0.07, 11), [0, 1.14, 0], { gradient: [0.8, 1.08] }, undefined, [1, 1.28, 0.82]);
-  b.add('burlap', blobGeo(0.25, 2, 0.06, 12), [0, 1.74, 0], { gradient: [0.86, 1.1] }, undefined, [1, 0.95, 0.95]);
+  b.add('burlap', sack(0.37, 11), [0, 1.14, 0], { gradient: [0.8, 1.08] }, undefined, [1, 1.28, 0.82]);
+  b.add('burlap', sack(0.25, 12), [0, 1.74, 0], { gradient: [0.86, 1.1] }, undefined, [1, 0.95, 0.95]);
   b.add('wood', flat(new THREE.TorusGeometry(0.2, 0.025, 6, 14).rotateX(Math.PI / 2)), [0, 1.53, 0], { tint: 0x6b4a3a });
   b.add('wood', flat(new THREE.TorusGeometry(0.33, 0.025, 6, 16).rotateX(Math.PI / 2)), [0, 0.86, 0], { tint: 0x6b4a3a }, undefined, [1, 1, 0.82]);
   // Straw hands and a straw fringe under the sack.
@@ -75,22 +101,25 @@ const buildDummy = (tough: boolean, onRail: boolean): { root: THREE.Group; body:
     const a = (i / 7) * Math.PI * 2;
     b.add('hay', coneGeo(0.07, 0.3, 5), [Math.cos(a) * 0.2, 0.62, Math.sin(a) * 0.16], {}, [Math.PI + Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5]);
   }
-  // A face stitched on the front. The dummy faces down its own -Z.
-  const eye = (x: number): void => {
-    for (const r of [-0.7, 0.7]) b.add('wood', chunkyBox(0.1, 0.022, 0.02, 0.008), [x, 1.78, -0.232], { tint: 0x3a2a2a }, [0, 0, r]);
-  };
-  eye(-0.09);
-  eye(0.09);
-  b.add('wood', chunkyBox(0.16, 0.02, 0.02, 0.008), [0, 1.66, -0.228], { tint: 0x3a2a2a });
-  for (const x of [-0.05, 0, 0.05]) b.add('wood', chunkyBox(0.016, 0.06, 0.02, 0.006), [x, 1.66, -0.229], { tint: 0x3a2a2a });
+  // A face stitched on the front of the painted doll. The dummy faces down its own -Z.
+  if (!real) {
+    const eye = (x: number): void => {
+      for (const r of [-0.7, 0.7]) b.add('wood', chunkyBox(0.1, 0.022, 0.02, 0.008), [x, 1.78, -0.232], { tint: 0x3a2a2a }, [0, 0, r]);
+    };
+    eye(-0.09);
+    eye(0.09);
+    b.add('wood', chunkyBox(0.16, 0.02, 0.02, 0.008), [0, 1.66, -0.228], { tint: 0x3a2a2a });
+    for (const x of [-0.05, 0, 0.05]) b.add('wood', chunkyBox(0.016, 0.06, 0.02, 0.006), [x, 1.66, -0.229], { tint: 0x3a2a2a });
+  }
   // A painted target on the chest.
   const disc = (r: number, z: number, tint: number): void => {
     b.add('cloth', flat(new THREE.CylinderGeometry(r, r, 0.03, 20).rotateX(Math.PI / 2)), [0, 1.16, z], { tint });
   };
-  disc(0.27, -0.3, 0xf4ead8);
-  disc(0.19, -0.312, 0xd9412c);
-  disc(0.11, -0.324, 0xf4ead8);
-  disc(0.05, -0.336, 0xd9412c);
+  const pale = real ? 0xd6ccb6 : 0xf4ead8, red = real ? 0x8f2a1c : 0xd9412c;
+  disc(0.27, -0.3, pale);
+  disc(0.19, -0.312, red);
+  disc(0.11, -0.324, pale);
+  disc(0.05, -0.336, red);
 
   if (tough) {
     // A dented pot helmet and a round shield mark the tough one.
@@ -100,6 +129,11 @@ const buildDummy = (tough: boolean, onRail: boolean): { root: THREE.Group; body:
     b.add('wood', flat(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 16).rotateZ(Math.PI / 2)), [-0.82, 1.3, -0.05], { tint: 0xd8b98c });
     b.add('metal', flat(new THREE.TorusGeometry(0.36, 0.035, 6, 18).rotateY(Math.PI / 2)), [-0.82, 1.3, -0.05], { tint: 0x8d93a8 });
     b.add('metal', blobGeo(0.09, 1, 0.03, 4), [-0.87, 1.3, -0.05], { tint: 0xe9c468 });
+  } else if (real) {
+    // The sack's mouth, gathered and tied, with straw poking out of it.
+    b.add('burlap', new THREE.CylinderGeometry(0.05, 0.12, 0.14, 12), [0, 2.0, 0], {});
+    b.add('wood', new THREE.TorusGeometry(0.075, 0.016, 6, 14).rotateX(Math.PI / 2), [0, 1.99, 0], { tint: 0x6b4a3a });
+    b.add('hay', new THREE.ConeGeometry(0.1, 0.2, 9).rotateX(Math.PI), [0, 2.14, 0], {});
   } else {
     b.add('hay', flat(new THREE.ConeGeometry(0.34, 0.3, 12)), [0, 2.0, 0], { gradient: [0.85, 1.1] });
     b.add('hay', flat(new THREE.CylinderGeometry(0.44, 0.46, 0.03, 14)), [0, 1.87, 0], { gradient: [0.9, 1.05] });
@@ -109,13 +143,8 @@ const buildDummy = (tough: boolean, onRail: boolean): { root: THREE.Group; body:
   const standGroup = stand.build(mats);
   const body = b.build(mats);
   // The outline is one shell made of every body part, pushed outward and drawn inside-out.
-  const outlineMat = new THREE.ShaderMaterial({
-    vertexShader: OUTLINE_VERT,
-    fragmentShader: OUTLINE_FRAG,
-    side: THREE.BackSide,
-    uniforms: { thickness: { value: 0.026 }, tint: { value: new THREE.Color(1.9, 0.16, 0.1) } },
-    toneMapped: false,
-  });
+  // A fine line on the real dummy; the bold storybook line on the painted one.
+  const outlineMat = real ? outlineMaterial(0.006, new THREE.Color(1.15, 0.1, 0.06)) : outlineMaterial(0.026, new THREE.Color(1.9, 0.16, 0.1));
   for (const mesh of [...body.children] as THREE.Mesh[]) {
     const shell = new THREE.Mesh(mesh.geometry, outlineMat);
     shell.name = 'outline';
@@ -144,10 +173,10 @@ export class DummyVisuals {
   private readonly tmp = new THREE.Vector3();
   private warmFrames = 4;
 
-  constructor(scene: THREE.Scene, sim: Sim) {
+  constructor(scene: THREE.Scene, sim: Sim, real = false) {
     for (const unit of sim.units) {
       if (!unit.dummy) continue;
-      const built = buildDummy(unit.dummy.tough, unit.dummy.spawn.rail !== undefined);
+      const built = buildDummy(unit.dummy.tough, unit.dummy.spawn.rail !== undefined, real);
       built.root.rotation.y = unit.yaw;
       scene.add(built.root);
       this.views.set(unit.id, {

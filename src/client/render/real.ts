@@ -1,0 +1,520 @@
+// Real surfaces: stone, timber, tile and earth from photographed materials, lit by the same
+// sun and sky as the heroes. This is the drawing style that starts from the hero models,
+// as opposed to the painted storybook one in paint.ts.
+//
+// The world's shapes carry no texture coordinates, so every surface is wrapped from three
+// sides by where it sits in the world ("triplanar"): a wall gets its stones upright, a floor
+// gets them flat, and nothing stretches. Each material is three small pictures in
+// assets/world/<name>/: colour, relief (normal) and one that packs crevice shadow, roughness
+// and metal (arm).
+
+import * as THREE from 'three';
+
+const loader = new THREE.TextureLoader();
+const textures = new Map<string, THREE.Texture>();
+
+/** A picture from assets/world, loaded once. Colour pictures are sRGB; the rest are plain numbers. */
+export const worldTexture = (path: string, color: boolean, repeat = true): THREE.Texture => {
+  let texture = textures.get(path);
+  if (!texture) {
+    texture = loader.load(`${import.meta.env.BASE_URL}assets/world/${path}`);
+    if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.anisotropy = 8;
+    textures.set(path, texture);
+  }
+  return texture;
+};
+
+/** Shared by every real material, so one clock moves all the cloth and leaves. */
+export const realGlobals = {
+  time: { value: 0 },
+  noise: { value: null as THREE.Texture | null },
+};
+
+/** Soft blotches, used to vary a surface over a few metres so the repeat of its picture does not show. */
+const blotches = (): THREE.Texture => {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 1234567;
+  for (let i = 0; i < data.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    data[i] = seed >>> 24;
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+};
+
+export interface RealOptions {
+  /** Folder in assets/world. */
+  set: string;
+  /** Metres that one repeat of the picture covers. */
+  size: number;
+  color?: THREE.ColorRepresentation;
+  /** Depth of the relief. 1 is as photographed. */
+  relief?: number;
+  /** Scales the photographed roughness. Below 1 is glossier. */
+  roughness?: number;
+  /** 1 for bare metal. */
+  metalness?: number;
+  /** Strength of the blotchy variation over a few metres. */
+  blotch?: number;
+  side?: THREE.Side;
+  /** How far the surface moves in the wind, for cloth. Grows with distance from `swayPivot`. */
+  sway?: number;
+  swayPivot?: number;
+  /** Turns the picture a quarter on level surfaces, so boards photographed running across can run along. */
+  turn?: boolean;
+  /** Wraps the picture by the shape's own space, not the world's, so it stays put on a thing that moves. */
+  objectSpace?: boolean;
+}
+
+export interface GroundOptions {
+  /** The open ground and the paving laid over it. */
+  field: { set: string; size: number };
+  path: { set: string; size: number };
+  /** Bare earth that shows in a fringe where the two meet. */
+  fringe: { set: string; size: number };
+  segments: THREE.Vector4[];
+  widths: number[];
+  color?: THREE.ColorRepresentation;
+  /** A tint for the open ground alone, so grass can be greener than it was photographed without tinting the paving. */
+  fieldColor?: THREE.ColorRepresentation;
+}
+
+const VERT_PARS = /* glsl */ `
+varying vec3 vRealPos;
+varying vec3 vRealNormal;
+uniform float realTime;
+uniform float realSway;
+uniform float realSwayPivot;
+`;
+
+const VERT_NORMAL = /* glsl */ `
+#ifdef REAL_OBJECT
+  vRealNormal = objectNormal;
+#else
+  vRealNormal = normalize(mat3(modelMatrix) * objectNormal);
+#endif
+`;
+
+const VERT_POSITION = /* glsl */ `
+#ifdef REAL_SWAY
+  {
+    // Wind: parts further from the pivot move more. Phase comes from world position.
+    vec4 swayWorld = modelMatrix * vec4(transformed, 1.0);
+    float swayAmount = realSway * abs(position.y - realSwayPivot);
+    transformed.x += sin(realTime * 1.7 + swayWorld.x * 0.6 + swayWorld.z * 0.4) * swayAmount * 0.06;
+    transformed.z += cos(realTime * 1.3 + swayWorld.x * 0.3 - swayWorld.z * 0.5) * swayAmount * 0.045;
+  }
+#endif
+#ifdef REAL_OBJECT
+  vRealPos = position;
+#else
+  vRealPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif
+`;
+
+const FRAG_PARS = /* glsl */ `
+#ifdef REAL_OBJECT
+  uniform mat4 modelMatrix;
+#endif
+varying vec3 vRealPos;
+varying vec3 vRealNormal;
+uniform sampler2D realColor;
+uniform sampler2D realNormal;
+uniform sampler2D realArm;
+uniform sampler2D realNoise;
+uniform float realScale;
+uniform float realRelief;
+uniform float realBlotch;
+vec3 gRealArm = vec3(1.0);
+vec3 gRealWeights = vec3(0.0, 1.0, 0.0);
+
+/** Slow light-and-dark drift across a surface, from two sizes of blotch. */
+float realDrift(vec3 p) {
+  float a = texture2D(realNoise, p.xz * 0.013 + p.y * 0.021).r;
+  float b = texture2D(realNoise, p.zx * 0.047 + p.y * 0.039 + 0.37).g;
+  return (a * 0.65 + b * 0.35) - 0.5;
+}
+
+#ifdef REAL_GROUND
+uniform sampler2D realColor2;
+uniform sampler2D realNormal2;
+uniform sampler2D realArm2;
+uniform sampler2D realColor3;
+uniform float realScale2;
+uniform float realScale3;
+uniform vec3 realFieldTint;
+uniform vec4 groundSegments[GROUND_SEGMENTS];
+uniform float groundWidths[GROUND_SEGMENTS];
+float gRealPath = 0.0;
+float groundPathDistance(vec2 p) {
+  float best = 1e5;
+  for (int i = 0; i < GROUND_SEGMENTS; i++) {
+    vec2 a = groundSegments[i].xy;
+    vec2 b = groundSegments[i].zw;
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    best = min(best, length(pa - ba * h) - groundWidths[i]);
+  }
+  return best;
+}
+#endif
+`;
+
+// Colour. Runs in place of three's own texture lookup.
+const FRAG_COLOR = /* glsl */ `
+#ifdef REAL_GROUND
+  {
+    vec2 at = vRealPos.xz;
+    float ragged = (texture2D(realNoise, at * 0.11).b - 0.5) * 0.9 + (texture2D(realNoise, at * 0.43).r - 0.5) * 0.35;
+    float d = groundPathDistance(at) + ragged;
+    // 1 on the paving, 0 on open ground, with bare earth showing in between.
+    gRealPath = 1.0 - smoothstep(-0.25, 0.3, d);
+    float bare = (1.0 - smoothstep(0.1, 1.5, abs(d - 0.35))) * 0.75;
+    vec3 field = texture2D(realColor, at * realScale).rgb;
+    // The same picture again, larger and turned, hides the repeat of the open ground.
+    field = mix(field, texture2D(realColor, at.yx * realScale * 0.23 + 0.31).rgb, 0.4) * realFieldTint;
+    vec3 earth = texture2D(realColor3, at * realScale3).rgb;
+    field = mix(field, earth, bare);
+    vec3 paved = texture2D(realColor2, at * realScale2).rgb;
+    diffuseColor.rgb *= mix(field, paved, gRealPath) * (1.0 + realDrift(vRealPos) * realBlotch);
+    gRealArm = mix(texture2D(realArm, at * realScale).rgb, texture2D(realArm2, at * realScale2).rgb, gRealPath);
+  }
+#else
+  {
+    vec3 w = pow(abs(vRealNormal), vec3(6.0));
+    gRealWeights = w / (w.x + w.y + w.z + 1e-5);
+    #ifdef REAL_TURN
+      vec2 uvY = vRealPos.zx * realScale;
+    #else
+      vec2 uvY = vRealPos.xz * realScale;
+    #endif
+    vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
+    vec3 c = texture2D(realColor, uvX).rgb * gRealWeights.x + texture2D(realColor, uvY).rgb * gRealWeights.y + texture2D(realColor, uvZ).rgb * gRealWeights.z;
+    gRealArm = texture2D(realArm, uvX).rgb * gRealWeights.x + texture2D(realArm, uvY).rgb * gRealWeights.y + texture2D(realArm, uvZ).rgb * gRealWeights.z;
+    diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
+  }
+#endif
+// Crevices hold a little shadow even in full sun.
+diffuseColor.rgb *= mix(1.0, gRealArm.r, 0.45);
+`;
+
+// Relief. Runs after three has worked out the smooth surface normal.
+const FRAG_NORMAL = /* glsl */ `
+{
+  vec3 n = normalize(vRealNormal);
+  #ifdef REAL_GROUND
+    vec2 at = vRealPos.xz;
+    vec3 t = mix(texture2D(realNormal, at * realScale).xyz, texture2D(realNormal2, at * realScale2).xyz, gRealPath) * 2.0 - 1.0;
+    vec3 worldN = normalize(vec3(t.x * realRelief, t.z, t.y * realRelief));
+  #else
+    #ifdef REAL_TURN
+      vec2 uvY = vRealPos.zx * realScale;
+    #else
+      vec2 uvY = vRealPos.xz * realScale;
+    #endif
+    vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
+    vec3 tX = texture2D(realNormal, uvX).xyz * 2.0 - 1.0;
+    vec3 tY = texture2D(realNormal, uvY).xyz * 2.0 - 1.0;
+    #ifdef REAL_TURN
+      tY.xy = tY.yx;
+    #endif
+    vec3 tZ = texture2D(realNormal, uvZ).xyz * 2.0 - 1.0;
+    // Each picture's relief is leaned onto the real surface before the three are mixed.
+    tX = vec3(tX.xy * realRelief + n.zy, abs(tX.z) * n.x);
+    tY = vec3(tY.xy * realRelief + n.xz, abs(tY.z) * n.y);
+    tZ = vec3(tZ.xy * realRelief + n.xy, abs(tZ.z) * n.z);
+    vec3 worldN = normalize(tX.zyx * gRealWeights.x + tY.xzy * gRealWeights.y + tZ.xyz * gRealWeights.z);
+  #endif
+  #ifdef REAL_OBJECT
+    normal = normalize((viewMatrix * modelMatrix * vec4(worldN, 0.0)).xyz);
+  #else
+    normal = normalize((viewMatrix * vec4(worldN, 0.0)).xyz);
+  #endif
+  #ifdef DOUBLE_SIDED
+    normal *= faceDirection;
+  #endif
+}
+`;
+
+const FRAG_OCCLUSION = /* glsl */ `
+reflectedLight.indirectDiffuse *= gRealArm.r;
+reflectedLight.indirectSpecular *= gRealArm.r;
+`;
+
+const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IUniform>, defines: string[], key: string): void => {
+  const head = defines.join('\n') + '\n';
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = head + shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + VERT_NORMAL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_POSITION);
+    shader.fragmentShader = head + shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <map_fragment>', FRAG_COLOR)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * gRealArm.g, 0.05, 1.0);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gRealArm.b;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG_OCCLUSION);
+    if (!shader.fragmentShader.includes('gRealArm.g')) throw new Error('Real surface hook missing: three.js standard shader changed');
+  };
+  // Materials with different options must not share a compiled program.
+  mat.customProgramCacheKey = () => key;
+};
+
+const shared = (set: string, size: number, relief: number, blotch: number): Record<string, THREE.IUniform> => {
+  realGlobals.noise.value ??= blotches();
+  return {
+    realColor: { value: worldTexture(`${set}/color.webp`, true) },
+    realNormal: { value: worldTexture(`${set}/normal.webp`, false) },
+    realArm: { value: worldTexture(`${set}/arm.webp`, false) },
+    realNoise: realGlobals.noise,
+    realScale: { value: 1 / size },
+    realRelief: { value: relief },
+    realBlotch: { value: blotch },
+    realTime: realGlobals.time,
+  };
+};
+
+/** A photographed surface wrapped onto any shape. Pieces are tinted through their vertex colours. */
+export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
+  const mat = new THREE.MeshStandardMaterial({
+    color: opts.color ?? 0xffffff,
+    vertexColors: true,
+    roughness: opts.roughness ?? 1,
+    metalness: opts.metalness ?? 0,
+    side: opts.side ?? THREE.FrontSide,
+  });
+  const uniforms = shared(opts.set, opts.size, opts.relief ?? 1, opts.blotch ?? 0.22);
+  uniforms.realSway = { value: opts.sway ?? 0 };
+  uniforms.realSwayPivot = { value: opts.swayPivot ?? 0 };
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}`);
+  mat.name = `real:${opts.set}`;
+  return mat;
+};
+
+/** The yard floor: open ground, paving along the paths, and bare earth where they meet. */
+export const realGround = (opts: GroundOptions): THREE.MeshStandardMaterial => {
+  const mat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0xffffff, roughness: 1, metalness: 0 });
+  const uniforms = shared(opts.field.set, opts.field.size, 1, 0.3);
+  Object.assign(uniforms, {
+    realSway: { value: 0 },
+    realSwayPivot: { value: 0 },
+    realColor2: { value: worldTexture(`${opts.path.set}/color.webp`, true) },
+    realNormal2: { value: worldTexture(`${opts.path.set}/normal.webp`, false) },
+    realArm2: { value: worldTexture(`${opts.path.set}/arm.webp`, false) },
+    realColor3: { value: worldTexture(`${opts.fringe.set}/color.webp`, true) },
+    realScale2: { value: 1 / opts.path.size },
+    realScale3: { value: 1 / opts.fringe.size },
+    realFieldTint: { value: new THREE.Color(opts.fieldColor ?? 0xffffff) },
+    groundSegments: { value: opts.segments },
+    groundWidths: { value: opts.widths },
+  });
+  hook(mat, uniforms, ['#define REAL_GROUND', `#define GROUND_SEGMENTS ${opts.segments.length}`], `real-ground-${opts.segments.length}`);
+  mat.name = 'real:ground';
+  return mat;
+};
+
+export interface WrappedOptions {
+  set: string;
+  color?: THREE.ColorRepresentation;
+  roughness?: number;
+  metalness?: number;
+  relief?: number;
+  side?: THREE.Side;
+  sway?: number;
+  swayPivot?: number;
+}
+
+const SWAY_ONLY_PARS = /* glsl */ `
+uniform float realTime;
+uniform float realSway;
+uniform float realSwayPivot;
+`;
+
+const SWAY_ONLY = /* glsl */ `
+{
+  vec4 swayLocal = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    swayLocal = instanceMatrix * swayLocal;
+  #endif
+  vec4 swayWorld = modelMatrix * swayLocal;
+  float swayAmount = realSway * abs(position.y - realSwayPivot);
+  transformed.x += sin(realTime * 1.7 + swayWorld.x * 0.6 + swayWorld.z * 0.4) * swayAmount * 0.06;
+  transformed.z += cos(realTime * 1.3 + swayWorld.x * 0.3 - swayWorld.z * 0.5) * swayAmount * 0.045;
+}
+`;
+
+/** Adds wind to a stock material. */
+const blow = (mat: THREE.Material, sway: number, pivot: number, key: string, fragment?: (source: string) => string): void => {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.realTime = realGlobals.time;
+    shader.uniforms.realSway = { value: sway };
+    shader.uniforms.realSwayPivot = { value: pivot };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + SWAY_ONLY_PARS)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY_ONLY);
+    if (fragment) shader.fragmentShader = fragment(shader.fragmentShader);
+  };
+  mat.customProgramCacheKey = () => key;
+};
+
+/**
+ * A photographed surface for shapes that bring their own texture coordinates: round towers, roofs,
+ * trunks, cloth. The coordinates count repeats of the picture, so the shape decides the scale.
+ */
+export const wrappedMaterial = (opts: WrappedOptions): THREE.MeshStandardMaterial => {
+  const arm = worldTexture(`${opts.set}/arm.webp`, false);
+  const mat = new THREE.MeshStandardMaterial({
+    color: opts.color ?? 0xffffff,
+    vertexColors: true,
+    map: worldTexture(`${opts.set}/color.webp`, true),
+    normalMap: worldTexture(`${opts.set}/normal.webp`, false),
+    normalScale: new THREE.Vector2(opts.relief ?? 1, opts.relief ?? 1),
+    // One picture holds crevice shadow in red, roughness in green and metal in blue, which is how three reads them.
+    aoMap: arm,
+    roughnessMap: arm,
+    roughness: opts.roughness ?? 1,
+    metalness: opts.metalness ?? 0,
+    side: opts.side ?? THREE.FrontSide,
+  });
+  if (opts.sway) blow(mat, opts.sway, opts.swayPivot ?? 0, 'wrapped-sway');
+  mat.name = `wrapped:${opts.set}`;
+  return mat;
+};
+
+/** Leafy branches on flat cards. The card's own normals are kept on both faces, so a crown shades as one soft mass. */
+export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMaterial => {
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: worldTexture(sheet, true, false),
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    roughness: 0.78,
+    metalness: 0,
+  });
+  blow(mat, sway, 0, 'leaves', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  mat.name = 'leaves';
+  return mat;
+};
+
+/** Tufts of grass on small crossed cards, tinted one by one and moved by the wind. */
+export const grassMaterial = (sheet: string, sway: number): THREE.MeshStandardMaterial => {
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: worldTexture(sheet, true, false),
+    alphaTest: 0.28,
+    // Where the picture is smoothed (see the quality settings), blade edges are smoothed with it.
+    alphaToCoverage: true,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+    metalness: 0,
+  });
+  blow(mat, sway, 0, 'grass', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  mat.name = 'grass';
+  return mat;
+};
+
+export interface CloseOptions {
+  /** A grey grain picture in assets/world/detail: mid grey is flat, darker is a crease, lighter a ridge. */
+  grain: string;
+  /** Metres that one repeat of the grain covers. */
+  size: number;
+  /** How much the fine grain darkens and lightens the colour, and how deep it reads in the light. */
+  strength: number;
+  depth: number;
+  /** How much the same grain, four times larger, mottles the colour: the scuffs and wear of a used thing. */
+  wear?: number;
+  /** How much folds in the shape itself are darkened and its ridges lightened, as dirt and rubbing would. */
+  crease?: number;
+  /** Makes the hot, orange parts of the thing's own picture glow like embers. 0 is none. */
+  glow?: number;
+}
+
+/**
+ * Fine grain for something held at arm's length. A model's own picture is made to read from across a
+ * yard, and is a smear of flat colour when it fills a third of the screen. This lays a photographed grain
+ * (leather, wood) over it by where each point sat when the model was made, so it stays put on fingers
+ * that bend, and lets the light catch it.
+ */
+export const closeDetail = (mat: THREE.MeshStandardMaterial, opts: CloseOptions): void => {
+  const uniforms = {
+    closeGrain: { value: worldTexture(`detail/${opts.grain}.webp`, false) },
+    closeScale: { value: 1 / opts.size },
+    closeStrength: { value: opts.strength },
+    closeDepth: { value: opts.depth },
+    closeWear: { value: opts.wear ?? 0 },
+    closeCrease: { value: opts.crease ?? 0 },
+    closeGlow: { value: opts.glow ?? 0 },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vClosePos;\nvarying vec3 vCloseNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvClosePos = position;\nvCloseNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+varying vec3 vClosePos;
+varying vec3 vCloseNormal;
+uniform sampler2D closeGrain;
+uniform float closeScale;
+uniform float closeStrength;
+uniform float closeDepth;
+uniform float closeWear;
+uniform float closeCrease;
+uniform float closeGlow;
+vec3 gCloseWeights = vec3(0.0, 1.0, 0.0);
+float gCloseHere = 0.5;
+float gCloseHot = 0.0;
+float closeAt(vec3 p) {
+  vec3 q = p * closeScale;
+  return dot(vec3(texture2D(closeGrain, q.zy).r, texture2D(closeGrain, q.xz).r, texture2D(closeGrain, q.xy).r), gCloseWeights);
+}
+// Tips the surface by the slope of the grain, the way three's own bump mapping does.
+vec3 closeBump(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDirection) {
+  vec3 vSigmaX = normalize(dFdx(surfPos.xyz));
+  vec3 vSigmaY = normalize(dFdy(surfPos.xyz));
+  vec3 R1 = cross(vSigmaY, surfNorm);
+  vec3 R2 = cross(surfNorm, vSigmaX);
+  float fDet = dot(vSigmaX, R1) * faceDirection;
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  return normalize(abs(fDet) * surfNorm - vGrad);
+}`)
+      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
+  {
+    vec3 w = pow(abs(normalize(vCloseNormal)), vec3(4.0));
+    gCloseWeights = w / (w.x + w.y + w.z);
+    gCloseHere = closeAt(vClosePos);
+    float worn = closeAt(vClosePos.yzx * 0.23 + 0.37);
+    // Embers: the parts of the picture that are far redder than they are blue.
+    gCloseHot = smoothstep(0.22, 0.55, diffuseColor.r - diffuseColor.b * 1.6 - diffuseColor.g * 0.25) * step(0.0001, closeGlow);
+    diffuseColor.rgb *= 1.0 + ((gCloseHere - 0.5) * closeStrength + (worn - 0.5) * closeWear) * 2.0 * (1.0 - gCloseHot * 0.6);
+  }`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+  {
+    // How sharply the shape itself bends here, per metre: folds are below zero, ridges above.
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+    float bend = (dot(dFdx(normal), px) + dot(dFdy(normal), py)) / max(dot(px, px) + dot(py, py), 1e-9);
+    float fold = clamp(-bend / 260.0, 0.0, 1.0), ridge = clamp(bend / 420.0, 0.0, 1.0);
+    diffuseColor.rgb *= (1.0 - fold * closeCrease) * (1.0 + ridge * closeCrease * 0.4);
+    float hx = closeAt(vClosePos + dFdx(vClosePos)) - gCloseHere;
+    float hy = closeAt(vClosePos + dFdy(vClosePos)) - gCloseHere;
+    normal = closeBump(-vViewPosition, normal, vec2(hx, hy) * closeDepth, faceDirection);
+  }`)
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+  // Ridges are rubbed smoother than the creases between them.
+  roughnessFactor = clamp(roughnessFactor - (gCloseHere - 0.5) * 0.4, 0.25, 1.0);`)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  totalEmissiveRadiance += diffuseColor.rgb * gCloseHot * closeGlow;`);
+  };
+  mat.customProgramCacheKey = () => `close-${opts.glow ? 'g' : 'n'}`;
+  mat.needsUpdate = true;
+};

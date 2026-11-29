@@ -5,17 +5,17 @@ import './hud.css';
 import * as THREE from 'three';
 import type { Quality, Settings } from '../settings';
 
-const INK = '#241a22';
+const INK = '#140e0a';
 
 /** Simple original glyphs, one per ability, drawn in a 48 x 48 box. */
 const ICONS = {
-  bolt: `<path d="M25 4c5 9 14 15 14 26a15 15 0 0 1-30 0c0-8 6-12 8-20 3 3 5 3 8-6z" fill="#ff8a3c" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M24 23c3 4 6 6 6 10a6 6 0 0 1-12 0c0-4 4-6 6-10z" fill="#ffe08a"/>`,
-  lance: `<path d="M5 43l6-12 20-20 6 6-20 20z" fill="#ff8a3c" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M28 6l15-2-2 15z" fill="#ffe08a" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M9 20l4 2M26 37l2 4M6 30l3 1" stroke="#ffe08a" stroke-width="3" stroke-linecap="round"/>`,
-  frost: `<g stroke="${INK}" stroke-width="3" stroke-linejoin="round" fill="#d4f4ff">${[0, 60, 120, 180, 240, 300]
+  bolt: `<path d="M25 4c5 9 14 15 14 26a15 15 0 0 1-30 0c0-8 6-12 8-20 3 3 5 3 8-6z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 23c3 4 6 6 6 10a6 6 0 0 1-12 0c0-4 4-6 6-10z" fill="#ffd98a"/>`,
+  lance: `<path d="M5 43l6-12 20-20 6 6-20 20z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M28 6l15-2-2 15z" fill="#ffd98a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l4 2M26 37l2 4M6 30l3 1" stroke="#ffd98a" stroke-width="1.8" stroke-linecap="round"/>`,
+  frost: `<g stroke="${INK}" stroke-width="1.8" stroke-linejoin="round" fill="#d4f4ff">${[0, 60, 120, 180, 240, 300]
     .map((a) => `<path d="M24 1l5 9h-10z" transform="rotate(${a} 24 24)"/>`)
-    .join('')}</g><circle cx="24" cy="24" r="12" fill="none" stroke="${INK}" stroke-width="9"/><circle cx="24" cy="24" r="12" fill="none" stroke="#6fd6ff" stroke-width="4.5"/><circle cx="24" cy="24" r="3.5" fill="#d4f4ff" stroke="${INK}" stroke-width="2"/>`,
-  step: `<path d="M5 9h9l12 15-12 15H5l12-15z" fill="#ffe08a" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M22 9h9l12 15-12 15h-9l12-15z" fill="#ff8a3c" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`,
-  meteor: `<path d="M44 3L8 22l17 17z" fill="#ff8a3c" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M38 9L17 23l8 8z" fill="#ffe08a"/><circle cx="16" cy="32" r="11" fill="#b8402a" stroke="${INK}" stroke-width="3"/><circle cx="13" cy="29" r="3" fill="#ff8a3c"/><circle cx="20" cy="36" r="2" fill="#7c2a1e"/>`,
+    .join('')}</g><circle cx="24" cy="24" r="12" fill="none" stroke="${INK}" stroke-width="7"/><circle cx="24" cy="24" r="12" fill="none" stroke="#7fd8ff" stroke-width="4"/><circle cx="24" cy="24" r="3.5" fill="#d4f4ff" stroke="${INK}" stroke-width="2"/>`,
+  step: `<path d="M5 9h9l12 15-12 15H5l12-15z" fill="#ffd98a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M22 9h9l12 15-12 15h-9l12-15z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`,
+  meteor: `<path d="M44 3L8 22l17 17z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M38 9L17 23l8 8z" fill="#ffd98a"/><circle cx="16" cy="32" r="11" fill="#b8402a" stroke="${INK}" stroke-width="1.8"/><circle cx="13" cy="29" r="3" fill="#ff7a2a"/><circle cx="20" cy="36" r="2" fill="#7c2a1e"/>`,
 } as const;
 
 const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
@@ -141,7 +141,7 @@ export class Hud {
             <circle class="ring" cx="40" cy="40" r="9"/>
             <circle class="dot" cx="40" cy="40" r="2.1"/>
           </svg>
-          <svg class="hitmark" viewBox="0 0 36 36"><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:6.5"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
+          <svg class="hitmark" viewBox="0 0 36 36"><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
         </div>
         <div class="hint"></div>
         <div class="toast outlined"></div>
@@ -201,7 +201,7 @@ export class Hud {
                 <label>Field of view<input type="range" data-set="fov" min="80" max="110" step="1"><output></output></label>
                 <label>Volume<input type="range" data-set="volume" min="0" max="100" step="1"><output></output></label>
                 <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
-                <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (most painterly)</option></select></label>
+                <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
                 <label class="check">Flip up / down<input type="checkbox" data-set="invertY"></label>
                 <label class="check">Show frame rate<input type="checkbox" data-set="showFps"></label>
               </div>

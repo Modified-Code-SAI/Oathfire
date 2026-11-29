@@ -3,8 +3,10 @@
 // screen allows and glides between steps. Looking around is applied the moment
 // the mouse moves, so the view never waits for the rules.
 
-import '@fontsource/lilita-one/latin-400.css';
-import '@fontsource-variable/nunito/wght.css';
+import '@fontsource/cinzel/latin-700.css';
+import '@fontsource/alegreya-sans/latin-500.css';
+import '@fontsource/alegreya-sans/latin-700.css';
+import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
 import { BODY, DT, PYROMANCER, TICK_RATE } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
@@ -19,7 +21,7 @@ import { Effects } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
-import { ViewModel, type ViewState } from './render/viewmodel';
+import { HOLD, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
 import { buildWorld, surfaceUnderfoot } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 
@@ -125,6 +127,7 @@ const start = async (): Promise<void> => {
   gfx.setMood(mood);
   const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
+  world.thin?.(QUALITY[settings.quality].grass);
 
   const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
   const hero = sim.addHero('pyromancer', 0);
@@ -132,9 +135,16 @@ const start = async (): Promise<void> => {
   const input = new Input(canvas, settings);
   input.setView(hero.yaw, 0);
 
-  const dummies = new DummyVisuals(gfx.scene, sim);
+  const dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
+  // The sky lights the world, and the hands in front of the eye with it.
+  world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => view.lightFromSky(sky, strength));
+  // Sorcha's own arms and staff, in the looks built around the hero models. Until they arrive, or if they
+  // cannot be fetched, the drawn hand stands in. The painted looks keep the drawn hand.
+  if (mood.realm) {
+    view.wear('pyromancer', 'female', 'staff').catch((error: unknown) => console.warn('Oathfire: the hero\'s arms did not load.', error));
+  }
   /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
   const fx = new Effects(gfx.scene, world.flamePoints);
@@ -151,6 +161,7 @@ const start = async (): Promise<void> => {
       shadow.map?.dispose();
       shadow.map = null;
     }
+    world.thin?.(profile.grass);
   };
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
@@ -521,7 +532,7 @@ const start = async (): Promise<void> => {
   if (debug) {
     // A handle for automated play-testing: drive the hero without a real mouse.
     (window as unknown as Record<string, unknown>).__oathfire = {
-      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world,
+      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT },
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: 'male' | 'female', x: number, y: number, z: number, yaw = 0, clip = 'idle') {
