@@ -1,0 +1,248 @@
+# Hero assets: how to use them
+
+All files are glTF binary, packed for the web: Meshopt compression (geometry and animation), WebP textures.
+The loader needs a Meshopt decoder (`GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` in three.js).
+
+Space: metres, Y up, the model faces +Z, origin on the ground under the pelvis.
+Materials: one base-colour texture per file, metallic 0, roughness 1. No normal or roughness maps.
+
+## Layout
+
+```
+heroes/<class>/male.glb      one hero
+heroes/<class>/female.glb    the same class, other version (same kit, same colour)
+heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
+heroes/<class>/arms_male.glb, arms_female.glb   that hero's two arms alone, for the first-person view
+heroes/shared/anims.glb      24 animation clips for every hero
+props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
+```
+
+`<class>` is one of `warrior`, `templar`, `pyromancer`, `necromancer`, `rogue`, `druid`, `cleric`, `shaman`.
+
+## Inside a hero file
+
+| Node | What |
+| --- | --- |
+| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres |
+| `<class>_<male or female>` | The full mesh: about 29,500 triangles, skinned, at most 4 weights a vertex |
+| `<class>_<male or female>_lod1` | A lighter copy: 11,000 triangles, same skeleton, same material and texture |
+| `hand_r_attach`, `hand_l_attach` | Empty nodes in the palms, children of the hand bones |
+
+Both meshes are in the scene: **show one and hide the other**. The texture is 2048 x 2048.
+Every hero is scaled so the eyes sit at 1.62 m; horns, antlers and helmets rise above the 1.8 m capsule.
+
+| Class | Version | Name | Hip height | Top | File |
+| --- | --- | --- | --- | --- | --- |
+| warrior | male | Ragnor Warbrand | 0.906 | 1.86 | 719 KB |
+| warrior | female | Ragnhild Warbrand | 0.916 | 1.87 | 705 KB |
+| templar | male | Iskren Sunbrand | 0.913 | 1.89 | 784 KB |
+| templar | female | Iskra Sunbrand | 0.971 | 1.80 | 774 KB |
+| pyromancer | male | Sorvan Cinderwrath | 0.881 | 1.78 | 710 KB |
+| pyromancer | female | Sorcha Cinderwrath | 0.943 | 1.83 | 653 KB |
+| necromancer | male | Malrik Gravecall | 0.911 | 1.86 | 714 KB |
+| necromancer | female | Malys Gravecall | 1.021 | 1.94 | 735 KB |
+| rogue | male | Kesh Nightfang | 0.950 | 1.86 | 618 KB |
+| rogue | female | Kessa Nightfang | 0.945 | 1.84 | 595 KB |
+| druid | male | Ulvar Thornhide | 0.918 | 1.96 | 823 KB |
+| druid | female | Ulva Thornhide | 0.930 | 1.93 | 767 KB |
+| cleric | male | Marek Graveward | 0.883 | 1.80 | 722 KB |
+| cleric | female | Maren Graveward | 0.981 | 1.83 | 702 KB |
+| shaman | male | Vokar Stormrend | 0.888 | 1.80 | 658 KB |
+| shaman | female | Vokara Stormrend | 0.923 | 1.89 | 738 KB |
+
+Read `hip_height` from the file rather than from this table.
+
+## The shared skeleton
+
+Every hero carries the same 23 bones, with the same names, hierarchy and rest orientations (the skeleton of
+the Quaternius Universal Animation Library, without fingers). Rest pose is a T-pose. Note the capital H in
+`Head`.
+
+```
+root
+  pelvis
+    spine_01 > spine_02 > spine_03
+      neck_01 > Head
+      clavicle_l > upperarm_l > lowerarm_l > hand_l > (node) hand_l_attach
+      clavicle_r > upperarm_r > lowerarm_r > hand_r > (node) hand_r_attach
+    thigh_l > calf_l > foot_l > ball_l
+    thigh_r > calf_r > foot_r > ball_r
+```
+
+Only the bone positions differ between heroes (their proportions). That is why one clip file serves all of
+them: a clip stores bone rotations, which are the same for everyone.
+
+## Playing a clip on a hero
+
+Clips are in place (no root motion), 30 frames a second, and start at time 0. Tracks are named by bone, so
+they bind to any hero by name. One adjustment is needed per hero: the pelvis position track is in the
+library's proportions, so multiply its values by `hero.hip_height / ref_hip_height`. `ref_hip_height`
+(0.9167) is in the `extras` of the node `hero_rig` in `anims.glb`.
+
+```js
+const k = hero.userData.hip_height / 0.9167;            // read both numbers from the files
+const clip = source.clone();
+for (const track of clip.tracks) {
+  if (track.name === 'pelvis.position') track.values = track.values.map(v => v * k);
+}
+mixer.clipAction(clip).play();
+```
+
+| Clip | Length | Plays | Bones | Made from (library clip) |
+| --- | --- | --- | --- | --- |
+| `idle` | 2.50 s | loop | all | Idle_Loop |
+| `run_fwd` | 0.93 s | loop | all | Jog_Fwd_Loop |
+| `run_back` | 0.93 s | loop | all | Jog_Fwd_Loop, played backwards |
+| `strafe_l` | 0.93 s | loop | all | Jog_Fwd_Loop, hips turned 62 degrees left, chest kept forward |
+| `strafe_r` | 0.93 s | loop | all | Jog_Fwd_Loop, hips turned 62 degrees right, chest kept forward |
+| `jump` | 1.33 s | once | all | Jump_Start |
+| `fall` | 2.50 s | loop | all | Jump_Loop |
+| `land` | 1.27 s | once | all | Jump_Land |
+| `cast_primary` | 0.90 s | once | all | Spell_Simple_Enter (sped up) + Shoot + Exit (sped up); the left hand casts, release at about 0.27 s |
+| `cast_ability` | 1.00 s | once | all | Punch_Cross |
+| `cast_ult` | 1.53 s | once | all | Sword_Attack |
+| `hit` | 0.33 s | once | all | Hit_Chest |
+| `death` | 2.40 s | once | all | Death01 (ends lying on the back) |
+| `victory` | 2.00 s | once | all | Idle_Loop with the right arm thrown up |
+| `walk` | 1.33 s | loop | all | Walk_Loop |
+| `sprint` | 0.67 s | loop | all | Sprint_Loop |
+| `roll` | 1.47 s | once | all | Roll |
+| `spell_ready` | 2.10 s | loop | all | Spell_Simple_Idle_Loop |
+| `dance` | 1.00 s | loop | all | Dance_Loop |
+| `hold_staff` | 2.00 s | loop | right arm only | Made for this game: upper arm hanging, forearm level, so a gripped shaft stands upright |
+| `staff_fire` | 0.40 s | once | right arm only | Made for this game: a forward thrust from the `hold_staff` pose, peak at about 0.09 s |
+| `hold_shield` | pose | loop | left arm only | Made for this game: shield lowered at the left side, its face turned outward |
+| `raise_shield` | 0.23 s | once | left arm only | Made for this game: from the lowered pose to the raised one; play it backwards to lower |
+| `shield_up` | pose | loop | left arm only | Made for this game: shield raised square in front of the body, top at chin height |
+
+The first fourteen are the set the game asked for; the rest are extras.
+
+### Arm-only clips
+
+`hold_staff` and `staff_fire` carry tracks for `clavicle_r`, `upperarm_r`, `lowerarm_r` and `hand_r` only;
+the three shield clips carry the same four bones of the left arm. They sit on top of a full-body clip for a
+hero who carries something: remove those bones' tracks from the full-body clip, then play both.
+`hold_staff` suits every one-handed weapon here (mace, sceptre, fork, axe, knife), not only staffs.
+
+```js
+const armed = new Set(holdClip.tracks.map(t => t.name));
+const body = runClip.clone();
+body.tracks = body.tracks.filter(t => !armed.has(t.name));
+mixer.clipAction(body).play();
+mixer.clipAction(holdClip).play();
+```
+
+Without the layer the right arm follows the body clip and a held staff swings about like a club. The
+left hand stays free, so `cast_primary` (a left-hand cast) works together with `hold_staff`.
+
+## Putting a weapon in a hand
+
+A weapon file holds one mesh and two empty nodes: `grip` (where the hand closes) and `tip` (where a bolt
+should leave it; read its world position each time one is fired). To hold a weapon:
+
+```js
+const weapon = weaponGltf.scene;
+weapon.position.copy(weapon.getObjectByName('grip').position).multiplyScalar(-1);
+hero.getObjectByName('hand_r_attach').add(weapon);
+```
+
+Weapons are authored for that call: with `hold_staff` playing, a shaft stands upright beside the hero, a
+flat head (fork, winged sceptre, skull) faces forward, and an axe or knife leads with its edge. The attach
+node's local +Y runs along a gripped shaft (out of the thumb side of the fist). Grips are 3.5 to 5 cm
+thick, sized to the heroes' hands.
+
+| File | What | Length | Size | Triangles | `grip` | `tip` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `warrior/axe.glb` | Twin-bladed throwing axe | 0.80 m | 80 KB | 4,000 | 0.18 m up | 0.60 m up (between the blades) |
+| `warrior/shield.glb` | Tower shield, 0.73 m wide | 1.35 m | 115 KB | 5,000 | middle of the back | top edge |
+| `templar/mace.glb` | Sunburst mace | 1.00 m | 171 KB | 5,000 | 0.18 m up | 0.85 m up (the head) |
+| `pyromancer/staff.glb` | Flame-fork staff | 1.90 m | 140 KB | 6,000 | 0.46 m up | 1.77 m up (the fork) |
+| `necromancer/scepter.glb` | Skull-topped bone sceptre | 1.20 m | 176 KB | 5,000 | 0.30 m up | 1.08 m up (the skull) |
+| `rogue/knife.glb` | Throwing knife; use one in each hand | 0.45 m | 109 KB | 2,500 | 0.10 m up | 0.44 m up (the point) |
+| `druid/staff.glb` | Short thornwood staff | 1.35 m | 158 KB | 5,000 | 0.27 m up | 1.01 m up (the crystal) |
+| `cleric/scepter.glb` | Winged silver sceptre | 1.25 m | 170 KB | 5,000 | 0.56 m up | 1.10 m up (the crystal) |
+| `shaman/fork.glb` | Two-pronged storm fork | 1.15 m | 135 KB | 5,000 | 0.29 m up | 0.98 m up (between the prongs) |
+
+Each weapon's crisp, painted side is its front (+Z in its own file); backs are plainer.
+
+### The warrior's shield
+
+The shield goes on the left arm with the same call, on `hand_l_attach`. Its `grip` node sits just behind
+the middle of its back, so the forearm lies against it. Three left-arm clips pose it: `hold_shield`
+(lowered at the side, face outward), `raise_shield` (0.23 s, lowered to raised; play it backwards to
+lower) and `shield_up` (raised square in front, top at chin height). Layer them like the staff clips.
+
+### The rogue's knives
+
+One model for both hands: attach a second copy on `hand_l_attach`. There is no left-hand hold clip, so the
+left knife follows the body clip.
+
+## First-person arms
+
+`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms, cut from the body model at
+the middle of the upper arm and closed at the cut. They are 16 to 40 KB each.
+
+| Node | What |
+| --- | --- |
+| `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
+| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 600 to 2,700 triangles each. No lighter copy |
+| `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
+| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
+| `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
+
+Space: metres at real scale, facing +Z like the body, **origin at the midpoint between the two shoulder
+joints**. The eyes are at 1.62 m on every hero, so they sit `1.62 - shoulder_height` above the origin and
+about 0.07 m in front of it.
+
+**There is no texture in these files.** The arms keep the body's texture coordinates and their material
+carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0, roughness 1. Give
+them the body's texture:
+
+```js
+const sheet = bodyMesh.material.map;                       // from male.glb or female.glb
+arms.traverse(o => { if (o.isSkinnedMesh) { o.material.map = sheet; o.material.needsUpdate = true; } });
+```
+
+Clips bind by bone name, as on the body. Keep only the tracks of the eight arm bones (drop `spine_03` and
+everything else, or the arms turn away from the camera and the mixer warns about missing bones):
+
+```js
+const ARM = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
+const forArms = clip.clone();
+forArms.tracks = forArms.tracks.filter(t => ARM.test(t.name));
+```
+
+`hold_staff`, `staff_fire`, `hold_shield`, `raise_shield` and `shield_up` play unchanged, and a full-body
+clip filtered this way (for example `cast_primary` for the left hand) plays under them once the bones the
+arm-only clip drives are removed from it, as shown in "Arm-only clips".
+
+Seen from the true eye position, only the hands and the weapon show at the edges of the view. The check
+pictures were taken with the camera 0.30 m behind and 0.16 m above the arms' origin, looking 14 degrees
+down, with a horizontal field of view of 80 degrees; treat that as a starting offset for a view model.
+
+On five heroes one arm tore too badly when it was cut free (the hand had been fused to the hip or the coat
+in the body model), so it is the mirror image of the other arm, texture included: the right arm of
+`pyromancer/arms_male`, `rogue/arms_male`, `rogue/arms_female` and `cleric/arms_female`, and the left arm of
+`shaman/arms_female`.
+
+**These are stand-ins.** The body models were made to be seen from a few metres away. At arm's length the
+hands are rough lumps with no fingers, the texture is soft, and patched holes show as flat facets. They are
+good for wiring up and tuning the first-person view; hands made for a close view should replace them
+(same file names, same nodes).
+
+## Known limits
+
+- Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
+  invented by the generator. Third-person views from behind will show it.
+- Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
+- The first-person arms are cut from these same bodies, so they share every limit here at a much closer
+  range. See "First-person arms".
+- Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
+  They do not swing, and they can pass through a leg in a wide stride.
+- Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
+  cut away, which leaves small holes that the arm covers in most poses.
+- Skin weights are automatic. Expect some stretching at the shoulders under big pauldrons.
+- Faces are painted in the texture: no eye, jaw or brow movement.
+- The free part of the animation library has no true strafes or backward run; the derived ones are stand-ins.
+- The two versions of a class are separate paintings of one design, not one model with two bodies, so their
+  armour differs in detail.
