@@ -1,26 +1,65 @@
 // Hero rules. Each hero is a small script built from the shared helpers on Sim
-// (projectiles, beams, area damage, roots, blinks, delayed strikes), with every
-// number read from data.ts.
+// (projectiles, beams, area damage, shields, barriers, zones, summons, roots,
+// dashes, blinks, delayed strikes), with every number read from data.ts.
 
-import type { HeroNumbers } from '../data';
+import type { HeroId, HeroNumbers } from '../data';
 import type { Sim } from '../sim';
-import type { CooldownSlot, InputCmd, Projectile, Strike, Unit } from '../types';
+import type { Barrier, CooldownSlot, Dash, InputCmd, Projectile, Strike, Unit, Zone } from '../types';
 import type { V3 } from '../vec';
+import { cleric } from './cleric';
+import { druid } from './druid';
+import { necromancer } from './necromancer';
 import { pyromancer } from './pyromancer';
+import { rogue } from './rogue';
+import { shaman } from './shaman';
+import { templar } from './templar';
+import { warrior } from './warrior';
 
 export interface HeroLogic {
   numbers: HeroNumbers;
-  /** Cooldown lengths in seconds. */
+  /** Cooldown lengths in seconds, as shown on the HUD. */
   cooldowns: Record<CooldownSlot, number>;
-  /** Runs once a tick for a living hero, before movement. */
+  /** A fresh copy of the state this hero's kit keeps between ticks. Plain data only. */
+  createKit?(): object;
+  /** Runs once a tick for a living hero, before movement. Cooldown timers have already counted down. */
   tick(sim: Sim, u: Unit, cmd: InputCmd): void;
-  /** Multiplier on walking speed, for slows such as charging a shot. */
+  /** Multiplier on walking speed from the hero's own kit, such as the slow while charging a shot. */
   moveSpeedFactor(u: Unit): number;
-  onProjectileHit(sim: Sim, p: Projectile, at: V3, normal: V3, hitUnit: Unit | null): void;
+  /** Multiplier on jump height from the hero's own kit. */
+  jumpFactor?(u: Unit): number;
+  /** One of the hero's projectiles hit a unit, or stopped on the map or a barrier (`hitUnit` null). */
+  /** `hitBarrier` is the enemy barrier that stopped the shot, already hurt by it, if one did. */
+  onProjectileHit(sim: Sim, p: Projectile, at: V3, normal: V3, hitUnit: Unit | null, hitBarrier: Barrier | null): void;
   onStrikeLand(sim: Sim, s: Strike): void;
-  onDamageDealt(sim: Sim, u: Unit, amount: number, ability: string): void;
+  /** The hero dealt damage to `target`. The place to fill the ultimate. */
+  onDamageDealt(sim: Sim, u: Unit, amount: number, ability: string, target: Unit): void;
+  /** The hero restored health to `target`. */
+  onHealDone?(sim: Sim, u: Unit, amount: number, ability: string, target: Unit): void;
+  /** One of the hero's zones pulsed. */
+  onZonePulse?(sim: Sim, zone: Zone): void;
+  /** Runs once a tick for each living summon the hero owns. */
+  tickSummon?(sim: Sim, summon: Unit): void;
+  /** One of the hero's barriers went away. */
+  onBarrierEnd?(sim: Sim, barrier: Barrier, reason: 'expired' | 'broken' | 'dropped'): void;
+  /** A dash ended, on its own or against something. */
+  onDashEnd?(sim: Sim, u: Unit, dash: Dash, reason: 'done' | 'blocked'): void;
+  /** The hero touched the ground after being in the air. */
+  onLand?(sim: Sim, u: Unit, fallSpeed: number): void;
+  /** The hero was stunned or defeated: drop whatever was being charged, channelled or aimed. */
+  onInterrupt?(sim: Sim, u: Unit): void;
+  onDeath?(sim: Sim, u: Unit): void;
+  onRespawn?(sim: Sim, u: Unit): void;
+  /** The hero landed the blow that defeated `victim`. */
+  onKill?(sim: Sim, u: Unit, victim: Unit): void;
 }
 
-export const HEROES: Record<string, HeroLogic> = {
+export const HEROES: Record<HeroId, HeroLogic> = {
+  warrior,
+  templar,
   pyromancer,
+  necromancer,
+  rogue,
+  druid,
+  cleric,
+  shaman,
 };
