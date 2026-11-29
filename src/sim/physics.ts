@@ -20,6 +20,11 @@ const MOVER_GROUPS = ((GROUP_MOVER << 16) | GROUP_WORLD) >>> 0;
 const QUERY_WORLD = ((0xffff << 16) | GROUP_WORLD) >>> 0;
 
 const IDENTITY_ROT = { x: 0, y: 0, z: 0, w: 1 };
+const DOWN = { x: 0, y: -1, z: 0 };
+/** The walker keeps this far from everything it slides along. */
+const SKIN = 0.02;
+/** How far above the ground a standing capsule rests: outside the skin, so level walking never touches the floor. */
+const GROUND_GAP = SKIN + 0.01;
 
 let ready: Promise<void> | null = null;
 
@@ -73,7 +78,7 @@ export class MapCollision {
     const collider = this.world.createCollider(
       RAPIER.ColliderDesc.capsule(halfSegment, radius).setCollisionGroups(MOVER_GROUPS),
     );
-    const controller = this.world.createCharacterController(0.02);
+    const controller = this.world.createCharacterController(SKIN);
     controller.setUp({ x: 0, y: 1, z: 0 });
     controller.setSlideEnabled(true);
     controller.enableAutostep(MOVE.stepHeight, 0.15, false);
@@ -92,14 +97,46 @@ export class MapCollision {
   move(mover: Mover, feet: V3, delta: V3, snapToGround: boolean): MoveResult {
     const centerY = feet.y + mover.height / 2;
     mover.collider.setTranslation({ x: feet.x, y: centerY, z: feet.z });
-    if (snapToGround) mover.controller.enableSnapToGround(MOVE.snapToGround);
-    else mover.controller.disableSnapToGround();
-    mover.controller.computeColliderMovement(mover.collider, delta, undefined, QUERY_WORLD);
-    const moved = mover.controller.computedMovement();
-    return {
-      pos: v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z),
-      grounded: mover.controller.computedGrounded(),
-    };
+    if (!snapToGround) {
+      // In the air: the whole step, pull of gravity included.
+      mover.controller.computeColliderMovement(mover.collider, delta, undefined, QUERY_WORLD);
+      const moved = mover.controller.computedMovement();
+      return {
+        pos: v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z),
+        grounded: mover.controller.computedGrounded(),
+      };
+    }
+
+    // On the ground: walk level, then seat the feet on whatever is below.
+    //
+    // Pressing down into the floor every tick, as a plain step with gravity
+    // does, makes the physics engine's walker unreliable: it reads the floor as
+    // a slope or a wall now and then and swallows the whole step, which showed
+    // up as a hitch in walking, worst when moving at an angle to the map.
+    let x = feet.x, y = feet.y, z = feet.z;
+    if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.z) > 1e-9) {
+      mover.controller.computeColliderMovement(mover.collider, { x: delta.x, y: 0, z: delta.z }, undefined, QUERY_WORLD);
+      const moved = mover.controller.computedMovement();
+      x += moved.x;
+      y += moved.y;
+      z += moved.z;
+    }
+    const below = this.world.castShape(
+      { x, y: y + mover.height / 2, z },
+      IDENTITY_ROT,
+      DOWN,
+      mover.shape,
+      0,
+      MOVE.snapToGround,
+      true,
+      undefined,
+      QUERY_WORLD,
+    );
+    if (!below) return { pos: v3(x, y, z), grounded: false }; // Walked off an edge.
+    // Rest a little above the surface, clear of the walker's own margin.
+    const tilt = Math.max(0.5, Math.abs(below.normal1.y));
+    y += GROUND_GAP / tilt - Math.max(0, below.time_of_impact);
+    return { pos: v3(x, y, z), grounded: true };
   }
 
   /** First map surface along a ray, or null. `dir` must be unit length. */
