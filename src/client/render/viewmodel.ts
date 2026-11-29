@@ -4,6 +4,8 @@
 // canned animation, so it always answers the mouse and the keys immediately.
 
 import * as THREE from 'three';
+import { type HeldArms, type Hold, loadHeldArms } from './heldArms';
+import type { Body } from './heroModel';
 import type { Mood } from './mood';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, trianglesGeo } from './geo';
 import { paintMaterial } from './paint';
@@ -68,15 +70,30 @@ export interface ViewState {
 
 export const REST_POS = new THREE.Vector3(0.4, -0.24, -0.56);
 export const REST_ROT = new THREE.Euler(-1.05, 0.3, 0.14, 'YXZ');
+/** The left hand's turn once it is fully raised for a cast. */
+const LEFT_RAISED = new THREE.Euler(-0.75, 0.5, 0.2, 'YXZ');
 /** Turn of the hand around the staff, so the back of the glove faces up and out. */
 export const REST_ROLL = { value: 0 };
 const STAFF_HEAD = 0.3;
+/** How a hero's own arms and weapon sit in the hand rigs. Found by eye, with pictures. */
+export const HOLD: Hold = {
+  choke: 0.8,
+  spin: 0,
+  weaponScale: 1,
+  wrist: 2.2,
+  rightArm: new THREE.Vector3(0.32, -0.74, 0.5),
+  leftArm: new THREE.Vector3(-0.2, -0.75, 0.6),
+  leftRoll: 0,
+};
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class ViewModel {
   readonly root = new THREE.Group();
   private readonly rig = new THREE.Group();
   private readonly leftRig = new THREE.Group();
+  /** The hand and staff drawn in code. They stand in until the hero's own arms have loaded. */
+  private readonly handMade: THREE.Object3D[] = [];
+  private arms: HeldArms | null = null;
   private readonly ember: THREE.Mesh;
   private readonly emberCore: THREE.Mesh;
   private readonly emberGlow: THREE.Sprite;
@@ -180,6 +197,7 @@ export class ViewModel {
     held.rotation.y = REST_ROLL.value;
     held.add(b.build(mats, { castShadow: false, receiveShadow: false }));
     this.rig.add(held);
+    this.handMade.push(held);
 
     // The ember: a hot core inside a cut gem, with a soft glow.
     this.ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.2, 0.02), toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false }));
@@ -232,6 +250,7 @@ export class ViewModel {
     this.feather.position.set(-0.028, STAFF_HEAD - 0.1, 0.012);
     this.feather.rotation.set(0.25, 0.4, 0.95);
     this.rig.add(this.feather);
+    this.handMade.push(this.feather);
 
     // ---- left hand: open palm, only raised for a cast
     const l = new Batcher(43);
@@ -244,13 +263,43 @@ export class ViewModel {
     l.add('glove', cylinderGeo(0.042, 0.046, 0.08, 10), [0, -0.09, 0.006], GLOVE);
     l.add('gold', cylinderGeo(0.064, 0.066, 0.026, 12), [0, -0.135, 0.008], {});
     l.add('cloth', cylinderGeo(0.06, 0.1, 0.46, 12, 3), [0, -0.37, 0.016], { tint: 0xd0452a, gradient: [0.82, 1.08] });
-    this.leftRig.add(l.build(mats, { castShadow: false, receiveShadow: false }));
+    const leftHand = l.build(mats, { castShadow: false, receiveShadow: false });
+    this.leftRig.add(leftHand);
+    this.handMade.push(leftHand);
     this.frostGlow = glowSprite(new THREE.Color(0.3, 0.9, 1.6), 0.4);
     this.frostGlow.position.set(0, 0.03, -0.06);
     this.leftRig.add(this.frostGlow);
 
     this.root.add(this.rig, this.leftRig, this.sun, this.sun.target, this.hemi);
     scene.add(this.root);
+  }
+
+  /**
+   * Swaps the hand and staff drawn in code for a hero's own arms and weapon.
+   * If the art cannot be fetched the drawn ones simply stay.
+   */
+  async wear(classId: string, body: Body, weapon: string): Promise<void> {
+    const arms = await loadHeldArms(classId, body, weapon, HOLD);
+    if (this.arms) {
+      this.rig.remove(this.arms.right);
+      this.leftRig.remove(this.arms.left);
+    }
+    this.arms = arms;
+    for (const part of this.handMade) part.visible = false;
+    this.rig.add(arms.right);
+    this.leftRig.add(arms.left);
+    this.seat();
+  }
+
+  /** Seats the arms and the spell lights again after a change to `HOLD` or to the rest pose. */
+  seat(): void {
+    if (!this.arms) return;
+    // `HOLD` gives each forearm's line as the eye sees it; the arms want it in their own hand rig's space.
+    const inRig = (line: THREE.Vector3, rest: THREE.Euler): THREE.Vector3 => line.clone().normalize().applyQuaternion(this.tmpQ.setFromEuler(rest).invert());
+    this.arms.seat({ ...HOLD, rightArm: inRig(HOLD.rightArm, REST_ROT), leftArm: inRig(HOLD.leftArm, LEFT_RAISED) });
+    const head = this.arms.tip.y;
+    for (const part of [this.ember, this.emberCore, this.emberGlow]) part.position.y = head + 0.02;
+    this.flame.position.y = head + 0.03;
   }
 
   onFire(): void {

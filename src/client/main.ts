@@ -19,7 +19,7 @@ import { Effects } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
-import { ViewModel, type ViewState } from './render/viewmodel';
+import { HOLD, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
 import { buildWorld, surfaceUnderfoot } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 
@@ -135,6 +135,8 @@ const start = async (): Promise<void> => {
   const dummies = new DummyVisuals(gfx.scene, sim);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
+  // Sorcha's own arms and staff. Until they arrive, or if they cannot be fetched, the drawn hand stands in.
+  view.wear('pyromancer', 'female', 'staff').catch((error: unknown) => console.warn('Oathfire: the hero\'s arms did not load.', error));
   /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
   const fx = new Effects(gfx.scene, world.flamePoints);
@@ -521,7 +523,7 @@ const start = async (): Promise<void> => {
   if (debug) {
     // A handle for automated play-testing: drive the hero without a real mouse.
     (window as unknown as Record<string, unknown>).__oathfire = {
-      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world,
+      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT },
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: 'male' | 'female', x: number, y: number, z: number, yaw = 0, clip = 'idle') {

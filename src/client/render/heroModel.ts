@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export type Body = 'male' | 'female';
 
@@ -23,6 +24,43 @@ const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
 let sharedClips: Promise<GLTF> | null = null;
+/** Body files already fetched, so every copy of a hero and their first-person arms share one download. */
+const bodies = new Map<string, Promise<GLTF>>();
+
+const base = (): string => `${import.meta.env.BASE_URL}assets/heroes/`;
+
+/** The clips every hero shares, loaded once. */
+export const loadClips = (): Promise<GLTF> => (sharedClips ??= loader.loadAsync(`${base()}shared/anims.glb`));
+
+/** Loads any packed model from the assets folder: a weapon, a prop, a pair of arms. */
+export const loadModel = async (path: string): Promise<THREE.Group> => (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`)).scene;
+
+const loadBody = (classId: string, body: Body): Promise<GLTF> => {
+  const path = `${base()}${classId}/${body}.glb`;
+  let file = bodies.get(path);
+  if (!file) bodies.set(path, (file = loader.loadAsync(path)));
+  return file;
+};
+
+/** The painted sheet a hero's body wears. Their first-person arms wear the same one. */
+export const loadSheet = async (classId: string, body: Body): Promise<THREE.Texture | null> => {
+  let sheet: THREE.Texture | null = null;
+  (await loadBody(classId, body)).scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh) sheet ??= (mesh.material as THREE.MeshStandardMaterial).map;
+  });
+  return sheet;
+};
+
+const ARM_TRACK = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
+/** A shared clip cut down to the arm bones, for a pair of first-person arms. */
+export const loadArmClip = async (name: string): Promise<THREE.AnimationClip | null> => {
+  const source = (await loadClips()).animations.find((clip) => clip.name === name);
+  if (!source) return null;
+  const clip = source.clone();
+  clip.tracks = clip.tracks.filter((track) => ARM_TRACK.test(track.name));
+  return clip;
+};
 
 const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
@@ -43,11 +81,10 @@ const celRamp = ((): THREE.DataTexture => {
 
 /** `cel` draws the body in flat tones of light instead of smooth shading, to sit in a cel-shaded world. */
 export const loadHero = async (classId: string, body: Body, detail: 'full' | 'light' = 'full', cel = false): Promise<HeroModel> => {
-  const base = `${import.meta.env.BASE_URL}assets/heroes/`;
-  sharedClips ??= loader.loadAsync(`${base}shared/anims.glb`);
-  const [gltf, anims] = await Promise.all([loader.loadAsync(`${base}${classId}/${body}.glb`), sharedClips]);
+  const [gltf, anims] = await Promise.all([loadBody(classId, body), loadClips()]);
 
-  const root = gltf.scene;
+  // A copy, so the same hero can stand in the world more than once.
+  const root = cloneSkinned(gltf.scene) as THREE.Group;
   root.name = `hero:${classId}:${body}`;
   root.traverse((node) => {
     const mesh = node as THREE.SkinnedMesh;
