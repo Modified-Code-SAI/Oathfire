@@ -179,13 +179,14 @@ left knife follows the body clip.
 
 ## First-person arms
 
-`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms, cut from the body model at
-the middle of the upper arm and closed at the cut. They are 16 to 40 KB each.
+`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms for the first-person view:
+the forearms and half the upper arms cut from the body model, and a fist on each wrist that was built for
+a close view. They are 62 to 95 KB each.
 
 | Node | What |
 | --- | --- |
 | `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
-| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 600 to 2,700 triangles each. No lighter copy |
+| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 3,800 to 5,400 triangles each (about 3,200 of them the fist). No lighter copy |
 | `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
 | `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
 | `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
@@ -194,9 +195,9 @@ Space: metres at real scale, facing +Z like the body, **origin at the midpoint b
 joints**. The eyes are at 1.62 m on every hero, so they sit `1.62 - shoulder_height` above the origin and
 about 0.07 m in front of it.
 
-**There is no texture in these files.** The arms keep the body's texture coordinates and their material
-carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0, roughness 1. Give
-them the body's texture:
+**There is no texture in these files.** The arms keep the body's texture coordinates (`TEXCOORD_0`) and
+their material carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0,
+roughness 1. Give that material the body's texture:
 
 ```js
 const sheet = bodyMesh.material.map;                       // from male.glb or female.glb
@@ -220,23 +221,41 @@ Seen from the true eye position, only the hands and the weapon show at the edges
 pictures were taken with the camera 0.30 m behind and 0.16 m above the arms' origin, looking 14 degrees
 down, with a horizontal field of view of 80 degrees; treat that as a starting offset for a view model.
 
-On five heroes one arm tore too badly when it was cut free (the hand had been fused to the hip or the coat
-in the body model), so it is the mirror image of the other arm, texture included: the right arm of
-`pyromancer/arms_male`, `rogue/arms_male`, `rogue/arms_female` and `cleric/arms_female`, and the left arm of
-`shaman/arms_female`.
+### The fists
 
-**These are stand-ins.** The body models were made to be seen from a few metres away. At arm's length the
-hands are rough lumps with no fingers, the texture is soft, and patched holes show as flat facets. They are
-good for wiring up and tuning the first-person view; hands made for a close view should replace them
-(same file names, same nodes).
+The hands of the body models are lumps meant for a view from a few metres away, so each arm ends at the
+wrist and carries a fist made from scratch: four fingers and a thumb closed round a shaft.
+
+- A fist stands on its hand's attach node, closed round the attach node's +Y axis. A weapon put on with
+  the usual call therefore sits in the grip. Sliding a weapon along its own shaft (as the first-person
+  staff is) keeps it in the grip.
+- The right fist is closed to the thickness of the class weapon's grip: warrior 4.3 cm, templar 4.7,
+  pyromancer 4.2 (measured 0.8 m above the staff's `grip` node, where the first-person view holds it),
+  necromancer 3.8, rogue 3.2, druid 4.0, cleric 5.2, shaman 4.1. The left fist is closed tight (2.5 cm),
+  except the rogue's, which holds the second knife.
+- A fist follows its hand bone alone. There are no finger bones and no open hand: a cast from the left
+  hand is a closed fist thrust forward.
+- A fist has one colour. All its texture coordinates point at a single spot of the body's sheet that has
+  the colour of the old hand (skin, glove or gauntlet), so binding the body's sheet colours it too.
+- The folds between the fingers are shaded with a vertex colour (`COLOR_0`; white on the rest of the arm).
+  `GLTFLoader` turns `vertexColors` on for the file's own material, so set the texture on that material
+  as shown above. If the arms are given the body's material instead, only this shading is lost.
+
+### What is still rough
+
+The forearms and upper arms are still the body's own surface: a soft texture at this range, and flat
+facets where a pauldron, a coat or a fused hand was cut away. A wrist of plain colour joins the fist to
+the cuff. On five heroes one arm tore too badly when it was cut free, so it is the mirror image of the
+other arm, texture included: the right arm of `pyromancer/arms_male`, `rogue/arms_male`,
+`rogue/arms_female` and `cleric/arms_female`, and the left arm of `shaman/arms_female`.
 
 ## Known limits
 
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
 - Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
-- The first-person arms are cut from these same bodies, so they share every limit here at a much closer
-  range. See "First-person arms".
+- The first-person forearms are cut from these same bodies, so they show the soft texture at a much closer
+  range; their fists are purpose-built and plain-coloured. See "First-person arms".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
   They do not swing, and they can pass through a leg in a wide stride.
 - Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
