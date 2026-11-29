@@ -1,0 +1,414 @@
+// Whole matches played over a pretend internet: a real match server, real
+// player games, and links with a chosen delay and unevenness. These are the
+// promises online play makes about how the game feels.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BODY, HERO_IDS, PYROMANCER } from '../../src/sim/data';
+import { isServerDecided } from '../../src/sim/net/events';
+import { BTN, type SimEvent, type Unit } from '../../src/sim/types';
+import { initPhysics } from '../../src/sim/physics';
+import { type TestPlayer, TestNet, lookAt } from './harness';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+const distance = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number =>
+  Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/** Stands a player's hero somewhere on the server, as a test set-up. */
+const place = (net: TestNet, p: TestPlayer, x: number, z: number): void => {
+  const u = net.unitOf(p);
+  u.pos = { x, y: 0.2, z };
+  u.vel = { x: 0, y: 0, z: 0 };
+};
+
+const aimAt = (net: TestNet, p: TestPlayer, target: Unit): void => {
+  const u = net.unitOf(p);
+  const look = lookAt({ x: u.pos.x, y: u.pos.y + BODY.eyeHeight, z: u.pos.z }, { x: target.pos.x, y: target.pos.y + 1, z: target.pos.z });
+  p.input = { ...p.input, yaw: look.yaw, pitch: look.pitch };
+};
+
+const hold = (net: TestNet, p: TestPlayer, buttons: number, seconds: number, extra: Partial<TestPlayer['input']> = {}): void => {
+  p.input = { ...p.input, buttons, ...extra };
+  net.run(seconds);
+};
+
+const bump = (counts: Map<string, number>, key: string): void => {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+};
+
+/** Counts what a hero's own actions really produced on the server, by kind. */
+const watchServer = (net: TestNet, unit: number): Map<string, number> => {
+  const truth = new Map<string, number>();
+  const take = net.match.sim.takeEvents.bind(net.match.sim);
+  net.match.sim.takeEvents = () => {
+    const out = take();
+    for (const e of out) {
+      const type = (e.ev as SimEvent).type;
+      if (e.cause === unit && !isServerDecided(type)) bump(truth, type);
+    }
+    return out;
+  };
+  return truth;
+};
+
+describe('your own hero answers at once and stays in step with the server', () => {
+  for (const hero of HERO_IDS) {
+    for (const [latencyMs, jitterMs] of [[0, 0], [90, 12]] as const) {
+      it(`${hero} at ${latencyMs} ms`, async () => {
+        const net = new TestNet();
+        const ann = await net.join('Ann', { latencyMs, jitterMs }, 60, hero);
+        const me = net.unitOf(ann).id;
+        const truth = watchServer(net, me);
+        const shown = new Map<string, number>();
+        let predicted = 0;
+        ann.onFrame = () => {
+          for (const e of ann.client.drainEvents()) {
+            if (e.cause !== me || isServerDecided(e.ev.type)) continue;
+            bump(shown, e.ev.type);
+            if (e.predicted) predicted++;
+          }
+        };
+
+        net.run(1);
+        hold(net, ann, 0, 0.5, { moveZ: 1 });
+        hold(net, ann, BTN.FIRE, 1);
+        hold(net, ann, BTN.ALT, 1.2);
+        hold(net, ann, 0, 0.3);
+        hold(net, ann, BTN.Q, 0.1);
+        hold(net, ann, 0, 1);
+        hold(net, ann, BTN.F, 0.1);
+        hold(net, ann, BTN.JUMP, 0.1);
+        hold(net, ann, 0, 1.2, { moveZ: 0 });
+        net.unitOf(ann).hero!.ult = 100;
+        net.run(0.3);
+        hold(net, ann, BTN.ULT, 0.1);
+        hold(net, ann, 0, 0.3);
+        hold(net, ann, BTN.FIRE, 0.2);
+        hold(net, ann, 0, 3, { moveX: 1 });
+        hold(net, ann, 0, 1.5, { moveX: 0 });
+
+        const stats = ann.client.stats;
+        // Never once pulled back to a different place.
+        expect(stats.corrections).toBe(0);
+        expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(0.005);
+        expect(ann.client.me.hp).toBe(net.unitOf(ann).hp);
+        expect(ann.player.lateInputs).toBe(0);
+        // Every cast, shot and jump was shown exactly once: none missing, none doubled.
+        expect([...shown].sort()).toEqual([...truth].sort());
+        // And nearly all of them the instant the button went down, not when the server replied.
+        const total = [...shown.values()].reduce((a, b) => a + b, 0);
+        expect(total).toBeGreaterThan(5);
+        expect(predicted / total).toBeGreaterThan(0.6);
+      });
+    }
+  }
+});
+
+describe('timing', () => {
+  for (const [latencyMs, jitterMs] of [[0, 0], [80, 10], [150, 20], [250, 40]] as const) {
+    it(`is right from the first step at ${latencyMs} ms`, async () => {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs, jitterMs });
+      ann.input = { ...ann.input, moveZ: 1, moveX: 0.5 };
+      net.run(3);
+      expect(ann.player.lateInputs).toBe(0);
+      expect(ann.client.stats.corrections).toBe(0);
+      expect(ann.player.starvedTicks).toBeLessThanOrEqual(3);
+      net.run(8);
+      // Settled: inputs reach the server a little before they are needed, not long before.
+      expect(ann.client.stats.inputMarginMs).toBeGreaterThan(0);
+      expect(ann.client.stats.inputMarginMs).toBeLessThan(45);
+      expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(latencyMs / 1000 * 8 + 0.5);
+    });
+  }
+
+  for (const fps of [30, 59, 60, 61, 75, 144]) {
+    it(`never leaves the server guessing at ${fps} frames a second`, async () => {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 6 }, fps);
+      ann.input = { ...ann.input, moveZ: 1 };
+      net.run(10);
+      const starved = ann.player.starvedTicks;
+      const late = ann.player.lateInputs;
+      const rollbacks = ann.client.stats.rollbacks;
+      net.run(20);
+      expect(ann.player.starvedTicks - starved).toBe(0);
+      expect(ann.player.lateInputs - late).toBe(0);
+      expect(ann.client.stats.rollbacks - rollbacks).toBe(0);
+      expect(Math.abs(ann.client.stats.tickSpeed - 1)).toBeLessThan(0.011);
+    });
+  }
+
+  it('gets back to normal after the game freezes for a moment', async () => {
+    for (const freezeMs of [150, 600]) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 10 });
+      ann.input = { ...ann.input, moveX: 1 };
+      net.run(4);
+      const usual = ann.client.stats.pendingInputs;
+      ann.frozenUntil = net.time + freezeMs;
+      net.run(freezeMs / 1000 + 4);
+      const late = ann.player.lateInputs;
+      const rollbacks = ann.client.stats.rollbacks;
+      net.run(4);
+      // No extra delay left behind, and nothing still going wrong.
+      expect(ann.client.stats.pendingInputs).toBeLessThanOrEqual(usual + 1);
+      expect(ann.player.lateInputs - late).toBe(0);
+      expect(ann.client.stats.rollbacks - rollbacks).toBe(0);
+      ann.input = { ...ann.input, moveX: 0 };
+      net.run(1.5);
+      expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(0.005);
+    }
+  });
+});
+
+describe('other players', () => {
+  it('are drawn smoothly and where they really were', async () => {
+    for (const [latencyMs, jitterMs, fps] of [[60, 0, 60], [80, 25, 144], [150, 60, 60]] as const) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs, jitterMs }, fps);
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5 });
+      const bobId = net.unitOf(bob).id;
+      net.run(1);
+      bob.input = { ...bob.input, moveX: 1 };
+      net.run(1);
+
+      // Bob runs in a straight line at a steady speed; Ann should see just that.
+      let last: { x: number; z: number } | null = null;
+      let lastAt = net.time;
+      const speeds: number[] = [];
+      ann.onFrame = () => {
+        const now = ann.drawnUnit(bobId)!;
+        const dt = (net.time - lastAt) / 1000;
+        if (last && dt > 0) speeds.push(Math.hypot(now.x - last.x, now.z - last.z) / dt);
+        last = now;
+        lastAt = net.time;
+      };
+      net.run(1.5);
+      const real = Math.hypot(net.unitOf(bob).vel.x, net.unitOf(bob).vel.z);
+      expect(real).toBeGreaterThan(3);
+      const slowest = Math.min(...speeds), fastest = Math.max(...speeds);
+      // The pretend clock moves in whole milliseconds, which alone makes a frame's speed read a few percent off.
+      expect(slowest, `${latencyMs} ms`).toBeGreaterThan(real * 0.8);
+      expect(fastest, `${latencyMs} ms`).toBeLessThan(real * 1.2);
+      // Drawn a moment in the past, but not far in the past.
+      expect(ann.client.stats.viewDelayMs).toBeLessThan(60 + jitterMs * 2.5);
+    }
+  });
+
+  it('are hit where you saw them, however slow your connection', async () => {
+    const trial = async (latencyMs: number, lagCompensation: boolean): Promise<{ lances: number; seen: number; confirmed: number }> => {
+      const net = new TestNet({ lagCompensation, practice: true });
+      const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 });
+      const bob = await net.join('Bob', { latencyMs: 30 });
+      const target = net.unitOf(bob);
+      place(net, ann, 0, 20);
+      place(net, bob, 0, 9);
+      target.maxHp = target.hp = 1e9;
+      net.run(1);
+      let lances = 0, seen = 0, confirmed = 0;
+      ann.onFrame = () => {
+        // Ann keeps her aim on Bob exactly as her screen shows him.
+        const shownBob = ann.client.world.unit(target.id);
+        const me = ann.client.me;
+        if (shownBob) {
+          const look = lookAt({ x: me.pos.x, y: me.pos.y + BODY.eyeHeight, z: me.pos.z }, { x: shownBob.pos.x, y: shownBob.pos.y + 1, z: shownBob.pos.z });
+          ann.input = { ...ann.input, yaw: look.yaw, pitch: look.pitch };
+        }
+        for (const e of ann.client.drainEvents()) {
+          if (e.predicted && e.ev.type === 'beam') {
+            lances++;
+            seen += e.ev.hits;
+          }
+          if (!e.predicted && e.ev.type === 'damage' && e.ev.target === target.id && e.ev.ability === 'flameLance') confirmed++;
+        }
+      };
+      // Charge the lance fully, let go, wait for it to be ready again; six times over.
+      const L = PYROMANCER.flameLance;
+      const charge = Math.ceil((L.chargeTime + 0.3) * 10);
+      const cycle = Math.ceil((L.chargeTime + L.cooldown + 0.8) * 10);
+      for (let step = 0; step < cycle * 6; step++) {
+        // Bob runs side to side, changing direction every 0.8 seconds.
+        bob.input = { ...bob.input, moveX: Math.floor(step / 8) % 2 === 0 ? 1 : -1 };
+        ann.input = { ...ann.input, buttons: step % cycle < charge ? BTN.ALT : 0 };
+        net.run(0.1);
+      }
+      net.run(1);
+      return { lances, seen, confirmed };
+    };
+
+    for (const latencyMs of [0, 120]) {
+      const fair = await trial(latencyMs, true);
+      expect(fair.lances, `${latencyMs} ms`).toBeGreaterThanOrEqual(4);
+      expect(fair.seen, `${latencyMs} ms`).toBeGreaterThanOrEqual(fair.lances - 1);
+      // What the player saw land is what the server counted.
+      expect(fair.confirmed, `${latencyMs} ms`).toBe(fair.seen);
+    }
+    // Without it, a slow connection misses a moving target it was aimed straight at.
+    const unfair = await trial(120, false);
+    expect(unfair.confirmed).toBeLessThan(unfair.seen);
+  });
+});
+
+describe('things a hero makes', () => {
+  it('a shield goes up at once, is drawn once, and follows the server as it is hit', async () => {
+    for (const latencyMs of [0, 160]) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 8 }, 60, 'warrior');
+      const bob = await net.join('Bob', { latencyMs, jitterMs: latencyMs / 8 }, 60, 'pyromancer');
+      place(net, ann, 0, 0);
+      place(net, bob, 0, -12);
+      net.run(0.5);
+      aimAt(net, ann, net.unitOf(bob));
+      aimAt(net, bob, net.unitOf(ann));
+      net.run(0.5);
+      const me = net.unitOf(ann).id;
+      const counts = new Map<string, number>();
+      let doubled = 0;
+      ann.onFrame = () => {
+        for (const e of ann.client.drainEvents()) bump(counts, e.ev.type);
+        if (ann.client.world.barriers.filter((b) => b.owner === me).length > 1) doubled++;
+      };
+
+      ann.input = { ...ann.input, buttons: BTN.ALT };
+      net.run(0.05);
+      // Up on Ann's screen within three frames, long before a slow server could have answered.
+      expect(ann.client.world.barriers.length, `${latencyMs} ms`).toBe(1);
+      if (latencyMs > 100) expect(net.match.sim.barriers.length).toBe(0);
+      net.run(0.5);
+      expect(net.match.sim.barriers.length).toBe(1);
+
+      hold(net, bob, BTN.FIRE, 2);
+      const theirs = net.match.sim.barriers[0];
+      const mine = ann.client.world.barriers[0];
+      expect(theirs && mine).toBeTruthy();
+      hold(net, bob, 0, 0.6);
+      expect(ann.client.world.barriers[0]!.hp).toBe(net.match.sim.barriers[0]!.hp);
+      expect(net.match.sim.barriers[0]!.hp).toBeLessThan(net.match.sim.barriers[0]!.maxHp);
+      expect(net.unitOf(ann).hp).toBe(net.unitOf(ann).maxHp);
+
+      ann.input = { ...ann.input, buttons: 0 };
+      net.run(0.8);
+      expect(ann.client.world.barriers.length).toBe(0);
+      expect(net.match.sim.barriers.length).toBe(0);
+      expect(doubled).toBe(0);
+      expect(counts.get('barrier')).toBe(1);
+      expect(counts.get('barrierEnd')).toBe(1);
+      expect(counts.get('barrierHit') ?? 0).toBeGreaterThan(1);
+    }
+  });
+
+  it('a wall stops an enemy\'s shots on their own screen too', async () => {
+    const net = new TestNet();
+    const ann = await net.join('Ann', { latencyMs: 80, jitterMs: 10 }, 60, 'templar');
+    const bob = await net.join('Bob', { latencyMs: 80, jitterMs: 10 }, 60, 'pyromancer');
+    place(net, ann, 0, 0);
+    place(net, bob, 0, -14);
+    net.run(0.6);
+    aimAt(net, ann, net.unitOf(bob));
+    aimAt(net, bob, net.unitOf(ann));
+    net.run(0.4);
+    hold(net, ann, BTN.ALT, 0.1);
+    hold(net, ann, 0, 0.6);
+    const wall = net.match.sim.barriers[0]!;
+    expect(wall).toBeTruthy();
+    expect(bob.client.world.barriers.length).toBe(1);
+
+    const impacts: number[] = [];
+    bob.onFrame = () => {
+      for (const e of bob.client.drainEvents()) if (e.predicted && e.ev.type === 'impact') impacts.push(e.ev.pos.z);
+    };
+    const rollbacks = bob.client.stats.rollbacks;
+    hold(net, bob, BTN.FIRE, 1.5);
+    hold(net, bob, 0, 1);
+    expect(impacts.length).toBeGreaterThanOrEqual(2);
+    // Each of Bob's bolts burst at the wall on his own screen, not on Ann behind it.
+    for (const z of impacts) expect(Math.abs(z - wall.pos.z)).toBeLessThan(1);
+    expect(net.unitOf(ann).hp).toBe(net.unitOf(ann).maxHp);
+    expect(bob.client.stats.rollbacks - rollbacks).toBe(0);
+  });
+
+  it('a summoned unit appears at once and hands over to the server\'s without a flicker', async () => {
+    for (const hero of ['shaman', 'necromancer'] as const) {
+      for (const latencyMs of [0, 200]) {
+        const net = new TestNet();
+        const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 8 }, 60, hero);
+        const bob = await net.join('Bob', { latencyMs: 40 }, 60, 'pyromancer');
+        place(net, ann, 0, 4);
+        place(net, bob, 0, -10);
+        net.run(0.6);
+        aimAt(net, ann, net.unitOf(bob));
+        net.unitOf(ann).hero!.ult = 100;
+        net.run(0.4);
+
+        const tracked = new Map<number, { missing: number; doubled: number; biggestStep: number; last: { x: number; y: number; z: number } | null; ended: boolean }>();
+        let firstSeenAt = -1;
+        ann.onFrame = () => {
+          for (const e of ann.client.drainEvents()) {
+            if (e.ev.type === 'summon' && !tracked.has(e.ev.unit)) {
+              tracked.set(e.ev.unit, { missing: 0, doubled: 0, biggestStep: 0, last: null, ended: false });
+              if (firstSeenAt < 0) firstSeenAt = net.time;
+            }
+            if (e.ev.type === 'summonEnd') {
+              const t = tracked.get(e.ev.unit);
+              if (t) t.ended = true;
+            }
+          }
+          for (const [id, t] of tracked) {
+            if (t.ended) continue;
+            const found = ann.client.world.units.filter((u) => u.id === id);
+            if (found.length === 0) t.missing++;
+            if (found.length > 1) t.doubled++;
+            if (found.length > 0) {
+              const p = found[0]!.pos;
+              if (t.last) t.biggestStep = Math.max(t.biggestStep, distance(p, t.last));
+              t.last = { ...p };
+            }
+          }
+        };
+
+        const pressedAt = net.time;
+        hold(net, ann, BTN.Q, 0.1);
+        hold(net, ann, 0, 1);
+        hold(net, ann, BTN.ULT, 0.1);
+        hold(net, ann, 0, 3);
+
+        const label = `${hero} at ${latencyMs} ms`;
+        expect(tracked.size, label).toBeGreaterThanOrEqual(2);
+        expect(firstSeenAt - pressedAt, label).toBeLessThan(60);
+        for (const t of tracked.values()) {
+          expect(t.missing, label).toBe(0);
+          expect(t.doubled, label).toBe(0);
+          if (hero === 'shaman') expect(t.biggestStep, label).toBeLessThan(0.05); // A totem stays where it was put.
+        }
+        const ids = (units: readonly Unit[]): number[] => units.filter((u) => u.summon).map((u) => u.id).sort();
+        net.run(0.5);
+        expect(ids(ann.client.world.units), label).toEqual(ids(net.match.sim.units));
+      }
+    }
+  });
+});
+
+describe('a busy match', () => {
+  it('stays small on the wire and quick to run with ten heroes fighting', async () => {
+    const net = new TestNet({ idleBots: false });
+    const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 10 });
+    ann.onFrame = () => {
+      ann.client.drainEvents();
+      ann.client.drainFeedback();
+    };
+    ann.input = { ...ann.input, moveZ: 1, buttons: BTN.FIRE };
+    net.run(2);
+    const bytes = net.match.bytesOut;
+    net.run(20);
+    const perSecond = (net.match.bytesOut - bytes) / 20;
+    // Comfortable even on a poor home connection.
+    expect(perSecond).toBeLessThan(40000);
+    expect(net.match.tickCostMs).toBeLessThan(8);
+    expect(ann.player.lateInputs).toBe(0);
+    expect(ann.client.world.units.length).toBeGreaterThanOrEqual(10);
+    expect(ann.client.stats.stalled).toBe(false);
+  });
+});

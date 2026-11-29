@@ -1,0 +1,245 @@
+// The messages a player's game and the match server exchange.
+//
+// Set-up messages (hello, welcome, roster, errors) are small JSON texts, sent
+// rarely. Everything sent every tick is binary: inputs going up, snapshots
+// coming down.
+
+import { type Body, type HeroId, TICK_RATE } from '../data';
+import type { InputCmd } from '../types';
+import { ByteReader, type ByteWriter } from './wire';
+
+/** Bumped whenever either end would misread the other. */
+export const PROTOCOL_VERSION = 1;
+
+export const DEFAULT_PORT = 8787;
+export const SOCKET_PATH = '/play';
+
+export const NAME_MAX = 16;
+export const ROOM_CODE_LENGTH = 5;
+
+/** First message from a player. */
+export interface Hello {
+  t: 'hello';
+  v: number;
+  name: string;
+  hero: string;
+  /** Which version of the hero to show, or null for that hero's usual one. */
+  body: Body | null;
+  /** A room code to join a friend, or null to start a new room. */
+  room: string | null;
+}
+
+/** One of the ten places in a match. */
+export interface SeatInfo {
+  seat: number;
+  team: number;
+  /** The id of the unit this seat controls right now. */
+  unit: number;
+  hero: HeroId;
+  body: Body;
+  name: string;
+  bot: boolean;
+}
+
+export interface Welcome {
+  t: 'welcome';
+  v: number;
+  /** The code a friend types to join this room. */
+  room: string;
+  map: string;
+  tickRate: number;
+  /** A snapshot is sent every this many ticks. */
+  snapshotEvery: number;
+  practice: boolean;
+  seat: number;
+  roster: SeatInfo[];
+}
+
+export interface RosterUpdate {
+  t: 'roster';
+  roster: SeatInfo[];
+}
+
+export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked';
+
+export interface Refusal {
+  t: 'error';
+  code: RefusalCode;
+  /** Plain-language text that can be shown to the player as it is. */
+  message: string;
+}
+
+export type ServerText = Welcome | RosterUpdate | Refusal;
+
+export const REFUSALS: Record<RefusalCode, string> = {
+  version: 'This page is out of date. Refresh it to get the latest version.',
+  'room-not-found': 'No room has that code. Check it and try again.',
+  'room-full': 'That room is full.',
+  'server-full': 'The server is full right now. Try again in a minute.',
+  'bad-hello': 'The game sent something the server did not understand.',
+  'too-slow': 'The connection could not keep up, so the server let go of it.',
+  kicked: 'The server closed the connection.',
+};
+
+/** First byte of every binary message. */
+export const MSG = {
+  INPUT: 1,
+  PING: 2,
+  SNAPSHOT: 16,
+  PONG: 17,
+} as const;
+
+/** Most inputs one message may carry. */
+export const MAX_INPUTS_PER_MESSAGE = 12;
+/** Largest binary message the server accepts from a player. */
+export const MAX_CLIENT_MESSAGE_BYTES = 512;
+
+/** Longest wait the snapshot header can report for an input, in milliseconds. */
+export const INPUT_AGE_MAX_MS = 250;
+/** In the snapshot header's `gap`: no input from this player has been used yet. */
+export const GAP_NEVER = 255;
+export const GAP_MAX = 254;
+/** In the snapshot header's `late`: the player's inputs are for ticks too far in the future to keep. */
+export const LATE_TOO_EARLY = 255;
+export const LATE_MAX = 250;
+/** How many ticks ahead of the match an input may be and still be kept. About a second. */
+export const INPUT_WINDOW_TICKS = 64;
+
+const MOVE_STEPS = 127;
+const VIEW_STEPS = 256;
+/** Just past straight up or down, and a number a 32-bit float holds exactly. */
+const PITCH_LIMIT = 1.5625;
+
+const wrapAngle = (a: number): number => {
+  if (a >= -Math.PI && a < Math.PI) return a;
+  const turn = Math.PI * 2;
+  return a - turn * Math.floor((a + Math.PI) / turn);
+};
+
+/**
+ * Rounds an input to exactly what the server will receive. A player's game
+ * predicts with the rounded input, so both ends run the rules on the same numbers.
+ */
+export const quantizeInput = (cmd: InputCmd): InputCmd => ({
+  moveX: Math.round(Math.max(-1, Math.min(1, cmd.moveX || 0)) * MOVE_STEPS) / MOVE_STEPS,
+  moveZ: Math.round(Math.max(-1, Math.min(1, cmd.moveZ || 0)) * MOVE_STEPS) / MOVE_STEPS,
+  yaw: Math.fround(wrapAngle(Number.isFinite(cmd.yaw) ? cmd.yaw : 0)),
+  pitch: Math.fround(Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Number.isFinite(cmd.pitch) ? cmd.pitch : 0))),
+  buttons: cmd.buttons & 0xffff,
+});
+
+export interface InputMessage {
+  /** The server tick the first input is meant for. The rest follow on, one tick each. */
+  firstTick: number;
+  /** The server tick the player was looking at when the last input was made. */
+  viewTick: number;
+  cmds: InputCmd[];
+}
+
+/** `cmds` must already be rounded with `quantizeInput`. */
+export const writeInputs = (w: ByteWriter, firstTick: number, viewTick: number, cmds: readonly InputCmd[]): void => {
+  w.u8(MSG.INPUT);
+  w.varint(firstTick);
+  w.u32(Math.max(0, Math.round(viewTick * VIEW_STEPS)));
+  w.u8(cmds.length);
+  for (const c of cmds) {
+    w.u8(Math.round(c.moveX * MOVE_STEPS) + 128);
+    w.u8(Math.round(c.moveZ * MOVE_STEPS) + 128);
+    w.f32(c.yaw);
+    w.f32(c.pitch);
+    w.varint(c.buttons);
+  }
+};
+
+/** Reads an input message whose first byte has been consumed. Throws on anything malformed. */
+export const readInputs = (r: ByteReader): InputMessage => {
+  const firstTick = r.varint();
+  const viewTick = r.u32() / VIEW_STEPS;
+  const count = r.u8();
+  if (count === 0 || count > MAX_INPUTS_PER_MESSAGE) throw new RangeError('Bad input count');
+  const cmds: InputCmd[] = [];
+  for (let i = 0; i < count; i++) {
+    const mx = r.u8() - 128, mz = r.u8() - 128;
+    const yaw = r.f32(), pitch = r.f32();
+    const buttons = r.varint();
+    if (Math.abs(mx) > MOVE_STEPS || Math.abs(mz) > MOVE_STEPS) throw new RangeError('Bad move');
+    if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) throw new RangeError('Bad view');
+    if (buttons > 0xffff) throw new RangeError('Bad buttons');
+    cmds.push({
+      moveX: mx / MOVE_STEPS,
+      moveZ: mz / MOVE_STEPS,
+      yaw,
+      pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch)),
+      buttons,
+    });
+  }
+  return { firstTick, viewTick, cmds };
+};
+
+export interface SnapshotHeader {
+  tick: number;
+  /**
+   * How many ticks ago the server last had an input from this player to use.
+   * 0 means their input for this very tick arrived in time. Anything more
+   * means the server carried on with their last input for that many ticks.
+   */
+  gap: number;
+  /** Milliseconds the last input used had been waiting at the server. */
+  inputAge: number;
+  /**
+   * Inputs that arrived after their tick had already been played: how many
+   * ticks too late the worst of them was since the last snapshot. 0 for none.
+   */
+  late: number;
+  /** The id of the unit this player controls. */
+  unit: number;
+  /** How many ids this player's hero has used from its own range, for numbering what it makes next. */
+  ids: number;
+}
+
+export const writeSnapshotHeader = (w: ByteWriter, h: SnapshotHeader): void => {
+  w.u8(MSG.SNAPSHOT);
+  w.varint(h.tick);
+  w.u8(h.gap);
+  w.u8(h.inputAge);
+  w.u8(h.late);
+  w.varint(h.unit);
+  w.varint(h.ids);
+};
+
+export const readSnapshotHeader = (r: ByteReader): SnapshotHeader => ({
+  tick: r.varint(),
+  gap: r.u8(),
+  inputAge: r.u8(),
+  late: r.u8(),
+  unit: r.varint(),
+  ids: r.varint(),
+});
+
+/** A ping carries the sender's clock; the pong sends it straight back. */
+export const writePing = (w: ByteWriter, type: number, clientTime: number): void => {
+  w.u8(type);
+  w.f64(clientTime);
+};
+
+export const peekType = (data: Uint8Array): number => (data.length > 0 ? data[0]! : -1);
+
+export const openMessage = (data: Uint8Array): ByteReader => {
+  const r = new ByteReader(data);
+  r.u8();
+  return r;
+};
+
+export const TICK_MS = 1000 / TICK_RATE;
+
+/** Trims and cleans a player name so it is safe to show to others. */
+export const cleanName = (raw: unknown): string => {
+  const text = typeof raw === 'string' ? raw : '';
+  const cleaned = text
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{N} _\-'.]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_MAX);
+  return cleaned.length >= 1 ? cleaned : 'Player';
+};

@@ -1,0 +1,177 @@
+// Puts the lobby on the network: a WebSocket endpoint for the game and a small
+// status page for people.
+
+import { type IncomingMessage, type Server, createServer } from 'node:http';
+import { type WebSocket, WebSocketServer } from 'ws';
+import { TICK_RATE } from '../src/sim/data';
+import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, SOCKET_PATH } from '../src/sim/net/protocol';
+import { initPhysics } from '../src/sim/physics';
+import { Lobby, type LobbyOptions, type Seated } from './lobby';
+import { type Loop, runLoop } from './loop';
+import type { Connection } from './match';
+
+export interface ListenOptions extends LobbyOptions {
+  port: number;
+  host?: string;
+  /** Web addresses allowed to connect. A `*` stands for anything, as in `http://localhost:*`. */
+  allowedOrigins?: string[];
+  log?: (line: string) => void;
+}
+
+export interface MatchServer {
+  port: number;
+  lobby: Lobby;
+  close(): Promise<void>;
+}
+
+const HELLO_TIMEOUT_MS = 5000;
+const HELLO_MAX_BYTES = 600;
+/** More than this many malformed messages and the connection is dropped. */
+const STRIKES_ALLOWED = 8;
+
+export const DEFAULT_ORIGINS = [
+  'http://localhost:*',
+  'http://127.0.0.1:*',
+  'https://modified-code-sai.github.io',
+];
+
+const originAllowed = (origin: string | undefined, allowed: readonly string[]): boolean => {
+  // Only browsers send an origin. Tools and tests do not, and are let through.
+  if (!origin) return true;
+  return allowed.some((pattern) => {
+    if (pattern === '*') return true;
+    if (pattern.endsWith(':*')) {
+      const base = pattern.slice(0, -2);
+      return origin === base || origin.startsWith(`${base}:`);
+    }
+    return origin === pattern;
+  });
+};
+
+const parseHello = (text: string): Hello | null => {
+  if (text.length > HELLO_MAX_BYTES) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'hello') return null;
+    return {
+      t: 'hello',
+      v: typeof raw.v === 'number' ? raw.v : -1,
+      name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX * 4) : '',
+      hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
+      body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
+      room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** Starts the match server and resolves once it is accepting players. */
+export const listen = async (options: ListenOptions): Promise<MatchServer> => {
+  await initPhysics();
+  const log = options.log ?? (() => {});
+  const allowed = options.allowedOrigins ?? DEFAULT_ORIGINS;
+  const lobby = new Lobby(options);
+  const startedAt = Date.now();
+
+  const http: Server = createServer((req, res) => {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+      return;
+    }
+    if (req.url === '/' || req.url === '/status') {
+      const rooms = [...lobby.rooms.values()].map((m) => ({
+        code: m.code,
+        map: m.map.id,
+        people: m.humans,
+        minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
+        tickCostMs: Math.round(m.tickCostMs * 100) / 100,
+      }));
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(
+        JSON.stringify(
+          {
+            game: 'Oathfire match server',
+            protocol: PROTOCOL_VERSION,
+            upMinutes: Math.round((Date.now() - startedAt) / 6000) / 10,
+            people: lobby.playerCount,
+            rooms,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+  });
+
+  const wss = new WebSocketServer({
+    server: http,
+    path: SOCKET_PATH,
+    maxPayload: Math.max(MAX_CLIENT_MESSAGE_BYTES, HELLO_MAX_BYTES),
+    perMessageDeflate: false,
+    verifyClient: (info: { origin?: string; req: IncomingMessage }) => originAllowed(info.origin, allowed),
+  });
+
+  wss.on('connection', (ws: WebSocket) => {
+    let seated: Seated | null = null;
+    let strikes = 0;
+    const conn: Connection = {
+      send: (data) => {
+        if (ws.readyState === ws.OPEN) ws.send(data, { binary: typeof data !== 'string' });
+      },
+      close: () => ws.close(),
+      get backlog() {
+        return ws.bufferedAmount;
+      },
+    };
+    const helloTimer = setTimeout(() => ws.close(), HELLO_TIMEOUT_MS);
+
+    ws.on('message', (data: Buffer, isBinary: boolean) => {
+      if (!seated) {
+        clearTimeout(helloTimer);
+        const hello = isBinary ? null : parseHello(data.toString('utf8'));
+        if (!hello) {
+          ws.close();
+          return;
+        }
+        seated = lobby.enter(conn, hello);
+        if (seated) log(`${seated.player.name} joined room ${seated.match.code} (${seated.match.humans} in the room)`);
+        return;
+      }
+      if (!isBinary) return;
+      if (!seated.match.receive(seated.player, data) && ++strikes > STRIKES_ALLOWED) ws.close();
+    });
+    ws.on('close', () => {
+      clearTimeout(helloTimer);
+      if (!seated) return;
+      seated.match.leave(seated.player);
+      log(`${seated.player.name} left room ${seated.match.code}`);
+    });
+    ws.on('error', () => ws.close());
+  });
+
+  let loop: Loop | null = runLoop(TICK_RATE, () => lobby.step());
+
+  await new Promise<void>((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(options.port, options.host ?? '0.0.0.0', () => resolve());
+  });
+  const address = http.address();
+  const port = typeof address === 'object' && address ? address.port : options.port;
+
+  return {
+    port,
+    lobby,
+    close: () =>
+      new Promise<void>((resolve) => {
+        loop?.stop();
+        loop = null;
+        for (const client of wss.clients) client.terminate();
+        wss.close(() => {
+          lobby.dispose();
+          http.close(() => resolve());
+        });
+      }),
+  };
+};

@@ -1,0 +1,681 @@
+// Running the player's own hero ahead of the match server.
+//
+// Waiting for the server before moving would make every key press feel late.
+// So the player's game runs the very same rules for their own hero the moment
+// a key goes down, and tells the server what it pressed. The server runs the
+// same input a little later and sends back the result. Nearly always the two
+// agree and nothing needs doing. When they differ (the player was frozen by an
+// enemy, say) the game goes back to the server's answer and re-runs the inputs
+// the server has not seen yet, all inside one frame.
+//
+// Every input is made for one particular server tick, and the hero here is
+// always on the tick its newest input is for. If an input reaches the server
+// after its tick has been played, the server will have carried on with the
+// player's previous input instead. This game is told, and re-runs that tick
+// the same way, so the two never drift apart.
+//
+// What the hero makes is run ahead in the same way: its bolts, its shield, the
+// circles it lays on the ground. Each gets the id the server will give it, so
+// the server's word on it can be checked like the hero itself. Units it calls
+// up (skeletons, totems) are the server's to move: one stands here as a still
+// placeholder from the press of the button until the server's own appears.
+
+import { HERO_IDS, type HeroId } from '../../sim/data';
+import type { HeroLogic } from '../../sim/heroes';
+import type { MapDef } from '../../sim/map';
+import { isServerDecided } from '../../sim/net/events';
+import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId, stepOnly } from '../../sim/net/internals';
+import { KEPT_ON_RESTORE, matchesSent } from '../../sim/net/policy';
+import { GAP_MAX } from '../../sim/net/protocol';
+import {
+  type Plain,
+  captureCounters,
+  cloneState,
+  entityLists,
+  isVec3,
+  restoreCounters,
+  restoreState,
+  statesEqual,
+} from '../../sim/net/state';
+import type { MapCollision } from '../../sim/physics';
+import { Sim, type SimOptions } from '../../sim/sim';
+import type { InputCmd, SimEvent, Unit } from '../../sim/types';
+
+type Entry = { id: number };
+
+const ownerOf = (e: unknown): unknown => (e as { owner?: unknown }).owner;
+
+/**
+ * Things other players own that must stand in this player's game, because the
+ * player's own shots stop on them. Each stand-in is a copy of what is drawn,
+ * changed so that nothing run here can use it up: only the server ends a
+ * barrier.
+ */
+const SOLID_STAND_INS: Record<string, (copy: Plain) => void> = {
+  barriers: (b) => {
+    b.endTick = -1;
+    b.hp = Infinity;
+  },
+};
+
+/**
+ * The rules world on a player's machine. Only the player's own hero acts in
+ * it. Everyone else is a stand-in that can be seen, aimed at and hit, and that
+ * only the match server moves.
+ */
+export class LocalSim extends Sim {
+  /** Everyone else, by unit id. */
+  readonly others = new Map<number, Unit>();
+  /** The one hero this world runs. */
+  own: Unit | null = null;
+  private readonly fenced = new Map<string, HeroLogic>();
+  private depth = 0;
+
+  constructor(collision: MapCollision, map: MapDef, options: SimOptions) {
+    super(collision, map, options);
+    stepOnly(this, (u) => u === this.own);
+  }
+
+  override unit(id: number): Unit | undefined {
+    return this.others.get(id) ?? super.unit(id);
+  }
+
+  /** A unit made by this world itself (the hero, or something it called up), ignoring stand-ins. */
+  made(id: number): Unit | undefined {
+    return super.unit(id);
+  }
+
+  /** Hero rules that only ever act for this player's own hero. */
+  override logicFor(heroId: string): HeroLogic {
+    let logic = this.fenced.get(heroId);
+    if (!logic) {
+      logic = this.fence(super.logicFor(heroId));
+      this.fenced.set(heroId, logic);
+    }
+    return logic;
+  }
+
+  private fence(logic: HeroLogic): HeroLogic {
+    const out = Object.create(logic) as Record<string, unknown>;
+    const source = logic as unknown as Record<string, unknown>;
+    for (const key of Object.keys(source)) {
+      const fn = source[key];
+      if (typeof fn !== 'function') continue;
+      out[key] = (...args: unknown[]): unknown => {
+        // Calls that are not handed the world only read numbers off the hero.
+        if (args[0] !== this) return fn.apply(logic, args);
+        // A stand-in's rules never run: it has none of its private state here.
+        const actor = this.actorOf(args);
+        if (actor !== undefined && actor !== this.own) return undefined;
+        this.depth++;
+        try {
+          return fn.apply(logic, args);
+        } finally {
+          if (--this.depth === 0) this.wrapIds();
+        }
+      };
+    }
+    return out as unknown as HeroLogic;
+  }
+
+  /**
+   * The unit a hero-rules call is acting for: the unit passed in, or the owner
+   * of the thing passed in. Null if that unit is not known here, and undefined
+   * if the call names nobody.
+   */
+  private actorOf(args: readonly unknown[]): Unit | null | undefined {
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i] as { id?: unknown; owner?: unknown } | null;
+      if (a === null || typeof a !== 'object') continue;
+      if (typeof a.owner === 'number') return this.unit(a.owner) ?? null;
+      if (typeof a.id === 'number' && this.unit(a.id) === (a as unknown)) return a as unknown as Unit;
+    }
+    return undefined;
+  }
+
+  /** Keeps the hero's ids inside its own range, starting again from the bottom exactly when the server does. */
+  private wrapIds(): void {
+    if (!this.own) return;
+    const base = ownIdBase(this.own.id);
+    const used = nextIdOf(this) - base;
+    if (used >= OWN_ID_SPAN) setNextId(this, base + (used % OWN_ID_SPAN));
+  }
+}
+
+/** What the server says about this player as of one tick. */
+export interface ServerWord {
+  /** The player's hero exactly as the server has it. */
+  hero: Plain;
+  tick: number;
+  /** How many ticks ago the server last had an input of this player's to use (0 means the one for `tick` itself). */
+  gap: number;
+  /** How many ids the hero has used from its own range. */
+  ids: number;
+  /** Everything in the match as of `tick`, by list name. */
+  lists: ReadonlyMap<string, { items: ReadonlyMap<number, Plain> }>;
+}
+
+interface Frame {
+  /** The server tick this is the hero's state after. */
+  tick: number;
+  /** True if an input was sent for this tick and, as far as is known, used. False if the server is taken to have carried on without one. */
+  real: boolean;
+  /** The input sent for this tick, or the one the server is taken to have repeated. */
+  cmd: InputCmd;
+  /** The hero after this tick. */
+  state: Plain;
+  counters: Record<string, number | string | boolean>;
+  /** How many ids the hero had used by the end of this tick. */
+  ids: number;
+  /** What the hero has made (its bolts in flight, its shield and so on) after this tick. */
+  lists: Record<string, Plain[]>;
+  /** How many events of each kind were shown for this tick. */
+  shown: Map<string, number>;
+  /** How many of those the server has since reported too. */
+  claimed: Map<string, number>;
+}
+
+/** A unit the hero called up, standing here until the server's own is drawn. */
+interface Placeholder {
+  unit: Unit;
+  /** The tick it was called up on. */
+  born: number;
+}
+
+export interface Reconciled {
+  /** The game had to go back to the server's answer. */
+  rolledBack: boolean;
+  /** How far the hero's position moved as a result, in metres. */
+  moved: { x: number; y: number; z: number };
+  /** Events that only came to light on the re-run and still need showing. */
+  late: SimEvent[];
+  /** An input of this player's reached the server too late to be used. */
+  missed: boolean;
+}
+
+const NOTHING: Reconciled = { rolledBack: false, moved: { x: 0, y: 0, z: 0 }, late: [], missed: false };
+const NO_EVENTS: ReadonlyMap<string, number> = new Map();
+/** Two results closer than this are the same. Covers the last digits of sin and cos differing between browsers. */
+const TOLERANCE = 1e-9;
+const HISTORY_MAX = 240;
+/** Further behind than this many ticks, the hero is put straight where the server has it rather than run forward. */
+const CATCH_UP_MAX = 40;
+/** Never re-run more than this many ticks in one go. */
+const REPLAY_MAX = 180;
+/** Where to look for a shown event the server has now reported: its own tick first, then just either side. */
+const CLAIM_REACH = [0, -1, 1, -2, 2];
+
+const bump = (counts: Map<string, number>, type: string, by = 1): number => {
+  const n = (counts.get(type) ?? 0) + by;
+  counts.set(type, n);
+  return n;
+};
+
+export class Predictor {
+  readonly sim: LocalSim;
+  readonly me: Unit;
+  /** The newest tick the server has answered for. */
+  confirmed: number;
+
+  private readonly frames = new Map<number, Frame>();
+  private readonly inputs = new Map<number, InputCmd>();
+  private readonly known = new Set<string>();
+  private readonly placed = new Map<number, Placeholder>();
+  /** The first id in the hero's own range. */
+  private readonly base: number;
+  /** The last input the server is known to have used. It repeats this one when nothing arrives in time. */
+  private applied: InputCmd;
+  /** Buttons from this player's inputs that arrived late, which the server adds to the next one it uses. */
+  private owed = 0;
+  /** The same two things, as they stand after the newest tick run here. */
+  private liveLast: InputCmd;
+  private liveOwed = 0;
+
+  constructor(collision: MapCollision, map: MapDef, options: SimOptions, word: ServerWord) {
+    const server = word.hero;
+    this.sim = new LocalSim(collision, { ...map, dummies: [] }, options);
+    const heroId = (server.hero as Plain | undefined)?.heroId;
+    if (typeof server.id !== 'number' || !(HERO_IDS as readonly unknown[]).includes(heroId)) {
+      throw new Error('The server did not describe this hero.');
+    }
+    setNextId(this.sim, server.id);
+    this.me = this.sim.addHero(heroId as HeroId, typeof server.team === 'number' ? server.team : 0, 0);
+    this.sim.own = this.me;
+    this.base = ownIdBase(this.me.id);
+    setNextId(this.sim, this.base + word.ids);
+    restoreState(this.me as unknown as Plain, server, KEPT_ON_RESTORE);
+    this.me.prevPos = { ...this.me.pos };
+    this.sim.tick = word.tick;
+    this.confirmed = word.tick;
+    // Anything the hero already has out in the match (after a reconnect, say).
+    this.restoreLists({}, word);
+    this.applied = { moveX: 0, moveZ: 0, yaw: this.me.yaw, pitch: this.me.pitch, buttons: 0 };
+    this.liveLast = this.applied;
+    this.remember(false, this.applied, new Map(), new Map());
+  }
+
+  /** The server tick the hero here is on. */
+  get tick(): number {
+    return this.sim.tick;
+  }
+
+  /** How many ticks the hero here is ahead of the server's newest answer. */
+  get pending(): number {
+    return this.sim.tick - this.confirmed;
+  }
+
+  /** Frees everything this hero holds in the collision world. */
+  dispose(): void {
+    for (const id of [...this.placed.keys()]) this.drop(id);
+    if (this.me.hero) this.sim.collision.removeMover(this.me.hero.mover);
+  }
+
+  // ------------------------------------------------------------ everyone else
+
+  /**
+   * Makes the stand-ins for everyone else match what is drawn. `drawn` is the
+   * match as the player sees it, by list name, and `drawnTick` the server tick
+   * that picture has reached.
+   */
+  setOthers(drawn: ReadonlyMap<string, { items: ReadonlyMap<number, Plain> }>, drawnTick: number): void {
+    const { sim } = this;
+    const me = this.me.id;
+
+    // A unit the hero called up is the server's to show from the tick it was made.
+    for (const [id, p] of this.placed) if (p.born <= drawnTick) this.drop(id);
+
+    const list = sim.units as Unit[];
+    list.length = 0;
+    list.push(this.me);
+    sim.others.clear();
+    const units = drawn.get('units');
+    if (units) {
+      for (const entry of units.items.values()) {
+        if (entry.id === me) continue;
+        // A copy, so nothing the rules do here can disturb what is drawn.
+        const copy = cloneState(entry) as unknown as Unit;
+        if (!isVec3(copy.prevPos)) copy.prevPos = { ...copy.pos };
+        sim.others.set(copy.id, copy);
+        // The fallen stay findable by id, and out of the way of everything else.
+        if (copy.alive) list.push(copy);
+      }
+    }
+    for (const p of this.placed.values()) if (!sim.others.has(p.unit.id)) list.push(p.unit);
+
+    for (const name in SOLID_STAND_INS) {
+      const local = this.listOf(name);
+      if (!local) continue;
+      let n = 0;
+      for (const e of local) if (ownerOf(e) === me) local[n++] = e;
+      local.length = n;
+      const theirs = drawn.get(name);
+      if (!theirs) continue;
+      for (const entry of theirs.items.values()) {
+        if (entry.owner === me) continue;
+        const copy = cloneState(entry);
+        SOLID_STAND_INS[name]!(copy);
+        local.push(copy as unknown as Entry);
+      }
+    }
+  }
+
+  // --------------------------------------------------- what the hero has made
+
+  private listOf(name: string): Entry[] | null {
+    if (name === 'units' || name === 'events') return null;
+    const value = (this.sim as unknown as Plain)[name];
+    return Array.isArray(value) ? (value as Entry[]) : null;
+  }
+
+  /** The names of the lists that hold things heroes make (bolts in flight, barriers and so on). */
+  listNames(): string[] {
+    const out: string[] = [];
+    for (const { name } of entityLists(this.sim, this.known)) if (name !== 'units') out.push(name);
+    return out;
+  }
+
+  /** What this hero has in one of those lists right now, for drawing. */
+  own(name: string): Entry[] {
+    const out: Entry[] = [];
+    const list = this.listOf(name);
+    if (list) for (const e of list) if (ownerOf(e) === this.me.id) out.push(e);
+    return out;
+  }
+
+  /** Units this hero has called up that the server's picture does not show yet, for drawing. */
+  placeholders(): Unit[] {
+    const out: Unit[] = [];
+    for (const p of this.placed.values()) if (!this.sim.others.has(p.unit.id)) out.push(p.unit);
+    return out;
+  }
+
+  private ownSent(word: ServerWord, name: string): Plain[] {
+    const out: Plain[] = [];
+    const sent = word.lists.get(name);
+    if (sent) for (const entry of sent.items.values()) if (entry.owner === this.me.id) out.push(entry);
+    return out;
+  }
+
+  /** Every list name either side knows of that exists in the rules here. */
+  private namesWith(word: ServerWord | null): string[] {
+    const names = this.listNames();
+    if (word) {
+      for (const name of word.lists.keys()) {
+        if (!names.includes(name) && this.listOf(name)) {
+          this.known.add(name);
+          names.push(name);
+        }
+      }
+    }
+    return names;
+  }
+
+  private remember(real: boolean, cmd: InputCmd, shown: Map<string, number>, claimed: Map<string, number>): void {
+    const lists: Record<string, Plain[]> = {};
+    for (const name of this.listNames()) {
+      const mine = this.own(name);
+      if (mine.length > 0) lists[name] = mine.map((e) => cloneState(e as unknown as Plain));
+    }
+    const tick = this.sim.tick;
+    this.frames.set(tick, {
+      tick,
+      real,
+      cmd,
+      state: cloneState(this.me as unknown as Plain),
+      counters: captureCounters(this.sim),
+      ids: nextIdOf(this.sim) - this.base,
+      lists,
+      shown,
+      claimed,
+    });
+    this.frames.delete(tick - HISTORY_MAX);
+  }
+
+  // ------------------------------------------------------------------ running
+
+  /** Runs one input now, for the next tick. Returns what it caused that should be shown at once. */
+  step(cmd: InputCmd): SimEvent[] {
+    const used = this.liveOwed !== 0 ? { ...cmd, buttons: cmd.buttons | this.liveOwed } : cmd;
+    this.liveOwed = 0;
+    this.liveLast = cmd;
+    return this.first(true, cmd, used);
+  }
+
+  /**
+   * Moves on `ticks` ticks without sending anything for them, the way the
+   * server will when no input reaches it: by repeating the last one. Used when
+   * this game has fallen behind, after a stutter say.
+   */
+  skip(ticks: number): SimEvent[] {
+    const out: SimEvent[] = [];
+    if (ticks > CATCH_UP_MAX) {
+      // Too far to run through. Jump, and let the server's next answer say where the hero is.
+      this.frames.clear();
+      for (const name of this.listNames()) this.setOwn(name, []);
+      this.sim.tick += ticks - 1;
+      ticks = 1;
+    }
+    for (let i = 0; i < ticks; i++) for (const ev of this.first(false, this.liveLast, this.liveLast)) out.push(ev);
+    return out;
+  }
+
+  /** Carries on to `tick` the way the server did, if the server has got ahead. Returns what that caused. */
+  catchUp(tick: number): SimEvent[] {
+    return tick > this.sim.tick ? this.skip(tick - this.sim.tick) : [];
+  }
+
+  private first(real: boolean, cmd: InputCmd, used: InputCmd): SimEvent[] {
+    const shown = new Map<string, number>();
+    const out: SimEvent[] = [];
+    for (const ev of this.run(used)) {
+      bump(shown, ev.type);
+      out.push(ev);
+    }
+    this.remember(real, cmd, shown, new Map());
+    return out;
+  }
+
+  /** Runs one tick and returns the events it caused that are this player's to show. */
+  private run(cmd: InputCmd): SimEvent[] {
+    const { sim } = this;
+    this.inputs.clear();
+    this.inputs.set(this.me.id, cmd);
+    sim.step(this.inputs);
+    const events = sim.events;
+    sim.events = [];
+
+    // Anything new in the world that is neither the hero nor a stand-in was just called up.
+    for (const u of sim.units) {
+      if (u === this.me || sim.others.get(u.id) === u) continue;
+      const before = this.placed.get(u.id);
+      if (before?.unit === u) continue;
+      if (before) this.free(before.unit);
+      this.placed.set(u.id, { unit: u, born: sim.tick });
+    }
+
+    const out: SimEvent[] = [];
+    for (const ev of events) {
+      // Outcomes are the server's to announce, and so is anything about somebody else.
+      if (isServerDecided(ev.type)) continue;
+      const about = (ev as { unit?: unknown }).unit;
+      if (typeof about === 'number' && about !== this.me.id && sim.others.has(about)) continue;
+      out.push(ev);
+    }
+    return out;
+  }
+
+  /** Takes a called-up unit out of this world and frees its body. */
+  private drop(id: number): void {
+    const p = this.placed.get(id);
+    if (!p) return;
+    this.placed.delete(id);
+    const { sim } = this;
+    if (sim.made(id) === p.unit) {
+      const events = sim.events.length;
+      sim.removeSummon(p.unit, 'expired');
+      sim.events.length = events;
+    } else this.free(p.unit);
+    const list = sim.units as Unit[];
+    const i = list.indexOf(p.unit);
+    if (i >= 0) list.splice(i, 1);
+  }
+
+  private free(unit: Unit): void {
+    const s = unit.summon;
+    if (s?.mover) {
+      this.sim.collision.removeMover(s.mover);
+      s.mover = null;
+    }
+  }
+
+  // --------------------------------------------------- the server's answers
+
+  /**
+   * The server reports that this hero caused an event of kind `type` on
+   * `tick`. True if that was already shown here when the player acted, so it
+   * must not be shown again.
+   */
+  claim(tick: number, type: string): boolean {
+    for (const off of CLAIM_REACH) {
+      const f = this.frames.get(tick + off);
+      if (!f) continue;
+      const claimed = f.claimed.get(type) ?? 0;
+      if (claimed < (f.shown.get(type) ?? 0)) {
+        f.claimed.set(type, claimed + 1);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Checks the server's answer for a tick against what was predicted, and puts
+   * things right if they differ. Call `claim` for the events that came with the
+   * answer first.
+   */
+  reconcile(word: ServerWord): Reconciled {
+    const { tick, gap } = word;
+    const me = this.me as unknown as Plain;
+    const late: SimEvent[] = [];
+
+    // If the server is ahead of this game (it froze for a moment, say), carry on
+    // to the server's tick the way the server did, then compare as usual.
+    for (const ev of this.catchUp(tick)) late.push(ev);
+    const newest = this.sim.tick;
+
+    // What this answer says about which inputs were used.
+    let missed = false;
+    const usedAt = gap > GAP_MAX ? -1 : tick - gap;
+    if (usedAt > this.confirmed) {
+      // A newer input of this player's was used, which also settles any late buttons.
+      const f = this.frames.get(usedAt);
+      if (f?.real) this.applied = f.cmd;
+      this.owed = 0;
+    }
+    for (let t = Math.max(this.confirmed, usedAt) + 1; t <= tick; t++) {
+      // The server had nothing for this tick. If an input was sent for it, it arrived too late.
+      const f = this.frames.get(t);
+      if (f?.real) {
+        f.real = false;
+        this.owed |= f.cmd.buttons;
+        missed = true;
+      }
+    }
+
+    // Things shown for the ticks this answer covers that the server never
+    // reported: they did not happen then. If the re-run below has them happen a
+    // tick or two away instead, they have been shown already.
+    const spare = new Map<string, number>();
+    for (let t = this.confirmed + 1; t <= tick; t++) {
+      const f = this.frames.get(t);
+      if (!f) continue;
+      for (const [type, n] of f.shown) {
+        const unclaimed = n - (f.claimed.get(type) ?? 0);
+        if (unclaimed > 0) bump(spare, type, unclaimed);
+      }
+    }
+    for (let t = this.confirmed; t < tick; t++) this.frames.delete(t);
+    this.confirmed = tick;
+
+    // A unit called up here on or before this tick that the server does not have was never called up.
+    const units = word.lists.get('units')?.items;
+    for (const [id, p] of this.placed) if (p.born <= tick && !units?.has(id)) this.drop(id);
+
+    const frame = this.frames.get(tick);
+    if (frame && !missed && this.agrees(frame, word)) {
+      return late.length > 0 ? { ...NOTHING, late } : NOTHING;
+    }
+
+    const before = { ...this.me.pos };
+    restoreState(me, word.hero, KEPT_ON_RESTORE);
+    if (frame) restoreCounters(this.sim, frame.counters);
+    this.sim.tick = tick;
+    setNextId(this.sim, this.base + word.ids);
+    for (const [id, p] of this.placed) if (p.born > tick) this.drop(id);
+    this.restoreLists(frame?.lists ?? {}, word);
+    this.remember(frame?.real ?? false, frame?.cmd ?? this.applied, frame?.shown ?? new Map(), frame?.claimed ?? new Map());
+
+    // Run again everything after `tick`, the way the server is expected to.
+    let last = this.applied;
+    let owed = this.owed;
+    if (newest - tick > REPLAY_MAX) {
+      // Hopelessly far ahead of the server's answers. Hold its word until they catch up.
+      this.frames.clear();
+      this.sim.tick = newest;
+      this.remember(false, last, new Map(), new Map());
+    } else {
+      const fresh: SimEvent[] = [];
+      for (let t = tick + 1; t <= newest; t++) {
+        const f = this.frames.get(t);
+        let used = last;
+        if (f?.real) {
+          used = owed !== 0 ? { ...f.cmd, buttons: f.cmd.buttons | owed } : f.cmd;
+          owed = 0;
+          last = f.cmd;
+        }
+        const was = f?.shown ?? NO_EVENTS;
+        const now = new Map<string, number>();
+        for (const ev of this.run(used)) {
+          // Shown the first time round? Then it must not be shown again.
+          if (bump(now, ev.type) > (was.get(ev.type) ?? 0)) fresh.push(ev);
+        }
+        // Shown the first time round and not there now: it did not happen on this tick after all.
+        for (const [type, n] of was) {
+          const gone = n - (now.get(type) ?? 0);
+          if (gone > 0) bump(spare, type, gone);
+        }
+        this.remember(f?.real ?? false, f?.real ? f.cmd : last, now, f?.claimed ?? new Map());
+      }
+      for (const ev of fresh) {
+        // The same thing a tick or two off from where it was first shown is not news.
+        const n = spare.get(ev.type) ?? 0;
+        if (n > 0) spare.set(ev.type, n - 1);
+        else late.push(ev);
+      }
+    }
+    this.liveLast = last;
+    this.liveOwed = owed;
+    return { rolledBack: true, moved: this.movedFrom(before), late, missed };
+  }
+
+  /** True if the server's word matches what was predicted for the same tick. */
+  private agrees(frame: Frame, word: ServerWord): boolean {
+    if (!statesEqual(frame.state, word.hero, TOLERANCE, KEPT_ON_RESTORE)) return false;
+    if (frame.ids !== word.ids) return false;
+    for (const name of this.namesWith(word)) {
+      const mine = frame.lists[name];
+      const sent = this.ownSent(word, name);
+      if ((mine?.length ?? 0) !== sent.length) return false;
+      for (const s of sent) {
+        const m = mine!.find((e) => e.id === s.id);
+        if (!m || !matchesSent(name, m, s)) return false;
+      }
+    }
+    return true;
+  }
+
+  private movedFrom(before: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    return { x: this.me.pos.x - before.x, y: this.me.pos.y - before.y, z: this.me.pos.z - before.z };
+  }
+
+  /** Replaces what the hero has in one list, leaving other players' stand-ins in place. */
+  private setOwn(name: string, mine: Entry[]): void {
+    const list = this.listOf(name);
+    if (!list) return;
+    const others = list.filter((e) => ownerOf(e) !== this.me.id);
+    list.length = 0;
+    for (const e of mine) list.push(e);
+    for (const e of others) list.push(e);
+  }
+
+  /**
+   * Puts what the hero has made back as the server has it. Where the hero's
+   * own record for that tick agrees with the server, the record is used, since
+   * it is exact and the server's word is rounded. The same objects are kept
+   * where possible.
+   */
+  private restoreLists(saved: Record<string, Plain[]>, word: ServerWord): void {
+    for (const name of this.namesWith(word)) {
+      const now = new Map<number, Entry>();
+      for (const e of this.own(name)) now.set(e.id, e);
+      const record = saved[name];
+      const next: Entry[] = [];
+      for (const sent of this.ownSent(word, name)) {
+        const mine = record?.find((e) => e.id === sent.id);
+        let want: Plain;
+        if (mine && matchesSent(name, mine, sent)) want = mine;
+        else {
+          want = cloneState(sent);
+          // The one thing the server leaves out is where it was a tick ago.
+          if (isVec3(want.pos)) want.prevPos = { ...want.pos };
+        }
+        const existing = now.get(sent.id as number);
+        if (existing) {
+          restoreState(existing as unknown as Plain, want);
+          next.push(existing);
+        } else next.push(cloneState(want) as unknown as Entry);
+      }
+      this.setOwn(name, next);
+    }
+  }
+}
