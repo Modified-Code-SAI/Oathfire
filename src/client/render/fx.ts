@@ -1,13 +1,90 @@
 // Spell effects. The art rule: bold, simple shapes, and one dominant colour per
 // ability, so you can always tell what hit you. Fire is orange, frost is cyan.
+// They sit in a world of photographed stone under a low sun, so what is solid is lit
+// like the world (ice is clear, faceted crystal), what is smoke is soft, and what is
+// drawn on the ground is a ring of light and not a flat disc.
 
 import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import type { Projectile } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
-import { blobGeo, coneGeo } from './geo';
-import { paintMaterial, rng } from './paint';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { blobGeo } from './geo';
+import { rng } from './paint';
 import { glowMap } from './viewmodel';
+
+/** A six-sided crystal standing on its base, one unit tall. */
+const crystalGeo = (): THREE.BufferGeometry => {
+  const shaft = new THREE.CylinderGeometry(0.11, 0.2, 0.6, 6, 1).translate(0, 0.3, 0);
+  const tip = new THREE.ConeGeometry(0.11, 0.4, 6, 1).translate(0, 0.8, 0);
+  const geo = mergeGeometries([shaft.toNonIndexed(), tip.toNonIndexed()]);
+  geo.computeVertexNormals();
+  return geo;
+};
+
+const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d')!, size / 2);
+  const texture = new THREE.CanvasTexture(c);
+  texture.anisotropy = 8;
+  return texture;
+};
+
+let sigilTexture: THREE.Texture | null = null;
+/** A circle of power drawn on the ground in light: a bright rim, measured marks, and finer rings within. */
+const sigilMap = (): THREE.Texture =>
+  (sigilTexture ??= canvasMap(512, (g, mid) => {
+    const glow = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
+    glow.addColorStop(0, 'rgba(255,255,255,0)');
+    glow.addColorStop(0.6, 'rgba(255,255,255,0.05)');
+    glow.addColorStop(0.9, 'rgba(255,255,255,0.3)');
+    glow.addColorStop(0.955, 'rgba(255,255,255,0.75)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, mid * 2, mid * 2);
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    for (const [r, w] of [[0.95, 5], [0.8, 2], [0.56, 1.5], [0.52, 1.5]] as const) {
+      g.lineWidth = w;
+      g.beginPath();
+      g.arc(mid, mid, mid * r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    // Marks between the two outer rings: every third one long.
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2, long = i % 3 === 0;
+      g.lineWidth = long ? 4 : 2;
+      g.beginPath();
+      g.moveTo(mid + Math.cos(a) * mid * (long ? 0.8 : 0.87), mid + Math.sin(a) * mid * (long ? 0.8 : 0.87));
+      g.lineTo(mid + Math.cos(a) * mid * 0.95, mid + Math.sin(a) * mid * 0.95);
+      g.stroke();
+    }
+    // Four tongues of flame pointing in from the inner ring.
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const at = (r: number, turn: number): [number, number] => [mid + Math.cos(a + turn) * mid * r, mid + Math.sin(a + turn) * mid * r];
+      g.beginPath();
+      g.moveTo(...at(0.52, -0.09));
+      g.lineTo(...at(0.3, 0));
+      g.lineTo(...at(0.52, 0.09));
+      g.closePath();
+      g.fill();
+    }
+  }));
+
+let heatTexture: THREE.Texture | null = null;
+/** A pool of heat on the ground: faint in the middle and strongest toward its edge. */
+const heatMap = (): THREE.Texture =>
+  (heatTexture ??= canvasMap(256, (g, mid) => {
+    const heat = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
+    heat.addColorStop(0, 'rgba(255,255,255,0.22)');
+    heat.addColorStop(0.7, 'rgba(255,255,255,0.4)');
+    heat.addColorStop(0.93, 'rgba(255,255,255,0.8)');
+    heat.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = heat;
+    g.fillRect(0, 0, mid * 2, mid * 2);
+  }));
 
 // ------------------------------------------------------------- particles
 
@@ -61,7 +138,7 @@ class Particles {
   private cursor = 0;
   readonly material: THREE.ShaderMaterial;
 
-  constructor(max: number, additive: boolean) {
+  constructor(max: number, additive: boolean, softness = additive ? 0.5 : 0.12) {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.tint = new Float32Array(max * 4);
@@ -79,7 +156,7 @@ class Particles {
     this.material = new THREE.ShaderMaterial({
       vertexShader: PARTICLE_VERT,
       fragmentShader: PARTICLE_FRAG,
-      uniforms: { pixelsPerMetre: { value: 800 }, softness: { value: additive ? 0.5 : 0.12 } },
+      uniforms: { pixelsPerMetre: { value: 800 }, softness: { value: softness } },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -160,8 +237,8 @@ const FROST: Palette = {
   paintHot: [0.82, 0.96, 1.0], paintMid: [0.25, 0.72, 1.0], paintCool: [0.06, 0.32, 0.85],
   light: 0x6fd0ff,
 };
-const SMOKE: [number, number, number] = [0.32, 0.26, 0.36];
-const SMOKE_END: [number, number, number] = [0.62, 0.56, 0.62];
+const SMOKE: [number, number, number] = [0.2, 0.17, 0.16];
+const SMOKE_END: [number, number, number] = [0.5, 0.46, 0.43];
 
 interface Transient {
   /** Returns false when finished. */
@@ -186,14 +263,18 @@ const tv = (v: V3): THREE.Vector3 => new THREE.Vector3(v.x, v.y, v.z);
 
 export class Effects {
   private readonly glow = new Particles(2600, true);
-  private readonly paint = new Particles(900, false);
+  /** Solid scraps: straw, cloth, chips of rock. */
+  private readonly paint = new Particles(900, false, 0.2);
+  /** Smoke, dust and cold mist: soft all the way to the edge. */
+  private readonly mist = new Particles(500, false, 0.5);
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
-  private readonly meteors = new Map<number, { group: THREE.Group; marker: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: THREE.Mesh }>();
+  private readonly meteors = new Map<number, { group: THREE.Group; marker: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: THREE.Mesh; sigil: THREE.Mesh }>();
   private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number }> = [];
   private readonly target = new THREE.Group();
   private readonly targetRing: THREE.Mesh;
   private readonly targetSpin: THREE.Mesh;
+  private readonly targetSigil: THREE.Mesh;
   private readonly random = rng(99);
   private flameTimer = 0;
   private warming = false;
@@ -205,18 +286,21 @@ export class Effects {
   private readonly thinRingGeo = new THREE.RingGeometry(0.955, 1, 72);
   private readonly ballGeo = new THREE.IcosahedronGeometry(1, 1);
   private readonly discGeo = new THREE.CircleGeometry(1, 40);
+  /** A square two units across, for pictures drawn on the ground. */
+  private readonly planeGeo = new THREE.PlaneGeometry(2, 2);
   private readonly beamGeo = new THREE.CylinderGeometry(1, 0.1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
-  private readonly shardGeo = coneGeo(0.22, 1, 5).translate(0, 0.5, 0);
+  private readonly shardGeo = crystalGeo();
   private readonly rockGeo = blobGeo(1, 1, 0.22, 5);
   private readonly tongueGeo = new THREE.ConeGeometry(1, 1, 6, 1, true).translate(0, 0.5, 0);
-  private readonly iceMat = paintMaterial({ paint: 'ice', scale: 0.9, emissive: 0x3d9be0, emissiveIntensity: 0.7, vertexColors: false });
+  /** Clear ice in flat facets: it mirrors the sky, and carries a little light of its own so it reads in shadow. */
+  private readonly iceMat = new THREE.MeshStandardMaterial({ color: 0xc4e6ff, roughness: 0.12, metalness: 0.2, emissive: 0x2b86d6, emissiveIntensity: 0.5, flatShading: true, transparent: true, opacity: 0.92 });
 
   constructor(
     private readonly scene: THREE.Scene,
     private readonly flamePoints: THREE.Vector3[],
   ) {
-    scene.add(this.glow.points, this.paint.points);
+    scene.add(this.glow.points, this.paint.points, this.mist.points);
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
       scene.add(light);
@@ -225,9 +309,9 @@ export class Effects {
     // Ground marker shown while aiming the meteor.
     this.targetRing = new THREE.Mesh(this.thinRingGeo, this.flatMat(FIRE.paintMid, 0.95, false));
     this.targetSpin = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.535, 6, 1), this.flatMat(FIRE.paintHot, 0.9, false));
-    const targetFill = new THREE.Mesh(this.discGeo, this.flatMat(FIRE.paintMid, 0.13, false));
-    for (const m of [this.targetRing, this.targetSpin, targetFill]) m.rotation.x = -Math.PI / 2;
-    this.target.add(this.targetRing, this.targetSpin, targetFill);
+    this.targetSigil = new THREE.Mesh(this.planeGeo, this.drawnMat(sigilMap(), FIRE.paintHot, 0.7));
+    for (const m of [this.targetRing, this.targetSpin, this.targetSigil]) m.rotation.x = -Math.PI / 2;
+    this.target.add(this.targetRing, this.targetSpin, this.targetSigil);
     this.target.visible = false;
     scene.add(this.target);
   }
@@ -245,6 +329,13 @@ export class Effects {
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
+  }
+
+  /** For a picture laid on the ground: a circle of light, a pool of heat, a scorch. */
+  private drawnMat(map: THREE.Texture, color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
+    const mat = this.flatMat(color, opacity, additive);
+    mat.map = map;
+    return mat;
   }
 
   private sprite(color: readonly [number, number, number], size: number): THREE.Sprite {
@@ -372,7 +463,7 @@ export class Effects {
     }
     if (palette === FIRE) {
       for (let i = 0; i < Math.round(4 * power); i++) {
-        this.paint.spawn({
+        this.mist.spawn({
           pos: this.scratch2.copy(pos).addScaledVector(normal, 0.2),
           vel: this.randomDir(this.scratch, normal, 0.8).multiplyScalar(this.rand(0.5, 1.8)).setY(this.rand(0.6, 1.8)),
           life: this.rand(0.6, 1.1),
@@ -389,12 +480,12 @@ export class Effects {
 
   /** A dark scorch that fades from the ground. */
   scorch(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, life = 5): void {
-    const mark = new THREE.Mesh(this.discGeo, this.flatMat([0.14, 0.09, 0.1], 0.5, false));
+    const mark = new THREE.Mesh(this.planeGeo, this.drawnMat(glowMap(), [0.05, 0.035, 0.03], 0.85, false));
     this.layFlat(mark, pos, normal, 0.025);
-    mark.scale.setScalar(radius);
+    mark.scale.setScalar(radius * 1.5);
     mark.rotateZ(this.rand(0, 6));
     this.addTransient([mark], life, (t) => {
-      (mark.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - t * t);
+      (mark.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t * t);
     });
   }
 
@@ -455,21 +546,30 @@ export class Effects {
   frostRing(pos: V3, radius: number): void {
     const p = tv(pos);
     const ring = new THREE.Mesh(this.ringGeo, this.flatMat(FROST.paintHot, 1, false));
-    const fill = new THREE.Mesh(this.discGeo, this.flatMat(FROST.paintMid, 0.34, false));
+    const fill = new THREE.Mesh(this.planeGeo, this.drawnMat(heatMap(), FROST.paintMid, 0.5));
     for (const m of [ring, fill]) {
       m.rotation.x = -Math.PI / 2;
       m.position.copy(p).setY(p.y + 0.06);
     }
     const shards: THREE.Mesh[] = [];
     const count = 16;
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + this.rand(-0.1, 0.1);
+    /** One crystal, leaning out from the middle of the ring. */
+    const crystal = (a: number, out: number, lean: number, tall: number, wide: number): void => {
       const shard = new THREE.Mesh(this.shardGeo, this.iceMat);
-      shard.position.set(p.x + Math.cos(a) * radius * this.rand(0.9, 1), p.y, p.z + Math.sin(a) * radius * this.rand(0.9, 1));
-      shard.rotation.set(Math.sin(a) * 0.35, this.rand(0, 6), -Math.cos(a) * 0.35);
-      shard.userData.h = this.rand(0.7, 1.5);
+      shard.position.set(p.x + Math.cos(a) * out, p.y - 0.04, p.z + Math.sin(a) * out);
+      shard.rotation.set(Math.sin(a) * lean, this.rand(0, 6), -Math.cos(a) * lean);
+      shard.userData.h = tall;
+      shard.userData.w = wide;
       shard.castShadow = true;
       shards.push(shard);
+    };
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + this.rand(-0.1, 0.1);
+      const out = radius * this.rand(0.9, 1);
+      // A tall crystal with two lesser ones grown against its foot.
+      crystal(a, out, 0.3, this.rand(0.75, 1.5), this.rand(0.85, 1.15));
+      crystal(a + this.rand(0.03, 0.07), out + this.rand(0.08, 0.2), this.rand(0.5, 0.8), this.rand(0.35, 0.65), this.rand(0.6, 0.8));
+      crystal(a - this.rand(0.03, 0.07), out - this.rand(0.08, 0.2), this.rand(-0.1, 0.2), this.rand(0.3, 0.55), this.rand(0.55, 0.75));
     }
     this.addTransient([ring, fill, ...shards], 1.25, (t) => {
       const grow = Math.min(1, t / 0.2);
@@ -477,10 +577,10 @@ export class Effects {
       ring.scale.setScalar(radius * out);
       fill.scale.setScalar(radius * out);
       (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 1.6);
-      (fill.material as THREE.MeshBasicMaterial).opacity = 0.34 * Math.max(0, 1 - t * 1.6);
+      (fill.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.max(0, 1 - t * 1.6);
       const rise = Math.min(1, Math.max(0, (t - 0.12) / 0.1));
       const sink = Math.min(1, Math.max(0, (t - 0.75) / 0.25));
-      for (const s of shards) s.scale.set(1, Math.max(0.001, s.userData.h * rise * (1 - sink * sink)), 1);
+      for (const s of shards) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * rise * (1 - sink * sink)), s.userData.w);
     });
     for (let i = 0; i < 46; i++) {
       const a = this.rand(0, Math.PI * 2);
@@ -489,7 +589,7 @@ export class Effects {
     }
     for (let i = 0; i < 14; i++) {
       const a = this.rand(0, Math.PI * 2);
-      this.paint.spawn({ pos: this.scratch2.set(p.x + Math.cos(a) * radius * 0.8, p.y + 0.3, p.z + Math.sin(a) * radius * 0.8), vel: this.scratch.set(Math.cos(a), this.rand(0.6, 1.6), Math.sin(a)), life: this.rand(0.6, 1), size: [0.3, 0.9], color: [0.86, 0.95, 1], colorEnd: [0.96, 0.99, 1], alpha: 0.5, drag: 1.5 });
+      this.mist.spawn({ pos: this.scratch2.set(p.x + Math.cos(a) * radius * 0.8, p.y + 0.3, p.z + Math.sin(a) * radius * 0.8), vel: this.scratch.set(Math.cos(a), this.rand(0.6, 1.6), Math.sin(a)), life: this.rand(0.7, 1.2), size: [0.5, 1.6], color: [0.8, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 1.5 });
     }
     this.flashLight(this.scratch2.copy(p).setY(p.y + 1), 0x6fd0ff, 46, 0.35);
   }
@@ -527,7 +627,7 @@ export class Effects {
     const to = tv(pos);
     const from = to.clone().add(new THREE.Vector3(-17, 62, 21));
     const group = new THREE.Group();
-    const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.18, 0.1), toneMapped: false }));
+    const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.9, emissive: 0xff4a12, emissiveIntensity: 1.6 }));
     rock.scale.setScalar(1.15);
     const fire = new THREE.Mesh(this.rockGeo, this.flatMat(FIRE.paintMid, 0.8, false));
     fire.scale.setScalar(1.7);
@@ -537,13 +637,16 @@ export class Effects {
     group.position.copy(from);
     const marker = new THREE.Group();
     const ring = new THREE.Mesh(this.thinRingGeo, this.flatMat(FIRE.paintHot, 1, false));
-    const fill = new THREE.Mesh(this.discGeo, this.flatMat(FIRE.paintMid, 0.42, false));
-    for (const m of [ring, fill]) m.rotation.x = -Math.PI / 2;
+    const fill = new THREE.Mesh(this.planeGeo, this.drawnMat(heatMap(), FIRE.paintMid, 0.6, false));
+    const sigil = new THREE.Mesh(this.planeGeo, this.drawnMat(sigilMap(), FIRE.paintHot, 0.9));
+    for (const m of [ring, fill, sigil]) m.rotation.x = -Math.PI / 2;
     ring.scale.setScalar(radius);
-    marker.add(ring, fill);
+    sigil.scale.setScalar(radius);
+    sigil.position.y = 0.02;
+    marker.add(ring, fill, sigil);
     marker.position.copy(to).setY(to.y + 0.08);
     this.scene.add(group, marker);
-    this.meteors.set(strike, { group, marker, from, to, t: 0, delay, fill });
+    this.meteors.set(strike, { group, marker, from, to, t: 0, delay, fill, sigil });
   }
 
   meteorLanded(strike: number, pos: V3, radius: number): void {
@@ -606,7 +709,7 @@ export class Effects {
         drag: 1.2,
       });
     }
-    this.paint.spawn({ pos, vel: this.scratch.set(0, 1, 0), life: 0.5, size: [0.8, 2], color: [0.96, 0.9, 0.74], alpha: 0.55 });
+    this.mist.spawn({ pos, vel: this.scratch.set(0, 1, 0), life: 0.6, size: [0.8, 2.2], color: [0.9, 0.82, 0.62], alpha: 0.4 });
   }
 
   /** A small puff of sparks where a spell touches a body. */
@@ -621,6 +724,7 @@ export class Effects {
     const k = heightPixels / (2 * Math.tan((verticalFovDegrees * Math.PI) / 360));
     this.glow.material.uniforms.pixelsPerMetre!.value = k;
     this.paint.material.uniforms.pixelsPerMetre!.value = k;
+    this.mist.material.uniforms.pixelsPerMetre!.value = k;
   }
 
   /** Makes sure every effect's shader is compiled before the first shot, to avoid a hitch. */
@@ -676,15 +780,17 @@ export class Effects {
       m.group.rotation.x += dt * 5;
       m.group.rotation.z += dt * 3;
       m.fill.scale.setScalar((m.marker.children[0] as THREE.Mesh).scale.x * m.t);
+      m.sigil.rotation.z += dt * 0.9;
       for (let i = 0; i < 3; i++) {
         this.glow.spawn({ pos: this.scratch2.copy(m.group.position).add(this.randomDir(this.scratch).multiplyScalar(0.8)), vel: this.randomDir(this.scratch).multiplyScalar(2), life: this.rand(0.3, 0.6), size: [1.3, 0.1], color: FIRE.mid, colorEnd: FIRE.cool, drag: 1 });
       }
-      this.paint.spawn({ pos: m.group.position, vel: this.randomDir(this.scratch).multiplyScalar(1.5), life: 1.1, size: [0.9, 2.4], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.45, drag: 1 });
+      this.mist.spawn({ pos: m.group.position, vel: this.randomDir(this.scratch).multiplyScalar(1.5), life: 1.1, size: [0.9, 2.4], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.4, drag: 1 });
     }
 
     // Aiming circle pulse.
     if (this.target.visible) {
       this.targetSpin.rotation.z = time * 1.4;
+      this.targetSigil.rotation.z = -time * 0.5;
       const pulse = 0.75 + Math.sin(time * 7) * 0.2;
       (this.targetRing.material as THREE.MeshBasicMaterial).opacity = pulse;
     }
@@ -710,5 +816,6 @@ export class Effects {
     }
     this.glow.update(dt);
     this.paint.update(dt);
+    this.mist.update(dt);
   }
 }
