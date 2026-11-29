@@ -209,6 +209,7 @@ export class Effects {
   private readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
   private readonly shardGeo = coneGeo(0.22, 1, 5).translate(0, 0.5, 0);
   private readonly rockGeo = blobGeo(1, 1, 0.22, 5);
+  private readonly tongueGeo = new THREE.ConeGeometry(1, 1, 6, 1, true).translate(0, 0.5, 0);
   private readonly iceMat = paintMaterial({ paint: 'ice', scale: 0.9, emissive: 0x3d9be0, emissiveIntensity: 0.7, vertexColors: false });
 
   constructor(
@@ -554,28 +555,33 @@ export class Effects {
     const p = tv(pos);
     this.burst(p, UP, radius, FIRE, 4.5);
     this.scorch(p, UP, radius * 0.72, 8);
-    // A second, slower shockwave and a column of fire.
+    // A second, slower shockwave and a crown of flame tongues that opens like a flower.
     const wave = new THREE.Mesh(this.ringGeo, this.flatMat(FIRE.paintHot, 0.9, false));
     wave.rotation.x = -Math.PI / 2;
     wave.position.copy(p).setY(p.y + 0.12);
-    const columnGeo = new THREE.CylinderGeometry(0.3, 1, 1, 9, 3, true).translate(0, 0.5, 0);
-    const column = new THREE.Mesh(columnGeo, this.flatMat(FIRE.paintMid, 0.85, false));
-    const heart = new THREE.Mesh(columnGeo, this.flatMat(FIRE.paintHot, 0.95, false));
-    column.position.copy(p);
-    heart.position.copy(p);
-    column.renderOrder = 12;
-    heart.renderOrder = 13;
-    this.addTransient([wave, column, heart], 0.8, (t) => {
+    const tongues: { mesh: THREE.Mesh; wide: number; tall: number; glow: number }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const middle = i === 0;
+      const hot = middle || i % 3 === 0;
+      const glow = hot ? 0.9 : 0.78;
+      const mesh = new THREE.Mesh(this.tongueGeo, this.flatMat(hot ? FIRE.paintHot : FIRE.paintMid, glow, false));
+      const a = (i / 7) * Math.PI * 2 + this.rand(-0.25, 0.25);
+      const out = middle ? 0 : radius * this.rand(0.2, 0.42);
+      const lean = middle ? 0 : this.rand(0.16, 0.34);
+      mesh.position.set(p.x + Math.cos(a) * out, p.y, p.z + Math.sin(a) * out);
+      mesh.rotation.set(Math.sin(a) * lean, 0, -Math.cos(a) * lean);
+      mesh.renderOrder = hot ? 13 : 12;
+      tongues.push({ mesh, wide: radius * (middle ? 0.2 : this.rand(0.1, 0.17)), tall: middle ? 7.5 : this.rand(3.2, 5.6), glow });
+    }
+    this.addTransient([wave, ...tongues.map((f) => f.mesh)], 0.8, (t) => {
       wave.scale.setScalar(radius * (0.2 + 1.25 * (1 - Math.pow(1 - t, 2))));
       (wave.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t);
-      const wide = radius * 0.55 * (1 - t * 0.7);
-      const tall = 14 * (1 - Math.pow(1 - t, 3));
-      column.scale.set(wide, tall, wide);
-      column.rotation.y = t * 2.4;
-      heart.scale.set(wide * 0.6, tall * 0.8, wide * 0.6);
-      heart.rotation.y = -t * 3.1;
-      (column.material as THREE.MeshBasicMaterial).opacity = 0.85 * Math.pow(1 - t, 1.3);
-      (heart.material as THREE.MeshBasicMaterial).opacity = 0.95 * Math.pow(1 - t, 2);
+      const rise = 1 - Math.pow(1 - t, 3);
+      const thin = 1 - t * 0.75;
+      for (const f of tongues) {
+        f.mesh.scale.set(f.wide * thin, Math.max(0.01, f.tall * rise), f.wide * thin);
+        (f.mesh.material as THREE.MeshBasicMaterial).opacity = f.glow * Math.pow(1 - t, 1.5);
+      }
     });
     for (let i = 0; i < 18; i++) {
       const a = this.rand(0, Math.PI * 2);

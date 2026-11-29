@@ -50,7 +50,7 @@ export interface HeroNumbers {
 
 export const PYROMANCER = {
   id: 'pyromancer',
-  name: 'Ysolde Emberquill',
+  name: 'Sorcha Cinderwrath',
   archetype: 'Pyromancer',
   role: 'striker',
   maxHp: 2000,

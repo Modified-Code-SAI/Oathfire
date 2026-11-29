@@ -197,7 +197,7 @@ export class ViewModel {
     this.flame.position.y = STAFF_HEAD + 0.03;
     this.rig.add(this.flame);
 
-    // A phoenix feather tied below the head: the "quill" in Emberquill.
+    // A phoenix feather tied below the head.
     const featherGeo = (() => {
       const pts: number[] = [];
       const cols: number[] = [];
