@@ -11,7 +11,7 @@ import { YARD } from '../sim/maps/yard';
 import { MapCollision, initPhysics } from '../sim/physics';
 import { Sim } from '../sim/sim';
 import type { InputCmd, SimEvent } from '../sim/types';
-import { GameAudio } from './audio/audio';
+import { GameAudio, type SoundState } from './audio/audio';
 import { Hud, type HudFrame, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { DummyVisuals } from './render/dummies';
@@ -41,6 +41,14 @@ class Spring {
 
 const QUALITY_NAMES: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
+const SOUND_LINES: Record<SoundState, string> = {
+  idle: 'Sound starts when you press Play.',
+  on: 'Sound is on. If you hear nothing, check that this tab and your computer are not muted.',
+  blocked: 'Your browser is holding the sound back. Click anywhere on this page to turn it on.',
+  stuck: "Sound is not reaching your speakers. Check your computer's sound output, then reload this page.",
+  none: "This browser cannot play the game's sound. Try Chrome or Edge.",
+};
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
@@ -64,6 +72,11 @@ const start = async (): Promise<void> => {
     onSettings: (_s, key) => {
       applySetting(key);
       saveSettings(settings);
+      if (key === 'volume') showSound();
+    },
+    onSoundTest: () => {
+      audio.start();
+      audio.test();
     },
   }, {
     hero: PYROMANCER.name,
@@ -74,6 +87,30 @@ const start = async (): Promise<void> => {
     f: PYROMANCER.emberstep.name,
     ult: PYROMANCER.cinderfall.name,
   });
+  // ---------------------------------------------------------- sound check
+  //
+  // Browsers can hold sound back until a click or key press, and a sound device can drop out.
+  // The game cannot fix a muted tab, but it can keep trying and say plainly what it sees.
+
+  const showSound = (): void => {
+    const state = audio.state;
+    if (state === 'on' && settings.volume === 0) hud.setSound('Sound is on, but Volume is set to 0.', true);
+    else hud.setSound(SOUND_LINES[state], state !== 'idle' && state !== 'on');
+  };
+  let soundWasOff = false;
+  audio.onState = (state) => {
+    showSound();
+    const off = state === 'blocked' || state === 'stuck' || state === 'none';
+    if (running && state === 'blocked') hud.notice('Your browser is holding the sound back. Click or press a key to turn it on.', 8);
+    else if (running && off) hud.notice('Sound is not reaching your speakers. Press Esc for the sound check.', 8);
+    else if (running && state === 'on' && soundWasOff) hud.notice('Sound is back on.', 3);
+    soundWasOff = off;
+  };
+  showSound();
+  for (const type of ['pointerdown', 'mousedown', 'keydown'] as const) {
+    window.addEventListener(type, () => audio.wake(), { capture: true, passive: true });
+  }
+
   // Let the menu paint before the heavy set-up starts.
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
