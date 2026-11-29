@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import type { Unit } from '../../sim/types';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
+import { crystalGeo, iceMaterial } from './ice';
 import { paintMaterial } from './paint';
 import { realMaterial } from './real';
 
@@ -152,12 +153,16 @@ const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THR
   }
 
   const ice = new THREE.Group();
-  const iceMat = paintMaterial({ paint: 'ice', scale: 1.2, objectSpace: true, emissive: 0x4aa8e8, emissiveIntensity: 0.6, vertexColors: false });
+  // The same crystal the Frost Ring grows, closed around the dummy's foot.
+  const iceMat = iceMaterial();
+  const crystal = crystalGeo();
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + 0.3;
-    const shard = new THREE.Mesh(coneGeo(0.14 + (i % 3) * 0.04, 0.7 + (i % 4) * 0.22, 5), iceMat);
-    shard.position.set(Math.cos(a) * 0.48, 0.3, Math.sin(a) * 0.48);
-    shard.rotation.set(Math.sin(a) * 0.35, a, -Math.cos(a) * 0.35);
+    const shard = new THREE.Mesh(crystal, iceMat);
+    const wide = 0.85 + (i % 3) * 0.22;
+    shard.position.set(Math.cos(a) * 0.46, -0.03, Math.sin(a) * 0.46);
+    shard.rotation.set(Math.sin(a) * 0.3, a, -Math.cos(a) * 0.3);
+    shard.scale.set(wide, 0.7 + (i % 4) * 0.22, wide);
     shard.castShadow = true;
     ice.add(shard);
   }
