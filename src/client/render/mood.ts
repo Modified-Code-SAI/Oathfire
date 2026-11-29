@@ -209,8 +209,89 @@ const stoneAndSteel: Mood = {
   grade: { exposure: 1, saturation: 0.96, shadows: [0.95, 0.98, 1.05], lights: [1.04, 1.01, 0.95], contrast: 0.3, vignette: 0.34 },
 };
 
+// ---------------------------------------------------------------------------
+// Dialling a look. "A third more realistic" is a real instruction once every part
+// of a look is a number: it is one third of the way from one look to another.
+
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const lerp3 = (a: Rgb, b: Rgb, t: number): Rgb => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+/** Mixes two colours written as 0xrrggbb. */
+const mixHex = (a: number, b: number, t: number): number => {
+  const part = (shift: number): number => Math.round(lerp((a >> shift) & 255, (b >> shift) & 255, t)) << shift;
+  return part(16) | part(8) | part(0);
+};
+
+/** A look part of the way from `a` to `b`. Flags, flowers and bunting stay as `a` has them. */
+const between = (id: string, name: string, a: Mood, b: Mood, t: number): Mood => {
+  const paint: Record<string, number> = {};
+  for (const key of new Set([...Object.keys(a.paint), ...Object.keys(b.paint)])) {
+    paint[key] = mixHex(a.paint[key] ?? 0xffffff, b.paint[key] ?? 0xffffff, t);
+  }
+  return {
+    id,
+    name,
+    sunDir: lerp3(a.sunDir, b.sunDir, t),
+    sunColor: mixHex(a.sunColor, b.sunColor, t),
+    sunIntensity: lerp(a.sunIntensity, b.sunIntensity, t),
+    skyLight: mixHex(a.skyLight, b.skyLight, t),
+    groundLight: mixHex(a.groundLight, b.groundLight, t),
+    skyLightIntensity: lerp(a.skyLightIntensity, b.skyLightIntensity, t),
+    ambientInLight: lerp(a.ambientInLight, b.ambientInLight, t),
+    fogColor: mixHex(a.fogColor, b.fogColor, t),
+    fogDensity: lerp(a.fogDensity, b.fogDensity, t),
+    sky: {
+      zenith: mixHex(a.sky.zenith, b.sky.zenith, t),
+      mid: mixHex(a.sky.mid, b.sky.mid, t),
+      horizon: mixHex(a.sky.horizon, b.sky.horizon, t),
+      ground: mixHex(a.sky.ground, b.sky.ground, t),
+      sun: mixHex(a.sky.sun, b.sky.sun, t),
+      cloudLit: mixHex(a.sky.cloudLit, b.sky.cloudLit, t),
+      cloudMid: mixHex(a.sky.cloudMid, b.sky.cloudMid, t),
+      cloudShade: mixHex(a.sky.cloudShade, b.sky.cloudShade, t),
+      cover: lerp(a.sky.cover, b.sky.cover, t),
+      glow: lerp(a.sky.glow, b.sky.glow, t),
+      soft: lerp(a.sky.soft, b.sky.soft, t),
+    },
+    style: {
+      banding: lerp(a.style.banding, b.style.banding, t),
+      bandSoft: lerp(a.style.bandSoft, b.style.bandSoft, t),
+      detail: lerp(a.style.detail, b.style.detail, t),
+      grain: lerp(a.style.grain, b.style.grain, t),
+      handMade: lerp(a.style.handMade, b.style.handMade, t),
+      courses: Math.round(lerp(a.style.courses, b.style.courses, t)),
+      painterly: Math.round(lerp(a.style.painterly, b.style.painterly, t)),
+      blade: lerp(a.style.blade, b.style.blade, t),
+    },
+    paintSaturation: lerp(a.paintSaturation, b.paintSaturation, t),
+    paint,
+    mountains: {
+      haze: mixHex(a.mountains.haze, b.mountains.haze, t),
+      rock: mixHex(a.mountains.rock, b.mountains.rock, t),
+      snow: mixHex(a.mountains.snow, b.mountains.snow, t),
+    },
+    banners: [mixHex(a.banners[0], b.banners[0], t), mixHex(a.banners[1], b.banners[1], t)],
+    trim: mixHex(a.trim, b.trim, t),
+    bunting: a.bunting,
+    flowers: a.flowers,
+    grade: {
+      exposure: lerp(a.grade.exposure, b.grade.exposure, t),
+      saturation: lerp(a.grade.saturation, b.grade.saturation, t),
+      shadows: lerp3(a.grade.shadows, b.grade.shadows, t),
+      lights: lerp3(a.grade.lights, b.grade.lights, t),
+      contrast: lerp(a.grade.contrast, b.grade.contrast, t),
+      vignette: lerp(a.grade.vignette, b.grade.vignette, t),
+    },
+  };
+};
+
+/** The chosen foundation, Storybook Evolved, taken a third of the way toward the most grounded look. */
+const evolvedThird = between('third', 'Storybook Evolved, a third more real', storybookEvolved, stoneAndSteel, 1 / 3);
+/** The same again but further, to compare against. */
+const evolvedHalf = between('half', 'Storybook Evolved, half more real', storybookEvolved, stoneAndSteel, 0.55);
+
 export const MOODS: Record<string, Mood> = {
   storybook, painted: paintedRealm, cel: sunlitCel, evolved: storybookEvolved, stone: stoneAndSteel,
+  third: evolvedThird, half: evolvedHalf,
 };
 
 export const DEFAULT_MOOD = storybook;

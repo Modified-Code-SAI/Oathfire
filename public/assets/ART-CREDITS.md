@@ -20,8 +20,12 @@ Original designs only: no prompt named an existing game, studio or artist.
   agreement states that it does not apply in the European Union, the United Kingdom and South Korea, limits
   use of the model and of its output to the rest of the world, and asks anyone with more than one million
   monthly active users to obtain a separate licence. **Whether these models may ship in a build that is
-  reachable from those three territories is the project owner's decision.** Until that decision is recorded
-  here, treat the model files above as not cleared for release there.
+  reachable from those three territories is the project owner's decision.**
+
+**Owner's decision, 2026-11-29:** use these models in the game for testing and for launch, on the public
+link, knowing the territory limit above. This records the owner's choice; it is not a legal opinion. The
+other routes offered were to keep the models off the public link, or to remake them from the same paintings
+with a tool that has no territory limit. Either remains open if the decision changes.
 
 ## Animations
 
