@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Oathfire: a fantasy hero shooter you play in your browser." />
+    <title>Oathfire</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #10131c; overflow: hidden; }
+      #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+    <div id="ui"></div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
