@@ -1,19 +1,42 @@
 // The game rules. A fixed 60-per-second step with no graphics, sound or clock
 // access, so the same code runs in the browser, in tests and on the match server.
 
-import { BODY, CONTROL, DT, DUMMY, MOVE, TICK_RATE, ticks } from './data';
+import {
+  BODY,
+  COMBAT,
+  CONTROL,
+  DT,
+  DUMMY,
+  HERO_DEFAULT_BODY,
+  MATCH,
+  MOVE,
+  TICK_RATE,
+  type Body,
+  type HeroId,
+  ticks,
+} from './data';
 import { type HeroLogic, HEROES } from './heroes';
-import type { MapDef } from './map';
-import type { MapCollision } from './physics';
+import type { MapDef, SpawnPoint } from './map';
+import type { MapCollision, RayHit } from './physics';
 import {
   BTN,
+  type Barrier,
+  type BarrierKind,
+  type CooldownSlot,
+  type Effect,
+  type EffectKind,
   type HeroState,
   type InputCmd,
   NO_INPUT,
   type Projectile,
+  type ProjectileKind,
   type SimEvent,
   type Strike,
+  type StrikeKind,
+  type SummonKind,
   type Unit,
+  type Zone,
+  type ZoneKind,
 } from './types';
 import {
   type V3,
@@ -21,10 +44,14 @@ import {
   aimDir,
   clamp,
   clone,
+  dot,
+  len,
   lerp,
+  levelDir,
   normalize,
   pointSegmentDistance,
   rayCapsule,
+  rayUprightRect,
   sub,
   v3,
 } from './vec';
@@ -34,18 +61,51 @@ export interface SimOptions {
   practice: boolean;
 }
 
+export interface HeroOptions {
+  /** Which version of the hero to show. It changes nothing about how they play. */
+  body?: Body;
+}
+
+/** What a projectile needs to fly. */
+export interface ProjectileSpec {
+  speed: number;
+  radius: number;
+  lifetime: number;
+  gravity?: number;
+  pierce?: boolean;
+}
+
+/** What a summoned unit needs to exist. */
+export interface SummonSpec {
+  hp: number;
+  radius: number;
+  height: number;
+  /** Seconds it lasts. */
+  duration: number;
+  /** Set for summons that walk: the shape that moves around the map. */
+  walk?: { radius: number; height: number };
+}
+
 const PRACTICE_ULT_MULTIPLIER = 4;
-const TEAM_TARGETS = 2;
+/** Practice dummies are on a team of their own, so both sides can hit them. */
+export const TEAM_TARGETS = 2;
+const LONG_AGO = -100000;
+const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
+/** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
+const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark']);
 
 export class Sim {
   tick = 0;
   readonly units: Unit[] = [];
   readonly projectiles: Projectile[] = [];
   readonly strikes: Strike[] = [];
+  readonly zones: Zone[] = [];
+  readonly barriers: Barrier[] = [];
   /** Filled during a step. The caller reads it, then clears it. */
   events: SimEvent[] = [];
   private nextId = 1;
   private readonly unitsById = new Map<number, Unit>();
+  private anyRemoved = false;
 
   constructor(
     readonly collision: MapCollision,
@@ -54,36 +114,31 @@ export class Sim {
   ) {
     for (const spawn of map.dummies) {
       const tough = spawn.tough === true;
-      const maxHp = tough ? DUMMY.toughHp : DUMMY.standardHp;
-      this.addUnit({
-        id: this.nextId++,
-        kind: 'dummy',
-        team: TEAM_TARGETS,
-        pos: clone(spawn.pos),
-        prevPos: clone(spawn.pos),
-        vel: v3(),
-        yaw: spawn.yaw,
-        pitch: 0,
-        radius: tough ? DUMMY.radius * 1.25 : DUMMY.radius,
-        height: tough ? DUMMY.height * 1.2 : DUMMY.height,
-        hp: maxHp,
-        maxHp,
-        alive: true,
-        grounded: true,
-        respawnTick: -1,
-        frozenUntil: 0,
-        lastControlTick: -100000,
-        controlChain: 0,
-        dummy: { spawn, tough, railT: 0, railDir: 1, lastHurtTick: -100000 },
-      });
+      this.addUnit(
+        this.newUnit({
+          kind: 'dummy',
+          team: TEAM_TARGETS,
+          pos: clone(spawn.pos),
+          yaw: spawn.yaw,
+          radius: tough ? DUMMY.radius * 1.25 : DUMMY.radius,
+          height: tough ? DUMMY.height * 1.2 : DUMMY.height,
+          maxHp: tough ? DUMMY.toughHp : DUMMY.standardHp,
+          grounded: true,
+          dummy: { spawn, tough, railT: 0, railDir: 1, lastHurtTick: LONG_AGO },
+        }),
+      );
     }
   }
 
   // ---------------------------------------------------------------- set-up
 
-  addHero(heroId: string, team: number, spawnIndex = 0): Unit {
+  /**
+   * Adds a hero to a team. Heroes are teams 0 and 1. `spawnIndex` picks among
+   * that team's spawn points.
+   */
+  addHero(heroId: HeroId, team: number, spawnIndex = 0, options: HeroOptions = {}): Unit {
     const logic = this.logicFor(heroId);
-    const spawn = this.map.spawns[spawnIndex % this.map.spawns.length]!;
+    const spawn = this.spawnFor(team, spawnIndex);
     const cooldownMax = {
       alt: ticks(logic.cooldowns.alt),
       q: ticks(logic.cooldowns.q),
@@ -91,6 +146,7 @@ export class Sim {
     };
     const hero: HeroState = {
       heroId,
+      body: options.body ?? HERO_DEFAULT_BODY[heroId],
       lastButtons: 0,
       jumpBuffer: 0,
       coyote: 0,
@@ -101,32 +157,62 @@ export class Sim {
       charging: false,
       charge: 0,
       ult: 0,
+      ultLocked: false,
       targeting: false,
       targetPos: null,
+      stance: '',
+      gauge: 0,
+      dash: null,
+      airLock: false,
+      kit: logic.createKit ? logic.createKit() : {},
       mover: this.collision.createMover(BODY.radius, BODY.height),
       spawn,
     };
-    return this.addUnit({
+    return this.addUnit(
+      this.newUnit({
+        kind: 'hero',
+        team,
+        pos: clone(spawn.pos),
+        yaw: spawn.yaw,
+        radius: BODY.radius,
+        height: BODY.height,
+        maxHp: logic.numbers.maxHp,
+        hero,
+      }),
+    );
+  }
+
+  private spawnFor(team: number, index: number): SpawnPoint {
+    const own = this.map.spawns.filter((s) => s.team === undefined || s.team === team);
+    const list = own.length > 0 ? own : this.map.spawns;
+    return list[index % list.length]!;
+  }
+
+  private newUnit(
+    init: Pick<Unit, 'kind' | 'team' | 'pos' | 'yaw' | 'radius' | 'height' | 'maxHp'> & Partial<Unit>,
+  ): Unit {
+    return {
       id: this.nextId++,
-      kind: 'hero',
-      team,
-      pos: clone(spawn.pos),
-      prevPos: clone(spawn.pos),
+      prevPos: clone(init.pos),
       vel: v3(),
-      yaw: spawn.yaw,
       pitch: 0,
-      radius: BODY.radius,
-      height: BODY.height,
-      hp: logic.numbers.maxHp,
-      maxHp: logic.numbers.maxHp,
+      hp: init.maxHp,
+      shield: 0,
+      shields: [],
+      effects: [],
       alive: true,
+      removed: false,
       grounded: false,
       respawnTick: -1,
       frozenUntil: 0,
-      lastControlTick: -100000,
+      rootAbility: '',
+      stunnedUntil: 0,
+      knockUntil: 0,
+      lastControlTick: LONG_AGO,
       controlChain: 0,
-      hero,
-    });
+      lastDamagedTick: LONG_AGO,
+      ...init,
+    };
   }
 
   private addUnit(unit: Unit): Unit {
@@ -140,9 +226,15 @@ export class Sim {
   }
 
   logicFor(heroId: string): HeroLogic {
-    const logic = HEROES[heroId];
+    const logic = (HEROES as Record<string, HeroLogic>)[heroId];
     if (!logic) throw new Error(`Unknown hero: ${heroId}`);
     return logic;
+  }
+
+  /** The rules of the hero behind a unit: the hero itself, or the owner of a summon. */
+  private logicForUnit(id: number): HeroLogic | null {
+    const u = this.unitsById.get(id);
+    return u?.hero ? this.logicFor(u.hero.heroId) : null;
   }
 
   // ------------------------------------------------------------------ step
@@ -155,52 +247,85 @@ export class Sim {
       u.prevPos.y = u.pos.y;
       u.prevPos.z = u.pos.z;
     }
-    for (const u of this.units) {
+    // By index: a hero may add summons while the list is being walked.
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i]!;
+      if (u.removed) continue;
       if (!u.alive) {
+        if (u.hero) this.tickHeroTimers(u.hero);
         if (u.respawnTick >= 0 && this.tick >= u.respawnTick) this.respawn(u);
         continue;
       }
+      this.stepEffects(u);
+      if (!u.alive) continue; // Poison finished them.
       if (u.hero) this.stepHero(u, inputs.get(u.id) ?? NO_INPUT);
       else if (u.dummy) this.stepDummy(u);
+      else if (u.summon) this.stepSummon(u);
     }
+    this.stepBarriers();
+    this.stepZones();
     this.stepProjectiles();
     this.stepStrikes();
+    this.sweepRemoved();
   }
 
-  private stepHero(u: Unit, cmd: InputCmd): void {
+  private tickHeroTimers(h: HeroState): void {
+    for (const slot of SLOTS) {
+      if (h.cooldown[slot] > 0) h.cooldown[slot]--;
+      if (h.buffer[slot] > 0) h.buffer[slot]--;
+    }
+    if (h.fireTimer > 0) h.fireTimer--;
+  }
+
+  private stepHero(u: Unit, raw: InputCmd): void {
     const h = u.hero!;
     const logic = this.logicFor(h.heroId);
-    u.yaw = cmd.yaw;
-    u.pitch = clamp(cmd.pitch, -1.55, 1.55);
+    u.yaw = raw.yaw;
+    u.pitch = clamp(raw.pitch, -1.55, 1.55);
+    // A stunned hero can still look around, and nothing else.
+    const stunned = this.isStunned(u);
+    const cmd: InputCmd = stunned ? { moveX: 0, moveZ: 0, yaw: raw.yaw, pitch: raw.pitch, buttons: 0 } : raw;
 
     // Abilities first, so a teleport or a slow applies to this tick's movement.
+    this.tickHeroTimers(h);
     logic.tick(this, u, cmd);
     this.gainUltPassive(u, logic);
 
-    const frozen = this.isFrozen(u);
-    let wishX = frozen ? 0 : clamp(cmd.moveX, -1, 1);
-    let wishZ = frozen ? 0 : clamp(cmd.moveZ, -1, 1);
+    const pinned = this.isFrozen(u) || stunned;
+    let wishX = pinned ? 0 : clamp(cmd.moveX, -1, 1);
+    let wishZ = pinned ? 0 : clamp(cmd.moveZ, -1, 1);
     const wishLen = Math.hypot(wishX, wishZ);
     if (wishLen > 1) {
       wishX /= wishLen;
       wishZ /= wishLen;
     }
-    const speed = logic.numbers.moveSpeed * logic.moveSpeedFactor(u);
+    const speed = logic.numbers.moveSpeed * logic.moveSpeedFactor(u) * this.speedFactor(u);
     const sinYaw = Math.sin(u.yaw), cosYaw = Math.cos(u.yaw);
     const targetX = (wishX * cosYaw - wishZ * sinYaw) * speed;
     const targetZ = (-wishX * sinYaw - wishZ * cosYaw) * speed;
 
-    const hasInput = wishLen > 0.001;
-    const accel = u.grounded ? (hasInput ? MOVE.groundAccel : MOVE.groundDecel) : hasInput ? MOVE.airAccel : 0;
-    let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
-    const dv = Math.hypot(dvx, dvz);
-    const maxDv = accel * DT;
-    if (dv > maxDv && dv > 0) {
-      dvx *= maxDv / dv;
-      dvz *= maxDv / dv;
+    if (h.dash) {
+      u.vel.x = h.dash.vel.x;
+      u.vel.z = h.dash.vel.z;
+      if (!h.dash.gravity) u.vel.y = h.dash.vel.y;
+    } else {
+      const hasInput = wishLen > 0.001;
+      const knocked = this.tick < u.knockUntil;
+      let accel: number;
+      if (u.grounded && !knocked) accel = hasInput ? MOVE.groundAccel : MOVE.groundDecel;
+      else if (u.grounded) accel = MOVE.airAccel; // Knocked along the ground: a slide, not a stop.
+      else if (h.airLock) accel = 0;
+      else accel = hasInput ? MOVE.airAccel : 0;
+      let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
+      const dv = Math.hypot(dvx, dvz);
+      const maxDv = accel * DT;
+      if (dv > maxDv && dv > 0) {
+        dvx *= maxDv / dv;
+        dvz *= maxDv / dv;
+      }
+      u.vel.x += dvx;
+      u.vel.z += dvz;
     }
-    u.vel.x += dvx;
-    u.vel.z += dvz;
 
     // Jumping, with a little forgiveness on both sides of the landing.
     const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
@@ -209,8 +334,8 @@ export class Sim {
     if (u.grounded) h.coyote = ticks(MOVE.coyoteTime);
     else if (h.coyote > 0) h.coyote--;
     let jumped = false;
-    if (h.jumpBuffer > 0 && h.coyote > 0 && !frozen) {
-      u.vel.y = MOVE.jumpSpeed;
+    if (h.jumpBuffer > 0 && h.coyote > 0 && !pinned && !h.dash) {
+      u.vel.y = MOVE.jumpSpeed * (logic.jumpFactor ? logic.jumpFactor(u) : 1);
       h.jumpBuffer = 0;
       h.coyote = 0;
       jumped = true;
@@ -218,7 +343,7 @@ export class Sim {
     }
     h.lastButtons = cmd.buttons;
 
-    u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
+    if (!h.dash || h.dash.gravity) u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
 
     const wasGrounded = u.grounded;
     const fallSpeed = -u.vel.y;
@@ -238,6 +363,19 @@ export class Sim {
       u.vel.y = 0; // Bumped a ceiling.
     }
 
+    if (h.dash) {
+      const dash = h.dash;
+      dash.ticks--;
+      const wanted = dash.gravity ? Math.hypot(delta.x, delta.z) : len(delta);
+      const got = dash.gravity ? Math.hypot(moved.x, moved.z) : len(moved);
+      const blocked = dash.stopsAtWalls && wanted > 1e-6 && got < wanted * 0.4;
+      if (dash.ticks <= 0 || blocked) this.endDash(u, blocked ? 'blocked' : 'done');
+    }
+    if (u.grounded && !wasGrounded) {
+      h.airLock = false;
+      logic.onLand?.(this, u, fallSpeed);
+    }
+
     if (u.pos.y < this.map.killY) this.placeAtSpawn(u);
   }
 
@@ -248,12 +386,12 @@ export class Sim {
       this.events.push({ type: 'mend', unit: u.id });
     }
     const rail = d.spawn.rail;
-    if (!rail || this.isFrozen(u)) {
+    if (!rail || this.isFrozen(u) || this.isStunned(u)) {
       u.vel = v3();
       return;
     }
     const length = Math.hypot(rail.to.x - d.spawn.pos.x, rail.to.y - d.spawn.pos.y, rail.to.z - d.spawn.pos.z);
-    d.railT += (d.railDir * rail.speed * DT) / length;
+    d.railT += (d.railDir * rail.speed * this.speedFactor(u) * DT) / length;
     if (d.railT >= 1) {
       d.railT = 1;
       d.railDir = -1;
@@ -266,29 +404,123 @@ export class Sim {
     u.pos = next;
   }
 
+  private stepSummon(u: Unit): void {
+    const s = u.summon!;
+    if (this.tick >= s.endTick) {
+      this.removeSummon(u, 'expired');
+      return;
+    }
+    this.logicForUnit(s.owner)?.tickSummon?.(this, u);
+  }
+
+  private stepEffects(u: Unit): void {
+    if (u.shields.length > 0) {
+      const before = u.shields.length;
+      for (let i = u.shields.length - 1; i >= 0; i--) {
+        if (this.tick >= u.shields[i]!.until) u.shields.splice(i, 1);
+      }
+      if (u.shields.length !== before) this.sumShields(u);
+    }
+    if (u.effects.length === 0) return;
+    // Gather the pulses first: applying one can change the list being walked.
+    const pulses: Effect[] = [];
+    for (let i = 0; i < u.effects.length; i++) {
+      const e = u.effects[i]!;
+      if (e.interval > 0 && this.tick >= e.nextPulse) {
+        e.nextPulse += e.interval;
+        pulses.push(e);
+      }
+    }
+    for (let i = u.effects.length - 1; i >= 0; i--) {
+      const e = u.effects[i]!;
+      if (this.tick < e.until) continue;
+      u.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: u.id, kind: e.kind, ability: e.ability });
+    }
+    for (const e of pulses) {
+      if (!u.alive) return;
+      const source = this.unitsById.get(e.source);
+      if (e.kind === 'dot' && source) this.damage(u, e.value, source, e.ability, this.center(u));
+      else if (e.kind === 'hot') this.heal(u, e.value, source ?? u, e.ability);
+    }
+  }
+
+  private stepBarriers(): void {
+    for (let i = this.barriers.length - 1; i >= 0; i--) {
+      const b = this.barriers[i]!;
+      if (b.endTick >= 0 && this.tick >= b.endTick) this.removeBarrier(b, 'expired');
+    }
+  }
+
+  private stepZones(): void {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i]!;
+      if (this.tick >= z.endTick) {
+        this.zones.splice(i, 1);
+        this.events.push({ type: 'zoneEnd', zone: z.id, kind: z.kind });
+        continue;
+      }
+      if (this.tick >= z.nextPulse) {
+        z.nextPulse += z.interval;
+        this.logicForUnit(z.owner)?.onZonePulse?.(this, z);
+      }
+    }
+  }
+
   private stepProjectiles(): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i]!;
       p.prevPos.x = p.pos.x;
       p.prevPos.y = p.pos.y;
       p.prevPos.z = p.pos.z;
+      if (p.gravity > 0) {
+        // Bend the path downward.
+        const vx = p.dir.x * p.speed, vy = p.dir.y * p.speed - p.gravity * DT, vz = p.dir.z * p.speed;
+        p.speed = Math.hypot(vx, vy, vz);
+        p.dir = v3(vx / p.speed, vy / p.speed, vz / p.speed);
+      }
       const travel = p.speed * DT;
+      const logic = this.logicForUnit(p.owner);
+      const back = v3(-p.dir.x, -p.dir.y, -p.dir.z);
+
+      // What stops it for good: the map, or an enemy barrier in front of the map.
       const wall = this.collision.raycast(p.pos, p.dir, travel);
-      let best = wall ? wall.distance : travel + 1;
-      let hitUnit: Unit | null = null;
+      let stopAt = wall ? wall.distance : travel + 1;
+      const guard = this.barrierOnRay(p.pos, p.dir, Math.min(travel, stopAt), p.team);
+      if (guard) stopAt = guard.distance;
+
+      // Enemies in its path this tick, nearest first.
+      let hits: { unit: Unit; t: number }[] | null = null;
       for (const u of this.units) {
-        if (!u.alive || u.team === p.team) continue;
+        if (!this.canBeHit(u) || u.team === p.team) continue;
+        if (p.pierce && p.struck.includes(u.id)) continue;
         const t = this.rayUnit(p.pos, p.dir, u, p.radius);
-        if (t >= 0 && t <= travel && t < best) {
-          best = t;
-          hitUnit = u;
+        if (t >= 0 && t <= travel && t < stopAt) (hits ??= []).push({ unit: u, t });
+      }
+      let spent = false;
+      if (hits) {
+        if (hits.length > 1) hits.sort((a, b) => a.t - b.t || a.unit.id - b.unit.id);
+        for (const hit of hits) {
+          const at = addScaled(p.pos, p.dir, hit.t);
+          if (p.pierce) {
+            p.struck.push(hit.unit.id);
+            logic?.onProjectileHit(this, p, at, back, hit.unit, null);
+          } else {
+            this.projectiles.splice(i, 1);
+            logic?.onProjectileHit(this, p, at, back, hit.unit, null);
+            spent = true;
+            break;
+          }
         }
       }
-      if (hitUnit || wall) {
-        const at = addScaled(p.pos, p.dir, best);
-        const normal = hitUnit || !wall ? v3(-p.dir.x, -p.dir.y, -p.dir.z) : wall.normal;
+      if (spent) continue;
+
+      if (stopAt <= travel) {
+        const at = addScaled(p.pos, p.dir, stopAt);
         this.projectiles.splice(i, 1);
-        this.logicForUnit(p.owner)?.onProjectileHit(this, p, at, normal, hitUnit);
+        const owner = this.unitsById.get(p.owner);
+        if (guard && owner) this.damageBarrier(guard.barrier, p.power, owner, p.kind, at);
+        logic?.onProjectileHit(this, p, at, guard || !wall ? back : wall.normal, null, guard?.barrier ?? null);
         continue;
       }
       p.pos = addScaled(p.pos, p.dir, travel);
@@ -305,12 +537,15 @@ export class Sim {
     }
   }
 
-  private logicForUnit(id: number): HeroLogic | null {
-    const u = this.unitsById.get(id);
-    return u?.hero ? this.logicFor(u.hero.heroId) : null;
+  private sweepRemoved(): void {
+    if (!this.anyRemoved) return;
+    this.anyRemoved = false;
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i]!.removed) this.units.splice(i, 1);
+    }
   }
 
-  // ------------------------------------------------- helpers for hero rules
+  // ------------------------------------------------------- reading the world
 
   eye(u: Unit): V3 {
     return v3(u.pos.x, u.pos.y + BODY.eyeHeight, u.pos.z);
@@ -320,12 +555,83 @@ export class Sim {
     return aimDir(u.yaw, u.pitch);
   }
 
+  center(u: Unit): V3 {
+    return v3(u.pos.x, u.pos.y + u.height / 2, u.pos.z);
+  }
+
+  private headOf(u: Unit): V3 {
+    return v3(u.pos.x, u.pos.y + u.height * 0.9, u.pos.z);
+  }
+
   isFrozen(u: Unit): boolean {
     return u.frozenUntil > this.tick;
   }
 
+  isStunned(u: Unit): boolean {
+    return u.stunnedUntil > this.tick;
+  }
+
   isEnemy(a: Unit, b: Unit): boolean {
     return a.team !== b.team;
+  }
+
+  /** Heroes on the same team, the hero itself included. */
+  isAllyHero(a: Unit, b: Unit): boolean {
+    return b.hero !== undefined && a.team === b.team;
+  }
+
+  hasEffect(u: Unit, kind: EffectKind, ability?: string): boolean {
+    for (const e of u.effects) {
+      if (e.kind === kind && e.until > this.tick && (ability === undefined || e.ability === ability)) return true;
+    }
+    return false;
+  }
+
+  isImmune(u: Unit): boolean {
+    return this.hasEffect(u, 'immune');
+  }
+
+  isPhased(u: Unit): boolean {
+    return this.hasEffect(u, 'phased');
+  }
+
+  isStealthed(u: Unit): boolean {
+    return this.hasEffect(u, 'stealth');
+  }
+
+  /** True if a shot, a blast or a swing can land on this unit at all. */
+  canBeHit(u: Unit): boolean {
+    return u.alive && !u.removed && !this.isPhased(u);
+  }
+
+  /** True if an aimed ability can pick this unit out: it can be hit and is not hidden. */
+  canBeTargeted(u: Unit): boolean {
+    return this.canBeHit(u) && !this.isStealthed(u);
+  }
+
+  /** True while nothing an enemy does can touch this unit. */
+  shrugsOff(u: Unit): boolean {
+    return this.isImmune(u) || this.isPhased(u);
+  }
+
+  /** Movement speed multiplier from effects. The strongest slow and the strongest boost apply. */
+  speedFactor(u: Unit): number {
+    let slow = 1, haste = 1;
+    for (const e of u.effects) {
+      if (e.until <= this.tick) continue;
+      if (e.kind === 'slow') slow = Math.min(slow, e.value);
+      else if (e.kind === 'haste') haste = Math.max(haste, e.value);
+    }
+    return slow * haste;
+  }
+
+  /** Damage-taken multiplier from effects. Only the strongest protection applies. */
+  damageTakenFactor(u: Unit): number {
+    let factor = 1;
+    for (const e of u.effects) {
+      if (e.kind === 'guard' && e.until > this.tick) factor = Math.min(factor, e.value);
+    }
+    return factor;
   }
 
   /** Distance along a ray to a unit's body, widened by `pad`, or -1. */
@@ -342,46 +648,200 @@ export class Sim {
     return Math.max(0, pointSegmentDistance(point, a, b) - u.radius);
   }
 
-  center(u: Unit): V3 {
-    return v3(u.pos.x, u.pos.y + u.height / 2, u.pos.z);
+  /** True if the map does not block the view from a point to a unit's body or head. */
+  canSee(from: V3, u: Unit): boolean {
+    return this.collision.lineOfSight(from, this.center(u)) || this.collision.lineOfSight(from, this.headOf(u));
   }
 
-  spawnProjectile(owner: Unit, origin: V3, dir: V3, speed: number, radius: number, lifetime: number): Projectile {
+  /** True if nothing stops a shot by `team` from a point to a unit: no map, no enemy barrier. */
+  clearShot(from: V3, u: Unit, team: number): boolean {
+    return this.canSee(from, u) && this.barrierBetween(from, this.center(u), team) === null;
+  }
+
+  /**
+   * The unit closest to the crosshair that passes `accept`, within `range` and
+   * within `coneDegrees` of where the hero is aiming. Aimed abilities use this,
+   * so they forgive a crosshair that is a little off.
+   */
+  pickInCone(u: Unit, range: number, coneDegrees: number, accept: (t: Unit) => boolean): Unit | null {
+    const eye = this.eye(u);
+    const dir = this.aim(u);
+    const cone = (coneDegrees * Math.PI) / 180;
+    let best: Unit | null = null;
+    let bestAngle = cone, bestDistance = Infinity;
+    for (const t of this.units) {
+      if (t === u || !t.alive || t.removed || !accept(t)) continue;
+      const to = sub(this.center(t), eye);
+      const d = len(to);
+      if (d - t.radius > range) continue;
+      let angle = d < 1e-4 ? 0 : Math.acos(clamp(dot(to, dir) / d, -1, 1));
+      // A body is wider than a point: aiming anywhere on it counts as dead on.
+      angle = Math.max(0, angle - Math.atan2(t.radius + 0.25, d));
+      if (angle > bestAngle || (angle === bestAngle && d >= bestDistance)) continue;
+      if (!this.canSee(eye, t)) continue;
+      best = t;
+      bestAngle = angle;
+      bestDistance = d;
+    }
+    return best;
+  }
+
+  /** As `pickInCone`, for an enemy that can be picked out and shot at. */
+  pickEnemy(u: Unit, range: number, coneDegrees: number, accept?: (t: Unit) => boolean): Unit | null {
+    const eye = this.eye(u);
+    return this.pickInCone(
+      u,
+      range,
+      coneDegrees,
+      (t) =>
+        this.isEnemy(u, t) &&
+        this.canBeTargeted(t) &&
+        (accept === undefined || accept(t)) &&
+        this.barrierBetween(eye, this.center(t), u.team) === null,
+    );
+  }
+
+  /** As `pickInCone`, for another living hero on the same team. */
+  pickAlly(u: Unit, range: number, coneDegrees: number): Unit | null {
+    return this.pickInCone(u, range, coneDegrees, (t) => this.isAllyHero(u, t));
+  }
+
+  /** True if a unit stands in a circle on the ground, give or take a little height. */
+  inCircle(center: V3, radius: number, u: Unit): boolean {
+    if (Math.hypot(u.pos.x - center.x, u.pos.z - center.z) > radius + u.radius) return false;
+    return u.pos.y > center.y - 2.5 && u.pos.y < center.y + 3.5;
+  }
+
+  /**
+   * The spot on the ground a hero is pointing at, up to `range` away. Aiming at
+   * a wall or the sky picks the ground beneath that point. Null if there is none.
+   */
+  aimGroundPoint(u: Unit, range: number): V3 | null {
+    const eye = this.eye(u);
+    const dir = this.aim(u);
+    const hit = this.collision.raycast(eye, dir, range);
+    if (hit && hit.normal.y >= 0.6) return addScaled(eye, dir, hit.distance);
+    let start = addScaled(eye, dir, hit ? hit.distance : range);
+    if (hit) start = addScaled(start, hit.normal, 0.35);
+    const down = this.collision.raycast(start, v3(0, -1, 0), 80);
+    return down ? v3(start.x, start.y - down.distance, start.z) : null;
+  }
+
+  /**
+   * Where a leap aimed by a hero comes down. As `aimGroundPoint`, except that
+   * pointing at the side of a ledge picks its top, a step in from the edge, if
+   * the top is no more than `climb` above the point aimed at.
+   */
+  aimLandingPoint(u: Unit, range: number, climb: number, inset: number): V3 | null {
+    const eye = this.eye(u);
+    const dir = this.aim(u);
+    const hit = this.collision.raycast(eye, dir, range);
+    if (hit && hit.normal.y < 0.6) {
+      const flat = Math.hypot(hit.normal.x, hit.normal.z);
+      if (flat > 1e-3) {
+        const at = addScaled(eye, dir, hit.distance);
+        const above = v3(at.x - (hit.normal.x / flat) * inset, at.y + climb, at.z - (hit.normal.z / flat) * inset);
+        const top = this.collision.raycast(above, v3(0, -1, 0), climb + 0.5);
+        // A probe that starts inside something solid reports no distance at all.
+        if (top && top.distance > 0.05 && top.normal.y >= 0.6) return v3(above.x, above.y - top.distance, above.z);
+      }
+    }
+    return this.aimGroundPoint(u, range);
+  }
+
+  /**
+   * How far a shot by `team` travels along a ray before the map or an enemy
+   * barrier stops it. `dir` must be unit length.
+   */
+  shotReach(
+    team: number,
+    origin: V3,
+    dir: V3,
+    range: number,
+  ): { distance: number; wall: RayHit | null; barrier: Barrier | null } {
+    const wall = this.collision.raycast(origin, dir, range);
+    const distance = wall ? wall.distance : range;
+    const guard = this.barrierOnRay(origin, dir, distance, team);
+    return guard
+      ? { distance: guard.distance, wall: null, barrier: guard.barrier }
+      : { distance, wall, barrier: null };
+  }
+
+  // ------------------------------------------------------ making things happen
+
+  spawnProjectile(
+    owner: Unit,
+    kind: ProjectileKind,
+    origin: V3,
+    dir: V3,
+    spec: ProjectileSpec,
+    power: number,
+  ): Projectile {
     const p: Projectile = {
       id: this.nextId++,
-      kind: 'cinderBolt',
+      kind,
       owner: owner.id,
       team: owner.team,
       pos: clone(origin),
       prevPos: clone(origin),
       dir: normalize(dir),
-      speed,
-      radius,
-      dieTick: this.tick + ticks(lifetime),
+      speed: spec.speed,
+      radius: spec.radius,
+      dieTick: this.tick + ticks(spec.lifetime),
+      origin: clone(origin),
+      gravity: spec.gravity ?? 0,
+      pierce: spec.pierce ?? false,
+      struck: [],
+      power,
     };
     this.projectiles.push(p);
     return p;
   }
 
-  scheduleStrike(owner: Unit, pos: V3, radius: number, delay: number): Strike {
+  /** Books an area hit for `delay` seconds from now. A `length` above 0 makes it a line along `yaw`. */
+  scheduleStrike(owner: Unit, kind: StrikeKind, pos: V3, radius: number, delay: number, yaw = 0, length = 0): Strike {
     const s: Strike = {
       id: this.nextId++,
-      kind: 'cinderfall',
+      kind,
       owner: owner.id,
       team: owner.team,
       pos: clone(pos),
       radius,
       startTick: this.tick,
       impactTick: this.tick + ticks(delay),
+      yaw,
+      length,
     };
     this.strikes.push(s);
     return s;
   }
 
+  /** Lays a circle on the ground that pulses every `interval` seconds, starting at once. */
+  addZone(owner: Unit, kind: ZoneKind, pos: V3, radius: number, duration: number, interval: number): Zone {
+    const z: Zone = {
+      id: this.nextId++,
+      kind,
+      owner: owner.id,
+      team: owner.team,
+      pos: clone(pos),
+      radius,
+      startTick: this.tick,
+      endTick: this.tick + ticks(duration),
+      interval: Math.max(1, ticks(interval)),
+      nextPulse: this.tick,
+    };
+    this.zones.push(z);
+    this.events.push({ type: 'zone', zone: z.id, kind, owner: owner.id, team: owner.team, pos: clone(pos), radius, duration });
+    return z;
+  }
+
   /**
-   * Damages every enemy of `team` within `radius` of `center` that the blast
-   * can see. `amountAt` receives 0 at the centre and 1 at the edge. Returns
-   * how many units were hit.
+   * Damages every enemy of `source` within `radius` of `center` that the blast
+   * can see. `amountAt` receives 0 at the centre and 1 at the edge. An enemy
+   * barrier in the way takes the hit instead. `skip` is a unit and `spent` a
+   * barrier that the same attack has already hurt directly: neither is hurt
+   * again, and the barrier still shelters whoever is behind it. Returns how
+   * many units were hit.
    */
   radialDamage(
     source: Unit,
@@ -391,69 +851,508 @@ export class Sim {
     ability: string,
     skip: Unit | null = null,
     onHit?: (target: Unit) => void,
+    spent: Barrier | null = null,
   ): number {
     let hits = 0;
+    let soaked: Barrier[] | null = spent ? [spent] : null;
     for (const u of this.units) {
-      if (!u.alive || u === skip || u.team === source.team) continue;
+      if (!this.canBeHit(u) || u === skip || u.team === source.team) continue;
       const gap = this.distanceToUnit(center, u);
       if (gap > radius) continue;
       const mid = this.center(u);
-      if (!this.collision.lineOfSight(center, mid) && !this.collision.lineOfSight(center, this.eyeOf(u))) continue;
-      this.damage(u, amountAt(gap / radius), source, ability, mid);
+      if (!this.collision.lineOfSight(center, mid) && !this.collision.lineOfSight(center, this.headOf(u))) continue;
+      const amount = amountAt(gap / radius);
+      const guard = this.barrierBetween(center, mid, source.team);
+      if (guard) {
+        // One blast hurts a barrier once, however many it shelters.
+        if (!soaked?.includes(guard)) {
+          (soaked ??= []).push(guard);
+          this.damageBarrier(guard, amount, source, ability, mid);
+        }
+        continue;
+      }
+      this.damage(u, amount, source, ability, mid);
       onHit?.(u);
       hits++;
     }
     return hits;
   }
 
-  private eyeOf(u: Unit): V3 {
-    return v3(u.pos.x, u.pos.y + u.height * 0.9, u.pos.z);
+  /**
+   * A swing. Hurts every enemy whose body is within `reach` of the attacker's
+   * chest and inside the arc in front of them. Returns how many were hit.
+   */
+  meleeArc(
+    u: Unit,
+    reach: number,
+    arcDegrees: number,
+    amount: number,
+    ability: string,
+    onHit?: (target: Unit) => void,
+  ): number {
+    const chest = v3(u.pos.x, u.pos.y + u.height * 0.6, u.pos.z);
+    const facing = levelDir(u.yaw);
+    const halfArc = (arcDegrees * Math.PI) / 360;
+    let hits = 0;
+    let soaked: Barrier[] | null = null;
+    for (const t of this.units) {
+      if (!this.canBeHit(t) || t.team === u.team) continue;
+      if (this.distanceToUnit(chest, t) > reach) continue;
+      const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
+      const flat = Math.hypot(dx, dz);
+      if (flat > 0.3 && Math.acos(clamp((dx * facing.x + dz * facing.z) / flat, -1, 1)) > halfArc) continue;
+      if (!this.canSee(chest, t)) continue;
+      const guard = this.barrierBetween(chest, this.center(t), u.team);
+      if (guard) {
+        if (!soaked?.includes(guard)) {
+          (soaked ??= []).push(guard);
+          this.damageBarrier(guard, amount, u, ability, this.center(t));
+        }
+        continue;
+      }
+      this.damage(t, amount, u, ability, this.center(t));
+      onHit?.(t);
+      hits++;
+    }
+    this.events.push({ type: 'melee', unit: u.id, ability, hits });
+    return hits;
   }
 
-  damage(target: Unit, amount: number, source: Unit, ability: string, at: V3): void {
-    if (!target.alive || amount <= 0) return;
-    const dealt = Math.min(Math.round(amount), target.hp);
-    target.hp -= dealt;
+  // ------------------------------------------------------------------ health
+
+  /**
+   * Hurts a unit. Shields soak damage first. Nothing happens to allies, to the
+   * source itself, or to anyone who cannot be hurt right now. Returns the
+   * amount taken off, shield included.
+   */
+  damage(target: Unit, amount: number, source: Unit, ability: string, at: V3): number {
+    if (!target.alive || target.removed || target.hp <= 0 || amount <= 0) return 0;
+    if (source.team === target.team) return 0;
+    if (this.isPhased(target)) return 0;
+    if (this.isImmune(target)) {
+      this.events.push({ type: 'immune', target: target.id, source: source.id, pos: clone(at), ability });
+      return 0;
+    }
+    let left = Math.round(amount * this.damageTakenFactor(target));
+    if (left <= 0) return 0;
+    let absorbed = 0;
+    if (target.shields.length > 0) {
+      // Shields are kept in the order they run out, so the oldest is spent first.
+      while (left > 0 && target.shields.length > 0) {
+        const s = target.shields[0]!;
+        const take = Math.min(left, s.amount);
+        s.amount -= take;
+        left -= take;
+        absorbed += take;
+        if (s.amount <= 0) target.shields.shift();
+      }
+      this.sumShields(target);
+    }
+    const lost = Math.min(left, target.hp);
+    target.hp -= lost;
+    const total = absorbed + lost;
+    target.lastDamagedTick = this.tick;
     if (target.dummy) target.dummy.lastHurtTick = this.tick;
     const killed = target.hp <= 0;
     this.events.push({
       type: 'damage',
       target: target.id,
       source: source.id,
-      amount: dealt,
+      amount: total,
+      absorbed,
       pos: clone(at),
       ability,
       killed,
     });
-    if (source.hero) this.logicFor(source.hero.heroId).onDamageDealt(this, source, dealt, ability);
-    if (killed) {
-      target.alive = false;
-      target.frozenUntil = 0;
+    if (source.hero) this.logicFor(source.hero.heroId).onDamageDealt(this, source, total, ability, target);
+    // The hook above can land a follow-up blow, so look again before calling it a defeat.
+    if (killed && target.alive) this.defeat(target, source);
+    return total;
+  }
+
+  /**
+   * Heals a unit, up to full health. Healing is weaker on a hero who was hurt
+   * a moment ago. Returns the health actually restored.
+   */
+  heal(target: Unit, amount: number, source: Unit, ability: string): number {
+    if (!target.alive || target.removed || amount <= 0) return 0;
+    let scaled = amount;
+    if (target.hero && this.tick - target.lastDamagedTick < ticks(COMBAT.underFireWindow)) {
+      scaled *= COMBAT.underFireHealing;
+    }
+    const healed = Math.min(Math.round(scaled), target.maxHp - target.hp);
+    if (healed <= 0) return 0;
+    target.hp += healed;
+    this.events.push({ type: 'heal', target: target.id, source: source.id, amount: healed, ability });
+    if (source.hero) this.logicFor(source.hero.heroId).onHealDone?.(this, source, healed, ability, target);
+    return healed;
+  }
+
+  /**
+   * Gives a unit extra health that soaks damage first and fades after
+   * `seconds`. The same ability from the same source replaces its old shield
+   * rather than stacking.
+   */
+  addShield(target: Unit, amount: number, seconds: number, source: Unit, ability: string): void {
+    if (!target.alive || target.removed || amount <= 0) return;
+    const old = target.shields.findIndex((s) => s.ability === ability && s.source === source.id);
+    if (old >= 0) target.shields.splice(old, 1);
+    target.shields.push({ ability, source: source.id, amount: Math.round(amount), until: this.tick + ticks(seconds) });
+    target.shields.sort((a, b) => a.until - b.until);
+    this.sumShields(target);
+    this.events.push({
+      type: 'shield',
+      target: target.id,
+      source: source.id,
+      amount: Math.round(amount),
+      duration: seconds,
+      ability,
+    });
+  }
+
+  removeShield(target: Unit, ability: string): void {
+    const before = target.shields.length;
+    for (let i = target.shields.length - 1; i >= 0; i--) {
+      if (target.shields[i]!.ability === ability) target.shields.splice(i, 1);
+    }
+    if (target.shields.length !== before) this.sumShields(target);
+  }
+
+  private sumShields(u: Unit): void {
+    let total = 0;
+    for (const s of u.shields) total += s.amount;
+    u.shield = total;
+  }
+
+  private defeat(target: Unit, killer: Unit | null): void {
+    target.alive = false;
+    target.hp = 0;
+    target.frozenUntil = 0;
+    target.stunnedUntil = 0;
+    target.knockUntil = 0;
+    target.effects.length = 0;
+    target.shields.length = 0;
+    target.shield = 0;
+    this.events.push({ type: 'death', unit: target.id, pos: clone(target.pos), killer: killer ? killer.id : null });
+    if (target.hero) {
+      const logic = this.logicFor(target.hero.heroId);
+      logic.onInterrupt?.(this, target);
+      target.hero.dash = null;
+      target.hero.airLock = false;
+      logic.onDeath?.(this, target);
+      target.respawnTick = this.tick + ticks(MATCH.respawnTime);
+    } else if (target.dummy) {
       target.respawnTick = this.tick + ticks(DUMMY.respawnTime);
-      this.events.push({ type: 'death', unit: target.id, pos: clone(target.pos) });
+    } else if (target.summon) {
+      this.removeSummon(target, 'defeated');
+    }
+    if (killer?.hero && killer !== target) this.logicFor(killer.hero.heroId).onKill?.(this, killer, target);
+  }
+
+  // ----------------------------------------------------------------- effects
+
+  /**
+   * Puts an effect on a unit for `seconds`. Applying the same effect again (same
+   * kind, ability and source) refreshes it rather than stacking. For effects
+   * over time, `interval` is the seconds between pulses.
+   */
+  addEffect(
+    target: Unit,
+    kind: EffectKind,
+    source: Unit,
+    ability: string,
+    seconds: number,
+    value = 0,
+    interval = 0,
+  ): boolean {
+    if (!target.alive || target.removed) return false;
+    if (HARMFUL.has(kind) && source.team !== target.team && this.shrugsOff(target)) return false;
+    const until = this.tick + ticks(seconds);
+    const existing = target.effects.find((e) => e.kind === kind && e.ability === ability && e.source === source.id);
+    if (existing) {
+      const lapsed = existing.until <= this.tick;
+      existing.until = Math.max(existing.until, until);
+      existing.value = value;
+      if (lapsed && existing.interval > 0) existing.nextPulse = this.tick + existing.interval;
+      return true;
+    }
+    const every = interval > 0 ? Math.max(1, ticks(interval)) : 0;
+    target.effects.push({ kind, ability, source: source.id, until, value, interval: every, nextPulse: this.tick + every });
+    this.events.push({ type: 'effect', unit: target.id, kind, ability, source: source.id, duration: seconds });
+    return true;
+  }
+
+  /** Ends every effect on a unit that came from one ability. */
+  removeEffects(target: Unit, ability: string, kind?: EffectKind): void {
+    for (let i = target.effects.length - 1; i >= 0; i--) {
+      const e = target.effects[i]!;
+      if (e.ability !== ability || (kind !== undefined && e.kind !== kind)) continue;
+      target.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: target.id, kind: e.kind, ability: e.ability });
     }
   }
 
-  /** Roots a unit in place. Roots that follow each other closely get shorter. */
-  applyRoot(target: Unit, seconds: number): void {
+  /** Frees a unit from slows, poison, marks, roots and stuns. */
+  cleanse(target: Unit): void {
+    for (let i = target.effects.length - 1; i >= 0; i--) {
+      const e = target.effects[i]!;
+      if (!HARMFUL.has(e.kind)) continue;
+      target.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: target.id, kind: e.kind, ability: e.ability });
+    }
+    target.frozenUntil = 0;
+    target.stunnedUntil = 0;
+    this.events.push({ type: 'cleanse', unit: target.id });
+  }
+
+  /** Roots and stuns that follow each other closely get shorter. Returns the shortened length. */
+  private diminish(target: Unit, seconds: number): number {
     const window = ticks(CONTROL.diminishWindow);
     target.controlChain = this.tick - target.lastControlTick < window ? target.controlChain + 1 : 0;
     target.lastControlTick = this.tick;
-    const duration = seconds * Math.pow(CONTROL.diminishFactor, target.controlChain);
-    target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
-    target.vel = v3();
-    this.events.push({ type: 'frozen', unit: target.id, duration });
+    return seconds * Math.pow(CONTROL.diminishFactor, target.controlChain);
   }
+
+  /** Roots a unit in place: it can still look, shoot and cast. */
+  applyRoot(target: Unit, seconds: number, ability = ''): void {
+    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    const duration = this.diminish(target, seconds);
+    target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
+    target.rootAbility = ability;
+    target.vel = v3();
+    if (target.hero?.dash) this.endDash(target, 'blocked');
+    this.events.push({ type: 'frozen', unit: target.id, duration, ability });
+  }
+
+  /** Stuns a unit: it cannot move or act, and whatever it was doing is cut short. */
+  applyStun(target: Unit, seconds: number): void {
+    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    const duration = this.diminish(target, seconds);
+    target.stunnedUntil = Math.max(target.stunnedUntil, this.tick + ticks(duration));
+    target.vel = v3();
+    if (target.hero) {
+      if (target.hero.dash) this.endDash(target, 'blocked');
+      this.logicFor(target.hero.heroId).onInterrupt?.(this, target);
+    }
+    this.events.push({ type: 'stun', unit: target.id, duration });
+  }
+
+  /** Throws a hero with the given velocity. Only heroes can be thrown. */
+  knock(target: Unit, vel: V3): void {
+    if (!target.alive || !target.hero || this.shrugsOff(target)) return;
+    if (target.hero.dash) this.endDash(target, 'blocked');
+    target.vel = clone(vel);
+    if (vel.y > 0) target.grounded = false;
+    target.knockUntil = this.tick + ticks(COMBAT.knockControlLoss);
+    this.events.push({ type: 'knock', unit: target.id });
+  }
+
+  // ---------------------------------------------------------------- barriers
+
+  /** Stands up a barrier. A `duration` of 0 keeps it until it is removed or broken. */
+  addBarrier(
+    owner: Unit,
+    kind: BarrierKind,
+    pos: V3,
+    yaw: number,
+    halfWidth: number,
+    halfHeight: number,
+    hp: number,
+    duration: number,
+  ): Barrier {
+    const b: Barrier = {
+      id: this.nextId++,
+      kind,
+      owner: owner.id,
+      team: owner.team,
+      pos: clone(pos),
+      yaw,
+      halfWidth,
+      halfHeight,
+      hp,
+      maxHp: hp,
+      endTick: duration > 0 ? this.tick + ticks(duration) : -1,
+    };
+    this.barriers.push(b);
+    this.events.push({
+      type: 'barrier',
+      barrier: b.id,
+      kind,
+      owner: owner.id,
+      team: owner.team,
+      pos: clone(pos),
+      yaw,
+      halfWidth,
+      halfHeight,
+      duration,
+    });
+    return b;
+  }
+
+  barrier(id: number): Barrier | undefined {
+    return this.barriers.find((b) => b.id === id);
+  }
+
+  removeBarrier(b: Barrier, reason: 'expired' | 'broken' | 'dropped'): void {
+    const i = this.barriers.indexOf(b);
+    if (i < 0) return;
+    this.barriers.splice(i, 1);
+    this.events.push({ type: 'barrierEnd', barrier: b.id, kind: b.kind, reason });
+    this.logicForUnit(b.owner)?.onBarrierEnd?.(this, b, reason);
+  }
+
+  /** The first barrier that stops a shot by `team` along a ray, or null. */
+  barrierOnRay(origin: V3, dir: V3, maxDistance: number, team: number): { barrier: Barrier; distance: number } | null {
+    let best: Barrier | null = null;
+    let bestT = maxDistance;
+    for (const b of this.barriers) {
+      if (b.team === team) continue;
+      const t = rayUprightRect(origin, dir, b.pos, b.yaw, b.halfWidth, b.halfHeight);
+      if (t >= 0 && t <= bestT) {
+        best = b;
+        bestT = t;
+      }
+    }
+    return best ? { barrier: best, distance: bestT } : null;
+  }
+
+  /** The first barrier between two points that stops a shot by `team`, or null. */
+  barrierBetween(from: V3, to: V3, team: number): Barrier | null {
+    if (this.barriers.length === 0) return null;
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1e-4) return null;
+    return this.barrierOnRay(from, v3(dx / d, dy / d, dz / d), d, team)?.barrier ?? null;
+  }
+
+  damageBarrier(b: Barrier, amount: number, source: Unit, ability: string, at: V3): void {
+    if (amount <= 0 || !this.barriers.includes(b)) return;
+    const dealt = Math.min(Math.round(amount), Math.ceil(b.hp));
+    b.hp -= dealt;
+    const broken = b.hp <= 0;
+    this.events.push({ type: 'barrierHit', barrier: b.id, source: source.id, amount: dealt, pos: clone(at), ability, broken });
+    if (broken) this.removeBarrier(b, 'broken');
+  }
+
+  // ----------------------------------------------------------------- summons
+
+  /** Calls up a unit that belongs to `owner` and fights for their team. */
+  addSummon(owner: Unit, kind: SummonKind, pos: V3, yaw: number, spec: SummonSpec): Unit {
+    const unit = this.addUnit(
+      this.newUnit({
+        kind: 'summon',
+        team: owner.team,
+        pos: clone(pos),
+        yaw,
+        radius: spec.radius,
+        height: spec.height,
+        maxHp: spec.hp,
+        summon: {
+          kind,
+          owner: owner.id,
+          endTick: this.tick + ticks(spec.duration),
+          mover: spec.walk ? this.collision.createMover(spec.walk.radius, spec.walk.height) : null,
+          target: 0,
+          nextActTick: this.tick,
+        },
+      }),
+    );
+    this.events.push({
+      type: 'summon',
+      unit: unit.id,
+      kind,
+      owner: owner.id,
+      team: owner.team,
+      pos: clone(pos),
+      duration: spec.duration,
+    });
+    return unit;
+  }
+
+  removeSummon(u: Unit, reason: 'expired' | 'defeated'): void {
+    const s = u.summon;
+    if (!s || u.removed) return;
+    u.alive = false;
+    u.removed = true;
+    this.anyRemoved = true;
+    this.unitsById.delete(u.id);
+    if (s.mover) {
+      this.collision.removeMover(s.mover);
+      s.mover = null;
+    }
+    this.events.push({ type: 'summonEnd', unit: u.id, kind: s.kind, reason });
+  }
+
+  /** Walks a summon at the given level velocity for one tick, with gravity and map collision. */
+  moveSummon(u: Unit, vx: number, vz: number): void {
+    const mover = u.summon?.mover;
+    if (!mover) return;
+    const pinned = this.isFrozen(u) || this.isStunned(u);
+    const factor = pinned ? 0 : this.speedFactor(u);
+    u.vel.x = vx * factor;
+    u.vel.z = vz * factor;
+    u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
+    const delta = v3(u.vel.x * DT, u.vel.y * DT, u.vel.z * DT);
+    const result = this.collision.move(mover, u.pos, delta, u.grounded);
+    u.pos = result.pos;
+    u.grounded = result.grounded;
+    if (u.grounded) u.vel.y = 0;
+    if (u.pos.y < this.map.killY) this.removeSummon(u, 'expired');
+  }
+
+  // ---------------------------------------------------------------- ultimate
 
   addUlt(u: Unit, percent: number): void {
     const h = u.hero;
-    if (!h || h.ult >= 100) return;
+    if (!h || h.ult >= 100 || h.ultLocked) return;
     h.ult = Math.min(100, h.ult + percent * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
     if (h.ult >= 100) this.events.push({ type: 'ultReady', unit: u.id });
   }
 
   private gainUltPassive(u: Unit, logic: HeroLogic): void {
     this.addUlt(u, 100 / (logic.numbers.ultPassiveFillTime * TICK_RATE));
+  }
+
+  // ---------------------------------------------------------------- movement
+
+  /**
+   * Throws a hero into the air with the given velocity: a leap or a pounce.
+   * With `locked`, there is no steering until they land.
+   */
+  launch(u: Unit, vel: V3, locked: boolean): void {
+    const h = u.hero!;
+    if (h.dash) this.endDash(u, 'done');
+    u.vel = clone(vel);
+    u.grounded = false;
+    h.airLock = locked;
+    // The leap replaces a jump, so a jump pressed at the same moment must not add to it.
+    h.coyote = 0;
+    h.jumpBuffer = 0;
+  }
+
+  /** Starts a dash: for `seconds`, the hero moves at `vel` whatever the keys say. */
+  startDash(u: Unit, ability: string, vel: V3, seconds: number, gravity = true, stopsAtWalls = true): void {
+    const h = u.hero!;
+    if (h.dash) this.endDash(u, 'done');
+    h.dash = { ability, vel: clone(vel), ticks: Math.max(1, ticks(seconds)), gravity, stopsAtWalls };
+    if (!gravity || vel.y > 0) u.grounded = false;
+  }
+
+  /** Ends a dash now. The hero keeps no more than walking speed. */
+  endDash(u: Unit, reason: 'done' | 'blocked'): void {
+    const h = u.hero!;
+    const dash = h.dash;
+    if (!dash) return;
+    h.dash = null;
+    const logic = this.logicFor(h.heroId);
+    const keep = logic.numbers.moveSpeed;
+    const flat = Math.hypot(u.vel.x, u.vel.z);
+    if (flat > keep) {
+      u.vel.x *= keep / flat;
+      u.vel.z *= keep / flat;
+    }
+    if (!dash.gravity) u.vel.y = 0;
+    logic.onDashEnd?.(this, u, dash, reason);
   }
 
   /**
@@ -475,19 +1374,14 @@ export class Sim {
     return u.pos;
   }
 
-  /**
-   * The spot on the ground a hero is pointing at, up to `range` away. Aiming at
-   * a wall or the sky picks the ground beneath that point. Null if there is none.
-   */
-  aimGroundPoint(u: Unit, range: number): V3 | null {
-    const eye = this.eye(u);
-    const dir = this.aim(u);
-    const hit = this.collision.raycast(eye, dir, range);
-    if (hit && hit.normal.y >= 0.6) return addScaled(eye, dir, hit.distance);
-    let start = addScaled(eye, dir, hit ? hit.distance : range);
-    if (hit) start = addScaled(start, hit.normal, 0.35);
-    const down = this.collision.raycast(start, v3(0, -1, 0), 80);
-    return down ? v3(start.x, start.y - down.distance, start.z) : null;
+  /** Puts a hero at a spot they are known to fit in, in one instant. */
+  teleport(u: Unit, to: V3): void {
+    const from = clone(u.pos);
+    u.pos = clone(to);
+    u.prevPos = clone(to);
+    u.vel = v3();
+    u.grounded = false;
+    this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
 
   // -------------------------------------------------------------- lifecycle
@@ -497,8 +1391,14 @@ export class Sim {
     u.hp = u.maxHp;
     u.respawnTick = -1;
     u.frozenUntil = 0;
+    u.stunnedUntil = 0;
     u.controlChain = 0;
-    if (u.hero) this.placeAtSpawn(u);
+    if (u.hero) {
+      this.placeAtSpawn(u);
+      u.yaw = u.hero.spawn.yaw;
+      this.logicFor(u.hero.heroId).onRespawn?.(this, u);
+      if (MATCH.spawnProtection > 0) this.addEffect(u, 'immune', u, 'spawnGuard', MATCH.spawnProtection);
+    }
     this.events.push({ type: 'respawn', unit: u.id });
   }
 
@@ -508,5 +1408,8 @@ export class Sim {
     u.prevPos = clone(u.pos);
     u.vel = v3();
     u.grounded = false;
+    h.dash = null;
+    h.airLock = false;
   }
 }
+

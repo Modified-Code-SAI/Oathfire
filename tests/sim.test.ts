@@ -227,7 +227,7 @@ describe('Cinder Bolt', () => {
   });
 });
 
-describe('Flame Lance', () => {
+describe('Scorchlance', () => {
   it('pierces every dummy in line at full charge, then goes on cooldown', () => {
     const rig = makeRig();
     const near = dummyAt(rig.sim, -12.3, -2.7);
