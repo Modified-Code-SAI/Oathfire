@@ -369,6 +369,16 @@ export const paintGlobals = {
    * so they stay cool and blue while sunlit paint stays warm.
    */
   ambientInLight: { value: 0.35 },
+  /** Colour strength of the paint itself. Below 1 the surfaces turn toward grey and the light's colour takes over. */
+  saturation: { value: 1 },
+  /** How banded the light is: 1 is three flat tones like blocked-in paint, 0 is a smooth roll from light to shadow. */
+  banding: { value: 1 },
+  /** Softness of the joins between tones. 1 is brushed; near 0 is a crisp cel edge. */
+  bandSoft: { value: 1 },
+  /** How strongly the brush dabs show. 0 is flat colour, 1 is as painted, above 1 is punchier. */
+  detail: { value: 1 },
+  /** Fineness of the brushwork. Above 1 the dabs, and the cobbles, get smaller. */
+  grain: { value: 1 },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -414,6 +424,11 @@ uniform float paintScale;
 uniform float paintWobble;
 uniform float paintSunPeak;
 uniform float paintAmbientInLight;
+uniform float paintSaturation;
+uniform float paintBanding;
+uniform float paintBandSoft;
+uniform float paintDetail;
+uniform float paintGrain;
 varying vec3 vPaintPos;
 varying vec3 vPaintNormal;
 float gPaintNoise = 0.0;
@@ -448,26 +463,32 @@ float groundPathDistance(vec2 p) {
 // light. The band edges are pushed around by brush noise so they look painted.
 const FRAG_GRADIENT = /* glsl */ `
 vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
-  float d = dot( normal, lightDirection ) + gPaintNoise * paintWobble;
-  float lit = smoothstep( -0.06, 0.1, d ) * 0.6 + smoothstep( 0.34, 0.54, d ) * 0.4;
-  return vec3( lit );
+  float d = dot( normal, lightDirection ) + gPaintNoise * paintWobble * paintBanding;
+  float s = paintBandSoft;
+  float banded = smoothstep( 0.02 - 0.08 * s, 0.02 + 0.08 * s, d ) * 0.6 + smoothstep( 0.44 - 0.1 * s, 0.44 + 0.1 * s, d ) * 0.4;
+  float rolled = clamp( ( d + 0.12 ) / 1.02, 0.0, 1.0 );
+  return vec3( mix( rolled, banded, paintBanding ) );
 }
 `;
 
 const FRAG_COLOR = /* glsl */ `
 {
   vec3 paintN = normalize(vPaintNormal);
-  vec4 paintSample = paintTriplanar(paintMap, vPaintPos, paintN, paintScale);
+  vec4 paintSample = paintTriplanar(paintMap, vPaintPos, paintN, paintScale * paintGrain);
+  // The smallest copy of a paint is its average colour; mixing toward it flattens the brushwork.
+  paintSample.rgb = max(mix(texture2D(paintMap, vec2(0.5), 20.0).rgb, paintSample.rgb, paintDetail), 0.0);
   gPaintNoise = paintTriplanar(paintNoiseMap, vPaintPos + 3.7, paintN, paintScale * 0.45).r * 2.0 - 1.0;
   #ifdef PAINT_GROUND
     float pathD = groundPathDistance(vPaintPos.xz) + gPaintNoise * 0.9;
     float paved = smoothstep(0.35, -0.25, pathD);
     float fringe = smoothstep(1.1, 0.2, pathD) * (1.0 - paved);
-    vec3 paving = texture2D(paintMap2, vPaintPos.xz * groundScale2).rgb;
+    vec3 paving = texture2D(paintMap2, vPaintPos.xz * groundScale2 * paintGrain).rgb;
+    paving = max(mix(texture2D(paintMap2, vec2(0.5), 20.0).rgb, paving, paintDetail), 0.0);
     paintSample.rgb = mix(paintSample.rgb, paintSample.rgb * vec3(1.05, 0.86, 0.6), fringe * 0.75);
     paintSample.rgb = mix(paintSample.rgb, paving, paved);
   #endif
   diffuseColor.rgb *= paintSample.rgb;
+  diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, paintSaturation);
 }
 `;
 
@@ -502,6 +523,11 @@ export const paintMaterial = (opts: PaintOptions): THREE.MeshToonMaterial => {
     paintTime: paintGlobals.time,
     paintSunPeak: paintGlobals.sunPeak,
     paintAmbientInLight: paintGlobals.ambientInLight,
+    paintSaturation: paintGlobals.saturation,
+    paintBanding: paintGlobals.banding,
+    paintBandSoft: paintGlobals.bandSoft,
+    paintDetail: paintGlobals.detail,
+    paintGrain: paintGlobals.grain,
     paintSway: { value: opts.sway ?? 0 },
     paintSwayPivot: { value: opts.swayPivot ?? 0 },
   };

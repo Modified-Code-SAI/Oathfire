@@ -1,14 +1,15 @@
-// Dresses a map in the Storybook Painterly look. Every solid piece of the map
+// Dresses a map in paint, light and sky, in whichever mood is chosen. Every solid piece of the map
 // is drawn from its collision shape, so what you see is what you bump into.
 // Scenery outside the walls (houses, trees, the keep, hills) is decoration only.
 
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef } from '../../sim/map';
-import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, trianglesGeo, wedgeGeo, wobble } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
+import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
 import { Sky } from './sky';
 
-/** Direction pointing toward the sun: high, behind the spawn and to the west. */
+/** Direction pointing toward the sun. Set from the mood when the world is built. */
 export const SUN_DIR = new THREE.Vector3(-0.44, 0.72, 0.5).normalize();
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -58,9 +59,11 @@ export interface WorldVisuals {
   update(time: number): void;
 }
 
-export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => {
+export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD): WorldVisuals => {
   const group = new THREE.Group();
   group.name = 'world';
+  SUN_DIR.set(...mood.sunDir).normalize();
+  setHandMade(mood.style.handMade);
   const random = rng(20261129);
   const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
 
@@ -82,6 +85,11 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     decal: paintMaterial({ paint: 'stone', scale: 0.4 }),
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.05, 0.5), toneMapped: false, vertexColors: true }),
   };
+  const tintPaint = (key: string, mat: THREE.Material | undefined): void => {
+    const tint = mood.paint[key];
+    if (tint !== undefined && mat) (mat as THREE.MeshToonMaterial).color.set(tint);
+  };
+  for (const key of Object.keys(mats)) tintPaint(key, mats[key]);
   mats.decal!.polygonOffset = true;
   mats.decal!.polygonOffsetFactor = -3;
   mats.decal!.polygonOffsetUnits = -3;
@@ -102,6 +110,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
       widths: PATHS.map((p) => p[4]),
     },
   });
+  tintPaint('ground', groundMat);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(520, 520, 1, 1).rotateX(-Math.PI / 2), groundMat);
   ground.receiveShadow = true;
   ground.name = 'ground';
@@ -117,8 +126,10 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     const length = 2 * (alongX ? piece.half.x : piece.half.z);
     const thickness = 2 * (alongX ? piece.half.z : piece.half.x);
     const height = 2 * piece.half.y;
-    const courses = 5;
+    const courses = mood.style.courses;
     const courseH = height / courses;
+    // Smaller blocks for more rows, so they keep their proportions.
+    const blockScale = 5 / courses;
     const place = (t: number, y: number, w: number, h: number, depth: number, shade: Shade): void => {
       const geo = wobble(alongX ? chunkyBox(w, h, depth, 0.1) : chunkyBox(depth, h, w, 0.1), 0.022, Math.floor(rand(1, 9999)));
       solid.add('stone', geo, alongX ? V(piece.pos.x + t, y, piece.pos.z) : V(piece.pos.x, y, piece.pos.z + t), shade);
@@ -128,11 +139,11 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
       const y = c * courseH + courseH / 2;
       let first = true;
       while (t < length / 2 - 0.01) {
-        let w = rand(1.45, 2.15);
+        let w = rand(1.45, 2.15) * blockScale;
         if (first && c % 2 === 1) w *= 0.5;
         first = false;
         if (t + w > length / 2 - 0.5) w = length / 2 - t;
-        const lift = 0.8 + c * 0.05;
+        const lift = 0.8 + (c / (courses - 1)) * 0.2;
         place(t + w / 2, y, w - 0.03, courseH - 0.03, thickness + rand(-0.03, 0.07), { ...STONE, gradient: [lift, lift + 0.07] });
         t += w;
       }
@@ -159,7 +170,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     scenery.add('gold', blobGeo(0.16, 0, 0.05, 3), V(x, h + 8.35, z), {});
     // A pennant on the pole.
     const pennant = trianglesGeo([0, 0.45, 0, 0, -0.45, 0, 1.7, 0, 0]);
-    scenery.add('bunting', pennant, V(x, h + 7.7, z), { tint: 0xf0742c }, [0, rand(0, 6), 0]);
+    scenery.add('bunting', pennant, V(x, h + 7.7, z), { tint: mood.banners[0] }, [0, rand(0, 6), 0]);
   };
 
   for (const piece of map.pieces) {
@@ -327,10 +338,10 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     const at = V(x, rod, z).addScaledVector(out, 0.14);
     scenery.add('wood', chunkyBox(1.6, 0.09, 0.09, 0.03), at, WOOD_DARK, [0, yaw, 0]);
     scenery.add('banner', bannerGeo(), at, { tint, gradient: [0.82, 1.05] }, [0, yaw, 0]);
-    scenery.add('banner', new THREE.PlaneGeometry(1.25, 0.16), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), { tint: 0xf2c14e }, [0, yaw, 0]);
-    scenery.add('banner', emblemGeo, at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), { tint: 0xf7d36b }, [0, yaw, 0]);
+    scenery.add('banner', new THREE.PlaneGeometry(1.25, 0.16), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), { tint: mood.trim }, [0, yaw, 0]);
+    scenery.add('banner', emblemGeo, at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), { tint: mood.trim }, [0, yaw, 0]);
   };
-  const ORANGE = 0xf0742c, TEAL = 0x1f8f95;
+  const [ORANGE, TEAL] = mood.banners;
   const bannerSpots: Array<[number, number, number, number]> = [
     [-16, -31.95, 0, ORANGE], [-5, -31.95, 0, TEAL], [5.5, -31.95, 0, ORANGE],
     [-13, 23.95, Math.PI, TEAL], [13, 23.95, Math.PI, ORANGE],
@@ -339,7 +350,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
   ];
   for (const [x, z, yaw, tint] of bannerSpots) banner(x, z, yaw, tint);
 
-  const BUNTING_COLORS = [0xf0742c, 0x1f8f95, 0xfff0cf, 0xf2c14e, 0xd9507a];
+  const BUNTING_COLORS = mood.bunting;
   const bunting = (a: THREE.Vector3, b: THREE.Vector3, sag: number): void => {
     const count = Math.floor(a.distanceTo(b) / 0.8);
     const dir = b.clone().sub(a).normalize();
@@ -352,8 +363,10 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
       scenery.add('bunting', flag, at, { tint: BUNTING_COLORS[i % BUNTING_COLORS.length]! }, [0, yaw, 0]);
     }
   };
-  bunting(V(-24.7, 9.2, -32.7), V(24.7, 9.2, 24.7), 3.2);
-  bunting(V(24.7, 9.2, -32.7), V(-24.7, 9.2, 24.7), 3.2);
+  if (BUNTING_COLORS.length > 0) {
+    bunting(V(-24.7, 9.2, -32.7), V(24.7, 9.2, 24.7), 3.2);
+    bunting(V(24.7, 9.2, -32.7), V(-24.7, 9.2, 24.7), 3.2);
+  }
 
   // ---------------------------------------------------- beyond the walls
   const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal'): void => {
@@ -434,7 +447,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     const size = rand(42, 70);
     scenery.add('hills', blobGeo(size, 2, 0.08, 400 + i), V(Math.cos(a) * r, -size * 0.1, Math.sin(a) * r - 10), { tint: 0xc9e8c6, vary: 0.06, gradient: [0.8, 1.15] }, undefined, [1, rand(0.32, 0.48), 1]);
   }
-  const haze = new THREE.Color(0xd3e4f4), rockTone = new THREE.Color(0x9db4e0), snowTone = new THREE.Color(0xfbfdff);
+  const haze = new THREE.Color(mood.mountains.haze), rockTone = new THREE.Color(mood.mountains.rock), snowTone = new THREE.Color(mood.mountains.snow);
   for (let i = 0; i < 13; i++) {
     const a = Math.PI + (i / 12 - 0.5) * 3.4 + rand(-0.08, 0.08); // A wide arc, tallest to the north.
     const north = 1 - Math.abs(i / 12 - 0.5) * 1.3;
@@ -448,11 +461,14 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     const pts: number[] = [];
     const cols: number[] = [];
     const r = rng(77);
-    for (let b = 0; b < 5; b++) {
+    // Finer grass has narrower, slightly shorter blades, and more of them to cover the same ground.
+    const blade = mood.style.blade;
+    const blades = blade < 0.8 ? 8 : 5;
+    for (let b = 0; b < blades; b++) {
       const a = r() * Math.PI * 2;
       const lean = 0.12 + r() * 0.2;
-      const hgt = 0.26 + r() * 0.26;
-      const half = 0.05 + r() * 0.025;
+      const hgt = (0.26 + r() * 0.26) * (0.75 + 0.25 * blade);
+      const half = (0.05 + r() * 0.025) * blade;
       const bx = Math.cos(a) * 0.08 * r(), bz = Math.sin(a) * 0.08 * r();
       const sx = Math.cos(a + 1.57) * half, sz = Math.sin(a + 1.57) * half;
       const mx = bx + Math.cos(a) * lean * 0.4, mz = bz + Math.sin(a) * lean * 0.4;
@@ -473,6 +489,7 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
     return geo;
   })();
   const grassMat = paintMaterial({ paint: 'grass', scale: 0.14, wobble: 0.1, sway: 1.6, side: THREE.DoubleSide });
+  tintPaint('grass', grassMat);
   const TUFTS = 11000;
   const tufts = new THREE.InstancedMesh(tuftGeo, grassMat, TUFTS);
   const dummy = new THREE.Object3D();
@@ -518,12 +535,13 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
       flowerCount++;
     }
   }
-  flowers.count = flowerCount;
+  flowers.count = mood.flowers ? flowerCount : 0;
   flowers.name = 'flowers';
   group.add(flowers);
 
   // ------------------------------------------------------------- assemble
   mats.gold = paintMaterial({ paint: 'gold', scale: 0.6 });
+  tintPaint('gold', mats.gold);
   const solidGroup = solid.build(mats);
   const sceneryGroup = scenery.build(mats);
   for (const mesh of sceneryGroup.children as THREE.Mesh[]) {
@@ -547,7 +565,13 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
   }
 
   // --------------------------------------------------------------- lights
-  const sun = new THREE.DirectionalLight(0xffdfae, 3.2);
+  const sun = new THREE.DirectionalLight(mood.sunColor, mood.sunIntensity);
+  paintGlobals.ambientInLight.value = mood.ambientInLight;
+  paintGlobals.saturation.value = mood.paintSaturation;
+  paintGlobals.banding.value = mood.style.banding;
+  paintGlobals.bandSoft.value = mood.style.bandSoft;
+  paintGlobals.detail.value = mood.style.detail;
+  paintGlobals.grain.value = mood.style.grain;
   paintGlobals.sunPeak.value = (sun.intensity * (sun.color.r + sun.color.g + sun.color.b)) / 3 / Math.PI;
   sun.position.copy(SUN_DIR).multiplyScalar(90).add(V(0, 0, -4));
   sun.target.position.set(0, 0, -4);
@@ -565,10 +589,10 @@ export const buildWorld = (map: MapDef, shadowMapSize: number): WorldVisuals => 
   sun.shadow.radius = 2.5;
   group.add(sun, sun.target);
   // Sky light is what colours the shadows: cool and blue from above, warm bounce from below.
-  const hemi = new THREE.HemisphereLight(0x9fb8ff, 0xe7c79a, 2.3);
+  const hemi = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(hemi);
 
-  const sky = new Sky(SUN_DIR);
+  const sky = new Sky(SUN_DIR, mood.sky);
   group.add(sky.mesh);
 
   return {

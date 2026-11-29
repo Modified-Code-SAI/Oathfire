@@ -11,11 +11,13 @@ import { YARD } from '../sim/maps/yard';
 import { MapCollision, initPhysics } from '../sim/physics';
 import { Sim } from '../sim/sim';
 import type { InputCmd, SimEvent } from '../sim/types';
-import { GameAudio } from './audio/audio';
+import { GameAudio, type SoundState } from './audio/audio';
 import { Hud, type HudFrame, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { DummyVisuals } from './render/dummies';
 import { Effects } from './render/fx';
+import { type HeroModel, loadHero } from './render/heroModel';
+import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { buildWorld, surfaceUnderfoot } from './render/world';
@@ -41,6 +43,14 @@ class Spring {
 
 const QUALITY_NAMES: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
+const SOUND_LINES: Record<SoundState, string> = {
+  idle: 'Sound starts when you press Play.',
+  on: 'Sound is on. If you hear nothing, check that this tab and your computer are not muted.',
+  blocked: 'Your browser is holding the sound back. Click anywhere on this page to turn it on.',
+  stuck: "Sound is not reaching your speakers. Check your computer's sound output, then reload this page.",
+  none: "This browser cannot play the game's sound. Try Chrome or Edge.",
+};
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
@@ -64,6 +74,11 @@ const start = async (): Promise<void> => {
     onSettings: (_s, key) => {
       applySetting(key);
       saveSettings(settings);
+      if (key === 'volume') showSound();
+    },
+    onSoundTest: () => {
+      audio.start();
+      audio.test();
     },
   }, {
     hero: PYROMANCER.name,
@@ -74,6 +89,30 @@ const start = async (): Promise<void> => {
     f: PYROMANCER.emberstep.name,
     ult: PYROMANCER.cinderfall.name,
   });
+  // ---------------------------------------------------------- sound check
+  //
+  // Browsers can hold sound back until a click or key press, and a sound device can drop out.
+  // The game cannot fix a muted tab, but it can keep trying and say plainly what it sees.
+
+  const showSound = (): void => {
+    const state = audio.state;
+    if (state === 'on' && settings.volume === 0) hud.setSound('Sound is on, but Volume is set to 0.', true);
+    else hud.setSound(SOUND_LINES[state], state !== 'idle' && state !== 'on');
+  };
+  let soundWasOff = false;
+  audio.onState = (state) => {
+    showSound();
+    const off = state === 'blocked' || state === 'stuck' || state === 'none';
+    if (running && state === 'blocked') hud.notice('Your browser is holding the sound back. Click or press a key to turn it on.', 8);
+    else if (running && off) hud.notice('Sound is not reaching your speakers. Press Esc for the sound check.', 8);
+    else if (running && state === 'on' && soundWasOff) hud.notice('Sound is back on.', 3);
+    soundWasOff = off;
+  };
+  showSound();
+  for (const type of ['pointerdown', 'mousedown', 'keydown'] as const) {
+    window.addEventListener(type, () => audio.wake(), { capture: true, passive: true });
+  }
+
   // Let the menu paint before the heavy set-up starts.
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -81,7 +120,10 @@ const start = async (): Promise<void> => {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
-  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap);
+  // The look of the world. A different one can be tried with ?mood= while the choice is open.
+  const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
+  gfx.setMood(mood);
+  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
 
   const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
@@ -92,6 +134,9 @@ const start = async (): Promise<void> => {
 
   const dummies = new DummyVisuals(gfx.scene, sim);
   const view = new ViewModel(gfx.viewScene);
+  view.setMood(mood);
+  /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
+  const bodies: HeroModel[] = [];
   const fx = new Effects(gfx.scene, world.flamePoints);
   fx.prewarm();
 
@@ -153,6 +198,8 @@ const start = async (): Promise<void> => {
   let lastFeetY = hero.pos.y;
   let smoothStep = false;
   let fovKick = 0;
+  /** A longer or wider lens for the picture-taking tools, in degrees. */
+  let lens = 0;
   let focus = 0;
   let trauma = 0;
   let bobPhase = 0;
@@ -368,7 +415,7 @@ const start = async (): Promise<void> => {
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7;
+    gfx.fovOffset = fovKick - focus * 7 + lens;
 
     // ---- hands and staff
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -401,6 +448,7 @@ const start = async (): Promise<void> => {
 
     const worldDt = running ? dt : 0;
     world.update(time);
+    for (const body of bodies) body.update(dt);
     dummies.update(sim, alpha, worldDt);
     fx.setViewport(canvas.height, gfx.camera.fov);
     fx.update(sim, alpha, worldDt, time);
@@ -473,7 +521,18 @@ const start = async (): Promise<void> => {
   if (debug) {
     // A handle for automated play-testing: drive the hero without a real mouse.
     (window as unknown as Record<string, unknown>).__oathfire = {
-      sim, hero, gfx, input, hud, fx, audio, settings, THREE,
+      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world,
+      lens(degrees: number) { lens = degrees; },
+      /** Stands a hero body in the world, for pictures. */
+      async stand(classId: string, body: 'male' | 'female', x: number, y: number, z: number, yaw = 0, clip = 'idle') {
+        const model = await loadHero(classId, body, 'full', mood.style.bandSoft < 0.5);
+        model.root.position.set(x, y, z);
+        model.root.rotation.y = yaw;
+        model.play(clip, 0);
+        gfx.scene.add(model.root);
+        bodies.push(model);
+        return model.clips;
+      },
       play,
       pause() { setRunning(false); },
       cmd(c: Partial<InputCmd>) { debugCmd = c; },

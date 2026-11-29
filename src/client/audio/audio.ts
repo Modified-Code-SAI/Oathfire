@@ -68,6 +68,17 @@ interface ChargeLoop {
 
 const SILENT = 0.001;
 
+/**
+ * Whether the player can expect to hear the game.
+ * `idle` before the first Play, `on` when sound is flowing, `blocked` when the browser is
+ * holding it back until a click or key press, `stuck` when the sound chain keeps failing,
+ * and `none` when the browser cannot make sound at all.
+ */
+export type SoundState = 'idle' | 'on' | 'blocked' | 'stuck' | 'none';
+
+/** How many times the game rebuilds a broken sound chain before it gives up and says so. */
+const MAX_REPAIRS = 2;
+
 export class GameAudio {
   private ctx: BaseAudioContext | null = null;
   /** Where every sound is mixed together. */
@@ -87,16 +98,150 @@ export class GameAudio {
   private lastHit = -1;
   private stepSide = 1;
 
+  /** Told whenever the answer to "can the player hear the game?" changes. */
+  onState: ((state: SoundState) => void) | null = null;
+  private told: SoundState = 'idle';
+  /** True once the player has pressed Play, so sound is wanted from then on. */
+  private wanted = false;
+  private missing = false;
+  /** Listens at the end of the chain, so the game can tell when its own sound has died. */
+  private tap: AnalyserNode | null = null;
+  private heard: Float32Array<ArrayBuffer> | null = null;
+  private watch = 0;
+  private lastClock = -1;
+  private waiting = 0;
+  private quiet = 0;
+  private stalled = 0;
+  private repairs = 0;
+
   /** Browsers only allow sound after a click or key press, so call this from one. */
   start(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') void (this.ctx as AudioContext).resume();
+    this.wanted = true;
+    if (!this.ctx) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) {
+        this.missing = true;
+        this.tell();
+        return;
+      }
+      try {
+        const ctx = new Ctor({ latencyHint: 'interactive' });
+        ctx.addEventListener('statechange', () => {
+          if (ctx === this.ctx) this.tell();
+        });
+        this.attach(ctx);
+        this.startWind();
+      } catch (err) {
+        console.warn('Oathfire could not start its sound.', err);
+        this.drop();
+        this.missing = true;
+        this.tell();
+        return;
+      }
+      this.waiting = 0;
+      this.quiet = 0;
+      this.stalled = 0;
+      this.lastClock = -1;
+      if (!this.watch) this.watch = window.setInterval(() => this.check(), 1000);
+    }
+    const ctx = this.ctx as AudioContext;
+    if (ctx.state !== 'running') {
+      // A browser may refuse this until the next click or key press. That is what `wake` is for.
+      try {
+        Promise.resolve(ctx.resume()).then(() => this.tell(), () => this.tell());
+      } catch {
+        // Nothing to do: the once-a-second check reports it if sound stays held back.
+      }
+    }
+    this.tell();
+  }
+
+  /** Call on every click and key press: if the browser was holding sound back, this lets it go. */
+  wake(): void {
+    if (!this.wanted || this.missing) return;
+    if (!this.ctx || this.ctx.state !== 'running') this.start();
+  }
+
+  get state(): SoundState {
+    if (this.missing) return 'none';
+    if (!this.wanted || !this.ctx) return 'idle';
+    if (this.repairs > MAX_REPAIRS) return 'stuck';
+    if (this.ctx.state === 'running') return 'on';
+    // Starting up takes a moment, so nothing changes until sound has been held back for two checks.
+    return this.waiting >= 2 ? 'blocked' : this.told;
+  }
+
+  /** A short description for bug reports, such as "running at 48000". */
+  get detail(): string {
+    if (!this.ctx) return this.missing ? 'not available' : 'not started';
+    const rebuilt = Math.min(this.repairs, MAX_REPAIRS);
+    return `${this.ctx.state} at ${this.ctx.sampleRate}${rebuilt ? `, rebuilt ${rebuilt} time${rebuilt === 1 ? '' : 's'}` : ''}`;
+  }
+
+  private tell(): void {
+    const state = this.state;
+    if (state === this.told) return;
+    this.told = state;
+    this.onState?.(state);
+  }
+
+  /**
+   * Once a second, makes sure sound is still flowing. The yard's wind never stops, so a
+   * running chain is never perfectly silent. If it is, or it is putting out broken numbers,
+   * or its clock has stopped, the whole chain is thrown away and built again.
+   */
+  private check(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.offline) return;
+    if (ctx.state !== 'running') {
+      this.waiting++;
+      this.tell();
       return;
     }
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    this.attach(new Ctor({ latencyHint: 'interactive' }));
-    this.startWind();
+    this.waiting = 0;
+    if (this.repairs > MAX_REPAIRS) return;
+    let broken = false;
+    if (this.tap && this.heard) {
+      this.tap.getFloatTimeDomainData(this.heard);
+      let loudest = 0;
+      for (const v of this.heard) {
+        if (!Number.isFinite(v)) broken = true;
+        else if (Math.abs(v) > loudest) loudest = Math.abs(v);
+      }
+      this.quiet = loudest === 0 ? this.quiet + 1 : 0;
+    }
+    this.stalled = ctx.currentTime === this.lastClock ? this.stalled + 1 : 0;
+    this.lastClock = ctx.currentTime;
+    if (broken || this.quiet >= 3 || this.stalled >= 3) {
+      this.repairs++;
+      console.warn(`Oathfire's sound stopped (${broken ? 'broken samples' : this.quiet >= 3 ? 'silence' : 'stalled clock'}).`);
+      this.quiet = 0;
+      this.stalled = 0;
+      if (this.repairs <= MAX_REPAIRS) this.rebuild();
+    }
+    this.tell();
+  }
+
+  private drop(): void {
+    const old = this.ctx as AudioContext | null;
+    this.ctx = null;
+    this.master = null;
+    this.level = null;
+    this.echo = null;
+    this.buffers = null;
+    this.tap = null;
+    this.charge = null;
+    this.lastHit = -1;
+    try {
+      if (old && old.state !== 'closed') Promise.resolve(old.close()).catch(() => {});
+    } catch {
+      // An old chain that will not close is simply left behind.
+    }
+  }
+
+  private rebuild(): void {
+    this.drop();
+    this.start();
   }
 
   /**
@@ -139,7 +284,11 @@ export class GameAudio {
     this.master = ctx.createGain();
     this.level = ctx.createGain();
     this.level.gain.value = this.volume;
-    this.master.connect(squash).connect(ceiling).connect(this.level).connect(ctx.destination);
+    // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
+    this.tap = ctx.createAnalyser();
+    this.tap.fftSize = 256;
+    this.heard = new Float32Array(this.tap.fftSize);
+    this.master.connect(squash).connect(ceiling).connect(this.tap).connect(this.level).connect(ctx.destination);
 
     this.buffers = { white: this.makeWhite(ctx), pink: this.makePink(ctx), brown: this.makeBrown(ctx), crackle: this.makeCrackle(ctx) };
 
@@ -268,6 +417,26 @@ export class GameAudio {
 
   private live(): boolean {
     return !!this.ctx && (this.offline || this.ctx.state === 'running');
+  }
+
+  /**
+   * Plays now, or the moment the browser lets sound start if that comes within a second or so.
+   * For sounds asked for in the very click that turns sound on.
+   */
+  private soon(play: () => void): void {
+    if (this.live()) {
+      play();
+      return;
+    }
+    const ctx = this.ctx;
+    if (!ctx || this.offline) return;
+    const asked = performance.now();
+    const go = (): void => {
+      if (ctx.state !== 'running') return;
+      ctx.removeEventListener('statechange', go);
+      if (ctx === this.ctx && performance.now() - asked < 1500) play();
+    };
+    ctx.addEventListener('statechange', go);
   }
 
   private now(): number {
@@ -459,7 +628,7 @@ export class GameAudio {
     this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.06 });
   }
 
-  /** Flame Lance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
+  /** Scorchlance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
   chargeStart(): void {
     const ctx = this.ctx;
     if (!ctx || !this.live() || this.charge) return;
@@ -539,7 +708,7 @@ export class GameAudio {
     for (const s of c.sources) s.stop(now + 0.12);
   }
 
-  /** Flame Lance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
+  /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
   lance(charge: number): void {
     this.chargeStop();
     if (!this.live()) return;
@@ -707,8 +876,19 @@ export class GameAudio {
   }
 
   click(): void {
-    if (!this.live()) return;
-    const out = this.voice(null, 0);
-    this.tone(out, { freq: [[0, 720], [1, 940]], release: 0.07, gain: 0.12 });
+    this.soon(() => {
+      const out = this.voice(null, 0);
+      this.tone(out, { freq: [[0, 720], [1, 940]], release: 0.07, gain: 0.12 });
+    });
+  }
+
+  /** A clear three-note chime, for the menu's "Test sound" button. */
+  test(): void {
+    this.soon(() => {
+      const out = this.voice(null, 0.15);
+      [660, 880, 1320].forEach((freq, i) => {
+        this.tone(out, { wave: 'triangle', freq, release: 0.32, gain: 0.26, delay: i * 0.13 });
+      });
+    });
   }
 }

@@ -18,7 +18,7 @@ There is no online play yet. That is the next milestone.
 | W A S D | Move |
 | Space | Jump |
 | Left mouse | Cinder Bolt: a fire bolt that bursts |
-| Right mouse (hold) | Flame Lance: charge, then let go to fire a piercing beam |
+| Right mouse (hold) | Scorchlance: charge, then let go to fire a piercing beam |
 | Q | Frost Ring: freeze what is near you |
 | F or Shift | Emberstep: blink a short way where you look |
 | E | Cinderfall, once charged: aim the circle, left click to call a meteor |

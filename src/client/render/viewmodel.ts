@@ -4,6 +4,7 @@
 // canned animation, so it always answers the mouse and the keys immediately.
 
 import * as THREE from 'three';
+import type { Mood } from './mood';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, trianglesGeo } from './geo';
 import { paintMaterial } from './paint';
 
@@ -102,6 +103,16 @@ export class ViewModel {
   private time = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
+
+  /** Lights the hands and staff the same way as the world around them. */
+  setMood(mood: Mood): void {
+    SUN_VIEW.set(...mood.sunDir).normalize();
+    this.sun.color.set(mood.sunColor);
+    this.sun.intensity = mood.sunIntensity;
+    this.hemi.color.set(mood.skyLight);
+    this.hemi.groundColor.set(mood.groundLight);
+    this.hemi.intensity = mood.skyLightIntensity;
+  }
 
   constructor(scene: THREE.Scene) {
     const mats = {

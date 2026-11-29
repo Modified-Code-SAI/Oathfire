@@ -17,11 +17,19 @@ const hash3 = (x: number, y: number, z: number, seed: number): [number, number, 
 /** Unshares vertices so every triangle has its own three corners. */
 export const flat = (geo: THREE.BufferGeometry): THREE.BufferGeometry => (geo.index ? geo.toNonIndexed() : geo);
 
+let handMade = 1;
+/** Sets how hand-made built shapes look: 1 is the full storybook wobble and roundness, 0 is ruler-straight. */
+export const setHandMade = (amount: number): void => {
+  handMade = amount;
+};
+
 /**
  * Nudges every vertex by a small repeatable amount, so straight edges go
  * slightly hand-made. Vertices that share a position move together.
  */
-export const wobble = (geo: THREE.BufferGeometry, amount: number, seed = 1): THREE.BufferGeometry => {
+export const wobble = (geo: THREE.BufferGeometry, amount: number, seed = 1): THREE.BufferGeometry => nudge(geo, amount * handMade, seed);
+
+const nudge = (geo: THREE.BufferGeometry, amount: number, seed: number): THREE.BufferGeometry => {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -34,7 +42,7 @@ export const wobble = (geo: THREE.BufferGeometry, amount: number, seed = 1): THR
 
 /** A box with rounded edges, sized by full width, height and depth. */
 export const chunkyBox = (w: number, h: number, d: number, bevel = 0.08, segments = 1): THREE.BufferGeometry => {
-  const r = Math.min(bevel, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
+  const r = Math.min(bevel * (0.35 + 0.65 * handMade), w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
   return flat(new RoundedBoxGeometry(w, h, d, segments, Math.max(r, 0.001)));
 };
 
@@ -48,7 +56,7 @@ export const coneGeo = (r: number, h: number, radial = 10): THREE.BufferGeometry
 export const blobGeo = (radius: number, detail = 1, lump = 0.12, seed = 1): THREE.BufferGeometry => {
   const geo = new THREE.IcosahedronGeometry(radius, detail);
   const out = flat(geo);
-  wobble(out, radius * lump, seed);
+  nudge(out, radius * lump, seed);
   out.computeVertexNormals();
   return out;
 };
