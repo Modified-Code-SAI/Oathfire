@@ -7,7 +7,8 @@
 
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../../server/bots/brain';
 import { NavGrid } from '../../../server/bots/nav';
-import { type Body, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
+import { botBuild } from '../../../server/bots/profiles';
+import { type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
@@ -44,6 +45,8 @@ export interface SessionConfig {
   body: Body;
   /** How well the other team's bots play. Normal if left out. */
   difficulty?: Difficulty;
+  /** Which form of each button the player carries. The standard ones if left out. */
+  build?: Partial<Build> | null;
 }
 
 /** One place in a match: a hero, and whoever is playing them. */
@@ -103,9 +106,11 @@ export class Session {
     const collision = new MapCollision(this.map);
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);
+    // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
+    const forms = mulberry(seed ^ 0x5f0f3a17);
 
     const seat = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => {
-      const unit = this.sim.addHero(hero, team, slot, { body });
+      const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms) : config.build });
       const made: Seat = {
         index: this.seats.length,
         team,

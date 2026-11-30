@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { ABILITY_SLOTS, HERO_IDS, STANDARD_BUILD, formsOf } from '../../sim/data';
+import { Builds, EARNING, type Keeper } from './store';
+
+/** A stand-in for the browser's storage. */
+const shelf = (): Keeper & { held: Map<string, string> } => {
+  const held = new Map<string, string>();
+  return { held, getItem: (key) => held.get(key) ?? null, setItem: (key, value) => void held.set(key, value) };
+};
+
+/** A match against bots, as long as they usually run. */
+const MATCH = 4 * 60;
+/** How many forms the warrior has beyond his standard five. */
+const TO_EARN = ABILITY_SLOTS.reduce((n, slot) => n + formsOf('warrior', slot).length - 1, 0);
+
+describe('a player\'s builds', () => {
+  it('start as the standard forms, with nothing else earned', () => {
+    const b = new Builds(shelf());
+    for (const hero of HERO_IDS) {
+      expect(b.buildFor(hero, 'skirmish')).toEqual(STANDARD_BUILD);
+      expect(b.buildFor(hero, 'practice')).toEqual(STANDARD_BUILD);
+      for (const slot of ABILITY_SLOTS) expect(b.has(hero, formsOf(hero, slot)[0]!)).toBe(true);
+    }
+    expect(b.locked('pyromancer')).toEqual(ABILITY_SLOTS.flatMap((slot) => formsOf('pyromancer', slot).slice(1)));
+    expect(b.locked('pyromancer')).toContain('emberRain');
+    expect(b.has('pyromancer', 'sparkFan')).toBe(false);
+    expect(b.picks('pyromancer')).toBe(0);
+  });
+
+  it('let any form be tried in the practice yard, and fall back to the standard one in a match', () => {
+    const b = new Builds(shelf());
+    b.choose('pyromancer', 'primary', 'sparkFan');
+    expect(b.chosen('pyromancer', 'primary')).toBe('sparkFan');
+    expect(b.buildFor('pyromancer', 'practice').primary).toBe(1);
+    expect(b.buildFor('pyromancer', 'skirmish').primary).toBe(0);
+    expect(b.carried('pyromancer', 'primary', 'skirmish')).toBe('cinderBolt');
+    // A form that is not this button's is not taken.
+    b.choose('pyromancer', 'primary', 'emberRain');
+    expect(b.chosen('pyromancer', 'primary')).toBe('sparkFan');
+  });
+
+  it('earn the first form in two matches, and count no more than is left to earn', () => {
+    const b = new Builds(shelf());
+    const first = b.matchEnded('warrior', MATCH, true);
+    expect(first).toEqual({ points: MATCH / 60 * EARNING.perMinute + EARNING.finish, picks: 0 });
+    expect(b.picks('warrior')).toBe(0);
+    expect(b.progress('warrior')).toBeCloseTo(0.6);
+    expect(b.matchEnded('warrior', MATCH, true).picks).toBe(1);
+    expect(b.picks('warrior')).toBe(1);
+    expect(b.points('warrior')).toBe(20);
+    // Another hero's progress is their own.
+    expect(b.progress('pyromancer')).toBe(0);
+
+    // A great deal of play earns each form once and then stops.
+    for (let i = 0; i < 80; i++) b.matchEnded('warrior', MATCH, true);
+    expect(b.picks('warrior')).toBe(TO_EARN);
+    expect(b.points('warrior')).toBe(0);
+    expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0 });
+  });
+
+  it('give less for a match left early, and nothing to a hero with no forms to earn', () => {
+    const b = new Builds(shelf());
+    expect(b.matchEnded('pyromancer', 150, false)).toEqual({ points: 25, picks: 0 });
+    const plain = HERO_IDS.find((hero) => !b.hasForms(hero));
+    if (plain) expect(b.matchEnded(plain, MATCH, true)).toEqual({ points: 0, picks: 0 });
+  });
+
+  it('spend a pick on the form the player chooses, and put it on its button', () => {
+    const b = new Builds(shelf());
+    expect(b.unlock('warrior', 'dreadRoar')).toBe(false);
+    b.matchEnded('warrior', MATCH, true);
+    b.matchEnded('warrior', MATCH, true);
+    expect(b.unlock('warrior', 'hurledAxe')).toBe(false);
+    expect(b.unlock('warrior', 'sparkFan')).toBe(false);
+    expect(b.unlock('warrior', 'dreadRoar')).toBe(true);
+    expect(b.has('warrior', 'dreadRoar')).toBe(true);
+    expect(b.picks('warrior')).toBe(0);
+    expect(b.buildFor('warrior', 'skirmish')).toEqual({ ...STANDARD_BUILD, q: 1 });
+    expect(b.unlock('warrior', 'riftcleave')).toBe(false);
+    expect(b.locked('warrior')).not.toContain('dreadRoar');
+  });
+
+  it('are remembered between visits', () => {
+    const kept = shelf();
+    const b = new Builds(kept);
+    b.matchEnded('pyromancer', MATCH, true);
+    b.matchEnded('pyromancer', MATCH, true);
+    b.unlock('pyromancer', 'emberRain');
+    b.choose('pyromancer', 'q', 'thrownRing');
+
+    const again = new Builds(kept);
+    expect(again.has('pyromancer', 'emberRain')).toBe(true);
+    expect(again.buildFor('pyromancer', 'skirmish')).toEqual({ ...STANDARD_BUILD, ult: 1 });
+    expect(again.buildFor('pyromancer', 'practice')).toEqual({ ...STANDARD_BUILD, q: 1, ult: 1 });
+    expect(again.points('pyromancer')).toBe(20);
+  });
+
+  it('survive storage that is missing, refuses, or holds nonsense', () => {
+    expect(new Builds(null).buildFor('warrior', 'skirmish')).toEqual(STANDARD_BUILD);
+    const broken = shelf();
+    broken.held.set('oathfire.builds.v1', '{"warrior":{"chosen":7,"earned":"all","points":-4,"picks":"x"},"nobody":{}}');
+    const b = new Builds(broken);
+    expect(b.buildFor('warrior', 'practice')).toEqual(STANDARD_BUILD);
+    expect(b.locked('warrior')).toHaveLength(TO_EARN);
+    const refusing: Keeper = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } };
+    const c = new Builds(refusing);
+    c.choose('warrior', 'q', 'dreadRoar');
+    expect(c.chosen('warrior', 'q')).toBe('dreadRoar');
+    // A form the game no longer has is forgotten rather than carried.
+    const old = shelf();
+    old.held.set('oathfire.builds.v1', '{"pyromancer":{"chosen":{"primary":"splinterBolt"},"earned":["splinterBolt"],"points":0,"picks":0}}');
+    expect(new Builds(old).buildFor('pyromancer', 'practice')).toEqual(STANDARD_BUILD);
+  });
+
+  it('can be opened whole for a look, without changing what is kept', () => {
+    const kept = shelf();
+    const b = new Builds(kept, true);
+    expect(b.locked('warrior')).toEqual([]);
+    b.choose('warrior', 'ult', 'riftcleave');
+    expect(b.buildFor('warrior', 'skirmish').ult).toBe(1);
+    expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0 });
+    // Seen without the switch, the choice is still there and the form is still to be earned.
+    const plain = new Builds(kept);
+    expect(plain.chosen('warrior', 'ult')).toBe('riftcleave');
+    expect(plain.buildFor('warrior', 'skirmish').ult).toBe(0);
+  });
+});

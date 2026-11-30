@@ -12,7 +12,9 @@ import {
   MOVE,
   TICK_RATE,
   type Body,
+  type Build,
   type HeroId,
+  cleanBuild,
   ticks,
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
@@ -64,6 +66,8 @@ export interface SimOptions {
 export interface HeroOptions {
   /** Which version of the hero to show. It changes nothing about how they play. */
   body?: Body;
+  /** Which form of the ability sits on each button. Anything left out, or not a form the hero has, is the standard one. */
+  build?: Partial<Build> | null;
 }
 
 /** What a projectile needs to fly. */
@@ -73,6 +77,8 @@ export interface ProjectileSpec {
   lifetime: number;
   gravity?: number;
   pierce?: boolean;
+  /** Unit id to fly home to. Left out, the shot flies its own path. */
+  seek?: number;
 }
 
 /** What a summoned unit needs to exist. */
@@ -139,14 +145,13 @@ export class Sim {
   addHero(heroId: HeroId, team: number, spawnIndex = 0, options: HeroOptions = {}): Unit {
     const logic = this.logicFor(heroId);
     const spawn = this.spawnFor(team, spawnIndex);
-    const cooldownMax = {
-      alt: ticks(logic.cooldowns.alt),
-      q: ticks(logic.cooldowns.q),
-      f: ticks(logic.cooldowns.f),
-    };
+    const build = cleanBuild(heroId, options.build);
+    const waits = logic.cooldownsFor?.(build) ?? logic.cooldowns;
+    const cooldownMax = { alt: ticks(waits.alt), q: ticks(waits.q), f: ticks(waits.f) };
     const hero: HeroState = {
       heroId,
       body: options.body ?? HERO_DEFAULT_BODY[heroId],
+      build,
       lastButtons: 0,
       jumpBuffer: 0,
       coyote: 0,
@@ -481,6 +486,18 @@ export class Sim {
       }
       const travel = p.speed * DT;
       const logic = this.logicForUnit(p.owner);
+      if (p.seek) {
+        // Flying home: turn toward whoever it belongs to, and end in their hand.
+        const home = this.unitsById.get(p.seek);
+        const to = home?.alive ? sub(this.center(home), p.pos) : null;
+        const gap = to ? len(to) : 0;
+        if (!home || !to || gap <= travel + home.radius) {
+          this.projectiles.splice(i, 1);
+          logic?.onProjectileEnd?.(this, p, to ? 'caught' : 'lost');
+          continue;
+        }
+        p.dir = v3(to.x / gap, to.y / gap, to.z / gap);
+      }
       const back = v3(-p.dir.x, -p.dir.y, -p.dir.z);
 
       // What stops it for good: the map, or an enemy barrier in front of the map.
@@ -524,7 +541,10 @@ export class Sim {
         continue;
       }
       p.pos = addScaled(p.pos, p.dir, travel);
-      if (this.tick >= p.dieTick) this.projectiles.splice(i, 1);
+      if (this.tick >= p.dieTick) {
+        this.projectiles.splice(i, 1);
+        logic?.onProjectileEnd?.(this, p, 'expired');
+      }
     }
   }
 
@@ -612,6 +632,16 @@ export class Sim {
   /** True while nothing an enemy does can touch this unit. */
   shrugsOff(u: Unit): boolean {
     return this.isImmune(u) || this.isPhased(u);
+  }
+
+  /** True while this unit cannot be slowed, rooted, stunned or thrown. It can still be hurt. */
+  isSteady(u: Unit): boolean {
+    return this.hasEffect(u, 'steady');
+  }
+
+  /** True while a root, a stun or a throw would do nothing to this unit. */
+  private holdsFirm(u: Unit): boolean {
+    return this.shrugsOff(u) || this.isSteady(u);
   }
 
   /** Movement speed multiplier from effects. The strongest slow and the strongest boost apply. */
@@ -793,6 +823,7 @@ export class Sim {
       pierce: spec.pierce ?? false,
       struck: [],
       power,
+      seek: spec.seek ?? 0,
     };
     this.projectiles.push(p);
     return p;
@@ -1067,6 +1098,7 @@ export class Sim {
   ): boolean {
     if (!target.alive || target.removed) return false;
     if (HARMFUL.has(kind) && source.team !== target.team && this.shrugsOff(target)) return false;
+    if (kind === 'slow' && source.team !== target.team && this.isSteady(target)) return false;
     const until = this.tick + ticks(seconds);
     const existing = target.effects.find((e) => e.kind === kind && e.ability === ability && e.source === source.id);
     if (existing) {
@@ -1105,6 +1137,17 @@ export class Sim {
     this.events.push({ type: 'cleanse', unit: target.id });
   }
 
+  /** Frees a unit from slows and roots, and from nothing else. */
+  freeFeet(target: Unit): void {
+    for (let i = target.effects.length - 1; i >= 0; i--) {
+      const e = target.effects[i]!;
+      if (e.kind !== 'slow') continue;
+      target.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: target.id, kind: e.kind, ability: e.ability });
+    }
+    target.frozenUntil = 0;
+  }
+
   /** Roots and stuns that follow each other closely get shorter. Returns the shortened length. */
   private diminish(target: Unit, seconds: number): number {
     const window = ticks(CONTROL.diminishWindow);
@@ -1115,7 +1158,7 @@ export class Sim {
 
   /** Roots a unit in place: it can still look, shoot and cast. */
   applyRoot(target: Unit, seconds: number, ability = ''): void {
-    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    if (!target.alive || target.removed || this.holdsFirm(target)) return;
     const duration = this.diminish(target, seconds);
     target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
     target.rootAbility = ability;
@@ -1126,7 +1169,7 @@ export class Sim {
 
   /** Stuns a unit: it cannot move or act, and whatever it was doing is cut short. */
   applyStun(target: Unit, seconds: number): void {
-    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    if (!target.alive || target.removed || this.holdsFirm(target)) return;
     const duration = this.diminish(target, seconds);
     target.stunnedUntil = Math.max(target.stunnedUntil, this.tick + ticks(duration));
     target.vel = v3();
@@ -1139,7 +1182,7 @@ export class Sim {
 
   /** Throws a hero with the given velocity. Only heroes can be thrown. */
   knock(target: Unit, vel: V3): void {
-    if (!target.alive || !target.hero || this.shrugsOff(target)) return;
+    if (!target.alive || !target.hero || this.holdsFirm(target)) return;
     if (target.hero.dash) this.endDash(target, 'blocked');
     target.vel = clone(vel);
     if (vel.y > 0) target.grounded = false;
@@ -1372,6 +1415,29 @@ export class Sim {
     u.grounded = false;
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(u.pos) });
     return u.pos;
+  }
+
+  /**
+   * The nearest spot to `at` on the ground where a hero has room to stand: a
+   * spot hard against a wall is moved out from it by the width of the hero.
+   */
+  roomToStand(u: Unit, at: V3): V3 {
+    const need = u.radius + 0.2;
+    const spot = clone(at);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const dir = v3(Math.cos(angle), 0, Math.sin(angle));
+        for (const up of [0.5, u.height - 0.3]) {
+          const wall = this.collision.raycast(v3(spot.x, spot.y + up, spot.z), dir, need);
+          if (!wall) continue;
+          const short = need - wall.distance;
+          spot.x -= dir.x * short;
+          spot.z -= dir.z * short;
+        }
+      }
+    }
+    return spot;
   }
 
   /** Puts a hero at a spot they are known to fit in, in one instant. */

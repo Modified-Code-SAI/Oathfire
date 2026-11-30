@@ -36,6 +36,7 @@ import { MapCollision } from '../src/sim/physics';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
+import { botBuild } from './bots/profiles';
 import { NavGrid } from './bots/nav';
 import { ServerSim } from './netsim';
 
@@ -200,7 +201,7 @@ export class Match {
       for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
         const hero = heroes[slot % heroes.length]!;
         const body: Body = this.rng() < 0.5 ? 'male' : 'female';
-        const unit = this.sim.addHero(hero, team, slot, { body });
+        const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng) });
         const name = botName(taken, this.rng);
         taken.add(name);
         const seat: Seat = {
@@ -271,7 +272,8 @@ export class Match {
     const hero = (HERO_IDS as readonly string[]).includes(hello.hero) ? (hello.hero as HeroId) : seat.hero;
     const body: Body = hello.body === 'female' || hello.body === 'male' ? hello.body : HERO_DEFAULT_BODY[hero];
     this.retire(seat.unit);
-    seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body });
+    // Their build comes with them. Anything in it the rules do not know becomes the standard form.
+    seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body, build: hello.build });
     const player = new Player(conn, name, seat.unit.yaw);
     player.seat = seat;
     seat.hero = hero;

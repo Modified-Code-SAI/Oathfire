@@ -44,7 +44,7 @@ dummies in the game now are built by hand.
 | Files | What | How it was made | Terms |
 | --- | --- | --- | --- |
 | `portraits/*.webp` | A tall picture and a face of each of the sixteen heroes | Photographs of the hero models and weapons above, taken in the game's own renderer by `tools/portraits/capture.cjs`. Nothing new was generated | The same as the hero models (see "Generated models" above) |
-| `icons/*.webp` | A painted picture of each of the forty abilities | Painted by Stable Diffusion XL base 1.0 from a written description of what the ability does (`tools/icons/icons.json`), three or more tries each, the best chosen by eye, then cut square and reduced to 160 pixels | Stable Diffusion XL terms only (see "Generated models" above) |
+| `icons/*.webp` | A painted picture of each of the forty abilities, and of each other form a button can take | Painted by Stable Diffusion XL base 1.0 from a written description of what the ability does (`tools/icons/icons.json`), three or more tries each, the best chosen by eye, then cut square and reduced to 160 pixels. A few that show two or three of a thing were put together from those paintings (marked "made" in `tools/icons/chosen.json`) | Stable Diffusion XL terms only (see "Generated models" above) |
 
 ## The world's materials and sky
 
