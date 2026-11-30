@@ -5,6 +5,8 @@ import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 export type Quality = 'low' | 'medium' | 'high';
 /** What can be played: the yard of dummies, or a match against bots. */
 export type Mode = 'practice' | 'skirmish';
+/** How well the bots on the other team play. */
+export type Difficulty = 'easy' | 'normal' | 'hard';
 
 export interface Settings {
   /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */
@@ -22,6 +24,7 @@ export interface Settings {
   mode: Mode;
   hero: HeroId;
   body: Body;
+  difficulty: Difficulty;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: 'skirmish',
   hero: 'pyromancer',
   body: 'female',
+  difficulty: 'normal',
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -50,6 +54,7 @@ const sound = (settings: Settings): Settings => {
   if (settings.mode !== 'practice' && settings.mode !== 'skirmish') settings.mode = DEFAULT_SETTINGS.mode;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
+  if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   return settings;
 };
 

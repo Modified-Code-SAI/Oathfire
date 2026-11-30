@@ -60,6 +60,22 @@ describe('a match against bots', () => {
     console.log(`match over after ${(ticks / TICK_RATE).toFixed(0)} s, score ${s.score.join(' to ')}, winner ${s.winner}`);
   });
 
+  it('gives the other team a better match the harder the setting', () => {
+    // The player's seat stands still, so each match is the bots' own. Two minutes of each, on the same two seeds.
+    const share = (difficulty: 'easy' | 'hard'): number => {
+      let ours = 0, theirs = 0;
+      for (const seed of [3, 7]) {
+        const s = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male', difficulty }, seed);
+        for (let i = 0; i < TICK_RATE * 120 && !s.over; i++) s.step(NO_INPUT);
+        ours += s.score[0];
+        theirs += s.score[1];
+      }
+      return theirs / (ours + theirs);
+    };
+    const easy = share('easy'), hard = share('hard');
+    expect(hard).toBeGreaterThan(easy + 0.1);
+  });
+
   it('keeps practice as it was: one hero, the yard and its dummies', () => {
     const s = new Session({ mode: 'practice', hero: 'pyromancer', body: 'female' });
     expect(s.seats).toHaveLength(1);

@@ -97,6 +97,7 @@ const start = async (): Promise<void> => {
       applySetting(key);
       saveSettings(settings);
       if (key === 'volume') showSound();
+      if (key === 'difficulty') showAction();
     },
     onSoundTest: () => {
       audio.start();
@@ -269,9 +270,13 @@ const start = async (): Promise<void> => {
     trauma = Math.min(1, trauma + amount);
   };
 
+  /** What the menu says to play. */
+  const chosen = (): SessionConfig => ({ mode: settings.mode, hero: settings.hero, body: settings.body, difficulty: settings.difficulty });
   /** True if what the menu shows is not what is being played, so Play must start afresh. */
   const choiceChanged = (): boolean =>
-    session.over || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body;
+    session.over || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body ||
+    // How good the bots are only matters where there are bots.
+    (settings.mode === 'skirmish' && settings.difficulty !== (session.config.difficulty ?? 'normal'));
 
   /** Starts a new sitting: the practice yard, or a match. */
   const begin = (config: SessionConfig): void => {
@@ -339,7 +344,7 @@ const start = async (): Promise<void> => {
   play = () => {
     audio.start();
     audio.click();
-    if (choiceChanged()) begin({ mode: settings.mode, hero: settings.hero, body: settings.body });
+    if (choiceChanged()) begin(chosen());
     if (debug) setRunning(true);
     else input.lock();
   };
@@ -667,7 +672,7 @@ const start = async (): Promise<void> => {
     last = now;
   };
 
-  begin({ mode: settings.mode, hero: settings.hero, body: settings.body });
+  begin(chosen());
   fx.prewarm();
   kit.prewarm();
 

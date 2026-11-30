@@ -37,6 +37,13 @@ The first dummy was a generated model; the dummies in the game now are built by 
 | `props/dummy.glb`, `props/dummy_tough.glb` | The two straw training dummies | Built by hand in Blender (lathed sacks, boxes, tubes). Their materials are flat swatches painted by Stable Diffusion XL base 1.0 (burlap, wood, leather, straw, iron) and baked into one texture. No Hunyuan3D-2 output | Stable Diffusion XL terms only (see "Generated models") |
 | `props/weapon_rack.glb`, `market_stall.glb`, `hay_cart.glb`, `well.glb`, `statue_knight.glb` | Weapon stand, market stall, hay cart, well, knight statue | Same route as the heroes: concept painting (Stable Diffusion XL), shape from Hunyuan3D-2, the painting projected back on, then levelled, sized and thinned in Blender. The cart's shafts were added by hand | See "Generated models" above |
 
+## Pictures for the menu and the display
+
+| Files | What | How it was made | Terms |
+| --- | --- | --- | --- |
+| `portraits/*.webp` | A tall picture and a face of each of the sixteen heroes | Photographs of the hero models and weapons above, taken in the game's own renderer by `tools/portraits/capture.cjs`. Nothing new was generated | The same as the hero models (see "Generated models" above) |
+| `icons/*.webp` | A painted picture of each of the forty abilities | Painted by Stable Diffusion XL base 1.0 from a written description of what the ability does (`tools/icons/icons.json`), three or more tries each, the best chosen by eye, then cut square and reduced to 160 pixels | Stable Diffusion XL terms only (see "Generated models" above) |
+
 ## The world's materials and sky
 
 The yard is built to match the heroes from photographed
