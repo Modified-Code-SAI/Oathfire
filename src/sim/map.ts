@@ -21,7 +21,29 @@ export type PieceStyle =
   | 'lowwall'
   | 'pillar'
   | 'lintel'
-  | 'haybale';
+  | 'haybale'
+  // Pieces the match maps are built from.
+  | 'slab'
+  | 'rampart'
+  | 'parapet'
+  | 'boardwalk'
+  | 'rail'
+  | 'house'
+  | 'archside'
+  | 'archroom'
+  | 'plinth'
+  | 'gatewall'
+  | 'pier'
+  | 'shrine'
+  | 'earth'
+  | 'drystone'
+  | 'hedge'
+  | 'barn'
+  | 'roof'
+  | 'mill'
+  | 'arcade'
+  | 'belltower'
+  | 'tree';
 
 export interface BoxPiece {
   shape: 'box';
@@ -60,6 +82,30 @@ export interface DummySpawn {
   rail?: { to: V3; speed: number };
 }
 
+/** A round patch of ground that a team can stand on to take or hold. */
+export interface Ring {
+  pos: V3;
+  radius: number;
+}
+
+/** What a match map gives the objective modes to play over. Every map that has one is the same from either end. */
+export interface ObjectiveDef {
+  /** The shrine in the middle that both teams fight over first. */
+  point: Ring;
+  /**
+   * The cart's road for each team, from beside the shrine to the other team's gate: `tracks[0]` is the
+   * road team 0 pushes it along, `tracks[1]` team 1's.
+   */
+  tracks: [V3[], V3[]];
+  /** The places a stronghold can stand, the first of them the one in the middle. */
+  holds: Ring[];
+  /**
+   * Ways round for each team: `flanks[t]` are spots on team `t`'s own half that lie on a side path. A bot
+   * that takes a way round walks to one of them first. Left out, bots all take the shortest way.
+   */
+  flanks?: [V3[], V3[]];
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -68,6 +114,10 @@ export interface MapDef {
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */
   killY: number;
+  /** True where that fall is into a river or off a cliff: a hero who falls is defeated, and whoever last hurt them has the credit. */
+  deadlyFall?: boolean;
+  /** Present on maps built for the objective modes. */
+  objective?: ObjectiveDef;
 }
 
 export const box = (

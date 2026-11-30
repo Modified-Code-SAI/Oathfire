@@ -1,0 +1,402 @@
+// The objective modes' own rules, played out with a few heroes stood where the test wants them.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { MATCH, TICK_RATE } from '../src/sim/data';
+import { BRIDGE } from '../src/sim/maps/bridge';
+import { EMBER_RUN, EmberRun, HOME_RUN, STRONGHOLD, Stronghold, running, startHomeRun, stepHomeRun } from '../src/sim/modes';
+import type { Objective, ObjectiveEvent } from '../src/sim/modes';
+import { initPhysics } from '../src/sim/physics';
+import type { Unit } from '../src/sim/types';
+import { Match } from './helpers';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+const DECK = BRIDGE.objective!.point.pos.y;
+const FEET = DECK + 0.02;
+
+/** A match on Vowbridge with a mode laid over it. */
+class Round {
+  readonly m = new Match(BRIDGE);
+  events: ObjectiveEvent[] = [];
+  mode!: Objective;
+  /** Heroes kept at the cart's side, with how far to its side each stands. */
+  private readonly escort = new Map<Unit, number>();
+
+  /** A hero standing in their own team's court, off the cart road, unless told otherwise. */
+  hero(team: number, x = 0, z = team === 0 ? 59 : -59): Unit {
+    const u = this.m.add(team === 0 ? 'warrior' : 'templar', team, x, z);
+    this.m.place(u, x, z, FEET);
+    return u;
+  }
+
+  move(u: Unit, x: number, z: number): void {
+    this.escort.delete(u);
+    this.m.place(u, x, z, FEET);
+  }
+
+  /** Walks a hero with the cart from now on. */
+  toCart(u: Unit, side = 1.5): void {
+    this.escort.set(u, side);
+  }
+
+  ticks(n: number): void {
+    for (let i = 0; i < n; i++) {
+      const cart = this.mode.view.cart;
+      if (cart) for (const [u, side] of this.escort) this.m.place(u, cart.pos.x + side, cart.pos.z, cart.pos.y + 0.02);
+      const before = this.m.events.length;
+      this.m.ticks(1);
+      const lost: number[] = [];
+      for (const ev of this.m.events.slice(before)) {
+        if (ev.type !== 'death') continue;
+        const fallen = this.m.sim.unit(ev.unit);
+        if (fallen?.hero) lost.push(fallen.team);
+      }
+      this.events.push(...this.mode.step(lost));
+    }
+  }
+
+  run(seconds: number): void {
+    this.ticks(Math.round(seconds * TICK_RATE));
+  }
+
+  of<T extends ObjectiveEvent['type']>(type: T): Extract<ObjectiveEvent, { type: T }>[] {
+    return this.events.filter((e): e is Extract<ObjectiveEvent, { type: T }> => e.type === type);
+  }
+}
+
+const emberRun = (): Round => {
+  const r = new Round();
+  r.mode = new EmberRun(r.m.sim, BRIDGE.objective!);
+  return r;
+};
+
+/** Lights the shrine for a team by standing one of its heroes in the ring, and returns that hero. */
+const light = (r: Round, u: Unit): void => {
+  r.move(u, 3, 0);
+  r.run(EMBER_RUN.kindleSeconds[0] + 0.5);
+};
+
+describe('Ember Run', () => {
+  it('lights the shrine for a team that holds its ring alone, scores, and sends the cart out', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.hero(1);
+    r.move(a, 3, 0);
+    r.run(EMBER_RUN.kindleSeconds[0] - 1);
+    expect(r.mode.view.phase).toBe('kindle');
+    expect(r.mode.view.ring!.progress).toBeGreaterThan(0.85);
+    expect(r.mode.view.ring!.leader).toBe(0);
+    r.run(1.5);
+    expect(r.of('ringTaken')).toEqual([{ type: 'ringTaken', team: 0 }]);
+    expect(r.mode.view.score).toEqual([1, 0]);
+    expect(r.mode.view.phase).toBe('march');
+    expect(r.mode.view.cart!.team).toBe(0);
+    expect(r.of('cartOut')).toHaveLength(1);
+  });
+
+  it('lights it sooner with more heroes in the ring', () => {
+    const r = emberRun();
+    r.move(r.hero(0), 3, 0);
+    r.move(r.hero(0), -3, 0);
+    r.move(r.hero(0), 0, 3);
+    r.run(EMBER_RUN.kindleSeconds[2] + 0.5);
+    expect(r.mode.view.phase).toBe('march');
+  });
+
+  it('stands still while both teams are in the ring, and undoes the other team\'s work before starting its own', () => {
+    const r = emberRun();
+    const a = r.hero(0), b = r.hero(1);
+    r.move(a, 3, 0);
+    r.run(4);
+    const made = r.mode.view.ring!.progress;
+    expect(made).toBeGreaterThan(0.25);
+    r.move(b, -3, 0);
+    r.run(4);
+    expect(r.mode.view.ring!.contested).toBe(true);
+    expect(r.mode.view.ring!.progress).toBeCloseTo(made, 5);
+    r.move(a, 0, 40);
+    r.run(1);
+    expect(r.mode.view.ring!.leader).toBe(0);
+    expect(r.mode.view.ring!.progress).toBeLessThan(made);
+    r.run(4);
+    expect(r.mode.view.ring!.leader).toBe(1);
+  });
+
+  it('cools slowly with nobody at it', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.move(a, 3, 0);
+    r.run(6);
+    const made = r.mode.view.ring!.progress;
+    r.move(a, 0, 40);
+    r.run(10);
+    expect(r.mode.view.ring!.progress).toBeLessThan(made);
+    expect(r.mode.view.ring!.progress).toBeGreaterThan(made - 0.3);
+  });
+
+  it('rolls the cart toward the enemy gate while its team is at it, faster with more, and not at all while an enemy is', () => {
+    const r = emberRun();
+    const a = r.hero(0), a2 = r.hero(0), b = r.hero(1);
+    light(r, a);
+    const cart = r.mode.view.cart!;
+    // Team 0 starts in the south, so its cart goes north.
+    r.toCart(a);
+    r.run(5);
+    const alone = cart.along;
+    expect(alone).toBeCloseTo(EMBER_RUN.cartSpeed[0] * 5, 0);
+    expect(cart.pos.z).toBeLessThan(BRIDGE.objective!.tracks[0][0]!.z);
+    expect(cart.rolling).toBe(1);
+    r.toCart(a2, -1.5);
+    r.run(5);
+    expect(cart.along - alone).toBeCloseTo(EMBER_RUN.cartSpeed[1] * 5, 0);
+    const before = cart.along;
+    r.toCart(b, 0);
+    r.run(3);
+    expect(cart.blocked).toBe(true);
+    expect(cart.rolling).toBe(0);
+    expect(cart.along).toBeCloseTo(before, 5);
+  });
+
+  it('rolls back when left alone, but never past where it started', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.hero(1);
+    light(r, a);
+    const cart = r.mode.view.cart!;
+    r.toCart(a);
+    r.run(4);
+    const reached = cart.along;
+    r.move(a, 0, 40);
+    r.run(EMBER_RUN.rollBackAfter - 0.5);
+    expect(cart.along).toBeCloseTo(reached, 5);
+    r.run(3);
+    expect(cart.rolling).toBe(-1);
+    expect(cart.along).toBeLessThan(reached);
+    r.run(30);
+    expect(cart.along).toBe(0);
+  });
+
+  it('scores for the pushers when the cart comes home, then sends everyone home for a new round', () => {
+    const r = emberRun();
+    const a = r.hero(0), b = r.hero(1);
+    light(r, a);
+    r.toCart(a);
+    r.run(r.mode.view.cart!.length / EMBER_RUN.cartSpeed[0] + 1);
+    expect(r.of('cartHome')).toEqual([{ type: 'cartHome', team: 0 }]);
+    expect(r.mode.view.score).toEqual([2, 0]);
+    expect(r.mode.view.phase).toBe('rest');
+    r.move(a, 0, -40);
+    r.move(b, 0, 30);
+    r.run(EMBER_RUN.rest + 0.2);
+    expect(r.mode.view.phase).toBe('kindle');
+    expect(r.mode.view.cart).toBeNull();
+    expect(r.mode.view.ring!.progress).toBe(0);
+    expect(r.of('roundStart').map((e) => e.round)).toEqual([1, 2]);
+    // Home is each hero's own end of the bridge.
+    expect(a.pos.z).toBeGreaterThan(55);
+    expect(b.pos.z).toBeLessThan(-55);
+  });
+
+  it('scores for the defenders when the clock runs out with no pusher at the cart', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.hero(1);
+    light(r, a);
+    r.move(a, 0, 40);
+    r.run(EMBER_RUN.marchSeconds + 0.2);
+    expect(r.of('cartHeld')).toEqual([{ type: 'cartHeld', team: 1, scored: true }]);
+    expect(r.mode.view.score).toEqual([1, 1]);
+    expect(r.mode.view.phase).toBe('rest');
+  });
+
+  it('plays on past the clock while a pusher is at the cart, and ends soon after they leave', () => {
+    const r = emberRun();
+    const a = r.hero(0), b = r.hero(1);
+    light(r, a);
+    r.toCart(a);
+    r.toCart(b, -1.5);
+    r.run(EMBER_RUN.marchSeconds + 4);
+    expect(r.mode.view.phase).toBe('march');
+    expect(r.mode.view.overtime).toBe(true);
+    expect(r.of('overtime')).toHaveLength(1);
+    r.move(a, 0, 40);
+    r.run(EMBER_RUN.overtimeFuse - 0.5);
+    expect(r.mode.view.phase).toBe('march');
+    r.run(1);
+    expect(r.mode.view.phase).toBe('rest');
+    expect(r.of('cartHeld')).toHaveLength(1);
+  });
+
+  it('is won by the first team to the target, and the last point cannot be had by holding the cart off', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.hero(1);
+    const view = r.mode.view;
+    // The defenders are one point from winning. Holding the cart off must not give them that point.
+    view.score[1] = EMBER_RUN.target - 1;
+    light(r, a);
+    r.move(a, 0, 40);
+    r.run(EMBER_RUN.marchSeconds + 0.2);
+    expect(r.of('cartHeld')).toEqual([{ type: 'cartHeld', team: 1, scored: false }]);
+    expect(view.score).toEqual([1, EMBER_RUN.target - 1]);
+    expect(view.winner).toBeNull();
+    r.run(EMBER_RUN.rest + 0.2);
+    // The pushers, though, can win on the attack: lighting the shrine is their fourth point.
+    view.score[0] = EMBER_RUN.target - 1;
+    light(r, a);
+    expect(view.score).toEqual([EMBER_RUN.target, EMBER_RUN.target - 1]);
+    expect(view.winner).toBe(0);
+    expect(r.of('matchOver')).toEqual([{ type: 'matchOver', winner: 0 }]);
+    const settled = r.events.length;
+    r.run(2);
+    expect(r.events).toHaveLength(settled);
+  }, 60_000);
+
+  it('gives the match to the team ahead when its time runs out', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    r.hero(1);
+    light(r, a);
+    r.move(a, 0, 40);
+    r.mode.view.matchClock = TICK_RATE * 2;
+    // The cart is out, so the match waits for it to be seen home or held.
+    r.run(4);
+    expect(r.mode.view.winner).toBeNull();
+    r.run(EMBER_RUN.marchSeconds);
+    expect(r.mode.view.score).toEqual([1, 1]);
+    expect(r.mode.view.winner).toBe(-1);
+  });
+});
+
+describe('Stronghold', () => {
+  const stronghold = (): Round => {
+    const r = new Round();
+    r.mode = new Stronghold(r.m.sim, BRIDGE.objective!);
+    return r;
+  };
+
+  it('pays a team for each second it holds the ring alone, and nothing while the other team is in it too', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    r.move(a, 3, 0);
+    r.run(10);
+    expect(r.mode.view.score[0]).toBe(10 * STRONGHOLD.perSecond);
+    expect(r.mode.view.ring!.owner).toBe(0);
+    r.move(b, -3, 0);
+    r.run(5);
+    expect(r.mode.view.ring!.contested).toBe(true);
+    expect(r.mode.view.score).toEqual([10 * STRONGHOLD.perSecond, 0]);
+  });
+
+  it('pays for every hero of the other team that falls', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    r.move(a, 2, 30);
+    r.move(b, 0, 30);
+    r.m.sim.damage(b, 99999, a, 'test', b.pos);
+    r.ticks(1);
+    expect(r.mode.view.score).toEqual([STRONGHOLD.perDefeat, 0]);
+  });
+
+  it('moves the ring on after its time: the middle, one side, the middle, the other side', () => {
+    const r = stronghold();
+    r.hero(0);
+    r.hero(1);
+    const holds = BRIDGE.objective!.holds;
+    const seen: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      r.run(STRONGHOLD.ringSeconds + 0.1);
+      expect(r.mode.view.phase).toBe('rest');
+      r.run(STRONGHOLD.lightSeconds + 0.1);
+      expect(r.mode.view.phase).toBe('hold');
+      seen.push(holds.findIndex((h) => h.pos === r.mode.view.ring!.pos));
+    }
+    expect(seen).toEqual([1, 0, 2, 0]);
+    expect(r.of('ringMoved').map((e) => e.index)).toEqual([1, 0, 2, 0]);
+  });
+
+  it('is won by the first team to the target', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    r.move(a, 2, 30);
+    r.move(b, 0, 30);
+    r.mode.view.score[0] = STRONGHOLD.target - STRONGHOLD.perDefeat;
+    r.m.sim.damage(b, 99999, a, 'test', b.pos);
+    r.ticks(1);
+    expect(r.mode.view.score[0]).toBe(STRONGHOLD.target);
+    expect(r.mode.view.winner).toBe(0);
+  });
+});
+
+describe('the run out of base', () => {
+  it('doubles a hero\'s speed from the start, and ends when an enemy is near', () => {
+    const r = emberRun();
+    const a = r.hero(0, 0, 44), b = r.hero(1, 0, -44);
+    startHomeRun(r.m.sim);
+    expect(running(a)).toBe(true);
+    r.m.hold(a, { moveZ: 1 });
+    r.m.run(1.5);
+    stepHomeRun(r.m.sim, [], null);
+    const fast = r.m.speed(a);
+    r.m.place(b, 0, a.pos.z - HOME_RUN.enemyNear + 4, FEET);
+    for (let i = 0; i < 8; i++) {
+      r.m.ticks(1);
+      stepHomeRun(r.m.sim, [], null);
+    }
+    expect(running(a)).toBe(false);
+    r.m.run(1);
+    expect(fast / r.m.speed(a)).toBeCloseTo(HOME_RUN.speed, 0);
+  });
+
+  it('is given again to a hero who comes back, and ends when they reach what is being fought over', () => {
+    const r = emberRun();
+    const a = r.hero(0), b = r.hero(1);
+    r.m.sim.damage(a, 99999, b, 'test', a.pos);
+    r.m.clear();
+    let back = false;
+    for (let i = 0; i < (MATCH.respawnTime + 1) * TICK_RATE && !back; i++) {
+      const before = r.m.events.length;
+      r.m.ticks(1);
+      const now = r.m.events.slice(before);
+      stepHomeRun(r.m.sim, now, BRIDGE.objective!.point.pos);
+      back = now.some((e) => e.type === 'respawn');
+    }
+    expect(back).toBe(true);
+    expect(running(a)).toBe(true);
+    r.m.place(a, 0, HOME_RUN.objectiveNear - 2, FEET);
+    for (let i = 0; i < 8; i++) {
+      r.m.ticks(1);
+      stepHomeRun(r.m.sim, [], BRIDGE.objective!.point.pos);
+    }
+    expect(running(a)).toBe(false);
+  });
+});
+
+describe('a fall from the bridge', () => {
+  it('is the end of a hero, and whoever last hurt them has the defeat', () => {
+    const m = new Match(BRIDGE);
+    const a = m.add('warrior', 0, 0, 30), b = m.add('templar', 1, 0, 26);
+    m.place(a, 0, 30, FEET);
+    m.place(b, 0, 26, FEET);
+    m.ready();
+    m.sim.damage(b, 10, a, 'test', b.pos);
+    // Out past the river walk's rail, over the water.
+    m.place(b, 22, 26, 4);
+    m.run(2);
+    const deaths = m.of('death');
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0]!.unit).toBe(b.id);
+    expect(deaths[0]!.killer).toBe(a.id);
+    expect(b.alive).toBe(false);
+  });
+
+  it('is nobody\'s defeat when the hero was not hurt first', () => {
+    const m = new Match(BRIDGE);
+    const b = m.add('templar', 1, 0, 26);
+    m.place(b, 22, 26, 4);
+    m.run(2);
+    expect(m.of('death')[0]!.killer).toBeNull();
+  });
+});

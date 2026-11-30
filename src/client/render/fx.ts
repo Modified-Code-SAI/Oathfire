@@ -486,7 +486,7 @@ export class Effects {
 
   constructor(
     readonly scene: THREE.Scene,
-    private readonly flamePoints: THREE.Vector3[],
+    private flamePoints: THREE.Vector3[],
     /** Where the ground is, so marks on it can follow steps and slopes. Flat if not given. */
     readonly ground: Ground = (_x, _z, near) => near,
   ) {
@@ -500,6 +500,11 @@ export class Effects {
     this.target = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.7));
     this.target.mesh.visible = false;
     scene.add(this.target.mesh);
+  }
+
+  /** The fires embers rise from, when the map being played changes. The list is read each time, so its owner may add to it and take from it. */
+  setFlamePoints(points: THREE.Vector3[]): void {
+    this.flamePoints = points;
   }
 
   flatMat(color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {

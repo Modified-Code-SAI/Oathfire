@@ -1,0 +1,137 @@
+// Helpers for laying out a match map: pieces given by their edges rather than their middles, and a
+// way to write one team's half and have the other's follow as its mirror image.
+//
+// Every match map is the same from either end. The map is written for the south half (z above 0,
+// team 0's side) and `mirrored` adds the north half, so neither team can be given the better ground
+// by a slip of the hand.
+
+import { type BoxPiece, type MapDef, type Piece, type PieceStyle, type SpawnPoint, type Surface, box, cylinder, ramp } from '../map';
+import { type V3, v3 } from '../vec';
+
+/** Nothing may climb past this height. */
+export const LID = 46;
+
+/** A box from its edges: west to east, bottom to top, north to south. */
+export const block = (x1: number, x2: number, y1: number, y2: number, z1: number, z2: number, surface: Surface, style: PieceStyle): BoxPiece =>
+  box(v3((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2), v3(Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, Math.abs(z2 - z1) / 2), surface, style);
+
+/** An unseen wall or lid. */
+export const unseen = (x1: number, x2: number, y1: number, y2: number, z1: number, z2: number): BoxPiece =>
+  block(x1, x2, y1, y2, z1, z2, 'stone', 'barrier');
+
+/**
+ * Something tall that nobody is meant to stand on: the piece itself, and an unseen block from its
+ * top to the lid. Without it a hero with a high jump ends up inside a roof that is only drawn.
+ */
+export const capped = (piece: BoxPiece): Piece[] => {
+  const top = piece.pos.y + piece.half.y;
+  return [piece, unseen(piece.pos.x - piece.half.x, piece.pos.x + piece.half.x, top, LID, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z)];
+};
+
+/** A building as one solid block, roofed over by the renderer. */
+export const house = (x1: number, x2: number, z1: number, z2: number, height: number, floor = 0, style: PieceStyle = 'house'): Piece[] =>
+  capped(block(x1, x2, floor, floor + height, z1, z2, 'stone', style));
+
+/** A slope whose walking surface runs from the middle of its foot to the middle of its head. */
+export const slope = (fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, width: number, surface: Surface = 'stone', thickness = 0.4): BoxPiece =>
+  ramp(v3(fromX, fromY, fromZ), v3(toX, toY, toZ), width, surface, thickness);
+
+const flip = (p: V3): V3 => v3(p.x, p.y, -p.z);
+
+/** The same piece on the other side of the middle line (z = 0). Only pieces that stand square to the map, and ramps, can be mirrored. */
+export const mirrorPiece = (piece: Piece): Piece => {
+  if (piece.shape === 'cylinder') return cylinder(flip(piece.pos), piece.halfHeight, piece.radius, piece.surface, piece.style);
+  if (piece.ramp) {
+    const made = ramp(flip(piece.ramp.from), flip(piece.ramp.to), piece.ramp.width, piece.surface, piece.half.y * 2);
+    return { ...made, style: piece.style };
+  }
+  return { ...piece, pos: flip(piece.pos) };
+};
+
+/** The south half's pieces and their mirror images. A piece that straddles the middle line is given once, in `middle`. */
+export const mirrored = (south: Piece[], middle: Piece[] = []): Piece[] => [...middle, ...south, ...south.map(mirrorPiece)];
+
+/**
+ * Five starting places in a row for each team: team 0 in the south looking north, team 1 its mirror image.
+ * The first place is the player's own in a match against bots. It stands in line with a side door of the
+ * gatehouse, so that walking straight on leads out; the place behind the screen is the last to be filled.
+ */
+export const spawnRows = (z: number, y = 0, xs: readonly number[] = [-10.25, 10.25, -6, 6, 0]): SpawnPoint[] => [
+  ...xs.map((x) => ({ pos: v3(x, y, z), yaw: 0, team: 0 })),
+  ...xs.map((x) => ({ pos: v3(x, y, -z), yaw: Math.PI, team: 1 })),
+];
+
+/** A road for the cart from the middle to the north gate, and its mirror image to the south gate. */
+export const bothWays = (north: V3[]): [V3[], V3[]] => [north, north.map(flip)];
+
+/** Spots on the south team's half, and their mirror images for the north team. */
+export const bothSides = (south: V3[]): [V3[], V3[]] => [south, south.map(flip)];
+
+export type { MapDef };
+
+/** Solid ground under a ramp, in steps that hide inside it, so there is no hollow to crawl into. `floor` is where the fill stands. */
+export const underSlope = (piece: BoxPiece, floor: number, surface: Surface, style: PieceStyle, steps = 3): Piece[] => {
+  const r = piece.ramp!;
+  const out: Piece[] = [];
+  const alongZ = Math.abs(r.to.z - r.from.z) > Math.abs(r.to.x - r.from.x);
+  for (let i = 0; i < steps; i++) {
+    // Each step is as tall as the ramp's walking surface is at the step's lower edge.
+    const t0 = i / steps, t1 = (i + 1) / steps;
+    const top = r.from.y + (r.to.y - r.from.y) * t0 - 0.05;
+    if (top - floor < 0.1) continue;
+    const a = alongZ ? r.from.z + (r.to.z - r.from.z) * t0 : r.from.x + (r.to.x - r.from.x) * t0;
+    const b = alongZ ? r.from.z + (r.to.z - r.from.z) * t1 : r.from.x + (r.to.x - r.from.x) * t1;
+    out.push(
+      alongZ
+        ? block(r.from.x - r.width / 2, r.from.x + r.width / 2, floor, top, Math.min(a, b), Math.max(a, b), surface, style)
+        : block(Math.min(a, b), Math.max(a, b), floor, top, r.from.z - r.width / 2, r.from.z + r.width / 2, surface, style),
+    );
+  }
+  return out;
+};
+
+export interface GatehouseShape {
+  /** The front face of the wall, on the south side of the map. */
+  front: number;
+  /** How far back the court behind it goes. */
+  depth: number;
+  halfWidth: number;
+  floor: number;
+  style: PieceStyle;
+  /** Half the width of the great gate. */
+  gate?: number;
+  /** The near and far edge of the door on each side, measured from the middle. */
+  door?: [number, number];
+  wallTop?: number;
+  /**
+   * The height of the wall at the back of the court. It is kept low: the sun stands behind one team's court
+   * on every map, and a tall wall there would leave that team starting in shade.
+   */
+  backTop?: number;
+  gateTop?: number;
+  doorTop?: number;
+}
+
+/**
+ * A team's end of the map: a wall across it with a great gate and a door either side, the walled court
+ * behind where the team starts, and a screen inside the gate so nobody down the road can shoot in.
+ */
+export const gatehouse = (g: GatehouseShape): Piece[] => {
+  const { front, depth, halfWidth: w, floor, style } = g;
+  const gate = g.gate ?? 3, [doorIn, doorOut] = g.door ?? [9, 11.5];
+  const wallTop = floor + (g.wallTop ?? 7.5), gateTop = floor + (g.gateTop ?? 4.5), doorTop = floor + (g.doorTop ?? 3.2);
+  const back = front + depth;
+  const thick = 1.5;
+  const out: Piece[] = [];
+  for (const [x1, x2] of [[-w - thick, -doorOut], [-doorIn, -gate], [gate, doorIn], [doorOut, w + thick]] as const) {
+    out.push(...capped(block(x1, x2, floor, wallTop, front, front + thick, 'stone', style)));
+  }
+  out.push(...capped(block(-gate, gate, gateTop, wallTop, front, front + thick, 'stone', style)));
+  out.push(...capped(block(-doorOut, -doorIn, doorTop, wallTop, front, front + thick, 'stone', style)));
+  out.push(...capped(block(doorIn, doorOut, doorTop, wallTop, front, front + thick, 'stone', style)));
+  out.push(...capped(block(-w - thick, w + thick, floor, floor + (g.backTop ?? 3.2), back, back + thick, 'stone', style)));
+  out.push(...capped(block(-w - thick, -w, floor, wallTop, front + thick, back, 'stone', style)));
+  out.push(...capped(block(w, w + thick, floor, wallTop, front + thick, back, 'stone', style)));
+  out.push(block(-gate - 0.5, gate + 0.5, floor, floor + 3, front + 4.5, front + 5.3, 'stone', 'wall'));
+  return out;
+};

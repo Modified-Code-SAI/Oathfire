@@ -57,6 +57,8 @@ all the same.
 | `world/sky/<name>.webp`, `<name>-light.webp` | The sky you see, and a small copy that lights the world | The HDRI `kloppenheim_06_puresky` | Tone mapped to ordinary pictures; the large copy keeps only the part above and just below the horizon |
 | `world/leaves/green.webp`, `autumn.webp` | Leafy branches for the trees | Leaves from the texture of the model `island_tree_02` | Single leaves cut out and arranged into four branch clumps by a script written for this game; the autumn sheet is recoloured |
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |
+| `world/grass/wheat.webp` | Ears of wheat, for the fields of Harrowmill | None: drawn by a script written for this game (`tools/maps/wheat.py`) | |
+| `maps/*.webp` | Small pictures of the match maps, for the menu | None: taken in the game's own renderer (`tools/maps/capture.cjs`) | |
 | `world/detail/leather.webp`, `wood.webp` | Fine grain laid over the glove and staff in the first-person view | The height picture of the texture `leather_white`, and the colour picture of `rough_wood` | Reduced to their fine structure in grey, at 512 pixels |
 
 ## Sound recordings

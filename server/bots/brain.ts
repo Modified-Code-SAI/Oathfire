@@ -12,6 +12,7 @@ import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
 import type { NavGrid } from './nav';
+import type { BotGoal, BotObjective } from './objective';
 import { type AbilityUse, type BotProfile, type BotSlot, profileFor } from './profiles';
 
 export interface BotWorld {
@@ -21,6 +22,8 @@ export interface BotWorld {
   rng: () => number;
   /** 0 (slow and wild) to 1 (quick and steady). */
   skill: number;
+  /** What is being fought over, in a match that has an objective. Without one, bots simply hunt each other. */
+  objective?: BotObjective;
 }
 
 const DT = 1 / TICK_RATE;
@@ -34,6 +37,14 @@ const FIGHT_MEMORY_TICKS = TICK_RATE * 5;
 const UNDER_FIRE_TICKS = Math.round(TICK_RATE * 0.6);
 /** How close the aim must be to a spot on the ground or a teammate before pressing, in radians. */
 const POINT_AIM = 0.1;
+/** Further than this from where it ought to be, a bot keeps walking there even with an enemy in sight. */
+const GOAL_FAR = 10;
+/** ...unless the enemy is this close, when it turns and fights. */
+const GOAL_FIGHT_NEAR = 8;
+/** How far ahead a bot looks for ground to stand on, where a fall is the end of a hero. */
+const LEDGE_LOOK = 1.4;
+/** The furthest down a bot will step off an edge while it fights. */
+const LEDGE_DROP = 3.6;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -101,6 +112,12 @@ export class Bot {
   private stuck = 0;
   private wasAlive = false;
 
+  /** A spot to pass through on the way to the objective this life: a way round. Null for the main road. */
+  private via: V3 | null = null;
+  /** Where in the ring, or beside the cart, this bot likes to stand: an angle, and a share of the way out from the middle. */
+  private spotAngle = 0;
+  private spotShare = 0.5;
+
   constructor(
     private readonly world: BotWorld,
     unit: Unit,
@@ -149,8 +166,10 @@ export class Bot {
       this.pitch = 0;
       this.checkTick = tick;
       this.checkPos = v3(u.pos.x, u.pos.y, u.pos.z);
+      this.setOut();
     }
 
+    const goal = this.world.objective?.goal(u) ?? null;
     if ((tick + this.phase) % 6 === 0) this.look(tick);
     const hero = (u.hero ?? {}) as LooseHero;
     // A hero that has changed shape fights differently.
@@ -188,7 +207,7 @@ export class Bot {
         this.strafe = rng() < 0.5 ? -1 : 1;
         this.strafeUntil = tick + Math.round((0.5 + rng() * 1.2) * TICK_RATE);
       }
-      if (along > 0 && dist > keep + 12) {
+      if (along > 0 && dist > keep + 12 && !goal) {
         // A long way off: take the proper route rather than a straight line into a wall.
         const steer = this.follow(target.pos, tick);
         wantX = steer.x;
@@ -197,7 +216,43 @@ export class Bot {
         wantX = nx * along + -nz * this.strafe * sideways;
         wantZ = nz * along + nx * this.strafe * sideways;
       }
+      if (goal) {
+        // The fight is over a place, so it is fought from that place.
+        const away = Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z);
+        const targetOut = Math.hypot(target.pos.x - goal.pos.x, target.pos.z - goal.pos.z) - goal.radius;
+        if (away > goal.radius + GOAL_FAR) {
+          // A long way off: keep walking there, shooting on the way, unless the enemy is in the bot's face.
+          if (dist > GOAL_FIGHT_NEAR) {
+            const steer = this.toGoal(goal, tick);
+            wantX = steer.x;
+            wantZ = steer.z;
+          }
+        } else if (away > goal.radius * 0.8) {
+          // At its edge or just outside: drift back in. Someone who fights hand to hand may stay on an enemy who is in it too.
+          if (!(profile.melee && targetOut < 2 && dist < keep + 6)) {
+            const steer = this.toGoal(goal, tick);
+            wantX = wantX * 0.45 + steer.x;
+            wantZ = wantZ * 0.45 + steer.z;
+          }
+        } else if (profile.melee && targetOut > 4) {
+          // Inside, with the enemy well outside: hold the ground rather than be drawn off it.
+          wantX = -nz * this.strafe * 0.5;
+          wantZ = nx * this.strafe * 0.5;
+        }
+      }
+      if (sim.map.deadlyFall && !this.groundAhead(wantX, wantZ)) {
+        // That way lies a drop into the river. Try the other way next.
+        this.strafe = -this.strafe;
+        this.strafeUntil = tick + Math.round(0.6 * TICK_RATE);
+        wantX = wantZ = 0;
+      }
       if (rng() < 0.004) this.jumpTick = tick;
+    } else if (goal) {
+      // Nobody in plain sight: be where the match is decided, not off after someone who slipped away.
+      if (target && tick - this.seenTick >= MEMORY_TICKS) this.target = null;
+      const steer = this.toGoal(goal, tick);
+      wantX = steer.x;
+      wantZ = steer.z;
     } else if (target && tick - this.seenTick < MEMORY_TICKS) {
       // Lost sight: head for where the enemy was last seen.
       const steer = this.follow(this.seenAt, tick);
@@ -280,6 +335,12 @@ export class Bot {
       this.wobblePitch += -this.wobblePitch * 2.2 * DT + (rng() - 0.5) * spread * 0.5;
     } else if (Math.hypot(wantX, wantZ) > 0.1) {
       aimYaw = Math.atan2(-wantX, -wantZ);
+      this.wobbleYaw *= 0.9;
+      this.wobblePitch *= 0.9;
+    } else if (goal) {
+      // Standing where it should be with nobody about: watch the way the other team comes from.
+      const from = this.enemyHome();
+      if (from) aimYaw = Math.atan2(-(from.x - u.pos.x), -(from.z - u.pos.z));
       this.wobbleYaw *= 0.9;
       this.wobblePitch *= 0.9;
     }
@@ -453,6 +514,55 @@ export class Bot {
       this.targetSeen = false;
       if (this.target && !this.target.alive) this.target = null;
     }
+  }
+
+  /** Setting out from the starting place: choose the main road or a way round, and a place of its own to stand. */
+  private setOut(): void {
+    const objective = this.world.objective;
+    this.via = null;
+    if (!objective) return;
+    const { rng } = this.world;
+    this.spotAngle = rng() * Math.PI * 2;
+    this.spotShare = 0.3 + rng() * 0.5;
+    const ways = objective.flanks[this.unit.team] ?? [];
+    if (ways.length > 0 && rng() < objective.flankChance(this.unit)) this.via = ways[Math.floor(rng() * ways.length)]!;
+  }
+
+  /** A unit direction toward this bot's own place at the objective, by its way round if it chose one. Nothing once it is there. */
+  private toGoal(goal: BotGoal, tick: number): { x: number; z: number } {
+    const { nav } = this.world;
+    const u = this.unit;
+    if (this.via) {
+      const reached = Math.hypot(this.via.x - u.pos.x, this.via.z - u.pos.z) < 3 && Math.abs(this.via.y - u.pos.y) < 2;
+      // A way round is for getting there. Once near, or once past it, the bot goes straight in.
+      if (reached || Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + 7) this.via = null;
+      else return this.follow(this.via, tick);
+    }
+    // Each bot has its own place, so a team spreads over a ring instead of standing in a heap.
+    const out = goal.radius * this.spotShare;
+    let spot = v3(goal.pos.x + Math.sin(this.spotAngle) * out, goal.pos.y, goal.pos.z + Math.cos(this.spotAngle) * out);
+    const id = nav.nearest(spot);
+    const node = id >= 0 ? nav.nodes[id]! : null;
+    // Somewhere that can be stood on, or else the middle.
+    if (node && node.reached && Math.hypot(node.x - goal.pos.x, node.z - goal.pos.z) <= goal.radius) spot = v3(node.x, node.y, node.z);
+    else spot = goal.pos;
+    if (Math.hypot(spot.x - u.pos.x, spot.z - u.pos.z) < 0.8 && Math.abs(spot.y - u.pos.y) < 1.6) return { x: 0, z: 0 };
+    return this.follow(spot, tick);
+  }
+
+  /** True if there is ground to stand on a step that way: level, or a drop a hero walks away from. */
+  private groundAhead(dx: number, dz: number): boolean {
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return true;
+    const u = this.unit;
+    return this.world.nav.standable(u.pos.x + (dx / len) * LEDGE_LOOK, u.pos.y, u.pos.z + (dz / len) * LEDGE_LOOK, LEDGE_DROP);
+  }
+
+  /** Where the other team starts from. */
+  private enemyHome(): V3 | null {
+    const u = this.unit;
+    const enemy = this.world.sim.units.find((o) => o.hero && o.team !== u.team && o.team >= 0);
+    return enemy?.hero?.spawn.pos ?? null;
   }
 
   /** A unit direction along the route to `to`. */
