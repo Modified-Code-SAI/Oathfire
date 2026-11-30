@@ -130,8 +130,10 @@ describe('a match', () => {
     // Things that are told by another event in the same moment, or need no sound of their own.
     const silent = new Set(['effect', 'effectEnd', 'mend', 'stance', 'zoneEnd', 'ultReady', 'chargeStart', 'ultTargetStart', 'ultTargetCancel', 'noTarget']);
     const heroes = ['warrior', 'templar', 'pyromancer', 'necromancer', 'rogue', 'druid', 'cleric', 'shaman'] as const;
-    // Sorcha and Ragnor have three forms for every button, so they are given more matches to show them all.
-    const matches = [...heroes, 'pyromancer', 'warrior', 'pyromancer', 'warrior'] as const;
+    // The shaman's small totems, each told by his planting it.
+    const plantedSmall = new Set(['wellspringTotem', 'graniteTotem', 'springTotem', 'mireTotem', 'shudderstoneTotem']);
+    // Every hero has three forms for every button, so each is given two matches to show them all.
+    const matches = [...heroes, ...heroes] as const;
     matches.forEach((hero, i) => {
       const session = new Session({ mode: 'skirmish', hero, body: 'male' }, 100 + i);
       const { audio, calls } = listener();
@@ -145,7 +147,7 @@ describe('a match', () => {
         if (ev.type === 'teleport' && riding.delete(ev.unit)) return;
         // A shot that ran out in the open air strikes nothing. A totem being planted is told by its cast.
         if (ev.type === 'impact' && ev.hitUnit === null && groundAt(session.sim.map, ev.pos.x, ev.pos.y, ev.pos.z) === null) return;
-        if (ev.type === 'summon' && (ev.kind === 'wellspringTotem' || ev.kind === 'graniteTotem')) return;
+        if (ev.type === 'summon' && plantedSmall.has(ev.kind)) return;
         if (ev.type === 'channelEnd' || ev.type === 'barrierHit' || ev.type === 'barrierEnd' || ev.type === 'summonEnd') return;
         // A summoned thing's end is told when it leaves, and the grasp's own sound tells of the life it steals.
         if (ev.type === 'death' && !session.sim.unit(ev.unit)?.hero) return;
