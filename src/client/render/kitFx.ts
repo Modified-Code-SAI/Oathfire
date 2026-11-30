@@ -481,8 +481,39 @@ export class KitFx {
   }
 
   /** A straight ribbon of light between two points that is gone in a moment. */
+  /**
+   * Keeps the end of a beam out of the player's face. A beam that ends on the player ends at their
+   * belt, below what they see, in place of at their eye, where they would be looking down its length.
+   */
+  private lowered(point: THREE.Vector3): THREE.Vector3 {
+    const me = this.host.me();
+    const eye = me.pos.y + me.height * 0.9;
+    if (Math.hypot(point.x - me.pos.x, point.z - me.pos.z) < 0.9 && Math.abs(point.y - eye) < 1.4) point.y = me.pos.y + me.height * 0.42;
+    return point;
+  }
+
+  /**
+   * Ends a beam at the player when it would pass through their head, so that they never look along
+   * the inside of it. A beam of the player's own, which starts at their weapon, is left alone.
+   */
+  private cut(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+    const me = this.host.me();
+    const eye = new THREE.Vector3(me.pos.x, me.pos.y + me.height * 0.9, me.pos.z);
+    const along = new THREE.Vector3().copy(to).sub(from);
+    const length = along.length();
+    if (length < 0.01) return to;
+    along.multiplyScalar(1 / length);
+    const reach = Math.min(length, Math.max(0, eye.clone().sub(from).dot(along)));
+    if (reach < 0.9) return to;
+    const nearest = new THREE.Vector3().copy(from).addScaledVector(along, reach);
+    if (nearest.distanceTo(eye) > 0.8) return to;
+    return to.copy(nearest).setY(me.pos.y + me.height * 0.42);
+  }
+
   private link(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.07, life = 0.35): void {
     const { fx } = this;
+    this.lowered(from);
+    this.cut(from, this.lowered(to));
     const mat = fx.flatMat(palette.paintMid, 0.8, true);
     const heart = fx.flatMat(palette.paintHot, 0.9, false);
     const a = new THREE.Mesh(this.segGeo, mat), b = new THREE.Mesh(this.segGeo, heart);
@@ -493,8 +524,8 @@ export class KitFx {
     }
     fx.addTransient([a, b], life, (t) => {
       const w = width * (1 - t * 0.7);
-      a.scale.set(w * 2.4, w * 2.4, length);
-      b.scale.set(w * 0.8, w * 0.8, length);
+      a.scale.set(w * 1.5, w * 1.5, length);
+      b.scale.set(w * 0.6, w * 0.6, length);
       mat.opacity = 0.8 * (1 - t);
       heart.opacity = 0.9 * (1 - t);
     });
@@ -845,7 +876,10 @@ export class KitFx {
         break;
       }
       case 'beam':
-        fx.beam(this.muzzle(sim, ev.unit, new THREE.Vector3()), tv(ev.to), ev.charge);
+        {
+          const from = this.muzzle(sim, ev.unit, new THREE.Vector3());
+          fx.beam(from, this.cut(from, tv(ev.to)), ev.charge);
+        }
         break;
       case 'frostRing':
         fx.frostRing(ev.pos, ev.radius);
@@ -1048,7 +1082,7 @@ export class KitFx {
         // A shout you can see: two rings that roll out over the ground and a rush of dust.
         const tint = unit ? this.rim(STEEL, unit.team) : STEEL.paintHot;
         this.wave(p, ev.radius, tint, 0.55, 0.9);
-        this.wave(p, ev.radius * 0.6, STEEL.paintMid, 0.4, 0.7, true);
+        this.wave(p, ev.radius * 0.6, STEEL.paintMid, 0.4, 0.4, true);
         const mouth = this.v3.set(p.x, p.y + 1.5, p.z);
         this.flash(mouth, STEEL.hot, 2.2, 0.25);
         for (let i = 0; i < 18; i++) {
@@ -1382,6 +1416,7 @@ export class KitFx {
   update(sim: Sim, alpha: number, dt: number, time: number): void {
     const { fx } = this;
     const me = this.host.me();
+    fx.eye.set(me.pos.x, me.alive ? me.pos.y + me.height * 0.9 : -999, me.pos.z);
 
     // Shots in flight.
     if (this.shots.size > 0) {
@@ -1435,9 +1470,11 @@ export class KitFx {
       const beat = 0.85 + Math.sin(time * 5 + id) * 0.15;
       zone.sigil.picture(1 - Math.pow(1 - grow, 3), zone.age * 0.35);
       zone.fill.picture(1 - Math.pow(1 - grow, 3));
+      // Whoever stands inside a circle sees it by its edge and its sign, not as a glow over everything.
+      const inside = Math.hypot(me.pos.x - zone.pos.x, me.pos.z - zone.pos.z) < zone.radius + 0.5 ? 0.4 : 1;
       zone.sigil.material.opacity = 0.9 * fade * beat;
-      zone.fill.material.opacity = 0.34 * fade;
-      if (zone.dome) (zone.dome.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade * (0.8 + beat * 0.3) * grow;
+      zone.fill.material.opacity = 0.34 * fade * inside;
+      if (zone.dome) (zone.dome.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade * (0.8 + beat * 0.3) * grow * inside;
     }
 
     // Shields and walls.
@@ -1497,7 +1534,8 @@ export class KitFx {
         this.endChannel(caster);
         continue;
       }
-      const a = tv(sim.center(from)), b = this.muzzle(sim, caster, new THREE.Vector3());
+      const b = this.muzzle(sim, caster, new THREE.Vector3());
+      const a = this.cut(b, this.lowered(tv(sim.center(from))));
       const length = a.distanceTo(b);
       channel.beam.position.copy(a);
       channel.beam.lookAt(b);
@@ -1505,6 +1543,7 @@ export class KitFx {
       channel.beam.scale.set(throb, throb, length);
       channel.knot.position.copy(a);
       channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
+      channel.knot.material.opacity = this.clear(a);
       const dir = this.v1.copy(b).sub(a).normalize();
       for (let i = 0; i < 2; i++) {
         fx.glow.spawn({ pos: this.v2.lerpVectors(a, b, fx.rand(0, 0.7)).add(fx.randomDir(this.v3).multiplyScalar(0.12)), vel: this.v3.copy(dir).multiplyScalar(fx.rand(6, 12)), life: fx.rand(0.15, 0.3), size: [0.13, 0.02], color: GRAVE.hot, colorEnd: GRAVE.cool });

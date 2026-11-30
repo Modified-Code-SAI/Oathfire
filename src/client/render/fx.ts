@@ -601,6 +601,18 @@ export class Effects {
   }
 
   /** A burst at a point: flash, a ring that shows the blast size, sparks and smoke. */
+  /**
+   * Where the player's eye is. The game keeps it up to date, so that a blast which goes off around
+   * the player's own head is drawn thin enough to see through.
+   */
+  readonly eye = new THREE.Vector3(0, -999, 0);
+
+  /** How much of a ball of fire to draw: all of it from outside, less the deeper inside it the eye is. */
+  private seenFrom(pos: THREE.Vector3, reach: number): number {
+    const away = this.eye.distanceTo(pos) / reach;
+    return away >= 1 ? 1 : 0.25 + 0.75 * away * away;
+  }
+
   burst(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, palette: Palette, power = 1): void {
     const flash = this.sprite(palette.hot, radius * 1.3);
     flash.position.copy(pos).addScaledVector(normal, 0.2);
@@ -641,17 +653,18 @@ export class Effects {
       ball.rotation.set(this.rand(0, 6), this.rand(0, 6), 0);
       ball.renderOrder = 12;
       heart.renderOrder = 13;
+      const show = this.seenFrom(pos, radius * 0.4 + 0.6);
       this.addTransient([flash, ring, ball, heart], 0.4, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
         ring.scale.setScalar(0.3 + (radius - 0.3) * out);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
         flash.scale.setScalar(radius * (1.3 + t * 1.2));
-        flash.material.opacity = Math.max(0, 0.8 - t * 2.6);
+        flash.material.opacity = Math.max(0, 0.8 - t * 2.6) * show;
         const puff = radius * 0.4 * (0.45 + out * 0.55);
         ball.scale.setScalar(puff);
         heart.scale.setScalar(puff * 0.66 * Math.max(0.01, 1 - t * 1.5));
-        (ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.max(0, 1 - t * 1.9);
-        (heart.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 2.4);
+        (ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.max(0, 1 - t * 1.9) * show;
+        (heart.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 2.4) * show;
       });
     }
     const sparks = Math.round(14 * power);
