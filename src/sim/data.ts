@@ -423,6 +423,13 @@ export const TEMPLAR = {
   ultHealToFill: 9000,
   ultPassiveFillTime: 240,
   slots: { primary: 'sunhammer', alt: 'lightwall', q: 'sunward', f: 'radiantStep', ult: 'aegis' },
+  forms: {
+    primary: ['sunhammer', 'noonstar', 'tollingMace'],
+    alt: ['lightwall', 'daymantle', 'rollingDawn'],
+    q: ['sunward', 'pilgrimsHalo', 'scouringLight'],
+    f: ['radiantStep', 'steadfastLight', 'gildedWake'],
+    ult: ['aegis', 'suncrowned', 'curtainOfDay'],
+  },
 
   /** Left mouse. Steady bolts of light from the mace. */
   sunhammer: {
@@ -477,6 +484,130 @@ export const TEMPLAR = {
     blurb: 'Raise a dome of light. Allies inside it cannot be hurt for three seconds.',
     radius: 7,
     duration: 3,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. A slow star of light that bursts. */
+  noonstar: {
+    name: 'Noonstar',
+    blurb: 'Throw a slow, heavy star of light. It bursts where it lands and burns everyone close by.',
+    interval: 0.85,
+    speed: 34,
+    radius: 0.36,
+    lifetime: 2.2,
+    damage: 500,
+    burstDamage: 180,
+    burstRadius: 2.8,
+    /** Burst damage at the very edge, as a share of full burst damage. */
+    burstEdgeShare: 0.5,
+  },
+
+  /** Left mouse, third form. No bolts: the mace itself, swung in an arc. */
+  tollingMace: {
+    name: 'Tolling Mace',
+    blurb: 'Swing the mace in a wide arc. It hits everyone in front of you, and only up close.',
+    interval: 0.55,
+    reach: 3.3,
+    arcDegrees: 110,
+    damage: 400,
+  },
+
+  /** Right mouse, second form. No wall: a shield that goes with one ally. */
+  daymantle: {
+    name: 'Daymantle',
+    blurb: 'Wrap the ally you aim at in a shield of light. With no ally in view, it wraps you.',
+    cooldown: 12,
+    range: 30,
+    /** How far off the crosshair an ally can be and still be picked. */
+    coneDegrees: 12,
+    shield: 1000,
+    selfShield: 800,
+    duration: 5,
+  },
+
+  /** Right mouse, third form. A smaller wall that slides forward. */
+  rollingDawn: {
+    name: 'Rolling Dawn',
+    blurb: 'Send a smaller wall of light sliding forward. Walk behind it as it goes.',
+    cooldown: 14,
+    duration: 5.5,
+    hp: 2200,
+    halfWidth: 2.4,
+    halfHeight: 2,
+    placeDistance: 2.5,
+    /** How fast it slides, a little slower than she walks. */
+    speed: 4.2,
+    /** It follows the ground up or down a step no higher than this. */
+    stepHeight: 1.2,
+  },
+
+  /** Q, second form. A smaller circle that goes where she goes. */
+  pilgrimsHalo: {
+    name: "Pilgrim's Halo",
+    blurb: 'A smaller blessed circle that moves with you, burning enemies and mending allies as you walk.',
+    cooldown: 13,
+    duration: 6,
+    radius: 4.2,
+    interval: 0.5,
+    burn: 75,
+    mend: 55,
+  },
+
+  /** Q, third form. All burn and no mending. */
+  scouringLight: {
+    name: 'Scouring Light',
+    blurb: 'Scour the ground around you. The circle burns enemies harder and slows them, and mends no one.',
+    cooldown: 13,
+    duration: 6,
+    radius: 6,
+    interval: 0.5,
+    burn: 125,
+    /** Enemies in the circle move at this share of their speed. */
+    enemySpeed: 0.75,
+  },
+
+  /** F, second form. No dash: she stands, and nothing can hurt her. */
+  steadfastLight: {
+    name: 'Steadfast Light',
+    blurb: 'Stand fast. For a moment nothing can hurt you, but you move slowly and cannot attack.',
+    cooldown: 10,
+    duration: 1.1,
+    moveSpeed: 0.4,
+  },
+
+  /** F, third form. A dash that can be hurt, and sets the team running. */
+  gildedWake: {
+    name: 'Gilded Wake',
+    blurb: 'Dash a short way. You can be hurt mid-dash, but you and the allies near where you set off run faster for a few seconds.',
+    cooldown: 8,
+    speed: 28,
+    duration: 0.28,
+    radius: 8,
+    /** Allies move at this many times their speed. */
+    allySpeed: 1.3,
+    allyDuration: 3,
+  },
+
+  /** E, second form. Nothing for the team: she herself becomes the wall. */
+  suncrowned: {
+    name: 'Suncrowned',
+    blurb: 'For a few seconds you gain a great shield, shrug off slows, roots, stuns and throws, and hit harder with left mouse.',
+    duration: 8,
+    shield: 1800,
+    /** Left mouse damage is multiplied by this while the crown lasts. */
+    damageBonus: 1.3,
+  },
+
+  /** E, third form. One huge wall. Shots stop at it, and no one inside is made safe. */
+  curtainOfDay: {
+    name: 'Curtain of Day',
+    blurb: 'Raise one huge wall of light across the way. It is far wider, taller and tougher than a Lightwall.',
+    duration: 9,
+    hp: 6000,
+    halfWidth: 8,
+    halfHeight: 3.5,
+    placeDistance: 4,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

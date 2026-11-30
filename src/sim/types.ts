@@ -200,6 +200,7 @@ export type ProjectileKind =
   | 'lingeringCinder'
   | 'hatchet'
   | 'sunhammer'
+  | 'noonstar'
   | 'marrowLance'
   | 'knife'
   | 'venomBlade'
@@ -250,7 +251,14 @@ export interface Strike {
   length: number;
 }
 
-export type ZoneKind = 'sunward' | 'aegis' | 'vigil' | 'emberRain' | 'cinderPatch';
+export type ZoneKind =
+  | 'sunward'
+  | 'aegis'
+  | 'vigil'
+  | 'emberRain'
+  | 'cinderPatch'
+  | 'pilgrimsHalo'
+  | 'scouringLight';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
@@ -267,7 +275,13 @@ export interface Zone {
   nextPulse: number;
 }
 
-export type BarrierKind = 'towerShield' | 'lightwall' | 'plantedShield' | 'rimewall';
+export type BarrierKind =
+  | 'towerShield'
+  | 'lightwall'
+  | 'plantedShield'
+  | 'rimewall'
+  | 'rollingDawn'
+  | 'curtainOfDay';
 
 /**
  * An upright rectangle that stops the other team's shots, beams, blasts and
