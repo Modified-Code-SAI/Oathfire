@@ -43,6 +43,10 @@ const SUMMON_FILES: Record<SummonKind, string> = {
   wellspringTotem: 'heroes/shaman/totem_water.glb',
   graniteTotem: 'heroes/shaman/totem_stone.glb',
   thunderheadTotem: 'heroes/shaman/totem_storm.glb',
+  // The other forms reuse the models there are.
+  rusher: 'heroes/necromancer/thrall.glb',
+  boneThane: 'heroes/necromancer/thrall.glb',
+  tideThrall: 'heroes/necromancer/thrall.glb',
 };
 /** What each hero can call up. */
 const CALLED_BY: Partial<Record<HeroId, SummonKind[]>> = {

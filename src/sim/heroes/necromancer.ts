@@ -1,23 +1,95 @@
 // The necromancer. Striker: piercing bone shards, a draining grasp, raised
 // skeletons, a mist form and a marching giant. (Display names live in data.ts.)
+//
+// Each button has more than one form, and the hero's build says which is in
+// play. The standard forms come first in every section; the others follow.
 
-import { NECROMANCER as N, ticks } from '../data';
+import { type AbilitySlot, type Build, DT, NECROMANCER as N, formOf, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type InputCmd, type Unit } from '../types';
-import { levelDir, v3, yawOf } from '../vec';
+import { BTN, type CooldownSlot, type InputCmd, type SummonKind, type Unit } from '../types';
+import { type V3, aimDir, clamp, clone, dot, levelDir, normalize, sub, v3, yawOf } from '../vec';
 import type { HeroLogic } from './index';
-import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { groundAim, moveDir, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
 
-const OWN_ULT = ['ossuaryGiant'];
+const OWN_ULT = ['ossuaryGiant', 'bonetide', 'paleAcre'];
 
 interface NecromancerKit {
   /** Unit id being drained, or 0. */
   grasp: number;
   /** Ticks the current drain has run. */
   graspTicks: number;
+  /** Corpse-Candle: each flame in the air, and whom it follows. */
+  candles: { id: number; target: number }[];
+  /** Barrow Sleep: the tick he rises, or 0 when he is not in the earth. */
+  asleepUntil: number;
+  /** Cold Passage: the enemies this rush has already passed through. */
+  passed: number[];
 }
 
 const kitOf = (u: Unit): NecromancerKit => u.hero!.kit as NecromancerKit;
+const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('necromancer', slot, build);
+const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
+/** The wait of whichever form a build puts on a button. Every form of his three waiting buttons has one. */
+const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
+  (N as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+
+// ------------------------------------------------------------ left mouse
+
+/** Knucklebones: one bone dead on the crosshair and the rest in a ring around it. */
+const throwBones = (sim: Sim, u: Unit): void => {
+  const K = N.knucklebones;
+  const spread = (K.spreadDegrees * Math.PI) / 180;
+  for (let i = 0; i < K.count; i++) {
+    let yaw = u.yaw, pitch = u.pitch;
+    if (i > 0) {
+      const around = ((i - 1) / (K.count - 1)) * Math.PI * 2 + Math.PI / 2;
+      yaw += Math.cos(around) * spread;
+      pitch += Math.sin(around) * spread;
+    }
+    shoot(sim, u, 'knucklebone', aimDir(yaw, pitch), K, K.damage);
+  }
+  u.hero!.fireTimer = ticks(K.interval);
+};
+
+/** Corpse-Candle: a slow flame. If he was aiming at someone, it follows them. */
+const looseCandle = (sim: Sim, u: Unit): void => {
+  const C = N.corpseCandle;
+  const quarry = sim.pickEnemy(u, C.range, C.coneDegrees);
+  const origin = sim.eye(u);
+  const p = sim.spawnProjectile(u, 'corpseCandle', origin, sim.aim(u), C, C.damage);
+  sim.events.push({ type: 'fire', unit: u.id, ability: 'corpseCandle', origin, dir: p.dir, projectile: p.id });
+  if (quarry) kitOf(u).candles.push({ id: p.id, target: quarry.id });
+  u.hero!.fireTimer = ticks(C.interval);
+};
+
+/** Turns each flame a little toward whoever it follows. One that has lost sight of them flies straight on. */
+const steerCandles = (sim: Sim, u: Unit): void => {
+  const k = kitOf(u);
+  if (k.candles.length === 0) return;
+  const turn = ((N.corpseCandle.turnDegrees * Math.PI) / 180) * DT;
+  for (let i = k.candles.length - 1; i >= 0; i--) {
+    const candle = k.candles[i]!;
+    const p = sim.projectiles.find((q) => q.id === candle.id);
+    if (!p) {
+      k.candles.splice(i, 1);
+      continue;
+    }
+    const quarry = sim.unit(candle.target);
+    if (!quarry || !sim.canBeTargeted(quarry)) continue;
+    const want = normalize(sub(sim.center(quarry), p.pos));
+    const angle = Math.acos(clamp(dot(p.dir, want), -1, 1));
+    if (angle <= turn) {
+      p.dir = want;
+      continue;
+    }
+    const sin = Math.sin(angle);
+    if (sin < 1e-4) continue;
+    const keep = Math.sin(angle - turn) / sin, lean = Math.sin(turn) / sin;
+    p.dir = normalize(v3(p.dir.x * keep + want.x * lean, p.dir.y * keep + want.y * lean, p.dir.z * keep + want.z * lean));
+  }
+};
+
+// ----------------------------------------------------------- right mouse
 
 const endGrasp = (sim: Sim, u: Unit): void => {
   const k = kitOf(u);
@@ -62,43 +134,99 @@ const tickGrasp = (sim: Sim, u: Unit, held: number): void => {
   }
 };
 
+/** Ribcage: ribs come up around the enemy he aims at. It hurts them and holds them there. */
+const castRibcage = (sim: Sim, u: Unit): void => {
+  const R = N.ribcage;
+  const target = sim.pickEnemy(u, R.range, R.coneDegrees);
+  if (!target) {
+    sim.events.push({ type: 'noTarget', unit: u.id, ability: 'ribcage' });
+    return;
+  }
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'ribcage', pos: clone(target.pos), dir: sim.aim(u), target: target.id });
+  sim.damage(target, R.damage, u, 'ribcage', sim.center(target));
+  sim.applyRoot(target, R.rootDuration, 'ribcage');
+  startCooldown(u, 'alt');
+};
+
+/** Brittle Hex: for a while, whatever hits the enemy he aims at hurts them more. It does no harm of its own. */
+const castBrittleHex = (sim: Sim, u: Unit): void => {
+  const H = N.brittleHex;
+  const target = sim.pickEnemy(u, H.range, H.coneDegrees);
+  if (!target) {
+    sim.events.push({ type: 'noTarget', unit: u.id, ability: 'brittleHex' });
+    return;
+  }
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'brittleHex', pos: clone(target.pos), dir: sim.aim(u), target: target.id });
+  sim.addEffect(target, 'brittle', u, 'brittleHex', H.duration, H.damageTaken);
+  startCooldown(u, 'alt');
+};
+
+// --------------------------------------------------------------------- Q
+
+interface Bones {
+  hp: number;
+  radius: number;
+  height: number;
+  duration: number;
+}
+
+/** Calls up one skeleton at `spot`, or at his own feet if a wall stands between. */
+const raise = (sim: Sim, u: Unit, kind: SummonKind, spot: V3, bones: Bones, quarry: Unit | null, firstAct: number): Unit => {
+  const eye = sim.eye(u);
+  const pos = sim.collision.lineOfSight(eye, v3(spot.x, eye.y, spot.z)) ? spot : v3(u.pos.x, u.pos.y + 0.1, u.pos.z);
+  const risen = sim.addSummon(u, kind, pos, u.yaw, {
+    hp: bones.hp,
+    radius: bones.radius,
+    height: bones.height,
+    duration: bones.duration,
+    walk: { radius: bones.radius, height: bones.height },
+  });
+  risen.summon!.target = quarry ? quarry.id : 0;
+  risen.summon!.nextActTick = sim.tick + ticks(firstAct);
+  return risen;
+};
+
+/** Place `i` of `count` in a row a step ahead of him, spread to either side. */
+const rowSpot = (u: Unit, ahead: number, apart: number, i: number, count: number): V3 => {
+  const fwd = levelDir(u.yaw);
+  const side = (i - (count - 1) / 2) * 2 * apart;
+  return v3(u.pos.x + fwd.x * ahead + fwd.z * -side, u.pos.y + 0.1, u.pos.z + fwd.z * ahead + fwd.x * side);
+};
+
 const raiseThralls = (sim: Sim, u: Unit): void => {
   const R = N.raiseThralls;
-  const fwd = levelDir(u.yaw);
-  const eye = sim.eye(u);
   const quarry = sim.pickEnemy(u, R.sightRange, R.coneDegrees);
-  for (let i = 0; i < R.count; i++) {
-    // Spread the pair to either side, a step ahead; if a wall is in the way, rise at the caster's feet.
-    const side = (i - (R.count - 1) / 2) * 2 * R.spawnApart;
-    let pos = v3(
-      u.pos.x + fwd.x * R.spawnAhead + fwd.z * -side,
-      u.pos.y + 0.1,
-      u.pos.z + fwd.z * R.spawnAhead + fwd.x * side,
-    );
-    if (!sim.collision.lineOfSight(eye, v3(pos.x, eye.y, pos.z))) pos = v3(u.pos.x, u.pos.y + 0.1, u.pos.z);
-    const thrall = sim.addSummon(u, 'thrall', pos, u.yaw, {
-      hp: R.hp,
-      radius: R.radius,
-      height: R.height,
-      duration: R.duration,
-      walk: { radius: R.radius, height: R.height },
-    });
-    thrall.summon!.target = quarry ? quarry.id : 0;
-    thrall.summon!.nextActTick = sim.tick + ticks(R.attackInterval / 2);
-  }
-  sim.events.push({ type: 'cast', unit: u.id, ability: 'raiseThralls', pos: v3(u.pos.x, u.pos.y, u.pos.z), dir: fwd, target: quarry ? quarry.id : null });
+  for (let i = 0; i < R.count; i++) raise(sim, u, 'thrall', rowSpot(u, R.spawnAhead, R.spawnApart, i, R.count), R, quarry, R.attackInterval / 2);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'raiseThralls', pos: clone(u.pos), dir: levelDir(u.yaw), target: quarry ? quarry.id : null });
   startCooldown(u, 'q');
 };
 
-/** The nearest enemy a thrall can see. Heroes come before dummies and other summons. */
-const findQuarry = (sim: Sim, thrall: Unit): Unit | null => {
-  const from = sim.center(thrall);
+/** Charnel Rush: three that are frail and fast, and good for one thing. */
+const raiseRush = (sim: Sim, u: Unit): void => {
+  const C = N.charnelRush;
+  const quarry = sim.pickEnemy(u, C.sightRange, C.coneDegrees);
+  for (let i = 0; i < C.count; i++) raise(sim, u, 'rusher', rowSpot(u, C.spawnAhead, C.spawnApart, i, C.count), C, quarry, 0);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'charnelRush', pos: clone(u.pos), dir: levelDir(u.yaw), target: quarry ? quarry.id : null });
+  startCooldown(u, 'q');
+};
+
+/** Bone Thane: one that is tough, and stays by him. */
+const raiseThane = (sim: Sim, u: Unit): void => {
+  const B = N.boneThane;
+  raise(sim, u, 'boneThane', rowSpot(u, B.spawnAhead, 0, 0, 1), B, null, B.attackInterval / 2);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'boneThane', pos: clone(u.pos), dir: levelDir(u.yaw), target: null });
+  startCooldown(u, 'q');
+};
+
+/** The nearest enemy a skeleton can see that passes `accept`. Heroes come before dummies and other summons. */
+const findQuarry = (sim: Sim, bones: Unit, range: number, accept?: (t: Unit) => boolean): Unit | null => {
+  const from = sim.center(bones);
   let best: Unit | null = null;
   let bestScore = Infinity;
   for (const t of sim.units) {
-    if (!sim.isEnemy(thrall, t) || !sim.canBeTargeted(t)) continue;
-    const d = Math.hypot(t.pos.x - thrall.pos.x, t.pos.y - thrall.pos.y, t.pos.z - thrall.pos.z);
-    if (d > N.raiseThralls.sightRange || !sim.canSee(from, t)) continue;
+    if (!sim.isEnemy(bones, t) || !sim.canBeTargeted(t) || (accept && !accept(t))) continue;
+    const d = Math.hypot(t.pos.x - bones.pos.x, t.pos.y - bones.pos.y, t.pos.z - bones.pos.z);
+    if (d > range || !sim.canSee(from, t)) continue;
     const score = d + (t.hero ? 0 : 1000);
     if (score < bestScore) {
       best = t;
@@ -108,36 +236,160 @@ const findQuarry = (sim: Sim, thrall: Unit): Unit | null => {
   return best;
 };
 
+interface Fighter {
+  speed: number;
+  attackReach: number;
+  attackInterval: number;
+  damage: number;
+}
+
+/** Walks a skeleton at its quarry and strikes once it is in reach. `ability` is what its blows are counted as. */
+const fight = (sim: Sim, bones: Unit, owner: Unit, quarry: Unit, F: Fighter, ability: string): void => {
+  const s = bones.summon!;
+  const dx = quarry.pos.x - bones.pos.x, dz = quarry.pos.z - bones.pos.z;
+  const flat = Math.hypot(dx, dz);
+  if (flat > 1e-3) bones.yaw = yawOf(dx, dz);
+  const gap = flat - bones.radius - quarry.radius;
+  if (gap > F.attackReach) {
+    sim.moveSummon(bones, (dx / flat) * F.speed, (dz / flat) * F.speed);
+    return;
+  }
+  sim.moveSummon(bones, 0, 0);
+  if (sim.tick < s.nextActTick || sim.isFrozen(bones) || sim.isStunned(bones)) return;
+  if (Math.abs(quarry.pos.y - bones.pos.y) > 2) return;
+  s.nextActTick = sim.tick + ticks(F.attackInterval);
+  const at = sim.center(quarry);
+  const guard = sim.barrierBetween(sim.center(bones), at, bones.team);
+  if (guard) sim.damageBarrier(guard, F.damage, owner, ability, at);
+  else sim.damage(quarry, F.damage, owner, ability, at);
+  sim.events.push({ type: 'melee', unit: bones.id, ability: 'thrall', hits: guard ? 0 : 1 });
+};
+
+/** A thrall chases whoever it was set on, then whoever is nearest. Those of a Bonetide are counted as the ultimate's work. */
 const tickThrall = (sim: Sim, thrall: Unit, owner: Unit): void => {
   const R = N.raiseThralls;
   const s = thrall.summon!;
   let quarry = s.target ? sim.unit(s.target) : undefined;
   if (!quarry || !sim.canBeTargeted(quarry)) {
-    quarry = findQuarry(sim, thrall) ?? undefined;
+    quarry = findQuarry(sim, thrall, R.sightRange) ?? undefined;
     s.target = quarry ? quarry.id : 0;
   }
   if (!quarry) {
     sim.moveSummon(thrall, 0, 0);
     return;
   }
-  const dx = quarry.pos.x - thrall.pos.x, dz = quarry.pos.z - thrall.pos.z;
-  const flat = Math.hypot(dx, dz);
-  if (flat > 1e-3) thrall.yaw = yawOf(dx, dz);
-  const gap = flat - thrall.radius - quarry.radius;
-  if (gap > R.attackReach) {
-    sim.moveSummon(thrall, (dx / flat) * R.speed, (dz / flat) * R.speed);
+  fight(sim, thrall, owner, quarry, R, s.kind === 'tideThrall' ? 'bonetide' : 'thrall');
+};
+
+/** A rusher sprints at its quarry and, on reaching them, bursts. */
+const tickRusher = (sim: Sim, rusher: Unit, owner: Unit): void => {
+  const C = N.charnelRush;
+  const s = rusher.summon!;
+  let quarry = s.target ? sim.unit(s.target) : undefined;
+  if (!quarry || !sim.canBeTargeted(quarry)) {
+    quarry = findQuarry(sim, rusher, C.sightRange) ?? undefined;
+    s.target = quarry ? quarry.id : 0;
+  }
+  if (!quarry || sim.isStunned(rusher)) {
+    sim.moveSummon(rusher, 0, 0);
     return;
   }
-  sim.moveSummon(thrall, 0, 0);
-  if (sim.tick < s.nextActTick || sim.isFrozen(thrall) || sim.isStunned(thrall)) return;
-  if (Math.abs(quarry.pos.y - thrall.pos.y) > 2) return;
-  s.nextActTick = sim.tick + ticks(R.attackInterval);
-  const at = sim.center(quarry);
-  const guard = sim.barrierBetween(sim.center(thrall), at, thrall.team);
-  if (guard) sim.damageBarrier(guard, R.damage, owner, 'thrall', at);
-  else sim.damage(quarry, R.damage, owner, 'thrall', at);
-  sim.events.push({ type: 'melee', unit: thrall.id, ability: 'thrall', hits: guard ? 0 : 1 });
+  const dx = quarry.pos.x - rusher.pos.x, dz = quarry.pos.z - rusher.pos.z;
+  const flat = Math.hypot(dx, dz);
+  if (flat > 1e-3) rusher.yaw = yawOf(dx, dz);
+  const arrived = flat - rusher.radius - quarry.radius <= C.burstReach && Math.abs(quarry.pos.y - rusher.pos.y) <= 2;
+  if (!arrived) {
+    if (flat > 1e-3) sim.moveSummon(rusher, (dx / flat) * C.speed, (dz / flat) * C.speed);
+    else sim.moveSummon(rusher, 0, 0);
+    return;
+  }
+  const hits = sim.radialDamage(owner, sim.center(rusher), C.burstRadius, (edge) => C.centerDamage + (C.edgeDamage - C.centerDamage) * edge, 'charnelRush');
+  sim.events.push({ type: 'burst', unit: rusher.id, ability: 'charnelRush', pos: clone(rusher.pos), radius: C.burstRadius, hits });
+  sim.removeSummon(rusher, 'expired');
 };
+
+/** The thane fights whoever comes near the necromancer, and otherwise stands at his right hand. */
+const tickThane = (sim: Sim, thane: Unit, owner: Unit): void => {
+  const B = N.boneThane;
+  const s = thane.summon!;
+  const near = (t: Unit): boolean =>
+    owner.alive && Math.hypot(t.pos.x - owner.pos.x, t.pos.z - owner.pos.z) <= B.guardRange && Math.abs(t.pos.y - owner.pos.y) < 4;
+  let quarry = s.target ? sim.unit(s.target) : undefined;
+  if (!quarry || !sim.canBeTargeted(quarry) || !near(quarry)) {
+    quarry = findQuarry(sim, thane, B.guardRange * 2, near) ?? undefined;
+    s.target = quarry ? quarry.id : 0;
+  }
+  if (quarry) {
+    fight(sim, thane, owner, quarry, B, 'boneThane');
+    return;
+  }
+  if (!owner.alive) {
+    sim.moveSummon(thane, 0, 0);
+    return;
+  }
+  const dx = owner.pos.x + Math.cos(owner.yaw) * B.postDistance - thane.pos.x;
+  const dz = owner.pos.z - Math.sin(owner.yaw) * B.postDistance - thane.pos.z;
+  const flat = Math.hypot(dx, dz);
+  if (flat > 0.5) {
+    thane.yaw = yawOf(dx, dz);
+    sim.moveSummon(thane, (dx / flat) * B.speed, (dz / flat) * B.speed);
+  } else {
+    thane.yaw = owner.yaw;
+    sim.moveSummon(thane, 0, 0);
+  }
+};
+
+// --------------------------------------------------------------------- F
+
+/** Gravewalk: mist form. It also slips any root or slow. */
+const castGravewalk = (sim: Sim, u: Unit): void => {
+  const W = N.gravewalk;
+  sim.cleanse(u);
+  sim.addEffect(u, 'phased', u, 'gravewalk', W.duration);
+  sim.addEffect(u, 'haste', u, 'gravewalk', W.duration, W.moveSpeed);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'gravewalk', pos: clone(u.pos), dir: sim.aim(u), target: null });
+};
+
+/** Barrow Sleep: he sinks where he stands, out of everyone's reach, and mends until he rises. */
+const castBarrowSleep = (sim: Sim, u: Unit): void => {
+  const B = N.barrowSleep;
+  sim.cleanse(u);
+  sim.addEffect(u, 'phased', u, 'barrowSleep', B.duration);
+  sim.addEffect(u, 'hot', u, 'barrowSleep', B.duration, B.mend, B.interval);
+  // Held where he is: no walking or jumping until he rises.
+  sim.startDash(u, 'barrowSleep', v3(), B.duration, true, false);
+  kitOf(u).asleepUntil = sim.tick + ticks(B.duration);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'barrowSleep', pos: clone(u.pos), dir: levelDir(u.yaw), target: null });
+};
+
+/** Cold Passage: a short rush as mist, the way he is moving. */
+const castColdPassage = (sim: Sim, u: Unit, cmd: InputCmd): void => {
+  const C = N.coldPassage;
+  const dir = moveDir(u, cmd);
+  sim.cleanse(u);
+  kitOf(u).passed = [];
+  sim.addEffect(u, 'phased', u, 'coldPassage', C.duration);
+  sim.startDash(u, 'coldPassage', v3(dir.x * C.speed, 0, dir.z * C.speed), C.duration);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'coldPassage', pos: clone(u.pos), dir, target: null });
+};
+
+/** While rushing as mist: each enemy he passes through is hurt once and slowed. A shield in the way keeps them from it. */
+const passThrough = (sim: Sim, u: Unit): void => {
+  const C = N.coldPassage;
+  const k = kitOf(u);
+  for (const t of sim.units) {
+    if (!sim.canBeHit(t) || !sim.isEnemy(u, t) || k.passed.includes(t.id)) continue;
+    if (t.pos.y >= u.pos.y + u.height || t.pos.y + t.height <= u.pos.y) continue;
+    if (Math.hypot(t.pos.x - u.pos.x, t.pos.z - u.pos.z) - u.radius - t.radius > C.contactGap) continue;
+    k.passed.push(t.id);
+    const at = sim.center(t);
+    if (sim.barrierBetween(sim.center(u), at, u.team)) continue;
+    sim.damage(t, C.damage, u, 'coldPassage', at);
+    sim.addEffect(t, 'slow', u, 'coldPassage', C.enemyDuration, C.enemySpeed);
+  }
+};
+
+// --------------------------------------------------------------------- E
 
 const summonGiant = (sim: Sim, u: Unit): void => {
   const G = N.ossuaryGiant;
@@ -174,12 +426,37 @@ const tickGiant = (sim: Sim, giant: Unit, owner: Unit): void => {
   sim.events.push({ type: 'burst', unit: giant.id, ability: 'ossuaryGiant', pos: v3(center.x, giant.pos.y, center.z), radius: G.smashRadius, hits });
 };
 
+/** Bonetide: six ordinary thralls at once, in a ring around him. */
+const raiseTide = (sim: Sim, u: Unit): void => {
+  const B = N.bonetide, R = N.raiseThralls;
+  for (let i = 0; i < B.count; i++) {
+    const around = u.yaw + ((i + 0.5) / B.count) * Math.PI * 2;
+    const spot = v3(u.pos.x - Math.sin(around) * B.ring, u.pos.y + 0.1, u.pos.z - Math.cos(around) * B.ring);
+    raise(sim, u, 'tideThrall', spot, { ...R, duration: B.duration }, null, R.attackInterval / 2);
+  }
+  u.hero!.ult = 0;
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'bonetide', pos: clone(u.pos), dir: levelDir(u.yaw), target: null });
+};
+
+/** Pale Acre: the ground where he aims is blighted for a while. */
+const blight = (sim: Sim, u: Unit): void => {
+  const P = N.paleAcre;
+  const at = groundAim(sim, u, P.range);
+  sim.addZone(u, 'paleAcre', at, P.radius, P.duration, P.interval);
+  u.hero!.ult = 0;
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'paleAcre', pos: at, dir: sim.aim(u), target: null });
+};
+
 export const necromancer: HeroLogic = {
   numbers: N,
   cooldowns: { alt: N.witheringGrasp.cooldown, q: N.raiseThralls.cooldown, f: N.gravewalk.cooldown },
 
+  cooldownsFor(build) {
+    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
+  },
+
   createKit(): NecromancerKit {
-    return { grasp: 0, graspTicks: 0 };
+    return { grasp: 0, graspTicks: 0, candles: [], asleepUntil: 0, passed: [] };
   },
 
   moveSpeedFactor(u) {
@@ -188,50 +465,95 @@ export const necromancer: HeroLogic = {
 
   tick(sim: Sim, u: Unit, cmd: InputCmd) {
     const h = u.hero!;
+    const k = kitOf(u);
     const held = cmd.buttons;
     const pressed = pressedNow(u, cmd);
-    queuePresses(u, pressed);
+    const alt = form(u, 'alt');
+    // The grasp is held, so only the forms that are pressed have a press worth remembering.
+    queuePresses(u, pressed, alt !== 'witheringGrasp');
+    steerCandles(sim, u);
+    if (k.asleepUntil > 0 && sim.tick >= k.asleepUntil) k.asleepUntil = 0;
 
-    // Gravewalk: mist form. It also slips any root or slow.
-    if (takeQueued(u, 'f')) {
-      const W = N.gravewalk;
+    if (h.buffer.f > 0 && h.cooldown.f === 0 && !h.dash) {
+      h.buffer.f = 0;
       endGrasp(sim, u);
-      sim.cleanse(u);
-      sim.addEffect(u, 'phased', u, 'gravewalk', W.duration);
-      sim.addEffect(u, 'haste', u, 'gravewalk', W.duration, W.moveSpeed);
-      sim.events.push({ type: 'cast', unit: u.id, ability: 'gravewalk', pos: v3(u.pos.x, u.pos.y, u.pos.z), dir: sim.aim(u), target: null });
+      const f = form(u, 'f');
+      if (f === 'barrowSleep') castBarrowSleep(sim, u);
+      else if (f === 'coldPassage') castColdPassage(sim, u, cmd);
+      else castGravewalk(sim, u);
       startCooldown(u, 'f');
     }
+    if (h.dash?.ability === 'coldPassage') passThrough(sim, u);
     const mist = sim.isPhased(u);
-    setStance(sim, u, mist ? 'mist' : '');
-    if (mist) return; // Mist cannot attack.
+    setStance(sim, u, k.asleepUntil > 0 ? 'barrow' : mist ? 'mist' : '');
+    if (mist) return; // Mist cannot attack, and neither can a man in the earth.
 
-    tickGrasp(sim, u, held);
-    const draining = kitOf(u).grasp !== 0;
+    if (alt === 'witheringGrasp') tickGrasp(sim, u, held);
+    else if (takeQueued(u, 'alt')) {
+      if (alt === 'ribcage') castRibcage(sim, u);
+      else castBrittleHex(sim, u);
+    }
+    const draining = k.grasp !== 0;
 
-    // Marrow Lance.
+    // Left mouse.
     if (held & BTN.FIRE && !draining && h.fireTimer === 0) {
-      shoot(sim, u, 'marrowLance', sim.aim(u), { ...N.marrowLance, pierce: true }, N.marrowLance.damage);
-      h.fireTimer = ticks(N.marrowLance.interval);
+      const primary = form(u, 'primary');
+      if (primary === 'knucklebones') {
+        throwBones(sim, u);
+      } else if (primary === 'corpseCandle') {
+        looseCandle(sim, u);
+      } else {
+        shoot(sim, u, 'marrowLance', sim.aim(u), { ...N.marrowLance, pierce: true }, N.marrowLance.damage);
+        h.fireTimer = ticks(N.marrowLance.interval);
+      }
     }
 
-    if (takeQueued(u, 'q')) raiseThralls(sim, u);
+    if (takeQueued(u, 'q')) {
+      const q = form(u, 'q');
+      if (q === 'charnelRush') raiseRush(sim, u);
+      else if (q === 'boneThane') raiseThane(sim, u);
+      else raiseThralls(sim, u);
+    }
 
-    if (pressed & BTN.ULT && h.ult >= 100) summonGiant(sim, u);
+    if (pressed & BTN.ULT && h.ult >= 100) {
+      const ult = form(u, 'ult');
+      if (ult === 'bonetide') raiseTide(sim, u);
+      else if (ult === 'paleAcre') blight(sim, u);
+      else summonGiant(sim, u);
+    }
   },
 
   tickSummon(sim, summon) {
     const owner = sim.unit(summon.summon!.owner);
     if (!owner) return;
-    if (summon.summon!.kind === 'thrall') tickThrall(sim, summon, owner);
-    else if (summon.summon!.kind === 'ossuaryGiant') tickGiant(sim, summon, owner);
+    const kind = summon.summon!.kind;
+    if (kind === 'thrall' || kind === 'tideThrall') tickThrall(sim, summon, owner);
+    else if (kind === 'rusher') tickRusher(sim, summon, owner);
+    else if (kind === 'boneThane') tickThane(sim, summon, owner);
+    else if (kind === 'ossuaryGiant') tickGiant(sim, summon, owner);
+  },
+
+  onZonePulse(sim, zone) {
+    const owner = sim.unit(zone.owner);
+    if (!owner || zone.kind !== 'paleAcre') return;
+    const P = N.paleAcre;
+    let taken = 0;
+    for (const t of sim.units) {
+      if (!sim.canBeHit(t) || !sim.isEnemy(owner, t) || !sim.inCircle(zone.pos, zone.radius, t)) continue;
+      taken += sim.damage(t, P.damage, owner, 'paleAcre', sim.center(t));
+      // Kept up pulse by pulse, so stepping off the ground ends the slow almost at once.
+      sim.addEffect(t, 'slow', owner, 'paleAcre', P.interval + 0.15, P.enemySpeed);
+    }
+    if (taken > 0) sim.heal(owner, taken * P.healShare, owner, 'paleAcre');
   },
 
   onProjectileHit(sim, p, at, normal, hitUnit) {
     const owner = sim.unit(p.owner);
     if (!owner) return;
     sim.events.push({ type: 'impact', kind: p.kind, pos: at, normal, hitUnit: hitUnit?.id ?? null, projectile: p.id });
-    if (hitUnit) sim.damage(hitUnit, N.marrowLance.damage, owner, 'marrowLance', at);
+    if (!hitUnit) return;
+    const ability = p.kind === 'knucklebone' ? 'knucklebones' : p.kind === 'corpseCandle' ? 'corpseCandle' : 'marrowLance';
+    sim.damage(hitUnit, p.power, owner, ability, at);
   },
 
   onStrikeLand() {},
@@ -242,5 +564,12 @@ export const necromancer: HeroLogic = {
 
   onInterrupt(sim, u) {
     endGrasp(sim, u);
+  },
+
+  onRespawn(_sim, u) {
+    const k = kitOf(u);
+    k.candles = [];
+    k.asleepUntil = 0;
+    k.passed = [];
   },
 };

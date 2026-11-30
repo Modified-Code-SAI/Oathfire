@@ -854,6 +854,13 @@ export const NECROMANCER = {
   ultDamageToFill: 9000,
   ultPassiveFillTime: 240,
   slots: { primary: 'marrowLance', alt: 'witheringGrasp', q: 'raiseThralls', f: 'gravewalk', ult: 'ossuaryGiant' },
+  forms: {
+    primary: ['marrowLance', 'knucklebones', 'corpseCandle'],
+    alt: ['witheringGrasp', 'ribcage', 'brittleHex'],
+    q: ['raiseThralls', 'charnelRush', 'boneThane'],
+    f: ['gravewalk', 'barrowSleep', 'coldPassage'],
+    ult: ['ossuaryGiant', 'bonetide', 'paleAcre'],
+  },
 
   /** Left mouse. A shard of bone that passes through every enemy in its path. */
   marrowLance: {
@@ -937,6 +944,156 @@ export const NECROMANCER = {
     smashRadius: 4.5,
     centerDamage: 550,
     edgeDamage: 300,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. A handful of small bones, for close work. */
+  knucklebones: {
+    name: 'Knucklebones',
+    blurb: 'Throw a handful of small bones in a close spread. Deadly up close, weak at range.',
+    interval: 0.75,
+    /** One flies dead on the crosshair, the rest in a ring around it. */
+    count: 6,
+    /** How far off the crosshair the ring flies. */
+    spreadDegrees: 3.2,
+    speed: 60,
+    radius: 0.12,
+    lifetime: 0.3,
+    /** Each bone. */
+    damage: 100,
+  },
+
+  /** Left mouse, third form. A slow flame that follows whoever it was loosed at. */
+  corpseCandle: {
+    name: 'Corpse-Candle',
+    blurb: 'Loose a slow pale flame that follows the enemy you aimed at.',
+    interval: 0.8,
+    speed: 22,
+    radius: 0.22,
+    lifetime: 2.6,
+    damage: 430,
+    /** How far off an enemy can be, and how far from the crosshair, to be the one it follows. */
+    range: 45,
+    coneDegrees: 16,
+    /** How sharply it can turn, in degrees a second. Quick feet or a corner can lose it. */
+    turnDegrees: 150,
+  },
+
+  /** Right mouse, second form. No drain: a cage of ribs that holds. */
+  ribcage: {
+    name: 'Ribcage',
+    blurb: 'Ribs burst from the ground around the enemy you aim at, hurting them and holding them in place.',
+    cooldown: 10,
+    range: 16,
+    coneDegrees: 14,
+    damage: 250,
+    rootDuration: 1.6,
+  },
+
+  /** Right mouse, third form. No drain: a curse that makes every blow land harder. */
+  brittleHex: {
+    name: 'Brittle Hex',
+    blurb: 'Curse the enemy you aim at. For a few seconds everything that hits them hurts more.',
+    cooldown: 10,
+    range: 22,
+    coneDegrees: 14,
+    duration: 5,
+    /** The cursed take this many times the damage. */
+    damageTaken: 1.25,
+  },
+
+  /** Q, second form. Three that run fast, last briefly and burst. */
+  charnelRush: {
+    name: 'Charnel Rush',
+    blurb: 'Raise three frail skeletons that sprint at the enemy you aim at and burst when they reach them.',
+    cooldown: 14,
+    count: 3,
+    duration: 5,
+    hp: 200,
+    radius: 0.35,
+    height: 1.6,
+    speed: 9.5,
+    sightRange: 30,
+    coneDegrees: 20,
+    /** How close one must get before it bursts. */
+    burstReach: 0.9,
+    burstRadius: 3,
+    centerDamage: 260,
+    edgeDamage: 130,
+    spawnAhead: 1.6,
+    spawnApart: 1.1,
+  },
+
+  /** Q, third form. One that does not chase: it guards. */
+  boneThane: {
+    name: 'Bone Thane',
+    blurb: 'Raise one tough skeleton that stays at your side and fights whoever comes near you.',
+    cooldown: 18,
+    duration: 12,
+    hp: 1400,
+    radius: 0.45,
+    height: 1.9,
+    speed: 7.2,
+    /** Enemies this close to the necromancer are the thane's business. */
+    guardRange: 8,
+    attackReach: 1.1,
+    attackInterval: 0.8,
+    damage: 200,
+    /** Where it stands when there is no one to fight: this far to the necromancer's right. */
+    postDistance: 1.8,
+    spawnAhead: 1.6,
+  },
+
+  /** F, second form. No running: he sinks out of reach and mends. */
+  barrowSleep: {
+    name: 'Barrow Sleep',
+    blurb: 'Sink into the earth for two seconds. Nothing can hit you and you mend, but you cannot move or act.',
+    cooldown: 12,
+    duration: 2,
+    /** Health on each pulse. */
+    mend: 125,
+    interval: 0.5,
+  },
+
+  /** F, third form. A short rush as mist that chills whoever it passes through. */
+  coldPassage: {
+    name: 'Cold Passage',
+    blurb: 'Rush a short way as mist. Enemies you pass through are hurt and slowed.',
+    cooldown: 9,
+    speed: 26,
+    duration: 0.3,
+    damage: 150,
+    /** How close to an enemy counts as passing through them. */
+    contactGap: 0.6,
+    /** Enemies move at this share of their speed. */
+    enemySpeed: 0.6,
+    enemyDuration: 2,
+  },
+
+  /** E, second form. No giant: a crowd. Each is an ordinary thrall. */
+  bonetide: {
+    name: 'Bonetide',
+    blurb: 'Raise six skeletons at once in a ring around you. They hunt down whoever is nearest.',
+    count: 6,
+    duration: 8,
+    /** How far from the necromancer the ring rises. */
+    ring: 2.2,
+  },
+
+  /** E, third form. No giant: blighted ground that feeds him. */
+  paleAcre: {
+    name: 'Pale Acre',
+    blurb: 'Blight a wide patch of ground where you aim. Enemies on it are hurt and slowed, and what they lose mends you.',
+    range: 30,
+    radius: 8,
+    duration: 7,
+    interval: 0.5,
+    damage: 110,
+    /** Enemies on it move at this share of their speed. */
+    enemySpeed: 0.7,
+    /** The share of the damage dealt that comes back as health. */
+    healShare: 0.4,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

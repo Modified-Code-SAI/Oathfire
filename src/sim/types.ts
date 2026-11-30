@@ -45,8 +45,9 @@ export type CooldownSlot = 'alt' | 'q' | 'f';
  * - `hot`: `value` healing on every pulse.
  * - `mark`: the source's next direct hit deals `value` bonus damage.
  * - `steady`: cannot be slowed, rooted, stunned or thrown. It can still be hurt.
+ * - `brittle`: `value`, above 1, multiplies damage taken from everyone.
  */
-export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark' | 'steady';
+export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark' | 'steady' | 'brittle';
 
 export interface Effect {
   kind: EffectKind;
@@ -131,7 +132,15 @@ export interface DummyState {
   lastHurtTick: number;
 }
 
-export type SummonKind = 'thrall' | 'ossuaryGiant' | 'wellspringTotem' | 'graniteTotem' | 'thunderheadTotem';
+export type SummonKind =
+  | 'thrall'
+  | 'ossuaryGiant'
+  | 'wellspringTotem'
+  | 'graniteTotem'
+  | 'thunderheadTotem'
+  | 'rusher'
+  | 'boneThane'
+  | 'tideThrall';
 
 /** Something a hero called up that stands or fights on its own: a skeleton, a totem. */
 export interface SummonState {
@@ -202,6 +211,8 @@ export type ProjectileKind =
   | 'sunhammer'
   | 'noonstar'
   | 'marrowLance'
+  | 'knucklebone'
+  | 'corpseCandle'
   | 'knife'
   | 'venomBlade'
   | 'thorn'
@@ -258,7 +269,8 @@ export type ZoneKind =
   | 'emberRain'
   | 'cinderPatch'
   | 'pilgrimsHalo'
-  | 'scouringLight';
+  | 'scouringLight'
+  | 'paleAcre';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {

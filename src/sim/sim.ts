@@ -98,7 +98,7 @@ export const TEAM_TARGETS = 2;
 const LONG_AGO = -100000;
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
-const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark']);
+const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
 
 export class Sim {
   tick = 0;
@@ -655,13 +655,15 @@ export class Sim {
     return slow * haste;
   }
 
-  /** Damage-taken multiplier from effects. Only the strongest protection applies. */
+  /** Damage-taken multiplier from effects. Only the strongest protection applies, and only the worst curse. */
   damageTakenFactor(u: Unit): number {
-    let factor = 1;
+    let guard = 1, brittle = 1;
     for (const e of u.effects) {
-      if (e.kind === 'guard' && e.until > this.tick) factor = Math.min(factor, e.value);
+      if (e.until <= this.tick) continue;
+      if (e.kind === 'guard') guard = Math.min(guard, e.value);
+      else if (e.kind === 'brittle') brittle = Math.max(brittle, e.value);
     }
-    return factor;
+    return guard * brittle;
   }
 
   /** Distance along a ray to a unit's body, widened by `pad`, or -1. */
