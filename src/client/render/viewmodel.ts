@@ -88,6 +88,8 @@ const PALM_GLOW: Record<HeroId, [number, number, number]> = {
 const PALM_TIME = 0.42;
 /** How long that light takes to swell to full, in seconds. */
 const PALM_SWELL = 0.07;
+/** How long the necromancer's claw stays out for a curse that is cast and done. */
+const CLAW_TIME = 0.45;
 /** A beast's paws start up this long before the hands have finished dropping away, in seconds. */
 const PAW_LEAD = 0.12;
 /** How far below the very top of the pyromancer's staff its ember sits, in metres. */
@@ -125,6 +127,12 @@ export class ViewModel {
   private alive = true;
   /** True while the necromancer's grasp has hold of someone. */
   private gripping = false;
+  /** The button whose move is held at the moment it lets fly, while a beam or leash pours from it. */
+  private pouring: AbilitySlot | null = null;
+  /** Seconds left of a pose taken for a moment: the necromancer's claw, for a curse that is cast and done. */
+  private clawLeft = 0;
+  /** The rogue cuts with each knife in turn. */
+  private leftCut = false;
   /** The clip in which the druid's hands drop away as the paws take over, while it plays. */
   private leaving = '';
   /** The palm a spell was last cast from, and how much of its light is left. */
@@ -197,6 +205,8 @@ export class ViewModel {
     this.palmLeft = 0;
     this.palm = null;
     this.gripping = false;
+    this.pouring = null;
+    this.clawLeft = 0;
     this.leaving = '';
     this.form = '';
     this.alive = true;
@@ -248,6 +258,8 @@ export class ViewModel {
     if (!shown) {
       if (wasAlive) arms.reset();
       this.gripping = false;
+      this.pouring = null;
+      this.clawLeft = 0;
       this.leaving = '';
       this.palmLeft = 0;
     } else if (this.form && !was) {
@@ -276,7 +288,15 @@ export class ViewModel {
     // A beast has claws and nothing else.
     if (!arms || !slot || this.form || !this.alive) return;
     if (slot === this.lastCast && this.time === this.lastCastTime) return;
-    if (!arms.shot(slot, opts)) return;
+    if (!arms.shot(slot, opts)) {
+      // The necromancer's right mouse has only a held pose, the claw. A curse that is cast and done takes it for a moment.
+      if (this.heroId === 'necromancer' && slot === 'alt' && arms.has('alt_hold')) {
+        this.clawLeft = CLAW_TIME;
+        this.palm = this.palmOf(arms, 'alt_hold') ?? this.palm;
+        this.palmLeft = PALM_TIME;
+      }
+      return;
+    }
     this.lastCast = slot;
     this.lastCastTime = this.time;
     if (slot === 'primary') this.kick(0.9, 2.5);
@@ -285,6 +305,31 @@ export class ViewModel {
       this.palm = palm;
       this.palmLeft = PALM_TIME;
     }
+  }
+
+  /** Takes, and waits in, the pose from which the held button pours. */
+  private pour(): void {
+    const arms = this.arms, slot = this.pouring;
+    if (!arms || !slot || this.form || !this.alive) return;
+    if (arms.shot(slot, { pauseAt: arms.facts[slot]?.fire ?? 0.08 })) {
+      const palm = this.palmOf(arms, slot);
+      if (palm) this.palm = palm;
+    }
+  }
+
+  /** A blow struck with what the hands hold: the chop of the mace, a cut of a knife, a flick of the whip. */
+  private strike(ability: string): void {
+    const arms = this.arms;
+    if (!arms || !this.alive) return;
+    let slot: AbilitySlot = this.slots.get(ability) ?? 'primary';
+    if (this.heroId === 'rogue' && slot === 'primary') {
+      // Right knife, left knife, and neither leaves the hand.
+      this.leftCut = !this.leftCut;
+      if (this.leftCut) slot = 'alt';
+    }
+    if (!arms.shot(slot, { keep: true })) return;
+    // The arm goes out with the blow, where a throw would kick it back.
+    this.kick(-0.7, -2);
   }
 
   /** The open palm a clip casts from, if it casts from one. */
@@ -308,7 +353,8 @@ export class ViewModel {
       case 'fire':
         // The rogue's fan of venom blades is thrown with the left hand. A shot that is a form of another button
         // moves that button's hand; every other shot is the main attack.
-        if (ev.unit === me) this.cast(ev.ability === 'venomBlade' ? 'alt' : (this.slots.get(ev.ability) ?? 'primary'));
+        // The blades of the Parting Gift are thrown by its own button, F.
+        if (ev.unit === me) this.cast(ev.ability === 'venomBlade' ? 'alt' : ev.ability === 'giftBlade' ? 'f' : (this.slots.get(ev.ability) ?? 'primary'));
         break;
       case 'beam':
         // The pyromancer's lance: the release of the held charge is a clip of its own.
@@ -337,15 +383,27 @@ export class ViewModel {
         if (ev.ability === 'avalanche') {
           this.arms?.release('ult');
           this.kick(1.5, -6);
-        } else this.cast(this.slots.get(ev.ability));
+        } else if (ev.ability !== 'walkingStorm') {
+          // The Walking Storm strikes again and again on its own: only its calling moves the hands.
+          this.cast(this.slots.get(ev.ability));
+        }
         break;
       case 'melee':
-        if (ev.unit !== me || !this.form) break;
-        this.paws.get(this.form)?.strike();
-        this.kickBack.v += 1.2;
+        if (ev.unit !== me) break;
+        if (this.form) {
+          this.paws.get(this.form)?.strike();
+          this.kickBack.v += 1.2;
+        } else this.strike(ev.ability);
         break;
       case 'channelStart':
         if (ev.unit !== me) break;
+        if (this.arms && !this.arms.has('alt_hold')) {
+          // No held pose of their own (a beam, a leash, a stand held): the button's own move goes as far as
+          // the moment it lets fly, and waits there for as long as it pours.
+          this.pouring = this.slots.get(ev.ability) ?? null;
+          this.pour();
+          break;
+        }
         // The grasp reaches out at once, so the drain drawn this same instant runs to where the hand will be.
         this.gripping = true;
         if (this.form || !this.alive || !this.arms) break;
@@ -354,7 +412,15 @@ export class ViewModel {
         this.palm = this.palmOf(this.arms, 'alt_hold') ?? this.palm;
         break;
       case 'channelEnd':
-        if (ev.unit === me) this.gripping = false;
+        if (ev.unit !== me) break;
+        this.gripping = false;
+        if (this.pouring) this.arms?.release(this.pouring);
+        this.pouring = null;
+        break;
+      case 'ray':
+      case 'arc':
+        // Each pulse of a beam or a leash jolts the hand that pours it.
+        if (ev.unit === me && this.pouring) this.kick(0.3, 0.8);
         break;
       case 'strikeCall':
         // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
@@ -430,7 +496,13 @@ export class ViewModel {
     if (arms) {
       // Held poses follow the hero's state: a lance being charged, a shield raised, a grasp that has hold, a meteor being placed.
       const held = this.alive && !this.form;
-      arms.hold(!held ? null : s.targeting ? 'ult_aim' : s.charging || s.guard || this.gripping ? 'alt_hold' : null);
+      this.clawLeft = Math.max(0, this.clawLeft - dt);
+      arms.hold(!held ? null : s.targeting ? 'ult_aim' : s.charging || s.guard || this.gripping || this.clawLeft > 0 ? 'alt_hold' : null);
+      if (this.pouring && held) {
+        // Another move made meanwhile is let play out, and then the pose is taken again.
+        if (arms.resting) this.pour();
+        arms.wait(this.pouring);
+      }
 
       // A charging lance shakes harder the fuller it is.
       const shake = s.charging ? s.charge : 0;
@@ -470,8 +542,9 @@ export class ViewModel {
     // The light in a casting palm, a little out from the skin. It stays lit for as long as a grasp holds.
     this.palmLeft = Math.max(0, this.palmLeft - dt);
     // It swells over a few frames instead of popping on while the hand is still on its way up.
-    this.palmRise = this.palmLeft > 0 || this.gripping ? Math.min(1, this.palmRise + dt / PALM_SWELL) : 0;
-    const lit = (this.gripping ? Math.max(0.6, this.palmLeft / PALM_TIME) : this.palmLeft / PALM_TIME) * this.palmRise;
+    const gripped = this.gripping || this.clawLeft > 0;
+    this.palmRise = this.palmLeft > 0 || gripped ? Math.min(1, this.palmRise + dt / PALM_SWELL) : 0;
+    const lit = (gripped ? Math.max(0.6, this.palmLeft / PALM_TIME) : this.palmLeft / PALM_TIME) * this.palmRise;
     this.palmGlow.visible = showing && lit > 0 && this.palm !== null;
     if (this.palmGlow.visible && this.palm) {
       this.palm.getWorldPosition(this.palmGlow.position);

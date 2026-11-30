@@ -231,6 +231,17 @@ describe('Barrow Sleep', () => {
     m.run(0.5, [[me, { moveZ: 1 }]]);
     expect(at.z - me.pos.z).toBeGreaterThan(1);
   });
+
+  it('shows on the meter how long he has left in the earth', () => {
+    const { m, me } = duel({ f: 1 }, 10);
+    m.tap(me, BTN.F);
+    expect(me.hero!.gauge).toBeGreaterThan(0.95);
+    m.run(B.duration / 2);
+    expect(me.hero!.gauge).toBeGreaterThan(0.4);
+    expect(me.hero!.gauge).toBeLessThan(0.6);
+    m.run(B.duration / 2 + 0.1);
+    expect(me.hero!.gauge).toBe(0);
+  });
 });
 
 describe('Cold Passage', () => {

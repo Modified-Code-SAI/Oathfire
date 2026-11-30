@@ -176,6 +176,17 @@ describe('Slip Away', () => {
     m.run(S.mendDuration + 0.1);
     expect(m.healingTo(me, 'slipAway')).toBe(S.mend * (S.mendDuration / S.mendInterval));
   });
+
+  it('shows on the meter how long the hiding has left', () => {
+    const { m, me } = duel({ q: 1 }, 10);
+    m.tap(me, BTN.Q);
+    expect(me.hero!.gauge).toBeGreaterThan(0.95);
+    m.run(S.duration / 2);
+    expect(me.hero!.gauge).toBeGreaterThan(0.4);
+    expect(me.hero!.gauge).toBeLessThan(0.6);
+    m.run(S.duration / 2 + 0.1);
+    expect(me.hero!.gauge).toBe(0);
+  });
 });
 
 describe('Blood Up', () => {

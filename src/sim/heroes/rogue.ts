@@ -6,7 +6,7 @@
 
 import { type AbilitySlot, type Build, ROGUE as R, formOf, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type Unit } from '../types';
+import { BTN, type CooldownSlot, type Effect, type InputCmd, type Unit } from '../types';
 import { type V3, addScaled, clone, dist, levelDir, normalize, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
@@ -313,6 +313,12 @@ export const rogue: HeroLogic = {
       }
     }
     setStance(sim, u, sim.isStealthed(u) ? 'veiled' : '');
+    // Hidden, with no way back to mind, the meter shows how long the hiding has left.
+    if (!k.back) {
+      let veil: Effect | undefined;
+      for (const e of u.effects) if (e.kind === 'stealth' && e.until > sim.tick && (!veil || e.until > veil.until)) veil = e;
+      if (veil) h.gauge = (veil.until - sim.tick) / ticks(veil.ability === 'slipAway' ? R.slipAway.duration : veil.ability === 'moonlessHour' ? R.moonlessHour.duration : R.nightshroud.duration);
+    }
   },
 
   onProjectileHit(sim, p, at, normal, hitUnit, hitBarrier) {

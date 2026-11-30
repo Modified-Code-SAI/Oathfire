@@ -486,6 +486,10 @@ export const necromancer: HeroLogic = {
     if (h.dash?.ability === 'coldPassage') passThrough(sim, u);
     const mist = sim.isPhased(u);
     setStance(sim, u, k.asleepUntil > 0 ? 'barrow' : mist ? 'mist' : '');
+    // The meter: how long he has left in the earth, or as mist.
+    const phase = mist ? u.effects.find((e) => e.kind === 'phased' && e.until > sim.tick) : undefined;
+    if (k.asleepUntil > 0) h.gauge = (k.asleepUntil - sim.tick) / ticks(N.barrowSleep.duration);
+    else h.gauge = phase ? (phase.until - sim.tick) / ticks(phase.ability === 'coldPassage' ? N.coldPassage.duration : N.gravewalk.duration) : 0;
     if (mist) return; // Mist cannot attack, and neither can a man in the earth.
 
     if (alt === 'witheringGrasp') tickGrasp(sim, u, held);
