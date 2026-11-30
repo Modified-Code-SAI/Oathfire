@@ -1,29 +1,34 @@
-// The part of the menu where a player makes a hero their own: the forms each of the five buttons
-// can take, which one is carried, which are still to be earned, and how far off the next one is.
+// The part of the menu where a player makes a hero their own. It draws the list of the hero's five
+// abilities, with every form a button can take set side by side: the one carried is ringed, the ones
+// still to be earned are greyed and locked. Under the list a strip says how far off the next form is,
+// and what the form under the pointer does.
 //
-// It draws itself and keeps the player's choices in the store. Whoever shows it gives it the
-// pictures and is told when a choice changes.
+// It keeps the player's choices in the store. Whoever shows it gives it the place for the list, the
+// pictures and the keys' names, and is told when a choice changes.
 
 import './screen.css';
 import { ABILITY_SLOTS, type AbilitySlot, type HeroId, formText, formsOf } from '../../sim/data';
 import type { Mode } from '../settings';
 import { type Builds, EARNING, type Earned } from './store';
 
-/** The key for each button, said short. */
-const KEY_NAMES: Record<AbilitySlot, string> = { primary: 'Left mouse', alt: 'Right mouse', q: 'Q', f: 'F', ult: 'E' };
-
 const LOCK =
   '<svg class="b-lock" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.2 9V6.6a3.8 3.8 0 0 1 7.6 0V9" fill="none" stroke="#140e0a" stroke-width="4.2" stroke-linecap="round"/><path d="M6.2 9V6.6a3.8 3.8 0 0 1 7.6 0V9" fill="none" stroke="#d9b45a" stroke-width="1.9" stroke-linecap="round"/><rect x="3.6" y="8.6" width="12.8" height="9" rx="1.8" fill="#d9b45a" stroke="#140e0a" stroke-width="1.2"/><circle cx="10" cy="13" r="1.5" fill="#140e0a"/></svg>';
 
 export interface BuildScreenHost {
+  /** Where the list of abilities is drawn. */
+  list: HTMLElement;
   /** The picture of a form, by the name the book of numbers gives it. */
   picture(form: string): string;
+  /** How the key for a button is written, as markup. */
+  key(slot: AbilitySlot): string;
   /** The player changed what a hero carries, or earned something. */
   onChange(): void;
 }
 
 export class BuildScreen {
+  /** The strip that goes under the list. */
   readonly el: HTMLDivElement;
+  private readonly list: HTMLElement;
   private hero: HeroId = 'pyromancer';
   private name = '';
   private mode: Mode = 'skirmish';
@@ -38,16 +43,17 @@ export class BuildScreen {
   ) {
     this.el = document.createElement('div');
     this.el.className = 'builds';
+    this.list = host.list;
+    this.list.classList.add('b-rows');
     const formAt = (event: Event): HTMLElement | null => (event.target as HTMLElement).closest<HTMLElement>('.b-form');
 
     this.el.addEventListener('click', (event) => {
       const unlock = (event.target as HTMLElement).closest<HTMLElement>('[data-unlock]');
-      if (unlock) {
-        if (!this.builds.unlock(this.hero, unlock.dataset.unlock!)) return;
-        this.gained = 0;
-        this.host.onChange();
-        return;
-      }
+      if (!unlock || !this.builds.unlock(this.hero, unlock.dataset.unlock!)) return;
+      this.gained = 0;
+      this.host.onChange();
+    });
+    this.list.addEventListener('click', (event) => {
       const tile = formAt(event);
       if (!tile) return;
       const form = tile.dataset.form!;
@@ -60,11 +66,11 @@ export class BuildScreen {
       const tile = formAt(event);
       if (tile) this.note(tile.dataset.form!);
     };
-    this.el.addEventListener('pointerover', look);
-    this.el.addEventListener('focusin', look);
-    this.el.addEventListener('pointerleave', () => this.note(this.looking));
+    this.list.addEventListener('pointerover', look);
+    this.list.addEventListener('focusin', look);
+    this.list.addEventListener('pointerleave', () => this.note(this.looking));
     // A form whose picture has not been painted yet borrows its button's standard one.
-    this.el.addEventListener(
+    this.list.addEventListener(
       'error',
       (event) => {
         const image = event.target;
@@ -99,11 +105,8 @@ export class BuildScreen {
 
   private render(): void {
     const { builds, hero, mode } = this;
-    if (!builds.hasForms(hero)) {
-      this.el.innerHTML = `<p class="b-none">Other forms for ${this.name}'s abilities are still being made.</p>`;
-      return;
-    }
-    const slots = ABILITY_SLOTS.map((slot) => {
+    const many = builds.hasForms(hero);
+    this.list.innerHTML = ABILITY_SLOTS.map((slot) => {
       const forms = formsOf(hero, slot);
       const carried = builds.carried(hero, slot, mode);
       const tiles = forms
@@ -112,12 +115,20 @@ export class BuildScreen {
           const classes = ['b-form', form === carried ? 'on' : '', locked ? 'locked' : '', form === this.looking ? 'look' : ''].filter(Boolean).join(' ');
           const label = `${formText(hero, form).name}${locked ? ', not earned yet' : ''}`;
           const spare = i > 0 ? ` data-spare="${this.host.picture(forms[0]!)}"` : '';
-          return `<button type="button" class="${classes}" data-slot="${slot}" data-form="${form}" aria-label="${label}" aria-pressed="${form === carried}"><img src="${this.host.picture(form)}"${spare} alt="" draggable="false">${locked ? LOCK : ''}</button>`;
+          const image = `<img src="${this.host.picture(form)}"${spare} alt="" draggable="false">`;
+          // A button with only one form has nothing to choose, so its picture is only a picture.
+          if (forms.length === 1) return `<span class="b-form on only">${image}</span>`;
+          return `<button type="button" class="${classes}" data-slot="${slot}" data-form="${form}" aria-label="${label}" aria-pressed="${form === carried}">${image}${locked ? LOCK : ''}</button>`;
         })
         .join('');
-      return `<div class="b-slot"><span class="b-key">${KEY_NAMES[slot]}</span><div class="b-forms">${tiles}</div></div>`;
+      const text = formText(hero, carried);
+      return `<div class="b-forms">${tiles}</div><span class="k">${this.host.key(slot)}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
     }).join('');
-    this.el.innerHTML = `<div class="b-head"><h3>Make ${this.name} yours</h3><div class="b-earn">${this.earnLine()}</div></div><div class="b-slots">${slots}</div><p class="b-note"></p>`;
+    if (!many) {
+      this.el.innerHTML = `<p class="b-none">Other forms for ${this.name}'s abilities are still being made.</p>`;
+      return;
+    }
+    this.el.innerHTML = `<div class="b-head"><h3>Make ${this.name} yours</h3><div class="b-earn">${this.earnLine()}</div></div><p class="b-note"></p>`;
     this.note(this.looking);
   }
 
@@ -140,8 +151,8 @@ export class BuildScreen {
     const picks = builds.picks(hero);
     if (!form) {
       if (picks > 0) el.innerHTML = `<em>You have earned a new form.</em> Click a locked one to read it, then unlock the one you want.`;
-      else if (builds.locked(hero).length > 0) el.textContent = `Click a form to carry it. Each is as strong as the others and plays differently. Locked forms are earned by playing matches as ${this.name}, and any of them can be tried in the practice yard.`;
-      else el.textContent = 'Click a form to carry it. Each is as strong as the others and plays differently.';
+      else if (builds.locked(hero).length > 0) el.textContent = `Each button has more than one form. Click one to carry it: all are equally strong and play differently. Locked forms are earned by playing matches as ${this.name}, and any of them can be tried in the practice yard.`;
+      else el.textContent = 'Each button has more than one form. Click one to carry it: all are equally strong and play differently.';
       return;
     }
     const text = formText(hero, form);

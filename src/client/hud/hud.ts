@@ -346,9 +346,11 @@ export class Hud {
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
     this.portrait = q('.portrait img');
-    // Where the player picks the form of each button. It keeps itself; the menu shows it and listens.
+    // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
     this.buildScreen = new BuildScreen(this.builds, {
+      list: this.controls,
       picture: pictureOf,
+      key: (slot) => KEYS[slot],
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
@@ -442,13 +444,8 @@ export class Hud {
     this.menu.style.setProperty('--hero', HERO_COLORS[hero][0]);
     this.heroName.textContent = heroName(hero, body);
     this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
-    // The five abilities as they would be carried into this kind of play.
-    const build = this.builds.buildFor(hero, mode);
+    // The five abilities as they would be carried into this kind of play, each with the forms it could take.
     this.buildScreen.show(hero, shortName(heroName(hero, body)), mode);
-    this.controls.innerHTML = ABILITY_SLOTS.map((slot) => {
-      const text = abilityText(hero, slot, build);
-      return `<img class="art" src="${abilityPicture(hero, slot, build)}" alt="" draggable="false"><span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
-    }).join('');
   }
 
   /** Reflects a quality change the game made on its own. */

@@ -1,8 +1,31 @@
-/* Choosing the form of each button, in the menu under the hero. It borrows the menu's colours
-   and lettering (see hud.css) and keeps to one low strip, so Play stays on the screen. */
+/* Choosing the form of each button, in the menu beside the hero. The forms of a button stand side by
+   side at the head of its line in the list of abilities; a low strip under the list says how near the
+   next form is and what the form under the pointer does. Colours and lettering are the menu's own
+   (see hud.css). */
 
-.builds { margin: 12px 0 0; padding: 9px 12px 8px; border-radius: 3px; background: rgba(12, 8, 6, 0.42); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.3); }
-.builds .b-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.controls.b-rows { grid-template-columns: auto auto 1fr; }
+.b-forms { display: flex; gap: 7px; }
+.b-form {
+  position: relative; display: block; width: 46px; height: 46px; padding: 0; border: none; border-radius: 4px; cursor: pointer; background: #0d0907;
+  box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px #060403, 0 3px 8px rgba(0, 0, 0, 0.5); transition: transform 0.08s;
+}
+.b-form img { display: block; width: 100%; height: 100%; border-radius: 4px; object-fit: cover; filter: saturate(0.7) brightness(0.62); }
+.b-form.only { cursor: default; }
+button.b-form:hover { transform: translateY(-1px); }
+button.b-form:hover img, .b-form:focus-visible img { filter: saturate(0.9) brightness(0.9); }
+.b-form:focus-visible { outline: 2px solid var(--fire-hot); outline-offset: 3px; }
+/* The form carried: full colour, ringed in bright gold. */
+button.b-form.on { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 3px #060403, 0 0 12px var(--hero, var(--fire)); }
+.b-form.on img, button.b-form.on:hover img { filter: none; }
+/* Not earned yet: greyed, with a lock at the corner. One being tried in the practice yard keeps the lock and shows its colours. */
+.b-form.locked img { filter: grayscale(0.85) brightness(0.58); }
+button.b-form.locked:hover img, .b-form.locked.look img { filter: grayscale(0.3) brightness(0.85); }
+.b-form.locked.on img, button.b-form.locked.on:hover img { filter: none; }
+.b-form.look:not(.on) { box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 2px #060403; }
+.b-lock { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
+
+.builds { margin: 12px 0 0; padding: 8px 12px 7px; border-radius: 3px; background: rgba(12, 8, 6, 0.42); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.3); }
+.builds .b-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 5px; }
 .builds h3 { margin: 0; font: 700 13px var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
 .builds .b-none { margin: 0; font: 500 14px var(--body); color: var(--parchment-dim); }
 
@@ -13,29 +36,7 @@
 .b-new { font-weight: 800; color: var(--gold-bright); animation: b-glow 1.6s ease-in-out infinite; }
 @keyframes b-glow { 50% { text-shadow: 0 0 10px var(--fire); } }
 
-.b-slots { display: flex; flex-wrap: wrap; gap: 8px 18px; }
-.b-slot { display: grid; gap: 5px; }
-.b-key { font: 800 10px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
-.b-forms { display: flex; gap: 7px; }
-.b-form {
-  position: relative; width: 44px; height: 44px; padding: 0; border: none; border-radius: 4px; cursor: pointer; background: #0d0907;
-  box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px #060403; transition: transform 0.08s;
-}
-.b-form img { display: block; width: 100%; height: 100%; border-radius: 4px; object-fit: cover; filter: saturate(0.7) brightness(0.66); }
-.b-form:hover { transform: translateY(-1px); }
-.b-form:hover img, .b-form:focus-visible img { filter: saturate(0.9) brightness(0.9); }
-.b-form:focus-visible { outline: 2px solid var(--fire-hot); outline-offset: 3px; }
-/* The form carried: full colour, ringed in bright gold. */
-.b-form.on { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 3px #060403, 0 0 12px var(--hero, var(--fire)); }
-.b-form.on img { filter: none; }
-/* Not earned yet: greyed, with a lock at the corner. One being tried in the practice yard keeps the lock and shows its colours. */
-.b-form.locked img { filter: grayscale(0.9) brightness(0.46); }
-.b-form.locked:hover img, .b-form.locked.look img { filter: grayscale(0.5) brightness(0.72); }
-.b-form.locked.on img { filter: none; }
-.b-form.look:not(.on) { box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 2px #060403; }
-.b-lock { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
-
-.b-note { margin: 9px 0 0; min-height: 2.5em; font: 500 14px/1.25 var(--body); color: var(--parchment-dim); }
+.b-note { margin: 0; min-height: 2.5em; font: 500 14px/1.25 var(--body); color: var(--parchment-dim); }
 .b-note b { font-weight: 800; color: #fff6e0; }
 .b-note em { font-style: normal; color: var(--gold); }
 .b-unlock {
@@ -46,8 +47,9 @@
 .b-unlock:hover { filter: brightness(1.1); }
 
 @media (max-height: 860px) and (min-width: 761px) {
-  .builds { margin-top: 8px; padding: 6px 10px 5px; }
-  .builds .b-head { margin-bottom: 5px; }
   .b-form { width: 38px; height: 38px; }
-  .b-note { margin-top: 6px; font-size: 13px; }
+  .b-forms { gap: 6px; }
+  .builds { margin-top: 7px; padding: 5px 10px 4px; }
+  .builds .b-head { margin-bottom: 2px; }
+  .b-note { font-size: 13px; }
 }

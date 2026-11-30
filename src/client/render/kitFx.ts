@@ -238,6 +238,8 @@ interface BarrierView {
   age: number;
   struck: number;
   ending: number;
+  /** Something solid standing where the barrier is: the warrior's own shield, planted in the ground. */
+  prop: THREE.Object3D | null;
 }
 
 interface SummonView {
@@ -298,7 +300,7 @@ export class KitFx {
   private readonly sweeps = new Map<number, Sweep>();
   /** What is shown where a strike is on its way, by strike. */
   private readonly warnings = new Map<number, Warning>();
-  private readonly models: { axe?: THREE.Object3D; knife?: THREE.Object3D } = {};
+  private readonly models: { axe?: THREE.Object3D; knife?: THREE.Object3D; shield?: THREE.Object3D } = {};
   private drip = 0;
 
   private readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -315,7 +317,8 @@ export class KitFx {
   private readonly pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0);
   private readonly rootGeo: THREE.BufferGeometry;
   private readonly rootMat = new THREE.MeshStandardMaterial({ color: 0x5b4127, roughness: 0.95, metalness: 0, flatShading: true });
-  private readonly stoneMat = new THREE.MeshStandardMaterial({ color: 0x6d655b, roughness: 0.95, metalness: 0, flatShading: true });
+  /** Broken paving, thrown up by the Riftcleave. It carries a little light of its own, so that no face of it is ever black. */
+  private readonly stoneMat = new THREE.MeshStandardMaterial({ color: 0xa8967c, emissive: 0x3a2c1c, roughness: 0.95, metalness: 0, flatShading: true });
 
   private readonly v1 = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
@@ -333,13 +336,13 @@ export class KitFx {
     this.rootGeo = root;
     this.rootMat.userData.shared = true;
     this.stoneMat.userData.shared = true;
-    for (const [name, file] of [['axe', 'heroes/warrior/axe.glb'], ['knife', 'heroes/rogue/knife.glb']] as const) {
+    for (const [name, file] of [['axe', 'heroes/warrior/axe.glb'], ['knife', 'heroes/rogue/knife.glb'], ['shield', 'heroes/warrior/shield.glb']] as const) {
       loadFile(file)
         .then((gltf) => {
           this.models[name] = gltf.scene;
         })
         .catch(() => {
-          // A thrown weapon that cannot be fetched is drawn as a plain bolt.
+          // A thrown weapon that cannot be fetched is drawn as a plain bolt, and a planted shield as its pane alone.
         });
     }
   }
@@ -1182,9 +1185,10 @@ export class KitFx {
         // A roar with a blow in it: one hard ring, and the dust thrown outward ahead of it.
         const tint = unit ? this.rim(EARTH, unit.team) : EARTH.paintHot;
         this.wave(p, ev.radius, tint, 0.4, 1, true);
-        this.wave(p, ev.radius * 0.75, [0.3, 0.22, 0.18], 0.5, 0.6);
+        this.wave(p, ev.radius * 0.8, [0.72, 0.1, 0.06], 0.5, 0.85);
+        this.wave(p, ev.radius * 0.55, [0.3, 0.22, 0.18], 0.55, 0.6);
         const mouth = this.v3.set(p.x, p.y + 1.5, p.z);
-        this.flash(mouth, EARTH.hot, 2.6, 0.22);
+        this.flash(mouth, [1, 0.32, 0.16], 2.6, 0.22);
         for (let i = 0; i < 22; i++) {
           const a = (i / 22) * Math.PI * 2;
           this.fog({ pos: this.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.v1.set(Math.cos(a) * ev.radius * 2.2, 0.8, Math.sin(a) * ev.radius * 2.2), life: fx.rand(0.35, 0.55), size: [0.5, 1.6], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 3 });
@@ -1338,12 +1342,17 @@ export class KitFx {
   private rift(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number): void {
     const { fx } = this;
     const shards: THREE.Mesh[] = [];
-    this.along(pos, yaw, length, halfWidth, (x, y, z) => {
+    this.along(pos, yaw, length, halfWidth, (x, y, z, share) => {
+      // Nothing breaks through right under the one who swung, and the stones near them are low:
+      // seen from behind the axe, tall ones there would be a wall across the view.
+      const along = share * length;
+      if (along < 1.8) return;
+      const grown = 0.45 + 0.55 * Math.min(1, (along - 1.8) / 5);
       const shard = new THREE.Mesh(this.rootGeo, this.stoneMat);
       shard.position.set(x, y - 0.06, z);
       shard.rotation.set(fx.rand(-0.5, 0.5), fx.rand(0, Math.PI * 2), fx.rand(-0.5, 0.5));
-      shard.userData.h = fx.rand(0.9, 2.3);
-      shard.userData.w = fx.rand(1.7, 3);
+      shard.userData.h = fx.rand(0.9, 2.3) * grown;
+      shard.userData.w = fx.rand(1.7, 3) * (0.6 + 0.4 * grown);
       shard.castShadow = true;
       shards.push(shard);
       fx.paint.spawn({ pos: this.v2.set(x, y + 0.3, z), vel: this.v1.set(fx.rand(-3, 3), fx.rand(4, 9), fx.rand(-3, 3)), life: fx.rand(0.7, 1.2), size: [fx.rand(0.12, 0.26), 0.07], color: [0.42, 0.36, 0.3], gravity: 20 });
@@ -1533,7 +1542,19 @@ export class KitFx {
     mesh.scale.set(ev.halfWidth, ev.halfHeight, 1);
     mesh.renderOrder = 3;
     fx.scene.add(mesh);
-    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1 });
+    // A planted shield is the shield itself, stood in the ground, with the pane showing how far its cover reaches.
+    let prop: THREE.Object3D | null = null;
+    if (ev.kind === 'plantedShield' && this.models.shield) {
+      prop = this.models.shield.clone(true);
+      // The model stands on its lower edge, about a man's chest high. Planted, it is the height of the cover it gives.
+      prop.scale.setScalar((ev.halfHeight * 2 * 0.86) / 1.35);
+      prop.rotation.y = ev.yaw + Math.PI;
+      prop.traverse((node) => {
+        if ((node as THREE.Mesh).isMesh) node.castShadow = true;
+      });
+      fx.scene.add(prop);
+    }
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1, prop });
     if (wall) {
       const foot = this.v3.set(ev.pos.x, ev.pos.y - ev.halfHeight, ev.pos.z);
       this.sparks(foot, UP, SUN, 14, 6, 0.14, 2);
@@ -1546,6 +1567,8 @@ export class KitFx {
     if (!view) return;
     this.fx.scene.remove(view.mesh);
     (view.mesh.material as THREE.Material).dispose();
+    // The shield's shape and paint belong to the model it was copied from, so only the copy goes.
+    if (view.prop) this.fx.scene.remove(view.prop);
     this.barriers.delete(id);
   }
 
@@ -1725,11 +1748,19 @@ export class KitFx {
         view.mesh.rotation.y = barrier.yaw;
       }
       view.mesh.scale.set(view.halfWidth, view.halfHeight * Math.max(0.01, up), 1);
+      if (view.prop) {
+        // It comes down hard into the ground, and when its time is up it sinks out of sight.
+        const drop = Math.pow(1 - Math.min(1, view.age / 0.12), 2) * 0.9;
+        const sink = view.ending >= 0 ? (1 - fade) * view.halfHeight * 2 : 0;
+        view.prop.position.set(view.mesh.position.x, view.mesh.position.y - view.halfHeight - 0.2 + drop - sink, view.mesh.position.z);
+        // Struck, it shudders.
+        view.prop.rotation.x = Math.sin(time * 70) * view.struck * 0.03;
+      }
       // Seen from close by, a wall or a shield thins, so whoever shelters behind it can still see to fight.
       const eye = this.host.me().pos;
       const away = Math.hypot(view.mesh.position.x - eye.x, view.mesh.position.z - eye.z);
       const near = 0.3 + 0.7 * Math.min(1, Math.max(0, (away - 2.5) / 9));
-      const base = (wall ? 0.5 : 0.4) * near;
+      const base = (wall ? 0.5 : view.prop ? 0.26 : 0.4) * near;
       (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * (0.92 + Math.sin(time * 6 + id) * 0.08));
     }
 

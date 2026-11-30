@@ -10,7 +10,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf, formsOf } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
 import { initPhysics } from '../sim/physics';
 import type { Sim } from '../sim/sim';
@@ -726,7 +726,7 @@ const start = async (): Promise<void> => {
       get hero() { return hero; },
       get session() { return session; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
+      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -740,7 +740,11 @@ const start = async (): Promise<void> => {
       },
       /** Starts a new sitting, and waits for every hero's body to arrive. */
       async begin(config: SessionConfig) {
-        Object.assign(settings, config);
+        const { build, ...choice } = config;
+        Object.assign(settings, choice);
+        // A build asked for here becomes the player's own choice, so that Play carries on with it. In a match
+        // the forms must be earned, or the page opened with ?unlock=all.
+        for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');
         begin(config);
         await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready]);
       },
