@@ -20,14 +20,14 @@ import { type SoundContext, SoundDirector } from './audio/director';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
-import { Actors, CARRY } from './render/actors';
+import { Actors } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
-import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
+import { ViewModel, type ViewState } from './render/viewmodel';
 import { PAW_SEATS } from './render/beastPaws';
 import { MATCH_SCREENS } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
@@ -184,11 +184,11 @@ const start = async (): Promise<void> => {
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
-  const muzzle = new THREE.Vector3();
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
-      out.copy(muzzle);
+      // Asked at the moment of the spell, so the answer is the hand or weapon its own motion names.
+      view.muzzle(gfx.camera, gfx.viewCamera, out);
       return true;
     },
     me: () => hero,
@@ -308,7 +308,7 @@ const start = async (): Promise<void> => {
     }
 
     world.setMatch?.(config.mode === 'skirmish');
-    armsReady = view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
+    armsReady = view.setHero(heroId, config.body).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body);
     hud.setMode(config.mode, SKIRMISH.target);
     hud.setResult(null);
@@ -383,6 +383,8 @@ const start = async (): Promise<void> => {
 
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
   const dispatch = (ev: SimEvent): void => {
+    // The arms first, so that a spell's effect starts from the hand that has just begun to cast it.
+    view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
     director.handle(ev, sound);
@@ -390,7 +392,6 @@ const start = async (): Promise<void> => {
     switch (ev.type) {
       case 'fire':
         if (!mine) break;
-        view.onFire();
         hud.fired();
         recoil.v += 0.5;
         break;
@@ -446,32 +447,25 @@ const start = async (): Promise<void> => {
         break;
       case 'beam':
         if (!mine) break;
-        view.onLance(ev.charge);
         recoil.v += 1.1 + ev.charge * 1.6;
         shake(0.22 + ev.charge * 0.3);
         break;
       case 'frostRing':
         if (!mine) break;
-        view.onFrost();
         gfx.flash(0x9fe2ff, 0.4);
         shake(0.16);
         break;
       case 'teleport':
         if (!mine) break;
-        view.onBlink();
         gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
       case 'ultReady':
         if (mine) hud.ultReady();
         break;
-      case 'meteorCall':
-        if (mine) view.onUltCast();
-        break;
       case 'meteorImpact':
       case 'burst': {
         const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant';
-        if (ev.type === 'burst' && mine) view.cast(slotOf.get(ev.ability) ?? 'q');
         if (!heavy) break;
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
@@ -483,22 +477,10 @@ const start = async (): Promise<void> => {
       }
       case 'land':
         if (!mine) break;
-        view.onLand(ev.speed);
         landDip.v -= Math.min(2.6, ev.speed * 0.19);
         break;
       case 'cast':
-      case 'melee':
-      case 'channelStart':
-        if (!mine) break;
-        view.cast(ev.type === 'melee' ? 'primary' : (slotOf.get(ev.ability) ?? 'q'));
-        if (ev.type === 'cast' && slotOf.get(ev.ability) === 'f') fovKick = 9;
-        break;
-      case 'strikeCall':
-        if (mine) view.cast(slotOf.get(ev.kind) ?? 'q');
-        break;
-      case 'zone':
-      case 'barrier':
-        if (ev.owner === hero.id && ev.kind !== 'towerShield') view.cast(slotOf.get(ev.kind) ?? 'q');
+        if (mine && slotOf.get(ev.ability) === 'f') fovKick = 9;
         break;
       case 'stun':
       case 'knock':
@@ -582,11 +564,9 @@ const start = async (): Promise<void> => {
     viewState.ult = heroState.ult / 100;
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
-    // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
+    // No arms while the hero is down. In a beast's shape the hands give way to its paws.
     view.setShown(hero.alive, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     view.update(dt, viewState, gfx.camera.quaternion);
-    view.root.updateMatrixWorld(true);
-    view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
 
     // ---- everything that happened in the rules since the last frame
     for (const ev of pending) dispatch(ev);
@@ -706,7 +686,7 @@ const start = async (): Promise<void> => {
       get hero() { return hero; },
       get session() { return session; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
+      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, props, paws: PAW_SEATS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

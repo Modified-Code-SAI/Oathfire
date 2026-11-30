@@ -13,7 +13,6 @@ heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
 heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the first-person view: finger bones, own texture, every clip
-heroes/<class>/arms_male.glb, arms_female.glb   the earlier first-person arms (no finger bones); kept until the game uses fp_*.glb
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
@@ -186,8 +185,9 @@ left knife follows the body clip.
 
 `heroes/<class>/fp_male.glb` and `fp_female.glb` are each hero's own two arms for the first-person view:
 hand, forearm and a plain sleeve behind the elbow, modelled from a painting of that hero's hand, on a
-skeleton with finger bones, with every first-person clip of the class inside the file. They replace
-`arms_male.glb` and `arms_female.glb`, which stay in place until the game has switched over.
+skeleton with finger bones, with every first-person clip of the class inside the file. The game uses them
+(`src/client/render/heldArms.ts`); the first version they replaced, `arms_male.glb` and `arms_female.glb`,
+is no longer in the repository.
 
 ### Space
 
@@ -361,93 +361,21 @@ for this game and solved in Blender; nothing is motion capture.
 - Spikes and claws are part of the skin: closed in a fist they pass through each other and through a thick
   shaft a little.
 - The clips are first versions. They were checked as stills and film strips through the lens at 16:9, 16:10
-  and 21:9, in Blender and in three.js r169; they have not been seen in the game with its springs and
-  effects on top.
+  and 21:9, in Blender and in three.js r169, and then in the running game at 16:9 and 21:9 with its springs
+  and effects on top (all sixteen, every clip).
 - The upper arm is a plain sleeve in one colour that only exists to run out of the picture.
 
-## First-person arms, first version (`arms_*.glb`)
+### How the game uses them
 
-Superseded by the `fp_*.glb` files above, and kept only until the game has switched to them.
-
-`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms for the first-person view:
-the forearms and half the upper arms cut from the body model, and a fist on each wrist that was built for
-a close view. They are 62 to 95 KB each.
-
-| Node | What |
-| --- | --- |
-| `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
-| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 3,900 to 5,550 triangles each (3,400 of them the fist). No lighter copy |
-| `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
-| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
-| `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
-
-Space: metres at real scale, facing +Z like the body, **origin at the midpoint between the two shoulder
-joints**. The eyes are at 1.62 m on every hero, so they sit `1.62 - shoulder_height` above the origin and
-about 0.07 m in front of it.
-
-**There is no texture in these files.** The arms keep the body's texture coordinates (`TEXCOORD_0`) and
-their material carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0,
-roughness 1. Give that material the body's texture:
-
-```js
-const sheet = bodyMesh.material.map;                       // from male.glb or female.glb
-arms.traverse(o => { if (o.isSkinnedMesh) { o.material.map = sheet; o.material.needsUpdate = true; } });
-```
-
-Clips bind by bone name, as on the body. Keep only the tracks of the eight arm bones (drop `spine_03` and
-everything else, or the arms turn away from the camera and the mixer warns about missing bones):
-
-```js
-const ARM = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
-const forArms = clip.clone();
-forArms.tracks = forArms.tracks.filter(t => ARM.test(t.name));
-```
-
-`hold_staff`, `staff_fire`, `hold_shield`, `raise_shield` and `shield_up` play unchanged, and a full-body
-clip filtered this way (for example `cast_primary` for the left hand) plays under them once the bones the
-arm-only clip drives are removed from it, as shown in "Arm-only clips".
-
-Seen from the true eye position, only the hands and the weapon show at the edges of the view. The check
-pictures were taken with the camera 0.30 m behind and 0.16 m above the arms' origin, looking 14 degrees
-down, with a horizontal field of view of 80 degrees; treat that as a starting offset for a view model.
-
-### The fists
-
-The hands of the body models are lumps meant for a view from a few metres away, so each arm ends at the
-wrist and carries a fist made from scratch: four fingers and a thumb closed round a shaft.
-
-- The fist has the proportions of a real hand: finger bones of 4.4, 2.6 and 2.2 cm (index), fingers about
-  2 cm thick, a palm 10 cm long and 8.4 cm across the knuckles with both pads at its heel, a thumb that
-  lies on the shaft above the index finger. The bones have fixed lengths, so the fingers reach about half
-  way round a 4 cm grip and the heel of the hand closes it from the other side; on a thinner grip they
-  reach further, and with nothing in the hand the tips fold into the palm. Men's hands are 1.02 to 1.12
-  times this size, women's 0.94 to 1.04.
-- It wears what the hero wears: a gauntlet with a plate on the back of the hand, a knuckle guard and a
-  flared cuff (both warriors, the male templar, pyromancer and necromancer), a glove with a soft cuff (the
-  female pyromancer and necromancer, both rogues), or nothing (everyone else).
-
-- A fist stands on its hand's attach node, closed round the attach node's +Y axis. A weapon put on with
-  the usual call therefore sits in the grip. Sliding a weapon along its own shaft (as the first-person
-  staff is) keeps it in the grip.
-- The right fist is closed to the thickness of the class weapon's grip: warrior 4.3 cm, templar 4.7,
-  pyromancer 4.2 (measured 0.8 m above the staff's `grip` node, where the first-person view holds it),
-  necromancer 3.8, rogue 3.2, druid 4.0, cleric 5.2, shaman 4.1. The left fist is closed tight (2.5 cm),
-  except the rogue's, which holds the second knife.
-- A fist follows its hand bone alone. There are no finger bones and no open hand: a cast from the left
-  hand is a closed fist thrust forward.
-- A fist has one colour. All its texture coordinates point at a single spot of the body's sheet that has
-  the colour of the old hand (skin, glove or gauntlet), so binding the body's sheet colours it too.
-- The folds between the fingers are shaded with a vertex colour (`COLOR_0`; white on the rest of the arm).
-  `GLTFLoader` turns `vertexColors` on for the file's own material, so set the texture on that material
-  as shown above. If the arms are given the body's material instead, only this shading is lost.
-
-### What is still rough
-
-The forearms and upper arms are still the body's own surface: a soft texture at this range, and flat
-facets where a pauldron, a coat or a fused hand was cut away. A wrist of plain colour joins the fist to
-the cuff. On five heroes one arm tore too badly when it was cut free, so it is the mirror image of the
-other arm, texture included: the right arm of `pyromancer/arms_male`, `rogue/arms_male`,
-`rogue/arms_female` and `cleric/arms_female`, and the left arm of `shaman/arms_female`.
+`src/client/render/heldArms.ts` (`FpArms`) loads a file, hangs each weapon at true size from
+`fp_root.userData.weapon`, and plays the clips: every clip is split into a right-arm and a left-arm half, so a
+left-hand cast can play while the right hand goes on with its own. On each arm a one-shot clip wins over a
+held pose (`alt_hold`, `ult_aim`), which wins over rest (`idle` blended with `move` by speed); changes ease
+from the pose the arm was in. `src/client/render/viewmodel.ts` (`ViewModel.handle`) hears the rules' events
+and starts the clip for the button the ability sits on, and puts sway, bob, landing and recoil on `fp_root`.
+Spell effects ask `ViewModel.muzzle` where to start: it answers with the clip's `from` node, at its `fire`
+pose while the arm is still on its way there. The druid's `f` and `ult` play as the hands leave; the paws
+(`beastPaws.ts`) come up as they finish, and `equip` brings the hands back.
 
 ## Kit extras
 
@@ -515,7 +443,7 @@ side is its mirror in colour and the bear's face came out paler than in the pain
 #### First-person paws
 
 `druid/paws_cat.glb` (69 KB) and `druid/paws_bear.glb` (103 KB) hold each form's two front legs, laid out
-like the heroes' first-person arms so that the same code can load both:
+in the way the heroes' first version of first-person arms was (`arms_*.glb`, since replaced by `fp_*.glb`):
 
 | Node | What |
 | --- | --- |
@@ -526,7 +454,7 @@ like the heroes' first-person arms so that the same code can load both:
 
 Origin at the midpoint between the two shoulder joints, real scale, facing +Z. No texture inside: the legs
 keep the body's texture coordinates and the material carries the body material's name (`druid_cat_mat`,
-`druid_bear_mat`), so bind the map of `cat.glb` or `bear.glb` exactly as for the heroes' arms. There are no
+`druid_bear_mat`), so bind the map of `cat.glb` or `bear.glb`. There are no
 attach nodes and no vertex colours.
 
 Three clips are inside each file, 30 frames a second from time 0, with rotations of the eight leg bones only
@@ -561,8 +489,8 @@ The totems were made from one front-view painting each: their backs are plain.
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
 - Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
-- The first-person forearms are cut from these same bodies, so they show the soft texture at a much closer
-  range; their fists are purpose-built and plain-coloured. See "First-person arms".
+- The first-person arms are files of their own, with their own painting and finger bones. See "First-person
+  arms with fingers".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
   They do not swing, and they can pass through a leg in a wide stride.
 - Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
