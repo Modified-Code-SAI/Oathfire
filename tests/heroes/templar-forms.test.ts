@@ -45,12 +45,12 @@ describe('Noonstar', () => {
     expect(m.damageTo(far)).toBe(0);
   });
 
-  it('is thrown slower and less often than her bolts', () => {
+  it('is thrown, where her hammer is called down, and less often', () => {
     const { m, me } = duel({ primary: 1 }, 10);
     m.run(1.8, [[me, { buttons: BTN.FIRE }]]);
     // Thrown at 0, 0.85 and 1.7 seconds.
     expect(m.count('fire')).toBe(3);
-    expect(N.speed).toBeLessThan(T.sunhammer.speed / 2);
+    expect(m.count('strikeCall')).toBe(0);
     expect(N.interval).toBeGreaterThan(T.sunhammer.interval * 2);
   });
 });
@@ -237,18 +237,18 @@ describe('Steadfast Light', () => {
     expect(m.damageTo(me)).toBe(0);
     m.clear();
     m.run(0.8, [[me, { buttons: BTN.FIRE, moveZ: 1 }]]);
-    expect(m.count('fire')).toBe(0);
+    expect(m.count('strikeCall')).toBe(0);
     expect(m.speed(me)).toBeCloseTo(T.moveSpeed * S.moveSpeed, 1);
     expect(from.z - me.pos.z).toBeLessThan(T.moveSpeed * S.moveSpeed * 0.9);
-    // Then it ends: she can be hurt, and her bolts fly again.
+    // Then it ends: she can be hurt, and her hammer falls again.
     m.run(0.4, [[me, { buttons: BTN.FIRE }]]);
     expect(m.sim.isImmune(me)).toBe(false);
-    expect(m.count('fire')).toBeGreaterThan(0);
+    expect(m.count('strikeCall')).toBeGreaterThan(0);
     m.sim.damage(me, 500, foe, 'test', me.pos);
     m.flush();
     expect(m.damageTo(me, 'test')).toBe(500);
     expect(me.hero!.cooldownMax.f).toBe(seconds(S.cooldown));
-    expect(S.cooldown).toBeGreaterThan(T.radiantStep.cooldown);
+    expect(S.cooldown).toBeGreaterThan(T.radiantRebuff.cooldown);
   });
 
   it('can be used while rooted', () => {

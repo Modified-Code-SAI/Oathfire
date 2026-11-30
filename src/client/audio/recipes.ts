@@ -137,12 +137,12 @@ const table = {
   'fire.sparkFan': { level: 0.7, echo: 0.12, gap: 0.12, layers: [s('puff', 0.4, { rate: 1.5, length: 0.3 }), n({ filter: 'lowpass', freq: [[0, 3000], [1, 420]], attack: 0.008, release: 0.14, gain: 1.1 }), n({ filter: 'lowpass', freq: [[0, 3400], [1, 460]], attack: 0.008, release: 0.14, gain: 0.9, delay: 0.035 }), n({ filter: 'lowpass', freq: [[0, 2700], [1, 400]], attack: 0.008, release: 0.16, gain: 0.9, delay: 0.07 }), n({ source: 'crackle', filter: 'highpass', freq: 2200, drive: 3, attack: 0.01, hold: 0.06, release: 0.3, gain: 0.26 }), thud(170, 70, 0.12, 0.14)] },
   'impact.sparkFan': { level: 1.5, echo: 0.2, gap: 0.03, layers: [s('blast', 0.26, { rate: 1.8, length: 0.3 }), s('thump', 0.26, { rate: 1.2, lowpass: 1000 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 2800, drive: 3, attack: 0.01, hold: 0.05, release: 0.3, gain: 0.3 })] },
   'flesh.sparkFan': { level: 0.8, echo: 0.15, gap: 0.03, layers: [s('blast', 0.2, { rate: 2, length: 0.2 }), s('puff', 0.3, { rate: 1.6, length: 0.25 }), n({ source: 'white', filter: 'highpass', freq: 3400, attack: 0.005, release: 0.16, gain: 0.2 })] },
-  /** The Searing Sweep catching: a crack, and the jet opening. */
-  'channel.searingSweep': { level: 0.8, echo: 0.2, layers: [n({ source: 'white', filter: 'highpass', freq: 2400, release: 0.06, gain: 0.5 }), s('fire', 0.5, { length: 0.5, attack: 0.02, rate: 1.3 }), n({ filter: 'bandpass', q: 0.8, freq: [[0, 900], [1, 3200]], attack: 0.08, release: 0.2, gain: 1 })] },
+  /** Kilnbreath catching: a crack, and the jet opening. */
+  'channel.kilnbreath': { level: 0.8, echo: 0.2, layers: [n({ source: 'white', filter: 'highpass', freq: 2400, release: 0.06, gain: 0.5 }), s('fire', 0.5, { length: 0.5, attack: 0.02, rate: 1.3 }), n({ filter: 'bandpass', q: 0.8, freq: [[0, 900], [1, 3200]], attack: 0.08, release: 0.2, gain: 1 })] },
   /** One breath of the beam, played with each of its pulses, so it is heard exactly as long as it burns. */
-  'ray.searingSweep': { level: 0.5, echo: 0.1, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 0.7, freq: [[0, 3600], [1, 3000]], attack: 0.03, release: 0.14, gain: 0.8 }), n({ source: 'brown', filter: 'lowpass', freq: 900, drive: 2, attack: 0.03, release: 0.14, gain: 0.4 }), s('fire', 0.3, { length: 0.2, attack: 0.03, rate: 1.4 }), n({ source: 'crackle', filter: 'highpass', freq: 2600, drive: 3, attack: 0.02, release: 0.12, gain: 0.14 })] },
-  'struck.searingSweep': { level: 0.7, echo: 0.1, gap: 0.09, layers: [n({ source: 'white', filter: 'highpass', freq: 4200, attack: 0.004, release: 0.12, gain: 0.3 }), s('puff', 0.26, { rate: 1.7, length: 0.2 })] },
-  'channelEnd.searingSweep': { level: 0.7, echo: 0.2, layers: [s('puff', 0.4, { rate: 1.1 }), n({ filter: 'lowpass', freq: [[0, 2600], [1, 300]], attack: 0.01, release: 0.4, gain: 0.7 })] },
+  'ray.kilnbreath': { level: 0.5, echo: 0.1, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 0.7, freq: [[0, 3600], [1, 3000]], attack: 0.03, release: 0.14, gain: 0.8 }), n({ source: 'brown', filter: 'lowpass', freq: 900, drive: 2, attack: 0.03, release: 0.14, gain: 0.4 }), s('fire', 0.3, { length: 0.2, attack: 0.03, rate: 1.4 }), n({ source: 'crackle', filter: 'highpass', freq: 2600, drive: 3, attack: 0.02, release: 0.12, gain: 0.14 })] },
+  'struck.kilnbreath': { level: 0.7, echo: 0.1, gap: 0.09, layers: [n({ source: 'white', filter: 'highpass', freq: 4200, attack: 0.004, release: 0.12, gain: 0.3 }), s('puff', 0.26, { rate: 1.7, length: 0.2 })] },
+  'channelEnd.kilnbreath': { level: 0.7, echo: 0.2, layers: [s('puff', 0.4, { rate: 1.1 }), n({ filter: 'lowpass', freq: [[0, 2600], [1, 300]], attack: 0.01, release: 0.4, gain: 0.7 })] },
   /** A ball of frost lobbed underhand. Its landing is the Frost Ring's own sound. */
   'fire.thrownRing': { level: 0.9, echo: 0.2, layers: [s('whoosh', 0.6, { rate: 0.9 }), s('ice', 0.3, { pick: 1, length: 0.5, rate: 1.3 }), s('cloth', 0.3), shimmer(2600, 6200, 0.35, 0.3)] },
   'impact.thrownRing': { level: 1.1, echo: 0.25, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.36, { rate: 1.3, length: 0.4 })] },
@@ -239,15 +239,16 @@ const table = {
   'burst.unbroken': { echo: 0.55, layers: [s('horn', 0.8, { pick: 0, rate: 0.84 }), s('bell_big', 0.3, { rate: 0.8, length: 2 }), s('drum', 0.9, { rate: 0.6 }), s('anvil', 0.3, { rate: 0.5, length: 1.2 }), s('whoosh_big', 0.5, { rate: 0.7 }), thud(88, 30, 0.9, 0.36)] },
 
   // ---------------------------------------------------------------- templar
-  'fire.sunhammer': { level: 0.77, echo: 0.2, layers: [s('whoosh_big', 0.6, { rate: 1.05, length: 0.6 }), s('gear_plate', 0.3), ...ring([880, 1320], 0.4, 0.05), shimmer(2400, 5200, 0.35, 0.34)] },
-  'impact.sunhammer': { level: 0.92, echo: 0.35, layers: [s('anvil', 0.55), s('thump', 0.5), ...ring([660, 990, 1485], 0.7, 0.07), shimmer(5200, 1800, 0.4, 0.4)] },
-  'flesh.sunhammer': { level: 0.90, echo: 0.3, layers: [s('hit_heavy', 0.5, { lowpass: 2400 }), s('anvil', 0.4, { rate: 0.9, length: 0.6 }), ...ring([660, 990], 0.5, 0.06)] },
+  /** Her hammer of light: the mace swung up and a bright note where she stands, then the hammer landing far off like a struck anvil. */
+  'strikeCall.sunhammer': { level: 0.77, echo: 0.2, layers: [s('whoosh_big', 0.5, { rate: 1.15, length: 0.4 }), s('gear_plate', 0.3), ...ring([880, 1320], 0.3, 0.05), shimmer(5200, 2400, 0.25, 0.34)] },
+  'strikeLand.sunhammer': { level: 0.92, echo: 0.35, layers: [s('anvil', 0.55), s('thump', 0.5), ...ring([660, 990, 1485], 0.6, 0.07), shimmer(5200, 1800, 0.35, 0.4)] },
   'barrier.lightwall': { echo: 0.4, layers: [s('choir', 0.4, { pick: 0, length: 1.8, attack: 0.08 }), s('glass', 0.2, { rate: 1.4, length: 0.4 }), ...ring([523, 784, 1047], 1.1, 0.07), shimmer(900, 5200, 0.7, 0.5)] },
   'barrierHit.lightwall': { echo: 0.3, gap: 0.04, layers: [s('glass', 0.36, { rate: 1.25, length: 0.4 }), s('bell', 0.24, { rate: 1.4, length: 0.5 }), s('thump', 0.3, { lowpass: 900 })] },
   'barrierEnd.lightwall': { level: 0.65, echo: 0.3, layers: [s('puff', 0.4), shimmer(4200, 700, 0.5, 0.4), t({ wave: 'triangle', freq: [[0, 784], [1, 392]], release: 0.5, gain: 0.05 })] },
   'barrierBreak.lightwall': { level: 1.14, echo: 0.45, layers: [s('glass', 0.9), s('glass', 0.6, { delay: 0.08, rate: 0.8 }), s('bell', 0.3, { rate: 0.8 }), shimmer(6000, 900, 0.6, 0.5)] },
   'zone.sunward': { level: 1.09, echo: 0.4, layers: [s('bell', 0.4, { pick: 1 }), s('choir', 0.36, { pick: 1, length: 2.2, attack: 0.1 }), s('fire', 0.3, { length: 1.6, attack: 0.15 }), ...ring([392, 587, 784], 1.2, 0.06)] },
-  'cast.radiantStep': { level: 0.83, echo: 0.25, layers: [s('whoosh', 0.7), s('gear_plate', 0.5), s('chime', 0.26, { pick: 1, length: 0.8 }), shimmer(1200, 6000, 0.3, 0.5)] },
+  /** Radiant Rebuff: a bell struck hard and a wall of air going out from her. */
+  'cast.radiantRebuff': { level: 0.9, echo: 0.3, layers: [s('whoosh_big', 0.8, { rate: 1.1, length: 0.7 }), s('bell', 0.5, { rate: 1.1, pick: 0, length: 0.9 }), s('thump', 0.5, { lowpass: 900 }), s('gear_plate', 0.3), ...ring([523, 784, 1047], 0.5, 0.06), shimmer(1200, 6000, 0.3, 0.5)] },
   'zone.aegis': { level: 0.91, echo: 0.6, layers: [s('bell_big', 0.8), s('choir', 0.6, { pick: 0, attack: 0.1 }), s('horn', 0.3, { pick: 1, length: 2 }), ...ring([262, 392, 523, 784], 2, 0.08), thud(98, 49, 1.2, 0.3)] },
 
   // ------------------------------------------------------------ necromancer
@@ -451,7 +452,7 @@ const table = {
   'strikeLand.arrestingLight': { level: 0.95, echo: 0.4, layers: [s('bell', 0.6, { rate: 0.9, pick: 0 }), s('glass', 0.3, { rate: 1.3, length: 0.4 }), s('chain', 0.3, { rate: 0.9 }), s('thump', 0.4), ...ring([660, 990, 1320], 0.8, 0.06)] },
   'frozen.arrestingLight': { level: 1.75, echo: 0.25, gap: 0.05, layers: [s('chain', 0.5, { rate: 1.1 }), s('bell', 0.3, { rate: 1.3, length: 0.6 }), s('glass', 0.2, { rate: 1.5, length: 0.3 })] },
   /** Said, not flown: a voice and a ward settling on someone a way off. */
-  'cast.spokenVow': { level: 1.33, echo: 0.3, layers: [s('choir', 0.4, { pick: 1, length: 1, attack: 0.04 }), s('chime', 0.3, { pick: 1, length: 0.7 }), s('cloth', 0.3), ...ring([587, 880], 0.6, 0.05)] },
+  'cast.shieldingVow': { level: 1.33, echo: 0.3, layers: [s('choir', 0.4, { pick: 1, length: 1, attack: 0.04 }), s('chime', 0.3, { pick: 1, length: 0.7 }), s('cloth', 0.3), ...ring([587, 880], 0.6, 0.05)] },
   'cast.loneWing': { level: 1.05, echo: 0.25, layers: [s('wings', 0.8), s('wings', 0.5, { delay: 0.2, rate: 1.1 }), s('whoosh_big', 0.5, { rate: 1.1 }), s('cloth', 0.4)] },
   /** The dawn's chorus turned over: low voices and one great bell, and nothing kind in it. */
   'burst.dirgeOfDusk': { level: 0.69, echo: 0.6, layers: [s('choir', 0.8, { pick: 0, attack: 0.05, rate: 0.75 }), s('bell_big', 0.7, { rate: 0.7 }), s('horn', 0.3, { pick: 1, rate: 0.7, length: 2 }), s('thunder', 0.3, { rate: 0.8, length: 1.6 }), ...ring([196, 233, 294, 392], 2, 0.08), thud(74, 34, 1.4, 0.34)] },

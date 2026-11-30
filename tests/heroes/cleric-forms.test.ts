@@ -317,44 +317,6 @@ describe('Arresting Light', () => {
   });
 });
 
-describe('Spoken Vow', () => {
-  const S = C.spokenVow;
-
-  it('shields the ally she aims at from where she stands', () => {
-    const { m, cle, friend } = ward({ f: 1 });
-    const from = { x: cle.pos.x, z: cle.pos.z };
-    m.tap(cle, BTN.F);
-    expect(m.of('cast').map((e) => [e.ability, e.target])).toEqual([['spokenVow', friend.id]]);
-    expect(friend.shield).toBe(S.allyShield);
-    expect(cle.shield).toBe(0);
-    expect(cle.hero!.dash).toBeNull();
-    expect(cle.hero!.cooldown.f).toBe(ticks(S.cooldown));
-    m.run(0.5);
-    expect(Math.hypot(cle.pos.x - from.x, cle.pos.z - from.z)).toBeLessThan(0.05);
-    m.run(S.shieldDuration);
-    expect(friend.shield).toBe(0);
-    // Staying put earns a bigger shield for the ally than flying over does, and none for her.
-    expect(S.allyShield).toBeGreaterThan(C.wingedVow.allyShield);
-    expect(S.allyShield).toBeLessThan(C.wingedVow.allyShield + C.wingedVow.selfShield);
-  });
-
-  it('shields her, for less, when there is no ally to aim at', () => {
-    const { m, cle, friend } = ward({ f: 1 });
-    m.face(cle, Math.PI, 0);
-    m.tap(cle, BTN.F);
-    expect(cle.shield).toBe(S.selfShield);
-    expect(friend.shield).toBe(0);
-    expect(S.selfShield).toBeLessThan(S.allyShield);
-  });
-
-  it('works while she is rooted', () => {
-    const { m, cle, friend } = ward({ f: 1 });
-    m.sim.applyRoot(cle, 3, 'test');
-    m.tap(cle, BTN.F);
-    expect(friend.shield).toBe(S.allyShield);
-  });
-});
-
 describe('Lone Wing', () => {
   const L = C.loneWing;
 
@@ -472,7 +434,7 @@ describe('Anoint', () => {
 describe('Her waits', () => {
   it('follow the form on each button', () => {
     const waits = cleric.cooldownsFor!({ primary: 0, alt: 2, q: 2, f: 1, ult: 0 });
-    expect(waits).toEqual({ alt: C.keptFlame.cooldown, q: C.arrestingLight.cooldown, f: C.spokenVow.cooldown });
+    expect(waits).toEqual({ alt: C.keptFlame.cooldown, q: C.arrestingLight.cooldown, f: C.wingedVow.cooldown });
     const m = new Match();
     const cle = m.add('cleric', 0, 0, 20, undefined, { alt: 2, f: 1 });
     const friend = m.add('warrior', 0, 0, 12);
@@ -480,6 +442,6 @@ describe('Her waits', () => {
     m.look(cle, friend);
     m.tap(cle, BTN.ALT | BTN.F);
     expect(cle.hero!.cooldown.alt).toBe(ticks(C.keptFlame.cooldown));
-    expect(cle.hero!.cooldown.f).toBe(ticks(C.spokenVow.cooldown));
+    expect(cle.hero!.cooldown.f).toBe(ticks(C.wingedVow.cooldown));
   });
 });

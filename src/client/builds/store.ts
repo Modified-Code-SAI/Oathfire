@@ -51,6 +51,17 @@ const KEY = 'oathfire.builds.v1';
 
 const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0 });
 
+/**
+ * Forms that changed places when the standard abilities were reworked. Two forms that had to be
+ * earned became the standard ones under new names, and the old standard ones took their places.
+ * A player who had earned the old form keeps both: the new standard one is everyone's, and what
+ * they earned now counts for the form that moved. A button they had set to it stays set to it.
+ */
+const MOVED: Partial<Record<HeroId, { earned: Record<string, string>; chosen: Record<string, string> }>> = {
+  pyromancer: { earned: { searingSweep: 'flameLance' }, chosen: { searingSweep: 'kilnbreath' } },
+  cleric: { earned: { spokenVow: 'wingedVow' }, chosen: { spokenVow: 'shieldingVow' } },
+};
+
 export class Builds {
   private readonly kept = new Map<HeroId, Kept>();
 
@@ -68,9 +79,18 @@ export class Builds {
       for (const hero of HERO_IDS) {
         const k = read[hero];
         if (!k || typeof k !== 'object') continue;
+        const moved = MOVED[hero];
+        const chosen: Kept['chosen'] = k.chosen && typeof k.chosen === 'object' ? { ...k.chosen } : {};
+        const earned = Array.isArray(k.earned) ? k.earned.filter((x) => typeof x === 'string') : [];
+        if (moved) {
+          for (const slot of ABILITY_SLOTS) {
+            const name = chosen[slot];
+            if (typeof name === 'string' && moved.chosen[name]) chosen[slot] = moved.chosen[name];
+          }
+        }
         this.kept.set(hero, {
-          chosen: k.chosen && typeof k.chosen === 'object' ? { ...k.chosen } : {},
-          earned: Array.isArray(k.earned) ? k.earned.filter((x) => typeof x === 'string') : [],
+          chosen,
+          earned: [...new Set(earned.map((name) => moved?.earned[name] ?? name))],
           points: typeof k.points === 'number' && k.points > 0 ? k.points : 0,
           picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
         });

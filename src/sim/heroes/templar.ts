@@ -1,5 +1,5 @@
-// The templar. Bulwark: bolts of light, a wall of light, blessed ground, an
-// untouchable dash and a dome of safety. (Display names live in data.ts.)
+// The templar. Bulwark: a hammer of light out of the sky, a wall of light, blessed
+// ground, a burst that throws enemies back and a dome of safety. (Display names live in data.ts.)
 //
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first; the others follow them.
@@ -7,7 +7,7 @@
 import { type AbilitySlot, type Build, DT, TEMPLAR as T, formOf, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Barrier, type BarrierKind, type CooldownSlot, type InputCmd, type Unit } from '../types';
-import { addScaled, clone, levelDir, v3 } from '../vec';
+import { addScaled, clamp, clone, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
   moveDir,
@@ -48,7 +48,52 @@ const might = (u: Unit): number => (kitOf(u).crownedUntil > 0 ? T.suncrowned.dam
 
 // ------------------------------------------------------------ left mouse
 
-/** Tolling Mace: no bolt at all. The mace is swung, and everyone in the arc is struck. */
+/**
+ * Sunhammer: a hammer of light is called down out of the sky. Whoever the crosshair is on at the click is
+ * the one it falls on, and it follows them down, so a true click cannot miss. A click on no one brings it
+ * down on the bare ground, where it hurts no one. An enemy wall of light in the way takes the blow itself.
+ */
+const callHammer = (sim: Sim, u: Unit): void => {
+  const H = T.sunhammer;
+  const eye = sim.eye(u);
+  const dir = sim.aim(u);
+  const stop = sim.shotReach(u.team, eye, dir, H.range);
+  // The first enemy the line of sight meets, short of whatever ends it.
+  let first: Unit | null = null;
+  let reach = stop.distance;
+  for (const t of sim.units) {
+    if (!sim.canBeHit(t) || !sim.isEnemy(u, t)) continue;
+    const d = sim.rayUnit(eye, dir, t, H.radius);
+    if (d < 0 || d >= reach) continue;
+    first = t;
+    reach = d;
+  }
+  const at = first ? clone(first.pos) : addScaled(eye, dir, reach);
+  if (!first && !stop.barrier) {
+    // A miss comes down on the ground under where she was looking.
+    const floor = sim.collision.raycast(v3(at.x, at.y + 0.3, at.z), v3(0, -1, 0), 40);
+    if (floor) at.y = at.y + 0.3 - floor.distance;
+  }
+  const strike = sim.scheduleStrike(u, 'sunhammer', at, H.radius, H.fallTime);
+  strike.target = first?.id ?? stop.barrier?.id ?? 0;
+  // A blow carries the strength it was called with, crown or no crown.
+  strike.power = H.damage * might(u);
+  sim.events.push({
+    type: 'strikeCall',
+    unit: u.id,
+    strike: strike.id,
+    kind: 'sunhammer',
+    pos: strike.pos,
+    radius: H.radius,
+    delay: H.fallTime,
+    yaw: 0,
+    length: 0,
+    ...(first ? { target: first.id } : {}),
+  });
+  u.hero!.fireTimer = ticks(H.interval);
+};
+
+/** Tolling Mace: nothing from the sky. The mace is swung, and everyone in the arc is struck. */
 const swingMace = (sim: Sim, u: Unit): void => {
   const M = T.tollingMace;
   sim.meleeArc(u, M.reach, M.arcDegrees, M.damage * might(u), 'tollingMace');
@@ -105,12 +150,35 @@ const rollWall = (sim: Sim, wall: Barrier): void => {
 
 // --------------------------------------------------------------------- F
 
-const radiantStep = (sim: Sim, u: Unit, cmd: InputCmd): void => {
-  const R = T.radiantStep;
-  const dir = moveDir(u, cmd);
-  sim.startDash(u, 'radiantStep', v3(dir.x * R.speed, 0, dir.z * R.speed), R.duration);
-  sim.addEffect(u, 'immune', u, 'radiantStep', R.immuneDuration);
-  sim.events.push({ type: 'cast', unit: u.id, ability: 'radiantStep', pos: v3(u.pos.x, u.pos.y, u.pos.z), dir, target: null });
+/** Radiant Rebuff: a burst of holy light that hurts every enemy close in front of her and throws them back. */
+const rebuff = (sim: Sim, u: Unit): void => {
+  const R = T.radiantRebuff;
+  const chest = v3(u.pos.x, u.pos.y + u.height * 0.6, u.pos.z);
+  const facing = levelDir(u.yaw);
+  const halfArc = (R.arcDegrees * Math.PI) / 360;
+  let soaked: Barrier[] | null = null;
+  for (const t of sim.units) {
+    if (!sim.canBeHit(t) || t.team === u.team) continue;
+    if (sim.distanceToUnit(chest, t) > R.reach) continue;
+    const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
+    const flat = Math.hypot(dx, dz);
+    if (flat > 0.3 && Math.acos(clamp((dx * facing.x + dz * facing.z) / flat, -1, 1)) > halfArc) continue;
+    if (!sim.canSee(chest, t)) continue;
+    const guard = sim.barrierBetween(chest, sim.center(t), u.team);
+    if (guard) {
+      // An enemy wall takes the burst once, and shelters whoever is behind it.
+      if (!soaked?.includes(guard)) {
+        (soaked ??= []).push(guard);
+        sim.damageBarrier(guard, R.damage, u, 'radiantRebuff', sim.center(t));
+      }
+      continue;
+    }
+    sim.damage(t, R.damage, u, 'radiantRebuff', sim.center(t));
+    // Thrown the way the light goes: straight out from her.
+    const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
+    sim.knock(t, v3(out.x * R.knockback, R.knockUp, out.z * R.knockback));
+  }
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'radiantRebuff', pos: clone(u.pos), dir: facing, target: null });
   startCooldown(u, 'f');
 };
 
@@ -165,7 +233,7 @@ const dropCrown = (u: Unit): void => {
 
 export const templar: HeroLogic = {
   numbers: T,
-  cooldowns: { alt: T.lightwall.cooldown, q: T.sunward.cooldown, f: T.radiantStep.cooldown },
+  cooldowns: { alt: T.lightwall.cooldown, q: T.sunward.cooldown, f: T.radiantRebuff.cooldown },
 
   cooldownsFor(build) {
     return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
@@ -216,8 +284,7 @@ export const templar: HeroLogic = {
         shoot(sim, u, 'noonstar', sim.aim(u), T.noonstar, T.noonstar.damage * might(u));
         h.fireTimer = ticks(T.noonstar.interval);
       } else {
-        shoot(sim, u, 'sunhammer', sim.aim(u), T.sunhammer, T.sunhammer.damage * might(u));
-        h.fireTimer = ticks(T.sunhammer.interval);
+        callHammer(sim, u);
       }
     }
 
@@ -252,16 +319,18 @@ export const templar: HeroLogic = {
 
     if (h.buffer.f > 0 && h.cooldown.f === 0 && !h.dash) {
       const f = form(u, 'f');
-      // Standing fast needs no legs, so a root does not stop it. The dashes do.
+      // Standing fast and the burst of light need no legs, so a root does not stop them. The dash it does.
       if (f === 'steadfastLight') {
         h.buffer.f = 0;
         standFast(sim, u);
         return;
       }
-      if (!sim.isFrozen(u)) {
+      if (f !== 'gildedWake') {
         h.buffer.f = 0;
-        if (f === 'gildedWake') gildedWake(sim, u, cmd);
-        else radiantStep(sim, u, cmd);
+        rebuff(sim, u);
+      } else if (!sim.isFrozen(u)) {
+        h.buffer.f = 0;
+        gildedWake(sim, u, cmd);
       }
     }
 
@@ -311,11 +380,7 @@ export const templar: HeroLogic = {
     const owner = sim.unit(p.owner);
     if (!owner) return;
     sim.events.push({ type: 'impact', kind: p.kind, pos: at, normal, hitUnit: hitUnit?.id ?? null, projectile: p.id });
-    // A shot carries the strength it was thrown with, crown or no crown.
-    if (p.kind !== 'noonstar') {
-      if (hitUnit) sim.damage(hitUnit, p.power, owner, 'sunhammer', at);
-      return;
-    }
+    // Her only shot is the Noonstar. It carries the strength it was thrown with, crown or no crown.
     const N = T.noonstar;
     if (hitUnit) sim.damage(hitUnit, p.power, owner, 'noonstar', at);
     const burst = N.burstDamage * (p.power / N.damage);
@@ -332,7 +397,25 @@ export const templar: HeroLogic = {
     );
   },
 
-  onStrikeLand() {},
+  onStrikeLand(sim, s) {
+    const owner = sim.unit(s.owner);
+    if (!owner || s.kind !== 'sunhammer') return;
+    const power = s.power ?? T.sunhammer.damage;
+    // It lands on the one it was sent at, wherever they have got to. Someone who has died or gone out of the
+    // world's reach since the click is not there to be struck, and the hammer falls where they were.
+    const target = s.target ? sim.unit(s.target) : undefined;
+    const wall = s.target && !target ? sim.barrier(s.target) : undefined;
+    let hits = 0;
+    let at = s.pos;
+    if (target && sim.canBeHit(target)) {
+      at = clone(target.pos);
+      sim.damage(target, power, owner, 'sunhammer', sim.center(target));
+      hits = 1;
+    } else if (wall) {
+      sim.damageBarrier(wall, power, owner, 'sunhammer', s.pos);
+    }
+    sim.events.push({ type: 'strikeLand', strike: s.id, kind: 'sunhammer', pos: at, radius: s.radius, yaw: 0, length: 0, hits });
+  },
 
   onDamageDealt(sim, u, amount, ability, target) {
     ultFromDamage(sim, u, amount, ability, target, T, OWN_ULT);

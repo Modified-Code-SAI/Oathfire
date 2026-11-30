@@ -11,7 +11,7 @@ import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR
 import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import { type V3, rayCapsule } from '../../sim/vec';
-import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
+import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
 // ------------------------------------------------------------- palettes
@@ -102,16 +102,16 @@ const WHITE: RGB = [1.5, 1.5, 1.5];
 /** The colour of each thing that can hurt, heal or shield, by the name the rules give it. */
 const BY_ABILITY: Record<string, Palette> = {
   hurledAxe: STEEL, raiseShield: STEEL, rallyingRoar: STEEL, bullRush: STEEL, avalanche: STEEL,
-  sunhammer: SUN, lightwall: SUN, sunward: SUN, radiantStep: SUN, aegis: SUN,
-  cinderBolt: FIRE, cinderBurst: FIRE, flameLance: FIRE, emberstep: FIRE, cinderfall: FIRE, frostRing: FROST,
+  sunhammer: SUN, lightwall: SUN, sunward: SUN, radiantRebuff: SUN, aegis: SUN,
+  cinderBolt: FIRE, cinderBurst: FIRE, kilnbreath: FIRE, emberstep: FIRE, cinderfall: FIRE, frostRing: FROST,
   marrowLance: GRAVE, witheringGrasp: GRAVE, raiseThralls: GRAVE, thrall: GRAVE, gravewalk: GRAVE, ossuaryGiant: GRAVE,
   throwingKnives: DUSK, nightshroud: DUSK, duskstep: DUSK, killingMark: DUSK, venomFan: VENOM, venom: VENOM,
   thornVolley: LEAF, brambleHide: LEAF, snaringRoots: LEAF, direCat: LEAF, elderbear: LEAF,
-  rebuke: DAWN, mendingLight: DAWN, vigil: DAWN, wingedVow: DAWN, chorusOfDawn: DAWN,
+  rebuke: DAWN, mendingLight: DAWN, vigil: DAWN, shieldingVow: DAWN, chorusOfDawn: DAWN,
   skyfork: STORM, skyforkArc: STORM, thunderhead: STORM, galeleap: STORM, wellspringTotem: SPRING, graniteTotem: GRANITE,
   // The other forms.
   returningAxe: STEEL, plantedShield: STEEL, dreadRoar: EARTH, breakthrough: STEEL, riftcleave: EARTH,
-  sparkFan: FIRE, sparkBurst: FIRE, searingSweep: FIRE, thrownRing: FROST, scorchedExit: FIRE, emberRain: FIRE,
+  sparkFan: FIRE, sparkBurst: FIRE, flameLance: FIRE, thrownRing: FROST, scorchedExit: FIRE, emberRain: FIRE,
   twinHatchets: STEEL, ironhide: STEEL, marchingRoar: SUN, vaultingRush: EARTH, unbroken: SUN,
   lingeringCinder: FIRE, ricochetLance: FIRE, rimewall: FROST, doubleStep: FIRE, starfallRide: FIRE,
   // The other forms of the other six heroes.
@@ -119,11 +119,11 @@ const BY_ABILITY: Record<string, Palette> = {
   knucklebones: GRAVE, corpseCandle: GRAVE, ribcage: GRAVE, charnelRush: GRAVE, boneThane: GRAVE, barrowSleep: GRAVE, coldPassage: GRAVE, bonetide: GRAVE, paleAcre: GRAVE,
   knifework: DUSK, barbedKnives: DUSK, bleed: BLOOD, hemlockFlask: VENOM, hemlock: VENOM, strewnCaltrops: DUSK, slipAway: DUSK, runThrough: DUSK, partingGift: VENOM, hundredKnives: DUSK,
   whipvine: LEAF, longthorn: LEAF, bristle: LEAF, rootfast: LEAF, briarPatch: LEAF, reelingVine: LEAF, stalkingCat: LEAF, boundingCat: LEAF, denkeeper: LEAF, redmaw: BLOOD,
-  reproach: DAWN, tithingLight: DAWN, passingGrace: DAWN, keptFlame: DAWN, carriedVigil: DAWN, arrestingLight: DAWN, spokenVow: DAWN, loneWing: DAWN, dirgeOfDusk: GLOAM, anoint: DAWN,
+  reproach: DAWN, tithingLight: DAWN, passingGrace: DAWN, keptFlame: DAWN, carriedVigil: DAWN, arrestingLight: DAWN, wingedVow: DAWN, loneWing: DAWN, dirgeOfDusk: GLOAM, anoint: DAWN,
   stormleash: STORM, boltFromTheBlue: STORM, squall: STORM, walkingStorm: STORM, suddenRain: SPRING, twinSprings: SPRING, deepwellTotem: SPRING, shudderstoneTotem: EARTH,
 };
 const BY_SHOT: Record<ProjectileKind, Palette> = {
-  cinderBolt: FIRE, hurledAxe: STEEL, sunhammer: SUN, marrowLance: GRAVE, knife: DUSK, venomBlade: VENOM, thorn: LEAF, rebuke: DAWN, skyfork: STORM,
+  cinderBolt: FIRE, hurledAxe: STEEL, marrowLance: GRAVE, knife: DUSK, venomBlade: VENOM, thorn: LEAF, rebuke: DAWN, skyfork: STORM,
   returningAxe: STEEL, sparkFan: FIRE, thrownRing: FROST, lingeringCinder: FIRE, hatchet: STEEL,
   noonstar: SUN, knucklebone: GRAVE, corpseCandle: GRAVE, barbedKnife: DUSK, hemlockFlask: VENOM, giftBlade: VENOM,
   longthorn: LEAF, tithe: DAWN,
@@ -143,7 +143,7 @@ const BY_TOTEM: Partial<Record<SummonKind, { palette: Palette; reach: number }>>
   deepwellTotem: { palette: SPRING, reach: SHAMAN.deepwellTotem.auraRadius },
 };
 /** The shots that leave a thick trail of light behind them. */
-const BRIGHT_SHOTS: ReadonlySet<ProjectileKind> = new Set(['sunhammer', 'rebuke', 'skyfork', 'marrowLance', 'lingeringCinder', 'noonstar', 'corpseCandle', 'tithe']);
+const BRIGHT_SHOTS: ReadonlySet<ProjectileKind> = new Set(['rebuke', 'marrowLance', 'lingeringCinder', 'noonstar', 'corpseCandle', 'tithe']);
 /** The circles that go where whoever carries them goes. */
 const CARRIED: ReadonlySet<ZoneKind> = new Set(['pilgrimsHalo', 'carriedVigil']);
 /** The walls of light, which rise from their foot. A shield is simply there. */
@@ -260,6 +260,44 @@ interface Shot {
   kind: ProjectileKind;
   /** Thrown by the player, so it starts right in front of their eye. */
   own: boolean;
+  /** For a shot that is an arc of lightning: the arc, and who threw it, since it runs back to their weapon. */
+  arc?: LiveArc;
+  owner?: number;
+}
+
+/** A jagged line of lightning that is kept alive and moved from frame to frame. */
+interface LiveArc {
+  group: THREE.Group;
+  inner: THREE.Mesh[];
+  outer: THREE.Mesh[];
+  core: THREE.MeshBasicMaterial;
+  sheath: THREE.MeshBasicMaterial;
+  /** How far each joint stands off the straight line, as a share of the arc's wander. It is thrown afresh every few frames. */
+  kinks: THREE.Vector3[];
+  /** Seconds until the kinks are thrown again. */
+  next: number;
+}
+
+/** A hammer of light on its way down. */
+interface Hammer {
+  group: THREE.Group;
+  shaft: THREE.Mesh;
+  /** The light of the shaft, which grows as the hammer nears. */
+  beam: THREE.MeshBasicMaterial;
+  mats: THREE.Material[];
+  /** The unit it follows down, or 0 when it falls on a spot. */
+  target: number;
+  to: THREE.Vector3;
+  delay: number;
+  age: number;
+}
+
+/** A gout of flame that pours for as long as it is held. */
+interface Flame {
+  core: THREE.Mesh;
+  age: number;
+  /** Flames owed from frames too short to make a whole one. */
+  owed: number;
 }
 
 interface ZoneView {
@@ -321,7 +359,7 @@ interface Sweep {
   palette: Palette;
   range: number;
   radius: number;
-  /** True when it ends at the first enemy it meets. A Searing Sweep burns on through them all. */
+  /** True when it ends at the first enemy it meets. */
   stops: boolean;
 }
 
@@ -347,6 +385,41 @@ export interface KitFxHost {
 
 const FADE = 0.35;
 
+/**
+ * One claw mark lying flat: a thin blade bowed a little along its length and drawn to a point at both ends,
+ * one unit from point to point. `half` is half its width at the middle.
+ */
+function rakeShape(half: number): THREE.BufferGeometry {
+  const STEPS = 16, BOW = 1.4, spread = Math.asin(0.5 / BOW);
+  const at: number[] = [], faces: number[] = [];
+  for (let i = 0; i <= STEPS; i++) {
+    const u = i / STEPS, angle = (u - 0.5) * 2 * spread;
+    const wide = half * Math.pow(Math.sin(Math.PI * u), 0.6);
+    for (const edge of [-1, 1]) at.push(Math.sin(angle) * (BOW + edge * wide), Math.cos(angle) * (BOW + edge * wide) - BOW, 0);
+    if (i < STEPS) faces.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  shape.setIndex(faces);
+  return shape;
+}
+
+/**
+ * How thin a line of lightning is drawn at a given distance from the player's own hand. A line that leaves the
+ * hand begins an arm's length from the eye, where its true width would fill the middle of the view.
+ */
+const nearThin = (distance: number): number => Math.min(1, 0.1 + distance / 7);
+/** How far above its mark the templar's hammer of light begins its fall, in metres. */
+const HAMMER_FALL = 8;
+/** How wide the pillar of light it falls down is, in metres, before it lands. */
+const HAMMER_SHAFT = 0.14;
+/** Its golds, kept short of white so that the shape is not lost in its own glare. */
+const HAMMER_GOLD = [1, 0.8, 0.3] as const;
+const HAMMER_BAND = [0.78, 0.46, 0.1] as const;
+const HAMMER_DEEP = [0.56, 0.3, 0.06] as const;
+/** The longest the shaman's arc of lightning stretches behind its head, in metres. */
+const ARC_REACH = 16;
+
 export class KitFx {
   private readonly shots = new Map<number, Shot>();
   private readonly zones = new Map<number, ZoneView>();
@@ -358,8 +431,12 @@ export class KitFx {
   private readonly landings = new Map<number, GroundSheet>();
   /** Pyromancers who are in the sky on a Starfall Ride. */
   private readonly riders = new Set<number>();
-  /** The held beam of each pyromancer burning a Searing Sweep, by caster. */
+  /** The held beam of each cleric burning a Reproach, by caster. */
   private readonly sweeps = new Map<number, Sweep>();
+  /** The flame of each pyromancer pouring a Kilnbreath, by caster. */
+  private readonly flames = new Map<number, Flame>();
+  /** The templar's hammers of light on their way down, by strike. */
+  private readonly hammers = new Map<number, Hammer>();
   /** What is shown where a strike is on its way, by strike. */
   private readonly warnings = new Map<number, Warning>();
   /** Druids who are holding themselves Rootfast. */
@@ -369,6 +446,11 @@ export class KitFx {
 
   private readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
+  /** One claw mark, a unit long from point to point, and the wider glow that lies under it. */
+  private readonly rakeGeo = rakeShape(0.022);
+  private readonly rakeGlowGeo = rakeShape(0.07);
+  /** The player's own claws come from one side and then the other. */
+  private rakeSide = 1;
   private readonly domeGeo = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
   /**
    * The ground for a wide circle to lie on: it follows a slope or a low step, and runs straight through
@@ -379,6 +461,11 @@ export class KitFx {
     return Math.abs(height - near) > 0.7 ? near : height;
   };
   private readonly pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0);
+  /** The head of the templar's hammer of light, lying on its side with the striking faces to left and right, and the haft standing up out of it. */
+  private readonly hammerHeadGeo = new THREE.BoxGeometry(1.5, 0.76, 0.76);
+  private readonly hammerBandGeo = new THREE.BoxGeometry(0.22, 0.9, 0.9);
+  private readonly hammerHaftGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.7, 6).translate(0, 1.23, 0);
+  private readonly hammerCapGeo = new THREE.BoxGeometry(0.3, 0.2, 0.3).translate(0, 2.1, 0);
   private readonly rootGeo: THREE.BufferGeometry;
   private readonly rootMat = new THREE.MeshStandardMaterial({ color: 0x5b4127, roughness: 0.95, metalness: 0, flatShading: true });
   /** Broken paving, thrown up by the Riftcleave. It carries a little light of its own, so that no face of it is ever black. */
@@ -391,6 +478,10 @@ export class KitFx {
   private readonly v1 = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
   private readonly v3 = new THREE.Vector3();
+  /** For the living arcs alone, so that laying one never disturbs what its caller holds in the three above. */
+  private readonly a1 = new THREE.Vector3();
+  private readonly a2 = new THREE.Vector3();
+  private readonly a3 = new THREE.Vector3();
 
   constructor(
     private readonly fx: Effects,
@@ -537,7 +628,7 @@ export class KitFx {
   }
 
   /** A jagged line of lightning between two points. */
-  private lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2): void {
+  private lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2, taper = false): void {
     const { fx } = this;
     const length = from.distanceTo(to);
     if (length < 0.05) return;
@@ -561,7 +652,8 @@ export class KitFx {
       }
       for (let i = 0; i < pieces; i++) {
         const a = points[i]!, b = points[i + 1]!, span = a.distanceTo(b);
-        for (const [mesh, w] of [[inner[i]!, width], [outer[i]!, width * 3.2]] as const) {
+        const thin = taper ? nearThin(from.distanceTo(a)) : 1;
+        for (const [mesh, w] of [[inner[i]!, width * thin], [outer[i]!, width * 3.2 * thin]] as const) {
           mesh.position.copy(a);
           mesh.lookAt(b);
           mesh.scale.set(w, w, span);
@@ -721,6 +813,270 @@ export class KitFx {
     }
   }
 
+  // -------------------------------------------------------- living arcs
+
+  /** A line of lightning to be kept alive and moved about: see `arcLaid`. */
+  private arcBorn(palette: Palette, pieces = 9): LiveArc {
+    const core = this.fx.flatMat([1.5, 1.6, 1.8], 1, false);
+    const sheath = this.fx.flatMat(palette.paintMid, 0.7, true);
+    const group = new THREE.Group();
+    const inner: THREE.Mesh[] = [], outer: THREE.Mesh[] = [], kinks: THREE.Vector3[] = [];
+    for (let i = 0; i < pieces; i++) {
+      inner.push(new THREE.Mesh(this.segGeo, core));
+      outer.push(new THREE.Mesh(this.segGeo, sheath));
+    }
+    for (let i = 0; i <= pieces; i++) kinks.push(new THREE.Vector3());
+    group.add(...inner, ...outer);
+    return { group, inner, outer, core, sheath, kinks, next: 0 };
+  }
+
+  /** Lays a living arc between two points. Its kinks are thrown afresh every few frames, so it writhes as lightning does. */
+  private arcLaid(arc: LiveArc, from: THREE.Vector3, to: THREE.Vector3, width: number, dt: number, taper = false): void {
+    const length = from.distanceTo(to);
+    arc.group.visible = length > 0.05;
+    if (!arc.group.visible) return;
+    arc.next -= dt;
+    if (arc.next <= 0) {
+      arc.next = 0.045;
+      for (const kink of arc.kinks) this.fx.randomDir(kink).multiplyScalar(this.fx.rand(0.3, 1));
+    }
+    const pieces = arc.inner.length;
+    const wander = Math.min(0.5, length * 0.08);
+    const a = this.a1, b = this.a2;
+    for (let i = 0; i < pieces; i++) {
+      a.lerpVectors(from, to, i / pieces);
+      if (i > 0) a.addScaledVector(arc.kinks[i]!, wander);
+      b.lerpVectors(from, to, (i + 1) / pieces);
+      if (i + 1 < pieces) b.addScaledVector(arc.kinks[i + 1]!, wander);
+      const span = a.distanceTo(b);
+      const thin = taper ? nearThin(from.distanceTo(a)) : 1;
+      for (const [mesh, w] of [[arc.inner[i]!, width * thin], [arc.outer[i]!, width * 3.2 * thin]] as const) {
+        mesh.position.copy(a);
+        mesh.lookAt(b);
+        mesh.scale.set(w, w, span);
+      }
+    }
+  }
+
+  private arcGone(arc: LiveArc): void {
+    this.fx.scene.remove(arc.group);
+    arc.core.dispose();
+    arc.sheath.dispose();
+  }
+
+  /**
+   * The near end of the shaman's arc: the fork that threw it, or, once its head has flown further than an arc
+   * can stretch, a point that far behind the head.
+   */
+  private arcTail(sim: WorldView, shot: Shot, head: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    this.muzzle(sim, shot.owner ?? 0, out);
+    const gap = out.distanceTo(head);
+    if (gap > ARC_REACH) out.lerp(head, 1 - ARC_REACH / gap);
+    return out;
+  }
+
+  // ------------------------------------------------- the hammer of light
+
+  /** A hammer of light is on its way down out of the sky, onto a spot or onto whoever it was sent at. */
+  private hammerCalled(ev: Extract<SimEvent, { type: 'strikeCall' }>, sim: WorldView): void {
+    this.dropHammer(ev.strike);
+    const { fx } = this;
+    const group = new THREE.Group();
+    // Head down and haft up, the way it will land: a pale head banded in deeper gold, so it reads as a hammer and not as a glare.
+    const pale = fx.flatMat(HAMMER_GOLD, 1, false);
+    const gold = fx.flatMat(HAMMER_BAND, 1, false);
+    const deep = fx.flatMat(HAMMER_DEEP, 1, false);
+    const halo = fx.sprite(SUN.cool, 3);
+    halo.position.y = 0.3;
+    const bands = [-0.52, 0.52].map((x) => {
+      const band = new THREE.Mesh(this.hammerBandGeo, gold);
+      band.position.x = x;
+      return band;
+    });
+    group.add(new THREE.Mesh(this.hammerHeadGeo, pale), ...bands, new THREE.Mesh(this.hammerHaftGeo, gold), new THREE.Mesh(this.hammerCapGeo, deep), halo);
+    // The light it comes down: a thin pillar on the spot from the moment it is called, so the eye knows where to look.
+    const beam = fx.flatMat(SUN.paintMid, 0.3, true);
+    const shaft = new THREE.Mesh(this.pillarGeo, beam);
+    shaft.scale.set(HAMMER_SHAFT, 60, HAMMER_SHAFT);
+    const target = ev.target ?? sim.strikes.find((s) => s.id === ev.strike)?.target ?? 0;
+    const unit = target ? sim.unit(target) : undefined;
+    // On the player themselves it would come down through their own eye: they see the blow, not the hammer.
+    const me = this.host.me();
+    group.visible = shaft.visible = unit !== me;
+    fx.scene.add(group, shaft);
+    const hammer: Hammer = { group, shaft, beam, mats: [pale, gold, deep, beam, halo.material], target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0 };
+    this.hammers.set(ev.strike, hammer);
+    this.hammerPlaced(hammer, sim);
+    // Broadside to whoever is watching, a little askew.
+    group.rotation.set(0, me ? Math.atan2(me.pos.x - hammer.to.x, me.pos.z - hammer.to.z) : 0, fx.rand(-0.2, 0.2));
+  }
+
+  /** Puts a falling hammer where it has got to. It follows whoever it was sent at, and ends on the crown of their head. */
+  private hammerPlaced(hammer: Hammer, sim: WorldView): void {
+    const unit = hammer.target ? sim.unit(hammer.target) : undefined;
+    let ground = hammer.to.y;
+    if (unit && unit.alive) {
+      hammer.to.set(unit.pos.x, unit.pos.y + unit.height, unit.pos.z);
+      ground = unit.pos.y;
+    } else if (hammer.target) {
+      ground = hammer.shaft.position.y;
+    }
+    const t = Math.min(1, hammer.age / hammer.delay);
+    // It starts slowly and comes down hard. The head is half its own height above the mark when it lands.
+    hammer.group.position.set(hammer.to.x, hammer.to.y + 0.38 + HAMMER_FALL * (1 - t * t), hammer.to.z);
+    hammer.shaft.position.set(hammer.to.x, ground, hammer.to.z);
+    hammer.beam.opacity = 0.3 + 0.3 * t;
+  }
+
+  private dropHammer(strike: number): void {
+    const hammer = this.hammers.get(strike);
+    if (!hammer) return;
+    this.fx.scene.remove(hammer.group, hammer.shaft);
+    for (const mat of hammer.mats) mat.dispose();
+    this.hammers.delete(strike);
+  }
+
+  /** The hammer lands: on someone, with a blaze of gold, or on the bare ground, with less. */
+  private hammerLanded(ev: Extract<SimEvent, { type: 'strikeLand' }>, sim: WorldView): void {
+    const { fx } = this;
+    const hammer = this.hammers.get(ev.strike);
+    const hit = ev.hits > 0;
+    const unit = hammer?.target ? sim.unit(hammer.target) : undefined;
+    const at = tv(ev.pos);
+    const height = hit && unit ? unit.height : 0;
+    const mid = at.clone().setY(at.y + (hit ? height * 0.6 : 0.25));
+    if (hammer) {
+      // It is seen where it struck for a moment, and goes out with the light it came down.
+      this.hammers.delete(ev.strike);
+      const { group, shaft, mats } = hammer;
+      group.position.set(at.x, at.y + height + 0.38, at.z);
+      shaft.position.copy(at);
+      const full = mats.map((mat) => mat.opacity);
+      for (const mat of mats) mat.transparent = true;
+      fx.addTransient([group, shaft], 0.3, (t) => {
+        mats.forEach((mat, i) => (mat.opacity = full[i]! * (1 - t) * (1 - t)));
+        group.scale.setScalar(1 + t * 0.2);
+        shaft.scale.x = shaft.scale.z = HAMMER_SHAFT * (1 + t * 4);
+      });
+    }
+    this.flash(mid, SUN.hot, hit ? 2.4 : 1.4, 0.22);
+    this.wave(at, hit ? 2 : 1.3, SUN.paintHot, 0.4, 0.9, true);
+    this.sparks(mid, UP, SUN, hit ? 16 : 8, 8, 0.16, 7);
+    if (!hit) this.puff(at, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
+    fx.flashLight(mid, SUN.light, hit ? 34 : 18, 0.22);
+  }
+
+  /** Radiant Rebuff: holy light bursts out in front of the templar, in the arc it reaches, and throws back whoever it meets. */
+  private rebuff(ev: Extract<SimEvent, { type: 'cast' }>, unit: Unit, feet: THREE.Vector3, chest: THREE.Vector3): void {
+    const { fx } = this;
+    const R = TEMPLAR.radiantRebuff;
+    const mine = unit === this.host.me();
+    const flat = Math.hypot(ev.dir.x, ev.dir.z) || 1;
+    const ax = ev.dir.x / flat, az = ev.dir.z / flat;
+    const spread = (R.arcDegrees * Math.PI) / 360;
+    // A crescent of light runs out over the ground, and above it a curved wall of light: a bright foot and a
+    // fainter rise to head height. They leave her together and thin as they go.
+    const ground = fx.flatMat(SUN.paintHot, 0.9, true);
+    const crescent = new THREE.Mesh(this.crescentGeo, ground);
+    crescent.rotation.x = -Math.PI / 2;
+    const lying = new THREE.Group();
+    lying.add(crescent);
+    lying.position.set(unit.pos.x, unit.pos.y + 0.12, unit.pos.z);
+    lying.rotation.y = unit.yaw;
+    const from = Math.atan2(ax, az) - spread;
+    // The wall is brightest at its foot and in its middle, and thins to nothing at its top and at both ends.
+    const COLS = 24, ROWS = 4;
+    const arc = new THREE.CylinderGeometry(1, 1, 1, COLS, ROWS, true, from, spread * 2).translate(0, 0.5, 0);
+    arc.userData.own = true;
+    const shade = new Float32Array((COLS + 1) * (ROWS + 1) * 3);
+    for (let row = 0; row <= ROWS; row++) {
+      for (let col = 0; col <= COLS; col++) {
+        const lit = Math.pow(row / ROWS, 1.7) * Math.pow(Math.sin((Math.PI * col) / COLS), 0.6);
+        shade.fill(lit, (row * (COLS + 1) + col) * 3, (row * (COLS + 1) + col) * 3 + 3);
+      }
+    }
+    arc.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+    const strength = mine ? 0.7 : 1;
+    const light = fx.flatMat(SUN.paintMid, 0, true);
+    light.side = THREE.DoubleSide;
+    light.vertexColors = true;
+    const wall = new THREE.Mesh(arc, light);
+    wall.position.set(unit.pos.x, unit.pos.y, unit.pos.z);
+    fx.addTransient([lying, wall], 0.36, (t) => {
+      const out = R.reach * (0.2 + 0.8 * (1 - Math.pow(1 - t, 3)));
+      const fade = (1 - t) * (1 - t);
+      lying.scale.set(out, 1, out);
+      ground.opacity = 0.9 * fade;
+      wall.scale.set(out, unit.height * 1.2, out);
+      // It is not there in the first instant, when it would stand against the eye of whoever cast it.
+      light.opacity = strength * fade * Math.min(1, t * 8);
+    });
+    // Light thrown forward through the arc: bright streaks close to the ground and the wall.
+    for (let i = 0; i < 30; i++) {
+      const turn = fx.rand(-spread, spread), speed = R.reach / fx.rand(0.26, 0.46);
+      const dx = ax * Math.cos(turn) - az * Math.sin(turn), dz = az * Math.cos(turn) + ax * Math.sin(turn);
+      const from = this.v2.set(chest.x + dx * 1.6, chest.y + fx.rand(-1.1, 0.5), chest.z + dz * 1.6);
+      fx.glow.spawn({ pos: from, vel: this.v1.set(dx * speed, fx.rand(-0.4, 1.4), dz * speed), life: fx.rand(0.22, 0.36), size: [i % 3 === 0 ? 0.3 : 0.16, 0.04], color: SUN.hot, colorEnd: SUN.cool, drag: 0.7 });
+    }
+    this.wave(feet, 2.4, SUN.paintHot, 0.3, 0.8, true);
+    if (!mine) this.flash(chest, SUN.hot, 2.2, 0.22);
+    fx.flashLight(this.v3.set(chest.x + ax * 2, chest.y, chest.z + az * 2), SUN.light, 40, 0.3);
+  }
+
+  /**
+   * The cleric's shield of holy light, worn for as long as it lasts: a shell of light that breathes, and goes
+   * out when the shield is spent or broken. The player is inside their own, where a shell would only tint the
+   * whole view, so theirs is a ring of light that turns about their feet.
+   */
+  private holyShield(unit: Unit, duration: number): void {
+    const { fx } = this;
+    const mine = unit === this.host.me();
+    this.motes(unit, DAWN.hot, DAWN.mid, 8);
+    const mat = mine ? fx.drawnMat(sigilMap(), DAWN.paintHot, 0.8, true) : fx.flatMat(DAWN.paintMid, 0.3, true);
+    const mesh = new THREE.Mesh(mine ? fx.planeGeo : fx.ballGeo, mat);
+    const rim = mine ? null : new THREE.Mesh(fx.ballGeo, fx.flatMat(DAWN.paintCool, 0.16, true));
+    if (mine) mesh.rotation.x = -Math.PI / 2;
+    let gone = -1;
+    fx.addTransient(rim ? [mesh, rim] : [mesh], duration + 0.3, (t, dt) => {
+      const age = t * (duration + 0.3);
+      // Spent, broken or its wearer down: it goes out at once.
+      if (gone < 0 && (age >= duration || unit.shield <= 0 || !unit.alive)) gone = 0;
+      if (gone >= 0) gone += dt;
+      const show = Math.min(1, age / 0.18) * (gone < 0 ? 1 : Math.max(0, 1 - gone / 0.25));
+      const breath = 1 + Math.sin(age * 5) * 0.035;
+      if (mine) {
+        mesh.position.set(unit.pos.x, unit.pos.y + 0.08, unit.pos.z);
+        mesh.rotation.z = age * 0.9;
+        mesh.scale.setScalar(1.25 * breath);
+        mat.opacity = 0.8 * show;
+      } else {
+        mesh.position.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z);
+        mesh.scale.set(unit.radius * 2.3 * breath, unit.height * 0.66 * breath, unit.radius * 2.3 * breath);
+        mat.opacity = (0.2 + Math.sin(age * 5) * 0.05) * show;
+        rim!.position.copy(mesh.position);
+        rim!.scale.copy(mesh.scale).multiplyScalar(1.12);
+        (rim!.material as THREE.MeshBasicMaterial).opacity = 0.16 * show;
+      }
+    });
+  }
+
+  // ----------------------------------------------------- the held flame
+
+  private startFlame(unitId: number): void {
+    this.endFlame(unitId);
+    const core = new THREE.Mesh(this.fx.beamGeo, this.fx.flatMat(FIRE.paintMid, 0.2, true));
+    this.fx.scene.add(core);
+    this.flames.set(unitId, { core, age: 0, owed: 0 });
+  }
+
+  private endFlame(unitId: number): void {
+    const flame = this.flames.get(unitId);
+    if (!flame) return;
+    this.fx.scene.remove(flame.core);
+    (flame.core.material as THREE.Material).dispose();
+    this.flames.delete(unitId);
+  }
+
   // --------------------------------------------------------------- shots
 
   private buildShot(kind: ProjectileKind): { group: THREE.Group; spin: THREE.Object3D | null } {
@@ -822,9 +1178,6 @@ export class KitFx {
       case 'tithe':
         bolt(0.12, 0.28, 0.9);
         break;
-      case 'sunhammer':
-        bolt(0.26, 0.22, 1.5);
-        break;
       case 'marrowLance':
         bolt(0.1, 0.5, 0.8);
         break;
@@ -835,7 +1188,8 @@ export class KitFx {
         bolt(0.17, 0.26, 1.1);
         break;
       case 'skyfork':
-        bolt(0.11, 0.5, 1.3);
+        // Only the bright head of it. The arc of lightning that runs back to the fork is drawn as it flies.
+        group.add(fx.sprite(WHITE, 0.55), fx.sprite(palette.mid, 1.5));
         break;
       case 'cinderBolt':
         break;
@@ -856,7 +1210,15 @@ export class KitFx {
     group.position.copy(muzzle);
     group.scale.setScalar(ev.unit === this.host.me().id ? 0.1 : 0.4);
     this.fx.scene.add(group);
-    this.shots.set(p.id, { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability, own: ev.unit === this.host.me().id });
+    const shot: Shot = { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability, own: ev.unit === this.host.me().id };
+    this.shots.set(p.id, shot);
+    if (ev.ability === 'skyfork') {
+      // The shaman's bolt is an arc of lightning that leaps from the fork and runs out to wherever its head has got to.
+      shot.arc = this.arcBorn(STORM);
+      shot.owner = ev.unit;
+      this.fx.scene.add(shot.arc.group);
+      this.flash(muzzle, STORM.hot, shot.own ? 0.35 : 0.9, 0.12);
+    }
     const palette = BY_SHOT[ev.ability];
     const dir = tv(ev.dir);
     for (let i = 0; i < 4; i++) {
@@ -872,6 +1234,7 @@ export class KitFx {
       const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
       if (mat && !mat.userData.shared) mat.dispose();
     });
+    if (shot.arc) this.arcGone(shot.arc);
     this.shots.delete(id);
   }
 
@@ -880,10 +1243,15 @@ export class KitFx {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
       return;
     }
-    // A shot that passes through its target flies on.
-    if (!sim.projectiles.some((q) => q.id === ev.projectile)) this.dropShot(ev.projectile);
     const { fx } = this;
     const p = tv(ev.pos), n = tv(ev.normal);
+    if (ev.kind === 'skyfork') {
+      // The arc lands: one last hard stroke from the fork, or from as far back as the arc reached, to where it struck.
+      const shot = this.shots.get(ev.projectile);
+      if (shot?.arc) this.lightning(this.arcTail(sim, shot, p, new THREE.Vector3()), p.clone(), STORM, shot.own ? 0.05 : 0.065, 0.2, shot.own);
+    }
+    // A shot that passes through its target flies on.
+    if (!sim.projectiles.some((q) => q.id === ev.projectile)) this.dropShot(ev.projectile);
     const palette = BY_SHOT[ev.kind];
     const solid = ev.hitUnit === null;
     switch (ev.kind) {
@@ -918,12 +1286,6 @@ export class KitFx {
           this.puff(p, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
         }
         fx.flashLight(p, palette.light, 16, 0.18);
-        break;
-      case 'sunhammer':
-        this.flash(p, palette.hot, 1.2, 0.2);
-        this.ring(p, n, 1, palette.paintMid, 0.3);
-        this.sparks(p, n, palette, 9, 7, 0.15, 4);
-        fx.flashLight(p, palette.light, 20, 0.2);
         break;
       case 'marrowLance':
         this.flash(p, palette.hot, 0.7, 0.16);
@@ -988,11 +1350,14 @@ export class KitFx {
         fx.flashLight(p, palette.light, 16, 0.2);
         break;
       case 'skyfork':
-        this.flash(p, WHITE, 1.2, 0.16);
-        for (let i = 0; i < 3; i++) {
-          this.lightning(p, this.v2.copy(p).add(fx.randomDir(this.v1, n, 1).multiplyScalar(fx.rand(0.7, 1.4))).clone(), palette, 0.03, 0.14);
+        // Where the arc earths itself: a white flash, a ring, and small forks crawling off over whatever it struck.
+        this.flash(p, WHITE, 1.4, 0.16);
+        this.ring(p, n, 0.9, palette.paintHot, 0.25);
+        for (let i = 0; i < 4; i++) {
+          this.lightning(p, this.v2.copy(p).add(fx.randomDir(this.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.7))).clone(), palette, 0.03, 0.16);
         }
-        this.sparks(p, n, palette, 10, 10, 0.13, 6);
+        this.sparks(p, n, palette, 12, 10, 0.13, 6);
+        fx.flashLight(p, palette.light, 26, 0.18);
         break;
     }
   }
@@ -1027,7 +1392,10 @@ export class KitFx {
       }
       case 'shield': {
         const unit = sim.unit(ev.target);
-        if (unit && this.seen(sim, unit)) this.shell(unit, (BY_ABILITY[ev.ability] ?? SUN).paintMid, 0.7);
+        if (!unit || !this.seen(sim, unit)) break;
+        // The cleric's shield of holy light is worn for as long as it lasts. Every other shield is a shell that flares and is gone.
+        if (ev.ability === 'shieldingVow') this.holyShield(unit, ev.duration);
+        else this.shell(unit, (BY_ABILITY[ev.ability] ?? SUN).paintMid, 0.7);
         break;
       }
       case 'immune': {
@@ -1042,6 +1410,7 @@ export class KitFx {
         this.marks.delete(ev.unit);
         this.endChannel(ev.unit);
         this.endSweep(ev.unit);
+        this.endFlame(ev.unit);
         this.riders.delete(ev.unit);
         this.anchored.delete(ev.unit);
         if (unit?.hero) {
@@ -1088,18 +1457,23 @@ export class KitFx {
       case 'melee': {
         const unit = sim.unit(ev.unit);
         if (!unit || !this.seen(sim, unit)) break;
+        // Their own beast's blows the player sees from behind its head: claw marks torn across what they struck at.
+        const mine = unit === this.host.me();
         switch (ev.ability) {
           case 'elderbear':
           case 'denkeeper':
-            this.slash(unit, 3.2, LEAF, 1, 1.5);
+            if (mine) this.rake(sim, unit, LEAF, 4, 1.5, 2.1);
+            else this.slash(unit, 3.2, LEAF, 1, 1.5);
             break;
           case 'redmaw':
-            this.slash(unit, 3.2, BLOOD, 1, 1.5);
+            if (mine) this.rake(sim, unit, BLOOD, 4, 1.5, 2.1);
+            else this.slash(unit, 3.2, BLOOD, 1, 1.5);
             break;
           case 'direCat':
           case 'stalkingCat':
           case 'boundingCat':
-            this.slash(unit, 2.2, LEAF, 3, 1);
+            if (mine) this.rake(sim, unit, LEAF, 3, 1, 1.6);
+            else this.slash(unit, 2.2, LEAF, 3, 1);
             break;
           case 'tollingMace':
             // The whole arc of the mace, in gold.
@@ -1135,12 +1509,18 @@ export class KitFx {
           const from = tv(ev.from);
           if (mine) from.y += 2.4;
           this.lightning(from, tv(ev.to), STORM, mine ? 0.03 : 0.06);
+        } else if (ev.ability === 'skyfork') {
+          // The chain: the arc leaps on from whoever it struck to the next, thick and bright, and earths there too.
+          const from = tv(ev.from), to = tv(ev.to);
+          this.lightning(from, to, STORM, 0.06, 0.26);
+          this.lightning(from.clone(), to.clone(), STORM, 0.025, 0.18);
+          this.ring(to, UP, 0.7, STORM.paintHot, 0.22);
         } else {
           this.lightning(tv(ev.from), tv(ev.to), STORM, 0.045);
         }
         break;
       case 'channelStart':
-        if (ev.ability === 'searingSweep') this.startSweep(ev.unit, FIRE, PYROMANCER.searingSweep.range, PYROMANCER.searingSweep.beamRadius, false);
+        if (ev.ability === 'kilnbreath') this.startFlame(ev.unit);
         else if (ev.ability === 'reproach') this.startSweep(ev.unit, DAWN, CLERIC.reproach.range, CLERIC.reproach.beamRadius * 0.6, true);
         else if (ev.ability === 'rootfast') this.anchor(sim, ev.unit);
         else this.startChannel(ev.unit, ev.target, ev.ability === 'stormleash' ? STORM : GRAVE, ev.ability === 'stormleash');
@@ -1148,6 +1528,7 @@ export class KitFx {
       case 'channelEnd':
         this.endChannel(ev.unit);
         this.endSweep(ev.unit);
+        this.endFlame(ev.unit);
         if (this.anchored.delete(ev.unit)) {
           // The roots let go.
           const unit = sim.unit(ev.unit);
@@ -1155,6 +1536,12 @@ export class KitFx {
         }
         break;
       case 'ray':
+        if (ev.ability === 'kilnbreath') {
+          // The flame lights whatever it pours over, in pulses. Where it ends is drawn with the flame itself.
+          const lit = this.v3.set((ev.from.x + ev.to.x) / 2, (ev.from.y + ev.to.y) / 2, (ev.from.z + ev.to.z) / 2);
+          fx.flashLight(lit, FIRE.light, ev.unit === this.host.me().id ? 10 : 16, 0.16);
+          break;
+        }
         // Where the held beam ends, it spits.
         this.sparks(tv(ev.to), null, BY_ABILITY[ev.ability] ?? FIRE, ev.hits > 0 ? 6 : 3, 5, 0.13, 5);
         break;
@@ -1216,6 +1603,7 @@ export class KitFx {
         else if (ev.kind === 'ember') this.warn(ev.strike, tv(ev.pos), ev.radius, ev.delay, team, this.ember());
         else if (ev.kind === 'arrestingLight') this.warn(ev.strike, tv(ev.pos), ev.radius, ev.delay, team, null, DAWN);
         else if (ev.kind === 'boltFromTheBlue') this.warn(ev.strike, tv(ev.pos), ev.radius, ev.delay, team, null, STORM);
+        else if (ev.kind === 'sunhammer') this.hammerCalled(ev, sim);
         else if (ev.kind === 'starfallRide') {
           // She goes up as a column of fire, and the meteor that carries her is already on its way down.
           const rider = sim.unit(ev.unit);
@@ -1244,6 +1632,7 @@ export class KitFx {
         else if (ev.kind === 'starfallRide') fx.meteorLanded(ev.strike, ev.pos, ev.radius);
         else if (ev.kind === 'arrestingLight') this.lightLanded(ev.strike, tv(ev.pos), ev.radius);
         else if (ev.kind === 'boltFromTheBlue') this.boltLanded(ev.strike, tv(ev.pos), ev.radius);
+        else if (ev.kind === 'sunhammer') this.hammerLanded(ev, sim);
         break;
       case 'zone':
         this.zoneBegan(ev);
@@ -1411,9 +1800,8 @@ export class KitFx {
         this.wave(feet, 2.4, EARTH.paintHot, 0.4, 0.8);
         break;
       }
-      case 'radiantStep':
-        this.flash(chest, SUN.hot, 1.8, 0.22);
-        this.sparks(chest, null, SUN, 10, 5, 0.14, 0);
+      case 'radiantRebuff':
+        this.rebuff(ev, unit, feet, chest);
         break;
       case 'mendingLight': {
         const from = this.muzzle(sim, ev.unit, new THREE.Vector3());
@@ -1505,12 +1893,19 @@ export class KitFx {
     const { fx } = this;
     switch (ev.ability) {
       // ---- the templar
-      case 'daymantle':
-      case 'spokenVow': {
+      case 'daymantle': {
         // Light crosses to whoever it wraps. The shell itself is drawn as the shield lands.
-        const palette = ev.ability === 'daymantle' ? SUN : DAWN;
-        const to = this.reach(ev, sim, palette, 0.07, 0.4);
-        if (to) this.flash(to, palette.hot, 1.2, 0.3);
+        const to = this.reach(ev, sim, SUN, 0.07, 0.4);
+        if (to) this.flash(to, SUN.hot, 1.2, 0.3);
+        break;
+      }
+      case 'shieldingVow': {
+        // Light crosses to the friend it wraps, and rises about the cleric herself. The shields are drawn as they land.
+        const to = this.reach(ev, sim, DAWN, 0.09, 0.45);
+        if (to) this.flash(to, DAWN.hot, 1.4, 0.3);
+        this.wave(feet, 1.8, DAWN.paintHot, 0.45, 0.9, true);
+        if (unit !== this.host.me()) this.flash(chest, DAWN.hot, 1.6, 0.3);
+        fx.flashLight(chest, DAWN.light, 26, 0.3);
         break;
       }
       case 'steadfastLight':
@@ -1929,6 +2324,65 @@ export class KitFx {
       const out = reach * (0.55 + 0.45 * (1 - Math.pow(1 - t, 3)));
       group.scale.set(out * wide * 0.8, out, out);
       for (const mat of mats) mat.opacity = strength * (1 - t) * (1 - t);
+    });
+  }
+
+  /**
+   * The player's own claws, seen from behind their beast's head: `claws` marks, each about `long` metres, torn
+   * across the air `away` metres ahead, where the blow lands. Each is drawn from the side the paw comes from to
+   * the other and is gone, and the next blow comes from the other side. They ride with the eye while they last,
+   * and show over whatever was struck, however close it stands.
+   */
+  private rake(sim: WorldView, unit: Unit, palette: Palette, claws: number, long: number, away: number): void {
+    const { fx } = this;
+    const side = (this.rakeSide = -this.rakeSide);
+    const roll = side * fx.rand(0.4, 0.7);
+    const group = new THREE.Group();
+    group.rotation.order = 'YXZ';
+    const marks: { sweep: THREE.Group; core: THREE.MeshBasicMaterial; glow: THREE.MeshBasicMaterial }[] = [];
+    for (let i = 0; i < claws; i++) {
+      const k = i - (claws - 1) / 2;
+      // The middle claws reach furthest. Each mark grows from its own end, the end the paw comes from.
+      const size = long * (1 - Math.abs(k) * 0.16) * fx.rand(0.92, 1.05);
+      const sweep = new THREE.Group();
+      sweep.position.set(-side * size * 0.5 + fx.rand(-0.05, 0.05) * long, k * long * 0.17, 0);
+      const core = fx.flatMat(palette.paintHot, 0.95, false), glow = fx.flatMat(palette.paintMid, 0.4);
+      const hold = new THREE.Group();
+      hold.scale.set(side * size, size, size);
+      for (const [shape, mat] of [[this.rakeGlowGeo, glow], [this.rakeGeo, core]] as const) {
+        mat.depthTest = false;
+        const mesh = new THREE.Mesh(shape, mat);
+        mesh.position.x = 0.5;
+        mesh.renderOrder = 20;
+        hold.add(mesh);
+      }
+      sweep.add(hold);
+      group.add(sweep);
+      marks.push({ sweep, core, glow });
+    }
+    const DRAWN = 0.3;
+    let shed = false;
+    fx.addTransient([group], 0.3, (t) => {
+      const eye = sim.eye(unit), dir = sim.aim(unit);
+      group.position.set(eye.x + dir.x * away, eye.y + dir.y * away, eye.z + dir.z * away);
+      group.rotation.set(unit.pitch, unit.yaw, roll);
+      const out = 1 - Math.pow(1 - Math.min(1, t / DRAWN), 3);
+      const fade = t < DRAWN ? 1 : 1 - (t - DRAWN) / (1 - DRAWN);
+      for (const mark of marks) {
+        mark.sweep.scale.x = 0.06 + 0.94 * out;
+        mark.core.opacity = 0.95 * fade * fade;
+        mark.glow.opacity = 0.4 * fade;
+      }
+      if (shed) return;
+      shed = true;
+      // Scraps torn loose, thrown the way the claws went.
+      const across = this.v3.set(side, 0, 0).applyEuler(group.rotation), scatter = new THREE.Vector3();
+      for (let i = 0; i < claws * 3; i++) {
+        const along = fx.rand(-0.3, 0.5) * long;
+        this.v2.copy(group.position).addScaledVector(across, along);
+        this.v2.y += fx.rand(-0.25, 0.25) * long;
+        fx.paint.spawn({ pos: this.v2, vel: this.v1.copy(across).multiplyScalar(fx.rand(2, 6)).add(scatter.set(fx.rand(-1, 1), fx.rand(0, 2), fx.rand(-1, 1))), life: fx.rand(0.25, 0.45), size: [fx.rand(0.04, 0.08), 0.02], color: palette.paintMid, gravity: 7, drag: 2 });
+      }
     });
   }
 
@@ -2491,6 +2945,8 @@ export class KitFx {
     for (const id of [...this.channels.keys()]) this.endChannel(id);
     for (const id of [...this.landings.keys()]) this.dropLanding(id);
     for (const id of [...this.sweeps.keys()]) this.endSweep(id);
+    for (const id of [...this.flames.keys()]) this.endFlame(id);
+    for (const id of [...this.hammers.keys()]) this.dropHammer(id);
     for (const id of [...this.warnings.keys()]) this.dropWarning(id);
     this.riders.clear();
     this.anchored.clear();
@@ -2507,7 +2963,14 @@ export class KitFx {
       this.roots(new THREE.Vector3(0, -200, 0), 0, 2, 0.5);
       this.lightning(new THREE.Vector3(0, -200, 0), new THREE.Vector3(0, -200, 2), STORM);
       // The bone of a Ribcage and the stems of a Briar Patch.
-      const samples = [this.boneMat, this.briarMat].map((mat) => new THREE.Mesh(this.rootGeo, mat));
+      const samples: THREE.Mesh[] = [this.boneMat, this.briarMat].map((mat) => new THREE.Mesh(this.rootGeo, mat));
+      // The wall of light of a Radiant Rebuff, whose brightness is written into its own corners.
+      const lit = new THREE.PlaneGeometry(1, 1);
+      lit.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1), 3));
+      lit.userData.own = true;
+      const light = this.fx.flatMat(SUN.paintMid, 0, true);
+      light.vertexColors = true;
+      samples.push(new THREE.Mesh(lit, light));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -2559,6 +3022,7 @@ export class KitFx {
         if ((shot.kind === 'venomBlade' || shot.kind === 'giftBlade' || shot.kind === 'hemlockFlask') && Math.random() < dt * 30) {
           fx.paint.spawn({ pos: at, vel: this.v3.set(0, -0.5, 0), life: 0.5, size: [0.07, 0.03], color: VENOM.paintMid, gravity: 9 });
         }
+        if (shot.arc) this.arcLaid(shot.arc, this.arcTail(sim, shot, at, this.a3), at, shot.own ? 0.045 : 0.06, dt, shot.own);
         shot.last.copy(at);
       }
     }
@@ -2714,7 +3178,85 @@ export class KitFx {
       }
     }
 
-    // A Searing Sweep burns from the staff along the pyromancer's aim for as long as it is held.
+    // A Kilnbreath pours from the staff along the pyromancer's aim for as long as it is held: a jet that widens
+    // as it goes, made of flames that grow as they fly.
+    for (const [caster, flame] of this.flames) {
+      const unit = sim.unit(caster);
+      if (!unit || !unit.alive) {
+        this.endFlame(caster);
+        continue;
+      }
+      flame.age += dt;
+      const K = PYROMANCER.kilnbreath;
+      const mine = unit === me;
+      const eye = sim.eye(unit), dir = sim.aim(unit);
+      const reach = sim.shotReach(unit.team, eye, dir, K.range).distance;
+      const from = this.muzzle(sim, caster, new THREE.Vector3());
+      const to = this.cut(from, new THREE.Vector3(eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach));
+      const way = new THREE.Vector3().copy(to).sub(from);
+      const length = Math.max(0.01, way.length());
+      way.divideScalar(length);
+      const open = Math.min(1, flame.age / 0.14);
+      const wide = (K.startRadius + length * K.spread) * 0.5;
+      flame.core.position.copy(from);
+      flame.core.lookAt(to);
+      flame.core.scale.set(wide * open, wide * open, length * open);
+      (flame.core.material as THREE.MeshBasicMaterial).opacity = (mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04;
+      // Flames, at an even rate however long the frame was. They are painted, not only lit, so that the jet
+      // keeps its shape and its colour against a bright day: pale at the mouth, orange in the body, dark red
+      // where it gives out. They leave fast and slow as they go, so the stream bends when the hand turns.
+      flame.owed += dt * 250;
+      const DRAG = 0.5;
+      while (flame.owed >= 1) {
+        flame.owed -= 1;
+        const speed = fx.rand(19, 25);
+        // How long one takes to cover the whole length while it slows.
+        const whole = -Math.log(Math.max(0.05, 1 - (length * DRAG) / speed)) / DRAG;
+        const off = fx.randomDir(this.v3).multiplyScalar(K.spread * fx.rand(0, 1) * speed);
+        const end = (0.3 + length * 0.1) * fx.rand(0.75, 1.2) * (mine ? 0.85 : 1);
+        fx.paint.spawn({
+          pos: this.v2.copy(from).addScaledVector(fx.randomDir(this.v1), K.startRadius * 0.2),
+          vel: this.v1.copy(way).multiplyScalar(speed).add(off),
+          life: whole * open * fx.rand(0.8, 1.08),
+          size: [0.1, end],
+          color: FIRE.paintHot,
+          colorEnd: FIRE.paintCool,
+          gravity: -2.5,
+          drag: DRAG,
+          alpha: mine ? 0.8 : 0.9,
+        });
+        // The white heart of it, close to the mouth.
+        if (Math.random() < 0.4) {
+          fx.glow.spawn({
+            pos: this.v2.copy(from),
+            vel: this.v1.copy(way).multiplyScalar(speed).addScaledVector(off, 0.5),
+            life: whole * open * fx.rand(0.2, 0.34),
+            size: [0.1, 0.3 + length * 0.03],
+            color: [1.5, 0.95, 0.3],
+            colorEnd: FIRE.mid,
+            drag: DRAG,
+          });
+        }
+      }
+      // Smoke where it gives out.
+      if (open >= 1 && Math.random() < dt * 14) {
+        fx.mist.spawn({ pos: this.v2.copy(to).addScaledVector(way, -0.6), vel: fx.randomDir(this.v1).multiplyScalar(1.2).setY(fx.rand(1.5, 3)), life: fx.rand(0.6, 1), size: [0.6, 1.8], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.3, drag: 1 });
+      }
+      // Where it meets something solid it splashes and curls back.
+      if (reach < K.range - 0.3 && Math.random() < dt * 60) {
+        fx.paint.spawn({ pos: to, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
+      }
+    }
+
+    // The templar's hammers of light, falling.
+    for (const [id, hammer] of this.hammers) {
+      hammer.age += dt;
+      this.hammerPlaced(hammer, sim);
+      // One that never lands, because whoever called it has left the match, is cleared soon after it was due.
+      if (hammer.age > hammer.delay + 0.5) this.dropHammer(id);
+    }
+
+    // A Reproach burns from the scepter along the cleric's aim for as long as it is held.
     for (const [caster, sweep] of this.sweeps) {
       const unit = sim.unit(caster);
       if (!unit || !unit.alive) {
@@ -2813,7 +3355,6 @@ export class KitFx {
             this.fog({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0.5, 1.5), fx.rand(-1, 1)), life: fx.rand(0.5, 0.8), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2 });
             fx.glow.spawn({ pos: body, vel: this.v1.set(-unit.vel.x * 0.2, 0.5, -unit.vel.z * 0.2), life: 0.3, size: [0.16, 0.02], color: STEEL.mid, colorEnd: STEEL.cool });
             break;
-          case 'radiantStep':
           case 'gildedWake':
             for (let i = 0; i < 3; i++) fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(0, 0.6, 0), life: fx.rand(0.25, 0.45), size: [0.3, 0.03], color: SUN.hot, colorEnd: SUN.cool });
             break;

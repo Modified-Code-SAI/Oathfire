@@ -95,6 +95,28 @@ describe('a player\'s builds', () => {
     expect(again.points('pyromancer')).toBe(20);
   });
 
+  it('carry over what was earned before the standard abilities were reworked', () => {
+    const kept = shelf();
+    // Saved when Scorchlance and Winged Vow were the standard forms, and the sweep and the spoken vow were earned.
+    kept.setItem('oathfire.builds.v1', JSON.stringify({
+      pyromancer: { chosen: { alt: 'searingSweep' }, earned: ['searingSweep', 'sparkFan'], points: 30, picks: 0 },
+      cleric: { chosen: { f: 'spokenVow' }, earned: ['spokenVow'], points: 0, picks: 1 },
+      templar: { chosen: { f: 'radiantStep' }, earned: [], points: 0, picks: 0 },
+    }));
+    const b = new Builds(kept);
+    // The held flame is now the standard form and still on its button. What was earned counts for the lance.
+    expect(b.carried('pyromancer', 'alt', 'skirmish')).toBe('kilnbreath');
+    expect(b.has('pyromancer', 'flameLance')).toBe(true);
+    expect(b.has('pyromancer', 'sparkFan')).toBe(true);
+    expect(b.has('pyromancer', 'ricochetLance')).toBe(false);
+    expect(b.points('pyromancer')).toBe(30);
+    expect(b.carried('cleric', 'f', 'skirmish')).toBe('shieldingVow');
+    expect(b.has('cleric', 'wingedVow')).toBe(true);
+    expect(b.picks('cleric')).toBe(1);
+    // A form that is gone gives way to the standard one.
+    expect(b.carried('templar', 'f', 'skirmish')).toBe('radiantRebuff');
+  });
+
   it('survive storage that is missing, refuses, or holds nonsense', () => {
     expect(new Builds(null).buildFor('warrior', 'skirmish')).toEqual(STANDARD_BUILD);
     const broken = shelf();
