@@ -446,6 +446,8 @@ export class KitFx {
 
   private readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
+  /** A round shell, smooth at its edge, for a shield of light seen from outside. */
+  private readonly shellGeo = new THREE.SphereGeometry(1, 28, 18);
   /** One claw mark, a unit long from point to point, and the wider glow that lies under it. */
   private readonly rakeGeo = rakeShape(0.022);
   private readonly rakeGlowGeo = rakeShape(0.07);
@@ -628,11 +630,11 @@ export class KitFx {
   }
 
   /** A jagged line of lightning between two points. */
-  private lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2, taper = false): void {
+  private lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2, taper = false, jag = 1): void {
     const { fx } = this;
     const length = from.distanceTo(to);
     if (length < 0.05) return;
-    const pieces = Math.max(3, Math.min(10, Math.ceil(length / 1.1)));
+    const pieces = Math.max(3, Math.min(12, Math.ceil((length * jag) / 1.1)));
     const core = fx.flatMat([1.5, 1.6, 1.8], 1, false);
     const sheath = fx.flatMat(palette.paintMid, 0.7, true);
     const group = new THREE.Group();
@@ -645,7 +647,7 @@ export class KitFx {
     const points: THREE.Vector3[] = [];
     for (let i = 0; i <= pieces; i++) points.push(new THREE.Vector3());
     const strike = (): void => {
-      const wander = Math.min(0.55, length * 0.07);
+      const wander = Math.min(0.55, length * 0.07 * jag);
       for (let i = 0; i <= pieces; i++) {
         points[i]!.lerpVectors(from, to, i / pieces);
         if (i > 0 && i < pieces) points[i]!.add(fx.randomDir(this.v1).multiplyScalar(fx.rand(0.3, 1) * wander));
@@ -1033,8 +1035,8 @@ export class KitFx {
     const mine = unit === this.host.me();
     this.motes(unit, DAWN.hot, DAWN.mid, 8);
     const mat = mine ? fx.drawnMat(sigilMap(), DAWN.paintHot, 0.8, true) : fx.flatMat(DAWN.paintMid, 0.3, true);
-    const mesh = new THREE.Mesh(mine ? fx.planeGeo : fx.ballGeo, mat);
-    const rim = mine ? null : new THREE.Mesh(fx.ballGeo, fx.flatMat(DAWN.paintCool, 0.16, true));
+    const mesh = new THREE.Mesh(mine ? fx.planeGeo : this.shellGeo, mat);
+    const rim = mine ? null : new THREE.Mesh(this.shellGeo, fx.flatMat(DAWN.paintCool, 0.16, true));
     if (mine) mesh.rotation.x = -Math.PI / 2;
     let gone = -1;
     fx.addTransient(rim ? [mesh, rim] : [mesh], duration + 0.3, (t, dt) => {
@@ -1248,7 +1250,7 @@ export class KitFx {
     if (ev.kind === 'skyfork') {
       // The arc lands: one last hard stroke from the fork, or from as far back as the arc reached, to where it struck.
       const shot = this.shots.get(ev.projectile);
-      if (shot?.arc) this.lightning(this.arcTail(sim, shot, p, new THREE.Vector3()), p.clone(), STORM, shot.own ? 0.05 : 0.065, 0.2, shot.own);
+      if (shot?.arc) this.lightning(this.arcTail(sim, shot, p, new THREE.Vector3()), p.clone(), STORM, shot.own ? 0.05 : 0.065, 0.32, shot.own);
     }
     // A shot that passes through its target flies on.
     if (!sim.projectiles.some((q) => q.id === ev.projectile)) this.dropShot(ev.projectile);
@@ -1350,14 +1352,15 @@ export class KitFx {
         fx.flashLight(p, palette.light, 16, 0.2);
         break;
       case 'skyfork':
-        // Where the arc earths itself: a white flash, a ring, and small forks crawling off over whatever it struck.
-        this.flash(p, WHITE, 1.4, 0.16);
-        this.ring(p, n, 0.9, palette.paintHot, 0.25);
+        // Where the arc earths itself: a small flash, a ring, and small forks crawling off over whatever it struck.
+        // The flash is kept small and short, or its glare hides the arcs that leap on from here.
+        this.flash(p, palette.hot, 0.8, 0.1);
+        this.ring(p, n, 0.5, palette.paintMid, 0.22);
         for (let i = 0; i < 4; i++) {
-          this.lightning(p, this.v2.copy(p).add(fx.randomDir(this.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.7))).clone(), palette, 0.03, 0.16);
+          this.lightning(p, this.v2.copy(p).add(fx.randomDir(this.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.7))).clone(), palette, 0.03, 0.2);
         }
         this.sparks(p, n, palette, 12, 10, 0.13, 6);
-        fx.flashLight(p, palette.light, 26, 0.18);
+        fx.flashLight(p, palette.light, 14, 0.14);
         break;
     }
   }
@@ -1512,9 +1515,10 @@ export class KitFx {
         } else if (ev.ability === 'skyfork') {
           // The chain: the arc leaps on from whoever it struck to the next, thick and bright, and earths there too.
           const from = tv(ev.from), to = tv(ev.to);
-          this.lightning(from, to, STORM, 0.06, 0.26);
-          this.lightning(from.clone(), to.clone(), STORM, 0.025, 0.18);
-          this.ring(to, UP, 0.7, STORM.paintHot, 0.22);
+          // Thin and crooked, so that it reads as lightning and not as a beam, and it stays a moment after the flash.
+          this.lightning(from, to, STORM, 0.036, 0.38, false, 2);
+          this.lightning(from.clone(), to.clone(), STORM, 0.016, 0.28, false, 2.4);
+          this.ring(to, UP, 0.45, STORM.paintMid, 0.22);
         } else {
           this.lightning(tv(ev.from), tv(ev.to), STORM, 0.045);
         }
