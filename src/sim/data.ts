@@ -1325,10 +1325,17 @@ export const DRUID = {
   ultDamageToFill: 8500,
   ultPassiveFillTime: 240,
   slots: { primary: 'thornVolley', alt: 'brambleHide', q: 'snaringRoots', f: 'direCat', ult: 'elderbear' },
+  forms: {
+    primary: ['thornVolley', 'whipvine', 'longthorn'],
+    alt: ['brambleHide', 'bristle', 'rootfast'],
+    q: ['snaringRoots', 'briarPatch', 'reelingVine'],
+    f: ['direCat', 'stalkingCat', 'boundingCat'],
+    ult: ['elderbear', 'denkeeper', 'redmaw'],
+  },
 
   /** Left mouse on two legs. Three thorn darts at once. */
   thornVolley: {
-    name: 'Thorn Volley',
+    name: 'Hawthorn Darts',
     blurb: 'Three thorn darts at once. As a beast, your claws strike instead.',
     interval: 0.42,
     darts: 3,
@@ -1397,6 +1404,150 @@ export const DRUID = {
     swipeArcDegrees: 140,
     swipeDamage: 400,
     swipeInterval: 0.6,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse on two legs, second form. A vine that lashes everyone in front, a few steps out. */
+  whipvine: {
+    name: 'Whipvine',
+    blurb: 'Lash a thorned vine across everyone in front of you, a few steps out. As a beast, your claws strike instead.',
+    interval: 0.6,
+    reach: 6,
+    arcDegrees: 50,
+    damage: 360,
+  },
+
+  /** Left mouse on two legs, third form. One thorn at a time, straight and hard. */
+  longthorn: {
+    name: 'Longthorn',
+    blurb: 'One long thorn at a time: slower to throw, harder hitting and dead straight. As a beast, your claws strike instead.',
+    interval: 0.9,
+    speed: 110,
+    radius: 0.1,
+    lifetime: 1,
+    damage: 560,
+  },
+
+  /** Right mouse, second form. Less shield and no mending: the thorns go outward. */
+  bristle: {
+    name: 'Bristle',
+    blurb: 'Thorns burst from your hide. Enemies close by are hurt and thrown back, and you gain a small shield.',
+    cooldown: 12,
+    radius: 4.5,
+    damage: 220,
+    knockback: 9,
+    knockUp: 4,
+    shield: 250,
+    duration: 3,
+  },
+
+  /** Right mouse, third form. Held: he stands like a tree. */
+  rootfast: {
+    name: 'Rootfast',
+    blurb: 'Hold to root yourself. You cannot move or attack, but you take far less damage, cannot be thrown, and mend quickly.',
+    cooldown: 12,
+    maxDuration: 3,
+    /** The share of damage still taken while rooted. */
+    damageTaken: 0.5,
+    mend: 110,
+    mendInterval: 0.5,
+  },
+
+  /** Q, second form. No line and no hold: a patch of ground that slows and scratches. */
+  briarPatch: {
+    name: 'Briar Patch',
+    blurb: 'Grow a patch of briars on the ground where you aim. Enemies in it are slowed and scratched.',
+    cooldown: 13,
+    range: 18,
+    radius: 4.5,
+    duration: 6,
+    interval: 0.5,
+    damage: 55,
+    /** Enemies in it move at this share of their speed. */
+    enemySpeed: 0.6,
+  },
+
+  /** Q, third form. One enemy, brought to him. */
+  reelingVine: {
+    name: 'Reeling Vine',
+    blurb: 'Catch the enemy you aim at with a vine and haul them to you.',
+    cooldown: 13,
+    range: 18,
+    coneDegrees: 10,
+    damage: 150,
+    /** How fast they are hauled, and the shortest and longest the haul can take. */
+    pullSpeed: 22,
+    minTime: 0.35,
+    maxTime: 0.8,
+    /** They come down this far in front of him. */
+    stopShort: 2,
+  },
+
+  /** F, second form. A cat that is not seen, and does not pounce. */
+  stalkingCat: {
+    name: 'Stalking Cat',
+    blurb: 'Become a great cat that cannot be seen for a few seconds. Your first claw strike from hiding hits twice as hard.',
+    cooldown: 10,
+    duration: 6,
+    stealthDuration: 4,
+    /** The first claw strike from hiding deals this many times the damage. */
+    firstStrike: 2,
+  },
+
+  /** F, third form. A cat that comes in with a long aimed leap. */
+  boundingCat: {
+    name: 'Bounding Cat',
+    blurb: 'Become a great cat with a long leap to where you aim. Your claws rake everyone around where you land.',
+    cooldown: 10,
+    duration: 6,
+    range: 18,
+    /** Seconds in the air for the shortest and the longest leap. */
+    leapTimeMin: 0.45,
+    leapTimeMax: 0.8,
+    /** Aimed at the side of a ledge, the leap lands on top if the top is within this height of the spot aimed at. */
+    climb: 3,
+    ledgeInset: 0.8,
+    climbFrom: 0.4,
+    edgeRoom: 1.2,
+    edgeClearance: 0.3,
+    radius: 3.5,
+    damage: 300,
+  },
+
+  /** E, second form. A bear that shelters the allies around it. */
+  denkeeper: {
+    name: 'Denkeeper',
+    blurb: 'Become a huge bear that guards its own. Allies near you take less damage for as long as the bear lasts.',
+    duration: 10,
+    bonusHealth: 2000,
+    moveSpeed: 0.95,
+    radius: 0.7,
+    height: 2.3,
+    swipeReach: 3.6,
+    swipeArcDegrees: 140,
+    swipeDamage: 400,
+    swipeInterval: 0.6,
+    guardRadius: 8,
+    /** Allies near the bear take this share of damage. */
+    allyDamageTaken: 0.75,
+  },
+
+  /** E, third form. A shorter, faster, fiercer bear. */
+  redmaw: {
+    name: 'Redmaw',
+    blurb: 'Become a faster, fiercer bear for a shorter time. It has less extra health, and its swipes throw enemies back.',
+    duration: 7,
+    bonusHealth: 1200,
+    moveSpeed: 1.2,
+    radius: 0.7,
+    height: 2.3,
+    swipeReach: 3.6,
+    swipeArcDegrees: 140,
+    swipeDamage: 440,
+    swipeInterval: 0.6,
+    knockback: 10,
+    knockUp: 4,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

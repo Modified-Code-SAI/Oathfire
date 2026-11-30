@@ -219,6 +219,7 @@ export type ProjectileKind =
   | 'hemlockFlask'
   | 'giftBlade'
   | 'thorn'
+  | 'longthorn'
   | 'rebuke'
   | 'skyfork';
 
@@ -275,7 +276,8 @@ export type ZoneKind =
   | 'scouringLight'
   | 'paleAcre'
   | 'hemlockCloud'
-  | 'caltrops';
+  | 'caltrops'
+  | 'briarPatch';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
