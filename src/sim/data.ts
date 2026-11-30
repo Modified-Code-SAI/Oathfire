@@ -126,6 +126,14 @@ export const ROLE_NAMES = {
 export type AbilitySlot = 'primary' | 'alt' | 'q' | 'f' | 'ult';
 export const ABILITY_SLOTS = ['primary', 'alt', 'q', 'f', 'ult'] as const satisfies readonly AbilitySlot[];
 
+/**
+ * A player's build for one hero: which form of the ability sits on each button.
+ * 0 is the standard form, the one every hero starts with. Forms are different
+ * ways to play, never stronger ones, so any build is a fair match for any other.
+ */
+export type Build = Record<AbilitySlot, number>;
+export const STANDARD_BUILD: Readonly<Build> = Object.freeze({ primary: 0, alt: 0, q: 0, f: 0, ult: 0 });
+
 /** The words shown for one ability. */
 export interface AbilityText {
   name: string;
@@ -150,8 +158,13 @@ export interface HeroNumbers {
   ultHealToFill?: number;
   /** Seconds for the ultimate to fill on its own with nothing else done. */
   ultPassiveFillTime: number;
-  /** Which entry below sits on each button. */
+  /** Which entry below sits on each button in the standard build. */
   slots: Record<AbilitySlot, string>;
+  /**
+   * Every form each button can take, the standard one first. Left out for a
+   * hero whose buttons have only their standard form so far.
+   */
+  forms?: Record<AbilitySlot, readonly string[]>;
 }
 
 // ----------------------------------------------------------------- bulwarks
@@ -169,6 +182,13 @@ export const WARRIOR = {
   ultDamageToFill: 8000,
   ultPassiveFillTime: 240,
   slots: { primary: 'hurledAxe', alt: 'raiseShield', q: 'rallyingRoar', f: 'bullRush', ult: 'avalanche' },
+  forms: {
+    primary: ['hurledAxe', 'returningAxe', 'twinHatchets'],
+    alt: ['raiseShield', 'plantedShield', 'ironhide'],
+    q: ['rallyingRoar', 'dreadRoar', 'marchingRoar'],
+    f: ['bullRush', 'breakthrough', 'vaultingRush'],
+    ult: ['avalanche', 'riftcleave', 'unbroken'],
+  },
 
   /** Left mouse. A thrown axe that arcs. */
   hurledAxe: {
@@ -252,6 +272,140 @@ export const WARRIOR = {
     centerDamage: 800,
     edgeDamage: 350,
     stunDuration: 1.3,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. Flies straight, cuts through, and comes back. */
+  returningAxe: {
+    name: 'Returning Axe',
+    blurb: 'Throw the axe straight out. It cuts through everyone in its path, then flies back to your hand and cuts again.',
+    speed: 34,
+    radius: 0.3,
+    /** How far it flies before it turns back. */
+    reach: 17,
+    /** Damage each time it passes through someone. */
+    damage: 460,
+    /** Seconds after the catch before the next throw. */
+    recover: 0.15,
+    /** An axe that has not come back after this long is given up, and a new one is in hand. */
+    maxFlight: 2.2,
+  },
+
+  /** Right mouse, second form. The shield stands on its own, and the warrior fights beside it. */
+  plantedShield: {
+    name: 'Planted Shield',
+    blurb: 'Plant your shield in the ground as cover for the team, and fight on beside it.',
+    cooldown: 13,
+    duration: 7,
+    hp: 2400,
+    halfWidth: 1.7,
+    halfHeight: 1.4,
+    /** How far in front of the warrior it is planted. */
+    placeDistance: 1.6,
+  },
+
+  /** Q, second form. A shout that throws enemies back. Nothing for allies. */
+  dreadRoar: {
+    name: 'Dread Roar',
+    blurb: 'Roar. Nearby enemies are hurt, thrown back and slowed.',
+    cooldown: 12,
+    radius: 9,
+    damage: 250,
+    knockback: 13,
+    knockUp: 5,
+    /** Enemies move at this share of their speed. */
+    enemySpeed: 0.6,
+    enemyDuration: 2.5,
+  },
+
+  /** F, second form. A charge that does not stop for anyone. */
+  breakthrough: {
+    name: 'Breakthrough',
+    blurb: 'Charge through everyone in your way, knocking each of them aside.',
+    cooldown: 10,
+    speed: 22,
+    duration: 0.55,
+    damage: 260,
+    /** How hard each enemy is thrown out of the way, to their own side of the charge. */
+    knockSide: 8,
+    knockUp: 5,
+    contactGap: 0.5,
+  },
+
+  /** E, second form. No leap: the ground splits in a line. */
+  riftcleave: {
+    name: 'Riftcleave',
+    blurb: 'Bring the axe down and split the ground in a long line ahead of you, stunning everyone on it.',
+    length: 20,
+    halfWidth: 1.7,
+    /** Seconds between the swing and the ground breaking. */
+    delay: 0.55,
+    damage: 750,
+    stunDuration: 1.2,
+    /** How far above or below the line someone can stand and still be caught. */
+    heightReach: 2.2,
+    moveSpeedWhileSwinging: 0.25,
+  },
+
+  /** Left mouse, third form. Light hatchets, one after the other, fast and flat. */
+  twinHatchets: {
+    name: 'Twin Hatchets',
+    blurb: 'Throw light hatchets one after the other, fast and flat. Each hits less hard than the axe.',
+    interval: 0.3,
+    speed: 52,
+    gravity: 5,
+    loftDegrees: 0.5,
+    radius: 0.2,
+    lifetime: 0.9,
+    damage: 215,
+  },
+
+  /** Right mouse, third form. No shield: the warrior braces, and blows from every side land softer. */
+  ironhide: {
+    name: 'Ironhide',
+    blurb: 'Brace. For a few seconds you take much less damage from every side, and your hands stay free.',
+    cooldown: 12,
+    duration: 3.5,
+    /** The share of damage still taken while braced. */
+    damageTaken: 0.5,
+  },
+
+  /** Q, third form. A shout that sets the team moving. Nothing for enemies. */
+  marchingRoar: {
+    name: 'Marching Roar',
+    blurb: 'Roar. You and nearby allies shake off slows and roots and move faster for a few seconds.',
+    cooldown: 14,
+    radius: 10,
+    /** Allies move at this many times their speed. */
+    allySpeed: 1.3,
+    allyDuration: 4.5,
+  },
+
+  /** F, third form. A leap rather than a charge: over low walls and onto ledges. */
+  vaultingRush: {
+    name: 'Vaulting Rush',
+    blurb: 'Leap forward and up, over low walls and onto ledges. Enemies where you land are hurt and slowed.',
+    cooldown: 10,
+    /** Speed forward and upward as the leap begins. */
+    speed: 12.5,
+    lift: 10.5,
+    radius: 3.5,
+    damage: 250,
+    /** Enemies move at this share of their speed. */
+    enemySpeed: 0.6,
+    enemyDuration: 2,
+  },
+
+  /** E, third form. No leap and no blow: the team cannot be stopped for a while. */
+  unbroken: {
+    name: 'Unbroken',
+    blurb: 'For a few seconds nothing can slow, root, stun or throw you or nearby allies, and each gains a shield.',
+    radius: 12,
+    duration: 6,
+    /** Extra health for each ally, and for the warrior himself. */
+    allyShield: 900,
+    ownShield: 1500,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
@@ -341,6 +495,13 @@ export const PYROMANCER = {
   ultDamageToFill: 9000,
   ultPassiveFillTime: 240,
   slots: { primary: 'cinderBolt', alt: 'flameLance', q: 'frostRing', f: 'emberstep', ult: 'cinderfall' },
+  forms: {
+    primary: ['cinderBolt', 'sparkFan', 'lingeringCinder'],
+    alt: ['flameLance', 'searingSweep', 'ricochetLance'],
+    q: ['frostRing', 'thrownRing', 'rimewall'],
+    f: ['emberstep', 'scorchedExit', 'doubleStep'],
+    ult: ['cinderfall', 'emberRain', 'starfallRide'],
+  },
 
   /** Left mouse. A fire bolt that bursts on impact. */
   cinderBolt: {
@@ -397,6 +558,155 @@ export const PYROMANCER = {
     delay: 1.25,
     centerDamage: 1800,
     edgeDamage: 700,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. Three small bolts in a fan: fierce up close, thin at range. */
+  sparkFan: {
+    name: 'Spark Fan',
+    blurb: 'Three small fire bolts in a fan. Fierce up close, thin at range.',
+    interval: 0.55,
+    count: 3,
+    /** Degrees between one bolt and the next. */
+    spreadDegrees: 2.5,
+    speed: 58,
+    radius: 0.15,
+    lifetime: 0.7,
+    directDamage: 180,
+    burstDamage: 60,
+    burstRadius: 1.6,
+    burstEdgeShare: 0.4,
+  },
+
+  /** Right mouse, second form. A steady short beam, held, that burns through everyone it touches. */
+  searingSweep: {
+    name: 'Searing Sweep',
+    blurb: 'Hold for a steady short beam you can sweep across enemies. No charging.',
+    cooldown: 7,
+    range: 15,
+    beamRadius: 0.45,
+    maxDuration: 2.2,
+    /** Seconds between pulses of damage. */
+    interval: 0.1,
+    damage: 90,
+    moveSpeedWhileFiring: 0.8,
+    /** Letting go early shortens the wait, down to this share of it. */
+    shortestCooldownShare: 0.45,
+  },
+
+  /** Q, second form. The freeze, lobbed to a spot. A smaller circle and a shorter hold. */
+  thrownRing: {
+    name: 'Thrown Ring',
+    blurb: 'Lob the freeze to a spot ahead of you. It holds a smaller circle.',
+    cooldown: 12,
+    speed: 24,
+    gravity: 16,
+    /** The throw leaves this far above the crosshair. */
+    loftDegrees: 6,
+    radius: 0.3,
+    lifetime: 3,
+    ringRadius: 4.2,
+    damage: 200,
+    rootDuration: 1.2,
+  },
+
+  /** F, second form. A shorter teleport that leaves a burst of fire behind. */
+  scorchedExit: {
+    name: 'Scorched Exit',
+    blurb: 'Teleport a short way. A moment later, fire bursts on the spot you left.',
+    cooldown: 9,
+    distance: 7.5,
+    /** Seconds between the teleport and the burst. */
+    delay: 0.45,
+    radius: 4.5,
+    centerDamage: 380,
+    edgeDamage: 180,
+  },
+
+  /** E, second form. Many small meteors over a wide circle, for a few seconds. */
+  emberRain: {
+    name: 'Ember Rain',
+    blurb: 'Mark a wide circle. Small meteors rain down on it for a few seconds.',
+    range: 45,
+    radius: 8.5,
+    /** How many meteors fall, and the seconds between one and the next. */
+    count: 20,
+    interval: 0.2,
+    /** Seconds each meteor takes to come down once its spot is marked. */
+    fallTime: 0.8,
+    emberRadius: 3,
+    centerDamage: 480,
+    edgeDamage: 240,
+  },
+
+  /** Left mouse, third form. A slower bolt that sets the ground alight where it lands. */
+  lingeringCinder: {
+    name: 'Lingering Cinder',
+    blurb: 'A slower fire bolt that leaves the ground burning where it lands.',
+    interval: 0.6,
+    speed: 40,
+    radius: 0.18,
+    lifetime: 2.2,
+    directDamage: 340,
+    /** The burning ground it leaves: how wide, and for how many seconds. */
+    patchRadius: 2.4,
+    patchDuration: 2.5,
+    /** Seconds between burns for an enemy standing in it, and the damage of each. Standing in two patches burns no faster. */
+    burnInterval: 0.25,
+    burnDamage: 60,
+    /** The furthest below the bolt's landing that there can be ground to set alight. */
+    dropReach: 4,
+  },
+
+  /** Right mouse, third form. The charged beam glances off one wall and stops at the first enemy. */
+  ricochetLance: {
+    name: 'Ricochet Lance',
+    blurb: 'Hold to charge, then let go. The beam glances off one wall and strikes the first enemy in its way.',
+    cooldown: 6,
+    chargeTime: 0.9,
+    minDamage: 300,
+    maxDamage: 1050,
+    /** How far the beam reaches in all, both legs together. */
+    range: 70,
+    beamRadius: 0.35,
+    moveSpeedWhileCharging: 0.6,
+  },
+
+  /** Q, third form. A wall of ice that stops shots. It freezes no one. */
+  rimewall: {
+    name: 'Rimewall',
+    blurb: 'Raise a wall of ice ahead of you that stops enemy shots. It freezes no one.',
+    cooldown: 13,
+    duration: 5,
+    hp: 1500,
+    halfWidth: 2.6,
+    halfHeight: 1.5,
+    /** How far in front of the pyromancer it rises. */
+    placeDistance: 3,
+  },
+
+  /** F, third form. Two shorter teleports, the second taken within a moment of the first. */
+  doubleStep: {
+    name: 'Double Step',
+    blurb: 'Two shorter teleports. Press again within a moment of the first to take the second.',
+    cooldown: 9,
+    distance: 5.5,
+    /** Seconds after the first step in which the second can still be taken. */
+    window: 2.5,
+    /** Taking only the first step shortens the wait to this share of it. */
+    oneStepCooldownShare: 0.7,
+  },
+
+  /** E, third form. She goes up with the fire and comes down with the meteor. */
+  starfallRide: {
+    name: 'Starfall Ride',
+    blurb: 'Mark a circle and vanish. You come down on it with the meteor, unharmed.',
+    range: 30,
+    radius: 5.5,
+    delay: 1.1,
+    centerDamage: 1400,
+    edgeDamage: 550,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
@@ -862,9 +1172,38 @@ export const HERO_DATA = {
 /** A hero's name for the chosen version. */
 export const heroName = (id: HeroId, body: Body = HERO_DEFAULT_BODY[id]): string => HERO_NAMES[id][body];
 
-/** The name and one-line description of the ability on one of a hero's buttons. */
-export const abilityText = (id: HeroId, slot: AbilitySlot): AbilityText => {
-  const hero = HERO_DATA[id] as HeroNumbers & Record<string, unknown>;
-  const entry = hero[hero.slots[slot]] as AbilityText;
+/** Every form one of a hero's buttons can take, the standard one first. */
+export const formsOf = (id: HeroId, slot: AbilitySlot): readonly string[] => {
+  const hero: HeroNumbers = HERO_DATA[id];
+  return hero.forms?.[slot] ?? [hero.slots[slot]];
+};
+
+/** The form on one button in a build. A number that names no form counts as the standard one. */
+export const formOf = (id: HeroId, slot: AbilitySlot, build: Readonly<Build>): string => {
+  const forms = formsOf(id, slot);
+  return forms[build[slot]] ?? forms[0]!;
+};
+
+/** A complete build for a hero from whatever was asked for: anything missing or unknown becomes the standard form. */
+export const cleanBuild = (id: HeroId, asked?: Partial<Record<AbilitySlot, unknown>> | null): Build => {
+  const build: Build = { ...STANDARD_BUILD };
+  if (!asked) return build;
+  for (const slot of ABILITY_SLOTS) {
+    const n = asked[slot];
+    if (typeof n === 'number' && Number.isInteger(n) && n > 0 && n < formsOf(id, slot).length) build[slot] = n;
+  }
+  return build;
+};
+
+/** The name and one-line description of one form of a hero's ability, by its entry name. */
+export const formText = (id: HeroId, form: string): AbilityText => {
+  const entry = (HERO_DATA[id] as HeroNumbers & Record<string, unknown>)[form] as AbilityText;
   return { name: entry.name, blurb: entry.blurb };
 };
+
+/**
+ * The name and one-line description of the ability on one of a hero's buttons:
+ * the standard form, or the one a build puts there.
+ */
+export const abilityText = (id: HeroId, slot: AbilitySlot, build: Readonly<Build> = STANDARD_BUILD): AbilityText =>
+  formText(id, formOf(id, slot, build));

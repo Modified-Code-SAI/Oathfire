@@ -129,6 +129,59 @@ const table = {
   'weight.flameLance': { echo: 0.35, layers: [s('blast', 0.5, { rate: 1.15, length: 0.7 }), s('fire', 0.4, { length: 0.9, attack: 0.02 })] },
   'weight.cinderfall': { echo: 0.6, layers: [s('blast', 1, { rate: 0.72 }), s('boom', 0.9), s('break_rock', 0.7, { delay: 0.05, rate: 0.85 }), s('quake', 0.5, { attack: 0.05 }), s('debris', 0.55, { delay: 0.35 }), s('debris', 0.4, { delay: 0.8, rate: 0.85 }), s('fire', 0.4, { delay: 0.3, attack: 0.3, length: 2 })] },
 
+  // -------------------------------------------------- Sorcha's other forms
+  //
+  // Stand-ins as well. Fire here is a recording of a blaze with shaped hiss over it, in the
+  // manner of her standard spells.
+  /** One sound for the three bolts of a volley: three quick spits of flame. */
+  'fire.sparkFan': { level: 0.7, echo: 0.12, gap: 0.12, layers: [s('puff', 0.4, { rate: 1.5, length: 0.3 }), n({ filter: 'lowpass', freq: [[0, 3000], [1, 420]], attack: 0.008, release: 0.14, gain: 1.1 }), n({ filter: 'lowpass', freq: [[0, 3400], [1, 460]], attack: 0.008, release: 0.14, gain: 0.9, delay: 0.035 }), n({ filter: 'lowpass', freq: [[0, 2700], [1, 400]], attack: 0.008, release: 0.16, gain: 0.9, delay: 0.07 }), n({ source: 'crackle', filter: 'highpass', freq: 2200, drive: 3, attack: 0.01, hold: 0.06, release: 0.3, gain: 0.26 }), thud(170, 70, 0.12, 0.14)] },
+  'impact.sparkFan': { level: 1.5, echo: 0.2, gap: 0.03, layers: [s('blast', 0.26, { rate: 1.8, length: 0.3 }), s('thump', 0.26, { rate: 1.2, lowpass: 1000 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 2800, drive: 3, attack: 0.01, hold: 0.05, release: 0.3, gain: 0.3 })] },
+  'flesh.sparkFan': { level: 0.8, echo: 0.15, gap: 0.03, layers: [s('blast', 0.2, { rate: 2, length: 0.2 }), s('puff', 0.3, { rate: 1.6, length: 0.25 }), n({ source: 'white', filter: 'highpass', freq: 3400, attack: 0.005, release: 0.16, gain: 0.2 })] },
+  /** The Searing Sweep catching: a crack, and the jet opening. */
+  'channel.searingSweep': { level: 0.8, echo: 0.2, layers: [n({ source: 'white', filter: 'highpass', freq: 2400, release: 0.06, gain: 0.5 }), s('fire', 0.5, { length: 0.5, attack: 0.02, rate: 1.3 }), n({ filter: 'bandpass', q: 0.8, freq: [[0, 900], [1, 3200]], attack: 0.08, release: 0.2, gain: 1 })] },
+  /** One breath of the beam, played with each of its pulses, so it is heard exactly as long as it burns. */
+  'ray.searingSweep': { level: 0.5, echo: 0.1, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 0.7, freq: [[0, 3600], [1, 3000]], attack: 0.03, release: 0.14, gain: 0.8 }), n({ source: 'brown', filter: 'lowpass', freq: 900, drive: 2, attack: 0.03, release: 0.14, gain: 0.4 }), s('fire', 0.3, { length: 0.2, attack: 0.03, rate: 1.4 }), n({ source: 'crackle', filter: 'highpass', freq: 2600, drive: 3, attack: 0.02, release: 0.12, gain: 0.14 })] },
+  'struck.searingSweep': { level: 0.7, echo: 0.1, gap: 0.09, layers: [n({ source: 'white', filter: 'highpass', freq: 4200, attack: 0.004, release: 0.12, gain: 0.3 }), s('puff', 0.26, { rate: 1.7, length: 0.2 })] },
+  'channelEnd.searingSweep': { level: 0.7, echo: 0.2, layers: [s('puff', 0.4, { rate: 1.1 }), n({ filter: 'lowpass', freq: [[0, 2600], [1, 300]], attack: 0.01, release: 0.4, gain: 0.7 })] },
+  /** A ball of frost lobbed underhand. Its landing is the Frost Ring's own sound. */
+  'fire.thrownRing': { level: 0.9, echo: 0.2, layers: [s('whoosh', 0.6, { rate: 0.9 }), s('ice', 0.3, { pick: 1, length: 0.5, rate: 1.3 }), s('cloth', 0.3), shimmer(2600, 6200, 0.35, 0.3)] },
+  'impact.thrownRing': { level: 1.1, echo: 0.25, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.36, { rate: 1.3, length: 0.4 })] },
+  'flesh.thrownRing': { level: 1.1, echo: 0.2, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.3, { rate: 1.4, length: 0.3 }), s('thump', 0.3, { lowpass: 900 })] },
+  /** The spot she left, smouldering before it goes up. */
+  'strikeCall.scorchedExit': { level: 0.8, echo: 0.15, reach: 40, layers: [s('fire', 0.4, { length: 0.5, attack: 0.2, rate: 1.2 }), n({ source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.3, swell: true, release: 0.1, gain: 0.4 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 500], [1, 2200]], attack: 0.4, swell: true, release: 0.05, gain: 0.9 })] },
+  'strikeLand.scorchedExit': { level: 0.9, echo: 0.35, layers: [s('blast', 0.6, { rate: 1.15, length: 0.7 }), s('fire', 0.5, { length: 1, attack: 0.02 }), s('thump', 0.5, { rate: 0.85, lowpass: 900 }), n({ filter: 'lowpass', freq: [[0, 4200], [1, 260]], drive: 2.5, attack: 0.004, release: 0.6, gain: 0.5 }), thud(125, 44, 0.35, 0.3)] },
+  /** The sky opening over the circle she marked. */
+  'zone.emberRain': { level: 0.9, echo: 0.5, layers: [s('whoosh_big', 0.7, { rate: 0.7 }), s('wind', 0.5, { length: 2, attack: 0.2 }), s('fire', 0.5, { length: 2, attack: 0.3 }), s('thunder', 0.3, { rate: 0.8, length: 1.6, lowpass: 1400 }), n({ filter: 'bandpass', q: 1.4, freq: [[0, 380], [1, 2600]], attack: 0.5, swell: true, release: 0.4, gain: 1.4 })] },
+  /** One small meteor on its way down. */
+  'strikeCall.ember': { level: 0.22, echo: 0.2, gap: 0.1, layers: [n({ source: 'white', filter: 'bandpass', q: 9, freq: [[0, 3200], [1, 700]], attack: 0.7, swell: true, release: 0.06, gain: 3 }), n({ source: 'brown', filter: 'lowpass', freq: [[0, 300], [1, 1400]], drive: 2, attack: 0.7, swell: true, release: 0.08, gain: 0.5 })] },
+  'strikeLand.ember': { level: 0.6, echo: 0.4, gap: 0.06, layers: [s('blast', 0.6, { rate: 1.1, length: 0.7 }), s('thump', 0.5, { rate: 0.85, lowpass: 900 }), s('debris', 0.24, { delay: 0.1, length: 0.6, rate: 1.2, chance: 0.6 }), n({ source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2400, drive: 3, attack: 0.02, hold: 0.1, release: 0.6, gain: 0.3, delay: 0.03 }), thud(120, 40, 0.4, 0.34)] },
+  // -------------------------------------------------- Sorcha's third forms
+  //
+  // Stand-ins once more, made the same way.
+  /** A slower, heavier gout than the Cinder Bolt: more body and less snap. */
+  'fire.lingeringCinder': { level: 0.75, echo: 0.14, layers: [s('puff', 0.5, { rate: 0.9, length: 0.4 }), s('fire', 0.3, { length: 0.4, attack: 0.02, rate: 0.9 }), n({ filter: 'lowpass', freq: [[0, 2000], [1, 300]], attack: 0.015, release: 0.36, gain: 1.4 }), n({ source: 'crackle', filter: 'highpass', freq: 1600, drive: 3, attack: 0.01, hold: 0.1, release: 0.5, gain: 0.3 }), thud(130, 50, 0.22, 0.24)] },
+  /** It bursts wet, like thrown oil, and what it spilled catches. */
+  'impact.lingeringCinder': { level: 1.2, echo: 0.2, layers: [s('blast', 0.3, { rate: 1.4, length: 0.4 }), s('splash', 0.2, { rate: 0.8, length: 0.4, lowpass: 1800 }), s('fire', 0.4, { length: 0.8, attack: 0.02 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.02, hold: 0.2, release: 0.7, gain: 0.3 })] },
+  'flesh.lingeringCinder': { level: 0.85, echo: 0.15, layers: [s('blast', 0.26, { rate: 1.6, length: 0.3 }), s('puff', 0.36, { rate: 1.2, length: 0.3 }), s('fire', 0.3, { length: 0.5, attack: 0.02 })] },
+  /** The ground it leaves burning. */
+  'zone.cinderPatch': { level: 0.6, echo: 0.15, gap: 0.4, reach: 40, layers: [s('fire', 0.6, { length: 2.4, attack: 0.15 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.2, hold: 1.4, release: 0.8, gain: 0.22 })] },
+  /** One lick of that fire on whoever stands in it. */
+  'struck.cinderPatch': { level: 0.6, echo: 0.08, gap: 0.2, reach: 30, layers: [n({ source: 'white', filter: 'highpass', freq: 3800, attack: 0.005, release: 0.14, gain: 0.26 }), s('puff', 0.22, { rate: 1.8, length: 0.2 })] },
+  /** The Ricochet Lance turning off a wall: stone cracked, and a bright ring as the beam leaves it. */
+  'bounce.ricochetLance': { echo: 0.3, layers: [s('hit_stone', 0.5, { rate: 1.2 }), s('glass', 0.2, { rate: 1.6, length: 0.25 }), s('blast', 0.3, { rate: 1.7, length: 0.3 }), t({ wave: 'triangle', freq: [[0, 2400], [1, 900]], release: 0.16, gain: 0.1 }), n({ source: 'crackle', filter: 'highpass', freq: 2400, drive: 3, attack: 0.005, hold: 0.04, release: 0.3, gain: 0.3 })] },
+  /** The sweep of her arm before the ice comes up. */
+  'cast.rimewall': { level: 0.8, echo: 0.2, layers: [s('whoosh', 0.5, { rate: 0.8 }), s('cloth', 0.3), shimmer(1800, 5600, 0.4, 0.3)] },
+  /** A wall of ice thrown up out of the ground. */
+  'barrier.rimewall': { level: 0.9, echo: 0.3, layers: [s('ice', 0.6, { pick: 2, length: 1.2 }), s('ice', 0.5, { pick: 0, delay: 0.08 }), s('break_rock', 0.3, { rate: 1.3, length: 0.5 }), s('glass', 0.2, { rate: 1.2, length: 0.4, delay: 0.15 }), thud(140, 60, 0.3, 0.2)] },
+  'barrierHit.rimewall': { level: 1.6, echo: 0.25, gap: 0.04, layers: [s('ice', 0.5, { pick: 0, length: 0.4 }), s('glass', 0.3, { rate: 1.3, length: 0.3 }), s('knock', 0.3, { rate: 1.1 })] },
+  /** Its time run out: it slumps and trickles away. */
+  'barrierEnd.rimewall': { level: 1.1, echo: 0.2, layers: [s('ice', 0.4, { pick: 1, length: 0.8 }), s('splash', 0.24, { length: 0.6, rate: 1.1, delay: 0.1 }), s('debris', 0.16, { rate: 1.5, length: 0.5, delay: 0.1 })] },
+  'barrierBreak.rimewall': { level: 1.5, echo: 0.35, layers: [s('glass', 0.7, { rate: 0.9 }), s('ice', 0.7, { pick: 0 }), s('break_rock', 0.4, { rate: 1.4, length: 0.6 }), s('debris', 0.3, { rate: 1.5, delay: 0.12, length: 0.7 })] },
+  /** She goes up as fire: a rush of flame rising, then the whistle of it coming back down. */
+  'strikeCall.starfallRide': { level: 0.9, echo: 0.4, layers: [s('whoosh_big', 0.8, { rate: 0.8 }), s('fire', 0.6, { length: 1.1, attack: 0.03 }), n({ filter: 'bandpass', q: 1.4, freq: [[0, 500], [1, 3600]], attack: 0.35, swell: true, release: 0.2, gain: 1.6 }), n({ source: 'white', filter: 'bandpass', q: 12, freq: [[0, 900], [0.4, 4200], [1, 600]], attack: 1.0, swell: true, release: 0.06, gain: 4 }), n({ source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.05, hold: 0.6, release: 0.4, gain: 0.3 })] },
+  /** And she lands. Smaller than Cinderfall, but it is a whole person arriving as a meteor. */
+  'strikeLand.starfallRide': { echo: 0.5, layers: [s('blast', 0.9, { rate: 0.85 }), s('boom', 0.6), s('break_rock', 0.5, { delay: 0.04, rate: 0.9 }), s('fire', 0.5, { length: 1.4, attack: 0.02 }), s('debris', 0.4, { delay: 0.25 }), n({ filter: 'lowpass', freq: [[0, 4800], [1, 200]], drive: 2.5, attack: 0.004, hold: 0.05, release: 1.1, gain: 0.6 }), thud(100, 30, 0.7, 0.4)] },
+
   // ---------------------------------------------------------------- warrior
   'fire.hurledAxe': { level: 0.80, echo: 0.15, layers: [s('whoosh_big', 0.7, { rate: 0.95, length: 0.6 }), s('gear_plate', 0.34), thud(95, 50, 0.12, 0.12)] },
   'impact.hurledAxe': { level: 1.3, echo: 0.25, layers: [s('chop', 0.8), s('hit_wood', 0.4, { rate: 0.8 }), s('knock', 0.4, { rate: 0.8 })] },
@@ -142,6 +195,48 @@ const table = {
   'struck.bullRush': { level: 0.58, echo: 0.3, layers: [s('hit_plate', 0.9, { rate: 0.85 }), s('hit_heavy', 0.9), s('thump', 0.7, { rate: 0.8 }), thud(130, 40, 0.3, 0.3)] },
   'cast.avalanche': { level: 0.81, echo: 0.2, layers: [s('whoosh_big', 0.9, { rate: 0.75 }), s('gear_plate', 0.5), s('step_stone', 0.5, { rate: 0.75 })] },
   'burst.avalanche': { echo: 0.55, layers: [s('blast', 0.7, { rate: 0.75, length: 1 }), s('break_rock', 0.85), s('hit_plate', 0.45, { rate: 0.7 }), s('quake', 0.6, { length: 1.6 }), s('debris', 0.45, { delay: 0.25 }), thud(72, 26, 0.9, 0.4)] },
+
+  // ------------------------------------------ the warrior's other forms
+  //
+  // Stand-ins put together from the recordings already here, so every form can be heard. They
+  // follow the same plan as the standard kit: steel and timber, with weight under it.
+  /** The Returning Axe is thrown flat and fast, so it sings rather than tumbles. */
+  'fire.returningAxe': { level: 0.8, echo: 0.15, layers: [s('whoosh_big', 0.6, { rate: 1.2, length: 0.5 }), s('whoosh', 0.4, { rate: 1.5, delay: 0.08, length: 0.3 }), s('draw', 0.26, { rate: 0.9, length: 0.3 }), s('gear_plate', 0.3)] },
+  'impact.returningAxe': { level: 1.2, echo: 0.25, layers: [s('chop', 0.7, { rate: 1.1 }), s('clang', 0.24, { rate: 1.2, length: 0.3 }), s('knock', 0.36, { rate: 0.9 })] },
+  'flesh.returningAxe': { level: 0.85, echo: 0.2, gap: 0.03, layers: [s('chop', 0.6), s('slice', 0.4, { rate: 0.85 }), s('hit_heavy', 0.3, { lowpass: 2000 })] },
+  /** The axe slapping back into a gauntlet. */
+  'catch.returningAxe': { level: 0.9, echo: 0.1, reach: 30, layers: [s('hit_plate', 0.4, { rate: 1.15, length: 0.25 }), s('knock', 0.4, { rate: 0.8 }), s('gear_plate', 0.36, { delay: 0.03 }), s('whoosh', 0.3, { rate: 1.4, length: 0.15 })] },
+  'cast.plantedShield': { level: 0.8, echo: 0.15, layers: [s('whoosh_big', 0.5, { rate: 0.9, length: 0.4 }), s('gear_plate', 0.5)] },
+  /** Driven into the ground: the foot of it bites, then the whole board shudders. */
+  'barrier.plantedShield': { level: 0.6, echo: 0.25, layers: [s('hit_stone', 0.5, { rate: 0.8 }), s('hit_wood', 0.6, { rate: 0.7 }), s('hit_plate', 0.4, { rate: 0.75, delay: 0.02 }), s('thump', 0.5, { rate: 0.8 }), s('debris', 0.2, { delay: 0.1, length: 0.5, rate: 1.2 })] },
+  'barrierHit.plantedShield': { echo: 0.25, gap: 0.04, layers: [s('hit_plate', 0.7), s('hit_wood', 0.5, { rate: 0.75 }), s('clang', 0.2, { chance: 0.5, length: 0.4 })] },
+  'barrierEnd.plantedShield': { level: 0.6, echo: 0.15, layers: [s('creak', 0.4, { length: 0.4 }), s('hit_wood', 0.4, { rate: 0.7, delay: 0.12 }), s('gear_plate', 0.36, { delay: 0.14 })] },
+  'barrierBreak.plantedShield': { level: 1.22, echo: 0.35, layers: [s('clang', 0.8, { rate: 0.75 }), s('break_wood', 0.7), s('hit_plate', 0.7, { rate: 0.7 }), s('debris', 0.3, { delay: 0.15, length: 0.8 })] },
+  /** A roar meant to frighten: no horn in it, only the voice, the drum of it in the chest and the air it throws. */
+  'burst.dreadRoar': { level: 0.74, echo: 0.5, layers: [s('giant', 0.7, { rate: 1.25, length: 1.2 }), s('bear', 0.4, { rate: 0.8, length: 1 }), s('drum', 0.8, { rate: 0.6 }), s('whoosh_big', 0.6, { rate: 0.8 }), s('gear_plate', 0.3), n({ source: 'brown', filter: 'lowpass', freq: [[0, 1200], [1, 160]], attack: 0.02, hold: 0.12, release: 0.6, gain: 0.6 }), thud(110, 36, 0.5, 0.3)] },
+  'cast.breakthrough': { level: 0.74, echo: 0.2, layers: [s('whoosh_big', 0.8, { rate: 0.75 }), s('gear_plate', 0.6), s('gear_plate', 0.5, { delay: 0.12 }), s('chain', 0.3, { delay: 0.06, length: 0.4 }), s('step_stone', 0.5, { rate: 0.75 }), s('step_stone', 0.4, { rate: 0.8, delay: 0.16 })] },
+  'struck.breakthrough': { level: 0.62, echo: 0.25, gap: 0.04, layers: [s('hit_plate', 0.8, { rate: 0.9 }), s('hit_heavy', 0.7), s('thump', 0.5, { rate: 0.85 })] },
+  /** The long swing before the ground opens. */
+  'cast.riftcleave': { level: 0.85, echo: 0.25, layers: [s('whoosh_big', 0.9, { rate: 0.65 }), s('draw', 0.4, { rate: 0.6 }), s('gear_plate', 0.5), s('horn', 0.2, { pick: 1, length: 0.7, rate: 0.8 })] },
+  /** The axe bites, and the crack starts to run. */
+  'strikeCall.riftcleave': { level: 0.9, echo: 0.35, layers: [s('chop', 0.8, { rate: 0.75 }), s('hit_stone', 0.7, { rate: 0.8 }), s('quake', 0.5, { length: 0.8, attack: 0.05 }), s('break_rock', 0.3, { rate: 1.3, delay: 0.1, length: 0.5 })] },
+  'strikeLand.riftcleave': { echo: 0.55, layers: [s('break_rock', 0.9), s('break_rock', 0.6, { delay: 0.09, rate: 0.8 }), s('blast', 0.5, { rate: 0.7, length: 0.9 }), s('quake', 0.6, { length: 1.5 }), s('debris', 0.5, { delay: 0.2 }), s('debris', 0.3, { delay: 0.5, rate: 0.85 }), thud(78, 26, 0.9, 0.4)] },
+  // ------------------------------------------- the warrior's third forms
+  /** A hatchet is half the weight of the axe: a quick flick and a thin whistle. Each of the pair is heard, since the rhythm is the point. */
+  'fire.hatchet': { level: 1.1, echo: 0.12, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.35, length: 0.3 }), s('draw', 0.2, { rate: 1.3, length: 0.2 }), s('gear_plate', 0.2)] },
+  'impact.hatchet': { level: 1.1, echo: 0.2, gap: 0.03, layers: [s('chop', 0.6, { rate: 1.3 }), s('knock', 0.36, { rate: 1.15 })] },
+  'flesh.hatchet': { level: 0.64, echo: 0.15, gap: 0.03, layers: [s('chop', 0.5, { rate: 1.25 }), s('slice', 0.36, { rate: 1.1 }), s('hit_flesh', 0.3)] },
+  /** Setting himself: plates locking, a breath let out, and the ring of struck iron. */
+  'cast.ironhide': { level: 0.68, echo: 0.2, layers: [s('gear_plate', 0.6), s('hit_plate', 0.5, { rate: 0.7 }), s('anvil', 0.3, { rate: 0.6, length: 0.8 }), s('chain', 0.3, { length: 0.4, delay: 0.05 }), s('breath', 0.3, { rate: 0.8, length: 0.5 }), thud(110, 50, 0.3, 0.24)] },
+  /** A marching call: the horn's other note, and a drum to walk to. */
+  'burst.marchingRoar': { level: 0.88, echo: 0.5, layers: [s('horn', 0.7, { pick: 1 }), s('drum', 0.8, { rate: 0.9 }), s('drum', 0.7, { delay: 0.22, rate: 0.9 }), s('drum', 0.7, { delay: 0.44, rate: 1 }), s('gear_plate', 0.4), s('whoosh_big', 0.4, { rate: 0.9 })] },
+  /** The spring off the ground. */
+  'cast.vaultingRush': { level: 0.74, echo: 0.2, layers: [s('whoosh_big', 0.8), s('gear_plate', 0.6), s('step_stone', 0.6, { rate: 0.7 }), s('chain', 0.3, { delay: 0.05, length: 0.4 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 400], [1, 1600]], attack: 0.05, release: 0.3, gain: 0.4 })] },
+  /** Coming down on them in full plate. */
+  'burst.vaultingRush': { level: 0.68, echo: 0.4, layers: [s('hit_plate', 0.7, { rate: 0.75 }), s('hit_stone', 0.7, { rate: 0.8 }), s('thump', 0.8, { rate: 0.75 }), s('break_rock', 0.3, { rate: 1.2, length: 0.5 }), s('debris', 0.3, { delay: 0.12, length: 0.6 }), thud(95, 32, 0.5, 0.36)] },
+  /** His stand: the axe grounded, then a held horn and a great bell that say nobody here is moving. */
+  'cast.unbroken': { level: 0.85, echo: 0.25, layers: [s('hit_stone', 0.6, { rate: 0.7 }), s('hit_plate', 0.5, { rate: 0.7 }), s('gear_plate', 0.5), s('draw', 0.3, { rate: 0.6 })] },
+  'burst.unbroken': { echo: 0.55, layers: [s('horn', 0.8, { pick: 0, rate: 0.84 }), s('bell_big', 0.3, { rate: 0.8, length: 2 }), s('drum', 0.9, { rate: 0.6 }), s('anvil', 0.3, { rate: 0.5, length: 1.2 }), s('whoosh_big', 0.5, { rate: 0.7 }), thud(88, 30, 0.9, 0.36)] },
 
   // ---------------------------------------------------------------- templar
   'fire.sunhammer': { level: 0.77, echo: 0.2, layers: [s('whoosh_big', 0.6, { rate: 1.05, length: 0.6 }), s('gear_plate', 0.3), ...ring([880, 1320], 0.4, 0.05), shimmer(2400, 5200, 0.35, 0.34)] },

@@ -16,21 +16,22 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf, formsOf } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
 import { initPhysics } from '../sim/physics';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
+import { Builds, browserKeeper } from './builds/store';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import { SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient } from './net/client';
-import { Actors, CARRY } from './render/actors';
+import { Actors, CARRY, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
-import { Effects } from './render/fx';
+import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
@@ -75,6 +76,9 @@ const SOUND_LINES: Record<SoundState, string> = {
 /** The flash across the screen when the player's own hero steps through space. */
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
 
+/** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
+const CLOCKED: ReadonlySet<string> = new Set(['searingSweep', 'ironhide', 'doubleStep']);
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
@@ -94,6 +98,9 @@ const start = async (): Promise<void> => {
   if (settings.mode === 'online' && !server) settings.mode = 'skirmish';
   if (HERO_IDS.includes(askedHero as HeroId)) settings.hero = askedHero as HeroId;
   if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
+
+  // The form of each button the player carries, and the ones they have earned. ?unlock=all opens every form for a look.
+  const builds = new Builds(browserKeeper(), params.get('unlock') === 'all');
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
@@ -121,7 +128,7 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       showAction();
     },
-  });
+  }, builds);
   if (server) hud.offerOnline(params.get('room') ?? '');
   // ---------------------------------------------------------- sound check
   //
@@ -193,6 +200,8 @@ const start = async (): Promise<void> => {
   let tagged: Array<{ unit: Unit; tag: TagFrame; seat: Seat | null }> = [];
   /** Which of the player's five buttons each of their abilities sits on. */
   let slotOf = new Map<string, AbilitySlot>();
+  /** How wide a circle the player's ultimate marks while they choose where it falls. */
+  let targetRadius: number = PYROMANCER.cinderfall.radius;
 
   /** Hero bodies standing in the world. Only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
@@ -260,6 +269,13 @@ const start = async (): Promise<void> => {
   let bobAmount = 0;
   /** 0 standing, 1 lying where the hero fell. */
   let slump = 0;
+  /** True if one of the player's chosen forms runs on the meter under the crosshair. */
+  let onAClock = false;
+  /** The forms on the two mouse buttons, for what the hands carry. */
+  let primaryForm = '', altForm = '';
+  /** A Starfall Ride the player is on: where it left the ground, where it comes down, and when in ticks. */
+  let ride: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; start: number; ticks: number } | null = null;
+  const rideAt = new THREE.Vector3();
   let quietUntil = 0;
   const lastBlast = new THREE.Vector3();
 
@@ -290,10 +306,21 @@ const start = async (): Promise<void> => {
   };
 
   /** What the menu says to play. */
-  const chosen = (): SessionConfig => ({ mode: settings.mode, hero: settings.hero, body: settings.body, difficulty: settings.difficulty, name: settings.name, room: hud.room });
+  const chosen = (): SessionConfig => ({
+    mode: settings.mode,
+    hero: settings.hero,
+    body: settings.body,
+    difficulty: settings.difficulty,
+    build: builds.buildFor(settings.hero, settings.mode),
+    name: settings.name,
+    room: hud.room,
+  });
   /** True if what the menu shows is not what is being played, so Play must start afresh. */
   const choiceChanged = (): boolean => {
     if (session.spent || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body) return true;
+    // A different form on any button is a different hero to play. Online that means taking the seat again with it.
+    const build = builds.buildFor(settings.hero, settings.mode);
+    if (ABILITY_SLOTS.some((slot) => build[slot] !== heroState.build[slot])) return true;
     // How good the bots are only matters where there are bots.
     if (settings.mode === 'skirmish') return settings.difficulty !== (session.config.difficulty ?? 'normal');
     // Online, a code for some other room means going there.
@@ -331,6 +358,7 @@ const start = async (): Promise<void> => {
     kit.reset();
     fx.reset();
     director.reset();
+    ride = null;
     hud.clearWorld();
     pending.length = 0;
 
@@ -342,7 +370,12 @@ const start = async (): Promise<void> => {
     heroState = hero.hero!;
     heroId = config.hero;
     sound = { sim, me: hero };
-    slotOf = new Map(ABILITY_SLOTS.map((slot) => [HERO_DATA[heroId].slots[slot], slot]));
+    slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
+    onAClock = ABILITY_SLOTS.some((slot) => CLOCKED.has(formOf(heroId, slot, heroState.build)));
+    primaryForm = formOf(heroId, 'primary', heroState.build);
+    altForm = formOf(heroId, 'alt', heroState.build);
+    const ultForm = formOf(heroId, 'ult', heroState.build);
+    targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
     // The names the rules use for a few things differ from the name of the button that makes them.
     slotOf.set('thunderheadTotem', 'ult');
     slotOf.set('thrall', 'q');
@@ -353,13 +386,14 @@ const start = async (): Promise<void> => {
 
     world.setMatch?.(config.mode !== 'practice');
     armsReady = view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
-    hud.setHero(heroId, config.body);
+    hud.setHero(heroId, config.body, heroState.build);
     hud.setMode(config.mode, online ? online.target : SKIRMISH.target);
     hud.setRoom(online ? online.room : '');
     hud.setResult(null);
     hud.setFallen(null, '');
     // Someone who walks into a room between matches is not shown the result of one they were not in.
     resultShown = online !== null && online.over;
+    playedOnline = 0;
     lostShown = false;
 
     input.setView(hero.yaw, 0);
@@ -394,6 +428,7 @@ const start = async (): Promise<void> => {
         name: config.name?.trim() || 'Player',
         hero: config.hero,
         body: config.body,
+        build: config.build ?? null,
         room: config.room || null,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
@@ -457,6 +492,8 @@ const start = async (): Promise<void> => {
 
   /** True once the result of the match being played has been put up, so that it is put up only once. */
   let resultShown = false;
+  /** Seconds of the online match under way that the player has spent playing, with the menu down. */
+  let playedOnline = 0;
   /** The match is over: free the mouse and show how it went. */
   const finish = (): void => {
     resultShown = true;
@@ -468,6 +505,11 @@ const start = async (): Promise<void> => {
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, ...next });
+    // A match played to its end counts toward the next form of the hero it was played as. A match on a server
+    // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
+    // match they sat out in the menu counts for nothing.
+    const seconds = online ? playedOnline : SKIRMISH.minutes * 60 - session.ticksLeft / TICK_RATE;
+    if (!online || seconds > 0) hud.showEarned(builds.matchEnded(session.config.hero, seconds, true));
     toMenu();
   };
 
@@ -535,10 +577,12 @@ const start = async (): Promise<void> => {
       actors.sync();
       tagEveryone();
     }
+    if (running && !room.over) playedOnline += dt;
     if (room.over && !resultShown) finish();
     else if (!room.over && resultShown) {
       // The next match has begun.
       resultShown = false;
+      playedOnline = 0;
       hud.setResult(null);
       hud.clearWorld();
       hud.setFallen(null, '');
@@ -574,7 +618,7 @@ const start = async (): Promise<void> => {
       case 'damage': {
         const target = sim.unit(ev.target);
         const source = sim.unit(ev.source);
-        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall';
+        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit' || ev.ability === 'starfallRide';
         const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
         dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
         if (ev.target === hero.id) {
@@ -643,13 +687,15 @@ const start = async (): Promise<void> => {
         break;
       case 'meteorImpact':
       case 'burst': {
-        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant';
+        // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
+        const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
+        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
         if (ev.type === 'burst' && mine) view.cast(slotOf.get(ev.ability) ?? 'q');
         if (!heavy) break;
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
         const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
-        const weight = ev.type === 'meteorImpact' ? 1 : 0.6;
+        const weight = ev.type === 'meteorImpact' ? 1 : vault ? 0.34 : 0.6;
         shake((0.25 + near * 0.75) * weight * (near > 0 ? 1 : 0));
         if (ev.type === 'meteorImpact') gfx.flash(0xffb45e, 0.2 + near * 0.5);
         break;
@@ -667,11 +713,28 @@ const start = async (): Promise<void> => {
         if (ev.type === 'cast' && slotOf.get(ev.ability) === 'f') fovKick = 9;
         break;
       case 'strikeCall':
-        if (mine) view.cast(slotOf.get(ev.kind) ?? 'q');
+        // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
+        if (mine && ev.kind !== 'ember') view.cast(slotOf.get(ev.kind) ?? 'q');
+        // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
+        if (mine && ev.kind === 'starfallRide') {
+          gfx.flash(0xffa256, 0.9);
+          ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, Math.round(ev.delay * TICK_RATE)) };
+        }
+        break;
+      case 'strikeLand':
+        lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
+        if (ev.kind === 'starfallRide') {
+          // It lands like the great meteor, a little lighter.
+          const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
+          const near = Math.max(0, 1 - d / 50);
+          if (near > 0) shake((0.25 + near * 0.75) * 0.85);
+          gfx.flash(0xffb45e, 0.2 + near * 0.4);
+        }
         break;
       case 'zone':
       case 'barrier':
-        if (ev.owner === hero.id && ev.kind !== 'towerShield') view.cast(slotOf.get(ev.kind) ?? 'q');
+        // A patch of burning ground is the work of a bolt already thrown, not a new move of the hand.
+        if (ev.owner === hero.id && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch') view.cast(slotOf.get(ev.kind) ?? 'q');
         break;
       case 'stun':
       case 'knock':
@@ -747,13 +810,27 @@ const start = async (): Promise<void> => {
     const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74);
 
     gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
+    // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
+    // up and over, and down onto the spot they chose, free to look about on the way.
+    let riding = 0;
+    if (ride) {
+      const gone = (sim.tick + alpha - ride.start) / ride.ticks;
+      if (gone >= 1 || !hero.alive || !sim.hasEffect(hero, 'phased', 'starfallRide')) {
+        ride = null;
+      } else {
+        riding = Math.sin(Math.PI * Math.max(0, gone));
+        ridePath(ride.from, ride.to, Math.max(0, gone), rideAt);
+        gfx.camera.position.set(rideAt.x, rideAt.y + eyeHeight, rideAt.z);
+        gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
+      }
+    }
     gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7 + lens;
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11;
 
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -769,7 +846,11 @@ const start = async (): Promise<void> => {
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
-    view.setShown(hero.alive, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
+    const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
+    const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
+    view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
     view.update(dt, viewState, gfx.camera.quaternion);
     view.root.updateMatrixWorld(true);
     view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
@@ -782,8 +863,8 @@ const start = async (): Promise<void> => {
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
-    fx.setTarget(heroState.targeting ? heroState.targetPos : null, PYROMANCER.cinderfall.radius);
-    audio.setEar(px, feetY + BODY.eyeHeight, pz, input.yaw);
+    fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
+    audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
@@ -809,6 +890,7 @@ const start = async (): Promise<void> => {
     hudFrame.ult = heroState.ult;
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
+    hudFrame.timed = onAClock && heroState.gauge > 0;
     hud.update(worldDt, hudFrame);
     if (session.mode !== 'practice') {
       const team = session.me.team;
@@ -897,7 +979,7 @@ const start = async (): Promise<void> => {
       get session() { return session; },
       get online() { return online; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
+      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -911,7 +993,11 @@ const start = async (): Promise<void> => {
       },
       /** Starts a new sitting, and waits for every hero's body to arrive. */
       async begin(config: SessionConfig) {
+        const { build } = config;
         Object.assign(settings, { mode: config.mode, hero: config.hero, body: config.body, difficulty: config.difficulty ?? settings.difficulty });
+        // A build asked for here becomes the player's own choice, so that Play carries on with it. In a match
+        // the forms must be earned, or the page opened with ?unlock=all.
+        for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');
         if (config.mode !== 'online') begin(config);
         else if (!(await join(config))) throw new Error('Could not join the match server.');
         await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready]);

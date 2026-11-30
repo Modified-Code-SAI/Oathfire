@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { HERO_DATA, type HeroId } from '../../sim/data';
+import { HERO_DATA, type HeroId, formOf, formsOf } from '../../sim/data';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
@@ -62,12 +62,16 @@ const turnToward = (from: number, to: number, share: number): number => {
   return from + gap * share;
 };
 
-/** Puts a weapon's grip into a hand. Returns the weapon's tip, where a bolt should leave it. */
-const arm = async (hand: THREE.Object3D | undefined, file: string): Promise<THREE.Object3D | null> => {
+/** A hatchet in the hand beside the axe, as the two are drawn in flight. */
+export const HATCHET_SIZE = 0.63;
+
+/** Puts a weapon's grip into a hand, at `size` times its own size. Returns the weapon's tip, where a bolt should leave it. */
+const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1): Promise<THREE.Object3D | null> => {
   if (!hand) return null;
   const weapon = (await loadFile(file)).scene.clone(true);
   const grip = weapon.getObjectByName('grip');
-  if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
+  weapon.scale.multiplyScalar(size);
+  if (grip) weapon.position.copy(grip.position).multiplyScalar(-size);
   weapon.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -91,6 +95,12 @@ class HeroActor {
   private body: Biped | null = null;
   private readonly beasts = new Map<string, Beast>();
   private tip: THREE.Object3D | null = null;
+  /** What the right hand carries. An axe thrown to come back is out of the hand until it is caught. */
+  private rightItem: THREE.Object3D | null = null;
+  private throwsBack = false;
+  /** What the left hand carries, and the barrier it has become while it stands planted in the ground. */
+  private leftItem: THREE.Object3D | null = null;
+  private planted = 0;
   private yaw: number;
   private form = '';
   private airTime = 0;
@@ -120,8 +130,19 @@ class HeroActor {
     this.dress(biped);
     this.group.add(biped.root);
     this.body = biped;
-    if (carry.right) this.tip = await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
-    if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`);
+    if (carry.right) {
+      const primary = formOf(hero, 'primary', this.seat.unit.hero!.build);
+      const hand = biped.node('hand_r_attach');
+      this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1);
+      this.rightItem = hand?.children.at(-1) ?? null;
+      this.throwsBack = primary === 'returningAxe';
+    }
+    if (carry.left) {
+      const hand = biped.node('hand_l_attach');
+      await arm(hand, `heroes/${hero}/${carry.left}.glb`);
+      this.leftItem = hand?.children.at(-1) ?? null;
+      if (this.leftItem) this.leftItem.visible = this.planted === 0;
+    }
     if (hero === 'druid') {
       for (const form of ['cat', 'bear']) {
         const file = await loadFile(`heroes/druid/${form}.glb`);
@@ -174,7 +195,7 @@ class HeroActor {
         break;
       case 'cast':
         if (ev.unit !== id) break;
-        if (ev.ability === HERO_DATA[this.seat.hero].slots.ult) body?.shot('cast_ult', true, 1.2);
+        if (formsOf(this.seat.hero, 'ult').includes(ev.ability)) body?.shot('cast_ult', true, 1.2);
         else body?.shot('cast_primary', false, 1.2);
         break;
       case 'melee':
@@ -197,6 +218,17 @@ class HeroActor {
           else body?.shot('hit', false, 1, 0.05);
         }
         break;
+      // A shield planted in the ground is off the arm for as long as it stands there.
+      case 'barrier':
+        if (ev.owner !== id || ev.kind !== 'plantedShield') break;
+        this.planted = ev.barrier;
+        if (this.leftItem) this.leftItem.visible = false;
+        break;
+      case 'barrierEnd':
+        if (ev.barrier !== this.planted) break;
+        this.planted = 0;
+        if (this.leftItem) this.leftItem.visible = true;
+        break;
       case 'death':
         if (ev.unit === id) this.fall();
         break;
@@ -215,6 +247,8 @@ class HeroActor {
     const body = this.body;
     this.flinchWait -= dt;
     if (!body) return;
+
+    if (this.rightItem && this.throwsBack) this.rightItem.visible = !sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === u.id);
 
     // A druid in a beast's shape is drawn as the beast.
     const form = h.stance === 'cat' || h.stance === 'bear' ? h.stance : '';
@@ -241,7 +275,9 @@ class HeroActor {
 
     // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
     const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
-    const want = this.downFor > 3.4 ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
+    // A pyromancer on a Starfall Ride is not there at all: she is in the sky with her meteor.
+    const gone = ghost && sim.hasEffect(u, 'phased', 'starfallRide');
+    const want = this.downFor > 3.4 || gone ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
     this.opacity += (want - this.opacity) * Math.min(1, dt * (want < this.opacity ? 9 : 5));
     if (Math.abs(want - this.opacity) < 0.01) this.opacity = want;
     this.group.visible = this.opacity > 0.02;

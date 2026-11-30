@@ -1,7 +1,7 @@
 // The pictures and marks the display and the menu share: each hero's two colours, the painted picture of each
 // ability, and a small mark for each role.
 
-import { HERO_DATA, type AbilitySlot, type HeroId } from '../../sim/data';
+import { type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 
 const INK = '#140e0a';
 
@@ -26,8 +26,8 @@ const p = (d: string, fill: string, more = ''): string => `<path d="${d}" fill="
  */
 export const pictureOf = (ability: string): string => `${import.meta.env.BASE_URL}assets/icons/${ability}.webp`;
 
-/** The picture of the ability a hero has on one of their five buttons. */
-export const abilityPicture = (hero: HeroId, slot: AbilitySlot): string => pictureOf(HERO_DATA[hero].slots[slot]);
+/** The picture of the ability a hero has on one of their five buttons: the standard form, or the one a build puts there. */
+export const abilityPicture = (hero: HeroId, slot: AbilitySlot, build: Readonly<Build> = STANDARD_BUILD): string => pictureOf(formOf(hero, slot, build));
 
 /** A small mark for each of the four roles. */
 export const ROLE_MARKS = {

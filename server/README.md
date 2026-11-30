@@ -44,8 +44,14 @@ any of it changes.
 
 When a match is decided the room rests for fifteen seconds, in which nothing
 counts. Then the next match starts in the same room: everyone keeps their seat,
-their team and their hero, and is stood afresh at their own end with the score
-and the clock set back. A practice room keeps no score and never ends.
+their team, their hero and the form on each of its buttons, and is stood afresh
+at their own end with the score and the clock set back. A practice room keeps
+no score and never ends.
+
+A player brings their hero's build with them when they join: which form sits
+on each button. Every player's game is told every hero's build, so each sees
+what the others carry. The server does not yet check that a form was earned;
+that waits on accounts.
 
 ### Settings
 

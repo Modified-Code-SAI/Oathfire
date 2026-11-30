@@ -32,6 +32,8 @@ export interface HeldArms {
   right: THREE.Group;
   /** The left arm alone, its fist at the origin. */
   left: THREE.Group;
+  /** The weapon alone, so it can leave the fist while it is thrown. */
+  weapon: THREE.Object3D;
   /** Where the weapon's tip is, in `right`'s own space. Spell effects start here. */
   tip: THREE.Vector3;
   /** Seats both arms again after a change to the hold. Here the forearms' lines are in each arm's own space. */
@@ -158,5 +160,5 @@ export const loadHeldArms = async (classId: string, body: Body, weapon: string, 
     l.seated.matrix.copy(turn.makeRotationFromQuaternion(q)).multiply(l.toFist).premultiply(turn.makeTranslation(h.leftAt.x, h.leftAt.y, h.leftAt.z));
   };
   seat(hold);
-  return { right, left, tip, seat };
+  return { right, left, weapon: turned, tip, seat };
 };

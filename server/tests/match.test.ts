@@ -2,7 +2,7 @@
 // what it does with good and bad input, and the bots that fill empty seats.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, TICK_RATE } from '../../src/sim/data';
+import { ABILITY_SLOTS, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, STANDARD_BUILD, TICK_RATE, cleanBuild, formOf, formsOf } from '../../src/sim/data';
 import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../../src/sim/net/arena';
 import { OWN_ID_SPAN } from '../../src/sim/net/internals';
 import {
@@ -21,9 +21,11 @@ import {
 } from '../../src/sim/net/protocol';
 import { ByteWriter } from '../../src/sim/net/wire';
 import { MapCollision, initPhysics } from '../../src/sim/physics';
+import { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type SimEvent } from '../../src/sim/types';
-import { type BotSlot, hasProfile, profileFor } from '../bots/profiles';
+import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profileFor } from '../bots/profiles';
 import { Lobby } from '../lobby';
+import { Bot, type BotWorld } from '../bots/brain';
 import { type Connection, Match, type Player, navFor } from '../match';
 import { seeded } from './harness';
 
@@ -118,6 +120,19 @@ describe('seats', () => {
     expect(update.t).toBe('roster');
     if (update.t === 'roster') expect(update.roster.filter((s) => !s.bot).length).toBe(2);
     expect(match.humans).toBe(2);
+    match.dispose();
+  });
+
+  it('seats a newcomer with the build they chose, and the standard form wherever the build makes no sense', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { build: { primary: 1, ult: 1 } });
+    expect(ann.player.seat.unit.hero!.build).toEqual({ ...STANDARD_BUILD, primary: 1, ult: 1 });
+    const bob = seat(match, 'Bob', 'warrior', { build: { q: 42, f: 1 } });
+    expect(bob.player.seat.unit.hero!.build).toEqual({ ...STANDARD_BUILD, f: 1 });
+    const cat = seat(match, 'Cat', 'pyromancer');
+    expect(cat.player.seat.unit.hero!.build).toEqual(STANDARD_BUILD);
+    // Every bot's build names real forms too.
+    for (const s of match.seats) expect(cleanBuild(s.hero, s.unit.hero!.build)).toEqual(s.unit.hero!.build);
     match.dispose();
   });
 
@@ -308,31 +323,68 @@ describe('rooms', () => {
 });
 
 describe('bots', () => {
+  const sensible = (p: BotProfile, what: string): void => {
+    expect(p.range, what).toBeGreaterThan(0);
+    expect(p.keepAt, what).toBeGreaterThan(0);
+    expect(p.keepAt, what).toBeLessThan(p.range + 1);
+    expect(p.shotSpeed, what).toBeGreaterThan(0);
+    for (const uses of Object.values(p.uses)) {
+      for (const use of uses ?? []) {
+        for (const n of [use.near, use.far, use.below, use.hold, use.chance]) {
+          if (n !== undefined) expect(Number.isFinite(n) && n >= 0, `${what} ${JSON.stringify(use)}`).toBe(true);
+        }
+        if (use.near !== undefined && use.far !== undefined) expect(use.far).toBeGreaterThan(use.near);
+      }
+    }
+  };
+
   it('has a plan for every hero, with sensible distances', () => {
     for (const hero of HERO_IDS) {
       expect(hasProfile(hero), hero).toBe(true);
       const base = profileFor(hero);
       const stances = ['', ...Object.keys(base.stances ?? {})];
-      for (const stance of stances) {
-        const p = profileFor(hero, stance);
-        expect(p.range, `${hero} ${stance}`).toBeGreaterThan(0);
-        expect(p.keepAt).toBeGreaterThan(0);
-        expect(p.keepAt).toBeLessThan(p.range + 1);
-        expect(p.shotSpeed).toBeGreaterThan(0);
-        for (const uses of Object.values(p.uses)) {
-          for (const use of uses ?? []) {
-            for (const n of [use.near, use.far, use.below, use.hold, use.chance]) {
-              if (n !== undefined) expect(Number.isFinite(n) && n >= 0, `${hero} ${stance} ${JSON.stringify(use)}`).toBe(true);
-            }
-            if (use.near !== undefined && use.far !== undefined) expect(use.far).toBeGreaterThan(use.near);
-          }
-        }
-      }
+      for (const stance of stances) sensible(profileFor(hero, stance), `${hero} ${stance}`);
       // Every hero's bot uses all four of its ability buttons in its usual stance.
       expect(Object.keys(base.uses).sort()).toEqual(['alt', 'f', 'q', 'ult']);
     }
     // A hero added later still gets something workable.
     expect(profileFor('someone-new').range).toBeGreaterThan(0);
+  });
+
+  it('has a plan for every other form a button can carry', () => {
+    for (const hero of HERO_IDS) {
+      const standard = profileFor(hero);
+      expect(profileFor(hero, '', STANDARD_BUILD)).toBe(standard);
+      for (const slot of ABILITY_SLOTS) {
+        formsOf(hero, slot).forEach((form, i) => {
+          if (i === 0) return;
+          expect(knowsForm(hero, form), `${hero} ${form}`).toBe(true);
+          const p = profileFor(hero, '', { ...STANDARD_BUILD, [slot]: i });
+          sensible(p, `${hero} ${form}`);
+          // The form brings a plan for its own button and leaves the others alone.
+          for (const other of ['alt', 'q', 'f', 'ult'] satisfies BotSlot[]) {
+            if (other !== slot) expect(p.uses[other]).toBe(standard.uses[other]);
+          }
+          expect(Object.keys(p.uses).sort()).toEqual(['alt', 'f', 'q', 'ult']);
+        });
+      }
+    }
+    // A build from somewhere unexpected does no harm.
+    expect(profileFor('someone-new', '', { ...STANDARD_BUILD, q: 3 }).range).toBeGreaterThan(0);
+    expect(profileFor('warrior', '', { ...STANDARD_BUILD, q: 99 })).toEqual(profileFor('warrior'));
+  });
+
+  it('brings builds of its own, and every form gets its turn', () => {
+    const rng = seeded(5);
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      for (const hero of HERO_IDS) {
+        const build = botBuild(hero, rng);
+        expect(cleanBuild(hero, build)).toEqual(build);
+        for (const slot of ABILITY_SLOTS) seen.add(formOf(hero, slot, build));
+      }
+    }
+    for (const hero of HERO_IDS) for (const slot of ABILITY_SLOTS) for (const form of formsOf(hero, slot)) expect(seen.has(form), form).toBe(true);
   });
 
   it('can walk from either team\'s start to the other', () => {
@@ -411,5 +463,49 @@ describe('bots', () => {
       match.dispose();
     }
     expect([...heroesSeen].sort()).toEqual([...HERO_IDS].sort());
+  }, 60000);
+
+  it('fights with the other forms too: each one a hero can carry is used in a match', () => {
+    const map = MAPS[DEFAULT_MAP]!;
+    const collision = new MapCollision(map);
+    const sim = new Sim(collision, map, { practice: true });
+    const world: BotWorld = { sim, nav: navFor(map, collision), rng: seeded(99), skill: 0.6 };
+    // Every button on its second form, for the heroes that have one.
+    const second = { primary: 1, alt: 1, q: 1, f: 1, ult: 1 };
+    const teams: HeroId[][] = [
+      ['warrior', 'pyromancer', 'cleric', 'pyromancer', 'warrior'],
+      ['pyromancer', 'warrior', 'shaman', 'warrior', 'pyromancer'],
+    ];
+    const bots = teams.flatMap((heroes, team) => heroes.map((hero, slot) => new Bot(world, sim.addHero(hero, team, slot, { build: second }))));
+    const used = new Set<string>();
+    const inputs = new Map<number, InputCmd>();
+    for (let i = 0; i < TICK_RATE * 150; i++) {
+      for (const bot of bots) inputs.set(bot.unit.id, bot.think());
+      sim.step(inputs);
+      for (const ev of sim.events) {
+        if (ev.type === 'fire' || ev.type === 'cast' || ev.type === 'burst' || ev.type === 'ray') used.add(ev.ability);
+        else if (ev.type === 'strikeCall' || ev.type === 'zone' || ev.type === 'barrier') used.add(ev.kind);
+        else if (ev.type === 'damage') used.add(`hurt:${ev.ability}`);
+      }
+      sim.events = [];
+    }
+    for (const hero of ['warrior', 'pyromancer'] satisfies HeroId[]) {
+      for (const slot of ABILITY_SLOTS) {
+        const form = formOf(hero, slot, { ...STANDARD_BUILD, ...second });
+        expect(form).not.toBe(HERO_DATA[hero].slots[slot]);
+        expect(used.has(form), `${hero} used ${form}`).toBe(true);
+        // The standard form it replaced is nowhere to be seen.
+        expect(used.has(HERO_DATA[hero].slots[slot]), `${hero} still used ${HERO_DATA[hero].slots[slot]}`).toBe(false);
+      }
+    }
+    // And the ones that hurt, hurt someone.
+    for (const ability of ['sparkFan', 'searingSweep', 'thrownRing', 'scorchedExit', 'emberRain', 'returningAxe', 'dreadRoar', 'breakthrough', 'riftcleave']) {
+      expect(used.has(`hurt:${ability}`), `${ability} hurt someone`).toBe(true);
+    }
+    for (const bot of bots) {
+      const p = bot.unit.pos;
+      expect(Number.isFinite(p.x + p.y + p.z)).toBe(true);
+      expect(p.y).toBeGreaterThan(-5);
+    }
   }, 60000);
 });

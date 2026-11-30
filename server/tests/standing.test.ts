@@ -3,7 +3,7 @@
 // who sits where, how the match stands, and when a seat changes hands.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TICK_RATE } from '../../src/sim/data';
+import { STANDARD_BUILD, TICK_RATE } from '../../src/sim/data';
 import { MATCH_YARD } from '../../src/client/match/arena';
 import { OnlineSession } from '../../src/client/match/online';
 import { MAPS } from '../../src/sim/net/arena';
@@ -149,6 +149,24 @@ describe('the end of a match', () => {
     const roster = conn.texts.filter((t) => t.t === 'roster').at(-1)!;
     expect(roster.t === 'roster' && roster.roster.map((r) => r.unit)).toEqual(match.seats.map((s) => s.unit.id));
   });
+
+  it('brings every hero back into the next match built as it was', () => {
+    const match = newMatch({ target: 1, restSeconds: 2 });
+    const ann = match.join(wire(), { t: 'hello', v: PROTOCOL_VERSION, name: 'Ann', hero: 'warrior', body: null, room: null, build: { primary: 1, ult: 2 } });
+    if (typeof ann === 'string') throw new Error(`Refused: ${ann}`);
+    const seat = ann.seat;
+    const before = match.seats.map((s) => ({ ...s.unit.hero!.build }));
+    expect(before[seat.index]).toEqual({ ...STANDARD_BUILD, primary: 1, ult: 2 });
+    // The bots brought builds of their own, and not every one of them is the standard kit.
+    expect(before.some((b, i) => i !== seat.index && Object.values(b).some((n) => n > 0))).toBe(true);
+
+    const first = seat.unit.id;
+    defeat(match, match.seats.find((s) => s.team !== seat.team)!, seat);
+    for (let i = 0; i < 2 * TICK_RATE; i++) match.step();
+    expect(match.matchesPlayed).toBe(1);
+    expect(seat.unit.id).not.toBe(first);
+    expect(match.seats.map((s) => s.unit.hero!.build)).toEqual(before);
+  });
 });
 
 describe('the match yard', () => {
@@ -260,6 +278,31 @@ describe('what the screen is told', () => {
     const to = ada.drawn();
     expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeGreaterThan(3);
     expect(Math.hypot(to.x - net.unitOf(ada).pos.x, to.z - net.unitOf(ada).pos.z)).toBeLessThan(1.5);
+  });
+
+  it('shows each hero with the build its player chose, in their own game and in everyone else\'s, match after match', async () => {
+    const net = new TestNet({ target: 1, restSeconds: 2 });
+    const ada = await net.join('Ada', { latencyMs: 60 }, 60, 'warrior', { primary: 1, q: 2, f: 77 });
+    const ben = await net.join('Ben', { latencyMs: 90 });
+    // A number that names no form is the standard one, and the player's game is told so.
+    const built = { ...STANDARD_BUILD, primary: 1, q: 2 };
+    net.run(0.5);
+    expect(net.unitOf(ada).hero!.build).toEqual(built);
+    expect(ada.client.me.hero!.build).toEqual(built);
+    expect(ben.client.world.unit(ada.client.me.id)?.hero?.build).toEqual(built);
+    expect(ada.client.world.unit(ben.client.me.id)?.hero?.build).toEqual(STANDARD_BUILD);
+    // Bots are seen with theirs too.
+    for (const s of net.match.seats) expect(ben.client.world.unit(s.unit.id)?.hero?.build).toEqual(s.unit.hero!.build);
+
+    const first = ada.client.me.id;
+    const mine = ada.player.seat;
+    const foe = net.match.seats.find((s) => s.team !== mine.team)!;
+    net.match.sim.damage(foe.unit, 1e6, mine.unit, 'hurledAxe', foe.unit.pos);
+    net.run(3);
+    expect(net.match.matchesPlayed).toBe(1);
+    expect(ada.client.me.id).not.toBe(first);
+    expect(ada.client.me.hero!.build).toEqual(built);
+    expect(ben.client.world.unit(ada.client.me.id)?.hero?.build).toEqual(built);
   });
 
   it('knows when the connection has gone', async () => {

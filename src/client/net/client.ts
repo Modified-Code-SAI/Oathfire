@@ -44,6 +44,8 @@ export interface ConnectOptions {
   hero: string;
   /** Which version of the hero to show. Left out, the hero's usual one. */
   body?: Body;
+  /** The form chosen for each of the hero's buttons, by its place in that button's list. Left out, the standard ones. */
+  build?: Hello['build'];
   /** A friend's room code, or leave out to start a new room with bots. */
   room?: string | null;
   /** Pretend the connection is slow, to feel what that is like. */
@@ -270,6 +272,7 @@ export class NetClient {
           name: options.name,
           hero: options.hero,
           body: options.body ?? null,
+          build: options.build ?? null,
           room: options.room?.trim() ? options.room.trim().toUpperCase() : null,
         };
         transport.send(JSON.stringify(hello));

@@ -5,11 +5,31 @@
 // bot's brain does the rest, the same way for every hero. A hero with no entry
 // here gets the default, which suits a ranged caster who only uses left mouse.
 //
+// A hero's buttons can carry other forms, chosen in a build. A form that plays
+// differently from the standard one has an entry in FORMS, which says what
+// changes for the bot when that form is on the button.
+//
 // When a hero joins the roster or its kit changes, this is the only bot file
 // that needs touching. Every distance is read from the hero's own numbers, so
 // a balance change carries over by itself.
 
-import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../src/sim/data';
+import {
+  ABILITY_SLOTS,
+  type Build,
+  CLERIC,
+  DRUID,
+  HERO_DATA,
+  type HeroId,
+  NECROMANCER,
+  PYROMANCER,
+  ROGUE,
+  SHAMAN,
+  STANDARD_BUILD,
+  TEMPLAR,
+  WARRIOR,
+  formOf,
+  formsOf,
+} from '../../src/sim/data';
 
 export type BotSlot = 'alt' | 'q' | 'f' | 'ult';
 
@@ -232,11 +252,139 @@ const PROFILES: Record<string, BotProfile> = {
   },
 };
 
-/** The profile for a hero, as it stands in `stance` (its usual one if left out). */
-export const profileFor = (heroId: string, stance = ''): BotProfile => {
-  const base = PROFILES[heroId] ?? DEFAULT;
+/** What changes for the bot when a button carries one of its other forms. */
+export interface FormChange {
+  /** For a left-mouse form: how the main attack reaches and where to stand for it. */
+  attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees'>;
+  /** For any other button: the moments this form is used, in place of the standard ones. */
+  uses?: readonly AbilityUse[];
+}
+
+const FORMS: Record<string, Record<string, FormChange>> = {
+  [WARRIOR.id]: {
+    // Flies flat and not far: fight inside its reach.
+    returningAxe: {
+      attack: { range: WARRIOR.returningAxe.reach - 1.5, keepAt: 7, shotSpeed: WARRIOR.returningAxe.speed, shotGravity: 0, shotLoftDegrees: 0 },
+    },
+    // One press, then back to throwing axes from beside it.
+    plantedShield: { uses: [{ when: 'underFire', near: 6, far: 60, aim: 'enemy', rest: [1, 2] }] },
+    dreadRoar: { uses: [{ when: 'enemy', far: WARRIOR.dreadRoar.radius - 2, aim: 'none' }] },
+    breakthrough: {
+      uses: [{ when: 'enemy', near: 3, far: WARRIOR.breakthrough.speed * WARRIOR.breakthrough.duration - 1, aim: 'enemy', chance: 0.08 }],
+    },
+    // Made from where he stands, down the line to the enemy.
+    riftcleave: { uses: [{ when: 'enemy', near: 2, far: WARRIOR.riftcleave.length - 3, aim: 'enemy', chance: 0.06 }] },
+    // Quick and flat, and gone before the far end of a long lane.
+    twinHatchets: {
+      attack: {
+        range: reach(WARRIOR.twinHatchets) * 0.65,
+        keepAt: 8,
+        shotSpeed: WARRIOR.twinHatchets.speed,
+        shotGravity: WARRIOR.twinHatchets.gravity,
+        shotLoftDegrees: WARRIOR.twinHatchets.loftDegrees,
+      },
+    },
+    // One press when the blows start landing, and the axes keep flying.
+    ironhide: { uses: [{ when: 'underFire', far: 60, aim: 'none', rest: [1, 2] }] },
+    // For closing the ground between the team and an enemy who is still a way off.
+    marchingRoar: { uses: [{ when: 'enemy', near: 11, far: 40, aim: 'none', chance: 0.05 }] },
+    // Comes down about eleven metres ahead: worth it when someone is standing there.
+    vaultingRush: { uses: [{ when: 'enemy', near: 8, far: 14, aim: 'enemy', chance: 0.08 }] },
+    // Kept for when the fight turns against him or someone beside him.
+    unbroken: {
+      uses: [
+        { when: 'hurt', below: 0.5, aim: 'none' },
+        { when: 'allyHurt', below: 0.4, far: WARRIOR.unbroken.radius - 2, aim: 'none' },
+      ],
+    },
+  },
+
+  [PYROMANCER.id]: {
+    // Only worth it close: walk in to where all three bolts land.
+    sparkFan: { attack: { range: reach(PYROMANCER.sparkFan) * 0.45, keepAt: 10, shotSpeed: PYROMANCER.sparkFan.speed } },
+    // Held on the enemy for most of its burn.
+    searingSweep: {
+      uses: [{ when: 'enemy', far: PYROMANCER.searingSweep.range - 2, aim: 'enemy', hold: PYROMANCER.searingSweep.maxDuration * 0.9, rest: [1, 3] }],
+    },
+    // Lobbed at an enemy's feet from a safe way off.
+    thrownRing: { uses: [{ when: 'enemy', near: 5, far: 14, aim: 'enemyFeet', chance: 0.08 }] },
+    // For when someone is on top of her: gone, and the spot she stood on burns.
+    scorchedExit: { uses: [{ when: 'enemy', far: PYROMANCER.scorchedExit.radius - 0.5, aim: 'none', chance: 0.15 }] },
+    // Asks for a spot first, as the meteor does.
+    emberRain: { uses: [{ when: 'enemy', far: PYROMANCER.emberRain.range - 6, aim: 'none', chance: 0.05 }] },
+    // Slower in the air, so it is thrown from a little nearer.
+    lingeringCinder: { attack: { range: 45, keepAt: 13, shotSpeed: PYROMANCER.lingeringCinder.speed } },
+    // Charged and let go on the enemy, as the standard lance is. The glancing is left to luck.
+    ricochetLance: {
+      uses: [
+        {
+          when: 'enemy',
+          near: 7,
+          far: PYROMANCER.ricochetLance.range * 0.6,
+          aim: 'enemy',
+          hold: PYROMANCER.ricochetLance.chargeTime * 0.8,
+          releaseOnTarget: true,
+          rest: [1, 4],
+        },
+      ],
+    },
+    // Raised between her and whoever is shooting at her.
+    rimewall: { uses: [{ when: 'underFire', near: PYROMANCER.rimewall.placeDistance * 2, far: 60, aim: 'enemy', rest: [2, 4] }] },
+    // Toward a far enemy, as the standard step. The second step is taken if the moment still asks for it.
+    doubleStep: { uses: [{ when: 'enemy', near: 18, far: 70, aim: 'enemy', chance: 0.03, rest: [0.2, 0.5] }] },
+    // Asks for a spot first. Not from point blank, where she would only land where she stands.
+    starfallRide: { uses: [{ when: 'enemy', near: 6, far: PYROMANCER.starfallRide.range - 4, aim: 'none', chance: 0.05 }] },
+  },
+};
+
+/** True if the bots know how to play this form. The standard form of every button is covered by the hero's profile. */
+export const knowsForm = (heroId: string, form: string): boolean => form in (FORMS[heroId] ?? {});
+
+const BUILT = new Map<string, BotProfile>();
+
+/** A hero's profile with its build's forms worked in. */
+const built = (heroId: string, base: BotProfile, build: Readonly<Build>): BotProfile => {
+  const changes = FORMS[heroId];
+  if (!changes || !(heroId in HERO_DATA)) return base;
+  const key = `${heroId}:${ABILITY_SLOTS.map((slot) => build[slot] ?? 0).join('')}`;
+  let profile = BUILT.get(key);
+  if (profile) return profile;
+  profile = base;
+  for (const slot of ABILITY_SLOTS) {
+    if (!build[slot]) continue;
+    const change = changes[formOf(heroId as HeroId, slot, build)];
+    if (!change) continue;
+    if (slot === 'primary') profile = { ...profile, ...change.attack };
+    else if (change.uses) profile = { ...profile, uses: { ...profile.uses, [slot]: change.uses } };
+  }
+  BUILT.set(key, profile);
+  return profile;
+};
+
+/**
+ * The profile for a hero, as it stands in `stance` (its usual one if left out)
+ * and with the forms its `build` puts on its buttons (the standard ones if left out).
+ */
+export const profileFor = (heroId: string, stance = '', build?: Readonly<Build> | null): BotProfile => {
+  let base = PROFILES[heroId] ?? DEFAULT;
+  if (build) base = built(heroId, base, build);
   const change = stance ? base.stances?.[stance] : undefined;
   return change ? { ...base, ...change } : base;
+};
+
+/**
+ * A build for a bot: for each button, any of the forms the bots know how to
+ * play, the standard one included, each as likely as the next.
+ */
+export const botBuild = (heroId: HeroId, rng: () => number): Build => {
+  const build: Build = { ...STANDARD_BUILD };
+  for (const slot of ABILITY_SLOTS) {
+    const forms = formsOf(heroId, slot);
+    const known = forms.map((form, i) => (i === 0 || knowsForm(heroId, form) ? i : -1)).filter((i) => i >= 0);
+    // One roll for each button, whether or not it has a choice, so the rest of a seeded match does not shift when forms are added.
+    build[slot] = known[Math.floor(rng() * known.length)] ?? 0;
+  }
+  return build;
 };
 
 /** True if a hero has a profile of its own rather than the default. */

@@ -1,0 +1,73 @@
+/* Choosing the form of each button, in the menu beside the hero. The forms of a button stand side by
+   side at the head of its line in the list of abilities; a low strip under the list says how near the
+   next form is and what the form under the pointer does. Colours and lettering are the menu's own
+   (see hud.css). */
+
+.controls.b-rows { grid-template-columns: auto auto 1fr; }
+.b-forms { display: flex; gap: 7px; }
+.b-form {
+  position: relative; display: block; width: 46px; height: 46px; padding: 0; border: none; border-radius: 4px; cursor: pointer; background: #0d0907;
+  box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px #060403, 0 3px 8px rgba(0, 0, 0, 0.5); transition: transform 0.08s;
+}
+.b-form img { display: block; width: 100%; height: 100%; border-radius: 4px; object-fit: cover; filter: saturate(0.7) brightness(0.62); }
+.b-form.only { cursor: default; }
+button.b-form:hover { transform: translateY(-1px); }
+button.b-form:hover img, .b-form:focus-visible img { filter: saturate(0.9) brightness(0.9); }
+.b-form:focus-visible { outline: 2px solid var(--fire-hot); outline-offset: 3px; }
+/* The form carried: full colour, ringed in bright gold. */
+button.b-form.on { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 3px #060403, 0 0 12px var(--hero, var(--fire)); }
+.b-form.on img, button.b-form.on:hover img { filter: none; }
+/* Not earned yet: greyed, with a lock at the corner. One being tried in the practice yard keeps the lock and shows its colours. */
+.b-form.locked img { filter: grayscale(0.85) brightness(0.58); }
+button.b-form.locked:hover img, .b-form.locked.look img { filter: grayscale(0.3) brightness(0.85); }
+.b-form.locked.on img, button.b-form.locked.on:hover img { filter: none; }
+.b-form.look:not(.on) { box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 2px #060403; }
+.b-lock { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
+
+.builds { margin: 12px 0 0; padding: 8px 12px 7px; border-radius: 3px; background: rgba(12, 8, 6, 0.42); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.3); }
+.builds .b-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 5px; }
+.builds h3 { margin: 0; font: 700 13px var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
+.builds .b-none { margin: 0; font: 500 14px var(--body); color: var(--parchment-dim); }
+
+.b-earn { display: flex; align-items: center; gap: 8px; font: 500 13px var(--body); color: var(--parchment-dim); white-space: nowrap; }
+.b-earn em { font-style: normal; font-weight: 800; color: var(--gold-bright); }
+.b-bar { width: 96px; height: 7px; border-radius: 4px; overflow: hidden; background: #0d0907; box-shadow: 0 0 0 1px var(--gold-dim); }
+.b-bar i { display: block; height: 100%; transform-origin: left; background: linear-gradient(90deg, var(--hero, var(--fire)), var(--gold-bright)); }
+.b-new { font-weight: 800; color: var(--gold-bright); animation: b-glow 1.6s ease-in-out infinite; }
+@keyframes b-glow { 50% { text-shadow: 0 0 10px var(--fire); } }
+
+.b-note { margin: 0; min-height: 2.5em; font: 500 14px/1.25 var(--body); color: var(--parchment-dim); }
+.b-note b { font-weight: 800; color: #fff6e0; }
+.b-note em { font-style: normal; color: var(--gold); }
+.b-unlock {
+  margin-left: 6px; padding: 2px 12px 3px; cursor: pointer; font: 700 13px var(--display); letter-spacing: 0.08em; color: #fff6e0;
+  background: linear-gradient(180deg, #ff9d42, #e2601f 55%, #b9421a); border: none; border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 2px #060403; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+.b-unlock:hover { filter: brightness(1.1); }
+
+@media (max-height: 915px) and (min-width: 761px) {
+  .b-form { width: 38px; height: 38px; }
+  .b-forms { gap: 6px; }
+  .builds { margin-top: 7px; padding: 5px 10px 4px; }
+  .builds .b-head { margin-bottom: 2px; }
+  .b-note { font-size: 13px; }
+}
+
+/* A window of middling height, which is a browser on most desktop screens. The strip above made the menu
+   taller than these windows, so there the menu is drawn a little closer: enough that Play covers nothing
+   and nothing has to be scrolled to. Named from `.menu` so that these win whichever sheet loads last. */
+@media (min-height: 916px) and (max-height: 1079px) and (min-width: 761px) {
+  .menu .card { margin: 10px 0; padding: 18px 40px 14px; }
+  .menu .card .head { display: flex; align-items: baseline; gap: 18px; margin: 0 0 10px; }
+  .menu .card .head .tag-line { margin: 0; }
+  .menu .card h1 { font-size: 46px; }
+  .menu .modes { margin-bottom: 10px; }
+  .menu .modes button { padding: 7px 14px 8px; }
+  .menu .heroes { margin-bottom: 12px; }
+  .menu .h-line { margin-bottom: 8px; }
+  .menu .moves { margin-top: 8px; }
+  .menu .builds { margin-top: 8px; padding: 6px 12px 5px; }
+  .menu .card .foot { margin-top: 8px; }
+  .menu .play { margin-top: 12px; padding: 12px 0 13px; font-size: 23px; }
+}

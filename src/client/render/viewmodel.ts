@@ -137,6 +137,8 @@ export class ViewModel {
   private heroId: HeroId = 'pyromancer';
   /** Something carried in the left hand: a shield, a second knife. */
   private leftItem: THREE.Object3D | null = null;
+  /** The weapon's size beside its usual one. A hatchet is a smaller axe. */
+  private weaponSize = 1;
   /** Counts changes of hero, so arms that arrive late for an earlier choice are dropped. */
   private wearing = 0;
   private readonly ember: THREE.Mesh;
@@ -436,6 +438,19 @@ export class ViewModel {
     for (const [shape, paws] of this.paws) paws.root.visible = shown && shape === this.form;
   }
 
+  /**
+   * What the hands carry just now. A weapon that has been thrown and not yet caught is out of the right fist,
+   * a shield planted in the ground is off the left arm, and `size` draws a lighter weapon smaller.
+   */
+  setCarried(right: boolean, left: boolean, size = 1): void {
+    if (size !== this.weaponSize) {
+      this.weaponSize = size;
+      this.seat();
+    }
+    if (this.arms) this.arms.weapon.visible = right;
+    if (this.leftItem) this.leftItem.visible = left;
+  }
+
   /** The arms' answer to one of the hero's five buttons, for heroes without motions of their own yet. */
   cast(slot: AbilitySlot): void {
     if (this.form) {
@@ -461,7 +476,7 @@ export class ViewModel {
     // `HOLD` gives each forearm's line as the eye sees it; the arms want it in their own hand rig's space.
     const inRig = (line: THREE.Vector3, rest: THREE.Euler): THREE.Vector3 => line.clone().normalize().applyQuaternion(this.tmpQ.setFromEuler(rest).invert());
     const hold = this.hold;
-    this.arms.seat({ ...hold, rightArm: inRig(hold.rightArm, REST_ROT), leftArm: inRig(hold.leftArm, LEFT_RAISED) });
+    this.arms.seat({ ...hold, weaponScale: hold.weaponScale * this.weaponSize, rightArm: inRig(hold.rightArm, REST_ROT), leftArm: inRig(hold.leftArm, LEFT_RAISED) });
     const head = this.arms.tip.y;
     for (const part of [this.ember, this.emberCore, this.emberGlow]) part.position.y = head + 0.02;
     this.flame.position.y = head + 0.03;
