@@ -467,6 +467,9 @@ const start = async (): Promise<void> => {
         }
         break;
       }
+      case 'frozen':
+        dummies?.onHeld(ev.unit, ev.ability === 'frostRing');
+        break;
       case 'respawn':
         dummies?.onRespawn(ev.unit);
         if (ev.unit === hero.id) {

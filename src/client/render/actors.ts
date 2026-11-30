@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { type HeroId, formOf, formsOf } from '../../sim/data';
+import { type HeroId, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
 import type { Sim } from '../../sim/sim';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Session } from '../match/session';
@@ -54,13 +54,29 @@ const SUMMON_FILES: Record<SummonKind, string> = {
 };
 /** What each hero can call up. */
 const CALLED_BY: Partial<Record<HeroId, SummonKind[]>> = {
-  necromancer: ['thrall', 'ossuaryGiant'],
-  shaman: ['wellspringTotem', 'graniteTotem', 'thunderheadTotem'],
+  necromancer: ['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall'],
+  shaman: ['wellspringTotem', 'graniteTotem', 'thunderheadTotem', 'springTotem', 'mireTotem', 'shudderstoneTotem', 'deepwellTotem'],
 };
 const TOTEM_GLOW: Partial<Record<SummonKind, [number, number, number]>> = {
   wellspringTotem: [0.25, 0.95, 0.85],
   graniteTotem: [1.0, 0.62, 0.2],
   thunderheadTotem: [0.55, 0.6, 1.4],
+  springTotem: [0.25, 0.95, 0.85],
+  mireTotem: [0.62, 0.8, 0.28],
+  shudderstoneTotem: [0.95, 0.72, 0.42],
+  deepwellTotem: [0.3, 1.1, 1.0],
+};
+/** The skeletons, which walk. Everything else called up is a totem, which stands. */
+const WALKERS: ReadonlySet<SummonKind> = new Set(['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall']);
+/** How tall each model is as it was made. One that stands in for a taller or shorter thing is drawn to that thing's height. */
+const MADE_TALL: Partial<Record<SummonKind, number>> = {
+  rusher: NECROMANCER.raiseThralls.height,
+  boneThane: NECROMANCER.raiseThralls.height,
+  tideThrall: NECROMANCER.raiseThralls.height,
+  springTotem: SHAMAN.wellspringTotem.height,
+  mireTotem: SHAMAN.graniteTotem.height,
+  shudderstoneTotem: SHAMAN.graniteTotem.height,
+  deepwellTotem: SHAMAN.wellspringTotem.height,
 };
 
 const turnToward = (from: number, to: number, share: number): number => {
@@ -116,6 +132,8 @@ class HeroActor {
   private flash = 0;
   private flinchWait = 0;
   private opacity = 1;
+  /** How far into the ground a sleeping necromancer has sunk, from 0 to 1. */
+  private buried = 0;
   private channelling = false;
   private gone = false;
   readonly ready: Promise<void>;
@@ -198,6 +216,12 @@ class HeroActor {
       case 'meteorCall':
         if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
         break;
+      case 'strikeCall':
+        // The two strikes that are called with nothing else to show for it: a bolt from the sky, a circle of light.
+        if (ev.unit !== id || !body) break;
+        if (ev.kind === 'boltFromTheBlue') body.thrust();
+        else if (ev.kind === 'arrestingLight') body.shot('cast_primary', false, 1.2);
+        break;
       case 'cast':
         if (ev.unit !== id) break;
         if (formsOf(this.seat.hero, 'ult').includes(ev.ability)) body?.shot('cast_ult', true, 1.2);
@@ -275,7 +299,9 @@ class HeroActor {
     } else {
       this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 16));
     }
-    this.group.position.set(x, y - sink, z);
+    // Barrow Sleep: he goes down into the ground where he stands, and comes back up out of it.
+    this.buried += ((u.alive && h.stance === 'barrow' ? 1 : 0) - this.buried) * Math.min(1, dt * 9);
+    this.group.position.set(x, y - sink - this.buried * u.height * 0.94, z);
     this.group.rotation.y = this.yaw + Math.PI;
 
     // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
@@ -355,23 +381,33 @@ class SummonActor {
   }
 
   private get walks(): boolean {
-    return this.unit.summon!.kind === 'thrall' || this.unit.summon!.kind === 'ossuaryGiant';
+    return WALKERS.has(this.unit.summon!.kind);
   }
 
   private async load(): Promise<void> {
     const kind = this.unit.summon!.kind;
     const file = await loadFile(SUMMON_FILES[kind]);
+    const made = MADE_TALL[kind];
+    const size = made ? this.unit.height / made : 1;
     if (this.walks) {
       const clips = await loadClips();
       if (this.gone) return;
       const biped = new Biped(file, clips, { light: true, holdRight: false, holdLeft: false });
       biped.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.6 : 1.2);
+      biped.root.scale.multiplyScalar(size);
       this.group.add(biped.root);
       this.body = biped;
+      if (kind === 'rusher') {
+        // A skeleton that is going to burst carries the light of it in its chest, so it can be told from one that only bites.
+        this.glow = glowSprite(new THREE.Color(0.5, 1.5, 0.55), 0.9, true);
+        this.glow.position.set(0, this.unit.height * 0.62, 0);
+        this.group.add(this.glow);
+      }
       return;
     }
     if (this.gone) return;
     const totem = file.scene.clone(true);
+    totem.scale.multiplyScalar(size);
     totem.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -387,7 +423,7 @@ class SummonActor {
     const crown = totem.getObjectByName('crown');
     const tone = TOTEM_GLOW[kind] ?? [1, 1, 1];
     this.glow = glowSprite(new THREE.Color(...tone), 1.3, true);
-    this.glow.position.copy(crown?.position ?? new THREE.Vector3(0, 1.6, 0));
+    this.glow.position.copy(crown?.position ?? new THREE.Vector3(0, 1.6, 0)).multiplyScalar(size);
     this.group.add(this.glow);
   }
 
@@ -423,12 +459,13 @@ class SummonActor {
       if (speed > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(-u.vel.x, -u.vel.z), Math.min(1, dt * 10));
       else this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 10));
       this.group.rotation.y = this.yaw + Math.PI;
-      this.body.setLoop(speed > 0.4 ? 'run_fwd' : 'idle', speed > 0.4 ? Math.min(1.4, Math.max(0.6, speed / (u.summon!.kind === 'thrall' ? 4.2 : 6.5))) : 1);
+      this.body.setLoop(speed > 0.4 ? 'run_fwd' : 'idle', speed > 0.4 ? Math.min(1.4, Math.max(0.6, speed / (u.summon!.kind === 'ossuaryGiant' ? 6.5 : 4.2))) : 1);
       this.body.skin.setFlash(this.flash);
       this.body.update(dt);
     }
     if (this.glow) {
-      const beat = 0.75 + Math.sin(time * 4 + u.id) * 0.2 + this.flash * 0.6;
+      // A totem's light breathes. The light in a rusher's chest races.
+      const beat = 0.75 + Math.sin(time * (this.body ? 17 : 4) + u.id) * 0.2 + this.flash * 0.6;
       this.glow.scale.setScalar(1.25 * beat);
       this.glow.material.opacity = 0.75 * beat;
     }
