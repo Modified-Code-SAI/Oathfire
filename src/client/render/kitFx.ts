@@ -100,12 +100,12 @@ const BY_SHOT: Record<ProjectileKind, Palette> = {
   cinderBolt: FIRE, hurledAxe: STEEL, sunhammer: SUN, marrowLance: GRAVE, knife: DUSK, venomBlade: VENOM, thorn: LEAF, rebuke: DAWN, skyfork: STORM,
   returningAxe: STEEL, sparkFan: FIRE, thrownRing: FROST, lingeringCinder: FIRE, hatchet: STEEL,
   noonstar: SUN, knucklebone: GRAVE, corpseCandle: GRAVE, barbedKnife: DUSK, hemlockFlask: VENOM, giftBlade: VENOM,
-  longthorn: LEAF,
+  longthorn: LEAF, tithe: DAWN,
 };
 const BY_ZONE: Record<ZoneKind, Palette> = {
   sunward: SUN, aegis: SUN, vigil: DAWN, emberRain: FIRE, cinderPatch: FIRE,
   pilgrimsHalo: SUN, scouringLight: SUN, paleAcre: GRAVE, hemlockCloud: VENOM, caltrops: DUSK,
-  briarPatch: LEAF,
+  briarPatch: LEAF, carriedVigil: DAWN,
 };
 const BY_TOTEM: Partial<Record<SummonKind, { palette: Palette; reach: number }>> = {
   wellspringTotem: { palette: SPRING, reach: SHAMAN.wellspringTotem.auraRadius },

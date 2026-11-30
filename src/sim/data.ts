@@ -1567,6 +1567,13 @@ export const CLERIC = {
   ultHealToFill: 9000,
   ultPassiveFillTime: 240,
   slots: { primary: 'rebuke', alt: 'mendingLight', q: 'vigil', f: 'wingedVow', ult: 'chorusOfDawn' },
+  forms: {
+    primary: ['rebuke', 'reproach', 'tithingLight'],
+    alt: ['mendingLight', 'passingGrace', 'keptFlame'],
+    q: ['vigil', 'carriedVigil', 'arrestingLight'],
+    f: ['wingedVow', 'spokenVow', 'loneWing'],
+    ult: ['chorusOfDawn', 'dirgeOfDusk', 'anoint'],
+  },
 
   /** Left mouse. Bolts of light. */
   rebuke: {
@@ -1635,6 +1642,134 @@ export const CLERIC = {
     mend: 150,
     mendInterval: 0.5,
     mendDuration: 3,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. No bolts: one beam, held on. */
+  reproach: {
+    name: 'Reproach',
+    blurb: 'Hold to pour a steady beam of light into the first enemy it meets.',
+    /** Seconds between pulses of the beam. */
+    interval: 0.15,
+    range: 28,
+    beamRadius: 0.25,
+    /** Each pulse. */
+    damage: 75,
+  },
+
+  /** Left mouse, third form. Bolts that hit less hard and mend an ally when they land. */
+  tithingLight: {
+    name: 'Tithing Light',
+    blurb: 'Weaker bolts. Each one that hits mends the most hurt ally near you, or you.',
+    interval: 0.42,
+    speed: 78,
+    radius: 0.18,
+    lifetime: 1.3,
+    damage: 180,
+    mend: 110,
+    /** How near to her an ally must be to be the one mended. */
+    mendRange: 14,
+  },
+
+  /** Right mouse, held, second form. A smaller heal that passes on. */
+  passingGrace: {
+    name: 'Passing Grace',
+    blurb: 'Heal the ally you aim at. The light passes on to two more allies close by, weaker each time. Hold to keep healing.',
+    cooldown: 1.5,
+    range: 30,
+    coneDegrees: 13,
+    heal: 460,
+    /** How many more allies it passes on to, how far each pass can reach, and what share of the last heal each gives. */
+    hops: 2,
+    hopRange: 10,
+    hopShare: 0.65,
+  },
+
+  /** Right mouse, held, third form. Healing that stays on an ally and works over time. */
+  keptFlame: {
+    name: 'Kept Flame',
+    blurb: 'Set a flame on the ally you aim at that mends them steadily for several seconds.',
+    cooldown: 3,
+    range: 30,
+    coneDegrees: 13,
+    mend: 130,
+    mendInterval: 0.5,
+    duration: 5,
+  },
+
+  /** Q, second form. A smaller circle that goes with one ally. */
+  carriedVigil: {
+    name: 'Carried Vigil',
+    blurb: 'A smaller circle of light that moves with the ally you aim at, or with you, healing every ally inside.',
+    cooldown: 14,
+    range: 30,
+    coneDegrees: 13,
+    radius: 4,
+    duration: 5,
+    interval: 0.5,
+    heal: 80,
+  },
+
+  /** Q, third form. No healing: a circle that holds enemies. */
+  arrestingLight: {
+    name: 'Arresting Light',
+    blurb: 'Mark a circle where you aim. A moment later, light holds every enemy in it in place.',
+    cooldown: 14,
+    range: 20,
+    radius: 4,
+    /** Seconds between the mark and the light taking hold. */
+    delay: 0.6,
+    damage: 120,
+    rootDuration: 1.4,
+  },
+
+  /** F, second form. No flight: the shield is sent. */
+  spokenVow: {
+    name: 'Spoken Vow',
+    blurb: 'Shield the ally you aim at from where you stand. With no ally in view, shield yourself for less.',
+    cooldown: 8,
+    range: 30,
+    coneDegrees: 13,
+    allyShield: 550,
+    selfShield: 300,
+    shieldDuration: 4,
+  },
+
+  /** F, third form. A flight that needs no one to fly to. */
+  loneWing: {
+    name: 'Lone Wing',
+    blurb: 'Fly a short way in the direction you look, ally or no ally, and land with a small shield.',
+    cooldown: 9,
+    speed: 26,
+    duration: 0.55,
+    selfShield: 200,
+    shieldDuration: 4,
+  },
+
+  /** E, second form. Nothing for allies: every enemy in sight is struck. */
+  dirgeOfDusk: {
+    name: 'Dirge of Dusk',
+    blurb: 'Strike every enemy you can see and slow them for a few seconds.',
+    range: 40,
+    damage: 600,
+    /** Enemies move at this share of their speed. */
+    enemySpeed: 0.6,
+    enemyDuration: 3,
+  },
+
+  /** E, third form. Everything on one ally. */
+  anoint: {
+    name: 'Anoint',
+    blurb: 'Bless the ally you aim at, or yourself. For a few seconds they mend fast, take less damage and move faster.',
+    range: 35,
+    coneDegrees: 13,
+    duration: 8,
+    mend: 220,
+    mendInterval: 0.5,
+    /** The anointed take this share of damage. */
+    damageTaken: 0.7,
+    moveSpeed: 1.25,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

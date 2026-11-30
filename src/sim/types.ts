@@ -221,6 +221,7 @@ export type ProjectileKind =
   | 'thorn'
   | 'longthorn'
   | 'rebuke'
+  | 'tithe'
   | 'skyfork';
 
 export interface Projectile {
@@ -248,7 +249,14 @@ export interface Projectile {
   seek: number;
 }
 
-export type StrikeKind = 'cinderfall' | 'snaringRoots' | 'scorchedExit' | 'ember' | 'riftcleave' | 'starfallRide';
+export type StrikeKind =
+  | 'cinderfall'
+  | 'snaringRoots'
+  | 'scorchedExit'
+  | 'ember'
+  | 'riftcleave'
+  | 'starfallRide'
+  | 'arrestingLight';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
@@ -277,7 +285,8 @@ export type ZoneKind =
   | 'paleAcre'
   | 'hemlockCloud'
   | 'caltrops'
-  | 'briarPatch';
+  | 'briarPatch'
+  | 'carriedVigil';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
