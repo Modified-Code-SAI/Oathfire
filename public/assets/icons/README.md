@@ -23,3 +23,10 @@ To change one: edit its description in `icons.json`, paint it again with
 No prompt names a game, a studio or an artist; keep it that way.
 
 `src/client/hud/art.test.ts` fails if an ability has no picture here.
+
+## Stand-ins waiting for their paintings
+
+The sixty other forms of the templar, necromancer, rogue, druid, cleric and shaman carry stand-in pictures
+for now: the standard picture of the same button, a little greyed, with a II or III mark in the corner.
+They are not in `icons.json` or `chosen.json`. To replace one, add it to `icons.json`, paint it as above and
+let `pack.py` overwrite the file; nothing else refers to them. When the last one is painted, delete this note.
