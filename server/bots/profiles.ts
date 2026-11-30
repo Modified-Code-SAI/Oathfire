@@ -76,6 +76,8 @@ export interface BotProfile {
   shotLoftDegrees?: number;
   /** The main attack is a swing: get right up close and do not bother with fine aim. */
   melee?: boolean;
+  /** The main attack comes down on the ground a moment after it is called: point at the target's feet, a little ahead of them. */
+  groundShot?: boolean;
   /** For each button, the moments it is used, most important first. */
   uses: Partial<Record<BotSlot, readonly AbilityUse[]>>;
   /** Changes while the hero is in a named stance (a druid's cat form, say). */
@@ -255,7 +257,7 @@ const PROFILES: Record<string, BotProfile> = {
 /** What changes for the bot when a button carries one of its other forms. */
 export interface FormChange {
   /** For a left-mouse form: how the main attack reaches and where to stand for it. */
-  attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees'>;
+  attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees' | 'melee' | 'groundShot'>;
   /** For any other button: the moments this form is used, in place of the standard ones. */
   uses?: readonly AbilityUse[];
 }
@@ -334,6 +336,177 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     doubleStep: { uses: [{ when: 'enemy', near: 18, far: 70, aim: 'enemy', chance: 0.03, rest: [0.2, 0.5] }] },
     // Asks for a spot first. Not from point blank, where she would only land where she stands.
     starfallRide: { uses: [{ when: 'enemy', near: 6, far: PYROMANCER.starfallRide.range - 4, aim: 'none', chance: 0.05 }] },
+  },
+
+  [TEMPLAR.id]: {
+    // A slow star: thrown from nearer, where it still finds someone.
+    noonstar: { attack: { range: 40, keepAt: 11, shotSpeed: TEMPLAR.noonstar.speed } },
+    // No hammer thrown: she walks in and swings.
+    tollingMace: { attack: { range: TEMPLAR.tollingMace.reach - 0.3, keepAt: 1.8, shotSpeed: Infinity, melee: true } },
+    // On a hurt friend she can see, else on herself when the blows start landing.
+    daymantle: {
+      uses: [
+        { when: 'allyHurt', below: 0.6, far: TEMPLAR.daymantle.range - 2, aim: 'ally' },
+        { when: 'underFire', far: 60, aim: 'none', rest: [2, 4] },
+      ],
+    },
+    // Set rolling toward whoever is shooting at her.
+    rollingDawn: { uses: [{ when: 'underFire', near: TEMPLAR.rollingDawn.placeDistance * 2, far: 60, aim: 'enemy', rest: [2, 4] }] },
+    // It goes where she goes, so it is worth starting a step before the enemy is inside it.
+    pilgrimsHalo: {
+      uses: [
+        { when: 'enemy', far: TEMPLAR.pilgrimsHalo.radius + 2, aim: 'none' },
+        { when: 'hurt', below: 0.6, aim: 'none' },
+      ],
+    },
+    // No mending in this one: only for enemies who are in it.
+    scouringLight: { uses: [{ when: 'enemy', far: TEMPLAR.scouringLight.radius - 1.5, aim: 'none' }] },
+    steadfastLight: { uses: [{ when: 'hurt', below: 0.4, aim: 'none', chance: 0.1 }] },
+    // A dash the way she is walking: for closing on an enemy who is still a way off.
+    gildedWake: { uses: [{ when: 'enemy', near: 15, far: 45, aim: 'none', chance: 0.03 }] },
+    // For the thick of it, or when it is going badly.
+    suncrowned: {
+      uses: [
+        { when: 'hurt', below: 0.5, aim: 'none' },
+        { when: 'enemy', far: 14, aim: 'none', chance: 0.03 },
+      ],
+    },
+    curtainOfDay: {
+      uses: [
+        { when: 'underFire', near: TEMPLAR.curtainOfDay.placeDistance * 2, far: 60, aim: 'enemy' },
+        { when: 'hurt', below: 0.4, aim: 'none' },
+      ],
+    },
+  },
+
+  [NECROMANCER.id]: {
+    // A spray that is gone in a few steps: fight inside it.
+    knucklebones: { attack: { range: reach(NECROMANCER.knucklebones) * 0.6, keepAt: 7, shotSpeed: NECROMANCER.knucklebones.speed } },
+    // It finds its own way, so no aiming ahead: point at the quarry and let it go.
+    corpseCandle: { attack: { range: NECROMANCER.corpseCandle.range - 5, keepAt: 12, shotSpeed: Infinity } },
+    ribcage: { uses: [{ when: 'enemy', far: NECROMANCER.ribcage.range - 1.5, aim: 'enemy', rest: [0.5, 1.5] }] },
+    brittleHex: { uses: [{ when: 'enemy', far: NECROMANCER.brittleHex.range - 2, aim: 'enemy', rest: [0.5, 1.5] }] },
+    // They run a long way, but not for ever.
+    charnelRush: { uses: [{ when: 'enemy', far: NECROMANCER.charnelRush.sightRange - 8, aim: 'enemy' }] },
+    // A guard for when someone is coming.
+    boneThane: { uses: [{ when: 'enemy', far: 25, aim: 'none' }] },
+    barrowSleep: { uses: [{ when: 'hurt', below: 0.35, aim: 'none' }] },
+    // A rush the way he is walking, out from under whoever is hurting him.
+    coldPassage: { uses: [{ when: 'hurt', below: 0.4, aim: 'none' }] },
+    bonetide: { uses: [{ when: 'enemy', near: 3, far: 16, aim: 'enemy', chance: 0.05 }] },
+    // Laid under the enemy from a way off.
+    paleAcre: { uses: [{ when: 'enemy', near: 4, far: NECROMANCER.paleAcre.range - 4, aim: 'enemyFeet', chance: 0.05 }] },
+  },
+
+  [ROGUE.id]: {
+    // No knives thrown: she gets behind her blade.
+    knifework: { attack: { range: ROGUE.knifework.reach - 0.3, keepAt: 1.4, shotSpeed: Infinity, melee: true } },
+    barbedKnives: { attack: { range: ROGUE.throwingKnives.farRange - 2, keepAt: 9, shotSpeed: ROGUE.barbedKnives.speed } },
+    // Lobbed from a little way off.
+    hemlockFlask: { uses: [{ when: 'enemy', near: 4, far: 13, aim: 'enemy', chance: 0.1 }] },
+    strewnCaltrops: { uses: [{ when: 'enemy', far: ROGUE.strewnCaltrops.range - 1, aim: 'enemyFeet', rest: [0.5, 1.5] }] },
+    slipAway: { uses: [{ when: 'hurt', below: 0.5, aim: 'none' }] },
+    // For the fight, not for getting out of it.
+    bloodUp: { uses: [{ when: 'enemy', far: 18, aim: 'none' }] },
+    runThrough: { uses: [{ when: 'enemy', near: 2.5, far: ROGUE.runThrough.speed * ROGUE.runThrough.duration - 1, aim: 'enemy', chance: 0.08 }] },
+    // Off the enemy who has got too close, with knives on the way out.
+    partingGift: { uses: [{ when: 'enemy', far: 6, aim: 'enemy', chance: 0.1 }] },
+    hundredKnives: { uses: [{ when: 'enemy', far: ROGUE.hundredKnives.radius - 2, aim: 'none', chance: 0.1 }] },
+    // When she or someone beside her is in trouble.
+    moonlessHour: {
+      uses: [
+        { when: 'hurt', below: 0.5, aim: 'none' },
+        { when: 'allyHurt', below: 0.4, far: ROGUE.moonlessHour.radius - 2, aim: 'none' },
+      ],
+    },
+  },
+
+  [DRUID.id]: {
+    // A lash a few steps long: fight inside it.
+    whipvine: { attack: { range: DRUID.whipvine.reach - 0.6, keepAt: 4, shotSpeed: Infinity } },
+    longthorn: { attack: { range: 55, keepAt: 14, shotSpeed: DRUID.longthorn.speed } },
+    // For throwing off whoever is on top of him.
+    bristle: { uses: [{ when: 'enemy', far: DRUID.bristle.radius - 0.5, aim: 'none' }] },
+    // Held for most of its time, then back to the fight.
+    rootfast: { uses: [{ when: 'hurt', below: 0.6, aim: 'none', hold: DRUID.rootfast.maxDuration * 0.85, rest: [1, 2] }] },
+    briarPatch: { uses: [{ when: 'enemy', near: 2, far: DRUID.briarPatch.range - 1, aim: 'enemyFeet', chance: 0.2 }] },
+    // Not worth it on someone already close.
+    reelingVine: { uses: [{ when: 'enemy', near: 6, far: DRUID.reelingVine.range - 1, aim: 'enemy', chance: 0.2 }] },
+    stalkingCat: { uses: [{ when: 'enemy', near: 5, far: 20, aim: 'enemy', chance: 0.04 }] },
+    // The leap lands where he is looking: at the enemy's feet.
+    boundingCat: { uses: [{ when: 'enemy', near: 6, far: DRUID.boundingCat.range - 1, aim: 'enemyFeet', chance: 0.06 }] },
+    denkeeper: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05 }] },
+    redmaw: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05 }] },
+  },
+
+  [CLERIC.id]: {
+    // A beam that only reaches so far: she fights from inside it.
+    reproach: { attack: { range: CLERIC.reproach.range - 2, keepAt: 13, shotSpeed: Infinity } },
+    tithingLight: { attack: { range: 55, keepAt: 15, shotSpeed: CLERIC.tithingLight.speed } },
+    passingGrace: { uses: [{ when: 'allyHurt', below: 0.8, far: CLERIC.passingGrace.range - 2, aim: 'ally', rest: [0.1, 0.3] }] },
+    // It works over time, so it goes on a little earlier.
+    keptFlame: { uses: [{ when: 'allyHurt', below: 0.85, far: CLERIC.keptFlame.range - 2, aim: 'ally', rest: [0.1, 0.3] }] },
+    carriedVigil: {
+      uses: [
+        { when: 'allyHurt', below: 0.6, far: CLERIC.carriedVigil.range - 2, aim: 'ally' },
+        { when: 'hurt', below: 0.6, aim: 'none' },
+      ],
+    },
+    // No healing in this one: it goes under the enemy.
+    arrestingLight: { uses: [{ when: 'enemy', near: 3, far: CLERIC.arrestingLight.range - 2, aim: 'enemyFeet', chance: 0.1 }] },
+    spokenVow: {
+      uses: [
+        { when: 'allyHurt', below: 0.5, far: CLERIC.spokenVow.range - 2, aim: 'ally' },
+        { when: 'hurt', below: 0.4, aim: 'none' },
+      ],
+    },
+    // It flies the way she looks, so it is used to reach a hurt friend, and never while she faces the enemy.
+    loneWing: { uses: [{ when: 'allyHurt', below: 0.45, near: 8, far: 22, aim: 'ally' }] },
+    dirgeOfDusk: { uses: [{ when: 'enemy', far: CLERIC.dirgeOfDusk.range - 10, aim: 'none', chance: 0.05 }] },
+    anoint: {
+      uses: [
+        { when: 'allyHurt', below: 0.5, far: CLERIC.anoint.range - 2, aim: 'ally' },
+        { when: 'hurt', below: 0.4, aim: 'none' },
+      ],
+    },
+  },
+
+  [SHAMAN.id]: {
+    // It only takes hold close by: he fights from inside its reach.
+    stormleash: { attack: { range: SHAMAN.stormleash.range - 1, keepAt: 8, shotSpeed: Infinity } },
+    // Called down on the ground under the enemy.
+    boltFromTheBlue: { attack: { range: SHAMAN.boltFromTheBlue.range - 2, keepAt: 13, shotSpeed: Infinity, groundShot: true } },
+    suddenRain: {
+      uses: [
+        { when: 'hurt', below: 0.65, aim: 'none' },
+        { when: 'allyHurt', below: 0.6, far: SHAMAN.suddenRain.radius - 1, aim: 'none' },
+      ],
+    },
+    twinSprings: {
+      uses: [
+        { when: 'hurt', below: 0.75, aim: 'ownFeet' },
+        { when: 'allyHurt', below: 0.7, far: SHAMAN.twinSprings.range - 1, aim: 'allyFeet' },
+      ],
+    },
+    mireTotem: { uses: [{ when: 'enemy', near: 3, far: SHAMAN.mireTotem.range - 1, aim: 'enemyFeet', chance: 0.15 }] },
+    // Planted at his own feet when someone gets close, to throw them off him.
+    shudderstoneTotem: { uses: [{ when: 'enemy', far: SHAMAN.shudderstoneTotem.auraRadius + 1, aim: 'ownFeet' }] },
+    squall: { uses: [{ when: 'enemy', far: SHAMAN.squall.reach - 2, aim: 'enemy' }] },
+    // For getting away, and for covering ground to a fight that is far off.
+    cloudstride: {
+      uses: [
+        { when: 'hurt', below: 0.4, aim: 'none', chance: 0.1 },
+        { when: 'enemy', near: 25, far: 70, aim: 'none', chance: 0.02 },
+      ],
+    },
+    // It rides on him, so it is for when the enemy is already near.
+    walkingStorm: { uses: [{ when: 'enemy', far: SHAMAN.walkingStorm.auraRadius - 1, aim: 'none', chance: 0.1 }] },
+    deepwellTotem: {
+      uses: [
+        { when: 'allyHurt', below: 0.5, far: SHAMAN.deepwellTotem.range - 2, aim: 'allyFeet' },
+        { when: 'hurt', below: 0.5, aim: 'ownFeet' },
+      ],
+    },
   },
 };
 
