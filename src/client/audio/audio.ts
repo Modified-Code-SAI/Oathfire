@@ -1,25 +1,34 @@
-// Sound. Everything here is made on the spot, so there are no audio files to
-// download and nothing borrowed.
+// Sound. Two kinds of raw material are mixed here.
 //
-// Each spell is built from a few layers that say what it is made of. Fire is a
-// puff of rushing air, a low thump and a tail of crackling sparks. Frost is a
-// blast of cold wind, ice cracking and glass chiming. The meteor is a roar that
-// grows as it falls, then a blast with rumble and falling debris. A shared
-// echo puts every sound in the same stone yard.
+// Magic is made on the spot. Each spell is built from a few layers that say what it is made
+// of. Fire is a puff of rushing air, a low thump and a tail of crackling sparks. Frost is a
+// blast of cold wind, ice cracking and glass chiming. The meteor is a roar that grows as it
+// falls, then a blast with rumble and falling debris.
+//
+// Things with weight are recorded. Boots on stone, timber and grass, blows on flesh, plate and
+// wood, things breaking, cloth and armour moving: nothing made up sounds as real as the real
+// thing, so those come from free recordings (see `bank.ts`). The two are layered freely, and
+// most sounds are written down as lists of layers in `recipes.ts`.
+//
+// A shared echo puts every sound in the same stone yard.
 
 import type { V3 } from '../../sim/vec';
+import { type SetName, bank } from './bank';
+import type { Ground } from './ground';
+import { type Gear, type SoundName, RECIPES } from './recipes';
 
-export type Surface = 'grass' | 'stone' | 'wood';
+/** What a foot can come down on. */
+export type Surface = Ground;
 
 /**
  * What a noisy layer is cut from. White is bright hiss, for cracks, cold air and ice. Pink is
  * rushing air with as much weight low as high, for flame. Brown is deep rumble. Crackle is
  * scattered snaps and pops.
  */
-type Source = 'white' | 'pink' | 'brown' | 'crackle';
+export type Source = 'white' | 'pink' | 'brown' | 'crackle';
 
 /** A value over the life of a layer: one number, or [share of its length, value] points starting at share 0. */
-type Curve = number | [number, number][];
+export type Curve = number | [number, number][];
 
 interface Shape {
   /** Seconds to reach full level. */
@@ -37,7 +46,7 @@ interface Shape {
   drive?: number;
 }
 
-interface NoiseLayer extends Shape {
+export interface NoiseLayer extends Shape {
   source?: Source;
   filter: BiquadFilterType;
   freq: Curve;
@@ -46,12 +55,53 @@ interface NoiseLayer extends Shape {
   rate?: number;
 }
 
-interface ToneLayer extends Shape {
+export interface ToneLayer extends Shape {
   wave?: OscillatorType;
   freq: Curve;
   /** Low-pass cut-off, for softening a harsh wave. */
   soften?: number;
 }
+
+/** One take of a recording, played once. */
+export interface SampleLayer {
+  set: SetName;
+  gain?: number;
+  /** Playback speed. Below 1 is lower and heavier, above 1 is higher and lighter. */
+  rate?: number;
+  /** How far the speed may wander each time, as a share. Leave out for a little. */
+  vary?: number;
+  /** Seconds to wait before starting. */
+  delay?: number;
+  /** Seconds to fade in over, for a soft start. */
+  attack?: number;
+  /** Seconds after which to fade the take out, for using only the front of a long one. */
+  length?: number;
+  /** Cut everything above, or below, this pitch. */
+  lowpass?: number;
+  highpass?: number;
+  /** Always this take rather than the next in turn. */
+  pick?: number;
+  /** Play only this share of the time, from 0 to 1. */
+  chance?: number;
+}
+
+/** How one footstep or landing should sound. */
+export interface Tread {
+  ground: Surface;
+  /** 0 for a creep to 1 for a full run. */
+  speed: number;
+  /** Where the feet are. Leave out for the player's own. */
+  at?: V3 | null;
+  /** What the walker wears, which is heard moving with every step. */
+  gear?: Gear;
+  /** 1 for an ordinary hero. More is heavier, lower and louder; less is lighter. */
+  weight?: number;
+  /** Loudness, for making an ally softer than an enemy or a sneak nearly silent. */
+  gain?: number;
+}
+
+/** What a hit landed on, which decides how it sounds from where it happened. */
+export type Struck = 'flesh' | 'plate' | 'straw' | 'bone' | 'wood' | 'ward';
 
 interface ChargeLoop {
   sources: AudioScheduledSourceNode[];
@@ -97,6 +147,16 @@ export class GameAudio {
   private charge: ChargeLoop | null = null;
   private lastHit = -1;
   private stepSide = 1;
+  /** When each named sound last played, so a volley is one sound and not twelve. */
+  private readonly lastPlayed = new Map<string, number>();
+  /** When each recording now playing will end, to know how much is sounding at once. */
+  private ends: number[] = [];
+  /** What the player last stood on, for sounds that are not told. */
+  private lastGround: Surface = 'grass';
+  /** Counts every named sound and recording played, when a test asks for it. */
+  log: Map<string, number> | null = null;
+  /** Set to play the made-up sounds only, as the game did before it had recordings. */
+  synthOnly = false;
 
   /** Told whenever the answer to "can the player hear the game?" changes. */
   onState: ((state: SoundState) => void) | null = null;
@@ -131,6 +191,7 @@ export class GameAudio {
         });
         this.attach(ctx);
         this.startWind();
+        void bank.load(ctx);
       } catch (err) {
         console.warn('Oathfire could not start its sound.', err);
         this.drop();
@@ -232,6 +293,8 @@ export class GameAudio {
     this.tap = null;
     this.charge = null;
     this.lastHit = -1;
+    this.lastPlayed.clear();
+    this.ends = [];
     try {
       if (old && old.state !== 'closed') Promise.resolve(old.close()).catch(() => {});
     } catch {
@@ -258,6 +321,7 @@ export class GameAudio {
     audio.offline = true;
     audio.volume = 1;
     audio.attach(ctx);
+    await bank.load(ctx);
     script(audio, (time, play) => {
       audio.offset = time;
       play();
@@ -552,6 +616,115 @@ export class GameAudio {
     osc.stop(start + length + 0.03);
   }
 
+  /** Plays one take of a recording. False if the recording is not there to play. */
+  private sample(out: AudioNode, l: SampleLayer): boolean {
+    if (this.synthOnly) return false;
+    if (l.chance !== undefined && Math.random() > l.chance) return true;
+    const take = bank.take(l.set, l.pick);
+    if (!take) return false;
+    const ctx = this.ctx!;
+    const rate = (l.rate ?? 1) * this.vary(l.vary ?? 0.05);
+    const gain = l.gain ?? 1;
+    const start = this.now() + (l.delay ?? 0);
+    const whole = take.length / rate;
+    const length = l.length !== undefined ? Math.min(l.length, whole) : whole;
+    const src = ctx.createBufferSource();
+    src.buffer = take.buffer;
+    src.playbackRate.value = rate;
+    let node: AudioNode = src;
+    if (l.highpass) {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = l.highpass;
+      node = node.connect(hp);
+    }
+    if (l.lowpass) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = l.lowpass;
+      node = node.connect(lp);
+    }
+    const env = ctx.createGain();
+    if (l.attack) {
+      env.gain.setValueAtTime(0, start);
+      env.gain.linearRampToValueAtTime(gain, start + Math.min(l.attack, length * 0.5));
+    } else {
+      env.gain.setValueAtTime(gain, start);
+    }
+    node.connect(env).connect(out);
+    src.start(start, take.lead);
+    if (length < whole) {
+      const fade = Math.min(0.12, length * 0.4);
+      env.gain.setValueAtTime(gain, start + length - fade);
+      env.gain.linearRampToValueAtTime(0, start + length);
+      src.stop(start + length + 0.02);
+    }
+    this.ends.push(start + length);
+    this.log?.set(l.set, (this.log.get(l.set) ?? 0) + 1);
+    return true;
+  }
+
+  /** How many recordings are sounding right now. */
+  private busy(): number {
+    const now = this.ctx!.currentTime;
+    if (this.ends.length > 24) this.ends = this.ends.filter((end) => end > now);
+    let count = 0;
+    for (const end of this.ends) if (end > now) count++;
+    return count;
+  }
+
+  private distance(at: V3 | null | undefined): number {
+    return at ? Math.hypot(at.x - this.ear.x, at.y - this.ear.y, at.z - this.ear.z) : 0;
+  }
+
+  /**
+   * Plays a sound from the book of recipes. With a place, it comes from that place; without,
+   * it belongs to the player. `gain` makes it louder or softer, `rate` higher or lower, and
+   * `delay` holds it back by so many seconds. True if it played.
+   */
+  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; delay?: number } = {}): boolean {
+    if (!this.live()) return false;
+    const recipe = RECIPES[name];
+    const now = this.now();
+    if (recipe.gap) {
+      const last = this.lastPlayed.get(name);
+      if (last !== undefined && now - last < recipe.gap && now >= last) return false;
+    }
+    const far = this.distance(at);
+    let level = (recipe.level ?? 1) * (o.gain ?? 1);
+    if (recipe.reach) {
+      if (far >= recipe.reach) return false;
+      level *= 1 - (far / recipe.reach) ** 2;
+    }
+    // Small sounds give way when a fight is already loud, so the big ones stay clear.
+    if (recipe.minor && !this.offline && this.busy() > 40) return false;
+    if (level <= 0.001) return false;
+    this.lastPlayed.set(name, now);
+    this.log?.set(name, (this.log.get(name) ?? 0) + 1);
+    const out = this.voice(at, recipe.echo ?? 0.15, level);
+    const held = this.offset;
+    this.offset += o.delay ?? 0;
+    let recorded = 0, missing = 0;
+    for (const l of recipe.layers) {
+      if (l.kind === 'noise') this.noise(out, l);
+      else if (l.kind === 'tone') this.tone(out, l);
+      else if (this.sample(out, o.rate ? { ...l, rate: (l.rate ?? 1) * o.rate } : l)) recorded++;
+      else missing++;
+    }
+    // With no recordings to hand, a soft knock stands in, so nothing important passes in silence.
+    if (missing && !recorded && !recipe.layers.some((l) => l.kind !== 'sample')) {
+      this.tone(out, { freq: [[0, 190], [1, 70]], release: 0.12, gain: 0.2 });
+      this.noise(out, { filter: 'lowpass', freq: [[0, 1400], [1, 300]], release: 0.14, gain: 0.5 });
+    }
+    this.offset = held;
+    return true;
+  }
+
+  /** True once the recordings for a sound can be played. */
+  private recorded(...sets: SetName[]): boolean {
+    return !this.synthOnly && sets.every((set) => bank.has(set));
+  }
+
   private loop(source: Source, rate = 1): AudioBufferSourceNode {
     const src = this.ctx!.createBufferSource();
     src.buffer = this.buffers![source];
@@ -588,9 +761,9 @@ export class GameAudio {
   // so tones sit around 0.2 to 0.5 and filtered hiss around 1 to 2.
 
   /** Cinder Bolt leaving the staff: a puff of flame, the air it pushes aside, and a few sparks. */
-  bolt(): void {
+  bolt(at?: V3 | null): void {
     if (!this.live()) return;
-    const out = this.voice(null, 0.14, 0.55);
+    const out = this.voice(at, 0.14, 0.55);
     const k = this.vary(0.07);
     this.noise(out, { filter: 'lowpass', freq: [[0, 2600 * k], [1, 380]], attack: 0.012, release: 0.3, gain: 1.5 });
     this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 600 * k], [0.35, 1800 * k], [1, 700]], attack: 0.05, release: 0.34, gain: 1.6 });
@@ -598,9 +771,14 @@ export class GameAudio {
     this.noise(out, { source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.01, hold: 0.07, release: 0.45, gain: 0.3 });
   }
 
-  /** Cinder Bolt bursting: a crack, a blast of flame and a spill of sparks. */
-  boltImpact(at: V3): void {
+  /**
+   * Cinder Bolt bursting: a crack, a blast of flame and a spill of sparks, with the thump of a
+   * real blast under it. `on` is what it burst against, if known.
+   */
+  boltImpact(at: V3, on?: Surface | 'body'): void {
     if (!this.live()) return;
+    this.play('weight.cinderBolt', at);
+    if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7, delay: 0.02 });
     const out = this.voice(at, 0.32);
     const k = this.vary(0.1);
     this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.5 });
@@ -610,22 +788,60 @@ export class GameAudio {
     this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2600, drive: 3, attack: 0.02, hold: 0.12, release: 0.8, gain: 0.4, delay: 0.03 });
   }
 
-  /** The "you hit something" tick. A defeat gets a brighter two-note chime. */
+  /**
+   * "You hit something", as the game played it before it knew where the hit landed or on what.
+   * Kept for callers that only know the damage: it plays the confirm and a blow on a training dummy.
+   */
   hit(killed: boolean, amount: number): void {
-    if (!this.live()) return;
+    if (!this.confirm(killed, amount, 0)) return;
+    this.play('struck.straw', null, { gain: 0.55 + Math.min(0.35, amount / 900) });
+  }
+
+  /**
+   * The player's own "that landed". It is felt as much as heard: a short, dry punch with a bright
+   * tick on top that climbs with the damage. A hit that a shield soaked up is duller, with a ring
+   * of metal, so the player knows without looking. A defeat gets a heavy blow and a two-note chime.
+   * `warded` is the share of the hit a shield took, from 0 to 1. False if it came too soon after the last.
+   */
+  confirm(killed: boolean, amount: number, warded = 0): boolean {
+    if (!this.live()) return false;
     const now = this.now();
-    if (!killed && now - this.lastHit < 0.045) return;
+    if (!killed && now - this.lastHit < 0.045 && now >= this.lastHit) return false;
     this.lastHit = now;
     const out = this.voice(null, 0);
     if (killed) {
-      this.tone(out, { wave: 'triangle', freq: 880, release: 0.2, gain: 0.22 });
-      this.tone(out, { wave: 'triangle', freq: 1320, release: 0.34, gain: 0.22, delay: 0.075 });
+      this.play('confirm.kill');
+      this.tone(out, { wave: 'triangle', freq: 880, release: 0.2, gain: 0.2 });
+      this.tone(out, { wave: 'triangle', freq: 1320, release: 0.34, gain: 0.2, delay: 0.075 });
       this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2 });
-      return;
+      return true;
     }
+    const big = Math.min(1, amount / 900);
     const pitch = 1 + Math.min(0.35, amount / 2600);
-    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.18 });
-    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.06 });
+    if (warded > 0.6) {
+      this.play('confirm.ward', null, { gain: 0.7 + big * 0.4 });
+      this.tone(out, { wave: 'triangle', freq: [[0, 900 * pitch], [1, 700 * pitch]], release: 0.06, gain: 0.1 });
+      return true;
+    }
+    this.play('confirm', null, { gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
+    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 });
+    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 });
+    return true;
+  }
+
+  /**
+   * A blow landing, heard from where it landed: flesh, plate, the straw and timber of a dummy,
+   * bone, a wooden totem, or a magical ward. `amount` is the damage, which sets how hard it sounds.
+   */
+  struck(at: V3, on: Struck, amount: number): void {
+    const big = Math.min(1, amount / 900);
+    this.play(`struck.${on}`, at, { gain: 0.6 + big * 0.5, rate: 1.08 - big * 0.16 });
+  }
+
+  /** The player being hit: close, dull and inside the head. A shield taking it rings instead. */
+  hurt(amount: number, warded = 0): void {
+    const big = Math.min(1, amount / 700);
+    this.play(warded > 0.6 ? 'hurt.ward' : 'hurt', null, { gain: 0.55 + big * 0.55, rate: 1.05 - big * 0.15 });
   }
 
   /** Scorchlance gathering: a fire that roars up, flutters and spits more sparks the longer it is held. */
@@ -709,10 +925,10 @@ export class GameAudio {
   }
 
   /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
-  lance(charge: number): void {
-    this.chargeStop();
+  lance(charge: number, at?: V3 | null): void {
+    if (!at) this.chargeStop();
     if (!this.live()) return;
-    const out = this.voice(null, 0.3 + charge * 0.15);
+    const out = this.voice(at, 0.3 + charge * 0.15);
     const big = 0.6 + charge * 0.4;
     this.noise(out, { source: 'white', filter: 'highpass', freq: 2200, release: 0.07, gain: 0.7 * big });
     this.tone(out, { wave: 'triangle', freq: [[0, 1900], [1, 180]], release: 0.1, gain: 0.18 * big });
@@ -724,9 +940,9 @@ export class GameAudio {
   }
 
   /** Frost Ring: a blast of freezing air, ice cracking as it forms, and glass chiming. */
-  frost(): void {
+  frost(at?: V3 | null): void {
     if (!this.live()) return;
-    const out = this.voice(null, 0.5);
+    const out = this.voice(at, 0.5);
     this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 1300], [1, 480]], attack: 0.01, hold: 0.04, release: 0.5, gain: 2.0 });
     this.noise(out, { source: 'white', filter: 'highpass', freq: [[0, 2400], [1, 5200]], attack: 0.006, hold: 0.03, release: 0.8, gain: 0.16 });
     this.noise(out, { source: 'white', filter: 'bandpass', q: 5, freq: [[0, 7400], [0.3, 4200], [1, 2400]], attack: 0.03, hold: 0.05, release: 1.0, gain: 1.2 });
@@ -746,9 +962,9 @@ export class GameAudio {
   }
 
   /** Emberstep: the air snaps shut behind you, then you arrive in a puff of flame. */
-  blink(): void {
+  blink(at?: V3 | null): void {
     if (!this.live()) return;
-    const out = this.voice(null, 0.3, 0.85);
+    const out = this.voice(at, 0.3, 0.85);
     this.noise(out, { filter: 'bandpass', q: 2.4, freq: [[0, 420], [1, 5600]], attack: 0.065, swell: true, release: 0.03, gain: 3.0 });
     this.tone(out, { freq: [[0, 80], [1, 240]], attack: 0.065, swell: true, release: 0.03, gain: 0.14 });
     const land = 0.06;
@@ -785,9 +1001,9 @@ export class GameAudio {
   }
 
   /** Cinderfall called: a flare from the staff, then a roar and a falling howl that grow until it lands. */
-  meteorCall(at: V3, delay: number): void {
+  meteorCall(at: V3, delay: number, from?: V3 | null): void {
     if (!this.live()) return;
-    const cast = this.voice(null, 0.35);
+    const cast = this.voice(from, 0.35);
     this.noise(cast, { filter: 'bandpass', q: 1.4, freq: [[0, 380], [1, 2800]], attack: 0.2, swell: true, release: 0.3, gain: 2.0 });
     this.tone(cast, { wave: 'triangle', freq: [[0, 98], [1, 196]], attack: 0.18, release: 0.5, gain: 0.05, soften: 900 });
     this.noise(cast, { source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.1, hold: 0.1, release: 0.5, gain: 0.32 });
@@ -802,6 +1018,7 @@ export class GameAudio {
   /** Cinderfall landing: the biggest sound in the game. Crack, blast, a long rumble, and debris raining down. */
   meteorImpact(at: V3): void {
     if (!this.live()) return;
+    this.play('weight.cinderfall', at);
     const out = this.voice(at, 0.65);
     this.noise(out, { source: 'white', filter: 'highpass', freq: 1800, release: 0.12, gain: 0.9 });
     this.tone(out, { freq: [[0, 190], [1, 46]], drive: 1.5, release: 0.3, gain: 0.55 });
@@ -815,14 +1032,43 @@ export class GameAudio {
 
   // ---------------------------------------------------------------- movement
 
+  /** The player's own footstep, for callers that know only the ground and the pace. */
   footstep(surface: Surface, speedShare: number): void {
+    this.step({ ground: surface, speed: speedShare });
+  }
+
+  /**
+   * One footstep. The ground gives it two recorded layers: the scuff or crunch of the sole, and
+   * the knock or swish under it. On top goes whatever the walker wears. The player's own steps
+   * fall to the left and right in turn; anyone else's come from where their feet are.
+   */
+  step(t: Tread): void {
     if (!this.live()) return;
+    const own = !t.at;
+    if (own) this.lastGround = t.ground;
+    const weight = t.weight ?? 1;
+    const loud = (0.5 + Math.min(1, t.speed) * 0.5) * (t.gain ?? 1) * (0.7 + weight * 0.3);
+    const rate = (0.96 + Math.min(1, t.speed) * 0.08) / (0.75 + weight * 0.25);
+    let at = t.at;
+    if (!at) {
+      this.stepSide = -this.stepSide;
+      at = { x: this.ear.x + this.ear.rightX * 0.5 * this.stepSide, y: this.ear.y - 1.6, z: this.ear.z + this.ear.rightZ * 0.5 * this.stepSide };
+    }
+    if (!this.recorded('step_stone', 'step_grass', 'step_wood')) {
+      if (own) this.madeUpStep(t.ground, t.speed, at);
+      return;
+    }
+    this.play(`step.${t.ground}`, at, { gain: loud, rate });
+    if (t.gear) this.play(`gear.${t.gear}`, at, { gain: loud * (own ? 1 : 0.8), delay: 0.02 });
+    if (weight > 1.3) this.play('step.heavy', at, { gain: loud * (weight - 1) });
+  }
+
+  /** The footstep the game made up before it had recordings. It stands in if they cannot be loaded. */
+  private madeUpStep(surface: Surface, speedShare: number, at: V3): void {
     const k = this.vary(0.12);
     const loud = 0.5 + speedShare * 0.5;
-    this.stepSide = -this.stepSide;
-    const at = { x: this.ear.x + this.ear.rightX * 0.5 * this.stepSide, y: this.ear.y - 1.6, z: this.ear.z + this.ear.rightZ * 0.5 * this.stepSide };
     const out = this.voice(at, 0.06);
-    if (surface === 'grass') {
+    if (surface === 'grass' || surface === 'earth' || surface === 'hay') {
       this.noise(out, { filter: 'lowpass', freq: [[0, 1100 * k], [1, 320]], release: 0.13, gain: 0.7 * loud });
       this.noise(out, { source: 'crackle', filter: 'highpass', freq: 3600, drive: 3, release: 0.1, gain: 0.07 * loud });
     } else if (surface === 'stone') {
@@ -834,26 +1080,44 @@ export class GameAudio {
     }
   }
 
-  jump(): void {
+  /** Pushing off the ground: the scuff of a sole and the rustle of clothes. With a place, it is someone else. */
+  jump(at?: V3 | null, ground: Surface = this.lastGround, gear?: Gear): void {
     if (!this.live()) return;
-    const out = this.voice(null, 0.05);
+    if (this.recorded('step_stone', 'cloth')) {
+      this.play(`step.${ground}`, at, { gain: 0.6, rate: 1.12 });
+      this.play('jump', at);
+      if (gear) this.play(`gear.${gear}`, at, { gain: 0.7 });
+      return;
+    }
+    const out = this.voice(at, 0.05);
     this.noise(out, { filter: 'bandpass', q: 1.2, freq: [[0, 520], [1, 1500]], attack: 0.03, release: 0.16, gain: 0.5 });
   }
 
-  land(speed: number): void {
+  /**
+   * Coming down. A short hop is little more than a footstep; a long drop is both boots at once,
+   * a thump through the body and everything worn shaking. With a place, it is someone else.
+   */
+  land(speed: number, at?: V3 | null, ground: Surface = this.lastGround, gear?: Gear, weight = 1): void {
     if (!this.live()) return;
     const loud = Math.min(1, speed / 14);
-    const out = this.voice(null, 0.08);
+    const heavy = 0.7 + weight * 0.3;
+    if (this.recorded('land', 'thump')) {
+      this.play(`land.${ground}`, at, { gain: (0.45 + loud * 0.75) * heavy, rate: (1.1 - loud * 0.2) / (0.75 + weight * 0.25) });
+      if (gear) this.play(`gear.${gear}`, at, { gain: 0.6 + loud * 0.7, delay: 0.03 });
+      return;
+    }
+    const out = this.voice(at, 0.08);
     this.tone(out, { freq: [[0, 150], [1, 52]], release: 0.22, gain: 0.1 + loud * 0.25 });
     this.noise(out, { filter: 'lowpass', freq: [[0, 900], [1, 200]], release: 0.18, gain: 0.4 + loud * 0.8 });
   }
 
   // ----------------------------------------------------------------- targets
 
-  /** A dummy coming apart: a wooden knock and a crunch of straw. */
+  /** A dummy coming apart: timber cracking, a wooden knock and a burst of straw. */
   dummyBreak(at: V3): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.2);
+    this.play('break.dummy', at);
+    const out = this.voice(at, 0.2, this.recorded('break_wood') ? 0.6 : 1);
     this.tone(out, { wave: 'triangle', freq: [[0, 320], [1, 95]], release: 0.2, gain: 0.2 });
     this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 2000], [1, 520]], release: 0.36, gain: 1.0 });
     this.noise(out, { source: 'crackle', rate: 0.8, filter: 'bandpass', q: 0.7, freq: 1500, drive: 3, attack: 0.01, hold: 0.1, release: 0.5, gain: 0.5 });
@@ -861,7 +1125,8 @@ export class GameAudio {
 
   dummyReturn(at: V3): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.15);
+    this.play('return.dummy', at);
+    const out = this.voice(at, 0.15, this.recorded('creak') ? 0.5 : 1);
     this.tone(out, { freq: [[0, 300], [1, 760]], release: 0.18, gain: 0.16 });
     this.noise(out, { filter: 'bandpass', q: 1.5, freq: [[0, 900], [1, 2400]], release: 0.15, gain: 0.5 });
   }

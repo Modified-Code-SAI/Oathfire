@@ -45,9 +45,11 @@ Every push to `main` is checked, built and published to GitHub Pages by
   the same code can run in the browser, in tests and, later, on the match
   server. Every number and every display name lives in `src/sim/data.ts`.
 - `src/client/` is everything you see and hear: the painted world
-  (`render/`), the on-screen display (`hud/`), sound made on the spot from
-  simple waves (`audio/`), and mouse and keyboard handling.
+  (`render/`), the on-screen display (`hud/`), sound made partly on the spot
+  and partly from free recordings (`audio/`), and mouse and keyboard handling.
 - `tests/` checks the rules.
 
 All art, sound and code here is original to this project. Third-party
-libraries and fonts are listed in [CREDITS.md](CREDITS.md).
+libraries and fonts are listed in [CREDITS.md](CREDITS.md), and the free
+recordings and materials it is built from in
+[public/assets/ART-CREDITS.md](public/assets/ART-CREDITS.md).
