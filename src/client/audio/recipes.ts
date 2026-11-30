@@ -164,7 +164,7 @@ const table = {
   'impact.lingeringCinder': { level: 1.2, echo: 0.2, layers: [s('blast', 0.3, { rate: 1.4, length: 0.4 }), s('splash', 0.2, { rate: 0.8, length: 0.4, lowpass: 1800 }), s('fire', 0.4, { length: 0.8, attack: 0.02 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.02, hold: 0.2, release: 0.7, gain: 0.3 })] },
   'flesh.lingeringCinder': { level: 0.85, echo: 0.15, layers: [s('blast', 0.26, { rate: 1.6, length: 0.3 }), s('puff', 0.36, { rate: 1.2, length: 0.3 }), s('fire', 0.3, { length: 0.5, attack: 0.02 })] },
   /** The ground it leaves burning. */
-  'zone.cinderPatch': { level: 0.6, echo: 0.15, reach: 40, layers: [s('fire', 0.6, { length: 2.4, attack: 0.15 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.2, hold: 1.4, release: 0.8, gain: 0.22 })] },
+  'zone.cinderPatch': { level: 0.6, echo: 0.15, gap: 0.4, reach: 40, layers: [s('fire', 0.6, { length: 2.4, attack: 0.15 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.2, hold: 1.4, release: 0.8, gain: 0.22 })] },
   /** One lick of that fire on whoever stands in it. */
   'struck.cinderPatch': { level: 0.6, echo: 0.08, gap: 0.2, reach: 30, layers: [n({ source: 'white', filter: 'highpass', freq: 3800, attack: 0.005, release: 0.14, gain: 0.26 }), s('puff', 0.22, { rate: 1.8, length: 0.2 })] },
   /** The Ricochet Lance turning off a wall: stone cracked, and a bright ring as the beam leaves it. */
@@ -173,10 +173,10 @@ const table = {
   'cast.rimewall': { level: 0.8, echo: 0.2, layers: [s('whoosh', 0.5, { rate: 0.8 }), s('cloth', 0.3), shimmer(1800, 5600, 0.4, 0.3)] },
   /** A wall of ice thrown up out of the ground. */
   'barrier.rimewall': { level: 0.9, echo: 0.3, layers: [s('ice', 0.6, { pick: 2, length: 1.2 }), s('ice', 0.5, { pick: 0, delay: 0.08 }), s('break_rock', 0.3, { rate: 1.3, length: 0.5 }), s('glass', 0.2, { rate: 1.2, length: 0.4, delay: 0.15 }), thud(140, 60, 0.3, 0.2)] },
-  'barrierHit.rimewall': { echo: 0.25, gap: 0.04, layers: [s('ice', 0.5, { pick: 0, length: 0.4 }), s('glass', 0.3, { rate: 1.3, length: 0.3 }), s('knock', 0.3, { rate: 1.1 })] },
+  'barrierHit.rimewall': { level: 1.6, echo: 0.25, gap: 0.04, layers: [s('ice', 0.5, { pick: 0, length: 0.4 }), s('glass', 0.3, { rate: 1.3, length: 0.3 }), s('knock', 0.3, { rate: 1.1 })] },
   /** Its time run out: it slumps and trickles away. */
-  'barrierEnd.rimewall': { level: 0.7, echo: 0.2, layers: [s('ice', 0.4, { pick: 1, length: 0.8 }), s('splash', 0.24, { length: 0.6, rate: 1.1, delay: 0.1 }), s('debris', 0.16, { rate: 1.5, length: 0.5, delay: 0.1 })] },
-  'barrierBreak.rimewall': { level: 1.2, echo: 0.35, layers: [s('glass', 0.7, { rate: 0.9 }), s('ice', 0.7, { pick: 0 }), s('break_rock', 0.4, { rate: 1.4, length: 0.6 }), s('debris', 0.3, { rate: 1.5, delay: 0.12, length: 0.7 })] },
+  'barrierEnd.rimewall': { level: 1.1, echo: 0.2, layers: [s('ice', 0.4, { pick: 1, length: 0.8 }), s('splash', 0.24, { length: 0.6, rate: 1.1, delay: 0.1 }), s('debris', 0.16, { rate: 1.5, length: 0.5, delay: 0.1 })] },
+  'barrierBreak.rimewall': { level: 1.5, echo: 0.35, layers: [s('glass', 0.7, { rate: 0.9 }), s('ice', 0.7, { pick: 0 }), s('break_rock', 0.4, { rate: 1.4, length: 0.6 }), s('debris', 0.3, { rate: 1.5, delay: 0.12, length: 0.7 })] },
   /** She goes up as fire: a rush of flame rising, then the whistle of it coming back down. */
   'strikeCall.starfallRide': { level: 0.9, echo: 0.4, layers: [s('whoosh_big', 0.8, { rate: 0.8 }), s('fire', 0.6, { length: 1.1, attack: 0.03 }), n({ filter: 'bandpass', q: 1.4, freq: [[0, 500], [1, 3600]], attack: 0.35, swell: true, release: 0.2, gain: 1.6 }), n({ source: 'white', filter: 'bandpass', q: 12, freq: [[0, 900], [0.4, 4200], [1, 600]], attack: 1.0, swell: true, release: 0.06, gain: 4 }), n({ source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.05, hold: 0.6, release: 0.4, gain: 0.3 })] },
   /** And she lands. Smaller than Cinderfall, but it is a whole person arriving as a meteor. */
@@ -223,17 +223,17 @@ const table = {
   'strikeLand.riftcleave': { echo: 0.55, layers: [s('break_rock', 0.9), s('break_rock', 0.6, { delay: 0.09, rate: 0.8 }), s('blast', 0.5, { rate: 0.7, length: 0.9 }), s('quake', 0.6, { length: 1.5 }), s('debris', 0.5, { delay: 0.2 }), s('debris', 0.3, { delay: 0.5, rate: 0.85 }), thud(78, 26, 0.9, 0.4)] },
   // ------------------------------------------- the warrior's third forms
   /** A hatchet is half the weight of the axe: a quick flick and a thin whistle. Each of the pair is heard, since the rhythm is the point. */
-  'fire.hatchet': { level: 0.7, echo: 0.12, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.35, length: 0.3 }), s('draw', 0.2, { rate: 1.3, length: 0.2 }), s('gear_plate', 0.2)] },
+  'fire.hatchet': { level: 1.1, echo: 0.12, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.35, length: 0.3 }), s('draw', 0.2, { rate: 1.3, length: 0.2 }), s('gear_plate', 0.2)] },
   'impact.hatchet': { level: 1.1, echo: 0.2, gap: 0.03, layers: [s('chop', 0.6, { rate: 1.3 }), s('knock', 0.36, { rate: 1.15 })] },
-  'flesh.hatchet': { level: 0.8, echo: 0.15, gap: 0.03, layers: [s('chop', 0.5, { rate: 1.25 }), s('slice', 0.36, { rate: 1.1 }), s('hit_flesh', 0.3)] },
+  'flesh.hatchet': { level: 0.64, echo: 0.15, gap: 0.03, layers: [s('chop', 0.5, { rate: 1.25 }), s('slice', 0.36, { rate: 1.1 }), s('hit_flesh', 0.3)] },
   /** Setting himself: plates locking, a breath let out, and the ring of struck iron. */
-  'cast.ironhide': { level: 0.8, echo: 0.2, layers: [s('gear_plate', 0.6), s('hit_plate', 0.5, { rate: 0.7 }), s('anvil', 0.3, { rate: 0.6, length: 0.8 }), s('chain', 0.3, { length: 0.4, delay: 0.05 }), s('breath', 0.3, { rate: 0.8, length: 0.5 }), thud(110, 50, 0.3, 0.24)] },
+  'cast.ironhide': { level: 0.68, echo: 0.2, layers: [s('gear_plate', 0.6), s('hit_plate', 0.5, { rate: 0.7 }), s('anvil', 0.3, { rate: 0.6, length: 0.8 }), s('chain', 0.3, { length: 0.4, delay: 0.05 }), s('breath', 0.3, { rate: 0.8, length: 0.5 }), thud(110, 50, 0.3, 0.24)] },
   /** A marching call: the horn's other note, and a drum to walk to. */
-  'burst.marchingRoar': { level: 0.74, echo: 0.5, layers: [s('horn', 0.7, { pick: 1 }), s('drum', 0.8, { rate: 0.9 }), s('drum', 0.7, { delay: 0.22, rate: 0.9 }), s('drum', 0.7, { delay: 0.44, rate: 1 }), s('gear_plate', 0.4), s('whoosh_big', 0.4, { rate: 0.9 })] },
+  'burst.marchingRoar': { level: 0.88, echo: 0.5, layers: [s('horn', 0.7, { pick: 1 }), s('drum', 0.8, { rate: 0.9 }), s('drum', 0.7, { delay: 0.22, rate: 0.9 }), s('drum', 0.7, { delay: 0.44, rate: 1 }), s('gear_plate', 0.4), s('whoosh_big', 0.4, { rate: 0.9 })] },
   /** The spring off the ground. */
   'cast.vaultingRush': { level: 0.74, echo: 0.2, layers: [s('whoosh_big', 0.8), s('gear_plate', 0.6), s('step_stone', 0.6, { rate: 0.7 }), s('chain', 0.3, { delay: 0.05, length: 0.4 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 400], [1, 1600]], attack: 0.05, release: 0.3, gain: 0.4 })] },
   /** Coming down on them in full plate. */
-  'burst.vaultingRush': { level: 0.9, echo: 0.4, layers: [s('hit_plate', 0.7, { rate: 0.75 }), s('hit_stone', 0.7, { rate: 0.8 }), s('thump', 0.8, { rate: 0.75 }), s('break_rock', 0.3, { rate: 1.2, length: 0.5 }), s('debris', 0.3, { delay: 0.12, length: 0.6 }), thud(95, 32, 0.5, 0.36)] },
+  'burst.vaultingRush': { level: 0.68, echo: 0.4, layers: [s('hit_plate', 0.7, { rate: 0.75 }), s('hit_stone', 0.7, { rate: 0.8 }), s('thump', 0.8, { rate: 0.75 }), s('break_rock', 0.3, { rate: 1.2, length: 0.5 }), s('debris', 0.3, { delay: 0.12, length: 0.6 }), thud(95, 32, 0.5, 0.36)] },
   /** His stand: the axe grounded, then a held horn and a great bell that say nobody here is moving. */
   'cast.unbroken': { level: 0.85, echo: 0.25, layers: [s('hit_stone', 0.6, { rate: 0.7 }), s('hit_plate', 0.5, { rate: 0.7 }), s('gear_plate', 0.5), s('draw', 0.3, { rate: 0.6 })] },
   'burst.unbroken': { echo: 0.55, layers: [s('horn', 0.8, { pick: 0, rate: 0.84 }), s('bell_big', 0.3, { rate: 0.8, length: 2 }), s('drum', 0.9, { rate: 0.6 }), s('anvil', 0.3, { rate: 0.5, length: 1.2 }), s('whoosh_big', 0.5, { rate: 0.7 }), thud(88, 30, 0.9, 0.36)] },

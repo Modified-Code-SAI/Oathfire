@@ -263,8 +263,12 @@ describe('Double Step', () => {
     m.tap(me, BTN.F);
     expect(20 - me.pos.z).toBeCloseTo(D.distance, 0);
     expect(me.hero!.cooldown.f).toBe(0);
+    // Her meter shows how long the second step is still owed, and empties once it is taken.
+    expect(me.hero!.gauge).toBeGreaterThan(0.9);
     m.run(0.6);
+    expect(me.hero!.gauge).toBeCloseTo(1 - 0.6 / D.window, 1);
     m.tap(me, BTN.F);
+    expect(me.hero!.gauge).toBe(0);
     expect(20 - me.pos.z).toBeCloseTo(D.distance * 2, 0);
     expect(m.count('teleport')).toBe(2);
     expect(me.hero!.cooldown.f).toBeGreaterThan(seconds(D.cooldown) - 3);

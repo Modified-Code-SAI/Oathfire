@@ -51,6 +51,8 @@ export interface HudFrame {
   /** The hero's form or pose ('' normally), and the 0 to 1 meter that goes with it. */
   stance: string;
   gauge: number;
+  /** True while a chosen form is running on that meter with no pose taken: a brace holding, a second step owed. */
+  timed?: boolean;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -720,8 +722,8 @@ export class Hud {
     this.cross.classList.toggle('full', s.charging && s.charge >= 1);
     if (s.charging) this.chargeArc.style.strokeDashoffset = `${CHARGE_CIRCUMFERENCE * (1 - s.charge)}`;
 
-    // The meter that goes with a raised shield or a borrowed shape.
-    const posed = s.stance !== '';
+    // The meter that goes with a raised shield, a borrowed shape, or a form that runs on a clock.
+    const posed = s.stance !== '' || !!s.timed;
     this.stanceEl.classList.toggle('show', posed);
     if (posed) this.stanceFill.style.transform = `scaleX(${Math.max(0, Math.min(1, s.gauge))})`;
 

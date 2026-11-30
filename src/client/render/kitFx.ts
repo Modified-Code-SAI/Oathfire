@@ -687,8 +687,8 @@ export class KitFx {
         bolt(0.2, 0.3, 1.7);
         break;
       case 'hatchet':
-        // The same make of axe, half the size.
-        spin = thrown(this.models.axe, 0.62, 0.45);
+        // The same make of axe, well under its size.
+        spin = thrown(this.models.axe, 0.72, 0.6);
         if (!spin) bolt(0.18, 0.2, 0.6);
         break;
       case 'knife':
@@ -1004,14 +1004,20 @@ export class KitFx {
         else if (ev.kind === 'starfallRide') {
           // She goes up as a column of fire, and the meteor that carries her is already on its way down.
           const rider = sim.unit(ev.unit);
-          if (rider) {
+          const mine = ev.unit === this.host.me().id;
+          if (rider && !mine) {
             const feet = tv(rider.pos);
             this.pillar(feet, 0.8, 16, FIRE.paintHot, 0.7);
             this.wave(feet, 2.2, FIRE.paintHot, 0.4, 0.8, true);
             this.sparks(this.v3.set(feet.x, feet.y + 1, feet.z), UP, FIRE, 22, 12, 0.18, -4);
             fx.flashLight(this.v3, FIRE.light, 40, 0.35);
+          } else if (rider) {
+            // Her own going-up is seen from inside it: only the ring she leaves on the ground.
+            this.wave(tv(rider.pos), 2.2, FIRE.paintHot, 0.4, 0.8, true);
           }
-          fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay);
+          // She is the meteor: it goes up from where she stood and comes down where she chose.
+          const from = rider ? { x: rider.pos.x, y: rider.pos.y + rider.height * 0.5, z: rider.pos.z } : ev.pos;
+          fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay, { from, unseen: mine });
           this.riders.add(ev.unit);
         }
         break;
@@ -1303,10 +1309,17 @@ export class KitFx {
       }
       case 'vaultingRush':
         // He comes down hard, though not as an Avalanche does.
-        this.wave(p, ev.radius, unit ? this.rim(EARTH, unit.team) : EARTH.paintHot, 0.45, 0.85);
+        // Lit rings, since dust the colour of the ground it lies on cannot be seen.
+        this.wave(p, ev.radius, unit ? this.rim(EARTH, unit.team) : EARTH.paintHot, 0.6, 0.9, true);
+        this.wave(p, ev.radius * 0.55, EARTH.paintMid, 0.4, 0.5, true);
         this.puff(p, DUST, DUST_END, 9, [0.5, 1.8], 0.45, ev.radius * 0.5);
         this.scraps(this.v3.set(p.x, p.y + 0.2, p.z), UP, [0.42, 0.36, 0.3], 10, 6, 0.13);
         fx.scorch(p, UP, ev.radius * 0.4, 4);
+        // Dust rolls out along the ground from under him, so whoever landed sees it too.
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          this.fog({ pos: this.v2.set(p.x + Math.cos(a) * ev.radius * 0.3, p.y + 0.25, p.z + Math.sin(a) * ev.radius * 0.3), vel: this.v1.set(Math.cos(a) * ev.radius * 1.1, fx.rand(0.4, 1.2), Math.sin(a) * ev.radius * 1.1), life: fx.rand(0.5, 0.85), size: [0.4, 1.5], color: [0.86, 0.8, 0.7], colorEnd: [0.95, 0.9, 0.82], alpha: 0.4, drag: 2.2 });
+        }
         break;
       case 'avalanche':
         this.dropLanding(ev.unit);
@@ -1835,10 +1848,12 @@ export class KitFx {
         if (shot.spin) shot.spin.rotation.x += dt * 17;
         const palette = BY_SHOT[shot.kind];
         const bright = shot.kind === 'sunhammer' || shot.kind === 'rebuke' || shot.kind === 'skyfork' || shot.kind === 'marrowLance' || shot.kind === 'lingeringCinder';
-        const steps = shot.age > 0.03 ? (bright ? 3 : 1) : 0;
+        // A hatchet is small and very fast, so it is followed by the line of sparks it leaves.
+        const quick = shot.kind === 'hatchet';
+        const steps = shot.age > 0.03 ? (bright ? 3 : quick ? 4 : 1) : 0;
         for (let i = 0; i < steps; i++) {
           this.v2.copy(shot.last).lerp(at, (i + 1) / steps);
-          fx.glow.spawn({ pos: this.v2, vel: fx.randomDir(this.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : 0.6), life: fx.rand(0.12, bright ? 0.3 : 0.2), size: [bright ? 0.16 : 0.08, 0.02], color: palette.mid, colorEnd: palette.cool, drag: 2 });
+          fx.glow.spawn({ pos: this.v2, vel: fx.randomDir(this.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : quick ? 0.25 : 0.6), life: fx.rand(0.12, bright ? 0.3 : 0.2), size: [bright ? 0.16 : quick ? 0.1 : 0.08, 0.02], color: quick ? palette.hot : palette.mid, colorEnd: palette.cool, drag: 2 });
         }
         if (shot.kind === 'lingeringCinder' && Math.random() < dt * 40) {
           fx.glow.spawn({ pos: at, vel: this.v3.set(fx.rand(-0.4, 0.4), -1.2, fx.rand(-0.4, 0.4)), life: fx.rand(0.3, 0.5), size: [0.13, 0.02], color: FIRE.hot, colorEnd: FIRE.cool, gravity: 7 });

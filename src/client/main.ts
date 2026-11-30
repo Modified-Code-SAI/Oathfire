@@ -23,7 +23,7 @@ import { Input } from './input';
 import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
 import { Actors, CARRY } from './render/actors';
 import { DummyVisuals } from './render/dummies';
-import { Effects } from './render/fx';
+import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
@@ -66,6 +66,9 @@ const SOUND_LINES: Record<SoundState, string> = {
 
 /** The flash across the screen when the player's own hero steps through space. */
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
+
+/** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
+const CLOCKED: ReadonlySet<string> = new Set(['searingSweep', 'ironhide', 'doubleStep']);
 
 const start = async (): Promise<void> => {
   const settings = loadSettings();
@@ -247,6 +250,11 @@ const start = async (): Promise<void> => {
   let bobAmount = 0;
   /** 0 standing, 1 lying where the hero fell. */
   let slump = 0;
+  /** True if one of the player's chosen forms runs on the meter under the crosshair. */
+  let onAClock = false;
+  /** A Starfall Ride the player is on: where it left the ground, where it comes down, and when in ticks. */
+  let ride: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; start: number; ticks: number } | null = null;
+  const rideAt = new THREE.Vector3();
   let quietUntil = 0;
   const lastBlast = new THREE.Vector3();
 
@@ -294,6 +302,7 @@ const start = async (): Promise<void> => {
     kit.reset();
     fx.reset();
     director.reset();
+    ride = null;
     hud.clearWorld();
     pending.length = 0;
 
@@ -304,6 +313,7 @@ const start = async (): Promise<void> => {
     heroId = config.hero;
     sound = { sim, me: hero };
     slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
+    onAClock = ABILITY_SLOTS.some((slot) => CLOCKED.has(formOf(heroId, slot, heroState.build)));
     const ultForm = formOf(heroId, 'ult', heroState.build);
     targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
     // The names the rules use for a few things differ from the name of the button that makes them.
@@ -487,13 +497,15 @@ const start = async (): Promise<void> => {
         break;
       case 'meteorImpact':
       case 'burst': {
-        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant';
+        // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
+        const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
+        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
         if (ev.type === 'burst' && mine) view.cast(slotOf.get(ev.ability) ?? 'q');
         if (!heavy) break;
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
         const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
-        const weight = ev.type === 'meteorImpact' ? 1 : 0.6;
+        const weight = ev.type === 'meteorImpact' ? 1 : vault ? 0.34 : 0.6;
         shake((0.25 + near * 0.75) * weight * (near > 0 ? 1 : 0));
         if (ev.type === 'meteorImpact') gfx.flash(0xffb45e, 0.2 + near * 0.5);
         break;
@@ -513,8 +525,11 @@ const start = async (): Promise<void> => {
       case 'strikeCall':
         // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
         if (mine && ev.kind !== 'ember') view.cast(slotOf.get(ev.kind) ?? 'q');
-        // Going up on a Starfall Ride, the world goes white with fire.
-        if (mine && ev.kind === 'starfallRide') gfx.flash(0xffa256, 0.9);
+        // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
+        if (mine && ev.kind === 'starfallRide') {
+          gfx.flash(0xffa256, 0.9);
+          ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, Math.round(ev.delay * TICK_RATE)) };
+        }
         break;
       case 'strikeLand':
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
@@ -592,13 +607,27 @@ const start = async (): Promise<void> => {
     const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74);
 
     gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
+    // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
+    // up and over, and down onto the spot they chose, free to look about on the way.
+    let riding = 0;
+    if (ride) {
+      const gone = (sim.tick + alpha - ride.start) / ride.ticks;
+      if (gone >= 1 || !hero.alive || !sim.hasEffect(hero, 'phased', 'starfallRide')) {
+        ride = null;
+      } else {
+        riding = Math.sin(Math.PI * Math.max(0, gone));
+        ridePath(ride.from, ride.to, Math.max(0, gone), rideAt);
+        gfx.camera.position.set(rideAt.x, rideAt.y + eyeHeight, rideAt.z);
+        gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
+      }
+    }
     gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7 + lens;
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11;
 
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -614,7 +643,7 @@ const start = async (): Promise<void> => {
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
-    view.setShown(hero.alive, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     view.update(dt, viewState, gfx.camera.quaternion);
     view.root.updateMatrixWorld(true);
     view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
@@ -628,7 +657,7 @@ const start = async (): Promise<void> => {
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
-    audio.setEar(px, feetY + BODY.eyeHeight, pz, input.yaw);
+    audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 
     const worldDt = running ? dt : 0;
     world.update(time);
@@ -653,6 +682,7 @@ const start = async (): Promise<void> => {
     hudFrame.ult = heroState.ult;
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
+    hudFrame.timed = onAClock && heroState.gauge > 0;
     hud.update(worldDt, hudFrame);
     if (session.mode === 'skirmish') {
       const team = session.me.team;

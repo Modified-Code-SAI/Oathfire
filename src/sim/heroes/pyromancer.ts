@@ -238,6 +238,7 @@ const castDoubleStep = (sim: Sim, u: Unit): void => {
   } else {
     k.stepAgainBy = sim.tick + ticks(D.window);
   }
+  if (k.sweep === 0) u.hero!.gauge = k.stepAgainBy > 0 ? 1 : 0;
 };
 
 /** The second step was not taken in time. One step costs a shorter wait than two. */
@@ -319,6 +320,8 @@ export const pyromancer: HeroLogic = {
     const ultRange = ult === 'emberRain' ? P.emberRain.range : ult === 'starfallRide' ? P.starfallRide.range : P.cinderfall.range;
     const lance = form(u, 'alt') === 'ricochetLance' ? P.ricochetLance : P.flameLance;
     if (k.stepAgainBy > 0 && sim.tick >= k.stepAgainBy) forfeitSecondStep(u);
+    // The meter shows how long the second step is still owed. A sweep in hand keeps the meter for itself.
+    if (form(u, 'f') === 'doubleStep' && k.sweep === 0) h.gauge = k.stepAgainBy > 0 ? (k.stepAgainBy - sim.tick) / ticks(P.doubleStep.window) : 0;
 
     // The ultimate: E marks a circle, left mouse confirms, right mouse or E cancels.
     let altUsed = false;
