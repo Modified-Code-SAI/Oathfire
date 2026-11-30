@@ -4,8 +4,8 @@
 import './hud.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, abilityText, heroName } from '../../sim/data';
-import type { Mode, Quality, Settings } from '../settings';
-import { HERO_COLORS, ROLE_MARKS, abilityIcon } from './icons';
+import type { Difficulty, Mode, Quality, Settings } from '../settings';
+import { HERO_COLORS, ROLE_MARKS, abilityPicture } from './icons';
 
 const INK = '#140e0a';
 
@@ -18,6 +18,16 @@ const KEYS: Record<AbilitySlot, string> = {
   q: '<kbd>Q</kbd>',
   f: '<kbd>F</kbd> or <kbd>Shift</kbd>',
   ult: '<kbd>E</kbd>',
+};
+
+/** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one for the hero chosen. */
+const PICTURES = `${import.meta.env.BASE_URL}assets/portraits/`;
+const facePicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}_face.webp`;
+const tallPicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}.webp`;
+
+/** Points a picture at a file, leaving it alone if it shows that one already. */
+const show = (image: HTMLImageElement, file: string): void => {
+  if (image.getAttribute('src') !== file) image.src = file;
 };
 
 /** A hero's given name: what is shown over their head. */
@@ -154,6 +164,7 @@ export class Hud {
   private readonly heroName: HTMLElement;
   private readonly heroLine: HTMLElement;
   private readonly controls: HTMLElement;
+  private readonly portrait: HTMLImageElement;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   private lastHp = -1;
@@ -179,7 +190,7 @@ export class Hud {
   ) {
     const heroButton = (id: HeroId): string => {
       const hero = HERO_DATA[id];
-      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}">${svg(ROLE_MARKS[hero.role])}<b>${hero.archetype}</b><span>${ROLE_NAMES[hero.role]}</span></button>`;
+      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}"><img class="face" alt="" draggable="false">${svg(ROLE_MARKS[hero.role], 'role')}<b>${hero.archetype}</b><span>${ROLE_NAMES[hero.role]}</span></button>`;
     };
     root.innerHTML = `
       <div class="hud hidden">
@@ -227,25 +238,28 @@ export class Hud {
             <circle class="gauge-back" cx="52" cy="52" r="44"/>
             <circle class="gauge" cx="52" cy="52" r="44" stroke-dasharray="${ULT_CIRCUMFERENCE}" stroke-dashoffset="${ULT_CIRCUMFERENCE}"/>
           </svg>
-          ${svg('', 'icon')}
+          <img class="icon" alt="" draggable="false">
           <div class="pct outlined"></div>
           <div class="key">E</div>
         </div>
         <div class="kit">
-          <div class="tile" data-slot="q">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">Q</div></div>
-          <div class="tile" data-slot="f">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">F</div></div>
-          <div class="tile" data-slot="alt">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">RMB</div></div>
-          <div class="tile" data-slot="primary">${svg('')}<div class="key">LMB</div></div>
+          <div class="tile" data-slot="q"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">Q</div></div>
+          <div class="tile" data-slot="f"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">F</div></div>
+          <div class="tile" data-slot="alt"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">RMB</div></div>
+          <div class="tile" data-slot="primary"><img class="art" alt="" draggable="false"><div class="key">LMB</div></div>
         </div>
       </div>
       <div class="menu">
         <div class="card">
-          <h1>Oathfire</h1>
-          <p class="tag-line">The Proving Yard</p>
+          <div class="head">
+            <h1>Oathfire</h1>
+            <p class="tag-line">The Proving Yard</p>
+          </div>
           <div class="result hidden"></div>
           <div class="modes">
             <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five. The first team to defeat fifty wins.</span></button>
             <button type="button" data-mode="practice"><b>Practice yard</b><span>Dummies to try a hero on, with no one shooting back.</span></button>
+            <button type="button" class="soon" disabled><i>Soon</i><b>Online match</b><span>Five against five with real players. Opens when the game server is switched on.</span></button>
           </div>
           <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
           <div class="cols">
@@ -255,7 +269,10 @@ export class Hud {
                 <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
               </div>
               <p class="h-line"></p>
-              <div class="controls"></div>
+              <div class="hero-row">
+                <div class="portrait"><img alt="" draggable="false"></div>
+                <div class="controls"></div>
+              </div>
               <p class="moves"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Esc</kbd> this menu</p>
             </div>
             <div>
@@ -265,6 +282,7 @@ export class Hud {
                 <label>Field of view<input type="range" data-set="fov" min="80" max="110" step="1"><output></output></label>
                 <label>Volume<input type="range" data-set="volume" min="0" max="100" step="1"><output></output></label>
                 <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
+                <label>Bots<select data-set="difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
                 <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
                 <label class="check">Flip up / down<input type="checkbox" data-set="invertY"></label>
                 <label class="check">Show frame rate<input type="checkbox" data-set="showFps"></label>
@@ -322,6 +340,7 @@ export class Hud {
     this.heroName = q('.h-name');
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
+    this.portrait = q('.portrait img');
     const tile = (slot: string): { el: HTMLElement; secs: HTMLElement; cooling: boolean } => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, cooling: false };
@@ -366,7 +385,7 @@ export class Hud {
   private bindSettings(root: HTMLElement): void {
     const s = this.settings;
     for (const input of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]')) {
-      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'quality' | 'invertY' | 'showFps';
+      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'quality' | 'difficulty' | 'invertY' | 'showFps';
       const output = input.parentElement!.querySelector('output');
       const show = (): void => {
         if (!output) return;
@@ -380,6 +399,7 @@ export class Hud {
         if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
         else if (key === 'volume') s.volume = Number(input.value) / 100;
         else if (key === 'quality') s.quality = input.value as Quality;
+        else if (key === 'difficulty') s.difficulty = input.value as Difficulty;
         else (s[key] as number) = Number(input.value);
         show();
         this.callbacks.onSettings(s, key);
@@ -391,7 +411,14 @@ export class Hud {
   private showChoice(): void {
     const { mode, hero, body } = this.settings;
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) button.classList.toggle('on', button.dataset.hero === hero);
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
+      const which = button.dataset.hero as HeroId;
+      button.classList.toggle('on', which === hero);
+      // Every hero's face follows the version picked, so the row shows who you would be playing.
+      show(button.querySelector('img')!, facePicture(which, body));
+    }
+    show(this.portrait, tallPicture(hero, body));
+    this.portrait.alt = heroName(hero, body);
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-body]')) {
       const which = button.dataset.body as Body;
       button.classList.toggle('on', which === body);
@@ -403,7 +430,7 @@ export class Hud {
     this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
     this.controls.innerHTML = ABILITY_SLOTS.map((slot) => {
       const text = abilityText(hero, slot);
-      return `${svg(abilityIcon(hero, slot))}<span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
+      return `<img class="art" src="${abilityPicture(hero, slot)}" alt="" draggable="false"><span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
     }).join('');
   }
 
@@ -438,8 +465,8 @@ export class Hud {
     this.plateName.textContent = heroName(hero, body);
     this.plateRole.textContent = ROLE_NAMES[data.role];
     for (const slot of ABILITY_SLOTS) {
-      const holder = slot === 'ult' ? this.ult.querySelector('svg.icon') : this.hud.querySelector(`.tile[data-slot="${slot}"] svg`);
-      if (holder) holder.innerHTML = abilityIcon(hero, slot);
+      const holder = slot === 'ult' ? this.ult.querySelector<HTMLImageElement>('img.icon') : this.hud.querySelector<HTMLImageElement>(`.tile[data-slot="${slot}"] img`);
+      if (holder) show(holder, abilityPicture(hero, slot));
     }
     this.ultName = abilityText(hero, 'ult').name;
     this.lastHp = this.lastWard = this.lastUlt = -1;

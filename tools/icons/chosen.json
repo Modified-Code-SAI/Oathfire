@@ -1,0 +1,10 @@
+{
+ "hurledAxe": 11, "raiseShield": 11, "rallyingRoar": 22, "bullRush": 11, "avalanche": 11,
+ "sunhammer": 33, "lightwall": {"seed": 11, "crop": [0.5, 0.5, 1.0]}, "sunward": 11, "radiantStep": 33, "aegis": 33,
+ "cinderBolt": 11, "flameLance": 11, "frostRing": 22, "emberstep": 11, "cinderfall": 11,
+ "marrowLance": 11, "witheringGrasp": 22, "raiseThralls": 33, "gravewalk": 11, "ossuaryGiant": 11,
+ "throwingKnives": 22, "venomFan": 11, "nightshroud": 33, "duskstep": 22, "killingMark": 33,
+ "thornVolley": 33, "brambleHide": 11, "snaringRoots": 11, "direCat": 11, "elderbear": 22,
+ "rebuke": 11, "mendingLight": 11, "vigil": 33, "wingedVow": 22, "chorusOfDawn": 33,
+ "skyfork": 11, "wellspringTotem": 11, "graniteTotem": 22, "galeleap": 11, "thunderhead": 33
+}
