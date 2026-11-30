@@ -62,6 +62,9 @@ const SHOT_WEIGHT: Record<string, number> = {
   thorn: 0.35,
   rebuke: 0.5,
   skyfork: 0.5,
+  returningAxe: 0.8,
+  sparkFan: 0.3,
+  thrownRing: 0.3,
 };
 
 /**
@@ -75,10 +78,10 @@ const LOUD = { me: 1, foe: 0.6, friend: 0.35 } as const;
 const BYSTANDER = 0.3;
 
 /** The great abilities, which everyone should hear whoever uses them. */
-const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall']);
+const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall', 'riftcleave', 'emberRain']);
 
 /** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
-const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead']);
+const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead', 'searingSweep']);
 
 /** Seconds between the sounds of something held, such as the necromancer's grasp. */
 const PULSE = 0.9;
@@ -269,6 +272,13 @@ export class SoundDirector {
       case 'channelStart':
         this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         this.held.set(ev.unit, { ability: ev.ability, next: sim.tick + Math.round(PULSE / DT) });
+        break;
+      case 'ray':
+        // A held beam is heard a breath at a time, one with each pulse, so it stops when the beam does.
+        this.say(`ray.${ev.ability}`, ev.unit === me.id ? null : ev.from, { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'catch':
+        this.say(`catch.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       case 'channelEnd':
         if (this.held.delete(ev.unit)) this.say(`channelEnd.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });

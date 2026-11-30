@@ -25,6 +25,26 @@ describe('a match against bots', () => {
     expect(new Set(s.seats.map((x) => x.name)).size).toBe(10);
   });
 
+  it('seats the player with the build they chose, and gives each bot a build of its own', () => {
+    const s = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male', build: { primary: 1, ult: 1 } }, 7);
+    expect(s.me.unit.hero!.build).toEqual({ primary: 1, alt: 0, q: 0, f: 0, ult: 1 });
+    // The same seed seats the same heroes whatever the player carries, and rolls the same builds for the bots.
+    const plain = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 7);
+    expect(plain.me.unit.hero!.build).toEqual({ primary: 0, alt: 0, q: 0, f: 0, ult: 0 });
+    expect(plain.seats.map((x) => `${x.hero} ${x.body}`)).toEqual(s.seats.map((x) => `${x.hero} ${x.body}`));
+    expect(plain.seats.slice(1).map((x) => x.unit.hero!.build)).toEqual(s.seats.slice(1).map((x) => x.unit.hero!.build));
+    // Across a few matches, some bot somewhere carries something other than the standard forms.
+    let other = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const match = new Session({ mode: 'skirmish', hero: 'cleric', body: 'female' }, seed);
+      for (const seat of match.seats) if (seat.bot && Object.values(seat.unit.hero!.build).some((n) => n > 0)) other++;
+    }
+    expect(other).toBeGreaterThan(0);
+    // In the practice yard the player's build is carried too.
+    const yard = new Session({ mode: 'practice', hero: 'pyromancer', body: 'female', build: { q: 1 } }, 1);
+    expect(yard.me.unit.hero!.build.q).toBe(1);
+  });
+
   it('hides each end of the yard from the other', () => {
     const s = new Session({ mode: 'skirmish', hero: 'rogue', body: 'male' }, 5);
     const eye = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + 1.6, z: p.z });
