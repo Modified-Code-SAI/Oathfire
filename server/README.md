@@ -83,6 +83,10 @@ For example: `BOT_SKILL=0.2 npm run server`.
 - **Inputs arrive just in time.** A player's game runs a little ahead of the
   server and trims its own speed by a percent or two, so each input reaches
   the server just before the tick it is for.
+- **A hero is never left running by itself.** If an input is missing, the
+  server carries on with the last one, which covers the internet's hiccups.
+  After half a second of nothing (a hidden tab, a closed laptop lid) the hero
+  lets go of its keys and stands still until its player is back.
 
 ## What is in here
 
@@ -123,6 +127,3 @@ sits where and how the match stands.
 - **A match of its own.** Online play is the match against bots with people in
   it. The objective and the map made for it arrive with the capture-and-escort
   mode.
-- **A player who goes quiet.** A hero whose player's game stops sending (a
-  closed laptop lid, say) carries on with its last input until the connection
-  drops. It should stand still after a moment instead.

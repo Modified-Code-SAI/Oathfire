@@ -90,6 +90,12 @@ interface WaitingInput {
 const BACKLOG_PAUSE_BYTES = 96 * 1024;
 /** A player who stays that far behind for this long is dropped. */
 const BACKLOG_DROP_TICKS = TICK_RATE * 8;
+/**
+ * How long a hero carries on with its player's last input when nothing more arrives. A shorter gap is
+ * the internet being itself. A longer one is a game that has stopped sending, a hidden tab or a frozen
+ * machine, and the hero then stands still and holds its fire rather than run on with keys nobody is holding.
+ */
+const QUIET_TICKS = Math.round(TICK_RATE / 2);
 const HELD_EVENTS_MAX = 600;
 
 export class Player {
@@ -113,6 +119,8 @@ export class Player {
   stalledTicks = 0;
   /** Ticks on which the server had no input for this player and repeated the last one. */
   starvedTicks = 0;
+  /** How many ticks in a row have had no input. */
+  quietTicks = 0;
   /** Inputs that arrived after their tick had been played. */
   lateInputs = 0;
   closed = false;
@@ -474,8 +482,14 @@ export class Match {
       // Nothing arrived for this tick: carry on with what they were doing.
       if (player.appliedTick >= 0) player.starvedTicks++;
       if (player.viewTick >= 0) player.viewTick += 1;
+      if (++player.quietTicks === QUIET_TICKS + 1) {
+        // Gone quiet: the hero keeps looking where it was looking, and lets go of everything else.
+        player.lastCmd = { ...player.lastCmd, moveX: 0, moveZ: 0, buttons: 0 };
+        player.carryButtons = 0;
+      }
       return player.lastCmd;
     }
+    player.quietTicks = 0;
     player.waiting.delete(tick);
     player.appliedTick = tick;
     player.viewTick = next.viewTick;

@@ -179,6 +179,32 @@ describe('what a player sends', () => {
     match.dispose();
   });
 
+  it('stands a hero still once its player has sent nothing for half a second, and takes them up again when they return', () => {
+    const match = newMatch();
+    const { player } = seat(match, 'Ann');
+    const unit = player.seat.unit;
+    for (let i = 0; i < 5; i++) match.step();
+    const fire: InputCmd = { moveX: 0, moveZ: 1, yaw: 0.4, pitch: 0.1, buttons: 1 };
+    expect(match.receive(player, inputMessage(match.tick + 1, [fire]))).toBe(true);
+    // A short gap: the hero carries on.
+    for (let i = 0; i < 20; i++) match.step();
+    expect(player.lastCmd).toMatchObject({ moveZ: 1, buttons: 1 });
+    const { yaw, pitch } = player.lastCmd;
+    expect(yaw).toBeCloseTo(0.4, 2);
+    // A long one: it lets go of the keys but keeps looking where it was looking.
+    for (let i = 0; i < 20; i++) match.step();
+    expect(player.lastCmd).toEqual({ moveX: 0, moveZ: 0, buttons: 0, yaw, pitch });
+    const at = { x: unit.pos.x, z: unit.pos.z };
+    for (let i = 0; i < 60; i++) match.step();
+    expect(Math.hypot(unit.pos.x - at.x, unit.pos.z - at.z)).toBeLessThan(0.5);
+    // The player returns.
+    expect(match.receive(player, inputMessage(match.tick + 1, [fire]))).toBe(true);
+    match.step();
+    expect(player.lastCmd).toMatchObject({ moveZ: 1, buttons: 1 });
+    expect(player.quietTicks).toBe(0);
+    match.dispose();
+  });
+
   it('reports a late input and still counts a button tapped in it', () => {
     const match = newMatch();
     const { player, conn } = seat(match, 'Ann');
