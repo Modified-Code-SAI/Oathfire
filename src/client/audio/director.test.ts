@@ -9,6 +9,7 @@ import { TICK_RATE } from '../../sim/data';
 import { YARD } from '../../sim/maps/yard';
 import { initPhysics } from '../../sim/physics';
 import { BTN, type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
+import type { V3 } from '../../sim/vec';
 import { type Cmd, Match } from '../../../tests/helpers';
 import { Session } from '../match/session';
 import type { GameAudio, Tread } from './audio';
@@ -203,12 +204,145 @@ describe('a match', () => {
     grove.ready();
     grove.hold(druid, { buttons: BTN.ALT });
     stage(grove, druid, ears, 2.5);
+    // A bot only calls the hammer down with someone under its crosshair, so its misses are rare.
+    const forge = new Match();
+    const smith = forge.add('templar', 0, 0, 0);
+    forge.add('warrior', 1, 0, -30);
+    forge.ready();
+    forge.look(smith, { x: 6, y: 0, z: -6 });
+    stage(forge, smith, ears, 0.8, [[smith, { buttons: BTN.FIRE }]]);
     const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
-    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'pulse.rootfast']) expect(staged.has(name), name).toBe(true);
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
     for (const name of staged) heard.add(name);
     // Between the matches and the bench the kits really were exercised: the whole book was asked for.
     const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
     expect(never).toEqual([]);
     expect(seen.size).toBeGreaterThan(60);
   }, 120_000);
+});
+
+/** Every time a named sound was asked for. */
+const plays = (calls: Call[], name: string): Call[] => calls.filter((c) => c.name === 'play' && c.args[0] === name);
+const pitchOf = (c: Call): number | undefined => (c.args[2] as { pitch?: number } | undefined)?.pitch;
+const flat = (from: V3, to: V3): number => Math.hypot(to.x - from.x, to.z - from.z);
+
+describe('the Sunhammer', () => {
+  /** A templar with one enemy thirty metres off, under her crosshair. */
+  const duel = (): { m: Match; templar: Unit; foe: Unit } => {
+    const m = new Match();
+    const templar = m.add('templar', 0, 0, 12);
+    const foe = m.add('warrior', 1, 0, -18);
+    m.ready();
+    m.look(templar, foe);
+    return { m, templar, foe };
+  };
+
+  it('rings close by when the player lands it, a note higher with each hit in a run, however far off it fell', () => {
+    const { m, templar } = duel();
+    const { audio, calls } = listener();
+    stage(m, templar, new SoundDirector(audio), 1.6, [[templar, { buttons: BTN.FIRE }]]);
+    // Each one whistles down for as long as it falls.
+    const falls = calls.filter((c) => c.name === 'hammerFall');
+    expect(falls.length).toBeGreaterThanOrEqual(3);
+    expect(falls[0].args[1]).toBeCloseTo(0.25);
+    // The blow is thirty metres off and is heard as if eight.
+    const lands = plays(calls, 'strikeLand.sunhammer');
+    expect(lands.length).toBeGreaterThanOrEqual(3);
+    for (const c of [...lands, ...falls]) expect(flat(templar.pos, c.args[c.name === 'play' ? 1 : 0] as V3)).toBeLessThan(8.1);
+    // The reward has no place at all: it is the player's own, and climbs.
+    const rings = plays(calls, 'confirm.sunhammer');
+    expect(rings.length).toBe(lands.length);
+    expect(rings[0].args[1]).toBeNull();
+    expect(rings.slice(0, 3).map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
+    expect(plays(calls, 'strikeMiss.sunhammer')).toEqual([]);
+  });
+
+  it('only cracks the ground when it finds no one, and a miss ends the run', () => {
+    const { m, templar, foe } = duel();
+    const { audio, calls } = listener();
+    const ears = new SoundDirector(audio);
+    stage(m, templar, ears, 0.9, [[templar, { buttons: BTN.FIRE }]]);
+    expect(plays(calls, 'confirm.sunhammer').length).toBeGreaterThanOrEqual(2);
+    // She looks away at bare ground and keeps swinging.
+    calls.length = 0;
+    m.look(templar, { x: 7, y: 0, z: 6 });
+    stage(m, templar, ears, 1, [[templar, { buttons: BTN.FIRE }]]);
+    expect(plays(calls, 'strikeMiss.sunhammer').length).toBeGreaterThanOrEqual(1);
+    expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('ground.'))).toBe(true);
+    // The last of the hits may still land in the first moment of looking away.
+    const stray = plays(calls, 'confirm.sunhammer').length;
+    expect(stray).toBeLessThanOrEqual(1);
+    // Back on target, the ring starts again from its first note.
+    calls.length = 0;
+    m.look(templar, foe);
+    stage(m, templar, ears, 0.7, [[templar, { buttons: BTN.FIRE }]]);
+    expect(plays(calls, 'confirm.sunhammer').map(pitchOf)[0]).toBe(1);
+  });
+
+  it('is heard from where it truly falls by everyone else, and in full by the one it falls on', () => {
+    const { m, templar, foe } = duel();
+    const watcher = m.add('rogue', 1, 20, -18);
+    const { audio, calls } = listener();
+    stage(m, watcher, new SoundDirector(audio), 0.8, [[templar, { buttons: BTN.FIRE }]]);
+    const seen = plays(calls, 'strikeLand.sunhammer');
+    expect(seen.length).toBeGreaterThanOrEqual(1);
+    expect(flat(foe.pos, seen[0].args[1] as V3)).toBeLessThan(0.5);
+    // An enemy's hammer is softer than the player's own, and the reward is not theirs to hear.
+    expect((seen[0].args[2] as { gain: number }).gain).toBe(0.6);
+    expect(plays(calls, 'confirm.sunhammer')).toEqual([]);
+
+    const again = duel();
+    const struck = listener();
+    stage(again.m, again.foe, new SoundDirector(struck.audio), 0.8, [[again.templar, { buttons: BTN.FIRE }]]);
+    const felt = plays(struck.calls, 'strikeLand.sunhammer');
+    expect(felt.length).toBeGreaterThanOrEqual(1);
+    expect(felt[0].args[1]).toBeNull();
+    expect((felt[0].args[2] as { gain: number }).gain).toBe(1);
+  });
+});
+
+describe('the meteor', () => {
+  /** A pyromancer with her ultimate ready and three enemies in a knot twenty-five metres off. */
+  const siege = (): { m: Match; pyro: Unit; foes: Unit[] } => {
+    const m = new Match();
+    const pyro = m.add('pyromancer', 0, 0, 14);
+    const foes = [-2, 0, 2].map((x) => m.add('warrior', 1, x, -11));
+    m.ready();
+    m.charge(pyro);
+    m.look(pyro, { x: 0, y: 0, z: -11 });
+    return { m, pyro, foes };
+  };
+  const call = (m: Match, pyro: Unit, me: Unit, ears: SoundDirector): void => {
+    stage(m, me, ears, 1 / TICK_RATE, [[pyro, { buttons: BTN.ULT }]]);
+    stage(m, me, ears, 0.2);
+    stage(m, me, ears, 1 / TICK_RATE, [[pyro, { buttons: BTN.FIRE }]]);
+    stage(m, me, ears, 1.5);
+  };
+
+  it('lands close for the player who called it, and counts off everyone it caught', () => {
+    const { m, pyro } = siege();
+    const { audio, calls } = listener();
+    call(m, pyro, pyro, new SoundDirector(audio));
+    const fall = calls.find((c) => c.name === 'meteorCall')!;
+    const blast = calls.find((c) => c.name === 'meteorImpact')!;
+    expect(fall.args[1]).toBeCloseTo(1.25);
+    // Twenty-five metres off, heard as if nine.
+    for (const c of [fall, blast]) expect(flat(pyro.pos, c.args[0] as V3)).toBeLessThan(9.1);
+    expect(plays(calls, 'confirm.cinderfall').length).toBe(1);
+    const ticks = plays(calls, 'confirm.seared');
+    expect(ticks.map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
+    const waits = ticks.map((c) => (c.args[2] as { delay: number }).delay);
+    expect(waits[0]).toBeLessThan(waits[1]);
+    expect(waits[1]).toBeLessThan(waits[2]);
+  });
+
+  it('lands where it truly fell for everyone else, with no count', () => {
+    const { m, pyro, foes } = siege();
+    const { audio, calls } = listener();
+    call(m, pyro, foes[1], new SoundDirector(audio));
+    const blast = calls.find((c) => c.name === 'meteorImpact')!;
+    expect(flat(foes[1].pos, blast.args[0] as V3)).toBeLessThan(1);
+    expect(plays(calls, 'confirm.cinderfall')).toEqual([]);
+    expect(plays(calls, 'confirm.seared')).toEqual([]);
+  });
 });

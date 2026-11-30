@@ -16,10 +16,12 @@ export const SETS = {
   break_wood: 5, break_rock: 5, debris: 5, blast: 6, boom: 1, body_fall: 4,
   clang: 6, knock: 4, slice: 6, draw: 3, glass: 5, ice: 3,
   bell: 3, bell_big: 1, anvil: 3, squish: 3, bone: 6, rattle: 3, drum: 3,
+  // A smith's hammer on a real anvil, the ring it leaves, and one very big blast: the Sunhammer and the meteor.
+  forge: 1, anvil_ring: 1, blast_big: 1,
   // Things moving through the air.
   whoosh: 5, whoosh_big: 5, rustle: 5, creak: 3, wings: 4, chain: 2,
   // Weather, fire and water.
-  thunder: 3, zap: 5, fire: 2, wind: 1, splash: 2, bubble: 1, puff: 2, quake: 1,
+  thunder: 3, zap: 5, fire: 2, fireball: 1, wind: 1, splash: 2, bubble: 1, puff: 2, quake: 1,
   // Creatures and voices.
   bear: 3, cat: 3, giant: 3, shade: 4, breath: 1, choir: 2, chime: 3, horn: 2,
 } as const;
@@ -41,6 +43,7 @@ class Bank {
   private readonly takes = new Map<SetName, Array<Take | null>>();
   private readonly bags = new Map<SetName, number[]>();
   private readonly last = new Map<SetName, number>();
+  private readonly turned = new WeakMap<Take, AudioBuffer>();
   private loading: Promise<void> | null = null;
   /** How many recordings are ready to play, and how many could not be fetched or read. */
   ready = 0;
@@ -111,6 +114,26 @@ class Bank {
     const index = bag.pop()!;
     this.last.set(set, index);
     return takes[index];
+  }
+
+  /**
+   * A take turned back to front, so its blow comes last: a bang played this way is a rush of air
+   * that swells and stops dead. Made the first time it is asked for and kept.
+   */
+  backwards(take: Take): AudioBuffer {
+    let buffer = this.turned.get(take);
+    if (!buffer) {
+      const from = take.buffer;
+      const first = Math.floor(take.lead * from.sampleRate);
+      const length = Math.max(1, from.length - first);
+      buffer = new AudioBuffer({ length, numberOfChannels: from.numberOfChannels, sampleRate: from.sampleRate });
+      for (let c = 0; c < from.numberOfChannels; c++) {
+        const src = from.getChannelData(c), out = buffer.getChannelData(c);
+        for (let i = 0; i < length; i++) out[i] = src[from.length - 1 - i];
+      }
+      this.turned.set(take, buffer);
+    }
+    return buffer;
   }
 }
 

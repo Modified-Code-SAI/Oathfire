@@ -15,7 +15,7 @@ import { DT, HERO_DATA, type HeroId, PYROMANCER } from '../../sim/data';
 import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
-import type { GameAudio, Struck } from './audio';
+import { CLIMB, type GameAudio, type Struck } from './audio';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
@@ -118,6 +118,20 @@ const DRIP = new Set([
  */
 const BURN_DROP = PYROMANCER.lingeringCinder.burnDamage * 1.5;
 
+/**
+ * The player's own blows from the sky are heard as if no farther off than this, in metres, however
+ * far away they land. A hammer called down on someone forty metres off would otherwise reach the
+ * player as a faint, dull knock, and the player's own meteor as a distant bump: the reward for
+ * landing them has to arrive whole. Anyone else's are heard from where they truly fall.
+ */
+const OWN_REACH = { sunhammer: 8, cinderfall: 9, fire: 12 } as const;
+
+/** Seconds within which one landed hammer follows another for the two to count as a run. */
+const RUN = 1.1;
+
+/** The pyromancer's lesser blasts, which tell the player how many each one caught as the meteor does. */
+const FIRE_STRIKES = new Set(['ember', 'starfallRide', 'scorchedExit']);
+
 /** Seconds between the sounds of something held, such as the necromancer's grasp. */
 const PULSE = 0.9;
 
@@ -135,8 +149,10 @@ export class SoundDirector {
   private readonly shots = new Map<number, number>();
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
   private readonly riders = new Set<number>();
-  /** Who called each hammer of light still falling. */
-  private readonly hammers = new Map<number, number>();
+  /** Who called each blow still falling out of the sky, and at whom, if it was sent at someone. */
+  private readonly strikes = new Map<number, { unit: number; target?: number }>();
+  /** The player's unbroken run of landed hammers: how many, and the tick of the last. */
+  private readonly run = { count: 0, tick: -1 };
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -149,7 +165,9 @@ export class SoundDirector {
     this.summons.clear();
     this.shots.clear();
     this.riders.clear();
-    this.hammers.clear();
+    this.strikes.clear();
+    this.run.count = 0;
+    this.run.tick = -1;
     this.audio.chargeStop();
   }
 
@@ -188,6 +206,25 @@ export class SoundDirector {
     if (u.dummy) return 'straw';
     if (u.hero && GEAR[u.hero.heroId] === 'plate' && (u.hero.stance === '' || u.hero.stance === 'shield')) return 'plate';
     return 'flesh';
+  }
+
+  /** A place brought in towards the player along the same line, until it is no farther off than `most` metres. */
+  private near(pos: V3, ctx: SoundContext, most: number): V3 {
+    const { me } = ctx;
+    const head = me.pos.y + me.height * 0.9;
+    const dx = pos.x - me.pos.x, dy = pos.y - head, dz = pos.z - me.pos.z;
+    const far = Math.hypot(dx, dy, dz);
+    if (far <= most) return pos;
+    const k = most / far;
+    return { x: me.pos.x + dx * k, y: head + dy * k, z: me.pos.z + dz * k };
+  }
+
+  /**
+   * Tells the player how many enemies one of their blasts of fire caught: a tick for each, climbing.
+   * `after` holds them back until the blast itself has had its say.
+   */
+  private seared(hits: number, after: number): void {
+    for (let i = 0; i < Math.min(hits, CLIMB.length); i++) this.audio.play('confirm.seared', null, { great: true, delay: after + i * 0.09, pitch: CLIMB[i] });
   }
 
   /** True if this unit's deeds count as the player's own: the player, or something the player summoned. */
@@ -366,11 +403,20 @@ export class SoundDirector {
         if (ev.unit === me.id) audio.targetCancel();
         break;
       case 'meteorCall':
-        audio.meteorCall(ev.pos, ev.delay, this.from(sim.unit(ev.unit), ctx));
+        this.strikes.set(ev.strike, { unit: ev.unit });
+        audio.meteorCall(ev.unit === me.id ? this.near(ev.pos, ctx, OWN_REACH.cinderfall) : ev.pos, ev.delay, this.from(sim.unit(ev.unit), ctx));
         break;
-      case 'meteorImpact':
-        audio.meteorImpact(ev.pos);
+      case 'meteorImpact': {
+        const own = this.strikes.get(ev.strike)?.unit === me.id;
+        this.strikes.delete(ev.strike);
+        audio.meteorImpact(own ? this.near(ev.pos, ctx, OWN_REACH.cinderfall) : ev.pos);
+        // The player's own meteor answers them when it finds someone, and counts off how many.
+        if (own && ev.hits > 0) {
+          audio.play('confirm.cinderfall', null, { great: true });
+          this.seared(ev.hits, 0.45);
+        }
         break;
+      }
       case 'strikeCall':
         if (ev.kind === 'starfallRide') {
           // She leaves from where she stands, so that is where it is heard, by everyone.
@@ -378,18 +424,27 @@ export class SoundDirector {
           this.say('strikeCall.starfallRide', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx, ev.kind) });
           break;
         }
+        this.strikes.set(ev.strike, { unit: ev.unit, target: ev.target });
         if (ev.kind === 'sunhammer') {
-          // The hammer is called where she stands and lands a moment later, as loud as whose it is.
-          this.hammers.set(ev.strike, ev.unit);
+          // The call is heard where she stands, and the whistle of the fall from where it will land.
+          const gain = ev.target === me.id ? 1 : this.loud(ev.unit, ctx);
           this.say('strikeCall.sunhammer', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+          audio.hammerFall(ev.target === me.id ? null : ev.unit === me.id ? this.near(ev.pos, ctx, OWN_REACH.sunhammer) : ev.pos, ev.delay, gain);
           break;
         }
         this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
         break;
       case 'strikeLand': {
-        const caller = this.hammers.get(ev.strike);
-        this.hammers.delete(ev.strike);
-        this.say(`strikeLand.${ev.kind}`, ev.pos, caller === undefined ? undefined : { gain: this.loud(caller, ctx) });
+        const strike = this.strikes.get(ev.strike);
+        this.strikes.delete(ev.strike);
+        const own = strike?.unit === me.id;
+        if (ev.kind === 'sunhammer') {
+          this.hammerLanded(ev, strike, ctx);
+          break;
+        }
+        const fire = own && FIRE_STRIKES.has(ev.kind);
+        this.say(`strikeLand.${ev.kind}`, fire ? this.near(ev.pos, ctx, OWN_REACH.fire) : ev.pos);
+        if (fire && ev.hits > 0) this.seared(ev.hits, 0.15);
         break;
       }
       case 'zone':
@@ -438,6 +493,33 @@ export class SoundDirector {
         break;
       }
     }
+  }
+
+  /**
+   * A Sunhammer landing. On someone, it is the anvil blow, and for the player's own a ring close by
+   * that climbs a note with every hit in an unbroken run. On no one, it is a dull crack on whatever
+   * ground it found, and the run is over.
+   */
+  private hammerLanded(ev: Extract<SimEvent, { type: 'strikeLand' }>, strike: { unit: number; target?: number } | undefined, ctx: SoundContext): void {
+    const { sim, me } = ctx;
+    const own = strike?.unit === me.id;
+    // A hammer that lands on the player is theirs to hear in full and close, whoever called it.
+    const onMe = ev.hits > 0 && strike?.target === me.id;
+    const gain = onMe || !strike ? 1 : this.loud(strike.unit, ctx);
+    const at = onMe ? null : own ? this.near(ev.pos, ctx, OWN_REACH.sunhammer) : ev.pos;
+    if (ev.hits > 0) {
+      this.say('strikeLand.sunhammer', at, { gain });
+      if (!own) return;
+      const running = this.run.tick >= 0 && sim.tick - this.run.tick <= RUN / DT;
+      this.run.count = running ? this.run.count + 1 : 0;
+      this.run.tick = sim.tick;
+      this.audio.play('confirm.sunhammer', null, { great: true, pitch: CLIMB[Math.min(this.run.count, CLIMB.length - 1)] });
+      return;
+    }
+    this.say('strikeMiss.sunhammer', at, { gain });
+    const ground = groundAt(sim.map, ev.pos.x, ev.pos.y, ev.pos.z);
+    if (ground) this.audio.play(`ground.${ground}`, at, { gain: 0.6 * gain, delay: 0.01 });
+    if (own) this.run.tick = -1;
   }
 
   // --------------------------------------------------------------------- ticks
