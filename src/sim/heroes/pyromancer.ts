@@ -13,8 +13,16 @@ import { pressedNow, queuePresses, shoot, startCooldown, takeQueued, ultFromDama
 const OWN_ULT = ['cinderfall', 'emberRain', 'starfallRide'];
 
 interface PyromancerKit {
-  /** Ticks the Searing Sweep has been burning, this one included, or 0 while it is off. */
-  sweep: number;
+  /** Kilnbreath: true while the flame is pouring. */
+  pouring: boolean;
+  /** Kilnbreath: how much fuel is left, in ticks of flame. */
+  fuel: number;
+  /** Kilnbreath: the tick of the next pulse of damage, so that letting go and pressing again burns no faster. */
+  nextPulse: number;
+  /** Kilnbreath: the tick from which fuel left unburned starts to come back. */
+  refillAt: number;
+  /** Kilnbreath: true from the moment the fuel runs dry until its rest is over. */
+  dry: boolean;
   /** Double Step: the tick by which the second step must be taken, or 0 when none is owed. */
   stepAgainBy: number;
   /** Starfall Ride: the tick she comes down, or 0 when she is not in the sky. */
@@ -128,39 +136,72 @@ const fireRicochet = (sim: Sim, u: Unit): void => {
   startCooldown(u, 'alt');
 };
 
-/** Searing Sweep: one pulse of the held beam, burning everyone it passes through. */
-const sweepPulse = (sim: Sim, u: Unit): void => {
-  const S = P.searingSweep;
+/** A full store of Kilnbreath's fuel, in ticks of flame. */
+const FULL = ticks(P.kilnbreath.maxDuration);
+/** What one pulse of Kilnbreath burns, in ticks of flame. */
+const PULSE = ticks(P.kilnbreath.interval);
+
+/**
+ * Kilnbreath: one pulse of the flame. It widens as it goes, and burns every enemy inside it that it can
+ * reach. A wall ends it, and an enemy wall of light takes the pulse and shelters whoever is behind it.
+ */
+const flamePulse = (sim: Sim, u: Unit): void => {
+  const K = P.kilnbreath;
   const eye = sim.eye(u);
   const dir = sim.aim(u);
-  const stop = sim.shotReach(u.team, eye, dir, S.range);
+  const stop = sim.shotReach(u.team, eye, dir, K.range);
   let hits = 0;
   for (const target of sim.units) {
     if (!sim.canBeHit(target) || !sim.isEnemy(u, target)) continue;
-    const t = sim.rayUnit(eye, dir, target, S.beamRadius);
+    // Tried at the width the flame has where this one stands.
+    const c = sim.center(target);
+    const along = (c.x - eye.x) * dir.x + (c.y - eye.y) * dir.y + (c.z - eye.z) * dir.z;
+    const t = sim.rayUnit(eye, dir, target, K.startRadius + Math.max(0, along) * K.spread);
     if (t < 0 || t > stop.distance) continue;
-    // The beam is wide, so its edge can reach round a shield that its middle has struck. A shield still shelters whoever is behind it.
-    if (sim.barrierBetween(eye, sim.center(target), u.team)) continue;
-    sim.damage(target, S.damage, u, 'searingSweep', addScaled(eye, dir, t));
+    if (!sim.clearShot(eye, target, u.team)) continue;
+    sim.damage(target, K.damage, u, 'kilnbreath', c);
     hits++;
   }
   const end = addScaled(eye, dir, stop.distance);
-  if (stop.barrier) sim.damageBarrier(stop.barrier, S.damage, u, 'searingSweep', end);
-  sim.events.push({ type: 'ray', unit: u.id, ability: 'searingSweep', from: eye, to: end, hits });
+  if (stop.barrier) sim.damageBarrier(stop.barrier, K.damage, u, 'kilnbreath', end);
+  sim.events.push({ type: 'ray', unit: u.id, ability: 'kilnbreath', from: eye, to: end, hits });
 };
 
-/** Puts the beam out. The longer it burned, the longer the wait for the next. */
-const endSweep = (sim: Sim, u: Unit): void => {
-  const S = P.searingSweep;
+/**
+ * Puts the flame out. Fuel left unburned comes back by itself after a pause. A store burned dry needs its
+ * whole rest, which is the button's wait.
+ */
+const endFlame = (sim: Sim, u: Unit): void => {
+  const K = P.kilnbreath;
   const k = kitOf(u);
-  if (k.sweep === 0) return;
-  const used = Math.min(1, k.sweep / ticks(S.maxDuration));
-  k.sweep = 0;
+  if (!k.pouring) return;
+  k.pouring = false;
   const h = u.hero!;
-  h.gauge = 0;
   h.fireTimer = Math.max(h.fireTimer, ticks(0.2));
-  startCooldown(u, 'alt', S.cooldown * Math.max(S.shortestCooldownShare, used));
-  sim.events.push({ type: 'channelEnd', unit: u.id, ability: 'searingSweep' });
+  if (k.fuel < PULSE) {
+    k.fuel = 0;
+    k.dry = true;
+    startCooldown(u, 'alt');
+  } else {
+    k.refillAt = sim.tick + ticks(K.refillPause);
+  }
+  sim.events.push({ type: 'channelEnd', unit: u.id, ability: 'kilnbreath' });
+};
+
+/** Kilnbreath's fuel, at rest: it fills over the button's wait after running dry, and by itself otherwise. */
+const restFlame = (sim: Sim, u: Unit): void => {
+  const h = u.hero!;
+  const k = kitOf(u);
+  if (k.dry) {
+    if (h.cooldown.alt > 0) {
+      k.fuel = h.cooldownMax.alt > 0 ? FULL * (1 - h.cooldown.alt / h.cooldownMax.alt) : 0;
+    } else {
+      k.fuel = FULL;
+      k.dry = false;
+    }
+  } else if (k.fuel < FULL && sim.tick >= k.refillAt) {
+    k.fuel = Math.min(FULL, k.fuel + P.kilnbreath.refillRate);
+  }
 };
 
 // --------------------------------------------------------------------- Q
@@ -238,8 +279,11 @@ const castDoubleStep = (sim: Sim, u: Unit): void => {
   } else {
     k.stepAgainBy = sim.tick + ticks(D.window);
   }
-  if (k.sweep === 0) u.hero!.gauge = k.stepAgainBy > 0 ? 1 : 0;
+  if (!flameOwnsMeter(u)) u.hero!.gauge = k.stepAgainBy > 0 ? 1 : 0;
 };
+
+/** True while Kilnbreath has the meter under the crosshair: while it pours, and until its fuel is back. */
+const flameOwnsMeter = (u: Unit): boolean => form(u, 'alt') === 'kilnbreath' && (kitOf(u).pouring || kitOf(u).fuel < FULL);
 
 /** The second step was not taken in time. One step costs a shorter wait than two. */
 const forfeitSecondStep = (u: Unit): void => {
@@ -293,19 +337,19 @@ const groundBlast = (sim: Sim, owner: Unit, pos: V3, radius: number, center: num
 
 export const pyromancer: HeroLogic = {
   numbers: P,
-  cooldowns: { alt: P.flameLance.cooldown, q: P.frostRing.cooldown, f: P.emberstep.cooldown },
+  cooldowns: { alt: P.kilnbreath.cooldown, q: P.frostRing.cooldown, f: P.emberstep.cooldown },
 
   cooldownsFor(build) {
     return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
   },
 
   createKit(): PyromancerKit {
-    return { sweep: 0, stepAgainBy: 0, rideUntil: 0 };
+    return { pouring: false, fuel: FULL, nextPulse: 0, refillAt: 0, dry: false, stepAgainBy: 0, rideUntil: 0 };
   },
 
   moveSpeedFactor(u) {
     if (u.hero!.charging) return form(u, 'alt') === 'ricochetLance' ? P.ricochetLance.moveSpeedWhileCharging : P.flameLance.moveSpeedWhileCharging;
-    return kitOf(u).sweep > 0 ? P.searingSweep.moveSpeedWhileFiring : 1;
+    return kitOf(u).pouring ? P.kilnbreath.moveSpeedWhileFiring : 1;
   },
 
   tick(sim: Sim, u: Unit, cmd: InputCmd) {
@@ -320,8 +364,8 @@ export const pyromancer: HeroLogic = {
     const ultRange = ult === 'emberRain' ? P.emberRain.range : ult === 'starfallRide' ? P.starfallRide.range : P.cinderfall.range;
     const lance = form(u, 'alt') === 'ricochetLance' ? P.ricochetLance : P.flameLance;
     if (k.stepAgainBy > 0 && sim.tick >= k.stepAgainBy) forfeitSecondStep(u);
-    // The meter shows how long the second step is still owed. A sweep in hand keeps the meter for itself.
-    if (form(u, 'f') === 'doubleStep' && k.sweep === 0) h.gauge = k.stepAgainBy > 0 ? (k.stepAgainBy - sim.tick) / ticks(P.doubleStep.window) : 0;
+    // The meter shows how long the second step is still owed. A flame not yet back to full keeps the meter for itself.
+    if (form(u, 'f') === 'doubleStep' && !flameOwnsMeter(u)) h.gauge = k.stepAgainBy > 0 ? (k.stepAgainBy - sim.tick) / ticks(P.doubleStep.window) : 0;
 
     // The ultimate: E marks a circle, left mouse confirms, right mouse or E cancels.
     let altUsed = false;
@@ -347,32 +391,39 @@ export const pyromancer: HeroLogic = {
       h.charging = false;
       h.charge = 0;
       h.buffer.alt = 0;
-      endSweep(sim, u);
+      endFlame(sim, u);
       h.targetPos = sim.aimGroundPoint(u, ultRange);
       sim.events.push({ type: 'ultTargetStart', unit: u.id });
     }
 
+    const flame = form(u, 'alt') === 'kilnbreath';
     if (!h.targeting) {
-      if (form(u, 'alt') === 'searingSweep') {
-        // Searing Sweep: burns for as long as right mouse is held, up to its limit.
-        const S = P.searingSweep;
-        if (k.sweep > 0) {
-          if (!(held & BTN.ALT) || k.sweep >= ticks(S.maxDuration)) {
-            endSweep(sim, u);
-          } else {
-            // The first pulse came with the press; the rest follow at an even beat.
-            k.sweep++;
-            if ((k.sweep - 1) % ticks(S.interval) === 0) sweepPulse(sim, u);
-            h.gauge = 1 - k.sweep / ticks(S.maxDuration);
+      if (flame) {
+        // Kilnbreath: burns for as long as right mouse is held and there is fuel to burn.
+        if (k.pouring) {
+          if (!(held & BTN.ALT)) {
+            endFlame(sim, u);
+          } else if (sim.tick >= k.nextPulse) {
+            k.fuel -= PULSE;
+            k.nextPulse = sim.tick + PULSE;
+            flamePulse(sim, u);
+            if (k.fuel < PULSE) endFlame(sim, u);
           }
         } else {
+          restFlame(sim, u);
           if (pressed & BTN.ALT && !altUsed) h.buffer.alt = ticks(MOVE.abilityBufferTime);
-          if (h.buffer.alt > 0 && held & BTN.ALT && h.cooldown.alt === 0) {
+          if (h.buffer.alt > 0 && held & BTN.ALT && !k.dry && k.fuel >= PULSE) {
             h.buffer.alt = 0;
-            k.sweep = 1;
-            h.gauge = 1;
-            sim.events.push({ type: 'channelStart', unit: u.id, ability: 'searingSweep', target: 0 });
-            sweepPulse(sim, u);
+            k.pouring = true;
+            // A flame lit again at once waits for the beat of the last one.
+            k.nextPulse = Math.max(k.nextPulse, sim.tick);
+            sim.events.push({ type: 'channelStart', unit: u.id, ability: 'kilnbreath', target: 0 });
+            if (sim.tick >= k.nextPulse) {
+              k.fuel -= PULSE;
+              k.nextPulse = sim.tick + PULSE;
+              flamePulse(sim, u);
+              if (k.fuel < PULSE) endFlame(sim, u);
+            }
           }
         }
       } else if (h.charging) {
@@ -393,12 +444,20 @@ export const pyromancer: HeroLogic = {
       }
 
       // Left mouse, unless the right is busy.
-      if (held & BTN.FIRE && !h.charging && k.sweep === 0 && h.fireTimer === 0) {
+      if (held & BTN.FIRE && !h.charging && !k.pouring && h.fireTimer === 0) {
         const primary = form(u, 'primary');
         if (primary === 'sparkFan') fireFan(sim, u);
         else if (primary === 'lingeringCinder') fireCinder(sim, u);
         else fireBolt(sim, u);
       }
+    }
+
+    if (flame) {
+      // The meter under the crosshair is the fuel: it empties as she pours and is put away once it is full again.
+      // While she marks a spot for her ultimate the fuel still comes back.
+      if (h.targeting) restFlame(sim, u);
+      if (k.pouring || k.fuel < FULL) h.gauge = Math.max(0.001, k.fuel / FULL);
+      else if (form(u, 'f') !== 'doubleStep') h.gauge = 0;
     }
 
     // A ride that began this tick has taken her out of the fight already.
@@ -512,18 +571,22 @@ export const pyromancer: HeroLogic = {
   },
 
   onInterrupt(sim, u) {
-    // A stun or a defeat throws away a half-charged lance and an unplaced meteor, and puts the beam out. The charge is kept.
+    // A stun or a defeat throws away a half-charged lance and an unplaced meteor, and puts the flame out. The charge is kept.
     const h = u.hero!;
     h.charging = false;
     h.charge = 0;
     h.targeting = false;
     h.targetPos = null;
-    endSweep(sim, u);
+    endFlame(sim, u);
   },
 
   onRespawn(_sim, u) {
     const k = kitOf(u);
     k.stepAgainBy = 0;
     k.rideUntil = 0;
+    k.pouring = false;
+    k.fuel = FULL;
+    k.refillAt = 0;
+    k.dry = false;
   },
 };

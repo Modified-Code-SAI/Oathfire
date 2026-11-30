@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
-import { BeastPaws, type Form } from './beastPaws';
+import { BeastHead, type Form } from './beastHead';
 import { FpArms } from './heldArms';
 import type { Body } from './heroModel';
 import type { Mood } from './mood';
@@ -71,6 +71,8 @@ export interface ViewState {
   ult: number;
   /** True while something is held up in the left hand: the warrior's shield. */
   guard?: boolean;
+  /** True while the hero is hidden from enemies. Their own hands and weapons fade, so that they can tell. */
+  veiled?: boolean;
 }
 
 /** The light in an open palm as it casts, in each hero's own colour. */
@@ -84,14 +86,20 @@ const PALM_GLOW: Record<HeroId, [number, number, number]> = {
   cleric: [0.5, 1.5, 1.3],
   shaman: [0.5, 0.8, 1.7],
 };
+/** The name the rogue's left-handed throw goes by: the right hand's `primary`, in a mirror. */
+const LEFT_THROW = 'primary_l';
+/** How much of a hidden hero's hands still shows, and the dusk they take on. */
+const VEIL_SHOWS = 0.3;
+const VEIL_TINT = new THREE.Color(0.5, 0.36, 0.85);
+const VEIL_GLOW = new THREE.Color(0.2, 0.08, 0.45);
 /** How long the light in a palm lasts after a cast, in seconds. */
 const PALM_TIME = 0.42;
 /** How long that light takes to swell to full, in seconds. */
 const PALM_SWELL = 0.07;
 /** How long the necromancer's claw stays out for a curse that is cast and done. */
 const CLAW_TIME = 0.45;
-/** A beast's paws start up this long before the hands have finished dropping away, in seconds. */
-const PAW_LEAD = 0.12;
+/** A beast's head starts up into view this long before the hands have finished dropping away, in seconds. */
+const BEAST_LEAD = 0.12;
 /** How far below the very top of the pyromancer's staff its ember sits, in metres. */
 const EMBER_DROP = 0.1;
 /** The least time between two flinches, in seconds, so a burning hero's arms do not shake without end. */
@@ -133,7 +141,13 @@ export class ViewModel {
   private clawLeft = 0;
   /** The rogue cuts with each knife in turn. */
   private leftCut = false;
-  /** The clip in which the druid's hands drop away as the paws take over, while it plays. */
+  /** The rogue throws with each hand in turn. True when the last knife left the left hand. */
+  private leftThrow = true;
+  /** How far the hands have faded for a hero in hiding, 0 to 1, and what their materials were before. */
+  private veil = 0;
+  private veiledMats: Array<{ mat: THREE.MeshStandardMaterial; color: THREE.Color; emissive: THREE.Color; glow: number }> = [];
+  private readonly tmpColor = new THREE.Color();
+  /** The clip in which the druid's hands drop away as the beast takes over, while it plays. */
   private leaving = '';
   /** The palm a spell was last cast from, and how much of its light is left. */
   private palm: THREE.Object3D | null = null;
@@ -143,12 +157,12 @@ export class ViewModel {
   /** The last clip started and when, so three darts thrown in one instant start one throw. */
   private lastCast = '';
   private lastCastTime = -1;
-  /** The druid's front legs as a cat and as a bear, kept once fetched. */
-  private readonly paws = new Map<Form, BeastPaws>();
+  /** The druid's own body as a cat and as a bear, seen from behind its head, kept once fetched. */
+  private readonly beasts = new Map<Form, BeastHead>();
   /** The beast's shape the hero wears just now, if any. */
   private form: Form | '' = '';
-  /** True once the paws of the shape now worn have come up into view. */
-  private pawsIn = false;
+  /** True once the beast whose shape is now worn has come up into view. */
+  private beastIn = false;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
@@ -183,9 +197,55 @@ export class ViewModel {
     scene.add(this.root);
   }
 
+  /**
+   * Fades the hands and what they hold while the hero is hidden, and brings them back after. They thin to a
+   * dusk-coloured ghost of themselves, which is how the player knows that nobody else can see them either.
+   */
+  private fade(arms: FpArms, hidden: boolean, dt: number): void {
+    const veil = hidden ? Math.min(1, this.veil + dt / 0.25) : Math.max(0, this.veil - dt / 0.35);
+    if (veil === this.veil) return;
+    if (this.veil === 0) {
+      // Going under: remember what every material was.
+      this.veiledMats = [];
+      arms.scene.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (!mat.isMeshStandardMaterial || this.veiledMats.some((kept) => kept.mat === mat)) return;
+        this.veiledMats.push({ mat, color: mat.color.clone(), emissive: mat.emissive.clone(), glow: mat.emissiveIntensity });
+        mat.transparent = true;
+        mat.needsUpdate = true;
+      });
+    }
+    this.veil = veil;
+    const k = veil * veil * (3 - 2 * veil);
+    for (const kept of this.veiledMats) {
+      kept.mat.opacity = 1 - (1 - VEIL_SHOWS) * k;
+      kept.mat.color.copy(kept.color).lerp(this.tmpColor.copy(kept.color).multiply(VEIL_TINT), k);
+      kept.mat.emissive.copy(kept.emissive).lerp(VEIL_GLOW, k * 0.8);
+      kept.mat.emissiveIntensity = kept.glow + (1 - kept.glow) * k;
+    }
+    if (veil === 0) this.unveil();
+  }
+
+  /** Hands every faded material back as it was. */
+  private unveil(): void {
+    for (const kept of this.veiledMats) {
+      kept.mat.opacity = 1;
+      kept.mat.transparent = false;
+      kept.mat.color.copy(kept.color);
+      kept.mat.emissive.copy(kept.emissive);
+      kept.mat.emissiveIntensity = kept.glow;
+      kept.mat.needsUpdate = true;
+    }
+    this.veiledMats = [];
+    this.veil = 0;
+  }
+
   /** Takes off the arms and whatever they carry. */
   private strip(): void {
     if (!this.arms) return;
+    this.unveil();
     this.root.remove(this.arms.scene);
     this.arms.dispose();
     this.arms = null;
@@ -210,12 +270,15 @@ export class ViewModel {
     this.leaving = '';
     this.form = '';
     this.alive = true;
-    for (const paws of this.paws.values()) paws.scene.visible = false;
-    this.pawsIn = false;
+    for (const beast of this.beasts.values()) beast.scene.visible = false;
+    this.beastIn = false;
 
-    const [arms] = await Promise.all([FpArms.load(heroId, body), heroId === 'druid' ? this.growPaws() : null]);
+    const [arms] = await Promise.all([FpArms.load(heroId, body), heroId === 'druid' ? this.growBeasts() : null]);
     if (turn !== this.wearing) return;
     this.arms = arms;
+    // The rogue's throw is drawn for the right hand. The left hand is given the same throw in a mirror.
+    if (heroId === 'rogue') arms.mirror('primary', LEFT_THROW);
+    this.leftThrow = true;
     arms.carry(true, true, 1);
     arms.root.position.set(0, 0, 0);
     arms.root.rotation.set(0, 0, 0);
@@ -225,34 +288,34 @@ export class ViewModel {
     this.root.add(arms.scene);
   }
 
-  /** Fetches the druid's front legs for both beast shapes. A shape whose legs cannot be fetched simply has none. */
-  private async growPaws(): Promise<void> {
+  /** Fetches the druid's body for both beast shapes. A shape whose body cannot be fetched simply shows nothing. */
+  private async growBeasts(): Promise<void> {
     await Promise.all((['cat', 'bear'] as const).map(async (form) => {
-      if (this.paws.has(form)) return;
+      if (this.beasts.has(form)) return;
       try {
-        const paws = await BeastPaws.load(form);
-        if (this.paws.has(form)) return;
-        paws.scene.visible = false;
-        this.root.add(paws.scene);
-        this.paws.set(form, paws);
+        const beast = await BeastHead.load(form);
+        if (this.beasts.has(form)) return;
+        beast.scene.visible = false;
+        this.root.add(beast.scene);
+        this.beasts.set(form, beast);
       } catch (error) {
-        console.warn(`Oathfire: the ${form}'s paws did not load.`, error);
+        console.warn(`Oathfire: the ${form}'s body did not load for the first-person view.`, error);
       }
     }));
   }
 
   /**
    * Hides everything while the hero is down. In a beast's shape (`form`) the arms and weapon give way to the
-   * beast's own paws: the hands drop away as claws, the paws come up as they go, and the hands rise again
-   * with the weapon when the shape is left.
+   * beast's own head and neck, seen from just above and behind: the hands drop away as claws, the head comes
+   * up as they go, and the hands rise again with the weapon when the shape is left.
    */
   setShown(shown: boolean, form: Form | '' = ''): void {
     const was = this.form, wasAlive = this.alive;
     this.form = this.heroId === 'druid' && shown ? form : '';
     this.alive = shown;
-    // The paws of a shape just taken wait, out of sight, for the hands to leave (see `update`).
-    if (this.form !== was || !shown) this.pawsIn = false;
-    for (const [shape, paws] of this.paws) paws.scene.visible = this.pawsIn && shape === this.form;
+    // The beast of a shape just taken waits, out of sight, for the hands to leave (see `update`).
+    if (this.form !== was || !shown) this.beastIn = false;
+    for (const [shape, beast] of this.beasts) beast.scene.visible = this.beastIn && shape === this.form;
     const arms = this.arms;
     if (!arms) return;
     if (!shown) {
@@ -307,6 +370,22 @@ export class ViewModel {
     }
   }
 
+  /** The rogue's main attack: a knife from each hand in turn, the right first. */
+  private throwKnife(): void {
+    const arms = this.arms;
+    if (!arms || this.form || !this.alive) return;
+    // Several knives let go in the same instant are one throw.
+    if (this.lastCast === 'primary' && this.time === this.lastCastTime) return;
+    this.leftThrow = !this.leftThrow;
+    if (!this.leftThrow || !arms.shot(LEFT_THROW)) {
+      this.cast('primary');
+      return;
+    }
+    this.lastCast = 'primary';
+    this.lastCastTime = this.time;
+    this.kick(0.9, 2.5);
+  }
+
   /** Takes, and waits in, the pose from which the held button pours. */
   private pour(): void {
     const arms = this.arms, slot = this.pouring;
@@ -354,7 +433,11 @@ export class ViewModel {
         // The rogue's fan of venom blades is thrown with the left hand. A shot that is a form of another button
         // moves that button's hand; every other shot is the main attack.
         // The blades of the Parting Gift are thrown by its own button, F.
-        if (ev.unit === me) this.cast(ev.ability === 'venomBlade' ? 'alt' : ev.ability === 'giftBlade' ? 'f' : (this.slots.get(ev.ability) ?? 'primary'));
+        if (ev.unit === me) {
+          const slot = ev.ability === 'venomBlade' ? 'alt' : ev.ability === 'giftBlade' ? 'f' : (this.slots.get(ev.ability) ?? 'primary');
+          if (slot === 'primary' && this.heroId === 'rogue') this.throwKnife();
+          else this.cast(slot);
+        }
         break;
       case 'beam':
         // The pyromancer's lance: the release of the held charge is a clip of its own.
@@ -391,7 +474,7 @@ export class ViewModel {
       case 'melee':
         if (ev.unit !== me) break;
         if (this.form) {
-          this.paws.get(this.form)?.strike();
+          this.beasts.get(this.form)?.strike();
           this.kickBack.v += 1.2;
         } else this.strike(ev.ability);
         break;
@@ -440,8 +523,8 @@ export class ViewModel {
         // A flinch, but never over a spell, a raised shield or a blow of the claws.
         if (ev.target !== me || ev.killed || this.time - this.lastFlinch < FLINCH_GAP) break;
         if (this.form) {
-          if (!this.pawsIn) break;
-          this.paws.get(this.form)?.flinch();
+          if (!this.beastIn) break;
+          this.beasts.get(this.form)?.flinch();
         } else if (this.arms?.resting) this.arms.shot('hit', { fade: 0.05 });
         else break;
         this.lastFlinch = this.time;
@@ -511,27 +594,28 @@ export class ViewModel {
       arms.root.position.set(sx + jitterX, sy + air + land * 0.07 + jitterY, kb * 0.045);
       arms.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
       arms.update(dt, stride, this.moving);
+      this.fade(arms, s.veiled === true && held, dt);
       if (this.leaving && !arms.playing(this.leaving)) {
-        // The hands have dropped out of the picture; the paws have it from here.
+        // The hands have dropped out of the picture; the beast has it from here.
         this.leaving = '';
         arms.scene.visible = false;
       }
     }
 
-    // A beast's paws come up from below as the shape is taken, then run and strike with the hero. They wait
-    // for the hands to have all but left, so that four limbs are never in the picture together.
-    const paws = this.form ? this.paws.get(this.form) : undefined;
-    if (paws) {
-      if (!this.pawsIn && (!arms || !this.leaving || arms.left(this.leaving) < PAW_LEAD)) {
-        this.pawsIn = true;
-        paws.scene.visible = true;
-        paws.enter();
+    // A beast's head comes up from below as the shape is taken, then runs and strikes with the hero. It waits
+    // for the hands to have all but left, so that hands and beast are never in the picture together.
+    const beast = this.form ? this.beasts.get(this.form) : undefined;
+    if (beast) {
+      if (!this.beastIn && (!arms || !this.leaving || arms.left(this.leaving) < BEAST_LEAD)) {
+        this.beastIn = true;
+        beast.scene.visible = true;
+        beast.enter();
       }
-      if (this.pawsIn) {
-        // The same springs as the arms: the paws' `fp_root` is the eye too.
-        paws.root.position.set(sx, sy + air + land * 0.07, kb * 0.045);
-        paws.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
-        paws.update(dt, s.grounded ? s.speed : 0);
+      if (this.beastIn) {
+        // The same springs as the arms: the beast's `root` is the eye too.
+        beast.root.position.set(sx, sy + air + land * 0.07, kb * 0.045);
+        beast.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
+        beast.update(dt, s.grounded ? s.speed : 0);
       }
     }
 

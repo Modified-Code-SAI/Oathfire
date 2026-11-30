@@ -76,7 +76,7 @@ const SOUND_LINES: Record<SoundState, string> = {
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
 
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
-const CLOCKED: ReadonlySet<string> = new Set(['searingSweep', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
+const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
 
 const start = async (): Promise<void> => {
   const settings = loadSettings();
@@ -601,6 +601,8 @@ const start = async (): Promise<void> => {
   const byMe = (unitId: number | null): boolean => session.creditTo(unitId) === session.me;
 
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
+  /** The tick at which a Shielding Vow on the player runs out. */
+  let vowUntil = 0;
   const dispatch = (ev: SimEvent): void => {
     // The arms first, so that a spell's effect starts from the hand that has just begun to cast it.
     view.handle(ev, hero.id);
@@ -675,6 +677,10 @@ const start = async (): Promise<void> => {
         if (!mine) break;
         gfx.flash(0x9fe2ff, 0.4);
         shake(0.16);
+        break;
+      case 'shield':
+        // A shield of holy light on the player themselves is told by a glow at the edge of their sight while it holds.
+        if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + Math.round(ev.duration * TICK_RATE);
         break;
       case 'teleport':
         if (!mine) break;
@@ -833,8 +839,9 @@ const start = async (): Promise<void> => {
     viewState.targeting = heroState.targeting;
     viewState.ult = heroState.ult / 100;
     viewState.guard = heroState.stance === 'shield';
+    viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
-    // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to its paws.
+    // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
     view.setShown(hero.alive && !ride && !asleep, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
@@ -851,6 +858,7 @@ const start = async (): Promise<void> => {
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (asleep) gfx.flash(0xc9a56a, 0.4);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
+    else if (hero.alive && hero.shield > 0 && sim.tick < vowUntil) gfx.flash(0x8fffe0, 0.3);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 

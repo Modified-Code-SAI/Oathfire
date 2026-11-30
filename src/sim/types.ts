@@ -212,7 +212,6 @@ export type ProjectileKind =
   | 'thrownRing'
   | 'lingeringCinder'
   | 'hatchet'
-  | 'sunhammer'
   | 'noonstar'
   | 'marrowLance'
   | 'knucklebone'
@@ -261,7 +260,8 @@ export type StrikeKind =
   | 'riftcleave'
   | 'starfallRide'
   | 'arrestingLight'
-  | 'boltFromTheBlue';
+  | 'boltFromTheBlue'
+  | 'sunhammer';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
@@ -277,6 +277,13 @@ export interface Strike {
   /** For a line: its direction and length from `pos`. A circle has length 0. */
   yaw: number;
   length: number;
+  /**
+   * For a strike sent at one thing and nothing else: the id of the unit or the barrier it falls on,
+   * wherever that has got to by then. 0 falls on the bare ground at `pos` and hurts no one.
+   */
+  target?: number;
+  /** The strength it was sent with, for a strike whose strength is settled when it is called. */
+  power?: number;
 }
 
 export type ZoneKind =
@@ -414,6 +421,8 @@ export type SimEvent =
       delay: number;
       yaw: number;
       length: number;
+      /** The unit a strike sent at one thing follows down, if it was sent at a unit. */
+      target?: number;
     }
   | { type: 'strikeLand'; strike: number; kind: StrikeKind; pos: V3; radius: number; yaw: number; length: number; hits: number }
   // Things placed in the world.

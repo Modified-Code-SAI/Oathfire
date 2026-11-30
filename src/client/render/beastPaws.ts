@@ -4,6 +4,9 @@
 // "First-person paws made for the eye" in public/assets/heroes/README.md. They are made the way the heroes'
 // arms are: the file is in the eye's own space (its `fp_root` node is the eye), so it goes into the view just
 // as it is, with no seat, tilt or scale, and the same code plays its clips (heldArms.ts).
+//
+// Not in the view at present: the back of the beast's own head took the paws' place (beastHead.ts). This file
+// and the two models are kept until the owner has played that view, in case the paws should come back into it.
 
 import * as THREE from 'three';
 import { FpArms } from './heldArms';

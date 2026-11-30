@@ -1,5 +1,5 @@
-// The cleric. Mender: bolts of light, an aimed heal, a healing circle, a flight
-// to an ally's side and a team-wide rescue. (Display names live in data.ts.)
+// The cleric. Mender: bolts of light, an aimed heal, a healing circle, a shield of
+// holy light for an ally and herself, and a team-wide rescue. (Display names live in data.ts.)
 //
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
@@ -196,13 +196,17 @@ const steerFlight = (sim: Sim, u: Unit): void => {
   else u.hero!.dash!.vel = flightVel(sim, u, ally);
 };
 
-/** Spoken Vow: no flight. The shield goes to the ally she aims at, or to her when there is none to aim at. */
-const spokenVow = (sim: Sim, u: Unit): void => {
-  const S = C.spokenVow;
+/**
+ * Shielding Vow: a shield of holy light on the ally she aims at, and the same on herself. With no ally in
+ * her aim it is hers alone.
+ */
+const shieldingVow = (sim: Sim, u: Unit): void => {
+  const S = C.shieldingVow;
   const ally = sim.pickAlly(u, S.range, S.coneDegrees);
+  if (ally && ally !== u) sim.addShield(ally, S.shield, S.shieldDuration, u, 'shieldingVow');
+  sim.addShield(u, S.shield, S.shieldDuration, u, 'shieldingVow');
   const target = ally ?? u;
-  sim.addShield(target, ally ? S.allyShield : S.selfShield, S.shieldDuration, u, 'spokenVow');
-  sim.events.push({ type: 'cast', unit: u.id, ability: 'spokenVow', pos: sim.center(target), dir: sim.aim(u), target: target.id });
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'shieldingVow', pos: sim.center(target), dir: sim.aim(u), target: target.id });
   startCooldown(u, 'f');
 };
 
@@ -263,7 +267,7 @@ const anoint = (sim: Sim, u: Unit): void => {
 
 export const cleric: HeroLogic = {
   numbers: C,
-  cooldowns: { alt: C.mendingLight.cooldown, q: C.vigil.cooldown, f: C.wingedVow.cooldown },
+  cooldowns: { alt: C.mendingLight.cooldown, q: C.vigil.cooldown, f: C.shieldingVow.cooldown },
 
   cooldownsFor(build) {
     return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
@@ -340,14 +344,16 @@ export const cleric: HeroLogic = {
 
     if (h.buffer.f > 0 && h.cooldown.f === 0 && !h.dash) {
       const f = form(u, 'f');
-      // The spoken shield needs no legs, so a root does not stop it. The flights do.
-      if (f === 'spokenVow') {
+      // The shield needs no legs, so a root does not stop it. The flights it does.
+      if (f === 'wingedVow' || f === 'loneWing') {
+        if (!sim.isFrozen(u)) {
+          h.buffer.f = 0;
+          if (f === 'loneWing') loneWing(sim, u);
+          else wingedVow(sim, u);
+        }
+      } else {
         h.buffer.f = 0;
-        spokenVow(sim, u);
-      } else if (!sim.isFrozen(u)) {
-        h.buffer.f = 0;
-        if (f === 'loneWing') loneWing(sim, u);
-        else wingedVow(sim, u);
+        shieldingVow(sim, u);
       }
     }
 

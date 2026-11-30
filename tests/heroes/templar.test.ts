@@ -21,12 +21,87 @@ const duel = (distance = 10) => {
 };
 
 describe('Sunhammer', () => {
-  it('hits for its damage at its set rhythm', () => {
+  const H = T.sunhammer;
+  const calls = (m: Match) => m.of('strikeCall').filter((e) => e.kind === 'sunhammer');
+  const landings = (m: Match) => m.of('strikeLand').filter((e) => e.kind === 'sunhammer');
+
+  it('calls a hammer down at its set rhythm, and each lands for its damage', () => {
     const { m, tem, foe } = duel(10);
     m.run(1, [[tem, { buttons: BTN.FIRE }]]);
     m.run(0.4);
-    expect(m.of('fire').filter((e) => e.ability === 'sunhammer').length).toBe(3);
-    expect(m.damageTo(foe, 'sunhammer')).toBe(T.sunhammer.damage * 3);
+    expect(calls(m).length).toBe(3);
+    expect(m.count('fire')).toBe(0);
+    expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage * 3);
+  });
+
+  it('lands a moment after the click, not at once', () => {
+    const { m, tem, foe } = duel(10);
+    m.tap(tem, BTN.FIRE);
+    expect(m.damageTo(foe)).toBe(0);
+    m.run(H.fallTime - 0.05);
+    expect(m.damageTo(foe)).toBe(0);
+    m.run(0.1);
+    expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage);
+  });
+
+  it('cannot miss someone the crosshair was on at the click, wherever they get to', () => {
+    const { m, tem, foe } = duel(10);
+    m.tap(tem, BTN.FIRE);
+    expect(calls(m)[0]!.target).toBe(foe.id);
+    // The enemy is somewhere else entirely by the time it comes down.
+    m.place(foe, 9, -6);
+    m.run(H.fallTime + 0.1);
+    expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage);
+    const landed = landings(m)[0]!;
+    expect(landed.hits).toBe(1);
+    expect(landed.pos.x).toBeCloseTo(foe.pos.x, 1);
+    expect(landed.pos.z).toBeCloseTo(foe.pos.z, 1);
+  });
+
+  it('misses when the crosshair is on no one at the click, even if someone walks under it', () => {
+    const { m, tem, foe } = duel(10);
+    m.look(tem, { x: 3, y: 0.9, z: 0 });
+    m.tap(tem, BTN.FIRE);
+    expect(calls(m)[0]!.target).toBeUndefined();
+    m.place(foe, 3, 0);
+    m.run(H.fallTime + 0.1);
+    expect(m.damageTo(foe)).toBe(0);
+    expect(landings(m)[0]!.hits).toBe(0);
+  });
+
+  it('falls on the nearest of two enemies in line', () => {
+    const { m, tem, foe } = duel(12);
+    const nearer = m.add('warrior', 1, 0, 6);
+    m.run(0.3);
+    m.look(tem, foe);
+    m.clear();
+    m.tap(tem, BTN.FIRE);
+    m.run(H.fallTime + 0.1);
+    expect(m.damageTo(nearer, 'sunhammer')).toBe(H.damage);
+    expect(m.damageTo(foe)).toBe(0);
+  });
+
+  it('falls on an enemy wall of light in the way, and spares whoever is behind it', () => {
+    const m = new Match();
+    const tem = m.add('templar', 0, 0, 12);
+    const foe = m.add('templar', 1, 0, 0);
+    m.ready();
+    m.look(tem, foe);
+    m.look(foe, tem);
+    m.tap(foe, BTN.ALT);
+    const wall = m.sim.barriers[0]!;
+    m.tap(tem, BTN.FIRE);
+    m.run(H.fallTime + 0.1);
+    expect(m.damageTo(foe)).toBe(0);
+    expect(wall.hp).toBe(T.lightwall.hp - H.damage);
+  });
+
+  it('does nothing to someone who cannot be hurt when it lands', () => {
+    const { m, tem, foe } = duel(10);
+    m.tap(tem, BTN.FIRE);
+    m.sim.addEffect(foe, 'immune', foe, 'test', 1);
+    m.run(H.fallTime + 0.1);
+    expect(foe.hp).toBe(foe.maxHp);
   });
 });
 
@@ -142,27 +217,63 @@ describe('Sunward', () => {
   });
 });
 
-describe('Radiant Step', () => {
-  it('dashes the way the templar is facing and shrugs off damage on the way', () => {
-    const { m, tem, foe } = duel(14);
+describe('Radiant Rebuff', () => {
+  const R = T.radiantRebuff;
+
+  it('hurts the enemies close in front of her and throws them back', () => {
+    const { m, tem, foe } = duel(4);
     m.tap(tem, BTN.F);
     expect(tem.hero!.cooldown.f).toBeGreaterThan(0);
-    expect(m.sim.damage(tem, 500, foe, 'test', tem.pos)).toBe(0);
-    expect(m.flush().count('immune')).toBe(1);
-    m.run(0.6);
-    const R = T.radiantStep;
-    expect(14 - tem.pos.z).toBeGreaterThan(R.speed * R.duration - 0.5);
-    expect(14 - tem.pos.z).toBeLessThan(R.speed * R.duration + 1.5);
-    // The protection is over once the dash is.
-    expect(m.sim.damage(tem, 500, foe, 'test', tem.pos)).toBe(500);
+    expect(m.damageTo(foe, 'radiantRebuff')).toBe(R.damage);
+    expect(m.of('knock').map((e) => e.unit)).toEqual([foe.id]);
+    m.run(0.8);
+    // Thrown straight away from her, and she herself has not moved.
+    expect(4 - foe.pos.z).toBeGreaterThan(5);
+    expect(foe.pos.x).toBeCloseTo(0, 0);
+    expect(tem.pos.z).toBeCloseTo(4, 1);
   });
 
-  it('goes the way the templar is moving, if they are', () => {
-    const { m, tem } = duel(14);
-    m.tap(tem, BTN.F, { moveX: 1 });
-    m.run(0.6);
-    expect(tem.pos.x).toBeGreaterThan(T.radiantStep.speed * T.radiantStep.duration - 0.5);
-    expect(tem.pos.z).toBeCloseTo(14, 0);
+  it('reaches everyone in its arc, and no one behind her or beyond its reach', () => {
+    const m = new Match();
+    const tem = m.add('templar', 0, 0, 6);
+    const ahead = m.add('warrior', 1, 0, 2);
+    const beside = m.add('warrior', 1, 2.5, 3);
+    const behind = m.add('warrior', 1, 0, 9);
+    const far = m.add('warrior', 1, 0, 6 - R.reach - 3);
+    const friend = m.add('cleric', 0, -1.5, 3);
+    m.ready();
+    m.look(tem, ahead);
+    m.tap(tem, BTN.F);
+    expect(m.damageTo(ahead, 'radiantRebuff')).toBe(R.damage);
+    expect(m.damageTo(beside, 'radiantRebuff')).toBe(R.damage);
+    expect(m.damageTo(behind)).toBe(0);
+    expect(m.damageTo(far)).toBe(0);
+    expect(m.damageTo(friend)).toBe(0);
+    expect(m.of('knock').map((e) => e.unit).sort()).toEqual([ahead.id, beside.id].sort());
+  });
+
+  it('is taken by an enemy wall of light, which shelters whoever is behind it', () => {
+    const m = new Match();
+    const tem = m.add('templar', 0, 0, 6);
+    const foe = m.add('templar', 1, 0, 0);
+    m.ready();
+    m.look(tem, foe);
+    m.look(foe, tem);
+    m.tap(foe, BTN.ALT);
+    const wall = m.sim.barriers[0]!;
+    m.clear();
+    m.tap(tem, BTN.F);
+    expect(m.damageTo(foe)).toBe(0);
+    expect(m.count('knock')).toBe(0);
+    expect(wall.hp).toBe(T.lightwall.hp - R.damage);
+  });
+
+  it('can be used while rooted, and leaves her free to be hurt', () => {
+    const { m, tem, foe } = duel(4);
+    m.sim.applyRoot(tem, 2, 'test');
+    m.tap(tem, BTN.F);
+    expect(m.damageTo(foe, 'radiantRebuff')).toBe(R.damage);
+    expect(m.sim.damage(tem, 500, foe, 'test', tem.pos)).toBe(500);
   });
 });
 

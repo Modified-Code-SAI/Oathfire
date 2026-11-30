@@ -410,7 +410,7 @@ describe('stuns, roots and knock-backs', () => {
   it('a stun throws away a half-charged lance', () => {
     const m = new Match();
     const a = m.add('pyromancer', 0, 0, 8);
-    const b = m.add('pyromancer', 1, 0, -2);
+    const b = m.add('pyromancer', 1, 0, -2, undefined, { alt: 1 });
     m.ready();
     m.look(b, a);
     m.hold(b, { buttons: BTN.ALT });
@@ -513,7 +513,7 @@ describe('barriers', () => {
 
   it('stop a beam and shelter those behind from a blast', () => {
     const m = new Match();
-    const a = m.add('pyromancer', 0, 0, 10);
+    const a = m.add('pyromancer', 0, 0, 10, undefined, { alt: 1 });
     const b = m.add('pyromancer', 1, 0, -4);
     m.ready();
     const wall = m.sim.addBarrier(b, 'lightwall', v3(0, 2, 2), 0, WALL.halfWidth, WALL.halfHeight, 5000, 0);

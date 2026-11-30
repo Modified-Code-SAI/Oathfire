@@ -220,9 +220,10 @@ class HeroActor {
         if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
         break;
       case 'strikeCall':
-        // The two strikes that are called with nothing else to show for it: a bolt from the sky, a circle of light.
+        // The strikes that are called with nothing else to show for it: a hammer or a bolt from the sky, a circle of light.
         if (ev.unit !== id || !body) break;
-        if (ev.kind === 'boltFromTheBlue') body.thrust();
+        if (ev.kind === 'sunhammer') body.shot('cast_ult', true, 2.1);
+        else if (ev.kind === 'boltFromTheBlue') body.thrust();
         else if (ev.kind === 'arrestingLight') body.shot('cast_primary', false, 1.2);
         break;
       case 'cast':

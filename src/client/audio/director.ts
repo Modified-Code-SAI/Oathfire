@@ -55,7 +55,6 @@ const STRIDE = 2.3;
 /** How loud the ground answers each kind of shot that reaches it. */
 const SHOT_WEIGHT: Record<string, number> = {
   hurledAxe: 0.9,
-  sunhammer: 0.9,
   marrowLance: 0.6,
   knife: 0.4,
   venomBlade: 0.4,
@@ -109,7 +108,7 @@ const GREAT = new Set([
 
 /** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
 const DRIP = new Set([
-  'venom', 'sunward', 'witheringGrasp', 'thunderhead', 'searingSweep',
+  'venom', 'sunward', 'witheringGrasp', 'thunderhead', 'kilnbreath',
   'pilgrimsHalo', 'scouringLight', 'paleAcre', 'bleed', 'hemlock', 'strewnCaltrops', 'briarPatch', 'reproach', 'stormleash', 'walkingStorm',
 ]);
 
@@ -136,6 +135,8 @@ export class SoundDirector {
   private readonly shots = new Map<number, number>();
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
   private readonly riders = new Set<number>();
+  /** Who called each hammer of light still falling. */
+  private readonly hammers = new Map<number, number>();
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -148,6 +149,7 @@ export class SoundDirector {
     this.summons.clear();
     this.shots.clear();
     this.riders.clear();
+    this.hammers.clear();
     this.audio.chargeStop();
   }
 
@@ -376,11 +378,20 @@ export class SoundDirector {
           this.say('strikeCall.starfallRide', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx, ev.kind) });
           break;
         }
+        if (ev.kind === 'sunhammer') {
+          // The hammer is called where she stands and lands a moment later, as loud as whose it is.
+          this.hammers.set(ev.strike, ev.unit);
+          this.say('strikeCall.sunhammer', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+          break;
+        }
         this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
         break;
-      case 'strikeLand':
-        this.say(`strikeLand.${ev.kind}`, ev.pos);
+      case 'strikeLand': {
+        const caller = this.hammers.get(ev.strike);
+        this.hammers.delete(ev.strike);
+        this.say(`strikeLand.${ev.kind}`, ev.pos, caller === undefined ? undefined : { gain: this.loud(caller, ctx) });
         break;
+      }
       case 'zone':
         this.say(`zone.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;

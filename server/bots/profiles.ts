@@ -105,39 +105,31 @@ const PROFILES: Record<string, BotProfile> = {
     },
   },
 
-  // Holds the middle: a wall of light when shot at, blessed ground when crowded or hurt.
+  // Holds the middle: a wall of light when shot at, blessed ground when crowded or hurt, and a burst of light
+  // for whoever gets too close. Her hammer comes down on whoever she is looking at, so there is no aiming ahead.
   [TEMPLAR.id]: {
-    range: Math.min(60, reach(TEMPLAR.sunhammer)),
+    range: Math.min(60, TEMPLAR.sunhammer.range),
     keepAt: 11,
-    shotSpeed: TEMPLAR.sunhammer.speed,
+    shotSpeed: Infinity,
     uses: {
       alt: [{ when: 'underFire', near: TEMPLAR.lightwall.placeDistance * 2, far: 60, aim: 'enemy', rest: [2, 4] }],
       q: [
         { when: 'enemy', far: TEMPLAR.sunward.radius - 1, aim: 'none' },
         { when: 'hurt', below: 0.6, aim: 'none' },
       ],
-      f: [{ when: 'hurt', below: 0.35, aim: 'none', chance: 0.1 }],
+      f: [{ when: 'enemy', far: TEMPLAR.radiantRebuff.reach - 2, aim: 'enemy' }],
       ult: [{ when: 'hurt', below: 0.4, aim: 'none' }],
     },
   },
 
-  // Fights from range: bolts, a charged lance, a ring of frost for anyone who gets close.
+  // Fights from range: bolts, and for anyone who gets close a gout of flame and a ring of frost.
   [PYROMANCER.id]: {
     range: 55,
     keepAt: 14,
     shotSpeed: PYROMANCER.cinderBolt.speed,
     uses: {
-      alt: [
-        {
-          when: 'enemy',
-          near: 7,
-          far: PYROMANCER.flameLance.range * 0.8,
-          aim: 'enemy',
-          hold: PYROMANCER.flameLance.chargeTime * 0.8,
-          releaseOnTarget: true,
-          rest: [1, 4],
-        },
-      ],
+      // Held on the enemy for most of its fuel, then left to fill again.
+      alt: [{ when: 'enemy', far: PYROMANCER.kilnbreath.range - 2, aim: 'enemy', hold: PYROMANCER.kilnbreath.maxDuration * 0.8, rest: [2, 4] }],
       q: [{ when: 'enemy', far: PYROMANCER.frostRing.radius - 1, aim: 'none' }],
       f: [{ when: 'enemy', near: 22, far: 70, aim: 'enemy', chance: 0.03 }],
       // This one asks for a spot first. The brain steadies on the ground and confirms.
@@ -227,8 +219,8 @@ const PROFILES: Record<string, BotProfile> = {
         { when: 'hurt', below: 0.6, aim: 'ownFeet' },
       ],
       f: [
-        { when: 'allyHurt', below: 0.45, near: 8, far: CLERIC.wingedVow.range - 2, aim: 'ally' },
-        { when: 'hurt', below: 0.3, aim: 'none' },
+        { when: 'allyHurt', below: 0.5, far: CLERIC.shieldingVow.range - 2, aim: 'ally' },
+        { when: 'hurt', below: 0.4, aim: 'none' },
       ],
       ult: [
         { when: 'allyHurt', below: 0.4, far: CLERIC.chorusOfDawn.range - 5, aim: 'none' },
@@ -304,9 +296,19 @@ const FORMS: Record<string, Record<string, FormChange>> = {
   [PYROMANCER.id]: {
     // Only worth it close: walk in to where all three bolts land.
     sparkFan: { attack: { range: reach(PYROMANCER.sparkFan) * 0.45, keepAt: 10, shotSpeed: PYROMANCER.sparkFan.speed } },
-    // Held on the enemy for most of its burn.
-    searingSweep: {
-      uses: [{ when: 'enemy', far: PYROMANCER.searingSweep.range - 2, aim: 'enemy', hold: PYROMANCER.searingSweep.maxDuration * 0.9, rest: [1, 3] }],
+    // Charged from a way off and let go on the enemy.
+    flameLance: {
+      uses: [
+        {
+          when: 'enemy',
+          near: 7,
+          far: PYROMANCER.flameLance.range * 0.8,
+          aim: 'enemy',
+          hold: PYROMANCER.flameLance.chargeTime * 0.8,
+          releaseOnTarget: true,
+          rest: [1, 4],
+        },
+      ],
     },
     // Lobbed at an enemy's feet from a safe way off.
     thrownRing: { uses: [{ when: 'enemy', near: 5, far: 14, aim: 'enemyFeet', chance: 0.08 }] },
@@ -316,7 +318,7 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     emberRain: { uses: [{ when: 'enemy', far: PYROMANCER.emberRain.range - 6, aim: 'none', chance: 0.05 }] },
     // Slower in the air, so it is thrown from a little nearer.
     lingeringCinder: { attack: { range: 45, keepAt: 13, shotSpeed: PYROMANCER.lingeringCinder.speed } },
-    // Charged and let go on the enemy, as the standard lance is. The glancing is left to luck.
+    // Charged and let go on the enemy, as the Scorchlance is. The glancing is left to luck.
     ricochetLance: {
       uses: [
         {
@@ -454,10 +456,11 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     },
     // No healing in this one: it goes under the enemy.
     arrestingLight: { uses: [{ when: 'enemy', near: 3, far: CLERIC.arrestingLight.range - 2, aim: 'enemyFeet', chance: 0.1 }] },
-    spokenVow: {
+    // A flight to a hurt friend's side, or a short dash when she herself is in trouble.
+    wingedVow: {
       uses: [
-        { when: 'allyHurt', below: 0.5, far: CLERIC.spokenVow.range - 2, aim: 'ally' },
-        { when: 'hurt', below: 0.4, aim: 'none' },
+        { when: 'allyHurt', below: 0.45, near: 8, far: CLERIC.wingedVow.range - 2, aim: 'ally' },
+        { when: 'hurt', below: 0.3, aim: 'none' },
       ],
     },
     // It flies the way she looks, so it is used to reach a hurt friend, and never while she faces the enemy.

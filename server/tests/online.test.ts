@@ -223,7 +223,8 @@ describe('other players', () => {
   it('are hit where you saw them, however slow your connection', async () => {
     const trial = async (latencyMs: number, lagCompensation: boolean): Promise<{ lances: number; seen: number; confirmed: number }> => {
       const net = new TestNet({ lagCompensation, practice: true });
-      const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 });
+      // Ann carries the Scorchlance, the second form of her right mouse.
+      const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 }, 60, 'pyromancer', { alt: 1 });
       const bob = await net.join('Bob', { latencyMs: 30 });
       const target = net.unitOf(bob);
       place(net, ann, 0, 20);

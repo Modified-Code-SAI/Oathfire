@@ -16,7 +16,7 @@ heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the fir
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
-heroes/druid/fp_cat.glb, fp_bear.glb              the forms' paws made for the first-person view, with their own clips
+heroes/druid/fp_cat.glb, fp_bear.glb              the forms' paws made for the first-person view, with their own clips (not shown at present)
 heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
 props/                       world props: two training dummies, weapon rack, stall, cart, well, statue (see props/README.md)
 ```
@@ -374,9 +374,9 @@ held pose (`alt_hold`, `ult_aim`), which wins over rest (`idle` blended with `mo
 from the pose the arm was in. `src/client/render/viewmodel.ts` (`ViewModel.handle`) hears the rules' events
 and starts the clip for the button the ability sits on, and puts sway, bob, landing and recoil on `fp_root`.
 Spell effects ask `ViewModel.muzzle` where to start: it answers with the clip's `from` node, at its `fire`
-pose while the arm is still on its way there. The druid's `f` and `ult` play as the hands leave; the paws
-(`fp_cat.glb`, `fp_bear.glb`, under "The druid's beast forms" below) come up as they finish, and `equip`
-brings the hands back.
+pose while the arm is still on its way there. The druid's `f` and `ult` play as the hands leave; the back of
+the beast's own head (`cat.glb`, `bear.glb`, under "The druid's beast forms" below) comes up as they finish,
+and `equip` brings the hands back.
 
 A hero's build (the form chosen for each button) changes which ability a clip answers to, not the clip: every
 form of a button plays that button's clip, so the warrior's Returning Axe and Twin Hatchets both play
@@ -449,7 +449,37 @@ no strafe and no backward clip (the run plays for every direction); the cat's wh
 generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
 side is its mirror in colour and the bear's face came out paler than in the painting.
 
+#### The first-person view from behind the head
+
+In a beast's shape the player sees the top and back of their own beast's head and neck at the foot of the
+screen, from the same eye as on two legs. It is the same `cat.glb` or `bear.glb` everyone else sees, set in
+the eye's space by `src/client/render/beastHead.ts` (`BeastHead`), which hangs the body by its `Head` joint
+at a seat for each beast (`SEATS`: where the joint sits, size, tip, turn, brightness, light on its edges):
+
+- The cat was modelled looking over its left shoulder, with its `Head` joint a hand to the left of its spine.
+  Its body is swung half a radian about that joint so that its nose points where the eye looks.
+- The bear carries its head low under a hump of shoulder, so on all fours the eye would see only the hump. It
+  rides reared up, as a bear stands to fight, and drawn at 0.62 of its size.
+- Both sit so that the ears stand clear of the dial in the middle of the foot of the screen and leave the
+  crosshair alone. Tipping the cat nose-down more than a little brings its tail up through the eye.
+- The body plays its own clips: `idle` blended with `run` by ground speed (`run` at `speed / run_speed`, held
+  between 0.55 and 1.4 times its own rate), `attack` at each blow of the rules (the `melee` event) and `hit`
+  at a hit taken unless a blow is on. The clips were made to be watched from across a yard (the bear throws
+  its head up a head's height into each blow), so most of the head's own travel within a clip is taken back
+  out (`STEADY`), and each blow adds a short drive forward and down, to one side and then the other.
+- The fur is painted dark, so it is brightened and its edges catch a little light; the green markings glow
+  through the fur's own texture as its emissive map, kept to where the texture is green.
+- The blows themselves are drawn by the effects (`rake` in `kitFx.ts`): claw marks torn across the air where
+  the blow lands, three for the cat and four for the bear, from one side and then the other. Everyone else
+  still sees the sweep of claws in front of the beast.
+
+The view's sway, bob, landing and recoil go on the beast's `root`, as for the arms.
+
 #### First-person paws made for the eye (`fp_cat.glb`, `fp_bear.glb`)
+
+**Not shown at present.** The view from behind the head (above) took the paws' place on 2026-11-30, at the
+owner's request. The files and `beastPaws.ts` are kept until he has played the new view, in case the paws
+should come back into it; if they do not, both can go.
 
 `druid/fp_cat.glb` (291 KB) and `druid/fp_bear.glb` (493 KB) are the two forms' paws for the first-person
 view. They are not cut from the animals: each paw was painted on its own (top and underside), modelled from

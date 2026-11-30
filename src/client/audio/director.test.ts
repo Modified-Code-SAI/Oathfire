@@ -176,7 +176,7 @@ describe('a match', () => {
     // Every name asked for is in the book.
     for (const name of heard) if (name.includes('.')) expect(isSound(name), name).toBe(true);
     // What bots seldom show in so short a match is staged on the bench instead: the two weapons they
-    // carry least, because they fight clumsily up close, and a shield of each kind beaten down.
+    // carry least, because they fight clumsily up close, a shield of each kind beaten down, and a long stand.
     const bench = listener();
     const ears = new SoundDirector(bench.audio);
     const blades = new Match();
@@ -196,8 +196,15 @@ describe('a match', () => {
       m.hold(warrior, { buttons: BTN.ALT });
       stage(m, warrior, ears, 6, line.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
     }
+    // A bot seldom stands rooted for long enough to be heard at it.
+    const grove = new Match();
+    const druid = grove.add('druid', 0, 0, 0, undefined, { alt: 2 });
+    grove.add('warrior', 1, 0, -20);
+    grove.ready();
+    grove.hold(druid, { buttons: BTN.ALT });
+    stage(grove, druid, ears, 2.5);
     const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
-    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield']) expect(staged.has(name), name).toBe(true);
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'pulse.rootfast']) expect(staged.has(name), name).toBe(true);
     for (const name of staged) heard.add(name);
     // Between the matches and the bench the kits really were exercised: the whole book was asked for.
     const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));

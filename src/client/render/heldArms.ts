@@ -11,7 +11,8 @@
 // the view (viewmodel.ts) says what to play and when.
 //
 // The druid's paws as a cat and a bear (beastPaws.ts) are files of the same kind and are played by this code
-// too: no weapons, a `run` clip in place of `move`, and strikes in place of spells.
+// too: no weapons, a `run` clip in place of `move`, and strikes in place of spells. The view no longer shows
+// them: in a beast's shape the player sees the back of the beast's own head instead (beastHead.ts).
 
 import * as THREE from 'three';
 import { type Body, loadFile, loadModel } from './heroModel';
@@ -266,6 +267,8 @@ export class FpArms {
   private stowed = false;
   private idleTime = 0;
   private moveTime = 0;
+  /** The clips as the art gave them, each still keying both arms, kept so that one can be mirrored later. */
+  private readonly sources = new Map<string, THREE.AnimationClip>();
 
   private constructor(scene: THREE.Group, clips: THREE.AnimationClip[], weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group }>) {
     const root = scene.getObjectByName('fp_root');
@@ -322,15 +325,10 @@ export class FpArms {
     for (const clip of clips) {
       const facts = this.facts[clip.name];
       if (!facts) continue;
+      this.sources.set(clip.name, clip);
       for (const side of ['r', 'l'] as const) {
         const tracks = clip.tracks.filter((track) => track.name.slice(0, track.name.lastIndexOf('.')).endsWith(`_${side}`));
-        if (!tracks.length) continue;
-        const action = this.mixer.clipAction(new THREE.AnimationClip(`${clip.name}:${side}`, clip.duration, tracks));
-        // Time is set by hand each frame, so a clip can start again cleanly or wait on one pose.
-        action.timeScale = 0;
-        action.setEffectiveWeight(0);
-        action.play();
-        this.arms[side].clips.set(clip.name, { name: clip.name, facts, action, length: clip.duration });
+        if (tracks.length) this.give(side, clip.name, facts, clip.duration, tracks);
       }
     }
     for (const arm of [this.arms.r, this.arms.l]) {
@@ -338,20 +336,68 @@ export class FpArms {
       if (!arm.clips.has('move') && arm.clips.has('run')) arm.gait = 'run';
     }
 
-    // Where each spell starts at the moment its clip fires. An effect is made on the press, a few frames before
-    // the hand gets there, and should start where the hand is going rather than where it was.
-    for (const [name, facts] of Object.entries(this.facts)) {
-      const node = facts.from && this.nodes[facts.from];
-      if (!node || !facts.fire) continue;
-      for (const side of ['r', 'l'] as const) {
-        if (facts.arms === 'both' || facts.arms === side) this.arms[side].pose(name, facts.fire);
-        else this.arms[side].pose('idle', 0);
-      }
-      this.evaluate(0);
-      scene.updateMatrixWorld(true);
-      this.fireAt.set(name, root.worldToLocal(node.getWorldPosition(new THREE.Vector3())));
-    }
+    for (const name of Object.keys(this.facts)) this.measure(name);
     this.reset();
+  }
+
+  /** Hands one arm a clip made of its own bones' tracks. */
+  private give(side: Side, name: string, facts: ClipFacts, length: number, tracks: THREE.KeyframeTrack[]): void {
+    const action = this.mixer.clipAction(new THREE.AnimationClip(`${name}:${side}`, length, tracks));
+    // Time is set by hand each frame, so a clip can start again cleanly or wait on one pose.
+    action.timeScale = 0;
+    action.setEffectiveWeight(0);
+    action.play();
+    this.arms[side].clips.set(name, { name, facts, action, length });
+  }
+
+  /**
+   * Finds where a clip's spell starts at the moment it fires. An effect is made on the press, a few frames before
+   * the hand gets there, and should start where the hand is going rather than where it was.
+   */
+  private measure(name: string): void {
+    const facts = this.facts[name]!;
+    const node = facts.from && this.nodes[facts.from];
+    if (!node || !facts.fire) return;
+    for (const side of ['r', 'l'] as const) {
+      if (facts.arms === 'both' || facts.arms === side) this.arms[side].pose(name, facts.fire);
+      else this.arms[side].pose('idle', 0);
+    }
+    this.evaluate(0);
+    this.scene.updateMatrixWorld(true);
+    this.fireAt.set(name, this.root.worldToLocal(node.getWorldPosition(new THREE.Vector3())));
+  }
+
+  /**
+   * Gives the other arm a one-armed clip as a mirror would show it, under a name of its own: the rogue's
+   * throw, made with the left hand. The two arms are built as mirror images of each other, so each bone takes
+   * its twin's move with left and right exchanged. Call it before the arms are shown; asking twice is harmless.
+   */
+  mirror(name: string, as: string): boolean {
+    if (this.has(as)) return true;
+    const facts = this.facts[name], source = this.sources.get(name);
+    if (!facts || !source || facts.arms === 'both') return false;
+    const from = facts.arms, to: Side = from === 'r' ? 'l' : 'r';
+    const tracks: THREE.KeyframeTrack[] = [];
+    for (const track of source.tracks) {
+      const dot = track.name.lastIndexOf('.');
+      const bone = track.name.slice(0, dot), what = track.name.slice(dot + 1);
+      if (!bone.endsWith(`_${from}`)) continue;
+      const twin = track.clone();
+      twin.name = `${bone.slice(0, -1)}${to}.${what}`;
+      const v = twin.values;
+      // Across the body is x. A place flips its x; a turn keeps its x part and flips the other two.
+      if (what === 'position') for (let i = 0; i < v.length; i += 3) v[i] = -v[i]!;
+      else if (what === 'quaternion') for (let i = 0; i < v.length; i += 4) { v[i + 1] = -v[i + 1]!; v[i + 2] = -v[i + 2]!; }
+      tracks.push(twin);
+    }
+    if (!tracks.length) return false;
+    const other: Partial<Record<From, From>> = { tip: 'tip_l', tip_l: 'tip', palm_l: 'palm_r', palm_r: 'palm_l' };
+    const mirrored: ClipFacts = { ...facts, arms: to, from: facts.from && other[facts.from] };
+    this.facts[as] = mirrored;
+    this.give(to, as, mirrored, source.duration, tracks);
+    this.measure(as);
+    this.reset();
+    return true;
   }
 
   /** Loads a hero's arms and puts their weapons in their fists. The same pair is handed back if asked for again. */
