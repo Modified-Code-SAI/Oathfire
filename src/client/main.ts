@@ -694,7 +694,7 @@ const start = async (): Promise<void> => {
       point(cart.pos, 3);
       if (pushing) {
         o.what = 'Push the cart';
-        o.note = cart.blocked ? (cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy has the cart. Take it back!')
+        o.note = cart.blocked ? (cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy stands at the cart. Drive them off!')
           : cart.pushers === 0 ? (cart.rolling < 0 ? 'It is rolling back. Stand by it!' : 'Stand by the cart to push it')
           : cart.pushers >= EMBER_RUN.cartSpeed.length ? 'Rolling at full speed' : 'Rolling. More of you push it faster';
       } else {
