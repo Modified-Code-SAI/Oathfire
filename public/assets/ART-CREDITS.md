@@ -11,6 +11,7 @@ Original designs only: no prompt named an existing game, studio or artist.
 | `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `heroes/*/arms_male.glb`, `heroes/*/arms_female.glb` | First-person arms of the sixteen heroes | Cut from the hero models above with Blender (no new generation); on five of them one arm is the mirror image of the other | See "Generated models" below |
 | `heroes/necromancer/thrall.glb`, `giant.glb`, `heroes/druid/cat.glb`, `bear.glb`, `heroes/shaman/totem_*.glb` | The necromancer's two skeletons, the druid's cat and bear forms, the shaman's three totems | Same route as the heroes. The cat's and bear's clips and the totems' team hoops were made for this game in Blender | See "Generated models" below |
+| `heroes/druid/paws_cat.glb`, `paws_bear.glb` | First-person front legs of the two beast forms | Cut from the cat and bear models above with Blender (no new generation); clips taken from the forms' own | See "Generated models" below |
 | `props/dummy.glb` | Straw training dummy | Same route | See "Generated models" below |
 
 ### Generated models
@@ -27,6 +28,16 @@ Original designs only: no prompt named an existing game, studio or artist.
 link, knowing the territory limit above. This records the owner's choice; it is not a legal opinion. The
 other routes offered were to keep the models off the public link, or to remake them from the same paintings
 with a tool that has no territory limit. Either remains open if the decision changes.
+
+## World props
+
+These rows replace the `props/dummy.glb` row in the table above: the first dummy was a generated model, the
+dummies in the game now are built by hand.
+
+| Files | What | How it was made | Terms |
+| --- | --- | --- | --- |
+| `props/dummy.glb`, `props/dummy_tough.glb` | The two straw training dummies | Built by hand in Blender (lathed sacks, boxes, tubes). Their materials are flat swatches painted by Stable Diffusion XL base 1.0 (burlap, wood, leather, straw, iron) and baked into one texture. No Hunyuan3D-2 output | Stable Diffusion XL terms only (see "Generated models") |
+| `props/weapon_rack.glb`, `market_stall.glb`, `hay_cart.glb`, `well.glb`, `statue_knight.glb` | Weapon stand, market stall, hay cart, well, knight statue | Same route as the heroes: concept painting (Stable Diffusion XL), shape from Hunyuan3D-2, the painting projected back on, then levelled, sized and thinned in Blender. The cart's shafts were added by hand | See "Generated models" above |
 
 ## The world's materials and sky
 
