@@ -12,11 +12,11 @@ Materials: one base-colour texture per file, metallic 0, roughness 1. No normal 
 heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
-heroes/<class>/arms_male.glb, arms_female.glb   that hero's two arms alone, for the first-person view
+heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the first-person view: finger bones, own texture, every clip
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
-heroes/druid/paws_cat.glb, paws_bear.glb          the forms' front legs alone, for the first-person view
+heroes/druid/fp_cat.glb, fp_bear.glb              the forms' paws made for the first-person view, with their own clips
 heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
 props/                       world props: two training dummies, weapon rack, stall, cart, well, statue (see props/README.md)
 ```
@@ -181,87 +181,210 @@ lower) and `shield_up` (raised square in front, top at chin height). Layer them 
 One model for both hands: attach a second copy on `hand_l_attach`. There is no left-hand hold clip, so the
 left knife follows the body clip.
 
-## First-person arms
+## First-person arms with fingers (`fp_male.glb`, `fp_female.glb`)
 
-`heroes/<class>/arms_male.glb` and `arms_female.glb` hold that hero's two arms for the first-person view:
-the forearms and half the upper arms cut from the body model, and a fist on each wrist that was built for
-a close view. They are 62 to 95 KB each.
+`heroes/<class>/fp_male.glb` and `fp_female.glb` are each hero's own two arms for the first-person view:
+hand, forearm and a plain sleeve behind the elbow, modelled from a painting of that hero's hand, on a
+skeleton with finger bones, with every first-person clip of the class inside the file. The game uses them
+(`src/client/render/heldArms.ts`); the first version they replaced, `arms_male.glb` and `arms_female.glb`,
+is no longer in the repository.
+
+### Space
+
+The file is in the eye's own space. The node `fp_root` is the eye: **+X right, +Y up, looking down -Z**,
+metres, exactly a three.js camera's own axes. Add the file's scene to the view scene at the origin and play
+clips; put sway, bob, landing and recoil on `fp_root` as small offsets. Every clip was made and checked
+through a lens of **54 degrees top to bottom** (near 0.01) at 16:9, 16:10 and 21:9: at those shapes the
+sleeves always leave the picture at its bottom or side edge.
+
+```js
+const gltf = await loader.loadAsync(`heroes/${cls}/fp_${body}.glb`);   // Meshopt + WebP, as the bodies
+const root = gltf.scene.getObjectByName('fp_root');
+viewScene.add(gltf.scene);
+gltf.scene.traverse(o => { if (o.isSkinnedMesh) o.frustumCulled = false; });
+const mixer = new THREE.AnimationMixer(gltf.scene);
+const clips = Object.fromEntries(gltf.animations.map(c => [c.name, c]));
+const facts = root.userData.clips;                                     // see "Clips"
+```
+
+### Nodes
 
 | Node | What |
 | --- | --- |
-| `<class>_<male or female>_arms_rig` | Holds the skeleton. `extras`: `shoulder_height`, the height of this file's origin on the body, in metres |
-| `arm_l`, `arm_r` | Two skinned meshes on the one skeleton, 3,900 to 5,550 triangles each (3,400 of them the fist). No lighter copy |
-| `spine_03` | The root bone here; the two arm chains hang from it. Leave it at rest |
-| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The same names, rest pose and proportions as in the hero's body file |
-| `hand_r_attach`, `hand_l_attach` | The same attach nodes: weapons go on with the same call |
+| `fp_root` | The skeleton's root, at the eye. `userData`: `clips`, `weapon`, `lens` (54) |
+| `arm_r`, `arm_l` | The two skinned meshes (the left is the right mirrored). One material, one 2048 texture inside the file, metallic 0, roughness 1 |
+| `upperarm_r`, `lowerarm_r`, `hand_r` (and `_l`) | The arm. The upper arm carries only the sleeve; its position is keyed too (the shoulder follows a long reach) |
+| `thumb_01_r` .. `thumb_03_r`, `index_`, `middle_`, `ring_`, `pinky_` `01..03` (and `_l`) | Fifteen finger bones a hand. `_01` of a finger is its knuckle; `thumb_01` is the thumb's bone inside the palm |
+| `hand_r_attach`, `hand_l_attach` | Where a held thing goes: origin in the closed hand, local +Y along the gripped shaft toward the weapon's tip |
+| `palm_r`, `palm_l` | The middle of the open palm, local +Y pointing out of the palm: where a spell that leaves an open hand starts |
 
-Space: metres at real scale, facing +Z like the body, **origin at the midpoint between the two shoulder
-joints**. The eyes are at 1.62 m on every hero, so they sit `1.62 - shoulder_height` above the origin and
-about 0.07 m in front of it.
+All sixteen files have the same bones with the same names, rest directions and arm lengths; hands differ in
+size, so finger bones differ a little in length. Every clip keys every bone.
 
-**There is no texture in these files.** The arms keep the body's texture coordinates (`TEXCOORD_0`) and
-their material carries the body material's name (`<class>_<male or female>_mat`), white, metallic 0,
-roughness 1. Give that material the body's texture:
+### Weapons
 
-```js
-const sheet = bodyMesh.material.map;                       // from male.glb or female.glb
-arms.traverse(o => { if (o.isSkinnedMesh) { o.material.map = sheet; o.material.needsUpdate = true; } });
-```
-
-Clips bind by bone name, as on the body. Keep only the tracks of the eight arm bones (drop `spine_03` and
-everything else, or the arms turn away from the camera and the mixer warns about missing bones):
+Weapons stay separate files and go on with the usual call. `fp_root.userData.weapon` says which file goes on
+which node and how far up the shaft the hand holds it:
 
 ```js
-const ARM = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
-const forArms = clip.clone();
-forArms.tracks = forArms.tracks.filter(t => ARM.test(t.name));
+for (const w of Object.values(root.userData.weapon)) {                  // { r: {...}, l: {...} }
+  const weapon = (await loader.loadAsync(`heroes/${cls}/${w.file}`)).scene;
+  weapon.position.copy(weapon.getObjectByName('grip').position).multiplyScalar(-1);
+  weapon.position.y -= w.choke;                                         // metres above the weapon's own grip node
+  root.getObjectByName(w.attach).add(weapon);
+}
 ```
 
-`hold_staff`, `staff_fire`, `hold_shield`, `raise_shield` and `shield_up` play unchanged, and a full-body
-clip filtered this way (for example `cast_primary` for the left hand) plays under them once the bones the
-arm-only clip drives are removed from it, as shown in "Arm-only clips".
+Weapons are shown at their true size (scale 1): the fingers are closed to the real thickness of each shaft
+at the place it is held, so a scaled weapon would float in the fist. The muzzle is the weapon's own `tip`
+node, which now follows the hand through every clip: `tip.getWorldPosition()` in the view scene.
 
-Seen from the true eye position, only the hands and the weapon show at the edges of the view. The check
-pictures were taken with the camera 0.30 m behind and 0.16 m above the arms' origin, looking 14 degrees
-down, with a horizontal field of view of 80 degrees; treat that as a starting offset for a view model.
+### Clips
 
-### The fists
+The same names in every file, named by slot, at 30 frames a second. `fp_root.userData.clips[name]` holds
+the facts the game needs:
 
-The hands of the body models are lumps meant for a view from a few metres away, so each arm ends at the
-wrist and carries a fist made from scratch: four fingers and a thumb closed round a shaft.
+| Fact | Meaning |
+| --- | --- |
+| `length` | Seconds |
+| `loop` | true for clips made to repeat |
+| `arms` | `r`, `l` or `both`: the arms the clip really moves. Mask by arm to play a right-hand clip over a left-hand one (bone names end in `_r` or `_l`) |
+| `fire` | Seconds into the clip at which the thing leaves the hand. The game fires on the press, so every one-shot reaches this pose within 0.08 s; the rest is follow-through |
+| `from` | Where the effect should start: `tip` (the right weapon's `tip` node), `tip_l` (the left weapon's), `palm_l`, `palm_r` |
+| `gone`, `back` | Thrown weapons: hide the weapon in that hand from `gone` to `back` seconds (the warrior's axe, the rogue's knives). On the druid's `f` and `ult` there is only `gone`: the staff is let go as the paws take over |
 
-- The fist has the proportions of a real hand: finger bones of 4.4, 2.6 and 2.2 cm (index), fingers about
-  2 cm thick, a palm 10 cm long and 8.4 cm across the knuckles with both pads at its heel, a thumb that
-  lies on the shaft above the index finger. The bones have fixed lengths, so the fingers reach about half
-  way round a 4 cm grip and the heel of the hand closes it from the other side; on a thinner grip they
-  reach further, and with nothing in the hand the tips fold into the palm. Men's hands are 1.02 to 1.12
-  times this size, women's 0.94 to 1.04.
-- It wears what the hero wears: a gauntlet with a plate on the back of the hand, a knuckle guard and a
-  flared cuff (both warriors, the male templar, pyromancer and necromancer), a glove with a soft cuff (the
-  female pyromancer and necromancer, both rogues), or nothing (everyone else).
+| Clip | In | What |
+| --- | --- | --- |
+| `idle` | all | 3.2 s loop: breathing, the grip easing and closing |
+| `move` | all | One cycle is two steps, made for 6 m/s: play it at speed / 6 |
+| `hit` | all | A short flinch |
+| `equip` | all | The hands come up into view (spawn, or coming back from cat or bear form) |
+| `primary` | all | Shorter than the class's fire interval; may be restarted from any point |
+| `alt`, `q`, `f`, `ult` | all | One shot each, except where listed below. Each ends on the idle pose |
+| `alt_start`, `alt_hold`, `alt_end` | warrior, pyromancer, necromancer | Held abilities: raise, a loop while held, release. The pyromancer's `alt_end` is the shot itself |
+| `ult_aim` | pyromancer | A loop while the circle is being placed; `ult` then starts from it |
 
-- A fist stands on its hand's attach node, closed round the attach node's +Y axis. A weapon put on with
-  the usual call therefore sits in the grip. Sliding a weapon along its own shaft (as the first-person
-  staff is) keeps it in the grip.
-- The right fist is closed to the thickness of the class weapon's grip: warrior 4.3 cm, templar 4.7,
-  pyromancer 4.2 (measured 0.8 m above the staff's `grip` node, where the first-person view holds it),
-  necromancer 3.8, rogue 3.2, druid 4.0, cleric 5.2, shaman 4.1. The left fist is closed tight (2.5 cm),
-  except the rogue's, which holds the second knife.
-- A fist follows its hand bone alone. There are no finger bones and no open hand: a cast from the left
-  hand is a closed fist thrust forward.
-- A fist has one colour. All its texture coordinates point at a single spot of the body's sheet that has
-  the colour of the old hand (skin, glove or gauntlet), so binding the body's sheet colours it too.
-- The folds between the fingers are shaded with a vertex colour (`COLOR_0`; white on the rest of the arm).
-  `GLTFLoader` turns `vertexColors` on for the file's own material, so set the texture on that material
-  as shown above. If the arms are given the body's material instead, only this shading is lost.
+One-shots may cross the middle of the picture for a few frames; `idle`, `move` and the held loops keep the
+middle tenth clear. The warrior's raised shield stops just under the crosshair.
 
-### What is still rough
+### What each clip shows
 
-The forearms and upper arms are still the body's own surface: a soft texture at this range, and flat
-facets where a pauldron, a coat or a fused hand was cut away. A wrist of plain colour joins the fist to
-the cuff. On five heroes one arm tore too badly when it was cut free, so it is the mirror image of the
-other arm, texture included: the right arm of `pyromancer/arms_male`, `rogue/arms_male`,
-`rogue/arms_female` and `cleric/arms_female`, and the left arm of `shaman/arms_female`.
+| Class | Clip | Seconds | Arms | `fire` | `from` | What it shows |
+| --- | --- | --- | --- | --- | --- | --- |
+| warrior | `primary` | 0.57 | r | 0.07 | `tip` | Overhand throw: the axe leaves at the end of the reach, the open hand follows through, drops out of the picture and comes back up with a fresh axe (weapon out of the hand from 0.07 s to 0.34 s) |
+| warrior | `alt_start` | 0.20 | l |  |  | The shield comes up from the side to stand square in front, its top edge just under the crosshair |
+| warrior | `alt_hold` (loop) | 2.00 | l |  |  | Held there, breathing |
+| warrior | `alt_end` | 0.27 | l |  |  | Lowered again |
+| warrior | `q` | 0.90 | both | 0.08 | `tip` | Axe thrust up, shield arm flung wide: the roar |
+| warrior | `f` | 0.70 | both | 0.00 |  | Shield forward and centred, axe drawn back low, for the length of the charge |
+| warrior | `ult` | 1.00 | both | 0.50 | `tip` | Axe raised overhead until 0.42 s, chopped down by 0.50 s (`fire`), held, then back |
+| templar | `primary` | 0.33 | r | 0.07 | `tip` | A short chop of the mace head; the hammer of light leaves the head |
+| templar | `alt` | 0.73 | l | 0.08 | `palm_l` | Left palm pushed out and lifted: the wall rises |
+| templar | `q` | 0.73 | l | 0.08 | `palm_l` | Left palm pressed down toward the ground: the blessing |
+| templar | `f` | 0.47 | both | 0.00 |  | Mace tucked in for the dash |
+| templar | `ult` | 1.00 | both | 0.08 | `tip` | Mace raised high, left hand open beside the head |
+| pyromancer | `primary` | 0.43 | r | 0.07 | `tip` | A short forward thrust of the staff head |
+| pyromancer | `alt_start` | 0.30 | both |  |  | Staff pulled back and up, left hand rises beside it (0.3 s) |
+| pyromancer | `alt_hold` (loop) | 1.00 | both |  |  | The charge, held (the game adds the shake) |
+| pyromancer | `alt_end` | 0.63 | both | 0.07 | `tip` | The staff levels and thrusts: the lance |
+| pyromancer | `q` | 0.67 | l | 0.08 | `palm_l` | Left palm pushed out, then down |
+| pyromancer | `f` | 0.50 | both | 0.00 |  | Staff swept in across the body |
+| pyromancer | `ult_aim` (loop) | 1.60 | both |  |  | Staff lifted, left hand pointing at the circle |
+| pyromancer | `ult` | 0.80 | both | 0.08 | `tip` | Staff brought down, left fist pulled in |
+| necromancer | `primary` | 0.47 | r | 0.07 | `tip` | A jab of the sceptre |
+| necromancer | `alt_start` | 0.07 | l | 0.08 | `palm_l` | The left hand reaches forward as a claw |
+| necromancer | `alt_hold` (loop) | 0.40 | l |  | `palm_l` | The claw pulls and tightens, once every 0.4 s |
+| necromancer | `alt_end` | 0.30 | l |  |  | Claw withdrawn |
+| necromancer | `q` | 0.90 | l | 0.08 | `palm_l` | Left hand lifts palm up from low to high, the fingers closing: the dead rise |
+| necromancer | `f` | 0.63 | both | 0.00 |  | Arms crossed in front, then swept open |
+| necromancer | `ult` | 1.10 | both | 0.08 | `tip` | Sceptre raised, left claw high |
+| rogue | `primary` | 0.20 | r | 0.06 | `tip` | A flick of the right knife, then a fresh one drawn (weapon out of the hand from 0.06 s to 0.14 s) |
+| rogue | `alt` | 0.60 | l | 0.08 | `tip_l` | The left hand sweeps a fan across and draws a new knife (weapon out of the hand from 0.08 s to 0.42 s) |
+| rogue | `q` | 0.67 | both | 0.00 |  | Knives crossed in front, then drawn apart and down |
+| rogue | `f` | 0.43 | both | 0.00 |  | Both knives pulled in and levelled |
+| rogue | `ult` | 0.83 | both | 0.08 | `tip` | The right knife points at the target |
+| druid | `primary` | 0.37 | r | 0.07 | `tip` | A flick of the staff head |
+| druid | `alt` | 0.77 | l | 0.08 | `palm_l` | Left fist drawn across the chest: bark |
+| druid | `q` | 0.83 | l | 0.08 | `palm_l` | Left palm pressed toward the ground, then lifted as a claw: the roots break out |
+| druid | `f` | 0.30 | both | 0.00 |  | Both hands drop forward as claws and leave the picture; the paws take over (weapon out of the hand from 0.04 s on) |
+| druid | `ult` | 0.63 | both | 0.08 |  | Both hands rear up as claws, then drop the same way (weapon out of the hand from 0.04 s on) |
+| cleric | `primary` | 0.37 | r | 0.07 | `tip` | The sceptre tips forward |
+| cleric | `alt` | 0.67 | l | 0.08 | `palm_l` | Left palm offered up and forward; short enough to repeat every 1.5 s |
+| cleric | `q` | 0.93 | both | 0.08 | `tip` | Sceptre lifted to the middle and set down, left palm raised |
+| cleric | `f` | 0.70 | both | 0.00 |  | Arms swept back like wings |
+| cleric | `ult` | 1.20 | both | 0.08 | `tip` | Sceptre high, left palm lifted to the sky |
+| shaman | `primary` | 0.47 | r | 0.07 | `tip` | A thrust of the fork |
+| shaman | `alt` | 0.67 | l | 0.08 | `palm_l` | Left palm pushed down ahead: the totem is planted |
+| shaman | `q` | 0.77 | l | 0.08 | `palm_l` | Left palm pressed low, then a fist lifted: the stone rises |
+| shaman | `f` | 0.63 | both | 0.00 |  | Fork swept back, left hand flung down |
+| shaman | `ult` | 1.07 | both | 0.08 | `tip` | Fork raised to the sky with the left hand, then both brought down |
+
+### How the hands hold things
+
+- **A real grip.** In every hold the fingers were closed joint by joint until each touched the shaft at its
+  true thickness, the thumb brought across from the other side until it met the shaft or the fingers. The
+  shaft lies obliquely across the palm, as it does in a real hand (26 to 36 degrees from square; 54 for the
+  shaman's levelled fork).
+- **A comfortable wrist.** Each holding hand is turned about its shaft until its own length lies along the
+  forearm, then a quarter turn of that toward the eye so that the back of the hand shows. In the resting
+  poses the wrists that show are bent less than 50 degrees.
+- **The weapon's best side.** `hand_r_attach` and `hand_l_attach` are turned about the shaft so that each
+  weapon's painted side faces the eye at rest. No `spin` is needed in the game.
+- Where each weapon is held (`choke`, metres above its `grip` node): axe 0, shield 0, mace 0.22, pyromancer's
+  staff 0.88, necromancer's sceptre 0.33, knives 0, druid's staff 0.36, cleric's sceptre 0.14, fork 0.20.
+
+### What is in a file
+
+| | |
+| --- | --- |
+| Size | 470 to 660 KB a file, 8.7 MB for the sixteen |
+| Triangles | 12,000 an arm: 11,500 hand and forearm, 500 the plain sleeve behind the elbow. No lighter copy |
+| Texture | One 2048 WebP for both arms (the left arm is the right one mirrored and shares it) |
+| Bones | 36: three arm bones and fifteen finger bones a side |
+| Clips | 9 to 12, every one keying every bone (location, rotation and scale tracks, 108 a clip) |
+
+### How they were made
+
+Each hand started as two paintings of that hero's hand and forearm, the back and the palm, both painted
+over a render of one plain open hand so that all sixteen share the same pose and joints. The shape was made
+from the first painting (Hunyuan3D-2), both paintings were projected back on, and the hand was skinned to
+the shared finger skeleton and straightened into the shared rest pose. The clips are made of poses written
+for this game and solved in Blender; nothing is motion capture.
+
+### Known limits
+
+- The thin sides of the fingers and the hand are seen by neither painting; their colour is carried over from
+  the nearest edge of the back or the palm and is soft there. That is the thumb's side of a fist, which the
+  eye looks along.
+- The model was shaped from one view. Palms came out too thick and were pressed back to a real hand's
+  thickness; fine relief on the palm side is flatter than on the back.
+- Spikes and claws are part of the skin: closed in a fist they pass through each other and through a thick
+  shaft a little.
+- The clips are first versions. They were checked as stills and film strips through the lens at 16:9, 16:10
+  and 21:9, in Blender and in three.js r169, and then in the running game at 16:9 and 21:9 with its springs
+  and effects on top (all sixteen, every clip).
+- The upper arm is a plain sleeve in one colour that only exists to run out of the picture.
+
+### How the game uses them
+
+`src/client/render/heldArms.ts` (`FpArms`) loads a file, hangs each weapon at true size from
+`fp_root.userData.weapon`, and plays the clips: every clip is split into a right-arm and a left-arm half, so a
+left-hand cast can play while the right hand goes on with its own. On each arm a one-shot clip wins over a
+held pose (`alt_hold`, `ult_aim`), which wins over rest (`idle` blended with `move` by speed); changes ease
+from the pose the arm was in. `src/client/render/viewmodel.ts` (`ViewModel.handle`) hears the rules' events
+and starts the clip for the button the ability sits on, and puts sway, bob, landing and recoil on `fp_root`.
+Spell effects ask `ViewModel.muzzle` where to start: it answers with the clip's `from` node, at its `fire`
+pose while the arm is still on its way there. The druid's `f` and `ult` play as the hands leave; the paws
+(`fp_cat.glb`, `fp_bear.glb`, under "The druid's beast forms" below) come up as they finish, and `equip`
+brings the hands back.
+
+A hero's build (the form chosen for each button) changes which ability a clip answers to, not the clip: every
+form of a button plays that button's clip, so the warrior's Returning Axe and Twin Hatchets both play
+`primary`. `ViewModel.setCarried` tells the arms what the hands hold beyond what the clips say: a thrown axe
+stays out of the right hand until it is caught, a planted shield is off the left arm, and the hatchets are
+the axe drawn smaller about the place it is held. On a Starfall Ride the arms are put away and come back with
+`equip`. The warrior's Planted Shield and Ironhide have no clip of their own yet (there is no one-shot `alt`
+in the warrior's files), so the hands keep still for them.
 
 ## Kit extras
 
@@ -326,34 +449,82 @@ no strafe and no backward clip (the run plays for every direction); the cat's wh
 generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
 side is its mirror in colour and the bear's face came out paler than in the painting.
 
-#### First-person paws
+#### First-person paws made for the eye (`fp_cat.glb`, `fp_bear.glb`)
 
-`druid/paws_cat.glb` (69 KB) and `druid/paws_bear.glb` (103 KB) hold each form's two front legs, laid out
-like the heroes' first-person arms so that the same code can load both:
+`druid/fp_cat.glb` (291 KB) and `druid/fp_bear.glb` (493 KB) are the two forms' paws for the first-person
+view. They are not cut from the animals: each paw was painted on its own (top and underside), modelled from
+that painting and posed for this view, the way the heroes' `fp_male.glb` and `fp_female.glb` arms are made,
+and they follow those files' conventions. They took the place of the front legs cut from the animals
+(`paws_cat.glb`, `paws_bear.glb`), which are gone.
+
+The file is in the eye's own space. The node `fp_root` is the eye: **+X right, +Y up, looking down -Z**,
+metres at real scale, exactly a three.js camera's own axes. Add the file's scene to the view scene at the
+origin with no offset, tilt or scale, and play clips; put sway, bob and landing on `fp_root` as small
+offsets. Every clip was made and checked through a lens of **54 degrees top to bottom** (near 0.01; the
+number is also in `fp_root`'s extras as `lens`).
 
 | Node | What |
 | --- | --- |
-| `druid_cat_arms_rig`, `druid_bear_arms_rig` | Holds the skeleton. `extras`: `shoulder_height` (0.80 and 1.25), the height of this file's origin on the animal |
-| `arm_l`, `arm_r` | Two skinned meshes: each front leg from the middle of its upper bone down to the paw, closed where it was cut. Cat 1,800 to 1,900 triangles each, bear 2,900 to 3,100 |
-| `spine_02` | The root bone here. Leave it at rest |
-| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The front-leg bones, with the names, rest pose and proportions they have in the form's body file |
+| `fp_root` | The eye, and the holder of the skeleton. `extras` (three.js: `userData`): `clips`, `lens` |
+| `arm_r`, `arm_l` | Two skinned meshes, 10,000 triangles each: one foreleg from behind the shoulder to the claws. The left is the right mirrored. They share one material and one 2048 x 2048 texture (cat 107 KB, bear 246 KB as WebP); metallic 0, roughness 1; no vertex colours |
+| `upperarm_*`, `lowerarm_*`, `hand_*`, `toes_*` | Four bones a leg (`_r`, `_l`): shoulder to elbow, elbow to wrist, the paw, and all the toes and claws together |
+| `claws_r`, `claws_l` | Empty nodes at the tips of each paw's middle claws, children of the `toes` bones: where a slash starts |
 
-Origin at the midpoint between the two shoulder joints, real scale, facing +Z. No texture inside: the legs
-keep the body's texture coordinates and the material carries the body material's name (`druid_cat_mat`,
-`druid_bear_mat`), so bind the map of `cat.glb` or `bear.glb` exactly as for the heroes' arms. There are no
-attach nodes and no vertex colours.
+Bone axes: Y runs along the bone and Z points toward the pads, so a positive turn about X curls a paw toward
+the ground. The files are packed like the bodies (Meshopt, WebP, quantised positions), so they need the same
+loader set-up. Set `frustumCulled = false` on the two meshes: the legs reach from behind the eye.
 
-Three clips are inside each file, 30 frames a second from time 0, with rotations of the eight leg bones only
-(the body's own movement is left out, so a clip shows what the legs do as seen from the shoulders):
+Six clips are inside each file, 30 frames a second from time 0. Every clip keys every bone, and the
+one-shots end on the pose `idle` starts from, so they can be cut to `idle` without a blend.
 
-| Clip | Cat | Bear | From |
+| Clip | Cat | Bear | What |
 | --- | --- | --- | --- |
-| `strike` | 0.33 s | 0.60 s | The body's `attack`: the right paw swipes, landing at about 58 % |
-| `run` | 0.40 s | 0.70 s | The body's `run`, a loop |
-| `idle` | 3.00 s | 3.60 s | The body's `idle`: both legs standing, a loop |
+| `idle` | 4.80 s, loop | 4.80 s, loop | Both paws held up into the bottom of the view, claws toward the crosshair, the weight shifting from one to the other |
+| `run` | 0.40 s, loop | 0.70 s, loop | The paws reach and pull in turn. The reaching paw's claws rise to about a fifth of the half height below the crosshair's level, well to one side of it |
+| `strike` | 0.33 s | 0.53 s | The right paw: up to just under the crosshair with its claws bared, then a rake straight down, then back to rest. The other paw dips out of the way |
+| `strike_l` | 0.33 s | 0.53 s | The same with the left paw, for strikes that alternate |
+| `hit` | 0.33 s | 0.33 s | Both paws flinch back and down |
+| `equip` | 0.33 s | 0.33 s | Both paws come up into view from below, for the change into the form |
 
-The legs hang below the shoulders, so from an eye at the head they are out of view until `strike` or `run`
-lifts a paw. They are the body's own surface, made to be seen from a few metres away: soft at arm's length.
+`fp_root.userData.clips[name]` holds, for each clip: `length` (seconds), `loop`, `arms` (`"r"`, `"l"` or
+`"both"`: which leg acts), and where it applies:
+
+- `fire` on the strikes: the moment the paw is at its hit pose, 0.07 s for the cat and 0.08 s for the bear.
+  The game's rules strike on the press, so a strike has no wind-up: play it from time 0 on the press.
+- `pace` on `run`: the ground speed in metres a second at which the clip plays at its own rate, 8.6 for the
+  cat and 6.3 for the bear (the druid's 6.6 times each form's `moveSpeed` in `data.ts`). Play it at
+  `speed / pace`.
+
+The strikes are shorter than the forms' intervals (0.36 s and 0.6 s), so a held attack can restart the clip
+on every blow, alternating `strike` and `strike_l`.
+
+Checked in three.js at 16:9, 16:10 and 21:9: no open end of a leg comes into the picture in any clip. Measured
+on the claw tips, as fractions of the picture's half height and half width at 16:9: in `idle` they stay 0.30
+or more below the crosshair's level and 0.30 or more to its side; in `run` 0.20 or more below and 0.21 or more
+to the side, so the middle tenth of the picture stays clear in both; in a strike they cross the middle 0.14
+(cat) and 0.15 (bear) below the crosshair and come no higher.
+
+The fur is painted light enough to be read without help: the cat's is a slate grey around (82, 86, 91) and
+the bear's a brown around (106, 84, 66) in the 0 to 255 scale of the texture, so they need no brightening.
+The green markings are painted in the same texture; to make them glow, use the texture as the emissive map
+too, at a low strength.
+
+What is still rough: the toes of a paw move together on one bone, and the claws do not slide out. The sides
+of each leg are painted from the top picture turned a quarter round, with the green markings left out, so a
+marking stops where the side begins. The generator built a ball of a heel under the cat's wrist; it is
+scaled flat, which leaves the pads' relief there shallow. Behind the shoulder each leg is a plain sleeve in
+one fur colour, out of the picture at the three screen shapes above. The clips are first versions made from
+pictures of this view, and were then checked in the running game at 16:9 and 21:9 with its springs on top.
+
+##### How the game uses them
+
+`src/client/render/beastPaws.ts` (`BeastPaws`) opens a file with the same code that plays the heroes' arms
+(`FpArms.open` in `heldArms.ts`), so the file goes into the view as it is. `equip` plays as the shape is
+taken, once the hands have nearly left; at rest `idle` is blended with `run` by ground speed, and `run` plays
+at `speed / pace`, held between 0.55 and 1.4 times its own rate. Every blow of the rules (the `melee` event)
+restarts `strike` or `strike_l` in turn, right first, on both legs, so the other paw dips; `hit` plays at a
+hit taken unless a strike is on. The view's sway, bob, landing and recoil go on `fp_root`, as for the arms.
+The markings glow through the fur's own texture as its emissive map, kept to where the texture is green.
 
 ### The shaman's totems
 
@@ -375,8 +546,8 @@ The totems were made from one front-view painting each: their backs are plain.
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
 - Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
-- The first-person forearms are cut from these same bodies, so they show the soft texture at a much closer
-  range; their fists are purpose-built and plain-coloured. See "First-person arms".
+- The first-person arms are files of their own, with their own painting and finger bones. See "First-person
+  arms with fingers".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
   They do not swing, and they can pass through a leg in a wide stride.
 - Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were

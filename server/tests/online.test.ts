@@ -3,7 +3,7 @@
 // promises online play makes about how the game feels.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BODY, HERO_IDS, PYROMANCER } from '../../src/sim/data';
+import { ABILITY_SLOTS, BODY, type Build, HERO_IDS, type HeroId, PYROMANCER, cleanBuild, formsOf } from '../../src/sim/data';
 import { isServerDecided } from '../../src/sim/net/events';
 import { BTN, type SimEvent, type Unit } from '../../src/sim/types';
 import { initPhysics } from '../../src/sim/physics';
@@ -53,55 +53,77 @@ const watchServer = (net: TestNet, unit: number): Map<string, number> => {
   return truth;
 };
 
+/**
+ * Plays every button of a hero over a link, and checks that the player's own game showed each thing
+ * the moment it was done and never had to be pulled back into line with the server.
+ */
+const playsInStep = async (hero: HeroId, latencyMs: number, jitterMs: number, build?: Partial<Build>): Promise<void> => {
+  const net = new TestNet();
+  const ann = await net.join('Ann', { latencyMs, jitterMs }, 60, hero, build);
+  const me = net.unitOf(ann).id;
+  if (build) expect(net.unitOf(ann).hero!.build).toEqual(cleanBuild(hero, build));
+  const truth = watchServer(net, me);
+  const shown = new Map<string, number>();
+  let predicted = 0;
+  ann.onFrame = () => {
+    for (const e of ann.client.drainEvents()) {
+      if (e.cause !== me || isServerDecided(e.ev.type)) continue;
+      bump(shown, e.ev.type);
+      if (e.predicted) predicted++;
+    }
+  };
+
+  net.run(1);
+  hold(net, ann, 0, 0.5, { moveZ: 1 });
+  hold(net, ann, BTN.FIRE, 1);
+  hold(net, ann, BTN.ALT, 1.2);
+  hold(net, ann, 0, 0.3);
+  hold(net, ann, BTN.Q, 0.1);
+  hold(net, ann, 0, 1);
+  hold(net, ann, BTN.F, 0.1);
+  hold(net, ann, BTN.JUMP, 0.1);
+  hold(net, ann, 0, 1.2, { moveZ: 0 });
+  net.unitOf(ann).hero!.ult = 100;
+  net.run(0.3);
+  hold(net, ann, BTN.ULT, 0.1);
+  hold(net, ann, 0, 0.3);
+  hold(net, ann, BTN.FIRE, 0.2);
+  hold(net, ann, 0, 3, { moveX: 1 });
+  hold(net, ann, 0, 1.5, { moveX: 0 });
+
+  const stats = ann.client.stats;
+  // Never once pulled back to a different place.
+  expect(stats.corrections).toBe(0);
+  expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(0.005);
+  expect(ann.client.me.hp).toBe(net.unitOf(ann).hp);
+  expect(ann.player.lateInputs).toBe(0);
+  // Every cast, shot and jump was shown exactly once: none missing, none doubled.
+  expect([...shown].sort()).toEqual([...truth].sort());
+  // And nearly all of them the instant the button went down, not when the server replied.
+  const total = [...shown.values()].reduce((a, b) => a + b, 0);
+  expect(total).toBeGreaterThan(5);
+  expect(predicted / total).toBeGreaterThan(0.6);
+};
+
 describe('your own hero answers at once and stays in step with the server', () => {
   for (const hero of HERO_IDS) {
     for (const [latencyMs, jitterMs] of [[0, 0], [90, 12]] as const) {
-      it(`${hero} at ${latencyMs} ms`, async () => {
-        const net = new TestNet();
-        const ann = await net.join('Ann', { latencyMs, jitterMs }, 60, hero);
-        const me = net.unitOf(ann).id;
-        const truth = watchServer(net, me);
-        const shown = new Map<string, number>();
-        let predicted = 0;
-        ann.onFrame = () => {
-          for (const e of ann.client.drainEvents()) {
-            if (e.cause !== me || isServerDecided(e.ev.type)) continue;
-            bump(shown, e.ev.type);
-            if (e.predicted) predicted++;
-          }
-        };
+      it(`${hero} at ${latencyMs} ms`, () => playsInStep(hero, latencyMs, jitterMs));
+    }
+  }
+});
 
-        net.run(1);
-        hold(net, ann, 0, 0.5, { moveZ: 1 });
-        hold(net, ann, BTN.FIRE, 1);
-        hold(net, ann, BTN.ALT, 1.2);
-        hold(net, ann, 0, 0.3);
-        hold(net, ann, BTN.Q, 0.1);
-        hold(net, ann, 0, 1);
-        hold(net, ann, BTN.F, 0.1);
-        hold(net, ann, BTN.JUMP, 0.1);
-        hold(net, ann, 0, 1.2, { moveZ: 0 });
-        net.unitOf(ann).hero!.ult = 100;
-        net.run(0.3);
-        hold(net, ann, BTN.ULT, 0.1);
-        hold(net, ann, 0, 0.3);
-        hold(net, ann, BTN.FIRE, 0.2);
-        hold(net, ann, 0, 3, { moveX: 1 });
-        hold(net, ann, 0, 1.5, { moveX: 0 });
-
-        const stats = ann.client.stats;
-        // Never once pulled back to a different place.
-        expect(stats.corrections).toBe(0);
-        expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(0.005);
-        expect(ann.client.me.hp).toBe(net.unitOf(ann).hp);
-        expect(ann.player.lateInputs).toBe(0);
-        // Every cast, shot and jump was shown exactly once: none missing, none doubled.
-        expect([...shown].sort()).toEqual([...truth].sort());
-        // And nearly all of them the instant the button went down, not when the server replied.
-        const total = [...shown.values()].reduce((a, b) => a + b, 0);
-        expect(total).toBeGreaterThan(5);
-        expect(predicted / total).toBeGreaterThan(0.6);
-      });
+describe('and does so whichever form each button carries', () => {
+  for (const hero of HERO_IDS) {
+    // The second form of every button together, then the third, and so on for as many as any button has.
+    const most = Math.max(...ABILITY_SLOTS.map((slot) => formsOf(hero, slot).length));
+    for (let n = 1; n < most; n++) {
+      const build: Partial<Build> = {};
+      for (const slot of ABILITY_SLOTS) if (formsOf(hero, slot).length > n) build[slot] = n;
+      const names = ABILITY_SLOTS.filter((slot) => build[slot] !== undefined).map((slot) => formsOf(hero, slot)[n]).join(', ');
+      for (const [latencyMs, jitterMs] of [[0, 0], [90, 12]] as const) {
+        it(`${hero} with ${names} at ${latencyMs} ms`, () => playsInStep(hero, latencyMs, jitterMs, build));
+      }
     }
   }
 });

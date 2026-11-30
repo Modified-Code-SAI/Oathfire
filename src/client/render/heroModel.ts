@@ -45,7 +45,7 @@ export const loadFile = (path: string): Promise<GLTF> => {
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
-/** The painted sheet a hero's body wears. Their first-person arms wear the same one. */
+/** The painted sheet a hero's body wears. */
 export const loadSheet = async (classId: string, body: Body): Promise<THREE.Texture | null> => {
   let sheet: THREE.Texture | null = null;
   (await loadBody(classId, body)).scene.traverse((node) => {
@@ -53,16 +53,6 @@ export const loadSheet = async (classId: string, body: Body): Promise<THREE.Text
     if (mesh.isMesh) sheet ??= (mesh.material as THREE.MeshStandardMaterial).map;
   });
   return sheet;
-};
-
-const ARM_TRACK = /^(clavicle|upperarm|lowerarm|hand)_[lr]\./;
-/** A shared clip cut down to the arm bones, for a pair of first-person arms. */
-export const loadArmClip = async (name: string): Promise<THREE.AnimationClip | null> => {
-  const source = (await loadClips()).animations.find((clip) => clip.name === name);
-  if (!source) return null;
-  const clip = source.clone();
-  clip.tracks = clip.tracks.filter((track) => ARM_TRACK.test(track.name));
-  return clip;
 };
 
 const findExtra = (gltf: GLTF, key: string): number | undefined => {

@@ -29,15 +29,14 @@ import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import { SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient } from './net/client';
-import { Actors, CARRY, HATCHET_SIZE } from './render/actors';
+import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
-import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
-import { PAW_SEATS } from './render/beastPaws';
+import { ViewModel, type ViewState } from './render/viewmodel';
 import { MATCH_SCREENS } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
@@ -213,11 +212,11 @@ const start = async (): Promise<void> => {
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
-  const muzzle = new THREE.Vector3();
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
-      out.copy(muzzle);
+      // Asked at the moment of the spell, so the answer is the hand or weapon its own motion names.
+      view.muzzle(gfx.camera, gfx.viewCamera, out);
       return true;
     },
     me: () => hero,
@@ -385,7 +384,7 @@ const start = async (): Promise<void> => {
     tagEveryone();
 
     world.setMatch?.(config.mode !== 'practice');
-    armsReady = view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
+    armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body, heroState.build);
     hud.setMode(config.mode, online ? online.target : SKIRMISH.target);
     hud.setRoom(online ? online.room : '');
@@ -601,6 +600,8 @@ const start = async (): Promise<void> => {
 
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
   const dispatch = (ev: SimEvent): void => {
+    // The arms first, so that a spell's effect starts from the hand that has just begun to cast it.
+    view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
     director.handle(ev, sound);
@@ -608,7 +609,6 @@ const start = async (): Promise<void> => {
     switch (ev.type) {
       case 'fire':
         if (!mine) break;
-        view.onFire();
         hud.fired();
         recoil.v += 0.5;
         break;
@@ -663,34 +663,27 @@ const start = async (): Promise<void> => {
         break;
       case 'beam':
         if (!mine) break;
-        view.onLance(ev.charge);
         recoil.v += 1.1 + ev.charge * 1.6;
         shake(0.22 + ev.charge * 0.3);
         break;
       case 'frostRing':
         if (!mine) break;
-        view.onFrost();
         gfx.flash(0x9fe2ff, 0.4);
         shake(0.16);
         break;
       case 'teleport':
         if (!mine) break;
-        view.onBlink();
         gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
       case 'ultReady':
         if (mine) hud.ultReady();
         break;
-      case 'meteorCall':
-        if (mine) view.onUltCast();
-        break;
       case 'meteorImpact':
       case 'burst': {
         // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
         const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
         const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
-        if (ev.type === 'burst' && mine) view.cast(slotOf.get(ev.ability) ?? 'q');
         if (!heavy) break;
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
@@ -702,19 +695,12 @@ const start = async (): Promise<void> => {
       }
       case 'land':
         if (!mine) break;
-        view.onLand(ev.speed);
         landDip.v -= Math.min(2.6, ev.speed * 0.19);
         break;
       case 'cast':
-      case 'melee':
-      case 'channelStart':
-        if (!mine) break;
-        view.cast(ev.type === 'melee' ? 'primary' : (slotOf.get(ev.ability) ?? 'q'));
-        if (ev.type === 'cast' && slotOf.get(ev.ability) === 'f') fovKick = 9;
+        if (mine && slotOf.get(ev.ability) === 'f') fovKick = 9;
         break;
       case 'strikeCall':
-        // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
-        if (mine && ev.kind !== 'ember') view.cast(slotOf.get(ev.kind) ?? 'q');
         // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
         if (mine && ev.kind === 'starfallRide') {
           gfx.flash(0xffa256, 0.9);
@@ -730,11 +716,6 @@ const start = async (): Promise<void> => {
           if (near > 0) shake((0.25 + near * 0.75) * 0.85);
           gfx.flash(0xffb45e, 0.2 + near * 0.4);
         }
-        break;
-      case 'zone':
-      case 'barrier':
-        // A patch of burning ground is the work of a bolt already thrown, not a new move of the hand.
-        if (ev.owner === hero.id && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch') view.cast(slotOf.get(ev.kind) ?? 'q');
         break;
       case 'stun':
       case 'knock':
@@ -845,15 +826,13 @@ const start = async (): Promise<void> => {
     viewState.ult = heroState.ult / 100;
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
-    // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
+    // No arms while the hero is down or rides a falling star. In a beast's shape the hands give way to its paws.
     view.setShown(hero.alive && !ride, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
     view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
     view.update(dt, viewState, gfx.camera.quaternion);
-    view.root.updateMatrixWorld(true);
-    view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
 
     // ---- everything that happened in the rules since the last frame
     for (const ev of pending) dispatch(ev);
@@ -979,7 +958,7 @@ const start = async (): Promise<void> => {
       get session() { return session; },
       get online() { return online; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
+      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
