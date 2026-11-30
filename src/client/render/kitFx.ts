@@ -8,9 +8,9 @@
 
 import * as THREE from 'three';
 import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../sim/data';
-import type { Sim } from '../../sim/sim';
+import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
-import type { V3 } from '../../sim/vec';
+import { type V3, rayCapsule } from '../../sim/vec';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
@@ -428,7 +428,7 @@ export class KitFx {
   }
 
   /** Where a unit's weapon is, or failing that its eye. */
-  private muzzle(sim: Sim, unitId: number, out: THREE.Vector3): THREE.Vector3 {
+  private muzzle(sim: WorldView, unitId: number, out: THREE.Vector3): THREE.Vector3 {
     if (this.host.muzzle(unitId, out)) return out;
     const unit = sim.unit(unitId);
     if (unit) {
@@ -843,7 +843,7 @@ export class KitFx {
     return { group, spin };
   }
 
-  private shotFired(ev: Extract<SimEvent, { type: 'fire' }>, sim: Sim): void {
+  private shotFired(ev: Extract<SimEvent, { type: 'fire' }>, sim: WorldView): void {
     const p = sim.projectiles.find((q) => q.id === ev.projectile);
     if (!p) return;
     const origin = tv(ev.origin);
@@ -875,7 +875,7 @@ export class KitFx {
     this.shots.delete(id);
   }
 
-  private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: Sim): void {
+  private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
     if (ev.kind === 'cinderBolt') {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
       return;
@@ -1000,7 +1000,7 @@ export class KitFx {
   // ------------------------------------------------------- the big switch
 
   /** Draws one thing that happened in the rules. */
-  handle(ev: SimEvent, sim: Sim): void {
+  handle(ev: SimEvent, sim: WorldView): void {
     const { fx } = this;
     switch (ev.type) {
       case 'fire':
@@ -1331,19 +1331,19 @@ export class KitFx {
   }
 
   /** False for an enemy who is hidden: nothing may give away where they are. */
-  private seen(sim: Sim, unit: Unit): boolean {
+  private seen(sim: WorldView, unit: Unit): boolean {
     return !(sim.isStealthed(unit) && sim.isEnemy(this.host.me(), unit));
   }
 
   /** The top of a totem, where its lightning leaves it. */
-  private crown(sim: Sim, unitId: number, fallback: V3): THREE.Vector3 {
+  private crown(sim: WorldView, unitId: number, fallback: V3): THREE.Vector3 {
     const unit = sim.unit(unitId);
     return unit ? new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height, unit.pos.z) : tv(fallback);
   }
 
   // ----------------------------------------------------------- abilities
 
-  private cast(ev: Extract<SimEvent, { type: 'cast' }>, sim: Sim): void {
+  private cast(ev: Extract<SimEvent, { type: 'cast' }>, sim: WorldView): void {
     const { fx } = this;
     const unit = sim.unit(ev.unit);
     if (!unit) return;
@@ -1469,7 +1469,7 @@ export class KitFx {
   }
 
   /** Light, a curse or a vine crossing from a caster's hand to whoever it was cast on. Null when that is the caster. */
-  private reach(ev: Extract<SimEvent, { type: 'cast' }>, sim: Sim, palette: Palette, width = 0.06, life = 0.35): THREE.Vector3 | null {
+  private reach(ev: Extract<SimEvent, { type: 'cast' }>, sim: WorldView, palette: Palette, width = 0.06, life = 0.35): THREE.Vector3 | null {
     const target = ev.target === null ? undefined : sim.unit(ev.target);
     if (!target || target.id === ev.unit) return null;
     const to = tv(sim.center(target));
@@ -1501,7 +1501,7 @@ export class KitFx {
   }
 
   /** The other forms of the six heroes who came after the first two. */
-  private castOther(ev: Extract<SimEvent, { type: 'cast' }>, sim: Sim, unit: Unit, feet: THREE.Vector3, chest: THREE.Vector3): void {
+  private castOther(ev: Extract<SimEvent, { type: 'cast' }>, sim: WorldView, unit: Unit, feet: THREE.Vector3, chest: THREE.Vector3): void {
     const { fx } = this;
     switch (ev.ability) {
       // ---- the templar
@@ -1688,7 +1688,7 @@ export class KitFx {
     }
   }
 
-  private burst(ev: Extract<SimEvent, { type: 'burst' }>, sim: Sim): void {
+  private burst(ev: Extract<SimEvent, { type: 'burst' }>, sim: WorldView): void {
     const { fx } = this;
     const p = tv(ev.pos);
     const unit = sim.unit(ev.unit);
@@ -1933,7 +1933,7 @@ export class KitFx {
   }
 
   /** A vine cracked like a whip: one thin green line that sweeps across its arc and is gone, shedding leaves from its tip. */
-  private lash(sim: Sim, unit: Unit, reach: number, arcDegrees: number): void {
+  private lash(sim: WorldView, unit: Unit, reach: number, arcDegrees: number): void {
     const { fx } = this;
     const group = new THREE.Group();
     const vine = new THREE.Mesh(this.segGeo, fx.flatMat([0.32, 0.5, 0.16], 0.95, false));
@@ -2236,7 +2236,7 @@ export class KitFx {
   }
 
   /** Rootfast: his own roots take hold of his own feet, for as long as he keeps them there. */
-  private anchor(sim: Sim, unitId: number): void {
+  private anchor(sim: WorldView, unitId: number): void {
     const unit = sim.unit(unitId);
     if (!unit) return;
     this.anchored.add(unitId);
@@ -2513,7 +2513,7 @@ export class KitFx {
     });
   }
 
-  update(sim: Sim, alpha: number, dt: number, time: number): void {
+  update(sim: WorldView, alpha: number, dt: number, time: number): void {
     const { fx } = this;
     const me = this.host.me();
     fx.eye.set(me.pos.x, me.alive ? me.pos.y + me.height * 0.9 : -999, me.pos.z);
@@ -2727,8 +2727,8 @@ export class KitFx {
       if (sweep.stops) {
         // It ends on the first enemy in its way, as the rules have it.
         for (const t of sim.units) {
-          if (!sim.canBeHit(t) || !sim.isEnemy(unit, t)) continue;
-          const d = sim.rayUnit(eye, dir, t, CLERIC.reproach.beamRadius);
+          if (!t.alive || t.removed || sim.isPhased(t) || !sim.isEnemy(unit, t)) continue;
+          const d = rayCapsule(eye, dir, { x: t.pos.x, y: t.pos.y + t.radius, z: t.pos.z }, { x: t.pos.x, y: t.pos.y + t.height - t.radius, z: t.pos.z }, t.radius + CLERIC.reproach.beamRadius);
           if (d >= 0 && d < reach) reach = d;
         }
       }

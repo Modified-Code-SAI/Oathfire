@@ -6,6 +6,7 @@
 import { TICK_RATE } from '../../src/sim/data';
 import type { InputCmd, Unit } from '../../src/sim/types';
 import { NetClient } from '../../src/client/net/client';
+import type { Hello } from '../../src/sim/net/protocol';
 import type { Transport } from '../../src/client/net/transport';
 import { type Connection, Match, type MatchOptions, type Player } from '../match';
 
@@ -71,7 +72,7 @@ export class TestNet {
   }
 
   /** Connects a new player over a link with the given delay, and waits until their game is ready. */
-  async join(name: string, link: LinkOptions = {}, fps = 60, hero = 'pyromancer'): Promise<TestPlayer> {
+  async join(name: string, link: LinkOptions = {}, fps = 60, hero = 'pyromancer', build?: Hello['build']): Promise<TestPlayer> {
     const half = (link.latencyMs ?? 0) / 2;
     const jitter = link.jitterMs ?? 0;
     const up: Parcel[] = [];
@@ -113,7 +114,7 @@ export class TestNet {
 
     let client: NetClient | null = null;
     let failure: unknown = null;
-    NetClient.connect({ url: '', name, hero, transport, now: () => this.time, timeoutMs: 20000 }).then(
+    NetClient.connect({ url: '', name, hero, build, transport, now: () => this.time, timeoutMs: 20000 }).then(
       (c) => (client = c),
       (e) => (failure = e),
     );

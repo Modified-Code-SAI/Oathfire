@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import { BuildScreen } from '../builds/screen';
 import { Builds, type Earned } from '../builds/store';
+import { tidyRoom } from '../match/online';
 import type { Difficulty, Mode, Quality, Settings } from '../settings';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
 
@@ -32,8 +33,11 @@ const show = (image: HTMLImageElement, file: string): void => {
   if (image.getAttribute('src') !== file) image.src = file;
 };
 
+/** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
+const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** A hero's given name: what is shown over their head. */
-const shortName = (name: string): string => name.split(' ')[0]!;
+const shortName = (name: string): string => esc(name.split(' ')[0]!);
 
 export interface HudFrame {
   hp: number;
@@ -85,6 +89,10 @@ export interface MatchResult {
   ours: number;
   theirs: number;
   rows: ResultRow[];
+  /** A line under the score, such as when the next match starts. */
+  note?: string;
+  /** What the button beside the score says. "Play again" if left out. */
+  again?: string;
 }
 
 interface Floater {
@@ -110,9 +118,10 @@ export interface HudCallbacks {
   onPlay(): void;
   onSettings(settings: Settings, changed: keyof Settings): void;
   onSoundTest(): void;
-  /** The player picked a different mode, hero, version or build in the menu. The choice is already in the settings, or in the builds. */
+  /** The player picked a different mode, hero, version or build in the menu, or typed a room code. The choice is already in the settings, or in the builds. */
   onChoice(): void;
 }
+
 
 const ULT_CIRCUMFERENCE = 2 * Math.PI * 44;
 const CHARGE_CIRCUMFERENCE = 2 * Math.PI * 21;
@@ -169,6 +178,17 @@ export class Hud {
   private readonly heroLine: HTMLElement;
   private readonly controls: HTMLElement;
   private readonly portrait: HTMLImageElement;
+  private readonly onlineRow: HTMLElement;
+  private readonly nameBox: HTMLInputElement;
+  private readonly roomBox: HTMLInputElement;
+  private readonly roomLine: HTMLElement;
+  private readonly roomTag: HTMLElement;
+  /** The room being played in, or '' when not in one. */
+  private inRoom = '';
+  private busy = false;
+  private busyLabel = '';
+  private ready_ = false;
+  private action = 'Play';
   private readonly buildScreen: BuildScreen;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
@@ -229,7 +249,7 @@ export class Hud {
         </div>
         <div class="match">
           <div class="side ours"><span>Your team</span><b class="s-ours">0</b></div>
-          <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span></div>
+          <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span><span class="s-room"></span></div>
           <div class="side theirs"><b class="s-theirs">0</b><span>Enemy</span></div>
         </div>
         <div class="feed"></div>
@@ -266,7 +286,12 @@ export class Hud {
           <div class="modes">
             <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five. The first team to defeat fifty wins.</span></button>
             <button type="button" data-mode="practice"><b>Practice yard</b><span>Dummies to try a hero on, with no one shooting back.</span></button>
-            <button type="button" class="soon" disabled><i>Soon</i><b>Online match</b><span>Five against five with real players. Opens when the game server is switched on.</span></button>
+            <button type="button" class="soon" data-mode="online" disabled><i>Soon</i><b>Online match</b><span>Five against five with real players. Opens when the game server is switched on.</span></button>
+          </div>
+          <div class="online hidden">
+            <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+            <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
+            <p class="o-line"></p>
           </div>
           <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
           <div class="cols">
@@ -348,6 +373,28 @@ export class Hud {
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
     this.portrait = q('.portrait img');
+    this.onlineRow = q('.online');
+    this.nameBox = q('.o-name');
+    this.roomBox = q('.o-room');
+    this.roomLine = q('.o-line');
+    this.roomTag = q('.s-room');
+    this.nameBox.value = settings.name;
+    this.nameBox.addEventListener('input', () => {
+      this.settings.name = this.nameBox.value.slice(0, 16);
+      this.callbacks.onSettings(this.settings, 'name');
+    });
+    this.roomBox.addEventListener('input', () => {
+      const tidy = tidyRoom(this.roomBox.value);
+      if (tidy !== this.roomBox.value) this.roomBox.value = tidy;
+      this.showRoom();
+      this.callbacks.onChoice();
+    });
+    // Enter in either box is the same as pressing the big button.
+    for (const box of [this.nameBox, this.roomBox]) {
+      box.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !this.playButton.disabled) this.callbacks.onPlay();
+      });
+    }
     // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
     this.buildScreen = new BuildScreen(this.builds, {
       list: this.controls,
@@ -429,6 +476,8 @@ export class Hud {
   private showChoice(): void {
     const { mode, hero, body } = this.settings;
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
+    this.onlineRow.classList.toggle('hidden', mode !== 'online');
+    this.showRoom();
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
       const which = button.dataset.hero as HeroId;
       button.classList.toggle('on', which === hero);
@@ -456,9 +505,59 @@ export class Hud {
     if (select) select.value = quality;
   }
 
+  /**
+   * Opens the Online match card. Called once, at the start, if this copy of the game knows of a
+   * match server; until then the card says Soon and cannot be pressed. `room` is a code to put in
+   * the box to begin with, from a link a friend sent.
+   */
+  offerOnline(room = ''): void {
+    const card = this.menu.querySelector<HTMLButtonElement>('[data-mode="online"]')!;
+    card.disabled = false;
+    card.classList.remove('soon');
+    card.innerHTML = '<b>Online match</b><span>Five against five with real players. Bots fill the empty seats.</span>';
+    this.roomBox.value = tidyRoom(room);
+    this.showChoice();
+  }
+
+  /** The room code typed in the menu, or '' for a new room. */
+  get room(): string {
+    return tidyRoom(this.roomBox.value);
+  }
+
+  /** Says which room is being played in, in the menu and beside the score. '' when not in one. */
+  setRoom(code: string): void {
+    this.inRoom = code;
+    if (code) this.roomBox.value = code;
+    this.roomTag.textContent = code ? `Room ${code}` : '';
+    this.showRoom();
+  }
+
+  private showRoom(): void {
+    const typed = this.room;
+    this.roomLine.textContent = this.inRoom && (typed === '' || typed === this.inRoom)
+      ? `You are in room ${this.inRoom}. Give that code to a friend and they can join you.`
+      : typed.length === 5
+        ? `Play will take you to room ${typed}.`
+        : typed
+          ? 'A room code has five letters or numbers.'
+          : 'Leave the code empty to open a new room, or type a friend\u2019s code to join theirs.';
+  }
+
   setReady(): void {
-    this.playButton.disabled = false;
-    this.playButton.textContent = 'Play';
+    this.ready_ = true;
+    this.showAction();
+  }
+
+  /** While something is under way that Play has to wait for (joining a server), the button says what, and cannot be pressed. */
+  setBusy(label: string | null): void {
+    this.busy = label !== null;
+    if (label !== null) this.busyLabel = label;
+    this.showAction();
+  }
+
+  private showAction(): void {
+    this.playButton.disabled = !this.ready_ || this.busy;
+    this.playButton.textContent = !this.ready_ ? 'Loading\u2026' : this.busy ? this.busyLabel : this.action;
   }
 
   setMenu(open: boolean): void {
@@ -469,7 +568,8 @@ export class Hud {
 
   /** What the big button will do: Play, Resume, or start something new. */
   setAction(label: string): void {
-    if (!this.playButton.disabled) this.playButton.textContent = label;
+    this.action = label;
+    this.showAction();
   }
 
   /** Says beside the builds what the match just played was worth toward the hero's next form. */
@@ -500,12 +600,13 @@ export class Hud {
     this.showChoice();
   }
 
-  /** Shows the practice readout, or the score and clock of a match. */
+  /** Shows the practice readout, or the score and clock of a match. `target` is how many defeats win it, or 0 if no score is kept. */
   setMode(mode: Mode, target: number): void {
-    this.hud.classList.toggle('in-match', mode === 'skirmish');
+    this.hud.classList.toggle('in-match', mode !== 'practice');
     this.practice.style.display = mode === 'practice' ? '' : 'none';
-    this.match.style.display = mode === 'skirmish' ? '' : 'none';
-    this.goal.textContent = `First to ${target}`;
+    this.match.style.display = mode === 'practice' ? 'none' : '';
+    this.match.classList.toggle('no-score', target <= 0);
+    this.goal.textContent = target > 0 ? `First to ${target}` : '';
     this.lastScore = '';
   }
 
@@ -563,17 +664,22 @@ export class Hud {
     if (!result) return;
     const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
     const row = (r: ResultRow): string =>
-      `<div class="row${r.you ? ' you' : ''}">${svg(ROLE_MARKS[r.role])}<span>${r.name}${r.you ? ' (you)' : ''}</span><b>${r.defeats}</b><i>${r.falls}</i></div>`;
+      `<div class="row${r.you ? ' you' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}</span><b>${r.defeats}</b><i>${r.falls}</i></div>`;
     const side = (friend: boolean): string =>
       `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span><b>Defeats</b><i>Falls</i></div>${result.rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
     this.result.className = `result ${result.outcome}`;
-    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b></p></div><button class="again">Play again</button></div><div class="teams">${side(true)}${side(false)}</div>`;
+    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b>${result.note ? ` <span class="note">${esc(result.note)}</span>` : ''}</p></div><button class="again">${esc(result.again ?? 'Play again')}</button></div><div class="teams">${side(true)}${side(false)}</div>`;
+  }
+
+  /** Takes down every name and health bar over a head. They are put up again as they are next needed. */
+  clearTags(): void {
+    for (const tag of this.tags.values()) tag.el.remove();
+    this.tags.clear();
   }
 
   /** Clears away everything that belonged to the last sitting of play. */
   clearWorld(): void {
-    for (const tag of this.tags.values()) tag.el.remove();
-    this.tags.clear();
+    this.clearTags();
     for (const f of this.floaters) {
       f.age = 9;
       f.el.style.opacity = '0';
@@ -618,7 +724,7 @@ export class Hud {
 
   kill(what: string): void {
     this.defeated++;
-    this.toast.innerHTML = `<b>Defeated</b> ${what}`;
+    this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
     this.replay(this.toast, 'show');
   }
 
