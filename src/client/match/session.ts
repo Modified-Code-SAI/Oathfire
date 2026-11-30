@@ -9,13 +9,13 @@ import { type Bot as BotBrain, Bot, type BotWorld } from '../../../server/bots/b
 import { NavGrid } from '../../../server/bots/nav';
 import { type Body, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
-import { YARD } from '../../sim/maps/yard';
 import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import type { Mode } from '../settings';
 import { MATCH_YARD } from './arena';
+import { PRACTICE_YARD } from './props';
 
 export type { Mode };
 
@@ -92,7 +92,7 @@ export class Session {
 
   constructor(readonly config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.mode = config.mode;
-    this.map = config.mode === 'practice' ? YARD : MATCH_YARD;
+    this.map = config.mode === 'practice' ? PRACTICE_YARD : MATCH_YARD;
     const collision = new MapCollision(this.map);
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);

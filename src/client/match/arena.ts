@@ -4,10 +4,13 @@
 // Left open, the two ends look straight at each other down the road, and a match is ten heroes
 // trading shots from where they stand. The screens hide each end from the other, so a hero comes
 // back out of sight and the fight is over the middle of the yard.
+//
+// The yard's props stand in a match as they do in practice, with their solid shapes.
 
 import { type MapDef, type Piece, box } from '../../sim/map';
 import { SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
+import { PROP_PIECES } from './props';
 
 const HEIGHT = 3;
 const HALF_THICK = 0.5;
@@ -28,5 +31,5 @@ export const MATCH_SCREENS: Piece[] = [...screen(17, -1), ...screen(-26, 1)];
 export const MATCH_YARD: MapDef = {
   ...SKIRMISH_YARD,
   id: 'proving-yard-match',
-  pieces: [...SKIRMISH_YARD.pieces, ...MATCH_SCREENS],
+  pieces: [...SKIRMISH_YARD.pieces, ...MATCH_SCREENS, ...PROP_PIECES],
 };

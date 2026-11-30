@@ -30,6 +30,8 @@ import { GameRenderer } from './render/renderer';
 import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
 import { PAW_SEATS } from './render/beastPaws';
 import { MATCH_SCREENS } from './match/arena';
+import { YARD_PROPS, underProp } from './match/props';
+import { YardProps } from './render/props';
 import { buildWorld } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 
@@ -140,8 +142,11 @@ const start = async (): Promise<void> => {
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
   // The practice yard and the match are played on the same ground.
-  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS);
+  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp);
   gfx.scene.add(world.group);
+  // The racks, stalls, cart, well and statues that stand about it, in practice and in a match alike.
+  const props = new YardProps(YARD_PROPS);
+  gfx.scene.add(props.group);
   world.thin?.(QUALITY[settings.quality].grass);
 
   const input = new Input(canvas, settings);
@@ -701,7 +706,7 @@ const start = async (): Promise<void> => {
       get hero() { return hero; },
       get session() { return session; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
+      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, props, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -717,7 +722,7 @@ const start = async (): Promise<void> => {
       async begin(config: SessionConfig) {
         Object.assign(settings, config);
         begin(config);
-        await Promise.all([actors.ready, armsReady]);
+        await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready]);
       },
       play,
       pause() { setRunning(false); },
