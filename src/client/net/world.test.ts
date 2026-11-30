@@ -67,7 +67,7 @@ describe("the player's view of a match", () => {
     hero.yaw = 0.9;
     hero.pitch = -0.2;
     expect(world.aim(hero)).toEqual(sim.aim(hero));
-    hero.effects.push({ kind: 'phased', ability: 'emberstep', source: hero.id, until: 30, value: 0 });
+    hero.effects.push({ kind: 'phased', ability: 'emberstep', source: hero.id, until: 30, value: 0, interval: 0, nextPulse: 0 });
     world.tick = sim.tick;
     expect(world.hasEffect(hero, 'phased')).toBe(true);
     expect(world.hasEffect(hero, 'phased', 'emberstep')).toBe(true);
