@@ -25,7 +25,7 @@ const OWN_ULT = ['chorusOfDawn', 'dirgeOfDusk', 'anoint'];
 interface ClericKit {
   /** Unit id of the ally being flown to, or 0. */
   flyTo: number;
-  /** Reproach: ticks the beam has been held, or 0 while it is off. */
+  /** Reproach: 1 while the beam is on, else 0. */
   beam: number;
   /** Carried Vigil: the id of the circle on the move and of whoever carries it, or 0. */
   carriedZone: number;
@@ -298,8 +298,12 @@ export const cleric: HeroLogic = {
       // Reproach: the beam burns for as long as left mouse is held.
       if (held & BTN.FIRE) {
         if (k.beam === 0) sim.events.push({ type: 'channelStart', unit: u.id, ability: 'reproach', target: 0 });
-        if (k.beam % ticks(C.reproach.interval) === 0) beamPulse(sim, u);
-        k.beam++;
+        k.beam = 1;
+        // The rhythm is kept by the same clock as her bolts, so letting go and pressing again is never faster.
+        if (h.fireTimer === 0) {
+          beamPulse(sim, u);
+          h.fireTimer = ticks(C.reproach.interval);
+        }
       } else {
         endBeam(sim, u);
       }

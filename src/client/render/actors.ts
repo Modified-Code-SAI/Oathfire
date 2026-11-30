@@ -47,6 +47,10 @@ const SUMMON_FILES: Record<SummonKind, string> = {
   rusher: 'heroes/necromancer/thrall.glb',
   boneThane: 'heroes/necromancer/thrall.glb',
   tideThrall: 'heroes/necromancer/thrall.glb',
+  springTotem: 'heroes/shaman/totem_water.glb',
+  mireTotem: 'heroes/shaman/totem_stone.glb',
+  shudderstoneTotem: 'heroes/shaman/totem_stone.glb',
+  deepwellTotem: 'heroes/shaman/totem_water.glb',
 };
 /** What each hero can call up. */
 const CALLED_BY: Partial<Record<HeroId, SummonKind[]>> = {

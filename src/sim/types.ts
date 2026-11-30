@@ -140,7 +140,11 @@ export type SummonKind =
   | 'thunderheadTotem'
   | 'rusher'
   | 'boneThane'
-  | 'tideThrall';
+  | 'tideThrall'
+  | 'springTotem'
+  | 'mireTotem'
+  | 'shudderstoneTotem'
+  | 'deepwellTotem';
 
 /** Something a hero called up that stands or fights on its own: a skeleton, a totem. */
 export interface SummonState {
@@ -256,7 +260,8 @@ export type StrikeKind =
   | 'ember'
   | 'riftcleave'
   | 'starfallRide'
-  | 'arrestingLight';
+  | 'arrestingLight'
+  | 'boltFromTheBlue';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {

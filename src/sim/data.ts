@@ -1787,6 +1787,13 @@ export const SHAMAN = {
   ultHealToFill: 9000,
   ultPassiveFillTime: 240,
   slots: { primary: 'skyfork', alt: 'wellspringTotem', q: 'graniteTotem', f: 'galeleap', ult: 'thunderhead' },
+  forms: {
+    primary: ['skyfork', 'stormleash', 'boltFromTheBlue'],
+    alt: ['wellspringTotem', 'suddenRain', 'twinSprings'],
+    q: ['graniteTotem', 'mireTotem', 'shudderstoneTotem'],
+    f: ['galeleap', 'squall', 'cloudstride'],
+    ult: ['thunderhead', 'walkingStorm', 'deepwellTotem'],
+  },
 
   /** Left mouse. A lightning bolt that forks to enemies near the one it hits. */
   skyfork: {
@@ -1861,6 +1868,147 @@ export const SHAMAN = {
     /** Allies near the totem move at this multiple of their speed. */
     allySpeed: 1.25,
     allySpeedLinger: 1,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. No bolts: lightning that holds on to one enemy close by. */
+  stormleash: {
+    name: 'Stormleash',
+    blurb: 'Hold to leash lightning to the enemy in front of you. It holds on until they get away.',
+    /** Seconds between pulses. */
+    interval: 0.2,
+    /** How close an enemy must be for the leash to take hold, and how far from the crosshair, in degrees. */
+    range: 13,
+    coneDegrees: 14,
+    /** The leash lets go beyond this distance. */
+    breakRange: 16,
+    /** Each pulse. */
+    damage: 90,
+  },
+
+  /** Left mouse, third form. Lightning from above, a moment after it is called. */
+  boltFromTheBlue: {
+    name: 'Bolt from the Blue',
+    blurb: 'Call lightning down where you aim. It lands a moment later and hits everyone close to that spot.',
+    interval: 0.8,
+    range: 32,
+    radius: 2.4,
+    /** Seconds between the call and the bolt landing. */
+    delay: 0.5,
+    damage: 400,
+  },
+
+  /** Right mouse, second form. No totem: one heal, at once, around him. */
+  suddenRain: {
+    name: 'Sudden Rain',
+    blurb: 'No totem. Rain falls at once on you and every ally near you, and heals you all.',
+    cooldown: 13,
+    radius: 9,
+    heal: 700,
+  },
+
+  /** Right mouse, third form. Two small totems, side by side. */
+  twinSprings: {
+    name: 'Twin Springs',
+    blurb: 'Plant two small totems side by side where you aim. Each heals allies near it, for less.',
+    cooldown: 13,
+    range: 16,
+    duration: 8,
+    hp: 400,
+    radius: 0.3,
+    height: 1.1,
+    auraRadius: 5.5,
+    interval: 0.5,
+    heal: 80,
+    /** How far apart the two stand. */
+    apart: 6,
+  },
+
+  /** Q, second form. A totem that slows enemies near it. */
+  mireTotem: {
+    name: 'Mire Totem',
+    blurb: 'Plant a totem where you aim. Enemies near it are slowed.',
+    cooldown: 16,
+    range: 16,
+    duration: 7,
+    hp: 900,
+    radius: 0.35,
+    height: 1.5,
+    auraRadius: 8,
+    /** Enemies near the totem move at this share of their speed. */
+    enemySpeed: 0.65,
+    interval: 0.25,
+    /** How long the slow lingers after leaving the totem. */
+    linger: 0.4,
+  },
+
+  /** Q, third form. A totem that throws enemies back from it, again and again. */
+  shudderstoneTotem: {
+    name: 'Shudderstone Totem',
+    blurb: 'Plant a totem where you aim. Every two seconds it shudders, hurting enemies near it and throwing them back.',
+    cooldown: 16,
+    range: 16,
+    duration: 7,
+    hp: 900,
+    radius: 0.35,
+    height: 1.5,
+    auraRadius: 6,
+    interval: 2,
+    /** Seconds from planting to the first shudder. */
+    firstPulse: 0.5,
+    damage: 120,
+    knockback: 11,
+    knockUp: 4,
+  },
+
+  /** F, second form. No leap: a gust that throws enemies back. */
+  squall: {
+    name: 'Squall',
+    blurb: 'No leap. A gust throws back every enemy close in front of you.',
+    cooldown: 9,
+    reach: 9,
+    arcDegrees: 70,
+    damage: 150,
+    knockback: 14,
+    knockUp: 5,
+  },
+
+  /** F, third form. No leap: quick feet and high jumps for a few seconds. */
+  cloudstride: {
+    name: 'Cloudstride',
+    blurb: 'No leap. For a few seconds you run faster and every jump carries you much higher.',
+    cooldown: 10,
+    duration: 4,
+    moveSpeed: 1.35,
+    /** His jumps leave the ground at this multiple of their speed. */
+    jump: 1.7,
+  },
+
+  /** E, second form. No totem: the storm goes where he goes. */
+  walkingStorm: {
+    name: 'Walking Storm',
+    blurb: 'No totem. The storm rides on you: lightning strikes enemies near you, and you and allies near you run faster.',
+    duration: 8,
+    auraRadius: 8,
+    interval: 0.75,
+    damage: 200,
+    allySpeed: 1.25,
+    allySpeedLinger: 1,
+  },
+
+  /** E, third form. A great water totem: strong healing, and it washes off slows and poison. */
+  deepwellTotem: {
+    name: 'Deepwell Totem',
+    blurb: 'Plant a great water totem where you aim. It heals allies near it and washes slows and poison off them.',
+    range: 22,
+    duration: 8,
+    hp: 2200,
+    radius: 0.5,
+    height: 2.4,
+    auraRadius: 11,
+    interval: 0.5,
+    heal: 240,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

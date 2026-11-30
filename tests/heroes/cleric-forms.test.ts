@@ -57,6 +57,14 @@ describe('Reproach', () => {
     expect(R.damage / R.interval).toBeGreaterThan((C.rebuke.damage / C.rebuke.interval) * 0.85);
   });
 
+  it('is no faster for letting go and pressing again', () => {
+    const { m, cle, foe } = ward({ primary: 1 });
+    m.look(cle, foe);
+    const span = seconds(1.2);
+    for (let i = 0; i < span; i++) m.ticks(1, i % 2 === 0 ? [[cle, { buttons: BTN.FIRE }]] : []);
+    expect(m.damageTo(foe, 'reproach')).toBeLessThanOrEqual(R.damage * Math.ceil(span / ticks(R.interval)));
+  });
+
   it('reaches only so far', () => {
     const m = new Match();
     const cle = m.add('cleric', 0, 0, 25, undefined, { primary: 1 });
