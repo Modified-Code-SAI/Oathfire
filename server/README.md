@@ -54,6 +54,7 @@ All optional, set as environment variables before the command:
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `PORT` | Port to listen on | 8787 |
+| `HOST` | Address to listen on. `127.0.0.1` takes players from this computer only | every address the computer has |
 | `ALLOWED_ORIGINS` | Web addresses allowed to connect, comma separated | this machine, and the game's public page |
 | `MAX_ROOMS` | Most rooms open at once | 20 |
 | `BOT_SKILL` | 0 (gentle) to 1 (sharp) | 0.5 |

@@ -2,6 +2,8 @@
 //
 // Settings come from the environment, all optional:
 //   PORT              port to listen on (default 8787)
+//   HOST              address to listen on (default: every address this computer has). 127.0.0.1 takes
+//                     players from this computer only.
 //   ALLOWED_ORIGINS   web addresses allowed to connect, comma separated
 //   MAX_ROOMS         most rooms open at once (default 20)
 //   BOT_SKILL         0 (gentle) to 1 (sharp), default 0.5
@@ -29,6 +31,7 @@ const stamp = (): string => new Date().toISOString().slice(11, 19);
 
 const server = await listen({
   port,
+  host: env.HOST || undefined,
   allowedOrigins: origins,
   maxRooms: number(env.MAX_ROOMS, 20),
   match: {
