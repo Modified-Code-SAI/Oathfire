@@ -22,6 +22,8 @@ export interface WorldVisuals {
   thin?(share: number): void;
   /** Stands up, or puts away, the pieces that are only there for a match. */
   setMatch?(on: boolean): void;
+  /** How high the fire in the map's shrine burns: 0 for cold, 1 for full. A map with no shrine takes no notice. */
+  setShrine?(level: number): void;
 }
 
 /** Paved paths as x1, z1, x2, z2 and a half-width. A zero-length segment is a round pad. */
@@ -37,9 +39,10 @@ export const PATHS: Array<[number, number, number, number, number]> = [
   [-9, -2, -13.8, -2.3, 2.8],
 ];
 
-export const pathDistance = (x: number, z: number): number => {
+/** How far a spot is from the nearest of some paths' edges. Less than nothing is on a path. */
+export const distanceToPaths = (paths: ReadonlyArray<readonly [number, number, number, number, number]>, x: number, z: number): number => {
   let best = Infinity;
-  for (const [x1, z1, x2, z2, w] of PATHS) {
+  for (const [x1, z1, x2, z2, w] of paths) {
     const bx = x2 - x1, bz = z2 - z1;
     const len2 = bx * bx + bz * bz;
     const t = len2 > 1e-6 ? THREE.MathUtils.clamp(((x - x1) * bx + (z - z1) * bz) / len2, 0, 1) : 0;
@@ -47,6 +50,9 @@ export const pathDistance = (x: number, z: number): number => {
   }
   return best;
 };
+
+/** How far a spot in the Proving Yard is from its nearest path. */
+export const pathDistance = (x: number, z: number): number => distanceToPaths(PATHS, x, z);
 
 /** Wall banners as x, z, the way they face, and which of the mood's two banner colours they fly. */
 export const BANNER_SPOTS: Array<[number, number, number, 0 | 1]> = [

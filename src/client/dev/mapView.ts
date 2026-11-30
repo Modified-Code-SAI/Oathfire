@@ -1,0 +1,89 @@
+// A stand for looking at a match map from anywhere. It is not part of the game: `tools/maps/view.html`
+// loads it from the dev server, and `tools/maps/capture.cjs` asks it for one picture after another.
+//
+// The map is drawn exactly as the game draws it (same builder, same look, same light), with nobody on it.
+
+import * as THREE from 'three';
+import { MATCH_MAPS } from '../../sim/maps';
+import { YARD } from '../../sim/maps/yard';
+import { DEFAULT_MOOD, MOODS } from '../render/mood';
+import { GameRenderer } from '../render/renderer';
+import { siteFor } from '../render/site';
+import { buildWorld } from '../render/world';
+import type { WorldVisuals } from '../render/yard';
+import { QUALITY } from '../settings';
+
+export interface MapShot {
+  /** Where the eye is, and what it looks at. */
+  eye: [number, number, number];
+  look: [number, number, number];
+  /** The field of view from side to side, in degrees. */
+  fov?: number;
+  width?: number;
+  height?: number;
+  /** The moment in the wind and the fire, in seconds. */
+  time?: number;
+  /** How thick the haze of distance is, as a share of the look's own. A view from high above wants less. */
+  haze?: number;
+  /** Places in the world to find in the picture, for labels to be put on afterwards. */
+  marks?: Array<[number, number, number]>;
+}
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('shot') as HTMLCanvasElement;
+const quality = QUALITY[(params.get('quality') as 'low' | 'medium' | 'high' | null) ?? 'high'];
+const gfx = new GameRenderer(canvas, quality);
+const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
+gfx.setMood(mood);
+
+let world: WorldVisuals | null = null;
+let shown = '';
+
+/** Counts the pictures still on their way, so a photograph is not taken of bare shapes. */
+let loading = 0;
+THREE.DefaultLoadingManager.onStart = () => { loading = 1; };
+THREE.DefaultLoadingManager.onLoad = () => { loading = 0; };
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 400 && (loading > 0 || !gfx.scene.environment); i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 200));
+};
+
+const show = async (id: string): Promise<void> => {
+  if (shown === id) return;
+  if (world) gfx.scene.remove(world.group);
+  gfx.scene.environment = null;
+  const map = id === 'yard' ? YARD : MATCH_MAPS[id];
+  if (!map) throw new Error(`No map named "${id}"`);
+  world = buildWorld(map, quality.shadowMap, mood, [], undefined, siteFor(map));
+  gfx.scene.add(world.group);
+  world.dress?.(gfx.renderer, gfx.scene);
+  shown = id;
+  await settle();
+};
+
+/** The picture, and where each of the shot's marks fell in it: across and down, each from 0 to 1. */
+const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; marks: Array<[number, number]> }> => {
+  await show(id);
+  const width = shot.width ?? 1600, height = shot.height ?? 900;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  gfx.resize();
+  gfx.setFov(shot.fov ?? 90);
+  gfx.camera.position.set(...shot.eye);
+  gfx.camera.lookAt(...shot.look);
+  (gfx.scene.fog as THREE.FogExp2).density = mood.fogDensity * (shot.haze ?? 1);
+  world!.update(shot.time ?? 3);
+  // Twice: the first drawing also makes the shadows and compiles whatever is new to the eye.
+  gfx.render(0);
+  await settle();
+  gfx.render(0);
+  const picture = canvas.toDataURL('image/png');
+  const marks = (shot.marks ?? []).map(([x, y, z]): [number, number] => {
+    const at = new THREE.Vector3(x, y, z).project(gfx.camera);
+    return [(at.x + 1) / 2, (1 - at.y) / 2];
+  });
+  return { picture, marks };
+};
+
+(window as unknown as { __mapView: unknown }).__mapView = { show, shoot, maps: ['yard', ...Object.keys(MATCH_MAPS)] };

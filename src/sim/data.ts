@@ -40,6 +40,8 @@ export const MATCH = {
   respawnTime: 6,
   /** Seconds a hero cannot be hurt just after coming back. */
   spawnProtection: 1.5,
+  /** Where a fall is deadly, whoever hurt the hero within this many seconds before it has the defeat. */
+  fallCredit: 6,
 } as const;
 
 /** Rules every fight shares. */

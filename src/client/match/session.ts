@@ -7,19 +7,25 @@
 
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../../server/bots/brain';
 import { NavGrid } from '../../../server/bots/nav';
+import { botObjective } from '../../../server/bots/objective';
 import { botBuild } from '../../../server/bots/profiles';
 import { type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
+import { MATCH_MAPS } from '../../sim/maps';
+import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
-import type { Difficulty, Mode } from '../settings';
+import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
 import { PRACTICE_YARD } from './props';
 
-export type { Difficulty, Mode };
+export type { Difficulty, Game, Mode };
+
+/** The map an objective match is played on when none is asked for. */
+export const FIRST_MAP = 'vowbridge';
 
 /** How a match against bots is won. */
 export const SKIRMISH = {
@@ -44,6 +50,13 @@ export interface SessionConfig {
   mode: Mode;
   hero: HeroId;
   body: Body;
+  /**
+   * What a match against bots is played for: an objective mode on a map built for it, or 'skirmish' for a
+   * plain count of defeats in the Proving Yard, which is also what it is if left out.
+   */
+  game?: Game;
+  /** Which map an objective match is played on, by its id. */
+  map?: string;
   /** How well the other team's bots play. Normal if left out. */
   difficulty?: Difficulty;
   /** Which form of each button the player carries. The standard ones if left out. */
@@ -82,10 +95,12 @@ export interface Sitting {
   readonly world: WorldView;
   readonly seats: readonly Seat[];
   readonly me: Seat;
-  /** Defeats scored by each team. */
+  /** What each team has scored: defeats in a skirmish, points in an objective mode. */
   readonly score: readonly [number, number];
   /** Ticks left on the match clock. */
   readonly ticksLeft: number;
+  /** The objective being played for, as its rules show it. Null where a match is decided by defeats alone. */
+  readonly objective: ObjectiveView | null;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   readonly winner: number | null;
   readonly over: boolean;
@@ -122,19 +137,29 @@ export class Session implements Sitting {
   readonly sim: Sim;
   readonly seats: Seat[] = [];
   readonly me: Seat;
-  /** Defeats scored by each team. */
+  /** What each team has scored: defeats in a skirmish, points in an objective mode. */
   readonly score: [number, number] = [0, 0];
   /** Ticks left on the match clock. */
   ticksLeft = 0;
+  /** Ticks of the match played so far. */
+  ticksPlayed = 0;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null = null;
+  /** What the match is played for. Null in the practice yard. */
+  readonly game: Game | null;
+  /** The objective mode's rules, in a match that has one. */
+  private readonly rules: Objective | null = null;
+  /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
+  private news: ObjectiveEvent[] = [];
 
   private readonly inputs = new Map<number, InputCmd>();
   private readonly byUnit = new Map<number, Seat>();
 
   constructor(readonly config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.mode = config.mode;
-    this.map = config.mode === 'practice' ? PRACTICE_YARD : MATCH_YARD;
+    this.game = config.mode === 'practice' ? null : (config.game ?? 'skirmish');
+    const played = this.game !== null && this.game !== 'skirmish' ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
+    this.map = config.mode === 'practice' ? PRACTICE_YARD : (played ?? MATCH_YARD);
     const collision = new MapCollision(this.map);
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);
@@ -166,8 +191,10 @@ export class Session implements Sitting {
 
     const nav = navFor(this.map, collision);
     const { friends, foes } = SKIRMISH.skill[config.difficulty ?? 'normal'];
-    const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill }));
-    this.ticksLeft = SKIRMISH.minutes * 60 * TICK_RATE;
+    if (this.game !== null && this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
+    const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective) : undefined;
+    const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill, ...(objective ? { objective } : {}) }));
+    this.ticksLeft = this.rules ? this.rules.view.matchClock : SKIRMISH.minutes * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
       const heroes = pickTeam(rng, team === 0 ? config.hero : null);
@@ -184,6 +211,19 @@ export class Session implements Sitting {
       }
     }
     this.me = me!;
+    // Everyone runs out of their gate at the start, as they will each time they come back.
+    if (this.rules) startHomeRun(this.sim);
+  }
+
+  get objective(): ObjectiveView | null {
+    return this.rules ? this.rules.view : null;
+  }
+
+  /** What the objective mode has announced since this was last asked, oldest first. */
+  takeNews(): ObjectiveEvent[] {
+    const out = this.news;
+    if (out.length > 0) this.news = [];
+    return out;
   }
 
   get world(): WorldView {
@@ -219,6 +259,9 @@ export class Session implements Sitting {
     this.sim.events = [];
     if (this.mode !== 'skirmish') return events;
 
+    const rules = this.rules;
+    /** The team of each hero who fell this tick. */
+    const lost: number[] = [];
     for (const ev of events) {
       if (ev.type !== 'death') continue;
       const fallen = this.byUnit.get(ev.unit);
@@ -226,7 +269,25 @@ export class Session implements Sitting {
       fallen.falls++;
       const by = this.creditTo(ev.killer);
       if (by && by.team !== fallen.team) by.defeats++;
-      this.score[fallen.team === 0 ? 1 : 0]++;
+      lost.push(fallen.team);
+      if (!rules) this.score[fallen.team === 0 ? 1 : 0]++;
+    }
+    this.ticksPlayed++;
+    if (rules) {
+      const news = rules.step(lost);
+      if (news.length > 0) this.news.push(...news);
+      // A new round sends everyone home, which the rules tell as each hero coming back.
+      if (this.sim.events.length > 0) {
+        events.push(...this.sim.events);
+        this.sim.events = [];
+      }
+      const view = rules.view;
+      stepHomeRun(this.sim, events, view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
+      this.score[0] = view.score[0];
+      this.score[1] = view.score[1];
+      this.ticksLeft = view.matchClock;
+      this.winner = view.winner;
+      return events;
     }
     this.ticksLeft--;
     const [ours, theirs] = this.score;

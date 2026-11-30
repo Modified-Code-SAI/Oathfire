@@ -17,17 +17,20 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf, formsOf } from '../sim/data';
+import type { MapDef } from '../sim/map';
+import { MATCH_MAPS } from '../sim/maps';
 import { YARD } from '../sim/maps/yard';
+import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Builds, browserKeeper } from './builds/store';
-import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
-import { SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import { FIRST_MAP, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient } from './net/client';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -35,13 +38,16 @@ import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
+import { ObjectiveVisuals } from './render/objective';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { MATCH_SCREENS } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
+import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
-import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
+import type { WorldVisuals } from './render/yard';
+import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 import type { WorldView } from './world';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
@@ -91,7 +97,11 @@ const start = async (): Promise<void> => {
   // Where the match server is, if this copy of the game knows of one. Without one, online play stays shut.
   const server = serverAddress(params);
   const askedMode = params.get('mode'), askedHero = params.get('hero'), askedBody = params.get('body');
+  const askedGame = params.get('game'), askedMap = params.get('map');
   if (askedMode === 'practice' || askedMode === 'skirmish' || (askedMode === 'online' && server)) settings.mode = askedMode;
+  if (GAMES.includes(askedGame as Game)) settings.game = askedGame as Game;
+  if (askedMap && MATCH_MAPS[askedMap]) settings.map = askedMap;
+  if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
   if (server && params.get('room')) settings.mode = 'online';
   if (settings.mode === 'online' && !server) settings.mode = 'skirmish';
@@ -163,19 +173,61 @@ const start = async (): Promise<void> => {
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
-  // The practice yard and the match are played on the same ground.
-  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp);
-  gfx.scene.add(world.group);
-  // The racks, stalls, cart, well and statues that stand about it, in practice and in a match alike.
-  const props = new YardProps(YARD_PROPS);
-  gfx.scene.add(props.group);
-  world.thin?.(QUALITY[settings.quality].grass);
-
   const input = new Input(canvas, settings);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
-  // The sky lights the world, and the hands in front of the eye with it.
-  world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => view.lightFromSky(sky, strength));
+
+  // The racks, stalls, cart, well and statues that stand about the Proving Yard, in practice and in a skirmish alike.
+  const props = new YardProps(YARD_PROPS);
+  gfx.scene.add(props.group);
+
+  // ------------------------------------------------------------- the world
+  //
+  // The practice yard and a skirmish are played on the same ground, the Proving Yard. Each map built for the
+  // objective modes is a world of its own. A world is built the first time it is played on and kept.
+  const worlds = new Map<string, WorldVisuals>();
+  /** Which world a map is drawn as: its own, or the yard's. */
+  const worldKey = (map: MapDef): string => (MATCH_MAPS[map.id] ? map.id : 'yard');
+  /** The map a choice in the menu would be played on, so its world can be the first one built. */
+  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && game !== 'skirmish' ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
+  let world!: WorldVisuals;
+  let worldShown = '';
+  /** Sets the size of the sun's shadow picture to what the picture quality asks for. */
+  const fitShadow = (): void => {
+    const size = QUALITY[settings.quality].shadowMap;
+    const shadow = world.sun.shadow;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.map = null;
+  };
+  /** Puts up the world a map is played in, building it if this is the first time. Returns true if the world changed. */
+  const showWorld = (map: MapDef): boolean => {
+    const key = worldKey(map);
+    if (key === worldShown) return false;
+    if (world) gfx.scene.remove(world.group);
+    let next = worlds.get(key);
+    if (!next) {
+      next = key === 'yard'
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
+        : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
+      worlds.set(key, next);
+    }
+    world = next;
+    worldShown = key;
+    gfx.scene.add(world.group);
+    props.group.visible = key === 'yard';
+    fitShadow();
+    world.thin?.(QUALITY[settings.quality].grass);
+    // The sky lights the world, and the hands in front of the eye with it. The light of the world before is let go.
+    const before = gfx.scene.environment;
+    world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
+      view.lightFromSky(sky, strength);
+      if (before && before !== sky) before.dispose();
+    });
+    return true;
+  };
+  showWorld(mapOf(settings.mode, settings.game, settings.map));
 
   // ------------------------------------------------- the sitting of play
   //
@@ -212,6 +264,8 @@ const start = async (): Promise<void> => {
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
+  /** The ring and the cart of an objective mode, while one is being played. */
+  let goalVisuals: ObjectiveVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -227,12 +281,7 @@ const start = async (): Promise<void> => {
   const applyQuality = (quality: Quality): void => {
     const profile = QUALITY[quality];
     gfx.setQuality(profile);
-    const shadow = world.sun.shadow;
-    if (shadow.mapSize.x !== profile.shadowMap) {
-      shadow.mapSize.set(profile.shadowMap, profile.shadowMap);
-      shadow.map?.dispose();
-      shadow.map = null;
-    }
+    fitShadow();
     world.thin?.(profile.grass);
   };
   applySetting = (key) => {
@@ -309,6 +358,8 @@ const start = async (): Promise<void> => {
   /** What the menu says to play. */
   const chosen = (): SessionConfig => ({
     mode: settings.mode,
+    game: settings.game,
+    map: settings.map,
     hero: settings.hero,
     body: settings.body,
     difficulty: settings.difficulty,
@@ -322,8 +373,13 @@ const start = async (): Promise<void> => {
     // A different form on any button is a different hero to play. Online that means taking the seat again with it.
     const build = builds.buildFor(settings.hero, settings.mode);
     if (ABILITY_SLOTS.some((slot) => build[slot] !== heroState.build[slot])) return true;
-    // How good the bots are only matters where there are bots.
-    if (settings.mode === 'skirmish') return settings.difficulty !== (session.config.difficulty ?? 'normal');
+    // What is played for, where, and how good the bots are only matter where there are bots.
+    if (settings.mode === 'skirmish') {
+      const playing = session.config.game ?? 'skirmish';
+      if (settings.game !== playing) return true;
+      if (playing !== 'skirmish' && settings.map !== session.map.id) return true;
+      return settings.difficulty !== (session.config.difficulty ?? 'normal');
+    }
     // Online, a code for some other room means going there.
     if (online) return hud.room.length === 5 && hud.room !== online.room;
     return false;
@@ -356,6 +412,8 @@ const start = async (): Promise<void> => {
     dummies?.dispose();
     dummies = null;
     actors?.dispose();
+    goalVisuals?.dispose();
+    goalVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
@@ -366,6 +424,7 @@ const start = async (): Promise<void> => {
     const config = next.config;
     session = next;
     online = next instanceof OnlineSession ? next : null;
+    if (showWorld(next.map)) fx.setFlamePoints(world.flamePoints);
     sim = session.world;
     hero = session.me.unit;
     heroState = hero.hero!;
@@ -386,9 +445,14 @@ const start = async (): Promise<void> => {
     tagEveryone();
 
     world.setMatch?.(config.mode !== 'practice');
+    world.setShrine?.(1);
+    if (session.objective && session.map.objective) {
+      goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
+      gfx.scene.add(goalVisuals.group);
+    }
     armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body, heroState.build);
-    hud.setMode(config.mode, online ? online.target : SKIRMISH.target);
+    hud.setMode(config.mode, online ? online.target : session.objective ? session.objective.target : SKIRMISH.target);
     hud.setRoom(online ? online.room : '');
     hud.setResult(null);
     hud.setFallen(null, '');
@@ -409,6 +473,8 @@ const start = async (): Promise<void> => {
 
   /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
   const begin = (config: SessionConfig): void => enter(new Session(config));
+  /** True if starting this would mean building a world first, which takes a moment. */
+  const unbuilt = (config: SessionConfig): boolean => !worlds.has(worldKey(mapOf(config.mode, config.game ?? 'skirmish', config.map ?? FIRST_MAP)));
 
   /**
    * Joins a match on the server, which takes a moment. Resolves true once the player is seated.
@@ -470,8 +536,18 @@ const start = async (): Promise<void> => {
     if (!choiceChanged()) return go();
     const config = chosen();
     if (config.mode !== 'online') {
-      begin(config);
-      return go();
+      if (!unbuilt(config)) {
+        begin(config);
+        return go();
+      }
+      // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
+      hud.setBusy('Raising the map\u2026');
+      requestAnimationFrame(() => setTimeout(() => {
+        begin(config);
+        hud.setBusy(null);
+        go();
+      }, 0));
+      return;
     }
     // The server takes a moment to answer, and a browser only captures the mouse straight after
     // a click. If it has waited too long by then, the menu stays up and one more click goes in.
@@ -509,7 +585,7 @@ const start = async (): Promise<void> => {
     // A match played to its end counts toward the next form of the hero it was played as. A match on a server
     // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
     // match they sat out in the menu counts for nothing.
-    const seconds = online ? playedOnline : SKIRMISH.minutes * 60 - session.ticksLeft / TICK_RATE;
+    const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
     if (!online || seconds > 0) hud.showEarned(builds.matchEnded(session.config.hero, seconds, true));
     toMenu();
   };
@@ -535,7 +611,125 @@ const start = async (): Promise<void> => {
     smoothStep = groundedBefore && hero.grounded && !jumped;
     if (jumped) stepOffset = 0;
     director.tick(sound);
+    for (const news of (session as Session).takeNews()) announce(news);
+    // The run out of the gate is told the first couple of times, so that the speed is no surprise.
+    const hasty = session.objective !== null && hero.alive && homeRunning(hero);
+    if (hasty && !wasHasty && runTold < 2) {
+      runTold++;
+      hud.notice('You run at double speed until you are near the fight.', 5);
+    }
+    wasHasty = hasty;
     if (session.over) finish();
+  };
+  let wasHasty = false;
+  /** How many times this visit the player has been told about the run out of the gate. */
+  let runTold = 0;
+
+  // ------------------------------------------------------- objective modes
+
+  /** Tells the player of a turn in an objective match: a line across the screen, and a sound to go with it. */
+  const announce = (news: ObjectiveEvent): void => {
+    const view = session.objective;
+    if (!view) return;
+    const mine = session.me.team;
+    const ours = 'team' in news && news.team === mine;
+    switch (news.type) {
+      case 'roundStart':
+        if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
+        else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
+        audio.play('burst.marchingRoar', null, { gain: 0.5, rate: 1.12 });
+        break;
+      case 'ringTaken':
+        // In Stronghold the ring changes hands all the time; the bar at the top says whose it is.
+        if (view.mode !== 'emberRun') break;
+        if (ours) hud.herald('The shrine is lit', 'Your team scores. Push the cart to their gate!', 'friend');
+        else hud.herald('The enemy lit the shrine', 'They score. Stop the cart!', 'foe');
+        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7 });
+        break;
+      case 'cartHome':
+        if (ours) hud.herald('The cart is home', 'Your team scores', 'friend');
+        else hud.herald('The cart reached your gate', 'The enemy scores', 'foe');
+        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7, rate: 1.12 });
+        break;
+      case 'cartHeld':
+        if (ours) hud.herald('The cart is held', news.scored ? 'Your team scores' : 'No point for it: the last one has to be taken', 'friend');
+        else hud.herald('Time is up', news.scored ? 'The enemy held the cart, and scores' : 'The enemy held the cart', 'foe');
+        audio.play(ours ? 'burst.unbroken' : 'marked', null, { gain: 0.6 });
+        break;
+      case 'overtime':
+        hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
+        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        break;
+      case 'ringMoved':
+        hud.herald('The ring moves', 'A new ring is being lit');
+        audio.play('zone.sunward', null, { gain: 0.6 });
+        break;
+      default:
+        break;
+    }
+  };
+
+  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null };
+  const objectiveAt = { x: 0, y: 0, z: 0 };
+  /** Puts an objective mode into the few words and the one bar at the top of the screen. */
+  const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
+    const o = objectiveFrame;
+    const sideOf = (team: number): 'friend' | 'foe' | 'none' => (team < 0 ? 'none' : team === mine ? 'friend' : 'foe');
+    const ring = view.ring, cart = view.cart;
+    o.contested = false;
+    o.overtime = view.overtime;
+    o.seconds = view.clock >= 0 ? view.clock / TICK_RATE : null;
+    o.at = null;
+    const point = (p: { x: number; y: number; z: number }, lift: number): void => {
+      objectiveAt.x = p.x;
+      objectiveAt.y = p.y + lift;
+      objectiveAt.z = p.z;
+      o.at = objectiveAt;
+    };
+    if (view.phase === 'march' && cart) {
+      const pushing = cart.team === mine;
+      o.progress = cart.along / cart.length;
+      o.side = sideOf(cart.team);
+      o.contested = cart.blocked && cart.pushers > 0;
+      point(cart.pos, 3);
+      if (pushing) {
+        o.what = 'Push the cart';
+        o.note = cart.blocked ? (cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy stands at the cart. Drive them off!')
+          : cart.pushers === 0 ? (cart.rolling < 0 ? 'It is rolling back. Stand by it!' : 'Stand by the cart to push it')
+          : cart.pushers >= EMBER_RUN.cartSpeed.length ? 'Rolling at full speed' : 'Rolling. More of you push it faster';
+      } else {
+        o.what = 'Stop the cart';
+        o.note = cart.blocked ? 'Your team is holding it' : cart.pushers > 0 ? 'It is rolling. Stand by it to stop it!' : 'Hold them off until the clock runs out';
+      }
+    } else if (view.phase === 'rest') {
+      o.what = view.mode === 'stronghold' ? 'The ring moves' : 'Next round';
+      o.note = view.mode === 'stronghold' ? 'Get to the new ring' : 'Everyone goes back to their gate';
+      o.progress = 0;
+      o.side = 'none';
+      if (view.mode === 'stronghold' && ring) point(ring.pos, 3.6);
+    } else if (ring) {
+      const inside = ring.inside[mine as 0 | 1], others = ring.inside[(1 - mine) as 0 | 1];
+      o.contested = ring.contested;
+      point(ring.pos, view.mode === 'emberRun' ? 5 : 3.6);
+      if (view.mode === 'emberRun') {
+        o.what = 'Light the shrine';
+        o.progress = ring.progress;
+        o.side = sideOf(ring.leader);
+        o.note = ring.contested ? 'Both teams are in the ring'
+          : inside > 0 ? (ring.leader === mine || ring.progress === 0 ? 'Your team is lighting it' : 'Putting out their fire')
+          : others > 0 ? 'The enemy is lighting it. Get in the ring!'
+          : 'Stand in the ring to light it';
+      } else {
+        o.what = 'Hold the ring';
+        o.progress = ring.owner >= 0 ? 1 : 0;
+        o.side = sideOf(ring.owner);
+        o.note = ring.contested ? 'Both teams are in the ring'
+          : ring.owner === mine ? (inside > 0 ? 'Your team holds it' : 'It is yours, but only pays while you stand in it')
+          : ring.owner >= 0 ? 'The enemy holds it. Take it back!'
+          : 'Stand in the ring to score';
+      }
+    }
+    return o;
   };
 
   /**
@@ -893,6 +1087,13 @@ const start = async (): Promise<void> => {
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
+    const objective = session.objective;
+    if (objective) {
+      goalVisuals?.update(objective, session.me.team, worldDt, time);
+      // In Ember Run the shrine stands cold until a team lights it, and smoulders as they do.
+      world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : 1);
+      hud.setObjective(describe(objective, session.me.team));
+    } else hud.setObjective(null);
 
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
     for (const { unit: held, tag, seat } of tagged) {
@@ -975,7 +1176,8 @@ const start = async (): Promise<void> => {
       get session() { return session; },
       get online() { return online; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props,
+      get world() { return world; },
+      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, props,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -990,7 +1192,7 @@ const start = async (): Promise<void> => {
       /** Starts a new sitting, and waits for every hero's body to arrive. */
       async begin(config: SessionConfig) {
         const { build } = config;
-        Object.assign(settings, { mode: config.mode, hero: config.hero, body: config.body, difficulty: config.difficulty ?? settings.difficulty });
+        Object.assign(settings, { mode: config.mode, hero: config.hero, body: config.body, difficulty: config.difficulty ?? settings.difficulty, game: config.game ?? 'skirmish', map: config.map ?? settings.map });
         // A build asked for here becomes the player's own choice, so that Play carries on with it. In a match
         // the forms must be earned, or the page opened with ?unlock=all.
         for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');

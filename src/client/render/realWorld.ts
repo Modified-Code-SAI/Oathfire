@@ -8,7 +8,8 @@ import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, triangle
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
-import { BANNER_SPOTS, HOUSES, PATHS, SUN_DIR, TREE_SPOTS, type WorldVisuals, blockedForGrass, pathDistance } from './yard';
+import { type Site, YARD_SITE, blockedAt } from './site';
+import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -197,7 +198,7 @@ const layered = (x: number, y: number, octaves: number, ridged = false): number 
  * on the tallest. It is too far to need real light, so the sun, the sky's fill and the haze of distance
  * are worked out once here and kept in its colours.
  */
-const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number): THREE.BufferGeometry => {
+const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0): THREE.BufferGeometry => {
   const around = 260, rings = 44;
   const inner = 124, outer = 600;
   const heightAt = (x: number, z: number): number => {
@@ -207,7 +208,10 @@ const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Co
     // The range is tallest to the north, behind the keep.
     const north = 0.5 + 0.5 * Math.max(0, -z / Math.max(r, 1));
     const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 5, true), 1.6)) * north;
-    return hills + peaks - 1;
+    if (!valley) return hills + peaks - 1;
+    // A river runs east and west through the middle: the land opens into a valley for it, and its bed lies under the water.
+    const open = THREE.MathUtils.smoothstep(Math.abs(z), valley, valley * 2.8);
+    return (hills + peaks) * open - 1 - (1 - open) * 2.5;
   };
   const position: number[] = [], index: number[] = [];
   for (let j = 0; j <= rings; j++) {
@@ -266,11 +270,12 @@ const TIMBER: Shade = { vary: 0.1, hueVary: 0.01, gradient: [0.88, 1.03] };
  * `matchOnly` are pieces that are only stood up for a match. `keepClear` says where something else stands
  * (a prop's model, say), so that no grass or flowers are grown through it.
  */
-export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = [], keepClear: (x: number, z: number) => boolean = () => false): WorldVisuals => {
+export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = [], keepClear: (x: number, z: number) => boolean = () => false, site: Site = YARD_SITE): WorldVisuals => {
   const realm = mood.realm!;
   const group = new THREE.Group();
   group.name = 'world';
-  SUN_DIR.set(...mood.sunDir).normalize();
+  SUN_DIR.set(...(site.sunDir ?? mood.sunDir)).normalize();
+  const yard = site === YARD_SITE;
   setHandMade(0);
   const random = rng(20261130);
   const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
@@ -296,6 +301,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
     inlay: new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.42, metalness: 0.85, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
+    // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
+    // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
+    paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3) }),
+    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
+    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
+    rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
+    vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
     glass: new THREE.MeshStandardMaterial({
       color: 0x10151b, roughness: 0.12, metalness: 0, vertexColors: true,
       emissive: new THREE.Color(1.0, 0.56, 0.2), emissiveIntensity: realm.windowGlow,
@@ -306,6 +319,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
     slate: wrappedMaterial({ set: slateSet, color: tint('slate'), side: THREE.DoubleSide }),
     bark: wrappedMaterial({ set: 'bark_brown_02', color: 0xb8ada0 }),
+    thatch: wrappedMaterial({ set: 'thatch_roof_angled', side: THREE.DoubleSide }),
+    sail: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, roughness: 0.95 }),
     cloth: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: 4.3, roughness: 0.95 }),
     pennant: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.6, swayPivot: 16.5, roughness: 0.95 }),
     leaves: leafMaterial('leaves/green.webp', 0.5),
@@ -316,22 +331,74 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const scenery = new Batcher(23);
   const wrapped = new Wrapped();
   const flamePoints: THREE.Vector3[] = [];
+  /** Where a shrine's fire burns, and where a windmill stands. */
+  const shrinePoints: THREE.Vector3[] = [];
+  const mills: THREE.Vector3[] = [];
 
   // --------------------------------------------------------------- ground
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(1800, 1800, 1, 1).rotateX(-Math.PI / 2),
-    realGround({
-      field: { set: 'forrest_ground_01', size: 3.2 },
-      path: { set: pavingSet, size: pavingSize },
-      fringe: { set: 'grass_path_2', size: 2.4 },
-      segments: PATHS.map(([x1, z1, x2, z2]) => new THREE.Vector4(x1, z1, x2, z2)),
-      widths: PATHS.map((p) => p[4]),
-      fieldColor: tint('field'),
-    }),
-  );
-  ground.receiveShadow = true;
-  ground.name = 'ground';
-  group.add(ground);
+  const groundMaterial = realGround({
+    field: { set: 'forrest_ground_01', size: 3.2 },
+    path: { set: pavingSet, size: pavingSize },
+    fringe: { set: 'grass_path_2', size: 2.4 },
+    segments: site.paths.map(([x1, z1, x2, z2]) => new THREE.Vector4(x1, z1, x2, z2)),
+    widths: site.paths.map((p) => p[4]),
+    fieldColor: tint('field'),
+  });
+  const lay = (width: number, depth: number, z: number): void => {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, 1, 1).rotateX(-Math.PI / 2), groundMaterial);
+    ground.position.z = z;
+    ground.receiveShadow = true;
+    ground.name = 'ground';
+    group.add(ground);
+  };
+  /** The river's ripples, which drift. */
+  let ripples: THREE.Texture | null = null;
+  if (site.water) {
+    // A river runs under the map: water from hill to hill, and the ground only on its two banks.
+    const { level, bank } = site.water;
+    const far = 900;
+    for (const s of [-1, 1]) lay(1800, far - bank, s * (bank + (far - bank) / 2));
+    // The ripples are many small waves of different lengths, most of them running with the stream, summed
+    // into one picture that repeats without a seam. No two are alike enough for the eye to find the repeat.
+    const SIZE = 512;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = SIZE;
+    const pen = tile.getContext('2d')!;
+    const picture = pen.createImageData(SIZE, SIZE);
+    const dice = rng(4471);
+    const waves: Array<[number, number, number, number]> = [];
+    for (let i = 0; i < 30; i++) {
+      const fx = Math.round((dice() * 2 - 1) * 14), fy = Math.round((dice() < 0.5 ? -1 : 1) * (3 + dice() * 34));
+      waves.push([fx, fy, 1 / Math.pow(Math.hypot(fx, fy), 1.15), dice() * TAU]);
+    }
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      let dx = 0, dy = 0;
+      for (const [fx, fy, a, ph] of waves) {
+        const lean = a * Math.cos(((x * fx + y * fy) / SIZE) * TAU + ph);
+        dx += lean * fx;
+        dy += lean * fy;
+      }
+      const n = V(-dx * 0.11, -dy * 0.11, 1).normalize();
+      const i = (y * SIZE + x) * 4;
+      picture.data[i] = (n.x * 0.5 + 0.5) * 255;
+      picture.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
+      picture.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
+      picture.data[i + 3] = 255;
+    }
+    pen.putImageData(picture, 0, 0);
+    ripples = new THREE.CanvasTexture(tile);
+    ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
+    ripples.anisotropy = 8;
+    ripples.repeat.set(44, 44);
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(1800, 1800, 1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x33524d, roughness: 0.2, metalness: 0, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 0.85 }),
+    );
+    water.position.y = level;
+    water.receiveShadow = true;
+    water.name = 'water';
+    group.add(water);
+  } else lay(1800, 1800, 0);
 
   // ----------------------------------------------------- the solid pieces
   const quat = (piece: BoxPiece): THREE.Quaternion => new THREE.Quaternion(piece.rot.x, piece.rot.y, piece.rot.z, piece.rot.w);
@@ -375,169 +442,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     wrapped.add('pennant', planar(trianglesGeo([0, 0.45, 0, 0, -0.45, 0, 1.7, 0, 0]), 2), V(x, h + 7.7, z), mood.banners[0], [0, rand(0, 6), 0]);
   };
 
-  const dressPiece = (piece: Piece): void => {
-    if (piece.shape === 'cylinder') {
-      const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
-      const h = piece.halfHeight * 2;
-      if (piece.style === 'tower') dressTower(piece);
-      else if (piece.style === 'barrel') {
-        // Staves bowed out at the middle, bound with iron hoops.
-        const profile = [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1].map((t) => new THREE.Vector2(piece.radius * (0.84 + 0.16 * Math.sin(t * Math.PI)), (t - 0.5) * h));
-        solid.add('post', new THREE.LatheGeometry([new THREE.Vector2(0, -h / 2), ...profile, new THREE.Vector2(0, h / 2)], 18), p, TIMBER);
-        for (const t of [-0.36, -0.2, 0.2, 0.36]) {
-          const hoop = piece.radius * (0.84 + 0.16 * Math.sin((t + 0.5) * Math.PI)) + 0.012;
-          solid.add('iron', new THREE.CylinderGeometry(hoop, hoop, 0.06, 18, 1, true), V(p.x, p.y + t * h, p.z), {});
-        }
-      } else {
-        solid.add('post', new THREE.CylinderGeometry(piece.radius * 0.94, piece.radius * 1.04, h, 12), p, TIMBER);
-      }
-      return;
-    }
-
-    const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
-    const w = piece.half.x * 2, h = piece.half.y * 2, d = piece.half.z * 2;
-    switch (piece.style) {
-      case 'ground':
-      case 'barrier':
-        break;
-      case 'wall':
-        dressWall(piece);
-        break;
-      case 'dais': {
-        solid.add('dressed', box(w, h - 0.14, d), V(p.x, (h - 0.14) / 2, p.z), { tint: 0xd9d2c6, gradient: [0.8, 0.98] });
-        solid.add('dressed', box(w + 0.26, 0.16, d + 0.26), V(p.x, h - 0.08, p.z), {});
-        const top = h + 0.008;
-        solid.add('inlay', new THREE.RingGeometry(2.78, 3.02, 64).rotateX(-Math.PI / 2), V(p.x, top, p.z), {});
-        solid.add('inlay', new THREE.RingGeometry(1.52, 1.62, 48).rotateX(-Math.PI / 2), V(p.x, top, p.z), {});
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * TAU;
-          solid.add('inlay', new THREE.CircleGeometry(0.17, 4).rotateX(-Math.PI / 2), V(p.x + Math.cos(a) * 2.2, top, p.z + Math.sin(a) * 2.2), {}, [0, -a, 0]);
-        }
-        break;
-      }
-      case 'step':
-        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3, vary: 0.04 });
-        break;
-      case 'ramp': {
-        const r = piece.ramp!;
-        const from = V(r.from.x, r.from.y, r.from.z), to = V(r.to.x, r.to.y, r.to.z);
-        if (piece.surface === 'stone') {
-          solid.add('dressed', wedgeGeo(from, to, r.width, 0), V(0, 0, 0), { tint: 0xdcd5c9, gradient: [0.82, 1] });
-        } else {
-          // Boards laid across the climb, on two stringers, with battens for grip.
-          const q = quat(piece);
-          const climbsAlongZ = Math.abs(to.z - from.z) > Math.abs(to.x - from.x);
-          solid.add(climbsAlongZ ? 'plank' : 'deck', box(w, 0.1, d), local(piece, 0, piece.half.y - 0.05, 0), TIMBER, q);
-          for (const lx of [-w / 2 + 0.3, w / 2 - 0.3]) solid.add('beam', box(0.22, 0.3, d + 0.2), local(piece, lx, piece.half.y - 0.25, 0), {}, q);
-          const battens = Math.round(d / 0.7);
-          for (let i = 1; i < battens; i++) {
-            solid.add('beam', box(w - 0.1, 0.035, 0.07), local(piece, 0, piece.half.y + 0.012, -d / 2 + (i * d) / battens), { tint: 0xd6cabb }, q);
-          }
-        }
-        break;
-      }
-      case 'deck': {
-        solid.add(w > d ? 'deck' : 'plank', box(w, 0.12, d), V(p.x, p.y + piece.half.y - 0.06, p.z), TIMBER);
-        for (const lz of [-d / 2 + 0.6, 0, d / 2 - 0.6]) solid.add('beam', box(w + 0.3, 0.3, 0.3), V(p.x, p.y + piece.half.y - 0.27, p.z + lz), {});
-        for (const lx of [-w / 2 + 0.12, w / 2 - 0.12]) solid.add('beam', box(0.2, 0.2, d + 0.1), V(p.x + lx, p.y + piece.half.y - 0.22, p.z), {});
-        break;
-      }
-      case 'crate': {
-        solid.add('plank', box(w - 0.07, h - 0.07, d - 0.07), p, { ...TIMBER, tint: 0xe8dccb });
-        const e = 0.13, o = w / 2 - e / 2;
-        for (const [ax, ay, az] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const) {
-          for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
-            const size: [number, number, number] = [ax ? w + 0.01 : e, ay ? h + 0.01 : e, az ? d + 0.01 : e];
-            const off = ax ? V(0, s1 * o, s2 * o) : ay ? V(s1 * o, 0, s2 * o) : V(s1 * o, s2 * o, 0);
-            solid.add('post', chunkyBox(size[0], size[1], size[2], 0.03), off.add(p), { tint: 0xbfae98, vary: 0.08 });
-          }
-        }
-        break;
-      }
-      case 'lowwall':
-        solid.add('wall', box(w, h - 0.14, d), V(p.x, p.y - 0.07, p.z), { gradient: [0.84, 1] });
-        solid.add('dressed', box(w + 0.12, 0.15, d + 0.14), V(p.x, p.y + piece.half.y - 0.075, p.z), {});
-        break;
-      case 'pillar':
-        solid.add('dressed', box(w + 0.2, 0.36, d + 0.2), V(p.x, 0.18, p.z), { tint: 0xd6cfc3 });
-        solid.add('wall', box(w, h - 0.6, d), V(p.x, 0.36 + (h - 0.6) / 2, p.z), { gradient: [0.84, 1.02] });
-        solid.add('dressed', box(w + 0.18, 0.24, d + 0.18), V(p.x, h - 0.12, p.z), {});
-        break;
-      case 'lintel': {
-        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3 });
-        solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
-        // Fire bowls on the ends.
-        for (const sx of [-1, 1]) {
-          const bx = p.x + sx * (w / 2 - 0.9);
-          const by = p.y + h / 2;
-          scenery.add('iron', new THREE.CylinderGeometry(0.55, 0.3, 0.4, 16), V(bx, by + 0.2, p.z), {});
-          flamePoints.push(V(bx, by + 0.5, p.z));
-        }
-        break;
-      }
-      case 'haybale':
-        solid.add('hay', chunkyBox(w, h, d, 0.5, 3), p, { vary: 0.05, gradient: [0.8, 1.05] });
-        for (const lx of [-w / 4, w / 4]) solid.add('sack', box(0.045, h + 0.012, d + 0.012), V(p.x + lx, p.y, p.z), { tint: 0x8a7a60 });
-        break;
-      default:
-        solid.add('wall', box(w, h, d), p, STONE, quat(piece));
-    }
-  };
-  for (const piece of map.pieces) dressPiece(piece);
-
-  // Rails under the moving targets, and a ring to mark the spawn.
-  for (const dummy of map.dummies) {
-    if (!dummy.rail) continue;
-    const a = V(dummy.pos.x, 0, dummy.pos.z), b = V(dummy.rail.to.x, 0, dummy.rail.to.z);
-    const dir = b.clone().sub(a);
-    const length = dir.length() + 1.6;
-    const yaw = Math.atan2(dir.x, dir.z);
-    const side = V(dir.z, 0, -dir.x).normalize().multiplyScalar(0.36);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    for (const s of [-1, 1]) solid.add('iron', box(0.07, 0.07, length), mid.clone().addScaledVector(side, s).setY(0.05), {}, [0, yaw, 0]);
-    const ties = Math.floor(length / 0.9);
-    for (let i = 0; i < ties; i++) {
-      const t = (i + 0.5) / ties - 0.5;
-      solid.add('beam', box(1.05, 0.05, 0.2), mid.clone().addScaledVector(dir.clone().normalize(), t * length).setY(0.025), { vary: 0.12 }, [0, yaw, 0]);
-    }
-  }
-  const spawn = map.spawns[0]!;
-  solid.add('inlay', new THREE.RingGeometry(2.36, 2.56, 64).rotateX(-Math.PI / 2), V(spawn.pos.x, 0.01, spawn.pos.z), {});
-
-  // -------------------------------------------------------------- banners
-  const bannerGeo = (): THREE.BufferGeometry => {
-    const geo = new THREE.PlaneGeometry(1.25, 2.6, 4, 8).translate(0, -1.3, 0);
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      // Swallowtail: lift the middle of the bottom edge.
-      if (pos.getY(i) < -2.55) pos.setY(i, pos.getY(i) + (1 - Math.abs(pos.getX(i)) / 0.625) * 0.55);
-    }
-    return planar(geo, 2);
-  };
-  const emblemGeo = (): THREE.BufferGeometry => planar(trianglesGeo([
-    // A flame-shaped teardrop over a diamond: the Oathfire mark.
-    0, 0.42, 0, -0.2, 0.05, 0, 0.2, 0.05, 0,
-    -0.2, 0.05, 0, 0, -0.2, 0, 0.2, 0.05, 0,
-    0, -0.3, 0, -0.12, -0.44, 0, 0.12, -0.44, 0,
-    -0.12, -0.44, 0, 0, -0.58, 0, 0.12, -0.44, 0,
-  ]), 2);
-  for (const [x, z, yaw, which] of BANNER_SPOTS) {
-    const rod = 4.3;
-    const out = V(Math.sin(yaw), 0, Math.cos(yaw));
-    const at = V(x, rod, z).addScaledVector(out, 0.16);
-    scenery.add('beam', new THREE.CylinderGeometry(0.04, 0.04, 1.6, 8).rotateZ(Math.PI / 2), at, {}, [0, yaw, 0]);
-    for (const s of [-1, 1]) scenery.add('brass', new THREE.SphereGeometry(0.06, 8, 6), at.clone().addScaledVector(V(Math.cos(yaw), 0, -Math.sin(yaw)), s * 0.8), {});
-    wrapped.add('cloth', bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
-    wrapped.add('cloth', planar(new THREE.PlaneGeometry(1.25, 0.14), 2), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), mood.trim, [0, yaw, 0]);
-    wrapped.add('cloth', emblemGeo(), at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), mood.trim, [0, yaw, 0]);
-  }
-
-  // ---------------------------------------------------- beyond the walls
-  const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal'): void => {
-    const origin = V(x, 0, z);
+  // A timber-framed house. Those beyond the walls are only looked at; those of a town are also solid pieces.
+  const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall'): void => {
+    const origin = V(x, baseY, z);
     const at = (lx: number, ly: number, lz: number): THREE.Vector3 => V(lx, ly, lz).applyAxisAngle(UP, yaw).add(origin);
     const rot: [number, number, number] = [0, yaw, 0];
-    scenery.add('wall', box(w + 0.4, 1.1, d + 0.4), at(0, 0.55, 0), { gradient: [0.8, 0.98] }, rot);
+    scenery.add(footing, box(w + 0.4, 1.1, d + 0.4), at(0, 0.55, 0), { gradient: [0.8, 0.98] }, rot);
     scenery.add('plaster', box(w, wallH, d), at(0, 1.1 + wallH / 2, 0), { vary: 0.04, gradient: [0.86, 1.03] }, rot);
     const top = 1.1 + wallH;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -585,26 +495,6 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('wall', box(0.8, roofH * 0.8, 0.8), at(w * 0.22, top + roofH * 0.55, d * 0.2), STONE, rot);
     scenery.add('dressed', box(0.95, 0.12, 0.95), at(w * 0.22, top + roofH * 0.95, d * 0.2), {}, rot);
   };
-  for (const h of HOUSES) house(...h);
-
-  // The keep: the landmark you face from the spawn.
-  const keep = (x: number, z: number, radius: number, height: number, roofH: number): void => {
-    wrapped.add('towerWall', roundWall(radius, radius * 1.08, height, wallSize, 36), V(x, height / 2, z), 0xffffff, undefined, [0.74, 1.03]);
-    wrapped.add('towerWall', roundWall(radius * 1.14, radius * 1.02, 1.6, wallSize, 36), V(x, height - 0.4, z));
-    scenery.add('dressed', new THREE.CylinderGeometry(radius * 1.16, radius * 1.15, 0.3, 36), V(x, height + 0.55, z), {});
-    wrapped.add('slate', roundRoof(radius * 1.26, roofH, slateSize, 36), V(x, height + 0.5 + roofH / 2, z), 0xffffff, undefined, [0.84, 1.06]);
-    scenery.add('brass', new THREE.SphereGeometry(radius * 0.07, 12, 8), V(x, height + roofH + 0.7, z), {});
-    for (let i = 0; i < 5; i++) {
-      const a = -1.2 + i * 0.6;
-      scenery.add('glass', new THREE.PlaneGeometry(0.6, 1.7), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
-    }
-  };
-  keep(3, -84, 7.5, 27, 13);
-  keep(-13, -76, 4, 18, 8);
-  keep(19, -80, 4.4, 21, 9);
-  scenery.add('wall', box(40, 11, 4), V(3, 5.5, -76), { gradient: [0.74, 1.02] });
-  scenery.add('dressed', box(40.2, 0.25, 4.3), V(3, 11, -76), {});
-  for (let i = 0; i < 15; i++) scenery.add('wall', box(1.5, 1.1, 1.2), V(3 - 19 + i * (38 / 14), 11.65, -74.6), STONE);
 
   // Trees: a trunk and limbs in bark, and a crown of leafy branches on crossed cards.
   const leafCard = (key: string, root: THREE.Vector3, out: THREE.Vector3, size: number, centre: THREE.Vector3, radii: THREE.Vector3, shade: number, tone: THREE.Color): void => {
@@ -640,18 +530,18 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       leafCard(key, root, out, size * rand(0.8, 1.25), centre, radii, 0.42 + 0.62 * depth, tone);
     }
   };
-  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number): void => {
+  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number, baseY = 0): void => {
     const trunkH = rand(3.4, 4.6) * s;
     const r0 = 0.36 * s;
     const profile = [[1.7, 0], [1.2, 0.25], [1.02, 0.7], [0.92, trunkH * 0.5], [0.78, trunkH], [0.5, trunkH + 1.2 * s]].map(([k, y]) => new THREE.Vector2(r0 * k!, y!));
     const trunk = repeats(new THREE.LatheGeometry(profile, 12), 2, (trunkH + 1.2 * s) / 1.8);
-    wrapped.add('bark', trunk, V(x, -0.05, z), 0xffffff, [rand(-0.05, 0.05), rand(0, 6), rand(-0.05, 0.05)], [0.8, 1]);
-    const centre = V(x + rand(-0.3, 0.3) * s, trunkH + rand(1.5, 2.0) * s, z + rand(-0.3, 0.3) * s);
+    wrapped.add('bark', trunk, V(x, baseY - 0.05, z), 0xffffff, [rand(-0.05, 0.05), rand(0, 6), rand(-0.05, 0.05)], [0.8, 1]);
+    const centre = V(x + rand(-0.3, 0.3) * s, baseY + trunkH + rand(1.5, 2.0) * s, z + rand(-0.3, 0.3) * s);
     const radii = V(rand(2.7, 3.3) * s, rand(2.1, 2.6) * s, rand(2.7, 3.3) * s);
     const limbs = 4 + Math.floor(rand(0, 3));
     for (let i = 0; i < limbs; i++) {
       const a = (i / limbs) * TAU + rand(-0.4, 0.4);
-      const from = V(x, trunkH * rand(0.72, 0.98), z);
+      const from = V(x, baseY + trunkH * rand(0.72, 0.98), z);
       const to = V(Math.cos(a), rand(0.5, 1.1), Math.sin(a)).normalize().multiplyScalar(rand(1.8, 2.8) * s).add(from);
       const length = from.distanceTo(to);
       const limb = repeats(new THREE.CylinderGeometry(0.05 * s, 0.14 * s, length, 7, 1, true), 1, length / 1.8);
@@ -659,19 +549,413 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     }
     crown(autumn ? 'leavesAutumn' : 'leaves', centre, radii, cards, 2.5 * s);
   };
-  for (const [x, z] of TREE_SPOTS) tree(x + rand(-1.5, 1.5), z + rand(-1.5, 1.5), rand(0.95, 1.5), random() < realm.autumn, 90);
+
+  const dressPiece = (piece: Piece): void => {
+    if (piece.shape === 'cylinder') {
+      const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
+      const h = piece.halfHeight * 2;
+      if (piece.style === 'tower') dressTower(piece);
+      else if (piece.style === 'shrine') {
+        // The shrine: a round plinth on a step, and a great iron bowl for the fire.
+        const foot = p.y - h / 2;
+        solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.35, piece.radius + 0.4, 0.28, 28), V(p.x, foot + 0.14, p.z), { tint: 0xd6cfc3 });
+        solid.add('wall', new THREE.CylinderGeometry(piece.radius, piece.radius + 0.06, h - 0.5, 28), V(p.x, p.y + 0.03, p.z), { gradient: [0.84, 1.02] });
+        solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.14, piece.radius + 0.1, 0.22, 28), V(p.x, foot + h - 0.11, p.z), {});
+        scenery.add('iron', new THREE.CylinderGeometry(0.95, 0.5, 0.55, 20), V(p.x, foot + h + 0.28, p.z), {});
+        scenery.add('brass', new THREE.TorusGeometry(0.95, 0.05, 8, 28).rotateX(Math.PI / 2), V(p.x, foot + h + 0.55, p.z), {});
+        shrinePoints.push(V(p.x, foot + h + 0.75, p.z));
+      } else if (piece.style === 'plinth') {
+        // A round stone kerb: a well, or the foot of a statue.
+        solid.add('rubble', new THREE.CylinderGeometry(piece.radius, piece.radius + 0.05, h, 20), p, { gradient: [0.84, 1.02] });
+        solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.08, piece.radius + 0.08, 0.14, 20), V(p.x, p.y + h / 2 - 0.07, p.z), {});
+      } else if (piece.style === 'tree') {
+        tree(p.x, p.z, 1.05 + 0.3 * hash2(p.x, p.z), hash2(p.z, p.x) < realm.autumn, 80, p.y - h / 2);
+      } else if (piece.style === 'mill') {
+        mills.push(V(p.x, p.y - h / 2, p.z));
+        const tall = 14, r = piece.radius;
+        const foot = p.y - h / 2;
+        wrapped.add('towerWall', roundWall(r * 0.7, r, tall, wallSize, 32), V(p.x, foot + tall / 2, p.z), 0xf3ead8, undefined, [0.76, 1.04]);
+        scenery.add('dressed', new THREE.CylinderGeometry(r * 0.74, r * 0.72, 0.3, 32), V(p.x, foot + tall + 0.1, p.z), {});
+        // The cap, which turns to face the wind, and its timber boards.
+        wrapped.add('slate', roundRoof(r * 0.86, 3.4, slateSize, 32), V(p.x, foot + tall + 0.2 + 1.7, p.z), 0xffffff, undefined, [0.86, 1.06]);
+        scenery.add('brass', new THREE.SphereGeometry(0.16, 12, 8), V(p.x, foot + tall + 3.75, p.z), {});
+        // A door, and a window above it.
+        scenery.add('beam', box(0.2, 2.3, 1.3), V(p.x + r * 0.99, foot + 1.15, p.z), {});
+        scenery.add('glass', new THREE.PlaneGeometry(0.7, 1.0), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
+      } else if (piece.style === 'barrel') {
+        // Staves bowed out at the middle, bound with iron hoops.
+        const profile = [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1].map((t) => new THREE.Vector2(piece.radius * (0.84 + 0.16 * Math.sin(t * Math.PI)), (t - 0.5) * h));
+        solid.add('post', new THREE.LatheGeometry([new THREE.Vector2(0, -h / 2), ...profile, new THREE.Vector2(0, h / 2)], 18), p, TIMBER);
+        for (const t of [-0.36, -0.2, 0.2, 0.36]) {
+          const hoop = piece.radius * (0.84 + 0.16 * Math.sin((t + 0.5) * Math.PI)) + 0.012;
+          solid.add('iron', new THREE.CylinderGeometry(hoop, hoop, 0.06, 18, 1, true), V(p.x, p.y + t * h, p.z), {});
+        }
+      } else {
+        solid.add('post', new THREE.CylinderGeometry(piece.radius * 0.94, piece.radius * 1.04, h, 12), p, TIMBER);
+      }
+      return;
+    }
+
+    const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
+    const w = piece.half.x * 2, h = piece.half.y * 2, d = piece.half.z * 2;
+    const top = p.y + h / 2;
+    switch (piece.style) {
+      case 'ground':
+      case 'barrier':
+        break;
+      case 'wall':
+        dressWall(piece);
+        break;
+      case 'dais': {
+        solid.add('dressed', box(w, h - 0.14, d), V(p.x, (h - 0.14) / 2, p.z), { tint: 0xd9d2c6, gradient: [0.8, 0.98] });
+        solid.add('dressed', box(w + 0.26, 0.16, d + 0.26), V(p.x, h - 0.08, p.z), {});
+        const top = h + 0.008;
+        solid.add('inlay', new THREE.RingGeometry(2.78, 3.02, 64).rotateX(-Math.PI / 2), V(p.x, top, p.z), {});
+        solid.add('inlay', new THREE.RingGeometry(1.52, 1.62, 48).rotateX(-Math.PI / 2), V(p.x, top, p.z), {});
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          solid.add('inlay', new THREE.CircleGeometry(0.17, 4).rotateX(-Math.PI / 2), V(p.x + Math.cos(a) * 2.2, top, p.z + Math.sin(a) * 2.2), {}, [0, -a, 0]);
+        }
+        break;
+      }
+      case 'step':
+        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3, vary: 0.04 });
+        break;
+      case 'ramp': {
+        const r = piece.ramp!;
+        const from = V(r.from.x, r.from.y, r.from.z), to = V(r.to.x, r.to.y, r.to.z);
+        if (piece.surface === 'grass') {
+          // A bank of earth.
+          solid.add('turf', wedgeGeo(from, to, r.width, Math.min(from.y, to.y) - 0.05), V(0, 0, 0), {});
+        } else if (piece.surface === 'stone') {
+          solid.add(yard ? 'dressed' : 'paving', wedgeGeo(from, to, r.width, yard ? 0 : Math.min(from.y, to.y) - 0.4), V(0, 0, 0), yard ? { tint: 0xdcd5c9, gradient: [0.82, 1] } : {});
+        } else {
+          // Boards laid across the climb, on two stringers, with battens for grip.
+          const q = quat(piece);
+          const climbsAlongZ = Math.abs(to.z - from.z) > Math.abs(to.x - from.x);
+          solid.add(climbsAlongZ ? 'plank' : 'deck', box(w, 0.1, d), local(piece, 0, piece.half.y - 0.05, 0), TIMBER, q);
+          for (const lx of [-w / 2 + 0.3, w / 2 - 0.3]) solid.add('beam', box(0.22, 0.3, d + 0.2), local(piece, lx, piece.half.y - 0.25, 0), {}, q);
+          const battens = Math.round(d / 0.7);
+          for (let i = 1; i < battens; i++) {
+            solid.add('beam', box(w - 0.1, 0.035, 0.07), local(piece, 0, piece.half.y + 0.012, -d / 2 + (i * d) / battens), { tint: 0xd6cabb }, q);
+          }
+        }
+        break;
+      }
+      case 'deck': {
+        solid.add(w > d ? 'deck' : 'plank', box(w, 0.12, d), V(p.x, p.y + piece.half.y - 0.06, p.z), TIMBER);
+        for (const lz of [-d / 2 + 0.6, 0, d / 2 - 0.6]) solid.add('beam', box(w + 0.3, 0.3, 0.3), V(p.x, p.y + piece.half.y - 0.27, p.z + lz), {});
+        for (const lx of [-w / 2 + 0.12, w / 2 - 0.12]) solid.add('beam', box(0.2, 0.2, d + 0.1), V(p.x + lx, p.y + piece.half.y - 0.22, p.z), {});
+        break;
+      }
+      case 'crate': {
+        solid.add('plank', box(w - 0.07, h - 0.07, d - 0.07), p, { ...TIMBER, tint: 0xe8dccb });
+        const e = 0.13, o = w / 2 - e / 2;
+        for (const [ax, ay, az] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const) {
+          for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
+            const size: [number, number, number] = [ax ? w + 0.01 : e, ay ? h + 0.01 : e, az ? d + 0.01 : e];
+            const off = ax ? V(0, s1 * o, s2 * o) : ay ? V(s1 * o, 0, s2 * o) : V(s1 * o, s2 * o, 0);
+            solid.add('post', chunkyBox(size[0], size[1], size[2], 0.03), off.add(p), { tint: 0xbfae98, vary: 0.08 });
+          }
+        }
+        break;
+      }
+      case 'lowwall':
+        solid.add('wall', box(w, h - 0.14, d), V(p.x, p.y - 0.07, p.z), { gradient: [0.84, 1] });
+        solid.add('dressed', box(w + 0.12, 0.15, d + 0.14), V(p.x, p.y + piece.half.y - 0.075, p.z), {});
+        break;
+      case 'pillar': {
+        const foot = p.y - h / 2;
+        solid.add('dressed', box(w + 0.2, 0.36, d + 0.2), V(p.x, foot + 0.18, p.z), { tint: 0xd6cfc3 });
+        solid.add('wall', box(w, h - 0.6, d), V(p.x, foot + 0.36 + (h - 0.6) / 2, p.z), { gradient: [0.84, 1.02] });
+        solid.add('dressed', box(w + 0.18, 0.24, d + 0.18), V(p.x, foot + h - 0.12, p.z), {});
+        break;
+      }
+      case 'lintel': {
+        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3 });
+        solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
+        // Fire bowls on the ends.
+        for (const sx of [-1, 1]) {
+          const bx = p.x + sx * (w / 2 - 0.9);
+          const by = p.y + h / 2;
+          scenery.add('iron', new THREE.CylinderGeometry(0.55, 0.3, 0.4, 16), V(bx, by + 0.2, p.z), {});
+          flamePoints.push(V(bx, by + 0.5, p.z));
+        }
+        break;
+      }
+      case 'haybale':
+        solid.add('hay', chunkyBox(w, h, d, 0.5, 3), p, { vary: 0.05, gradient: [0.8, 1.05] });
+        for (const lx of [-w / 4, w / 4]) solid.add('sack', box(0.045, h + 0.012, d + 0.012), V(p.x + lx, p.y, p.z), { tint: 0x8a7a60 });
+        break;
+      case 'slab':
+      case 'rampart':
+        // A built floor: masonry with paving laid on it. A rampart has a string course under its walk.
+        solid.add('wall', box(w, h - 0.08, d), V(p.x, p.y - 0.04, p.z), { gradient: [0.78, 1.0] });
+        solid.add('paving', box(w, 0.08, d), V(p.x, top - 0.04, p.z), {});
+        if (piece.style === 'rampart') solid.add('dressed', box(w + 0.14, 0.22, d + 0.14), V(p.x, top - 0.7, p.z), {});
+        break;
+      case 'parapet':
+        solid.add('wall', box(w, h - 0.14, d), V(p.x, p.y - 0.07, p.z), { gradient: [0.86, 1] });
+        solid.add('dressed', box(w + 0.12, 0.15, d + 0.12), V(p.x, top - 0.075, p.z), {});
+        break;
+      case 'boardwalk': {
+        // Boards on joists, held off the bridge's side by struts.
+        const alongZ = d > w;
+        const length = alongZ ? d : w, across = alongZ ? w : d;
+        solid.add(alongZ ? 'plank' : 'deck', box(w, 0.12, d), V(p.x, top - 0.06, p.z), TIMBER);
+        const joists = Math.max(2, Math.round(length / 2.4));
+        const inward = Math.sign(-p.x) || 1;
+        for (let i = 0; i <= joists; i++) {
+          const t = -length / 2 + 0.3 + (i * (length - 0.6)) / joists;
+          solid.add('beam', alongZ ? box(across + 0.3, 0.26, 0.24) : box(0.24, 0.26, across + 0.3), alongZ ? V(p.x, top - 0.25, p.z + t) : V(p.x + t, top - 0.25, p.z), {});
+          if (alongZ) solid.add('beam', box(across * 1.12, 0.2, 0.2), V(p.x, top - 0.38 - across * 0.24, p.z + t), {}, [0, 0, inward * 0.46]);
+        }
+        break;
+      }
+      case 'rail': {
+        // A boarded rail: boards, a top rail and posts.
+        const alongZ = d > w;
+        const length = alongZ ? d : w, thick = alongZ ? w : d;
+        solid.add('plank', alongZ ? box(thick * 0.35, h - 0.2, length) : box(length, h - 0.2, thick * 0.35), V(p.x, p.y - 0.1, p.z), TIMBER);
+        solid.add('beam', alongZ ? box(thick + 0.08, 0.12, length + 0.1) : box(length + 0.1, 0.12, thick + 0.08), V(p.x, top - 0.06, p.z), {});
+        const posts = Math.max(1, Math.round(length / 2.2));
+        for (let i = 0; i <= posts; i++) {
+          const t = -length / 2 + (i * length) / posts;
+          solid.add('post', box(0.18, h + 0.1, 0.18), alongZ ? V(p.x, p.y + 0.05, p.z + t) : V(p.x + t, p.y + 0.05, p.z), {});
+        }
+        break;
+      }
+      case 'house':
+      case 'archroom': {
+        // A house of the town: the piece is its walls, and the roof stands on top of it.
+        const alongZ = d >= w;
+        const width = alongZ ? w : d, depth = alongZ ? d : w;
+        const pick = hash2(p.x * 0.37 + 1.3, p.z * 0.61 - 2.2);
+        const roofH = Math.min(5.6, width * (0.5 + 0.14 * pick));
+        house(p.x, p.z, alongZ ? 0 : Math.PI / 2, width, depth, h - 1.1, roofH, hash2(p.z * 0.29, p.x * 0.53) < 0.58 ? 'roofRed' : 'roofTeal', p.y - h / 2, piece.style === 'archroom' ? 'beam' : 'wall');
+        break;
+      }
+      case 'archside':
+        solid.add('wall', box(w, h, d), p, { gradient: [0.8, 1.02] });
+        solid.add('dressed', box(w + 0.1, 0.3, d + 0.16), V(p.x, top - 0.15, p.z), {});
+        break;
+      case 'plinth':
+        solid.add('dressed', box(w + 0.3, 0.3, d + 0.3), V(p.x, p.y - h / 2 + 0.15, p.z), { tint: 0xd6cfc3 });
+        solid.add('wall', box(w, h - 0.5, d), V(p.x, p.y + 0.05, p.z), { gradient: [0.84, 1.02] });
+        solid.add('dressed', box(w + 0.24, 0.2, d + 0.24), V(p.x, top - 0.1, p.z), {});
+        scenery.add('iron', new THREE.CylinderGeometry(0.5, 0.26, 0.36, 16), V(p.x, top + 0.18, p.z), {});
+        flamePoints.push(V(p.x, top + 0.46, p.z));
+        break;
+      case 'gatewall':
+        dressWall(piece);
+        break;
+      case 'pier': {
+        // A pier of the bridge, with a pointed cutwater up and down stream.
+        solid.add('wall', box(w, h, d), p, { gradient: [0.66, 1.0] });
+        const r = d / Math.sqrt(3);
+        for (const sx of [-1, 1]) solid.add('wall', new THREE.CylinderGeometry(r, r, h, 3), V(p.x + sx * (w / 2 + r / 2 - 0.02), p.y, p.z), { gradient: [0.66, 1.0] }, [0, sx * Math.PI / 2, 0]);
+        break;
+      }
+      case 'earth': {
+        // Raised ground: turf on top, and either a retaining wall or more turf down its sides.
+        solid.add(site.earthFace === 'turf' ? 'turf' : 'wall', box(w, h - 0.1, d), V(p.x, p.y - 0.05, p.z), { gradient: [0.8, 1.0] });
+        solid.add('turf', box(w, 0.1, d), V(p.x, top - 0.05, p.z), {});
+        break;
+      }
+      case 'drystone': {
+        // A field wall of rough stone, with a row of stones stood on edge along its top.
+        const alongZ = d > w;
+        const length = alongZ ? d : w, thick = alongZ ? w : d;
+        solid.add('rubble', box(w, h - 0.18, d), V(p.x, p.y - 0.09, p.z), { vary: 0.06, gradient: [0.8, 1.02] });
+        const stones = Math.max(1, Math.round(length / 0.42));
+        for (let i = 0; i < stones; i++) {
+          const t = -length / 2 + ((i + 0.5) * length) / stones;
+          const tall = 0.18 + 0.1 * hash2(p.x + i * 1.7, p.z - i * 0.9);
+          solid.add('rubble', chunkyBox(alongZ ? thick * 0.82 : 0.36, tall, alongZ ? 0.36 : thick * 0.82, 0.05), alongZ ? V(p.x, top - 0.18 + tall / 2, p.z + t) : V(p.x + t, top - 0.18 + tall / 2, p.z), { vary: 0.12 }, [0, (hash2(i, p.z) - 0.5) * 0.3, 0]);
+        }
+        break;
+      }
+      case 'hedge': {
+        // A row of vines on stakes: a dark heart, leaves all over it, and a stake at each end.
+        const alongZ = d > w;
+        const length = alongZ ? d : w;
+        solid.add('vine', chunkyBox(w * 0.7, h * 0.86, d * 0.7, 0.2), V(p.x, p.y - h * 0.07, p.z), { vary: 0.1 });
+        const clumps = Math.max(1, Math.round(length / 1.2));
+        for (let i = 0; i < clumps; i++) {
+          const t = -length / 2 + ((i + 0.5) * length) / clumps;
+          crown('leaves', alongZ ? V(p.x, p.y + 0.1, p.z + t) : V(p.x + t, p.y + 0.1, p.z), alongZ ? V(0.62, h * 0.62, 0.9) : V(0.9, h * 0.62, 0.62), 26, 0.95);
+        }
+        for (const s of [-1, 1]) solid.add('post', box(0.12, h + 0.3, 0.12), alongZ ? V(p.x, p.y + 0.15, p.z + s * (length / 2 - 0.1)) : V(p.x + s * (length / 2 - 0.1), p.y + 0.15, p.z), {});
+        break;
+      }
+      case 'barn': {
+        // A barn's wall: upright boards between sills.
+        const alongZ = d > w;
+        solid.add('plank', box(w, h, d), p, { ...TIMBER, tint: 0xd9cbb8 });
+        solid.add('beam', alongZ ? box(w + 0.08, 0.24, d + 0.02) : box(w + 0.02, 0.24, d + 0.08), V(p.x, p.y - h / 2 + 0.12, p.z), {});
+        solid.add('beam', alongZ ? box(w + 0.08, 0.22, d + 0.02) : box(w + 0.02, 0.22, d + 0.08), V(p.x, top - 0.11, p.z), {});
+        break;
+      }
+      case 'roof': {
+        // The piece is the ceiling. The roof over it is thatch on a barn and tile on a hall.
+        const alongZ = d >= w;
+        const width = alongZ ? w : d, depth = alongZ ? d : w;
+        const rise = Math.min(width * 0.44, 4.6);
+        const turn: [number, number, number] = [0, alongZ ? 0 : Math.PI / 2, 0];
+        const thatched = piece.surface === 'wood';
+        solid.add('beam', box(w, h, d), p, {});
+        wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + 1.3, thatched ? 1.6 : roofSize), V(p.x, top - 0.12, p.z), 0xffffff, turn, [0.88, 1.05]);
+        scenery.add(thatched ? 'plank' : 'plaster', roofGeo(width, rise * (width / (width + 1.3)), depth - 0.05, 0), V(p.x, top, p.z), { gradient: [0.9, 1.03] }, turn);
+        scenery.add('beam', alongZ ? box(0.22, 0.16, depth + 1.4) : box(depth + 1.4, 0.16, 0.22), V(p.x, top - 0.12 + rise + 0.03, p.z), {});
+        break;
+      }
+      case 'arcade':
+        // The roof of a covered walk: rafters, and tiles laid on them.
+        solid.add('beam', box(w, h * 0.5, d), V(p.x, p.y - h * 0.25, p.z), {});
+        solid.add('rooftile', box(w + 0.3, h * 0.5, d + 0.3), V(p.x, p.y + h * 0.25, p.z), {});
+        break;
+      case 'belltower': {
+        // A square tower with a belfry open on four sides and a pointed roof.
+        solid.add('wall', box(w, h, d), p, { gradient: [0.74, 1.03] });
+        const foot = p.y - h / 2;
+        for (const up of [0.3, 0.62, 0.8, 1]) solid.add('dressed', box(w + 0.24, 0.26, d + 0.24), V(p.x, foot + h * up - 0.13, p.z), {});
+        for (const [ax, az, turn] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]] as const) {
+          scenery.add('dark', new THREE.PlaneGeometry(1.5, 2.6), V(p.x + ax * (w / 2 + 0.02), foot + h * 0.89, p.z + az * (d / 2 + 0.02)), {}, [0, turn, 0]);
+          scenery.add('dressed', box(ax ? 0.14 : 1.9, 0.2, ax ? 1.9 : 0.14), V(p.x + ax * (w / 2 + 0.04), foot + h * 0.89 - 1.4, p.z + az * (d / 2 + 0.04)), {});
+        }
+        wrapped.add('slate', repeats(new THREE.ConeGeometry(w * 0.82, 6.5, 4, 3, true), 6, 3).rotateY(Math.PI / 4), V(p.x, top + 3.25, p.z), 0xffffff, undefined, [0.86, 1.06]);
+        scenery.add('brass', new THREE.SphereGeometry(0.2, 12, 8), V(p.x, top + 6.6, p.z), {});
+        break;
+      }
+      default:
+        solid.add('wall', box(w, h, d), p, STONE, quat(piece));
+    }
+  };
+  for (const piece of map.pieces) dressPiece(piece);
+
+  for (const { x1, x2, z1, z2, y } of site.paved ?? []) solid.add('paving', box(x2 - x1, 0.05, z2 - z1), V((x1 + x2) / 2, y + 0.01, (z1 + z2) / 2), {});
+
+  // The river's banks are faced with stone, as a town's are.
+  if (site.water) for (const s of [-1, 1]) scenery.add('wall', box(1800, 2.6, 0.9), V(0, -1.3, s * (site.water.bank + 0.45)), { gradient: [0.7, 1.0] });
+
+  // Arches under a bridge, from pier to pier: the stone between the street and the water, with the water showing through.
+  if (site.arches) {
+    const { x1, x2, top, foot, spans } = site.arches;
+    for (const [a, b] of spans) {
+      const z1 = Math.min(a, b), z2 = Math.max(a, b);
+      const outline = new THREE.Shape();
+      outline.moveTo(z1, foot);
+      outline.lineTo(z2, foot);
+      outline.lineTo(z2, top);
+      outline.lineTo(z1, top);
+      outline.closePath();
+      const opening = new THREE.Path();
+      const mid = (z1 + z2) / 2, half = (z2 - z1) / 2 - 0.05, rise = top - foot - 1.0;
+      opening.moveTo(mid + half, foot);
+      opening.absellipse(mid, foot, half, rise, 0, Math.PI, false);
+      opening.closePath();
+      outline.holes.push(opening);
+      const vault = new THREE.ExtrudeGeometry(outline, { depth: x2 - x1, bevelEnabled: false, curveSegments: 20 }).rotateY(-Math.PI / 2).translate(x2, 0, 0);
+      solid.add('wall', vault, V(0, 0, 0), { gradient: [0.7, 1.0] });
+    }
+  }
+
+  // Rails under the moving targets, and a ring to mark the spawn.
+  for (const dummy of map.dummies) {
+    if (!dummy.rail) continue;
+    const a = V(dummy.pos.x, 0, dummy.pos.z), b = V(dummy.rail.to.x, 0, dummy.rail.to.z);
+    const dir = b.clone().sub(a);
+    const length = dir.length() + 1.6;
+    const yaw = Math.atan2(dir.x, dir.z);
+    const side = V(dir.z, 0, -dir.x).normalize().multiplyScalar(0.36);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    for (const s of [-1, 1]) solid.add('iron', box(0.07, 0.07, length), mid.clone().addScaledVector(side, s).setY(0.05), {}, [0, yaw, 0]);
+    const ties = Math.floor(length / 0.9);
+    for (let i = 0; i < ties; i++) {
+      const t = (i + 0.5) / ties - 0.5;
+      solid.add('beam', box(1.05, 0.05, 0.2), mid.clone().addScaledVector(dir.clone().normalize(), t * length).setY(0.025), { vary: 0.12 }, [0, yaw, 0]);
+    }
+  }
+  if (site.spawnRing) {
+    const spawn = map.spawns[0]!;
+    solid.add('inlay', new THREE.RingGeometry(2.36, 2.56, 64).rotateX(-Math.PI / 2), V(spawn.pos.x, 0.01, spawn.pos.z), {});
+  }
+
+  // -------------------------------------------------------------- banners
+  const bannerGeo = (): THREE.BufferGeometry => {
+    const geo = new THREE.PlaneGeometry(1.25, 2.6, 4, 8).translate(0, -1.3, 0);
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      // Swallowtail: lift the middle of the bottom edge.
+      if (pos.getY(i) < -2.55) pos.setY(i, pos.getY(i) + (1 - Math.abs(pos.getX(i)) / 0.625) * 0.55);
+    }
+    return planar(geo, 2);
+  };
+  const emblemGeo = (): THREE.BufferGeometry => planar(trianglesGeo([
+    // A flame-shaped teardrop over a diamond: the Oathfire mark.
+    0, 0.42, 0, -0.2, 0.05, 0, 0.2, 0.05, 0,
+    -0.2, 0.05, 0, 0, -0.2, 0, 0.2, 0.05, 0,
+    0, -0.3, 0, -0.12, -0.44, 0, 0.12, -0.44, 0,
+    -0.12, -0.44, 0, 0, -0.58, 0, 0.12, -0.44, 0,
+  ]), 2);
+  /** Cloth sways about the rod it hangs from, so banners hung at another height have a cloth of their own. */
+  const clothAt = (rod: number): string => {
+    if (rod === 4.3) return 'cloth';
+    const key = `cloth@${rod}`;
+    wraps[key] ??= wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: rod, roughness: 0.95 });
+    return key;
+  };
+  for (const [x, z, yaw, which, height] of site.banners) {
+    const rod = height ?? 4.3;
+    const cloth = clothAt(rod);
+    const out = V(Math.sin(yaw), 0, Math.cos(yaw));
+    const at = V(x, rod, z).addScaledVector(out, 0.16);
+    scenery.add('beam', new THREE.CylinderGeometry(0.04, 0.04, 1.6, 8).rotateZ(Math.PI / 2), at, {}, [0, yaw, 0]);
+    for (const s of [-1, 1]) scenery.add('brass', new THREE.SphereGeometry(0.06, 8, 6), at.clone().addScaledVector(V(Math.cos(yaw), 0, -Math.sin(yaw)), s * 0.8), {});
+    wrapped.add(cloth, bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
+    wrapped.add(cloth, planar(new THREE.PlaneGeometry(1.25, 0.14), 2), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), mood.trim, [0, yaw, 0]);
+    wrapped.add(cloth, emblemGeo(), at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), mood.trim, [0, yaw, 0]);
+  }
+
+  // ---------------------------------------------------- beyond the walls
+  for (const [x, z, yaw, w, d, wallH, roofH, roof, baseY] of site.houses) house(x, z, yaw, w, d, wallH, roofH, roof, baseY ?? 0);
+
+  // The keep: the landmark you face from the spawn.
+  const keep = (x: number, z: number, radius: number, height: number, roofH: number): void => {
+    wrapped.add('towerWall', roundWall(radius, radius * 1.08, height, wallSize, 36), V(x, height / 2, z), 0xffffff, undefined, [0.74, 1.03]);
+    wrapped.add('towerWall', roundWall(radius * 1.14, radius * 1.02, 1.6, wallSize, 36), V(x, height - 0.4, z));
+    scenery.add('dressed', new THREE.CylinderGeometry(radius * 1.16, radius * 1.15, 0.3, 36), V(x, height + 0.55, z), {});
+    wrapped.add('slate', roundRoof(radius * 1.26, roofH, slateSize, 36), V(x, height + 0.5 + roofH / 2, z), 0xffffff, undefined, [0.84, 1.06]);
+    scenery.add('brass', new THREE.SphereGeometry(radius * 0.07, 12, 8), V(x, height + roofH + 0.7, z), {});
+    for (let i = 0; i < 5; i++) {
+      const a = -1.2 + i * 0.6;
+      scenery.add('glass', new THREE.PlaneGeometry(0.6, 1.7), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
+    }
+  };
+  if (site.keep) {
+    keep(3, -84, 7.5, 27, 13);
+    keep(-13, -76, 4, 18, 8);
+    keep(19, -80, 4.4, 21, 9);
+    scenery.add('wall', box(40, 11, 4), V(3, 5.5, -76), { gradient: [0.74, 1.02] });
+    scenery.add('dressed', box(40.2, 0.25, 4.3), V(3, 11, -76), {});
+    for (let i = 0; i < 15; i++) scenery.add('wall', box(1.5, 1.1, 1.2), V(3 - 19 + i * (38 / 14), 11.65, -74.6), STONE);
+  }
+
+  const nudge = yard ? 1.5 : 0.5;
+  for (const [x, z, y, scale] of site.trees) tree(x + rand(-nudge, nudge), z + rand(-nudge, nudge), scale ?? rand(0.95, 1.5), random() < realm.autumn, yard ? 90 : 70, y ?? 0);
   // A looser wood further out, so the yard sits among trees and not on a bare plain.
-  for (let i = 0; i < 70; i++) {
-    const a = rand(0, TAU), r = rand(52, 118);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r - 6;
-    // Keep the view of the keep clear.
-    if (z < -55 && Math.abs(x - 3) < 34) continue;
+  const ring = site.woodRing ?? { from: 52, to: 118, count: 70 };
+  for (let i = 0; i < ring.count; i++) {
+    const a = rand(0, TAU), r = rand(ring.from, ring.to);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r - (yard ? 6 : 0);
+    if (!site.wood(x, z)) continue;
+    if (!yard && site.houses.some((h) => Math.hypot(h[0] - x, h[1] - z) < 8)) continue;
     tree(x, z, rand(1.1, 1.9), random() < realm.autumn, 46);
   }
 
   // Low hills that rise into mountains, as one sheet of land round the yard.
   const land = new THREE.Mesh(
-    landGeo(new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity),
+    landGeo(new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0),
     new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }),
   );
   land.name = 'land';
@@ -703,44 +987,79 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
     return geo;
   })();
-  const TUFTS = 34000;
-  const tufts = new THREE.InstancedMesh(tuftGeo, grassMaterial('grass/tuft.webp', 2.4), TUFTS);
   const dummy = new THREE.Object3D();
   const tuftColor = new THREE.Color();
   const grassTint = new THREE.Color(tint('grass'));
-  let placed = 0;
-  for (let tries = 0; placed < TUFTS && tries < TUFTS * 6; tries++) {
-    const x = rand(-23.6, 23.6), z = rand(-31.6, 23.6);
-    if (pathDistance(x, z) < 0.7) continue;
-    if (blockedForGrass(map, x, z) || keepClear(x, z)) continue;
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(0, rand(0, TAU), 0);
-    const s = rand(0.7, 1.25);
-    dummy.scale.set(s, s * rand(0.6, 1.5), s);
-    dummy.updateMatrix();
-    tufts.setMatrixAt(placed, dummy.matrix);
-    // The tufts are drawn green; each is toned a little differently so the lawn is not one flat colour.
-    tuftColor.setHSL(rand(0.14, 0.3), rand(0.08, 0.24), rand(0.56, 0.8), THREE.SRGBColorSpace);
-    tufts.setColorAt(placed, tuftColor.multiply(grassTint));
-    placed++;
-  }
-  tufts.count = placed;
-  tufts.receiveShadow = true;
-  tufts.name = 'grass';
-  group.add(tufts);
+  const onPath = (x: number, y: number, z: number, margin: number): boolean => y < 0.2 && distanceToPaths(site.paths, x, z) < margin;
+  const covered = (x: number, y: number, z: number): boolean =>
+    (yard
+      ? blockedForGrass(map, x, z)
+      : blockedAt(map.pieces, x, y, z) ||
+        site.bare.some(([x1, x2, z1, z2]) => x > x1 && x < x2 && z > z1 && z < z2) ||
+        (site.paved ?? []).some((p) => Math.abs(p.y - y) < 0.3 && x > p.x1 - 0.2 && x < p.x2 + 0.2 && z > p.z1 - 0.2 && z < p.z2 + 0.2)) || keepClear(x, z);
+  const areaOf = (l: { x1: number; x2: number; z1: number; z2: number }): number => (l.x2 - l.x1) * (l.z2 - l.z1);
+  /** Grows one kind of tuft over the lawns of that kind, as thick as each asks, up to `most` in all. */
+  const sow = (kind: 'grass' | 'wheat', picture: string, most: number): { mesh: THREE.InstancedMesh; placed: number } => {
+    const lawns = site.lawns.filter((l) => (l.kind ?? 'grass') === kind);
+    const asked = lawns.map((l) => areaOf(l) * (l.thick ?? 13));
+    const all = asked.reduce((sum, n) => sum + n, 0);
+    // The yard has always had this many.
+    const total = yard ? 34000 : Math.min(most, Math.round(all));
+    const mesh = new THREE.InstancedMesh(tuftGeo, grassMaterial(picture, 2.4), Math.max(1, total));
+    let placed = 0;
+    lawns.forEach((lawn, i) => {
+      const share = Math.round((asked[i]! / Math.max(all, 1)) * total);
+      for (let grown = 0, tries = 0; grown < share && placed < total && tries < share * 6; tries++) {
+        const x = rand(lawn.x1, lawn.x2), z = rand(lawn.z1, lawn.z2);
+        if (onPath(x, lawn.y, z, 0.7)) continue;
+        if (covered(x, lawn.y, z)) continue;
+        dummy.position.set(x, lawn.y, z);
+        dummy.rotation.set(0, rand(0, TAU), 0);
+        const s = rand(0.7, 1.25);
+        if (kind === 'wheat') dummy.scale.set(s * 2.6, s * rand(3.3, 4.1), s * 2.6);
+        else dummy.scale.set(s, s * rand(0.6, 1.5), s);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(placed, dummy.matrix);
+        // Each tuft is toned a little differently, so a lawn is not one flat colour.
+        if (kind === 'wheat') tuftColor.setHSL(rand(0.11, 0.14), rand(0.1, 0.3), rand(0.74, 0.96), THREE.SRGBColorSpace);
+        else tuftColor.setHSL(rand(0.14, 0.3), rand(0.08, 0.24), rand(0.56, 0.8), THREE.SRGBColorSpace).multiply(grassTint);
+        mesh.setColorAt(placed, tuftColor);
+        placed++;
+        grown++;
+      }
+    });
+    mesh.count = placed;
+    mesh.receiveShadow = true;
+    mesh.name = kind;
+    group.add(mesh);
+    return { mesh, placed };
+  };
+  const grass = sow('grass', 'grass/tuft.webp', 46000);
+  const wheat = site.lawns.some((l) => l.kind === 'wheat') ? sow('wheat', 'grass/wheat.webp', 42000) : null;
 
-  const FLOWERS = 360;
-  const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.022, 0), new THREE.MeshStandardMaterial({ roughness: 0.7 }), FLOWERS);
+  const flowerLawns = site.lawns.filter((l) => (l.kind ?? 'grass') === 'grass' && l.x2 - l.x1 > 2 && l.z2 - l.z1 > 2);
+  const flowerGround = flowerLawns.reduce((sum, l) => sum + areaOf(l), 0);
+  const FLOWERS = yard ? 360 : Math.min(900, Math.round(flowerGround * 0.14));
+  const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.022, 0), new THREE.MeshStandardMaterial({ roughness: 0.7 }), Math.max(1, FLOWERS));
   const flowerColors = [0xf4f0e2, 0xe9c84a, 0xc9a7d8, 0xf4f0e2, 0xe9c84a];
   let flowerCount = 0;
-  for (let tries = 0; flowerCount < FLOWERS && tries < FLOWERS * 8; tries++) {
+  for (let tries = 0; flowerLawns.length > 0 && flowerCount < FLOWERS && tries < FLOWERS * 8; tries++) {
     // Flowers come in drifts rather than evenly.
-    const cx = rand(-23, 23), cz = rand(-31, 23);
+    let lawn = flowerLawns[0]!;
+    if (flowerLawns.length > 1) {
+      let pick = rand(0, flowerGround);
+      for (const l of flowerLawns) {
+        lawn = l;
+        pick -= areaOf(l);
+        if (pick <= 0) break;
+      }
+    }
+    const cx = rand(lawn.x1 + 0.6, lawn.x2 - 0.6), cz = rand(lawn.z1 + 0.6, lawn.z2 - 0.6);
     const colour = flowerColors[Math.floor(rand(0, flowerColors.length))]!;
     for (let k = 0; k < 7 && flowerCount < FLOWERS; k++) {
       const x = cx + rand(-1.4, 1.4), z = cz + rand(-1.4, 1.4);
-      if (Math.abs(x) > 23.6 || z < -31.6 || z > 23.6 || pathDistance(x, z) < 1 || blockedForGrass(map, x, z) || keepClear(x, z)) continue;
-      dummy.position.set(x, rand(0.16, 0.26), z);
+      if (x < lawn.x1 || x > lawn.x2 || z < lawn.z1 || z > lawn.z2 || onPath(x, lawn.y, z, 1) || covered(x, lawn.y, z)) continue;
+      dummy.position.set(x, lawn.y + rand(0.16, 0.26), z);
       dummy.rotation.set(rand(0, 3), rand(0, 3), 0);
       dummy.scale.set(rand(0.8, 1.4), 0.5, rand(0.8, 1.4));
       dummy.updateMatrix();
@@ -783,6 +1102,65 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     group.add(outer, inner);
   }
 
+  // The shrine's fire is the biggest on the map. A mode can put it out and light it again (see `setShrine`).
+  const shrineFlames: THREE.Mesh[] = [];
+  const shrineSparks: THREE.Vector3[] = [];
+  let shrineLit = 1;
+  for (const at of shrinePoints) {
+    const outer = new THREE.Mesh(coneGeo(0.62, 1.9, 11), flameMat);
+    const inner = new THREE.Mesh(coneGeo(0.36, 1.2, 9), flameCoreMat);
+    outer.position.copy(at).y += 0.6;
+    inner.position.copy(at).y += 0.38;
+    shrineFlames.push(outer, inner);
+    group.add(outer, inner);
+    const sparks = at.clone().setY(at.y + 0.3);
+    shrineSparks.push(sparks);
+    flamePoints.push(sparks);
+  }
+
+  // A windmill's sails: four stocks through a hub, each with a lattice and a cloth, turning in the wind.
+  const sails: THREE.Group[] = [];
+  const dyed = (geo: THREE.BufferGeometry, colour: THREE.ColorRepresentation): THREE.BufferGeometry => {
+    const c = new THREE.Color(colour);
+    const count = geo.getAttribute('position').count;
+    const colours = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) colours.set([c.r, c.g, c.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    return geo;
+  };
+  for (const foot of mills) {
+    // The cap faces the threshing floor, so the sails turn over it.
+    const hub = new THREE.Group();
+    hub.position.set(foot.x + 3.7, foot.y + 13.4, foot.z);
+    const timber = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.9, vertexColors: true });
+    const axle = new THREE.Mesh(dyed(new THREE.CylinderGeometry(0.28, 0.34, 2.6, 10).rotateZ(Math.PI / 2), 0xffffff), timber);
+    axle.position.x = -0.9;
+    hub.add(axle);
+    const wheel = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.x = (i / 4) * TAU;
+      const stock = new THREE.Mesh(dyed(new THREE.BoxGeometry(0.16, 8.6, 0.2).translate(0, 4.3, 0), 0xffffff), timber);
+      arm.add(stock);
+      // The lattice lies to one side of the stock, and a little turned to catch the wind.
+      const frame = new THREE.Group();
+      frame.position.set(0.02, 0, 0);
+      frame.rotation.y = 0.16;
+      for (const z of [0.5, 1.0, 1.5]) frame.add(new THREE.Mesh(dyed(new THREE.BoxGeometry(0.05, 6.4, 0.06).translate(0, 5.3, z), 0xffffff), timber));
+      for (let k = 0; k <= 8; k++) frame.add(new THREE.Mesh(dyed(new THREE.BoxGeometry(0.05, 0.06, 1.56).translate(0, 2.1 + k * 0.8, 0.76), 0xffffff), timber));
+      const cloth = new THREE.Mesh(dyed(repeats(new THREE.PlaneGeometry(1.5, 6.3).rotateY(Math.PI / 2).translate(0.04, 5.3, 0.76), 1, 4), 0xeadfc6), wraps.sail);
+      frame.add(cloth);
+      arm.add(frame);
+      wheel.add(arm);
+    }
+    hub.add(wheel);
+    hub.traverse((part) => {
+      if ((part as THREE.Mesh).isMesh) part.castShadow = part.receiveShadow = true;
+    });
+    group.add(hub);
+    sails.push(wheel);
+  }
+
   // ------------------------------------------------------------ the sky
   const skyPicture = worldTexture(`sky/${realm.sky}.webp`, true);
   skyPicture.wrapT = THREE.ClampToEdgeWrapping;
@@ -797,17 +1175,40 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   // --------------------------------------------------------------- lights
   const sun = new THREE.DirectionalLight(mood.sunColor, mood.sunIntensity);
-  sun.position.copy(SUN_DIR).multiplyScalar(90).add(V(0, 0, -4));
-  sun.target.position.set(0, 0, -4);
+  const sunAim = yard ? V(0, 0, -4) : V(0, 0, 0);
+  sun.position.copy(SUN_DIR).multiplyScalar(yard ? 90 : 150).add(sunAim);
+  sun.target.position.copy(sunAim);
   sun.castShadow = true;
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   const cam = sun.shadow.camera;
-  cam.left = -44;
-  cam.right = 44;
-  cam.top = 46;
-  cam.bottom = -46;
-  cam.near = 10;
-  cam.far = 190;
+  if (yard) {
+    cam.left = -44;
+    cam.right = 44;
+    cam.top = 46;
+    cam.bottom = -46;
+    cam.near = 10;
+    cam.far = 190;
+  } else {
+    // The shadows must cover the whole map, from its lowest ground to its tallest roof, as the sun sees it.
+    const seen = new THREE.Matrix4().lookAt(sun.position, sunAim, UP).invert();
+    const corner = V(0, 0, 0);
+    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity, near = Infinity, far = -Infinity;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [-5, 32]) {
+      corner.set(sx * site.shadow.halfX, y, sz * site.shadow.halfZ).sub(sun.position).applyMatrix4(seen);
+      left = Math.min(left, corner.x);
+      right = Math.max(right, corner.x);
+      bottom = Math.min(bottom, corner.y);
+      top = Math.max(top, corner.y);
+      near = Math.min(near, -corner.z);
+      far = Math.max(far, -corner.z);
+    }
+    cam.left = left;
+    cam.right = right;
+    cam.top = top;
+    cam.bottom = bottom;
+    cam.near = Math.max(1, near - 5);
+    cam.far = far + 5;
+  }
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 2.5;
@@ -837,12 +1238,35 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         f.scale.set(1 + Math.sin(time * 7 + i) * 0.08, k, 1 + Math.cos(time * 9 + i) * 0.08);
         f.rotation.y = time * 1.3 + i;
       }
+      for (let i = 0; i < shrineFlames.length; i++) {
+        const f = shrineFlames[i]!;
+        f.visible = shrineLit > 0.02;
+        if (!f.visible) continue;
+        const k = (1 + Math.sin(time * 10 + i * 2.1) * 0.12 + Math.sin(time * 21 + i) * 0.07) * shrineLit;
+        const wide = 0.45 + 0.55 * shrineLit;
+        f.scale.set(wide * (1 + Math.sin(time * 7 + i) * 0.08), k, wide * (1 + Math.cos(time * 9 + i) * 0.08));
+        f.rotation.y = time * 1.3 + i;
+      }
+      for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
+      if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
     },
     thin(share) {
-      tufts.count = Math.round(placed * Math.min(1, Math.max(0, share)));
+      const k = Math.min(1, Math.max(0, share));
+      grass.mesh.count = Math.round(grass.placed * k);
+      // Wheat is the look of its map, so it is thinned less.
+      if (wheat) wheat.mesh.count = Math.round(wheat.placed * (0.5 + 0.5 * k));
     },
     setMatch(on) {
       matchGroup.visible = on;
+    },
+    setShrine(level) {
+      shrineLit = Math.min(1, Math.max(0, level));
+      // Sparks only rise from a fire that is burning.
+      for (const sparks of shrineSparks) {
+        const at = flamePoints.indexOf(sparks);
+        if (shrineLit > 0.5 && at < 0) flamePoints.push(sparks);
+        else if (shrineLit <= 0.5 && at >= 0) flamePoints.splice(at, 1);
+      }
     },
     dress(renderer, scene, lit) {
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light

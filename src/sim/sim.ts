@@ -111,6 +111,8 @@ export class Sim {
   events: SimEvent[] = [];
   private nextId = 1;
   private readonly unitsById = new Map<number, Unit>();
+  /** Who last hurt each unit, and when: a fall to the death is theirs if it follows soon after. */
+  private readonly hurtBy = new Map<number, { by: number; tick: number }>();
   private anyRemoved = false;
 
   constructor(
@@ -381,7 +383,18 @@ export class Sim {
       logic.onLand?.(this, u, fallSpeed);
     }
 
-    if (u.pos.y < this.map.killY) this.placeAtSpawn(u);
+    if (u.pos.y < this.map.killY) {
+      if (this.map.deadlyFall) this.defeat(u, this.pusherOf(u));
+      else this.placeAtSpawn(u);
+    }
+  }
+
+  /** Whoever hurt a unit in the last few seconds, if they are an enemy still in the match. */
+  private pusherOf(u: Unit): Unit | null {
+    const last = this.hurtBy.get(u.id);
+    if (!last || this.tick - last.tick > ticks(MATCH.fallCredit)) return null;
+    const by = this.unitsById.get(last.by);
+    return by && !by.removed && by.team !== u.team ? by : null;
   }
 
   private stepDummy(u: Unit): void {
@@ -985,6 +998,7 @@ export class Sim {
     target.hp -= lost;
     const total = absorbed + lost;
     target.lastDamagedTick = this.tick;
+    if (source !== target) this.hurtBy.set(target.id, { by: source.id, tick: this.tick });
     if (target.dummy) target.dummy.lastHurtTick = this.tick;
     this.breakCover(source);
     const killed = target.hp <= 0;
@@ -1479,6 +1493,30 @@ export class Sim {
       if (MATCH.spawnProtection > 0) this.addEffect(u, 'immune', u, 'spawnGuard', MATCH.spawnProtection);
     }
     this.events.push({ type: 'respawn', unit: u.id });
+  }
+
+  /**
+   * Puts every hero back where they start, whole, as at the start of a round. The fallen come back at once.
+   * Each is told as a respawn, so the screen treats it as one.
+   */
+  sendHeroesHome(): void {
+    for (const u of this.units) {
+      if (!u.hero || u.removed) continue;
+      if (!u.alive) {
+        this.respawn(u);
+        continue;
+      }
+      const logic = this.logicFor(u.hero.heroId);
+      logic.onInterrupt?.(this, u);
+      this.placeAtSpawn(u);
+      u.yaw = u.hero.spawn.yaw;
+      u.hp = u.maxHp;
+      u.frozenUntil = 0;
+      u.stunnedUntil = 0;
+      u.knockUntil = 0;
+      if (MATCH.spawnProtection > 0) this.addEffect(u, 'immune', u, 'spawnGuard', MATCH.spawnProtection);
+      this.events.push({ type: 'respawn', unit: u.id });
+    }
   }
 
   private placeAtSpawn(u: Unit): void {

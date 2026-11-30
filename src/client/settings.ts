@@ -1,10 +1,14 @@
 // Player settings, remembered in the browser between visits.
 
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
+import type { ObjectiveMode } from '../sim/modes/types';
 
 export type Quality = 'low' | 'medium' | 'high';
 /** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
 export type Mode = 'practice' | 'skirmish' | 'online';
+/** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
+export type Game = ObjectiveMode | 'skirmish';
+export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
 /** How well the bots on the other team play. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -22,6 +26,9 @@ export interface Settings {
   showFps: boolean;
   /** What the player last chose to play, and as whom. */
   mode: Mode;
+  /** In a match against bots: what is played for, and on which map (by its id) when the game has a choice of them. */
+  game: Game;
+  map: string;
   hero: HeroId;
   body: Body;
   difficulty: Difficulty;
@@ -38,6 +45,8 @@ export const DEFAULT_SETTINGS: Settings = {
   invertY: false,
   showFps: false,
   mode: 'skirmish',
+  game: 'emberRun',
+  map: 'vowbridge',
   hero: 'pyromancer',
   body: 'female',
   difficulty: 'normal',
@@ -55,6 +64,8 @@ const clampSpeed = (value: number): number => Math.max(1, Math.min(100, Math.rou
 /** Puts back the default for any choice of play that is not one the game knows. */
 const sound = (settings: Settings): Settings => {
   if (settings.mode !== 'practice' && settings.mode !== 'skirmish' && settings.mode !== 'online') settings.mode = DEFAULT_SETTINGS.mode;
+  if (!GAMES.includes(settings.game)) settings.game = DEFAULT_SETTINGS.game;
+  if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;

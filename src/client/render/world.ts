@@ -8,6 +8,7 @@ import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mo
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
 import { buildRealWorld } from './realWorld';
+import { type Site, YARD_SITE } from './site';
 import { Sky } from './sky';
 import { BANNER_SPOTS, HOUSES, PATHS, SUN_DIR, TREE_SPOTS, type WorldVisuals, blockedForGrass, pathDistance } from './yard';
 
@@ -31,9 +32,10 @@ const YARD_SEED = 20261129;
 /** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
 const DRAWS_BEFORE_SCENERY = 2760;
 
-export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean): WorldVisuals => {
+/** `site` is what stands around the map to be looked at (see `site.ts`). Only the looks built from photographs can draw a site other than the yard's. */
+export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean, site: Site = YARD_SITE): WorldVisuals => {
   // A look that starts from the hero models is built from photographed materials instead of paint.
-  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear);
+  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site);
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();

@@ -7,7 +7,7 @@ import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO
 import { BuildScreen } from '../builds/screen';
 import { Builds, type Earned } from '../builds/store';
 import { tidyRoom } from '../match/online';
-import type { Difficulty, Mode, Quality, Settings } from '../settings';
+import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
 
 const INK = '#140e0a';
@@ -32,6 +32,14 @@ const tallPicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${
 const show = (image: HTMLImageElement, file: string): void => {
   if (image.getAttribute('src') !== file) image.src = file;
 };
+
+/** The maps an objective match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
+const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }> = [
+  { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
+  { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
+  { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
+];
+const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 
 /** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
 const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -82,6 +90,24 @@ export interface ResultRow {
   you: boolean;
   defeats: number;
   falls: number;
+}
+
+/** What an objective mode has to show at the top of the screen this frame. */
+export interface ObjectiveFrame {
+  /** What to do, in a few words. */
+  what: string;
+  /** What is happening, in a short line under the bar. */
+  note: string;
+  /** How full the bar is, 0 to 1, and whose doing that is. */
+  progress: number;
+  side: 'friend' | 'foe' | 'none';
+  /** True while both teams stand on it and nothing moves. */
+  contested: boolean;
+  /** Seconds left on the round's own clock, or null when it has none. */
+  seconds: number | null;
+  overtime: boolean;
+  /** Where in the world the thing being fought over is, for the mark that points the way to it. Null for no mark. */
+  at: { x: number; y: number; z: number } | null;
 }
 
 export interface MatchResult {
@@ -158,6 +184,21 @@ export class Hud {
   private readonly scoreTheirs: HTMLElement;
   private readonly clockEl: HTMLElement;
   private readonly goal: HTMLElement;
+  private readonly objectiveEl: HTMLElement;
+  private readonly objectiveWhat: HTMLElement;
+  private readonly objectiveClock: HTMLElement;
+  private readonly objectiveFill: HTMLElement;
+  private readonly objectiveNote: HTMLElement;
+  private readonly heraldEl: HTMLElement;
+  private readonly waymark: HTMLElement;
+  private readonly wayText: HTMLElement;
+  private readonly gamesRow: HTMLElement;
+  private readonly mapsRow: HTMLElement;
+  /** Where the mark that points to the objective is to be put, in the world. */
+  private readonly wayAt = new THREE.Vector3();
+  private wayOn = false;
+  private wayShown = false;
+  private lastObjective = '';
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
   private readonly fallenBy: HTMLElement;
@@ -252,6 +293,13 @@ export class Hud {
           <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span><span class="s-room"></span></div>
           <div class="side theirs"><b class="s-theirs">0</b><span>Enemy</span></div>
         </div>
+        <div class="objective hidden">
+          <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
+          <div class="o-bar"><i></i></div>
+          <div class="o-note"></div>
+        </div>
+        <div class="herald outlined"><b></b><span></span></div>
+        <div class="waymark"><i></i><span class="outlined"></span></div>
         <div class="feed"></div>
         <div class="fallen outlined"><b>You have fallen</b><span class="by"></span><span class="back"></span></div>
         <div class="plate">
@@ -284,10 +332,16 @@ export class Hud {
           </div>
           <div class="result hidden"></div>
           <div class="modes">
-            <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five. The first team to defeat fifty wins.</span></button>
+            <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five, with a bot in every seat but yours.</span></button>
             <button type="button" data-mode="practice"><b>Practice yard</b><span>Dummies to try a hero on, with no one shooting back.</span></button>
             <button type="button" class="soon" data-mode="online" disabled><i>Soon</i><b>Online match</b><span>Five against five with real players. Opens when the game server is switched on.</span></button>
           </div>
+          <div class="games hidden">
+            <button type="button" data-game="emberRun"><b>Ember Run</b><span>Light the shrine, then push its fire to their gate. First to four.</span></button>
+            <button type="button" data-game="stronghold"><b>Stronghold</b><span>Hold the lit ring. It moves, so nobody can dig in.</span></button>
+            <button type="button" data-game="skirmish"><b>Skirmish</b><span>No objective, in the Proving Yard. First to fifty defeats.</span></button>
+          </div>
+          <div class="maps hidden">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b><span>${m.line}</span></button>`).join('')}</div>
           <div class="online hidden">
             <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
             <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
@@ -356,6 +410,16 @@ export class Hud {
     this.scoreTheirs = q('.s-theirs');
     this.clockEl = q('.s-clock');
     this.goal = q('.s-goal');
+    this.objectiveEl = q('.objective');
+    this.objectiveWhat = q('.o-what');
+    this.objectiveClock = q('.o-clock');
+    this.objectiveFill = q('.o-bar i');
+    this.objectiveNote = q('.o-note');
+    this.heraldEl = q('.herald');
+    this.waymark = q('.waymark');
+    this.wayText = q('.waymark span');
+    this.gamesRow = q('.games');
+    this.mapsRow = q('.maps');
     this.feedEl = q('.feed');
     this.fallen = q('.fallen');
     this.fallenBy = q('.fallen .by');
@@ -432,10 +496,12 @@ export class Hud {
       if ((event.target as HTMLElement).closest('.again')) this.callbacks.onPlay();
     });
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mode], [data-hero], [data-body]')) {
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body]')) {
       button.addEventListener('click', () => {
         const s = this.settings;
         if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
+        if (button.dataset.game) s.game = button.dataset.game as Game;
+        if (button.dataset.map) s.map = button.dataset.map;
         if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
         if (button.dataset.body) s.body = button.dataset.body as Body;
         this.showChoice();
@@ -474,8 +540,13 @@ export class Hud {
 
   /** Shows in the menu what the player has chosen to play, and what that hero can do. */
   private showChoice(): void {
-    const { mode, hero, body } = this.settings;
+    const { mode, hero, body, game, map } = this.settings;
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
+    // A match against bots has a choice of what is played for, and the objective modes a choice of where.
+    this.gamesRow.classList.toggle('hidden', mode !== 'skirmish');
+    this.mapsRow.classList.toggle('hidden', mode !== 'skirmish' || game === 'skirmish');
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-game]')) button.classList.toggle('on', button.dataset.game === game);
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-map]')) button.classList.toggle('on', button.dataset.map === map);
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.showRoom();
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
@@ -600,7 +671,38 @@ export class Hud {
     this.showChoice();
   }
 
-  /** Shows the practice readout, or the score and clock of a match. `target` is how many defeats win it, or 0 if no score is kept. */
+  /**
+   * Shows what an objective mode is asking for: what to do, how far it has gone, and where it is.
+   * Null in a match with no objective. Called every frame; only what has changed is redrawn.
+   */
+  setObjective(o: ObjectiveFrame | null): void {
+    this.wayOn = o !== null && o.at !== null;
+    if (o?.at) this.wayAt.set(o.at.x, o.at.y, o.at.z);
+    const whole = o && o.seconds !== null ? Math.ceil(o.seconds) : -1;
+    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}` : '';
+    if (text === this.lastObjective) return;
+    this.lastObjective = text;
+    this.objectiveEl.classList.toggle('hidden', o === null);
+    this.hud.classList.toggle('has-objective', o !== null);
+    if (!o) return;
+    this.objectiveWhat.textContent = o.what;
+    this.objectiveNote.textContent = o.note;
+    this.objectiveClock.textContent = o.overtime ? 'Overtime' : whole >= 0 ? `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}` : '';
+    this.objectiveClock.classList.toggle('late', o.overtime || (whole >= 0 && whole <= 20));
+    this.objectiveFill.style.transform = `scaleX(${Math.min(1, Math.max(0, o.progress)).toFixed(4)})`;
+    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}`;
+    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
+  }
+
+  /** A line across the screen for the turns of a match: the shrine lit, the cart home, a new round. */
+  herald(title: string, line = '', tone: 'friend' | 'foe' | 'plain' = 'plain'): void {
+    this.heraldEl.className = `herald outlined ${tone}`;
+    this.heraldEl.firstElementChild!.textContent = title;
+    this.heraldEl.lastElementChild!.textContent = line;
+    this.replay(this.heraldEl, 'show');
+  }
+
+  /** Shows the practice readout, or the score and clock of a match. `target` is how many defeats or points win it, or 0 if no score is kept. */
   setMode(mode: Mode, target: number): void {
     this.hud.classList.toggle('in-match', mode !== 'practice');
     this.practice.style.display = mode === 'practice' ? '' : 'none';
@@ -692,6 +794,8 @@ export class Hud {
     for (const arc of this.hurtArcs) arc.life = 0;
     this.toast.classList.remove('show');
     this.callout.classList.remove('show');
+    this.heraldEl.classList.remove('show');
+    this.setObjective(null);
   }
 
   /** The line under the test chime button. */
@@ -911,6 +1015,37 @@ export class Hud {
       const x = Math.min(width - 50, Math.max(50, this.tmp.x + f.drift * (0.4 + t)));
       const y = Math.min(height - 40, Math.max(96, this.tmp.y)) - rise;
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${pop})`;
+    }
+
+    // The mark that points the way to what is being fought over. Off screen, it sits at the edge on that side.
+    let wayShown = false;
+    if (this.wayOn) {
+      this.tmp.copy(this.wayAt).applyMatrix4(camera.matrixWorldInverse);
+      const away = this.tmp.length();
+      const behind = this.tmp.z > -0.3;
+      // Something behind the eye is pointed to by the way round to it, pushed out to the edge.
+      if (behind) this.tmp.z = -0.3;
+      this.tmp.applyMatrix4(camera.projectionMatrix);
+      let x = this.tmp.x, y = -this.tmp.y;
+      const reach = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8);
+      const off = behind || reach > 1;
+      if (off) {
+        const k = 1 / Math.max(reach, 1e-3);
+        x *= k;
+        y *= k;
+        if (behind) y = Math.max(y, 0.5);
+      }
+      // Close by, the thing itself is mark enough.
+      wayShown = away > 11;
+      if (wayShown) {
+        this.waymark.style.transform = `translate(${((x * 0.5 + 0.5) * width).toFixed(1)}px, ${((y * 0.5 + 0.5) * height).toFixed(1)}px)`;
+        const metres = `${Math.round(away)} m`;
+        if (this.wayText.textContent !== metres) this.wayText.textContent = metres;
+      }
+    }
+    if (wayShown !== this.wayShown) {
+      this.wayShown = wayShown;
+      this.waymark.classList.toggle('show', wayShown);
     }
 
     for (const { tag: frame } of tagged) {

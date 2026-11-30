@@ -153,6 +153,17 @@ export class NavGrid {
     return best;
   }
 
+  /** True if a hero at height `y` who steps to (x, z) has ground to stand on there, no more than `drop` below. */
+  standable(x: number, y: number, z: number, drop: number): boolean {
+    const layers = this.cells.get(cellKey(Math.round(x / this.cell), Math.round(z / this.cell)));
+    if (!layers) return false;
+    for (const id of layers) {
+      const n = this.nodes[id]!;
+      if (n.reached && n.y <= y + 1.5 && y - n.y <= drop) return true;
+    }
+    return false;
+  }
+
   /** The shortest walk from one node to another, as a list of node ids, or null. */
   path(from: number, to: number): number[] | null {
     if (from < 0 || to < 0) return null;

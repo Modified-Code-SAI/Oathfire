@@ -1,0 +1,96 @@
+// What an objective mode shows of itself, whichever mode it is.
+//
+// A mode is a set of rules laid over the fight: it watches where the heroes stand, keeps a score, and
+// says when the match is won. It never moves a hero or deals a blow itself (the one exception is sending
+// everyone home between rounds), so the same fight rules serve every mode.
+//
+// The modes are written against the rules world (`Sim`) alone, so the match server can run them as the
+// browser does.
+
+import type { V3 } from '../vec';
+
+export type ObjectiveMode = 'emberRun' | 'stronghold';
+
+/** A ring that is being fought over. */
+export interface RingView {
+  pos: V3;
+  radius: number;
+  /** The team whose it is: 0 or 1, or -1 while it is nobody's. */
+  owner: number;
+  /** How far the taking of it has gone, 0 to 1, and for which team. */
+  progress: number;
+  leader: number;
+  /** True while both teams stand in it, so that nothing moves. */
+  contested: boolean;
+  /** How many heroes of each team stand in it. */
+  inside: [number, number];
+}
+
+/** The cart, while it is out. */
+export interface CartView {
+  pos: V3;
+  /** The way it faces along its road, as a turn about the upright. */
+  yaw: number;
+  /** The team pushing it. */
+  team: number;
+  /** How far along its road it is, and how long the road is, in metres. */
+  along: number;
+  length: number;
+  /** How many of its own team are at it, and whether an enemy at it is holding it still. */
+  pushers: number;
+  blocked: boolean;
+  /** 1 while it rolls forward, -1 while it rolls back, 0 while it stands. */
+  rolling: -1 | 0 | 1;
+}
+
+export type Phase =
+  /** Ember Run: the shrine is cold, and is being fought over. */
+  | 'kindle'
+  /** Ember Run: the cart is out. */
+  | 'march'
+  /** A short breath after a point, before the next round. */
+  | 'rest'
+  /** Stronghold: a ring is lit. */
+  | 'hold';
+
+export interface ObjectiveView {
+  mode: ObjectiveMode;
+  phase: Phase;
+  /** Points scored by each team, and how many win. */
+  score: [number, number];
+  target: number;
+  ring: RingView | null;
+  cart: CartView | null;
+  /** Ticks left on the round's own clock, or -1 when it has none. */
+  clock: number;
+  /** True once that clock has run out but the round goes on, because the attackers are still at the cart. */
+  overtime: boolean;
+  /** Ticks left in the whole match. */
+  matchClock: number;
+  /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
+  winner: number | null;
+}
+
+/** Things a mode tells the screen about as they happen. */
+export type ObjectiveEvent =
+  /** A round began: the ring is open to be taken. */
+  | { type: 'roundStart'; round: number }
+  /** A team took the ring. In Ember Run this lights the shrine and scores. */
+  | { type: 'ringTaken'; team: number }
+  | { type: 'cartOut'; team: number }
+  /** The cart reached the gate. */
+  | { type: 'cartHome'; team: number }
+  /** The clock ran out on the cart. `scored` is false when the defenders stood at match point, which must be won on the attack. */
+  | { type: 'cartHeld'; team: number; scored: boolean }
+  | { type: 'overtime' }
+  /** Stronghold: the ring moved to another of its places. */
+  | { type: 'ringMoved'; index: number }
+  | { type: 'point'; team: number; score: [number, number] }
+  | { type: 'matchOver'; winner: number };
+
+/** What every objective mode can do. */
+export interface Objective {
+  readonly view: ObjectiveView;
+  /** Runs the mode's rules for one tick, after the fight's own. `defeats` are the heroes who fell this tick, by the team that lost them. */
+  step(defeats: readonly number[]): ObjectiveEvent[];
+}

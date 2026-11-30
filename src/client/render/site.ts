@@ -1,0 +1,235 @@
+// What stands around a map and is only there to be looked at: the paths painted on its ground, the
+// houses and trees beyond its walls, where its grass grows, and where its sun stands.
+//
+// A map's solid pieces say what you bump into (`src/sim/map.ts`). Its site says what else the eye
+// finds there. The Proving Yard's site is the one the game began with; each match map has its own.
+
+import type { MapDef, Piece } from '../../sim/map';
+import { rng } from './paint';
+import { BANNER_SPOTS, HOUSES, PATHS, TREE_SPOTS } from './yard';
+
+/** A paved path as x1, z1, x2, z2 and a half-width. A zero-length one is a round pad. */
+export type PathSeg = [number, number, number, number, number];
+/** A banner as x, z, the way it faces, which of the mood's two colours it flies, and the height of its rod. */
+export type BannerSpot = [number, number, number, 0 | 1, number?];
+/** A house as x, z, turn, width, depth, wall height, roof height, roof colour and the height it stands at. */
+export type HouseSpot = [number, number, number, number, number, number, number, 'roofRed' | 'roofTeal', number?];
+/** A tree as x, z, the height of the ground under it, and its size. */
+export type TreeSpot = [number, number, number?, number?];
+
+/** A patch where grass or wheat grows, at one height. */
+export interface Lawn {
+  x1: number;
+  x2: number;
+  z1: number;
+  z2: number;
+  y: number;
+  kind?: 'grass' | 'wheat';
+  /** Tufts to the square metre. */
+  thick?: number;
+}
+
+export interface Site {
+  paths: PathSeg[];
+  banners: BannerSpot[];
+  houses: HouseSpot[];
+  trees: TreeSpot[];
+  /** The Proving Yard's own far landmark, and the ring that marks where its player starts. */
+  keep: boolean;
+  spawnRing: boolean;
+  /** True where a tree of the looser wood further out may stand. */
+  wood: (x: number, z: number) => boolean;
+  /** How far out that wood begins and ends, and how many trees are tried. The yard's is 52 to 118 metres, and 70 trees. */
+  woodRing?: { from: number; to: number; count: number };
+  lawns: Lawn[];
+  /** Places inside a lawn where nothing grows: a floor under a roof, say. As x1, x2, z1, z2. */
+  bare: Array<[number, number, number, number]>;
+  /** Paving laid on raised ground, where the paths painted on the low ground cannot reach. */
+  paved?: Array<{ x1: number; x2: number; z1: number; z2: number; y: number }>;
+  /** A river that the map stands over: its level, and how far from the middle line each bank is. */
+  water?: { level: number; bank: number };
+  /** Arches under a bridge, from pier to pier: the bridge's two sides, the height of its underside, and each opening. */
+  arches?: { x1: number; x2: number; top: number; foot: number; spans: Array<[number, number]> };
+  /** What the sides of raised ground are faced with. */
+  earthFace: 'wall' | 'turf';
+  /** The way to the sun, if it is not where the mood puts it. A map is turned to the light that suits it. */
+  sunDir?: [number, number, number];
+  /** How much of the map the sun's shadows must cover: half its width, half its length, and how tall its tallest thing is. */
+  shadow: { halfX: number; halfZ: number };
+}
+
+/** The Proving Yard, as it has always been. */
+export const YARD_SITE: Site = {
+  paths: PATHS,
+  banners: BANNER_SPOTS,
+  houses: HOUSES,
+  trees: TREE_SPOTS,
+  keep: true,
+  spawnRing: true,
+  // The view of the keep is kept clear.
+  wood: (x, z) => !(z < -55 && Math.abs(x - 3) < 34),
+  lawns: [{ x1: -23.6, x2: 23.6, z1: -31.6, z2: 23.6, y: 0 }],
+  bare: [],
+  earthFace: 'wall',
+  shadow: { halfX: 44, halfZ: 46 },
+};
+
+/** Both ends of a map from one: the same thing at z and at -z. */
+const bothEnds = <T extends [number, number, ...unknown[]]>(south: T[], turn?: (item: T) => T): T[] => [
+  ...south,
+  ...south.map((item) => {
+    const flipped = [...item] as T;
+    flipped[1] = -item[1];
+    return turn ? turn(flipped) : flipped;
+  }),
+];
+
+/** Rows of town houses on a bank, facing the water. */
+const town = (seed: number, z0: number, baseY = 0): HouseSpot[] => {
+  const random = rng(seed);
+  const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
+  const out: HouseSpot[] = [];
+  for (let row = 0; row < 3; row++) {
+    // The land begins to rise 124 metres from the middle, and a house must stand on the flat.
+    const reach = Math.sqrt(Math.max(0, 121 ** 2 - (z0 + row * 13 + 6) ** 2));
+    for (let x = -reach + row * 2; x < reach; x += rand(10, 13)) {
+      // The road from the gate runs through the middle of the town.
+      if (Math.abs(x) < 7) continue;
+      const z = z0 + row * 13 + rand(-1.5, 1.5);
+      out.push([x, z, rand(-0.12, 0.12) + (random() < 0.3 ? Math.PI / 2 : 0), rand(7, 8.5), rand(8, 10), rand(5, 7.2), rand(5.2, 6.4), random() < 0.55 ? 'roofRed' : 'roofTeal', baseY]);
+    }
+  }
+  return out;
+};
+
+const scatter = (seed: number, count: number, x1: number, x2: number, z1: number, z2: number, y = 0, keepOff: (x: number, z: number) => boolean = () => false): TreeSpot[] => {
+  const random = rng(seed);
+  const out: TreeSpot[] = [];
+  for (let tries = 0; out.length < count && tries < count * 8; tries++) {
+    const x = x1 + (x2 - x1) * random(), z = z1 + (z2 - z1) * random();
+    if (keepOff(x, z)) continue;
+    out.push([x, z, y, 0.95 + random() * 0.55]);
+  }
+  return out;
+};
+
+/** Vowbridge: the river, the two banks and the towns on them. */
+const BRIDGE_SITE: Site = {
+  paths: [[0, 67, 0, 130, 3.6], [0, -67, 0, -130, 3.6]],
+  banners: bothEnds<BannerSpot>([[-6.2, 51.95, Math.PI, 1, 14], [6.2, 51.95, Math.PI, 1, 14], [-14.2, 51.95, Math.PI, 1, 13.4], [14.2, 51.95, Math.PI, 1, 13.4]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  houses: [...town(11, 78), ...town(12, 78).map((h): HouseSpot => [h[0], -h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]])],
+  trees: [...scatter(21, 26, -95, 95, 68.5, 73), ...scatter(22, 26, -95, 95, -73, -68.5)].filter(([x]) => Math.abs(x) > 20),
+  keep: false,
+  spawnRing: false,
+  wood: (_x, z) => Math.abs(z) > 112,
+  woodRing: { from: 113, to: 121, count: 150 },
+  lawns: [
+    { x1: -100, x2: -19, z1: 66.6, z2: 74, y: 0, thick: 5 }, { x1: 19, x2: 100, z1: 66.6, z2: 74, y: 0, thick: 5 },
+    { x1: -100, x2: -19, z1: -74, z2: -66.6, y: 0, thick: 5 }, { x1: 19, x2: 100, z1: -74, z2: -66.6, y: 0, thick: 5 },
+  ],
+  bare: [],
+  water: { level: -1.2, bank: 65.5 },
+  arches: { x1: -16, x2: 15.6, top: 4, foot: -1.6, spans: [[3.5, 22.5], [29.5, 52], [-22.5, -3.5], [-52, -29.5]] },
+  earthFace: 'wall',
+  // The sun looks down the street, so the houses either side do not put it in shade.
+  sunDir: [-0.22, 0.62, 0.75],
+  shadow: { halfX: 40, halfZ: 74 },
+};
+
+/** Bellgarth: the hill's own grass, and farms and trees round its foot. */
+const ABBEY_SITE: Site = {
+  paths: [[0, 44, 0, 50, 3.4], [0, -44, 0, -50, 3.4], [0, 50, 0, 62, 3], [0, -50, 0, -62, 3]],
+  banners: bothEnds<BannerSpot>([[-6.2, 49.95, Math.PI, 1, 6], [6.2, 49.95, Math.PI, 1, 6]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  houses: [
+    [-40, 22, 0.1, 8, 10, 5.6, 5.8, 'roofRed'], [-42, -6, -0.08, 7.5, 9, 6.4, 5.6, 'roofTeal'], [-40, -30, 0.05, 8, 9, 5.4, 6, 'roofRed'],
+    [40, 26, -0.1, 8, 9, 6, 5.6, 'roofRed'], [42, -2, 0.07, 7.5, 9.5, 5.6, 5.8, 'roofRed'], [40, -28, -0.06, 8, 9, 6.2, 5.6, 'roofTeal'],
+    [-14, 76, 1.5, 8, 9, 6, 5.6, 'roofRed'], [12, 78, 1.62, 8, 9, 6.6, 6, 'roofTeal'], [-12, -77, 1.52, 8, 9, 5.8, 5.6, 'roofTeal'], [15, -76, 1.6, 8, 9, 6, 5.8, 'roofRed'],
+  ],
+  trees: [
+    ...scatter(31, 30, -36, -27, -62, 62), ...scatter(32, 30, 27, 36, -62, 62),
+    ...scatter(33, 8, -22, 22, 67, 72), ...scatter(34, 8, -22, 22, -72, -67),
+  ],
+  keep: false,
+  spawnRing: false,
+  wood: (x, z) => Math.abs(x) > 46 || Math.abs(z) > 84,
+  woodRing: { from: 50, to: 120, count: 150 },
+  lawns: [
+    { x1: 10.8, x2: 19.5, z1: -14, z2: 14, y: 6 }, { x1: -10, x2: 10, z1: 10.8, z2: 14, y: 6, thick: 5 }, { x1: -10, x2: 10, z1: -14, z2: -10.8, y: 6, thick: 5 },
+    { x1: -19.5, x2: 19.5, z1: 14, z2: 32, y: 3 }, { x1: -19.5, x2: 19.5, z1: -32, z2: -14, y: 3 },
+    { x1: -24, x2: 24, z1: 32, z2: 50, y: 0 }, { x1: -24, x2: 24, z1: -50, z2: -32, y: 0 },
+    { x1: -24, x2: 24, z1: 51.5, z2: 63, y: 0, thick: 4 }, { x1: -24, x2: 24, z1: -63, z2: -51.5, y: 0, thick: 4 },
+  ],
+  bare: [],
+  // The cloister is paved, court and walk alike, and so is the road where it crosses the hilltop and the terrace.
+  paved: [
+    { x1: -10, x2: 10, z1: -10, z2: 10, y: 6 },
+    { x1: -3, x2: 3, z1: 10.8, z2: 14, y: 6 }, { x1: -3, x2: 3, z1: -14, z2: -10.8, y: 6 },
+    { x1: -3, x2: 3, z1: 26, z2: 32, y: 3 }, { x1: -3, x2: 3, z1: -32, z2: -26, y: 3 },
+  ],
+  earthFace: 'wall',
+  // High enough to look over the cloister's wall into its court.
+  sunDir: [-0.38, 0.62, 0.68],
+  shadow: { halfX: 40, halfZ: 72 },
+};
+
+/** Harrowmill: grass on the banks, wheat beyond the field walls, and the farms it belongs to. */
+const HAMLET_SITE: Site = {
+  paths: [[0, -47, 0, 47, 3.7], [0, 0, 0, 0, 7.6], [0, 47, 0, 60, 3], [0, -47, 0, -60, 3]],
+  banners: bothEnds<BannerSpot>([[-6.2, 47.95, Math.PI, 1, 5], [6.2, 47.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  houses: [
+    [-44, 30, 0.1, 8, 10, 5.2, 5.8, 'roofRed'], [-48, -24, -0.08, 8, 9, 5.6, 5.6, 'roofRed'],
+    [46, 36, -0.1, 8, 9, 5.4, 5.6, 'roofRed'], [48, -30, 0.07, 8, 10, 5.2, 5.8, 'roofTeal'],
+    [-13, 74, 1.5, 8, 9, 5.6, 5.6, 'roofRed'], [14, 75, 1.62, 8, 9, 5.8, 6, 'roofRed'], [-14, -75, 1.52, 8, 9, 5.6, 5.6, 'roofRed'], [13, -74, 1.6, 8, 9, 5.8, 5.8, 'roofTeal'],
+  ],
+  trees: [
+    ...scatter(41, 9, -22, 22, 64, 70), ...scatter(42, 9, -22, 22, -70, -64),
+    [-28.5, 12], [-29, -18], [-28, 40], [-28.5, -44], [28.5, 6], [29, -12], [28, 44], [28.5, -40],
+  ],
+  keep: false,
+  spawnRing: false,
+  wood: (x, z) => Math.abs(x) > 86 || Math.abs(z) > 82,
+  woodRing: { from: 84, to: 121, count: 160 },
+  lawns: [
+    { x1: 4.3, x2: 23.8, z1: 12.5, z2: 40.5, y: 1.2 }, { x1: -23.8, x2: -4.3, z1: 12.5, z2: 40.5, y: 1.2 },
+    { x1: 4.3, x2: 23.8, z1: -40.5, z2: -12.5, y: 1.2 }, { x1: -23.8, x2: -4.3, z1: -40.5, z2: -12.5, y: 1.2 },
+    { x1: -23.8, x2: 23.8, z1: -9, z2: 9, y: 0 },
+    { x1: -23.8, x2: 23.8, z1: 44, z2: 47.8, y: 0, thick: 6 }, { x1: -23.8, x2: 23.8, z1: -47.8, z2: -44, y: 0, thick: 6 },
+    { x1: 25.2, x2: 82, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 }, { x1: -82, x2: -25.2, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 },
+  ],
+  bare: [[9, 21, 14.5, 31], [9, 21, -31, -14.5], [10.4, 19.6, -4.6, 4.6], [-17.5, -8.5, -4.5, 4.5]],
+  earthFace: 'turf',
+  sunDir: [-0.52, 0.42, 0.74],
+  shadow: { halfX: 44, halfZ: 70 },
+};
+
+const SITES: Record<string, Site> = {
+  vowbridge: BRIDGE_SITE,
+  bellgarth: ABBEY_SITE,
+  harrowmill: HAMLET_SITE,
+};
+
+/** The site that goes with a map. Any version of the Proving Yard has the yard's. */
+export const siteFor = (map: MapDef): Site => SITES[map.id] ?? YARD_SITE;
+
+/** True where a solid piece stands on ground of height `y`, so nothing grows through it. */
+export const blockedAt = (pieces: readonly Piece[], x: number, y: number, z: number): boolean => {
+  for (const piece of pieces) {
+    if (piece.style === 'ground' || piece.style === 'barrier' || piece.style === 'earth') continue;
+    if (piece.shape === 'cylinder') {
+      if (piece.pos.y - piece.halfHeight < y + 0.3 && piece.pos.y + piece.halfHeight > y + 0.05 && Math.hypot(x - piece.pos.x, z - piece.pos.z) < piece.radius + 0.25) return true;
+      continue;
+    }
+    if (piece.ramp) {
+      const r = piece.ramp;
+      const low = Math.min(r.from.y, r.to.y), high = Math.max(r.from.y, r.to.y);
+      if (low > y + 0.3 || high < y - 0.05) continue;
+      const alongZ = Math.abs(r.to.z - r.from.z) > Math.abs(r.to.x - r.from.x);
+      const halfX = alongZ ? r.width / 2 : Math.abs(r.to.x - r.from.x) / 2, halfZ = alongZ ? Math.abs(r.to.z - r.from.z) / 2 : r.width / 2;
+      if (Math.abs(x - (r.from.x + r.to.x) / 2) < halfX + 0.2 && Math.abs(z - (r.from.z + r.to.z) / 2) < halfZ + 0.2) return true;
+      continue;
+    }
+    if (piece.pos.y - piece.half.y > y + 0.3 || piece.pos.y + piece.half.y < y + 0.05) continue;
+    if (Math.abs(x - piece.pos.x) < piece.half.x + 0.2 && Math.abs(z - piece.pos.z) < piece.half.z + 0.2) return true;
+  }
+  return false;
+};

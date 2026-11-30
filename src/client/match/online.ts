@@ -53,6 +53,8 @@ export class OnlineSession implements Sitting {
   ticksLeft = 0;
   /** How many defeats win the match, or 0 if the server is not keeping score. */
   target = 0;
+  /** The match server plays for defeats alone. */
+  readonly objective = null;
   winner: number | null = null;
   /** Seconds until the next match starts, once this one is over. */
   nextIn = 0;
