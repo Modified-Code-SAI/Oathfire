@@ -6,7 +6,7 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
-import { BODY, TICK_RATE } from '../../src/sim/data';
+import { BODY, type Build, TICK_RATE } from '../../src/sim/data';
 import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit } from '../../src/sim/types';
@@ -45,6 +45,7 @@ interface LooseHero {
   ultLocked?: boolean;
   targeting?: boolean;
   stance?: string;
+  build?: Build;
 }
 
 /** An ability the bot has decided to use and is in the middle of using. */
@@ -105,7 +106,7 @@ export class Bot {
     unit: Unit,
   ) {
     this.unit = unit;
-    this.profile = profileFor(unit.hero?.heroId ?? '');
+    this.profile = profileFor(unit.hero?.heroId ?? '', '', unit.hero?.build);
     this.phase = Math.floor(world.rng() * 60);
     this.yaw = unit.yaw;
   }
@@ -113,7 +114,7 @@ export class Bot {
   /** Points the bot at a different unit, for when its seat is given a new hero. */
   control(unit: Unit): void {
     this.unit = unit;
-    this.profile = profileFor(unit.hero?.heroId ?? '');
+    this.profile = profileFor(unit.hero?.heroId ?? '', '', unit.hero?.build);
     this.stance = '';
     this.yaw = unit.yaw;
     this.pitch = 0;
@@ -156,7 +157,7 @@ export class Bot {
     const stance = hero.stance ?? '';
     if (stance !== this.stance) {
       this.stance = stance;
-      this.profile = profileFor(hero.heroId ?? '', stance);
+      this.profile = profileFor(hero.heroId ?? '', stance, hero.build);
       this.task = null;
     }
     const profile = this.profile;

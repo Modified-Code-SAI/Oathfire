@@ -4,7 +4,7 @@
 // rarely. Everything sent every tick is binary: inputs going up, snapshots
 // coming down.
 
-import { type Body, type HeroId, TICK_RATE } from '../data';
+import { type AbilitySlot, type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
 import { ByteReader, type ByteWriter } from './wire';
 
@@ -27,6 +27,12 @@ export interface Hello {
   body: Body | null;
   /** A room code to join a friend, or null to start a new room. */
   room: string | null;
+  /**
+   * The form chosen for each of the hero's buttons, by its place in that
+   * button's list (0 is the standard one). Left out, or null, for the standard
+   * kit. The server puts the standard form wherever it does not know a number.
+   */
+  build?: Partial<Record<AbilitySlot, number>> | null;
 }
 
 /** One of the ten places in a match. */

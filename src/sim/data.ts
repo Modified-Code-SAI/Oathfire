@@ -285,9 +285,9 @@ export const WARRIOR = {
     /** How far it flies before it turns back. */
     reach: 17,
     /** Damage each time it passes through someone. */
-    damage: 400,
+    damage: 460,
     /** Seconds after the catch before the next throw. */
-    recover: 0.2,
+    recover: 0.15,
     /** An axe that has not come back after this long is given up, and a new one is in hand. */
     maxFlight: 2.2,
   },
@@ -308,15 +308,15 @@ export const WARRIOR = {
   /** Q, second form. A shout that throws enemies back. Nothing for allies. */
   dreadRoar: {
     name: 'Dread Roar',
-    blurb: 'Roar. Nearby enemies are thrown back and slowed.',
-    cooldown: 14,
-    radius: 8,
-    damage: 150,
-    knockback: 12,
+    blurb: 'Roar. Nearby enemies are hurt, thrown back and slowed.',
+    cooldown: 12,
+    radius: 9,
+    damage: 250,
+    knockback: 13,
     knockUp: 5,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.7,
-    enemyDuration: 2,
+    enemySpeed: 0.6,
+    enemyDuration: 2.5,
   },
 
   /** F, second form. A charge that does not stop for anyone. */
@@ -509,11 +509,11 @@ export const PYROMANCER = {
     interval: 0.55,
     count: 3,
     /** Degrees between one bolt and the next. */
-    spreadDegrees: 3.5,
+    spreadDegrees: 2.5,
     speed: 58,
-    radius: 0.13,
+    radius: 0.15,
     lifetime: 0.7,
-    directDamage: 190,
+    directDamage: 180,
     burstDamage: 60,
     burstRadius: 1.6,
     burstEdgeShare: 0.4,
