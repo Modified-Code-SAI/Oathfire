@@ -28,6 +28,7 @@ import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
 import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
+import { MATCH_SCREENS } from './match/arena';
 import { buildWorld } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 
@@ -138,7 +139,7 @@ const start = async (): Promise<void> => {
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
   // The practice yard and the match are played on the same ground.
-  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
+  const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS);
   gfx.scene.add(world.group);
   world.thin?.(QUALITY[settings.quality].grass);
 
@@ -160,6 +161,8 @@ const start = async (): Promise<void> => {
   let sound!: SoundContext;
   let dummies: DummyVisuals | null = null;
   let actors!: Actors;
+  /** Settles once the player's own arms and weapon are on, or have failed to load. */
+  let armsReady: Promise<void> = Promise.resolve();
   /** Everything with a bar over its head: the dummies, and every hero but the player's own. */
   let tagged: Array<{ unit: Unit; tag: TagFrame; seat: Seat | null }> = [];
   /** Which of the player's five buttons each of their abilities sits on. */
@@ -298,7 +301,8 @@ const start = async (): Promise<void> => {
       tagged.push({ unit: seat.unit, seat, tag: { id: seat.unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, name: seat.name, side } });
     }
 
-    view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
+    world.setMatch?.(config.mode === 'skirmish');
+    armsReady = view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body);
     hud.setMode(config.mode, SKIRMISH.target);
     hud.setResult(null);
@@ -505,6 +509,8 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /** False while the robot play-test runs the game on without drawing it, to get somewhere quickly. */
+  let drawing = true;
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
@@ -581,6 +587,9 @@ const start = async (): Promise<void> => {
     pending.length = 0;
 
     director.frame(sound, dt, running);
+    // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
+    if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
+    else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, PYROMANCER.cinderfall.radius);
     audio.setEar(px, feetY + BODY.eyeHeight, pz, input.yaw);
 
@@ -637,7 +646,8 @@ const start = async (): Promise<void> => {
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
 
-    gfx.render(dt);
+    if (drawing) gfx.render(dt);
+    else gfx.fade(dt);
 
     // ---- frame rate, and stepping the picture quality down if it is struggling
     fpsFrames++;
@@ -706,7 +716,7 @@ const start = async (): Promise<void> => {
       async begin(config: SessionConfig) {
         Object.assign(settings, config);
         begin(config);
-        await actors.ready;
+        await Promise.all([actors.ready, armsReady]);
       },
       play,
       pause() { setRunning(false); },
@@ -725,6 +735,12 @@ const start = async (): Promise<void> => {
           // Wait for the graphics card, so a slow machine cannot build up a queue.
           gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         }
+      },
+      /** Plays on without drawing: the rules, the bots and every effect move, and nothing is put on screen. */
+      skip(n: number, dt = 1 / 60) {
+        drawing = false;
+        for (let i = 0; i < n; i++) advance(dt);
+        drawing = true;
       },
       info() { return gfx.renderer.info.render; },
     };

@@ -44,6 +44,11 @@ const SUMMON_FILES: Record<SummonKind, string> = {
   graniteTotem: 'heroes/shaman/totem_stone.glb',
   thunderheadTotem: 'heroes/shaman/totem_storm.glb',
 };
+/** What each hero can call up. */
+const CALLED_BY: Partial<Record<HeroId, SummonKind[]>> = {
+  necromancer: ['thrall', 'ossuaryGiant'],
+  shaman: ['wellspringTotem', 'graniteTotem', 'thunderheadTotem'],
+};
 const TOTEM_GLOW: Partial<Record<SummonKind, [number, number, number]>> = {
   wellspringTotem: [0.25, 0.95, 0.85],
   graniteTotem: [1.0, 0.62, 0.2],
@@ -412,7 +417,11 @@ export class Actors {
       scene.add(actor.group);
       this.heroes.set(seat.unit.id, actor);
     }
-    this.ready = Promise.all([...this.heroes.values()].map((a) => a.ready)).then(() => undefined);
+    // What a hero in this match can call up is fetched now, so the first totem or thrall appears when it is called.
+    const called = new Set<string>();
+    for (const seat of session.seats) for (const kind of CALLED_BY[seat.hero] ?? []) called.add(SUMMON_FILES[kind]);
+    const summons = [...called].map((path) => loadFile(path).catch(() => undefined));
+    this.ready = Promise.all([...[...this.heroes.values()].map((a) => a.ready), ...summons]).then(() => undefined);
   }
 
   handle(ev: SimEvent): void {

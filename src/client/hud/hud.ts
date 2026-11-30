@@ -343,6 +343,10 @@ export class Hud {
     }
 
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
+    // The end of a match offers another, right beside the score.
+    this.result.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement).closest('.again')) this.callbacks.onPlay();
+    });
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mode], [data-hero], [data-body]')) {
       button.addEventListener('click', () => {
@@ -514,7 +518,7 @@ export class Hud {
     const side = (friend: boolean): string =>
       `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span><b>Defeats</b><i>Falls</i></div>${result.rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
     this.result.className = `result ${result.outcome}`;
-    this.result.innerHTML = `<h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b></p><div class="teams">${side(true)}${side(false)}</div>`;
+    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b></p></div><button class="again">Play again</button></div><div class="teams">${side(true)}${side(false)}</div>`;
   }
 
   /** Clears away everything that belonged to the last sitting of play. */
@@ -724,9 +728,11 @@ export class Hud {
 
   /** Places damage numbers, health bars and names over the 3D view. */
   updateWorld(dt: number, camera: THREE.PerspectiveCamera, width: number, height: number, tagged: ReadonlyArray<{ tag: TagFrame }>): void {
+    let depth = 0;
     const project = (pos: THREE.Vector3): boolean => {
       this.tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse);
       if (this.tmp.z > -0.3) return false;
+      depth = -this.tmp.z;
       this.tmp.applyMatrix4(camera.projectionMatrix);
       this.tmp.x = (this.tmp.x * 0.5 + 0.5) * width;
       this.tmp.y = (-this.tmp.y * 0.5 + 0.5) * height;
@@ -770,7 +776,11 @@ export class Hud {
         tag.el.style.display = visible ? '' : 'none';
       }
       if (!visible) continue;
-      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px)`;
+      // Far off, a tag shrinks and drops its name, unless it is the one being looked at.
+      const size = Math.min(1, Math.max(0.5, 13 / depth));
+      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px) scale(${size.toFixed(3)})`;
+      const aimed = Math.hypot(this.tmp.x - width / 2, this.tmp.y - height / 2) < Math.min(width, height) * 0.14;
+      tag.el.classList.toggle('far', depth > 20 && !aimed);
       const scale = `scaleX(${Math.max(0, frame.fraction)})`;
       if (tag.fill.style.transform !== scale) tag.fill.style.transform = tag.ghost.style.transform = scale;
       const ward = `scaleX(${Math.min(1, Math.max(0, frame.shield ?? 0))})`;

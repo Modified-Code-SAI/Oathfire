@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../../sim/data';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
+import { MATCH_YARD } from './arena';
 import { SKIRMISH, Session } from './session';
 
 beforeAll(async () => {
@@ -20,6 +21,18 @@ describe('a match against bots', () => {
       const heroes = s.seats.filter((x) => x.team === team).map((x) => x.hero);
       expect(heroes).toHaveLength(5);
       expect(new Set(heroes).size).toBe(5);
+    }
+    expect(new Set(s.seats.map((x) => x.name)).size).toBe(10);
+  });
+
+  it('hides each end of the yard from the other', () => {
+    const s = new Session({ mode: 'skirmish', hero: 'rogue', body: 'male' }, 5);
+    const eye = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + 1.6, z: p.z });
+    const ends = [0, 1].map((team) => MATCH_YARD.spawns.filter((x) => x.team === team));
+    expect(ends[0]).toHaveLength(5);
+    expect(ends[1]).toHaveLength(5);
+    for (const a of ends[0]!) {
+      for (const b of ends[1]!) expect(s.sim.collision.lineOfSight(eye(a.pos), eye(b.pos))).toBe(false);
     }
   });
 

@@ -104,12 +104,12 @@ const HOLDS: Partial<Record<HeroId, Partial<Hold>>> = {
 };
 /** How each hero's weapon hand rests, as a shift and a turn from the pyromancer's. A short weapon is held more upright. */
 export const RESTS: Partial<Record<HeroId, { pos: [number, number, number]; rot: [number, number, number] }>> = {
-  warrior: { pos: [0.02, -0.06, 0], rot: [0.75, 0, 0] },
-  templar: { pos: [0, -0.04, 0], rot: [0.6, 0, 0] },
-  rogue: { pos: [-0.03, -0.02, 0.05], rot: [0.5, 0, 0] },
+  warrior: { pos: [0.05, -0.09, 0], rot: [0.75, 0, 0] },
+  templar: { pos: [0.03, -0.07, 0], rot: [0.7, 0, 0] },
+  rogue: { pos: [0, -0.03, 0.02], rot: [0.95, 0, 0] },
   druid: { pos: [0, 0, 0], rot: [0.3, 0, 0] },
   cleric: { pos: [0, -0.02, 0], rot: [0.5, 0, 0] },
-  shaman: { pos: [0, 0, 0], rot: [-0.1, 0, 0] },
+  shaman: { pos: [0.02, -0.06, 0], rot: [0.75, 0, 0] },
 };
 const NO_SHIFT = { pos: [0, 0, 0], rot: [0, 0, 0] } as const;
 /** The light in the left palm as it casts, in each hero's own colour. */

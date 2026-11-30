@@ -11,7 +11,7 @@ import { PYROMANCER, SHAMAN } from '../../sim/data';
 import type { Sim } from '../../sim/sim';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
-import { type Effects, FIRE, FROST, GroundSheet, type Palette, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
+import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
 // ------------------------------------------------------------- palettes
@@ -208,6 +208,8 @@ interface Shot {
   age: number;
   last: THREE.Vector3;
   kind: ProjectileKind;
+  /** Thrown by the player, so it starts right in front of their eye. */
+  own: boolean;
 }
 
 interface ZoneView {
@@ -274,6 +276,14 @@ export class KitFx {
   private readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   private readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
   private readonly domeGeo = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  /**
+   * The ground for a wide circle to lie on: it follows a slope or a low step, and runs straight through
+   * a crate or a wall in place of climbing it. Draped over a stack of crates, a glowing sheet is a tent.
+   */
+  private readonly level: Ground = (x, z, near) => {
+    const height = this.fx.ground(x, z, near);
+    return Math.abs(height - near) > 0.7 ? near : height;
+  };
   private readonly pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0);
   private readonly rootGeo: THREE.BufferGeometry;
   private readonly rootMat = new THREE.MeshStandardMaterial({ color: 0x5b4127, roughness: 0.95, metalness: 0, flatShading: true });
@@ -357,10 +367,28 @@ export class KitFx {
     }
   }
 
+  /**
+   * How much of a soft, see-through thing to draw at a spot: all of it from two metres off, and none of it
+   * at the player's own eye. A puff of smoke or a flash of light that fills a foe's chest fills the whole
+   * screen when it is the player's own chest it is drawn on.
+   */
+  private clear(pos: { x: number; y: number; z: number }): number {
+    const me = this.host.me();
+    const away = Math.hypot(pos.x - me.pos.x, pos.y - (me.pos.y + me.height * 0.9), pos.z - me.pos.z);
+    return Math.min(1, Math.max(0, (away - 0.6) / 1.4));
+  }
+
+  /** A soft puff: smoke, dust, mist. */
+  private fog(spec: ParticleSpec): void {
+    const show = this.clear(spec.pos);
+    if (show < 0.06) return;
+    this.fx.mist.spawn(show < 1 ? { ...spec, alpha: (spec.alpha ?? 1) * show } : spec);
+  }
+
   private puff(pos: THREE.Vector3, color: RGB, colorEnd: RGB, count: number, size: [number, number], alpha = 0.45, spread = 1.2): void {
     const { fx } = this;
     for (let i = 0; i < count; i++) {
-      fx.mist.spawn({
+      this.fog({
         pos: this.v2.copy(pos).add(fx.randomDir(this.v1).multiplyScalar(size[0] * 0.5)),
         vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(0.2, spread)).setY(fx.rand(0.3, spread)),
         life: fx.rand(0.5, 1),
@@ -374,11 +402,13 @@ export class KitFx {
   }
 
   private flash(pos: THREE.Vector3, color: RGB, size: number, life = 0.2): void {
+    const show = this.clear(pos);
+    if (show < 0.06) return;
     const s = this.fx.sprite(color, size);
     s.position.copy(pos);
     this.fx.addTransient([s], life, (t) => {
       s.scale.setScalar(size * (1 + t * 0.8));
-      s.material.opacity = 1 - t;
+      s.material.opacity = (1 - t) * show;
     });
   }
 
@@ -396,7 +426,7 @@ export class KitFx {
   /** A wide ring that runs out over the ground, following steps and slopes. */
   private wave(pos: THREE.Vector3, radius: number, color: RGB, life = 0.5, opacity = 0.9, additive = false): void {
     const sheet = new GroundSheet(this.fx.drawnMat(shockMap(), color, opacity, additive));
-    sheet.drape(pos, radius, this.fx.ground, 0.07);
+    sheet.drape(pos, radius, this.level, 0.07);
     this.fx.addTransient([sheet.mesh], life, (t) => {
       sheet.picture(0.12 + 0.88 * (1 - Math.pow(1 - t, 3)));
       sheet.material.opacity = opacity * (1 - t) * (1 - t);
@@ -494,6 +524,8 @@ export class KitFx {
 
   /** A soft shell of light around a unit that follows it and fades. */
   private shell(unit: Unit, color: RGB, life = 0.6, strength = 0.34): void {
+    // The player is inside their own shell, where it would only tint the whole view.
+    if (unit === this.host.me()) return;
     const mat = this.fx.flatMat(color, strength, true);
     const mesh = new THREE.Mesh(this.fx.ballGeo, mat);
     this.fx.addTransient([mesh], life, (t) => {
@@ -506,6 +538,8 @@ export class KitFx {
 
   /** A column of light standing on the ground. */
   private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6): void {
+    const me = this.host.me();
+    if (Math.hypot(pos.x - me.pos.x, pos.z - me.pos.z) < radius + 0.4) return;
     const mat = this.fx.flatMat(color, 0.5, true);
     const mesh = new THREE.Mesh(this.pillarGeo, mat);
     mesh.position.copy(pos);
@@ -519,7 +553,8 @@ export class KitFx {
   /** A blow that shakes the ground: a blast, a ring, flying earth and a dark mark. */
   private slam(pos: THREE.Vector3, radius: number, palette: Palette, chips: RGB): void {
     const { fx } = this;
-    fx.burst(pos, UP, radius, palette, 3);
+    // The blast is kept well inside the circle it strikes: at full size its light would blind everyone it caught.
+    fx.burst(pos, UP, Math.min(radius, 7) * 0.4, palette, 3);
     fx.scorch(pos, UP, radius * 0.55, 6);
     this.wave(pos, radius * 1.25, palette.paintHot, 0.7, 0.8);
     for (let i = 0; i < 16; i++) {
@@ -528,7 +563,7 @@ export class KitFx {
     }
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      fx.mist.spawn({ pos: this.v2.set(pos.x + Math.cos(a) * radius * 0.4, pos.y + 0.3, pos.z + Math.sin(a) * radius * 0.4), vel: this.v1.set(Math.cos(a) * radius * 0.9, fx.rand(0.5, 1.5), Math.sin(a) * radius * 0.9), life: fx.rand(0.7, 1.1), size: [0.7, 2.2], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2.2 });
+      this.fog({ pos: this.v2.set(pos.x + Math.cos(a) * radius * 0.4, pos.y + 0.3, pos.z + Math.sin(a) * radius * 0.4), vel: this.v1.set(Math.cos(a) * radius * 0.9, fx.rand(0.5, 1.5), Math.sin(a) * radius * 0.9), life: fx.rand(0.6, 0.95), size: [0.5, 1.7], color: DUST, colorEnd: DUST_END, alpha: 0.3, drag: 2.2 });
     }
   }
 
@@ -607,9 +642,9 @@ export class KitFx {
     }
     const { group, spin } = this.buildShot(ev.ability);
     group.position.copy(muzzle);
-    group.scale.setScalar(0.4);
+    group.scale.setScalar(ev.unit === this.host.me().id ? 0.1 : 0.4);
     this.fx.scene.add(group);
-    this.shots.set(p.id, { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability });
+    this.shots.set(p.id, { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability, own: ev.unit === this.host.me().id });
     const palette = BY_SHOT[ev.ability];
     const dir = tv(ev.dir);
     for (let i = 0; i < 4; i++) {
@@ -940,7 +975,7 @@ export class KitFx {
         // A circle shows where the warrior will come down.
         const at = tv(ev.pos);
         const sheet = new GroundSheet(fx.drawnMat(sigilMap(), this.rim(STEEL, unit.team), 0.85));
-        sheet.drape(at, 6.5, fx.ground, 0.08);
+        sheet.drape(at, 6.5, this.level, 0.08);
         fx.scene.add(sheet.mesh);
         this.dropLanding(ev.unit);
         this.landings.set(ev.unit, sheet);
@@ -996,7 +1031,7 @@ export class KitFx {
         this.wave(feet, 3, STORM.paintHot, 0.45, 0.8, true);
         for (let i = 0; i < 14; i++) {
           const a = fx.rand(0, Math.PI * 2);
-          fx.mist.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.2, feet.z + Math.sin(a) * 0.5), vel: this.v1.set(Math.cos(a) * 3, fx.rand(2, 6), Math.sin(a) * 3), life: fx.rand(0.4, 0.7), size: [0.4, 1.4], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.35, drag: 2.5 });
+          this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.2, feet.z + Math.sin(a) * 0.5), vel: this.v1.set(Math.cos(a) * 3, fx.rand(2, 6), Math.sin(a) * 3), life: fx.rand(0.4, 0.7), size: [0.4, 1.4], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.35, drag: 2.5 });
         }
         break;
       default:
@@ -1018,7 +1053,7 @@ export class KitFx {
         this.flash(mouth, STEEL.hot, 2.2, 0.25);
         for (let i = 0; i < 18; i++) {
           const a = (i / 18) * Math.PI * 2;
-          fx.mist.spawn({ pos: this.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.v1.set(Math.cos(a) * ev.radius * 1.6, 0.6, Math.sin(a) * ev.radius * 1.6), life: fx.rand(0.4, 0.6), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 3 });
+          this.fog({ pos: this.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.v1.set(Math.cos(a) * ev.radius * 1.6, 0.6, Math.sin(a) * ev.radius * 1.6), life: fx.rand(0.4, 0.6), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 3 });
         }
         fx.flashLight(mouth, STEEL.light, 30, 0.3);
         break;
@@ -1116,7 +1151,7 @@ export class KitFx {
   private rootsComing(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, delay: number): void {
     const { fx } = this;
     this.along(pos, yaw, length, halfWidth, (x, y, z) => {
-      fx.mist.spawn({ pos: this.v2.set(x, y + 0.1, z), vel: this.v1.set(0, fx.rand(0.4, 1.2), 0), life: delay + fx.rand(0.1, 0.3), size: [0.3, 0.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1 });
+      this.fog({ pos: this.v2.set(x, y + 0.1, z), vel: this.v1.set(0, fx.rand(0.4, 1.2), 0), life: delay + fx.rand(0.1, 0.3), size: [0.3, 0.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1 });
       fx.glow.spawn({ pos: this.v2.set(x, y + 0.08, z), vel: this.v1.set(0, fx.rand(0.2, 0.8), 0), life: delay + 0.1, size: [0.22, 0.05], color: LEAF.mid, colorEnd: LEAF.cool });
     }, Math.round(length * 1.6));
   }
@@ -1134,7 +1169,7 @@ export class KitFx {
       spike.castShadow = true;
       spikes.push(spike);
       fx.paint.spawn({ pos: this.v2.set(x, y + 0.3, z), vel: this.v1.set(fx.rand(-2, 2), fx.rand(3, 7), fx.rand(-2, 2)), life: fx.rand(0.6, 1), size: [fx.rand(0.1, 0.18), 0.06], color: Math.random() < 0.5 ? [0.36, 0.27, 0.17] : LEAF.paintMid, gravity: 16 });
-      if (spikes.length % 3 === 0) fx.mist.spawn({ pos: this.v2.set(x, y + 0.2, z), vel: this.v1.set(0, 1.2, 0), life: 0.8, size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1.5 });
+      if (spikes.length % 3 === 0) this.fog({ pos: this.v2.set(x, y + 0.2, z), vel: this.v1.set(0, 1.2, 0), life: 0.8, size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1.5 });
     }, Math.max(6, Math.round(length * 1.5)));
     fx.addTransient(spikes, 1.5, (t) => {
       const rise = Math.min(1, t / 0.07);
@@ -1198,7 +1233,7 @@ export class KitFx {
     const pos = tv(ev.pos);
     const fill = new GroundSheet(fx.drawnMat(heatMap(), palette.paintMid, 0.34, true));
     const sigil = new GroundSheet(fx.drawnMat(sigilMap(), this.rim(palette, ev.team), 0.9));
-    fill.drape(pos, ev.radius, fx.ground, 0.06);
+    fill.drape(pos, ev.radius, this.level, 0.06);
     sigil.like(fill);
     sigil.mesh.renderOrder = 1;
     let dome: THREE.Mesh | null = null;
@@ -1211,7 +1246,7 @@ export class KitFx {
     }
     fx.scene.add(fill.mesh, sigil.mesh);
     this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, age: 0, ending: -1 });
-    this.wave(pos, ev.radius, palette.paintHot, 0.4, 0.8, true);
+    this.wave(pos, ev.radius, palette.paintHot, 0.4, 0.45, true);
     fx.flashLight(this.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 40, 0.35);
   }
 
@@ -1264,7 +1299,7 @@ export class KitFx {
     let aura: GroundSheet | null = null;
     if (totem) {
       aura = new GroundSheet(fx.drawnMat(auraMap(), this.rim(totem.palette, ev.team), 0.75, true));
-      aura.drape(pos, totem.reach, fx.ground, 0.06);
+      aura.drape(pos, totem.reach, this.level, 0.06);
       fx.scene.add(aura.mesh);
       // It is driven into the ground.
       this.wave(pos, 2.2, totem.palette.paintHot, 0.4, 0.9, true);
@@ -1368,7 +1403,7 @@ export class KitFx {
         const way = this.v1.set(p.pos.x - p.prevPos.x, p.pos.y - p.prevPos.y, p.pos.z - p.prevPos.z);
         if (way.lengthSq() < 1e-8) way.set(p.dir.x, p.dir.y, p.dir.z);
         shot.group.lookAt(this.v2.copy(at).add(way));
-        shot.group.scale.setScalar(0.4 + 0.6 * Math.min(1, shot.age / 0.1));
+        shot.group.scale.setScalar(shot.own ? 0.1 + 0.9 * Math.min(1, shot.age / 0.18) : 0.4 + 0.6 * Math.min(1, shot.age / 0.1));
         if (shot.spin) shot.spin.rotation.x += dt * 17;
         const palette = BY_SHOT[shot.kind];
         const bright = shot.kind === 'sunhammer' || shot.kind === 'rebuke' || shot.kind === 'skyfork' || shot.kind === 'marrowLance';
@@ -1428,7 +1463,11 @@ export class KitFx {
         view.mesh.rotation.y = barrier.yaw;
       }
       view.mesh.scale.set(view.halfWidth, view.halfHeight * Math.max(0.01, up), 1);
-      const base = wall ? 0.6 : 0.4;
+      // Seen from close by, a wall or a shield thins, so whoever shelters behind it can still see to fight.
+      const eye = this.host.me().pos;
+      const away = Math.hypot(view.mesh.position.x - eye.x, view.mesh.position.z - eye.z);
+      const near = 0.3 + 0.7 * Math.min(1, Math.max(0, (away - 2.5) / 9));
+      const base = (wall ? 0.5 : 0.4) * near;
       (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * (0.92 + Math.sin(time * 6 + id) * 0.08));
     }
 
@@ -1514,7 +1553,7 @@ export class KitFx {
         const body = this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.3, unit.height), unit.pos.z);
         switch (h.dash.ability) {
           case 'bullRush':
-            fx.mist.spawn({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0.5, 1.5), fx.rand(-1, 1)), life: fx.rand(0.5, 0.8), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2 });
+            this.fog({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0.5, 1.5), fx.rand(-1, 1)), life: fx.rand(0.5, 0.8), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2 });
             fx.glow.spawn({ pos: body, vel: this.v1.set(-unit.vel.x * 0.2, 0.5, -unit.vel.z * 0.2), life: 0.3, size: [0.16, 0.02], color: STEEL.mid, colorEnd: STEEL.cool });
             break;
           case 'radiantStep':
@@ -1528,12 +1567,12 @@ export class KitFx {
             break;
         }
       } else if (h?.airLock) {
-        if (h.heroId === 'shaman') fx.mist.spawn({ pos: feet, vel: this.v1.set(fx.rand(-0.5, 0.5), -1, fx.rand(-0.5, 0.5)), life: 0.45, size: [0.35, 1.1], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 2 });
-        else if (h.heroId === 'warrior') fx.mist.spawn({ pos: feet, vel: this.v1.set(0, -0.5, 0), life: 0.5, size: [0.4, 1.2], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 2 });
+        if (h.heroId === 'shaman') this.fog({ pos: feet, vel: this.v1.set(fx.rand(-0.5, 0.5), -1, fx.rand(-0.5, 0.5)), life: 0.45, size: [0.35, 1.1], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 2 });
+        else if (h.heroId === 'warrior') this.fog({ pos: feet, vel: this.v1.set(0, -0.5, 0), life: 0.5, size: [0.4, 1.2], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 2 });
         else if (h.heroId === 'druid') fx.paint.spawn({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0, 1), fx.rand(-1, 1)), life: 0.6, size: [0.1, 0.05], color: LEAF.paintMid, gravity: 5, drag: 2 });
       }
-      if (h?.stance === 'mist') {
-        for (let i = 0; i < 2; i++) fx.mist.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(fx.rand(-0.4, 0.4), fx.rand(0.1, 0.7), fx.rand(-0.4, 0.4)), life: fx.rand(0.5, 0.9), size: [0.5, 1.3], color: [0.4, 0.58, 0.46], colorEnd: [0.66, 0.78, 0.7], alpha: 0.42, drag: 1.5 });
+      if (h?.stance === 'mist' && unit !== me) {
+        for (let i = 0; i < 2; i++) this.fog({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(fx.rand(-0.4, 0.4), fx.rand(0.1, 0.7), fx.rand(-0.4, 0.4)), life: fx.rand(0.5, 0.9), size: [0.5, 1.3], color: [0.4, 0.58, 0.46], colorEnd: [0.66, 0.78, 0.7], alpha: 0.42, drag: 1.5 });
         fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(0, 0.8, 0), life: 0.5, size: [0.14, 0.02], color: GRAVE.mid, colorEnd: GRAVE.cool });
       }
       for (const effect of unit.effects) {

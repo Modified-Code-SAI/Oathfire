@@ -10,11 +10,12 @@ import { NavGrid } from '../../../server/bots/nav';
 import { type Body, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { YARD } from '../../sim/maps/yard';
-import { SEATS_PER_TEAM, SKIRMISH_YARD, TEAM_COUNT } from '../../sim/net/arena';
+import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import type { Mode } from '../settings';
+import { MATCH_YARD } from './arena';
 
 export type { Mode };
 
@@ -24,8 +25,12 @@ export const SKIRMISH = {
   target: 50,
   /** If neither gets there, the team ahead when the time runs out wins. */
   minutes: 8,
-  /** 0 (slow and wild) to 1 (quick and steady). */
-  botSkill: 0.4,
+  /**
+   * How well the bots play, 0 (slow and wild) to 1 (quick and steady). The player's own team is a
+   * little the steadier, so that a first match is an even fight for someone still learning a hero.
+   */
+  friendSkill: 0.45,
+  foeSkill: 0.35,
 } as const;
 
 export interface SessionConfig {
@@ -87,7 +92,7 @@ export class Session {
 
   constructor(readonly config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.mode = config.mode;
-    this.map = config.mode === 'practice' ? YARD : SKIRMISH_YARD;
+    this.map = config.mode === 'practice' ? YARD : MATCH_YARD;
     const collision = new MapCollision(this.map);
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);
@@ -115,15 +120,22 @@ export class Session {
       return;
     }
 
-    const world: BotWorld = { sim: this.sim, nav: navFor(this.map, collision), rng, skill: SKIRMISH.botSkill };
+    const nav = navFor(this.map, collision);
+    const worlds: BotWorld[] = [SKIRMISH.friendSkill, SKIRMISH.foeSkill].map((skill) => ({ sim: this.sim, nav, rng, skill }));
     this.ticksLeft = SKIRMISH.minutes * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
       const heroes = pickTeam(rng, team === 0 ? config.hero : null);
       for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
         const hero = heroes[slot % heroes.length]!;
-        if (team === 0 && slot === 0) me = seat(team, slot, config.hero, config.body, false, world);
-        else seat(team, slot, hero, rng() < 0.5 ? 'male' : 'female', true, world);
+        if (team === 0 && slot === 0) {
+          me = seat(team, slot, config.hero, config.body, false, null);
+          continue;
+        }
+        // The same hero on both teams is a man on one and a woman on the other, so no two in a match share a name.
+        const twin = this.seats.find((x) => x.team !== team && x.hero === hero);
+        const body: Body = twin ? (twin.body === 'male' ? 'female' : 'male') : rng() < 0.5 ? 'male' : 'female';
+        seat(team, slot, hero, body, true, worlds[team]!);
       }
     }
     this.me = me!;

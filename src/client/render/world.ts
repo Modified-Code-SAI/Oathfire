@@ -3,7 +3,7 @@
 // Scenery outside the walls (houses, trees, the keep, hills) is decoration only.
 
 import * as THREE from 'three';
-import type { BoxPiece, CylinderPiece, MapDef } from '../../sim/map';
+import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
@@ -31,9 +31,9 @@ const YARD_SEED = 20261129;
 /** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
 const DRAWS_BEFORE_SCENERY = 2760;
 
-export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD): WorldVisuals => {
+export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = []): WorldVisuals => {
   // A look that starts from the hero models is built from photographed materials instead of paint.
-  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood);
+  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly);
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();

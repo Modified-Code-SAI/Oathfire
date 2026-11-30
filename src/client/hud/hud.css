@@ -215,6 +215,7 @@
 .mark { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .mark > span { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); letter-spacing: 0.05em; color: #fff6e0; }
 .mark.friend > span { color: #bfe6ff; }
+.mark.far > span { display: none; }
 .mark.foe > span { color: #ffb3a4; }
 .tag { position: absolute; left: 0; top: 0; width: 74px; height: 7px; margin-left: -37px; border-radius: 1px; background: rgba(12, 8, 6, 0.8); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5), 0 0 0 2px rgba(0, 0, 0, 0.7); overflow: hidden; will-change: transform; }
 .tag i, .tag u, .tag b { position: absolute; inset: 0; transform-origin: left; }
@@ -252,6 +253,30 @@
 .card .tag-line { margin: 8px 0 18px; font: 700 13px var(--body); letter-spacing: 0.26em; text-transform: uppercase; color: var(--gold); }
 .card .cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 34px; }
 @media (max-width: 760px) { .card .cols { grid-template-columns: 1fr; } .card h1 { font-size: 46px; } }
+/* A shorter window: the same menu drawn closer, so Play is on the screen without scrolling. */
+@media (max-height: 860px) and (min-width: 761px) {
+  .card { margin: 10px 0; padding: 16px 36px 14px; }
+  .card h1 { font-size: 38px; }
+  .card .tag-line { margin: 4px 0 10px; font-size: 12px; }
+  .card h2 { margin-bottom: 8px; padding-bottom: 5px; }
+  .card .cols { gap: 30px; }
+  .card .foot { margin-top: 8px; }
+  .modes { margin-bottom: 8px; }
+  .modes button { padding: 6px 14px 7px; }
+  .heroes { margin-bottom: 12px; }
+  .heroes button { padding: 5px 2px 5px; }
+  .heroes svg { width: 24px; height: 24px; }
+  .h-line { margin-bottom: 8px; }
+  .controls { gap: 5px 12px; font-size: 14px; }
+  .controls svg { width: 28px; height: 28px; }
+  .settings { gap: 6px; font-size: 15px; }
+  .sound-state { min-height: 1.3em; }
+  .moves { margin-top: 8px; }
+  .play { margin-top: 14px; padding: 11px 0 12px; font-size: 22px; }
+  .result { margin-bottom: 10px; padding: 10px 16px 8px; }
+  .result h2 { font-size: 24px; }
+  .result .row { padding: 1px 6px; font-size: 14px; }
+}
 .card h2 {
   margin: 0 0 12px; padding: 0 0 7px; font: 700 15px var(--display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold);
   border-bottom: 1px solid rgba(217, 180, 90, 0.3);
@@ -373,6 +398,14 @@
 .result.hidden { display: none; }
 .result h2 { margin: 0; padding: 0; border: none; font-size: 30px; letter-spacing: 0.16em; color: var(--gold-bright); }
 .result.lost h2 { color: #ff8f7a; }
+.result .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.again {
+  padding: 9px 26px 10px; cursor: pointer; font: 700 18px var(--display); letter-spacing: 0.14em; color: #fff6e0;
+  background: linear-gradient(180deg, #ff9d42, #e2601f 55%, #b9421a); border: none; border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 3px #060403, inset 0 1px 0 rgba(255, 240, 200, 0.5); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.again:hover { filter: brightness(1.1); }
+.again:active { transform: translateY(2px); }
 .result .score { margin: 2px 0 10px; font: 500 16px var(--body); color: var(--parchment-dim); }
 .result .score b { font: 700 22px var(--display); color: #fff6e0; }
 .result .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }

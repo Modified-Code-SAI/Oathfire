@@ -20,6 +20,8 @@ export interface WorldVisuals {
   dress?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, lit?: (sky: THREE.Texture, strength: number) => void): void;
   /** Draws only a share of the grass, 0 to 1, for computers that struggle with all of it. */
   thin?(share: number): void;
+  /** Stands up, or puts away, the pieces that are only there for a match. */
+  setMatch?(on: boolean): void;
 }
 
 /** Paved paths as x1, z1, x2, z2 and a half-width. A zero-length segment is a round pad. */

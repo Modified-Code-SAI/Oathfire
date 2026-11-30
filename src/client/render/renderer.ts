@@ -218,8 +218,13 @@ export class GameRenderer {
     // Wider screens see more to the sides rather than less up and down.
     this.camera.fov = this.baseFov + this.fovOffset;
     this.camera.updateProjectionMatrix();
+    this.fade(dt);
+    this.composer.render(dt);
+  }
+
+  /** Lets the screen-edge tint die away. `render` does this itself; it is for time that passes undrawn. */
+  fade(dt: number): void {
     const flash = this.finalPass.uniforms.flash!;
     flash.value = Math.max(0, (flash.value as number) - dt * 2.4);
-    this.composer.render(dt);
   }
 }

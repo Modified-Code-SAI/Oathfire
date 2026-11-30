@@ -358,7 +358,12 @@ export class GroundSheet {
   /** Lays the sheet over the ground around a point. */
   drape(centre: THREE.Vector3, radius: number, ground: Ground, lift = 0.07): void {
     const { flat, height, position: at } = this;
-    const groundAt = (x: number, z: number): number => ground(centre.x + x * radius, centre.z + z * radius, centre.y) - centre.y;
+    // The sheet follows a slope, a step or the top of a crate. Anything taller it runs straight through:
+    // climbing a stack of crates or a wall, it would stand up off the ground like a tent.
+    const groundAt = (x: number, z: number): number => {
+      const rise = ground(centre.x + x * radius, centre.z + z * radius, centre.y) - centre.y;
+      return Math.abs(rise) > 1.3 ? 0 : rise;
+    };
     // Corners are kept relative to the middle, so the sheet is sorted among other see-through things by where it is.
     this.mesh.position.copy(centre);
     this.radius = radius;
