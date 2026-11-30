@@ -508,9 +508,9 @@ export const TEMPLAR = {
     name: 'Tolling Mace',
     blurb: 'Swing the mace in a wide arc. It hits everyone in front of you, and only up close.',
     interval: 0.55,
-    reach: 3.3,
+    reach: 3.6,
     arcDegrees: 110,
-    damage: 400,
+    damage: 470,
   },
 
   /** Right mouse, second form. No wall: a shield that goes with one ally. */
@@ -571,7 +571,7 @@ export const TEMPLAR = {
   steadfastLight: {
     name: 'Steadfast Light',
     blurb: 'Stand fast. For a moment nothing can hurt you, but you move slowly and cannot attack.',
-    cooldown: 10,
+    cooldown: 11,
     duration: 1.1,
     moveSpeed: 0.4,
   },
@@ -961,7 +961,7 @@ export const NECROMANCER = {
     radius: 0.12,
     lifetime: 0.3,
     /** Each bone. */
-    damage: 100,
+    damage: 120,
   },
 
   /** Left mouse, third form. A slow flame that follows whoever it was loosed at. */
@@ -1000,7 +1000,7 @@ export const NECROMANCER = {
     coneDegrees: 14,
     duration: 5,
     /** The cursed take this many times the damage. */
-    damageTaken: 1.25,
+    damageTaken: 1.2,
   },
 
   /** Q, second form. Three that run fast, last briefly and burst. */
@@ -1193,7 +1193,7 @@ export const ROGUE = {
     interval: 0.3,
     reach: 2.6,
     arcDegrees: 90,
-    damage: 230,
+    damage: 280,
     /** A slash into someone's back deals this many times the damage. */
     backShare: 1.4,
   },
@@ -1251,7 +1251,7 @@ export const ROGUE = {
   slipAway: {
     name: 'Slip Away',
     blurb: 'Break free of slows and roots, vanish for a moment and mend a little. Attacking ends the vanishing.',
-    cooldown: 14,
+    cooldown: 15,
     duration: 2.5,
     /** Health on each pulse of the mending. */
     mend: 100,
@@ -1415,7 +1415,7 @@ export const DRUID = {
     interval: 0.6,
     reach: 6,
     arcDegrees: 50,
-    damage: 360,
+    damage: 430,
   },
 
   /** Left mouse on two legs, third form. One thorn at a time, straight and hard. */
@@ -1472,7 +1472,7 @@ export const DRUID = {
   reelingVine: {
     name: 'Reeling Vine',
     blurb: 'Catch the enemy you aim at with a vine and haul them to you.',
-    cooldown: 13,
+    cooldown: 15,
     range: 18,
     coneDegrees: 10,
     damage: 150,
@@ -1667,7 +1667,7 @@ export const CLERIC = {
     radius: 0.18,
     lifetime: 1.3,
     damage: 180,
-    mend: 110,
+    mend: 95,
     /** How near to her an ally must be to be the one mended. */
     mendRange: 14,
   },
@@ -1693,7 +1693,7 @@ export const CLERIC = {
     cooldown: 3,
     range: 30,
     coneDegrees: 13,
-    mend: 130,
+    mend: 150,
     mendInterval: 0.5,
     duration: 5,
   },
@@ -1731,7 +1731,7 @@ export const CLERIC = {
     cooldown: 8,
     range: 30,
     coneDegrees: 13,
-    allyShield: 550,
+    allyShield: 500,
     selfShield: 300,
     shieldDuration: 4,
   },
@@ -1752,7 +1752,7 @@ export const CLERIC = {
     name: 'Dirge of Dusk',
     blurb: 'Strike every enemy you can see and slow them for a few seconds.',
     range: 40,
-    damage: 600,
+    damage: 750,
     /** Enemies move at this share of their speed. */
     enemySpeed: 0.6,
     enemyDuration: 3,
@@ -1884,7 +1884,7 @@ export const SHAMAN = {
     /** The leash lets go beyond this distance. */
     breakRange: 16,
     /** Each pulse. */
-    damage: 90,
+    damage: 105,
   },
 
   /** Left mouse, third form. Lightning from above, a moment after it is called. */
@@ -1893,19 +1893,19 @@ export const SHAMAN = {
     blurb: 'Call lightning down where you aim. It lands a moment later and hits everyone close to that spot.',
     interval: 0.8,
     range: 32,
-    radius: 2.4,
+    radius: 2.7,
     /** Seconds between the call and the bolt landing. */
     delay: 0.5,
-    damage: 400,
+    damage: 470,
   },
 
   /** Right mouse, second form. No totem: one heal, at once, around him. */
   suddenRain: {
     name: 'Sudden Rain',
     blurb: 'No totem. Rain falls at once on you and every ally near you, and heals you all.',
-    cooldown: 13,
+    cooldown: 11,
     radius: 9,
-    heal: 700,
+    heal: 850,
   },
 
   /** Right mouse, third form. Two small totems, side by side. */
@@ -1957,7 +1957,7 @@ export const SHAMAN = {
     interval: 2,
     /** Seconds from planting to the first shudder. */
     firstPulse: 0.5,
-    damage: 120,
+    damage: 190,
     knockback: 11,
     knockUp: 4,
   },
@@ -1992,7 +1992,7 @@ export const SHAMAN = {
     duration: 8,
     auraRadius: 8,
     interval: 0.75,
-    damage: 200,
+    damage: 220,
     allySpeed: 1.25,
     allySpeedLinger: 1,
   },
