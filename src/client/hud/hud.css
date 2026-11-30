@@ -320,6 +320,11 @@
 .match .mid { display: grid; justify-items: center; align-content: center; gap: 2px; padding: 6px 20px; border-left: 1px solid rgba(217, 180, 90, 0.3); border-right: 1px solid rgba(217, 180, 90, 0.3); color: var(--gold); font-size: 11px; }
 .match .mid b { font: 700 22px/1 var(--display); letter-spacing: 0.06em; color: #fff6e0; }
 .match .mid b.late { color: #ff8f7a; }
+.match .s-room { letter-spacing: 0.14em; color: var(--parchment-dim); }
+.match .s-room:empty, .match .s-goal:empty { display: none; }
+/* A room that keeps no score shows only which room it is. */
+.match.no-score .side, .match.no-score .s-clock { display: none; }
+.match.no-score .mid { border: none; }
 
 .feed { position: absolute; right: 32px; top: 28px; display: grid; gap: 6px; justify-items: end; }
 .feed .line { padding: 5px 12px; border-radius: 3px; background: rgba(20, 14, 10, 0.72); font: 700 15px var(--body); white-space: nowrap; }
@@ -362,6 +367,18 @@
   color: var(--gold-bright); border: 1px solid var(--gold-dim); border-radius: 2px;
 }
 .modes button.on { background: linear-gradient(180deg, #6a4526, #3b2616); border-color: var(--gold-bright); box-shadow: 0 0 14px rgba(255, 122, 42, 0.25); }
+/* The two boxes that only online play needs: who you are, and whose room to join. */
+.online { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 22px; align-items: center; margin: 0 0 12px; padding: 9px 14px 10px; border: 1px solid var(--gold-dim); border-radius: 3px; background: rgba(12, 8, 6, 0.35); font: 500 15px var(--body); }
+.online.hidden { display: none; }
+.online label { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.online input {
+  font: 700 16px var(--body); color: #fff6e0; background: #241b14; border: 1px solid var(--gold-dim); border-radius: 3px; padding: 5px 9px; width: 11.5em;
+}
+.online input.o-room { width: 6.2em; letter-spacing: 0.18em; text-transform: uppercase; }
+.online input::placeholder { color: var(--parchment-dim); opacity: 0.7; letter-spacing: 0; text-transform: none; font-weight: 500; }
+.online input:focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 10px rgba(255, 122, 42, 0.25); }
+.online .o-line { margin: 0; color: var(--parchment-dim); font-size: 14px; line-height: 1.3; }
+@media (max-width: 1040px) { .online { grid-template-columns: 1fr; } .online .o-line { grid-column: 1; } }
 .heroes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin: 0 0 20px; }
 .heroes button { position: relative; display: grid; justify-items: center; gap: 1px; padding: 0 0 6px; overflow: hidden; }
 /* Each hero's face, on a glow of their own colour. The ones not chosen sit back a little. */
@@ -408,6 +425,7 @@
 .again:hover { filter: brightness(1.1); }
 .again:active { transform: translateY(2px); }
 .result .score { margin: 2px 0 10px; font: 500 16px var(--body); color: var(--parchment-dim); }
+.result .note { margin-left: 14px; font-size: 14px; }
 .result .score b { font: 700 22px var(--display); color: #fff6e0; }
 .result .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
 .result .row { display: grid; grid-template-columns: 22px 1fr 62px 46px; gap: 8px; align-items: center; padding: 2px 6px; font: 500 15px var(--body); }
@@ -431,6 +449,7 @@
   .card .foot { margin-top: 8px; }
   .modes { margin-bottom: 8px; }
   .modes button { padding: 6px 14px 7px; }
+  .online { margin-bottom: 8px; padding: 6px 14px 7px; }
   .heroes button { padding: 0 0 4px; }
   .h-line { margin-bottom: 8px; }
   .result { margin-bottom: 10px; padding: 10px 16px 8px; }

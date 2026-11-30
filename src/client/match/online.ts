@@ -1,0 +1,182 @@
+// A sitting of play on a match server: two teams of five, with other people in some of the
+// seats and the server's bots in the rest.
+//
+// The server runs the match. This keeps track of who is in which seat and how the match stands,
+// in the same shape the screen reads from a match played here in the browser (`Sitting`).
+
+import type { Body, HeroId } from '../../sim/data';
+import type { MapDef } from '../../sim/map';
+import type { SeatInfo, Standing } from '../../sim/net/protocol';
+import type { Unit } from '../../sim/types';
+import type { NetClient, NetWorld } from '../net/client';
+import type { Seat, SessionConfig, Sitting } from './session';
+
+/** A room code as it is typed: five letters and digits, in capitals. */
+export const tidyRoom = (typed: string): string => typed.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+
+/** A seat whose unit is looked up afresh each time, because the server's picture replaces units as it goes. */
+class OnlineSeat implements Seat {
+  readonly bot = null;
+  defeats = 0;
+  falls = 0;
+
+  constructor(
+    private readonly world: NetWorld,
+    readonly index: number,
+    readonly team: number,
+    readonly hero: HeroId,
+    readonly body: Body,
+    public name: string,
+    readonly unitId: number,
+    readonly person: boolean,
+    private last: Unit,
+  ) {}
+
+  get unit(): Unit {
+    const now = this.world.unit(this.unitId);
+    if (now) this.last = now;
+    return this.last;
+  }
+}
+
+/** A player's name is shown whole. The display shows the first word of a name, so the gaps are made unbreakable. */
+const shown = (name: string): string => name.replace(/ /g, ' ');
+
+export class OnlineSession implements Sitting {
+  readonly mode = 'online' as const;
+  readonly map: MapDef;
+  readonly world: NetWorld;
+  seats: OnlineSeat[] = [];
+  me!: OnlineSeat;
+  readonly score: [number, number] = [0, 0];
+  ticksLeft = 0;
+  /** How many defeats win the match, or 0 if the server is not keeping score. */
+  target = 0;
+  winner: number | null = null;
+  /** Seconds until the next match starts, once this one is over. */
+  nextIn = 0;
+  /** Why the connection ended, once it has. */
+  lost: string | null = null;
+
+  private readonly byUnit = new Map<number, OnlineSeat>();
+  private roster: SeatInfo[];
+  private stale = true;
+  private standing: Standing | null = null;
+
+  constructor(
+    readonly config: SessionConfig,
+    readonly net: NetClient,
+  ) {
+    this.map = net.map;
+    this.world = net.world;
+    this.roster = net.roster;
+    net.onRoster = (roster) => {
+      this.roster = roster;
+      this.stale = true;
+    };
+    net.onStanding = (standing) => this.stand(standing);
+    net.onClose = (reason) => (this.lost = reason);
+    this.seat();
+    if (net.standing) this.stand(net.standing);
+  }
+
+  /** The code a friend types to join this room. */
+  get room(): string {
+    return this.net.room;
+  }
+
+  get over(): boolean {
+    return this.winner !== null;
+  }
+
+  /** The room plays match after match. Only losing the connection ends the sitting. */
+  get spent(): boolean {
+    return this.lost !== null;
+  }
+
+  seatOf(unitId: number): Seat | undefined {
+    return this.byUnit.get(unitId);
+  }
+
+  creditTo(unitId: number | null): Seat | undefined {
+    if (unitId === null) return undefined;
+    const unit = this.world.unit(unitId);
+    return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
+  }
+
+  /** Leaves the room. */
+  leave(): void {
+    if (this.lost === null) this.lost = 'You left the match.';
+    this.net.close();
+  }
+
+  /**
+   * Call once a frame. Keeps the clock, and takes up any change in who sits where.
+   * Returns true when a seat has changed hands, so that its body and name are made again.
+   */
+  sync(): boolean {
+    const s = this.standing;
+    if (s) {
+      const now = this.net.stats.serverTick;
+      this.ticksLeft = Math.max(0, s.endsAt - now);
+      this.nextIn = s.nextAt === null ? 0 : Math.max(0, (s.nextAt - now) / s.tickRate);
+    }
+    return this.stale ? this.seat() : false;
+  }
+
+  /**
+   * Fits the seats to the server's list. A seat whose new hero has not come into view yet keeps
+   * who it had, and is tried again next frame: the list arrives a moment before the picture does.
+   */
+  private seat(): boolean {
+    const { world } = this;
+    let changed = false;
+    let waiting = false;
+    const next: OnlineSeat[] = [];
+    for (const info of this.roster) {
+      const had = this.seats.find((x) => x.index === info.seat);
+      if (had && had.unitId === info.unit && had.hero === info.hero && had.body === info.body) {
+        had.name = shown(info.name);
+        next.push(had);
+        continue;
+      }
+      const unit = world.unit(info.unit);
+      if (!unit) {
+        waiting = true;
+        if (had) next.push(had);
+        continue;
+      }
+      next.push(new OnlineSeat(world, info.seat, info.team, info.hero, info.body, shown(info.name), info.unit, !info.bot, unit));
+      changed = true;
+    }
+    if (next.length !== this.seats.length) changed = true;
+    this.seats = next;
+    this.byUnit.clear();
+    for (const s of next) this.byUnit.set(s.unitId, s);
+    const me = next.find((x) => x.index === this.net.seat);
+    if (me) this.me = me;
+    this.stale = waiting;
+    this.tally();
+    return changed;
+  }
+
+  private stand(standing: Standing): void {
+    this.standing = standing;
+    this.score[0] = standing.score[0];
+    this.score[1] = standing.score[1];
+    this.target = standing.target;
+    this.winner = standing.winner;
+    this.tally();
+  }
+
+  private tally(): void {
+    const tallies = this.standing?.tallies;
+    if (!tallies) return;
+    for (const s of this.seats) {
+      const t = tallies[s.index];
+      if (!t) continue;
+      s.defeats = t[0];
+      s.falls = t[1];
+    }
+  }
+}

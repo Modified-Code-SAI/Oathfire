@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { PYROMANCER, SHAMAN } from '../../sim/data';
-import type { Sim } from '../../sim/sim';
+import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
@@ -325,7 +325,7 @@ export class KitFx {
   }
 
   /** Where a unit's weapon is, or failing that its eye. */
-  private muzzle(sim: Sim, unitId: number, out: THREE.Vector3): THREE.Vector3 {
+  private muzzle(sim: WorldView, unitId: number, out: THREE.Vector3): THREE.Vector3 {
     if (this.host.muzzle(unitId, out)) return out;
     const unit = sim.unit(unitId);
     if (unit) {
@@ -662,7 +662,7 @@ export class KitFx {
     return { group, spin };
   }
 
-  private shotFired(ev: Extract<SimEvent, { type: 'fire' }>, sim: Sim): void {
+  private shotFired(ev: Extract<SimEvent, { type: 'fire' }>, sim: WorldView): void {
     const p = sim.projectiles.find((q) => q.id === ev.projectile);
     if (!p) return;
     const origin = tv(ev.origin);
@@ -694,7 +694,7 @@ export class KitFx {
     this.shots.delete(id);
   }
 
-  private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: Sim): void {
+  private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
     if (ev.kind === 'cinderBolt') {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
       return;
@@ -760,7 +760,7 @@ export class KitFx {
   // ------------------------------------------------------- the big switch
 
   /** Draws one thing that happened in the rules. */
-  handle(ev: SimEvent, sim: Sim): void {
+  handle(ev: SimEvent, sim: WorldView): void {
     const { fx } = this;
     switch (ev.type) {
       case 'fire':
@@ -982,19 +982,19 @@ export class KitFx {
   }
 
   /** False for an enemy who is hidden: nothing may give away where they are. */
-  private seen(sim: Sim, unit: Unit): boolean {
+  private seen(sim: WorldView, unit: Unit): boolean {
     return !(sim.isStealthed(unit) && sim.isEnemy(this.host.me(), unit));
   }
 
   /** The top of a totem, where its lightning leaves it. */
-  private crown(sim: Sim, unitId: number, fallback: V3): THREE.Vector3 {
+  private crown(sim: WorldView, unitId: number, fallback: V3): THREE.Vector3 {
     const unit = sim.unit(unitId);
     return unit ? new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height, unit.pos.z) : tv(fallback);
   }
 
   // ----------------------------------------------------------- abilities
 
-  private cast(ev: Extract<SimEvent, { type: 'cast' }>, sim: Sim): void {
+  private cast(ev: Extract<SimEvent, { type: 'cast' }>, sim: WorldView): void {
     const { fx } = this;
     const unit = sim.unit(ev.unit);
     if (!unit) return;
@@ -1073,7 +1073,7 @@ export class KitFx {
     }
   }
 
-  private burst(ev: Extract<SimEvent, { type: 'burst' }>, sim: Sim): void {
+  private burst(ev: Extract<SimEvent, { type: 'burst' }>, sim: WorldView): void {
     const { fx } = this;
     const p = tv(ev.pos);
     const unit = sim.unit(ev.unit);
@@ -1413,7 +1413,7 @@ export class KitFx {
     });
   }
 
-  update(sim: Sim, alpha: number, dt: number, time: number): void {
+  update(sim: WorldView, alpha: number, dt: number, time: number): void {
     const { fx } = this;
     const me = this.host.me();
     fx.eye.set(me.pos.x, me.alive ? me.pos.y + me.height * 0.9 : -999, me.pos.z);

@@ -14,6 +14,7 @@ import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import type { Difficulty, Mode } from '../settings';
+import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
 import { PRACTICE_YARD } from './props';
 
@@ -44,6 +45,10 @@ export interface SessionConfig {
   body: Body;
   /** How well the other team's bots play. Normal if left out. */
   difficulty?: Difficulty;
+  /** Online: the name other players see. */
+  name?: string;
+  /** Online: a friend's room code, or nothing to start a new room. */
+  room?: string;
 }
 
 /** One place in a match: a hero, and whoever is playing them. */
@@ -55,10 +60,37 @@ export interface Seat {
   /** The hero's own name, which is what is shown above their head. */
   name: string;
   unit: Unit;
-  /** Null for the player's own seat. */
+  /** The bot playing the seat here in the browser. Null for the player's own seat, and for every seat online. */
   bot: BotBrain | null;
   defeats: number;
   falls: number;
+}
+
+/**
+ * One sitting of play as the screen sees it. A sitting played here in the browser is a `Session`;
+ * one played on a match server is an `OnlineSession` (`online.ts`). The game loop, the graphics,
+ * the sound and the display read this and do not ask which it is.
+ */
+export interface Sitting {
+  readonly mode: Mode;
+  readonly config: SessionConfig;
+  readonly map: MapDef;
+  /** The match to draw. */
+  readonly world: WorldView;
+  readonly seats: readonly Seat[];
+  readonly me: Seat;
+  /** Defeats scored by each team. */
+  readonly score: readonly [number, number];
+  /** Ticks left on the match clock. */
+  readonly ticksLeft: number;
+  /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
+  readonly winner: number | null;
+  readonly over: boolean;
+  /** True once nothing more can be played here, so that Play has to start a new sitting. */
+  readonly spent: boolean;
+  seatOf(unitId: number): Seat | undefined;
+  /** The seat that should be credited for something a unit did: a thrall's work counts for its necromancer. */
+  creditTo(unitId: number | null): Seat | undefined;
 }
 
 /** A small repeatable random number maker, so a match can be played again exactly when testing. */
@@ -81,7 +113,7 @@ const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
   return nav;
 };
 
-export class Session {
+export class Session implements Sitting {
   readonly mode: Mode;
   readonly map: MapDef;
   readonly sim: Sim;
@@ -149,8 +181,17 @@ export class Session {
     this.me = me!;
   }
 
+  get world(): WorldView {
+    return this.sim;
+  }
+
   get over(): boolean {
     return this.winner !== null;
+  }
+
+  /** A match that has been won cannot be played on. */
+  get spent(): boolean {
+    return this.over;
   }
 
   seatOf(unitId: number): Seat | undefined {

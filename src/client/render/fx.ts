@@ -5,7 +5,7 @@
 // drawn on the ground is a ring of light and not a flat disc.
 
 import * as THREE from 'three';
-import type { Sim } from '../../sim/sim';
+import type { WorldView } from '../world';
 import type { Projectile } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { blobGeo } from './geo';
@@ -998,7 +998,7 @@ export class Effects {
     this.warming = false;
   }
 
-  update(sim: Sim, alpha: number, dt: number, time: number): void {
+  update(sim: WorldView, alpha: number, dt: number, time: number): void {
     // Bolts in flight.
     for (const [id, view] of this.bolts) {
       const p = sim.projectiles.find((q) => q.id === id);

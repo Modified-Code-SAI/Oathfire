@@ -2,7 +2,7 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
-import { type Body, DT } from '../../sim/data';
+import { BODY, type Body, DT } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MAPS } from '../../sim/net/arena';
 import { isServerDecided } from '../../sim/net/events';
@@ -17,6 +17,7 @@ import {
   SOCKET_PATH,
   type SeatInfo,
   type ServerText,
+  type Standing,
   TICK_MS,
   type Welcome,
   quantizeInput,
@@ -169,6 +170,18 @@ export class NetWorld {
     return this.hasEffect(u, 'stealth');
   }
 
+  isEnemy(a: Unit, b: Unit): boolean {
+    return a.team !== b.team;
+  }
+
+  eye(u: Unit): V3 {
+    return { x: u.pos.x, y: u.pos.y + BODY.eyeHeight, z: u.pos.z };
+  }
+
+  center(u: Unit): V3 {
+    return { x: u.pos.x, y: u.pos.y + u.height / 2, z: u.pos.z };
+  }
+
   /** Used by the connection to refresh the lists each frame. */
   list(name: string): { id: number }[] {
     let l = this.lists.get(name);
@@ -261,8 +274,12 @@ export class NetClient {
     kilobytesOutPerSecond: 0,
     stalled: false,
   };
+  /** The score, the clock and each seat's tally, once the server has sent them. */
+  standing: Standing | null = null;
   /** Called when the list of who is in which seat changes. */
   onRoster: (roster: SeatInfo[]) => void = () => {};
+  /** Called when the score changes, a match is decided or the next one starts. */
+  onStanding: (standing: Standing) => void = () => {};
   /** Called once if the connection ends, with a reason that can be shown to the player. */
   onClose: (reason: string) => void = () => {};
 
@@ -360,6 +377,9 @@ export class NetClient {
       else if (text.t === 'roster') {
         this.roster = text.roster;
         if (this.ready) this.onRoster(this.roster);
+      } else if (text.t === 'standing') {
+        this.standing = text;
+        if (this.ready) this.onStanding(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;

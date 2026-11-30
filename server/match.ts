@@ -24,6 +24,7 @@ import {
   type RefusalCode,
   type SeatInfo,
   type ServerText,
+  type Standing,
   cleanName,
   readInputs,
   writePing,
@@ -63,10 +64,19 @@ export interface MatchOptions {
   lagCompensation?: boolean;
   /** The furthest back a player's view is honoured, in milliseconds. */
   maxRewindMs?: number;
+  /** The first team to this many defeats wins. 0 keeps no score. A practice room never keeps one. */
+  target?: number;
+  /** Minutes on the match clock. If neither team reaches the target, the one ahead when it runs out wins. */
+  minutes?: number;
+  /** Seconds between one match being decided and the next starting. */
+  restSeconds?: number;
   /** A clock in milliseconds. */
   now?: () => number;
   rng?: () => number;
 }
+
+/** How a match is won, unless the room is set up otherwise. The same as a match against bots in the browser. */
+export const MATCH_RULES = { target: 50, minutes: 8, restSeconds: 15 } as const;
 
 interface WaitingInput {
   cmd: InputCmd;
@@ -128,6 +138,10 @@ export interface Seat {
   unit: Unit;
   bot: Bot;
   player: Player | null;
+  /** Heroes of the other team this seat has defeated in the match being played. */
+  defeats: number;
+  /** Times this seat's hero has fallen in it. */
+  falls: number;
 }
 
 const navCache = new Map<string, NavGrid>();
@@ -150,6 +164,18 @@ export class Match {
   readonly players = new Set<Player>();
   readonly snapshotEvery: number;
   readonly practice: boolean;
+  /** Defeats scored by each team in the match being played. */
+  readonly score: [number, number] = [0, 0];
+  /** The first team to this many defeats wins. 0 if this room keeps no score. */
+  readonly target: number;
+  /** The tick the match clock runs out at. */
+  endsAt = 0;
+  /** The winning team once the match is decided: 0 or 1, or -1 for a draw. Null while it is being played. */
+  winner: number | null = null;
+  /** The tick the next match starts at, once this one is decided. */
+  nextAt: number | null = null;
+  /** Matches this room has played to the end. */
+  matchesPlayed = 0;
   /** Milliseconds each of the recent ticks took, for the status page. */
   tickCostMs = 0;
   /** Bytes sent to players since the match began. */
@@ -165,6 +191,8 @@ export class Match {
   private readonly now: () => number;
   private readonly rng: () => number;
   private readonly idleBots: boolean;
+  private readonly clockTicks: number;
+  private readonly restTicks: number;
 
   constructor(options: MatchOptions) {
     this.idleBots = options.idleBots ?? false;
@@ -172,6 +200,10 @@ export class Match {
     this.now = options.now ?? (() => performance.now());
     this.rng = options.rng ?? Math.random;
     this.practice = options.practice ?? false;
+    this.target = this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
+    this.clockTicks = Math.max(1, Math.round((options.minutes ?? MATCH_RULES.minutes) * 60 * TICK_RATE));
+    this.restTicks = Math.max(1, Math.round((options.restSeconds ?? MATCH_RULES.restSeconds) * TICK_RATE));
+    this.endsAt = this.clockTicks;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
     const map = MAPS[options.mapId ?? DEFAULT_MAP];
     if (!map) throw new Error(`Unknown map: ${options.mapId}`);
@@ -213,6 +245,8 @@ export class Match {
           unit,
           bot: new Bot(this.botWorld, unit),
           player: null,
+          defeats: 0,
+          falls: 0,
         };
         this.seats.push(seat);
         this.byUnit.set(unit.id, seat);
@@ -256,6 +290,20 @@ export class Match {
     }));
   }
 
+  /** The score, the clock and each seat's tally, as players are told them. */
+  standing(): Standing {
+    return {
+      t: 'standing',
+      score: [this.score[0], this.score[1]],
+      target: this.target,
+      tickRate: TICK_RATE,
+      endsAt: this.endsAt,
+      winner: this.winner,
+      nextAt: this.nextAt,
+      tallies: this.seats.map((s) => [s.defeats, s.falls]),
+    };
+  }
+
   // ------------------------------------------------------- joining and leaving
 
   /** Seats a new player, or says why not. */
@@ -292,6 +340,7 @@ export class Match {
       seat: seat.index,
       roster: this.roster(),
     });
+    this.sendText(player, this.standing());
     this.announceRoster(player);
     return player;
   }
@@ -352,6 +401,11 @@ export class Match {
   private announceRoster(except: Player | null): void {
     const text: ServerText = { t: 'roster', roster: this.roster() };
     for (const p of this.players) if (p !== except) this.sendText(p, text);
+  }
+
+  private announceStanding(): void {
+    const text = this.standing();
+    for (const p of this.players) this.sendText(p, text);
   }
 
   private sendText(player: Player, text: ServerText): void {
@@ -449,6 +503,7 @@ export class Match {
     sim.step(inputs);
     const events = sim.takeEvents();
     const tick = sim.tick;
+    if (this.target > 0) this.keepScore(events, tick);
 
     if (this.players.size > 0) {
       this.tables.beginTick();
@@ -458,6 +513,71 @@ export class Match {
     }
     const cost = this.now() - started;
     this.tickCostMs += (cost - this.tickCostMs) * 0.05;
+  }
+
+  // ------------------------------------------------------------------ score
+
+  /** The seat to credit for what a unit did: a thrall's work counts for its necromancer. */
+  private creditTo(unitId: number | null): Seat | undefined {
+    if (unitId === null) return undefined;
+    const unit = this.sim.unit(unitId);
+    return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
+  }
+
+  /**
+   * Counts the heroes that fell this tick, decides the match when a team reaches the target or
+   * the clock runs out, and starts the next one after a rest. Nothing counts during the rest.
+   */
+  private keepScore(events: readonly OutgoingEvent[], tick: number): void {
+    if (this.winner !== null) {
+      if (this.nextAt !== null && tick >= this.nextAt) this.rematch();
+      return;
+    }
+    let changed = false;
+    for (const { ev } of events) {
+      const e = ev as SimEvent;
+      if (e.type !== 'death') continue;
+      const fallen = this.byUnit.get(e.unit);
+      if (!fallen) continue;
+      fallen.falls++;
+      const by = this.creditTo(e.killer);
+      if (by && by.team !== fallen.team) by.defeats++;
+      this.score[fallen.team === 0 ? 1 : 0]++;
+      changed = true;
+    }
+    const [first, second] = this.score;
+    if (first >= this.target || second >= this.target || tick >= this.endsAt) {
+      this.winner = first === second ? -1 : first > second ? 0 : 1;
+      this.nextAt = tick + this.restTicks;
+      this.matchesPlayed++;
+      changed = true;
+    }
+    if (changed) this.announceStanding();
+  }
+
+  /**
+   * Starts the next match in the same room: every seat keeps its hero and whoever is playing it,
+   * and gets that hero afresh at its own end of the map, with the score and the clock set back.
+   */
+  private rematch(): void {
+    for (const seat of this.seats) {
+      this.retire(seat.unit);
+      seat.unit = this.sim.addHero(seat.hero, seat.team, seat.slot, { body: seat.body });
+      this.byUnit.set(seat.unit.id, seat);
+      seat.bot.control(seat.unit);
+      seat.defeats = seat.falls = 0;
+      const player = seat.player;
+      if (player) {
+        player.lastCmd = { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 };
+        player.carryButtons = 0;
+      }
+    }
+    this.score[0] = this.score[1] = 0;
+    this.winner = null;
+    this.nextAt = null;
+    this.endsAt = this.sim.tick + this.clockTicks;
+    this.announceRoster(null);
+    this.announceStanding();
   }
 
   private update(

@@ -8,7 +8,7 @@
 // The yard's props stand in a match as they do in practice, with their solid shapes.
 
 import { type MapDef, type Piece, box } from '../../sim/map';
-import { SKIRMISH_YARD } from '../../sim/net/arena';
+import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
 import { PROP_PIECES } from './props';
 
@@ -33,3 +33,7 @@ export const MATCH_YARD: MapDef = {
   id: 'proving-yard-match',
   pieces: [...SKIRMISH_YARD.pieces, ...MATCH_SCREENS, ...PROP_PIECES],
 };
+
+// The match server plays on this yard too. It and the player's game each find a map by its id,
+// so the yard is put where both look.
+MAPS[MATCH_YARD.id] = MATCH_YARD;

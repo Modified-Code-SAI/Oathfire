@@ -12,7 +12,7 @@
 // this file is a matter of looking up `fire.knife` when a knife is thrown.
 
 import { DT, HERO_DATA, type HeroId } from '../../sim/data';
-import type { Sim } from '../../sim/sim';
+import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import type { GameAudio, Struck } from './audio';
@@ -20,7 +20,7 @@ import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
 export interface SoundContext {
-  sim: Sim;
+  sim: WorldView;
   /** The player's own unit. */
   me: Unit;
 }

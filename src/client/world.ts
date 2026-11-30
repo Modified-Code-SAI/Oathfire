@@ -1,0 +1,30 @@
+// What the screen reads from a match, however the match is being run.
+//
+// Offline the rules run here in the browser, and this is the rules world itself (`Sim`). Online the
+// match runs on a server, and this is the player's view of it (`NetWorld` in `net/client.ts`).
+// Graphics, sound and the display are written against this, so they neither know nor care which.
+
+import type { MapDef } from '../sim/map';
+import type { MapCollision } from '../sim/physics';
+import type { Barrier, Projectile, Strike, Unit, Zone } from '../sim/types';
+import type { V3 } from '../sim/vec';
+
+export interface WorldView {
+  /** The tick the match has reached. Online, the tick everyone but the player's own hero is drawn at. */
+  readonly tick: number;
+  readonly units: readonly Unit[];
+  readonly projectiles: readonly Projectile[];
+  readonly strikes: readonly Strike[];
+  readonly zones: readonly Zone[];
+  readonly barriers: readonly Barrier[];
+  readonly map: MapDef;
+  readonly collision: MapCollision;
+  unit(id: number): Unit | undefined;
+  eye(u: Unit): V3;
+  center(u: Unit): V3;
+  isEnemy(a: Unit, b: Unit): boolean;
+  isFrozen(u: Unit): boolean;
+  isStunned(u: Unit): boolean;
+  isPhased(u: Unit): boolean;
+  isStealthed(u: Unit): boolean;
+}

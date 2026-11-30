@@ -60,6 +60,27 @@ export interface RosterUpdate {
   roster: SeatInfo[];
 }
 
+/**
+ * How the match stands: the score, the clock and what each seat has done. Sent to a player
+ * when they join, and to everyone whenever any of it changes.
+ */
+export interface Standing {
+  t: 'standing';
+  /** Defeats scored by each team. */
+  score: [number, number];
+  /** The first team to this many defeats wins. 0 if the room keeps no score. */
+  target: number;
+  tickRate: number;
+  /** The server tick the match clock runs out at. */
+  endsAt: number;
+  /** The winning team once the match is decided: 0 or 1, or -1 for a draw. Null while it is being played. */
+  winner: number | null;
+  /** The server tick the next match starts at, once this one is decided. */
+  nextAt: number | null;
+  /** Each seat's defeats and falls, in seat order. */
+  tallies: [number, number][];
+}
+
 export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked';
 
 export interface Refusal {
@@ -69,7 +90,7 @@ export interface Refusal {
   message: string;
 }
 
-export type ServerText = Welcome | RosterUpdate | Refusal;
+export type ServerText = Welcome | RosterUpdate | Standing | Refusal;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',
