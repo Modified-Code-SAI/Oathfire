@@ -5,7 +5,8 @@
 
 import * as THREE from 'three';
 import { type HeldArms, type Hold, loadHeldArms } from './heldArms';
-import type { Body } from './heroModel';
+import type { AbilitySlot, HeroId } from '../../sim/data';
+import { type Body, loadModel } from './heroModel';
 import type { Mood } from './mood';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, trianglesGeo } from './geo';
 import { paintMaterial } from './paint';
@@ -66,6 +67,8 @@ export interface ViewState {
   targeting: boolean;
   /** 0 to 1, how full the ultimate is. The ember burns brighter as it fills. */
   ult: number;
+  /** True while something is held up in the left hand: the warrior's shield. */
+  guard?: boolean;
 }
 
 export const REST_POS = new THREE.Vector3(0.365, -0.177, -0.56);
@@ -86,6 +89,40 @@ export const HOLD: Hold = {
   leftRoll: 0,
   leftAt: new THREE.Vector3(0, 0.22, 0),
 };
+/**
+ * Where a hero's weapon differs from the pyromancer's long staff: how far up it the fist closes, and its size.
+ * A plain hold for now. Each hero gets arms and motions of their own when the remade hands arrive.
+ */
+const HOLDS: Partial<Record<HeroId, Partial<Hold>>> = {
+  warrior: { choke: 0, weaponScale: 0.9, wrist: 2.05 },
+  templar: { choke: 0.1, weaponScale: 0.75, wrist: 2.1 },
+  necromancer: { choke: 0.25, weaponScale: 0.7 },
+  rogue: { choke: 0, weaponScale: 1, wrist: 2.0 },
+  druid: { choke: 0.22, weaponScale: 0.7 },
+  cleric: { choke: 0.05, weaponScale: 0.75 },
+  shaman: { choke: 0.15, weaponScale: 0.72 },
+};
+/** How each hero's weapon hand rests, as a shift and a turn from the pyromancer's. A short weapon is held more upright. */
+export const RESTS: Partial<Record<HeroId, { pos: [number, number, number]; rot: [number, number, number] }>> = {
+  warrior: { pos: [0.02, -0.06, 0], rot: [0.75, 0, 0] },
+  templar: { pos: [0, -0.04, 0], rot: [0.6, 0, 0] },
+  rogue: { pos: [-0.03, -0.02, 0.05], rot: [0.5, 0, 0] },
+  druid: { pos: [0, 0, 0], rot: [0.3, 0, 0] },
+  cleric: { pos: [0, -0.02, 0], rot: [0.5, 0, 0] },
+  shaman: { pos: [0, 0, 0], rot: [-0.1, 0, 0] },
+};
+const NO_SHIFT = { pos: [0, 0, 0], rot: [0, 0, 0] } as const;
+/** The light in the left palm as it casts, in each hero's own colour. */
+const PALM_GLOW: Record<HeroId, [number, number, number]> = {
+  warrior: [1.5, 0.8, 0.3],
+  templar: [1.6, 1.2, 0.4],
+  pyromancer: [0.3, 0.9, 1.6],
+  necromancer: [0.4, 1.4, 0.5],
+  rogue: [0.9, 0.4, 1.6],
+  druid: [0.7, 1.4, 0.3],
+  cleric: [0.5, 1.5, 1.3],
+  shaman: [0.5, 0.8, 1.7],
+};
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class ViewModel {
@@ -95,6 +132,12 @@ export class ViewModel {
   /** The hand and staff drawn in code. They stand in until the hero's own arms have loaded. */
   private readonly handMade: THREE.Object3D[] = [];
   private arms: HeldArms | null = null;
+  private hold: Hold = HOLD;
+  private heroId: HeroId = 'pyromancer';
+  /** Something carried in the left hand: a shield, a second knife. */
+  private leftItem: THREE.Object3D | null = null;
+  /** Counts changes of hero, so arms that arrive late for an earlier choice are dropped. */
+  private wearing = 0;
   private readonly ember: THREE.Mesh;
   private readonly emberCore: THREE.Mesh;
   private readonly emberGlow: THREE.Sprite;
@@ -119,6 +162,7 @@ export class ViewModel {
   private bobPhase = 0;
   private bobAmount = 0;
   private time = 0;
+  private hidden = false;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
@@ -290,17 +334,83 @@ export class ViewModel {
    * Swaps the hand and staff drawn in code for a hero's own arms and weapon.
    * If the art cannot be fetched the drawn ones simply stay.
    */
-  async wear(classId: string, body: Body, weapon: string): Promise<void> {
-    const arms = await loadHeldArms(classId, body, weapon, HOLD);
-    if (this.arms) {
-      this.rig.remove(this.arms.right);
-      this.leftRig.remove(this.arms.left);
-    }
+  async wear(classId: string, body: Body, weapon: string, left?: string): Promise<void> {
+    const turn = ++this.wearing;
+    const [arms, item] = await Promise.all([
+      loadHeldArms(classId, body, weapon, this.hold),
+      left ? loadModel(`heroes/${classId}/${left}.glb`) : null,
+    ]);
+    if (turn !== this.wearing) return;
+    this.strip();
     this.arms = arms;
     for (const part of this.handMade) part.visible = false;
     this.rig.add(arms.right);
     this.leftRig.add(arms.left);
+    if (item) {
+      // Held by its grip in the left fist, facing the way the eye looks.
+      const grip = item.getObjectByName('grip');
+      const held = new THREE.Group();
+      if (grip) item.position.copy(grip.position).multiplyScalar(-1);
+      item.traverse((node) => {
+        const mat = (node as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!mat) return;
+        mat.metalness = 0;
+        mat.roughness = 0.7;
+      });
+      held.add(item);
+      held.scale.setScalar(left === 'shield' ? 0.62 : 1);
+      this.leftRig.add(held);
+      this.leftItem = held;
+    }
     this.seat();
+  }
+
+  /** Takes off the arms and whatever they carry. */
+  private strip(): void {
+    if (this.arms) {
+      this.rig.remove(this.arms.right);
+      this.leftRig.remove(this.arms.left);
+      this.arms = null;
+    }
+    if (this.leftItem) {
+      this.leftRig.remove(this.leftItem);
+      this.leftItem = null;
+    }
+  }
+
+  /**
+   * Shows a hero's own arms and weapon. The ember, flame and feather are the pyromancer's alone.
+   * Returns once the arms are on, or have failed to load.
+   */
+  async setHero(heroId: HeroId, body: Body, carry: { right?: string; left?: string }): Promise<void> {
+    const fire = heroId === 'pyromancer';
+    this.heroId = heroId;
+    this.strip();
+    this.wearing++;
+    for (const part of this.handMade) part.visible = false;
+    for (const part of [this.ember, this.emberCore, this.emberGlow, this.flame]) part.visible = fire;
+    this.frostGlow.material.color.setRGB(...PALM_GLOW[heroId]);
+    this.hold = HOLDS[heroId] ? { ...HOLD, ...HOLDS[heroId] } : HOLD;
+    this.chargePose = this.ultPose = this.blinkPose = this.castPose = this.leftPose = this.leftHold = 0;
+    if (carry.right) await this.wear(heroId, body, carry.right, carry.left);
+  }
+
+  /** Hides the arms: while the hero is down, or wears a beast's shape. */
+  setShown(shown: boolean): void {
+    this.rig.visible = shown;
+    this.leftRig.visible = shown && this.leftRig.visible;
+    this.hidden = !shown;
+  }
+
+  /** The arms' answer to one of the hero's five buttons, for heroes without motions of their own yet. */
+  cast(slot: AbilitySlot): void {
+    if (slot === 'primary') this.onFire();
+    else if (slot === 'f') this.onBlink();
+    else if (slot === 'ult') this.onUltCast();
+    else {
+      this.leftHold = 0.42;
+      this.castPose = 0.6;
+    }
   }
 
   /** Seats the arms and the spell lights again after a change to `HOLD` or to the rest pose. */
@@ -308,7 +418,8 @@ export class ViewModel {
     if (!this.arms) return;
     // `HOLD` gives each forearm's line as the eye sees it; the arms want it in their own hand rig's space.
     const inRig = (line: THREE.Vector3, rest: THREE.Euler): THREE.Vector3 => line.clone().normalize().applyQuaternion(this.tmpQ.setFromEuler(rest).invert());
-    this.arms.seat({ ...HOLD, rightArm: inRig(HOLD.rightArm, REST_ROT), leftArm: inRig(HOLD.leftArm, LEFT_RAISED) });
+    const hold = this.hold;
+    this.arms.seat({ ...hold, rightArm: inRig(hold.rightArm, REST_ROT), leftArm: inRig(hold.leftArm, LEFT_RAISED) });
     const head = this.arms.tip.y;
     for (const part of [this.ember, this.emberCore, this.emberGlow]) part.position.y = head + 0.02;
     this.flame.position.y = head + 0.03;
@@ -365,7 +476,7 @@ export class ViewModel {
     this.blinkPose = Math.max(0, this.blinkPose - dt * 3.6);
     this.castPose = Math.max(0, this.castPose - dt * 3.2);
     this.leftHold = Math.max(0, this.leftHold - dt);
-    this.leftPose = ease(this.leftPose, this.leftHold > 0 || s.charging ? 1 : 0, this.leftHold > 0 ? 22 : 9);
+    this.leftPose = ease(this.leftPose, this.leftHold > 0 || s.charging || s.guard ? 1 : 0, this.leftHold > 0 ? 22 : 9);
 
     // Weapon lags a little behind the view, then catches up.
     const sx = this.swayX.step(dt, THREE.MathUtils.clamp(-s.lookDx * 0.00035, -0.045, 0.045));
@@ -385,15 +496,16 @@ export class ViewModel {
     const jitterX = Math.sin(t * 61) * 0.004 * shake, jitterY = Math.cos(t * 53) * 0.004 * shake;
     const breathe = Math.sin(t * 1.5) * 0.004;
 
+    const rest = RESTS[this.heroId] ?? NO_SHIFT;
     this.rig.position.set(
-      REST_POS.x + sx + bobX + jitterX - this.chargePose * 0.05 - this.ultPose * 0.1 + this.blinkPose * 0.05,
-      REST_POS.y + sy + bobY + breathe + air + land * 0.06 + jitterY + this.chargePose * 0.05 + this.ultPose * 0.17 - this.blinkPose * 0.12 - this.castPose * 0.04,
-      REST_POS.z + kb * 0.05 + this.chargePose * 0.09 - this.castPose * 0.1 - this.ultPose * 0.02,
+      rest.pos[0] + REST_POS.x + sx + bobX + jitterX - this.chargePose * 0.05 - this.ultPose * 0.1 + this.blinkPose * 0.05,
+      rest.pos[1] + REST_POS.y + sy + bobY + breathe + air + land * 0.06 + jitterY + this.chargePose * 0.05 + this.ultPose * 0.17 - this.blinkPose * 0.12 - this.castPose * 0.04,
+      rest.pos[2] + REST_POS.z + kb * 0.05 + this.chargePose * 0.09 - this.castPose * 0.1 - this.ultPose * 0.02,
     );
     this.rig.rotation.set(
-      REST_ROT.x + kt * 0.05 + this.chargePose * 0.22 + this.ultPose * 0.42 - this.castPose * 0.4 + sy * 1.4 + land * 0.2,
-      REST_ROT.y + sx * 2.2 + this.blinkPose * 0.5 - this.chargePose * 0.1,
-      REST_ROT.z + sx * 1.5 + bobX * 2 - this.ultPose * 0.1 + this.blinkPose * 0.4,
+      rest.rot[0] + REST_ROT.x + kt * 0.05 + this.chargePose * 0.22 + this.ultPose * 0.42 - this.castPose * 0.4 + sy * 1.4 + land * 0.2,
+      rest.rot[1] + REST_ROT.y + sx * 2.2 + this.blinkPose * 0.5 - this.chargePose * 0.1,
+      rest.rot[2] + REST_ROT.z + sx * 1.5 + bobX * 2 - this.ultPose * 0.1 + this.blinkPose * 0.4,
       'YXZ',
     );
 
@@ -406,7 +518,7 @@ export class ViewModel {
       -0.5 - lp * (0.14 + steady * 0.02) + jitterX,
     );
     this.leftRig.rotation.set(-0.5 - lp * 0.25, 0.5 + steady * 0.3, 0.2 - steady * 0.5, 'YXZ');
-    this.leftRig.visible = this.leftPose > 0.02;
+    this.leftRig.visible = this.leftPose > 0.02 && !this.hidden;
     const frost = this.leftHold > 0 ? this.leftHold / 0.42 : 0;
     this.frostGlow.material.opacity = frost;
     this.frostGlow.scale.setScalar(0.25 + frost * 0.5);

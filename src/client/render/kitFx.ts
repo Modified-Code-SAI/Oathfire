@@ -1,0 +1,1557 @@
+// Spell effects for every hero's kit, built on the toolkit in `fx.ts`.
+//
+// The rules say what happened; this draws it. One dominant colour per hero, so a glance tells
+// whose work it is: steel and ember for the warrior, gold for the templar, fire and frost for the
+// pyromancer, grave-green for the necromancer, violet and venom for the rogue, leaf for the druid,
+// dawn-teal for the cleric, storm-blue for the shaman. Anything an enemy has laid on the ground or
+// stood up in the air carries a red rim, whatever its own colour.
+
+import * as THREE from 'three';
+import { PYROMANCER, SHAMAN } from '../../sim/data';
+import type { Sim } from '../../sim/sim';
+import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
+import type { V3 } from '../../sim/vec';
+import { type Effects, FIRE, FROST, GroundSheet, type Palette, type RGB, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
+import { loadFile } from './heroModel';
+
+// ------------------------------------------------------------- palettes
+
+const STEEL: Palette = {
+  hot: [1.6, 1.3, 0.9], mid: [1.3, 0.6, 0.2], cool: [0.5, 0.14, 0.04],
+  paintHot: [1.0, 0.9, 0.72], paintMid: [0.96, 0.5, 0.18], paintCool: [0.55, 0.2, 0.06],
+  light: 0xffb070,
+};
+const SUN: Palette = {
+  hot: [1.7, 1.4, 0.6], mid: [1.4, 0.95, 0.2], cool: [0.8, 0.4, 0.05],
+  paintHot: [1.0, 0.96, 0.72], paintMid: [1.0, 0.8, 0.25], paintCool: [0.85, 0.5, 0.08],
+  light: 0xffd870,
+};
+const GRAVE: Palette = {
+  hot: [0.9, 1.6, 0.7], mid: [0.35, 1.2, 0.4], cool: [0.25, 0.2, 0.7],
+  paintHot: [0.86, 1.0, 0.76], paintMid: [0.4, 0.9, 0.42], paintCool: [0.3, 0.2, 0.6],
+  light: 0x7dff8a,
+};
+const DUSK: Palette = {
+  hot: [1.3, 0.8, 1.7], mid: [0.8, 0.3, 1.4], cool: [0.3, 0.08, 0.7],
+  paintHot: [0.92, 0.78, 1.0], paintMid: [0.66, 0.36, 0.95], paintCool: [0.3, 0.12, 0.6],
+  light: 0xb47dff,
+};
+const VENOM: Palette = {
+  hot: [0.9, 1.6, 0.3], mid: [0.4, 1.2, 0.1], cool: [0.1, 0.5, 0.05],
+  paintHot: [0.86, 1.0, 0.46], paintMid: [0.46, 0.86, 0.16], paintCool: [0.15, 0.45, 0.08],
+  light: 0x9dff4a,
+};
+const LEAF: Palette = {
+  hot: [1.2, 1.5, 0.4], mid: [0.5, 1.1, 0.2], cool: [0.5, 0.3, 0.05],
+  paintHot: [0.92, 1.0, 0.52], paintMid: [0.46, 0.8, 0.22], paintCool: [0.45, 0.3, 0.1],
+  light: 0xb8f060,
+};
+const DAWN: Palette = {
+  hot: [1.2, 1.6, 1.4], mid: [0.4, 1.3, 1.1], cool: [0.9, 0.7, 0.2],
+  paintHot: [0.96, 1.0, 0.9], paintMid: [0.45, 0.95, 0.85], paintCool: [0.95, 0.8, 0.35],
+  light: 0x8fffe0,
+};
+const STORM: Palette = {
+  hot: [1.2, 1.5, 1.9], mid: [0.4, 0.7, 1.7], cool: [0.15, 0.2, 0.9],
+  paintHot: [0.9, 0.96, 1.0], paintMid: [0.45, 0.7, 1.0], paintCool: [0.2, 0.3, 0.85],
+  light: 0x8fb8ff,
+};
+const SPRING: Palette = {
+  hot: [0.6, 1.6, 1.4], mid: [0.2, 1.2, 1.0], cool: [0.05, 0.5, 0.6],
+  paintHot: [0.8, 1.0, 0.95], paintMid: [0.3, 0.92, 0.82], paintCool: [0.1, 0.5, 0.55],
+  light: 0x6fffe0,
+};
+const GRANITE: Palette = {
+  hot: [1.6, 1.1, 0.5], mid: [1.2, 0.7, 0.2], cool: [0.6, 0.3, 0.08],
+  paintHot: [1.0, 0.86, 0.6], paintMid: [1.0, 0.64, 0.22], paintCool: [0.6, 0.36, 0.14],
+  light: 0xffb060,
+};
+/** Dry earth, for slams and charges. */
+const EARTH: Palette = {
+  hot: [1.3, 1.0, 0.6], mid: [0.9, 0.6, 0.3], cool: [0.4, 0.25, 0.12],
+  paintHot: [0.95, 0.85, 0.65], paintMid: [0.78, 0.6, 0.4], paintCool: [0.5, 0.38, 0.26],
+  light: 0xffc890,
+};
+
+/** The rim on anything an enemy has placed. */
+const FOE_RIM: RGB = [1.0, 0.22, 0.14];
+const DUST: RGB = [0.62, 0.52, 0.4];
+const DUST_END: RGB = [0.8, 0.72, 0.6];
+const BONE: RGB = [0.9, 0.86, 0.72];
+const WHITE: RGB = [1.5, 1.5, 1.5];
+
+/** The colour of each thing that can hurt, heal or shield, by the name the rules give it. */
+const BY_ABILITY: Record<string, Palette> = {
+  hurledAxe: STEEL, raiseShield: STEEL, rallyingRoar: STEEL, bullRush: STEEL, avalanche: STEEL,
+  sunhammer: SUN, lightwall: SUN, sunward: SUN, radiantStep: SUN, aegis: SUN,
+  cinderBolt: FIRE, cinderBurst: FIRE, flameLance: FIRE, emberstep: FIRE, cinderfall: FIRE, frostRing: FROST,
+  marrowLance: GRAVE, witheringGrasp: GRAVE, raiseThralls: GRAVE, thrall: GRAVE, gravewalk: GRAVE, ossuaryGiant: GRAVE,
+  throwingKnives: DUSK, nightshroud: DUSK, duskstep: DUSK, killingMark: DUSK, venomFan: VENOM, venom: VENOM,
+  thornVolley: LEAF, brambleHide: LEAF, snaringRoots: LEAF, direCat: LEAF, elderbear: LEAF,
+  rebuke: DAWN, mendingLight: DAWN, vigil: DAWN, wingedVow: DAWN, chorusOfDawn: DAWN,
+  skyfork: STORM, skyforkArc: STORM, thunderhead: STORM, galeleap: STORM, wellspringTotem: SPRING, graniteTotem: GRANITE,
+};
+const BY_SHOT: Record<ProjectileKind, Palette> = {
+  cinderBolt: FIRE, hurledAxe: STEEL, sunhammer: SUN, marrowLance: GRAVE, knife: DUSK, venomBlade: VENOM, thorn: LEAF, rebuke: DAWN, skyfork: STORM,
+};
+const BY_ZONE: Record<ZoneKind, Palette> = { sunward: SUN, aegis: SUN, vigil: DAWN };
+const BY_TOTEM: Partial<Record<SummonKind, { palette: Palette; reach: number }>> = {
+  wellspringTotem: { palette: SPRING, reach: SHAMAN.wellspringTotem.auraRadius },
+  graniteTotem: { palette: GRANITE, reach: SHAMAN.graniteTotem.auraRadius },
+  thunderheadTotem: { palette: STORM, reach: SHAMAN.thunderhead.auraRadius },
+};
+
+// ------------------------------------------------------- drawn pictures
+
+let paneTexture: THREE.Texture | null = null;
+/** A pane of force: a bright edge, a soft glow inside it, and a slant of sheen. */
+const paneMap = (): THREE.Texture =>
+  (paneTexture ??= canvasMap(256, (g) => {
+    const edge = g.createLinearGradient(0, 0, 256, 256);
+    edge.addColorStop(0, 'rgba(255,255,255,0.1)');
+    edge.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+    edge.addColorStop(1, 'rgba(255,255,255,0.08)');
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 26; i++) {
+      g.strokeStyle = `rgba(255,255,255,${0.9 * Math.pow(1 - i / 26, 2.4)})`;
+      g.lineWidth = 2;
+      g.strokeRect(1 + i * 2, 1 + i * 2, 254 - i * 4, 254 - i * 4);
+    }
+  }));
+
+let wallTexture: THREE.Texture | null = null;
+/** A wall of light: upright rays that are brightest at the foot, under a bright top edge. */
+const wallMap = (): THREE.Texture =>
+  (wallTexture ??= canvasMap(256, (g) => {
+    const rise = g.createLinearGradient(0, 256, 0, 0);
+    rise.addColorStop(0, 'rgba(255,255,255,0.75)');
+    rise.addColorStop(0.55, 'rgba(255,255,255,0.3)');
+    rise.addColorStop(1, 'rgba(255,255,255,0.42)');
+    g.fillStyle = rise;
+    g.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 8) {
+      const ray = g.createLinearGradient(0, 256, 0, 20 + ((x * 37) % 120));
+      ray.addColorStop(0, `rgba(255,255,255,${0.25 + ((x * 13) % 30) / 100})`);
+      ray.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = ray;
+      g.fillRect(x, 0, 3 + ((x * 7) % 4), 256);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.95)';
+    g.fillRect(0, 0, 256, 5);
+    g.fillRect(0, 0, 4, 256);
+    g.fillRect(252, 0, 4, 256);
+  }));
+
+let auraTexture: THREE.Texture | null = null;
+/** The reach of a totem: a thin bright line at the edge and a breath of light just inside it. */
+const auraMap = (): THREE.Texture =>
+  (auraTexture ??= canvasMap(512, (g, mid) => {
+    const glow = g.createRadialGradient(mid, mid, mid * 0.72, mid, mid, mid * 0.98);
+    glow.addColorStop(0, 'rgba(255,255,255,0)');
+    glow.addColorStop(1, 'rgba(255,255,255,0.3)');
+    g.fillStyle = glow;
+    g.beginPath();
+    g.arc(mid, mid, mid * 0.98, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,1)';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(mid, mid, mid * 0.965, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 3;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(mid + Math.cos(a) * mid * 0.9, mid + Math.sin(a) * mid * 0.9);
+      g.lineTo(mid + Math.cos(a) * mid * 0.965, mid + Math.sin(a) * mid * 0.965);
+      g.stroke();
+    }
+  }));
+
+let markTexture: THREE.Texture | null = null;
+/** The rogue's mark: a narrowed eye in a diamond. */
+const markMap = (): THREE.Texture =>
+  (markTexture ??= canvasMap(128, (g, mid) => {
+    g.strokeStyle = 'rgba(255,255,255,1)';
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.lineWidth = 7;
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(mid, 8);
+    g.lineTo(120, mid);
+    g.lineTo(mid, 120);
+    g.lineTo(8, mid);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(34, mid);
+    g.quadraticCurveTo(mid, mid - 26, 94, mid);
+    g.quadraticCurveTo(mid, mid + 26, 34, mid);
+    g.stroke();
+    g.fillStyle = 'rgba(255,255,255,1)';
+    g.beginPath();
+    g.ellipse(mid, mid, 5, 12, 0, 0, Math.PI * 2);
+    g.fill();
+  }));
+
+// ----------------------------------------------------------------- views
+
+interface Shot {
+  group: THREE.Group;
+  /** The part that tumbles, if any. */
+  spin: THREE.Object3D | null;
+  /** From the true shot to where it left the weapon. It eases away in the first moments. */
+  offset: THREE.Vector3;
+  age: number;
+  last: THREE.Vector3;
+  kind: ProjectileKind;
+}
+
+interface ZoneView {
+  kind: ZoneKind;
+  palette: Palette;
+  pos: THREE.Vector3;
+  radius: number;
+  fill: GroundSheet;
+  sigil: GroundSheet;
+  dome: THREE.Mesh | null;
+  age: number;
+  /** Seconds since it ended, or -1 while it lasts. */
+  ending: number;
+}
+
+interface BarrierView {
+  kind: BarrierKind;
+  mesh: THREE.Mesh;
+  color: RGB;
+  halfWidth: number;
+  halfHeight: number;
+  age: number;
+  struck: number;
+  ending: number;
+}
+
+interface SummonView {
+  kind: SummonKind;
+  team: number;
+  pos: THREE.Vector3;
+  aura: GroundSheet | null;
+  age: number;
+  ending: number;
+}
+
+interface Channel {
+  target: number;
+  beam: THREE.Mesh;
+  knot: THREE.Sprite;
+}
+
+/** What the effects need to know from the game around them. */
+export interface KitFxHost {
+  /** Where a shot leaves a unit's weapon. False if that is not known, and the eye should be used. */
+  muzzle(unit: number, out: THREE.Vector3): boolean;
+  /** The player's own unit. */
+  me(): Unit;
+}
+
+const FADE = 0.35;
+
+export class KitFx {
+  private readonly shots = new Map<number, Shot>();
+  private readonly zones = new Map<number, ZoneView>();
+  private readonly barriers = new Map<number, BarrierView>();
+  private readonly summons = new Map<number, SummonView>();
+  private readonly channels = new Map<number, Channel>();
+  private readonly marks = new Map<number, THREE.Sprite>();
+  /** Circles shown where a leap will land, by the leaper. */
+  private readonly landings = new Map<number, GroundSheet>();
+  private readonly models: { axe?: THREE.Object3D; knife?: THREE.Object3D } = {};
+  private drip = 0;
+
+  private readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  private readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
+  private readonly domeGeo = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  private readonly pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0);
+  private readonly rootGeo: THREE.BufferGeometry;
+  private readonly rootMat = new THREE.MeshStandardMaterial({ color: 0x5b4127, roughness: 0.95, metalness: 0, flatShading: true });
+
+  private readonly v1 = new THREE.Vector3();
+  private readonly v2 = new THREE.Vector3();
+  private readonly v3 = new THREE.Vector3();
+
+  constructor(
+    private readonly fx: Effects,
+    private readonly host: KitFxHost,
+  ) {
+    // A root is a bent spike, thick at the ground.
+    const root = new THREE.ConeGeometry(0.17, 1, 6, 4).translate(0, 0.5, 0);
+    const at = root.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) + at.getY(i) * at.getY(i) * 0.28);
+    root.computeVertexNormals();
+    this.rootGeo = root;
+    this.rootMat.userData.shared = true;
+    for (const [name, file] of [['axe', 'heroes/warrior/axe.glb'], ['knife', 'heroes/rogue/knife.glb']] as const) {
+      loadFile(file)
+        .then((gltf) => {
+          this.models[name] = gltf.scene;
+        })
+        .catch(() => {
+          // A thrown weapon that cannot be fetched is drawn as a plain bolt.
+        });
+    }
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  private friendly(team: number): boolean {
+    return team === this.host.me().team;
+  }
+
+  private rim(palette: Palette, team: number): RGB {
+    return this.friendly(team) ? palette.paintHot : FOE_RIM;
+  }
+
+  /** Where a unit's weapon is, or failing that its eye. */
+  private muzzle(sim: Sim, unitId: number, out: THREE.Vector3): THREE.Vector3 {
+    if (this.host.muzzle(unitId, out)) return out;
+    const unit = sim.unit(unitId);
+    if (unit) {
+      const eye = sim.eye(unit);
+      return out.set(eye.x, eye.y, eye.z);
+    }
+    return out.set(0, -200, 0);
+  }
+
+  private sparks(pos: THREE.Vector3, normal: THREE.Vector3 | null, palette: Palette, count: number, speed = 6, size = 0.16, gravity = 11): void {
+    const { fx } = this;
+    for (let i = 0; i < count; i++) {
+      fx.glow.spawn({
+        pos,
+        vel: fx.randomDir(this.v1, normal ?? undefined, 0.95).multiplyScalar(fx.rand(speed * 0.35, speed)),
+        life: fx.rand(0.22, 0.5),
+        size: [fx.rand(size * 0.6, size), 0.01],
+        color: palette.hot,
+        colorEnd: palette.cool,
+        gravity,
+        drag: 1.8,
+      });
+    }
+  }
+
+  /** Solid scraps that fly and fall: chips of stone, splinters, drops. */
+  private scraps(pos: THREE.Vector3, normal: THREE.Vector3 | null, color: RGB, count: number, speed = 5, size = 0.12): void {
+    const { fx } = this;
+    for (let i = 0; i < count; i++) {
+      fx.paint.spawn({
+        pos,
+        vel: fx.randomDir(this.v1, normal ?? undefined, 0.9).multiplyScalar(fx.rand(speed * 0.3, speed)).setY(Math.abs(this.v1.y) + fx.rand(0.5, 2.5)),
+        life: fx.rand(0.45, 0.9),
+        size: [fx.rand(size * 0.6, size), size * 0.4],
+        color,
+        gravity: 15,
+        drag: 1,
+      });
+    }
+  }
+
+  private puff(pos: THREE.Vector3, color: RGB, colorEnd: RGB, count: number, size: [number, number], alpha = 0.45, spread = 1.2): void {
+    const { fx } = this;
+    for (let i = 0; i < count; i++) {
+      fx.mist.spawn({
+        pos: this.v2.copy(pos).add(fx.randomDir(this.v1).multiplyScalar(size[0] * 0.5)),
+        vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(0.2, spread)).setY(fx.rand(0.3, spread)),
+        life: fx.rand(0.5, 1),
+        size,
+        color,
+        colorEnd,
+        alpha,
+        drag: 1.6,
+      });
+    }
+  }
+
+  private flash(pos: THREE.Vector3, color: RGB, size: number, life = 0.2): void {
+    const s = this.fx.sprite(color, size);
+    s.position.copy(pos);
+    this.fx.addTransient([s], life, (t) => {
+      s.scale.setScalar(size * (1 + t * 0.8));
+      s.material.opacity = 1 - t;
+    });
+  }
+
+  /** A small ring that opens on a surface. */
+  private ring(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, color: RGB, life = 0.3, additive = true): void {
+    const mat = this.fx.drawnMat(shockMap(), color, 0.95, additive);
+    const mesh = new THREE.Mesh(this.fx.planeGeo, mat);
+    this.fx.layFlat(mesh, pos, normal, 0.05);
+    this.fx.addTransient([mesh], life, (t) => {
+      mesh.scale.setScalar(radius * (0.25 + 0.75 * (1 - Math.pow(1 - t, 3))));
+      mat.opacity = 0.95 * (1 - t) * (1 - t);
+    });
+  }
+
+  /** A wide ring that runs out over the ground, following steps and slopes. */
+  private wave(pos: THREE.Vector3, radius: number, color: RGB, life = 0.5, opacity = 0.9, additive = false): void {
+    const sheet = new GroundSheet(this.fx.drawnMat(shockMap(), color, opacity, additive));
+    sheet.drape(pos, radius, this.fx.ground, 0.07);
+    this.fx.addTransient([sheet.mesh], life, (t) => {
+      sheet.picture(0.12 + 0.88 * (1 - Math.pow(1 - t, 3)));
+      sheet.material.opacity = opacity * (1 - t) * (1 - t);
+    });
+  }
+
+  /** A jagged line of lightning between two points. */
+  private lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2): void {
+    const { fx } = this;
+    const length = from.distanceTo(to);
+    if (length < 0.05) return;
+    const pieces = Math.max(3, Math.min(10, Math.ceil(length / 1.1)));
+    const core = fx.flatMat([1.5, 1.6, 1.8], 1, false);
+    const sheath = fx.flatMat(palette.paintMid, 0.7, true);
+    const group = new THREE.Group();
+    const inner: THREE.Mesh[] = [], outer: THREE.Mesh[] = [];
+    for (let i = 0; i < pieces; i++) {
+      inner.push(new THREE.Mesh(this.segGeo, core));
+      outer.push(new THREE.Mesh(this.segGeo, sheath));
+    }
+    group.add(...inner, ...outer);
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= pieces; i++) points.push(new THREE.Vector3());
+    const strike = (): void => {
+      const wander = Math.min(0.55, length * 0.07);
+      for (let i = 0; i <= pieces; i++) {
+        points[i]!.lerpVectors(from, to, i / pieces);
+        if (i > 0 && i < pieces) points[i]!.add(fx.randomDir(this.v1).multiplyScalar(fx.rand(0.3, 1) * wander));
+      }
+      for (let i = 0; i < pieces; i++) {
+        const a = points[i]!, b = points[i + 1]!, span = a.distanceTo(b);
+        for (const [mesh, w] of [[inner[i]!, width], [outer[i]!, width * 3.2]] as const) {
+          mesh.position.copy(a);
+          mesh.lookAt(b);
+          mesh.scale.set(w, w, span);
+        }
+      }
+    };
+    strike();
+    let again = false;
+    fx.addTransient([group], life, (t) => {
+      if (!again && t > 0.4) {
+        again = true;
+        strike();
+      }
+      core.opacity = 1 - t * t;
+      sheath.opacity = 0.7 * (1 - t);
+    });
+    this.flash(to, palette.hot, 0.9 + width * 8, life);
+    this.sparks(to, null, palette, 5, 7, 0.12, 6);
+    fx.flashLight(to, palette.light, 30, life);
+  }
+
+  /** A straight ribbon of light between two points that is gone in a moment. */
+  private link(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.07, life = 0.35): void {
+    const { fx } = this;
+    const mat = fx.flatMat(palette.paintMid, 0.8, true);
+    const heart = fx.flatMat(palette.paintHot, 0.9, false);
+    const a = new THREE.Mesh(this.segGeo, mat), b = new THREE.Mesh(this.segGeo, heart);
+    const length = from.distanceTo(to);
+    for (const mesh of [a, b]) {
+      mesh.position.copy(from);
+      mesh.lookAt(to);
+    }
+    fx.addTransient([a, b], life, (t) => {
+      const w = width * (1 - t * 0.7);
+      a.scale.set(w * 2.4, w * 2.4, length);
+      b.scale.set(w * 0.8, w * 0.8, length);
+      mat.opacity = 0.8 * (1 - t);
+      heart.opacity = 0.9 * (1 - t);
+    });
+    const dir = this.v3.copy(to).sub(from).normalize();
+    for (let i = 0; i < 10; i++) {
+      fx.glow.spawn({ pos: this.v2.lerpVectors(from, to, fx.rand(0, 0.8)), vel: this.v1.copy(dir).multiplyScalar(length * fx.rand(1.5, 3)), life: fx.rand(0.15, 0.3), size: [0.12, 0.02], color: palette.hot, colorEnd: palette.mid, drag: 1 });
+    }
+  }
+
+  /** Motes that rise off a body: healing, a blessing, a soul. */
+  private motes(unit: Unit, color: RGB, colorEnd: RGB, count: number, size = 0.14): void {
+    const { fx } = this;
+    for (let i = 0; i < count; i++) {
+      const a = fx.rand(0, Math.PI * 2), r = unit.radius * fx.rand(0.6, 1.4);
+      fx.glow.spawn({
+        pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.1, unit.height * 0.8), unit.pos.z + Math.sin(a) * r),
+        vel: this.v1.set(0, fx.rand(1, 2.4), 0),
+        life: fx.rand(0.5, 0.9),
+        size: [size, 0.02],
+        color,
+        colorEnd,
+        gravity: -1.5,
+        drag: 1.2,
+      });
+    }
+  }
+
+  /** A soft shell of light around a unit that follows it and fades. */
+  private shell(unit: Unit, color: RGB, life = 0.6, strength = 0.34): void {
+    const mat = this.fx.flatMat(color, strength, true);
+    const mesh = new THREE.Mesh(this.fx.ballGeo, mat);
+    this.fx.addTransient([mesh], life, (t) => {
+      const swell = 1 + t * 0.25;
+      mesh.position.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z);
+      mesh.scale.set(unit.radius * 2 * swell, unit.height * 0.62 * swell, unit.radius * 2 * swell);
+      mat.opacity = strength * (1 - t);
+    });
+  }
+
+  /** A column of light standing on the ground. */
+  private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6): void {
+    const mat = this.fx.flatMat(color, 0.5, true);
+    const mesh = new THREE.Mesh(this.pillarGeo, mat);
+    mesh.position.copy(pos);
+    this.fx.addTransient([mesh], life, (t) => {
+      const w = radius * (1 - t * 0.6);
+      mesh.scale.set(w, height * (0.4 + 0.6 * Math.min(1, t * 5)), w);
+      mat.opacity = 0.5 * (1 - t);
+    });
+  }
+
+  /** A blow that shakes the ground: a blast, a ring, flying earth and a dark mark. */
+  private slam(pos: THREE.Vector3, radius: number, palette: Palette, chips: RGB): void {
+    const { fx } = this;
+    fx.burst(pos, UP, radius, palette, 3);
+    fx.scorch(pos, UP, radius * 0.55, 6);
+    this.wave(pos, radius * 1.25, palette.paintHot, 0.7, 0.8);
+    for (let i = 0; i < 16; i++) {
+      const a = fx.rand(0, Math.PI * 2);
+      fx.paint.spawn({ pos: this.v2.copy(pos).setY(pos.y + 0.3), vel: this.v1.set(Math.cos(a) * fx.rand(2, 8), fx.rand(4, 11), Math.sin(a) * fx.rand(2, 8)), life: fx.rand(0.7, 1.3), size: [fx.rand(0.14, 0.3), 0.08], color: chips, gravity: 20 });
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      fx.mist.spawn({ pos: this.v2.set(pos.x + Math.cos(a) * radius * 0.4, pos.y + 0.3, pos.z + Math.sin(a) * radius * 0.4), vel: this.v1.set(Math.cos(a) * radius * 0.9, fx.rand(0.5, 1.5), Math.sin(a) * radius * 0.9), life: fx.rand(0.7, 1.1), size: [0.7, 2.2], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2.2 });
+    }
+  }
+
+  // --------------------------------------------------------------- shots
+
+  private buildShot(kind: ProjectileKind): { group: THREE.Group; spin: THREE.Object3D | null } {
+    const { fx } = this;
+    const palette = BY_SHOT[kind];
+    const group = new THREE.Group();
+    const bolt = (wide: number, long: number, glow: number): void => {
+      const core = new THREE.Mesh(fx.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...palette.paintHot), toneMapped: false }));
+      core.scale.set(wide, wide, long);
+      const shell = new THREE.Mesh(fx.boltGeo, fx.flatMat(palette.paintMid, 0.75, false));
+      shell.scale.set(wide * 1.6, wide * 1.6, long * 1.25);
+      group.add(core, shell, fx.sprite(palette.mid, glow));
+    };
+    const thrown = (source: THREE.Object3D | undefined, size: number, glow: number): THREE.Object3D | null => {
+      if (!source) return null;
+      const model = source.clone(true);
+      const grip = model.getObjectByName('grip'), tip = model.getObjectByName('tip');
+      // Balanced about the middle of its length, so it turns about its own centre.
+      if (grip && tip) model.position.copy(grip.position).add(tip.position).multiplyScalar(-0.5);
+      model.traverse((node) => {
+        const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
+        if (mat) mat.userData.shared = true;
+      });
+      const spin = new THREE.Group();
+      spin.add(model);
+      spin.scale.setScalar(size);
+      group.add(spin, fx.sprite(palette.mid, glow));
+      return spin;
+    };
+    let spin: THREE.Object3D | null = null;
+    switch (kind) {
+      case 'hurledAxe':
+        spin = thrown(this.models.axe, 1.15, 0.7);
+        if (!spin) bolt(0.3, 0.3, 1);
+        break;
+      case 'knife':
+      case 'venomBlade':
+        spin = thrown(this.models.knife, 1.5, kind === 'knife' ? 0.45 : 0.6);
+        // A knife flies point first.
+        if (spin) spin.rotation.x = Math.PI / 2;
+        else bolt(0.1, 0.28, 0.5);
+        spin = null;
+        break;
+      case 'sunhammer':
+        bolt(0.26, 0.22, 1.5);
+        break;
+      case 'marrowLance':
+        bolt(0.1, 0.5, 0.8);
+        break;
+      case 'thorn':
+        bolt(0.07, 0.3, 0.4);
+        break;
+      case 'rebuke':
+        bolt(0.17, 0.26, 1.1);
+        break;
+      case 'skyfork':
+        bolt(0.11, 0.5, 1.3);
+        break;
+      case 'cinderBolt':
+        break;
+    }
+    return { group, spin };
+  }
+
+  private shotFired(ev: Extract<SimEvent, { type: 'fire' }>, sim: Sim): void {
+    const p = sim.projectiles.find((q) => q.id === ev.projectile);
+    if (!p) return;
+    const origin = tv(ev.origin);
+    const muzzle = this.muzzle(sim, ev.unit, new THREE.Vector3());
+    if (ev.ability === 'cinderBolt') {
+      this.fx.boltFired(p, muzzle, origin);
+      return;
+    }
+    const { group, spin } = this.buildShot(ev.ability);
+    group.position.copy(muzzle);
+    group.scale.setScalar(0.4);
+    this.fx.scene.add(group);
+    this.shots.set(p.id, { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability });
+    const palette = BY_SHOT[ev.ability];
+    const dir = tv(ev.dir);
+    for (let i = 0; i < 4; i++) {
+      this.fx.glow.spawn({ pos: muzzle, vel: this.fx.randomDir(this.v1, dir, 0.6).multiplyScalar(this.fx.rand(1, 4)), life: this.fx.rand(0.1, 0.2), size: [0.07, 0.01], color: palette.mid, colorEnd: palette.cool, drag: 4 });
+    }
+  }
+
+  private dropShot(id: number): void {
+    const shot = this.shots.get(id);
+    if (!shot) return;
+    this.fx.scene.remove(shot.group);
+    shot.group.traverse((node) => {
+      const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
+      if (mat && !mat.userData.shared) mat.dispose();
+    });
+    this.shots.delete(id);
+  }
+
+  private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: Sim): void {
+    if (ev.kind === 'cinderBolt') {
+      this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
+      return;
+    }
+    // A shot that passes through its target flies on.
+    if (!sim.projectiles.some((q) => q.id === ev.projectile)) this.dropShot(ev.projectile);
+    const { fx } = this;
+    const p = tv(ev.pos), n = tv(ev.normal);
+    const palette = BY_SHOT[ev.kind];
+    const solid = ev.hitUnit === null;
+    switch (ev.kind) {
+      case 'hurledAxe':
+        this.flash(p, palette.hot, 0.9, 0.16);
+        this.ring(p, n, 0.9, palette.paintHot, 0.28);
+        this.sparks(p, n, palette, 12, 9, 0.16);
+        if (solid) {
+          this.scraps(p, n, [0.5, 0.45, 0.4], 6, 5, 0.12);
+          this.puff(p, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
+        }
+        fx.flashLight(p, palette.light, 16, 0.18);
+        break;
+      case 'sunhammer':
+        this.flash(p, palette.hot, 1.2, 0.2);
+        this.ring(p, n, 1, palette.paintMid, 0.3);
+        this.sparks(p, n, palette, 9, 7, 0.15, 4);
+        fx.flashLight(p, palette.light, 20, 0.2);
+        break;
+      case 'marrowLance':
+        this.flash(p, palette.hot, 0.7, 0.16);
+        this.scraps(p, n, BONE, solid ? 7 : 3, 5, 0.1);
+        this.sparks(p, n, palette, 6, 5, 0.13, 3);
+        this.puff(p, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], 2, [0.25, 0.8], 0.35, 0.8);
+        break;
+      case 'knife':
+        this.flash(p, palette.hot, 0.45, 0.12);
+        this.sparks(p, n, palette, 5, 6, 0.1);
+        break;
+      case 'venomBlade':
+        this.flash(p, palette.hot, 0.55, 0.14);
+        this.scraps(p, n, palette.paintMid, 7, 4, 0.09);
+        this.puff(p, [0.3, 0.6, 0.12], [0.5, 0.75, 0.3], 2, [0.25, 0.9], 0.4, 0.7);
+        break;
+      case 'thorn':
+        this.scraps(p, n, [0.6, 0.42, 0.2], 3, 4, 0.08);
+        this.sparks(p, n, palette, 4, 4, 0.1, 6);
+        break;
+      case 'rebuke':
+        this.flash(p, palette.hot, 1, 0.2);
+        this.ring(p, n, 0.8, palette.paintMid, 0.3);
+        this.sparks(p, n, palette, 8, 6, 0.14, 2);
+        fx.flashLight(p, palette.light, 16, 0.2);
+        break;
+      case 'skyfork':
+        this.flash(p, WHITE, 1.2, 0.16);
+        for (let i = 0; i < 3; i++) {
+          this.lightning(p, this.v2.copy(p).add(fx.randomDir(this.v1, n, 1).multiplyScalar(fx.rand(0.7, 1.4))).clone(), palette, 0.03, 0.14);
+        }
+        this.sparks(p, n, palette, 10, 10, 0.13, 6);
+        break;
+    }
+  }
+
+  // ------------------------------------------------------- the big switch
+
+  /** Draws one thing that happened in the rules. */
+  handle(ev: SimEvent, sim: Sim): void {
+    const { fx } = this;
+    switch (ev.type) {
+      case 'fire':
+        this.shotFired(ev, sim);
+        break;
+      case 'impact':
+        this.shotHit(ev, sim);
+        break;
+      case 'damage': {
+        const palette = BY_ABILITY[ev.ability] ?? FIRE;
+        const p = tv(ev.pos);
+        this.sparks(p, null, palette, ev.amount >= 400 ? 9 : 5, 5, 0.15, 4);
+        if (ev.ability === 'killingMark') {
+          this.flash(p, DUSK.hot, 1.6, 0.25);
+          this.sparks(p, null, DUSK, 14, 9, 0.18, 2);
+        }
+        break;
+      }
+      case 'heal': {
+        const unit = sim.unit(ev.target);
+        const palette = BY_ABILITY[ev.ability] ?? DAWN;
+        if (unit && this.seen(sim, unit)) this.motes(unit, palette.hot, palette.mid, ev.amount >= 300 ? 6 : 3);
+        break;
+      }
+      case 'shield': {
+        const unit = sim.unit(ev.target);
+        if (unit && this.seen(sim, unit)) this.shell(unit, (BY_ABILITY[ev.ability] ?? SUN).paintMid, 0.7);
+        break;
+      }
+      case 'immune': {
+        const p = tv(ev.pos);
+        this.flash(p, WHITE, 0.5, 0.14);
+        this.sparks(p, null, SUN, 4, 4, 0.1, 2);
+        break;
+      }
+      case 'death': {
+        const unit = sim.unit(ev.unit);
+        this.marks.get(ev.unit)?.removeFromParent();
+        this.marks.delete(ev.unit);
+        this.endChannel(ev.unit);
+        if (unit?.hero) {
+          const tint: RGB = this.friendly(unit.team) ? [0.5, 1.0, 1.6] : [1.6, 0.5, 0.35];
+          this.motes(unit, tint, [1.2, 1.2, 1.2], 16, 0.18);
+          this.flash(this.v3.set(ev.pos.x, ev.pos.y + 1, ev.pos.z), tint, 1.8, 0.3);
+        }
+        break;
+      }
+      case 'respawn': {
+        const unit = sim.unit(ev.unit);
+        if (!unit?.hero) break;
+        const at = tv(unit.pos);
+        this.pillar(at, 0.7, 4.5, [1.0, 0.92, 0.7], 0.7);
+        this.wave(at, 2, [1.0, 0.92, 0.7], 0.5, 0.8, true);
+        this.motes(unit, [1.5, 1.3, 0.8], [1.0, 0.7, 0.3], 10);
+        break;
+      }
+      case 'frozen': {
+        const unit = sim.unit(ev.unit);
+        if (unit && !unit.dummy) this.hold(unit, ev.duration, ev.ability);
+        break;
+      }
+      case 'stun': {
+        const unit = sim.unit(ev.unit);
+        if (unit) this.stars(unit, ev.duration);
+        break;
+      }
+      case 'cleanse': {
+        const unit = sim.unit(ev.unit);
+        if (unit) {
+          this.shell(unit, [1.2, 1.2, 1.0], 0.5, 0.3);
+          this.motes(unit, WHITE, DAWN.mid, 8);
+        }
+        break;
+      }
+      case 'cast':
+        this.cast(ev, sim);
+        break;
+      case 'burst':
+        this.burst(ev, sim);
+        break;
+      case 'melee': {
+        const unit = sim.unit(ev.unit);
+        if (!unit || !this.seen(sim, unit)) break;
+        if (ev.ability === 'elderbear') this.slash(unit, 3.2, LEAF, 1, 1.5);
+        else if (ev.ability === 'direCat') this.slash(unit, 2.2, LEAF, 3, 1);
+        else this.slash(unit, 1.6, GRAVE, 1, 0.8);
+        break;
+      }
+      case 'arc':
+        this.lightning(ev.ability === 'thunderhead' ? this.crown(sim, ev.unit, ev.from) : tv(ev.from), tv(ev.to), STORM, ev.ability === 'thunderhead' ? 0.07 : 0.045);
+        break;
+      case 'channelStart':
+        this.startChannel(ev.unit, ev.target);
+        break;
+      case 'channelEnd':
+        this.endChannel(ev.unit);
+        break;
+      case 'stance': {
+        const unit = sim.unit(ev.unit);
+        if (unit?.hero?.heroId === 'druid') {
+          // Leaves fly as the druid changes shape, either way.
+          const at = this.v3.set(unit.pos.x, unit.pos.y + 0.9, unit.pos.z);
+          this.scraps(at, null, LEAF.paintMid, 16, 5, 0.13);
+          this.puff(at, [0.4, 0.55, 0.25], [0.6, 0.7, 0.4], 5, [0.5, 1.6], 0.4, 1.4);
+          this.flash(at, LEAF.hot, 1.8, 0.25);
+        }
+        break;
+      }
+      case 'teleport': {
+        const unit = sim.unit(ev.unit);
+        if (unit?.hero?.heroId === 'pyromancer') fx.blink(ev.from, ev.to);
+        else this.step(ev.from, ev.to, DUSK);
+        break;
+      }
+      case 'beam':
+        fx.beam(this.muzzle(sim, ev.unit, new THREE.Vector3()), tv(ev.to), ev.charge);
+        break;
+      case 'frostRing':
+        fx.frostRing(ev.pos, ev.radius);
+        break;
+      case 'meteorCall':
+        fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay);
+        break;
+      case 'meteorImpact':
+        fx.meteorLanded(ev.strike, ev.pos, ev.radius);
+        break;
+      case 'strikeCall':
+        if (ev.kind === 'snaringRoots') this.rootsComing(tv(ev.pos), ev.yaw, ev.length, ev.radius, ev.delay);
+        break;
+      case 'strikeLand':
+        if (ev.kind === 'snaringRoots') this.roots(tv(ev.pos), ev.yaw, ev.length, ev.radius);
+        break;
+      case 'zone':
+        this.zoneBegan(ev);
+        break;
+      case 'zoneEnd': {
+        const zone = this.zones.get(ev.zone);
+        if (zone && zone.ending < 0) zone.ending = 0;
+        break;
+      }
+      case 'barrier':
+        this.barrierBegan(ev);
+        break;
+      case 'barrierHit': {
+        const view = this.barriers.get(ev.barrier);
+        const p = tv(ev.pos);
+        if (view) {
+          view.struck = 1;
+          this.sparks(p, null, { ...STEEL, hot: view.color, cool: view.color }, 6, 5, 0.12, 3);
+          this.ring(p, this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y)), 0.7, view.color, 0.25);
+        }
+        break;
+      }
+      case 'barrierEnd': {
+        const view = this.barriers.get(ev.barrier);
+        if (!view || view.ending >= 0) break;
+        if (ev.reason === 'broken') {
+          // It bursts into pieces of light.
+          const mesh = view.mesh;
+          const across = this.v3.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
+          for (let i = 0; i < 26; i++) {
+            const at = this.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-1, 1) * view.halfHeight);
+            fx.glow.spawn({ pos: at, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(1, 5)), life: fx.rand(0.3, 0.7), size: [fx.rand(0.12, 0.26), 0.02], color: view.color, colorEnd: view.color, gravity: 6, drag: 1.5 });
+          }
+          this.flash(mesh.position, view.color, 2.6, 0.3);
+          this.dropBarrier(ev.barrier);
+        } else {
+          view.ending = 0;
+        }
+        break;
+      }
+      case 'summon':
+        this.summoned(ev);
+        break;
+      case 'summonEnd': {
+        const view = this.summons.get(ev.unit);
+        if (!view || view.ending >= 0) break;
+        view.ending = 0;
+        const at = this.v3.copy(view.pos).setY(view.pos.y + 0.8);
+        if (view.kind === 'thrall' || view.kind === 'ossuaryGiant') {
+          const big = view.kind === 'ossuaryGiant';
+          this.scraps(at, null, BONE, big ? 22 : 9, big ? 7 : 4, big ? 0.22 : 0.12);
+          this.puff(at, [0.5, 0.55, 0.45], [0.7, 0.72, 0.62], big ? 8 : 3, big ? [1, 3] : [0.4, 1.3], 0.4, 1.2);
+        } else {
+          const palette = BY_TOTEM[view.kind]?.palette ?? STORM;
+          this.puff(at, DUST, DUST_END, 4, [0.4, 1.3], 0.4, 1);
+          this.sparks(at, UP, palette, 10, 5, 0.14, 4);
+        }
+        break;
+      }
+      case 'effect': {
+        if (ev.kind !== 'mark') break;
+        const unit = sim.unit(ev.unit);
+        if (!unit || this.marks.has(ev.unit)) break;
+        const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: markMap(), color: new THREE.Color(...DUSK.paintHot), transparent: true, depthWrite: false, toneMapped: false }));
+        mark.scale.setScalar(0.62);
+        mark.renderOrder = 30;
+        fx.scene.add(mark);
+        this.marks.set(ev.unit, mark);
+        this.flash(this.v3.set(unit.pos.x, unit.pos.y + unit.height * 0.6, unit.pos.z), DUSK.hot, 1.4, 0.3);
+        break;
+      }
+      case 'effectEnd': {
+        if (ev.kind !== 'mark') break;
+        const mark = this.marks.get(ev.unit);
+        if (mark) {
+          mark.removeFromParent();
+          mark.material.dispose();
+          this.marks.delete(ev.unit);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** False for an enemy who is hidden: nothing may give away where they are. */
+  private seen(sim: Sim, unit: Unit): boolean {
+    return !(sim.isStealthed(unit) && sim.isEnemy(this.host.me(), unit));
+  }
+
+  /** The top of a totem, where its lightning leaves it. */
+  private crown(sim: Sim, unitId: number, fallback: V3): THREE.Vector3 {
+    const unit = sim.unit(unitId);
+    return unit ? new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height, unit.pos.z) : tv(fallback);
+  }
+
+  // ----------------------------------------------------------- abilities
+
+  private cast(ev: Extract<SimEvent, { type: 'cast' }>, sim: Sim): void {
+    const { fx } = this;
+    const unit = sim.unit(ev.unit);
+    if (!unit) return;
+    const feet = tv(unit.pos);
+    const chest = new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
+    switch (ev.ability) {
+      case 'bullRush':
+        this.puff(feet, DUST, DUST_END, 6, [0.5, 1.6], 0.5, 1.6);
+        this.wave(feet, 1.8, EARTH.paintHot, 0.35, 0.7);
+        break;
+      case 'avalanche': {
+        // A circle shows where the warrior will come down.
+        const at = tv(ev.pos);
+        const sheet = new GroundSheet(fx.drawnMat(sigilMap(), this.rim(STEEL, unit.team), 0.85));
+        sheet.drape(at, 6.5, fx.ground, 0.08);
+        fx.scene.add(sheet.mesh);
+        this.dropLanding(ev.unit);
+        this.landings.set(ev.unit, sheet);
+        this.puff(feet, DUST, DUST_END, 8, [0.6, 2], 0.5, 2);
+        this.wave(feet, 2.4, EARTH.paintHot, 0.4, 0.8);
+        break;
+      }
+      case 'radiantStep':
+        this.flash(chest, SUN.hot, 1.8, 0.22);
+        this.sparks(chest, null, SUN, 10, 5, 0.14, 0);
+        break;
+      case 'mendingLight': {
+        const from = this.muzzle(sim, ev.unit, new THREE.Vector3());
+        const to = tv(ev.pos);
+        this.link(from, to, DAWN, 0.07, 0.4);
+        this.flash(to, DAWN.hot, 1.1, 0.3);
+        break;
+      }
+      case 'wingedVow':
+        this.flash(chest, DAWN.hot, 2, 0.3);
+        this.scraps(chest, null, [1.0, 0.98, 0.9], 10, 4, 0.14);
+        break;
+      case 'direCat':
+      case 'elderbear':
+        // The change of shape is drawn when the stance changes.
+        break;
+      case 'brambleHide':
+        this.scraps(chest, null, [0.42, 0.3, 0.16], 12, 4, 0.14);
+        this.scraps(chest, null, LEAF.paintMid, 8, 4, 0.12);
+        break;
+      case 'raiseThralls':
+        this.flash(chest, GRAVE.hot, 1.4, 0.3);
+        break;
+      case 'gravewalk':
+        this.puff(chest, [0.4, 0.55, 0.45], [0.65, 0.75, 0.68], 10, [0.6, 1.8], 0.5, 1.5);
+        this.flash(chest, GRAVE.hot, 1.6, 0.3);
+        break;
+      case 'nightshroud':
+        this.puff(chest, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 12, [0.6, 1.9], 0.6, 1.4);
+        this.sparks(chest, null, DUSK, 8, 3, 0.12, -1);
+        break;
+      case 'killingMark': {
+        const from = this.muzzle(sim, ev.unit, new THREE.Vector3());
+        if (this.seen(sim, unit)) this.link(from, tv(ev.pos), DUSK, 0.03, 0.25);
+        break;
+      }
+      case 'wellspringTotem':
+      case 'graniteTotem':
+      case 'thunderhead':
+        // The totem's arrival is drawn when it is summoned.
+        break;
+      case 'galeleap':
+        this.wave(feet, 3, STORM.paintHot, 0.45, 0.8, true);
+        for (let i = 0; i < 14; i++) {
+          const a = fx.rand(0, Math.PI * 2);
+          fx.mist.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.2, feet.z + Math.sin(a) * 0.5), vel: this.v1.set(Math.cos(a) * 3, fx.rand(2, 6), Math.sin(a) * 3), life: fx.rand(0.4, 0.7), size: [0.4, 1.4], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.35, drag: 2.5 });
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private burst(ev: Extract<SimEvent, { type: 'burst' }>, sim: Sim): void {
+    const { fx } = this;
+    const p = tv(ev.pos);
+    const unit = sim.unit(ev.unit);
+    switch (ev.ability) {
+      case 'rallyingRoar': {
+        // A shout you can see: two rings that roll out over the ground and a rush of dust.
+        const tint = unit ? this.rim(STEEL, unit.team) : STEEL.paintHot;
+        this.wave(p, ev.radius, tint, 0.55, 0.9);
+        this.wave(p, ev.radius * 0.6, STEEL.paintMid, 0.4, 0.7, true);
+        const mouth = this.v3.set(p.x, p.y + 1.5, p.z);
+        this.flash(mouth, STEEL.hot, 2.2, 0.25);
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          fx.mist.spawn({ pos: this.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.v1.set(Math.cos(a) * ev.radius * 1.6, 0.6, Math.sin(a) * ev.radius * 1.6), life: fx.rand(0.4, 0.6), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 3 });
+        }
+        fx.flashLight(mouth, STEEL.light, 30, 0.3);
+        break;
+      }
+      case 'avalanche':
+        this.dropLanding(ev.unit);
+        this.slam(p, ev.radius, EARTH, [0.42, 0.36, 0.3]);
+        break;
+      case 'ossuaryGiant':
+        this.slam(p, ev.radius, GRAVE, BONE);
+        break;
+      case 'chorusOfDawn': {
+        // The whole team is healed at once, so the light climbs high enough for all of them to see.
+        this.pillar(p, 1.6, 16, DAWN.paintHot, 1.1);
+        this.wave(p, 12, DAWN.paintHot, 0.9, 0.9, true);
+        this.wave(p, 7, DAWN.paintCool, 0.7, 0.8, true);
+        this.flash(this.v3.set(p.x, p.y + 1.6, p.z), DAWN.hot, 4, 0.5);
+        for (let i = 0; i < 30; i++) {
+          const a = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 3);
+          fx.glow.spawn({ pos: this.v2.set(p.x + Math.cos(a) * r, p.y + fx.rand(0, 1), p.z + Math.sin(a) * r), vel: this.v1.set(0, fx.rand(3, 9), 0), life: fx.rand(0.6, 1.2), size: [0.2, 0.02], color: DAWN.hot, colorEnd: DAWN.cool, drag: 1 });
+        }
+        fx.flashLight(this.v3, DAWN.light, 90, 0.6);
+        break;
+      }
+      case 'thunderhead': {
+        if (ev.hits === 0) break;
+        const top = this.crown(sim, ev.unit, ev.pos);
+        this.flash(top, STORM.hot, 2.2, 0.2);
+        this.wave(p, ev.radius, unit ? this.rim(STORM, unit.team) : STORM.paintHot, 0.4, 0.5, true);
+        break;
+      }
+      default:
+        this.wave(p, ev.radius, (BY_ABILITY[ev.ability] ?? FIRE).paintHot, 0.4, 0.8);
+        break;
+    }
+  }
+
+  /** Claws or a blade sweeping across in front of a unit. */
+  private slash(unit: Unit, reach: number, palette: Palette, claws: number, wide: number): void {
+    const group = new THREE.Group();
+    group.position.set(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
+    group.rotation.y = unit.yaw;
+    const mats: THREE.MeshBasicMaterial[] = [];
+    const tilt = this.fx.rand(-0.5, 0.5);
+    for (let i = 0; i < claws; i++) {
+      const mat = this.fx.flatMat(i === 0 ? palette.paintHot : palette.paintMid, 0.9, true);
+      const lean = new THREE.Group();
+      lean.rotation.z = tilt;
+      lean.position.y = (i - (claws - 1) / 2) * 0.24 * wide;
+      const mesh = new THREE.Mesh(this.crescentGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      lean.add(mesh);
+      group.add(lean);
+      mats.push(mat);
+    }
+    this.fx.addTransient([group], 0.2, (t) => {
+      const out = reach * (0.55 + 0.45 * (1 - Math.pow(1 - t, 3)));
+      group.scale.set(out * wide * 0.8, out, out);
+      for (const mat of mats) mat.opacity = 0.9 * (1 - t) * (1 - t);
+    });
+  }
+
+  /** A vanishing step from one place to another, in the stepper's own colour. */
+  private step(from: V3, to: V3, palette: Palette): void {
+    const { fx } = this;
+    const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
+    for (const at of [a, b]) {
+      this.puff(at, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
+      this.sparks(at, null, palette, 14, 3, 0.16, -2);
+    }
+    const streak = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.55, false));
+    streak.position.copy(a);
+    streak.lookAt(b);
+    const length = a.distanceTo(b);
+    fx.addTransient([streak], 0.22, (t) => {
+      streak.scale.set(0.3 * (1 - t), 0.55 * (1 - t), length);
+      (streak.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t);
+    });
+  }
+
+  // --------------------------------------------------- roots, ice, stars
+
+  private along(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, each: (x: number, y: number, z: number, share: number) => void, count: number): void {
+    const { fx } = this;
+    const fx_ = -Math.sin(yaw), fz = -Math.cos(yaw);
+    for (let i = 0; i < count; i++) {
+      const d = ((i + fx.rand(0.1, 0.9)) / count) * length;
+      const s = fx.rand(-1, 1) * halfWidth * 0.8;
+      const x = pos.x + fx_ * d - fz * s, z = pos.z + fz * d + fx_ * s;
+      each(x, fx.ground(x, z, pos.y), z, d / length);
+    }
+  }
+
+  /** The ground stirs along the line where roots are about to break through. */
+  private rootsComing(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, delay: number): void {
+    const { fx } = this;
+    this.along(pos, yaw, length, halfWidth, (x, y, z) => {
+      fx.mist.spawn({ pos: this.v2.set(x, y + 0.1, z), vel: this.v1.set(0, fx.rand(0.4, 1.2), 0), life: delay + fx.rand(0.1, 0.3), size: [0.3, 0.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1 });
+      fx.glow.spawn({ pos: this.v2.set(x, y + 0.08, z), vel: this.v1.set(0, fx.rand(0.2, 0.8), 0), life: delay + 0.1, size: [0.22, 0.05], color: LEAF.mid, colorEnd: LEAF.cool });
+    }, Math.round(length * 1.6));
+  }
+
+  /** Roots break out of the ground along a line, stand a moment, and sink back. */
+  private roots(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number): void {
+    const { fx } = this;
+    const spikes: THREE.Mesh[] = [];
+    this.along(pos, yaw, length, halfWidth, (x, y, z) => {
+      const spike = new THREE.Mesh(this.rootGeo, this.rootMat);
+      spike.position.set(x, y - 0.06, z);
+      spike.rotation.set(fx.rand(-0.35, 0.35), fx.rand(0, Math.PI * 2), fx.rand(-0.35, 0.35));
+      spike.userData.h = fx.rand(0.8, 1.9);
+      spike.userData.w = fx.rand(0.7, 1.3);
+      spike.castShadow = true;
+      spikes.push(spike);
+      fx.paint.spawn({ pos: this.v2.set(x, y + 0.3, z), vel: this.v1.set(fx.rand(-2, 2), fx.rand(3, 7), fx.rand(-2, 2)), life: fx.rand(0.6, 1), size: [fx.rand(0.1, 0.18), 0.06], color: Math.random() < 0.5 ? [0.36, 0.27, 0.17] : LEAF.paintMid, gravity: 16 });
+      if (spikes.length % 3 === 0) fx.mist.spawn({ pos: this.v2.set(x, y + 0.2, z), vel: this.v1.set(0, 1.2, 0), life: 0.8, size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1.5 });
+    }, Math.max(6, Math.round(length * 1.5)));
+    fx.addTransient(spikes, 1.5, (t) => {
+      const rise = Math.min(1, t / 0.07);
+      const sink = Math.min(1, Math.max(0, (t - 0.7) / 0.3));
+      const up = (1 - Math.pow(1 - rise, 3)) * (1 - sink * sink);
+      for (const s of spikes) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * up), s.userData.w);
+    });
+  }
+
+  /** What holds a rooted unit in place: ice about its feet, or brambles. */
+  private hold(unit: Unit, duration: number, ability: string): void {
+    const { fx } = this;
+    const icy = ability === 'frostRing';
+    const pieces: THREE.Mesh[] = [];
+    const count = 7;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + fx.rand(-0.2, 0.2);
+      const piece = new THREE.Mesh(icy ? fx.shardGeo : this.rootGeo, icy ? fx.iceMat : this.rootMat);
+      piece.userData.a = a;
+      piece.userData.h = fx.rand(0.5, 0.95) * (icy ? 1 : 1.25);
+      piece.userData.w = fx.rand(0.7, 1.1);
+      // Each piece leans in over the feet it holds.
+      piece.rotation.set(-Math.sin(a) * 0.45, icy ? fx.rand(0, 6) : -a + Math.PI, Math.cos(a) * 0.45);
+      if (!icy) piece.rotation.set(0, -a + Math.PI, 0);
+      piece.castShadow = true;
+      pieces.push(piece);
+    }
+    const life = Math.max(0.3, duration);
+    fx.addTransient(pieces, life, (t) => {
+      const rise = Math.min(1, (t * life) / 0.12);
+      const sink = Math.min(1, Math.max(0, (t * life - (life - 0.2)) / 0.2));
+      const up = rise * (1 - sink * sink);
+      const out = unit.radius + 0.22;
+      for (const p of pieces) {
+        p.position.set(unit.pos.x + Math.cos(p.userData.a) * out, unit.pos.y - 0.04, unit.pos.z + Math.sin(p.userData.a) * out);
+        p.scale.set(p.userData.w, Math.max(0.001, p.userData.h * up), p.userData.w);
+        p.visible = unit.alive;
+      }
+    });
+  }
+
+  /** Stars that circle a stunned head. */
+  private stars(unit: Unit, duration: number): void {
+    const stars = [0, 1, 2].map(() => this.fx.sprite([1.7, 1.45, 0.5], 0.26));
+    const life = Math.max(0.2, duration);
+    this.fx.addTransient(stars, life, (t) => {
+      for (let i = 0; i < stars.length; i++) {
+        const a = t * life * 6 + (i / stars.length) * Math.PI * 2;
+        stars[i]!.position.set(unit.pos.x + Math.cos(a) * 0.38, unit.pos.y + unit.height + 0.25 + Math.sin(a * 2) * 0.04, unit.pos.z + Math.sin(a) * 0.38);
+        stars[i]!.visible = unit.alive;
+        stars[i]!.material.opacity = Math.min(1, (1 - t) * 6);
+      }
+    });
+  }
+
+  // ------------------------------------------------ things that stay put
+
+  private zoneBegan(ev: Extract<SimEvent, { type: 'zone' }>): void {
+    const { fx } = this;
+    const palette = BY_ZONE[ev.kind];
+    const pos = tv(ev.pos);
+    const fill = new GroundSheet(fx.drawnMat(heatMap(), palette.paintMid, 0.34, true));
+    const sigil = new GroundSheet(fx.drawnMat(sigilMap(), this.rim(palette, ev.team), 0.9));
+    fill.drape(pos, ev.radius, fx.ground, 0.06);
+    sigil.like(fill);
+    sigil.mesh.renderOrder = 1;
+    let dome: THREE.Mesh | null = null;
+    if (ev.kind === 'aegis') {
+      dome = new THREE.Mesh(this.domeGeo, fx.flatMat(palette.paintMid, 0.16, true));
+      dome.position.copy(pos);
+      dome.scale.setScalar(ev.radius);
+      dome.renderOrder = 2;
+      fx.scene.add(dome);
+    }
+    fx.scene.add(fill.mesh, sigil.mesh);
+    this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, age: 0, ending: -1 });
+    this.wave(pos, ev.radius, palette.paintHot, 0.4, 0.8, true);
+    fx.flashLight(this.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 40, 0.35);
+  }
+
+  private dropZone(id: number): void {
+    const zone = this.zones.get(id);
+    if (!zone) return;
+    this.fx.scene.remove(zone.fill.mesh, zone.sigil.mesh);
+    zone.fill.dispose();
+    zone.sigil.dispose();
+    if (zone.dome) {
+      this.fx.scene.remove(zone.dome);
+      (zone.dome.material as THREE.Material).dispose();
+    }
+    this.zones.delete(id);
+  }
+
+  private barrierBegan(ev: Extract<SimEvent, { type: 'barrier' }>): void {
+    // The player's own shield is on their arm, in front of their eyes. A pane over it would only blind them.
+    if (ev.kind === 'towerShield' && ev.owner === this.host.me().id) return;
+    const { fx } = this;
+    const friend = this.friendly(ev.team);
+    const wall = ev.kind === 'lightwall';
+    const color: RGB = friend ? (wall ? SUN.paintMid : [0.62, 0.8, 1.0]) : wall ? [1.0, 0.42, 0.16] : FOE_RIM;
+    const mesh = new THREE.Mesh(fx.planeGeo, fx.drawnMat(wall ? wallMap() : paneMap(), color, 0, true));
+    mesh.position.set(ev.pos.x, ev.pos.y, ev.pos.z);
+    mesh.rotation.y = ev.yaw;
+    mesh.scale.set(ev.halfWidth, ev.halfHeight, 1);
+    mesh.renderOrder = 3;
+    fx.scene.add(mesh);
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1 });
+    if (wall) {
+      const foot = this.v3.set(ev.pos.x, ev.pos.y - ev.halfHeight, ev.pos.z);
+      this.sparks(foot, UP, SUN, 14, 6, 0.14, 2);
+      fx.flashLight(mesh.position, SUN.light, 40, 0.3);
+    }
+  }
+
+  private dropBarrier(id: number): void {
+    const view = this.barriers.get(id);
+    if (!view) return;
+    this.fx.scene.remove(view.mesh);
+    (view.mesh.material as THREE.Material).dispose();
+    this.barriers.delete(id);
+  }
+
+  private summoned(ev: Extract<SimEvent, { type: 'summon' }>): void {
+    const { fx } = this;
+    const pos = tv(ev.pos);
+    const totem = BY_TOTEM[ev.kind];
+    let aura: GroundSheet | null = null;
+    if (totem) {
+      aura = new GroundSheet(fx.drawnMat(auraMap(), this.rim(totem.palette, ev.team), 0.75, true));
+      aura.drape(pos, totem.reach, fx.ground, 0.06);
+      fx.scene.add(aura.mesh);
+      // It is driven into the ground.
+      this.wave(pos, 2.2, totem.palette.paintHot, 0.4, 0.9, true);
+      this.puff(pos, DUST, DUST_END, 5, [0.4, 1.3], 0.45, 1.2);
+      this.sparks(this.v3.set(pos.x, pos.y + 0.3, pos.z), UP, totem.palette, 12, 6, 0.15, 6);
+      fx.flashLight(this.v3.set(pos.x, pos.y + 1, pos.z), totem.palette.light, 30, 0.3);
+    } else {
+      // The dead claw their way up.
+      const big = ev.kind === 'ossuaryGiant';
+      this.puff(pos, [0.35, 0.3, 0.25], [0.55, 0.5, 0.44], big ? 10 : 4, big ? [0.9, 2.8] : [0.4, 1.3], 0.5, 1.4);
+      this.scraps(this.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.28, 0.2], big ? 16 : 6, big ? 7 : 4, big ? 0.2 : 0.12);
+      this.wave(pos, big ? 3.5 : 1.3, GRAVE.paintMid, 0.5, 0.8, true);
+      this.flash(this.v3.set(pos.x, pos.y + 0.5, pos.z), GRAVE.hot, big ? 3.5 : 1.4, 0.3);
+      if (big) fx.flashLight(this.v3, GRAVE.light, 60, 0.4);
+    }
+    this.summons.set(ev.unit, { kind: ev.kind, team: ev.team, pos, aura, age: 0, ending: -1 });
+  }
+
+  private dropSummon(id: number): void {
+    const view = this.summons.get(id);
+    if (!view) return;
+    if (view.aura) {
+      this.fx.scene.remove(view.aura.mesh);
+      view.aura.dispose();
+    }
+    this.summons.delete(id);
+  }
+
+  private dropLanding(unitId: number): void {
+    const sheet = this.landings.get(unitId);
+    if (!sheet) return;
+    this.fx.scene.remove(sheet.mesh);
+    sheet.dispose();
+    this.landings.delete(unitId);
+  }
+
+  private startChannel(unitId: number, target: number): void {
+    this.endChannel(unitId);
+    const { fx } = this;
+    const beam = new THREE.Mesh(fx.beamGeo, fx.flatMat(GRAVE.paintMid, 0.6, true));
+    const knot = fx.sprite(GRAVE.hot, 0.9);
+    fx.scene.add(beam, knot);
+    this.channels.set(unitId, { target, beam, knot });
+  }
+
+  private endChannel(unitId: number): void {
+    const channel = this.channels.get(unitId);
+    if (!channel) return;
+    this.fx.scene.remove(channel.beam, channel.knot);
+    (channel.beam.material as THREE.Material).dispose();
+    channel.knot.material.dispose();
+    this.channels.delete(unitId);
+  }
+
+  // -------------------------------------------------------------- frames
+
+  /** Takes everything out of the world, for a new sitting of play. */
+  reset(): void {
+    for (const id of [...this.shots.keys()]) this.dropShot(id);
+    for (const id of [...this.zones.keys()]) this.dropZone(id);
+    for (const id of [...this.barriers.keys()]) this.dropBarrier(id);
+    for (const id of [...this.summons.keys()]) this.dropSummon(id);
+    for (const id of [...this.channels.keys()]) this.endChannel(id);
+    for (const id of [...this.landings.keys()]) this.dropLanding(id);
+    for (const mark of this.marks.values()) {
+      mark.removeFromParent();
+      mark.material.dispose();
+    }
+    this.marks.clear();
+  }
+
+  /** Builds the shaders of the solid things made here ahead of their first use. */
+  prewarm(): void {
+    this.fx.warm(() => {
+      this.roots(new THREE.Vector3(0, -200, 0), 0, 2, 0.5);
+      this.lightning(new THREE.Vector3(0, -200, 0), new THREE.Vector3(0, -200, 2), STORM);
+    });
+  }
+
+  update(sim: Sim, alpha: number, dt: number, time: number): void {
+    const { fx } = this;
+    const me = this.host.me();
+
+    // Shots in flight.
+    if (this.shots.size > 0) {
+      const live = new Map<number, Projectile>();
+      for (const p of sim.projectiles) live.set(p.id, p);
+      for (const [id, shot] of this.shots) {
+        const p = live.get(id);
+        if (!p) {
+          this.dropShot(id);
+          continue;
+        }
+        shot.age += dt;
+        const settle = Math.max(0, 1 - shot.age / 0.12);
+        const at = shot.group.position.set(
+          p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha,
+          p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha,
+          p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha,
+        ).addScaledVector(shot.offset, settle * settle);
+        const way = this.v1.set(p.pos.x - p.prevPos.x, p.pos.y - p.prevPos.y, p.pos.z - p.prevPos.z);
+        if (way.lengthSq() < 1e-8) way.set(p.dir.x, p.dir.y, p.dir.z);
+        shot.group.lookAt(this.v2.copy(at).add(way));
+        shot.group.scale.setScalar(0.4 + 0.6 * Math.min(1, shot.age / 0.1));
+        if (shot.spin) shot.spin.rotation.x += dt * 17;
+        const palette = BY_SHOT[shot.kind];
+        const bright = shot.kind === 'sunhammer' || shot.kind === 'rebuke' || shot.kind === 'skyfork' || shot.kind === 'marrowLance';
+        const steps = shot.age > 0.03 ? (bright ? 3 : 1) : 0;
+        for (let i = 0; i < steps; i++) {
+          this.v2.copy(shot.last).lerp(at, (i + 1) / steps);
+          fx.glow.spawn({ pos: this.v2, vel: fx.randomDir(this.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : 0.6), life: fx.rand(0.12, bright ? 0.3 : 0.2), size: [bright ? 0.16 : 0.08, 0.02], color: palette.mid, colorEnd: palette.cool, drag: 2 });
+        }
+        if (shot.kind === 'venomBlade' && Math.random() < dt * 30) {
+          fx.paint.spawn({ pos: at, vel: this.v3.set(0, -0.5, 0), life: 0.5, size: [0.07, 0.03], color: VENOM.paintMid, gravity: 9 });
+        }
+        shot.last.copy(at);
+      }
+    }
+
+    // Circles on the ground.
+    for (const [id, zone] of this.zones) {
+      zone.age += dt;
+      let fade = 1;
+      if (zone.ending >= 0) {
+        zone.ending += dt;
+        fade = 1 - zone.ending / FADE;
+        if (fade <= 0) {
+          this.dropZone(id);
+          continue;
+        }
+      }
+      const grow = Math.min(1, zone.age / 0.25);
+      const beat = 0.85 + Math.sin(time * 5 + id) * 0.15;
+      zone.sigil.picture(1 - Math.pow(1 - grow, 3), zone.age * 0.35);
+      zone.fill.picture(1 - Math.pow(1 - grow, 3));
+      zone.sigil.material.opacity = 0.9 * fade * beat;
+      zone.fill.material.opacity = 0.34 * fade;
+      if (zone.dome) (zone.dome.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade * (0.8 + beat * 0.3) * grow;
+    }
+
+    // Shields and walls.
+    for (const [id, view] of this.barriers) {
+      view.age += dt;
+      view.struck = Math.max(0, view.struck - dt * 5);
+      let fade = 1;
+      if (view.ending >= 0) {
+        view.ending += dt;
+        fade = 1 - view.ending / 0.25;
+        if (fade <= 0) {
+          this.dropBarrier(id);
+          continue;
+        }
+      }
+      const barrier = sim.barriers.find((b) => b.id === id);
+      const health = barrier ? barrier.hp / barrier.maxHp : 1;
+      const wall = view.kind === 'lightwall';
+      // A wall rises from its foot; a shield is simply there.
+      const up = wall ? 1 - Math.pow(1 - Math.min(1, view.age / 0.22), 3) : 1;
+      if (barrier) {
+        view.mesh.position.set(barrier.pos.x, barrier.pos.y - view.halfHeight * (1 - up), barrier.pos.z);
+        view.mesh.rotation.y = barrier.yaw;
+      }
+      view.mesh.scale.set(view.halfWidth, view.halfHeight * Math.max(0.01, up), 1);
+      const base = wall ? 0.6 : 0.4;
+      (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * (0.92 + Math.sin(time * 6 + id) * 0.08));
+    }
+
+    // Totems' circles, and where the dead last stood.
+    for (const [id, view] of this.summons) {
+      view.age += dt;
+      const unit = sim.unit(id);
+      if (unit && view.ending < 0) view.pos.set(unit.pos.x, unit.pos.y, unit.pos.z);
+      if (view.ending >= 0 || !unit) {
+        view.ending = Math.max(0, view.ending) + dt;
+        if (view.ending >= FADE) {
+          this.dropSummon(id);
+          continue;
+        }
+      }
+      if (view.aura) {
+        const grow = 1 - Math.pow(1 - Math.min(1, view.age / 0.3), 3);
+        view.aura.picture(grow, view.age * 0.12);
+        view.aura.material.opacity = 0.75 * (view.ending >= 0 ? 1 - view.ending / FADE : 1) * (0.8 + Math.sin(time * 3 + id) * 0.2);
+      }
+    }
+
+    // A drain runs from its victim back to the necromancer's hand.
+    for (const [caster, channel] of this.channels) {
+      const from = sim.unit(channel.target), to = sim.unit(caster);
+      if (!from || !to || !from.alive || !to.alive) {
+        this.endChannel(caster);
+        continue;
+      }
+      const a = tv(sim.center(from)), b = this.muzzle(sim, caster, new THREE.Vector3());
+      const length = a.distanceTo(b);
+      channel.beam.position.copy(a);
+      channel.beam.lookAt(b);
+      const throb = 0.09 * (1 + Math.sin(time * 26) * 0.25);
+      channel.beam.scale.set(throb, throb, length);
+      channel.knot.position.copy(a);
+      channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
+      const dir = this.v1.copy(b).sub(a).normalize();
+      for (let i = 0; i < 2; i++) {
+        fx.glow.spawn({ pos: this.v2.lerpVectors(a, b, fx.rand(0, 0.7)).add(fx.randomDir(this.v3).multiplyScalar(0.12)), vel: this.v3.copy(dir).multiplyScalar(fx.rand(6, 12)), life: fx.rand(0.15, 0.3), size: [0.13, 0.02], color: GRAVE.hot, colorEnd: GRAVE.cool });
+      }
+    }
+
+    // The rogue's mark hangs over its victim's head.
+    for (const [id, mark] of this.marks) {
+      const unit = sim.unit(id);
+      mark.visible = unit !== undefined && unit.alive && this.seen(sim, unit);
+      if (unit) mark.position.set(unit.pos.x, unit.pos.y + unit.height + 0.75 + Math.sin(time * 3) * 0.05, unit.pos.z);
+      mark.material.opacity = 0.8 + Math.sin(time * 7) * 0.2;
+    }
+
+    // A landing circle turns while the warrior is in the air, and is cleared if the leap never lands.
+    for (const [id, sheet] of this.landings) {
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive || (unit.grounded && !unit.hero?.airLock)) {
+        this.dropLanding(id);
+        continue;
+      }
+      sheet.picture(1, time * 1.5);
+      sheet.material.opacity = 0.7 + Math.sin(time * 10) * 0.15;
+    }
+
+    // The pyromancer's lance gathering at the staff.
+    for (const unit of sim.units) {
+      const h = unit.hero;
+      if (h && unit.alive && h.heroId === 'pyromancer' && h.charging) fx.chargeTick(this.muzzle(sim, unit.id, this.v3), h.charge, dt);
+    }
+
+    // What trails from bodies in motion and from lingering spells, a few times a second.
+    this.drip += dt;
+    if (this.drip < 0.045) return;
+    this.drip = 0;
+    for (const unit of sim.units) {
+      if (!unit.alive) continue;
+      const h = unit.hero;
+      if (sim.isStealthed(unit)) {
+        // Friends can see a hidden rogue by a few motes of dusk. Enemies see nothing at all.
+        if (!sim.isEnemy(me, unit) && unit !== me) this.motes(unit, DUSK.mid, DUSK.cool, 1, 0.1);
+        continue;
+      }
+      const feet = this.v2.set(unit.pos.x, unit.pos.y + 0.15, unit.pos.z);
+      if (h?.dash) {
+        const body = this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.3, unit.height), unit.pos.z);
+        switch (h.dash.ability) {
+          case 'bullRush':
+            fx.mist.spawn({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0.5, 1.5), fx.rand(-1, 1)), life: fx.rand(0.5, 0.8), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2 });
+            fx.glow.spawn({ pos: body, vel: this.v1.set(-unit.vel.x * 0.2, 0.5, -unit.vel.z * 0.2), life: 0.3, size: [0.16, 0.02], color: STEEL.mid, colorEnd: STEEL.cool });
+            break;
+          case 'radiantStep':
+            for (let i = 0; i < 3; i++) fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(0, 0.6, 0), life: fx.rand(0.25, 0.45), size: [0.3, 0.03], color: SUN.hot, colorEnd: SUN.cool });
+            break;
+          case 'wingedVow':
+            for (let i = 0; i < 2; i++) fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.4, unit.height), unit.pos.z), vel: this.v1.set(fx.rand(-0.6, 0.6), fx.rand(-0.2, 0.6), fx.rand(-0.6, 0.6)), life: fx.rand(0.35, 0.6), size: [0.26, 0.03], color: DAWN.hot, colorEnd: DAWN.cool });
+            fx.paint.spawn({ pos: body, vel: this.v1.set(fx.rand(-1, 1), fx.rand(-0.5, 0.5), fx.rand(-1, 1)), life: 0.8, size: [0.12, 0.05], color: [1.0, 0.98, 0.9], gravity: 2, drag: 2 });
+            break;
+          default:
+            break;
+        }
+      } else if (h?.airLock) {
+        if (h.heroId === 'shaman') fx.mist.spawn({ pos: feet, vel: this.v1.set(fx.rand(-0.5, 0.5), -1, fx.rand(-0.5, 0.5)), life: 0.45, size: [0.35, 1.1], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 2 });
+        else if (h.heroId === 'warrior') fx.mist.spawn({ pos: feet, vel: this.v1.set(0, -0.5, 0), life: 0.5, size: [0.4, 1.2], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 2 });
+        else if (h.heroId === 'druid') fx.paint.spawn({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0, 1), fx.rand(-1, 1)), life: 0.6, size: [0.1, 0.05], color: LEAF.paintMid, gravity: 5, drag: 2 });
+      }
+      if (h?.stance === 'mist') {
+        for (let i = 0; i < 2; i++) fx.mist.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(fx.rand(-0.4, 0.4), fx.rand(0.1, 0.7), fx.rand(-0.4, 0.4)), life: fx.rand(0.5, 0.9), size: [0.5, 1.3], color: [0.4, 0.58, 0.46], colorEnd: [0.66, 0.78, 0.7], alpha: 0.42, drag: 1.5 });
+        fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(0, 0.8, 0), life: 0.5, size: [0.14, 0.02], color: GRAVE.mid, colorEnd: GRAVE.cool });
+      }
+      for (const effect of unit.effects) {
+        if (effect.kind === 'dot' && Math.random() < 0.4) {
+          fx.glow.spawn({ pos: this.v3.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.5, unit.height), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(0, fx.rand(0.5, 1.2), 0), life: 0.6, size: [0.13, 0.03], color: VENOM.mid, colorEnd: VENOM.cool });
+        } else if (effect.kind === 'immune' && Math.random() < 0.5) {
+          fx.glow.spawn({ pos: this.v3.set(unit.pos.x + fx.rand(-0.4, 0.4), unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z + fx.rand(-0.4, 0.4)), vel: this.v1.set(0, fx.rand(0.6, 1.4), 0), life: 0.5, size: [0.12, 0.02], color: SUN.hot, colorEnd: SUN.cool });
+        }
+      }
+    }
+    // Rising light inside a blessed circle.
+    for (const zone of this.zones.values()) {
+      if (zone.ending >= 0) continue;
+      for (let i = 0; i < 2; i++) {
+        const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius;
+        const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
+        fx.glow.spawn({ pos: this.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.1, z), vel: this.v1.set(0, fx.rand(0.8, 2), 0), life: fx.rand(0.6, 1.1), size: [0.14, 0.02], color: zone.palette.hot, colorEnd: zone.palette.cool });
+      }
+    }
+  }
+}

@@ -1,0 +1,457 @@
+// Everyone else in a match: the other nine heroes with their weapons, the druid's
+// beast forms, the necromancer's skeletons and the shaman's totems.
+//
+// The rules say where each unit is and what it just did; this turns that into a body
+// that runs, turns, casts, flinches, falls and gets up again. Friends carry a cool light
+// on their edges and foes a red one, so the two can be told apart at a glance.
+
+import * as THREE from 'three';
+import { HERO_DATA, type HeroId } from '../../sim/data';
+import type { Sim } from '../../sim/sim';
+import type { SimEvent, SummonKind, Unit } from '../../sim/types';
+import type { Seat, Session } from '../match/session';
+import { loadClips, loadFile } from './heroModel';
+import { Beast, Biped, type Skin } from './rig';
+import { glowSprite } from './viewmodel';
+
+export const TEAM_COLORS = { friend: 0x5cbcff, foe: 0xff4a36 } as const;
+
+interface Carry {
+  right?: string;
+  left?: string;
+  holdRight: boolean;
+  holdLeft: boolean;
+  /** What the body does as its main attack leaves: a thrust of the staff, an overhand swing, a left-hand throw. */
+  primary: 'thrust' | 'swing' | 'throw';
+}
+
+/** What each hero carries, and in which hand. */
+export const CARRY: Record<HeroId, Carry> = {
+  warrior: { right: 'axe', left: 'shield', holdRight: true, holdLeft: true, primary: 'swing' },
+  templar: { right: 'mace', holdRight: true, holdLeft: false, primary: 'swing' },
+  pyromancer: { right: 'staff', holdRight: true, holdLeft: false, primary: 'thrust' },
+  necromancer: { right: 'scepter', holdRight: true, holdLeft: false, primary: 'thrust' },
+  rogue: { right: 'knife', left: 'knife', holdRight: false, holdLeft: false, primary: 'throw' },
+  druid: { right: 'staff', holdRight: true, holdLeft: false, primary: 'thrust' },
+  cleric: { right: 'scepter', holdRight: true, holdLeft: false, primary: 'thrust' },
+  shaman: { right: 'fork', holdRight: true, holdLeft: false, primary: 'thrust' },
+};
+
+const SUMMON_FILES: Record<SummonKind, string> = {
+  thrall: 'heroes/necromancer/thrall.glb',
+  ossuaryGiant: 'heroes/necromancer/giant.glb',
+  wellspringTotem: 'heroes/shaman/totem_water.glb',
+  graniteTotem: 'heroes/shaman/totem_stone.glb',
+  thunderheadTotem: 'heroes/shaman/totem_storm.glb',
+};
+const TOTEM_GLOW: Partial<Record<SummonKind, [number, number, number]>> = {
+  wellspringTotem: [0.25, 0.95, 0.85],
+  graniteTotem: [1.0, 0.62, 0.2],
+  thunderheadTotem: [0.55, 0.6, 1.4],
+};
+
+const turnToward = (from: number, to: number, share: number): number => {
+  let gap = (to - from) % (Math.PI * 2);
+  if (gap > Math.PI) gap -= Math.PI * 2;
+  if (gap < -Math.PI) gap += Math.PI * 2;
+  return from + gap * share;
+};
+
+/** Puts a weapon's grip into a hand. Returns the weapon's tip, where a bolt should leave it. */
+const arm = async (hand: THREE.Object3D | undefined, file: string): Promise<THREE.Object3D | null> => {
+  if (!hand) return null;
+  const weapon = (await loadFile(file)).scene.clone(true);
+  const grip = weapon.getObjectByName('grip');
+  if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
+  weapon.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.metalness = 0;
+    mat.roughness = 0.7;
+  });
+  hand.add(weapon);
+  return weapon.getObjectByName('tip') ?? weapon;
+};
+
+interface Walker {
+  root: THREE.Object3D;
+  skin: Skin;
+}
+
+/** A hero other than the player's own. */
+class HeroActor {
+  readonly group = new THREE.Group();
+  private body: Biped | null = null;
+  private readonly beasts = new Map<string, Beast>();
+  private tip: THREE.Object3D | null = null;
+  private yaw: number;
+  private form = '';
+  private airTime = 0;
+  private downFor = -1;
+  private flash = 0;
+  private flinchWait = 0;
+  private opacity = 1;
+  private channelling = false;
+  private gone = false;
+  readonly ready: Promise<void>;
+
+  constructor(
+    readonly seat: Seat,
+    private readonly friend: boolean,
+    light: boolean,
+  ) {
+    this.yaw = seat.unit.yaw;
+    this.ready = this.load(light).catch((error: unknown) => console.warn(`Oathfire: ${seat.name} did not load.`, error));
+  }
+
+  private async load(light: boolean): Promise<void> {
+    const { hero, body } = this.seat;
+    const carry = CARRY[hero];
+    const [file, clips] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips()]);
+    if (this.gone) return;
+    const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft });
+    this.dress(biped);
+    this.group.add(biped.root);
+    this.body = biped;
+    if (carry.right) this.tip = await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
+    if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`);
+    if (hero === 'druid') {
+      for (const form of ['cat', 'bear']) {
+        const beast = new Beast(await loadFile(`heroes/druid/${form}.glb`), light);
+        if (this.gone) return;
+        this.dress(beast);
+        beast.root.visible = false;
+        this.group.add(beast.root);
+        this.beasts.set(form, beast);
+      }
+    }
+    if (!this.seat.unit.alive) this.fall();
+  }
+
+  private dress(walker: Walker): void {
+    walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.4 : 1.1);
+  }
+
+  private get beast(): Beast | null {
+    return this.beasts.get(this.form) ?? null;
+  }
+
+  private fall(): void {
+    this.downFor = 0;
+    this.body?.fall();
+    this.beast?.shot('death');
+  }
+
+  handle(ev: SimEvent): void {
+    const id = this.seat.unit.id;
+    const body = this.body, beast = this.beast;
+    switch (ev.type) {
+      case 'fire':
+        if (ev.unit !== id || !body) break;
+        if (CARRY[this.seat.hero].primary === 'thrust') body.thrust();
+        else if (CARRY[this.seat.hero].primary === 'swing') body.shot('cast_ult', true, 2.1);
+        else body.shot('cast_primary', false, 1.5);
+        break;
+      case 'beam':
+        if (ev.unit === id) body?.thrust();
+        break;
+      case 'frostRing':
+      case 'burst':
+        if (ev.unit === id) body?.shot('cast_primary', false, 1.2);
+        break;
+      case 'meteorCall':
+        if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
+        break;
+      case 'cast':
+        if (ev.unit !== id) break;
+        if (ev.ability === HERO_DATA[this.seat.hero].slots.ult) body?.shot('cast_ult', true, 1.2);
+        else body?.shot('cast_primary', false, 1.2);
+        break;
+      case 'melee':
+        if (ev.unit !== id) break;
+        if (beast) beast.shot('attack');
+        else body?.shot('cast_ult', true, 2);
+        break;
+      case 'channelStart':
+        if (ev.unit === id) this.channelling = true;
+        break;
+      case 'channelEnd':
+        if (ev.unit === id) this.channelling = false;
+        break;
+      case 'damage':
+        if (ev.target !== id || ev.killed) break;
+        this.flash = 1;
+        if (this.flinchWait <= 0 && ev.amount >= 250) {
+          this.flinchWait = 0.7;
+          if (beast) beast.shot('hit');
+          else body?.shot('hit', false, 1, 0.05);
+        }
+        break;
+      case 'death':
+        if (ev.unit === id) this.fall();
+        break;
+      case 'respawn':
+        if (ev.unit !== id) break;
+        this.downFor = -1;
+        this.channelling = false;
+        body?.rise();
+        this.yaw = this.seat.unit.yaw;
+        break;
+    }
+  }
+
+  update(sim: Sim, alpha: number, dt: number): void {
+    const u = this.seat.unit, h = u.hero!;
+    const body = this.body;
+    this.flinchWait -= dt;
+    if (!body) return;
+
+    // A druid in a beast's shape is drawn as the beast.
+    const form = h.stance === 'cat' || h.stance === 'bear' ? h.stance : '';
+    if (form !== this.form) {
+      this.form = form;
+      body.root.visible = form === '';
+      for (const [name, b] of this.beasts) b.root.visible = name === form;
+    }
+    const beast = this.beast;
+
+    const x = u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha;
+    const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha;
+    const z = u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha;
+    let sink = 0;
+    if (this.downFor >= 0) {
+      this.downFor += dt;
+      // The fallen lie a moment, then sink out of the way.
+      sink = Math.max(0, this.downFor - 2.6) * 0.7;
+    } else {
+      this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 16));
+    }
+    this.group.position.set(x, y - sink, z);
+    this.group.rotation.y = this.yaw + Math.PI;
+
+    // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
+    const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
+    const want = this.downFor > 3.4 ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
+    this.opacity += (want - this.opacity) * Math.min(1, dt * (want < this.opacity ? 9 : 5));
+    if (Math.abs(want - this.opacity) < 0.01) this.opacity = want;
+    this.group.visible = this.opacity > 0.02;
+    this.flash = Math.max(0, this.flash - dt * 7);
+    for (const walker of [body, ...this.beasts.values()]) {
+      walker.skin.setOpacity(this.opacity);
+      walker.skin.setFlash(this.flash);
+    }
+    if (!this.group.visible) return;
+
+    if (this.downFor < 0) {
+      const sin = Math.sin(u.yaw), cos = Math.cos(u.yaw);
+      // Speed along the way the hero faces, and across it.
+      const ahead = -u.vel.x * sin - u.vel.z * cos, across = u.vel.x * cos - u.vel.z * sin;
+      const speed = Math.hypot(ahead, across);
+      this.airTime = u.grounded ? 0 : this.airTime + dt;
+      if (beast) {
+        beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? Math.min(1.5, Math.max(0.6, speed / beast.runSpeed)) : 1);
+      } else if (this.airTime > 0.12) {
+        body.setLoop('fall');
+      } else if (speed < 0.6 || sim.isStunned(u) || sim.isFrozen(u)) {
+        body.setLoop(this.channelling || h.targeting ? 'spell_ready' : 'idle');
+      } else {
+        const pace = Math.min(1.5, Math.max(0.7, speed / 5.2));
+        if (h.dash && h.dash.gravity) body.setLoop('sprint', 1.15);
+        else if (Math.abs(across) > Math.abs(ahead) * 1.2) body.setLoop(across > 0 ? 'strafe_r' : 'strafe_l', pace);
+        else body.setLoop(ahead >= 0 ? 'run_fwd' : 'run_back', pace);
+      }
+      body.shield(h.stance === 'shield');
+    }
+    if (beast) beast.update(dt);
+    else body.update(dt, this.downFor < 0 ? u.pitch : 0);
+  }
+
+  /** Where a bolt leaves this hero's weapon. False until the weapon is in hand. */
+  muzzle(out: THREE.Vector3): boolean {
+    if (!this.tip || this.form !== '' || !this.group.visible) return false;
+    this.tip.getWorldPosition(out);
+    return true;
+  }
+
+  dispose(): void {
+    this.gone = true;
+    this.group.removeFromParent();
+    this.body?.dispose();
+    for (const beast of this.beasts.values()) beast.dispose();
+  }
+}
+
+/** A skeleton or a totem. It is made when the rules add the unit and leaves a moment after the unit does. */
+class SummonActor {
+  readonly group = new THREE.Group();
+  private body: Biped | null = null;
+  private glow: THREE.Sprite | null = null;
+  private age = 0;
+  /** Seconds since the unit left the rules, or -1 while it is still there. */
+  leftFor = -1;
+  private flash = 0;
+  private yaw: number;
+  private gone = false;
+
+  constructor(
+    readonly unit: Unit,
+    private readonly friend: boolean,
+  ) {
+    this.yaw = unit.yaw;
+    this.group.position.set(unit.pos.x, unit.pos.y, unit.pos.z);
+    this.group.rotation.y = this.yaw + Math.PI;
+    this.load().catch((error: unknown) => console.warn('Oathfire: a summoned unit did not load.', error));
+  }
+
+  private get walks(): boolean {
+    return this.unit.summon!.kind === 'thrall' || this.unit.summon!.kind === 'ossuaryGiant';
+  }
+
+  private async load(): Promise<void> {
+    const kind = this.unit.summon!.kind;
+    const file = await loadFile(SUMMON_FILES[kind]);
+    if (this.walks) {
+      const clips = await loadClips();
+      if (this.gone) return;
+      const biped = new Biped(file, clips, { light: true, holdRight: false, holdLeft: false });
+      biped.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.6 : 1.2);
+      this.group.add(biped.root);
+      this.body = biped;
+      return;
+    }
+    if (this.gone) return;
+    const totem = file.scene.clone(true);
+    totem.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (mesh.name === 'team_band') {
+        // The band round a totem says whose it is.
+        const color = this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe;
+        mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.6 });
+      }
+    });
+    this.group.add(totem);
+    const crown = totem.getObjectByName('crown');
+    const tone = TOTEM_GLOW[kind] ?? [1, 1, 1];
+    this.glow = glowSprite(new THREE.Color(...tone), 1.3, true);
+    this.glow.position.copy(crown?.position ?? new THREE.Vector3(0, 1.6, 0));
+    this.group.add(this.glow);
+  }
+
+  handle(ev: SimEvent): void {
+    const id = this.unit.id;
+    if ((ev.type === 'melee' || ev.type === 'burst') && ev.unit === id) this.body?.shot('cast_ult', true, 1.7);
+    else if (ev.type === 'damage' && ev.target === id) this.flash = 1;
+    else if (ev.type === 'summonEnd' && ev.unit === id && ev.reason === 'defeated') this.body?.fall();
+  }
+
+  /** Returns false once it has gone from view and can be thrown away. */
+  update(alpha: number, dt: number, time: number): boolean {
+    const u = this.unit;
+    this.age += dt;
+    if (this.leftFor >= 0) {
+      this.leftFor += dt;
+      this.body?.fall();
+      // Skeletons crumble where they stood; a totem sinks back into the ground.
+      this.group.position.y -= dt * (this.walks ? (this.leftFor > 1 ? 1.1 : 0) : 3);
+      this.body?.update(dt);
+      return this.leftFor < (this.walks ? 2.4 : 0.6);
+    }
+    const x = u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha;
+    const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha;
+    const z = u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha;
+    // Everything called up rises out of the ground.
+    const risen = Math.min(1, this.age / 0.35);
+    const height = u.height;
+    this.group.position.set(x, y - (1 - risen * risen * (3 - 2 * risen)) * height, z);
+    this.flash = Math.max(0, this.flash - dt * 7);
+    if (this.body) {
+      const speed = Math.hypot(u.vel.x, u.vel.z);
+      if (speed > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(-u.vel.x, -u.vel.z), Math.min(1, dt * 10));
+      else this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 10));
+      this.group.rotation.y = this.yaw + Math.PI;
+      this.body.setLoop(speed > 0.4 ? 'run_fwd' : 'idle', speed > 0.4 ? Math.min(1.4, Math.max(0.6, speed / (u.summon!.kind === 'thrall' ? 4.2 : 6.5))) : 1);
+      this.body.skin.setFlash(this.flash);
+      this.body.update(dt);
+    }
+    if (this.glow) {
+      const beat = 0.75 + Math.sin(time * 4 + u.id) * 0.2 + this.flash * 0.6;
+      this.glow.scale.setScalar(1.25 * beat);
+      this.glow.material.opacity = 0.75 * beat;
+    }
+    return true;
+  }
+
+  dispose(): void {
+    this.gone = true;
+    this.group.removeFromParent();
+    this.body?.dispose();
+  }
+}
+
+export class Actors {
+  private readonly heroes = new Map<number, HeroActor>();
+  private readonly summons = new Map<number, SummonActor>();
+  /** Done when every hero's body has arrived, or failed to. */
+  readonly ready: Promise<void>;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly session: Session,
+    /** Draw the lighter meshes. */
+    private readonly light: boolean,
+  ) {
+    const mine = session.me;
+    for (const seat of session.seats) {
+      if (seat === mine) continue;
+      const actor = new HeroActor(seat, seat.team === mine.team, light);
+      scene.add(actor.group);
+      this.heroes.set(seat.unit.id, actor);
+    }
+    this.ready = Promise.all([...this.heroes.values()].map((a) => a.ready)).then(() => undefined);
+  }
+
+  handle(ev: SimEvent): void {
+    for (const actor of this.heroes.values()) actor.handle(ev);
+    for (const actor of this.summons.values()) actor.handle(ev);
+  }
+
+  update(sim: Sim, alpha: number, dt: number, time: number): void {
+    for (const actor of this.heroes.values()) actor.update(sim, alpha, dt);
+    // Summoned units come and go with the rules.
+    for (const unit of sim.units) {
+      if (!unit.summon || this.summons.has(unit.id)) continue;
+      const actor = new SummonActor(unit, unit.team === this.session.me.team);
+      this.scene.add(actor.group);
+      this.summons.set(unit.id, actor);
+    }
+    for (const [id, actor] of this.summons) {
+      if (actor.leftFor < 0 && sim.unit(id) !== actor.unit) actor.leftFor = 0;
+      if (!actor.update(alpha, dt, time)) {
+        actor.dispose();
+        this.summons.delete(id);
+      }
+    }
+  }
+
+  /** Where a bolt leaves a hero's weapon. False if that hero has no body in the world yet. */
+  muzzle(unitId: number, out: THREE.Vector3): boolean {
+    return this.heroes.get(unitId)?.muzzle(out) ?? false;
+  }
+
+  /** True if the hero can be seen at all (a foe under a shroud cannot). */
+  shown(unitId: number): boolean {
+    return this.heroes.get(unitId)?.group.visible ?? true;
+  }
+
+  dispose(): void {
+    for (const actor of this.heroes.values()) actor.dispose();
+    for (const actor of this.summons.values()) actor.dispose();
+    this.heroes.clear();
+    this.summons.clear();
+  }
+}

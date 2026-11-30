@@ -1,6 +1,10 @@
 // Player settings, remembered in the browser between visits.
 
+import { type Body, HERO_IDS, type HeroId } from '../sim/data';
+
 export type Quality = 'low' | 'medium' | 'high';
+/** What can be played: the yard of dummies, or a match against bots. */
+export type Mode = 'practice' | 'skirmish';
 
 export interface Settings {
   /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */
@@ -14,6 +18,10 @@ export interface Settings {
   autoQuality: boolean;
   invertY: boolean;
   showFps: boolean;
+  /** What the player last chose to play, and as whom. */
+  mode: Mode;
+  hero: HeroId;
+  body: Body;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +32,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoQuality: true,
   invertY: false,
   showFps: false,
+  mode: 'skirmish',
+  hero: 'pyromancer',
+  body: 'female',
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -34,10 +45,18 @@ const OLD_SPEED_STEP = 0.0000246 / 0.00006;
 
 const clampSpeed = (value: number): number => Math.max(1, Math.min(100, Math.round(value)));
 
+/** Puts back the default for any choice of play that is not one the game knows. */
+const sound = (settings: Settings): Settings => {
+  if (settings.mode !== 'practice' && settings.mode !== 'skirmish') settings.mode = DEFAULT_SETTINGS.mode;
+  if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
+  if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
+  return settings;
+};
+
 export const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) return sound({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
     const old = localStorage.getItem(OLD_KEY);
     if (!old) return { ...DEFAULT_SETTINGS };
     // Keep the turning speed the player had already chosen. Anyone who had pushed the old

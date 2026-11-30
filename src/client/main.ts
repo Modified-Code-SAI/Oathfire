@@ -1,4 +1,6 @@
-// Entry point for the feel-and-look test: one hero, one yard, a dozen dummies.
+// Entry point. One sitting of play at a time: the practice yard, or a match of two
+// teams of five with bots in every seat but the player's.
+//
 // The rules run at a fixed 60 steps a second; drawing happens as fast as the
 // screen allows and glides between steps. Looking around is applied the moment
 // the mouse moves, so the view never waits for the rules.
@@ -8,21 +10,25 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { BODY, DT, PYROMANCER, TICK_RATE } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
-import { MapCollision, initPhysics } from '../sim/physics';
-import { Sim } from '../sim/sim';
-import type { InputCmd, SimEvent } from '../sim/types';
+import { initPhysics } from '../sim/physics';
+import type { Sim } from '../sim/sim';
+import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
-import { Hud, type HudFrame, type TagFrame } from './hud/hud';
+import { type SoundContext, SoundDirector } from './audio/director';
+import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
+import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
+import { Actors, CARRY } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
+import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
-import { HOLD, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
-import { buildWorld, surfaceUnderfoot } from './render/world';
+import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
+import { buildWorld } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
@@ -53,6 +59,9 @@ const SOUND_LINES: Record<SoundState, string> = {
   none: "This browser cannot play the game's sound. Try Chrome or Edge.",
 };
 
+/** The flash across the screen when the player's own hero steps through space. */
+const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
@@ -62,15 +71,22 @@ const start = async (): Promise<void> => {
     settings.quality = forced;
     settings.autoQuality = false;
   }
+  // What to play can be set in the address, which the play-test robot uses.
+  const askedMode = params.get('mode'), askedHero = params.get('hero'), askedBody = params.get('body');
+  if (askedMode === 'practice' || askedMode === 'skirmish') settings.mode = askedMode;
+  if (HERO_IDS.includes(askedHero as HeroId)) settings.hero = askedHero as HeroId;
+  if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
+  const director = new SoundDirector(audio);
 
   let running = false;
   let everPlayed = false;
   // Late-bound, because the menu is on screen before the world has finished building.
   let applySetting: (key: keyof typeof settings) => void = () => {};
   let play: () => void = () => {};
+  let showAction: () => void = () => {};
   const hud = new Hud(document.getElementById('ui')!, settings, {
     onPlay: () => play(),
     onSettings: (_s, key) => {
@@ -82,14 +98,10 @@ const start = async (): Promise<void> => {
       audio.start();
       audio.test();
     },
-  }, {
-    hero: PYROMANCER.name,
-    role: PYROMANCER.role[0]!.toUpperCase() + PYROMANCER.role.slice(1),
-    primary: PYROMANCER.cinderBolt.name,
-    alt: PYROMANCER.flameLance.name,
-    q: PYROMANCER.frostRing.name,
-    f: PYROMANCER.emberstep.name,
-    ult: PYROMANCER.cinderfall.name,
+    onChoice: () => {
+      saveSettings(settings);
+      showAction();
+    },
   });
   // ---------------------------------------------------------- sound check
   //
@@ -125,27 +137,35 @@ const start = async (): Promise<void> => {
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
+  // The practice yard and the match are played on the same ground.
   const world = buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood);
   gfx.scene.add(world.group);
   world.thin?.(QUALITY[settings.quality].grass);
 
-  const sim = new Sim(new MapCollision(YARD), YARD, { practice: true });
-  const hero = sim.addHero('pyromancer', 0);
-  const heroState = hero.hero!;
   const input = new Input(canvas, settings);
-  input.setView(hero.yaw, 0);
-
-  const dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
   // The sky lights the world, and the hands in front of the eye with it.
   world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => view.lightFromSky(sky, strength));
-  // Sorcha's own arms and staff, in the looks built around the hero models. Until they arrive, or if they
-  // cannot be fetched, the drawn hand stands in. The painted looks keep the drawn hand.
-  if (mood.realm) {
-    view.wear('pyromancer', 'female', 'staff').catch((error: unknown) => console.warn('Oathfire: the hero\'s arms did not load.', error));
-  }
-  /** Hero bodies standing in the world. For now only placed by the picture-taking tools. */
+
+  // ------------------------------------------------- the sitting of play
+  //
+  // Everything below is made again each time a new sitting starts.
+
+  let session!: Session;
+  let sim!: Sim;
+  let hero!: Unit;
+  let heroState!: HeroState;
+  let heroId: HeroId = settings.hero;
+  let sound!: SoundContext;
+  let dummies: DummyVisuals | null = null;
+  let actors!: Actors;
+  /** Everything with a bar over its head: the dummies, and every hero but the player's own. */
+  let tagged: Array<{ unit: Unit; tag: TagFrame; seat: Seat | null }> = [];
+  /** Which of the player's five buttons each of their abilities sits on. */
+  let slotOf = new Map<string, AbilitySlot>();
+
+  /** Hero bodies standing in the world. Only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
   // Marks drawn on the ground (the meteor's circle, a frost ring) ask the map where the ground is,
   // so they follow steps and slopes. Looks down from a little above; inside something solid counts as no ground.
@@ -155,7 +175,15 @@ const start = async (): Promise<void> => {
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
-  fx.prewarm();
+  const muzzle = new THREE.Vector3();
+  const kit = new KitFx(fx, {
+    muzzle: (unit, out) => {
+      if (unit !== hero.id) return actors.muzzle(unit, out);
+      out.copy(muzzle);
+      return true;
+    },
+    me: () => hero,
+  });
 
   // ------------------------------------------------------------ settings
 
@@ -180,30 +208,9 @@ const start = async (): Promise<void> => {
   };
   window.addEventListener('resize', () => gfx.resize());
 
-  // ------------------------------------------------------- play and pause
-
-  const setRunning = (on: boolean): void => {
-    running = on;
-    if (on) everPlayed = true;
-    else audio.chargeStop();
-    hud.setMenu(!on, everPlayed);
-    if (on) hud.setFoot('');
-  };
-  play = () => {
-    audio.start();
-    audio.click();
-    if (debug) setRunning(true);
-    else input.lock();
-  };
-  input.onLockChange = (locked) => setRunning(locked);
-  document.addEventListener('pointerlockerror', () => {
-    hud.setFoot('The browser was not ready to capture the mouse. Click Play once more.', true);
-  });
-
   // ------------------------------------------------------------ the frame
 
   let debugCmd: Partial<InputCmd> = {};
-  const inputs = new Map<number, InputCmd>();
   const pending: SimEvent[] = [];
   let acc = 0;
   let last = performance.now();
@@ -213,7 +220,7 @@ const start = async (): Promise<void> => {
   const landDip = new Spring(150, 15);
   const recoil = new Spring(210, 17);
   let stepOffset = 0;
-  let lastFeetY = hero.pos.y;
+  let lastFeetY = 0;
   let smoothStep = false;
   let fovKick = 0;
   /** A longer or wider lens for the picture-taking tools, in degrees. */
@@ -222,7 +229,9 @@ const start = async (): Promise<void> => {
   let trauma = 0;
   let bobPhase = 0;
   let bobAmount = 0;
-  let stride = 0;
+  /** 0 standing, 1 lying where the hero fell. */
+  let slump = 0;
+  let quietUntil = 0;
   const lastBlast = new THREE.Vector3();
 
   // Frame-rate watch.
@@ -231,25 +240,115 @@ const start = async (): Promise<void> => {
   let slowTime = 0;
   let grace = 6;
 
-  const muzzle = new THREE.Vector3();
   const v1 = new THREE.Vector3();
-  const v2 = new THREE.Vector3();
-  const viewState: ViewState = { speed: 0, grounded: true, velY: 0, lookDx: 0, lookDy: 0, charging: false, charge: 0, targeting: false, ult: 0 };
+  const viewState: ViewState = { speed: 0, grounded: true, velY: 0, lookDx: 0, lookDy: 0, charging: false, charge: 0, targeting: false, ult: 0, guard: false };
   const hudFrame: HudFrame = {
-    hp: hero.hp,
-    maxHp: hero.maxHp,
+    hp: 1,
+    maxHp: 1,
+    shield: 0,
     cooldown: { alt: 0, q: 0, f: 0 },
     cooldownMax: { alt: 1, q: 1, f: 1 },
     charging: false,
     charge: 0,
     targeting: false,
     ult: 0,
+    stance: '',
+    gauge: 0,
   };
-  const dummyUnits = sim.units.filter((u) => u.dummy);
-  const tags: TagFrame[] = dummyUnits.map((u) => ({ id: u.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: u.dummy!.tough, frozen: false }));
 
   const shake = (amount: number): void => {
     trauma = Math.min(1, trauma + amount);
+  };
+
+  /** True if what the menu shows is not what is being played, so Play must start afresh. */
+  const choiceChanged = (): boolean =>
+    session.over || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body;
+
+  /** Starts a new sitting: the practice yard, or a match. */
+  const begin = (config: SessionConfig): void => {
+    dummies?.dispose();
+    dummies = null;
+    actors?.dispose();
+    kit.reset();
+    fx.reset();
+    director.reset();
+    hud.clearWorld();
+    pending.length = 0;
+
+    session = new Session(config);
+    sim = session.sim;
+    hero = session.me.unit;
+    heroState = hero.hero!;
+    heroId = config.hero;
+    sound = { sim, me: hero };
+    slotOf = new Map(ABILITY_SLOTS.map((slot) => [HERO_DATA[heroId].slots[slot], slot]));
+    // The names the rules use for a few things differ from the name of the button that makes them.
+    slotOf.set('thunderheadTotem', 'ult');
+    slotOf.set('thrall', 'q');
+
+    if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
+    actors = new Actors(gfx.scene, session, false);
+    tagged = [];
+    for (const unit of sim.units) {
+      if (unit.dummy) tagged.push({ unit, seat: null, tag: { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false } });
+    }
+    for (const seat of session.seats) {
+      if (seat === session.me) continue;
+      const side = seat.team === session.me.team ? 'friend' : 'foe';
+      tagged.push({ unit: seat.unit, seat, tag: { id: seat.unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, name: seat.name, side } });
+    }
+
+    view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
+    hud.setHero(heroId, config.body);
+    hud.setMode(config.mode, SKIRMISH.target);
+    hud.setResult(null);
+    hud.setFallen(null, '');
+
+    input.setView(hero.yaw, 0);
+    acc = 0;
+    stepOffset = 0;
+    lastFeetY = hero.pos.y;
+    slump = 0;
+    trauma = 0;
+    fovKick = 0;
+    hudFrame.maxHp = hero.maxHp;
+  };
+
+  // ------------------------------------------------------- play and pause
+
+  const setRunning = (on: boolean): void => {
+    running = on;
+    if (on) everPlayed = true;
+    hud.setMenu(!on);
+    showAction();
+    if (on) hud.setFoot('');
+  };
+  showAction = () => {
+    hud.setAction(!everPlayed ? 'Play' : choiceChanged() ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
+  };
+  play = () => {
+    audio.start();
+    audio.click();
+    if (choiceChanged()) begin({ mode: settings.mode, hero: settings.hero, body: settings.body });
+    if (debug) setRunning(true);
+    else input.lock();
+  };
+  input.onLockChange = (locked) => setRunning(locked);
+  document.addEventListener('pointerlockerror', () => {
+    hud.setFoot('The browser was not ready to capture the mouse. Click Play once more.', true);
+  });
+
+  /** The match is over: free the mouse and show how it went. */
+  const finish = (): void => {
+    const mine = session.me.team;
+    const rows: ResultRow[] = session.seats
+      .map((seat) => ({ name: seat.name, role: HERO_DATA[seat.hero].role, friend: seat.team === mine, you: seat === session.me, defeats: seat.defeats, falls: seat.falls }))
+      .sort((a, b) => Number(b.friend) - Number(a.friend) || b.defeats - a.defeats || a.falls - b.falls);
+    const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
+    hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows });
+    if (debug) setRunning(false);
+    else if (document.pointerLockElement) document.exitPointerLock();
+    else setRunning(false);
   };
 
   const tick = (): void => {
@@ -257,132 +356,151 @@ const start = async (): Promise<void> => {
     if (debugCmd.yaw !== undefined) input.yaw = cmd.yaw;
     if (debugCmd.pitch !== undefined) input.pitch = cmd.pitch;
     const groundedBefore = hero.grounded;
-    inputs.set(hero.id, cmd);
-    sim.step(inputs);
-    let teleported = false;
-    for (const ev of sim.events) {
+    let jumped = false;
+    for (const ev of session.step(cmd)) {
       pending.push(ev);
-      if (ev.type === 'teleport' && ev.unit === hero.id) teleported = true;
+      if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
-    sim.events = [];
     // Stairs and kerbs are climbed in a single step; the camera glides over them instead.
-    smoothStep = groundedBefore && hero.grounded && !teleported;
-    if (teleported) stepOffset = 0;
-
-    if (hero.grounded) {
-      const speed = Math.hypot(hero.vel.x, hero.vel.z);
-      stride += speed * DT;
-      if (stride > 2.3) {
-        stride = 0;
-        audio.footstep(surfaceUnderfoot(hero.pos.x, hero.pos.y, hero.pos.z), Math.min(1, speed / PYROMANCER.moveSpeed));
-      }
-    } else {
-      stride = 1.5;
-    }
+    smoothStep = groundedBefore && hero.grounded && !jumped;
+    if (jumped) stepOffset = 0;
+    director.tick(sound);
+    if (session.over) finish();
   };
+
+  /** The seat to thank or blame for what a unit did. A skeleton's work is its necromancer's. */
+  const byMe = (unitId: number | null): boolean => session.creditTo(unitId) === session.me;
 
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
   const dispatch = (ev: SimEvent): void => {
+    kit.handle(ev, sim);
+    actors.handle(ev);
+    director.handle(ev, sound);
+    const mine = 'unit' in ev && ev.unit === hero.id;
     switch (ev.type) {
-      case 'fire': {
+      case 'fire':
+        if (!mine) break;
         view.onFire();
         hud.fired();
-        audio.bolt();
         recoil.v += 0.5;
-        const p = sim.projectiles.find((q) => q.id === ev.projectile);
-        if (p) fx.boltFired(p, muzzle, v1.set(ev.origin.x, ev.origin.y, ev.origin.z));
         break;
-      }
       case 'impact':
-        fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
-        audio.boltImpact(ev.pos);
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         break;
       case 'damage': {
         const target = sim.unit(ev.target);
+        const source = sim.unit(ev.source);
         const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall';
-        dummies.onDamage(ev.target, ev.amount, fromBlast ? lastBlast.x : hero.pos.x, fromBlast ? lastBlast.z : hero.pos.z);
-        fx.hitSpark(ev.pos, ev.ability === 'frostRing');
-        if (ev.source === hero.id) {
+        const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
+        dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
+        if (ev.target === hero.id) {
+          // Where it came from, as a turn from the way the player faces: 0 ahead, a quarter turn to the right.
+          let bearing: number | null = null;
+          if (source && source !== hero) {
+            const dx = source.pos.x - hero.pos.x, dz = source.pos.z - hero.pos.z;
+            const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
+            bearing = Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos);
+          }
+          hud.hurt(bearing, Math.min(1, ev.amount / 700));
+          shake(Math.min(0.3, ev.amount / 2600));
+        } else if (byMe(ev.source)) {
           hud.hit(ev.killed);
-          audio.hit(ev.killed, ev.amount);
           if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed);
         }
         break;
       }
       case 'death': {
         const unit = sim.unit(ev.unit);
-        dummies.onDeath(ev.unit);
-        const at = dummies.center(ev.unit);
-        if (at) fx.strawBurst(at);
-        audio.dummyBreak(ev.pos);
-        hud.kill(unit?.dummy?.tough ? 'Armoured dummy' : 'Training dummy');
+        const fallen = session.seatOf(ev.unit);
+        if (unit?.dummy) {
+          dummies?.onDeath(ev.unit);
+          const at = dummies?.center(ev.unit);
+          if (at) fx.strawBurst(at);
+          hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+        } else if (fallen) {
+          const by = session.creditTo(ev.killer);
+          const team = session.me.team;
+          hud.feed(by ? by.name : '', by ? by.team === team : false, fallen.name, fallen.team === team, by === session.me || fallen === session.me);
+          if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
+          if (fallen === session.me) hud.setFallen((hero.respawnTick - sim.tick) / TICK_RATE, by && by !== fallen ? by.name : '');
+        }
         break;
       }
-      case 'respawn': {
-        dummies.onRespawn(ev.unit);
-        const unit = sim.unit(ev.unit);
-        if (unit) audio.dummyReturn(unit.pos);
-        break;
-      }
-      case 'mend':
-      case 'frozen':
-      case 'jump':
-        if (ev.type === 'jump') audio.jump();
-        break;
-      case 'chargeStart':
-        audio.chargeStart();
+      case 'respawn':
+        dummies?.onRespawn(ev.unit);
+        if (ev.unit === hero.id) {
+          hud.setFallen(null, '');
+          input.setView(hero.yaw, 0);
+          lastFeetY = hero.pos.y;
+        }
         break;
       case 'beam':
-        fx.beam(muzzle.clone(), v1.set(ev.to.x, ev.to.y, ev.to.z).clone(), ev.charge);
+        if (!mine) break;
         view.onLance(ev.charge);
-        audio.lance(ev.charge);
         recoil.v += 1.1 + ev.charge * 1.6;
         shake(0.22 + ev.charge * 0.3);
         break;
       case 'frostRing':
-        fx.frostRing(ev.pos, ev.radius);
+        if (!mine) break;
         view.onFrost();
-        audio.frost();
         gfx.flash(0x9fe2ff, 0.4);
         shake(0.16);
         break;
       case 'teleport':
-        fx.blink(ev.from, ev.to);
+        if (!mine) break;
         view.onBlink();
-        audio.blink();
-        gfx.flash(0xffa256, 0.55);
+        gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
       case 'ultReady':
-        hud.ultReady();
-        audio.ultReady();
-        break;
-      case 'ultTargetStart':
-        audio.targetStart();
-        break;
-      case 'ultTargetCancel':
-        audio.targetCancel();
+        if (mine) hud.ultReady();
         break;
       case 'meteorCall':
-        fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay);
-        view.onUltCast();
-        audio.meteorCall(ev.pos, ev.delay);
+        if (mine) view.onUltCast();
         break;
-      case 'meteorImpact': {
-        fx.meteorLanded(ev.strike, ev.pos, ev.radius);
-        audio.meteorImpact(ev.pos);
+      case 'meteorImpact':
+      case 'burst': {
+        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant';
+        if (ev.type === 'burst' && mine) view.cast(slotOf.get(ev.ability) ?? 'q');
+        if (!heavy) break;
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
-        const near = Math.max(0, 1 - d / 60);
-        shake(0.25 + near * 0.75);
-        gfx.flash(0xffb45e, 0.2 + near * 0.5);
+        const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
+        const weight = ev.type === 'meteorImpact' ? 1 : 0.6;
+        shake((0.25 + near * 0.75) * weight * (near > 0 ? 1 : 0));
+        if (ev.type === 'meteorImpact') gfx.flash(0xffb45e, 0.2 + near * 0.5);
         break;
       }
       case 'land':
+        if (!mine) break;
         view.onLand(ev.speed);
         landDip.v -= Math.min(2.6, ev.speed * 0.19);
-        audio.land(ev.speed);
+        break;
+      case 'cast':
+      case 'melee':
+      case 'channelStart':
+        if (!mine) break;
+        view.cast(ev.type === 'melee' ? 'primary' : (slotOf.get(ev.ability) ?? 'q'));
+        if (ev.type === 'cast' && slotOf.get(ev.ability) === 'f') fovKick = 9;
+        break;
+      case 'strikeCall':
+        if (mine) view.cast(slotOf.get(ev.kind) ?? 'q');
+        break;
+      case 'zone':
+      case 'barrier':
+        if (ev.owner === hero.id && ev.kind !== 'towerShield') view.cast(slotOf.get(ev.kind) ?? 'q');
+        break;
+      case 'stun':
+      case 'knock':
+        if (mine) shake(0.45);
+        break;
+      case 'noTarget':
+        if (mine && time > quietUntil) {
+          quietUntil = time + 1.5;
+          hud.notice('No one in your sights for that.', 1.4);
+        }
+        break;
+      default:
         break;
     }
   };
@@ -394,7 +512,7 @@ const start = async (): Promise<void> => {
     if (running) {
       acc += dt;
       let steps = 0;
-      while (acc >= DT && steps < 8) {
+      while (acc >= DT && steps < 8 && running) {
         tick();
         acc -= DT;
         steps++;
@@ -414,7 +532,7 @@ const start = async (): Promise<void> => {
     if (Math.abs(stepOffset) > 0.8) stepOffset = 0;
 
     const groundSpeed = Math.hypot(hero.vel.x, hero.vel.z);
-    const moving = running && hero.grounded ? Math.min(1, groundSpeed / PYROMANCER.moveSpeed) : 0;
+    const moving = running && hero.grounded && hero.alive ? Math.min(1, groundSpeed / HERO_DATA[heroId].moveSpeed) : 0;
     bobAmount += (moving - bobAmount) * Math.min(1, dt * 8);
     bobPhase += dt * (4.2 + groundSpeed * 1.05) * (moving > 0.05 ? 1 : 0);
     const bob = -Math.abs(Math.sin(bobPhase)) * 0.016 * bobAmount;
@@ -426,8 +544,12 @@ const start = async (): Promise<void> => {
     const shakeRoll = rattle * 0.03 * Math.sin(time * 47.7 + 4.1);
     const kick = recoil.step(dt) * 0.011;
 
-    gfx.camera.position.set(px, feetY + BODY.eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll);
+    // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.
+    slump += ((hero.alive ? 0 : 1) - slump) * Math.min(1, dt * (hero.alive ? 30 : 5));
+    const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74);
+
+    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
+    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
@@ -435,7 +557,7 @@ const start = async (): Promise<void> => {
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
     gfx.fovOffset = fovKick - focus * 7 + lens;
 
-    // ---- hands and staff
+    // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
     viewState.grounded = hero.grounded;
@@ -446,7 +568,10 @@ const start = async (): Promise<void> => {
     viewState.charge = heroState.charge;
     viewState.targeting = heroState.targeting;
     viewState.ult = heroState.ult / 100;
+    viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
+    // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
+    view.setShown(hero.alive && heroState.stance !== 'cat' && heroState.stance !== 'bear');
     view.update(dt, viewState, gfx.camera.quaternion);
     view.root.updateMatrixWorld(true);
     view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
@@ -455,24 +580,23 @@ const start = async (): Promise<void> => {
     for (const ev of pending) dispatch(ev);
     pending.length = 0;
 
-    if (running && heroState.charging) {
-      fx.chargeTick(muzzle, heroState.charge, dt);
-      audio.chargeSet(heroState.charge);
-    } else if (!heroState.charging) {
-      audio.chargeStop();
-    }
+    director.frame(sound, dt, running);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, PYROMANCER.cinderfall.radius);
     audio.setEar(px, feetY + BODY.eyeHeight, pz, input.yaw);
 
     const worldDt = running ? dt : 0;
     world.update(time);
     for (const body of bodies) body.update(dt);
-    dummies.update(sim, alpha, worldDt);
+    dummies?.update(sim, alpha, worldDt);
+    actors.update(sim, alpha, worldDt, time);
     fx.setViewport(canvas.height, gfx.camera.fov);
+    kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
 
     // ---- on-screen display
-    hudFrame.hp = hero.hp;
+    hudFrame.hp = hero.alive ? hero.hp : 0;
+    hudFrame.maxHp = hero.maxHp;
+    hudFrame.shield = hero.shield;
     for (const slot of ['alt', 'q', 'f'] as const) {
       hudFrame.cooldown[slot] = heroState.cooldown[slot] / TICK_RATE;
       hudFrame.cooldownMax[slot] = heroState.cooldownMax[slot] / TICK_RATE;
@@ -481,19 +605,37 @@ const start = async (): Promise<void> => {
     hudFrame.charge = heroState.charge;
     hudFrame.targeting = heroState.targeting;
     hudFrame.ult = heroState.ult;
+    hudFrame.stance = heroState.stance;
+    hudFrame.gauge = heroState.gauge;
     hud.update(worldDt, hudFrame);
+    if (session.mode === 'skirmish') {
+      const team = session.me.team;
+      hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
+      if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(Math.max(0, (hero.respawnTick - sim.tick) / TICK_RATE));
+    }
 
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
-    for (let i = 0; i < dummyUnits.length; i++) {
-      const unit = dummyUnits[i]!, tag = tags[i]!;
+    for (const { unit, tag, seat } of tagged) {
       tag.frozen = sim.isFrozen(unit);
       tag.fraction = unit.hp / unit.maxHp;
+      tag.shield = unit.shield / unit.maxHp;
       tag.show = false;
-      if (!unit.alive || (unit.hp >= unit.maxHp && !tag.frozen)) continue;
-      dummies.headPosition(unit.id, alpha, tag.pos);
-      tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
+      if (!unit.alive) continue;
+      if (seat) {
+        tag.pos.set(
+          unit.prevPos.x + (unit.pos.x - unit.prevPos.x) * alpha,
+          unit.prevPos.y + (unit.pos.y - unit.prevPos.y) * alpha + unit.height + 0.34,
+          unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha,
+        );
+        // Friends are always marked. A foe is marked only while in plain sight.
+        tag.show = tag.side === 'friend' || (!sim.isStealthed(unit) && sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.8, z: tag.pos.z }));
+      } else {
+        if (unit.hp >= unit.maxHp && !tag.frozen) continue;
+        dummies?.headPosition(unit.id, alpha, tag.pos);
+        tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
+      }
     }
-    hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tags);
+    hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
 
     gfx.render(dt);
 
@@ -529,8 +671,13 @@ const start = async (): Promise<void> => {
     last = now;
   };
 
+  begin({ mode: settings.mode, hero: settings.hero, body: settings.body });
+  fx.prewarm();
+  kit.prewarm();
+
   hud.setReady();
-  hud.setMenu(true, false);
+  hud.setMenu(true);
+  showAction();
   // With ?manual the play-test robot turns the crank itself, one frame at a time.
   const manual = debug && params.has('manual');
   if (manual) advance(0);
@@ -539,10 +686,14 @@ const start = async (): Promise<void> => {
   if (debug) {
     // A handle for automated play-testing: drive the hero without a real mouse.
     (window as unknown as Record<string, unknown>).__oathfire = {
-      sim, hero, gfx, input, hud, fx, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT },
+      get sim() { return sim; },
+      get hero() { return hero; },
+      get session() { return session; },
+      get actors() { return actors; },
+      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
-      async stand(classId: string, body: 'male' | 'female', x: number, y: number, z: number, yaw = 0, clip = 'idle') {
+      async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
         const model = await loadHero(classId, body, 'full', mood.style.bandSoft < 0.5);
         model.root.position.set(x, y, z);
         model.root.rotation.y = yaw;
@@ -550,6 +701,12 @@ const start = async (): Promise<void> => {
         gfx.scene.add(model.root);
         bodies.push(model);
         return model.clips;
+      },
+      /** Starts a new sitting, and waits for every hero's body to arrive. */
+      async begin(config: SessionConfig) {
+        Object.assign(settings, config);
+        begin(config);
+        await actors.ready;
       },
       play,
       pause() { setRunning(false); },
