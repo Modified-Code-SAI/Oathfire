@@ -16,7 +16,6 @@ heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the fir
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
-heroes/druid/paws_cat.glb, paws_bear.glb          the forms' front legs alone, for the first-person view
 heroes/druid/fp_cat.glb, fp_bear.glb              the forms' paws made for the first-person view, with their own clips
 heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
 props/                       world props: two training dummies, weapon rack, stall, cart, well, statue (see props/README.md)
@@ -376,7 +375,8 @@ from the pose the arm was in. `src/client/render/viewmodel.ts` (`ViewModel.handl
 and starts the clip for the button the ability sits on, and puts sway, bob, landing and recoil on `fp_root`.
 Spell effects ask `ViewModel.muzzle` where to start: it answers with the clip's `from` node, at its `fire`
 pose while the arm is still on its way there. The druid's `f` and `ult` play as the hands leave; the paws
-(`beastPaws.ts`) come up as they finish, and `equip` brings the hands back.
+(`fp_cat.glb`, `fp_bear.glb`, under "The druid's beast forms" below) come up as they finish, and `equip`
+brings the hands back.
 
 ## Kit extras
 
@@ -441,42 +441,13 @@ no strafe and no backward clip (the run plays for every direction); the cat's wh
 generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
 side is its mirror in colour and the bear's face came out paler than in the painting.
 
-#### First-person paws
-
-`druid/paws_cat.glb` (69 KB) and `druid/paws_bear.glb` (103 KB) hold each form's two front legs, laid out
-in the way the heroes' first version of first-person arms was (`arms_*.glb`, since replaced by `fp_*.glb`):
-
-| Node | What |
-| --- | --- |
-| `druid_cat_arms_rig`, `druid_bear_arms_rig` | Holds the skeleton. `extras`: `shoulder_height` (0.80 and 1.25), the height of this file's origin on the animal |
-| `arm_l`, `arm_r` | Two skinned meshes: each front leg from the middle of its upper bone down to the paw, closed where it was cut. Cat 1,800 to 1,900 triangles each, bear 2,900 to 3,100 |
-| `spine_02` | The root bone here. Leave it at rest |
-| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The front-leg bones, with the names, rest pose and proportions they have in the form's body file |
-
-Origin at the midpoint between the two shoulder joints, real scale, facing +Z. No texture inside: the legs
-keep the body's texture coordinates and the material carries the body material's name (`druid_cat_mat`,
-`druid_bear_mat`), so bind the map of `cat.glb` or `bear.glb`. There are no
-attach nodes and no vertex colours.
-
-Three clips are inside each file, 30 frames a second from time 0, with rotations of the eight leg bones only
-(the body's own movement is left out, so a clip shows what the legs do as seen from the shoulders):
-
-| Clip | Cat | Bear | From |
-| --- | --- | --- | --- |
-| `strike` | 0.33 s | 0.60 s | The body's `attack`: the right paw swipes, landing at about 58 % |
-| `run` | 0.40 s | 0.70 s | The body's `run`, a loop |
-| `idle` | 3.00 s | 3.60 s | The body's `idle`: both legs standing, a loop |
-
-The legs hang below the shoulders, so from an eye at the head they are out of view until `strike` or `run`
-lifts a paw. They are the body's own surface, made to be seen from a few metres away: soft at arm's length.
-
 #### First-person paws made for the eye (`fp_cat.glb`, `fp_bear.glb`)
 
 `druid/fp_cat.glb` (291 KB) and `druid/fp_bear.glb` (493 KB) are the two forms' paws for the first-person
 view. They are not cut from the animals: each paw was painted on its own (top and underside), modelled from
 that painting and posed for this view, the way the heroes' `fp_male.glb` and `fp_female.glb` arms are made,
-and they follow those files' conventions. They replace `paws_cat.glb` and `paws_bear.glb`, which stay in
-place until the game has switched over.
+and they follow those files' conventions. They took the place of the front legs cut from the animals
+(`paws_cat.glb`, `paws_bear.glb`), which are gone.
 
 The file is in the eye's own space. The node `fp_root` is the eye: **+X right, +Y up, looking down -Z**,
 metres at real scale, exactly a three.js camera's own axes. Add the file's scene to the view scene at the
@@ -526,16 +497,26 @@ to the side, so the middle tenth of the picture stays clear in both; in a strike
 (cat) and 0.15 (bear) below the crosshair and come no higher.
 
 The fur is painted light enough to be read without help: the cat's is a slate grey around (82, 86, 91) and
-the bear's a brown around (106, 84, 66) in the 0 to 255 scale of the texture, so the brightening that
-`paws_*.glb` needed is not needed here. The green markings are painted in the same texture; to make them glow, use
-the texture as the emissive map too, at a low strength.
+the bear's a brown around (106, 84, 66) in the 0 to 255 scale of the texture, so they need no brightening.
+The green markings are painted in the same texture; to make them glow, use the texture as the emissive map
+too, at a low strength.
 
 What is still rough: the toes of a paw move together on one bone, and the claws do not slide out. The sides
 of each leg are painted from the top picture turned a quarter round, with the green markings left out, so a
 marking stops where the side begins. The generator built a ball of a heel under the cat's wrist; it is
 scaled flat, which leaves the pads' relief there shallow. Behind the shoulder each leg is a plain sleeve in
 one fur colour, out of the picture at the three screen shapes above. The clips are first versions made from
-pictures of this view; they have not been seen in the game yet.
+pictures of this view, and were then checked in the running game at 16:9 and 21:9 with its springs on top.
+
+##### How the game uses them
+
+`src/client/render/beastPaws.ts` (`BeastPaws`) opens a file with the same code that plays the heroes' arms
+(`FpArms.open` in `heldArms.ts`), so the file goes into the view as it is. `equip` plays as the shape is
+taken, once the hands have nearly left; at rest `idle` is blended with `run` by ground speed, and `run` plays
+at `speed / pace`, held between 0.55 and 1.4 times its own rate. Every blow of the rules (the `melee` event)
+restarts `strike` or `strike_l` in turn, right first, on both legs, so the other paw dips; `hit` plays at a
+hit taken unless a strike is on. The view's sway, bob, landing and recoil go on `fp_root`, as for the arms.
+The markings glow through the fur's own texture as its emissive map, kept to where the texture is green.
 
 ### The shaman's totems
 

@@ -9,6 +9,9 @@
 // This file loads a pair of arms, puts their weapons in their fists and plays their clips. Each arm plays on
 // its own, so a right-hand shot can go over a left-hand spell. Nothing here knows about the rules of the game:
 // the view (viewmodel.ts) says what to play and when.
+//
+// The druid's paws as a cat and a bear (beastPaws.ts) are files of the same kind and are played by this code
+// too: no weapons, a `run` clip in place of `move`, and strikes in place of spells.
 
 import * as THREE from 'three';
 import { type Body, loadFile, loadModel } from './heroModel';
@@ -30,6 +33,8 @@ export interface ClipFacts {
   /** A thrown weapon is out of the hand from `gone` until `back`, or for good where there is no `back`. */
   gone?: number;
   back?: number;
+  /** On a beast's `run`: the ground speed, in metres a second, at which the clip plays at its own rate. */
+  pace?: number;
 }
 
 interface WeaponFacts {
@@ -44,6 +49,8 @@ export interface ShotOptions {
   fade?: number;
   /** Stop at this moment of the clip and wait there for `release`: an axe held high until a leap lands. */
   pauseAt?: number;
+  /** Play the clip on both arms, whichever it says it moves: a striking paw, and the other dipping out of its way. */
+  both?: boolean;
 }
 
 /** A one-shot eases in fast, because the game has already fired by the time the arm moves. */
@@ -97,6 +104,8 @@ class Arm {
   private ease = 1;
   private easeTime = 0;
   private lit: THREE.AnimationAction[] = [];
+  /** The name of the clip for going along the ground: `move` for a hero's arms, `run` for a beast's paws. */
+  gait = 'move';
 
   constructor(readonly side: Side) {}
 
@@ -170,7 +179,7 @@ class Arm {
       this.restTime += dt;
       this.light(this.rest, 1, this.restTime % this.rest.length);
     } else {
-      const idle = this.clips.get('idle'), move = this.clips.get('move');
+      const idle = this.clips.get('idle'), move = this.clips.get(this.gait);
       const run = move ? moving : 0;
       if (idle) this.light(idle, 1 - run, idleTime % idle.length);
       if (move && run > 0) this.light(move, run, moveTime * move.length);
@@ -313,8 +322,10 @@ export class FpArms {
         this.arms[side].clips.set(clip.name, { name: clip.name, facts, action, length: clip.duration });
       }
     }
-    this.arms.r.setBones(bones.r);
-    this.arms.l.setBones(bones.l);
+    for (const arm of [this.arms.r, this.arms.l]) {
+      arm.setBones(bones[arm.side]);
+      if (!arm.clips.has('move') && arm.clips.has('run')) arm.gait = 'run';
+    }
 
     // Where each spell starts at the moment its clip fires. An effect is made on the press, a few frames before
     // the hand gets there, and should start where the hand is going rather than where it was.
@@ -334,17 +345,25 @@ export class FpArms {
 
   /** Loads a hero's arms and puts their weapons in their fists. The same pair is handed back if asked for again. */
   static load(classId: string, body: Body): Promise<FpArms> {
-    const key = `${classId}/${body}`;
-    let arms = loaded.get(key);
+    return FpArms.open(`heroes/${classId}/fp_${body}.glb`);
+  }
+
+  /**
+   * Loads any file of this kind by its place in the assets folder. Weapons it names are fetched from the
+   * folder it is in. The same pair is handed back if the file is asked for again.
+   */
+  static open(path: string): Promise<FpArms> {
+    let arms = loaded.get(path);
     if (!arms) {
       arms = (async () => {
-        const file = await loadFile(`heroes/${classId}/fp_${body}.glb`);
+        const file = await loadFile(path);
+        const folder = path.slice(0, path.lastIndexOf('/') + 1);
         const root = file.scene.getObjectByName('fp_root');
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
-        const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`heroes/${classId}/${facts.file}`) })));
+        const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`${folder}${facts.file}`) })));
         return new FpArms(file.scene, file.animations, weapons);
       })();
-      loaded.set(key, arms);
+      loaded.set(path, arms);
     }
     return arms;
   }
@@ -361,7 +380,7 @@ export class FpArms {
   shot(name: string, opts: ShotOptions = {}): boolean {
     if (!this.has(name)) return false;
     const facts = this.facts[name]!;
-    const arms = this.sides(facts.arms);
+    const arms = this.sides(opts.both ? 'both' : facts.arms);
     for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1);
     this.takeAim(name);
     if (name === 'equip') this.stowed = false;

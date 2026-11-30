@@ -118,7 +118,6 @@ export class ViewModel {
   private readonly swayX = new Spring(120, 16);
   private readonly swayY = new Spring(120, 16);
   private readonly landing = new Spring(170, 13);
-  private stridePhase = 0;
   private moving = 0;
   private heat = 1;
   private time = 0;
@@ -140,7 +139,8 @@ export class ViewModel {
   private readonly paws = new Map<Form, BeastPaws>();
   /** The beast's shape the hero wears just now, if any. */
   private form: Form | '' = '';
-  private pawRise = 0;
+  /** True once the paws of the shape now worn have come up into view. */
+  private pawsIn = false;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
@@ -199,7 +199,8 @@ export class ViewModel {
     this.leaving = '';
     this.form = '';
     this.alive = true;
-    for (const paws of this.paws.values()) paws.root.visible = false;
+    for (const paws of this.paws.values()) paws.scene.visible = false;
+    this.pawsIn = false;
 
     const [arms] = await Promise.all([FpArms.load(heroId, body), heroId === 'druid' ? this.growPaws() : null]);
     if (turn !== this.wearing) return;
@@ -219,8 +220,8 @@ export class ViewModel {
       try {
         const paws = await BeastPaws.load(form);
         if (this.paws.has(form)) return;
-        paws.root.visible = false;
-        this.root.add(paws.root);
+        paws.scene.visible = false;
+        this.root.add(paws.scene);
         this.paws.set(form, paws);
       } catch (error) {
         console.warn(`Oathfire: the ${form}'s paws did not load.`, error);
@@ -228,21 +229,18 @@ export class ViewModel {
     }));
   }
 
-  /** The druid's front legs in one of their beast shapes, for placing them by eye. */
-  pawsOf(form: Form): BeastPaws | undefined {
-    return this.paws.get(form);
-  }
-
   /**
    * Hides everything while the hero is down. In a beast's shape (`form`) the arms and weapon give way to the
-   * beast's own front legs: the hands drop away as claws while the paws come up, and rise again with the
-   * weapon when the shape is left.
+   * beast's own paws: the hands drop away as claws, the paws come up as they go, and the hands rise again
+   * with the weapon when the shape is left.
    */
   setShown(shown: boolean, form: Form | '' = ''): void {
     const was = this.form, wasAlive = this.alive;
     this.form = this.heroId === 'druid' && shown ? form : '';
     this.alive = shown;
-    for (const [shape, paws] of this.paws) paws.root.visible = shown && shape === this.form;
+    // The paws of a shape just taken wait, out of sight, for the hands to leave (see `update`).
+    if (this.form !== was || !shown) this.pawsIn = false;
+    for (const [shape, paws] of this.paws) paws.scene.visible = this.pawsIn && shape === this.form;
     const arms = this.arms;
     if (!arms) return;
     if (!shown) {
@@ -360,10 +358,14 @@ export class ViewModel {
         if (ev.owner === me && ev.kind === 'ossuaryGiant') this.cast('ult');
         break;
       case 'damage':
-        // A flinch, but never over a spell or a raised shield.
-        if (ev.target !== me || ev.killed || this.form || this.time - this.lastFlinch < FLINCH_GAP || !this.arms?.resting) break;
+        // A flinch, but never over a spell, a raised shield or a blow of the claws.
+        if (ev.target !== me || ev.killed || this.time - this.lastFlinch < FLINCH_GAP) break;
+        if (this.form) {
+          if (!this.pawsIn) break;
+          this.paws.get(this.form)?.flinch();
+        } else if (this.arms?.resting) this.arms.shot('hit', { fade: 0.05 });
+        else break;
         this.lastFlinch = this.time;
-        this.arms.shot('hit', { fade: 0.05 });
         break;
       case 'land':
         if (ev.unit === me) this.landing.v -= Math.min(2.2, ev.speed * 0.16);
@@ -410,7 +412,6 @@ export class ViewModel {
     const walking = s.grounded ? Math.min(1, s.speed / 6.4) : 0;
     this.moving = ease(this.moving, walking, 8);
     const stride = walking > 0.05 ? (dt * (4.2 + s.speed * 1.05)) / (Math.PI * 2) : 0;
-    this.stridePhase = (this.stridePhase + stride) % 1;
 
     const arms = this.arms;
     if (arms) {
@@ -432,19 +433,21 @@ export class ViewModel {
       }
     }
 
-    // A beast's front legs come up from below as the shape is taken, then run and strike with the hero.
-    // They wait for the hands to have all but left, so that four limbs are never in the picture together.
+    // A beast's paws come up from below as the shape is taken, then run and strike with the hero. They wait
+    // for the hands to have all but left, so that four limbs are never in the picture together.
     const paws = this.form ? this.paws.get(this.form) : undefined;
-    const handsGone = !arms || !this.leaving || arms.left(this.leaving) < PAW_LEAD;
-    this.pawRise = ease(this.pawRise, paws && handsGone ? 1 : 0, paws ? 9 : 30);
     if (paws) {
-      const rise = this.pawRise * this.pawRise * (3 - 2 * this.pawRise);
-      const bobX = Math.cos(this.stridePhase * Math.PI * 2) * 0.011 * this.moving;
-      const bobY = -Math.abs(Math.sin(this.stridePhase * Math.PI * 2)) * 0.014 * this.moving;
-      const breathe = Math.sin(t * 1.5) * 0.004;
-      paws.root.position.set(sx * 0.8 + bobX * 1.5, sy * 0.8 + bobY * 1.8 + breathe + air + land * 0.07 - (1 - rise) * 0.45, kb * 0.04);
-      paws.root.rotation.set(sy * 1.2 + land * 0.18 + (1 - rise) * 0.5, sx * 1.6, sx * 1.2 + bobX * 1.5, 'YXZ');
-      paws.update(dt, s.grounded ? s.speed : 0);
+      if (!this.pawsIn && (!arms || !this.leaving || arms.left(this.leaving) < PAW_LEAD)) {
+        this.pawsIn = true;
+        paws.scene.visible = true;
+        paws.enter();
+      }
+      if (this.pawsIn) {
+        // The same springs as the arms: the paws' `fp_root` is the eye too.
+        paws.root.position.set(sx, sy + air + land * 0.07, kb * 0.045);
+        paws.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
+        paws.update(dt, s.grounded ? s.speed : 0);
+      }
     }
 
     // The lights follow the hands, so everything must be where it will be drawn first.
