@@ -634,6 +634,16 @@ export class Sim {
     return this.isImmune(u) || this.isPhased(u);
   }
 
+  /** True while this unit cannot be slowed, rooted, stunned or thrown. It can still be hurt. */
+  isSteady(u: Unit): boolean {
+    return this.hasEffect(u, 'steady');
+  }
+
+  /** True while a root, a stun or a throw would do nothing to this unit. */
+  private holdsFirm(u: Unit): boolean {
+    return this.shrugsOff(u) || this.isSteady(u);
+  }
+
   /** Movement speed multiplier from effects. The strongest slow and the strongest boost apply. */
   speedFactor(u: Unit): number {
     let slow = 1, haste = 1;
@@ -1088,6 +1098,7 @@ export class Sim {
   ): boolean {
     if (!target.alive || target.removed) return false;
     if (HARMFUL.has(kind) && source.team !== target.team && this.shrugsOff(target)) return false;
+    if (kind === 'slow' && source.team !== target.team && this.isSteady(target)) return false;
     const until = this.tick + ticks(seconds);
     const existing = target.effects.find((e) => e.kind === kind && e.ability === ability && e.source === source.id);
     if (existing) {
@@ -1126,6 +1137,17 @@ export class Sim {
     this.events.push({ type: 'cleanse', unit: target.id });
   }
 
+  /** Frees a unit from slows and roots, and from nothing else. */
+  freeFeet(target: Unit): void {
+    for (let i = target.effects.length - 1; i >= 0; i--) {
+      const e = target.effects[i]!;
+      if (e.kind !== 'slow') continue;
+      target.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: target.id, kind: e.kind, ability: e.ability });
+    }
+    target.frozenUntil = 0;
+  }
+
   /** Roots and stuns that follow each other closely get shorter. Returns the shortened length. */
   private diminish(target: Unit, seconds: number): number {
     const window = ticks(CONTROL.diminishWindow);
@@ -1136,7 +1158,7 @@ export class Sim {
 
   /** Roots a unit in place: it can still look, shoot and cast. */
   applyRoot(target: Unit, seconds: number, ability = ''): void {
-    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    if (!target.alive || target.removed || this.holdsFirm(target)) return;
     const duration = this.diminish(target, seconds);
     target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
     target.rootAbility = ability;
@@ -1147,7 +1169,7 @@ export class Sim {
 
   /** Stuns a unit: it cannot move or act, and whatever it was doing is cut short. */
   applyStun(target: Unit, seconds: number): void {
-    if (!target.alive || target.removed || this.shrugsOff(target)) return;
+    if (!target.alive || target.removed || this.holdsFirm(target)) return;
     const duration = this.diminish(target, seconds);
     target.stunnedUntil = Math.max(target.stunnedUntil, this.tick + ticks(duration));
     target.vel = v3();
@@ -1160,7 +1182,7 @@ export class Sim {
 
   /** Throws a hero with the given velocity. Only heroes can be thrown. */
   knock(target: Unit, vel: V3): void {
-    if (!target.alive || !target.hero || this.shrugsOff(target)) return;
+    if (!target.alive || !target.hero || this.holdsFirm(target)) return;
     if (target.hero.dash) this.endDash(target, 'blocked');
     target.vel = clone(vel);
     if (vel.y > 0) target.grounded = false;
@@ -1393,6 +1415,29 @@ export class Sim {
     u.grounded = false;
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(u.pos) });
     return u.pos;
+  }
+
+  /**
+   * The nearest spot to `at` on the ground where a hero has room to stand: a
+   * spot hard against a wall is moved out from it by the width of the hero.
+   */
+  roomToStand(u: Unit, at: V3): V3 {
+    const need = u.radius + 0.2;
+    const spot = clone(at);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        const dir = v3(Math.cos(angle), 0, Math.sin(angle));
+        for (const up of [0.5, u.height - 0.3]) {
+          const wall = this.collision.raycast(v3(spot.x, spot.y + up, spot.z), dir, need);
+          if (!wall) continue;
+          const short = need - wall.distance;
+          spot.x -= dir.x * short;
+          spot.z -= dir.z * short;
+        }
+      }
+    }
+    return spot;
   }
 
   /** Puts a hero at a spot they are known to fit in, in one instant. */

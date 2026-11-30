@@ -93,12 +93,14 @@ const BY_ABILITY: Record<string, Palette> = {
   // The other forms.
   returningAxe: STEEL, plantedShield: STEEL, dreadRoar: EARTH, breakthrough: STEEL, riftcleave: EARTH,
   sparkFan: FIRE, sparkBurst: FIRE, searingSweep: FIRE, thrownRing: FROST, scorchedExit: FIRE, emberRain: FIRE,
+  twinHatchets: STEEL, ironhide: STEEL, marchingRoar: SUN, vaultingRush: EARTH, unbroken: SUN,
+  lingeringCinder: FIRE, ricochetLance: FIRE, rimewall: FROST, doubleStep: FIRE, starfallRide: FIRE,
 };
 const BY_SHOT: Record<ProjectileKind, Palette> = {
   cinderBolt: FIRE, hurledAxe: STEEL, sunhammer: SUN, marrowLance: GRAVE, knife: DUSK, venomBlade: VENOM, thorn: LEAF, rebuke: DAWN, skyfork: STORM,
-  returningAxe: STEEL, sparkFan: FIRE, thrownRing: FROST,
+  returningAxe: STEEL, sparkFan: FIRE, thrownRing: FROST, lingeringCinder: FIRE, hatchet: STEEL,
 };
-const BY_ZONE: Record<ZoneKind, Palette> = { sunward: SUN, aegis: SUN, vigil: DAWN, emberRain: FIRE };
+const BY_ZONE: Record<ZoneKind, Palette> = { sunward: SUN, aegis: SUN, vigil: DAWN, emberRain: FIRE, cinderPatch: FIRE };
 const BY_TOTEM: Partial<Record<SummonKind, { palette: Palette; reach: number }>> = {
   wellspringTotem: { palette: SPRING, reach: SHAMAN.wellspringTotem.auraRadius },
   graniteTotem: { palette: GRANITE, reach: SHAMAN.graniteTotem.auraRadius },

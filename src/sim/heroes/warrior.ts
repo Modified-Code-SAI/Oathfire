@@ -11,7 +11,7 @@ import { type V3, addScaled, clamp, clone, levelDir, pointSegmentDistance2D, tur
 import type { HeroLogic } from './index';
 import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
 
-const OWN_ULT = ['avalanche', 'riftcleave'];
+const OWN_ULT = ['avalanche', 'riftcleave', 'unbroken'];
 
 interface WarriorKit {
   /** Health left in the tower shield, raised or not. */
@@ -30,6 +30,10 @@ interface WarriorKit {
   runOver: number[];
   /** Riftcleave: the tick the swing ends. Until then the warrior is all but rooted in it. */
   swingUntil: number;
+  /** Ironhide: the tick the bracing ends, or 0 when he is not braced. */
+  bracedUntil: number;
+  /** True from the start of a Vaulting Rush until the landing. */
+  vaulting: boolean;
 }
 
 const kitOf = (u: Unit): WarriorKit => u.hero!.kit as WarriorKit;
@@ -52,6 +56,13 @@ const throwAxe = (sim: Sim, u: Unit): void => {
   const axe = W.hurledAxe;
   shoot(sim, u, 'hurledAxe', turned(u.yaw, u.pitch + (axe.loftDegrees * Math.PI) / 180, 0), axe, axe.damage);
   u.hero!.fireTimer = ticks(axe.interval);
+};
+
+/** Twin Hatchets: a light hatchet, thrown flat. The next follows almost at once. */
+const throwHatchet = (sim: Sim, u: Unit): void => {
+  const T = W.twinHatchets;
+  shoot(sim, u, 'hatchet', turned(u.yaw, u.pitch + (T.loftDegrees * Math.PI) / 180, 0), T, T.damage);
+  u.hero!.fireTimer = ticks(T.interval);
 };
 
 /** Returning Axe: thrown dead straight, through everyone, out to its reach. */
@@ -92,6 +103,15 @@ const plantShield = (sim: Sim, u: Unit): void => {
   startCooldown(u, 'alt');
 };
 
+/** Ironhide: no shield at all. For a while every blow lands softer, whichever side it comes from. */
+const brace = (sim: Sim, u: Unit): void => {
+  const I = W.ironhide;
+  sim.addEffect(u, 'guard', u, 'ironhide', I.duration, I.damageTaken);
+  kitOf(u).bracedUntil = sim.tick + ticks(I.duration);
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'ironhide', pos: clone(u.pos), dir: levelDir(u.yaw), target: null });
+  startCooldown(u, 'alt');
+};
+
 const roar = (sim: Sim, u: Unit): void => {
   const R = W.rallyingRoar;
   const center = sim.center(u);
@@ -122,6 +142,21 @@ const dreadRoar = (sim: Sim, u: Unit): void => {
     sim.addEffect(t, 'slow', u, 'dreadRoar', R.enemyDuration, R.enemySpeed);
   });
   sim.events.push({ type: 'burst', unit: u.id, ability: 'dreadRoar', pos: v3(u.pos.x, u.pos.y, u.pos.z), radius: R.radius, hits });
+  startCooldown(u, 'q');
+};
+
+/** Marching Roar: nothing for enemies. Allies near, and the warrior, are freed of slows and roots and move faster. */
+const marchingRoar = (sim: Sim, u: Unit): void => {
+  const R = W.marchingRoar;
+  const center = sim.center(u);
+  let hits = 0;
+  for (const t of sim.units) {
+    if (!t.alive || t.removed || !sim.isAllyHero(u, t) || sim.distanceToUnit(center, t) > R.radius) continue;
+    sim.freeFeet(t);
+    sim.addEffect(t, 'haste', u, 'marchingRoar', R.allyDuration, R.allySpeed);
+    if (t !== u) hits++;
+  }
+  sim.events.push({ type: 'burst', unit: u.id, ability: 'marchingRoar', pos: clone(u.pos), radius: R.radius, hits });
   startCooldown(u, 'q');
 };
 
@@ -202,6 +237,43 @@ const breakthroughContact = (sim: Sim, u: Unit): void => {
   }
 };
 
+/** Vaulting Rush: a leap the way he faces, high enough for a low wall or a ledge. There is no steering it. */
+const startVault = (sim: Sim, u: Unit): void => {
+  const V = W.vaultingRush;
+  lowerShield(sim, u);
+  const fwd = levelDir(u.yaw);
+  sim.launch(u, v3(fwd.x * V.speed, V.lift, fwd.z * V.speed), true);
+  kitOf(u).vaulting = true;
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'vaultingRush', pos: clone(u.pos), dir: fwd, target: null });
+  startCooldown(u, 'f');
+};
+
+/** Where the vault comes down, the enemies around are hurt a little and slowed. */
+const vaultLanding = (sim: Sim, u: Unit): void => {
+  const V = W.vaultingRush;
+  const hits = sim.radialDamage(u, v3(u.pos.x, u.pos.y + 0.6, u.pos.z), V.radius, () => V.damage, 'vaultingRush', null, (t) => {
+    sim.addEffect(t, 'slow', u, 'vaultingRush', V.enemyDuration, V.enemySpeed);
+  });
+  sim.events.push({ type: 'burst', unit: u.id, ability: 'vaultingRush', pos: clone(u.pos), radius: V.radius, hits });
+};
+
+/** Unbroken: the warrior and the allies around him are freed, shielded, and for a while cannot be slowed, rooted, stunned or thrown. */
+const standUnbroken = (sim: Sim, u: Unit): void => {
+  const N = W.unbroken;
+  const center = sim.center(u);
+  let hits = 0;
+  for (const t of sim.units) {
+    if (!t.alive || t.removed || !sim.isAllyHero(u, t) || sim.distanceToUnit(center, t) > N.radius) continue;
+    sim.cleanse(t);
+    sim.addEffect(t, 'steady', u, 'unbroken', N.duration);
+    sim.addShield(t, t === u ? N.ownShield : N.allyShield, N.duration, u, 'unbroken');
+    if (t !== u) hits++;
+  }
+  u.hero!.ult = 0;
+  sim.events.push({ type: 'cast', unit: u.id, ability: 'unbroken', pos: clone(u.pos), dir: levelDir(u.yaw), target: null });
+  sim.events.push({ type: 'burst', unit: u.id, ability: 'unbroken', pos: clone(u.pos), radius: N.radius, hits });
+};
+
 /** Riftcleave: the axe comes down, and a moment later the ground breaks in a line ahead. */
 const startRift = (sim: Sim, u: Unit): void => {
   const C = W.riftcleave;
@@ -264,15 +336,27 @@ export const warrior: HeroLogic = {
   cooldowns: { alt: W.raiseShield.breakCooldown, q: W.rallyingRoar.cooldown, f: W.bullRush.cooldown },
 
   cooldownsFor(build) {
+    const alt = formIn(build, 'alt'), q = formIn(build, 'q'), f = formIn(build, 'f');
     return {
-      alt: formIn(build, 'alt') === 'plantedShield' ? W.plantedShield.cooldown : W.raiseShield.breakCooldown,
-      q: formIn(build, 'q') === 'dreadRoar' ? W.dreadRoar.cooldown : W.rallyingRoar.cooldown,
-      f: formIn(build, 'f') === 'breakthrough' ? W.breakthrough.cooldown : W.bullRush.cooldown,
+      alt: alt === 'plantedShield' ? W.plantedShield.cooldown : alt === 'ironhide' ? W.ironhide.cooldown : W.raiseShield.breakCooldown,
+      q: q === 'dreadRoar' ? W.dreadRoar.cooldown : q === 'marchingRoar' ? W.marchingRoar.cooldown : W.rallyingRoar.cooldown,
+      f: f === 'breakthrough' ? W.breakthrough.cooldown : f === 'vaultingRush' ? W.vaultingRush.cooldown : W.bullRush.cooldown,
     };
   },
 
   createKit(): WarriorKit {
-    return { shieldHp: W.raiseShield.maxHp, barrier: 0, lastShieldTick: -100000, leaping: false, axeOut: 0, axeDue: 0, runOver: [], swingUntil: 0 };
+    return {
+      shieldHp: W.raiseShield.maxHp,
+      barrier: 0,
+      lastShieldTick: -100000,
+      leaping: false,
+      axeOut: 0,
+      axeDue: 0,
+      runOver: [],
+      swingUntil: 0,
+      bracedUntil: 0,
+      vaulting: false,
+    };
   },
 
   moveSpeedFactor(u) {
@@ -287,14 +371,16 @@ export const warrior: HeroLogic = {
     const S = W.raiseShield;
     const held = cmd.buttons;
     const pressed = pressedNow(u, cmd);
-    const planted = form(u, 'alt') === 'plantedShield';
-    // The raised shield is held, so only the planted one has a press worth remembering.
-    queuePresses(u, pressed, planted);
+    const alt = form(u, 'alt');
+    const planted = alt === 'plantedShield';
+    const ironhide = alt === 'ironhide';
+    // The raised shield is held, so only the forms that are pressed have a press worth remembering.
+    queuePresses(u, pressed, planted || ironhide);
 
     if (h.dash?.ability === 'bullRush') rushContact(sim, u);
     else if (h.dash?.ability === 'breakthrough') breakthroughContact(sim, u);
     if (k.swingUntil > 0 && sim.tick >= k.swingUntil) k.swingUntil = 0;
-    const busy = h.dash !== null || k.leaping || k.swingUntil > 0;
+    const busy = h.dash !== null || k.leaping || k.vaulting || k.swingUntil > 0;
 
     let shield: Barrier | undefined;
     if (planted) {
@@ -302,6 +388,11 @@ export const warrior: HeroLogic = {
       if (!busy && takeQueued(u, 'alt')) plantShield(sim, u);
       const standing = k.barrier ? sim.barrier(k.barrier) : undefined;
       h.gauge = standing ? standing.hp / standing.maxHp : 0;
+    } else if (ironhide) {
+      // Ironhide: a press braces him. Nothing is raised, so nothing below waits on it either.
+      if (takeQueued(u, 'alt')) brace(sim, u);
+      if (k.bracedUntil > 0 && sim.tick >= k.bracedUntil) k.bracedUntil = 0;
+      h.gauge = k.bracedUntil > 0 ? (k.bracedUntil - sim.tick) / ticks(W.ironhide.duration) : 0;
     } else {
       // Raise Shield: up for as long as right mouse is held and the shield has health.
       shield = k.barrier ? sim.barrier(k.barrier) : undefined;
@@ -331,24 +422,32 @@ export const warrior: HeroLogic = {
 
     // Left mouse.
     if (held & BTN.FIRE && !shield && !busy && h.fireTimer === 0) {
-      if (form(u, 'primary') !== 'returningAxe') throwAxe(sim, u);
+      const primary = form(u, 'primary');
+      if (primary === 'twinHatchets') throwHatchet(sim, u);
+      else if (primary !== 'returningAxe') throwAxe(sim, u);
       else if (k.axeOut === 0 || sim.tick >= k.axeDue) throwReturningAxe(sim, u);
     }
 
     if (takeQueued(u, 'q')) {
-      if (form(u, 'q') === 'dreadRoar') dreadRoar(sim, u);
+      const q = form(u, 'q');
+      if (q === 'dreadRoar') dreadRoar(sim, u);
+      else if (q === 'marchingRoar') marchingRoar(sim, u);
       else roar(sim, u);
     }
 
     if (h.buffer.f > 0 && h.cooldown.f === 0 && !busy && !sim.isFrozen(u)) {
       h.buffer.f = 0;
-      if (form(u, 'f') === 'breakthrough') startBreakthrough(sim, u);
+      const f = form(u, 'f');
+      if (f === 'breakthrough') startBreakthrough(sim, u);
+      else if (f === 'vaultingRush') startVault(sim, u);
       else startRush(sim, u);
     }
 
     if (pressed & BTN.ULT && h.ult >= 100 && !busy) {
-      // The leap needs free legs. The cleave is made standing, so a root does not stop it.
-      if (form(u, 'ult') === 'riftcleave') startRift(sim, u);
+      // The leap needs free legs. The cleave and the shout are made standing, so a root does not stop them.
+      const ult = form(u, 'ult');
+      if (ult === 'riftcleave') startRift(sim, u);
+      else if (ult === 'unbroken') standUnbroken(sim, u);
       else if (!sim.isFrozen(u)) startLeap(sim, u);
     }
   },
@@ -357,6 +456,10 @@ export const warrior: HeroLogic = {
     const owner = sim.unit(p.owner);
     if (!owner) return;
     sim.events.push({ type: 'impact', kind: p.kind, pos: at, normal, hitUnit: hitUnit?.id ?? null, projectile: p.id });
+    if (p.kind === 'hatchet') {
+      if (hitUnit) sim.damage(hitUnit, W.twinHatchets.damage, owner, 'twinHatchets', at);
+      return;
+    }
     if (p.kind !== 'returningAxe') {
       if (hitUnit) sim.damage(hitUnit, W.hurledAxe.damage, owner, 'hurledAxe', at);
       return;
@@ -419,6 +522,11 @@ export const warrior: HeroLogic = {
 
   onLand(sim, u) {
     const k = kitOf(u);
+    if (k.vaulting) {
+      k.vaulting = false;
+      vaultLanding(sim, u);
+      return;
+    }
     if (!k.leaping) return;
     k.leaping = false;
     // Stick the landing: no sliding on past the spot.
@@ -428,7 +536,9 @@ export const warrior: HeroLogic = {
   },
 
   onInterrupt(sim, u) {
-    kitOf(u).leaping = false;
+    const k = kitOf(u);
+    k.leaping = false;
+    k.vaulting = false;
     lowerShield(sim, u);
   },
 
@@ -436,7 +546,9 @@ export const warrior: HeroLogic = {
     const k = kitOf(u);
     k.shieldHp = W.raiseShield.maxHp;
     k.leaping = false;
+    k.vaulting = false;
     k.axeOut = 0;
     k.swingUntil = 0;
+    k.bracedUntil = 0;
   },
 };

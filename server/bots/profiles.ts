@@ -274,6 +274,29 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     },
     // Made from where he stands, down the line to the enemy.
     riftcleave: { uses: [{ when: 'enemy', near: 2, far: WARRIOR.riftcleave.length - 3, aim: 'enemy', chance: 0.06 }] },
+    // Quick and flat, and gone before the far end of a long lane.
+    twinHatchets: {
+      attack: {
+        range: reach(WARRIOR.twinHatchets) * 0.65,
+        keepAt: 8,
+        shotSpeed: WARRIOR.twinHatchets.speed,
+        shotGravity: WARRIOR.twinHatchets.gravity,
+        shotLoftDegrees: WARRIOR.twinHatchets.loftDegrees,
+      },
+    },
+    // One press when the blows start landing, and the axes keep flying.
+    ironhide: { uses: [{ when: 'underFire', far: 60, aim: 'none', rest: [1, 2] }] },
+    // For closing the ground between the team and an enemy who is still a way off.
+    marchingRoar: { uses: [{ when: 'enemy', near: 11, far: 40, aim: 'none', chance: 0.05 }] },
+    // Comes down about eleven metres ahead: worth it when someone is standing there.
+    vaultingRush: { uses: [{ when: 'enemy', near: 8, far: 14, aim: 'enemy', chance: 0.08 }] },
+    // Kept for when the fight turns against him or someone beside him.
+    unbroken: {
+      uses: [
+        { when: 'hurt', below: 0.5, aim: 'none' },
+        { when: 'allyHurt', below: 0.4, far: WARRIOR.unbroken.radius - 2, aim: 'none' },
+      ],
+    },
   },
 
   [PYROMANCER.id]: {
@@ -289,6 +312,28 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     scorchedExit: { uses: [{ when: 'enemy', far: PYROMANCER.scorchedExit.radius - 0.5, aim: 'none', chance: 0.15 }] },
     // Asks for a spot first, as the meteor does.
     emberRain: { uses: [{ when: 'enemy', far: PYROMANCER.emberRain.range - 6, aim: 'none', chance: 0.05 }] },
+    // Slower in the air, so it is thrown from a little nearer.
+    lingeringCinder: { attack: { range: 45, keepAt: 13, shotSpeed: PYROMANCER.lingeringCinder.speed } },
+    // Charged and let go on the enemy, as the standard lance is. The glancing is left to luck.
+    ricochetLance: {
+      uses: [
+        {
+          when: 'enemy',
+          near: 7,
+          far: PYROMANCER.ricochetLance.range * 0.6,
+          aim: 'enemy',
+          hold: PYROMANCER.ricochetLance.chargeTime * 0.8,
+          releaseOnTarget: true,
+          rest: [1, 4],
+        },
+      ],
+    },
+    // Raised between her and whoever is shooting at her.
+    rimewall: { uses: [{ when: 'underFire', near: PYROMANCER.rimewall.placeDistance * 2, far: 60, aim: 'enemy', rest: [2, 4] }] },
+    // Toward a far enemy, as the standard step. The second step is taken if the moment still asks for it.
+    doubleStep: { uses: [{ when: 'enemy', near: 18, far: 70, aim: 'enemy', chance: 0.03, rest: [0.2, 0.5] }] },
+    // Asks for a spot first. Not from point blank, where she would only land where she stands.
+    starfallRide: { uses: [{ when: 'enemy', near: 6, far: PYROMANCER.starfallRide.range - 4, aim: 'none', chance: 0.05 }] },
   },
 };
 

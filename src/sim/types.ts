@@ -44,8 +44,9 @@ export type CooldownSlot = 'alt' | 'q' | 'f';
  * - `dot`: `value` damage on every pulse (poison, burning).
  * - `hot`: `value` healing on every pulse.
  * - `mark`: the source's next direct hit deals `value` bonus damage.
+ * - `steady`: cannot be slowed, rooted, stunned or thrown. It can still be hurt.
  */
-export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark';
+export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark' | 'steady';
 
 export interface Effect {
   kind: EffectKind;
@@ -196,6 +197,8 @@ export type ProjectileKind =
   | 'returningAxe'
   | 'sparkFan'
   | 'thrownRing'
+  | 'lingeringCinder'
+  | 'hatchet'
   | 'sunhammer'
   | 'marrowLance'
   | 'knife'
@@ -229,7 +232,7 @@ export interface Projectile {
   seek: number;
 }
 
-export type StrikeKind = 'cinderfall' | 'snaringRoots' | 'scorchedExit' | 'ember' | 'riftcleave';
+export type StrikeKind = 'cinderfall' | 'snaringRoots' | 'scorchedExit' | 'ember' | 'riftcleave' | 'starfallRide';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
@@ -247,7 +250,7 @@ export interface Strike {
   length: number;
 }
 
-export type ZoneKind = 'sunward' | 'aegis' | 'vigil' | 'emberRain';
+export type ZoneKind = 'sunward' | 'aegis' | 'vigil' | 'emberRain' | 'cinderPatch';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
@@ -264,7 +267,7 @@ export interface Zone {
   nextPulse: number;
 }
 
-export type BarrierKind = 'towerShield' | 'lightwall' | 'plantedShield';
+export type BarrierKind = 'towerShield' | 'lightwall' | 'plantedShield' | 'rimewall';
 
 /**
  * An upright rectangle that stops the other team's shots, beams, blasts and
@@ -346,7 +349,8 @@ export type SimEvent =
   | { type: 'ultReady'; unit: number }
   // The pyromancer's own.
   | { type: 'chargeStart'; unit: number }
-  | { type: 'beam'; unit: number; from: V3; to: V3; charge: number; hits: number }
+  /** The charged lance. `bounce` is where it glanced off a wall on its way from `from` to `to`, if it did. */
+  | { type: 'beam'; unit: number; from: V3; to: V3; charge: number; hits: number; bounce?: V3 }
   | { type: 'frostRing'; unit: number; pos: V3; radius: number; hits: number }
   | { type: 'ultTargetStart'; unit: number }
   | { type: 'ultTargetCancel'; unit: number }

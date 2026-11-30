@@ -10,6 +10,8 @@ const shelf = (): Keeper & { held: Map<string, string> } => {
 
 /** A match against bots, as long as they usually run. */
 const MATCH = 4 * 60;
+/** How many forms the warrior has beyond his standard five. */
+const TO_EARN = ABILITY_SLOTS.reduce((n, slot) => n + formsOf('warrior', slot).length - 1, 0);
 
 describe('a player\'s builds', () => {
   it('start as the standard forms, with nothing else earned', () => {
@@ -19,7 +21,8 @@ describe('a player\'s builds', () => {
       expect(b.buildFor(hero, 'practice')).toEqual(STANDARD_BUILD);
       for (const slot of ABILITY_SLOTS) expect(b.has(hero, formsOf(hero, slot)[0]!)).toBe(true);
     }
-    expect(b.locked('pyromancer')).toEqual(['sparkFan', 'searingSweep', 'thrownRing', 'scorchedExit', 'emberRain']);
+    expect(b.locked('pyromancer')).toEqual(ABILITY_SLOTS.flatMap((slot) => formsOf('pyromancer', slot).slice(1)));
+    expect(b.locked('pyromancer')).toContain('emberRain');
     expect(b.has('pyromancer', 'sparkFan')).toBe(false);
     expect(b.picks('pyromancer')).toBe(0);
   });
@@ -49,8 +52,8 @@ describe('a player\'s builds', () => {
     expect(b.progress('pyromancer')).toBe(0);
 
     // A great deal of play earns each form once and then stops.
-    for (let i = 0; i < 40; i++) b.matchEnded('warrior', MATCH, true);
-    expect(b.picks('warrior')).toBe(5);
+    for (let i = 0; i < 80; i++) b.matchEnded('warrior', MATCH, true);
+    expect(b.picks('warrior')).toBe(TO_EARN);
     expect(b.points('warrior')).toBe(0);
     expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0 });
   });
@@ -98,7 +101,7 @@ describe('a player\'s builds', () => {
     broken.held.set('oathfire.builds.v1', '{"warrior":{"chosen":7,"earned":"all","points":-4,"picks":"x"},"nobody":{}}');
     const b = new Builds(broken);
     expect(b.buildFor('warrior', 'practice')).toEqual(STANDARD_BUILD);
-    expect(b.locked('warrior')).toHaveLength(5);
+    expect(b.locked('warrior')).toHaveLength(TO_EARN);
     const refusing: Keeper = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } };
     const c = new Builds(refusing);
     c.choose('warrior', 'q', 'dreadRoar');

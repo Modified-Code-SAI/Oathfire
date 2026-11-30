@@ -183,11 +183,11 @@ export const WARRIOR = {
   ultPassiveFillTime: 240,
   slots: { primary: 'hurledAxe', alt: 'raiseShield', q: 'rallyingRoar', f: 'bullRush', ult: 'avalanche' },
   forms: {
-    primary: ['hurledAxe', 'returningAxe'],
-    alt: ['raiseShield', 'plantedShield'],
-    q: ['rallyingRoar', 'dreadRoar'],
-    f: ['bullRush', 'breakthrough'],
-    ult: ['avalanche', 'riftcleave'],
+    primary: ['hurledAxe', 'returningAxe', 'twinHatchets'],
+    alt: ['raiseShield', 'plantedShield', 'ironhide'],
+    q: ['rallyingRoar', 'dreadRoar', 'marchingRoar'],
+    f: ['bullRush', 'breakthrough', 'vaultingRush'],
+    ult: ['avalanche', 'riftcleave', 'unbroken'],
   },
 
   /** Left mouse. A thrown axe that arcs. */
@@ -347,6 +347,66 @@ export const WARRIOR = {
     heightReach: 2.2,
     moveSpeedWhileSwinging: 0.25,
   },
+
+  /** Left mouse, third form. Light hatchets, one after the other, fast and flat. */
+  twinHatchets: {
+    name: 'Twin Hatchets',
+    blurb: 'Throw light hatchets one after the other, fast and flat. Each hits less hard than the axe.',
+    interval: 0.3,
+    speed: 52,
+    gravity: 5,
+    loftDegrees: 0.5,
+    radius: 0.2,
+    lifetime: 0.9,
+    damage: 215,
+  },
+
+  /** Right mouse, third form. No shield: the warrior braces, and blows from every side land softer. */
+  ironhide: {
+    name: 'Ironhide',
+    blurb: 'Brace. For a few seconds you take much less damage from every side, and your hands stay free.',
+    cooldown: 12,
+    duration: 3.5,
+    /** The share of damage still taken while braced. */
+    damageTaken: 0.5,
+  },
+
+  /** Q, third form. A shout that sets the team moving. Nothing for enemies. */
+  marchingRoar: {
+    name: 'Marching Roar',
+    blurb: 'Roar. You and nearby allies shake off slows and roots and move faster for a few seconds.',
+    cooldown: 14,
+    radius: 10,
+    /** Allies move at this many times their speed. */
+    allySpeed: 1.3,
+    allyDuration: 4.5,
+  },
+
+  /** F, third form. A leap rather than a charge: over low walls and onto ledges. */
+  vaultingRush: {
+    name: 'Vaulting Rush',
+    blurb: 'Leap forward and up, over low walls and onto ledges. Enemies where you land are hurt and slowed.',
+    cooldown: 10,
+    /** Speed forward and upward as the leap begins. */
+    speed: 12.5,
+    lift: 10.5,
+    radius: 3.5,
+    damage: 250,
+    /** Enemies move at this share of their speed. */
+    enemySpeed: 0.6,
+    enemyDuration: 2,
+  },
+
+  /** E, third form. No leap and no blow: the team cannot be stopped for a while. */
+  unbroken: {
+    name: 'Unbroken',
+    blurb: 'For a few seconds nothing can slow, root, stun or throw you or nearby allies, and each gains a shield.',
+    radius: 12,
+    duration: 6,
+    /** Extra health for each ally, and for the warrior himself. */
+    allyShield: 900,
+    ownShield: 1500,
+  },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
 export const TEMPLAR = {
@@ -436,11 +496,11 @@ export const PYROMANCER = {
   ultPassiveFillTime: 240,
   slots: { primary: 'cinderBolt', alt: 'flameLance', q: 'frostRing', f: 'emberstep', ult: 'cinderfall' },
   forms: {
-    primary: ['cinderBolt', 'sparkFan'],
-    alt: ['flameLance', 'searingSweep'],
-    q: ['frostRing', 'thrownRing'],
-    f: ['emberstep', 'scorchedExit'],
-    ult: ['cinderfall', 'emberRain'],
+    primary: ['cinderBolt', 'sparkFan', 'lingeringCinder'],
+    alt: ['flameLance', 'searingSweep', 'ricochetLance'],
+    q: ['frostRing', 'thrownRing', 'rimewall'],
+    f: ['emberstep', 'scorchedExit', 'doubleStep'],
+    ult: ['cinderfall', 'emberRain', 'starfallRide'],
   },
 
   /** Left mouse. A fire bolt that bursts on impact. */
@@ -578,6 +638,75 @@ export const PYROMANCER = {
     emberRadius: 3,
     centerDamage: 480,
     edgeDamage: 240,
+  },
+
+  /** Left mouse, third form. A slower bolt that sets the ground alight where it lands. */
+  lingeringCinder: {
+    name: 'Lingering Cinder',
+    blurb: 'A slower fire bolt that leaves the ground burning where it lands.',
+    interval: 0.6,
+    speed: 40,
+    radius: 0.18,
+    lifetime: 2.2,
+    directDamage: 340,
+    /** The burning ground it leaves: how wide, and for how many seconds. */
+    patchRadius: 2.4,
+    patchDuration: 2.5,
+    /** Seconds between burns for an enemy standing in it, and the damage of each. Standing in two patches burns no faster. */
+    burnInterval: 0.25,
+    burnDamage: 60,
+    /** The furthest below the bolt's landing that there can be ground to set alight. */
+    dropReach: 4,
+  },
+
+  /** Right mouse, third form. The charged beam glances off one wall and stops at the first enemy. */
+  ricochetLance: {
+    name: 'Ricochet Lance',
+    blurb: 'Hold to charge, then let go. The beam glances off one wall and strikes the first enemy in its way.',
+    cooldown: 6,
+    chargeTime: 0.9,
+    minDamage: 300,
+    maxDamage: 1050,
+    /** How far the beam reaches in all, both legs together. */
+    range: 70,
+    beamRadius: 0.35,
+    moveSpeedWhileCharging: 0.6,
+  },
+
+  /** Q, third form. A wall of ice that stops shots. It freezes no one. */
+  rimewall: {
+    name: 'Rimewall',
+    blurb: 'Raise a wall of ice ahead of you that stops enemy shots. It freezes no one.',
+    cooldown: 13,
+    duration: 5,
+    hp: 1500,
+    halfWidth: 2.6,
+    halfHeight: 1.5,
+    /** How far in front of the pyromancer it rises. */
+    placeDistance: 3,
+  },
+
+  /** F, third form. Two shorter teleports, the second taken within a moment of the first. */
+  doubleStep: {
+    name: 'Double Step',
+    blurb: 'Two shorter teleports. Press again within a moment of the first to take the second.',
+    cooldown: 9,
+    distance: 5.5,
+    /** Seconds after the first step in which the second can still be taken. */
+    window: 2.5,
+    /** Taking only the first step shortens the wait to this share of it. */
+    oneStepCooldownShare: 0.7,
+  },
+
+  /** E, third form. She goes up with the fire and comes down with the meteor. */
+  starfallRide: {
+    name: 'Starfall Ride',
+    blurb: 'Mark a circle and vanish. You come down on it with the meteor, unharmed.',
+    range: 30,
+    radius: 5.5,
+    delay: 1.1,
+    centerDamage: 1400,
+    edgeDamage: 550,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
