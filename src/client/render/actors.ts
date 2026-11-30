@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { HERO_DATA, type HeroId } from '../../sim/data';
+import { type HeroId, formsOf } from '../../sim/data';
 import type { Sim } from '../../sim/sim';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Session } from '../match/session';
@@ -91,6 +91,9 @@ class HeroActor {
   private body: Biped | null = null;
   private readonly beasts = new Map<string, Beast>();
   private tip: THREE.Object3D | null = null;
+  /** What the left hand carries, and the barrier it has become while it stands planted in the ground. */
+  private leftItem: THREE.Object3D | null = null;
+  private planted = 0;
   private yaw: number;
   private form = '';
   private airTime = 0;
@@ -121,7 +124,12 @@ class HeroActor {
     this.group.add(biped.root);
     this.body = biped;
     if (carry.right) this.tip = await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
-    if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`);
+    if (carry.left) {
+      const hand = biped.node('hand_l_attach');
+      await arm(hand, `heroes/${hero}/${carry.left}.glb`);
+      this.leftItem = hand?.children.at(-1) ?? null;
+      if (this.leftItem) this.leftItem.visible = this.planted === 0;
+    }
     if (hero === 'druid') {
       for (const form of ['cat', 'bear']) {
         const beast = new Beast(await loadFile(`heroes/druid/${form}.glb`), light);
@@ -171,7 +179,7 @@ class HeroActor {
         break;
       case 'cast':
         if (ev.unit !== id) break;
-        if (ev.ability === HERO_DATA[this.seat.hero].slots.ult) body?.shot('cast_ult', true, 1.2);
+        if (formsOf(this.seat.hero, 'ult').includes(ev.ability)) body?.shot('cast_ult', true, 1.2);
         else body?.shot('cast_primary', false, 1.2);
         break;
       case 'melee':
@@ -193,6 +201,17 @@ class HeroActor {
           if (beast) beast.shot('hit');
           else body?.shot('hit', false, 1, 0.05);
         }
+        break;
+      // A shield planted in the ground is off the arm for as long as it stands there.
+      case 'barrier':
+        if (ev.owner !== id || ev.kind !== 'plantedShield') break;
+        this.planted = ev.barrier;
+        if (this.leftItem) this.leftItem.visible = false;
+        break;
+      case 'barrierEnd':
+        if (ev.barrier !== this.planted) break;
+        this.planted = 0;
+        if (this.leftItem) this.leftItem.visible = true;
         break;
       case 'death':
         if (ev.unit === id) this.fall();

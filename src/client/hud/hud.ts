@@ -3,9 +3,11 @@
 
 import './hud.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, abilityText, heroName } from '../../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
+import { BuildScreen } from '../builds/screen';
+import { Builds, type Earned } from '../builds/store';
 import type { Difficulty, Mode, Quality, Settings } from '../settings';
-import { HERO_COLORS, ROLE_MARKS, abilityPicture } from './icons';
+import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
 
 const INK = '#140e0a';
 
@@ -106,7 +108,7 @@ export interface HudCallbacks {
   onPlay(): void;
   onSettings(settings: Settings, changed: keyof Settings): void;
   onSoundTest(): void;
-  /** The player picked a different mode, hero or version in the menu. The choice is already in the settings. */
+  /** The player picked a different mode, hero, version or build in the menu. The choice is already in the settings, or in the builds. */
   onChoice(): void;
 }
 
@@ -165,6 +167,7 @@ export class Hud {
   private readonly heroLine: HTMLElement;
   private readonly controls: HTMLElement;
   private readonly portrait: HTMLImageElement;
+  private readonly buildScreen: BuildScreen;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   private lastHp = -1;
@@ -187,6 +190,8 @@ export class Hud {
     root: HTMLElement,
     private readonly settings: Settings,
     private readonly callbacks: HudCallbacks,
+    /** The form the player carries on each button of each hero. */
+    private readonly builds: Builds = new Builds(null),
   ) {
     const heroButton = (id: HeroId): string => {
       const hero = HERO_DATA[id];
@@ -341,6 +346,15 @@ export class Hud {
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
     this.portrait = q('.portrait img');
+    // Where the player picks the form of each button. It keeps itself; the menu shows it and listens.
+    this.buildScreen = new BuildScreen(this.builds, {
+      picture: pictureOf,
+      onChange: () => {
+        this.showChoice();
+        this.callbacks.onChoice();
+      },
+    });
+    q<HTMLElement>('.hero-row').after(this.buildScreen.el);
     const tile = (slot: string): { el: HTMLElement; secs: HTMLElement; cooling: boolean } => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, cooling: false };
@@ -428,9 +442,12 @@ export class Hud {
     this.menu.style.setProperty('--hero', HERO_COLORS[hero][0]);
     this.heroName.textContent = heroName(hero, body);
     this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
+    // The five abilities as they would be carried into this kind of play.
+    const build = this.builds.buildFor(hero, mode);
+    this.buildScreen.show(hero, shortName(heroName(hero, body)), mode);
     this.controls.innerHTML = ABILITY_SLOTS.map((slot) => {
-      const text = abilityText(hero, slot);
-      return `<img class="art" src="${abilityPicture(hero, slot)}" alt="" draggable="false"><span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
+      const text = abilityText(hero, slot, build);
+      return `<img class="art" src="${abilityPicture(hero, slot, build)}" alt="" draggable="false"><span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
     }).join('');
   }
 
@@ -456,8 +473,14 @@ export class Hud {
     if (!this.playButton.disabled) this.playButton.textContent = label;
   }
 
-  /** Dresses the display for the hero being played: their name, their colours and their five abilities. */
-  setHero(hero: HeroId, body: Body): void {
+  /** Says beside the builds what the match just played was worth toward the hero's next form. */
+  showEarned(earned: Earned): void {
+    this.buildScreen.earned(earned);
+    this.showChoice();
+  }
+
+  /** Dresses the display for the hero being played: their name, their colours and the five abilities they carry. */
+  setHero(hero: HeroId, body: Body, build: Readonly<Build> = STANDARD_BUILD): void {
     const data = HERO_DATA[hero];
     const [deep, light] = HERO_COLORS[hero];
     this.hud.style.setProperty('--hero', deep);
@@ -466,9 +489,9 @@ export class Hud {
     this.plateRole.textContent = ROLE_NAMES[data.role];
     for (const slot of ABILITY_SLOTS) {
       const holder = slot === 'ult' ? this.ult.querySelector<HTMLImageElement>('img.icon') : this.hud.querySelector<HTMLImageElement>(`.tile[data-slot="${slot}"] img`);
-      if (holder) show(holder, abilityPicture(hero, slot));
+      if (holder) show(holder, abilityPicture(hero, slot, build));
     }
-    this.ultName = abilityText(hero, 'ult').name;
+    this.ultName = abilityText(hero, 'ult', build).name;
     this.lastHp = this.lastWard = this.lastUlt = -1;
     for (const t of Object.values(this.tiles)) {
       t.cooling = false;
@@ -715,7 +738,7 @@ export class Hud {
     }
 
     const hint = s.targeting
-      ? '<kbd>Left mouse</kbd> call the meteor &nbsp; <kbd>Right mouse</kbd> cancel'
+      ? `<kbd>Left mouse</kbd> call ${this.ultName} &nbsp; <kbd>Right mouse</kbd> cancel`
       : s.charging && s.charge >= 1
         ? 'Let go to fire'
         : '';

@@ -1,0 +1,196 @@
+// What a player has made of each hero: the form chosen for each button, the forms earned so far,
+// and how far along the next one is. Kept in the browser, like the settings.
+//
+// Every form of a button is built to the same strength, so earning one gives a player another
+// way to play and never more power. The standard forms are everyone's from the start. The rest
+// are earned by playing matches as that hero. Any of them can be tried in the practice yard.
+
+import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
+import type { Mode } from '../settings';
+
+/** How forms are earned. A whole match of eight minutes is worth 60, so the first form comes after two. */
+export const EARNING = {
+  /** Points that earn one form. */
+  cost: 100,
+  /** Points for each minute of a match played as the hero. */
+  perMinute: 6,
+  /** Points for seeing a match through to its end. */
+  finish: 12,
+} as const;
+
+/** What is kept for one hero. */
+interface Kept {
+  /** The form chosen for each button, by name. A button left out carries its standard form. */
+  chosen: Partial<Record<AbilitySlot, string>>;
+  /** Forms earned, by name. */
+  earned: string[];
+  /** Points toward the next form. */
+  points: number;
+  /** Forms earned and not yet chosen: each one unlocks any locked form of this hero. */
+  picks: number;
+}
+
+/** Where the builds are kept. The browser's own storage fits; a test can hand in anything shaped like it. */
+export interface Keeper {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** What a match was worth toward the next form. */
+export interface Earned {
+  /** Points gained. */
+  points: number;
+  /** New forms the player may now choose. */
+  picks: number;
+}
+
+const KEY = 'oathfire.builds.v1';
+
+const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0 });
+
+export class Builds {
+  private readonly kept = new Map<HeroId, Kept>();
+
+  /**
+   * @param keeper where to remember things between visits, or null to forget them.
+   * @param open true to treat every form as earned, for looking the game over. Nothing is saved differently.
+   */
+  constructor(
+    private readonly keeper: Keeper | null,
+    readonly open = false,
+  ) {
+    try {
+      const raw = keeper?.getItem(KEY);
+      const read = raw ? (JSON.parse(raw) as Partial<Record<HeroId, Partial<Kept>>>) : {};
+      for (const hero of HERO_IDS) {
+        const k = read[hero];
+        if (!k || typeof k !== 'object') continue;
+        this.kept.set(hero, {
+          chosen: k.chosen && typeof k.chosen === 'object' ? { ...k.chosen } : {},
+          earned: Array.isArray(k.earned) ? k.earned.filter((x) => typeof x === 'string') : [],
+          points: typeof k.points === 'number' && k.points > 0 ? k.points : 0,
+          picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
+        });
+      }
+    } catch {
+      // Nothing readable was kept. Everyone starts with the standard forms.
+    }
+  }
+
+  private of(hero: HeroId): Kept {
+    let k = this.kept.get(hero);
+    if (!k) this.kept.set(hero, (k = fresh()));
+    return k;
+  }
+
+  private save(): void {
+    try {
+      this.keeper?.setItem(KEY, JSON.stringify(Object.fromEntries(this.kept)));
+    } catch {
+      // Private windows may refuse storage. The builds then last until the page is closed.
+    }
+  }
+
+  /** True if a hero has any button with more than one form. */
+  hasForms(hero: HeroId): boolean {
+    return ABILITY_SLOTS.some((slot) => formsOf(hero, slot).length > 1);
+  }
+
+  /** True if the player may carry this form into a match. */
+  has(hero: HeroId, form: string): boolean {
+    if (this.open) return true;
+    return ABILITY_SLOTS.some((slot) => formsOf(hero, slot)[0] === form) || this.of(hero).earned.includes(form);
+  }
+
+  /** The forms of a hero still to be earned. */
+  locked(hero: HeroId): string[] {
+    return ABILITY_SLOTS.flatMap((slot) => formsOf(hero, slot).filter((form) => !this.has(hero, form)));
+  }
+
+  /** The form the player chose for a button, earned or not. */
+  chosen(hero: HeroId, slot: AbilitySlot): string {
+    const forms = formsOf(hero, slot);
+    const name = this.of(hero).chosen[slot];
+    return name !== undefined && forms.includes(name) ? name : forms[0]!;
+  }
+
+  /** The form a button will carry: the one chosen, or in a match the standard one if that is not earned yet. */
+  carried(hero: HeroId, slot: AbilitySlot, mode: Mode): string {
+    const name = this.chosen(hero, slot);
+    return mode === 'practice' || this.has(hero, name) ? name : formsOf(hero, slot)[0]!;
+  }
+
+  /** The build to play with. The practice yard lets anything be tried. */
+  buildFor(hero: HeroId, mode: Mode): Build {
+    const build: Build = { ...STANDARD_BUILD };
+    for (const slot of ABILITY_SLOTS) build[slot] = Math.max(0, formsOf(hero, slot).indexOf(this.carried(hero, slot, mode)));
+    return build;
+  }
+
+  /** Chooses a form for one button. */
+  choose(hero: HeroId, slot: AbilitySlot, form: string): void {
+    if (!formsOf(hero, slot).includes(form)) return;
+    this.of(hero).chosen[slot] = form;
+    this.save();
+  }
+
+  /** Forms the player has earned and not yet chosen. */
+  picks(hero: HeroId): number {
+    return this.open ? 0 : Math.min(this.of(hero).picks, this.locked(hero).length);
+  }
+
+  /** How far along the next form is, 0 to 1. */
+  progress(hero: HeroId): number {
+    return Math.min(1, this.of(hero).points / EARNING.cost);
+  }
+
+  /** Points toward the next form. */
+  points(hero: HeroId): number {
+    return this.of(hero).points;
+  }
+
+  /** Spends a pick on a locked form and puts it on its button. False if there was no pick, or nothing to unlock. */
+  unlock(hero: HeroId, form: string): boolean {
+    const slot = ABILITY_SLOTS.find((s) => formsOf(hero, s).includes(form));
+    if (!slot || this.picks(hero) < 1 || this.has(hero, form)) return false;
+    const k = this.of(hero);
+    k.picks--;
+    k.earned.push(form);
+    k.chosen[slot] = form;
+    this.save();
+    return true;
+  }
+
+  /**
+   * Counts a match played as a hero toward their next form.
+   * @param seconds how long the match ran.
+   * @param finished true if it was played to its end.
+   */
+  matchEnded(hero: HeroId, seconds: number, finished: boolean): Earned {
+    const k = this.of(hero);
+    // Forms left to earn, beyond those already waiting to be chosen.
+    let left = this.open ? 0 : this.locked(hero).length - k.picks;
+    if (left <= 0) return { points: 0, picks: 0 };
+    const points = Math.round((Math.max(0, seconds) / 60) * EARNING.perMinute) + (finished ? EARNING.finish : 0);
+    k.points += points;
+    let picks = 0;
+    while (k.points >= EARNING.cost && left > 0) {
+      k.points -= EARNING.cost;
+      k.picks++;
+      picks++;
+      left--;
+    }
+    if (left === 0) k.points = 0;
+    this.save();
+    return { points, picks };
+  }
+}
+
+/** The browser's storage, or null where it is not allowed. */
+export const browserKeeper = (): Keeper | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+};

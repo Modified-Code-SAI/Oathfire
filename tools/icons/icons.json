@@ -38,5 +38,15 @@
  {"name": "wellspringTotem", "pal": "teal water glow, warm carved wood", "subject": "a carved wooden totem pole with a calm face, glowing teal water springing from its top and flowing down, healing mist"},
  {"name": "graniteTotem", "pal": "amber glow, grey stone", "subject": "a squat carved granite totem with a stern face and glowing amber runes, a translucent amber shield aura around it"},
  {"name": "galeleap", "pal": "electric blue and white wind, storm cloud grey", "subject": "a leather boot leaping upward on a rising spiral gust of blue and white wind, wind streaks, sense of soaring height"},
- {"name": "thunderhead", "pal": "electric blue lightning, storm cloud grey", "subject": "a tall carved storm totem under a dark thundercloud, several lightning bolts striking the ground around it"}
+ {"name": "thunderhead", "pal": "electric blue lightning, storm cloud grey", "subject": "a tall carved storm totem under a dark thundercloud, several lightning bolts striking the ground around it"},
+ {"name": "sparkFan", "pal": "blazing orange fire, yellow sparks", "subject": "three small glowing orange orbs of fire spreading apart in a narrow fan from a single point at the bottom, each with a short straight streak of flame behind it, sparks"},
+ {"name": "searingSweep", "pal": "blazing orange fire, yellow sparks", "subject": "an open hand at the left edge shooting a thick straight horizontal beam of white-hot fire across the picture, sparks flying off the beam"},
+ {"name": "thrownRing", "pal": "icy blue and white frost", "subject": "a glowing ball of frost flying in a curved arc with a trail of snow, landing in a ring of jagged ice spikes on the ground"},
+ {"name": "scorchedExit", "pal": "blazing orange fire, yellow sparks", "subject": "a round patch of ground bursting into a ring of flames, a bright streak of light shooting away from it to the upper right"},
+ {"name": "emberRain", "pal": "blazing orange fire, yellow sparks", "subject": "a shower of many small burning stones raining down diagonally onto a wide patch of scorched ground, each with a short fire trail, small bursts where they land"},
+ {"name": "returningAxe", "pal": "fiery orange and red glow, dark steel", "subject": "a single double-bladed battle axe spinning in the air with a long glowing orange trail that curves around in a full loop like a boomerang path"},
+ {"name": "plantedShield", "pal": "fiery orange and red glow, dark steel", "subject": "a tall rectangular iron shield with rivets driven upright into cracked earth, standing alone, glowing orange light behind it, dust"},
+ {"name": "dreadRoar", "pal": "dark crimson red glow, black steel", "subject": "the head of a bearded warrior in a horned helmet roaring with mouth wide open, harsh jagged rings of dark red force bursting outward, menacing"},
+ {"name": "breakthrough", "pal": "fiery orange and red glow, dark steel", "subject": "an armored warrior charging shoulder first through a shattering wooden barricade, splinters and broken planks flying to both sides, orange speed streaks"},
+ {"name": "riftcleave", "pal": "fiery orange and red glow, dark steel", "subject": "a heavy battle axe buried blade first in the ground, a long glowing orange jagged crack splitting the stone and running away from it toward the viewer, rocks thrown up"}
 ]

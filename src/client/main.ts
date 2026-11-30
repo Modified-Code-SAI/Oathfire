@@ -10,13 +10,14 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
 import { initPhysics } from '../sim/physics';
 import type { Sim } from '../sim/sim';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
+import { Builds, browserKeeper } from './builds/store';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
@@ -81,6 +82,9 @@ const start = async (): Promise<void> => {
   if (HERO_IDS.includes(askedHero as HeroId)) settings.hero = askedHero as HeroId;
   if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
 
+  // The form of each button the player carries, and the ones they have earned. ?unlock=all opens every form for a look.
+  const builds = new Builds(browserKeeper(), params.get('unlock') === 'all');
+
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
   const director = new SoundDirector(audio);
@@ -107,7 +111,7 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       showAction();
     },
-  });
+  }, builds);
   // ---------------------------------------------------------- sound check
   //
   // Browsers can hold sound back until a click or key press, and a sound device can drop out.
@@ -174,6 +178,8 @@ const start = async (): Promise<void> => {
   let tagged: Array<{ unit: Unit; tag: TagFrame; seat: Seat | null }> = [];
   /** Which of the player's five buttons each of their abilities sits on. */
   let slotOf = new Map<string, AbilitySlot>();
+  /** How wide a circle the player's ultimate marks while they choose where it falls. */
+  let targetRadius: number = PYROMANCER.cinderfall.radius;
 
   /** Hero bodies standing in the world. Only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
@@ -271,10 +277,12 @@ const start = async (): Promise<void> => {
   };
 
   /** What the menu says to play. */
-  const chosen = (): SessionConfig => ({ mode: settings.mode, hero: settings.hero, body: settings.body, difficulty: settings.difficulty });
+  const chosen = (): SessionConfig => ({ mode: settings.mode, hero: settings.hero, body: settings.body, difficulty: settings.difficulty, build: builds.buildFor(settings.hero, settings.mode) });
   /** True if what the menu shows is not what is being played, so Play must start afresh. */
   const choiceChanged = (): boolean =>
     session.over || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body ||
+    // A different form on any button is a different hero to play.
+    ABILITY_SLOTS.some((slot) => builds.buildFor(settings.hero, settings.mode)[slot] !== heroState.build[slot]) ||
     // How good the bots are only matters where there are bots.
     (settings.mode === 'skirmish' && settings.difficulty !== (session.config.difficulty ?? 'normal'));
 
@@ -295,7 +303,8 @@ const start = async (): Promise<void> => {
     heroState = hero.hero!;
     heroId = config.hero;
     sound = { sim, me: hero };
-    slotOf = new Map(ABILITY_SLOTS.map((slot) => [HERO_DATA[heroId].slots[slot], slot]));
+    slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
+    targetRadius = formOf(heroId, 'ult', heroState.build) === 'emberRain' ? PYROMANCER.emberRain.radius : PYROMANCER.cinderfall.radius;
     // The names the rules use for a few things differ from the name of the button that makes them.
     slotOf.set('thunderheadTotem', 'ult');
     slotOf.set('thrall', 'q');
@@ -314,7 +323,7 @@ const start = async (): Promise<void> => {
 
     world.setMatch?.(config.mode === 'skirmish');
     armsReady = view.setHero(heroId, config.body, CARRY[heroId]).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
-    hud.setHero(heroId, config.body);
+    hud.setHero(heroId, config.body, heroState.build);
     hud.setMode(config.mode, SKIRMISH.target);
     hud.setResult(null);
     hud.setFallen(null, '');
@@ -361,6 +370,8 @@ const start = async (): Promise<void> => {
       .sort((a, b) => Number(b.friend) - Number(a.friend) || b.defeats - a.defeats || a.falls - b.falls);
     const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
     hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows });
+    // A match played to its end counts toward the next form of the hero it was played as.
+    hud.showEarned(builds.matchEnded(session.config.hero, SKIRMISH.minutes * 60 - session.ticksLeft / TICK_RATE, true));
     if (debug) setRunning(false);
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
@@ -405,7 +416,7 @@ const start = async (): Promise<void> => {
       case 'damage': {
         const target = sim.unit(ev.target);
         const source = sim.unit(ev.source);
-        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall';
+        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit';
         const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
         dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
         if (ev.target === hero.id) {
@@ -499,7 +510,11 @@ const start = async (): Promise<void> => {
         if (ev.type === 'cast' && slotOf.get(ev.ability) === 'f') fovKick = 9;
         break;
       case 'strikeCall':
-        if (mine) view.cast(slotOf.get(ev.kind) ?? 'q');
+        // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
+        if (mine && ev.kind !== 'ember') view.cast(slotOf.get(ev.kind) ?? 'q');
+        break;
+      case 'strikeLand':
+        lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         break;
       case 'zone':
       case 'barrier':
@@ -601,7 +616,7 @@ const start = async (): Promise<void> => {
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
-    fx.setTarget(heroState.targeting ? heroState.targetPos : null, PYROMANCER.cinderfall.radius);
+    fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(px, feetY + BODY.eyeHeight, pz, input.yaw);
 
     const worldDt = running ? dt : 0;
