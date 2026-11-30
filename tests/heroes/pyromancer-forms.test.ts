@@ -1,12 +1,13 @@
 // The pyromancer's other forms: one more way to play each of her five buttons.
-// The standard forms are tested in tests/sim.test.ts.
+// Her standard right mouse, Kilnbreath, is tested here too, beside the lances it shares the button with.
+// The other standard forms are tested in tests/sim.test.ts.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type Build, PYROMANCER as P } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
 import { BTN } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
-import { LEDGE } from '../arena';
+import { COVER_X, LEDGE } from '../arena';
 import { Match, seconds } from '../helpers';
 
 beforeAll(async () => {
@@ -73,69 +74,126 @@ describe('Spark Fan', () => {
   });
 });
 
-describe('Searing Sweep', () => {
-  const S = P.searingSweep;
-  const pulses = Math.ceil(seconds(S.maxDuration) / seconds(S.interval));
+describe('Kilnbreath', () => {
+  const K = P.kilnbreath;
+  /** Pulses of flame in a full store of fuel. */
+  const pulses = Math.floor(seconds(K.maxDuration) / seconds(K.interval));
 
-  it('burns for as long as right mouse is held, up to its limit, with no charging', () => {
-    const { m, me, foe } = duel({ alt: 1 }, 10);
+  it('pours flame for as long as right mouse is held, until its fuel is gone, with no charging', () => {
+    const { m, me, foe } = duel({}, 6);
     m.hold(me, { buttons: BTN.ALT });
     m.ticks(1);
     // It bites on the very first tick.
-    expect(m.damageTo(foe, 'searingSweep')).toBe(S.damage);
+    expect(m.damageTo(foe, 'kilnbreath')).toBe(K.damage);
     expect(m.count('chargeStart')).toBe(0);
-    m.run(S.maxDuration + 0.5);
+    m.run(K.maxDuration + 0.5);
     expect(m.of('ray').length).toBe(pulses);
-    expect(m.damageTo(foe, 'searingSweep')).toBe(pulses * S.damage);
-    expect(m.of('channelStart').map((e) => e.ability)).toEqual(['searingSweep']);
-    expect(m.of('channelEnd').map((e) => e.ability)).toEqual(['searingSweep']);
+    expect(m.damageTo(foe, 'kilnbreath')).toBe(pulses * K.damage);
+    expect(m.of('channelStart').map((e) => e.ability)).toEqual(['kilnbreath']);
+    expect(m.of('channelEnd').map((e) => e.ability)).toEqual(['kilnbreath']);
     // Still holding the button does not light it again.
-    m.run(S.cooldown + 0.5);
+    m.run(K.cooldown + 0.5);
     expect(m.of('ray').length).toBe(pulses);
   });
 
-  it('asks a full wait after a full burn and a shorter one after a short burn', () => {
-    const full = duel({ alt: 1 }, 10);
-    full.m.hold(full.me, { buttons: BTN.ALT });
-    until(full.m, 'channelEnd');
-    expect(full.me.hero!.cooldown.alt).toBe(seconds(S.cooldown));
-
-    const short = duel({ alt: 1 }, 10);
-    short.m.hold(short.me, { buttons: BTN.ALT });
-    short.m.run(0.5);
-    short.m.release(short.me);
-    until(short.m, 'channelEnd');
-    expect(short.me.hero!.cooldown.alt).toBe(seconds(S.cooldown * S.shortestCooldownShare));
-    expect(short.me.hero!.gauge).toBe(0);
+  it('needs its whole rest after running dry, and is full again when the rest is over', () => {
+    const { m, me } = duel({}, 6);
+    m.hold(me, { buttons: BTN.ALT });
+    until(m, 'channelEnd', K.maxDuration + 1);
+    m.release(me);
+    expect(me.hero!.cooldown.alt).toBe(seconds(K.cooldown));
+    expect(me.hero!.gauge).toBeLessThan(0.05);
+    // Half way through the rest the meter is half way back, and the flame will not light.
+    m.run(K.cooldown / 2);
+    expect(me.hero!.gauge).toBeCloseTo(0.5, 1);
+    m.hold(me, { buttons: BTN.ALT });
+    m.run(0.3);
+    m.release(me);
+    expect(m.count('channelStart')).toBe(1);
+    m.run(K.cooldown / 2);
+    expect(me.hero!.cooldown.alt).toBe(0);
+    // Full, and the meter is put away.
+    expect(me.hero!.gauge).toBe(0);
+    m.clear();
+    m.hold(me, { buttons: BTN.ALT });
+    m.run(K.maxDuration + 0.5);
+    expect(m.of('ray').length).toBe(pulses);
   });
 
-  it('passes through everyone in the beam and stops at its range', () => {
+  it('gets its fuel back by itself when let go before it runs dry, after a short pause', () => {
+    const { m, me } = duel({}, 6);
+    m.run(1, [[me, { buttons: BTN.ALT }]]);
+    m.ticks(1);
+    expect(m.count('channelEnd')).toBe(1);
+    // No wait: it could be lit again at once with what is left.
+    expect(me.hero!.cooldown.alt).toBe(0);
+    const left = 1 - 1 / K.maxDuration;
+    expect(me.hero!.gauge).toBeCloseTo(left, 2);
+    m.run(K.refillPause - 0.1);
+    expect(me.hero!.gauge).toBeCloseTo(left, 2);
+    m.run(1.1);
+    expect(me.hero!.gauge).toBeCloseTo(left + K.refillRate / K.maxDuration, 1);
+    m.run(K.maxDuration / K.refillRate);
+    expect(me.hero!.gauge).toBe(0);
+  });
+
+  it('burns no faster for letting go and pressing again', () => {
+    const { m, me, foe } = duel({}, 6);
+    for (let i = 0; i < 30; i++) {
+      m.tap(me, BTN.ALT);
+      m.ticks(1);
+    }
+    // A second of tapping is worth no more than a second of holding.
+    expect(m.of('ray').length).toBeLessThanOrEqual(Math.ceil(1 / K.interval));
+    expect(m.damageTo(foe, 'kilnbreath')).toBeLessThanOrEqual(Math.ceil(1 / K.interval) * K.damage);
+  });
+
+  it('burns everyone inside the widening flame, and no one off to the side or beyond its reach', () => {
     const m = new Match();
-    const me = m.add('pyromancer', 0, 0, 12, undefined, { alt: 1 });
-    const near = m.add('warrior', 1, 0, 4);
-    const behind = m.add('templar', 1, 0, 0);
-    const far = m.add('cleric', 1, 0, -6);
+    const me = m.add('pyromancer', 0, 0, 12);
+    const near = m.add('warrior', 1, 0, 8);
+    // Nine metres off and a good step to one side: inside the flame, which is wide by then.
+    const wide = m.add('templar', 1, 1.2, 3);
+    // Six metres off and four to the side: well clear of it.
+    const beside = m.add('cleric', 1, 4, 6);
+    const far = m.add('cleric', 1, 0, 12 - K.range - 3);
+    const friend = m.add('druid', 0, 0.5, 9);
     m.ready();
-    m.look(me, behind);
+    m.look(me, { x: 0, y: 1, z: 0 });
     m.run(0.35, [[me, { buttons: BTN.ALT }]]);
-    expect(m.damageTo(near, 'searingSweep')).toBe(S.damage * 4);
-    expect(m.damageTo(behind, 'searingSweep')).toBe(S.damage * 4);
+    expect(m.damageTo(near, 'kilnbreath')).toBe(K.damage * 4);
+    expect(m.damageTo(wide, 'kilnbreath')).toBe(K.damage * 4);
+    expect(m.damageTo(beside)).toBe(0);
     expect(m.damageTo(far)).toBe(0);
+    expect(m.damageTo(friend)).toBe(0);
     expect(m.of('ray')[0]!.hits).toBe(2);
   });
 
+  it('stops at a wall, and does not burn whoever is behind it', () => {
+    const m = new Match();
+    const me = m.add('pyromancer', 0, COVER_X - 4, 0);
+    const hidden = m.add('warrior', 1, COVER_X + 2, 0.5);
+    m.ready();
+    m.look(me, hidden);
+    m.run(0.5, [[me, { buttons: BTN.ALT }]]);
+    expect(m.count('ray')).toBeGreaterThan(3);
+    expect(m.damageTo(hidden)).toBe(0);
+    // The flame ends on the wall.
+    expect(m.of('ray')[0]!.to.x).toBeLessThan(COVER_X);
+  });
+
   it('leaves no hand free for bolts, and slows the walk a little', () => {
-    const { m, me } = duel({ alt: 1 }, 10);
+    const { m, me } = duel({}, 6);
     m.run(1, [[me, { buttons: BTN.ALT | BTN.FIRE, moveX: 1 }]]);
     expect(m.count('fire')).toBe(0);
-    expect(m.speed(me)).toBeCloseTo(P.moveSpeed * S.moveSpeedWhileFiring, 1);
+    expect(m.speed(me)).toBeCloseTo(P.moveSpeed * K.moveSpeedWhileFiring, 1);
     // Let go, and the bolts come back.
     m.run(0.5, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBeGreaterThan(0);
   });
 
-  it('is put out by a stun', () => {
-    const { m, me, foe } = duel({ alt: 1 }, 10);
+  it('is put out by a stun, and keeps the fuel it had not burned', () => {
+    const { m, me, foe } = duel({}, 6);
     m.hold(me, { buttons: BTN.ALT });
     m.run(0.3);
     m.sim.applyStun(me, 1);
@@ -143,18 +201,19 @@ describe('Searing Sweep', () => {
     m.run(0.5);
     expect(m.of('ray').length).toBe(before);
     expect(m.count('channelEnd')).toBe(1);
-    expect(me.hero!.cooldown.alt).toBeGreaterThan(0);
-    expect(m.damageTo(foe)).toBe(before * S.damage);
+    expect(me.hero!.cooldown.alt).toBe(0);
+    expect(me.hero!.gauge).toBeGreaterThan(0.8);
+    expect(m.damageTo(foe)).toBe(before * K.damage);
   });
 
   it('is stopped by a raised shield', () => {
-    const { m, me, foe } = duel({ alt: 1 }, 10);
+    const { m, me, foe } = duel({}, 6);
     m.look(foe, me);
     m.hold(foe, { buttons: BTN.ALT });
     m.run(0.2);
     m.run(0.5, [[me, { buttons: BTN.ALT }]]);
     expect(m.damageTo(foe)).toBe(0);
-    expect(m.of('barrierHit').every((e) => e.ability === 'searingSweep')).toBe(true);
+    expect(m.of('barrierHit').every((e) => e.ability === 'kilnbreath')).toBe(true);
     expect(m.count('barrierHit')).toBeGreaterThan(3);
   });
 });

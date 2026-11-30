@@ -485,6 +485,8 @@ describe('bots', () => {
       for (const ev of sim.events) {
         if (ev.type === 'fire' || ev.type === 'cast' || ev.type === 'burst' || ev.type === 'ray') used.add(ev.ability);
         else if (ev.type === 'strikeCall' || ev.type === 'zone' || ev.type === 'barrier') used.add(ev.kind);
+        // A lance is told by its beam, which does not say which of the two lances it was.
+        else if (ev.type === 'beam') used.add(formOf('pyromancer', 'alt', sim.unit(ev.unit)!.hero!.build));
         else if (ev.type === 'damage') used.add(`hurt:${ev.ability}`);
       }
       sim.events = [];
@@ -499,7 +501,7 @@ describe('bots', () => {
       }
     }
     // And the ones that hurt, hurt someone.
-    for (const ability of ['sparkFan', 'searingSweep', 'thrownRing', 'scorchedExit', 'emberRain', 'returningAxe', 'dreadRoar', 'breakthrough', 'riftcleave']) {
+    for (const ability of ['sparkFan', 'flameLance', 'thrownRing', 'scorchedExit', 'emberRain', 'returningAxe', 'dreadRoar', 'breakthrough', 'riftcleave']) {
       expect(used.has(`hurt:${ability}`), `${ability} hurt someone`).toBe(true);
     }
     for (const bot of bots) {

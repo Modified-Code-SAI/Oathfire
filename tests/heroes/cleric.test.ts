@@ -4,7 +4,7 @@ import { initPhysics } from '../../src/sim/physics';
 import { BTN } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
 import { COVER_X, LEDGE } from '../arena';
-import { Match } from '../helpers';
+import { Match, seconds } from '../helpers';
 
 beforeAll(async () => {
   await initPhysics();
@@ -130,12 +130,60 @@ describe('Vigil', () => {
   });
 });
 
+describe('Shielding Vow', () => {
+  const S = C.shieldingVow;
+
+  it('shields the ally she aims at and herself, each in full, from where she stands', () => {
+    const { m, cle, friend } = ward();
+    const from = { x: cle.pos.x, z: cle.pos.z };
+    m.tap(cle, BTN.F);
+    expect(m.of('cast').map((e) => [e.ability, e.target])).toEqual([['shieldingVow', friend.id]]);
+    expect(friend.shield).toBe(S.shield);
+    expect(cle.shield).toBe(S.shield);
+    expect(m.of('shield').map((e) => [e.target, e.amount]).sort()).toEqual([[cle.id, S.shield], [friend.id, S.shield]].sort());
+    expect(cle.hero!.dash).toBeNull();
+    expect(cle.hero!.cooldown.f).toBe(seconds(S.cooldown));
+    m.run(0.5);
+    expect(Math.hypot(cle.pos.x - from.x, cle.pos.z - from.z)).toBeLessThan(0.05);
+    m.run(S.shieldDuration);
+    expect(friend.shield).toBe(0);
+    expect(cle.shield).toBe(0);
+  });
+
+  it('is hers alone, in full, when there is no ally in her aim', () => {
+    const { m, cle, friend } = ward();
+    m.face(cle, Math.PI, 0);
+    m.tap(cle, BTN.F);
+    expect(m.of('cast').map((e) => [e.ability, e.target])).toEqual([['shieldingVow', cle.id]]);
+    expect(cle.shield).toBe(S.shield);
+    expect(friend.shield).toBe(0);
+  });
+
+  it('soaks up harm before health does', () => {
+    const { m, cle, friend, foe } = ward();
+    m.tap(cle, BTN.F);
+    const before = friend.hp;
+    m.sim.damage(friend, S.shield + 100, foe, 'test', friend.pos);
+    expect(friend.shield).toBe(0);
+    expect(friend.hp).toBe(before - 100);
+  });
+
+  it('works while she is rooted', () => {
+    const { m, cle, friend } = ward();
+    m.sim.applyRoot(cle, 3, 'test');
+    m.tap(cle, BTN.F);
+    expect(friend.shield).toBe(S.shield);
+    expect(cle.shield).toBe(S.shield);
+  });
+});
+
+// Winged Vow is the second form of F. It is tested here beside the standard one, as it was the standard one first.
 describe('Winged Vow', () => {
   const V = C.wingedVow;
 
   it('flies the cleric to the ally in view and shields them both', () => {
     const m = new Match();
-    const cle = m.add('cleric', 0, 0, 22);
+    const cle = m.add('cleric', 0, 0, 22, undefined, { f: 1 });
     const friend = m.add('warrior', 0, 0, 4);
     m.ready();
     m.look(cle, friend);
@@ -153,7 +201,7 @@ describe('Winged Vow', () => {
 
   it('can fly up to an ally on a ledge', () => {
     const m = new Match();
-    const cle = m.add('cleric', 0, LEDGE.x + 12, LEDGE.z);
+    const cle = m.add('cleric', 0, LEDGE.x + 12, LEDGE.z, undefined, { f: 1 });
     const friend = m.add('warrior', 0, LEDGE.x, LEDGE.z);
     m.place(friend, LEDGE.x, LEDGE.z, LEDGE.top + 0.05);
     m.ready();
@@ -168,7 +216,7 @@ describe('Winged Vow', () => {
 
   it('follows an ally who moves during the flight', () => {
     const m = new Match();
-    const cle = m.add('cleric', 0, 0, 22);
+    const cle = m.add('cleric', 0, 0, 22, undefined, { f: 1 });
     const friend = m.add('warrior', 0, 0, 4);
     m.ready();
     m.look(cle, friend);
@@ -182,7 +230,7 @@ describe('Winged Vow', () => {
 
   it('with no ally in view, is a short dash forward with a small shield', () => {
     const m = new Match();
-    const cle = m.add('cleric', 0, 0, 22);
+    const cle = m.add('cleric', 0, 0, 22, undefined, { f: 1 });
     m.ready();
     m.tap(cle, BTN.F);
     m.run(0.6);

@@ -424,23 +424,26 @@ export const TEMPLAR = {
   ultDamageToFill: 8500,
   ultHealToFill: 9000,
   ultPassiveFillTime: 240,
-  slots: { primary: 'sunhammer', alt: 'lightwall', q: 'sunward', f: 'radiantStep', ult: 'aegis' },
+  slots: { primary: 'sunhammer', alt: 'lightwall', q: 'sunward', f: 'radiantRebuff', ult: 'aegis' },
   forms: {
     primary: ['sunhammer', 'noonstar', 'tollingMace'],
     alt: ['lightwall', 'daymantle', 'rollingDawn'],
     q: ['sunward', 'pilgrimsHalo', 'scouringLight'],
-    f: ['radiantStep', 'steadfastLight', 'gildedWake'],
+    f: ['radiantRebuff', 'steadfastLight', 'gildedWake'],
     ult: ['aegis', 'suncrowned', 'curtainOfDay'],
   },
 
-  /** Left mouse. Steady bolts of light from the mace. */
+  /** Left mouse. A hammer of light out of the sky, onto whoever the crosshair is on at the click. */
   sunhammer: {
     name: 'Sunhammer',
-    blurb: 'Steady bolts of light from your mace.',
+    blurb: 'Call a hammer of light down from the sky. If your crosshair is on an enemy when you click, it cannot miss them.',
     interval: 0.38,
-    speed: 72,
+    /** How far off the crosshair can pick someone out, in metres. */
+    range: 100,
+    /** How far off them the crosshair may be and still count as on them, in metres. */
     radius: 0.2,
-    lifetime: 1.5,
+    /** Seconds from the click to the blow. */
+    fallTime: 0.25,
     damage: 250,
   },
 
@@ -470,14 +473,18 @@ export const TEMPLAR = {
     mend: 65,
   },
 
-  /** F. A short dash that nothing can hurt you during. */
-  radiantStep: {
-    name: 'Radiant Step',
-    blurb: 'Dash a short way in the direction you are moving. Nothing can hurt you mid-dash.',
-    cooldown: 7,
-    speed: 28,
-    duration: 0.25,
-    immuneDuration: 0.3,
+  /** F. A burst of holy light that throws back every enemy close in front of you. */
+  radiantRebuff: {
+    name: 'Radiant Rebuff',
+    blurb: 'Throw back every enemy close in front of you with a burst of holy light.',
+    cooldown: 8,
+    reach: 7.5,
+    /** The full width of the burst, in degrees. */
+    arcDegrees: 100,
+    damage: 100,
+    /** How hard they are thrown: back, and up. */
+    knockback: 16,
+    knockUp: 5,
   },
 
   /** E. A dome in which allies cannot be hurt. */
@@ -569,7 +576,7 @@ export const TEMPLAR = {
     enemySpeed: 0.75,
   },
 
-  /** F, second form. No dash: she stands, and nothing can hurt her. */
+  /** F, second form. She stands where she is, and nothing can hurt her. */
   steadfastLight: {
     name: 'Steadfast Light',
     blurb: 'Stand fast. For a moment nothing can hurt you, but you move slowly and cannot attack.',
@@ -627,10 +634,10 @@ export const PYROMANCER = {
   moveSpeed: 6.4,
   ultDamageToFill: 9000,
   ultPassiveFillTime: 240,
-  slots: { primary: 'cinderBolt', alt: 'flameLance', q: 'frostRing', f: 'emberstep', ult: 'cinderfall' },
+  slots: { primary: 'cinderBolt', alt: 'kilnbreath', q: 'frostRing', f: 'emberstep', ult: 'cinderfall' },
   forms: {
     primary: ['cinderBolt', 'sparkFan', 'lingeringCinder'],
-    alt: ['flameLance', 'searingSweep', 'ricochetLance'],
+    alt: ['kilnbreath', 'flameLance', 'ricochetLance'],
     q: ['frostRing', 'thrownRing', 'rimewall'],
     f: ['emberstep', 'scorchedExit', 'doubleStep'],
     ult: ['cinderfall', 'emberRain', 'starfallRide'],
@@ -651,17 +658,25 @@ export const PYROMANCER = {
     burstEdgeShare: 0.4,
   },
 
-  /** Right mouse. Charge, then release a beam that pierces every enemy in line. */
-  flameLance: {
-    name: 'Scorchlance',
-    blurb: 'Hold to charge, then let go to fire a beam that pierces every enemy in line.',
-    cooldown: 6,
-    chargeTime: 0.9,
-    minDamage: 250,
-    maxDamage: 900,
-    range: 70,
-    beamRadius: 0.35,
-    moveSpeedWhileCharging: 0.6,
+  /** Right mouse. A gout of flame from the staff, held, for as long as its fuel lasts. */
+  kilnbreath: {
+    name: 'Kilnbreath',
+    blurb: 'Hold to pour flame over everyone close in front of you until the fuel runs out. Run it dry and it needs a rest.',
+    /** The rest it needs once it has burned dry, in seconds. */
+    cooldown: 5,
+    range: 11,
+    /** How wide the flame is where it leaves the staff, and how much wider it grows for each metre it goes. */
+    startRadius: 0.3,
+    spread: 0.14,
+    /** Seconds of flame in a full store of fuel. */
+    maxDuration: 3,
+    /** Seconds between pulses of damage. Each pulse burns this much of the fuel. */
+    interval: 0.1,
+    damage: 70,
+    moveSpeedWhileFiring: 0.85,
+    /** Let go before it runs dry and the fuel comes back by itself: after this pause, and this many seconds of flame for each second of rest. */
+    refillPause: 0.8,
+    refillRate: 0.75,
   },
 
   /** Q. Freeze enemies around you in place for a moment. */
@@ -712,20 +727,17 @@ export const PYROMANCER = {
     burstEdgeShare: 0.4,
   },
 
-  /** Right mouse, second form. A steady short beam, held, that burns through everyone it touches. */
-  searingSweep: {
-    name: 'Searing Sweep',
-    blurb: 'Hold for a steady short beam you can sweep across enemies. No charging.',
-    cooldown: 7,
-    range: 15,
-    beamRadius: 0.45,
-    maxDuration: 2.2,
-    /** Seconds between pulses of damage. */
-    interval: 0.1,
-    damage: 90,
-    moveSpeedWhileFiring: 0.8,
-    /** Letting go early shortens the wait, down to this share of it. */
-    shortestCooldownShare: 0.45,
+  /** Right mouse, second form. Charge, then release a beam that pierces every enemy in line. */
+  flameLance: {
+    name: 'Scorchlance',
+    blurb: 'Hold to charge, then let go to fire a beam that pierces every enemy in line.',
+    cooldown: 6,
+    chargeTime: 0.9,
+    minDamage: 250,
+    maxDamage: 900,
+    range: 70,
+    beamRadius: 0.35,
+    moveSpeedWhileCharging: 0.6,
   },
 
   /** Q, second form. The freeze, lobbed to a spot. A smaller circle and a shorter hold. */
@@ -1568,12 +1580,12 @@ export const CLERIC = {
   ultDamageToFill: 7000,
   ultHealToFill: 9000,
   ultPassiveFillTime: 240,
-  slots: { primary: 'rebuke', alt: 'mendingLight', q: 'vigil', f: 'wingedVow', ult: 'chorusOfDawn' },
+  slots: { primary: 'rebuke', alt: 'mendingLight', q: 'vigil', f: 'shieldingVow', ult: 'chorusOfDawn' },
   forms: {
     primary: ['rebuke', 'reproach', 'tithingLight'],
     alt: ['mendingLight', 'passingGrace', 'keptFlame'],
     q: ['vigil', 'carriedVigil', 'arrestingLight'],
-    f: ['wingedVow', 'spokenVow', 'loneWing'],
+    f: ['shieldingVow', 'wingedVow', 'loneWing'],
     ult: ['chorusOfDawn', 'dirgeOfDusk', 'anoint'],
   },
 
@@ -1611,27 +1623,17 @@ export const CLERIC = {
     heal: 90,
   },
 
-  /** F. Fly to an ally and shield you both. */
-  wingedVow: {
-    name: 'Winged Vow',
-    blurb: 'Fly to the ally you aim at and shield you both. With no ally in view, dash forward instead.',
+  /** F. A shield of holy light, for the ally she aims at and for herself. */
+  shieldingVow: {
+    name: 'Shielding Vow',
+    blurb: 'Shield the ally you aim at with holy light, and yourself as well. With no ally in your aim, it is yours alone.',
     cooldown: 9,
-    range: 28,
-    coneDegrees: 25,
-    speed: 30,
-    /** The flight ends this close to the ally. */
-    arriveDistance: 2.2,
-    maxTime: 1.1,
-    /** The flight heads for a point this far above the ally until it is close, so it rises over ledges on the way. */
-    flightLift: 0.8,
-    allyShield: 450,
-    selfShield: 200,
+    range: 30,
+    /** How far off the crosshair an ally may be and still be the one it goes to. */
+    coneDegrees: 15,
+    /** The shield, the same for the ally and for herself. */
+    shield: 400,
     shieldDuration: 4,
-    /** The ally is shielded if the flight ended within this distance of them. */
-    shieldReach: 5,
-    /** The dash used when no ally is in view. */
-    hopSpeed: 28,
-    hopTime: 0.25,
   },
 
   /** E. Heals and cleanses every ally in sight. */
@@ -1726,16 +1728,27 @@ export const CLERIC = {
     rootDuration: 1.4,
   },
 
-  /** F, second form. No flight: the shield is sent. */
-  spokenVow: {
-    name: 'Spoken Vow',
-    blurb: 'Shield the ally you aim at from where you stand. With no ally in view, shield yourself for less.',
-    cooldown: 8,
-    range: 30,
-    coneDegrees: 13,
-    allyShield: 500,
-    selfShield: 300,
+  /** F, second form. Fly to an ally and shield you both, for less. */
+  wingedVow: {
+    name: 'Winged Vow',
+    blurb: 'Fly to the ally you aim at and shield you both. With no ally in view, dash forward instead.',
+    cooldown: 9,
+    range: 28,
+    coneDegrees: 25,
+    speed: 30,
+    /** The flight ends this close to the ally. */
+    arriveDistance: 2.2,
+    maxTime: 1.1,
+    /** The flight heads for a point this far above the ally until it is close, so it rises over ledges on the way. */
+    flightLift: 0.8,
+    allyShield: 450,
+    selfShield: 200,
     shieldDuration: 4,
+    /** The ally is shielded if the flight ended within this distance of them. */
+    shieldReach: 5,
+    /** The dash used when no ally is in view. */
+    hopSpeed: 28,
+    hopTime: 0.25,
   },
 
   /** F, third form. A flight that needs no one to fly to. */

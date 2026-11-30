@@ -30,3 +30,8 @@ The sixty other forms of the templar, necromancer, rogue, druid, cleric and sham
 for now: the standard picture of the same button, a little greyed, with a II or III mark in the corner.
 They are not in `icons.json` or `chosen.json`. To replace one, add it to `icons.json`, paint it as above and
 let `pack.py` overwrite the file; nothing else refers to them. When the last one is painted, delete this note.
+
+Two standard forms are also waiting, because the art machine could not be reached when they were added:
+Radiant Rebuff (`radiantRebuff.webp`, drawn by hand) and Shielding Vow (`shieldingVow.webp`, the shield of
+light cut from the Winged Vow painting). `tools/icons/standins.py` made both. Their descriptions are already
+in `icons.json`; paint them as above, add the chosen try to `chosen.json` and let `pack.py` overwrite the files.

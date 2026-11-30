@@ -20,9 +20,10 @@ interface Rig {
   lookAt(target: V3): { yaw: number; pitch: number };
 }
 
-const makeRig = (practice = false): Rig => {
+/** `alt` picks the form on right mouse: 0 is Kilnbreath, the standard one, and 1 the Scorchlance. */
+const makeRig = (practice = false, alt = 0): Rig => {
   const sim = new Sim(new MapCollision(YARD), YARD, { practice });
-  const hero = sim.addHero('pyromancer', 0);
+  const hero = sim.addHero('pyromancer', 0, 0, { build: { alt } });
   const events: SimEvent[] = [];
   const view = { yaw: 0, pitch: 0 };
   const rig: Rig = {
@@ -229,7 +230,7 @@ describe('Cinder Bolt', () => {
 
 describe('Scorchlance', () => {
   it('pierces every dummy in line at full charge, then goes on cooldown', () => {
-    const rig = makeRig();
+    const rig = makeRig(false, 1);
     const near = dummyAt(rig.sim, -12.3, -2.7);
     const far = dummyAt(rig.sim, -12, -23);
     rig.hero.pos = v3(-12.6, 0.05, 15);
@@ -247,7 +248,7 @@ describe('Scorchlance', () => {
   });
 
   it('does less damage on a quick tap and slows the hero while charging', () => {
-    const rig = makeRig();
+    const rig = makeRig(false, 1);
     const target = dummyAt(rig.sim, 4, 9);
     rig.lookAt(rig.sim.center(target));
     rig.run(0.5, { buttons: BTN.ALT, moveX: 1 });
@@ -255,7 +256,7 @@ describe('Scorchlance', () => {
       PYROMANCER.moveSpeed * PYROMANCER.flameLance.moveSpeedWhileCharging,
       1,
     );
-    const rig2 = makeRig();
+    const rig2 = makeRig(false, 1);
     const target2 = dummyAt(rig2.sim, 4, 9);
     rig2.lookAt(rig2.sim.center(target2));
     rig2.run(0.1, { buttons: BTN.ALT });
