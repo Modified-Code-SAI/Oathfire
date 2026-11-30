@@ -202,6 +202,16 @@ describe('what the screen is told', () => {
     // Nobody else's seat was made again.
     expect(room.seats.filter((s) => before.includes(s)).length).toBe(9);
 
+    // Ben goes. A bot carries on with his hero where it stands, under a bot's name.
+    net.match.leave(ben.player);
+    net.run(0.5);
+    expect(changes).toBe(2);
+    const left = room.seats[bens.index]!;
+    expect(left).toBe(bens);
+    expect(left.person).toBe(false);
+    expect(left.name).not.toBe('Ben');
+    expect(room.seats.filter((s) => s.person).length).toBe(1);
+
     const mine = net.match.seats[room.me.index]!;
     const foe = net.match.seats.find((s) => s.team !== mine.team)!;
     net.match.sim.damage(foe.unit, 1e6, mine.unit, 'cinderBolt', foe.unit.pos);

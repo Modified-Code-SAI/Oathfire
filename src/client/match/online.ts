@@ -28,7 +28,8 @@ class OnlineSeat implements Seat {
     readonly body: Body,
     public name: string,
     readonly unitId: number,
-    readonly person: boolean,
+    /** True while a person is playing the seat, false while one of the server's bots is. */
+    public person: boolean,
     private last: Unit,
   ) {}
 
@@ -112,7 +113,7 @@ export class OnlineSession implements Sitting {
 
   /**
    * Call once a frame. Keeps the clock, and takes up any change in who sits where.
-   * Returns true when a seat has changed hands, so that its body and name are made again.
+   * Returns true when a seat has changed hands or changed its name, so that bodies and name tags are gone over again.
    */
   sync(): boolean {
     const s = this.standing;
@@ -136,7 +137,11 @@ export class OnlineSession implements Sitting {
     for (const info of this.roster) {
       const had = this.seats.find((x) => x.index === info.seat);
       if (had && had.unitId === info.unit && had.hero === info.hero && had.body === info.body) {
-        had.name = shown(info.name);
+        // The same hero carries on. Only who is playing it may have changed: a bot takes over where a person left.
+        const name = shown(info.name);
+        if (had.name !== name || had.person === info.bot) changed = true;
+        had.name = name;
+        had.person = !info.bot;
         next.push(had);
         continue;
       }
