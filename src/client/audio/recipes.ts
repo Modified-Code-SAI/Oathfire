@@ -95,6 +95,15 @@ const table = {
   confirm: { level: 0.91, echo: 0, layers: [s('thump', 0.5, { rate: 1.3, length: 0.14 }), s('hit_flesh', 0.3, { rate: 1.15, length: 0.16, highpass: 300 })] },
   'confirm.ward': { level: 0.89, echo: 0, layers: [s('hit_plate', 0.34, { rate: 1.25, length: 0.22 }), s('thump', 0.3, { rate: 1.1, length: 0.12, lowpass: 1200 })] },
   'confirm.kill': { level: 0.71, echo: 0.12, layers: [s('hit_heavy', 0.62), s('thump', 0.5, { rate: 0.85 }), s('bell', 0.16, { rate: 1.5, pick: 0, length: 0.7 }), thud(140, 46, 0.3, 0.22)] },
+  /**
+   * The player's own Sunhammer finding its mark, heard close however far off it fell: the ring of
+   * the anvil and a bright pair of notes over it. In a run of hits each is played a note higher.
+   */
+  'confirm.sunhammer': { level: 0.8, echo: 0.12, layers: [s('anvil_ring', 0.2, { length: 0.6, vary: 0.01 }), t({ wave: 'triangle', freq: 1568, attack: 0.003, release: 0.24, gain: 0.05 }), t({ freq: 2349, attack: 0.003, release: 0.18, gain: 0.03 }), thud(170, 60, 0.12, 0.2)] },
+  /** The player's own meteor catching someone under it: a deep blow close by, and the long hiss of something burning. */
+  'confirm.cinderfall': { level: 0.9, echo: 0.1, layers: [s('hit_heavy', 0.7, { rate: 0.8 }), s('thump', 0.6, { rate: 0.75 }), n({ source: 'white', filter: 'highpass', freq: [[0, 5200], [1, 2600]], attack: 0.004, hold: 0.04, release: 0.5, gain: 0.3 }), n({ source: 'crackle', filter: 'highpass', freq: 2400, drive: 3, attack: 0.01, hold: 0.1, release: 0.5, gain: 0.3 }), thud(125, 40, 0.3, 0.35)] },
+  /** One of these for each enemy a blast of fire caught, a note higher each time, so the count can be heard. */
+  'confirm.seared': { level: 0.8, echo: 0.08, layers: [s('puff', 0.3, { pick: 0, rate: 1.7, length: 0.14 }), n({ source: 'white', filter: 'highpass', freq: 5600, attack: 0.003, release: 0.1, gain: 0.3 }), t({ wave: 'triangle', freq: [[0, 1175], [1, 990]], attack: 0.003, release: 0.12, gain: 0.14 }), t({ freq: 2350, attack: 0.003, release: 0.07, gain: 0.05 })] },
   hurt: { level: 0.82, echo: 0, layers: [s('hit_flesh', 0.6, { lowpass: 3200 }), s('thump', 0.5, { rate: 0.9, lowpass: 700 }), thud(105, 44, 0.2, 0.26)] },
   'hurt.ward': { level: 1.23, echo: 0, layers: [s('hit_plate', 0.36, { rate: 1.2, length: 0.3 }), s('glass', 0.2, { rate: 1.6, length: 0.25 }), s('thump', 0.26, { lowpass: 700 })] },
 
@@ -127,7 +136,14 @@ const table = {
   // ----------------------------------------------- weight under Sorcha's spells
   'weight.cinderBolt': { echo: 0.3, layers: [s('blast', 0.42, { rate: 1.35, length: 0.55 }), s('thump', 0.4, { rate: 0.9, lowpass: 900 })] },
   'weight.flameLance': { echo: 0.35, layers: [s('blast', 0.5, { rate: 1.15, length: 0.7 }), s('fire', 0.4, { length: 0.9, attack: 0.02 })] },
-  'weight.cinderfall': { echo: 0.6, layers: [s('blast', 1, { rate: 0.72 }), s('boom', 0.9), s('break_rock', 0.7, { delay: 0.05, rate: 0.85 }), s('quake', 0.5, { attack: 0.05 }), s('debris', 0.55, { delay: 0.35 }), s('debris', 0.4, { delay: 0.8, rate: 0.85 }), s('fire', 0.4, { delay: 0.3, attack: 0.3, length: 2 })] },
+  /** Under the flare of the staff as Cinderfall is called: a real gout of fire going up. */
+  'weight.cinderfallCall': { echo: 0.2, layers: [s('fireball', 0.3, { rate: 1.6, length: 0.5 })] },
+  /**
+   * Under Cinderfall's blast. A crack of stone at the first instant, one very big recorded blast with a
+   * long tail and two smaller ones in front of it, the air thrown outward, rock breaking, the
+   * ground still shaking, three falls of rubble, and the fire left burning.
+   */
+  'weight.cinderfall': { echo: 0.6, layers: [s('blast_big', 1), s('blast', 0.9, { rate: 0.72 }), s('boom', 0.9), s('hit_stone', 0.6, { rate: 0.7 }), s('break_rock', 0.7, { delay: 0.05, rate: 0.85 }), s('break_rock', 0.45, { delay: 0.17, rate: 0.7 }), s('whoosh_big', 0.5, { delay: 0.05, rate: 0.6, lowpass: 3200 }), s('quake', 0.5, { attack: 0.05 }), s('debris', 0.55, { delay: 0.35 }), s('debris', 0.45, { delay: 0.75, rate: 0.85 }), s('debris', 0.3, { delay: 1.2, rate: 1.1 }), s('fire', 0.45, { delay: 0.3, attack: 0.3, length: 2.4 })] },
 
   // -------------------------------------------------- Sorcha's other forms
   //
@@ -239,9 +255,16 @@ const table = {
   'burst.unbroken': { echo: 0.55, layers: [s('horn', 0.8, { pick: 0, rate: 0.84 }), s('bell_big', 0.3, { rate: 0.8, length: 2 }), s('drum', 0.9, { rate: 0.6 }), s('anvil', 0.3, { rate: 0.5, length: 1.2 }), s('whoosh_big', 0.5, { rate: 0.7 }), thud(88, 30, 0.9, 0.36)] },
 
   // ---------------------------------------------------------------- templar
-  /** Her hammer of light: the mace swung up and a bright note where she stands, then the hammer landing far off like a struck anvil. */
-  'strikeCall.sunhammer': { level: 0.77, echo: 0.2, layers: [s('whoosh_big', 0.5, { rate: 1.15, length: 0.4 }), s('gear_plate', 0.3), ...ring([880, 1320], 0.3, 0.05), shimmer(5200, 2400, 0.25, 0.34)] },
-  'strikeLand.sunhammer': { level: 0.92, echo: 0.35, layers: [s('anvil', 0.55), s('thump', 0.5), ...ring([660, 990, 1485], 0.6, 0.07), shimmer(5200, 1800, 0.35, 0.4)] },
+  //
+  // Sunhammer is four sounds. The call is where she stands and is kept light, because the blow is the
+  // thing. The fall is a whistle from where it will land (`hammerFall` in audio.ts, since it lasts as
+  // long as the fall does). Then it lands on someone or on no one, and those two are made to differ:
+  // the blow on a body is a smith's hammer on a real anvil with the ring left hanging, and the one on
+  // bare ground is a dull crack with the light gone out of it. The player's own hits ring close by as
+  // well (`confirm.sunhammer`).
+  'strikeCall.sunhammer': { level: 0.5, echo: 0.15, layers: [s('whoosh', 0.55, { rate: 0.9 }), s('gear_plate', 0.22), t({ wave: 'triangle', freq: [[0, 1175], [1, 1568]], attack: 0.008, release: 0.13, gain: 0.05 }), shimmer(2400, 6200, 0.16, 0.22)] },
+  'strikeLand.sunhammer': { level: 0.7, echo: 0.35, layers: [s('forge', 0.85, { rate: 0.86, length: 0.34 }), s('anvil', 0.3, { rate: 0.9, length: 0.18 }), s('hit_heavy', 0.6), s('thump', 0.6, { rate: 0.85, lowpass: 1000 }), s('anvil_ring', 0.12, { rate: 0.8, length: 0.6 }), n({ source: 'white', filter: 'highpass', freq: 3200, release: 0.05, gain: 0.4 }), ...ring([784, 1175, 1568], 0.45, 0.05), shimmer(6400, 1800, 0.3, 0.3), thud(150, 46, 0.24, 0.4)] },
+  'strikeMiss.sunhammer': { level: 0.7, echo: 0.25, layers: [s('hit_stone', 0.55, { rate: 0.85 }), s('thump', 0.5, { lowpass: 800 }), s('forge', 0.14, { rate: 0.7, length: 0.2, lowpass: 2200 }), shimmer(4200, 1100, 0.25, 0.22), thud(120, 50, 0.16, 0.2)] },
   'barrier.lightwall': { echo: 0.4, layers: [s('choir', 0.4, { pick: 0, length: 1.8, attack: 0.08 }), s('glass', 0.2, { rate: 1.4, length: 0.4 }), ...ring([523, 784, 1047], 1.1, 0.07), shimmer(900, 5200, 0.7, 0.5)] },
   'barrierHit.lightwall': { echo: 0.3, gap: 0.04, layers: [s('glass', 0.36, { rate: 1.25, length: 0.4 }), s('bell', 0.24, { rate: 1.4, length: 0.5 }), s('thump', 0.3, { lowpass: 900 })] },
   'barrierEnd.lightwall': { level: 0.65, echo: 0.3, layers: [s('puff', 0.4), shimmer(4200, 700, 0.5, 0.4), t({ wave: 'triangle', freq: [[0, 784], [1, 392]], release: 0.5, gain: 0.05 })] },

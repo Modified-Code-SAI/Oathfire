@@ -83,6 +83,11 @@ export interface SampleLayer {
   pick?: number;
   /** Play only this share of the time, from 0 to 1. */
   chance?: number;
+  /**
+   * Play the take backwards, so that it swells and stops dead this many seconds from now. A bang
+   * played this way is the air rushing in ahead of a blow. `length` is then how much of the swell to use.
+   */
+  until?: number;
 }
 
 /** How one footstep or landing should sound. */
@@ -118,6 +123,18 @@ interface ChargeLoop {
 
 const SILENT = 0.001;
 
+/**
+ * The steps of a rising scale. A run of hits, or a count of enemies caught by one blow, is played
+ * up these one note at a time, so that doing well is something the player hears climbing.
+ */
+export const CLIMB = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2] as const;
+
+/** Seconds into the recorded fireball at which its rush is loudest. */
+const FIREBALL_PEAK = 0.58;
+
+/** A curve moved up or down in pitch. */
+const bent = (curve: Curve, by: number): Curve => (typeof curve === 'number' ? curve * by : curve.map(([share, value]) => [share, value * by]));
+
 /** With more recordings than this sounding at once, small sounds such as distant footsteps are left out. */
 const CROWD = 22;
 
@@ -136,6 +153,8 @@ export class GameAudio {
   private ctx: BaseAudioContext | null = null;
   /** Where every sound is mixed together. */
   private master: GainNode | null = null;
+  /** Where every ordinary sound goes on its way there, so that the greatest blows can hush the rest for a moment. */
+  private bed: GainNode | null = null;
   /** The volume knob, last in line. */
   private level: GainNode | null = null;
   private echo: AudioNode | null = null;
@@ -149,6 +168,9 @@ export class GameAudio {
   private readonly ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0 };
   private charge: ChargeLoop | null = null;
   private lastHit = -1;
+  /** When the last defeat was told and how many have been told in that one moment. */
+  private lastKill = -1;
+  private kills = 0;
   private stepSide = 1;
   /** When each named sound last played, so a volley is one sound and not twelve. */
   private readonly lastPlayed = new Map<string, number>();
@@ -290,12 +312,14 @@ export class GameAudio {
     const old = this.ctx as AudioContext | null;
     this.ctx = null;
     this.master = null;
+    this.bed = null;
     this.level = null;
     this.echo = null;
     this.buffers = null;
     this.tap = null;
     this.charge = null;
     this.lastHit = -1;
+    this.lastKill = -1;
     this.lastPlayed.clear();
     this.ends = [];
     try {
@@ -349,6 +373,8 @@ export class GameAudio {
     ceiling.attack.value = 0.001;
     ceiling.release.value = 0.09;
     this.master = ctx.createGain();
+    this.bed = ctx.createGain();
+    this.bed.connect(this.master);
     this.level = ctx.createGain();
     this.level.gain.value = this.volume;
     // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
@@ -518,10 +544,12 @@ export class GameAudio {
    * One sound's way out. A sound with a place in the world gets quieter and duller with
    * distance and sits to the left or right; `echo` is how much of it the yard throws back.
    */
-  private voice(at: V3 | null | undefined, echo: number, level = 1): GainNode {
+  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false): GainNode {
     const ctx = this.ctx!;
     const input = ctx.createGain();
     input.gain.value = level;
+    // A great blow is not hushed by its own arrival.
+    const mix = great ? this.master! : this.bed!;
     let far = 0;
     if (at) {
       const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z;
@@ -534,9 +562,9 @@ export class GameAudio {
       const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
-      input.connect(dull).connect(fade).connect(pan).connect(this.master!);
+      input.connect(dull).connect(fade).connect(pan).connect(mix);
     } else {
-      input.connect(this.master!);
+      input.connect(mix);
     }
     if (echo > 0 && this.echo) {
       // The echo fades more slowly with distance than the sound itself, so far things sound far.
@@ -628,11 +656,19 @@ export class GameAudio {
     const ctx = this.ctx!;
     const rate = (l.rate ?? 1) * this.vary(l.vary ?? 0.05);
     const gain = l.gain ?? 1;
-    const start = this.now() + (l.delay ?? 0);
+    let start = this.now() + (l.delay ?? 0);
     const whole = take.length / rate;
-    const length = l.length !== undefined ? Math.min(l.length, whole) : whole;
+    let length = l.length !== undefined ? Math.min(l.length, whole) : whole;
+    const back = l.until !== undefined;
+    // Backwards, the take is timed by its end: only as much of it as fits is played, and the last of it.
+    let skip = take.lead;
+    if (back) {
+      length = Math.min(length, l.until!);
+      start += l.until! - length;
+      skip = (whole - length) * rate;
+    }
     const src = ctx.createBufferSource();
-    src.buffer = take.buffer;
+    src.buffer = back ? bank.backwards(take) : take.buffer;
     src.playbackRate.value = rate;
     let node: AudioNode = src;
     if (l.highpass) {
@@ -648,15 +684,20 @@ export class GameAudio {
       node = node.connect(lp);
     }
     const env = ctx.createGain();
-    if (l.attack) {
+    if (l.attack || back) {
       env.gain.setValueAtTime(0, start);
-      env.gain.linearRampToValueAtTime(gain, start + Math.min(l.attack, length * 0.5));
+      env.gain.linearRampToValueAtTime(gain, start + Math.min(l.attack ?? 0.05, length * 0.9));
     } else {
       env.gain.setValueAtTime(gain, start);
     }
     node.connect(env).connect(out);
-    src.start(start, take.lead);
-    if (length < whole) {
+    src.start(start, skip);
+    if (back) {
+      // It stops dead, a hair short of the end so the cut does not click.
+      env.gain.setValueAtTime(gain, start + length - 0.012);
+      env.gain.linearRampToValueAtTime(0, start + length);
+      src.stop(start + length + 0.02);
+    } else if (length < whole) {
       const fade = Math.min(0.12, length * 0.4);
       env.gain.setValueAtTime(gain, start + length - fade);
       env.gain.linearRampToValueAtTime(0, start + length);
@@ -681,11 +722,26 @@ export class GameAudio {
   }
 
   /**
-   * Plays a sound from the book of recipes. With a place, it comes from that place; without,
-   * it belongs to the player. `gain` makes it louder or softer, `rate` higher or lower, and
-   * `delay` holds it back by so many seconds. True if it played.
+   * Hushes every ordinary sound for a moment, so that a great blow lands in a cleared space and
+   * sounds the bigger for it. `depth` is how far down the rest goes, from 0 (not at all) to 1 (silent);
+   * `hold` is how long it stays there and `back` how long it takes to return.
    */
-  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; delay?: number } = {}): boolean {
+  private hush(depth: number, hold: number, back: number): void {
+    const bed = this.bed;
+    if (!bed || depth <= 0) return;
+    const now = this.now();
+    bed.gain.cancelScheduledValues(now);
+    bed.gain.setTargetAtTime(1 - Math.min(0.9, depth), now, 0.012);
+    bed.gain.setTargetAtTime(1, now + hold, back / 3);
+  }
+
+  /**
+   * Plays a sound from the book of recipes. With a place, it comes from that place; without,
+   * it belongs to the player. `gain` makes it louder or softer, `rate` plays its recordings higher
+   * or lower, `pitch` moves the whole sound, notes and all, and `delay` holds it back by so many
+   * seconds. `great` is for the few blows that hush everything else as they land. True if it played.
+   */
+  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; pitch?: number; delay?: number; great?: boolean } = {}): boolean {
     if (!this.live()) return false;
     const recipe = RECIPES[name];
     const now = this.now();
@@ -704,14 +760,15 @@ export class GameAudio {
     if (level <= 0.001) return false;
     this.lastPlayed.set(name, now);
     this.log?.set(name, (this.log.get(name) ?? 0) + 1);
-    const out = this.voice(at, recipe.echo ?? 0.15, level);
+    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great);
     const held = this.offset;
     this.offset += o.delay ?? 0;
+    const bend = (o.rate ?? 1) * (o.pitch ?? 1);
     let recorded = 0, missing = 0;
     for (const l of recipe.layers) {
       if (l.kind === 'noise') this.noise(out, l);
-      else if (l.kind === 'tone') this.tone(out, l);
-      else if (this.sample(out, o.rate ? { ...l, rate: (l.rate ?? 1) * o.rate } : l)) recorded++;
+      else if (l.kind === 'tone') this.tone(out, o.pitch ? { ...l, freq: bent(l.freq, o.pitch) } : l);
+      else if (this.sample(out, bend !== 1 ? { ...l, rate: (l.rate ?? 1) * bend } : l)) recorded++;
       else missing++;
     }
     // With no recordings to hand, a soft knock stands in, so nothing important passes in silence.
@@ -811,22 +868,29 @@ export class GameAudio {
     const now = this.now();
     if (!killed && now - this.lastHit < 0.045 && now >= this.lastHit) return false;
     this.lastHit = now;
-    const out = this.voice(null, 0);
+    // The player's own hits are never hushed, not even by their own meteor landing.
+    const out = this.voice(null, 0, 1, true);
     if (killed) {
-      this.play('confirm.kill');
-      this.tone(out, { wave: 'triangle', freq: 880, release: 0.2, gain: 0.2 });
-      this.tone(out, { wave: 'triangle', freq: 1320, release: 0.34, gain: 0.2, delay: 0.075 });
-      this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2 });
+      // Several defeats in one moment are counted off one after another, each a note higher than
+      // the last, in place of one chime played three times over at once.
+      const more = now - this.lastKill < 0.4 && now >= this.lastKill ? this.kills + 1 : 0;
+      this.kills = more;
+      this.lastKill = now;
+      const wait = more * 0.11, up = CLIMB[Math.min(more, CLIMB.length - 1)];
+      this.play('confirm.kill', null, { great: true, delay: wait, pitch: up, gain: more ? 0.8 : 1 });
+      this.tone(out, { wave: 'triangle', freq: 880 * up, release: 0.2, gain: 0.2, delay: wait });
+      this.tone(out, { wave: 'triangle', freq: 1320 * up, release: 0.34, gain: 0.2, delay: wait + 0.075 });
+      this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2, delay: wait });
       return true;
     }
     const big = Math.min(1, amount / 900);
     const pitch = 1 + Math.min(0.35, amount / 2600);
     if (warded > 0.6) {
-      this.play('confirm.ward', null, { gain: 0.7 + big * 0.4 });
+      this.play('confirm.ward', null, { great: true, gain: 0.7 + big * 0.4 });
       this.tone(out, { wave: 'triangle', freq: [[0, 900 * pitch], [1, 700 * pitch]], release: 0.06, gain: 0.1 });
       return true;
     }
-    this.play('confirm', null, { gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
+    this.play('confirm', null, { great: true, gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
     this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 });
     this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 });
     return true;
@@ -1003,26 +1067,63 @@ export class GameAudio {
     this.tone(out, { freq: [[0, 160], [1, 80]], release: 0.18, gain: 0.1 });
   }
 
-  /** Cinderfall called: a flare from the staff, then a roar and a falling howl that grow until it lands. */
+  /**
+   * The Sunhammer on its way down, heard from where it will land: a whistle of light that drops
+   * and swells for exactly as long as the fall takes, with the air the hammer's head pushes ahead
+   * of it, all cut off by the blow.
+   */
+  hammerFall(at: V3 | null, seconds: number, gain = 1): void {
+    if (!this.live()) return;
+    // Light enough that each blow in a run of them still lands out of near quiet.
+    const out = this.voice(at, 0.2, 0.26 * gain);
+    const rise = Math.max(0.05, seconds - 0.015);
+    const k = this.vary(0.05);
+    // Two whistles a fifth apart, so it is a bright thing falling and not a plain rush of wind.
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 9, freq: [[0, 6400 * k], [1, 1500 * k]], attack: rise, swell: true, release: 0.015, gain: 3.2 });
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 9, freq: [[0, 9600 * k], [1, 2250 * k]], attack: rise, swell: true, release: 0.015, gain: 1.6 });
+    this.noise(out, { source: 'brown', filter: 'lowpass', freq: [[0, 240], [1, 900]], drive: 2, attack: rise, swell: true, release: 0.015, gain: 0.5 });
+    this.sample(out, { set: 'whoosh', until: rise, gain: 0.55, rate: 1.1 });
+  }
+
+  /**
+   * Cinderfall called: a flare from the staff, then the meteor itself, heard from where it will land.
+   * A recorded fireball rushes nearer and a howl drops out of the sky, both growing for exactly as
+   * long as the fall takes. A breath before the blow everything stops, and the blow lands in that quiet.
+   */
   meteorCall(at: V3, delay: number, from?: V3 | null): void {
     if (!this.live()) return;
-    const cast = this.voice(from, 0.35);
+    const cast = this.voice(from, 0.35, 0.55);
     this.noise(cast, { filter: 'bandpass', q: 1.4, freq: [[0, 380], [1, 2800]], attack: 0.2, swell: true, release: 0.3, gain: 2.0 });
     this.tone(cast, { wave: 'triangle', freq: [[0, 98], [1, 196]], attack: 0.18, release: 0.5, gain: 0.05, soften: 900 });
     this.noise(cast, { source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.1, hold: 0.1, release: 0.5, gain: 0.32 });
-    const fall = this.voice(at, 0.45);
-    const rise = delay * 0.97;
-    this.noise(fall, { source: 'brown', filter: 'lowpass', freq: [[0, 220], [1, 1700]], drive: 2.5, attack: rise, swell: true, release: 0.1, gain: 0.75 });
-    this.noise(fall, { source: 'white', filter: 'bandpass', q: 16, freq: [[0, 3600], [1, 480]], attack: rise, swell: true, release: 0.06, gain: 7 });
-    this.noise(fall, { filter: 'bandpass', q: 1, freq: [[0, 600], [1, 2200]], attack: rise, swell: true, release: 0.08, gain: 1.4 });
-    this.noise(fall, { source: 'crackle', filter: 'highpass', freq: 1500, drive: 3, attack: rise, swell: true, release: 0.1, gain: 0.3 });
+    this.play('weight.cinderfallCall', from);
+    // It is kept well under the blow it leads up to: the step up at the end is what makes the blow big.
+    const fall = this.voice(at, 0.45, 0.3);
+    const rise = Math.max(0.1, delay - 0.06);
+    const cut = 0.03;
+    // The fireball, slowed until its own swell lasts the whole fall, so its loudest moment is the last.
+    this.sample(fall, { set: 'fireball', gain: 1.5, rate: Math.min(1.4, FIREBALL_PEAK / Math.max(0.1, rise - 0.1)), vary: 0, attack: rise * 0.85, length: rise + 0.02 });
+    // A blast run backwards: the air rushing in ahead of it over the last second.
+    this.sample(fall, { set: 'blast', until: rise, gain: 0.8, rate: 0.75 });
+    this.noise(fall, { source: 'brown', filter: 'lowpass', freq: [[0, 220], [1, 1700]], drive: 2.5, attack: rise, swell: true, release: cut, gain: 0.75 });
+    // The howl: a whistle that falls faster the nearer it comes, and a second a fifth above it.
+    this.noise(fall, { source: 'white', filter: 'bandpass', q: 16, freq: [[0, 4200], [0.55, 2700], [1, 520]], attack: rise, swell: true, release: cut, gain: 7 });
+    this.noise(fall, { source: 'white', filter: 'bandpass', q: 14, freq: [[0, 6300], [0.55, 4050], [1, 780]], attack: rise, swell: true, release: cut, gain: 3 });
+    this.noise(fall, { filter: 'bandpass', q: 1, freq: [[0, 600], [1, 2200]], attack: rise, swell: true, release: cut, gain: 1.4 });
+    this.noise(fall, { source: 'crackle', filter: 'highpass', freq: 1500, drive: 3, attack: rise, swell: true, release: cut, gain: 0.3 });
   }
 
-  /** Cinderfall landing: the biggest sound in the game. Crack, blast, a long rumble, and debris raining down. */
+  /**
+   * Cinderfall landing: the biggest sound in the game. Everything else is hushed for a moment as it
+   * arrives. A crack of stone, a real blast with a long tail, a drop felt in the chest, the air
+   * thrown outward, rubble raining down, and the fire it leaves.
+   */
   meteorImpact(at: V3): void {
     if (!this.live()) return;
-    this.play('weight.cinderfall', at);
-    const out = this.voice(at, 0.65);
+    const far = this.distance(at);
+    this.hush(0.65 * Math.max(0, 1 - far / 50), 0.35, 1.2);
+    this.play('weight.cinderfall', at, { great: true });
+    const out = this.voice(at, 0.65, 1, true);
     this.noise(out, { source: 'white', filter: 'highpass', freq: 1800, release: 0.12, gain: 0.9 });
     this.tone(out, { freq: [[0, 190], [1, 46]], drive: 1.5, release: 0.3, gain: 0.55 });
     this.tone(out, { freq: [[0, 82], [1, 24]], drive: 1.5, attack: 0.01, hold: 0.12, release: 2.2, gain: 0.6 });
