@@ -986,6 +986,7 @@ export class Sim {
     const total = absorbed + lost;
     target.lastDamagedTick = this.tick;
     if (target.dummy) target.dummy.lastHurtTick = this.tick;
+    this.breakCover(source);
     const killed = target.hp <= 0;
     this.events.push({
       type: 'damage',
@@ -1114,6 +1115,16 @@ export class Sim {
     target.effects.push({ kind, ability, source: source.id, until, value, interval: every, nextPulse: this.tick + every });
     this.events.push({ type: 'effect', unit: target.id, kind, ability, source: source.id, duration: seconds });
     return true;
+  }
+
+  /** Ends the kind of hiding that lasts only until its wearer hurts someone. */
+  private breakCover(u: Unit): void {
+    for (let i = u.effects.length - 1; i >= 0; i--) {
+      const e = u.effects[i]!;
+      if (e.kind !== 'stealth' || e.value !== 1) continue;
+      u.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: u.id, kind: e.kind, ability: e.ability });
+    }
   }
 
   /** Ends every effect on a unit that came from one ability. */

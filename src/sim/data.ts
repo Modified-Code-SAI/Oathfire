@@ -1112,6 +1112,13 @@ export const ROGUE = {
   ultDamageToFill: 8500,
   ultPassiveFillTime: 240,
   slots: { primary: 'throwingKnives', alt: 'venomFan', q: 'nightshroud', f: 'duskstep', ult: 'killingMark' },
+  forms: {
+    primary: ['throwingKnives', 'knifework', 'barbedKnives'],
+    alt: ['venomFan', 'hemlockFlask', 'strewnCaltrops'],
+    q: ['nightshroud', 'slipAway', 'bloodUp'],
+    f: ['duskstep', 'runThrough', 'partingGift'],
+    ult: ['killingMark', 'hundredKnives', 'moonlessHour'],
+  },
 
   /** Left mouse. Fast knives that hit hardest up close. */
   throwingKnives: {
@@ -1175,6 +1182,133 @@ export const ROGUE = {
     bonusDamage: 1500,
     /** If the marked enemy falls, Nightshroud and Duskstep are ready again at once. */
     resetOnKill: true,
+  },
+
+  // ---- other forms. Each is a different way to play its button, built to the same strength.
+
+  /** Left mouse, second form. No throwing: slashes at arm's length. */
+  knifework: {
+    name: 'Knifework',
+    blurb: "Quick slashes at arm's length. They hit harder from behind.",
+    interval: 0.3,
+    reach: 2.6,
+    arcDegrees: 90,
+    damage: 230,
+    /** A slash into someone's back deals this many times the damage. */
+    backShare: 1.4,
+  },
+
+  /** Left mouse, third form. Slower knives that do not weaken with distance, and bleed. */
+  barbedKnives: {
+    name: 'Barbed Knives',
+    blurb: 'Slower knives that hit as hard at any range and leave a bleed.',
+    interval: 0.4,
+    speed: 80,
+    radius: 0.12,
+    lifetime: 0.9,
+    damage: 240,
+    bleedDamage: 40,
+    bleedInterval: 0.5,
+    bleedDuration: 2.5,
+  },
+
+  /** Right mouse, second form. A lobbed flask and the cloud it leaves. */
+  hemlockFlask: {
+    name: 'Hemlock Flask',
+    blurb: 'Lob a flask that breaks into a cloud of poison. Enemies who stay in it keep being poisoned.',
+    cooldown: 9,
+    speed: 26,
+    gravity: 16,
+    /** The lob leaves this far above the crosshair. */
+    loftDegrees: 6,
+    radius: 0.2,
+    lifetime: 3,
+    /** To whoever the flask itself strikes. */
+    damage: 120,
+    cloudRadius: 4,
+    cloudDuration: 4,
+    poisonDamage: 70,
+    poisonInterval: 0.5,
+    /** A flask that breaks on a wall leaves its cloud on the ground this far below, or nowhere. */
+    dropReach: 6,
+  },
+
+  /** Right mouse, third form. Nothing thrown at anyone: ground that slows and stings. */
+  strewnCaltrops: {
+    name: 'Strewn Caltrops',
+    blurb: 'Scatter caltrops on the ground where you aim. Enemies crossing them are slowed and stung.',
+    cooldown: 10,
+    range: 12,
+    radius: 3.5,
+    duration: 6,
+    interval: 0.5,
+    damage: 45,
+    /** Enemies on them move at this share of their speed. */
+    enemySpeed: 0.55,
+  },
+
+  /** Q, second form. A shorter vanishing that frees and mends her. */
+  slipAway: {
+    name: 'Slip Away',
+    blurb: 'Break free of slows and roots, vanish for a moment and mend a little. Attacking ends the vanishing.',
+    cooldown: 14,
+    duration: 2.5,
+    /** Health on each pulse of the mending. */
+    mend: 100,
+    mendInterval: 0.5,
+    mendDuration: 2,
+  },
+
+  /** Q, third form. No vanishing: speed of foot and of hand. */
+  bloodUp: {
+    name: 'Blood Up',
+    blurb: 'For a few seconds you run faster and your left mouse attacks come faster. You stay in plain sight.',
+    cooldown: 14,
+    duration: 4,
+    moveSpeed: 1.3,
+    /** The wait between left mouse attacks is multiplied by this. */
+    fireShare: 0.75,
+  },
+
+  /** F, second form. A dash that cuts, with no way back. */
+  runThrough: {
+    name: 'Run Through',
+    blurb: 'Dash the way you face, cutting every enemy you pass through. There is no way back.',
+    cooldown: 9,
+    speed: 30,
+    duration: 0.3,
+    damage: 300,
+    /** How close to an enemy counts as passing through them. */
+    contactGap: 0.6,
+  },
+
+  /** F, third form. A leap away, with blades left behind for whoever follows. */
+  partingGift: {
+    name: 'Parting Gift',
+    blurb: 'Leap backward and throw three poisoned blades at where you were looking.',
+    cooldown: 10,
+    /** Speed backward and upward as the leap begins. */
+    back: 13,
+    lift: 7,
+    blades: 3,
+    spreadDegrees: 7,
+  },
+
+  /** E, second form. No mark: everyone near her is struck at once. */
+  hundredKnives: {
+    name: 'Hundred Knives',
+    blurb: 'Throw knives in every direction at once. Every enemy near you that you can see is hit hard.',
+    radius: 9,
+    centerDamage: 850,
+    edgeDamage: 650,
+  },
+
+  /** E, third form. No mark: the whole party vanishes. */
+  moonlessHour: {
+    name: 'Moonless Hour',
+    blurb: 'You and the allies near you vanish for a few seconds. Each stays hidden until they hurt someone.',
+    radius: 10,
+    duration: 5,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

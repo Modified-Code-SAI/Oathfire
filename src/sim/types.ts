@@ -40,7 +40,7 @@ export type CooldownSlot = 'alt' | 'q' | 'f';
  * - `guard`: `value` multiplies damage taken.
  * - `immune`: cannot be hurt, slowed, rooted or stunned.
  * - `phased`: as `immune`, and shots pass straight through.
- * - `stealth`: invisible, and cannot be picked out by an aimed ability.
+ * - `stealth`: invisible, and cannot be picked out by an aimed ability. With a `value` of 1 it ends when its wearer hurts someone.
  * - `dot`: `value` damage on every pulse (poison, burning).
  * - `hot`: `value` healing on every pulse.
  * - `mark`: the source's next direct hit deals `value` bonus damage.
@@ -215,6 +215,9 @@ export type ProjectileKind =
   | 'corpseCandle'
   | 'knife'
   | 'venomBlade'
+  | 'barbedKnife'
+  | 'hemlockFlask'
+  | 'giftBlade'
   | 'thorn'
   | 'rebuke'
   | 'skyfork';
@@ -270,7 +273,9 @@ export type ZoneKind =
   | 'cinderPatch'
   | 'pilgrimsHalo'
   | 'scouringLight'
-  | 'paleAcre';
+  | 'paleAcre'
+  | 'hemlockCloud'
+  | 'caltrops';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
