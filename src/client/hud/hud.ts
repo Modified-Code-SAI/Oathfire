@@ -3,26 +3,31 @@
 
 import './hud.css';
 import * as THREE from 'three';
-import type { Quality, Settings } from '../settings';
+import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, abilityText, heroName } from '../../sim/data';
+import type { Mode, Quality, Settings } from '../settings';
+import { HERO_COLORS, ROLE_MARKS, abilityIcon } from './icons';
 
 const INK = '#140e0a';
 
-/** Simple original glyphs, one per ability, drawn in a 48 x 48 box. */
-const ICONS = {
-  bolt: `<path d="M25 4c5 9 14 15 14 26a15 15 0 0 1-30 0c0-8 6-12 8-20 3 3 5 3 8-6z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 23c3 4 6 6 6 10a6 6 0 0 1-12 0c0-4 4-6 6-10z" fill="#ffd98a"/>`,
-  lance: `<path d="M5 43l6-12 20-20 6 6-20 20z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M28 6l15-2-2 15z" fill="#ffd98a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l4 2M26 37l2 4M6 30l3 1" stroke="#ffd98a" stroke-width="1.8" stroke-linecap="round"/>`,
-  frost: `<g stroke="${INK}" stroke-width="1.8" stroke-linejoin="round" fill="#d4f4ff">${[0, 60, 120, 180, 240, 300]
-    .map((a) => `<path d="M24 1l5 9h-10z" transform="rotate(${a} 24 24)"/>`)
-    .join('')}</g><circle cx="24" cy="24" r="12" fill="none" stroke="${INK}" stroke-width="7"/><circle cx="24" cy="24" r="12" fill="none" stroke="#7fd8ff" stroke-width="4"/><circle cx="24" cy="24" r="3.5" fill="#d4f4ff" stroke="${INK}" stroke-width="2"/>`,
-  step: `<path d="M5 9h9l12 15-12 15H5l12-15z" fill="#ffd98a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M22 9h9l12 15-12 15h-9l12-15z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`,
-  meteor: `<path d="M44 3L8 22l17 17z" fill="#ff7a2a" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/><path d="M38 9L17 23l8 8z" fill="#ffd98a"/><circle cx="16" cy="32" r="11" fill="#b8402a" stroke="${INK}" stroke-width="1.8"/><circle cx="13" cy="29" r="3" fill="#ff7a2a"/><circle cx="20" cy="36" r="2" fill="#7c2a1e"/>`,
-} as const;
-
 const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
+
+/** The key for each of a hero's five buttons, as the menu names it. */
+const KEYS: Record<AbilitySlot, string> = {
+  primary: '<kbd>Left mouse</kbd>',
+  alt: '<kbd>Right mouse</kbd>',
+  q: '<kbd>Q</kbd>',
+  f: '<kbd>F</kbd> or <kbd>Shift</kbd>',
+  ult: '<kbd>E</kbd>',
+};
+
+/** A hero's given name: what is shown over their head. */
+const shortName = (name: string): string => name.split(' ')[0]!;
 
 export interface HudFrame {
   hp: number;
   maxHp: number;
+  /** Extra health over the top of the bar. */
+  shield: number;
   /** Seconds left on each cooldown, and its full length. */
   cooldown: { alt: number; q: number; f: number };
   cooldownMax: { alt: number; q: number; f: number };
@@ -31,6 +36,9 @@ export interface HudFrame {
   targeting: boolean;
   /** 0 to 100. */
   ult: number;
+  /** The hero's form or pose ('' normally), and the 0 to 1 meter that goes with it. */
+  stance: string;
+  gauge: number;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -41,6 +49,28 @@ export interface TagFrame {
   show: boolean;
   tough: boolean;
   frozen: boolean;
+  /** Extra health, as a share of full health. */
+  shield?: number;
+  /** For a hero: their name, and whose side they are on. */
+  name?: string;
+  side?: 'friend' | 'foe';
+}
+
+/** One hero's line in the table shown when a match ends. */
+export interface ResultRow {
+  name: string;
+  role: Role;
+  friend: boolean;
+  you: boolean;
+  defeats: number;
+  falls: number;
+}
+
+export interface MatchResult {
+  outcome: 'won' | 'lost' | 'draw';
+  ours: number;
+  theirs: number;
+  rows: ResultRow[];
 }
 
 interface Floater {
@@ -58,24 +88,16 @@ interface Tag {
   el: HTMLDivElement;
   fill: HTMLElement;
   ghost: HTMLElement;
+  ward: HTMLElement | null;
   shown: boolean;
-}
-
-/** Names shown on screen. They come from the book of numbers, so a rename happens in one place. */
-export interface HudLabels {
-  hero: string;
-  role: string;
-  primary: string;
-  alt: string;
-  q: string;
-  f: string;
-  ult: string;
 }
 
 export interface HudCallbacks {
   onPlay(): void;
   onSettings(settings: Settings, changed: keyof Settings): void;
   onSoundTest(): void;
+  /** The player picked a different mode, hero or version in the menu. The choice is already in the settings. */
+  onChoice(): void;
 }
 
 const ULT_CIRCUMFERENCE = 2 * Math.PI * 44;
@@ -93,7 +115,10 @@ export class Hud {
   private readonly hpBar: HTMLElement;
   private readonly hpFill: HTMLElement;
   private readonly hpGhost: HTMLElement;
+  private readonly hpWard: HTMLElement;
   private readonly hpText: HTMLElement;
+  private readonly plateName: HTMLElement;
+  private readonly plateRole: HTMLElement;
   private readonly tiles: Record<'alt' | 'q' | 'f', { el: HTMLElement; secs: HTMLElement; cooling: boolean }>;
   private readonly ult: HTMLElement;
   private readonly ultGauge: SVGCircleElement;
@@ -101,9 +126,23 @@ export class Hud {
   private readonly fpsEl: HTMLElement;
   private readonly noticeEl: HTMLElement;
   private noticeTimer = 0;
+  private readonly practice: HTMLElement;
   private readonly statDps: HTMLElement;
   private readonly statTotal: HTMLElement;
   private readonly statDefeated: HTMLElement;
+  private readonly match: HTMLElement;
+  private readonly scoreOurs: HTMLElement;
+  private readonly scoreTheirs: HTMLElement;
+  private readonly clockEl: HTMLElement;
+  private readonly goal: HTMLElement;
+  private readonly feedEl: HTMLElement;
+  private readonly fallen: HTMLElement;
+  private readonly fallenBy: HTMLElement;
+  private readonly fallenBack: HTMLElement;
+  private readonly hurtEl: HTMLElement;
+  private readonly hurtArcs: Array<{ el: HTMLElement; life: number }> = [];
+  private readonly stanceEl: HTMLElement;
+  private readonly stanceFill: HTMLElement;
   private readonly floaterLayer: HTMLElement;
   private readonly tagLayer: HTMLElement;
   private readonly floaters: Floater[] = [];
@@ -111,11 +150,21 @@ export class Hud {
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
   private readonly soundState: HTMLElement;
+  private readonly result: HTMLElement;
+  private readonly heroName: HTMLElement;
+  private readonly heroLine: HTMLElement;
+  private readonly controls: HTMLElement;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   private lastHp = -1;
+  private lastWard = -1;
   private lastUlt = -1;
+  private lastScore = '';
+  private lastBack = -1;
   private hintText = '';
+  private ultName = '';
+  private hurt_ = 0;
+  private readonly feedLines: Array<{ el: HTMLElement; life: number }> = [];
   /** Recent damage, as [time, amount], for the per-second readout. */
   private readonly recent: Array<[number, number]> = [];
   private total = 0;
@@ -127,12 +176,17 @@ export class Hud {
     root: HTMLElement,
     private readonly settings: Settings,
     private readonly callbacks: HudCallbacks,
-    private readonly labels: HudLabels,
   ) {
+    const heroButton = (id: HeroId): string => {
+      const hero = HERO_DATA[id];
+      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}">${svg(ROLE_MARKS[hero.role])}<b>${hero.archetype}</b><span>${ROLE_NAMES[hero.role]}</span></button>`;
+    };
     root.innerHTML = `
       <div class="hud hidden">
+        <div class="hurt"></div>
         <div class="tags"></div>
         <div class="floaters"></div>
+        <div class="hurt-dir"></div>
         <div class="cross">
           <svg viewBox="0 0 80 80">
             <circle class="charge-track" cx="40" cy="40" r="21"/>
@@ -143,6 +197,7 @@ export class Hud {
           </svg>
           <svg class="hitmark" viewBox="0 0 36 36"><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
         </div>
+        <div class="stance"><i></i></div>
         <div class="hint"></div>
         <div class="toast outlined"></div>
         <div class="callout outlined"></div>
@@ -154,10 +209,17 @@ export class Hud {
           <div><span>Total damage</span><b class="s-total">0</b></div>
           <div><span>Dummies defeated</span><b class="s-defeated">0</b></div>
         </div>
+        <div class="match">
+          <div class="side ours"><span>Your team</span><b class="s-ours">0</b></div>
+          <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span></div>
+          <div class="side theirs"><b class="s-theirs">0</b><span>Enemy</span></div>
+        </div>
+        <div class="feed"></div>
+        <div class="fallen outlined"><b>You have fallen</b><span class="by"></span><span class="back"></span></div>
         <div class="plate">
-          <div class="who outlined"><span class="name">${labels.hero}</span><span class="role">${labels.role}</span></div>
+          <div class="who outlined"><span class="name"></span><span class="role"></span></div>
           <div class="hp outlined"></div>
-          <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ticks"></div></div>
+          <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward"></div><div class="ticks"></div></div>
         </div>
         <div class="ult">
           <svg class="dial" viewBox="0 0 104 104">
@@ -165,34 +227,36 @@ export class Hud {
             <circle class="gauge-back" cx="52" cy="52" r="44"/>
             <circle class="gauge" cx="52" cy="52" r="44" stroke-dasharray="${ULT_CIRCUMFERENCE}" stroke-dashoffset="${ULT_CIRCUMFERENCE}"/>
           </svg>
-          ${svg(ICONS.meteor, 'icon')}
+          ${svg('', 'icon')}
           <div class="pct outlined"></div>
           <div class="key">E</div>
         </div>
         <div class="kit">
-          <div class="tile" data-slot="q">${svg(ICONS.frost)}<div class="sweep"></div><div class="secs outlined"></div><div class="key">Q</div></div>
-          <div class="tile" data-slot="f">${svg(ICONS.step)}<div class="sweep"></div><div class="secs outlined"></div><div class="key">F</div></div>
-          <div class="tile" data-slot="alt">${svg(ICONS.lance)}<div class="sweep"></div><div class="secs outlined"></div><div class="key">RMB</div></div>
-          <div class="tile" data-slot="fire">${svg(ICONS.bolt)}<div class="key">LMB</div></div>
+          <div class="tile" data-slot="q">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">Q</div></div>
+          <div class="tile" data-slot="f">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">F</div></div>
+          <div class="tile" data-slot="alt">${svg('')}<div class="sweep"></div><div class="secs outlined"></div><div class="key">RMB</div></div>
+          <div class="tile" data-slot="primary">${svg('')}<div class="key">LMB</div></div>
         </div>
       </div>
       <div class="menu">
         <div class="card">
           <h1>Oathfire</h1>
-          <p class="tag-line">Feel and look test · The Proving Yard</p>
+          <p class="tag-line">The Proving Yard</p>
+          <div class="result hidden"></div>
+          <div class="modes">
+            <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five. The first team to defeat fifty wins.</span></button>
+            <button type="button" data-mode="practice"><b>Practice yard</b><span>Dummies to try a hero on, with no one shooting back.</span></button>
+          </div>
+          <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
           <div class="cols">
             <div>
-              <h2>How to play</h2>
-              <div class="controls">
-                <span class="k"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span>
-                <span class="k"><kbd>Space</kbd></span><span>Jump</span>
-                <span class="k"><kbd>Left mouse</kbd></span><span><b>${labels.primary}</b> <span class="d">a fire bolt that bursts</span></span>
-                <span class="k"><kbd>Right mouse</kbd></span><span><b>${labels.alt}</b> <span class="d">hold to charge, let go to fire</span></span>
-                <span class="k"><kbd>Q</kbd></span><span><b>${labels.q}</b> <span class="d">freeze what is near you</span></span>
-                <span class="k"><kbd>F</kbd> or <kbd>Shift</kbd></span><span><b>${labels.f}</b> <span class="d">blink where you look</span></span>
-                <span class="k"><kbd>E</kbd></span><span><b>${labels.ult}</b> <span class="d">when charged: aim, then left click</span></span>
-                <span class="k"><kbd>Esc</kbd></span><span>Free the mouse and open this menu</span>
+              <div class="chosen">
+                <h2 class="h-name"></h2>
+                <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
               </div>
+              <p class="h-line"></p>
+              <div class="controls"></div>
+              <p class="moves"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Esc</kbd> this menu</p>
             </div>
             <div>
               <h2>Settings</h2>
@@ -224,20 +288,40 @@ export class Hud {
     this.hpBar = q('.bar');
     this.hpFill = q('.bar .fill');
     this.hpGhost = q('.bar .ghost');
+    this.hpWard = q('.bar .ward');
     this.hpText = q('.plate .hp');
+    this.plateName = q('.plate .name');
+    this.plateRole = q('.plate .role');
     this.ult = q('.ult');
     this.ultGauge = q('.ult .gauge');
     this.ultPct = q('.ult .pct');
     this.fpsEl = q('.fps');
     this.noticeEl = q('.notice');
+    this.practice = q('.practice');
     this.statDps = q('.s-dps');
     this.statTotal = q('.s-total');
     this.statDefeated = q('.s-defeated');
+    this.match = q('.match');
+    this.scoreOurs = q('.s-ours');
+    this.scoreTheirs = q('.s-theirs');
+    this.clockEl = q('.s-clock');
+    this.goal = q('.s-goal');
+    this.feedEl = q('.feed');
+    this.fallen = q('.fallen');
+    this.fallenBy = q('.fallen .by');
+    this.fallenBack = q('.fallen .back');
+    this.hurtEl = q('.hurt');
+    this.stanceEl = q('.stance');
+    this.stanceFill = q('.stance i');
     this.floaterLayer = q('.floaters');
     this.tagLayer = q('.tags');
     this.playButton = q('.play');
     this.foot = q('.foot');
     this.soundState = q('.sound-state');
+    this.result = q('.result');
+    this.heroName = q('.h-name');
+    this.heroLine = q('.h-line');
+    this.controls = q('.controls');
     const tile = (slot: string): { el: HTMLElement; secs: HTMLElement; cooling: boolean } => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, cooling: false };
@@ -251,17 +335,38 @@ export class Hud {
       this.floaterLayer.appendChild(el);
       this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false });
     }
+    const hurtDir = q<HTMLElement>('.hurt-dir');
+    for (let i = 0; i < 4; i++) {
+      const el = document.createElement('i');
+      hurtDir.appendChild(el);
+      this.hurtArcs.push({ el, life: 0 });
+    }
 
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
+    // The end of a match offers another, right beside the score.
+    this.result.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement).closest('.again')) this.callbacks.onPlay();
+    });
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mode], [data-hero], [data-body]')) {
+      button.addEventListener('click', () => {
+        const s = this.settings;
+        if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
+        if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
+        if (button.dataset.body) s.body = button.dataset.body as Body;
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
     this.bindSettings(root);
+    this.showChoice();
     if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
   }
 
   private bindSettings(root: HTMLElement): void {
     const s = this.settings;
     for (const input of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]')) {
-      const key = input.dataset.set as keyof Settings;
+      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'quality' | 'invertY' | 'showFps';
       const output = input.parentElement!.querySelector('output');
       const show = (): void => {
         if (!output) return;
@@ -282,6 +387,26 @@ export class Hud {
     }
   }
 
+  /** Shows in the menu what the player has chosen to play, and what that hero can do. */
+  private showChoice(): void {
+    const { mode, hero, body } = this.settings;
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) button.classList.toggle('on', button.dataset.hero === hero);
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-body]')) {
+      const which = button.dataset.body as Body;
+      button.classList.toggle('on', which === body);
+      button.textContent = shortName(HERO_NAMES[hero][which]);
+    }
+    const data = HERO_DATA[hero];
+    this.menu.style.setProperty('--hero', HERO_COLORS[hero][0]);
+    this.heroName.textContent = heroName(hero, body);
+    this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
+    this.controls.innerHTML = ABILITY_SLOTS.map((slot) => {
+      const text = abilityText(hero, slot);
+      return `${svg(abilityIcon(hero, slot))}<span class="k">${KEYS[slot]}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
+    }).join('');
+  }
+
   /** Reflects a quality change the game made on its own. */
   showQuality(quality: Quality): void {
     const select = this.menu.querySelector<HTMLSelectElement>('[data-set="quality"]');
@@ -293,10 +418,125 @@ export class Hud {
     this.playButton.textContent = 'Play';
   }
 
-  setMenu(open: boolean, paused: boolean): void {
+  setMenu(open: boolean): void {
     this.menu.classList.toggle('hidden', !open);
     this.hud.classList.toggle('hidden', open);
-    if (open && !this.playButton.disabled) this.playButton.textContent = paused ? 'Resume' : 'Play';
+    if (open) this.menu.scrollTop = 0;
+  }
+
+  /** What the big button will do: Play, Resume, or start something new. */
+  setAction(label: string): void {
+    if (!this.playButton.disabled) this.playButton.textContent = label;
+  }
+
+  /** Dresses the display for the hero being played: their name, their colours and their five abilities. */
+  setHero(hero: HeroId, body: Body): void {
+    const data = HERO_DATA[hero];
+    const [deep, light] = HERO_COLORS[hero];
+    this.hud.style.setProperty('--hero', deep);
+    this.hud.style.setProperty('--hero-light', light);
+    this.plateName.textContent = heroName(hero, body);
+    this.plateRole.textContent = ROLE_NAMES[data.role];
+    for (const slot of ABILITY_SLOTS) {
+      const holder = slot === 'ult' ? this.ult.querySelector('svg.icon') : this.hud.querySelector(`.tile[data-slot="${slot}"] svg`);
+      if (holder) holder.innerHTML = abilityIcon(hero, slot);
+    }
+    this.ultName = abilityText(hero, 'ult').name;
+    this.lastHp = this.lastWard = this.lastUlt = -1;
+    for (const t of Object.values(this.tiles)) {
+      t.cooling = false;
+      t.el.classList.remove('cooling', 'active', 'ready');
+      t.el.style.setProperty('--left', '0%');
+    }
+    this.showChoice();
+  }
+
+  /** Shows the practice readout, or the score and clock of a match. */
+  setMode(mode: Mode, target: number): void {
+    this.hud.classList.toggle('in-match', mode === 'skirmish');
+    this.practice.style.display = mode === 'practice' ? '' : 'none';
+    this.match.style.display = mode === 'skirmish' ? '' : 'none';
+    this.goal.textContent = `First to ${target}`;
+    this.lastScore = '';
+  }
+
+  setScore(ours: number, theirs: number, secondsLeft: number): void {
+    const whole = Math.ceil(secondsLeft);
+    const text = `${ours}|${theirs}|${whole}`;
+    if (text === this.lastScore) return;
+    this.lastScore = text;
+    this.scoreOurs.textContent = `${ours}`;
+    this.scoreTheirs.textContent = `${theirs}`;
+    this.clockEl.textContent = `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}`;
+    this.clockEl.classList.toggle('late', whole <= 30);
+  }
+
+  /** One line in the list of who defeated whom. */
+  feed(by: string, byFriend: boolean, fallen: string, fallenFriend: boolean, mine: boolean): void {
+    const el = document.createElement('div');
+    el.className = `line${mine ? ' mine' : ''}`;
+    const who = (name: string, friend: boolean): string => `<span class="${friend ? 'friend' : 'foe'}">${shortName(name)}</span>`;
+    el.innerHTML = `${by ? who(by, byFriend) : ''}<em>${by ? 'defeated' : 'fell'}</em>${who(fallen, fallenFriend)}`;
+    if (!by) el.append(el.firstElementChild!);
+    this.feedEl.prepend(el);
+    this.feedLines.unshift({ el, life: 6 });
+    while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
+  }
+
+  /** Shows that the player's hero is down and when they return, or clears it with null. Leave `by` out to keep what was shown. */
+  setFallen(seconds: number | null, by?: string): void {
+    this.fallen.classList.toggle('show', seconds !== null);
+    this.hud.classList.toggle('down', seconds !== null);
+    if (seconds === null) {
+      this.lastBack = -1;
+      return;
+    }
+    if (by !== undefined) this.fallenBy.textContent = by ? `Defeated by ${by}` : '';
+    const whole = Math.ceil(seconds);
+    if (whole !== this.lastBack) {
+      this.lastBack = whole;
+      this.fallenBack.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
+    }
+  }
+
+  /** The player was hurt. `bearing` is where from: 0 ahead, a quarter turn to the right is half pi. Null if unknown. */
+  hurt(bearing: number | null, strength: number): void {
+    this.hurt_ = Math.min(1, Math.max(this.hurt_, 0.35 + strength * 0.65));
+    if (bearing === null) return;
+    const arc = this.hurtArcs.reduce((a, b) => (a.life <= b.life ? a : b));
+    arc.life = 1;
+    arc.el.style.transform = `rotate(${bearing}rad)`;
+  }
+
+  /** Shows how a match went above the menu, or clears it with null. */
+  setResult(result: MatchResult | null): void {
+    this.result.classList.toggle('hidden', result === null);
+    if (!result) return;
+    const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
+    const row = (r: ResultRow): string =>
+      `<div class="row${r.you ? ' you' : ''}">${svg(ROLE_MARKS[r.role])}<span>${r.name}${r.you ? ' (you)' : ''}</span><b>${r.defeats}</b><i>${r.falls}</i></div>`;
+    const side = (friend: boolean): string =>
+      `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span><b>Defeats</b><i>Falls</i></div>${result.rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
+    this.result.className = `result ${result.outcome}`;
+    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b></p></div><button class="again">Play again</button></div><div class="teams">${side(true)}${side(false)}</div>`;
+  }
+
+  /** Clears away everything that belonged to the last sitting of play. */
+  clearWorld(): void {
+    for (const tag of this.tags.values()) tag.el.remove();
+    this.tags.clear();
+    for (const f of this.floaters) {
+      f.age = 9;
+      f.el.style.opacity = '0';
+    }
+    for (const line of this.feedLines) line.el.remove();
+    this.feedLines.length = 0;
+    this.recent.length = 0;
+    this.total = this.defeated = 0;
+    this.hurt_ = 0;
+    for (const arc of this.hurtArcs) arc.life = 0;
+    this.toast.classList.remove('show');
+    this.callout.classList.remove('show');
   }
 
   /** The line under the test chime button. */
@@ -334,7 +574,7 @@ export class Hud {
   }
 
   ultReady(): void {
-    this.callout.textContent = `${this.labels.ult} is ready`;
+    this.callout.textContent = `${this.ultName} is ready`;
     this.replay(this.callout, 'show');
   }
 
@@ -383,13 +623,26 @@ export class Hud {
       if (this.firedTimer <= 0) this.cross.classList.remove('fired');
     }
 
-    // Health.
-    if (s.hp !== this.lastHp) {
+    // Health, and any shield over it.
+    if (s.hp !== this.lastHp || s.shield !== this.lastWard) {
       this.lastHp = s.hp;
+      this.lastWard = s.shield;
       const frac = Math.max(0, s.hp / s.maxHp);
       this.hpFill.style.transform = this.hpGhost.style.transform = `scaleX(${frac})`;
+      this.hpWard.style.transform = `scaleX(${Math.min(1, s.shield / s.maxHp)})`;
       this.hpBar.classList.toggle('low', frac < 0.3);
-      this.hpText.innerHTML = `${Math.ceil(s.hp)} <small>/ ${s.maxHp}</small>`;
+      this.hpText.innerHTML = `${Math.ceil(s.hp)}${s.shield > 0 ? ` <em>+${Math.ceil(s.shield)}</em>` : ''} <small>/ ${s.maxHp}</small>`;
+    }
+
+    // Being hurt: red at the edges of the screen, and an arc toward whoever did it.
+    if (this.hurt_ > 0) {
+      this.hurt_ = Math.max(0, this.hurt_ - dt * 1.6);
+      this.hurtEl.style.opacity = `${this.hurt_ * this.hurt_}`;
+    }
+    for (const arc of this.hurtArcs) {
+      if (arc.life <= 0) continue;
+      arc.life = Math.max(0, arc.life - dt * 0.9);
+      arc.el.style.opacity = `${Math.min(1, arc.life * 1.6)}`;
     }
 
     // Cooldowns.
@@ -411,12 +664,19 @@ export class Hud {
         }
       }
     }
-    this.tiles.alt.el.classList.toggle('active', s.charging);
+    this.tiles.alt.el.classList.toggle('active', s.charging || s.stance === 'shield');
+    this.tiles.f.el.classList.toggle('active', s.stance === 'cat' || s.stance === 'mist');
+    this.tiles.q.el.classList.toggle('active', s.stance === 'veiled');
 
     // Lance charge around the crosshair.
     this.cross.classList.toggle('charging', s.charging);
     this.cross.classList.toggle('full', s.charging && s.charge >= 1);
     if (s.charging) this.chargeArc.style.strokeDashoffset = `${CHARGE_CIRCUMFERENCE * (1 - s.charge)}`;
+
+    // The meter that goes with a raised shield or a borrowed shape.
+    const posed = s.stance !== '';
+    this.stanceEl.classList.toggle('show', posed);
+    if (posed) this.stanceFill.style.transform = `scaleX(${Math.max(0, Math.min(1, s.gauge))})`;
 
     // Ultimate.
     const ult = Math.floor(s.ult);
@@ -438,6 +698,15 @@ export class Hud {
       this.hint.classList.toggle('show', hint !== '');
     }
 
+    for (let i = this.feedLines.length - 1; i >= 0; i--) {
+      const line = this.feedLines[i]!;
+      line.life -= dt;
+      if (line.life <= 0) {
+        line.el.remove();
+        this.feedLines.splice(i, 1);
+      } else if (line.life < 1) line.el.style.opacity = `${line.life}`;
+    }
+
     // Practice readout, a few times a second.
     this.statTimer -= dt;
     if (this.statTimer <= 0) {
@@ -457,11 +726,13 @@ export class Hud {
     if (this.fpsEl.textContent !== text) this.fpsEl.textContent = text;
   }
 
-  /** Places damage numbers and target health bars over the 3D view. */
-  updateWorld(dt: number, camera: THREE.PerspectiveCamera, width: number, height: number, tags: readonly TagFrame[]): void {
+  /** Places damage numbers, health bars and names over the 3D view. */
+  updateWorld(dt: number, camera: THREE.PerspectiveCamera, width: number, height: number, tagged: ReadonlyArray<{ tag: TagFrame }>): void {
+    let depth = 0;
     const project = (pos: THREE.Vector3): boolean => {
       this.tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse);
       if (this.tmp.z > -0.3) return false;
+      depth = -this.tmp.z;
       this.tmp.applyMatrix4(camera.projectionMatrix);
       this.tmp.x = (this.tmp.x * 0.5 + 0.5) * width;
       this.tmp.y = (-this.tmp.y * 0.5 + 0.5) * height;
@@ -487,15 +758,16 @@ export class Hud {
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${pop})`;
     }
 
-    for (const frame of tags) {
+    for (const { tag: frame } of tagged) {
       let tag = this.tags.get(frame.id);
       if (!tag) {
         const el = document.createElement('div');
-        el.className = `tag${frame.tough ? ' tough' : ''}`;
-        el.innerHTML = '<u></u><i></i>';
+        el.className = `mark${frame.side ? ` ${frame.side}` : ''}`;
+        el.innerHTML = `${frame.name ? `<span class="outlined">${shortName(frame.name)}</span>` : ''}<div class="tag${frame.tough ? ' tough' : ''}"><u></u><i></i><b></b></div>`;
         el.style.display = 'none';
         this.tagLayer.appendChild(el);
-        tag = { el, ghost: el.firstElementChild as HTMLElement, fill: el.lastElementChild as HTMLElement, shown: false };
+        const bar = el.lastElementChild as HTMLElement;
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false };
         this.tags.set(frame.id, tag);
       }
       const visible = frame.show && project(frame.pos);
@@ -504,9 +776,15 @@ export class Hud {
         tag.el.style.display = visible ? '' : 'none';
       }
       if (!visible) continue;
-      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px)`;
+      // Far off, a tag shrinks and drops its name, unless it is the one being looked at.
+      const size = Math.min(1, Math.max(0.5, 13 / depth));
+      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px) scale(${size.toFixed(3)})`;
+      const aimed = Math.hypot(this.tmp.x - width / 2, this.tmp.y - height / 2) < Math.min(width, height) * 0.14;
+      tag.el.classList.toggle('far', depth > 20 && !aimed);
       const scale = `scaleX(${Math.max(0, frame.fraction)})`;
       if (tag.fill.style.transform !== scale) tag.fill.style.transform = tag.ghost.style.transform = scale;
+      const ward = `scaleX(${Math.min(1, Math.max(0, frame.shield ?? 0))})`;
+      if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
       tag.el.classList.toggle('frozen', frame.frozen);
     }
   }

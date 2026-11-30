@@ -35,12 +35,15 @@ export const loadClips = (): Promise<GLTF> => (sharedClips ??= loader.loadAsync(
 /** Loads any packed model from the assets folder: a weapon, a prop, a pair of arms. */
 export const loadModel = async (path: string): Promise<THREE.Group> => (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`)).scene;
 
-const loadBody = (classId: string, body: Body): Promise<GLTF> => {
-  const path = `${base()}${classId}/${body}.glb`;
-  let file = bodies.get(path);
-  if (!file) bodies.set(path, (file = loader.loadAsync(path)));
+/** Fetches a packed model once, however many copies of it are wanted. `path` is inside the assets folder. */
+export const loadFile = (path: string): Promise<GLTF> => {
+  const url = `${import.meta.env.BASE_URL}assets/${path}`;
+  let file = bodies.get(url);
+  if (!file) bodies.set(url, (file = loader.loadAsync(url)));
   return file;
 };
+
+const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
 /** The painted sheet a hero's body wears. Their first-person arms wear the same one. */
 export const loadSheet = async (classId: string, body: Body): Promise<THREE.Texture | null> => {

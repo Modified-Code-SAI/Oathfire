@@ -3,7 +3,7 @@
 // the same as the painted yard's, so what you see is still what you bump into.
 
 import * as THREE from 'three';
-import type { BoxPiece, CylinderPiece, MapDef } from '../../sim/map';
+import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
@@ -262,7 +262,7 @@ const SKY_LOWEST = (1152 / 2048) * 180 - 90;
 const STONE: Shade = { vary: 0.05, gradient: [0.84, 1.02] };
 const TIMBER: Shade = { vary: 0.1, hueVary: 0.01, gradient: [0.88, 1.03] };
 
-export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): WorldVisuals => {
+export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = []): WorldVisuals => {
   const realm = mood.realm!;
   const group = new THREE.Group();
   group.name = 'world';
@@ -308,7 +308,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
     leavesAutumn: leafMaterial('leaves/autumn.webp', 0.5),
   };
 
-  const solid = new Batcher(11);
+  let solid = new Batcher(11);
   const scenery = new Batcher(23);
   const wrapped = new Wrapped();
   const flamePoints: THREE.Vector3[] = [];
@@ -371,7 +371,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
     wrapped.add('pennant', planar(trianglesGeo([0, 0.45, 0, 0, -0.45, 0, 1.7, 0, 0]), 2), V(x, h + 7.7, z), mood.banners[0], [0, rand(0, 6), 0]);
   };
 
-  for (const piece of map.pieces) {
+  const dressPiece = (piece: Piece): void => {
     if (piece.shape === 'cylinder') {
       const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
       const h = piece.halfHeight * 2;
@@ -387,7 +387,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
       } else {
         solid.add('post', new THREE.CylinderGeometry(piece.radius * 0.94, piece.radius * 1.04, h, 12), p, TIMBER);
       }
-      continue;
+      return;
     }
 
     const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
@@ -478,7 +478,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
       default:
         solid.add('wall', box(w, h, d), p, STONE, quat(piece));
     }
-  }
+  };
+  for (const piece of map.pieces) dressPiece(piece);
 
   // Rails under the moving targets, and a ring to mark the spawn.
   for (const dummy of map.dummies) {
@@ -757,6 +758,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
   }
   group.add(solidGroup, sceneryGroup, wrapped.build(wraps));
 
+  // The pieces that are only there for a match are built apart, so the practice yard can put them away.
+  solid = new Batcher(12);
+  for (const piece of matchOnly) dressPiece(piece);
+  const matchGroup = solid.build(mats);
+  matchGroup.name = 'match';
+  matchGroup.visible = false;
+  group.add(matchGroup);
+
   // Fire in the bowls.
   const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.25), toneMapped: false });
   const flameCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), toneMapped: false });
@@ -827,6 +836,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood): 
     },
     thin(share) {
       tufts.count = Math.round(placed * Math.min(1, Math.max(0, share)));
+    },
+    setMatch(on) {
+      matchGroup.visible = on;
     },
     dress(renderer, scene, lit) {
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light

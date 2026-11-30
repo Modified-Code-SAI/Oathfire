@@ -13,7 +13,7 @@ import { crystalGeo, iceMaterial } from './ice';
 import { rng } from './paint';
 import { glowMap } from './viewmodel';
 
-const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
+export const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   draw(c.getContext('2d')!, size / 2);
@@ -24,7 +24,7 @@ const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number
 
 let sigilTexture: THREE.Texture | null = null;
 /** A circle of power drawn on the ground in light: a bright rim, measured marks, and finer rings within. */
-const sigilMap = (): THREE.Texture =>
+export const sigilMap = (): THREE.Texture =>
   (sigilTexture ??= canvasMap(512, (g, mid) => {
     const glow = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
     glow.addColorStop(0, 'rgba(255,255,255,0)');
@@ -67,7 +67,7 @@ const sigilMap = (): THREE.Texture =>
 
 let shockTexture: THREE.Texture | null = null;
 /** A shockwave seen from above: a sharp leading edge with heat trailing off behind it. */
-const shockMap = (): THREE.Texture =>
+export const shockMap = (): THREE.Texture =>
   (shockTexture ??= canvasMap(256, (g, mid) => {
     const wave = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
     wave.addColorStop(0, 'rgba(255,255,255,0)');
@@ -115,7 +115,7 @@ const crustMap = (): THREE.Texture =>
 
 let heatTexture: THREE.Texture | null = null;
 /** A pool of heat on the ground: faint in the middle and strongest toward its edge. */
-const heatMap = (): THREE.Texture =>
+export const heatMap = (): THREE.Texture =>
   (heatTexture ??= canvasMap(256, (g, mid) => {
     const heat = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
     heat.addColorStop(0, 'rgba(255,255,255,0.05)');
@@ -152,7 +152,7 @@ void main() {
 }
 `;
 
-interface ParticleSpec {
+export interface ParticleSpec {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   life: number;
@@ -164,7 +164,7 @@ interface ParticleSpec {
   alpha?: number;
 }
 
-class Particles {
+export class Particles {
   readonly points: THREE.Points;
   private readonly max: number;
   private readonly pos: Float32Array;
@@ -251,7 +251,7 @@ class Particles {
 
 // ------------------------------------------------------------- palettes
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
 /**
  * One ability colour, in two forms. `hot / mid / cool` are for things that
@@ -259,7 +259,7 @@ type RGB = [number, number, number];
  * solid shapes (rings, beams, fireballs), which have to stay bold and
  * saturated against a bright daytime scene. All values are linear light.
  */
-interface Palette {
+export interface Palette {
   hot: RGB;
   mid: RGB;
   cool: RGB;
@@ -268,18 +268,18 @@ interface Palette {
   paintCool: RGB;
   light: number;
 }
-const FIRE: Palette = {
+export const FIRE: Palette = {
   hot: [1.6, 0.75, 0.16], mid: [1.3, 0.3, 0.03], cool: [0.6, 0.06, 0.01],
   paintHot: [1.0, 0.72, 0.2], paintMid: [1.0, 0.27, 0.02], paintCool: [0.72, 0.08, 0.01],
   light: 0xff8a3c,
 };
-const FROST: Palette = {
+export const FROST: Palette = {
   hot: [0.7, 1.3, 1.7], mid: [0.1, 0.6, 1.4], cool: [0.03, 0.2, 0.8],
   paintHot: [0.82, 0.96, 1.0], paintMid: [0.25, 0.72, 1.0], paintCool: [0.06, 0.32, 0.85],
   light: 0x6fd0ff,
 };
-const SMOKE: [number, number, number] = [0.2, 0.17, 0.16];
-const SMOKE_END: [number, number, number] = [0.5, 0.46, 0.43];
+export const SMOKE: [number, number, number] = [0.2, 0.17, 0.16];
+export const SMOKE_END: [number, number, number] = [0.5, 0.46, 0.43];
 
 interface Transient {
   /** Returns false when finished. */
@@ -299,7 +299,7 @@ interface BoltView {
   last: THREE.Vector3;
 }
 
-const UP = new THREE.Vector3(0, 1, 0);
+export const UP = new THREE.Vector3(0, 1, 0);
 
 /** The height of the ground under a point, given a height to look near. */
 export type Ground = (x: number, z: number, near: number) => number;
@@ -317,7 +317,7 @@ const SHEET_EVEN = 0.08;
  * steps and slopes and never hangs in the air where the ground drops away. Its picture can
  * turn, and can grow from the middle, without the sheet itself moving.
  */
-class GroundSheet {
+export class GroundSheet {
   readonly mesh: THREE.Mesh;
   private readonly position: THREE.BufferAttribute;
   private readonly uv: THREE.BufferAttribute;
@@ -358,7 +358,12 @@ class GroundSheet {
   /** Lays the sheet over the ground around a point. */
   drape(centre: THREE.Vector3, radius: number, ground: Ground, lift = 0.07): void {
     const { flat, height, position: at } = this;
-    const groundAt = (x: number, z: number): number => ground(centre.x + x * radius, centre.z + z * radius, centre.y) - centre.y;
+    // The sheet follows a slope, a step or the top of a crate. Anything taller it runs straight through:
+    // climbing a stack of crates or a wall, it would stand up off the ground like a tent.
+    const groundAt = (x: number, z: number): number => {
+      const rise = ground(centre.x + x * radius, centre.z + z * radius, centre.y) - centre.y;
+      return Math.abs(rise) > 1.3 ? 0 : rise;
+    };
     // Corners are kept relative to the middle, so the sheet is sorted among other see-through things by where it is.
     this.mesh.position.copy(centre);
     this.radius = radius;
@@ -438,14 +443,14 @@ class GroundSheet {
   }
 }
 
-const tv = (v: V3): THREE.Vector3 => new THREE.Vector3(v.x, v.y, v.z);
+export const tv = (v: V3): THREE.Vector3 => new THREE.Vector3(v.x, v.y, v.z);
 
 export class Effects {
-  private readonly glow = new Particles(2600, true);
+  readonly glow = new Particles(2600, true);
   /** Solid scraps: straw, cloth, chips of rock. */
-  private readonly paint = new Particles(900, false, 0.2);
+  readonly paint = new Particles(900, false, 0.2);
   /** Smoke, dust and cold mist: soft all the way to the edge. */
-  private readonly mist = new Particles(500, false, 0.5);
+  readonly mist = new Particles(500, false, 0.5);
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
   private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number }>();
@@ -460,20 +465,20 @@ export class Effects {
   private readonly scratch2 = new THREE.Vector3();
 
   // Shared shapes.
-  private readonly ballGeo = new THREE.IcosahedronGeometry(1, 1);
+  readonly ballGeo = new THREE.IcosahedronGeometry(1, 1);
   /** A square two units across, for pictures drawn on the ground. */
-  private readonly planeGeo = new THREE.PlaneGeometry(2, 2);
-  private readonly beamGeo = new THREE.CylinderGeometry(1, 0.1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
-  private readonly shardGeo = crystalGeo();
-  private readonly rockGeo = blobGeo(1, 1, 0.22, 5);
-  private readonly iceMat = iceMaterial();
+  readonly planeGeo = new THREE.PlaneGeometry(2, 2);
+  readonly beamGeo = new THREE.CylinderGeometry(1, 0.1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
+  readonly shardGeo = crystalGeo();
+  readonly rockGeo = blobGeo(1, 1, 0.22, 5);
+  readonly iceMat = iceMaterial();
 
   constructor(
-    private readonly scene: THREE.Scene,
+    readonly scene: THREE.Scene,
     private readonly flamePoints: THREE.Vector3[],
     /** Where the ground is, so marks on it can follow steps and slopes. Flat if not given. */
-    private readonly ground: Ground = (_x, _z, near) => near,
+    readonly ground: Ground = (_x, _z, near) => near,
   ) {
     scene.add(this.glow.points, this.paint.points, this.mist.points);
     for (let i = 0; i < 2; i++) {
@@ -487,7 +492,7 @@ export class Effects {
     scene.add(this.target.mesh);
   }
 
-  private flatMat(color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
+  flatMat(color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
     return new THREE.MeshBasicMaterial({
       color: new THREE.Color(color[0], color[1], color[2]),
       transparent: true,
@@ -503,13 +508,13 @@ export class Effects {
   }
 
   /** For a picture laid on the ground: a circle of light, a pool of heat, a scorch. */
-  private drawnMat(map: THREE.Texture, color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
+  drawnMat(map: THREE.Texture, color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
     const mat = this.flatMat(color, opacity, additive);
     mat.map = map;
     return mat;
   }
 
-  private sprite(color: readonly [number, number, number], size: number): THREE.Sprite {
+  sprite(color: readonly [number, number, number], size: number): THREE.Sprite {
     const s = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: glowMap(), color: new THREE.Color(color[0], color[1], color[2]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }),
     );
@@ -517,11 +522,11 @@ export class Effects {
     return s;
   }
 
-  private rand(lo: number, hi: number): number {
+  rand(lo: number, hi: number): number {
     return lo + (hi - lo) * this.random();
   }
 
-  private randomDir(out: THREE.Vector3, around?: THREE.Vector3, spread = 1): THREE.Vector3 {
+  randomDir(out: THREE.Vector3, around?: THREE.Vector3, spread = 1): THREE.Vector3 {
     out.set(this.rand(-1, 1), this.rand(-1, 1), this.rand(-1, 1)).normalize();
     if (around) {
       if (out.dot(around) < 0) out.reflect(around);
@@ -530,7 +535,7 @@ export class Effects {
     return out;
   }
 
-  private addTransient(objects: THREE.Object3D[], life: number, step: (t: number, dt: number) => void): void {
+  addTransient(objects: THREE.Object3D[], life: number, step: (t: number, dt: number) => void): void {
     for (const o of objects) {
       // While warming up, draw even what is out of sight, so its shader gets built now.
       if (this.warming) o.traverse((child) => (child.frustumCulled = false));
@@ -548,7 +553,7 @@ export class Effects {
           this.scene.remove(o);
           o.traverse((child) => {
             const material = (child as THREE.Mesh).material as THREE.Material | undefined;
-            if (material && material !== this.iceMat) material.dispose();
+            if (material && material !== this.iceMat && !material.userData.shared) material.dispose();
             const shape = (child as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
             if (shape?.userData.own) shape.dispose();
           });
@@ -566,7 +571,7 @@ export class Effects {
   }
 
   /** Orients a flat shape (built facing +Z) to lie on a surface. */
-  private layFlat(obj: THREE.Object3D, pos: THREE.Vector3, normal: THREE.Vector3, lift = 0.04): void {
+  layFlat(obj: THREE.Object3D, pos: THREE.Vector3, normal: THREE.Vector3, lift = 0.04): void {
     obj.position.copy(pos).addScaledVector(normal, lift);
     obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
   }
@@ -596,6 +601,18 @@ export class Effects {
   }
 
   /** A burst at a point: flash, a ring that shows the blast size, sparks and smoke. */
+  /**
+   * Where the player's eye is. The game keeps it up to date, so that a blast which goes off around
+   * the player's own head is drawn thin enough to see through.
+   */
+  readonly eye = new THREE.Vector3(0, -999, 0);
+
+  /** How much of a ball of fire to draw: all of it from outside, less the deeper inside it the eye is. */
+  private seenFrom(pos: THREE.Vector3, reach: number): number {
+    const away = this.eye.distanceTo(pos) / reach;
+    return away >= 1 ? 1 : 0.25 + 0.75 * away * away;
+  }
+
   burst(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, palette: Palette, power = 1): void {
     const flash = this.sprite(palette.hot, radius * 1.3);
     flash.position.copy(pos).addScaledVector(normal, 0.2);
@@ -636,17 +653,18 @@ export class Effects {
       ball.rotation.set(this.rand(0, 6), this.rand(0, 6), 0);
       ball.renderOrder = 12;
       heart.renderOrder = 13;
+      const show = this.seenFrom(pos, radius * 0.4 + 0.6);
       this.addTransient([flash, ring, ball, heart], 0.4, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
         ring.scale.setScalar(0.3 + (radius - 0.3) * out);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
         flash.scale.setScalar(radius * (1.3 + t * 1.2));
-        flash.material.opacity = Math.max(0, 0.8 - t * 2.6);
+        flash.material.opacity = Math.max(0, 0.8 - t * 2.6) * show;
         const puff = radius * 0.4 * (0.45 + out * 0.55);
         ball.scale.setScalar(puff);
         heart.scale.setScalar(puff * 0.66 * Math.max(0.01, 1 - t * 1.5));
-        (ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.max(0, 1 - t * 1.9);
-        (heart.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 2.4);
+        (ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.max(0, 1 - t * 1.9) * show;
+        (heart.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 2.4) * show;
       });
     }
     const sparks = Math.round(14 * power);
@@ -937,11 +955,29 @@ export class Effects {
     }
   }
 
+  /** Clears away everything in flight or fading, for a new sitting of play. */
+  reset(): void {
+    for (const view of this.bolts.values()) this.scene.remove(view.group);
+    this.bolts.clear();
+    for (const strike of [...this.meteors.keys()]) this.clearMeteor(strike);
+    for (const t of this.transients) t.dispose();
+    this.transients.length = 0;
+    for (const slot of this.lights) slot.life = 0;
+    this.setTarget(null, 0);
+  }
+
   setViewport(heightPixels: number, verticalFovDegrees: number): void {
     const k = heightPixels / (2 * Math.tan((verticalFovDegrees * Math.PI) / 360));
     this.glow.material.uniforms.pixelsPerMetre!.value = k;
     this.paint.material.uniforms.pixelsPerMetre!.value = k;
     this.mist.material.uniforms.pixelsPerMetre!.value = k;
+  }
+
+  /** Runs effects so that even those out of sight are drawn once, which builds their shaders ahead of need. */
+  warm(play: () => void): void {
+    this.warming = true;
+    play();
+    this.warming = false;
   }
 
   /** Makes sure every effect's shader is compiled before the first shot, to avoid a hitch. */

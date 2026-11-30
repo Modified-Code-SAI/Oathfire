@@ -1,4 +1,4 @@
-# Art credits and licences
+# Art and sound credits and licences
 
 Everything under `public/assets/` is listed here with where it came from and the terms it carries.
 Original designs only: no prompt named an existing game, studio or artist.
@@ -53,6 +53,113 @@ all the same.
 | `world/leaves/green.webp`, `autumn.webp` | Leafy branches for the trees | Leaves from the texture of the model `island_tree_02` | Single leaves cut out and arranged into four branch clumps by a script written for this game; the autumn sheet is recoloured |
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |
 | `world/detail/leather.webp`, `wood.webp` | Fine grain laid over the glove and staff in the first-person view | The height picture of the texture `leather_white`, and the colour picture of `rough_wood` | Reduced to their fine structure in grey, at 512 pixels |
+
+## Sound recordings
+
+Spell sounds are made by the game as it plays. Sounds with weight are built from real recordings: footsteps,
+blows, things breaking, cloth and armour, weather, creatures and voices. Every recording used was published
+under CC0 1.0 Universal (a public domain dedication): free for any use, with no credit required. They are
+credited here all the same, with thanks.
+
+The recordings are in `audio/<set>/<n>.mp3`: a set is one kind of sound, and each numbered file is one take
+of it. There are 230 takes in 59 sets. The game layers them, never plays the same take twice running, and
+shifts the pitch a little each time.
+
+Changes made to every recording: single sounds cut out of longer recordings, silence trimmed, rumble below
+the sound removed, a short fade at each end, loudness evened out across the takes of a set, mixed to one
+channel and saved as MP3. Where a set is noted below as "darkened", the top was rolled off as well.
+
+### Packs
+
+| Sets | Pack | By | From |
+| --- | --- | --- | --- |
+| `step_stone`, `step_grass` | Fantozzi's Footsteps (Grass/Sand & Stone) | Fantozzi | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
+| `gear_cloth`, `gear_leather`, `gear_plate` | Footsteps Leather, Cloth, Armor | HaelDB | https://opengameart.org/content/footsteps-leather-cloth-armor |
+| `gear_plate`, `giant`, `shade` | RPG Sound Pack | artisticdude | https://opengameart.org/content/rpg-sound-pack |
+| `cloth`, `slice`, `draw`, `creak` | RPG Audio | Kenney | https://kenney.nl/assets/rpg-audio |
+| `hit_flesh`, `hit_heavy` | 37 hits/punches | Independent.nu | https://opengameart.org/content/37-hitspunches |
+| `thump`, `hit_plate`, `hit_wood`, `hit_stone`, `glass`, `bell` | Impact Sounds | Kenney | https://kenney.nl/assets/impact-sounds |
+| `hit_stone` | Impact | qubodup | https://opengameart.org/content/impact |
+| `hit_stone`, `break_wood`, `break_rock`, `glass` | 75 CC0 breaking / falling / hit sfx | rubberduck | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx |
+| `break_wood` | 35 wooden cracks/hits/destructions | Independent.nu | https://opengameart.org/content/35-wooden-crackshitsdestructions |
+| `break_rock` | Breaking Rock | themightyglider | https://opengameart.org/content/breaking-rock |
+| `blast` | 25 CC0 bang / firework SFX | rubberduck | https://opengameart.org/content/25-cc0-bang-firework-sfx |
+| `boom` | Muffled Distant Explosion | NenadSimic | https://opengameart.org/content/muffled-distant-explosion |
+| `clang`, `knock` | Medieval sound effects - Weapon impacts | Ben Jaszczak and Brian Nelson (Still North Media) | https://opengameart.org/content/medieval-sound-effects-weapon-impacts |
+| `slice`, `chain` | 80 CC0 RPG SFX | rubberduck | https://opengameart.org/content/80-cc0-rpg-sfx |
+| `ice` | Ice spells | bart | https://opengameart.org/content/ice-spells |
+| `ice` | Freeze Spell | artisticdude | https://opengameart.org/content/freeze-spell-0 |
+| `anvil` | Metal Impact Sounds | BMacZero | https://opengameart.org/content/metal-impact-sounds |
+| `squish` | 8 wet squish, slurp impacts | Independent.nu | https://opengameart.org/content/8-wet-squish-slurp-impacts |
+| `whoosh`, `whoosh_big` | Swish - bamboo stick weapon swhoshes | qubodup | https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes |
+| `rustle` | 20 Rustles of dry leaves | qubodup | https://opengameart.org/content/20-rustles-dry-leaves |
+| `shade` | Ghost breath | qubodup | https://opengameart.org/content/ghost-breath |
+| `chime` | Magic Words + Healing Sound Effect | Spring Spring | https://opengameart.org/content/magic-words-healing-sound-effect |
+| `drum` | Sound Effects Pack | OwlishMedia | https://opengameart.org/content/sound-effects-pack |
+
+"Footsteps Leather, Cloth, Armor" is offered under either OGA-BY 3.0 or CC0; it is used here under CC0.
+
+### Single recordings from Freesound
+
+Each is at `https://freesound.org/s/<number>/`.
+
+| Set | Recording | By | Number |
+| --- | --- | --- | --- |
+| `heel_stone` | Hiking Boot Footsteps on Stone | Fission9 | 521590 |
+| `swish_grass` | Footsteps - Dirt, Grass, Ground, Nature | SecureSubset | 813621 |
+| `swish_grass` | Dry Grass Steps | qubodup | 442826 |
+| `step_wood` | Hiking Boot Footsteps on Wooden Planks | Fission9 | 521589 |
+| `hollow_wood` | Wood Steps | Phil25 | 208104 |
+| `land` | Footsteps_Mountain_Boots_Rock_Jump_Sequence_Mono.wav | Nox_Sound | 558477 |
+| `chop` | Chopping wood 01 | micahlg | 421928 |
+| `chop` | Chopping wood 02 | micahlg | 421929 |
+| `chop` | Chop.ogg | egomassive | 536736 |
+| `chop` | Axe Chop.mp3 | Evcy | 583272 |
+| `break_rock` | Stone crash | discofield | 711657 |
+| `debris` | Foley_Impact_Stones_Strong_Debris_Stereo_DS.wav | Nox_Sound | 554148 |
+| `body_fall` | Body fall.wav | DylanTheFish | 417994 |
+| `body_fall` | BODY FALL - V HVY - DIRT | leonelmail | 504626 |
+| `body_fall` | Body fall_02.wav | a deleted account | 346694 |
+| `body_fall` | BodyFall.wav | 000600 | 187136 |
+| `slice` | stabs.wav | nicktermer | 259542 |
+| `bell_big` | BELL.wav | kgeshev | 378799 |
+| `anvil` | Anvil Hit 2 | michorvath | 270588 |
+| `anvil` | Blacksmith Hammer | Kastenfrosch | 521972 |
+| `bone` | Bone Breaks (celery snaps) | ericnorcross81 | 574752 |
+| `bone` | Hard Candy / Bone Crunch | clif_creates | 392883 |
+| `rattle` | Rattling Bones.wav | spookymodem | 202102 |
+| `whoosh_big` | Woosh | florianreichelt | 683096 |
+| `wings` | Wing Flap (Flag Flapping) 5a | ani_music | 244982 |
+| `wings` | Birds Flapping Wings | Rickplayer | 530479 |
+| `thunder` | Thunder Clap 1 | jzielke011 | 338091 |
+| `thunder` | big thunder clap | seth-m | 458015 |
+| `thunder` | Thunder Clap 2 | jzielke011 | 338090 |
+| `zap` | Electric zap.wav | michael_grinnell | 512471 |
+| `zap` | Spark | elliott.klein | 189630 |
+| `zap` | Taser/High Voltage discharge | The_Chemical_Workshop | 403252 |
+| `fire` | Basic Fire whoosh | LookIMadeAThing | 260554 |
+| `fire` | fire-whoosh.wav | hnhnh | 244926 |
+| `wind` | Wind Gust | crashoverride6 | 146932 |
+| `splash` | Big Water Splash | qubodup | 442773 |
+| `splash` | Splash | swordofkings128 | 398032 |
+| `bubble` | Acid Bubbling.wav | spookymodem | 202094 |
+| `puff` | Puff of Smoke | qubodup | 714257 |
+| `puff` | Smoke Bomb | vckhaze | 332602 |
+| `quake` | Cracking Earthquake (cracking soil, cracking stone) | uagadugu | 222521 |
+| `bear` | Bear Angry Growl | celldroid | 763026 |
+| `bear` | move and growl grizzly bear | Nivatius | 519596 |
+| `cat` | tiger_roar.wav | Vaporpup | 571288 |
+| `cat` | Tiger roar female | eZZin | 811790 |
+| `cat` | lion_growls.wav | stratcat322 | 270383 |
+| `breath` | breath_01.wav | Nightflame | 368615 |
+| `choir` | Short Choir | Breviceps | 444491 |
+| `choir` | choir_aah.wav | Diboz | 211494 |
+| `chime` | Mystical Wind Chimes Transition FX | djlprojects | 419594 |
+| `chime` | Wind Chime (G-003) +.wav | GnoteSoundz | 169855 |
+| `horn` | War Horn Blast | jocmusic | 482686 |
+| `horn` | medieval horn by kris klavenes .wav..wav | klavo1985 | 402753 |
+
+Darkened sets: `heel_stone` and `hollow_wood`, so that they sit under the brighter layer of a footstep.
 
 ## Animations
 

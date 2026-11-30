@@ -1,0 +1,437 @@
+// Decides every sound the game makes in answer to what happens in the rules.
+//
+// The game calls three things here and makes no other sound decisions of its own:
+//   handle(ev, ctx)   once for every thing that happened in the rules, from every unit
+//   tick(ctx)         after each tick of the rules (footsteps, and sounds that repeat while held)
+//   frame(ctx, dt)    every drawn frame (the lance's charge, which follows the player's hand)
+//
+// What the player does is heard close, with no direction. What anyone else does is heard from
+// where it happened, quieter and duller with distance and to the left or right.
+//
+// The sounds themselves are in `recipes.ts`, named after what happened in the rules, so most of
+// this file is a matter of looking up `fire.knife` when a knife is thrown.
+
+import { DT, HERO_DATA, type HeroId } from '../../sim/data';
+import type { Sim } from '../../sim/sim';
+import type { SimEvent, SummonKind, Unit } from '../../sim/types';
+import type { V3 } from '../../sim/vec';
+import type { GameAudio, Struck } from './audio';
+import { groundAt, groundUnder } from './ground';
+import { type Gear, isSound } from './recipes';
+
+export interface SoundContext {
+  sim: Sim;
+  /** The player's own unit. */
+  me: Unit;
+}
+
+/** What each hero wears, which is heard in their steps, their landings and their fall. */
+const GEAR: Record<HeroId, Exclude<Gear, 'bone'>> = {
+  warrior: 'plate',
+  templar: 'plate',
+  pyromancer: 'cloth',
+  necromancer: 'cloth',
+  rogue: 'leather',
+  druid: 'leather',
+  cleric: 'cloth',
+  shaman: 'leather',
+};
+
+/** How heavy each hero's tread is. 1 is ordinary. */
+const WEIGHT: Record<HeroId, number> = {
+  warrior: 1.25,
+  templar: 1.2,
+  pyromancer: 1,
+  necromancer: 1,
+  rogue: 0.8,
+  druid: 0.95,
+  cleric: 0.95,
+  shaman: 1,
+};
+
+/** Metres of ground covered between one footfall and the next, at a run. */
+const STRIDE = 2.3;
+
+/** How loud the ground answers each kind of shot that reaches it. */
+const SHOT_WEIGHT: Record<string, number> = {
+  hurledAxe: 0.9,
+  sunhammer: 0.9,
+  marrowLance: 0.6,
+  knife: 0.4,
+  venomBlade: 0.4,
+  thorn: 0.35,
+  rebuke: 0.5,
+  skyfork: 0.5,
+};
+
+/**
+ * How loud a deed is by whose it is. The player's own are heard in full. An enemy's are a little
+ * softer, and a friend's softer still: in a fight of ten, the player needs to hear what they are
+ * doing and what is coming at them before anything else.
+ */
+const LOUD = { me: 1, foe: 0.6, friend: 0.35 } as const;
+
+/** Blows traded between two other heroes are background to the player's own fight. */
+const BYSTANDER = 0.3;
+
+/** The great abilities, which everyone should hear whoever uses them. */
+const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall']);
+
+/** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
+const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead']);
+
+/** Seconds between the sounds of something held, such as the necromancer's grasp. */
+const PULSE = 0.9;
+
+export class SoundDirector {
+  /** How far each walker has gone since their last footfall. */
+  private readonly strides = new Map<number, number>();
+  /** The form each hero is in, to know which one they are leaving. */
+  private readonly stances = new Map<number, string>();
+  /** Things held: who is holding, what, and the tick of the next sound. */
+  private readonly held = new Map<number, { ability: string; next: number }>();
+  /** Where each standing barrier and each summoned thing is, since the rules forget them the moment they end. */
+  private readonly barriers = new Map<number, { kind: string; pos: V3; owner: number }>();
+  private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
+  /** Who loosed each shot still in the air. */
+  private readonly shots = new Map<number, number>();
+
+  constructor(private readonly audio: GameAudio) {}
+
+  /** Forgets everything held from the last sitting of play. */
+  reset(): void {
+    this.strides.clear();
+    this.stances.clear();
+    this.held.clear();
+    this.barriers.clear();
+    this.summons.clear();
+    this.shots.clear();
+    this.audio.chargeStop();
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  /** Where a unit's sound comes from: nowhere for the player, the middle of the body for anyone else. */
+  private from(u: Unit | undefined, ctx: SoundContext): V3 | null {
+    if (!u || u.id === ctx.me.id) return null;
+    return { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z };
+  }
+
+  /** Plays the sound of this name if the book has one. */
+  private say(name: string, at: V3 | null, o?: { gain?: number; rate?: number; delay?: number }): boolean {
+    return isSound(name) && this.audio.play(name, at, o);
+  }
+
+  private gearOf(u: Unit): Gear | undefined {
+    if (u.hero) return u.hero.stance === 'cat' || u.hero.stance === 'bear' ? undefined : GEAR[u.hero.heroId];
+    if (u.summon?.mover) return 'bone';
+    return undefined;
+  }
+
+  private weightOf(u: Unit): number {
+    if (u.summon) return u.summon.kind === 'ossuaryGiant' ? 2.2 : 0.8;
+    if (!u.hero) return 1;
+    if (u.hero.stance === 'bear') return 1.8;
+    if (u.hero.stance === 'cat') return 0.6;
+    return WEIGHT[u.hero.heroId];
+  }
+
+  /** What a blow on this unit sounds like. A summoned thing struck down is already gone from the rules, so it is looked up here. */
+  private fleshOf(id: number, u: Unit | undefined): Struck | null {
+    const summoned = u?.summon?.kind ?? this.summons.get(id)?.kind;
+    if (summoned) return summoned === 'thrall' || summoned === 'ossuaryGiant' ? 'bone' : 'wood';
+    if (!u) return null;
+    if (u.dummy) return 'straw';
+    if (u.hero && GEAR[u.hero.heroId] === 'plate' && (u.hero.stance === '' || u.hero.stance === 'shield')) return 'plate';
+    return 'flesh';
+  }
+
+  /** True if this unit's deeds count as the player's own: the player, or something the player summoned. */
+  private mine(id: number | null, ctx: SoundContext): boolean {
+    if (id === null) return false;
+    if (id === ctx.me.id) return true;
+    return (ctx.sim.unit(id)?.summon?.owner ?? this.summons.get(id)?.owner) === ctx.me.id;
+  }
+
+  /** How loud to play something a unit did, by whether it is the player, a foe or a friend. */
+  private loud(id: number | null, ctx: SoundContext, ability = ''): number {
+    if (GREAT.has(ability) || this.mine(id, ctx)) return 1;
+    const unit = id === null ? undefined : ctx.sim.unit(id);
+    return unit && !ctx.sim.isEnemy(ctx.me, unit) ? LOUD.friend : LOUD.foe;
+  }
+
+  // ------------------------------------------------------------------- events
+
+  handle(ev: SimEvent, ctx: SoundContext): void {
+    const { audio } = this;
+    const { sim, me } = ctx;
+    switch (ev.type) {
+      case 'fire': {
+        const at = ev.unit === me.id ? null : ev.origin;
+        this.shots.set(ev.projectile, ev.unit);
+        if (ev.ability === 'cinderBolt') audio.bolt(at, this.loud(ev.unit, ctx));
+        else this.say(`fire.${ev.ability}`, at, { gain: this.loud(ev.unit, ctx) });
+        break;
+      }
+      case 'impact': {
+        const on = ev.hitUnit !== null ? 'body' : groundAt(sim.map, ev.pos.x, ev.pos.y, ev.pos.z);
+        // A shot that lands on the player is theirs to hear in full, whoever loosed it.
+        const gain = ev.hitUnit === me.id ? 1 : this.loud(this.shots.get(ev.projectile) ?? null, ctx);
+        this.shots.delete(ev.projectile);
+        if (ev.kind === 'cinderBolt') {
+          audio.boltImpact(ev.pos, on ?? undefined, gain);
+        } else if (on === 'body') {
+          this.say(`flesh.${ev.kind}`, ev.hitUnit === me.id ? null : ev.pos, { gain });
+        } else if (on) {
+          this.say(`impact.${ev.kind}`, ev.pos, { gain });
+          audio.play(`ground.${on}`, ev.pos, { gain: (SHOT_WEIGHT[ev.kind] ?? 0.5) * gain, delay: 0.01 });
+        }
+        break;
+      }
+      case 'damage': {
+        const target = sim.unit(ev.target);
+        const warded = ev.amount > 0 ? ev.absorbed / ev.amount : 0;
+        const drip = DRIP.has(ev.ability);
+        if (ev.target === me.id) {
+          audio.hurt(drip ? ev.amount * 0.5 : ev.amount, warded);
+        } else {
+          const on = this.fleshOf(ev.target, target);
+          const soft = (drip ? 0.5 : 1) * (this.mine(ev.source, ctx) ? 1 : BYSTANDER);
+          if (on && !this.say(`struck.${ev.ability}`, ev.pos, { gain: soft })) {
+            audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount, soft);
+          }
+        }
+        if (this.mine(ev.source, ctx) && ev.target !== me.id) audio.confirm(ev.killed, ev.amount, warded);
+        break;
+      }
+      case 'heal': {
+        // The grasp heals its own caster with every drop, which its own sound already tells.
+        if (ev.ability === 'witheringGrasp') break;
+        // Only the player's own mending is told: their being healed, or their healing someone.
+        const target = sim.unit(ev.target);
+        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('heal', this.from(target, ctx));
+        break;
+      }
+      case 'shield': {
+        const target = sim.unit(ev.target);
+        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('ward', this.from(target, ctx));
+        break;
+      }
+      case 'immune':
+        if (ev.target === me.id || this.mine(ev.source, ctx)) audio.play('immune', ev.target === me.id ? null : ev.pos);
+        break;
+      case 'death': {
+        const unit = sim.unit(ev.unit);
+        this.held.delete(ev.unit);
+        if (unit?.dummy) audio.dummyBreak(ev.pos);
+        else if (ev.unit === me.id) audio.play('death.me');
+        else if (unit?.hero) audio.play(`death.${GEAR[unit.hero.heroId]}`, ev.pos);
+        break;
+      }
+      case 'respawn': {
+        const unit = sim.unit(ev.unit);
+        this.stances.delete(ev.unit);
+        if (unit?.dummy) audio.dummyReturn(unit.pos);
+        else if (ev.unit === me.id) audio.play('respawn.me');
+        else if (unit) audio.play('respawn', this.from(unit, ctx));
+        break;
+      }
+      case 'frozen': {
+        const unit = sim.unit(ev.unit);
+        if (unit && !this.say(`frozen.${ev.ability}`, this.from(unit, ctx))) audio.play('frozen.frostRing', this.from(unit, ctx));
+        break;
+      }
+      case 'stun':
+      case 'knock':
+      case 'cleanse': {
+        const unit = sim.unit(ev.unit);
+        if (unit) audio.play(ev.type, this.from(unit, ctx), { gain: ev.unit === me.id ? 1 : 0.5 });
+        break;
+      }
+      case 'cast': {
+        const unit = sim.unit(ev.unit);
+        this.say(`cast.${ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx, ev.ability) });
+        if (ev.ability === 'killingMark' && ev.target === me.id) audio.play('marked');
+        break;
+      }
+      case 'burst': {
+        // A burst around the player themselves has no direction.
+        const own = ev.unit === me.id && Math.hypot(ev.pos.x - me.pos.x, ev.pos.z - me.pos.z) < 2;
+        this.say(`burst.${ev.ability}`, own ? null : ev.pos, { gain: this.loud(ev.unit, ctx, ev.ability) });
+        break;
+      }
+      case 'melee':
+        this.say(`melee.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'arc':
+        this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'channelStart':
+        this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        this.held.set(ev.unit, { ability: ev.ability, next: sim.tick + Math.round(PULSE / DT) });
+        break;
+      case 'channelEnd':
+        if (this.held.delete(ev.unit)) this.say(`channelEnd.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'stance': {
+        // Taking a form is told by the ability that does it. Leaving one has no ability, so it is told here.
+        const before = this.stances.get(ev.unit) ?? '';
+        this.stances.set(ev.unit, ev.stance);
+        if (before && before !== ev.stance) this.say(`stanceEnd.${before}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        break;
+      }
+      case 'noTarget':
+        if (ev.unit === me.id) audio.play('noTarget');
+        break;
+      case 'teleport': {
+        const unit = sim.unit(ev.unit);
+        const at = ev.unit === me.id ? null : ev.to;
+        if (unit?.hero?.heroId === 'pyromancer') audio.blink(at, this.loud(ev.unit, ctx));
+        else audio.play('teleport.rogue', at, { gain: this.loud(ev.unit, ctx) });
+        break;
+      }
+      case 'ultReady':
+        if (ev.unit === me.id) audio.ultReady();
+        break;
+      case 'chargeStart':
+        if (ev.unit === me.id) audio.chargeStart();
+        break;
+      case 'beam':
+        audio.lance(ev.charge, ev.unit === me.id ? null : ev.from, this.loud(ev.unit, ctx));
+        audio.play('weight.flameLance', ev.to, { gain: (0.5 + ev.charge * 0.5) * this.loud(ev.unit, ctx) });
+        break;
+      case 'frostRing':
+        audio.frost(ev.unit === me.id ? null : ev.pos, this.loud(ev.unit, ctx));
+        break;
+      case 'ultTargetStart':
+        if (ev.unit === me.id) audio.targetStart();
+        break;
+      case 'ultTargetCancel':
+        if (ev.unit === me.id) audio.targetCancel();
+        break;
+      case 'meteorCall':
+        audio.meteorCall(ev.pos, ev.delay, this.from(sim.unit(ev.unit), ctx));
+        break;
+      case 'meteorImpact':
+        audio.meteorImpact(ev.pos);
+        break;
+      case 'strikeCall':
+        this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'strikeLand':
+        this.say(`strikeLand.${ev.kind}`, ev.pos);
+        break;
+      case 'zone':
+        this.say(`zone.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
+        break;
+      case 'barrier':
+        this.barriers.set(ev.barrier, { kind: ev.kind, pos: ev.pos, owner: ev.owner });
+        this.say(`barrier.${ev.kind}`, ev.owner === me.id ? null : ev.pos, { gain: this.loud(ev.owner, ctx) });
+        break;
+      case 'barrierHit': {
+        const barrier = this.barriers.get(ev.barrier);
+        const near = barrier?.owner === me.id || this.mine(ev.source, ctx);
+        if (barrier) this.say(`barrierHit.${barrier.kind}`, ev.pos, { gain: near ? 1 : BYSTANDER });
+        if (this.mine(ev.source, ctx)) audio.confirm(false, ev.amount, 1);
+        break;
+      }
+      case 'barrierEnd': {
+        const barrier = this.barriers.get(ev.barrier);
+        this.barriers.delete(ev.barrier);
+        if (!barrier) break;
+        const at = barrier.owner === me.id && ev.kind === 'towerShield' ? null : barrier.pos;
+        this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${ev.kind}`, at, { gain: (ev.reason === 'broken' ? 1 : 0.7) * this.loud(barrier.owner, ctx) });
+        break;
+      }
+      case 'summon':
+        this.summons.set(ev.unit, { kind: ev.kind, owner: ev.owner, pos: ev.pos });
+        this.say(`summon.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
+        break;
+      case 'summonEnd': {
+        const at = this.summons.get(ev.unit)?.pos;
+        this.summons.delete(ev.unit);
+        this.strides.delete(ev.unit);
+        if (!at) break;
+        const gain = (ev.reason === 'expired' ? 0.5 : 0.8) * (ev.kind === 'ossuaryGiant' ? 1.2 : 1);
+        if (!this.say(`summonEnd.${ev.kind}`, at, { gain })) audio.play('summonEnd.totem', at, { gain });
+        break;
+      }
+      case 'jump': {
+        const unit = sim.unit(ev.unit);
+        if (unit) audio.jump(this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit));
+        break;
+      }
+      case 'land': {
+        const unit = sim.unit(ev.unit);
+        if (unit) audio.land(ev.speed, this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit), this.weightOf(unit));
+        break;
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------- ticks
+
+  tick(ctx: SoundContext): void {
+    const { sim } = ctx;
+    for (const u of sim.units) {
+      if (u.summon) this.summons.set(u.id, { kind: u.summon.kind, owner: u.summon.owner, pos: { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z } });
+      if (!u.alive || !(u.hero || u.summon?.mover)) continue;
+      this.walk(u, ctx);
+    }
+    for (const [id, hold] of this.held) {
+      if (sim.tick < hold.next) continue;
+      hold.next = sim.tick + Math.round(PULSE / DT);
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive) this.held.delete(id);
+      else this.say(`pulse.${hold.ability}`, this.from(unit, ctx));
+    }
+    // A barrier that is carried moves with whoever carries it.
+    for (const b of sim.barriers) {
+      const known = this.barriers.get(b.id);
+      if (known) known.pos = b.pos;
+    }
+  }
+
+  /** Counts off one walker's strides and plays a footstep each time a foot comes down. */
+  private walk(u: Unit, ctx: SoundContext): void {
+    const { sim, me } = ctx;
+    const own = u.id === me.id;
+    // A hero turned to mist has no feet to hear.
+    if (!u.grounded || u.hero?.stance === 'mist') {
+      this.strides.set(u.id, STRIDE * 0.65);
+      return;
+    }
+    const speed = Math.hypot(u.vel.x, u.vel.z);
+    const weight = this.weightOf(u);
+    // Heavy things take longer strides, light things patter.
+    const length = STRIDE * (0.8 + Math.min(1.6, weight) * 0.2);
+    const gone = (this.strides.get(u.id) ?? 0) + speed * DT;
+    if (gone <= length) {
+      this.strides.set(u.id, gone);
+      return;
+    }
+    this.strides.set(u.id, 0);
+    const top = u.hero ? HERO_DATA[u.hero.heroId].moveSpeed : 4;
+    // Enemies are a little louder than friends, so the player can tell who is coming. Sneaking is nearly silent.
+    let gain = own ? 1 : sim.isEnemy(me, u) ? 0.8 : 0.4;
+    if (sim.isStealthed(u)) gain *= own ? 0.5 : 0.22;
+    if (u.summon) gain *= 0.7;
+    this.audio.step({
+      ground: groundUnder(sim.map, u.pos.x, u.pos.y, u.pos.z),
+      speed: Math.min(1, speed / top),
+      at: own ? null : u.pos,
+      gear: this.gearOf(u),
+      weight,
+      gain,
+    });
+  }
+
+  // -------------------------------------------------------------------- frames
+
+  /** `running` is false while the menu is open. */
+  frame(ctx: SoundContext, _dt: number, running: boolean): void {
+    const hero = ctx.me.hero;
+    if (running && hero?.charging) this.audio.chargeSet(hero.charge);
+    else this.audio.chargeStop();
+  }
+}

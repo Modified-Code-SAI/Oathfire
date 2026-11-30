@@ -178,7 +178,7 @@ export class DummyVisuals {
   private readonly tmp = new THREE.Vector3();
   private warmFrames = 4;
 
-  constructor(scene: THREE.Scene, sim: Sim, real = false) {
+  constructor(private readonly scene: THREE.Scene, sim: Sim, real = false) {
     for (const unit of sim.units) {
       if (!unit.dummy) continue;
       const built = buildDummy(unit.dummy.tough, unit.dummy.spawn.rail !== undefined, real);
@@ -277,6 +277,12 @@ export class DummyVisuals {
         m.emissive.setRGB(f * 1.1 + v.frost * 0.1, f * 0.95 + v.frost * 0.3, f * 0.8 + v.frost * 0.6);
       }
     }
+  }
+
+  /** Takes every dummy out of the world. */
+  dispose(): void {
+    for (const v of this.views.values()) this.scene.remove(v.root);
+    this.views.clear();
   }
 
   /** Where straw should burst from when a dummy is defeated. */
