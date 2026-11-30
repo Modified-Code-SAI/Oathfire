@@ -64,6 +64,19 @@ const SHOT_WEIGHT: Record<string, number> = {
   skyfork: 0.5,
 };
 
+/**
+ * How loud a deed is by whose it is. The player's own are heard in full. An enemy's are a little
+ * softer, and a friend's softer still: in a fight of ten, the player needs to hear what they are
+ * doing and what is coming at them before anything else.
+ */
+const LOUD = { me: 1, foe: 0.6, friend: 0.35 } as const;
+
+/** Blows traded between two other heroes are background to the player's own fight. */
+const BYSTANDER = 0.3;
+
+/** The great abilities, which everyone should hear whoever uses them. */
+const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall']);
+
 /** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
 const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead']);
 
@@ -80,6 +93,8 @@ export class SoundDirector {
   /** Where each standing barrier and each summoned thing is, since the rules forget them the moment they end. */
   private readonly barriers = new Map<number, { kind: string; pos: V3; owner: number }>();
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
+  /** Who loosed each shot still in the air. */
+  private readonly shots = new Map<number, number>();
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -90,6 +105,7 @@ export class SoundDirector {
     this.held.clear();
     this.barriers.clear();
     this.summons.clear();
+    this.shots.clear();
     this.audio.chargeStop();
   }
 
@@ -137,6 +153,13 @@ export class SoundDirector {
     return (ctx.sim.unit(id)?.summon?.owner ?? this.summons.get(id)?.owner) === ctx.me.id;
   }
 
+  /** How loud to play something a unit did, by whether it is the player, a foe or a friend. */
+  private loud(id: number | null, ctx: SoundContext, ability = ''): number {
+    if (GREAT.has(ability) || this.mine(id, ctx)) return 1;
+    const unit = id === null ? undefined : ctx.sim.unit(id);
+    return unit && !ctx.sim.isEnemy(ctx.me, unit) ? LOUD.friend : LOUD.foe;
+  }
+
   // ------------------------------------------------------------------- events
 
   handle(ev: SimEvent, ctx: SoundContext): void {
@@ -145,19 +168,23 @@ export class SoundDirector {
     switch (ev.type) {
       case 'fire': {
         const at = ev.unit === me.id ? null : ev.origin;
-        if (ev.ability === 'cinderBolt') audio.bolt(at);
-        else this.say(`fire.${ev.ability}`, at);
+        this.shots.set(ev.projectile, ev.unit);
+        if (ev.ability === 'cinderBolt') audio.bolt(at, this.loud(ev.unit, ctx));
+        else this.say(`fire.${ev.ability}`, at, { gain: this.loud(ev.unit, ctx) });
         break;
       }
       case 'impact': {
         const on = ev.hitUnit !== null ? 'body' : groundAt(sim.map, ev.pos.x, ev.pos.y, ev.pos.z);
+        // A shot that lands on the player is theirs to hear in full, whoever loosed it.
+        const gain = ev.hitUnit === me.id ? 1 : this.loud(this.shots.get(ev.projectile) ?? null, ctx);
+        this.shots.delete(ev.projectile);
         if (ev.kind === 'cinderBolt') {
-          audio.boltImpact(ev.pos, on ?? undefined);
+          audio.boltImpact(ev.pos, on ?? undefined, gain);
         } else if (on === 'body') {
-          this.say(`flesh.${ev.kind}`, ev.pos);
+          this.say(`flesh.${ev.kind}`, ev.hitUnit === me.id ? null : ev.pos, { gain });
         } else if (on) {
-          this.say(`impact.${ev.kind}`, ev.pos);
-          audio.play(`ground.${on}`, ev.pos, { gain: SHOT_WEIGHT[ev.kind] ?? 0.5, delay: 0.01 });
+          this.say(`impact.${ev.kind}`, ev.pos, { gain });
+          audio.play(`ground.${on}`, ev.pos, { gain: (SHOT_WEIGHT[ev.kind] ?? 0.5) * gain, delay: 0.01 });
         }
         break;
       }
@@ -169,9 +196,9 @@ export class SoundDirector {
           audio.hurt(drip ? ev.amount * 0.5 : ev.amount, warded);
         } else {
           const on = this.fleshOf(ev.target, target);
-          const soft = (drip ? 0.5 : 1) * (this.mine(ev.source, ctx) ? 1 : 0.8);
+          const soft = (drip ? 0.5 : 1) * (this.mine(ev.source, ctx) ? 1 : BYSTANDER);
           if (on && !this.say(`struck.${ev.ability}`, ev.pos, { gain: soft })) {
-            audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount * soft);
+            audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount, soft);
           }
         }
         if (this.mine(ev.source, ctx) && ev.target !== me.id) audio.confirm(ev.killed, ev.amount, warded);
@@ -180,17 +207,18 @@ export class SoundDirector {
       case 'heal': {
         // The grasp heals its own caster with every drop, which its own sound already tells.
         if (ev.ability === 'witheringGrasp') break;
+        // Only the player's own mending is told: their being healed, or their healing someone.
         const target = sim.unit(ev.target);
-        if (target) audio.play('heal', this.from(target, ctx), { gain: ev.target === me.id || ev.source === me.id ? 1 : 0.6 });
+        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('heal', this.from(target, ctx));
         break;
       }
       case 'shield': {
         const target = sim.unit(ev.target);
-        if (target) audio.play('ward', this.from(target, ctx));
+        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('ward', this.from(target, ctx));
         break;
       }
       case 'immune':
-        audio.play('immune', ev.target === me.id ? null : ev.pos);
+        if (ev.target === me.id || this.mine(ev.source, ctx)) audio.play('immune', ev.target === me.id ? null : ev.pos);
         break;
       case 'death': {
         const unit = sim.unit(ev.unit);
@@ -217,39 +245,39 @@ export class SoundDirector {
       case 'knock':
       case 'cleanse': {
         const unit = sim.unit(ev.unit);
-        if (unit) audio.play(ev.type, this.from(unit, ctx));
+        if (unit) audio.play(ev.type, this.from(unit, ctx), { gain: ev.unit === me.id ? 1 : 0.5 });
         break;
       }
       case 'cast': {
         const unit = sim.unit(ev.unit);
-        this.say(`cast.${ev.ability}`, this.from(unit, ctx));
+        this.say(`cast.${ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx, ev.ability) });
         if (ev.ability === 'killingMark' && ev.target === me.id) audio.play('marked');
         break;
       }
       case 'burst': {
         // A burst around the player themselves has no direction.
         const own = ev.unit === me.id && Math.hypot(ev.pos.x - me.pos.x, ev.pos.z - me.pos.z) < 2;
-        this.say(`burst.${ev.ability}`, own ? null : ev.pos);
+        this.say(`burst.${ev.ability}`, own ? null : ev.pos, { gain: this.loud(ev.unit, ctx, ev.ability) });
         break;
       }
       case 'melee':
-        this.say(`melee.${ev.ability}`, this.from(sim.unit(ev.unit), ctx));
+        this.say(`melee.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       case 'arc':
-        this.say(`arc.${ev.ability}`, ev.to);
+        this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
         break;
       case 'channelStart':
-        this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx));
+        this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         this.held.set(ev.unit, { ability: ev.ability, next: sim.tick + Math.round(PULSE / DT) });
         break;
       case 'channelEnd':
-        if (this.held.delete(ev.unit)) this.say(`channelEnd.${ev.ability}`, this.from(sim.unit(ev.unit), ctx));
+        if (this.held.delete(ev.unit)) this.say(`channelEnd.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       case 'stance': {
         // Taking a form is told by the ability that does it. Leaving one has no ability, so it is told here.
         const before = this.stances.get(ev.unit) ?? '';
         this.stances.set(ev.unit, ev.stance);
-        if (before && before !== ev.stance) this.say(`stanceEnd.${before}`, this.from(sim.unit(ev.unit), ctx));
+        if (before && before !== ev.stance) this.say(`stanceEnd.${before}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       }
       case 'noTarget':
@@ -258,8 +286,8 @@ export class SoundDirector {
       case 'teleport': {
         const unit = sim.unit(ev.unit);
         const at = ev.unit === me.id ? null : ev.to;
-        if (unit?.hero?.heroId === 'pyromancer') audio.blink(at);
-        else audio.play('teleport.rogue', at);
+        if (unit?.hero?.heroId === 'pyromancer') audio.blink(at, this.loud(ev.unit, ctx));
+        else audio.play('teleport.rogue', at, { gain: this.loud(ev.unit, ctx) });
         break;
       }
       case 'ultReady':
@@ -269,11 +297,11 @@ export class SoundDirector {
         if (ev.unit === me.id) audio.chargeStart();
         break;
       case 'beam':
-        audio.lance(ev.charge, ev.unit === me.id ? null : ev.from);
-        audio.play('weight.flameLance', ev.to, { gain: 0.5 + ev.charge * 0.5 });
+        audio.lance(ev.charge, ev.unit === me.id ? null : ev.from, this.loud(ev.unit, ctx));
+        audio.play('weight.flameLance', ev.to, { gain: (0.5 + ev.charge * 0.5) * this.loud(ev.unit, ctx) });
         break;
       case 'frostRing':
-        audio.frost(ev.unit === me.id ? null : ev.pos);
+        audio.frost(ev.unit === me.id ? null : ev.pos, this.loud(ev.unit, ctx));
         break;
       case 'ultTargetStart':
         if (ev.unit === me.id) audio.targetStart();
@@ -288,21 +316,22 @@ export class SoundDirector {
         audio.meteorImpact(ev.pos);
         break;
       case 'strikeCall':
-        this.say(`strikeCall.${ev.kind}`, ev.pos);
+        this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
         break;
       case 'strikeLand':
         this.say(`strikeLand.${ev.kind}`, ev.pos);
         break;
       case 'zone':
-        this.say(`zone.${ev.kind}`, ev.pos);
+        this.say(`zone.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;
       case 'barrier':
         this.barriers.set(ev.barrier, { kind: ev.kind, pos: ev.pos, owner: ev.owner });
-        this.say(`barrier.${ev.kind}`, ev.owner === me.id ? null : ev.pos);
+        this.say(`barrier.${ev.kind}`, ev.owner === me.id ? null : ev.pos, { gain: this.loud(ev.owner, ctx) });
         break;
       case 'barrierHit': {
         const barrier = this.barriers.get(ev.barrier);
-        if (barrier) this.say(`barrierHit.${barrier.kind}`, ev.pos);
+        const near = barrier?.owner === me.id || this.mine(ev.source, ctx);
+        if (barrier) this.say(`barrierHit.${barrier.kind}`, ev.pos, { gain: near ? 1 : BYSTANDER });
         if (this.mine(ev.source, ctx)) audio.confirm(false, ev.amount, 1);
         break;
       }
@@ -311,19 +340,19 @@ export class SoundDirector {
         this.barriers.delete(ev.barrier);
         if (!barrier) break;
         const at = barrier.owner === me.id && ev.kind === 'towerShield' ? null : barrier.pos;
-        this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${ev.kind}`, at, { gain: ev.reason === 'expired' ? 0.6 : 1 });
+        this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${ev.kind}`, at, { gain: (ev.reason === 'broken' ? 1 : 0.7) * this.loud(barrier.owner, ctx) });
         break;
       }
       case 'summon':
         this.summons.set(ev.unit, { kind: ev.kind, owner: ev.owner, pos: ev.pos });
-        this.say(`summon.${ev.kind}`, ev.pos);
+        this.say(`summon.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;
       case 'summonEnd': {
         const at = this.summons.get(ev.unit)?.pos;
         this.summons.delete(ev.unit);
         this.strides.delete(ev.unit);
         if (!at) break;
-        const gain = ev.reason === 'expired' ? 0.6 : 1;
+        const gain = (ev.reason === 'expired' ? 0.5 : 0.8) * (ev.kind === 'ossuaryGiant' ? 1.2 : 1);
         if (!this.say(`summonEnd.${ev.kind}`, at, { gain })) audio.play('summonEnd.totem', at, { gain });
         break;
       }
@@ -384,7 +413,7 @@ export class SoundDirector {
     this.strides.set(u.id, 0);
     const top = u.hero ? HERO_DATA[u.hero.heroId].moveSpeed : 4;
     // Enemies are a little louder than friends, so the player can tell who is coming. Sneaking is nearly silent.
-    let gain = own ? 1 : sim.isEnemy(me, u) ? 1 : 0.6;
+    let gain = own ? 1 : sim.isEnemy(me, u) ? 0.8 : 0.4;
     if (sim.isStealthed(u)) gain *= own ? 0.5 : 0.22;
     if (u.summon) gain *= 0.7;
     this.audio.step({

@@ -57,11 +57,11 @@ const table = {
   // Stone is the gritty scuff of a sole with a low knock under it. Timber is a plank's knock
   // with the hollow of the deck below. Grass is blades brushing past and a soft press into the
   // turf. Bare earth is the press alone. Hay rustles.
-  'step.stone': { level: 0.62, echo: 0.07, reach: 34, minor: true, layers: [s('step_stone', 0.62), s('heel_stone', 0.36, { rate: 0.96 })] },
-  'step.wood': { level: 0.59, echo: 0.06, reach: 34, minor: true, layers: [s('step_wood', 0.5), s('hollow_wood', 0.4), s('creak', 0.1, { chance: 0.1, length: 0.35 })] },
-  'step.grass': { level: 0.71, echo: 0.02, reach: 26, minor: true, layers: [s('swish_grass', 0.7), s('step_grass', 0.34, { lowpass: 2600 })] },
-  'step.earth': { level: 0.81, echo: 0.03, reach: 28, minor: true, layers: [s('step_grass', 0.66), s('heel_stone', 0.1, { rate: 0.8, lowpass: 700 })] },
-  'step.hay': { level: 0.66, echo: 0.02, reach: 26, minor: true, layers: [s('swish_grass', 0.55, { rate: 0.86 }), s('rustle', 0.5, { length: 0.32 })] },
+  'step.stone': { level: 0.55, echo: 0.07, reach: 34, minor: true, layers: [s('step_stone', 0.62), s('heel_stone', 0.36, { rate: 0.96 })] },
+  'step.wood': { level: 0.53, echo: 0.06, reach: 34, minor: true, layers: [s('step_wood', 0.5), s('hollow_wood', 0.4), s('creak', 0.1, { chance: 0.1, length: 0.35 })] },
+  'step.grass': { level: 0.62, echo: 0.02, reach: 26, minor: true, layers: [s('swish_grass', 0.7), s('step_grass', 0.34, { lowpass: 2600 })] },
+  'step.earth': { level: 0.72, echo: 0.03, reach: 28, minor: true, layers: [s('step_grass', 0.66), s('heel_stone', 0.1, { rate: 0.8, lowpass: 700 })] },
+  'step.hay': { level: 0.59, echo: 0.02, reach: 26, minor: true, layers: [s('swish_grass', 0.55, { rate: 0.86 }), s('rustle', 0.5, { length: 0.32 })] },
   /** Added under the steps of anything very heavy: a bear, a giant of bone. */
   'step.heavy': { level: 0.51, echo: 0.08, reach: 38, minor: true, layers: [s('thump', 0.5, { rate: 0.8, lowpass: 900 })] },
   'gear.cloth': { echo: 0, reach: 14, minor: true, layers: [s('gear_cloth', 0.34)] },

@@ -117,8 +117,8 @@ describe('footsteps', () => {
     expect(others.length).toBeGreaterThan(100);
     expect(new Set(others.map((t) => t.gear)).size).toBeGreaterThanOrEqual(3);
     // Friends are softer than foes.
-    expect(new Set(others.map((t) => t.gain)).has(0.6)).toBe(true);
-    expect(new Set(others.map((t) => t.gain)).has(1)).toBe(true);
+    expect(new Set(others.map((t) => t.gain)).has(0.4)).toBe(true);
+    expect(new Set(others.map((t) => t.gain)).has(0.8)).toBe(true);
   });
 });
 
@@ -144,6 +144,9 @@ describe('a match', () => {
         // A summoned thing's end is told when it leaves, and the grasp's own sound tells of the life it steals.
         if (ev.type === 'death' && !session.sim.unit(ev.unit)?.hero) return;
         if (ev.type === 'heal' && ev.ability === 'witheringGrasp') return;
+        // Mending, wards and shrugged-off hits are told only when they are the player's own business.
+        const mine = (id: number): boolean => id === session.me.unit.id || session.sim.unit(id)?.summon?.owner === session.me.unit.id;
+        if ((ev.type === 'heal' || ev.type === 'shield' || ev.type === 'immune') && ev.target !== session.me.unit.id && !mine(ev.source)) return;
         quiet.set(key, (quiet.get(key) ?? 0) + 1);
       }, calls);
       for (const c of calls) heard.add(c.name === 'play' ? String(c.args[0]) : c.name);

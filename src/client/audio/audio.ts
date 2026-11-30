@@ -118,6 +118,9 @@ interface ChargeLoop {
 
 const SILENT = 0.001;
 
+/** With more recordings than this sounding at once, small sounds such as distant footsteps are left out. */
+const CROWD = 22;
+
 /**
  * Whether the player can expect to hear the game.
  * `idle` before the first Play, `on` when sound is flowing, `blocked` when the browser is
@@ -666,7 +669,7 @@ export class GameAudio {
 
   /** How many recordings are sounding right now. */
   private busy(): number {
-    const now = this.ctx!.currentTime;
+    const now = this.now();
     if (this.ends.length > 24) this.ends = this.ends.filter((end) => end > now);
     let count = 0;
     for (const end of this.ends) if (end > now) count++;
@@ -697,7 +700,7 @@ export class GameAudio {
       level *= 1 - (far / recipe.reach) ** 2;
     }
     // Small sounds give way when a fight is already loud, so the big ones stay clear.
-    if (recipe.minor && !this.offline && this.busy() > 40) return false;
+    if (recipe.minor && this.busy() > CROWD) return false;
     if (level <= 0.001) return false;
     this.lastPlayed.set(name, now);
     this.log?.set(name, (this.log.get(name) ?? 0) + 1);
@@ -761,9 +764,9 @@ export class GameAudio {
   // so tones sit around 0.2 to 0.5 and filtered hiss around 1 to 2.
 
   /** Cinder Bolt leaving the staff: a puff of flame, the air it pushes aside, and a few sparks. */
-  bolt(at?: V3 | null): void {
+  bolt(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.14, 0.55);
+    const out = this.voice(at, 0.14, 0.55 * gain);
     const k = this.vary(0.07);
     this.noise(out, { filter: 'lowpass', freq: [[0, 2600 * k], [1, 380]], attack: 0.012, release: 0.3, gain: 1.5 });
     this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 600 * k], [0.35, 1800 * k], [1, 700]], attack: 0.05, release: 0.34, gain: 1.6 });
@@ -775,11 +778,11 @@ export class GameAudio {
    * Cinder Bolt bursting: a crack, a blast of flame and a spill of sparks, with the thump of a
    * real blast under it. `on` is what it burst against, if known.
    */
-  boltImpact(at: V3, on?: Surface | 'body'): void {
+  boltImpact(at: V3, on?: Surface | 'body', gain = 1): void {
     if (!this.live()) return;
-    this.play('weight.cinderBolt', at);
-    if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7, delay: 0.02 });
-    const out = this.voice(at, 0.32);
+    this.play('weight.cinderBolt', at, { gain });
+    if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7 * gain, delay: 0.02 });
+    const out = this.voice(at, 0.32, gain);
     const k = this.vary(0.1);
     this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.5 });
     this.tone(out, { freq: [[0, 120 * k], [1, 42]], drive: 1.5, release: 0.4, gain: 0.5 });
@@ -833,9 +836,9 @@ export class GameAudio {
    * A blow landing, heard from where it landed: flesh, plate, the straw and timber of a dummy,
    * bone, a wooden totem, or a magical ward. `amount` is the damage, which sets how hard it sounds.
    */
-  struck(at: V3, on: Struck, amount: number): void {
+  struck(at: V3, on: Struck, amount: number, gain = 1): void {
     const big = Math.min(1, amount / 900);
-    this.play(`struck.${on}`, at, { gain: 0.6 + big * 0.5, rate: 1.08 - big * 0.16 });
+    this.play(`struck.${on}`, at, { gain: (0.6 + big * 0.5) * gain, rate: 1.08 - big * 0.16 });
   }
 
   /** The player being hit: close, dull and inside the head. A shield taking it rings instead. */
@@ -925,10 +928,10 @@ export class GameAudio {
   }
 
   /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
-  lance(charge: number, at?: V3 | null): void {
+  lance(charge: number, at?: V3 | null, gain = 1): void {
     if (!at) this.chargeStop();
     if (!this.live()) return;
-    const out = this.voice(at, 0.3 + charge * 0.15);
+    const out = this.voice(at, 0.3 + charge * 0.15, gain);
     const big = 0.6 + charge * 0.4;
     this.noise(out, { source: 'white', filter: 'highpass', freq: 2200, release: 0.07, gain: 0.7 * big });
     this.tone(out, { wave: 'triangle', freq: [[0, 1900], [1, 180]], release: 0.1, gain: 0.18 * big });
@@ -940,9 +943,9 @@ export class GameAudio {
   }
 
   /** Frost Ring: a blast of freezing air, ice cracking as it forms, and glass chiming. */
-  frost(at?: V3 | null): void {
+  frost(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.5);
+    const out = this.voice(at, 0.5, gain);
     this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 1300], [1, 480]], attack: 0.01, hold: 0.04, release: 0.5, gain: 2.0 });
     this.noise(out, { source: 'white', filter: 'highpass', freq: [[0, 2400], [1, 5200]], attack: 0.006, hold: 0.03, release: 0.8, gain: 0.16 });
     this.noise(out, { source: 'white', filter: 'bandpass', q: 5, freq: [[0, 7400], [0.3, 4200], [1, 2400]], attack: 0.03, hold: 0.05, release: 1.0, gain: 1.2 });
@@ -962,9 +965,9 @@ export class GameAudio {
   }
 
   /** Emberstep: the air snaps shut behind you, then you arrive in a puff of flame. */
-  blink(at?: V3 | null): void {
+  blink(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.3, 0.85);
+    const out = this.voice(at, 0.3, 0.85 * gain);
     this.noise(out, { filter: 'bandpass', q: 2.4, freq: [[0, 420], [1, 5600]], attack: 0.065, swell: true, release: 0.03, gain: 3.0 });
     this.tone(out, { freq: [[0, 80], [1, 240]], attack: 0.065, swell: true, release: 0.03, gain: 0.14 });
     const land = 0.06;
