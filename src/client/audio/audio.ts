@@ -823,22 +823,29 @@ export class GameAudio {
   // so tones sit around 0.2 to 0.5 and filtered hiss around 1 to 2.
 
   /**
-   * Cinder Bolt leaving the staff: a ball of fire catching with a low thump and roaring away. It is
-   * all body and breath, with nothing bright in it.
+   * Cinder Bolt leaving the staff: a ball of fire catching with a low thump and roaring away, with
+   * the puff of air it pushes aside and a few sparks off it. The body is low and the sparks are
+   * kept under it, so it is a fireball first and bright second.
    */
   bolt(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    this.play('weight.cinderBoltLoose', at, { gain });
+    this.play('weight.cinderBoltLoose', at, { gain: 0.75 * gain });
     const out = this.voice(at, 0.14, 0.55 * gain);
     const k = this.vary(0.07);
-    this.noise(out, { filter: 'lowpass', freq: [[0, 1900 * k], [1, 320]], attack: 0.012, release: 0.32, gain: 1.5 });
-    this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 420 * k], [0.35, 1100 * k], [1, 480]], attack: 0.05, release: 0.36, gain: 1.6 });
+    // The low ball of fire.
+    this.noise(out, { filter: 'lowpass', freq: [[0, 1900 * k], [1, 320]], attack: 0.012, release: 0.32, gain: 1.05 });
+    this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 420 * k], [0.35, 1100 * k], [1, 480]], attack: 0.05, release: 0.36, gain: 1.1 });
     this.tone(out, { freq: [[0, 170 * k], [1, 58]], drive: 1.5, release: 0.24, gain: 0.3 });
+    // The brighter puff and the sparks.
+    this.noise(out, { filter: 'lowpass', freq: [[0, 2600 * k], [1, 380]], attack: 0.012, release: 0.3, gain: 1.05 });
+    this.noise(out, { filter: 'bandpass', q: 1.1, freq: [[0, 600 * k], [0.35, 1800 * k], [1, 700]], attack: 0.05, release: 0.34, gain: 1.1 });
+    this.noise(out, { source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.01, hold: 0.07, release: 0.45, gain: 0.2 });
   }
 
   /**
-   * Cinder Bolt bursting: a ball of fire going up with a deep thump, a roar of flame and a little
-   * loose grit after it, over a real blast. `on` is what it burst against, if known.
+   * Cinder Bolt bursting: a ball of fire going up with a deep thump and a roar of flame, a short
+   * crack on the front of it and a spill of sparks after, over a real blast. `on` is what it burst
+   * against, if known.
    */
   boltImpact(at: V3, on?: Surface | 'body', gain = 1): void {
     if (!this.live()) return;
@@ -846,10 +853,13 @@ export class GameAudio {
     if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7 * gain, delay: 0.02 });
     const out = this.voice(at, 0.32, gain);
     const k = this.vary(0.1);
-    this.tone(out, { freq: [[0, 130 * k], [1, 42]], drive: 1.5, release: 0.42, gain: 0.5 });
-    this.noise(out, { filter: 'lowpass', freq: [[0, 2600], [1, 220]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.7 });
-    this.noise(out, { filter: 'bandpass', q: 0.7, freq: [[0, 700 * k], [1, 260]], attack: 0.004, release: 0.42, gain: 1.6 });
-    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 1100, drive: 2, attack: 0.03, hold: 0.1, release: 0.5, gain: 0.16, delay: 0.04 });
+    this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.35 });
+    this.tone(out, { freq: [[0, 125 * k], [1, 42]], drive: 1.5, release: 0.42, gain: 0.5 });
+    this.noise(out, { filter: 'lowpass', freq: [[0, 2600], [1, 220]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.5 });
+    this.noise(out, { filter: 'lowpass', freq: [[0, 4200], [1, 240]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.42 });
+    this.noise(out, { filter: 'bandpass', q: 0.7, freq: [[0, 750 * k], [1, 280]], attack: 0.004, release: 0.4, gain: 1.6 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 1100, drive: 2, attack: 0.03, hold: 0.1, release: 0.5, gain: 0.11, delay: 0.04 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2600, drive: 3, attack: 0.02, hold: 0.12, release: 0.8, gain: 0.28, delay: 0.03 });
   }
 
   /**
@@ -865,10 +875,11 @@ export class GameAudio {
    * The player's own "that landed". It is felt as much as heard: a short, dry punch with a bright
    * tick on top that climbs with the damage. A hit that a shield soaked up is duller, with a ring
    * of metal, so the player knows without looking. A defeat gets a heavy blow and a two-note chime.
-   * `warded` is the share of the hit a shield took, from 0 to 1. `plain` leaves the bright tick off,
-   * for a blow that has a landed sound of its own. False if it came too soon after the last.
+   * `warded` is the share of the hit a shield took, from 0 to 1. `tick` is how much of the bright
+   * tick to keep, from 1 down to none, for a blow that has a landed sound of its own. False if it
+   * came too soon after the last.
    */
-  confirm(killed: boolean, amount: number, warded = 0, plain = false): boolean {
+  confirm(killed: boolean, amount: number, warded = 0, tick = 1): boolean {
     if (!this.live()) return false;
     const now = this.now();
     if (!killed && now - this.lastHit < 0.045 && now >= this.lastHit) return false;
@@ -896,9 +907,9 @@ export class GameAudio {
       return true;
     }
     this.play('confirm', null, { great: true, gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
-    if (plain) return true;
-    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 });
-    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 });
+    if (tick <= 0) return true;
+    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 * tick });
+    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 * tick });
     return true;
   }
 
@@ -1076,17 +1087,24 @@ export class GameAudio {
   /**
    * The Sunhammer on its way down, heard from where it will land: the rush of something very heavy
    * dropping, lower and louder for exactly as long as the fall takes, and gone a breath before the
-   * blow so that the blow lands out of quiet.
+   * blow so that the blow lands out of quiet. `bright` is for a hammer that has found someone: a
+   * thin whistle of light rides over the rush, so the one that will land is heard coming.
    */
-  hammerFall(at: V3 | null, seconds: number, gain = 1): void {
+  hammerFall(at: V3 | null, seconds: number, gain = 1, bright = false): void {
     if (!this.live()) return;
     // Light enough that each blow in a run of them still lands out of near quiet.
-    const out = this.voice(at, 0.2, 0.3 * gain);
+    const out = this.voice(at, 0.2, (bright ? 0.28 : 0.3) * gain);
     const rise = Math.max(0.05, seconds - 0.03);
     const k = this.vary(0.05);
-    this.noise(out, { source: 'white', filter: 'bandpass', q: 4, freq: [[0, 2200 * k], [1, 420 * k]], attack: rise, swell: true, release: 0.015, gain: 3 });
+    const rush = bright ? 0.7 : 1;
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 4, freq: [[0, 2200 * k], [1, 420 * k]], attack: rise, swell: true, release: 0.015, gain: 3 * rush });
     this.noise(out, { source: 'brown', filter: 'lowpass', freq: [[0, 180], [1, 700]], drive: 2, attack: rise, swell: true, release: 0.015, gain: 0.5 });
-    this.sample(out, { set: 'whoosh_big', until: rise, gain: 0.6, rate: 0.75, lowpass: 2400 });
+    this.sample(out, { set: 'whoosh_big', until: rise, gain: 0.6 * rush, rate: 0.75, lowpass: 2400 });
+    if (!bright) return;
+    // Two whistles a fifth apart, and the lighter air of the hammer's head.
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 9, freq: [[0, 6400 * k], [1, 1500 * k]], attack: rise, swell: true, release: 0.015, gain: 2.2 });
+    this.noise(out, { source: 'white', filter: 'bandpass', q: 9, freq: [[0, 9600 * k], [1, 2250 * k]], attack: rise, swell: true, release: 0.015, gain: 1.1 });
+    this.sample(out, { set: 'whoosh', until: rise, gain: 0.38, rate: 1.1 });
   }
 
   /**

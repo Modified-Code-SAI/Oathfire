@@ -69,7 +69,7 @@ under CC0 1.0 Universal (a public domain dedication): free for any use, with no 
 credited here all the same, with thanks.
 
 The recordings are in `audio/<set>/<n>.mp3`: a set is one kind of sound, and each numbered file is one take
-of it. There are 239 takes in 64 sets. The game layers them, never plays the same take twice running, and
+of it. There are 240 takes in 65 sets. The game layers them, never plays the same take twice running, and
 shifts the pitch a little each time.
 
 Changes made to every recording: single sounds cut out of longer recordings, silence trimmed, rumble below
@@ -98,6 +98,7 @@ channel and saved as MP3. Where a set is noted below as "darkened", the top was 
 | `ice` | Freeze Spell | artisticdude | https://opengameart.org/content/freeze-spell-0 |
 | `anvil` | Metal Impact Sounds | BMacZero | https://opengameart.org/content/metal-impact-sounds |
 | `forge` | Blacksmith's Hammer | VishwaJai | https://opengameart.org/content/blacksmiths-hammer |
+| `anvil_ring` | Hammer on Anvil | themightyglider, cut from "Hammer and anvil" by Duasun (Freesound 321889) | https://opengameart.org/content/hammer-on-anvil |
 | `slam` | 100 CC0 metal and wood SFX ("metal_slam_01") | rubberduck | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
 | `slam` | 100 CC0 SFX ("metal_09", "metal_07") | rubberduck | https://opengameart.org/content/100-cc0-sfx |
 | `blast_big` | Chunky Explosion | Joth | https://opengameart.org/content/chunky-explosion |

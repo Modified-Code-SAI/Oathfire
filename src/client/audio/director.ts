@@ -133,10 +133,11 @@ const RUN = 1.1;
 const DEEPEN = [1, 0.94, 0.89, 0.84, 0.8, 0.76] as const;
 
 /**
- * Blows that have a landed sound of their own. The player's general "that landed" keeps its punch for
- * these but leaves off its bright tick, which made a heavy blow sound small.
+ * Blows that have a landed sound of their own, and how much of the bright tick in the player's
+ * general "that landed" each keeps. The tick made a heavy blow sound small, so two of them leave it
+ * off; the hammer keeps half of it, under the ring of its own reward.
  */
-const OWN_LANDED = new Set(['sunhammer', 'cinderBolt', 'radiantRebuff']);
+const OWN_LANDED: Record<string, number> = { sunhammer: 0.5, cinderBolt: 0, radiantRebuff: 0 };
 
 /** The pyromancer's lesser blasts, which tell the player how many each one caught as the meteor does. */
 const FIRE_STRIKES = new Set(['ember', 'starfallRide', 'scorchedExit']);
@@ -293,7 +294,7 @@ export class SoundDirector {
             audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount, soft);
           }
         }
-        if (this.mine(ev.source, ctx) && ev.target !== me.id && audio.confirm(ev.killed, ev.amount, warded, OWN_LANDED.has(ev.ability)) && ev.ability === 'cinderBolt') {
+        if (this.mine(ev.source, ctx) && ev.target !== me.id && audio.confirm(ev.killed, ev.amount, warded, OWN_LANDED[ev.ability] ?? 1) && ev.ability === 'cinderBolt') {
           audio.play('confirm.cinderBolt', null, { great: true });
         }
         break;
@@ -439,10 +440,12 @@ export class SoundDirector {
         }
         this.strikes.set(ev.strike, { unit: ev.unit, target: ev.target });
         if (ev.kind === 'sunhammer') {
-          // The call is heard where she stands, and the whistle of the fall from where it will land.
+          // The call is heard where she stands, and the rush of the fall from where it will land. A
+          // hammer sent at someone is called and falls brighter than one that will find bare ground.
           const gain = ev.target === me.id ? 1 : this.loud(ev.unit, ctx);
-          this.say('strikeCall.sunhammer', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
-          audio.hammerFall(ev.target === me.id ? null : ev.unit === me.id ? this.near(ev.pos, ctx, OWN_REACH.sunhammer) : ev.pos, ev.delay, gain);
+          const aimed = ev.target !== undefined;
+          this.say(aimed ? 'strikeCall.sunhammerAimed' : 'strikeCall.sunhammer', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+          audio.hammerFall(ev.target === me.id ? null : ev.unit === me.id ? this.near(ev.pos, ctx, OWN_REACH.sunhammer) : ev.pos, ev.delay, gain, aimed);
           break;
         }
         this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
@@ -509,9 +512,10 @@ export class SoundDirector {
   }
 
   /**
-   * A Sunhammer landing. On someone, it is a great weight of iron coming down, and for the player's
-   * own a deep blow close by that lands lower with every hit in an unbroken run. On no one, it is a
-   * dull thump on whatever ground it found, and the run is over.
+   * A Sunhammer landing. On someone, it is a great weight of iron coming down on an anvil, and for
+   * the player's own a deep blow close by with the anvil's ring over it. In an unbroken run of hits
+   * the blow lands lower each time and the ring a note higher. On no one, it is a dull thump on
+   * whatever ground it found, and the run is over.
    */
   private hammerLanded(ev: Extract<SimEvent, { type: 'strikeLand' }>, strike: { unit: number; target?: number } | undefined, ctx: SoundContext): void {
     const { sim, me } = ctx;
@@ -527,6 +531,7 @@ export class SoundDirector {
       this.run.count = running ? this.run.count + 1 : 0;
       this.run.tick = sim.tick;
       this.audio.play('confirm.sunhammer', null, { great: true, pitch: DEEPEN[Math.min(this.run.count, DEEPEN.length - 1)] });
+      this.audio.play('confirm.sunhammerRing', null, { great: true, pitch: CLIMB[Math.min(this.run.count, CLIMB.length - 1)] });
       return;
     }
     this.say('strikeMiss.sunhammer', at, { gain });

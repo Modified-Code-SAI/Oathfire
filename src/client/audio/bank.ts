@@ -17,7 +17,7 @@ export const SETS = {
   clang: 6, knock: 4, slice: 6, draw: 3, glass: 5, ice: 3,
   bell: 3, bell_big: 1, anvil: 3, squish: 3, bone: 6, rattle: 3, drum: 3,
   // A smith's hammer on a real anvil, heavy iron slammed down, and one very big blast: the Sunhammer and the meteor.
-  forge: 1, slam: 3, blast_big: 1,
+  forge: 1, anvil_ring: 1, slam: 3, blast_big: 1,
   // Things moving through the air.
   whoosh: 5, whoosh_big: 5, rustle: 5, creak: 3, wings: 4, chain: 2,
   // Weather, fire and water.

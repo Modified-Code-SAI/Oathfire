@@ -96,10 +96,12 @@ const table = {
   'confirm.ward': { level: 0.89, echo: 0, layers: [s('hit_plate', 0.34, { rate: 1.25, length: 0.22 }), s('thump', 0.3, { rate: 1.1, length: 0.12, lowpass: 1200 })] },
   'confirm.kill': { level: 0.71, echo: 0.12, layers: [s('hit_heavy', 0.62), s('thump', 0.5, { rate: 0.85 }), s('bell', 0.16, { rate: 1.5, pick: 0, length: 0.7 }), thud(140, 46, 0.3, 0.22)] },
   /**
-   * The player's own Sunhammer finding its mark, heard close however far off it fell: the ring of
-   * the anvil and a bright pair of notes over it. In a run of hits each is played a note higher.
+   * The player's own Sunhammer finding its mark, heard close however far off it fell. It is two
+   * sounds so that a run of hits can pull them apart: a deep blow that is played lower with each
+   * hit, and the ring of the anvil with a bright pair of notes, played a note higher with each.
    */
   'confirm.sunhammer': { level: 0.8, echo: 0.1, layers: [s('drum', 0.8, { rate: 0.5, pick: 0 }), s('hit_heavy', 0.7, { rate: 0.7, lowpass: 1800 }), s('slam', 0.5, { rate: 0.62, lowpass: 1100, length: 0.3 }), thud(190, 60, 0.3, 0.3)] },
+  'confirm.sunhammerRing': { level: 0.8, echo: 0.12, layers: [s('anvil_ring', 0.15, { length: 0.6, vary: 0.01 }), t({ wave: 'triangle', freq: 1568, attack: 0.003, release: 0.24, gain: 0.033 }), t({ freq: 2349, attack: 0.003, release: 0.18, gain: 0.02 })] },
   /** What a Sunhammer does to whoever is under it: a body crushed, with none of the clatter of armour. */
   'struck.sunhammer': { level: 0.75, echo: 0.2, gap: 0.03, layers: [s('hit_heavy', 0.8, { rate: 0.8, lowpass: 2600 }), s('hit_flesh', 0.45, { rate: 0.85, lowpass: 2600 }), s('thump', 0.5, { rate: 0.85 })] },
   /** The player's own meteor catching someone under it: a deep blow close by, and the long hiss of something burning. */
@@ -136,7 +138,7 @@ const table = {
   marked: { level: 0.92, echo: 0.3, layers: [s('bell_big', 0.34, { rate: 0.7, length: 2.2 }), s('shade', 0.3, { length: 1.2, rate: 0.9 }), thud(70, 40, 0.8, 0.2)] },
 
   // ----------------------------------------------- weight under Sorcha's spells
-  'weight.cinderBolt': { echo: 0.3, layers: [s('blast', 0.7, { rate: 0.8, length: 0.6, lowpass: 3000 }), s('thump', 0.7, { rate: 0.8, lowpass: 900 }), s('flame', 0.3, { pick: 2, rate: 0.85, length: 0.4, delay: 0.03, lowpass: 2200 })] },
+  'weight.cinderBolt': { echo: 0.3, layers: [s('blast', 0.5, { rate: 0.8, length: 0.6, lowpass: 3000 }), s('blast', 0.3, { rate: 1.35, length: 0.55 }), s('thump', 0.55, { rate: 0.85, lowpass: 900 }), s('flame', 0.21, { pick: 2, rate: 0.85, length: 0.4, delay: 0.03, lowpass: 2200 })] },
   /** The Cinder Bolt catching as it leaves the staff: recorded flame under the made-up puff in `bolt`. */
   'weight.cinderBoltLoose': { level: 0.5, echo: 0.14, layers: [s('flame', 0.5, { pick: 1, rate: 1.15, length: 0.16, lowpass: 2200 }), s('flame', 0.45, { pick: 0, rate: 1.7, length: 0.2, lowpass: 2600 }), s('puff', 0.3, { rate: 0.8 })] },
   /** A Cinder Bolt on a body, and the player's own one landing: a soft burst of flame, nothing bright. */
@@ -263,15 +265,19 @@ const table = {
 
   // ---------------------------------------------------------------- templar
   //
-  // Sunhammer is four sounds, and none of them is bright: it is an anvil's weight of iron dropped
-  // from the sky. The call is where she stands and is kept light, because the blow is the thing. The
-  // fall is the rush of something heavy coming down, from where it will land (`hammerFall` in
-  // audio.ts, since it lasts as long as the fall does). Then it lands on someone or on no one, and
-  // those two are made to differ: the blow on a body is heavy iron slammed into the ground, low and
-  // short with the ground breaking under it, and the one on bare ground is a dull thump. The
-  // player's own hits land a second, deeper blow close by (`confirm.sunhammer`).
+  // Sunhammer is four sounds: an anvil's weight of iron dropped from the sky, with the ring of the
+  // anvil it lands on. The call is where she stands and is kept light, because the blow is the
+  // thing. The fall is the rush of something heavy coming down, from where it will land
+  // (`hammerFall` in audio.ts, since it lasts as long as the fall does). Then it lands on someone or
+  // on no one, and those two are made to differ from the call onwards. A hammer sent at someone is
+  // called with a short bright note, whistles as it falls, and lands as heavy iron slammed into the
+  // ground with a smith's hammer on an anvil in it: low and short first, the ring second and kept
+  // under the weight. One that will find bare ground has no brightness at all and lands as a dull
+  // thump. The player's own hits land a second, deeper blow close by (`confirm.sunhammer`) and the
+  // anvil's ring over it (`confirm.sunhammerRing`).
   'strikeCall.sunhammer': { level: 0.5, echo: 0.15, layers: [s('whoosh', 0.55, { rate: 0.8 }), s('gear_plate', 0.22), shimmer(1100, 2600, 0.16, 0.14)] },
-  'strikeLand.sunhammer': { level: 0.7, echo: 0.3, layers: [s('slam', 1.4, { rate: 0.92, lowpass: 5000 }), s('slam', 0.9, { rate: 0.6, lowpass: 1500, delay: 0.004 }), s('forge', 0.2, { rate: 0.4, length: 0.2, lowpass: 1400 }), s('land', 0.9, { rate: 0.75 }), s('hit_heavy', 0.6, { rate: 0.8, lowpass: 3200 }), s('thump', 0.45, { rate: 0.85 }), s('boom', 0.15, { length: 0.4 }), s('break_rock', 0.5, { delay: 0.03, rate: 0.6, lowpass: 3000 }), s('debris', 0.2, { delay: 0.12, rate: 0.8, lowpass: 3000 }), n({ source: 'white', filter: 'lowpass', freq: 4200, release: 0.025, gain: 0.6 }), thud(180, 50, 0.4, 0.2), thud(300, 110, 0.16, 0.3)] },
+  'strikeCall.sunhammerAimed': { level: 0.5, echo: 0.15, layers: [s('whoosh', 0.55, { rate: 0.85 }), s('gear_plate', 0.22), t({ wave: 'triangle', freq: [[0, 1175], [1, 1568]], attack: 0.008, release: 0.13, gain: 0.03 }), shimmer(1100, 2600, 0.16, 0.1), shimmer(2400, 6200, 0.16, 0.14)] },
+  'strikeLand.sunhammer': { level: 0.7, echo: 0.32, layers: [s('slam', 0.9, { rate: 0.92, lowpass: 5000 }), s('slam', 0.63, { rate: 0.6, lowpass: 1500, delay: 0.004 }), s('forge', 0.8, { rate: 0.86, length: 0.34 }), s('anvil', 0.3, { rate: 0.9, length: 0.18 }), s('anvil_ring', 0.085, { rate: 0.8, length: 0.6 }), s('land', 0.63, { rate: 0.75 }), s('hit_heavy', 0.6, { rate: 0.9 }), s('thump', 0.5, { rate: 0.85 }), s('boom', 0.1, { length: 0.4 }), s('break_rock', 0.35, { delay: 0.03, rate: 0.6, lowpass: 3000 }), s('debris', 0.14, { delay: 0.12, rate: 0.8, lowpass: 3000 }), n({ source: 'white', filter: 'lowpass', freq: 4200, release: 0.025, gain: 0.42 }), n({ source: 'white', filter: 'highpass', freq: 3200, release: 0.05, gain: 0.4 }), ...ring([784, 1175, 1568], 0.45, 0.04), shimmer(6400, 1800, 0.3, 0.24), thud(170, 48, 0.32, 0.3), thud(300, 110, 0.16, 0.2)] },
   'strikeMiss.sunhammer': { level: 0.7, echo: 0.25, layers: [s('hit_stone', 0.6, { rate: 0.8 }), s('land', 0.5, { rate: 0.8 }), s('thump', 0.5, { lowpass: 800 }), s('slam', 0.18, { rate: 0.7, length: 0.2, lowpass: 900 }), n({ source: 'brown', filter: 'lowpass', freq: [[0, 900], [1, 300]], attack: 0.01, release: 0.3, gain: 0.5 }), thud(120, 50, 0.16, 0.2)] },
   'barrier.lightwall': { echo: 0.4, layers: [s('choir', 0.4, { pick: 0, length: 1.8, attack: 0.08 }), s('glass', 0.2, { rate: 1.4, length: 0.4 }), ...ring([523, 784, 1047], 1.1, 0.07), shimmer(900, 5200, 0.7, 0.5)] },
   'barrierHit.lightwall': { echo: 0.3, gap: 0.04, layers: [s('glass', 0.36, { rate: 1.25, length: 0.4 }), s('bell', 0.24, { rate: 1.4, length: 0.5 }), s('thump', 0.3, { lowpass: 900 })] },
