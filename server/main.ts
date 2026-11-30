@@ -2,14 +2,22 @@
 //
 // Settings come from the environment, all optional:
 //   PORT              port to listen on (default 8787)
+//   HOST              address to listen on (default: every address this computer has). 127.0.0.1 takes
+//                     players from this computer only.
 //   ALLOWED_ORIGINS   web addresses allowed to connect, comma separated
 //   MAX_ROOMS         most rooms open at once (default 20)
 //   BOT_SKILL         0 (gentle) to 1 (sharp), default 0.5
 //   SNAPSHOT_EVERY    send state every N ticks (default 1, the smoothest)
-//   PRACTICE          set to 1 for practice rules (ultimates fill faster)
+//   PRACTICE          set to 1 for practice rules (ultimates fill faster, and no score is kept)
+//   MAP               the id of the map to play on (default: the match yard, as a match against bots uses)
+//   TARGET            defeats that win a match (default 50)
+//   MINUTES           minutes on the match clock (default 8)
+//   REST_SECONDS      seconds between one match ending and the next starting (default 15)
 
+import { MATCH_YARD } from '../src/client/match/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';
 import { DEFAULT_ORIGINS, listen } from './listen';
+import { MATCH_RULES } from './match';
 
 const env = process.env;
 const number = (value: string | undefined, fallback: number): number => {
@@ -23,12 +31,18 @@ const stamp = (): string => new Date().toISOString().slice(11, 19);
 
 const server = await listen({
   port,
+  host: env.HOST || undefined,
   allowedOrigins: origins,
   maxRooms: number(env.MAX_ROOMS, 20),
   match: {
     botSkill: number(env.BOT_SKILL, 0.5),
     snapshotEvery: number(env.SNAPSHOT_EVERY, 1),
     practice: env.PRACTICE === '1',
+    // The yard as the game draws it: the screens before each end, and the props with their solid shapes.
+    mapId: env.MAP || MATCH_YARD.id,
+    target: number(env.TARGET, MATCH_RULES.target),
+    minutes: number(env.MINUTES, MATCH_RULES.minutes),
+    restSeconds: number(env.REST_SECONDS, MATCH_RULES.restSeconds),
   },
   log: (line) => console.log(`${stamp()}  ${line}`),
 });

@@ -6,6 +6,14 @@ that looks just like the offline one, and takes the player's input each frame.
 
 ## Connecting it to the screen
 
+The game is connected this way already. `main.ts` joins with `NetClient.connect`
+when Play is pressed on the Online match card, wraps the connection in an
+`OnlineSession` (`../match/online.ts`), which keeps track of who is in which
+seat and how the match stands, and runs it through `netFrame` each drawn frame.
+Graphics, sound and the display read a `WorldView` (`../world.ts`), which both
+the offline rules world and `net.world` are. What follows is how the pieces fit,
+for anyone changing them.
+
 The offline game loop steps a `Sim` and reads it. Online, a `NetClient` stands
 in for both steps:
 
@@ -47,8 +55,8 @@ and `prevPos` to glide from, so the usual
 `prevPos + (pos - prevPos) * alpha` works for everything, the player's own hero
 included. It also answers the same questions as the rules world: `unit(id)`,
 `isFrozen(u)`, `isStunned(u)`, `hasEffect(u, kind)`, `isImmune(u)`,
-`isPhased(u)`, `isStealthed(u)`, and it has `map` and `collision` for line of
-sight checks.
+`isPhased(u)`, `isStealthed(u)`, `isEnemy(a, b)`, `eye(u)`, `center(u)`, and it
+has `map` and `collision` for line of sight checks.
 
 Two things differ from the offline world:
 
@@ -73,13 +81,20 @@ step with what is being drawn. Each has:
 done to them (a hit landed, damage taken, a kill) the moment it arrives, a
 little before it would be drawn. Use it for anything that should feel instant
 without waiting for the picture: hit markers, damage numbers, a hurt flash.
-Skip those again in `drainEvents()` where `early` is true.
+Skip those again in `drainEvents()` where `early` is true. (The game shows the
+whole of such an event at once, sound and all, and passes over the early ones
+altogether: what happens to the player's own hero is already true of the hero
+being drawn, so waiting for the picture would only show it late.)
 
 ### Other things on offer
 
 - `net.room`: the code a friend types to join.
 - `net.roster` and `net.onRoster`: who is in which seat, on which team, with
-  which hero, and whether they are a bot.
+  which hero, and whether they are a bot. A seat's unit changes when someone
+  joins, and for every seat when a new match starts in the room.
+- `net.standing` and `net.onStanding`: the score, the tick the clock runs out
+  at, each seat's defeats and falls, the winner once there is one, and when
+  the next match starts.
 - `net.stats`: ping, how far in the past others are drawn, whether the
   connection has stalled, and more, for a small connection readout.
 - `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow

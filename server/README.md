@@ -26,6 +26,33 @@ A room is opened when someone joins without a room code, and they are told the
 code. A friend who types that code is seated in the same room. A room closes
 after it has been empty of people for half a minute.
 
+To play on it, open the game with `?server=local` on the end of its address
+(for example `http://localhost:5173/?server=local` beside `npm run dev`). The
+menu's Online match card is then open: type a name, leave the room code empty
+for a new room, and press the big button. The published game is pointed at a
+hosted server when it is built, by setting `VITE_MATCH_SERVER` to the server's
+`wss://` address; until then its Online match card says Soon.
+
+## The match
+
+A room plays the same match the game plays against bots in the browser: two
+teams of five on the Proving Yard as the game draws it (the screens before
+each end and the props are solid), the first team to defeat fifty wins, and if
+neither has by eight minutes the team ahead does. The server keeps the score,
+the clock and each seat's defeats and falls, and tells every player whenever
+any of it changes.
+
+When a match is decided the room rests for fifteen seconds, in which nothing
+counts. Then the next match starts in the same room: everyone keeps their seat,
+their team, their hero and the form on each of its buttons, and is stood afresh
+at their own end with the score and the clock set back. A practice room keeps
+no score and never ends.
+
+A player brings their hero's build with them when they join: which form sits
+on each button. Every player's game is told every hero's build, so each sees
+what the others carry. The server does not yet check that a form was earned;
+that waits on accounts.
+
 ### Settings
 
 All optional, set as environment variables before the command:
@@ -33,11 +60,16 @@ All optional, set as environment variables before the command:
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `PORT` | Port to listen on | 8787 |
+| `HOST` | Address to listen on. `127.0.0.1` takes players from this computer only | every address the computer has |
 | `ALLOWED_ORIGINS` | Web addresses allowed to connect, comma separated | this machine, and the game's public page |
 | `MAX_ROOMS` | Most rooms open at once | 20 |
 | `BOT_SKILL` | 0 (gentle) to 1 (sharp) | 0.5 |
 | `SNAPSHOT_EVERY` | Send the state of the match every N ticks | 1, the smoothest |
-| `PRACTICE` | Set to 1 for practice rules (ultimates fill faster) | off |
+| `PRACTICE` | Set to 1 for practice rules (ultimates fill faster, no score) | off |
+| `MAP` | The id of the map to play on | the match yard |
+| `TARGET` | Defeats that win a match | 50 |
+| `MINUTES` | Minutes on the match clock | 8 |
+| `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
 
 For example: `BOT_SKILL=0.2 npm run server`.
 
@@ -57,6 +89,10 @@ For example: `BOT_SKILL=0.2 npm run server`.
 - **Inputs arrive just in time.** A player's game runs a little ahead of the
   server and trims its own speed by a percent or two, so each input reaches
   the server just before the tick it is for.
+- **A hero is never left running by itself.** If an input is missing, the
+  server carries on with the last one, which covers the internet's hiccups.
+  After half a second of nothing (a hidden tab, a closed laptop lid) the hero
+  lets go of its keys and stands still until its player is back.
 
 ## What is in here
 
@@ -65,7 +101,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | `main.ts` | Starts the server from the command line |
 | `listen.ts` | The network side: WebSockets and the status page |
 | `lobby.ts` | Rooms and room codes |
-| `match.ts` | One match: seats, players' inputs, stepping the rules, sending state |
+| `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |
 | `netsim.ts` | The rules world as the server runs it: fair hits, who caused what |
 | `history.ts` | Where everyone was over the last fraction of a second |
 | `loop.ts` | Keeps time at 60 steps a second |
@@ -86,12 +122,14 @@ a chosen delay, on a made-up clock so a minute of play takes under a second.
 It checks, for every hero, that the player's game and the server stay in step,
 that every cast is shown exactly once and at once, and that timing holds at
 different screen refresh rates and connection speeds. `tests/socket.test.ts`
-does a short run over real WebSockets.
+does a short run over real WebSockets. `tests/standing.test.ts` plays matches
+to the end and into the next, and checks what a player's screen is told of who
+sits where and how the match stands.
 
 ## Not done yet
 
 - **Hosting.** This runs on a developer's machine. Putting it on Google Cloud
   waits for the project to be set up there.
-- **The match itself.** There is no objective, score or end of match yet, and
-  the arena is the practice yard with a start for each team. Those arrive with
-  the capture-and-escort mode.
+- **A match of its own.** Online play is the match against bots with people in
+  it. The objective and the map made for it arrive with the capture-and-escort
+  mode.

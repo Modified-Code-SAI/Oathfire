@@ -3,8 +3,8 @@
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 
 export type Quality = 'low' | 'medium' | 'high';
-/** What can be played: the yard of dummies, or a match against bots. */
-export type Mode = 'practice' | 'skirmish';
+/** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
+export type Mode = 'practice' | 'skirmish' | 'online';
 /** How well the bots on the other team play. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -25,6 +25,8 @@ export interface Settings {
   hero: HeroId;
   body: Body;
   difficulty: Difficulty;
+  /** The name other players see in an online match. Empty until the player types one. */
+  name: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hero: 'pyromancer',
   body: 'female',
   difficulty: 'normal',
+  name: '',
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -51,7 +54,8 @@ const clampSpeed = (value: number): number => Math.max(1, Math.min(100, Math.rou
 
 /** Puts back the default for any choice of play that is not one the game knows. */
 const sound = (settings: Settings): Settings => {
-  if (settings.mode !== 'practice' && settings.mode !== 'skirmish') settings.mode = DEFAULT_SETTINGS.mode;
+  if (settings.mode !== 'practice' && settings.mode !== 'skirmish' && settings.mode !== 'online') settings.mode = DEFAULT_SETTINGS.mode;
+  if (typeof settings.name !== 'string') settings.name = '';
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;

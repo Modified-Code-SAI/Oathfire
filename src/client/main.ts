@@ -1,9 +1,15 @@
-// Entry point. One sitting of play at a time: the practice yard, or a match of two
-// teams of five with bots in every seat but the player's.
+// Entry point. One sitting of play at a time: the practice yard, a match of two teams
+// of five with bots in every seat but the player's, or the same match on a server with
+// other people in some of the seats.
 //
 // The rules run at a fixed 60 steps a second; drawing happens as fast as the
 // screen allows and glides between steps. Looking around is applied the moment
 // the mouse moves, so the view never waits for the rules.
+//
+// Offline the rules run here (`Session`). Online they run on the match server, and the
+// connection (`NetClient`) stands in for them: it runs the player's own hero ahead of the
+// server and hands back a world to draw. Everything from the camera down reads a `Sitting`
+// and a `WorldView`, and does not ask which of the two it has.
 
 import '@fontsource/cinzel/latin-700.css';
 import '@fontsource/alegreya-sans/latin-500.css';
@@ -13,14 +19,16 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf, formsOf } from '../sim/data';
 import { YARD } from '../sim/maps/yard';
 import { initPhysics } from '../sim/physics';
-import type { Sim } from '../sim/sim';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Builds, browserKeeper } from './builds/store';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
-import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
+import { serverAddress } from './match/address';
+import { OnlineSession } from './match/online';
+import { SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import { NetClient } from './net/client';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
@@ -34,6 +42,7 @@ import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { buildWorld } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
+import type { WorldView } from './world';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
 class Spring {
@@ -79,8 +88,13 @@ const start = async (): Promise<void> => {
     settings.autoQuality = false;
   }
   // What to play can be set in the address, which the play-test robot uses.
+  // Where the match server is, if this copy of the game knows of one. Without one, online play stays shut.
+  const server = serverAddress(params);
   const askedMode = params.get('mode'), askedHero = params.get('hero'), askedBody = params.get('body');
-  if (askedMode === 'practice' || askedMode === 'skirmish') settings.mode = askedMode;
+  if (askedMode === 'practice' || askedMode === 'skirmish' || (askedMode === 'online' && server)) settings.mode = askedMode;
+  // A link from a friend carries their room code, and opens the menu ready to join them.
+  if (server && params.get('room')) settings.mode = 'online';
+  if (settings.mode === 'online' && !server) settings.mode = 'skirmish';
   if (HERO_IDS.includes(askedHero as HeroId)) settings.hero = askedHero as HeroId;
   if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
 
@@ -114,6 +128,7 @@ const start = async (): Promise<void> => {
       showAction();
     },
   }, builds);
+  if (server) hud.offerOnline(params.get('room') ?? '');
   // ---------------------------------------------------------- sound check
   //
   // Browsers can hold sound back until a click or key press, and a sound device can drop out.
@@ -166,8 +181,12 @@ const start = async (): Promise<void> => {
   //
   // Everything below is made again each time a new sitting starts.
 
-  let session!: Session;
-  let sim!: Sim;
+  let session!: Sitting;
+  /** The sitting once more, while it is one played on a server. */
+  let online: OnlineSession | null = null;
+  /** True from pressing Play on an online match until the server has answered. */
+  let joining = false;
+  let sim!: WorldView;
   let hero!: Unit;
   let heroState!: HeroState;
   let heroId: HeroId = settings.hero;
@@ -286,17 +305,52 @@ const start = async (): Promise<void> => {
   };
 
   /** What the menu says to play. */
-  const chosen = (): SessionConfig => ({ mode: settings.mode, hero: settings.hero, body: settings.body, difficulty: settings.difficulty, build: builds.buildFor(settings.hero, settings.mode) });
+  const chosen = (): SessionConfig => ({
+    mode: settings.mode,
+    hero: settings.hero,
+    body: settings.body,
+    difficulty: settings.difficulty,
+    build: builds.buildFor(settings.hero, settings.mode),
+    name: settings.name,
+    room: hud.room,
+  });
   /** True if what the menu shows is not what is being played, so Play must start afresh. */
-  const choiceChanged = (): boolean =>
-    session.over || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body ||
-    // A different form on any button is a different hero to play.
-    ABILITY_SLOTS.some((slot) => builds.buildFor(settings.hero, settings.mode)[slot] !== heroState.build[slot]) ||
+  const choiceChanged = (): boolean => {
+    if (session.spent || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body) return true;
+    // A different form on any button is a different hero to play. Online that means taking the seat again with it.
+    const build = builds.buildFor(settings.hero, settings.mode);
+    if (ABILITY_SLOTS.some((slot) => build[slot] !== heroState.build[slot])) return true;
     // How good the bots are only matters where there are bots.
-    (settings.mode === 'skirmish' && settings.difficulty !== (session.config.difficulty ?? 'normal'));
+    if (settings.mode === 'skirmish') return settings.difficulty !== (session.config.difficulty ?? 'normal');
+    // Online, a code for some other room means going there.
+    if (online) return hud.room.length === 5 && hud.room !== online.room;
+    return false;
+  };
 
-  /** Starts a new sitting: the practice yard, or a match. */
-  const begin = (config: SessionConfig): void => {
+  /** Puts a name and a health bar over every dummy and every hero but the player's own. */
+  const tagEveryone = (): void => {
+    hud.clearTags();
+    tagged = [];
+    for (const unit of sim.units) {
+      if (unit.dummy) tagged.push({ unit, seat: null, tag: { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false } });
+    }
+    for (const seat of session.seats) {
+      if (seat === session.me) continue;
+      const side = seat.team === session.me.team ? 'friend' : 'foe';
+      tagged.push({ unit: seat.unit, seat, tag: { id: seat.unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, name: seat.name, side } });
+    }
+  };
+
+  /** The player's own hero has just been stood at its starting place: look the way it faces, from where it stands. */
+  const faceSpawn = (): void => {
+    input.setView(online ? heroState.spawn.yaw : hero.yaw, 0);
+    stepOffset = 0;
+    lastFeetY = hero.pos.y;
+  };
+
+  /** Takes up a new sitting of play, and lets go of the one before it. */
+  const enter = (next: Sitting): void => {
+    if (online && online !== next) online.leave();
     dummies?.dispose();
     dummies = null;
     actors?.dispose();
@@ -307,8 +361,10 @@ const start = async (): Promise<void> => {
     hud.clearWorld();
     pending.length = 0;
 
-    session = new Session(config);
-    sim = session.sim;
+    const config = next.config;
+    session = next;
+    online = next instanceof OnlineSession ? next : null;
+    sim = session.world;
     hero = session.me.unit;
     heroState = hero.hero!;
     heroId = config.hero;
@@ -325,22 +381,19 @@ const start = async (): Promise<void> => {
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(gfx.scene, session, false);
-    tagged = [];
-    for (const unit of sim.units) {
-      if (unit.dummy) tagged.push({ unit, seat: null, tag: { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false } });
-    }
-    for (const seat of session.seats) {
-      if (seat === session.me) continue;
-      const side = seat.team === session.me.team ? 'friend' : 'foe';
-      tagged.push({ unit: seat.unit, seat, tag: { id: seat.unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, name: seat.name, side } });
-    }
+    tagEveryone();
 
-    world.setMatch?.(config.mode === 'skirmish');
+    world.setMatch?.(config.mode !== 'practice');
     armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body, heroState.build);
-    hud.setMode(config.mode, SKIRMISH.target);
+    hud.setMode(config.mode, online ? online.target : SKIRMISH.target);
+    hud.setRoom(online ? online.room : '');
     hud.setResult(null);
     hud.setFallen(null, '');
+    // Someone who walks into a room between matches is not shown the result of one they were not in.
+    resultShown = online !== null && online.over;
+    playedOnline = 0;
+    lostShown = false;
 
     input.setView(hero.yaw, 0);
     acc = 0;
@@ -350,6 +403,44 @@ const start = async (): Promise<void> => {
     trauma = 0;
     fovKick = 0;
     hudFrame.maxHp = hero.maxHp;
+  };
+
+  /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
+  const begin = (config: SessionConfig): void => enter(new Session(config));
+
+  /**
+   * Joins a match on the server, which takes a moment. Resolves true once the player is seated.
+   * If the server cannot be reached or says no, the menu says why and the sitting before stays as it was.
+   */
+  const join = async (config: SessionConfig): Promise<boolean> => {
+    if (!server || joining) return false;
+    joining = true;
+    hud.setBusy('Joining\u2026');
+    hud.setFoot('');
+    // A seat in the room is given up before another is asked for, so that changing hero does not take two.
+    lostShown = true;
+    online?.leave();
+    try {
+      const lag = Number(params.get('lag'));
+      const net = await NetClient.connect({
+        url: server,
+        name: config.name?.trim() || 'Player',
+        hero: config.hero,
+        body: config.body,
+        build: config.build ?? null,
+        room: config.room || null,
+        simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
+      });
+      enter(new OnlineSession(config, net));
+      return true;
+    } catch (error) {
+      hud.setFoot(error instanceof Error ? error.message : 'Could not reach the match server.', true);
+      return false;
+    } finally {
+      joining = false;
+      hud.setBusy(null);
+      showAction();
+    }
   };
 
   // ------------------------------------------------------- play and pause
@@ -362,42 +453,79 @@ const start = async (): Promise<void> => {
     if (on) hud.setFoot('');
   };
   showAction = () => {
-    hud.setAction(!everPlayed ? 'Play' : choiceChanged() ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
+    const fresh = choiceChanged();
+    if (settings.mode === 'online') hud.setAction(!fresh ? 'Resume' : hud.room.length === 5 ? `Join room ${hud.room}` : 'Open a new room');
+    else hud.setAction(!everPlayed ? 'Play' : fresh ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
+  };
+  /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
+  const go = (): void => {
+    if (debug) setRunning(true);
+    else input.lock();
   };
   play = () => {
     audio.start();
     audio.click();
-    if (choiceChanged()) begin(chosen());
-    if (debug) setRunning(true);
-    else input.lock();
+    if (!choiceChanged()) return go();
+    const config = chosen();
+    if (config.mode !== 'online') {
+      begin(config);
+      return go();
+    }
+    // The server takes a moment to answer, and a browser only captures the mouse straight after
+    // a click. If it has waited too long by then, the menu stays up and one more click goes in.
+    void join(config).then((seated) => {
+      if (seated) go();
+    });
   };
   input.onLockChange = (locked) => setRunning(locked);
   document.addEventListener('pointerlockerror', () => {
-    hud.setFoot('The browser was not ready to capture the mouse. Click Play once more.', true);
+    hud.setFoot(online && !session.spent ? 'You are in. Click Resume to start playing.' : 'The browser was not ready to capture the mouse. Click Play once more.', true);
   });
 
-  /** The match is over: free the mouse and show how it went. */
-  const finish = (): void => {
-    const mine = session.me.team;
-    const rows: ResultRow[] = session.seats
-      .map((seat) => ({ name: seat.name, role: HERO_DATA[seat.hero].role, friend: seat.team === mine, you: seat === session.me, defeats: seat.defeats, falls: seat.falls }))
-      .sort((a, b) => Number(b.friend) - Number(a.friend) || b.defeats - a.defeats || a.falls - b.falls);
-    const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
-    hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows });
-    // A match played to its end counts toward the next form of the hero it was played as.
-    hud.showEarned(builds.matchEnded(session.config.hero, SKIRMISH.minutes * 60 - session.ticksLeft / TICK_RATE, true));
+  /** Back to the menu, with the mouse set free. */
+  const toMenu = (): void => {
     if (debug) setRunning(false);
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
   };
 
-  const tick = (): void => {
+  /** True once the result of the match being played has been put up, so that it is put up only once. */
+  let resultShown = false;
+  /** Seconds of the online match under way that the player has spent playing, with the menu down. */
+  let playedOnline = 0;
+  /** The match is over: free the mouse and show how it went. */
+  const finish = (): void => {
+    resultShown = true;
+    const mine = session.me.team;
+    const rows: ResultRow[] = session.seats
+      .map((seat) => ({ name: seat.name, role: HERO_DATA[seat.hero].role, friend: seat.team === mine, you: seat === session.me, defeats: seat.defeats, falls: seat.falls }))
+      .sort((a, b) => Number(b.friend) - Number(a.friend) || b.defeats - a.defeats || a.falls - b.falls);
+    const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
+    // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
+    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
+    hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, ...next });
+    // A match played to its end counts toward the next form of the hero it was played as. A match on a server
+    // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
+    // match they sat out in the menu counts for nothing.
+    const seconds = online ? playedOnline : SKIRMISH.minutes * 60 - session.ticksLeft / TICK_RATE;
+    if (!online || seconds > 0) hud.showEarned(builds.matchEnded(session.config.hero, seconds, true));
+    toMenu();
+  };
+
+  /** The player's input for one tick of the rules. With the menu up, the hero stands still and looks where it was looking. */
+  const sample = (): InputCmd => {
     const cmd = { ...input.sample(), ...debugCmd };
     if (debugCmd.yaw !== undefined) input.yaw = cmd.yaw;
     if (debugCmd.pitch !== undefined) input.pitch = cmd.pitch;
+    return running ? cmd : { moveX: 0, moveZ: 0, yaw: cmd.yaw, pitch: cmd.pitch, buttons: 0 };
+  };
+
+  /** One tick of a sitting played here in the browser. */
+  const tick = (): void => {
+    const cmd = sample();
     const groundedBefore = hero.grounded;
     let jumped = false;
-    for (const ev of session.step(cmd)) {
+    for (const ev of (session as Session).step(cmd)) {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
@@ -407,6 +535,65 @@ const start = async (): Promise<void> => {
     director.tick(sound);
     if (session.over) finish();
   };
+
+  /**
+   * One drawn frame of a sitting played on a server. The connection runs as many ticks as are due,
+   * asking for the player's input for each, and goes on doing so with the menu up: the match does
+   * not stop for one player, and a hero left without input would carry on with its last.
+   * Returns how far the frame is into the next tick.
+   */
+  const netFrame = (dt: number, room: OnlineSession): number => {
+    const net = room.net;
+    const was = hero;
+    const groundedBefore = hero.grounded;
+    let ticks = 0;
+    const alpha = net.frame(dt, () => {
+      ticks++;
+      return sample();
+    });
+    // The connection hands out its picture of the player's hero afresh whenever the server gives them a new one.
+    hero = net.me;
+    heroState = hero.hero!;
+    sound.me = hero;
+    let jumped = hero.id !== was.id;
+    // The server's word on what the player did, or had done to them, is shown the moment it arrives...
+    for (const ev of net.drainFeedback()) {
+      pending.push(ev);
+      if (ev.type === 'respawn' && ev.unit === hero.id) jumped = true;
+    }
+    // ...so it is passed over when it comes round again in step with the picture.
+    for (const e of net.drainEvents()) {
+      if (e.early) continue;
+      pending.push(e.ev);
+      if (e.ev.type === 'teleport' && e.ev.unit === hero.id) jumped = true;
+    }
+    smoothStep = groundedBefore && hero.grounded && !jumped;
+    if (jumped) stepOffset = 0;
+    if (hero.id !== was.id) faceSpawn();
+    for (let i = 0; i < ticks; i++) director.tick(sound);
+
+    if (room.sync()) {
+      actors.sync();
+      tagEveryone();
+    }
+    if (running && !room.over) playedOnline += dt;
+    if (room.over && !resultShown) finish();
+    else if (!room.over && resultShown) {
+      // The next match has begun.
+      resultShown = false;
+      playedOnline = 0;
+      hud.setResult(null);
+      hud.clearWorld();
+      hud.setFallen(null, '');
+      if (!running) hud.setFoot('The next match has started.');
+    }
+    return alpha;
+  };
+  /** True once the player has been told that the connection to the server is gone. */
+  let lostShown = false;
+
+  /** Seconds until the player's fallen hero is back. Online the hero keeps its own time, a little ahead of everyone else's. */
+  const backIn = (): number => Math.max(0, (hero.respawnTick - (online ? online.world.tickOf(hero) : sim.tick)) / TICK_RATE);
 
   /** The seat to thank or blame for what a unit did. A skeleton's work is its necromancer's. */
   const byMe = (unitId: number | null): boolean => session.creditTo(unitId) === session.me;
@@ -463,7 +650,7 @@ const start = async (): Promise<void> => {
           const team = session.me.team;
           hud.feed(by ? by.name : '', by ? by.team === team : false, fallen.name, fallen.team === team, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
-          if (fallen === session.me) hud.setFallen((hero.respawnTick - sim.tick) / TICK_RATE, by && by !== fallen ? by.name : '');
+          if (fallen === session.me) hud.setFallen(backIn(), by && by !== fallen ? by.name : '');
         }
         break;
       }
@@ -471,8 +658,7 @@ const start = async (): Promise<void> => {
         dummies?.onRespawn(ev.unit);
         if (ev.unit === hero.id) {
           hud.setFallen(null, '');
-          input.setView(hero.yaw, 0);
-          lastFeetY = hero.pos.y;
+          faceSpawn();
         }
         break;
       case 'beam':
@@ -552,17 +738,30 @@ const start = async (): Promise<void> => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
 
-    if (running) {
-      acc += dt;
-      let steps = 0;
-      while (acc >= DT && steps < 8 && running) {
-        tick();
-        acc -= DT;
-        steps++;
+    let alpha: number;
+    if (online) {
+      // Given the true time gone by: the server does not wait for a slow frame.
+      alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      if (online.lost !== null && !lostShown) {
+        // The connection has gone. Say why, in the menu, where Play will join again.
+        lostShown = true;
+        hud.setFoot(online.lost, true);
+        toMenu();
+        showAction();
       }
-      if (acc >= DT) acc = 0; // Too far behind to catch up; carry on from here.
+    } else {
+      if (running) {
+        acc += dt;
+        let steps = 0;
+        while (acc >= DT && steps < 8 && running) {
+          tick();
+          acc -= DT;
+          steps++;
+        }
+        if (acc >= DT) acc = 0; // Too far behind to catch up; carry on from here.
+      }
+      alpha = acc / DT;
     }
-    const alpha = acc / DT;
 
     // ---- camera
     const px = hero.prevPos.x + (hero.pos.x - hero.prevPos.x) * alpha;
@@ -646,7 +845,8 @@ const start = async (): Promise<void> => {
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 
-    const worldDt = running ? dt : 0;
+    // A match on a server goes on with the menu up, and is drawn going on behind it.
+    const worldDt = running || (online !== null && !online.spent) ? dt : 0;
     world.update(time);
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt);
@@ -671,14 +871,16 @@ const start = async (): Promise<void> => {
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
     hud.update(worldDt, hudFrame);
-    if (session.mode === 'skirmish') {
+    if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
-      if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(Math.max(0, (hero.respawnTick - sim.tick) / TICK_RATE));
+      if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
 
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
-    for (const { unit, tag, seat } of tagged) {
+    for (const { unit: held, tag, seat } of tagged) {
+      // A seat is asked for its unit each frame: online the match swaps the object for a newer one.
+      const unit = seat ? seat.unit : held;
       tag.frozen = sim.isFrozen(unit);
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;
@@ -735,7 +937,8 @@ const start = async (): Promise<void> => {
     last = now;
   };
 
-  begin(chosen());
+  // An online match is only joined when Play is pressed. Until then the practice yard stands behind the menu.
+  begin(settings.mode === 'online' ? { ...chosen(), mode: 'practice' } : chosen());
   fx.prewarm();
   kit.prewarm();
 
@@ -753,6 +956,7 @@ const start = async (): Promise<void> => {
       get sim() { return sim; },
       get hero() { return hero; },
       get session() { return session; },
+      get online() { return online; },
       get actors() { return actors; },
       gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, world, props,
       lens(degrees: number) { lens = degrees; },
@@ -768,12 +972,13 @@ const start = async (): Promise<void> => {
       },
       /** Starts a new sitting, and waits for every hero's body to arrive. */
       async begin(config: SessionConfig) {
-        const { build, ...choice } = config;
-        Object.assign(settings, choice);
+        const { build } = config;
+        Object.assign(settings, { mode: config.mode, hero: config.hero, body: config.body, difficulty: config.difficulty ?? settings.difficulty });
         // A build asked for here becomes the player's own choice, so that Play carries on with it. In a match
         // the forms must be earned, or the page opened with ?unlock=all.
         for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');
-        begin(config);
+        if (config.mode !== 'online') begin(config);
+        else if (!(await join(config))) throw new Error('Could not join the match server.');
         await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready]);
       },
       play,

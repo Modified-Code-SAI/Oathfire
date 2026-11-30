@@ -7,7 +7,7 @@
 // In the painted looks they are the storybook doll, built here.
 
 import * as THREE from 'three';
-import type { Sim } from '../../sim/sim';
+import type { WorldView } from '../world';
 import type { Unit } from '../../sim/types';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
 import { loadFile } from './heroModel';
@@ -271,7 +271,7 @@ export class DummyVisuals {
   readonly ready: Promise<void>;
 
   /** `real` stands the modelled dummies, to go with the hero models; otherwise the painted doll. */
-  constructor(private readonly scene: THREE.Scene, sim: Sim, real = false) {
+  constructor(private readonly scene: THREE.Scene, sim: WorldView, real = false) {
     const arriving: Promise<void>[] = [];
     for (const unit of sim.units) {
       if (!unit.dummy) continue;
@@ -350,7 +350,7 @@ export class DummyVisuals {
     );
   }
 
-  update(sim: Sim, alpha: number, dt: number): void {
+  update(sim: WorldView, alpha: number, dt: number): void {
     if (this.warmFrames > 0) this.warmFrames--;
     for (const v of this.views.values()) {
       const u = v.unit;

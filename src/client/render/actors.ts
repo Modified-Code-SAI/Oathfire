@@ -6,10 +6,10 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { type HeroId, formOf, formsOf } from '../../sim/data';
-import type { Sim } from '../../sim/sim';
+import { HERO_DATA, type HeroId, formOf, formsOf } from '../../sim/data';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
-import type { Seat, Session } from '../match/session';
+import type { Seat, Sitting } from '../match/session';
+import type { WorldView } from '../world';
 import { loadClips, loadFile } from './heroModel';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -145,14 +145,17 @@ class HeroActor {
     }
     if (hero === 'druid') {
       for (const form of ['cat', 'bear']) {
-        const beast = new Beast(await loadFile(`heroes/druid/${form}.glb`), light);
+        const file = await loadFile(`heroes/druid/${form}.glb`);
+        // The seat may have changed hands while this was on its way. A body already let go of is left alone.
         if (this.gone) return;
+        const beast = new Beast(file, light);
         this.dress(beast);
         beast.root.visible = false;
         this.group.add(beast.root);
         this.beasts.set(form, beast);
       }
     }
+    if (this.gone) return;
     if (!this.seat.unit.alive) this.fall();
   }
 
@@ -239,7 +242,7 @@ class HeroActor {
     }
   }
 
-  update(sim: Sim, alpha: number, dt: number): void {
+  update(sim: WorldView, alpha: number, dt: number): void {
     const u = this.seat.unit, h = u.hero!;
     const body = this.body;
     this.flinchWait -= dt;
@@ -337,7 +340,8 @@ class SummonActor {
   private gone = false;
 
   constructor(
-    readonly unit: Unit,
+    /** The unit as the match holds it now. Online the object is swapped for another with the same id, so it is set again each frame. */
+    public unit: Unit,
     private readonly friend: boolean,
   ) {
     this.yaw = unit.yaw;
@@ -438,26 +442,45 @@ export class Actors {
   private readonly heroes = new Map<number, HeroActor>();
   private readonly summons = new Map<number, SummonActor>();
   /** Done when every hero's body has arrived, or failed to. */
-  readonly ready: Promise<void>;
+  ready: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly session: Session,
+    private readonly session: Sitting,
     /** Draw the lighter meshes. */
     private readonly light: boolean,
   ) {
+    this.sync();
+  }
+
+  /**
+   * Gives every seat but the player's own a body, and takes away the body of any seat that is no
+   * longer in the match. Called again when a seat changes hands, which online is whenever
+   * someone joins or leaves; the seats that did not change keep the bodies they have.
+   */
+  sync(): void {
+    const { session, scene } = this;
     const mine = session.me;
+    const kept = new Set<HeroActor>();
+    const made: Promise<void>[] = [];
     for (const seat of session.seats) {
       if (seat === mine) continue;
-      const actor = new HeroActor(seat, seat.team === mine.team, light);
-      scene.add(actor.group);
-      this.heroes.set(seat.unit.id, actor);
+      let actor = [...this.heroes.values()].find((a) => a.seat === seat);
+      if (!actor) {
+        actor = new HeroActor(seat, seat.team === mine.team, this.light);
+        scene.add(actor.group);
+        made.push(actor.ready);
+      }
+      kept.add(actor);
     }
+    for (const actor of this.heroes.values()) if (!kept.has(actor)) actor.dispose();
+    this.heroes.clear();
+    for (const actor of kept) this.heroes.set(actor.seat.unit.id, actor);
     // What a hero in this match can call up is fetched now, so the first totem or thrall appears when it is called.
     const called = new Set<string>();
     for (const seat of session.seats) for (const kind of CALLED_BY[seat.hero] ?? []) called.add(SUMMON_FILES[kind]);
     const summons = [...called].map((path) => loadFile(path).catch(() => undefined));
-    this.ready = Promise.all([...[...this.heroes.values()].map((a) => a.ready), ...summons]).then(() => undefined);
+    this.ready = Promise.all([this.ready, ...made, ...summons]).then(() => undefined);
   }
 
   handle(ev: SimEvent): void {
@@ -465,7 +488,7 @@ export class Actors {
     for (const actor of this.summons.values()) actor.handle(ev);
   }
 
-  update(sim: Sim, alpha: number, dt: number, time: number): void {
+  update(sim: WorldView, alpha: number, dt: number, time: number): void {
     for (const actor of this.heroes.values()) actor.update(sim, alpha, dt);
     // Summoned units come and go with the rules.
     for (const unit of sim.units) {
@@ -475,7 +498,12 @@ export class Actors {
       this.summons.set(unit.id, actor);
     }
     for (const [id, actor] of this.summons) {
-      if (actor.leftFor < 0 && sim.unit(id) !== actor.unit) actor.leftFor = 0;
+      if (actor.leftFor < 0) {
+        // Online, the stand-in shown the moment a unit is called up gives way to the server's own unit with the same id.
+        const now = sim.unit(id);
+        if (now?.summon) actor.unit = now;
+        else actor.leftFor = 0;
+      }
       if (!actor.update(alpha, dt, time)) {
         actor.dispose();
         this.summons.delete(id);

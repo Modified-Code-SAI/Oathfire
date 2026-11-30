@@ -2,7 +2,7 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
-import { type Body, DT } from '../../sim/data';
+import { BODY, type Body, DT } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MAPS } from '../../sim/net/arena';
 import { isServerDecided } from '../../sim/net/events';
@@ -17,6 +17,7 @@ import {
   SOCKET_PATH,
   type SeatInfo,
   type ServerText,
+  type Standing,
   TICK_MS,
   type Welcome,
   quantizeInput,
@@ -27,9 +28,9 @@ import {
 import type { IncomingEvent } from '../../sim/net/snapshot';
 import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
-import { MapCollision, initPhysics } from '../../sim/physics';
+import { MapCollision, type RayHit, initPhysics } from '../../sim/physics';
 import type { Barrier, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
-import type { V3 } from '../../sim/vec';
+import { type V3, aimDir, rayUprightRect } from '../../sim/vec';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
 import { Predictor, type ServerWord } from './predict';
 import { RemoteWorld } from './remote';
@@ -43,6 +44,8 @@ export interface ConnectOptions {
   hero: string;
   /** Which version of the hero to show. Left out, the hero's usual one. */
   body?: Body;
+  /** The form chosen for each of the hero's buttons, by its place in that button's list. Left out, the standard ones. */
+  build?: Hello['build'];
   /** A friend's room code, or leave out to start a new room with bots. */
   room?: string | null;
   /** Pretend the connection is slow, to feel what that is like. */
@@ -169,6 +172,42 @@ export class NetWorld {
     return this.hasEffect(u, 'stealth');
   }
 
+  isEnemy(a: Unit, b: Unit): boolean {
+    return a.team !== b.team;
+  }
+
+  eye(u: Unit): V3 {
+    return { x: u.pos.x, y: u.pos.y + BODY.eyeHeight, z: u.pos.z };
+  }
+
+  center(u: Unit): V3 {
+    return { x: u.pos.x, y: u.pos.y + u.height / 2, z: u.pos.z };
+  }
+
+  aim(u: Unit): V3 {
+    return aimDir(u.yaw, u.pitch);
+  }
+
+  /**
+   * How far a shot by `team` travels along a ray before the map or an enemy barrier stops it,
+   * answered as the rules world answers it, from what this player has been shown. Effects that
+   * draw a shot's length ask this, so that a beam stops at the wall it would stop at.
+   */
+  shotReach(team: number, origin: V3, dir: V3, range: number): { distance: number; wall: RayHit | null; barrier: Barrier | null } {
+    const wall = this.collision.raycast(origin, dir, range);
+    let distance = wall ? wall.distance : range;
+    let guard: Barrier | null = null;
+    for (const b of this.barriers) {
+      if (b.team === team) continue;
+      const t = rayUprightRect(origin, dir, b.pos, b.yaw, b.halfWidth, b.halfHeight);
+      if (t >= 0 && t <= distance) {
+        guard = b;
+        distance = t;
+      }
+    }
+    return guard ? { distance, wall: null, barrier: guard } : { distance, wall, barrier: null };
+  }
+
   /** Used by the connection to refresh the lists each frame. */
   list(name: string): { id: number }[] {
     let l = this.lists.get(name);
@@ -233,6 +272,7 @@ export class NetClient {
           name: options.name,
           hero: options.hero,
           body: options.body ?? null,
+          build: options.build ?? null,
           room: options.room?.trim() ? options.room.trim().toUpperCase() : null,
         };
         transport.send(JSON.stringify(hello));
@@ -261,8 +301,12 @@ export class NetClient {
     kilobytesOutPerSecond: 0,
     stalled: false,
   };
+  /** The score, the clock and each seat's tally, once the server has sent them. */
+  standing: Standing | null = null;
   /** Called when the list of who is in which seat changes. */
   onRoster: (roster: SeatInfo[]) => void = () => {};
+  /** Called when the score changes, a match is decided or the next one starts. */
+  onStanding: (standing: Standing) => void = () => {};
   /** Called once if the connection ends, with a reason that can be shown to the player. */
   onClose: (reason: string) => void = () => {};
 
@@ -360,6 +404,9 @@ export class NetClient {
       else if (text.t === 'roster') {
         this.roster = text.roster;
         if (this.ready) this.onRoster(this.roster);
+      } else if (text.t === 'standing') {
+        this.standing = text;
+        if (this.ready) this.onStanding(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;
