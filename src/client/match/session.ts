@@ -13,11 +13,11 @@ import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
-import type { Mode } from '../settings';
+import type { Difficulty, Mode } from '../settings';
 import { MATCH_YARD } from './arena';
 import { PRACTICE_YARD } from './props';
 
-export type { Mode };
+export type { Difficulty, Mode };
 
 /** How a match against bots is won. */
 export const SKIRMISH = {
@@ -26,17 +26,24 @@ export const SKIRMISH = {
   /** If neither gets there, the team ahead when the time runs out wins. */
   minutes: 8,
   /**
-   * How well the bots play, 0 (slow and wild) to 1 (quick and steady). The player's own team is a
-   * little the steadier, so that a first match is an even fight for someone still learning a hero.
+   * How well the bots play, 0 (slow and wild) to 1 (quick and steady), for the player's own team and for
+   * the other. At the usual setting the player's team is a little the steadier, so that a first match is
+   * an even fight for someone still learning a hero. Easy gives them sharper friends and duller foes; hard
+   * the other way about.
    */
-  friendSkill: 0.45,
-  foeSkill: 0.35,
+  skill: {
+    easy: { friends: 0.6, foes: 0.1 },
+    normal: { friends: 0.45, foes: 0.35 },
+    hard: { friends: 0.4, foes: 0.75 },
+  },
 } as const;
 
 export interface SessionConfig {
   mode: Mode;
   hero: HeroId;
   body: Body;
+  /** How well the other team's bots play. Normal if left out. */
+  difficulty?: Difficulty;
 }
 
 /** One place in a match: a hero, and whoever is playing them. */
@@ -121,7 +128,8 @@ export class Session {
     }
 
     const nav = navFor(this.map, collision);
-    const worlds: BotWorld[] = [SKIRMISH.friendSkill, SKIRMISH.foeSkill].map((skill) => ({ sim: this.sim, nav, rng, skill }));
+    const { friends, foes } = SKIRMISH.skill[config.difficulty ?? 'normal'];
+    const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill }));
     this.ticksLeft = SKIRMISH.minutes * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
