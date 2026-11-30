@@ -31,9 +31,9 @@ const YARD_SEED = 20261129;
 /** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
 const DRAWS_BEFORE_SCENERY = 2760;
 
-export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = []): WorldVisuals => {
+export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean): WorldVisuals => {
   // A look that starts from the hero models is built from photographed materials instead of paint.
-  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly);
+  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear);
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();

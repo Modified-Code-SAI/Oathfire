@@ -1,11 +1,16 @@
 // Straw training dummies. Each one leans away from a hit, flashes, ices over
 // when rooted, bursts into straw when defeated and pops back in on return.
 // Enemies always carry a red outline, as the art rules require.
+//
+// Beside the hero models they are the modelled dummies that came with the world props
+// (assets/props/dummy.glb and dummy_tough.glb): a post that stands still and a body that rocks on it.
+// In the painted looks they are the storybook doll, built here.
 
 import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import type { Unit } from '../../sim/types';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
+import { loadFile } from './heroModel';
 import { crystalGeo, iceMaterial } from './ice';
 import { paintMaterial } from './paint';
 import { realMaterial } from './real';
@@ -37,9 +42,13 @@ interface DummyView {
   unit: Unit;
   root: THREE.Group;
   /** The part that leans when hit. */
-  body: THREE.Group;
+  body: THREE.Object3D;
   ice: THREE.Group;
   materials: Glowing[];
+  /** The body's size when it is whole. */
+  base: number;
+  /** -1 where the body was made facing the other way from its root, so that it still leans away from a hit. */
+  turn: number;
   lean: THREE.Vector2;
   leanVel: THREE.Vector2;
   flash: number;
@@ -49,9 +58,104 @@ interface DummyView {
   popTime: number;
 }
 
+/** The crystals that close around a rooted dummy's foot: the same crystal the Frost Ring grows. */
+const buildIce = (): THREE.Group => {
+  const ice = new THREE.Group();
+  const iceMat = iceMaterial();
+  const crystal = crystalGeo();
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.3;
+    const shard = new THREE.Mesh(crystal, iceMat);
+    const wide = 0.85 + (i % 3) * 0.22;
+    shard.position.set(Math.cos(a) * 0.46, -0.03, Math.sin(a) * 0.46);
+    shard.rotation.set(Math.sin(a) * 0.3, a, -Math.cos(a) * 0.3);
+    shard.scale.set(wide, 0.7 + (i % 4) * 0.22, wide);
+    shard.castShadow = true;
+    ice.add(shard);
+  }
+  ice.visible = false;
+  return ice;
+};
+
 /**
- * A straw dummy. `real` builds it from photographed sacking, timber and straw, to stand beside the hero
- * models; otherwise it is the painted storybook doll.
+ * How much wider than it was made a modelled dummy stands. Its sack was made slim, and the rules count a
+ * hit a good way out from the post: widened, what looks like a hit is one.
+ */
+const GIRTH = 1.3;
+/** How high the trolley under a dummy on a rail carries it, in metres. */
+const TROLLEY = 0.2;
+
+/**
+ * A modelled dummy, in the parts that are ready at once: the trolley of one that rides a rail, and the
+ * ice. `alongX` says the rail runs past the dummy's shoulders and not out in front of it, which is the way
+ * the trolley's wheels must roll.
+ */
+const buildStand = (onRail: boolean, alongX: boolean): { root: THREE.Group; ice: THREE.Group; materials: Glowing[] } => {
+  const root = new THREE.Group();
+  const ice = buildIce();
+  root.add(ice);
+  if (!onRail) return { root, ice, materials: [] };
+  const mats: Record<string, Glowing> = {
+    wood: realMaterial({ set: 'rough_wood', size: 0.9, color: 0xa39280, objectSpace: true }),
+    metal: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x8f8c86, metalness: 1, roughness: 0.8, objectSpace: true }),
+  };
+  const trolley = new Batcher(5);
+  // A flat bed that the dummy's cross foot is let into, on four small iron wheels.
+  trolley.add('wood', chunkyBox(1.34, 0.13, 1.34, 0.03), [0, TROLLEY - 0.065, 0], { vary: 0.05 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const wheel = new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12);
+    trolley.add('metal', alongX ? wheel.rotateX(Math.PI / 2) : wheel.rotateZ(Math.PI / 2), [sx * (alongX ? 0.45 : 0.36), 0.1, sz * (alongX ? 0.36 : 0.45)], {});
+  }
+  root.add(trolley.build(mats));
+  return { root, ice, materials: Object.values(mats) };
+};
+
+/**
+ * Stands a modelled dummy on its root once its file has arrived, sized to the space the rules give it.
+ * Returns the part that rocks and the materials that flash.
+ */
+const standModel = (root: THREE.Group, file: THREE.Group, height: number, onRail: boolean): { body: THREE.Object3D; materials: Glowing[] } => {
+  const model = file.clone();
+  const post = model.getObjectByName('post');
+  const body = model.getObjectByName('body');
+  if (!post || !body) throw new Error('a training dummy is missing its post or its body');
+  const made = (post.userData as { height?: number }).height ?? 1.87;
+  const lift = onRail ? TROLLEY : 0;
+  // Each dummy flashes on its own, so each has its own copy of the one material. The picture is shared.
+  let mat: THREE.MeshStandardMaterial | null = null;
+  const outline = new THREE.Color(1.15, 0.1, 0.06);
+  model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mat ??= (mesh.material as THREE.MeshStandardMaterial).clone();
+    mesh.material = mat;
+    mesh.castShadow = mesh.receiveShadow = true;
+    // Widened about the post. Done on the mesh and not on the part that rocks, so a lean does not skew it.
+    mesh.scale.x *= GIRTH;
+    mesh.scale.z *= GIRTH;
+    mesh.position.x *= GIRTH;
+    mesh.position.z *= GIRTH;
+  });
+  // The outline is a shell of the body, pushed outward and drawn inside-out: a fine red line round it.
+  for (const mesh of [...body.children] as THREE.Mesh[]) {
+    if (!mesh.isMesh) continue;
+    const shell = new THREE.Mesh(mesh.geometry, outlineMaterial(0.006 / mesh.scale.y, outline));
+    shell.name = 'outline';
+    mesh.add(shell);
+  }
+  // The model's chest faces its +Z; the rules' dummy faces its -Z.
+  const turned = new THREE.Group();
+  turned.rotation.y = Math.PI;
+  turned.position.y = lift;
+  turned.scale.setScalar((height - lift) / made);
+  turned.add(model);
+  root.add(turned);
+  return { body, materials: mat ? [mat] : [] };
+};
+
+/**
+ * The painted storybook doll, or with `real` the same doll in photographed sacking, timber and straw. The
+ * modelled dummies have taken the real one's place; it is kept for the day a file fails to arrive.
  */
 const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THREE.Group; body: THREE.Group; ice: THREE.Group; materials: Glowing[] } => {
   const mats: Record<string, Glowing> = real
@@ -152,22 +256,7 @@ const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THR
     body.add(shell);
   }
 
-  const ice = new THREE.Group();
-  // The same crystal the Frost Ring grows, closed around the dummy's foot.
-  const iceMat = iceMaterial();
-  const crystal = crystalGeo();
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.3;
-    const shard = new THREE.Mesh(crystal, iceMat);
-    const wide = 0.85 + (i % 3) * 0.22;
-    shard.position.set(Math.cos(a) * 0.46, -0.03, Math.sin(a) * 0.46);
-    shard.rotation.set(Math.sin(a) * 0.3, a, -Math.cos(a) * 0.3);
-    shard.scale.set(wide, 0.7 + (i % 4) * 0.22, wide);
-    shard.castShadow = true;
-    ice.add(shard);
-  }
-  ice.visible = false;
-
+  const ice = buildIce();
   root.add(standGroup, body, ice);
   if (tough) body.scale.setScalar(1.22);
   return { root, body, ice, materials: Object.values(mats) };
@@ -177,24 +266,48 @@ export class DummyVisuals {
   private readonly views = new Map<number, DummyView>();
   private readonly tmp = new THREE.Vector3();
   private warmFrames = 4;
+  private gone = false;
+  /** Settles once every dummy's model is standing, or the doll has been stood in its place. */
+  readonly ready: Promise<void>;
 
+  /** `real` stands the modelled dummies, to go with the hero models; otherwise the painted doll. */
   constructor(private readonly scene: THREE.Scene, sim: Sim, real = false) {
+    const arriving: Promise<void>[] = [];
     for (const unit of sim.units) {
       if (!unit.dummy) continue;
-      const built = buildDummy(unit.dummy.tough, unit.dummy.spawn.rail !== undefined, real);
-      built.root.rotation.y = unit.yaw;
-      scene.add(built.root);
-      this.views.set(unit.id, {
-        unit,
-        ...built,
-        lean: new THREE.Vector2(),
-        leanVel: new THREE.Vector2(),
-        flash: 0,
-        frost: 0,
-        presence: 1,
-        popTime: 1,
-      });
+      const tough = unit.dummy.tough;
+      const rail = unit.dummy.spawn.rail;
+      const view = (built: { root: THREE.Group; body: THREE.Object3D; ice: THREE.Group; materials: Glowing[] }, base: number, turn: number): DummyView => {
+        built.root.rotation.y = unit.yaw;
+        scene.add(built.root);
+        const v: DummyView = { unit, ...built, base, turn, lean: new THREE.Vector2(), leanVel: new THREE.Vector2(), flash: 0, frost: 0, presence: 1, popTime: 1 };
+        this.views.set(unit.id, v);
+        return v;
+      };
+      if (!real) {
+        view(buildDummy(tough, rail !== undefined, false), tough ? 1.22 : 1, 1);
+        continue;
+      }
+      // Which way the rail runs as the dummy sees it: past its shoulders, or out in front of it.
+      const railX = rail ? rail.to.x - unit.dummy.spawn.pos.x : 0, railZ = rail ? rail.to.z - unit.dummy.spawn.pos.z : 0;
+      const sideways = Math.abs(railX * Math.cos(unit.yaw) - railZ * Math.sin(unit.yaw));
+      const ahead = Math.abs(railX * Math.sin(unit.yaw) + railZ * Math.cos(unit.yaw));
+      const stand = buildStand(rail !== undefined, sideways > ahead);
+      // Nothing rocks until the model is here.
+      const v = view({ ...stand, body: new THREE.Group() }, 1, -1);
+      arriving.push(loadFile(`props/${tough ? 'dummy_tough' : 'dummy'}.glb`).then((file) => {
+        if (this.gone) return;
+        const stood = standModel(v.root, file.scene, unit.height, rail !== undefined);
+        v.body = stood.body;
+        v.materials = [...v.materials, ...stood.materials];
+      }).catch((error: unknown) => {
+        console.warn('Oathfire: a training dummy did not load, so the plain one stands in.', error);
+        if (this.gone) return;
+        scene.remove(v.root);
+        view(buildDummy(tough, rail !== undefined, true), tough ? 1.22 : 1, 1);
+      }));
     }
+    this.ready = Promise.all(arriving).then(() => undefined);
   }
 
   /** A hit pushes the dummy back along the direction the damage travelled. */
@@ -254,9 +367,8 @@ export class DummyVisuals {
         const t = v.popTime;
         v.presence = 1 + Math.sin(t * Math.PI * 2.5) * (1 - t) * 0.28 - Math.pow(1 - t, 3);
       } else v.presence = 1;
-      const base = u.dummy!.tough ? 1.22 : 1;
       v.root.visible = v.presence > 0.02;
-      v.body.scale.setScalar(base * Math.max(0.001, v.presence));
+      v.body.scale.setScalar(v.base * Math.max(0.001, v.presence));
 
       // A damped spring pulls the lean back to upright.
       const stiffness = 90, damping = 9;
@@ -264,7 +376,7 @@ export class DummyVisuals {
       v.leanVel.y += (-v.lean.y * stiffness - v.leanVel.y * damping) * dt;
       v.lean.x = THREE.MathUtils.clamp(v.lean.x + v.leanVel.x * dt, -0.6, 0.6);
       v.lean.y = THREE.MathUtils.clamp(v.lean.y + v.leanVel.y * dt, -0.6, 0.6);
-      v.body.rotation.set(v.lean.x, 0, v.lean.y);
+      v.body.rotation.set(v.lean.x * v.turn, 0, v.lean.y * v.turn);
 
       v.flash = Math.max(0, v.flash - dt * 7);
       const frozen = sim.isFrozen(u) && u.alive;
@@ -281,6 +393,7 @@ export class DummyVisuals {
 
   /** Takes every dummy out of the world. */
   dispose(): void {
+    this.gone = true;
     for (const v of this.views.values()) this.scene.remove(v.root);
     this.views.clear();
   }

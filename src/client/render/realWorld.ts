@@ -262,7 +262,11 @@ const SKY_LOWEST = (1152 / 2048) * 180 - 90;
 const STONE: Shade = { vary: 0.05, gradient: [0.84, 1.02] };
 const TIMBER: Shade = { vary: 0.1, hueVary: 0.01, gradient: [0.88, 1.03] };
 
-export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = []): WorldVisuals => {
+/**
+ * `matchOnly` are pieces that are only stood up for a match. `keepClear` says where something else stands
+ * (a prop's model, say), so that no grass or flowers are grown through it.
+ */
+export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = [], keepClear: (x: number, z: number) => boolean = () => false): WorldVisuals => {
   const realm = mood.realm!;
   const group = new THREE.Group();
   group.name = 'world';
@@ -708,7 +712,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   for (let tries = 0; placed < TUFTS && tries < TUFTS * 6; tries++) {
     const x = rand(-23.6, 23.6), z = rand(-31.6, 23.6);
     if (pathDistance(x, z) < 0.7) continue;
-    if (blockedForGrass(map, x, z)) continue;
+    if (blockedForGrass(map, x, z) || keepClear(x, z)) continue;
     dummy.position.set(x, 0, z);
     dummy.rotation.set(0, rand(0, TAU), 0);
     const s = rand(0.7, 1.25);
@@ -735,7 +739,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const colour = flowerColors[Math.floor(rand(0, flowerColors.length))]!;
     for (let k = 0; k < 7 && flowerCount < FLOWERS; k++) {
       const x = cx + rand(-1.4, 1.4), z = cz + rand(-1.4, 1.4);
-      if (Math.abs(x) > 23.6 || z < -31.6 || z > 23.6 || pathDistance(x, z) < 1 || blockedForGrass(map, x, z)) continue;
+      if (Math.abs(x) > 23.6 || z < -31.6 || z > 23.6 || pathDistance(x, z) < 1 || blockedForGrass(map, x, z) || keepClear(x, z)) continue;
       dummy.position.set(x, rand(0.16, 0.26), z);
       dummy.rotation.set(rand(0, 3), rand(0, 3), 0);
       dummy.scale.set(rand(0.8, 1.4), 0.5, rand(0.8, 1.4));
