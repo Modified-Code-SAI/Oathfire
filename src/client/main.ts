@@ -28,6 +28,7 @@ import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { GameRenderer } from './render/renderer';
 import { HOLD, RESTS, REST_POS, REST_ROT, ViewModel, type ViewState } from './render/viewmodel';
+import { PAW_SEATS } from './render/beastPaws';
 import { MATCH_SCREENS } from './match/arena';
 import { buildWorld } from './render/world';
 import { QUALITY, type Quality, loadSettings, saveSettings } from './settings';
@@ -577,7 +578,7 @@ const start = async (): Promise<void> => {
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
-    view.setShown(hero.alive && heroState.stance !== 'cat' && heroState.stance !== 'bear');
+    view.setShown(hero.alive, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     view.update(dt, viewState, gfx.camera.quaternion);
     view.root.updateMatrixWorld(true);
     view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
@@ -700,7 +701,7 @@ const start = async (): Promise<void> => {
       get hero() { return hero; },
       get session() { return session; },
       get actors() { return actors; },
-      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS,
+      gfx, input, hud, fx, kit, audio, settings, THREE, view, world, hold: HOLD, rest: { pos: REST_POS, rot: REST_ROT }, rests: RESTS, paws: PAW_SEATS,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

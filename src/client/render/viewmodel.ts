@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { type HeldArms, type Hold, loadHeldArms } from './heldArms';
+import { BeastPaws, type Form } from './beastPaws';
 import type { AbilitySlot, HeroId } from '../../sim/data';
 import { type Body, loadModel } from './heroModel';
 import type { Mood } from './mood';
@@ -163,6 +164,11 @@ export class ViewModel {
   private bobAmount = 0;
   private time = 0;
   private hidden = false;
+  /** The druid's front legs as a cat and as a bear, kept once fetched. */
+  private readonly paws = new Map<Form, BeastPaws>();
+  /** The beast's shape the hero wears just now, if any. */
+  private form: Form | '' = '';
+  private pawRise = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
@@ -392,18 +398,54 @@ export class ViewModel {
     this.frostGlow.material.color.setRGB(...PALM_GLOW[heroId]);
     this.hold = HOLDS[heroId] ? { ...HOLD, ...HOLDS[heroId] } : HOLD;
     this.chargePose = this.ultPose = this.blinkPose = this.castPose = this.leftPose = this.leftHold = 0;
-    if (carry.right) await this.wear(heroId, body, carry.right, carry.left);
+    this.setShown(true);
+    await Promise.all([carry.right ? this.wear(heroId, body, carry.right, carry.left) : null, heroId === 'druid' ? this.growPaws() : null]);
   }
 
-  /** Hides the arms: while the hero is down, or wears a beast's shape. */
-  setShown(shown: boolean): void {
-    this.rig.visible = shown;
-    this.leftRig.visible = shown && this.leftRig.visible;
-    this.hidden = !shown;
+  /** Fetches the druid's front legs for both beast shapes. A shape whose legs cannot be fetched simply has none. */
+  private async growPaws(): Promise<void> {
+    await Promise.all((['cat', 'bear'] as const).map(async (form) => {
+      if (this.paws.has(form)) return;
+      try {
+        const paws = await BeastPaws.load(form);
+        if (this.paws.has(form)) return;
+        paws.root.visible = false;
+        this.root.add(paws.root);
+        this.paws.set(form, paws);
+      } catch (error) {
+        console.warn(`Oathfire: the ${form}'s paws did not load.`, error);
+      }
+    }));
+  }
+
+  /** The druid's front legs in one of their beast shapes, for placing them by eye. */
+  pawsOf(form: Form): BeastPaws | undefined {
+    return this.paws.get(form);
+  }
+
+  /**
+   * Hides everything while the hero is down. In a beast's shape (`form`) the arms and weapon give way to
+   * the beast's own front legs.
+   */
+  setShown(shown: boolean, form: Form | '' = ''): void {
+    const arms = shown && form === '';
+    this.form = this.heroId === 'druid' ? form : '';
+    this.rig.visible = arms;
+    this.leftRig.visible = arms && this.leftRig.visible;
+    this.hidden = !arms;
+    for (const [shape, paws] of this.paws) paws.root.visible = shown && shape === this.form;
   }
 
   /** The arms' answer to one of the hero's five buttons, for heroes without motions of their own yet. */
   cast(slot: AbilitySlot): void {
+    if (this.form) {
+      // A beast has claws and nothing else.
+      if (slot === 'primary') {
+        this.paws.get(this.form)?.strike();
+        this.kickBack.v += 1.2;
+      }
+      return;
+    }
     if (slot === 'primary') this.onFire();
     else if (slot === 'f') this.onBlink();
     else if (slot === 'ult') this.onUltCast();
@@ -508,6 +550,16 @@ export class ViewModel {
       rest.rot[2] + REST_ROT.z + sx * 1.5 + bobX * 2 - this.ultPose * 0.1 + this.blinkPose * 0.4,
       'YXZ',
     );
+
+    // A beast's front legs come up from below as the shape is taken, then run and strike with the hero.
+    const paws = this.form ? this.paws.get(this.form) : undefined;
+    this.pawRise = ease(this.pawRise, paws ? 1 : 0, paws ? 9 : 30);
+    if (paws) {
+      const rise = this.pawRise * this.pawRise * (3 - 2 * this.pawRise);
+      paws.root.position.set(sx * 0.8 + bobX * 1.5, sy * 0.8 + bobY * 1.8 + breathe + air + land * 0.07 - (1 - rise) * 0.45, kb * 0.04);
+      paws.root.rotation.set(sy * 1.2 + land * 0.18 + (1 - rise) * 0.5, sx * 1.6, sx * 1.2 + bobX * 1.5, 'YXZ');
+      paws.update(dt, s.grounded ? s.speed : 0);
+    }
 
     // Left hand rises from below the screen, palm out.
     const lp = this.leftPose * this.leftPose * (3 - 2 * this.leftPose);
