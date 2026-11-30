@@ -1,8 +1,10 @@
 # Credits
 
 Oathfire's world, characters, effects and sounds are made for this project.
-The models are built in code, the textures are painted in code, and every
-sound is synthesised while you play, so no outside art or audio files are used.
+Spell sounds are synthesised while you play. Footsteps, blows and other sounds
+with weight are built from free recordings (CC0). Every art and sound file that
+came from elsewhere is listed, with its terms, in
+[public/assets/ART-CREDITS.md](public/assets/ART-CREDITS.md).
 
 ## Libraries
 
