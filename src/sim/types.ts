@@ -1,7 +1,7 @@
 // Shared shapes for the game rules. Everything here is plain data, so a match
 // can be copied, sent over the network or compared between two runs.
 
-import type { Body, HeroId } from './data';
+import type { Body, Build, HeroId } from './data';
 import type { DummySpawn, SpawnPoint } from './map';
 import type { Mover } from './physics';
 import type { V3 } from './vec';
@@ -86,6 +86,8 @@ export interface HeroState {
   heroId: HeroId;
   /** Which version of the hero is shown. It changes nothing about how they play. */
   body: Body;
+  /** Which form of the ability sits on each button. Set when the hero joins and fixed for the match. */
+  build: Build;
   lastButtons: number;
   jumpBuffer: number;
   coyote: number;
@@ -191,6 +193,9 @@ export interface Unit {
 export type ProjectileKind =
   | 'cinderBolt'
   | 'hurledAxe'
+  | 'returningAxe'
+  | 'sparkFan'
+  | 'thrownRing'
   | 'sunhammer'
   | 'marrowLance'
   | 'knife'
@@ -220,9 +225,11 @@ export interface Projectile {
   struck: number[];
   /** Its direct damage. A barrier that stops it takes this much. */
   power: number;
+  /** Unit id it is flying home to, turning toward them every tick, or 0 for a shot that flies its own path. */
+  seek: number;
 }
 
-export type StrikeKind = 'cinderfall' | 'snaringRoots';
+export type StrikeKind = 'cinderfall' | 'snaringRoots' | 'scorchedExit' | 'ember' | 'riftcleave';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
@@ -240,7 +247,7 @@ export interface Strike {
   length: number;
 }
 
-export type ZoneKind = 'sunward' | 'aegis' | 'vigil';
+export type ZoneKind = 'sunward' | 'aegis' | 'vigil' | 'emberRain';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
@@ -257,7 +264,7 @@ export interface Zone {
   nextPulse: number;
 }
 
-export type BarrierKind = 'towerShield' | 'lightwall';
+export type BarrierKind = 'towerShield' | 'lightwall' | 'plantedShield';
 
 /**
  * An upright rectangle that stops the other team's shots, beams, blasts and
@@ -321,6 +328,13 @@ export type SimEvent =
   | { type: 'burst'; unit: number; ability: string; pos: V3; radius: number; hits: number }
   /** A swing of claws or a weapon. */
   | { type: 'melee'; unit: number; ability: string; hits: number }
+  /**
+   * One pulse of a beam that is held on: where it starts, where it stops and how
+   * many it burned. Between pulses the beam is drawn from the hero's own eye.
+   */
+  | { type: 'ray'; unit: number; ability: string; from: V3; to: V3; hits: number }
+  /** A thrown weapon came back to its owner's hand. */
+  | { type: 'catch'; unit: number; ability: string; projectile: number }
   /** A line of lightning between two points. */
   | { type: 'arc'; unit: number; ability: string; from: V3; to: V3 }
   | { type: 'channelStart'; unit: number; ability: string; target: number }

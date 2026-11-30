@@ -2,7 +2,7 @@
 // (projectiles, beams, area damage, shields, barriers, zones, summons, roots,
 // dashes, blinks, delayed strikes), with every number read from data.ts.
 
-import type { HeroId, HeroNumbers } from '../data';
+import type { Build, HeroId, HeroNumbers } from '../data';
 import type { Sim } from '../sim';
 import type { Barrier, CooldownSlot, Dash, InputCmd, Projectile, Strike, Unit, Zone } from '../types';
 import type { V3 } from '../vec';
@@ -17,8 +17,10 @@ import { warrior } from './warrior';
 
 export interface HeroLogic {
   numbers: HeroNumbers;
-  /** Cooldown lengths in seconds, as shown on the HUD. */
+  /** Cooldown lengths in seconds for the standard build, as shown on the HUD. */
   cooldowns: Record<CooldownSlot, number>;
+  /** Cooldown lengths for a build, for a hero whose forms do not all wait the same. */
+  cooldownsFor?(build: Readonly<Build>): Record<CooldownSlot, number>;
   /** A fresh copy of the state this hero's kit keeps between ticks. Plain data only. */
   createKit?(): object;
   /** Runs once a tick for a living hero, before movement. Cooldown timers have already counted down. */
@@ -30,6 +32,8 @@ export interface HeroLogic {
   /** One of the hero's projectiles hit a unit, or stopped on the map or a barrier (`hitUnit` null). */
   /** `hitBarrier` is the enemy barrier that stopped the shot, already hurt by it, if one did. */
   onProjectileHit(sim: Sim, p: Projectile, at: V3, normal: V3, hitUnit: Unit | null, hitBarrier: Barrier | null): void;
+  /** One of the hero's projectiles ended without hitting anything: its time ran out, it came home, or it had no home left to fly to. */
+  onProjectileEnd?(sim: Sim, p: Projectile, reason: 'expired' | 'caught' | 'lost'): void;
   onStrikeLand(sim: Sim, s: Strike): void;
   /** The hero dealt damage to `target`. The place to fill the ultimate. */
   onDamageDealt(sim: Sim, u: Unit, amount: number, ability: string, target: Unit): void;

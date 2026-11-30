@@ -1,6 +1,6 @@
 // A small bench for testing the rules with several heroes at once.
 
-import { type Body, type HeroId, TICK_RATE } from '../src/sim/data';
+import { type Body, type Build, type HeroId, TICK_RATE } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { MapCollision } from '../src/sim/physics';
 import { Sim } from '../src/sim/sim';
@@ -22,9 +22,12 @@ export class Match {
     this.sim = new Sim(new MapCollision(map), map, { practice });
   }
 
-  /** Adds a hero standing at (x, z), facing north for team 0 and south for team 1 unless told otherwise. */
-  add(heroId: HeroId, team: number, x: number, z: number, body?: Body): Unit {
-    const u = this.sim.addHero(heroId, team, 0, body ? { body } : {});
+  /**
+   * Adds a hero standing at (x, z), facing north for team 0 and south for team 1 unless told otherwise.
+   * `build` picks a form for any button, by its place in the hero's list (0 is the standard one).
+   */
+  add(heroId: HeroId, team: number, x: number, z: number, body?: Body, build?: Partial<Build>): Unit {
+    const u = this.sim.addHero(heroId, team, 0, { ...(body ? { body } : {}), ...(build ? { build } : {}) });
     this.views.set(u.id, { yaw: u.yaw, pitch: 0 });
     this.place(u, x, z);
     return u;

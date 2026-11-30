@@ -12,7 +12,9 @@ import {
   MOVE,
   TICK_RATE,
   type Body,
+  type Build,
   type HeroId,
+  cleanBuild,
   ticks,
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
@@ -64,6 +66,8 @@ export interface SimOptions {
 export interface HeroOptions {
   /** Which version of the hero to show. It changes nothing about how they play. */
   body?: Body;
+  /** Which form of the ability sits on each button. Anything left out, or not a form the hero has, is the standard one. */
+  build?: Partial<Build> | null;
 }
 
 /** What a projectile needs to fly. */
@@ -73,6 +77,8 @@ export interface ProjectileSpec {
   lifetime: number;
   gravity?: number;
   pierce?: boolean;
+  /** Unit id to fly home to. Left out, the shot flies its own path. */
+  seek?: number;
 }
 
 /** What a summoned unit needs to exist. */
@@ -139,14 +145,13 @@ export class Sim {
   addHero(heroId: HeroId, team: number, spawnIndex = 0, options: HeroOptions = {}): Unit {
     const logic = this.logicFor(heroId);
     const spawn = this.spawnFor(team, spawnIndex);
-    const cooldownMax = {
-      alt: ticks(logic.cooldowns.alt),
-      q: ticks(logic.cooldowns.q),
-      f: ticks(logic.cooldowns.f),
-    };
+    const build = cleanBuild(heroId, options.build);
+    const waits = logic.cooldownsFor?.(build) ?? logic.cooldowns;
+    const cooldownMax = { alt: ticks(waits.alt), q: ticks(waits.q), f: ticks(waits.f) };
     const hero: HeroState = {
       heroId,
       body: options.body ?? HERO_DEFAULT_BODY[heroId],
+      build,
       lastButtons: 0,
       jumpBuffer: 0,
       coyote: 0,
@@ -481,6 +486,18 @@ export class Sim {
       }
       const travel = p.speed * DT;
       const logic = this.logicForUnit(p.owner);
+      if (p.seek) {
+        // Flying home: turn toward whoever it belongs to, and end in their hand.
+        const home = this.unitsById.get(p.seek);
+        const to = home?.alive ? sub(this.center(home), p.pos) : null;
+        const gap = to ? len(to) : 0;
+        if (!home || !to || gap <= travel + home.radius) {
+          this.projectiles.splice(i, 1);
+          logic?.onProjectileEnd?.(this, p, to ? 'caught' : 'lost');
+          continue;
+        }
+        p.dir = v3(to.x / gap, to.y / gap, to.z / gap);
+      }
       const back = v3(-p.dir.x, -p.dir.y, -p.dir.z);
 
       // What stops it for good: the map, or an enemy barrier in front of the map.
@@ -524,7 +541,10 @@ export class Sim {
         continue;
       }
       p.pos = addScaled(p.pos, p.dir, travel);
-      if (this.tick >= p.dieTick) this.projectiles.splice(i, 1);
+      if (this.tick >= p.dieTick) {
+        this.projectiles.splice(i, 1);
+        logic?.onProjectileEnd?.(this, p, 'expired');
+      }
     }
   }
 
@@ -793,6 +813,7 @@ export class Sim {
       pierce: spec.pierce ?? false,
       struck: [],
       power,
+      seek: spec.seek ?? 0,
     };
     this.projectiles.push(p);
     return p;
