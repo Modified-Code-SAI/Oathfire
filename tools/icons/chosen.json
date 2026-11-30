@@ -10,5 +10,18 @@
  "sparkFan": "made", "kilnbreath": 11, "thrownRing": 11, "scorchedExit": 22, "emberRain": "made",
  "returningAxe": 11, "plantedShield": 11, "dreadRoar": 22, "breakthrough": 22, "riftcleave": 22,
  "lingeringCinder": 22, "ricochetLance": "made", "rimewall": "B11", "doubleStep": "made", "starfallRide": "B11",
- "twinHatchets": "made", "ironhide": "B33", "marchingRoar": 33, "vaultingRush": "B22", "unbroken": 11
+ "twinHatchets": "made", "ironhide": "B33", "marchingRoar": 33, "vaultingRush": "B22", "unbroken": 11,
+ "noonstar": 11, "tollingMace": "B11", "daymantle": 33, "rollingDawn": "B11", "pilgrimsHalo": 112233,
+ "scouringLight": "B11", "steadfastLight": 33, "gildedWake": 11, "suncrowned": 33, "curtainOfDay": "B22",
+ "knucklebones": 11, "corpseCandle": 11, "ribcage": "B11", "brittleHex": 22, "charnelRush": 11,
+ "boneThane": 11, "barrowSleep": 11, "coldPassage": "C11", "bonetide": 11, "paleAcre": {"seed": "B11", "crop": [0.5, 0.5, 0.58]},
+ "knifework": 22, "barbedKnives": 22, "hemlockFlask": 22, "strewnCaltrops": 11, "slipAway": "B11",
+ "bloodUp": 112233, "runThrough": "B11", "partingGift": 22, "hundredKnives": 11, "moonlessHour": "B22",
+ "whipvine": 22, "longthorn": 11, "bristle": 33, "rootfast": 11, "briarPatch": 11,
+ "reelingVine": 11, "stalkingCat": 11, "boundingCat": 22, "denkeeper": 22, "redmaw": 22,
+ "reproach": 22, "tithingLight": 22, "passingGrace": 11, "keptFlame": 22, "carriedVigil": 22,
+ "arrestingLight": 11, "loneWing": 22, "dirgeOfDusk": 22, "anoint": 112233, "stormleash": 11,
+ "boltFromTheBlue": 22, "suddenRain": "B33", "twinSprings": 22, "mireTotem": 22, "shudderstoneTotem": "D22",
+ "squall": "B11", "cloudstride": 22, "walkingStorm": 11, "deepwellTotem": 11, "radiantRebuff": "E11",
+ "shieldingVow": {"seed": "made", "crop": [0.5, 0.5, 1]}
 }
