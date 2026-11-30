@@ -53,6 +53,8 @@ interface DummyView {
   leanVel: THREE.Vector2;
   flash: number;
   frost: number;
+  /** Whether the hold on it is ice. Roots, ribs and light hold without frosting it. */
+  icy: boolean;
   /** 0 when gone, 1 when fully present. */
   presence: number;
   popTime: number;
@@ -280,7 +282,7 @@ export class DummyVisuals {
       const view = (built: { root: THREE.Group; body: THREE.Object3D; ice: THREE.Group; materials: Glowing[] }, base: number, turn: number): DummyView => {
         built.root.rotation.y = unit.yaw;
         scene.add(built.root);
-        const v: DummyView = { unit, ...built, base, turn, lean: new THREE.Vector2(), leanVel: new THREE.Vector2(), flash: 0, frost: 0, presence: 1, popTime: 1 };
+        const v: DummyView = { unit, ...built, base, turn, lean: new THREE.Vector2(), leanVel: new THREE.Vector2(), flash: 0, frost: 0, icy: false, presence: 1, popTime: 1 };
         this.views.set(unit.id, v);
         return v;
       };
@@ -323,6 +325,12 @@ export class DummyVisuals {
     v.leanVel.x += lz * kick;
     v.leanVel.y += -lx * kick;
     v.flash = 1;
+  }
+
+  /** A dummy has been held in place. Only frost puts ice on it: roots, ribs and light are drawn by the spell that sent them. */
+  onHeld(unitId: number, icy: boolean): void {
+    const v = this.views.get(unitId);
+    if (v) v.icy = icy;
   }
 
   onDeath(unitId: number): void {
@@ -379,7 +387,7 @@ export class DummyVisuals {
       v.body.rotation.set(v.lean.x * v.turn, 0, v.lean.y * v.turn);
 
       v.flash = Math.max(0, v.flash - dt * 7);
-      const frozen = sim.isFrozen(u) && u.alive;
+      const frozen = sim.isFrozen(u) && u.alive && v.icy;
       v.frost += ((frozen ? 1 : 0) - v.frost) * Math.min(1, dt * 10);
       // Shown (tiny) for the first few frames so the ice shader is built before it is needed.
       v.ice.visible = v.frost > 0.03 || this.warmFrames > 0;

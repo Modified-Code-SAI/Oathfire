@@ -820,7 +820,7 @@ export class Hud {
       }
     }
     this.tiles.alt.el.classList.toggle('active', s.charging || s.stance === 'shield');
-    this.tiles.f.el.classList.toggle('active', s.stance === 'cat' || s.stance === 'mist');
+    this.tiles.f.el.classList.toggle('active', s.stance === 'cat' || s.stance === 'mist' || s.stance === 'barrow');
     this.tiles.q.el.classList.toggle('active', s.stance === 'veiled');
 
     // Lance charge around the crosshair.

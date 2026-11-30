@@ -254,7 +254,7 @@ export class Bot {
     } else if (task && task.ally && aim === 'allyFeet') {
       point = v3(task.ally.pos.x, task.ally.pos.y, task.ally.pos.z);
     } else if (fighting && target) {
-      const feet = hero.targeting || aim === 'enemyFeet';
+      const feet = hero.targeting || aim === 'enemyFeet' || (aim === 'none' && profile.groundShot === true);
       const flight = Number.isFinite(profile.shotSpeed) ? dist / profile.shotSpeed : 0;
       const lead = feet ? 0.6 : flight;
       // A lobbed shot drops on the way: aim that much higher.

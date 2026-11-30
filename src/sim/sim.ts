@@ -98,7 +98,7 @@ export const TEAM_TARGETS = 2;
 const LONG_AGO = -100000;
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
-const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark']);
+const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
 
 export class Sim {
   tick = 0;
@@ -655,13 +655,15 @@ export class Sim {
     return slow * haste;
   }
 
-  /** Damage-taken multiplier from effects. Only the strongest protection applies. */
+  /** Damage-taken multiplier from effects. Only the strongest protection applies, and only the worst curse. */
   damageTakenFactor(u: Unit): number {
-    let factor = 1;
+    let guard = 1, brittle = 1;
     for (const e of u.effects) {
-      if (e.kind === 'guard' && e.until > this.tick) factor = Math.min(factor, e.value);
+      if (e.until <= this.tick) continue;
+      if (e.kind === 'guard') guard = Math.min(guard, e.value);
+      else if (e.kind === 'brittle') brittle = Math.max(brittle, e.value);
     }
-    return factor;
+    return guard * brittle;
   }
 
   /** Distance along a ray to a unit's body, widened by `pad`, or -1. */
@@ -984,6 +986,7 @@ export class Sim {
     const total = absorbed + lost;
     target.lastDamagedTick = this.tick;
     if (target.dummy) target.dummy.lastHurtTick = this.tick;
+    this.breakCover(source);
     const killed = target.hp <= 0;
     this.events.push({
       type: 'damage',
@@ -1112,6 +1115,16 @@ export class Sim {
     target.effects.push({ kind, ability, source: source.id, until, value, interval: every, nextPulse: this.tick + every });
     this.events.push({ type: 'effect', unit: target.id, kind, ability, source: source.id, duration: seconds });
     return true;
+  }
+
+  /** Ends the kind of hiding that lasts only until its wearer hurts someone. */
+  private breakCover(u: Unit): void {
+    for (let i = u.effects.length - 1; i >= 0; i--) {
+      const e = u.effects[i]!;
+      if (e.kind !== 'stealth' || e.value !== 1) continue;
+      u.effects.splice(i, 1);
+      this.events.push({ type: 'effectEnd', unit: u.id, kind: e.kind, ability: e.ability });
+    }
   }
 
   /** Ends every effect on a unit that came from one ability. */

@@ -76,7 +76,7 @@ const SOUND_LINES: Record<SoundState, string> = {
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
 
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
-const CLOCKED: ReadonlySet<string> = new Set(['searingSweep', 'ironhide', 'doubleStep']);
+const CLOCKED: ReadonlySet<string> = new Set(['searingSweep', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
 
 const start = async (): Promise<void> => {
   const settings = loadSettings();
@@ -268,6 +268,8 @@ const start = async (): Promise<void> => {
   let bobAmount = 0;
   /** 0 standing, 1 lying where the hero fell. */
   let slump = 0;
+  /** 0 above ground, 1 sunk into it: the necromancer's Barrow Sleep. */
+  let sunk = 0;
   /** True if one of the player's chosen forms runs on the meter under the crosshair. */
   let onAClock = false;
   /** The forms on the two mouse buttons, for what the hands carry. */
@@ -654,6 +656,9 @@ const start = async (): Promise<void> => {
         }
         break;
       }
+      case 'frozen':
+        dummies?.onHeld(ev.unit, ev.ability === 'frostRing');
+        break;
       case 'respawn':
         dummies?.onRespawn(ev.unit);
         if (ev.unit === hero.id) {
@@ -788,7 +793,10 @@ const start = async (): Promise<void> => {
 
     // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.
     slump += ((hero.alive ? 0 : 1) - slump) * Math.min(1, dt * (hero.alive ? 30 : 5));
-    const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74);
+    // Asleep in the barrow, the view goes down into the earth with him, and comes up when he rises.
+    const asleep = hero.alive && heroState.stance === 'barrow';
+    sunk += ((asleep ? 1 : 0) - sunk) * Math.min(1, dt * (asleep ? 7 : 10));
+    const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74) * (1 - sunk * 0.8);
 
     gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
     // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
@@ -826,8 +834,8 @@ const start = async (): Promise<void> => {
     viewState.ult = heroState.ult / 100;
     viewState.guard = heroState.stance === 'shield';
     input.lookDeltaX = input.lookDeltaY = 0;
-    // No arms while the hero is down or rides a falling star. In a beast's shape the hands give way to its paws.
-    view.setShown(hero.alive && !ride, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to its paws.
+    view.setShown(hero.alive && !ride && !asleep, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -841,6 +849,7 @@ const start = async (): Promise<void> => {
     director.frame(sound, dt, running);
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
+    else if (asleep) gfx.flash(0xc9a56a, 0.4);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);

@@ -19,7 +19,7 @@ const duel = (distance = 10) => {
   return { m, dru, foe };
 };
 
-describe('Thorn Volley', () => {
+describe('Hawthorn Darts', () => {
   const V = D.thornVolley;
 
   it('throws three darts at a time, at its set rhythm', () => {

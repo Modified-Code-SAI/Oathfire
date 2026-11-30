@@ -40,13 +40,14 @@ export type CooldownSlot = 'alt' | 'q' | 'f';
  * - `guard`: `value` multiplies damage taken.
  * - `immune`: cannot be hurt, slowed, rooted or stunned.
  * - `phased`: as `immune`, and shots pass straight through.
- * - `stealth`: invisible, and cannot be picked out by an aimed ability.
+ * - `stealth`: invisible, and cannot be picked out by an aimed ability. With a `value` of 1 it ends when its wearer hurts someone.
  * - `dot`: `value` damage on every pulse (poison, burning).
  * - `hot`: `value` healing on every pulse.
  * - `mark`: the source's next direct hit deals `value` bonus damage.
  * - `steady`: cannot be slowed, rooted, stunned or thrown. It can still be hurt.
+ * - `brittle`: `value`, above 1, multiplies damage taken from everyone.
  */
-export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark' | 'steady';
+export type EffectKind = 'slow' | 'haste' | 'guard' | 'immune' | 'phased' | 'stealth' | 'dot' | 'hot' | 'mark' | 'steady' | 'brittle';
 
 export interface Effect {
   kind: EffectKind;
@@ -131,7 +132,19 @@ export interface DummyState {
   lastHurtTick: number;
 }
 
-export type SummonKind = 'thrall' | 'ossuaryGiant' | 'wellspringTotem' | 'graniteTotem' | 'thunderheadTotem';
+export type SummonKind =
+  | 'thrall'
+  | 'ossuaryGiant'
+  | 'wellspringTotem'
+  | 'graniteTotem'
+  | 'thunderheadTotem'
+  | 'rusher'
+  | 'boneThane'
+  | 'tideThrall'
+  | 'springTotem'
+  | 'mireTotem'
+  | 'shudderstoneTotem'
+  | 'deepwellTotem';
 
 /** Something a hero called up that stands or fights on its own: a skeleton, a totem. */
 export interface SummonState {
@@ -200,11 +213,19 @@ export type ProjectileKind =
   | 'lingeringCinder'
   | 'hatchet'
   | 'sunhammer'
+  | 'noonstar'
   | 'marrowLance'
+  | 'knucklebone'
+  | 'corpseCandle'
   | 'knife'
   | 'venomBlade'
+  | 'barbedKnife'
+  | 'hemlockFlask'
+  | 'giftBlade'
   | 'thorn'
+  | 'longthorn'
   | 'rebuke'
+  | 'tithe'
   | 'skyfork';
 
 export interface Projectile {
@@ -232,7 +253,15 @@ export interface Projectile {
   seek: number;
 }
 
-export type StrikeKind = 'cinderfall' | 'snaringRoots' | 'scorchedExit' | 'ember' | 'riftcleave' | 'starfallRide';
+export type StrikeKind =
+  | 'cinderfall'
+  | 'snaringRoots'
+  | 'scorchedExit'
+  | 'ember'
+  | 'riftcleave'
+  | 'starfallRide'
+  | 'arrestingLight'
+  | 'boltFromTheBlue';
 
 /** A delayed area hit, such as a meteor on its way down or roots about to surface. */
 export interface Strike {
@@ -250,7 +279,19 @@ export interface Strike {
   length: number;
 }
 
-export type ZoneKind = 'sunward' | 'aegis' | 'vigil' | 'emberRain' | 'cinderPatch';
+export type ZoneKind =
+  | 'sunward'
+  | 'aegis'
+  | 'vigil'
+  | 'emberRain'
+  | 'cinderPatch'
+  | 'pilgrimsHalo'
+  | 'scouringLight'
+  | 'paleAcre'
+  | 'hemlockCloud'
+  | 'caltrops'
+  | 'briarPatch'
+  | 'carriedVigil';
 
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
@@ -267,7 +308,13 @@ export interface Zone {
   nextPulse: number;
 }
 
-export type BarrierKind = 'towerShield' | 'lightwall' | 'plantedShield' | 'rimewall';
+export type BarrierKind =
+  | 'towerShield'
+  | 'lightwall'
+  | 'plantedShield'
+  | 'rimewall'
+  | 'rollingDawn'
+  | 'curtainOfDay';
 
 /**
  * An upright rectangle that stops the other team's shots, beams, blasts and

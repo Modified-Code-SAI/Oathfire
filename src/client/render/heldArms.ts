@@ -51,6 +51,8 @@ export interface ShotOptions {
   pauseAt?: number;
   /** Play the clip on both arms, whichever it says it moves: a striking paw, and the other dipping out of its way. */
   both?: boolean;
+  /** Keep the weapon in the hand through a clip that throws it: the same move, made as a cut. */
+  keep?: boolean;
 }
 
 /** A one-shot eases in fast, because the game has already fired by the time the arm moves. */
@@ -79,6 +81,8 @@ interface Shot {
   patience: number;
   /** Seconds to ease back to rest once it has played out. */
   out: number;
+  /** The weapon stays in the hand even where the clip lets it go. */
+  keep: boolean;
 }
 
 /** Position, turn and size of a bone: ten numbers. */
@@ -132,11 +136,11 @@ class Arm {
     this.ease = time > 0 ? 0 : 1;
   }
 
-  begin(name: string, fade: number, pauseAt = -1, out = SHOT_OUT): boolean {
+  begin(name: string, fade: number, pauseAt = -1, out = SHOT_OUT, keep = false): boolean {
     const clip = this.clips.get(name);
     if (!clip) return false;
     this.freeze(fade);
-    this.shot = { clip, t: 0, pauseAt, patience: PATIENCE, out };
+    this.shot = { clip, t: 0, pauseAt, patience: PATIENCE, out, keep };
     return true;
   }
 
@@ -388,7 +392,7 @@ export class FpArms {
     if (!this.has(name)) return false;
     const facts = this.facts[name]!;
     const arms = this.sides(opts.both ? 'both' : facts.arms);
-    for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1);
+    for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1, SHOT_OUT, opts.keep ?? false);
     this.takeAim(name);
     if (name === 'equip') this.stowed = false;
     return true;
@@ -404,6 +408,11 @@ export class FpArms {
   /** Lets a clip that is waiting on one pose carry on. */
   release(name: string): void {
     for (const arm of [this.arms.r, this.arms.l]) if (arm.shot?.clip.name === name) arm.shot.pauseAt = -1;
+  }
+
+  /** Keeps a clip that is waiting on one pose waiting: a beam poured for as long as the button is held. */
+  wait(name: string): void {
+    for (const arm of [this.arms.r, this.arms.l]) if (arm.shot?.clip.name === name && arm.shot.pauseAt >= 0) arm.shot.patience = PATIENCE;
   }
 
   /**
@@ -520,7 +529,7 @@ export class FpArms {
       const shot = arm.shot;
       const gone = shot?.clip.facts.gone;
       let thrown = false;
-      if (shot && gone !== undefined && shot.t >= gone) {
+      if (shot && gone !== undefined && shot.t >= gone && !shot.keep) {
         const back = shot.clip.facts.back;
         if (back === undefined) this.stowed = true;
         else thrown = shot.t < back;

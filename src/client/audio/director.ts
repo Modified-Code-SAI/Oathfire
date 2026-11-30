@@ -67,7 +67,29 @@ const SHOT_WEIGHT: Record<string, number> = {
   thrownRing: 0.3,
   lingeringCinder: 0.4,
   hatchet: 0.55,
+  noonstar: 0.8,
+  knucklebone: 0.3,
+  corpseCandle: 0.3,
+  barbedKnife: 0.4,
+  hemlockFlask: 0.3,
+  giftBlade: 0.4,
+  longthorn: 0.5,
+  tithe: 0.45,
 };
+
+/**
+ * Things that sound as something else in the book does. The knives of a Parting Gift are the
+ * blades of her fan; every cat of the druid's claws alike and every bear swipes alike; the
+ * templar's other walls are struck, ended and broken as her Lightwall is; and the necromancer's
+ * other dead fall apart as his thralls do.
+ */
+const SHOT_AS: Record<string, string> = { giftBlade: 'venomBlade' };
+const MELEE_AS: Record<string, string> = { stalkingCat: 'direCat', boundingCat: 'direCat', denkeeper: 'elderbear', redmaw: 'elderbear' };
+const WALL_AS: Record<string, string> = { rollingDawn: 'lightwall', curtainOfDay: 'lightwall' };
+const ENDS_AS: Partial<Record<SummonKind, string>> = { rusher: 'thrall', boneThane: 'thrall', tideThrall: 'thrall' };
+
+/** Summoned things made of bone, for what a blow on them sounds like. The rest are wood. */
+const BONE = new Set<SummonKind>(['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall']);
 
 /**
  * How loud a deed is by whose it is. The player's own are heard in full. An enemy's are a little
@@ -80,10 +102,16 @@ const LOUD = { me: 1, foe: 0.6, friend: 0.35 } as const;
 const BYSTANDER = 0.3;
 
 /** The great abilities, which everyone should hear whoever uses them. */
-const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall', 'riftcleave', 'emberRain', 'starfallRide', 'unbroken']);
+const GREAT = new Set([
+  'avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall', 'riftcleave', 'emberRain', 'starfallRide', 'unbroken',
+  'suncrowned', 'curtainOfDay', 'bonetide', 'paleAcre', 'hundredKnives', 'moonlessHour', 'denkeeper', 'redmaw', 'dirgeOfDusk', 'anoint', 'walkingStorm', 'deepwellTotem',
+]);
 
 /** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
-const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead', 'searingSweep']);
+const DRIP = new Set([
+  'venom', 'sunward', 'witheringGrasp', 'thunderhead', 'searingSweep',
+  'pilgrimsHalo', 'scouringLight', 'paleAcre', 'bleed', 'hemlock', 'strewnCaltrops', 'briarPatch', 'reproach', 'stormleash', 'walkingStorm',
+]);
 
 /**
  * Lingering Cinder hurts twice under the one name: the bolt, which is a blow, and the ground it
@@ -143,7 +171,7 @@ export class SoundDirector {
   }
 
   private weightOf(u: Unit): number {
-    if (u.summon) return u.summon.kind === 'ossuaryGiant' ? 2.2 : 0.8;
+    if (u.summon) return u.summon.kind === 'ossuaryGiant' ? 2.2 : u.summon.kind === 'boneThane' ? 1.4 : 0.8;
     if (!u.hero) return 1;
     if (u.hero.stance === 'bear') return 1.8;
     if (u.hero.stance === 'cat') return 0.6;
@@ -153,7 +181,7 @@ export class SoundDirector {
   /** What a blow on this unit sounds like. A summoned thing struck down is already gone from the rules, so it is looked up here. */
   private fleshOf(id: number, u: Unit | undefined): Struck | null {
     const summoned = u?.summon?.kind ?? this.summons.get(id)?.kind;
-    if (summoned) return summoned === 'thrall' || summoned === 'ossuaryGiant' ? 'bone' : 'wood';
+    if (summoned) return BONE.has(summoned) ? 'bone' : 'wood';
     if (!u) return null;
     if (u.dummy) return 'straw';
     if (u.hero && GEAR[u.hero.heroId] === 'plate' && (u.hero.stance === '' || u.hero.stance === 'shield')) return 'plate';
@@ -184,7 +212,7 @@ export class SoundDirector {
         const at = ev.unit === me.id ? null : ev.origin;
         this.shots.set(ev.projectile, ev.unit);
         if (ev.ability === 'cinderBolt') audio.bolt(at, this.loud(ev.unit, ctx));
-        else this.say(`fire.${ev.ability}`, at, { gain: this.loud(ev.unit, ctx) });
+        else this.say(`fire.${SHOT_AS[ev.ability] ?? ev.ability}`, at, { gain: this.loud(ev.unit, ctx) });
         break;
       }
       case 'impact': {
@@ -192,12 +220,13 @@ export class SoundDirector {
         // A shot that lands on the player is theirs to hear in full, whoever loosed it.
         const gain = ev.hitUnit === me.id ? 1 : this.loud(this.shots.get(ev.projectile) ?? null, ctx);
         this.shots.delete(ev.projectile);
+        const shot = SHOT_AS[ev.kind] ?? ev.kind;
         if (ev.kind === 'cinderBolt') {
           audio.boltImpact(ev.pos, on ?? undefined, gain);
         } else if (on === 'body') {
-          this.say(`flesh.${ev.kind}`, ev.hitUnit === me.id ? null : ev.pos, { gain });
+          this.say(`flesh.${shot}`, ev.hitUnit === me.id ? null : ev.pos, { gain });
         } else if (on) {
-          this.say(`impact.${ev.kind}`, ev.pos, { gain });
+          this.say(`impact.${shot}`, ev.pos, { gain });
           audio.play(`ground.${on}`, ev.pos, { gain: (SHOT_WEIGHT[ev.kind] ?? 0.5) * gain, delay: 0.01 });
         }
         break;
@@ -277,7 +306,7 @@ export class SoundDirector {
         break;
       }
       case 'melee':
-        this.say(`melee.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        this.say(`melee.${MELEE_AS[ev.ability] ?? ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       case 'arc':
         this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
@@ -362,7 +391,7 @@ export class SoundDirector {
       case 'barrierHit': {
         const barrier = this.barriers.get(ev.barrier);
         const near = barrier?.owner === me.id || this.mine(ev.source, ctx);
-        if (barrier) this.say(`barrierHit.${barrier.kind}`, ev.pos, { gain: near ? 1 : BYSTANDER });
+        if (barrier) this.say(`barrierHit.${WALL_AS[barrier.kind] ?? barrier.kind}`, ev.pos, { gain: near ? 1 : BYSTANDER });
         if (this.mine(ev.source, ctx)) audio.confirm(false, ev.amount, 1);
         break;
       }
@@ -371,7 +400,7 @@ export class SoundDirector {
         this.barriers.delete(ev.barrier);
         if (!barrier) break;
         const at = barrier.owner === me.id && ev.kind === 'towerShield' ? null : barrier.pos;
-        this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${ev.kind}`, at, { gain: (ev.reason === 'broken' ? 1 : 0.7) * this.loud(barrier.owner, ctx) });
+        this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${WALL_AS[ev.kind] ?? ev.kind}`, at, { gain: (ev.reason === 'broken' ? 1 : 0.7) * this.loud(barrier.owner, ctx) });
         break;
       }
       case 'summon':
@@ -384,7 +413,7 @@ export class SoundDirector {
         this.strides.delete(ev.unit);
         if (!at) break;
         const gain = (ev.reason === 'expired' ? 0.5 : 0.8) * (ev.kind === 'ossuaryGiant' ? 1.2 : 1);
-        if (!this.say(`summonEnd.${ev.kind}`, at, { gain })) audio.play('summonEnd.totem', at, { gain });
+        if (!this.say(`summonEnd.${ENDS_AS[ev.kind] ?? ev.kind}`, at, { gain })) audio.play('summonEnd.totem', at, { gain });
         break;
       }
       case 'jump': {

@@ -318,6 +318,175 @@ const table = {
   'burst.thunderhead': { level: 0.62, echo: 0.5, gap: 0.15, layers: [s('thunder', 0.7, { rate: 1.1, length: 2.4 }), s('blast', 0.4, { rate: 1.2, length: 0.6 }), s('zap', 0.5)] },
   'cast.galeleap': { level: 0.92, echo: 0.25, layers: [s('wind', 0.7, { attack: 0.05, length: 1.6 }), s('whoosh_big', 0.8), s('cloth', 0.4), s('rattle', 0.24)] },
   'summonEnd.totem': { level: 0.75, echo: 0.25, gap: 0.05, layers: [s('break_wood', 0.6, { length: 0.8 }), s('hit_wood', 0.44, { rate: 0.8 }), s('rattle', 0.34)] },
+
+  // ------------------------------------------- the templar's other forms
+  //
+  // From here down, the other forms of six heroes. Stand-ins, as Sorcha's and Ragnor's are:
+  // made from the recordings the game has, each in its hero's own voice.
+  /** A slow star: a low hum going out, and a bright burst where it ends. */
+  'fire.noonstar': { level: 0.8, echo: 0.25, layers: [s('whoosh_big', 0.5, { rate: 0.8, length: 0.8 }), s('choir', 0.2, { pick: 0, length: 0.9, attack: 0.05 }), ...ring([440, 660], 0.7, 0.06), shimmer(1200, 3600, 0.6, 0.3)] },
+  'impact.noonstar': { level: 0.9, echo: 0.4, layers: [s('blast', 0.4, { rate: 1.3, length: 0.6 }), s('anvil', 0.4, { rate: 0.8 }), s('thump', 0.5), ...ring([523, 784, 1047], 0.9, 0.07), shimmer(5600, 1400, 0.5, 0.45)] },
+  'flesh.noonstar': { level: 0.9, echo: 0.35, layers: [s('blast', 0.34, { rate: 1.4, length: 0.5 }), s('hit_heavy', 0.44, { lowpass: 2400 }), ...ring([523, 784], 0.7, 0.06), shimmer(5600, 1400, 0.4, 0.36)] },
+  /** The mace is not thrown: a heavy swing through the air, and the bell of its head. */
+  'melee.tollingMace': { level: 0.73, echo: 0.2, gap: 0.05, layers: [s('whoosh_big', 0.7, { rate: 1.05, length: 0.45 }), s('gear_plate', 0.36), s('bell', 0.2, { rate: 0.7, length: 0.6, delay: 0.08 }), s('chain', 0.14, { length: 0.3, chance: 0.5 })] },
+  'cast.daymantle': { level: 1.29, echo: 0.3, layers: [s('cloth', 0.44), s('chime', 0.36, { pick: 0, length: 0.9 }), s('choir', 0.24, { pick: 0, length: 1.2, attack: 0.08 }), ...ring([587, 880], 0.7, 0.06), shimmer(900, 4800, 0.5, 0.4)] },
+  /** The wall that rolls: the Lightwall's raising, lower, with stone grinding under it. */
+  'barrier.rollingDawn': { level: 0.95, echo: 0.4, layers: [s('choir', 0.36, { pick: 0, length: 1.6, attack: 0.08 }), s('quake', 0.3, { length: 1.4, attack: 0.1 }), s('glass', 0.2, { rate: 1.2, length: 0.4 }), ...ring([392, 587, 784], 1.1, 0.07), shimmer(700, 4200, 0.8, 0.45)] },
+  /** One wall across the whole field. Her part is plate and stone; the wall's own is the great bell. */
+  'cast.curtainOfDay': { level: 0.9, echo: 0.3, layers: [s('gear_plate', 0.5), s('hit_stone', 0.5, { rate: 0.7 }), s('whoosh_big', 0.5, { rate: 0.8 })] },
+  'barrier.curtainOfDay': { level: 1.32, echo: 0.6, layers: [s('bell_big', 0.7), s('choir', 0.6, { pick: 0, attack: 0.1 }), s('glass', 0.3, { rate: 1.1, length: 0.6 }), s('horn', 0.26, { pick: 1, length: 1.8 }), ...ring([262, 392, 523, 784], 1.8, 0.08), shimmer(600, 5200, 1.1, 0.5)] },
+  'zone.pilgrimsHalo': { level: 1.51, echo: 0.35, layers: [s('bell', 0.36, { pick: 1, rate: 1.2 }), s('choir', 0.3, { pick: 1, length: 1.8, attack: 0.1 }), s('chime', 0.24, { pick: 2, length: 1 }), ...ring([523, 784, 1047], 1, 0.05)] },
+  'zone.scouringLight': { level: 0.78, echo: 0.45, layers: [s('bell', 0.44, { pick: 1, rate: 0.8 }), s('fire', 0.5, { length: 1.8, attack: 0.1 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.1, rate: 0.9 }), ...ring([330, 494, 660], 1.2, 0.06), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 2600, drive: 2, attack: 0.05, hold: 0.3, release: 0.6, gain: 0.2 })] },
+  /** She plants herself: plate settling, and one held note that says nothing gets through. */
+  'cast.steadfastLight': { level: 0.95, echo: 0.3, layers: [s('hit_plate', 0.4, { rate: 0.8 }), s('gear_plate', 0.5), s('bell', 0.36, { pick: 0, rate: 1.1, length: 1.1 }), ...ring([784, 1175], 1, 0.06), shimmer(2400, 6000, 0.3, 0.4)] },
+  'cast.gildedWake': { level: 0.85, echo: 0.25, layers: [s('whoosh_big', 0.7, { rate: 1.1 }), s('gear_plate', 0.5), s('chime', 0.26, { pick: 1, length: 0.8 }), shimmer(1000, 5200, 0.35, 0.5)] },
+  /** What she leaves behind for her friends: a bright scatter where she set off. */
+  'burst.gildedWake': { level: 1.21, echo: 0.3, layers: [s('chime', 0.4, { pick: 0, length: 1.2 }), s('wings', 0.3, { length: 0.6 }), ...ring([660, 990, 1320], 0.8, 0.05), shimmer(5200, 1600, 0.6, 0.3)] },
+  /** The crown: the Aegis's bell and horn, on her alone. */
+  'cast.suncrowned': { level: 1.08, echo: 0.55, layers: [s('bell_big', 0.7, { rate: 1.15 }), s('choir', 0.5, { pick: 0, attack: 0.08 }), s('horn', 0.36, { pick: 1, length: 1.6, rate: 1.1 }), s('gear_plate', 0.4), ...ring([330, 494, 660, 990], 1.6, 0.08), thud(110, 55, 0.9, 0.26)] },
+
+  // --------------------------------------- the necromancer's other forms
+  /** Six small bones at once: one sound for the handful. */
+  'fire.knucklebone': { level: 1.62, echo: 0.12, gap: 0.12, layers: [s('bone', 0.6, { rate: 1.3 }), s('rattle', 0.5, { length: 0.3 }), s('whoosh', 0.44, { rate: 1.3, length: 0.25 }), s('bone', 0.4, { rate: 1.5, delay: 0.04 })] },
+  'impact.knucklebone': { level: 2.40, echo: 0.15, gap: 0.04, layers: [s('bone', 0.5, { rate: 1.4 }), s('knock', 0.3, { rate: 1.5 })] },
+  'flesh.knucklebone': { level: 1.1, echo: 0.12, gap: 0.04, layers: [s('bone', 0.44, { rate: 1.4 }), s('squish', 0.26, { rate: 1.2 })] },
+  /** A light that drifts after someone: a breath and a thin voice, no weight to it at all. */
+  'fire.corpseCandle': { level: 0.9, echo: 0.3, layers: [s('shade', 0.4, { length: 0.9, rate: 1.3 }), s('breath', 0.3, { rate: 1.2 }), s('puff', 0.3, { rate: 0.9 }), t({ wave: 'sine', freq: [[0, 620], [1, 760]], attack: 0.08, release: 0.6, gain: 0.05 })] },
+  'impact.corpseCandle': { level: 0.42, echo: 0.3, layers: [s('puff', 0.5, { rate: 0.8 }), s('shade', 0.3, { length: 0.5, rate: 1.5 }), s('bone', 0.3, { rate: 0.9 })] },
+  'flesh.corpseCandle': { level: 0.62, echo: 0.25, layers: [s('puff', 0.44, { rate: 0.9 }), s('shade', 0.34, { length: 0.5, rate: 1.4 }), s('squish', 0.3)] },
+  /** Ribs out of the ground, closing. */
+  'cast.ribcage': { level: 1.57, echo: 0.3, layers: [s('break_rock', 0.34, { rate: 1.3, length: 0.6 }), s('bone', 0.8), s('bone', 0.6, { delay: 0.07, rate: 0.85 }), s('clang', 0.16, { rate: 0.7, length: 0.4, delay: 0.1 }), s('shade', 0.26, { length: 0.7 })] },
+  'frozen.ribcage': { level: 2.40, echo: 0.2, gap: 0.05, layers: [s('bone', 0.7, { rate: 0.8 }), s('rattle', 0.5), s('knock', 0.4, { rate: 0.8, delay: 0.05 })] },
+  /** A word that makes someone easier to break: glass under strain. */
+  'cast.brittleHex': { level: 1.0, echo: 0.3, layers: [s('shade', 0.5, { rate: 1.2, length: 0.9 }), s('glass', 0.3, { rate: 0.8, length: 0.5, delay: 0.1 }), s('ice', 0.24, { pick: 1, length: 0.6, rate: 0.8 }), s('breath', 0.3, { rate: 0.9 })] },
+  'cast.charnelRush': { level: 2.27, echo: 0.3, layers: [s('bone', 0.7, { rate: 1.2 }), s('rattle', 0.7), s('bone', 0.5, { delay: 0.08, rate: 1.35 }), s('shade', 0.36, { length: 0.8, rate: 1.3 }), s('debris', 0.26, { length: 0.5 })] },
+  'summon.rusher': { level: 1.21, echo: 0.2, gap: 0.08, reach: 40, layers: [s('bone', 0.44, { rate: 1.3 }), s('rattle', 0.4, { rate: 1.2 }), s('debris', 0.16, { length: 0.4 })] },
+  /** A runner going off: bone thrown every way. */
+  'burst.charnelRush': { level: 2.40, echo: 0.35, gap: 0.05, layers: [s('blast', 0.4, { rate: 1.5, length: 0.4 }), s('bone', 0.9), s('bone', 0.7, { delay: 0.05, rate: 0.8 }), s('rattle', 0.6, { delay: 0.08 }), s('thump', 0.4)] },
+  'cast.boneThane': { level: 1.2, echo: 0.35, layers: [s('quake', 0.36, { length: 1.2 }), s('bone', 0.8, { rate: 0.75 }), s('rattle', 0.5, { delay: 0.15 }), s('shade', 0.4, { delay: 0.05, length: 1.2, rate: 0.85 })] },
+  'summon.boneThane': { level: 0.41, echo: 0.4, reach: 46, layers: [s('giant', 0.4, { rate: 1.25 }), s('bone', 0.7, { rate: 0.7 }), s('break_rock', 0.44, { rate: 1.1, length: 0.8 }), s('gear_plate', 0.3, { delay: 0.2 }), thud(80, 36, 0.6, 0.26)] },
+  /** He lies down in the earth: a stone lid, and breath going out. */
+  'cast.barrowSleep': { level: 1.0, echo: 0.35, layers: [s('hit_stone', 0.5, { rate: 0.6 }), s('quake', 0.3, { length: 0.9 }), s('breath', 0.44, { rate: 0.6 }), s('shade', 0.34, { rate: 0.75, length: 1.4 }), thud(70, 34, 0.7, 0.2)] },
+  'stanceEnd.barrow': { level: 1.04, echo: 0.25, layers: [s('debris', 0.34, { length: 0.6 }), s('breath', 0.36, { rate: 1.1 }), s('cloth', 0.36)] },
+  'cast.coldPassage': { level: 1.0, echo: 0.35, layers: [s('whoosh_big', 0.6, { rate: 0.9 }), s('shade', 0.5, { rate: 1.1, length: 0.8 }), s('wind', 0.4, { length: 0.9, attack: 0.05 }), s('ice', 0.2, { pick: 2, length: 0.5, rate: 1.2 })] },
+  /** Six at once: the ground giving all of them up together. */
+  'cast.bonetide': { level: 0.9, echo: 0.55, layers: [s('quake', 0.7, { length: 1.8 }), s('break_rock', 0.6, { delay: 0.1 }), s('bone', 0.8), s('bone', 0.7, { delay: 0.15, rate: 0.85 }), s('rattle', 0.7, { delay: 0.25 }), s('shade', 0.5, { delay: 0.05, length: 1.6 }), s('giant', 0.26, { rate: 1.1, delay: 0.1 }), thud(62, 26, 1.1, 0.34)] },
+  'summon.tideThrall': { level: 1.12, echo: 0.2, gap: 0.15, reach: 40, layers: [s('bone', 0.5), s('rattle', 0.36), s('debris', 0.2, { length: 0.5 })] },
+  /** The ground going bad. His part is a breath and a word; the ground's own is long and low. */
+  'cast.paleAcre': { level: 0.95, echo: 0.35, layers: [s('shade', 0.6, { rate: 0.8, length: 1.4 }), s('breath', 0.4, { rate: 0.6 }), s('cloth', 0.36), s('bone', 0.4, { rate: 0.8 })] },
+  'zone.paleAcre': { level: 0.71, echo: 0.6, layers: [s('quake', 0.5, { length: 1.8, attack: 0.1 }), s('shade', 0.7, { rate: 0.7, length: 2.2 }), s('wind', 0.5, { length: 2.2, attack: 0.2, lowpass: 1200 }), s('bubble', 0.3, { length: 1.6, rate: 0.7, delay: 0.2 }), s('giant', 0.2, { rate: 0.6, length: 1.6 }), thud(58, 30, 1.6, 0.32)] },
+
+  // --------------------------------------------- the rogue's other forms
+  /** Close work: a short quick cut, and now and then a second edge. */
+  'melee.knifework': { level: 0.76, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.7, length: 0.16 }), s('slice', 0.36, { rate: 1.25, delay: 0.02 }), s('draw', 0.16, { rate: 1.5, length: 0.15, chance: 0.4 })] },
+  'fire.barbedKnife': { level: 1.0, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.35, length: 0.22 }), s('draw', 0.24, { rate: 1.1, length: 0.22 }), s('chain', 0.08, { length: 0.15, rate: 1.4 })] },
+  'impact.barbedKnife': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.45, { rate: 1.3 }), s('hit_wood', 0.22, { rate: 1.5, length: 0.14 }), s('clang', 0.18, { rate: 1.4, length: 0.25 })] },
+  'flesh.barbedKnife': { level: 0.9, echo: 0.1, gap: 0.03, layers: [s('slice', 0.6, { rate: 0.9 }), s('squish', 0.24, { rate: 1.3 })] },
+  /** A corked flask, lobbed. It breaks where it lands and the cloud comes out. */
+  'fire.hemlockFlask': { level: 0.9, echo: 0.1, layers: [s('whoosh', 0.6, { rate: 0.95 }), s('cloth', 0.36), s('bubble', 0.2, { length: 0.4, rate: 1.5 })] },
+  'impact.hemlockFlask': { level: 0.36, echo: 0.25, layers: [s('glass', 0.7, { rate: 1.1 }), s('splash', 0.4, { length: 0.6, rate: 1.2 }), s('puff', 0.4, { delay: 0.04 })] },
+  'flesh.hemlockFlask': { level: 1.1, echo: 0.2, layers: [s('glass', 0.6, { rate: 1.15 }), s('splash', 0.36, { length: 0.5, rate: 1.2 }), s('thump', 0.3, { lowpass: 900 })] },
+  'zone.hemlockCloud': { level: 0.56, echo: 0.2, layers: [s('puff', 0.6, { rate: 0.7 }), s('bubble', 0.36, { length: 1.4, rate: 0.9 }), n({ source: 'white', filter: 'bandpass', q: 1.2, freq: [[0, 3200], [1, 1400]], attack: 0.05, hold: 0.4, release: 1.2, gain: 0.3 })] },
+  /** A handful of iron thrown across the ground. */
+  'cast.strewnCaltrops': { level: 1.36, echo: 0.1, layers: [s('whoosh', 0.5, { rate: 1.2 }), s('cloth', 0.3), s('chain', 0.3, { length: 0.35, rate: 1.2 })] },
+  'zone.caltrops': { level: 0.60, echo: 0.15, layers: [s('chain', 0.5, { rate: 1.3 }), s('clang', 0.2, { rate: 1.8, length: 0.25 }), s('clang', 0.16, { rate: 2, length: 0.2, delay: 0.07 }), s('debris', 0.3, { rate: 1.5, length: 0.5 })] },
+  'cast.slipAway': { level: 0.81, echo: 0.2, layers: [s('puff', 0.5, { rate: 1.2 }), s('cloth', 0.5), s('breath', 0.24), n({ filter: 'lowpass', freq: [[0, 2800], [1, 300]], attack: 0.02, release: 0.45, gain: 0.6 })] },
+  /** No hiding: a breath drawn, steel out, a pulse in the ears. */
+  'cast.bloodUp': { level: 1.27, echo: 0.15, layers: [s('breath', 0.5, { rate: 1.3 }), s('draw', 0.5, { rate: 1.2 }), s('drum', 0.4, { rate: 1.3, length: 0.5 }), s('drum', 0.3, { rate: 1.3, length: 0.5, delay: 0.22 }), s('gear_leather', 0.4)] },
+  'cast.runThrough': { level: 0.95, echo: 0.15, layers: [s('whoosh_big', 0.6, { rate: 1.3 }), s('draw', 0.5, { rate: 1.1 }), s('gear_leather', 0.4), s('slice', 0.3, { delay: 0.1, rate: 1.1 })] },
+  /** A spring backwards. The three blades it leaves are heard as her fan's are. */
+  'cast.partingGift': { level: 1.24, echo: 0.15, layers: [s('whoosh', 0.6, { rate: 1.1 }), s('cloth', 0.44), s('gear_leather', 0.44), s('land', 0.2, { rate: 1.2, length: 0.2 })] },
+  /** Every knife she has, all at once, every way. */
+  'cast.hundredKnives': { level: 0.9, echo: 0.3, layers: [s('draw', 0.7, { rate: 0.9 }), s('draw', 0.5, { rate: 1.2, delay: 0.06 }), s('cloth', 0.44), s('whoosh_big', 0.5, { rate: 1.2 })] },
+  'burst.hundredKnives': { level: 1.02, echo: 0.45, layers: [s('whoosh_big', 0.8, { rate: 1.3 }), s('slice', 0.7), s('slice', 0.6, { delay: 0.05, rate: 1.2 }), s('slice', 0.5, { delay: 0.1, rate: 0.9 }), s('clang', 0.3, { rate: 1.5, length: 0.4, delay: 0.04 }), s('chain', 0.3, { delay: 0.08 }), n({ source: 'white', filter: 'highpass', freq: 4600, attack: 0.01, release: 0.4, gain: 0.3 })] },
+  /** The light going out for a whole team: her shroud, wide and slow. */
+  'cast.moonlessHour': { level: 1.18, echo: 0.35, layers: [s('cloth', 0.6), s('breath', 0.4, { rate: 0.7 }), s('shade', 0.3, { rate: 0.9, length: 1.2 })] },
+  'burst.moonlessHour': { level: 0.52, echo: 0.55, layers: [s('whoosh_big', 0.7, { rate: 0.7 }), s('puff', 0.7, { rate: 0.7 }), s('wind', 0.5, { length: 1.8, attack: 0.1, lowpass: 1600 }), s('bell_big', 0.2, { rate: 0.6, length: 2, lowpass: 1800 }), n({ filter: 'lowpass', freq: [[0, 2600], [1, 160]], attack: 0.03, release: 1.4, gain: 0.8 }), thud(70, 38, 1, 0.24)] },
+
+  // --------------------------------------------- the druid's other forms
+  //
+  // His cats strike as the Dire Cat does and his bears as the Elderbear does, whatever their names.
+  /** A vine cracked like a whip. */
+  'melee.whipvine': { level: 1.0, echo: 0.15, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.4, length: 0.3 }), s('rustle', 0.36, { length: 0.3, rate: 1.2 }), s('slice', 0.3, { rate: 1.4, delay: 0.08 }), n({ source: 'white', filter: 'highpass', freq: 3800, attack: 0.002, release: 0.05, gain: 0.5, delay: 0.09 })] },
+  /** One long thorn, thrown hard. */
+  'fire.longthorn': { level: 0.76, echo: 0.12, layers: [s('whoosh', 0.6, { rate: 1.3, length: 0.3 }), s('rustle', 0.3, { length: 0.25, rate: 1.1 }), s('knock', 0.3, { rate: 1.3 }), s('creak', 0.2, { length: 0.2, rate: 1.3 })] },
+  'impact.longthorn': { level: 0.75, echo: 0.2, layers: [s('hit_wood', 0.6, { rate: 1.2 }), s('knock', 0.4, { rate: 1.2 }), s('break_wood', 0.2, { rate: 1.4, length: 0.3 })] },
+  'flesh.longthorn': { level: 0.65, echo: 0.15, layers: [s('slice', 0.5), s('hit_flesh', 0.4), s('knock', 0.24, { rate: 1.3 })] },
+  'cast.bristle': { level: 1.40, echo: 0.2, layers: [s('rustle', 0.6, { rate: 1.2 }), s('creak', 0.4, { rate: 1.2 }), s('gear_leather', 0.36)] },
+  /** Thorns out all round, at once. */
+  'burst.bristle': { level: 0.9, echo: 0.3, layers: [s('whoosh_big', 0.6, { rate: 1.2 }), s('break_wood', 0.5, { rate: 1.2, length: 0.5 }), s('rustle', 0.6), s('slice', 0.4, { rate: 1.2, delay: 0.03 }), s('thump', 0.4)] },
+  /** He takes root: timber creaking down into the ground, and held. */
+  'channel.rootfast': { level: 0.78, echo: 0.25, layers: [s('creak', 0.7, { rate: 0.7 }), s('quake', 0.26, { length: 0.9 }), s('rustle', 0.44), s('hit_wood', 0.4, { rate: 0.7, delay: 0.1 })] },
+  'pulse.rootfast': { level: 0.8, echo: 0.2, layers: [s('creak', 0.36, { rate: 0.8, length: 0.8 }), s('rustle', 0.3, { length: 0.6 })] },
+  'channelEnd.rootfast': { level: 1.01, echo: 0.2, layers: [s('break_wood', 0.3, { rate: 1.3, length: 0.4 }), s('rustle', 0.5), s('debris', 0.2, { length: 0.4 })] },
+  'cast.briarPatch': { level: 0.85, echo: 0.2, layers: [s('whoosh', 0.5), s('rustle', 0.5), s('cloth', 0.3)] },
+  'zone.briarPatch': { level: 1.0, echo: 0.3, layers: [s('creak', 0.6, { rate: 0.9 }), s('rustle', 0.7), s('rustle', 0.5, { delay: 0.2, rate: 0.8 }), s('break_rock', 0.24, { rate: 1.3, length: 0.6 }), s('debris', 0.2, { delay: 0.15, length: 0.6 })] },
+  /** A vine thrown out and hauled in. */
+  'cast.reelingVine': { level: 1.0, echo: 0.2, layers: [s('whoosh', 0.7, { rate: 1.2 }), s('rustle', 0.44, { rate: 1.2 }), s('creak', 0.5, { delay: 0.1, rate: 1.1 }), s('whoosh_big', 0.4, { delay: 0.15, rate: 0.9 })] },
+  /** The cat, and hardly a sound from it. */
+  'cast.stalkingCat': { level: 0.77, echo: 0.15, layers: [s('cat', 0.4, { rate: 0.85, lowpass: 2000 }), s('rustle', 0.36, { length: 0.5 }), s('puff', 0.3)] },
+  'cast.boundingCat': { level: 0.85, echo: 0.25, layers: [s('cat', 0.8, { rate: 1.1 }), s('whoosh_big', 0.6, { rate: 1.2 }), s('rustle', 0.44)] },
+  'burst.boundingCat': { level: 0.9, echo: 0.3, layers: [s('thump', 0.7, { rate: 0.9 }), s('land', 0.6, { rate: 0.85 }), s('rustle', 0.5), s('cat', 0.4, { rate: 0.9, length: 0.7 }), s('debris', 0.2, { delay: 0.08, length: 0.5 })] },
+  'cast.denkeeper': { level: 1.1, echo: 0.45, layers: [s('bear', 0.9, { rate: 0.85 }), s('thump', 0.7, { rate: 0.7 }), s('rustle', 0.44), s('quake', 0.36, { length: 1 }), s('horn', 0.16, { pick: 0, rate: 0.7, length: 1.2 })] },
+  'cast.redmaw': { level: 1.1, echo: 0.4, layers: [s('bear', 0.9, { rate: 1.12 }), s('bear', 0.5, { rate: 0.95, delay: 0.12 }), s('thump', 0.6, { rate: 0.85 }), s('rustle', 0.44), s('quake', 0.24, { length: 0.7 })] },
+
+  // -------------------------------------------- the cleric's other forms
+  /** The beam: it opens with a struck glass, and each pulse is one breath of bright air. */
+  'channel.reproach': { level: 0.64, echo: 0.25, layers: [s('chime', 0.3, { pick: 1, length: 0.6, rate: 1.3 }), s('puff', 0.3, { rate: 1.5, length: 0.3 }), shimmer(1600, 5600, 0.3, 0.5)] },
+  'ray.reproach': { level: 1.04, echo: 0.12, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 1.6, freq: [[0, 4600], [1, 3800]], attack: 0.03, release: 0.14, gain: 0.7 }), t({ wave: 'triangle', freq: [[0, 1175], [1, 1100]], attack: 0.02, release: 0.14, gain: 0.05 }), t({ wave: 'sine', freq: 1760, attack: 0.02, release: 0.12, gain: 0.025 })] },
+  'channelEnd.reproach': { level: 0.48, echo: 0.2, layers: [s('puff', 0.3, { rate: 1.4 }), shimmer(4800, 1200, 0.3, 0.36)] },
+  /** Her bolt, lighter, with a coin's worth of chime in it. */
+  'fire.tithe': { level: 1.25, echo: 0.2, layers: [s('whoosh', 0.36, { rate: 1.4, length: 0.3 }), s('puff', 0.26, { rate: 1.5, length: 0.4 }), s('chime', 0.24, { pick: 2, length: 0.5, rate: 1.4 }), t({ wave: 'triangle', freq: [[0, 1320], [1, 990]], release: 0.22, gain: 0.05 })] },
+  'impact.tithe': { level: 0.85, echo: 0.3, layers: [s('thump', 0.36, { rate: 1.3 }), s('chime', 0.24, { pick: 2, rate: 1.3, length: 0.5 }), s('puff', 0.3), shimmer(5200, 1800, 0.3, 0.3)] },
+  'flesh.tithe': { level: 1.0, echo: 0.25, layers: [s('puff', 0.3), s('chime', 0.26, { pick: 2, rate: 1.3, length: 0.5 }), shimmer(5200, 1800, 0.25, 0.24)] },
+  'cast.passingGrace': { level: 1.1, echo: 0.3, layers: [s('chime', 0.4, { pick: 2, rate: 1.1 }), s('choir', 0.2, { pick: 1, length: 1, attack: 0.1 }), t({ wave: 'triangle', freq: [[0, 587], [1, 880]], attack: 0.05, release: 0.45, gain: 0.06 }), shimmer(1400, 5200, 0.4, 0.3)] },
+  /** The light going on from one friend to the next. */
+  'arc.passingGrace': { level: 1.36, echo: 0.25, gap: 0.04, layers: [s('chime', 0.3, { pick: 0, rate: 1.4, length: 0.5 }), s('whoosh', 0.2, { rate: 1.6, length: 0.2 }), t({ wave: 'triangle', freq: [[0, 880], [1, 1175]], attack: 0.02, release: 0.25, gain: 0.05 })] },
+  /** A flame set on someone, to be kept: a soft catch and a low warm note. */
+  'cast.keptFlame': { level: 1.1, echo: 0.3, layers: [s('fire', 0.36, { length: 0.9, attack: 0.05, rate: 1.2 }), s('chime', 0.36, { pick: 2, rate: 0.9 }), s('puff', 0.3, { rate: 1.2 }), t({ wave: 'triangle', freq: [[0, 440], [1, 660]], attack: 0.06, release: 0.6, gain: 0.06 })] },
+  'cast.carriedVigil': { level: 1.34, echo: 0.25, layers: [s('cloth', 0.36), s('chime', 0.3, { pick: 0, length: 0.8 }), shimmer(1200, 4600, 0.4, 0.3)] },
+  'zone.carriedVigil': { level: 1.39, echo: 0.35, layers: [s('bell', 0.4, { pick: 2 }), s('choir', 0.34, { pick: 1, length: 2, attack: 0.15 }), s('chime', 0.22, { pick: 0, length: 1.4 }), ...ring([523, 784, 1047], 1, 0.05)] },
+  /** A mark on the ground that tightens, then the light takes hold. */
+  'strikeCall.arrestingLight': { level: 1.25, echo: 0.3, layers: [s('chime', 0.36, { pick: 1, length: 0.7 }), s('bell', 0.2, { rate: 1.6, length: 0.5 }), shimmer(900, 5200, 0.55, 0.5), t({ wave: 'triangle', freq: [[0, 660], [1, 1320]], attack: 0.1, release: 0.4, gain: 0.05 })] },
+  'strikeLand.arrestingLight': { level: 0.95, echo: 0.4, layers: [s('bell', 0.6, { rate: 0.9, pick: 0 }), s('glass', 0.3, { rate: 1.3, length: 0.4 }), s('chain', 0.3, { rate: 0.9 }), s('thump', 0.4), ...ring([660, 990, 1320], 0.8, 0.06)] },
+  'frozen.arrestingLight': { level: 1.75, echo: 0.25, gap: 0.05, layers: [s('chain', 0.5, { rate: 1.1 }), s('bell', 0.3, { rate: 1.3, length: 0.6 }), s('glass', 0.2, { rate: 1.5, length: 0.3 })] },
+  /** Said, not flown: a voice and a ward settling on someone a way off. */
+  'cast.spokenVow': { level: 1.33, echo: 0.3, layers: [s('choir', 0.4, { pick: 1, length: 1, attack: 0.04 }), s('chime', 0.3, { pick: 1, length: 0.7 }), s('cloth', 0.3), ...ring([587, 880], 0.6, 0.05)] },
+  'cast.loneWing': { level: 1.05, echo: 0.25, layers: [s('wings', 0.8), s('wings', 0.5, { delay: 0.2, rate: 1.1 }), s('whoosh_big', 0.5, { rate: 1.1 }), s('cloth', 0.4)] },
+  /** The dawn's chorus turned over: low voices and one great bell, and nothing kind in it. */
+  'burst.dirgeOfDusk': { level: 0.69, echo: 0.6, layers: [s('choir', 0.8, { pick: 0, attack: 0.05, rate: 0.75 }), s('bell_big', 0.7, { rate: 0.7 }), s('horn', 0.3, { pick: 1, rate: 0.7, length: 2 }), s('thunder', 0.3, { rate: 0.8, length: 1.6 }), ...ring([196, 233, 294, 392], 2, 0.08), thud(74, 34, 1.4, 0.34)] },
+  /** Everything she has, on one head. */
+  'cast.anoint': { level: 0.9, echo: 0.55, layers: [s('choir', 0.8, { pick: 1, attack: 0.05 }), s('bell_big', 0.4, { rate: 1.2 }), s('chime', 0.44, { pick: 0 }), s('splash', 0.2, { length: 0.6, rate: 1.4 }), s('wings', 0.3), ...ring([330, 494, 660, 990], 1.8, 0.08)] },
+
+  // -------------------------------------------- the shaman's other forms
+  //
+  // His small totems are told by his planting them, as the standard two are.
+  /** Lightning that holds on: a crack as it takes, then a buzz for every pulse. */
+  'channel.stormleash': { level: 1.09, echo: 0.25, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.16, { length: 0.5, rate: 1.8 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.06, gain: 0.3 })] },
+  'arc.stormleash': { level: 0.6, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
+  'channelEnd.stormleash': { level: 0.54, echo: 0.2, layers: [s('zap', 0.3, { rate: 0.8, length: 0.2 }), s('puff', 0.3, { rate: 1.3 })] },
+  /** Called: the air tightening over the spot. Landed: the bolt and its thunder. */
+  'strikeCall.boltFromTheBlue': { level: 0.56, echo: 0.2, gap: 0.05, layers: [s('rattle', 0.3, { length: 0.3 }), s('wind', 0.3, { length: 0.5, attack: 0.05, rate: 1.4 }), n({ source: 'white', filter: 'bandpass', q: 3, freq: [[0, 900], [1, 5200]], attack: 0.3, swell: true, release: 0.1, gain: 0.5 })] },
+  'strikeLand.boltFromTheBlue': { level: 0.69, echo: 0.45, gap: 0.05, layers: [s('zap', 0.8, { rate: 0.85 }), s('thunder', 0.5, { rate: 1.3, length: 1.2 }), s('blast', 0.4, { rate: 1.4, length: 0.4 }), s('hit_stone', 0.3)] },
+  /** Rain, all at once: a hand-drum, then water coming down on everyone near. */
+  'cast.suddenRain': { level: 1.44, echo: 0.25, layers: [s('rattle', 0.5), s('drum', 0.5, { rate: 1.1 }), s('whoosh', 0.4, { rate: 0.9 })] },
+  'burst.suddenRain': { level: 0.57, echo: 0.4, layers: [s('splash', 0.7, { length: 1.4 }), s('splash', 0.5, { delay: 0.15, rate: 1.2, length: 1.2 }), s('bubble', 0.3, { length: 1.2, delay: 0.1 }), s('chime', 0.24, { pick: 2, length: 0.8 }), n({ source: 'white', filter: 'bandpass', q: 0.7, freq: [[0, 5200], [1, 2400]], attack: 0.05, hold: 0.3, release: 0.9, gain: 0.34 })] },
+  /** Two small totems, one after the other. */
+  'cast.twinSprings': { level: 0.85, echo: 0.25, layers: [s('hit_wood', 0.6, { rate: 1.05 }), s('hit_wood', 0.6, { rate: 0.95, delay: 0.12 }), s('thump', 0.36), s('rattle', 0.3), s('splash', 0.36, { delay: 0.15, length: 1, rate: 1.2 }), s('bubble', 0.26, { delay: 0.25, length: 1, rate: 1.2 })] },
+  'cast.mireTotem': { level: 0.75, echo: 0.3, layers: [s('hit_wood', 0.7, { rate: 0.75 }), s('thump', 0.5), s('squish', 0.5, { delay: 0.06, rate: 0.7 }), s('bubble', 0.4, { delay: 0.12, length: 1.4, rate: 0.6 }), s('rattle', 0.3)] },
+  'cast.shudderstoneTotem': { level: 0.65, echo: 0.3, layers: [s('hit_wood', 0.7, { rate: 0.65 }), s('thump', 0.5), s('hit_stone', 0.6, { delay: 0.05, rate: 0.8 }), s('quake', 0.3, { delay: 0.1, length: 0.8 }), s('rattle', 0.34)] },
+  /** The stone shuddering: the ground jumps and whoever is near is thrown. */
+  'burst.shudderstoneTotem': { level: 0.52, echo: 0.4, layers: [s('quake', 0.6, { length: 0.9 }), s('break_rock', 0.5, { rate: 1.1, length: 0.7 }), s('thump', 0.7, { rate: 0.75 }), s('drum', 0.5, { rate: 0.6 }), thud(84, 30, 0.5, 0.32)] },
+  /** A gust out of his hands, and no leap. */
+  'cast.squall': { level: 0.95, echo: 0.3, layers: [s('wind', 0.8, { attack: 0.02, length: 1.1, rate: 1.2 }), s('whoosh_big', 0.9, { rate: 1.1 }), s('cloth', 0.44), s('rattle', 0.24), s('thump', 0.3, { lowpass: 800 })] },
+  'cast.cloudstride': { level: 1.12, echo: 0.25, layers: [s('wind', 0.5, { attack: 0.08, length: 1.4, rate: 1.3 }), s('whoosh', 0.5, { rate: 1.2 }), s('rattle', 0.3), s('chime', 0.16, { pick: 1, length: 0.6, rate: 1.3 })] },
+  /** The storm is on him: his drum, the wind, and the first thunder overhead. */
+  'cast.walkingStorm': { level: 0.85, echo: 0.6, layers: [s('rattle', 0.5), s('drum', 0.8, { rate: 0.8 }), s('drum', 0.6, { delay: 0.2, rate: 0.7 }), s('thunder', 0.8, { rate: 0.95 }), s('wind', 0.5, { length: 2, attack: 0.1 }), s('zap', 0.4, { delay: 0.1 }), thud(70, 30, 1, 0.3)] },
+  'arc.walkingStorm': { level: 1.1, echo: 0.35, gap: 0.05, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.2, { length: 0.5, rate: 1.7 })] },
+  'burst.walkingStorm': { level: 0.55, echo: 0.5, gap: 0.15, layers: [s('thunder', 0.7, { rate: 1.2, length: 2 }), s('blast', 0.36, { rate: 1.3, length: 0.5 }), s('zap', 0.5, { rate: 1.1 })] },
+  /** His part in planting the great well. The totem's arrival has the water. */
+  'cast.deepwellTotem': { echo: 0.3, layers: [s('rattle', 0.5), s('drum', 0.6, { rate: 0.85 }), s('whoosh_big', 0.44, { rate: 0.85 }), s('splash', 0.3, { length: 0.8 })] },
+  'summon.deepwellTotem': { level: 0.85, echo: 0.6, layers: [s('hit_wood', 0.9, { rate: 0.6 }), s('quake', 0.4, { length: 1.2 }), s('splash', 0.9), s('splash', 0.7, { delay: 0.2, rate: 0.8 }), s('bubble', 0.6, { delay: 0.3, length: 2.4, rate: 0.7 }), s('drum', 0.7, { rate: 0.75 }), s('chime', 0.36, { pick: 0, delay: 0.15 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.2, delay: 0.1 }), thud(76, 34, 1, 0.3)] },
 } satisfies Record<string, Recipe>;
 
 export type SoundName = keyof typeof table;
