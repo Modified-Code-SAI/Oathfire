@@ -16,6 +16,7 @@ heroes/<class>/arms_male.glb, arms_female.glb   that hero's two arms alone, for 
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
+heroes/druid/paws_cat.glb, paws_bear.glb          the forms' front legs alone, for the first-person view
 heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
 props/dummy.glb              straw training dummy (1.85 m, static, origin at the base)
 ```
@@ -324,6 +325,35 @@ Known limits: paws are held flat but not locked to the ground, so they slide a l
 no strafe and no backward clip (the run plays for every direction); the cat's whiskers were removed (the
 generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
 side is its mirror in colour and the bear's face came out paler than in the painting.
+
+#### First-person paws
+
+`druid/paws_cat.glb` (69 KB) and `druid/paws_bear.glb` (103 KB) hold each form's two front legs, laid out
+like the heroes' first-person arms so that the same code can load both:
+
+| Node | What |
+| --- | --- |
+| `druid_cat_arms_rig`, `druid_bear_arms_rig` | Holds the skeleton. `extras`: `shoulder_height` (0.80 and 1.25), the height of this file's origin on the animal |
+| `arm_l`, `arm_r` | Two skinned meshes: each front leg from the middle of its upper bone down to the paw, closed where it was cut. Cat 1,800 to 1,900 triangles each, bear 2,900 to 3,100 |
+| `spine_02` | The root bone here. Leave it at rest |
+| `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*` | The front-leg bones, with the names, rest pose and proportions they have in the form's body file |
+
+Origin at the midpoint between the two shoulder joints, real scale, facing +Z. No texture inside: the legs
+keep the body's texture coordinates and the material carries the body material's name (`druid_cat_mat`,
+`druid_bear_mat`), so bind the map of `cat.glb` or `bear.glb` exactly as for the heroes' arms. There are no
+attach nodes and no vertex colours.
+
+Three clips are inside each file, 30 frames a second from time 0, with rotations of the eight leg bones only
+(the body's own movement is left out, so a clip shows what the legs do as seen from the shoulders):
+
+| Clip | Cat | Bear | From |
+| --- | --- | --- | --- |
+| `strike` | 0.33 s | 0.60 s | The body's `attack`: the right paw swipes, landing at about 58 % |
+| `run` | 0.40 s | 0.70 s | The body's `run`, a loop |
+| `idle` | 3.00 s | 3.60 s | The body's `idle`: both legs standing, a loop |
+
+The legs hang below the shoulders, so from an eye at the head they are out of view until `strike` or `run`
+lifts a paw. They are the body's own surface, made to be seen from a few metres away: soft at arm's length.
 
 ### The shaman's totems
 
