@@ -3,7 +3,7 @@
 
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { TICK_RATE } from '../src/sim/data';
+import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, SOCKET_PATH } from '../src/sim/net/protocol';
 import { initPhysics } from '../src/sim/physics';
 import { Lobby, type LobbyOptions, type Seated } from './lobby';
@@ -48,6 +48,17 @@ const originAllowed = (origin: string | undefined, allowed: readonly string[]): 
   });
 };
 
+/** The numbers a player sent for their build, and nothing else. The match decides which of them name a form. */
+const parseBuild = (raw: unknown): Hello['build'] => {
+  if (raw === null || typeof raw !== 'object') return null;
+  const build: NonNullable<Hello['build']> = {};
+  for (const slot of ABILITY_SLOTS) {
+    const n = (raw as Record<string, unknown>)[slot];
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 100) build[slot] = n;
+  }
+  return build;
+};
+
 const parseHello = (text: string): Hello | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
   try {
@@ -60,6 +71,7 @@ const parseHello = (text: string): Hello | null => {
       hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
       body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
       room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
+      build: parseBuild(raw.build),
     };
   } catch {
     return null;

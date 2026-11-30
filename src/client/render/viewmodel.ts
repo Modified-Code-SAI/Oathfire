@@ -6,7 +6,7 @@
 // view still answers the mouse and the keys at once.
 
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, HERO_DATA, type HeroId } from '../../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 import { BeastPaws, type Form } from './beastPaws';
 import { FpArms } from './heldArms';
@@ -184,13 +184,14 @@ export class ViewModel {
   }
 
   /**
-   * Shows a hero's own arms and weapons, which rise into view as they arrive.
+   * Shows a hero's own arms and weapons, which rise into view as they arrive. `build` says which form of each
+   * button the hero carries, so that every form moves the hand of its own button.
    * Returns once the arms are on, or throws if they could not be fetched.
    */
-  async setHero(heroId: HeroId, body: Body): Promise<void> {
+  async setHero(heroId: HeroId, body: Body, build: Readonly<Build> = STANDARD_BUILD): Promise<void> {
     const turn = ++this.wearing;
     this.heroId = heroId;
-    this.slots = new Map(ABILITY_SLOTS.map((slot) => [HERO_DATA[heroId].slots[slot], slot]));
+    this.slots = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, build), slot]));
     this.strip();
     this.palmGlow.material.color.setRGB(...PALM_GLOW[heroId]);
     this.palmLeft = 0;
@@ -205,6 +206,7 @@ export class ViewModel {
     const [arms] = await Promise.all([FpArms.load(heroId, body), heroId === 'druid' ? this.growPaws() : null]);
     if (turn !== this.wearing) return;
     this.arms = arms;
+    arms.carry(true, true, 1);
     arms.root.position.set(0, 0, 0);
     arms.root.rotation.set(0, 0, 0);
     arms.reset();
@@ -260,6 +262,14 @@ export class ViewModel {
     arms.scene.visible = shown && (this.form === '' || this.leaving !== '');
   }
 
+  /**
+   * What the hands carry just now. A weapon that has been thrown and not yet caught is out of the right fist,
+   * a shield planted in the ground is off the left arm, and `size` draws a lighter weapon smaller.
+   */
+  setCarried(right: boolean, left: boolean, size = 1): void {
+    this.arms?.carry(right, left, size);
+  }
+
   /** Starts the clip for one of the hero's five buttons, if they have one for it. */
   private cast(slot: AbilitySlot | undefined, opts?: { pauseAt?: number }): void {
     const arms = this.arms;
@@ -296,8 +306,9 @@ export class ViewModel {
   handle(ev: SimEvent, me: number): void {
     switch (ev.type) {
       case 'fire':
-        // The rogue's fan of venom blades is thrown with the left hand; every other shot is the main attack.
-        if (ev.unit === me) this.cast(ev.ability === 'venomBlade' ? 'alt' : 'primary');
+        // The rogue's fan of venom blades is thrown with the left hand. A shot that is a form of another button
+        // moves that button's hand; every other shot is the main attack.
+        if (ev.unit === me) this.cast(ev.ability === 'venomBlade' ? 'alt' : (this.slots.get(ev.ability) ?? 'primary'));
         break;
       case 'beam':
         // The pyromancer's lance: the release of the held charge is a clip of its own.
@@ -346,12 +357,14 @@ export class ViewModel {
         if (ev.unit === me) this.gripping = false;
         break;
       case 'strikeCall':
-        if (ev.unit === me) this.cast(this.slots.get(ev.kind));
+        // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
+        if (ev.unit === me && ev.kind !== 'ember') this.cast(this.slots.get(ev.kind));
         break;
       case 'zone':
       case 'barrier':
-        // The warrior's own shield is a held pose, raised and lowered with the stance.
-        if (ev.owner === me && ev.kind !== 'towerShield') this.cast(this.slots.get(ev.kind));
+        // The warrior's own shield is a held pose, raised and lowered with the stance. A patch of burning
+        // ground is the work of a bolt already thrown, not a new move of the hand.
+        if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch') this.cast(this.slots.get(ev.kind));
         break;
       case 'summon':
         // The necromancer's giant is the only thing called up without a cast of its own.

@@ -130,13 +130,19 @@ describe('a match', () => {
     // Things that are told by another event in the same moment, or need no sound of their own.
     const silent = new Set(['effect', 'effectEnd', 'mend', 'stance', 'zoneEnd', 'ultReady', 'chargeStart', 'ultTargetStart', 'ultTargetCancel', 'noTarget']);
     const heroes = ['warrior', 'templar', 'pyromancer', 'necromancer', 'rogue', 'druid', 'cleric', 'shaman'] as const;
-    heroes.forEach((hero, i) => {
+    // Sorcha and Ragnor have three forms for every button, so they are given more matches to show them all.
+    const matches = [...heroes, 'pyromancer', 'warrior', 'pyromancer', 'warrior'] as const;
+    matches.forEach((hero, i) => {
       const session = new Session({ mode: 'skirmish', hero, body: 'male' }, 100 + i);
       const { audio, calls } = listener();
+      const riding = new Set<number>();
       play(session, new SoundDirector(audio), 75, undefined, (ev, said) => {
         const key = 'ability' in ev ? `${ev.type}.${ev.ability}` : 'kind' in ev ? `${ev.type}.${ev.kind}` : ev.type;
         seen.add(key);
+        if (ev.type === 'strikeCall' && ev.kind === 'starfallRide') riding.add(ev.unit);
         if (said > 0 || silent.has(ev.type)) return;
+        // A Starfall Ride's landing is told by its blast in the same moment, not by a blink.
+        if (ev.type === 'teleport' && riding.delete(ev.unit)) return;
         // A shot that ran out in the open air strikes nothing. A totem being planted is told by its cast.
         if (ev.type === 'impact' && ev.hitUnit === null && groundAt(session.sim.map, ev.pos.x, ev.pos.y, ev.pos.z) === null) return;
         if (ev.type === 'summon' && (ev.kind === 'wellspringTotem' || ev.kind === 'graniteTotem')) return;

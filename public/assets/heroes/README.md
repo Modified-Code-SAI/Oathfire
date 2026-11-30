@@ -378,6 +378,14 @@ pose while the arm is still on its way there. The druid's `f` and `ult` play as 
 (`fp_cat.glb`, `fp_bear.glb`, under "The druid's beast forms" below) come up as they finish, and `equip`
 brings the hands back.
 
+A hero's build (the form chosen for each button) changes which ability a clip answers to, not the clip: every
+form of a button plays that button's clip, so the warrior's Returning Axe and Twin Hatchets both play
+`primary`. `ViewModel.setCarried` tells the arms what the hands hold beyond what the clips say: a thrown axe
+stays out of the right hand until it is caught, a planted shield is off the left arm, and the hatchets are
+the axe drawn smaller about the place it is held. On a Starfall Ride the arms are put away and come back with
+`equip`. The warrior's Planted Shield and Ironhide have no clip of their own yet (there is no one-shot `alt`
+in the warrior's files), so the hands keep still for them.
+
 ## Kit extras
 
 ### The necromancer's skeletons

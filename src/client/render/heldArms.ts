@@ -245,6 +245,12 @@ export class FpArms {
   private readonly mixer: THREE.AnimationMixer;
   private readonly arms: Record<Side, Arm> = { r: new Arm('r'), l: new Arm('l') };
   private readonly weapons: Partial<Record<Side, THREE.Object3D>> = {};
+  /** Where each weapon sits in its fist at its true size. */
+  private readonly seats: Partial<Record<Side, THREE.Vector3>> = {};
+  /** A weapon the game says is out of its hand just now: thrown and not yet caught, or planted in the ground. */
+  private readonly away: Record<Side, boolean> = { r: false, l: false };
+  /** The size of the weapon in the right hand beside its true one. */
+  private size = 1;
   private readonly nodes: Partial<Record<From, THREE.Object3D>> = {};
   /** Where each spell's starting point is at the moment its clip fires, in the eye's space. */
   private readonly fireAt = new Map<string, THREE.Vector3>();
@@ -298,6 +304,7 @@ export class FpArms {
       model.position.y -= facts.choke;
       attach.add(model);
       this.weapons[side] = model;
+      this.seats[side] = model.position.clone();
       const tip = model.getObjectByName('tip');
       if (tip) this.nodes[side === 'r' ? 'tip' : 'tip_l'] = tip;
     }
@@ -471,6 +478,21 @@ export class FpArms {
     return node ? node.getWorldPosition(out) : out.set(0.3, -0.25, -0.6).applyMatrix4(this.root.matrixWorld);
   }
 
+  /**
+   * What the hands carry just now, whatever the clips say: `right` and `left` are false while that hand's
+   * weapon is away, and `size` draws the right hand's weapon smaller or larger about the place it is held.
+   */
+  carry(right: boolean, left: boolean, size = 1): void {
+    this.away.r = !right;
+    this.away.l = !left;
+    if (size === this.size) return;
+    this.size = size;
+    const weapon = this.weapons.r, seat = this.seats.r;
+    if (!weapon || !seat) return;
+    weapon.scale.setScalar(size);
+    weapon.position.copy(seat).multiplyScalar(size);
+  }
+
   /** Drops whatever the arms were doing and stands them still, weapons in hand. */
   reset(): void {
     this.arms.r.clear();
@@ -503,7 +525,7 @@ export class FpArms {
         if (back === undefined) this.stowed = true;
         else thrown = shot.t < back;
       }
-      if (weapon) weapon.visible = !this.stowed && !thrown;
+      if (weapon) weapon.visible = !this.stowed && !thrown && !this.away[arm.side];
     }
   }
 

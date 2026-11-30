@@ -11,7 +11,7 @@
 // The sounds themselves are in `recipes.ts`, named after what happened in the rules, so most of
 // this file is a matter of looking up `fire.knife` when a knife is thrown.
 
-import { DT, HERO_DATA, type HeroId } from '../../sim/data';
+import { DT, HERO_DATA, type HeroId, PYROMANCER } from '../../sim/data';
 import type { Sim } from '../../sim/sim';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
@@ -62,6 +62,11 @@ const SHOT_WEIGHT: Record<string, number> = {
   thorn: 0.35,
   rebuke: 0.5,
   skyfork: 0.5,
+  returningAxe: 0.8,
+  sparkFan: 0.3,
+  thrownRing: 0.3,
+  lingeringCinder: 0.4,
+  hatchet: 0.55,
 };
 
 /**
@@ -75,10 +80,16 @@ const LOUD = { me: 1, foe: 0.6, friend: 0.35 } as const;
 const BYSTANDER = 0.3;
 
 /** The great abilities, which everyone should hear whoever uses them. */
-const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall']);
+const GREAT = new Set(['avalanche', 'aegis', 'ossuaryGiant', 'chorusOfDawn', 'thunderheadTotem', 'elderbear', 'cinderfall', 'riftcleave', 'emberRain', 'starfallRide', 'unbroken']);
 
 /** Damage that comes in a steady drip. Each drop is a small sound, not a blow. */
-const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead']);
+const DRIP = new Set(['venom', 'sunward', 'witheringGrasp', 'thunderhead', 'searingSweep']);
+
+/**
+ * Lingering Cinder hurts twice under the one name: the bolt, which is a blow, and the ground it
+ * leaves burning, which drips. Anything this small is a lick of the fire.
+ */
+const BURN_DROP = PYROMANCER.lingeringCinder.burnDamage * 1.5;
 
 /** Seconds between the sounds of something held, such as the necromancer's grasp. */
 const PULSE = 0.9;
@@ -95,6 +106,8 @@ export class SoundDirector {
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
   /** Who loosed each shot still in the air. */
   private readonly shots = new Map<number, number>();
+  /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
+  private readonly riders = new Set<number>();
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -106,6 +119,7 @@ export class SoundDirector {
     this.barriers.clear();
     this.summons.clear();
     this.shots.clear();
+    this.riders.clear();
     this.audio.chargeStop();
   }
 
@@ -191,13 +205,14 @@ export class SoundDirector {
       case 'damage': {
         const target = sim.unit(ev.target);
         const warded = ev.amount > 0 ? ev.absorbed / ev.amount : 0;
-        const drip = DRIP.has(ev.ability);
+        const burn = ev.ability === 'lingeringCinder' && ev.amount <= BURN_DROP;
+        const drip = burn || DRIP.has(ev.ability);
         if (ev.target === me.id) {
           audio.hurt(drip ? ev.amount * 0.5 : ev.amount, warded);
         } else {
           const on = this.fleshOf(ev.target, target);
           const soft = (drip ? 0.5 : 1) * (this.mine(ev.source, ctx) ? 1 : BYSTANDER);
-          if (on && !this.say(`struck.${ev.ability}`, ev.pos, { gain: soft })) {
+          if (on && !this.say(burn ? 'struck.cinderPatch' : `struck.${ev.ability}`, ev.pos, { gain: soft })) {
             audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount, soft);
           }
         }
@@ -223,6 +238,7 @@ export class SoundDirector {
       case 'death': {
         const unit = sim.unit(ev.unit);
         this.held.delete(ev.unit);
+        this.riders.delete(ev.unit);
         if (unit?.dummy) audio.dummyBreak(ev.pos);
         else if (ev.unit === me.id) audio.play('death.me');
         else if (unit?.hero) audio.play(`death.${GEAR[unit.hero.heroId]}`, ev.pos);
@@ -270,6 +286,13 @@ export class SoundDirector {
         this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         this.held.set(ev.unit, { ability: ev.ability, next: sim.tick + Math.round(PULSE / DT) });
         break;
+      case 'ray':
+        // A held beam is heard a breath at a time, one with each pulse, so it stops when the beam does.
+        this.say(`ray.${ev.ability}`, ev.unit === me.id ? null : ev.from, { gain: this.loud(ev.unit, ctx) });
+        break;
+      case 'catch':
+        this.say(`catch.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+        break;
       case 'channelEnd':
         if (this.held.delete(ev.unit)) this.say(`channelEnd.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
@@ -286,6 +309,7 @@ export class SoundDirector {
       case 'teleport': {
         const unit = sim.unit(ev.unit);
         const at = ev.unit === me.id ? null : ev.to;
+        if (this.riders.delete(ev.unit)) break;
         if (unit?.hero?.heroId === 'pyromancer') audio.blink(at, this.loud(ev.unit, ctx));
         else audio.play('teleport.rogue', at, { gain: this.loud(ev.unit, ctx) });
         break;
@@ -299,6 +323,7 @@ export class SoundDirector {
       case 'beam':
         audio.lance(ev.charge, ev.unit === me.id ? null : ev.from, this.loud(ev.unit, ctx));
         audio.play('weight.flameLance', ev.to, { gain: (0.5 + ev.charge * 0.5) * this.loud(ev.unit, ctx) });
+        if (ev.bounce) audio.play('bounce.ricochetLance', ev.bounce, { gain: (0.6 + ev.charge * 0.4) * this.loud(ev.unit, ctx) });
         break;
       case 'frostRing':
         audio.frost(ev.unit === me.id ? null : ev.pos, this.loud(ev.unit, ctx));
@@ -316,6 +341,12 @@ export class SoundDirector {
         audio.meteorImpact(ev.pos);
         break;
       case 'strikeCall':
+        if (ev.kind === 'starfallRide') {
+          // She leaves from where she stands, so that is where it is heard, by everyone.
+          this.riders.add(ev.unit);
+          this.say('strikeCall.starfallRide', this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx, ev.kind) });
+          break;
+        }
         this.say(`strikeCall.${ev.kind}`, ev.pos, { gain: this.loud(ev.unit, ctx) });
         break;
       case 'strikeLand':

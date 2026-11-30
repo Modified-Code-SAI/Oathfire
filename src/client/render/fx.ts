@@ -445,6 +445,16 @@ export class GroundSheet {
 
 export const tv = (v: V3): THREE.Vector3 => new THREE.Vector3(v.x, v.y, v.z);
 
+/**
+ * The path of a Starfall Ride: up and over, from where she stood to where she comes down. `t` runs
+ * from 0 to 1. The fireball others see and the rider's own view both follow it, so they agree.
+ */
+export const ridePath = (from: V3, to: V3, t: number, out: THREE.Vector3): THREE.Vector3 => {
+  const along = t * t * (3 - 2 * t);
+  const peak = 7 + Math.hypot(to.x - from.x, to.z - from.z) * 0.22;
+  return out.set(from.x + (to.x - from.x) * along, from.y + (to.y - from.y) * along + Math.sin(Math.PI * t) * peak, from.z + (to.z - from.z) * along);
+};
+
 export class Effects {
   readonly glow = new Particles(2600, true);
   /** Solid scraps: straw, cloth, chips of rock. */
@@ -453,7 +463,7 @@ export class Effects {
   readonly mist = new Particles(500, false, 0.5);
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
-  private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number }>();
+  private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
   private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number }> = [];
   private readonly target: GroundSheet;
   /** Where the aiming circle was last laid on the ground (x, y, z, radius). */
@@ -853,15 +863,20 @@ export class Effects {
     this.target.drape(this.scratch2.set(pos.x, pos.y, pos.z), radius, this.ground);
   }
 
-  meteorCalled(strike: number, pos: V3, radius: number, delay: number): void {
+  /**
+   * A meteor on its way down to `pos`. Given `ride`, it is a hero riding there as fire: it leaves from
+   * where she stood and goes up and over. `unseen` is for her own eyes, which are inside it.
+   */
+  meteorCalled(strike: number, pos: V3, radius: number, delay: number, ride?: { from: V3; unseen: boolean }): void {
     const to = tv(pos);
-    const from = to.clone().add(new THREE.Vector3(-17, 62, 21));
+    const from = ride ? tv(ride.from) : to.clone().add(new THREE.Vector3(-17, 62, 21));
     const group = new THREE.Group();
     // A dark rock veined with fire. Its halo is two soft lights behind it, so the rock itself stays in view.
     const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshStandardMaterial({ color: 0x33241f, roughness: 0.9, emissive: 0xffffff, emissiveMap: crustMap(), emissiveIntensity: 1.7, flatShading: true }));
-    rock.scale.setScalar(1.35);
-    group.add(rock, this.sprite(FIRE.hot, 4.2), this.sprite(FIRE.mid, 8));
+    rock.scale.setScalar(ride ? 0.7 : 1.35);
+    group.add(rock, this.sprite(FIRE.hot, ride ? 3 : 4.2), this.sprite(FIRE.mid, ride ? 5.5 : 8));
     group.position.copy(from);
+    group.visible = !ride?.unseen;
     // On the ground: a circle of light at the edge of the blast, and a rim of heat that grows out to meet it.
     const fill = new GroundSheet(this.drawnMat(heatMap(), FIRE.paintMid, 0.6, false));
     const sigil = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.95));
@@ -870,7 +885,7 @@ export class Effects {
     fill.picture(0);
     sigil.mesh.renderOrder = 1;
     this.scene.add(group, fill.mesh, sigil.mesh);
-    this.meteors.set(strike, { group, from, to, t: 0, delay, fill, sigil, turn: 0 });
+    this.meteors.set(strike, { group, from, to, t: 0, delay, fill, sigil, turn: 0, ride: !!ride });
   }
 
   /** Takes a falling meteor and its marks on the ground out of the world. */
@@ -1033,12 +1048,15 @@ export class Effects {
     for (const [strike, m] of this.meteors) {
       m.t = Math.min(1, m.t + dt / m.delay);
       const fall = m.t * m.t; // Speeds up as it falls.
-      m.group.position.lerpVectors(m.from, m.to, fall);
+      if (m.ride) ridePath(m.from, m.to, m.t, m.group.position);
+      else m.group.position.lerpVectors(m.from, m.to, fall);
       m.group.rotation.x += dt * 5;
       m.group.rotation.z += dt * 3;
       m.fill.picture(m.t);
       m.turn += dt * 0.9;
       m.sigil.picture(1, m.turn);
+      // Its fire and smoke would fill the eyes of whoever is riding it.
+      if (!m.group.visible) continue;
       for (let i = 0; i < 3; i++) {
         this.glow.spawn({ pos: this.scratch2.copy(m.group.position).add(this.randomDir(this.scratch).multiplyScalar(0.8)), vel: this.randomDir(this.scratch).multiplyScalar(2), life: this.rand(0.3, 0.6), size: [1.3, 0.1], color: FIRE.mid, colorEnd: FIRE.cool, drag: 1 });
       }
