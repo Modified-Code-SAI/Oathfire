@@ -8,7 +8,8 @@ const shelf = (): Keeper & { held: Map<string, string> } => {
   return { held, getItem: (key) => held.get(key) ?? null, setItem: (key, value) => void held.set(key, value) };
 };
 
-const MATCH = 8 * 60;
+/** A match against bots, as long as they usually run. */
+const MATCH = 4 * 60;
 
 describe('a player\'s builds', () => {
   it('start as the standard forms, with nothing else earned', () => {
@@ -35,7 +36,7 @@ describe('a player\'s builds', () => {
     expect(b.chosen('pyromancer', 'primary')).toBe('sparkFan');
   });
 
-  it('earn the first form in two whole matches, and count no more than is left to earn', () => {
+  it('earn the first form in two matches, and count no more than is left to earn', () => {
     const b = new Builds(shelf());
     const first = b.matchEnded('warrior', MATCH, true);
     expect(first).toEqual({ points: MATCH / 60 * EARNING.perMinute + EARNING.finish, picks: 0 });
@@ -56,7 +57,7 @@ describe('a player\'s builds', () => {
 
   it('give less for a match left early, and nothing to a hero with no forms to earn', () => {
     const b = new Builds(shelf());
-    expect(b.matchEnded('pyromancer', 150, false)).toEqual({ points: 15, picks: 0 });
+    expect(b.matchEnded('pyromancer', 150, false)).toEqual({ points: 25, picks: 0 });
     const plain = HERO_IDS.find((hero) => !b.hasForms(hero));
     if (plain) expect(b.matchEnded(plain, MATCH, true)).toEqual({ points: 0, picks: 0 });
   });

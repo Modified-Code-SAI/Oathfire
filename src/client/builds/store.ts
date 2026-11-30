@@ -8,14 +8,17 @@
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
 import type { Mode } from '../settings';
 
-/** How forms are earned. A whole match of eight minutes is worth 60, so the first form comes after two. */
+/**
+ * How forms are earned. A match against bots is usually won in three to four minutes, which is worth 50 to 60,
+ * so the first form comes after two matches and another after about every two more.
+ */
 export const EARNING = {
   /** Points that earn one form. */
   cost: 100,
   /** Points for each minute of a match played as the hero. */
-  perMinute: 6,
+  perMinute: 10,
   /** Points for seeing a match through to its end. */
-  finish: 12,
+  finish: 20,
 } as const;
 
 /** What is kept for one hero. */
