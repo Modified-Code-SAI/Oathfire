@@ -242,6 +242,8 @@ interface BarrierView {
   ending: number;
   /** Something solid standing where the barrier is: the warrior's own shield, planted in the ground. */
   prop: THREE.Object3D | null;
+  /** That thing's own paint, where it thins when seen from close by. */
+  propPaint: THREE.MeshStandardMaterial[];
 }
 
 interface SummonView {
@@ -1674,18 +1676,29 @@ export class KitFx {
     fx.scene.add(mesh);
     // A planted shield is the shield itself, stood in the ground, with the pane showing how far its cover reaches.
     let prop: THREE.Object3D | null = null;
+    const propPaint: THREE.MeshStandardMaterial[] = [];
     if (ev.kind === 'plantedShield' && this.models.shield) {
       prop = this.models.shield.clone(true);
       // The model stands on its lower edge, about a man's chest high. Planted, it is the height of the cover it gives.
       prop.scale.setScalar((ev.halfHeight * 2 * 0.86) / 1.35);
       prop.rotation.y = ev.yaw + Math.PI;
+      // Its paint is its own copy, so that it can thin when seen from close by, and its shaded back is lifted a little.
       prop.traverse((node) => {
-        if ((node as THREE.Mesh).isMesh) node.castShadow = true;
+        const part = node as THREE.Mesh;
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        const paint = (part.material as THREE.MeshStandardMaterial).clone();
+        paint.transparent = true;
+        paint.emissive.set(0xffffff);
+        paint.emissiveMap = paint.map;
+        paint.emissiveIntensity = 0.18;
+        part.material = paint;
+        propPaint.push(paint);
       });
       fx.scene.add(prop);
     }
     if (ev.kind === 'rimewall') prop = this.iceWall(ev.halfWidth, ev.halfHeight, ev.yaw);
-    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1, prop });
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1, prop, propPaint });
     if (wall) {
       const foot = this.v3.set(ev.pos.x, ev.pos.y - ev.halfHeight, ev.pos.z);
       this.sparks(foot, UP, SUN, 14, 6, 0.14, 2);
@@ -1724,8 +1737,9 @@ export class KitFx {
     if (!view) return;
     this.fx.scene.remove(view.mesh);
     (view.mesh.material as THREE.Material).dispose();
-    // The shield's shape and paint belong to the model it was copied from, so only the copy goes.
+    // The shield's shape and pictures belong to the model it was copied from, so only the copy and its own paint go.
     if (view.prop) this.fx.scene.remove(view.prop);
+    for (const paint of view.propPaint) paint.dispose();
     this.barriers.delete(id);
   }
 
@@ -1932,6 +1946,9 @@ export class KitFx {
       const eye = this.host.me().pos;
       const away = Math.hypot(view.mesh.position.x - eye.x, view.mesh.position.z - eye.z);
       const near = 0.3 + 0.7 * Math.min(1, Math.max(0, (away - 2.5) / 9));
+      // The planted shield itself is solid from across the yard, and half seen through from right behind it.
+      // Light is mixed before it is made ready for the eye, so a dark thing must stay mostly there to look half there.
+      for (const paint of view.propPaint) paint.opacity = 0.84 + 0.16 * Math.min(1, Math.max(0, (away - 2.5) / 4));
       const base = (wall ? 0.5 : view.kind === 'rimewall' ? 0.2 : view.prop ? 0.26 : 0.4) * near;
       (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * (0.92 + Math.sin(time * 6 + id) * 0.08));
     }

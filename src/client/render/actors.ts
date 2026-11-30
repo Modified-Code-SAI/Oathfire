@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { type HeroId, formsOf } from '../../sim/data';
+import { type HeroId, formOf, formsOf } from '../../sim/data';
 import type { Sim } from '../../sim/sim';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Session } from '../match/session';
@@ -62,12 +62,16 @@ const turnToward = (from: number, to: number, share: number): number => {
   return from + gap * share;
 };
 
-/** Puts a weapon's grip into a hand. Returns the weapon's tip, where a bolt should leave it. */
-const arm = async (hand: THREE.Object3D | undefined, file: string): Promise<THREE.Object3D | null> => {
+/** A hatchet in the hand beside the axe, as the two are drawn in flight. */
+export const HATCHET_SIZE = 0.63;
+
+/** Puts a weapon's grip into a hand, at `size` times its own size. Returns the weapon's tip, where a bolt should leave it. */
+const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1): Promise<THREE.Object3D | null> => {
   if (!hand) return null;
   const weapon = (await loadFile(file)).scene.clone(true);
   const grip = weapon.getObjectByName('grip');
-  if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
+  weapon.scale.multiplyScalar(size);
+  if (grip) weapon.position.copy(grip.position).multiplyScalar(-size);
   weapon.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -91,6 +95,9 @@ class HeroActor {
   private body: Biped | null = null;
   private readonly beasts = new Map<string, Beast>();
   private tip: THREE.Object3D | null = null;
+  /** What the right hand carries. An axe thrown to come back is out of the hand until it is caught. */
+  private rightItem: THREE.Object3D | null = null;
+  private throwsBack = false;
   /** What the left hand carries, and the barrier it has become while it stands planted in the ground. */
   private leftItem: THREE.Object3D | null = null;
   private planted = 0;
@@ -123,7 +130,13 @@ class HeroActor {
     this.dress(biped);
     this.group.add(biped.root);
     this.body = biped;
-    if (carry.right) this.tip = await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
+    if (carry.right) {
+      const primary = formOf(hero, 'primary', this.seat.unit.hero!.build);
+      const hand = biped.node('hand_r_attach');
+      this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1);
+      this.rightItem = hand?.children.at(-1) ?? null;
+      this.throwsBack = primary === 'returningAxe';
+    }
     if (carry.left) {
       const hand = biped.node('hand_l_attach');
       await arm(hand, `heroes/${hero}/${carry.left}.glb`);
@@ -231,6 +244,8 @@ class HeroActor {
     const body = this.body;
     this.flinchWait -= dt;
     if (!body) return;
+
+    if (this.rightItem && this.throwsBack) this.rightItem.visible = !sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === u.id);
 
     // A druid in a beast's shape is drawn as the beast.
     const form = h.stance === 'cat' || h.stance === 'bear' ? h.stance : '';

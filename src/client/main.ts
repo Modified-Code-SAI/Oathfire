@@ -21,7 +21,7 @@ import { Builds, browserKeeper } from './builds/store';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
 import { SKIRMISH, type Seat, Session, type SessionConfig } from './match/session';
-import { Actors, CARRY } from './render/actors';
+import { Actors, CARRY, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
@@ -252,6 +252,8 @@ const start = async (): Promise<void> => {
   let slump = 0;
   /** True if one of the player's chosen forms runs on the meter under the crosshair. */
   let onAClock = false;
+  /** The forms on the two mouse buttons, for what the hands carry. */
+  let primaryForm = '', altForm = '';
   /** A Starfall Ride the player is on: where it left the ground, where it comes down, and when in ticks. */
   let ride: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; start: number; ticks: number } | null = null;
   const rideAt = new THREE.Vector3();
@@ -314,6 +316,8 @@ const start = async (): Promise<void> => {
     sound = { sim, me: hero };
     slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
     onAClock = ABILITY_SLOTS.some((slot) => CLOCKED.has(formOf(heroId, slot, heroState.build)));
+    primaryForm = formOf(heroId, 'primary', heroState.build);
+    altForm = formOf(heroId, 'alt', heroState.build);
     const ultForm = formOf(heroId, 'ult', heroState.build);
     targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
     // The names the rules use for a few things differ from the name of the button that makes them.
@@ -644,6 +648,10 @@ const start = async (): Promise<void> => {
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, or wears a beast's shape (the beasts' own paws are still to come).
     view.setShown(hero.alive && !ride, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
+    const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
+    const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
+    view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
     view.update(dt, viewState, gfx.camera.quaternion);
     view.root.updateMatrixWorld(true);
     view.muzzle(gfx.camera, gfx.viewCamera, muzzle);
