@@ -304,7 +304,8 @@ const start = async (): Promise<void> => {
     heroId = config.hero;
     sound = { sim, me: hero };
     slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
-    targetRadius = formOf(heroId, 'ult', heroState.build) === 'emberRain' ? PYROMANCER.emberRain.radius : PYROMANCER.cinderfall.radius;
+    const ultForm = formOf(heroId, 'ult', heroState.build);
+    targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
     // The names the rules use for a few things differ from the name of the button that makes them.
     slotOf.set('thunderheadTotem', 'ult');
     slotOf.set('thrall', 'q');
@@ -416,7 +417,7 @@ const start = async (): Promise<void> => {
       case 'damage': {
         const target = sim.unit(ev.target);
         const source = sim.unit(ev.source);
-        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit';
+        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit' || ev.ability === 'starfallRide';
         const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
         dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
         if (ev.target === hero.id) {
@@ -512,13 +513,23 @@ const start = async (): Promise<void> => {
       case 'strikeCall':
         // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
         if (mine && ev.kind !== 'ember') view.cast(slotOf.get(ev.kind) ?? 'q');
+        // Going up on a Starfall Ride, the world goes white with fire.
+        if (mine && ev.kind === 'starfallRide') gfx.flash(0xffa256, 0.9);
         break;
       case 'strikeLand':
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
+        if (ev.kind === 'starfallRide') {
+          // It lands like the great meteor, a little lighter.
+          const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
+          const near = Math.max(0, 1 - d / 50);
+          if (near > 0) shake((0.25 + near * 0.75) * 0.85);
+          gfx.flash(0xffb45e, 0.2 + near * 0.4);
+        }
         break;
       case 'zone':
       case 'barrier':
-        if (ev.owner === hero.id && ev.kind !== 'towerShield') view.cast(slotOf.get(ev.kind) ?? 'q');
+        // A patch of burning ground is the work of a bolt already thrown, not a new move of the hand.
+        if (ev.owner === hero.id && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch') view.cast(slotOf.get(ev.kind) ?? 'q');
         break;
       case 'stun':
       case 'knock':

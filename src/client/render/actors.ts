@@ -257,7 +257,9 @@ class HeroActor {
 
     // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
     const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
-    const want = this.downFor > 3.4 ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
+    // A pyromancer on a Starfall Ride is not there at all: she is in the sky with her meteor.
+    const gone = ghost && sim.hasEffect(u, 'phased', 'starfallRide');
+    const want = this.downFor > 3.4 || gone ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
     this.opacity += (want - this.opacity) * Math.min(1, dt * (want < this.opacity ? 9 : 5));
     if (Math.abs(want - this.opacity) < 0.01) this.opacity = want;
     this.group.visible = this.opacity > 0.02;
