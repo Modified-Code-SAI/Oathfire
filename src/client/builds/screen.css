@@ -46,10 +46,28 @@ button.b-form.locked:hover img, .b-form.locked.look img { filter: grayscale(0.3)
 }
 .b-unlock:hover { filter: brightness(1.1); }
 
-@media (max-height: 860px) and (min-width: 761px) {
+@media (max-height: 915px) and (min-width: 761px) {
   .b-form { width: 38px; height: 38px; }
   .b-forms { gap: 6px; }
   .builds { margin-top: 7px; padding: 5px 10px 4px; }
   .builds .b-head { margin-bottom: 2px; }
   .b-note { font-size: 13px; }
+}
+
+/* A window of middling height, which is a browser on most desktop screens. The strip above made the menu
+   taller than these windows, so there the menu is drawn a little closer: enough that Play covers nothing
+   and nothing has to be scrolled to. Named from `.menu` so that these win whichever sheet loads last. */
+@media (min-height: 916px) and (max-height: 1079px) and (min-width: 761px) {
+  .menu .card { margin: 10px 0; padding: 18px 40px 14px; }
+  .menu .card .head { display: flex; align-items: baseline; gap: 18px; margin: 0 0 10px; }
+  .menu .card .head .tag-line { margin: 0; }
+  .menu .card h1 { font-size: 46px; }
+  .menu .modes { margin-bottom: 10px; }
+  .menu .modes button { padding: 7px 14px 8px; }
+  .menu .heroes { margin-bottom: 12px; }
+  .menu .h-line { margin-bottom: 8px; }
+  .menu .moves { margin-top: 8px; }
+  .menu .builds { margin-top: 8px; padding: 6px 12px 5px; }
+  .menu .card .foot { margin-top: 8px; }
+  .menu .play { margin-top: 12px; padding: 12px 0 13px; font-size: 23px; }
 }

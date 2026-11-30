@@ -421,8 +421,9 @@
 @media (max-width: 760px) { .result .teams { grid-template-columns: 1fr; } }
 
 /* A shorter window: the same menu drawn closer, so Play is on the screen without scrolling. These come last,
-   so that they win over the rules above. */
-@media (max-height: 860px) and (min-width: 761px) {
+   so that they win over the rules above. A window a little taller than this is drawn only slightly closer:
+   see the end of builds/screen.css. */
+@media (max-height: 915px) and (min-width: 761px) {
   .card { margin: 10px 0; padding: 16px 36px 14px; }
   .card h1 { font-size: 38px; }
   .card .tag-line { margin: 4px 0 10px; font-size: 12px; }

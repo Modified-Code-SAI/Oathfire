@@ -7,6 +7,8 @@
  "thornVolley": 33, "brambleHide": 11, "snaringRoots": 11, "direCat": 11, "elderbear": 22,
  "rebuke": 11, "mendingLight": 11, "vigil": 33, "wingedVow": 22, "chorusOfDawn": 33,
  "skyfork": 11, "wellspringTotem": 11, "graniteTotem": 22, "galeleap": 11, "thunderhead": 33,
- "sparkFan": 11, "searingSweep": 11, "thrownRing": 11, "scorchedExit": 22, "emberRain": 22,
- "returningAxe": 11, "plantedShield": 11, "dreadRoar": 22, "breakthrough": 22, "riftcleave": 22
+ "sparkFan": "made", "searingSweep": 11, "thrownRing": 11, "scorchedExit": 22, "emberRain": "made",
+ "returningAxe": 11, "plantedShield": 11, "dreadRoar": 22, "breakthrough": 22, "riftcleave": 22,
+ "lingeringCinder": 22, "ricochetLance": "made", "rimewall": "B11", "doubleStep": "made", "starfallRide": "B11",
+ "twinHatchets": "made", "ironhide": "B33", "marchingRoar": 33, "vaultingRush": "B22", "unbroken": 11
 }
