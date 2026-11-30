@@ -546,16 +546,35 @@ export const profileFor = (heroId: string, stance = '', build?: Readonly<Build> 
 };
 
 /**
+ * Forms the bots can play but play badly: with these in hand they run straight at their enemy and fall on the
+ * way. In mirrored matches a bot carrying one cost its team seven to eleven defeats in three minutes.
+ */
+const CLUMSY: ReadonlySet<string> = new Set(['tollingMace', 'knifework']);
+/** How likely a bot is to pick a form it plays badly, beside one it plays well. */
+const CLUMSY_SHARE = 0.25;
+
+/**
  * A build for a bot: for each button, any of the forms the bots know how to
- * play, the standard one included, each as likely as the next.
+ * play, the standard one included, each as likely as the next. The few it plays
+ * badly come up a quarter as often, so they are still met and seldom drag a team down.
  */
 export const botBuild = (heroId: HeroId, rng: () => number): Build => {
   const build: Build = { ...STANDARD_BUILD };
   for (const slot of ABILITY_SLOTS) {
     const forms = formsOf(heroId, slot);
     const known = forms.map((form, i) => (i === 0 || knowsForm(heroId, form) ? i : -1)).filter((i) => i >= 0);
+    const weights = known.map((i) => (CLUMSY.has(forms[i]!) ? CLUMSY_SHARE : 1));
     // One roll for each button, whether or not it has a choice, so the rest of a seeded match does not shift when forms are added.
-    build[slot] = known[Math.floor(rng() * known.length)] ?? 0;
+    let left = rng() * weights.reduce((sum, w) => sum + w, 0);
+    let pick = known[known.length - 1] ?? 0;
+    for (let k = 0; k < known.length; k++) {
+      left -= weights[k]!;
+      if (left < 0) {
+        pick = known[k]!;
+        break;
+      }
+    }
+    build[slot] = pick;
   }
   return build;
 };

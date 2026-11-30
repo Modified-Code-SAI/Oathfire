@@ -8,7 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../../sim/data';
 import { YARD } from '../../sim/maps/yard';
 import { initPhysics } from '../../sim/physics';
-import { type InputCmd, NO_INPUT, type SimEvent } from '../../sim/types';
+import { BTN, type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
+import { type Cmd, Match } from '../../../tests/helpers';
 import { Session } from '../match/session';
 import type { GameAudio, Tread } from './audio';
 import { SETS, type SetName } from './bank';
@@ -48,6 +49,18 @@ const play = (session: Session, director: SoundDirector, seconds: number, cmd: (
       director.handle(ev, ctx);
       each?.(ev, (calls?.length ?? 0) - before);
     }
+    director.frame(ctx, 1 / TICK_RATE, true);
+  }
+};
+
+/** Plays a fight staged on the test bench, tick by tick, heard through `me`'s ears. */
+const stage = (m: Match, me: Unit, director: SoundDirector, seconds: number, extra: readonly (readonly [Unit, Cmd])[] = []): void => {
+  const ctx = { sim: m.sim, me };
+  for (let i = 0; i < TICK_RATE * seconds; i++) {
+    const from = m.events.length;
+    m.ticks(1, extra);
+    director.tick(ctx);
+    for (const ev of m.events.slice(from)) director.handle(ev, ctx);
     director.frame(ctx, 1 / TICK_RATE, true);
   }
 };
@@ -162,10 +175,32 @@ describe('a match', () => {
     expect([...quiet.entries()]).toEqual([]);
     // Every name asked for is in the book.
     for (const name of heard) if (name.includes('.')) expect(isSound(name), name).toBe(true);
-    // The match really did exercise the kits: most of the book was asked for.
-    // A tower shield is rarely beaten down in so short a match.
-    const rare = new Set(['barrierBreak.towerShield']);
-    const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && !rare.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
+    // What bots seldom show in so short a match is staged on the bench instead: the two weapons they
+    // carry least, because they fight clumsily up close, and a shield of each kind beaten down.
+    const bench = listener();
+    const ears = new SoundDirector(bench.audio);
+    const blades = new Match();
+    const rogue = blades.add('rogue', 0, 0, 2.4, undefined, { primary: 1 });
+    const templar = blades.add('templar', 0, 6, 2.4, undefined, { primary: 2 });
+    blades.add('warrior', 1, 0, 0);
+    blades.add('warrior', 1, 6, 0);
+    blades.ready();
+    stage(blades, rogue, ears, 1.5, [[rogue, { buttons: BTN.FIRE }], [templar, { buttons: BTN.FIRE }]]);
+    for (const alt of [0, 1]) {
+      const m = new Match();
+      const warrior = m.add('warrior', 0, 0, 10, undefined, { alt });
+      const line = [-4, -2, 0, 2, 4].map((x) => m.add('pyromancer', 1, x, 0));
+      m.ready();
+      m.face(warrior, 0);
+      for (const foe of line) m.look(foe, warrior);
+      m.hold(warrior, { buttons: BTN.ALT });
+      stage(m, warrior, ears, 6, line.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
+    }
+    const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield']) expect(staged.has(name), name).toBe(true);
+    for (const name of staged) heard.add(name);
+    // Between the matches and the bench the kits really were exercised: the whole book was asked for.
+    const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
     expect(never).toEqual([]);
     expect(seen.size).toBeGreaterThan(60);
   }, 120_000);

@@ -961,7 +961,7 @@ export const NECROMANCER = {
     radius: 0.12,
     lifetime: 0.3,
     /** Each bone. */
-    damage: 120,
+    damage: 130,
   },
 
   /** Left mouse, third form. A slow flame that follows whoever it was loosed at. */
@@ -1193,7 +1193,7 @@ export const ROGUE = {
     interval: 0.3,
     reach: 2.6,
     arcDegrees: 90,
-    damage: 280,
+    damage: 300,
     /** A slash into someone's back deals this many times the damage. */
     backShare: 1.4,
   },
@@ -1752,7 +1752,7 @@ export const CLERIC = {
     name: 'Dirge of Dusk',
     blurb: 'Strike every enemy you can see and slow them for a few seconds.',
     range: 40,
-    damage: 750,
+    damage: 850,
     /** Enemies move at this share of their speed. */
     enemySpeed: 0.6,
     enemyDuration: 3,
