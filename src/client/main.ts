@@ -39,6 +39,7 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { ObjectiveVisuals } from './render/objective';
+import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { MATCH_SCREENS } from './match/arena';
@@ -1135,6 +1136,7 @@ const start = async (): Promise<void> => {
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
 
+    realEyeMoved(gfx.camera.position, dt);
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
