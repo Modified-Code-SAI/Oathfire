@@ -55,6 +55,10 @@ export interface HudFrame {
   /** Seconds left on each cooldown, and its full length. */
   cooldown: { alt: number; q: number; f: number };
   cooldownMax: { alt: number; q: number; f: number };
+  /** For a button that holds several uses: how many it holds, how many are in hand, and seconds until the next is back. */
+  chargesMax: { alt: number; q: number; f: number };
+  charges: { alt: number; q: number; f: number };
+  recharge: { alt: number; q: number; f: number };
   charging: boolean;
   charge: number;
   targeting: boolean;
@@ -130,6 +134,8 @@ interface Floater {
   pos: THREE.Vector3;
   drift: number;
   killed: boolean;
+  /** True for health given back, shown in green with a plus, apart from the harm done to the same target. */
+  heal: boolean;
 }
 
 interface Tag {
@@ -168,7 +174,12 @@ export class Hud {
   private readonly hpText: HTMLElement;
   private readonly plateName: HTMLElement;
   private readonly plateRole: HTMLElement;
-  private readonly tiles: Record<'alt' | 'q' | 'f', { el: HTMLElement; secs: HTMLElement; cooling: boolean }>;
+  private readonly tiles: Record<'alt' | 'q' | 'f', { el: HTMLElement; secs: HTMLElement; count: HTMLElement; cooling: boolean; turning: boolean; held: number }>;
+  /** The green number by the player's own health, for health given back to them. */
+  private readonly mend: HTMLElement;
+  private mendSum = 0;
+  /** Seconds since that number was last added to. It rises and fades over one second. */
+  private mendAge = 9;
   private readonly ult: HTMLElement;
   private readonly ultGauge: SVGCircleElement;
   private readonly ultPct: HTMLElement;
@@ -305,6 +316,7 @@ export class Hud {
         <div class="plate">
           <div class="who outlined"><span class="name"></span><span class="role"></span></div>
           <div class="hp outlined"></div>
+          <div class="mend outlined"></div>
           <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward"></div><div class="ticks"></div></div>
         </div>
         <div class="ult">
@@ -318,9 +330,9 @@ export class Hud {
           <div class="key">E</div>
         </div>
         <div class="kit">
-          <div class="tile" data-slot="q"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">Q</div></div>
-          <div class="tile" data-slot="f"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">F</div></div>
-          <div class="tile" data-slot="alt"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="key">RMB</div></div>
+          <div class="tile" data-slot="q"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="count"></div><div class="key">Q</div></div>
+          <div class="tile" data-slot="f"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="count"></div><div class="key">F</div></div>
+          <div class="tile" data-slot="alt"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="count"></div><div class="key">RMB</div></div>
           <div class="tile" data-slot="primary"><img class="art" alt="" draggable="false"><div class="key">LMB</div></div>
         </div>
       </div>
@@ -394,6 +406,7 @@ export class Hud {
     this.hpGhost = q('.bar .ghost');
     this.hpWard = q('.bar .ward');
     this.hpText = q('.plate .hp');
+    this.mend = q('.plate .mend');
     this.plateName = q('.plate .name');
     this.plateRole = q('.plate .role');
     this.ult = q('.ult');
@@ -470,9 +483,9 @@ export class Hud {
       },
     });
     q<HTMLElement>('.hero-row').after(this.buildScreen.el);
-    const tile = (slot: string): { el: HTMLElement; secs: HTMLElement; cooling: boolean } => {
+    const tile = (slot: string): Hud['tiles']['alt'] => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
-      return { el, secs: el.querySelector('.secs') as HTMLElement, cooling: false };
+      return { el, secs: el.querySelector('.secs') as HTMLElement, count: el.querySelector('.count') as HTMLElement, cooling: false, turning: false, held: -1 };
     };
     this.tiles = { alt: tile('alt'), q: tile('q'), f: tile('f') };
 
@@ -481,7 +494,7 @@ export class Hud {
       el.className = 'dmg outlined';
       el.style.opacity = '0';
       this.floaterLayer.appendChild(el);
-      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false });
+      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false });
     }
     const hurtDir = q<HTMLElement>('.hurt-dir');
     for (let i = 0; i < 4; i++) {
@@ -786,6 +799,8 @@ export class Hud {
       f.age = 9;
       f.el.style.opacity = '0';
     }
+    this.mendAge = 9;
+    this.mend.style.opacity = '0';
     for (const line of this.feedLines) line.el.remove();
     this.feedLines.length = 0;
     this.recent.length = 0;
@@ -852,7 +867,33 @@ export class Hud {
   damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean): void {
     this.total += amount;
     this.recent.push([this.clock, amount]);
-    let f = this.floaters.find((x) => x.target === target && x.age < 0.45 && !x.killed);
+    const f = this.floater(target, amount, pos, false);
+    f.killed = killed;
+    f.el.textContent = `${Math.round(f.amount)}`;
+    f.el.className = `dmg outlined${killed ? ' kill' : f.amount >= 600 ? ' big' : ''}`;
+    f.el.style.fontSize = `${Math.round(23 + Math.min(20, f.amount / 55))}px`;
+  }
+
+  /** A green number that floats up from someone the player has healed. Quick heals on one target add together. */
+  healNumber(target: number, amount: number, pos: THREE.Vector3): void {
+    const f = this.floater(target, amount, pos, true);
+    f.el.textContent = `+${Math.round(f.amount)}`;
+    f.el.className = 'dmg outlined heal';
+    f.el.style.fontSize = `${Math.round(22 + Math.min(14, f.amount / 70))}px`;
+  }
+
+  /** Health given back to the player themselves, by anyone: a green number that rises beside their own health. */
+  healed(amount: number): void {
+    // Quick heals add together, as quick hits do.
+    const fresh = this.mendAge < 0.45;
+    this.mendSum = fresh ? this.mendSum + amount : amount;
+    this.mendAge = fresh ? Math.min(this.mendAge, 0.06) : 0;
+    this.mend.textContent = `+${Math.round(this.mendSum)}`;
+  }
+
+  /** The floating number to write on: the one already rising from this target if it is fresh, else the oldest. */
+  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean): Floater {
+    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.age < 0.45 && !x.killed);
     if (f) {
       f.amount += amount;
       f.age = Math.min(f.age, 0.06);
@@ -861,14 +902,14 @@ export class Hud {
       f.target = target;
       f.amount = amount;
       f.age = 0;
-      f.drift = (Math.random() - 0.5) * 46;
+      // Health rises on one side and harm on the other, so the two never sit on top of each other.
+      f.drift = heal ? -28 - Math.random() * 22 : (Math.random() - 0.5) * 46;
       f.pos.copy(pos);
     }
-    f.killed = killed;
+    f.heal = heal;
+    f.killed = false;
     f.life = 0.95;
-    f.el.textContent = `${Math.round(f.amount)}`;
-    f.el.className = `dmg outlined${killed ? ' kill' : f.amount >= 600 ? ' big' : ''}`;
-    f.el.style.fontSize = `${Math.round(23 + Math.min(20, f.amount / 55))}px`;
+    return f;
   }
 
   update(dt: number, s: HudFrame): void {
@@ -893,6 +934,14 @@ export class Hud {
       this.hpText.innerHTML = `${Math.ceil(s.hp)}${s.shield > 0 ? ` <em>+${Math.ceil(s.shield)}</em>` : ''} <small>/ ${s.maxHp}</small>`;
     }
 
+    // Being healed: the green number by the player's health pops, rises and fades.
+    if (this.mendAge < 1) {
+      this.mendAge += dt;
+      const t = Math.min(1, this.mendAge);
+      this.mend.style.opacity = `${Math.min(1, (1 - t) / 0.3)}`;
+      this.mend.style.transform = `translateY(${(-(1 - Math.pow(1 - t, 2)) * 30).toFixed(1)}px) scale(${(1 + Math.max(0, 0.12 - this.mendAge) * 3).toFixed(3)})`;
+    }
+
     // Being hurt: red at the edges of the screen, and an arc toward whoever did it.
     if (this.hurt_ > 0) {
       this.hurt_ = Math.max(0, this.hurt_ - dt * 1.6);
@@ -907,20 +956,33 @@ export class Hud {
     // Cooldowns.
     for (const slot of ['alt', 'q', 'f'] as const) {
       const t = this.tiles[slot];
-      const left = s.cooldown[slot];
-      const cooling = left > 0;
+      // A button that holds several uses is ready while any is in hand. Its dial turns for the next one coming
+      // back, and a small number says how many it has.
+      const many = s.chargesMax[slot] > 1;
+      const cooling = s.cooldown[slot] > 0;
+      const left = many ? s.recharge[slot] : s.cooldown[slot];
+      const turning = left > 0;
+      if (turning) t.el.style.setProperty('--left', `${(left / s.cooldownMax[slot]) * 100}%`);
       if (cooling) {
-        t.el.style.setProperty('--left', `${(left / s.cooldownMax[slot]) * 100}%`);
         const label = left >= 1 ? `${Math.ceil(left)}` : left.toFixed(1);
         if (t.secs.textContent !== label) t.secs.textContent = label;
+      }
+      if (turning !== t.turning) {
+        t.turning = turning;
+        if (!turning) t.el.style.setProperty('--left', '0%');
+      }
+      const held = many ? s.charges[slot] : -1;
+      // One more in hand, with others already there: the same small flash as a cooldown ending.
+      if (held > t.held && t.held > 0) this.ready(slot);
+      if (held !== t.held) {
+        t.held = held;
+        t.el.classList.toggle('many', many);
+        t.count.textContent = many ? `${held}` : '';
       }
       if (cooling !== t.cooling) {
         t.cooling = cooling;
         t.el.classList.toggle('cooling', cooling);
-        if (!cooling) {
-          t.el.style.setProperty('--left', '0%');
-          this.ready(slot);
-        }
+        if (!cooling) this.ready(slot);
       }
     }
     this.tiles.alt.el.classList.toggle('active', s.charging || s.stance === 'shield');

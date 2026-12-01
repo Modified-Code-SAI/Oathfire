@@ -278,7 +278,7 @@ middle tenth clear. The warrior's raised shield stops just under the crosshair.
 | warrior | `q` | 0.90 | both | 0.08 | `tip` | Axe thrust up, shield arm flung wide: the roar |
 | warrior | `f` | 0.70 | both | 0.00 |  | Shield forward and centred, axe drawn back low, for the length of the charge |
 | warrior | `ult` | 1.00 | both | 0.50 | `tip` | Axe raised overhead until 0.42 s, chopped down by 0.50 s (`fire`), held, then back |
-| templar | `primary` | 0.33 | r | 0.07 | `tip` | A short chop of the mace head; the hammer of light leaves the head |
+| templar | `primary` | 0.33 | r | 0.07 | `tip` | A short chop of the mace head. No longer played for the Sunhammer, which raises the mace instead (see `sky_call` under "How the game uses them"); the other forms of the button still use it |
 | templar | `alt` | 0.73 | l | 0.08 | `palm_l` | Left palm pushed out and lifted: the wall rises |
 | templar | `q` | 0.73 | l | 0.08 | `palm_l` | Left palm pressed down toward the ground: the blessing |
 | templar | `f` | 0.47 | both | 0.00 |  | Mace tucked in for the dash |
@@ -385,6 +385,14 @@ stays out of the right hand until it is caught, a planted shield is off the left
 the axe drawn smaller about the place it is held. On a Starfall Ride the arms are put away and come back with
 `equip`. The warrior's Planted Shield and Ironhide have no clip of their own yet (there is no one-shot `alt`
 in the warrior's files), so the hands keep still for them.
+
+One clip is made in code and is in no file. The templar's `sky_call`, played when he calls a Sunhammer down, is
+the right-arm half of his own `ult` (the mace thrust straight up) played faster: up by 0.1 s, held to 0.4 s,
+down by 0.7 s (`FpArms.retime`, set up in `viewmodel.ts`). Called again while it is still up, as it is at
+the hammer's own rhythm, it starts again from just short of the top, so the mace stays raised and pumps once
+for each hammer. Others see the same thing on his body: the right arm of the shared `victory` clip from the
+moment it is up (`Biped.raise`), with the mace turned in the hand to point at the sky (`pointUp` in
+`actors.ts`), because that clip was made for an empty hand.
 
 ## Kit extras
 

@@ -274,6 +274,91 @@ describe('Thrown Ring', () => {
   });
 });
 
+describe('The trail of an Emberstep', () => {
+  const E = P.emberstep;
+
+  it('leaves the ground burning from the spot she left to the spot she reached, for three seconds', () => {
+    const m = new Match();
+    const me = m.add('pyromancer', 0, 0, 14);
+    m.ready();
+    m.face(me, 0);
+    m.tap(me, BTN.F);
+    const trail = m.of('zone');
+    expect(trail.length).toBeGreaterThanOrEqual(Math.floor(E.distance / E.trailStep));
+    expect(trail.every((z) => z.kind === 'emberTrail' && z.radius === E.trailRadius && z.duration === E.trailDuration)).toBe(true);
+    // On the ground, in a row from where she stood to where she stands now, with no gap a foe could stand in.
+    expect(trail.every((z) => Math.abs(z.pos.y) < 0.2 && Math.abs(z.pos.x) < 0.1)).toBe(true);
+    const along = trail.map((z) => z.pos.z).sort((a, b) => a - b);
+    expect(along[0]!).toBeCloseTo(me.pos.z, 0);
+    expect(along[along.length - 1]!).toBeCloseTo(14, 0);
+    for (let i = 1; i < along.length; i++) expect(along[i]! - along[i - 1]!).toBeLessThan(E.trailRadius * 2);
+    expect(E.trailDuration).toBe(3);
+    m.run(E.trailDuration + 0.2);
+    expect(m.count('zoneEnd')).toBe(trail.length);
+  });
+
+  it('burns an enemy who stands in it, once however many patches they stand in, and nobody else', () => {
+    const m = new Match();
+    const me = m.add('pyromancer', 0, 0, 14);
+    const chaser = m.add('warrior', 1, 0.4, 10);
+    const friend = m.add('cleric', 0, -0.4, 11);
+    const bystander = m.add('templar', 1, 5, 10);
+    m.ready();
+    m.face(me, 0);
+    m.tap(me, BTN.F);
+    m.run(E.trailDuration + 0.6);
+    const burned = m.damageTo(chaser, 'emberstep');
+    const pulses = E.trailDuration / E.burnInterval;
+    expect(burned).toBeGreaterThanOrEqual(E.burnDamage * (pulses - 2));
+    expect(burned).toBeLessThanOrEqual(E.burnDamage * (pulses + 2));
+    expect(m.damageTo(friend)).toBe(0);
+    expect(m.damageTo(bystander)).toBe(0);
+    expect(m.damageTo(me)).toBe(0);
+    // Burnt out: nothing more.
+    m.clear();
+    m.run(1);
+    expect(m.damageTo(chaser)).toBe(0);
+  });
+
+  it('lets go of whoever walks out of the fire', () => {
+    const m = new Match();
+    const me = m.add('pyromancer', 0, 0, 14);
+    const chaser = m.add('warrior', 1, 0, 10);
+    m.ready();
+    m.face(me, 0);
+    m.tap(me, BTN.F);
+    m.run(0.6);
+    expect(m.damageTo(chaser, 'emberstep')).toBeGreaterThan(0);
+    m.sim.teleport(chaser, v3(8, 0, 10));
+    m.run(E.burnInterval + 0.2);
+    m.clear();
+    m.run(1);
+    expect(m.damageTo(chaser)).toBe(0);
+  });
+
+  it('leaves nothing where she steps high through the air', () => {
+    const m = new Match();
+    const me = m.add('pyromancer', 0, 0, 14);
+    m.ready();
+    m.face(me, 0);
+    m.sim.teleport(me, v3(0, E.dropReach + 6, 14));
+    m.tap(me, BTN.F);
+    expect(m.count('teleport')).toBeGreaterThan(0);
+    expect(m.of('zone').length).toBe(0);
+  });
+
+  it('is not left by the other forms of the button', () => {
+    for (const f of [1, 2]) {
+      const m = new Match();
+      const me = m.add('pyromancer', 0, 0, 14, undefined, { f });
+      m.ready();
+      m.face(me, 0);
+      m.tap(me, BTN.F);
+      expect(m.of('zone').filter((z) => z.kind === 'emberTrail').length).toBe(0);
+    }
+  });
+});
+
 describe('Scorched Exit', () => {
   const X = P.scorchedExit;
 

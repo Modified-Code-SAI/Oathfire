@@ -278,6 +278,10 @@ export const druid: HeroLogic = {
     return kitOf(u).form === 'cat' ? D.direCat.jump : 1;
   },
 
+  airJumps(u) {
+    return kitOf(u).form === 'cat' ? D.direCat.airJumps : 0;
+  },
+
   tick(sim: Sim, u: Unit, cmd: InputCmd) {
     const h = u.hero!;
     const k = kitOf(u);

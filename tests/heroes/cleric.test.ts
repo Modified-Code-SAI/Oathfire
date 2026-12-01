@@ -62,12 +62,46 @@ describe('Mending Light', () => {
     expect(m.healingTo(friend, 'mendingLight')).toBe(Math.round(M.heal * COMBAT.underFireHealing));
   });
 
-  it('with no ally in view, nothing is spent', () => {
+  it('with no ally in view and nothing wrong with her, nothing is spent', () => {
     const { m, cle, friend } = ward();
     m.face(cle, Math.PI, 0);
     m.run(0.5, [[cle, { buttons: BTN.ALT }]]);
     expect(m.healingTo(friend)).toBe(0);
+    expect(m.healingTo(cle)).toBe(0);
+    expect(m.count('cast')).toBe(0);
     expect(cle.hero!.cooldown.alt).toBe(0);
+  });
+
+  it('heals the cleric herself when she is hurt and aims at nobody', () => {
+    const { m, cle, friend, foe } = ward();
+    m.sim.damage(cle, 1500, foe, 'test', cle.pos);
+    m.run(COMBAT.underFireWindow + 0.2);
+    m.clear();
+    m.face(cle, Math.PI, 0);
+    m.tap(cle, BTN.ALT);
+    expect(m.healingTo(cle, 'mendingLight')).toBe(M.heal);
+    expect(m.healingTo(friend)).toBe(0);
+    expect(cle.hero!.cooldown.alt).toBeGreaterThan(0);
+    expect(m.of('cast')[0]!.target).toBe(cle.id);
+    // Held, it keeps mending her at the same rhythm, and stops spending once she is whole.
+    m.run(M.cooldown * 4, [[cle, { buttons: BTN.ALT }]]);
+    expect(m.healingTo(cle, 'mendingLight')).toBe(1500);
+    expect(cle.hp).toBe(cle.maxHp);
+    m.run(M.cooldown + 0.1);
+    m.clear();
+    m.run(0.5, [[cle, { buttons: BTN.ALT }]]);
+    expect(m.count('cast')).toBe(0);
+    expect(cle.hero!.cooldown.alt).toBe(0);
+  });
+
+  it('goes to the ally she aims at, not to herself, even when she is hurt too', () => {
+    const { m, cle, friend, foe } = ward();
+    m.sim.damage(cle, 1500, foe, 'test', cle.pos);
+    m.run(COMBAT.underFireWindow + 0.2);
+    m.clear();
+    m.tap(cle, BTN.ALT);
+    expect(m.healingTo(friend, 'mendingLight')).toBe(M.heal);
+    expect(m.healingTo(cle)).toBe(0);
   });
 
   it('cannot reach an ally behind a wall', () => {

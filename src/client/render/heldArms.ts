@@ -54,6 +54,8 @@ export interface ShotOptions {
   both?: boolean;
   /** Keep the weapon in the hand through a clip that throws it: the same move, made as a cut. */
   keep?: boolean;
+  /** Start this many seconds into the clip: a weapon already raised is not brought up from the hip again. */
+  from?: number;
 }
 
 /** A one-shot eases in fast, because the game has already fired by the time the arm moves. */
@@ -137,11 +139,11 @@ class Arm {
     this.ease = time > 0 ? 0 : 1;
   }
 
-  begin(name: string, fade: number, pauseAt = -1, out = SHOT_OUT, keep = false): boolean {
+  begin(name: string, fade: number, pauseAt = -1, out = SHOT_OUT, keep = false, from = 0): boolean {
     const clip = this.clips.get(name);
     if (!clip) return false;
     this.freeze(fade);
-    this.shot = { clip, t: 0, pauseAt, patience: PATIENCE, out, keep };
+    this.shot = { clip, t: Math.min(from, clip.length), pauseAt, patience: PATIENCE, out, keep };
     return true;
   }
 
@@ -400,6 +402,54 @@ export class FpArms {
     return true;
   }
 
+  /**
+   * Gives one arm a one-shot made out of its own part of another clip, with the moments of that clip moved. Each
+   * pair in `beats` is a moment of the new clip and the moment of the old one that is shown then, and between two
+   * pairs the old clip runs evenly: so a slow raise that is held and lowered becomes a quick one, held for as long
+   * as is wanted. Call it before the arms are shown; asking twice is harmless.
+   */
+  retime(name: string, as: string, side: Side, beats: ReadonlyArray<readonly [number, number]>, facts: Partial<ClipFacts> = {}): boolean {
+    if (this.has(as)) return true;
+    const was = this.facts[name], source = this.sources.get(name);
+    if (!was || !source || beats.length < 2) return false;
+    const length = beats[beats.length - 1]![0];
+    const then = (t: number): number => {
+      for (let i = 1; i < beats.length; i++) {
+        const [t0, o0] = beats[i - 1]!, [t1, o1] = beats[i]!;
+        if (t <= t1) return o0 + ((o1 - o0) * (t - t0)) / Math.max(1e-6, t1 - t0);
+      }
+      return beats[beats.length - 1]![1];
+    };
+    const steps = Math.max(2, Math.ceil(length * 60));
+    const times = Float32Array.from({ length: steps + 1 }, (_, i) => (length * i) / steps);
+    const tracks: THREE.KeyframeTrack[] = [];
+    for (const track of source.tracks) {
+      const bone = track.name.slice(0, track.name.lastIndexOf('.'));
+      if (!bone.endsWith(`_${side}`)) continue;
+      const size = track.getValueSize();
+      const read = track.InterpolantFactoryMethodLinear(new Float32Array(size));
+      const values = new Float32Array(times.length * size);
+      times.forEach((t, i) => values.set(read.evaluate(then(t)) as ArrayLike<number>, i * size));
+      const moved = track.clone();
+      moved.times = times;
+      moved.values = values;
+      tracks.push(moved);
+    }
+    if (!tracks.length) return false;
+    const made: ClipFacts = { ...was, ...facts, length, loop: false, arms: side };
+    this.facts[as] = made;
+    this.give(side, as, made, length, tracks);
+    this.measure(as);
+    this.reset();
+    return true;
+  }
+
+  /** How far into a one-shot clip an arm is, in seconds, or -1 if no arm is playing it. */
+  reached(name: string): number {
+    for (const arm of [this.arms.r, this.arms.l]) if (arm.shot?.clip.name === name) return arm.shot.t;
+    return -1;
+  }
+
   /** Loads a hero's arms and puts their weapons in their fists. The same pair is handed back if asked for again. */
   static load(classId: string, body: Body): Promise<FpArms> {
     return FpArms.open(`heroes/${classId}/fp_${body}.glb`);
@@ -438,7 +488,7 @@ export class FpArms {
     if (!this.has(name)) return false;
     const facts = this.facts[name]!;
     const arms = this.sides(opts.both ? 'both' : facts.arms);
-    for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1, SHOT_OUT, opts.keep ?? false);
+    for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1, SHOT_OUT, opts.keep ?? false, opts.from ?? 0);
     this.takeAim(name);
     if (name === 'equip') this.stowed = false;
     return true;

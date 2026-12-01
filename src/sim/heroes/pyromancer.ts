@@ -254,7 +254,18 @@ const stepDir = (sim: Sim, u: Unit): V3 => {
 };
 
 const castEmberstep = (sim: Sim, u: Unit): void => {
-  sim.blink(u, stepDir(sim, u), P.emberstep.distance);
+  const E = P.emberstep;
+  const left = clone(u.pos);
+  const reached = clone(sim.blink(u, stepDir(sim, u), E.distance));
+  // The ground between the two spots is left burning: a row of patches, each on whatever floor lies under her path.
+  const gone = Math.hypot(reached.x - left.x, reached.y - left.y, reached.z - left.z);
+  const patches = Math.max(1, Math.round(gone / E.trailStep));
+  for (let i = 0; i <= patches; i++) {
+    const t = i / patches;
+    const over = v3(left.x + (reached.x - left.x) * t, left.y + (reached.y - left.y) * t + 0.4, left.z + (reached.z - left.z) * t);
+    const floor = sim.collision.raycast(over, v3(0, -1, 0), E.dropReach + 0.4);
+    if (floor) sim.addZone(u, 'emberTrail', v3(over.x, over.y - floor.distance, over.z), E.trailRadius, E.trailDuration, E.burnInterval);
+  }
   startCooldown(u, 'f');
 };
 
@@ -552,6 +563,15 @@ export const pyromancer: HeroLogic = {
       for (const t of sim.units) {
         if (!sim.canBeHit(t) || !sim.isEnemy(owner, t) || !sim.inCircle(zone.pos, zone.radius, t)) continue;
         sim.addEffect(t, 'dot', owner, 'lingeringCinder', L.burnInterval + 0.1, L.burnDamage, L.burnInterval);
+      }
+      return;
+    }
+    if (zone.kind === 'emberTrail') {
+      // The trail of an Emberstep. Like burning ground, it is one burn however many of its patches someone stands in.
+      const E = P.emberstep;
+      for (const t of sim.units) {
+        if (!sim.canBeHit(t) || !sim.isEnemy(owner, t) || !sim.inCircle(zone.pos, zone.radius, t)) continue;
+        sim.addEffect(t, 'dot', owner, 'emberstep', E.burnInterval + 0.1, E.burnDamage, E.burnInterval);
       }
       return;
     }

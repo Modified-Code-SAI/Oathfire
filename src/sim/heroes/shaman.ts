@@ -266,6 +266,10 @@ export const shaman: HeroLogic = {
     return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
   },
 
+  chargesFor(build) {
+    return formIn(build, 'alt') === 'wellspringTotem' ? { alt: S.wellspringTotem.charges } : {};
+  },
+
   createKit(): ShamanKit {
     return { leash: 0, strideUntil: 0, stormUntil: 0, stormNext: 0 };
   },
@@ -381,7 +385,8 @@ export const shaman: HeroLogic = {
       for (const t of sim.units) {
         if (!t.alive || !sim.isAllyHero(owner, t) || !inAura(sim, totem, t, W.auraRadius)) continue;
         if (s.kind === 'deepwellTotem') wash(sim, t);
-        sim.heal(t, W.heal, owner, ability);
+        // A Wellspring Totem does more for the shaman who planted it than for anyone else.
+        sim.heal(t, s.kind === 'wellspringTotem' && t === owner ? W.heal * S.wellspringTotem.ownShare : W.heal, owner, ability);
       }
     } else if (s.kind === 'graniteTotem') {
       const G = S.graniteTotem;

@@ -15,6 +15,8 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
 const ARM_R = /^(clavicle|upperarm|lowerarm|hand)_r\./;
 const ARM_L = /^(clavicle|upperarm|lowerarm|hand)_l\./;
+/** How far into the `victory` clip the right arm is fully up, in seconds. */
+const RAISED_FROM = 0.5;
 /** Clips made for one arm alone. */
 const ARM_ONLY = new Set(['hold_staff', 'staff_fire', 'hold_shield', 'raise_shield', 'shield_up']);
 
@@ -135,6 +137,7 @@ export class Biped {
   private rightShotLeft = 0;
   private leftNow: THREE.AnimationAction | null = null;
   private down = false;
+  private up = false;
 
   private readonly q = new THREE.Quaternion();
   private readonly parentQ = new THREE.Quaternion();
@@ -219,6 +222,7 @@ export class Biped {
     if (this.shotNow && this.shotNow !== action) this.shotNow.fadeOut(fade);
     else if (!this.shotNow) this.chestNow?.fadeOut(fade);
     if (this.shotTookArms && !arms) this.holds(true, fade);
+    this.up = false;
     this.shotNow = this.begin(action, fade, true, speed);
     this.shotLeft = action.getClip().duration / speed - 0.16;
     this.shotTookArms = arms;
@@ -235,6 +239,7 @@ export class Biped {
 
   private endShot(fade: number): void {
     if (!this.shotNow) return;
+    this.up = false;
     this.shotNow.fadeOut(fade);
     this.shotNow = null;
     if (this.chestNow && this.legsNow) {
@@ -243,6 +248,32 @@ export class Biped {
     }
     if (this.shotTookArms) this.holds(true, fade);
     this.shotTookArms = false;
+  }
+
+  /**
+   * Throws the weapon arm up to the sky and holds it there for `hold` seconds: a call to something overhead.
+   * It is the arm of the `victory` clip, taken from the moment it is up, over whatever the rest of the body does.
+   */
+  raise(hold: number): void {
+    const up = this.chestAll.get('victory');
+    if (this.down || !up) return;
+    const again = this.shotNow === up;
+    if (this.shotNow && !again) this.shotNow.fadeOut(0.1);
+    else if (!this.shotNow) this.chestNow?.fadeOut(0.1);
+    if (!again) {
+      this.shotNow = this.begin(up, 0.1, true, 0.6);
+      up.time = RAISED_FROM;
+    }
+    // Called again while it is still up, the arm stays where it is, and stays longer.
+    this.shotLeft = hold;
+    this.shotTookArms = true;
+    this.up = true;
+    this.holds(false, 0.1);
+  }
+
+  /** True while the weapon arm is held up to the sky. The clip raises the arm; whoever hung a weapon in the hand turns it to point up. */
+  get raised(): boolean {
+    return this.up && !this.down;
   }
 
   /** A quick thrust of the held weapon, as a bolt leaves it. */

@@ -11,7 +11,8 @@ import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR
 import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import { type V3, rayCapsule } from '../../sim/vec';
-import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, shockMap, sigilMap, tv } from './fx';
+import { glowMap } from './viewmodel';
+import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
 // ------------------------------------------------------------- palettes
@@ -129,7 +130,7 @@ const BY_SHOT: Record<ProjectileKind, Palette> = {
   longthorn: LEAF, tithe: DAWN,
 };
 const BY_ZONE: Record<ZoneKind, Palette> = {
-  sunward: SUN, aegis: SUN, vigil: DAWN, emberRain: FIRE, cinderPatch: FIRE,
+  sunward: SUN, aegis: SUN, vigil: DAWN, emberRain: FIRE, cinderPatch: FIRE, emberTrail: FIRE,
   pilgrimsHalo: SUN, scouringLight: SUN, paleAcre: GRAVE, hemlockCloud: VENOM, caltrops: DUSK,
   briarPatch: LEAF, carriedVigil: DAWN,
 };
@@ -413,6 +414,19 @@ const nearThin = (distance: number): number => Math.min(1, 0.1 + distance / 7);
 const HAMMER_FALL = 8;
 /** How wide the pillar of light it falls down is, in metres, before it lands. */
 const HAMMER_SHAFT = 0.14;
+/**
+ * Holy fire: pale gold at its heart, gold in its body and amber at its tips. It is never the red of the
+ * pyromancer's fire, and never white, so that it reads as flame in daylight and as the templar's own.
+ */
+const HOLY_HEART: RGB = [1.0, 0.78, 0.3];
+const HOLY_BODY: RGB = [1.0, 0.52, 0.06];
+const HOLY_TIP: RGB = [0.88, 0.28, 0.02];
+const HOLY_GLOW: RGB = [1.3, 0.7, 0.12];
+/** The pale heart of an ordinary flame. */
+const EMBER_HEART: RGB = [1.0, 0.82, 0.3];
+const EMBER_BODY: RGB = [1.0, 0.5, 0.07];
+const EMBER_TIP: RGB = [0.86, 0.14, 0.01];
+const HOLY_EMBER: RGB = [0.7, 0.22, 0.02];
 /** Its golds, kept short of white so that the shape is not lost in its own glare. */
 const HAMMER_GOLD = [1, 0.8, 0.3] as const;
 const HAMMER_BAND = [0.78, 0.46, 0.1] as const;
@@ -755,8 +769,12 @@ export class KitFx {
   /** Motes that rise off a body: healing, a blessing, a soul. */
   private motes(unit: Unit, color: RGB, colorEnd: RGB, count: number, size = 0.14): void {
     const { fx } = this;
+    // Round the player's own body they rise a stride out, where they are seen as motes and not as a glare in the eye.
+    const own = unit === this.host.me();
+    const out = own ? [1.5, 2.4] : [unit.radius * 0.6, unit.radius * 1.4];
+    if (own) size *= 0.55;
     for (let i = 0; i < count; i++) {
-      const a = fx.rand(0, Math.PI * 2), r = unit.radius * fx.rand(0.6, 1.4);
+      const a = fx.rand(0, Math.PI * 2), r = fx.rand(out[0]!, out[1]!);
       fx.glow.spawn({
         pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.1, unit.height * 0.8), unit.pos.z + Math.sin(a) * r),
         vel: this.v1.set(0, fx.rand(1, 2.4), 0),
@@ -879,6 +897,40 @@ export class KitFx {
 
   // ------------------------------------------------- the hammer of light
 
+  /** Holy fire to draw a shape with: its body, painted so that it keeps its gold in daylight, or its pale heart, as light. */
+  private holyMat(heart: boolean, opacity: number): THREE.MeshBasicMaterial {
+    const mat = this.fx.drawnMat(holyFireMap(heart), [1, 1, 1], opacity, heart);
+    mat.vertexColors = true;
+    return mat;
+  }
+
+  /** One lick of holy fire let go into the air: it climbs, pales from gold to amber and gutters out. `size` is how tall it stands. */
+  private holyLick(at: THREE.Vector3, vel: THREE.Vector3, size: number, life: number, alpha = 0.9): void {
+    this.fx.licks.spawn({ pos: at, vel, life, size: [size, size * 0.35], color: this.fx.rand(0, 1) < 0.3 ? HOLY_HEART : HOLY_BODY, colorEnd: HOLY_TIP, gravity: -2.5, drag: 1.4, alpha });
+  }
+
+  /**
+   * One flame of an ordinary fire, standing on the ground at a spot: painted in the shape of a flame, yellow at
+   * the root and red at the tip. It is thinned out close to the player's own eye.
+   */
+  private flame(x: number, y: number, z: number, size: number, life: number, rise: number): void {
+    const { fx } = this;
+    const show = this.clear(this.v3.set(x, y + size * 0.6, z));
+    if (show < 0.1) return;
+    // The picture is drawn round its middle, so a flame of this size stands with its root on the ground.
+    fx.licks.spawn({
+      pos: this.v3.set(x, y + size * 0.4, z),
+      vel: this.v1.set(fx.rand(-0.25, 0.25), rise, fx.rand(-0.25, 0.25)),
+      life,
+      size: [size, size * 0.4],
+      color: fx.rand(0, 1) < 0.3 ? EMBER_HEART : EMBER_BODY,
+      colorEnd: EMBER_TIP,
+      gravity: -1.5,
+      drag: 1.6,
+      alpha: 0.92 * show,
+    });
+  }
+
   /** A hammer of light is on its way down out of the sky, onto a spot or onto whoever it was sent at. */
   private hammerCalled(ev: Extract<SimEvent, { type: 'strikeCall' }>, sim: WorldView): void {
     this.dropHammer(ev.strike);
@@ -968,7 +1020,7 @@ export class KitFx {
     fx.flashLight(mid, SUN.light, hit ? 34 : 18, 0.22);
   }
 
-  /** Radiant Rebuff: holy light bursts out in front of the templar, in the arc it reaches, and throws back whoever it meets. */
+  /** Radiant Rebuff: holy fire bursts out in front of the templar, in the arc it reaches, and throws back whoever it meets. */
   private rebuff(ev: Extract<SimEvent, { type: 'cast' }>, unit: Unit, feet: THREE.Vector3, chest: THREE.Vector3): void {
     const { fx } = this;
     const R = TEMPLAR.radiantRebuff;
@@ -976,9 +1028,8 @@ export class KitFx {
     const flat = Math.hypot(ev.dir.x, ev.dir.z) || 1;
     const ax = ev.dir.x / flat, az = ev.dir.z / flat;
     const spread = (R.arcDegrees * Math.PI) / 360;
-    // A crescent of light runs out over the ground, and above it a curved wall of light: a bright foot and a
-    // fainter rise to head height. They leave her together and thin as they go.
-    const ground = fx.flatMat(SUN.paintHot, 0.9, true);
+    // The ground it crosses glows under it: a crescent that runs out ahead of her and fades.
+    const ground = fx.flatMat(HOLY_GLOW, 0.6, true);
     const crescent = new THREE.Mesh(this.crescentGeo, ground);
     crescent.rotation.x = -Math.PI / 2;
     const lying = new THREE.Group();
@@ -986,42 +1037,62 @@ export class KitFx {
     lying.position.set(unit.pos.x, unit.pos.y + 0.12, unit.pos.z);
     lying.rotation.y = unit.yaw;
     const from = Math.atan2(ax, az) - spread;
-    // The wall is brightest at its foot and in its middle, and thins to nothing at its top and at both ends.
-    const COLS = 24, ROWS = 4;
+    // Three walls of flame run out one behind the other, the first the tallest. Each is strongest at its foot and
+    // in its middle, and thins to nothing at its top and at both ends, where the licks of the fire show singly.
+    const COLS = 24, ROWS = 5;
     const arc = new THREE.CylinderGeometry(1, 1, 1, COLS, ROWS, true, from, spread * 2).translate(0, 0.5, 0);
     arc.userData.own = true;
-    const shade = new Float32Array((COLS + 1) * (ROWS + 1) * 3);
+    const shade = new Float32Array((COLS + 1) * (ROWS + 1) * 4).fill(1);
+    const laid = arc.getAttribute('uv');
     for (let row = 0; row <= ROWS; row++) {
       for (let col = 0; col <= COLS; col++) {
-        const lit = Math.pow(row / ROWS, 1.7) * Math.pow(Math.sin((Math.PI * col) / COLS), 0.6);
-        shade.fill(lit, (row * (COLS + 1) + col) * 3, (row * (COLS + 1) + col) * 3 + 3);
+        const i = row * (COLS + 1) + col;
+        shade[i * 4 + 3] = Math.pow(row / ROWS, 1.2) * Math.pow(Math.sin((Math.PI * col) / COLS), 0.5);
+        // The picture of fire, four times along the arc and once up it.
+        laid.setXY(i, (col / COLS) * 4, (1 - row / ROWS) * 0.8);
       }
     }
-    arc.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-    const strength = mine ? 0.7 : 1;
-    const light = fx.flatMat(SUN.paintMid, 0, true);
-    light.side = THREE.DoubleSide;
-    light.vertexColors = true;
-    const wall = new THREE.Mesh(arc, light);
-    wall.position.set(unit.pos.x, unit.pos.y, unit.pos.z);
-    fx.addTransient([lying, wall], 0.36, (t) => {
-      const out = R.reach * (0.2 + 0.8 * (1 - Math.pow(1 - t, 3)));
-      const fade = (1 - t) * (1 - t);
-      lying.scale.set(out, 1, out);
-      ground.opacity = 0.9 * fade;
-      wall.scale.set(out, unit.height * 1.2, out);
-      // It is not there in the first instant, when it would stand against the eye of whoever cast it.
-      light.opacity = strength * fade * Math.min(1, t * 8);
+    arc.setAttribute('color', new THREE.BufferAttribute(shade, 4));
+    const strength = mine ? 0.75 : 1;
+    const rows = [
+      { lag: 0, tall: 1.35, flame: this.holyMat(false, 0), full: 0.95 },
+      { lag: 0.2, tall: 0.95, flame: this.holyMat(false, 0), full: 0.8 },
+      { lag: 0.42, tall: 0.6, flame: this.holyMat(false, 0), full: 0.65 },
+      // The pale heart of the first wall.
+      { lag: 0.04, tall: 0.95, flame: this.holyMat(true, 0), full: 0.5 },
+    ].map((row, k) => {
+      row.flame.side = THREE.DoubleSide;
+      const wall = new THREE.Mesh(arc, row.flame);
+      wall.position.set(unit.pos.x, unit.pos.y, unit.pos.z);
+      wall.rotation.y = k * 0.11;
+      wall.renderOrder = k === 3 ? 2 : 1;
+      return { ...row, wall };
     });
-    // Light thrown forward through the arc: bright streaks close to the ground and the wall.
-    for (let i = 0; i < 30; i++) {
-      const turn = fx.rand(-spread, spread), speed = R.reach / fx.rand(0.26, 0.46);
+    const LIFE = 0.5;
+    fx.addTransient([lying, ...rows.map((row) => row.wall)], LIFE, (t) => {
+      const fade = (1 - t) * (1 - t);
+      const reach = (lag: number): number => R.reach * (0.2 + 0.8 * (1 - Math.pow(1 - Math.max(0, t - lag * 0.5) / (1 - lag * 0.5), 3))) * (1 - lag * 0.45);
+      const out = reach(0);
+      lying.scale.set(out, 1, out);
+      ground.opacity = 0.6 * fade;
+      for (const row of rows) {
+        const far = reach(row.lag);
+        // The fire stands tallest in the middle of its run, and gutters as it reaches the end of it.
+        row.wall.scale.set(far, unit.height * row.tall * (0.55 + 0.75 * Math.sin(Math.PI * Math.min(1, t * 1.25))), far);
+        // It is not there in the first instant, when it would stand against the eye of whoever cast it.
+        row.flame.opacity = row.full * strength * Math.pow(1 - t, 1.3) * Math.min(1, t * 8);
+      }
+    });
+    // Licks of the fire thrown forward through the arc, climbing as they go, and embers flung further.
+    for (let i = 0; i < 34; i++) {
+      const turn = fx.rand(-spread, spread), speed = R.reach / fx.rand(0.3, 0.6);
       const dx = ax * Math.cos(turn) - az * Math.sin(turn), dz = az * Math.cos(turn) + ax * Math.sin(turn);
-      const from = this.v2.set(chest.x + dx * 1.6, chest.y + fx.rand(-1.1, 0.5), chest.z + dz * 1.6);
-      fx.glow.spawn({ pos: from, vel: this.v1.set(dx * speed, fx.rand(-0.4, 1.4), dz * speed), life: fx.rand(0.22, 0.36), size: [i % 3 === 0 ? 0.3 : 0.16, 0.04], color: SUN.hot, colorEnd: SUN.cool, drag: 0.7 });
+      const start = fx.rand(1.6, 3.4);
+      const at = this.v2.set(chest.x + dx * start, feet.y + fx.rand(0.1, 1.3), chest.z + dz * start);
+      this.holyLick(at, this.v1.set(dx * speed, fx.rand(0.5, 2.5), dz * speed), fx.rand(0.8, 1.5), fx.rand(0.3, 0.55), mine ? 0.75 : 0.9);
+      if (i % 2 === 0) fx.glow.spawn({ pos: at, vel: this.v1.set(dx * speed * 1.2, fx.rand(0.5, 3.5), dz * speed * 1.2), life: fx.rand(0.5, 0.95), size: [0.08, 0.01], color: SUN.hot, colorEnd: HOLY_EMBER, gravity: -0.6, drag: 1.6 });
     }
-    this.wave(feet, 2.4, SUN.paintHot, 0.3, 0.8, true);
-    if (!mine) this.flash(chest, SUN.hot, 2.2, 0.22);
+    if (!mine) this.flash(chest, HOLY_GLOW, 1.8, 0.22);
     fx.flashLight(this.v3.set(chest.x + ax * 2, chest.y, chest.z + az * 2), SUN.light, 40, 0.3);
   }
 
@@ -1454,6 +1525,12 @@ export class KitFx {
       case 'cast':
         this.cast(ev, sim);
         break;
+      case 'jump': {
+        // A second jump is kicked off the air itself: a puff where the feet were.
+        const unit = ev.air ? sim.unit(ev.unit) : undefined;
+        if (unit && this.seen(sim, unit)) this.puff(tv(unit.pos), [0.86, 0.9, 0.78], [0.96, 0.97, 0.92], 5, [0.35, 1.0], 0.4, 1.2);
+        break;
+      }
       case 'burst':
         this.burst(ev, sim);
         break;
@@ -1808,6 +1885,11 @@ export class KitFx {
         this.rebuff(ev, unit, feet, chest);
         break;
       case 'mendingLight': {
+        // On herself there is no beam to throw: the light rises round her where she stands.
+        if (ev.target === ev.unit) {
+          this.motes(unit, DAWN.hot, DAWN.mid, 10, 0.16);
+          break;
+        }
         const from = this.muzzle(sim, ev.unit, new THREE.Vector3());
         const to = tv(ev.pos);
         this.link(from, to, DAWN, 0.07, 0.4);
@@ -2724,7 +2806,8 @@ export class KitFx {
     const { fx } = this;
     const palette = BY_ZONE[ev.kind];
     const pos = tv(ev.pos);
-    const fill = new GroundSheet(fx.drawnMat(heatMap(), palette.paintMid, 0.34, true));
+    // A trail of fire is a row of small fires that run into each other: a soft pool of heat under each, and no rim.
+    const fill = new GroundSheet(fx.drawnMat(ev.kind === 'emberTrail' ? glowMap() : heatMap(), palette.paintMid, 0.34, true));
     const sigil = new GroundSheet(fx.drawnMat(sigilMap(), this.rim(palette, ev.team), 0.9));
     fill.drape(pos, ev.radius, this.level, 0.06);
     sigil.like(fill);
@@ -2747,6 +2830,14 @@ export class KitFx {
     if (ev.kind === 'cinderPatch') {
       // Burning ground comes with no ceremony: the bolt's own splash announced it.
       fx.scorch(pos, UP, ev.radius * 0.8, PYROMANCER.lingeringCinder.patchDuration + 3);
+      return;
+    }
+    if (ev.kind === 'emberTrail') {
+      // The trail of an Emberstep is a row of small fires, not a row of circles: no rim, and the ground left black.
+      sigil.mesh.visible = false;
+      fx.scorch(pos, UP, ev.radius * 0.9, ev.duration + 3);
+      // It catches all at once: a few tall flames leap from each fire as it is lit.
+      for (let i = 0; i < 4; i++) this.flame(pos.x + fx.rand(-0.6, 0.6), pos.y, pos.z + fx.rand(-0.6, 0.6), fx.rand(0.9, 1.3), fx.rand(0.3, 0.5), fx.rand(2.5, 4.5));
       return;
     }
     this.wave(pos, ev.radius, palette.paintHot, 0.4, 0.45, true);
@@ -2975,6 +3066,15 @@ export class KitFx {
       const light = this.fx.flatMat(SUN.paintMid, 0, true);
       light.vertexColors = true;
       samples.push(new THREE.Mesh(lit, light));
+      // Holy fire, body and heart: a picture, with its strength written into its own corners.
+      const burning = new THREE.PlaneGeometry(1, 1);
+      burning.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
+      burning.userData.own = true;
+      for (const heart of [false, true]) {
+        const flame = this.holyMat(heart, 0);
+        flame.side = THREE.DoubleSide;
+        samples.push(new THREE.Mesh(burning, flame));
+      }
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -2984,6 +3084,9 @@ export class KitFx {
     const { fx } = this;
     const me = this.host.me();
     fx.eye.set(me.pos.x, me.alive ? me.pos.y + me.height * 0.9 : -999, me.pos.z);
+    // Holy fire climbs: its picture slides up whatever carries it, the pale heart of it faster than the body.
+    holyFireMap().offset.y = -((time * 1.5) % 1);
+    holyFireMap(true).offset.y = -((time * 2.3) % 1);
 
     // Shots in flight.
     if (this.shots.size > 0) {
@@ -3450,13 +3553,28 @@ export class KitFx {
     // Rising light inside a blessed circle.
     for (const zone of this.zones.values()) {
       if (zone.ending >= 0) continue;
-      if (zone.kind === 'cinderPatch') {
-        for (let i = 0; i < 5; i++) {
+      if (zone.kind === 'cinderPatch' || zone.kind === 'emberTrail') {
+        // A trail is many small fires side by side: each is drawn as flames, painted in the shape of flames so that
+        // the row reads as fire from across the yard, with a few sparks. A wide patch of burning ground glows instead.
+        const trail = zone.kind === 'emberTrail';
+        if (trail) {
+          // They die down over the last half second, so the fire is seen to be going out before it stops burning.
+          const left = PYROMANCER.emberstep.trailDuration - zone.age;
+          const strength = Math.min(1, Math.max(0.25, left / 0.5));
+          for (let i = 0; i < 2; i++) {
+            if (Math.random() > 0.62 * strength) continue;
+            const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius * 0.85;
+            const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
+            this.flame(x, fx.ground(x, z, zone.pos.y), z, fx.rand(0.55, 1.05) * (0.6 + 0.4 * strength), fx.rand(0.32, 0.55), fx.rand(1.2, 2.6));
+          }
+        }
+        for (let i = 0, flames = trail ? 1 : 5; i < flames; i++) {
+          if (trail && Math.random() < 0.5) continue;
           const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius * 0.92;
           const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
-          fx.glow.spawn({ pos: this.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.08, z), vel: this.v1.set(fx.rand(-0.3, 0.3), fx.rand(1.4, 3.2), fx.rand(-0.3, 0.3)), life: fx.rand(0.3, 0.55), size: [fx.rand(0.22, 0.4), 0.03], color: FIRE.hot, colorEnd: FIRE.cool, drag: 1 });
+          fx.glow.spawn({ pos: this.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.08, z), vel: this.v1.set(fx.rand(-0.3, 0.3), fx.rand(1.4, 3.2), fx.rand(-0.3, 0.3)), life: fx.rand(0.3, 0.55), size: trail ? [fx.rand(0.08, 0.14), 0.02] : [fx.rand(0.22, 0.4), 0.03], color: FIRE.hot, colorEnd: FIRE.cool, drag: 1 });
         }
-        if (Math.random() < 0.35) {
+        if (Math.random() < (trail ? 0.08 : 0.35)) {
           const a = fx.rand(0, Math.PI * 2), r = fx.rand(0, zone.radius * 0.7);
           this.fog({ pos: this.v3.set(zone.pos.x + Math.cos(a) * r, zone.pos.y + 0.6, zone.pos.z + Math.sin(a) * r), vel: this.v1.set(0, fx.rand(0.8, 1.6), 0), life: fx.rand(0.7, 1.1), size: [0.4, 1.2], color: [0.3, 0.26, 0.24], colorEnd: [0.5, 0.46, 0.42], alpha: 0.22, drag: 1 });
         }

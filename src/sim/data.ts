@@ -672,7 +672,7 @@ export const PYROMANCER = {
     maxDuration: 3,
     /** Seconds between pulses of damage. Each pulse burns this much of the fuel. */
     interval: 0.1,
-    damage: 70,
+    damage: 35,
     moveSpeedWhileFiring: 0.85,
     /** Let go before it runs dry and the fuel comes back by itself: after this pause, and this many seconds of flame for each second of rest. */
     refillPause: 0.8,
@@ -689,12 +689,21 @@ export const PYROMANCER = {
     rootDuration: 1.5,
   },
 
-  /** F. Teleport a short distance. */
+  /** F. Teleport a short distance, and leave the ground burning along the way. */
   emberstep: {
     name: 'Emberstep',
-    blurb: 'Teleport a short way in the direction you look.',
+    blurb: 'Teleport a short way in the direction you look, leaving a trail of fire that burns enemies who stand in it.',
     cooldown: 8,
     distance: 9,
+    /** The trail of fire left on the ground between the spot she left and the spot she reached: one patch every `trailStep` metres, each this wide, for this many seconds. */
+    trailStep: 1.2,
+    trailRadius: 1.1,
+    trailDuration: 3,
+    /** Seconds between burns for an enemy standing in it, and the damage of each. Standing in two patches burns no faster. */
+    burnInterval: 0.25,
+    burnDamage: 30,
+    /** The furthest below her path that there can be ground to set alight: a step taken high through the air leaves nothing. */
+    dropReach: 3,
   },
 
   /** E. Call a meteor down on a marked circle. */
@@ -1390,11 +1399,13 @@ export const DRUID = {
   /** F. Become a great cat with a pounce. Press again to change back. */
   direCat: {
     name: 'Dire Cat',
-    blurb: 'Become a great cat and pounce forward. You run faster, jump higher and fight with claws.',
+    blurb: 'Become a great cat and pounce forward. You run faster, jump higher, can jump a second time in the air, and fight with claws.',
     cooldown: 9,
     duration: 6,
-    moveSpeed: 1.3,
+    moveSpeed: 1.42,
     jump: 1.35,
+    /** Jumps the cat can make while already in the air: press jump again before landing. */
+    airJumps: 1,
     pounceSpeed: 13,
     pounceUp: 6.5,
     clawReach: 2.8,
@@ -1603,7 +1614,7 @@ export const CLERIC = {
   /** Right mouse, held. Heals the ally you aim at, again and again. */
   mendingLight: {
     name: 'Mending Light',
-    blurb: 'Heal the ally you aim at. Hold to keep healing.',
+    blurb: 'Heal the ally you aim at, or yourself if you aim at nobody. Hold to keep healing.',
     cooldown: 1.5,
     range: 30,
     /** How far the crosshair may be from the ally, in degrees. */
@@ -1829,8 +1840,12 @@ export const SHAMAN = {
   /** Right mouse. A totem that heals allies near it. */
   wellspringTotem: {
     name: 'Wellspring Totem',
-    blurb: 'Plant a totem where you aim. It heals allies near it until it runs out or is destroyed.',
+    blurb: 'Plant a totem where you aim. It heals allies near it, and heals you half as much again. You hold three.',
     cooldown: 13,
+    /** How many he holds. They come back one at a time, each after the full cooldown. */
+    charges: 3,
+    /** His own totem heals him this many times what it heals anyone else. */
+    ownShare: 1.5,
     range: 16,
     duration: 8,
     hp: 700,

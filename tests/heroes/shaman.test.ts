@@ -77,7 +77,7 @@ describe('Wellspring Totem', () => {
     expect(totem).toBeDefined();
     expect(totem!.pos.z).toBeCloseTo(10, 0);
     expect(totem!.hp).toBe(W.hp);
-    expect(sha.hero!.cooldown.alt).toBeGreaterThan(0);
+    expect(sha.hero!.charges.alt).toBe(W.charges - 1);
     m.run(W.duration + 0.3);
     const pulses = W.duration / W.interval;
     expect(m.healingTo(friend, 'wellspringTotem')).toBeGreaterThanOrEqual(W.heal * (pulses - 1));
@@ -85,6 +85,80 @@ describe('Wellspring Totem', () => {
     expect(m.healingTo(farFriend)).toBe(0);
     expect(m.summons('wellspringTotem').length).toBe(0);
     expect(m.of('summonEnd')[0]!.reason).toBe('expired');
+  });
+
+  it('holds three, which come back one at a time, each after the full wait', () => {
+    const m = new Match();
+    const sha = m.add('shaman', 0, 0, 20);
+    m.ready();
+    m.look(sha, v3(0, 0, 10));
+    expect(sha.hero!.charges.alt).toBe(3);
+    for (let i = 0; i < 3; i++) {
+      expect(sha.hero!.cooldown.alt).toBe(0);
+      m.tap(sha, BTN.ALT);
+      m.run(0.5);
+    }
+    expect(m.summons('wellspringTotem').length).toBe(3);
+    expect(sha.hero!.charges.alt).toBe(0);
+    expect(sha.hero!.cooldown.alt).toBeGreaterThan(0);
+    // A fourth press has nothing to plant.
+    m.tap(sha, BTN.ALT);
+    m.run(0.5);
+    expect(m.of('summon').length).toBe(3);
+    // The first comes back a full wait after the first was planted, and the next a full wait after that.
+    m.run(W.cooldown - 2 - 0.2);
+    expect(sha.hero!.charges.alt).toBe(0);
+    m.run(0.4);
+    expect(sha.hero!.charges.alt).toBe(1);
+    expect(sha.hero!.cooldown.alt).toBe(0);
+    m.run(W.cooldown - 0.6);
+    expect(sha.hero!.charges.alt).toBe(1);
+    m.run(0.6);
+    expect(sha.hero!.charges.alt).toBe(2);
+    m.run(W.cooldown);
+    expect(sha.hero!.charges.alt).toBe(3);
+    expect(sha.hero!.recharge.alt).toBe(0);
+    // With all three in hand nothing is counting down, so the next one spent takes the full wait again.
+    m.run(5);
+    m.tap(sha, BTN.ALT);
+    expect(sha.hero!.charges.alt).toBe(2);
+    m.run(W.cooldown - 0.5);
+    expect(sha.hero!.charges.alt).toBe(2);
+    m.run(0.6);
+    expect(sha.hero!.charges.alt).toBe(3);
+  });
+
+  it('heals the shaman who planted it half as much again as anyone else', () => {
+    const m = new Match();
+    const sha = m.add('shaman', 0, 0, 12);
+    const friend = m.add('warrior', 0, 2, 10);
+    const other = m.add('shaman', 0, -2, 10);
+    const foe = m.add('pyromancer', 1, 20, -20);
+    m.ready();
+    for (const hurt of [sha, friend, other]) m.sim.damage(hurt, 2300, foe, 'test', hurt.pos);
+    m.run(2);
+    m.clear();
+    m.look(sha, v3(0, 0, 10));
+    m.tap(sha, BTN.ALT);
+    m.run(W.interval * 3 + 0.1);
+    const pulses = m.of('heal').filter((e) => e.target === friend.id).length;
+    expect(pulses).toBeGreaterThanOrEqual(3);
+    expect(m.healingTo(friend, 'wellspringTotem')).toBe(W.heal * pulses);
+    expect(m.healingTo(sha, 'wellspringTotem')).toBe(W.heal * W.ownShare * pulses);
+    // Another shaman on the team gets what everyone gets: the more is only for the one whose totem it is.
+    expect(m.healingTo(other, 'wellspringTotem')).toBe(W.heal * pulses);
+  });
+
+  it('is the only form of the button that holds more than one', () => {
+    for (const form of [1, 2]) {
+      const m = new Match();
+      const sha = m.add('shaman', 0, 0, 20, undefined, { alt: form });
+      m.ready();
+      m.look(sha, v3(0, 0, 10));
+      expect(sha.hero!.chargesMax.alt).toBe(1);
+      m.tap(sha, BTN.ALT);
+      expect(sha.hero!.cooldown.alt).toBeGreaterThan(0);
+    }
   });
 
   it('can be shot down', () => {
