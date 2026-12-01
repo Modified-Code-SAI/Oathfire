@@ -28,6 +28,13 @@ const SCAN_TOP = 44;
 const WALKABLE_NORMAL_Y = 0.64;
 const MAX_DROP = 5;
 const MAX_LAYERS = 4;
+/**
+ * How far round a point to look for ground that the walk reaches, when the point is somewhere it never
+ * does: a roof that a leap or a teleport carried a bot up onto, say. In cells.
+ */
+const STRANDED_REACH = 12;
+/** Up on something by more than this above all the ground the walk reaches round about, a hero is stranded there. */
+const STRANDED_HEIGHT = 1.5;
 const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [1, 0], [-1, 0], [0, 1], [0, -1],
   [1, 1], [1, -1], [-1, 1], [-1, -1],
@@ -130,8 +137,44 @@ export class NavGrid {
     return best;
   }
 
-  /** The node nearest to a position, preferring ones that lead somewhere. -1 if none is close. */
+  /**
+   * The node nearest to a position, preferring ones that lead somewhere. -1 if none is close.
+   *
+   * Up where the walk never goes, on a roof say, that is the nearest ground it does reach at or below the
+   * position, further off if need be: a route from there leads off the edge and down to it.
+   */
   nearest(pos: V3): number {
+    const near = this.nearby(pos);
+    if (near >= 0 && this.nodes[near]!.reached) return near;
+    const below = this.reachedBelow(pos);
+    return below >= 0 ? below : near;
+  }
+
+  /** The nearest reached node at or below a height, in widening rings of cells round a point, or -1. */
+  private reachedBelow(pos: V3): number {
+    const ix = Math.round(pos.x / this.cell), iz = Math.round(pos.z / this.cell);
+    for (let r = 1; r <= STRANDED_REACH; r++) {
+      let best = -1, bestGap = Infinity;
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          for (const id of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
+            const n = this.nodes[id]!;
+            if (!n.reached || n.y > pos.y + 0.5) continue;
+            const gap = Math.hypot(n.x - pos.x, n.z - pos.z);
+            if (gap < bestGap) {
+              bestGap = gap;
+              best = id;
+            }
+          }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+
+  private nearby(pos: V3): number {
     const ix = Math.round(pos.x / this.cell), iz = Math.round(pos.z / this.cell);
     let best = -1, bestScore = Infinity;
     for (let dx = -1; dx <= 1; dx++) {
@@ -153,6 +196,23 @@ export class NavGrid {
     return best;
   }
 
+  /**
+   * True if a hero is up somewhere the walk never goes, a roof say: no ground the walk reaches is close
+   * by at about their height, only further down.
+   */
+  stranded(pos: V3): boolean {
+    const ix = Math.round(pos.x / this.cell), iz = Math.round(pos.z / this.cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const id of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
+          const n = this.nodes[id]!;
+          if (n.reached && Math.abs(n.y - pos.y) <= STRANDED_HEIGHT) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /** True if a hero at height `y` who steps to (x, z) has ground to stand on there, no more than `drop` below. */
   standable(x: number, y: number, z: number, drop: number): boolean {
     const layers = this.cells.get(cellKey(Math.round(x / this.cell), Math.round(z / this.cell)));
@@ -160,6 +220,20 @@ export class NavGrid {
     for (const id of layers) {
       const n = this.nodes[id]!;
       if (n.reached && n.y <= y + 1.5 && y - n.y <= drop) return true;
+    }
+    return false;
+  }
+
+  /** True if there is ground the walk reaches beside a point, or a short drop below it. */
+  reachedNear(x: number, y: number, z: number): boolean {
+    const ix = Math.round(x / this.cell), iz = Math.round(z / this.cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const id of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
+          const n = this.nodes[id]!;
+          if (n.reached && n.y <= y + 0.5 && y - n.y <= MAX_DROP) return true;
+        }
+      }
     }
     return false;
   }

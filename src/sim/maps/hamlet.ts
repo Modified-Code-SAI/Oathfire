@@ -10,7 +10,8 @@
 
 import { type MapDef, type Piece, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, capped, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
+import { LID, block, bothSides, bothWays, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
+import { withParts } from './shapes';
 
 const LANE = 0; // The lane, the threshing floor and each team's yard.
 const BANK = 1.2; // The fields either side of the lane.
@@ -35,9 +36,9 @@ for (const sx of [-1, 1]) {
   south.push(slope(sx * 14, LANE, FLOOR_END, sx * 14, BANK, FLOOR_END + 3.5, 20, 'grass'));
   south.push(slope(sx * 14, LANE, BANK_END, sx * 14, BANK, BANK_END - 3.5, 20, 'grass'));
   south.push(slope(sx * 0.5, LANE, 25.5, sx * 4, BANK, 25.5, 3, 'grass'));
-  // The map's long sides: a field wall, and nothing to climb past.
+  // The map's long sides: a field wall, which can be stood on, and nothing to climb past beyond it.
   south.push(block(sx * HALF, sx * (HALF + 0.8), LANE, BANK + 1.5, 0, BASE_FRONT, 'stone', 'drystone'));
-  south.push(unseen(sx * HALF, sx * (HALF + 1.5), BANK + 1.5, LID, 0, BASE_FRONT));
+  south.push(unseen(sx * (HALF + 0.8), sx * (HALF + 1.8), LANE, LID, 0, BASE_FRONT));
 }
 
 // -------------------------------------------------------------------------- the lane
@@ -53,22 +54,22 @@ south.push(block(-3.6, -2.4, LANE, LANE + 1.2, 41, 42.2, 'wood', 'crate'));
 const B = { x1: 9, x2: 21, z1: 14.5, z2: 31, top: BANK + 5.2, wall: 0.6 };
 const LOFT = BANK + 2.7;
 // North wall: a door, and above the loft a hatch that looks out at the mill.
-south.push(...capped(block(B.x1, 12.5, BANK, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn')));
-south.push(...capped(block(12.5, 15.5, BANK + 3, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn')));
+south.push(block(B.x1, 12.5, BANK, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn'));
+south.push(block(12.5, 15.5, BANK + 3, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn'));
 south.push(block(15.5, B.x2, BANK, LOFT + 0.9, B.z1, B.z1 + B.wall, 'wood', 'barn'));
-south.push(...capped(block(15.5, 16.4, LOFT + 0.9, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn')));
-south.push(...capped(block(19.6, B.x2, LOFT + 0.9, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn')));
-south.push(...capped(block(16.4, 19.6, LOFT + 2.5, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn')));
+south.push(block(15.5, 16.4, LOFT + 0.9, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn'));
+south.push(block(19.6, B.x2, LOFT + 0.9, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn'));
+south.push(block(16.4, 19.6, LOFT + 2.5, B.top, B.z1, B.z1 + B.wall, 'wood', 'barn'));
 // South wall, with a door.
-south.push(...capped(block(B.x1, 13.5, BANK, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn')));
-south.push(...capped(block(16.5, B.x2, BANK, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn')));
-south.push(...capped(block(13.5, 16.5, BANK + 3, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn')));
+south.push(block(B.x1, 13.5, BANK, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn'));
+south.push(block(16.5, B.x2, BANK, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn'));
+south.push(block(13.5, 16.5, BANK + 3, B.top, B.z2 - B.wall, B.z2, 'wood', 'barn'));
 // West wall, with a door facing the way up out of the lane. East wall, whole.
-south.push(...capped(block(B.x1, B.x1 + B.wall, BANK, B.top, B.z1, 24, 'wood', 'barn')));
-south.push(...capped(block(B.x1, B.x1 + B.wall, BANK, B.top, 27, B.z2, 'wood', 'barn')));
-south.push(...capped(block(B.x1, B.x1 + B.wall, BANK + 3, B.top, 24, 27, 'wood', 'barn')));
-south.push(...capped(block(B.x2 - B.wall, B.x2, BANK, B.top, B.z1, B.z2, 'wood', 'barn')));
-south.push(...capped(block(B.x1, B.x2, B.top, B.top + 0.4, B.z1, B.z2, 'wood', 'roof')));
+south.push(block(B.x1, B.x1 + B.wall, BANK, B.top, B.z1, 24, 'wood', 'barn'));
+south.push(block(B.x1, B.x1 + B.wall, BANK, B.top, 27, B.z2, 'wood', 'barn'));
+south.push(block(B.x1, B.x1 + B.wall, BANK + 3, B.top, 24, 27, 'wood', 'barn'));
+south.push(block(B.x2 - B.wall, B.x2, BANK, B.top, B.z1, B.z2, 'wood', 'barn'));
+south.push(block(B.x1, B.x2, B.top, B.top + 0.4, B.z1, B.z2, 'wood', 'roof'));
 // The hayloft, its ladder-stair, and hay below.
 south.push(block(15.5, B.x2 - B.wall, LOFT - 0.2, LOFT, B.z1 + B.wall, 22, 'wood', 'deck'));
 south.push(slope(18, BANK, 29.4, 18, LOFT, 22, 2.4, 'wood', 0.3));
@@ -114,13 +115,13 @@ middle.push(cylinder(v3(0, 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
 middle.push(cylinder(v3(-13, LID / 2, 0), LID / 2, 4, 'stone', 'mill'));
 middle.push(block(12.4, 14.1, LANE, LANE + 0.8, -0.5, 0.5, 'hay', 'haybale'));
 // The hay shed's roof, which is one roof over both halves.
-middle.push(...capped(block(10.4, 19.6, 3.4, 3.8, -4.6, 4.6, 'wood', 'roof')));
+middle.push(block(10.4, 19.6, 3.4, 3.8, -4.6, 4.6, 'wood', 'roof'));
 middle.push(unseen(-HALF - 6, HALF + 6, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
 export const HAMLET: MapDef = {
   id: 'harrowmill',
   name: 'Harrowmill',
-  pieces: mirrored(south, middle),
+  pieces: withParts(mirrored(south, middle)),
   spawns: spawnRows(BASE_FRONT + 8.5),
   dummies: [],
   killY: -20,

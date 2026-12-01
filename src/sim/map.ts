@@ -43,7 +43,12 @@ export type PieceStyle =
   | 'mill'
   | 'arcade'
   | 'belltower'
-  | 'tree';
+  | 'tree'
+  /**
+   * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
+   * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.
+   */
+  | 'part';
 
 export interface BoxPiece {
   shape: 'box';
@@ -54,6 +59,12 @@ export interface BoxPiece {
   style: PieceStyle;
   /** Present on ramps: the bottom and top centre points of the walking surface. */
   ramp?: { from: V3; to: V3; width: number };
+  /**
+   * On a wall with battlements: the face its merlons stand along, -1 for the face toward lower X (or Z,
+   * across a wall that runs along X) and 1 for the other, leaving a walk along the top behind them.
+   * Left out, they stand down the middle of the wall.
+   */
+  merlonSide?: -1 | 1;
 }
 
 export interface CylinderPiece {

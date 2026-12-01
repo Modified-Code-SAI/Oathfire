@@ -76,7 +76,8 @@ export function groundAt(map: MapDef, x: number, y: number, z: number): Ground |
   let found: Piece | null = null;
   let smallest = Infinity;
   for (const p of map.pieces) {
-    if (p.style === 'barrier' || p.style === 'ground' || p.style === 'ramp') continue;
+    // A ramp is a turned box, which this simple test cannot see inside: a stair, or the slope of a roof. Found from below instead.
+    if (p.style === 'barrier' || p.style === 'ground' || p.style === 'ramp' || (p.shape === 'box' && p.ramp)) continue;
     let inside: boolean;
     let size: number;
     if (p.shape === 'cylinder') {

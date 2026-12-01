@@ -10,7 +10,8 @@
 
 import { type MapDef, type Piece, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, capped, gatehouse, house, mirrored, slope, spawnRows, unseen } from './kit';
+import { LID, block, bothSides, bothWays, gatehouse, house, mirrored, slope, spawnRows, unseen } from './kit';
+import { withParts } from './shapes';
 
 /** The river. The banks at either end are at height 0, a little above it. */
 export const BRIDGE_WATER = -1.2;
@@ -74,18 +75,17 @@ south.push(block(11.6, 12, DECK, DECK + PARAPET, 7.5, SQUARE, 'stone', 'parapet'
 south.push(block(14, 14.3, DECK, DECK + PARAPET, 5, 7.5, 'stone', 'parapet'));
 
 // ------------------------------------------------------------------------ the houses
-south.push(...house(-12, -4, SQUARE, 20, 6.5, DECK));
-south.push(...house(4, 12, SQUARE, 20, 6, DECK));
-south.push(...house(-12, -4, 23, 29, 7, DECK));
-south.push(...house(4, 12, 23, 29, 6.5, DECK));
-south.push(...house(-12, -4, 32, ROW_END, 6, DECK));
-south.push(...house(4, 12, 32, ROW_END, 7, DECK));
+// Their roofs can be stood on, by anyone who gets up there.
+south.push(house(-12, -4, SQUARE, 20, 6.5, DECK));
+south.push(house(4, 12, SQUARE, 20, 6, DECK));
+south.push(house(-12, -4, 23, 29, 7, DECK));
+south.push(house(4, 12, 23, 29, 6.5, DECK));
+south.push(house(-12, -4, 32, ROW_END, 6, DECK));
+south.push(house(4, 12, 32, ROW_END, 7, DECK));
 // The toll arch: a house built across the street, with the road running under it.
-south.push(...house(-12, -2.75, 29, 32, 4.2, DECK, 'archside'));
-south.push(...house(2.75, 12, 29, 32, 4.2, DECK, 'archside'));
-south.push(...capped(block(-12, 12, DECK + 4.2, DECK + 8.2, 29, 32, 'stone', 'archroom')));
-// Nobody stands on the roofs: the lanes between houses are closed over above the height of a high jump.
-south.push(unseen(-12, -4, DECK + 9.5, LID, 20, 23), unseen(4, 12, DECK + 9.5, LID, 20, 23));
+south.push(house(-12, -2.75, 29, 32, 4.2, DECK, 'archside'));
+south.push(house(2.75, 12, 29, 32, 4.2, DECK, 'archside'));
+south.push(house(-12, 12, 29, 32, 4, DECK + 4.2, 'archroom'));
 
 // ----------------------------------------------------------------------- the square
 // Four old statues' plinths at the corners of the shrine's ring, and a market stall's worth of cover.
@@ -132,7 +132,7 @@ middle.push(unseen(-24, 24, LID, LID + 1, -BASE_END - 4, BASE_END + 4));
 export const BRIDGE: MapDef = {
   id: 'vowbridge',
   name: 'Vowbridge',
-  pieces: mirrored(south, middle),
+  pieces: withParts(mirrored(south, middle)),
   spawns: spawnRows(60.5, DECK),
   dummies: [],
   killY: BRIDGE_WATER + 0.6,
