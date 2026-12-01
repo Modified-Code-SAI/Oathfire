@@ -610,8 +610,9 @@ const start = async (): Promise<void> => {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
-    // Stairs and kerbs are climbed in a single step; the camera glides over them instead.
-    smoothStep = groundedBefore && hero.grounded && !jumped;
+    // Stairs and kerbs are climbed in a single step; the camera glides over them instead. So is the
+    // edge of a crate that the end of a jump puts a hero up onto: a landing that goes up, not down.
+    smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     director.tick(sound);
     for (const news of (session as Session).takeNews()) announce(news);
@@ -766,7 +767,7 @@ const start = async (): Promise<void> => {
       pending.push(e.ev);
       if (e.ev.type === 'teleport' && e.ev.unit === hero.id) jumped = true;
     }
-    smoothStep = groundedBefore && hero.grounded && !jumped;
+    smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     if (hero.id !== was.id) faceSpawn();
     for (let i = 0; i < ticks; i++) director.tick(sound);

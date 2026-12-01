@@ -382,19 +382,37 @@ export class Sim {
     const wasGrounded = u.grounded;
     const fallSpeed = -u.vel.y;
     const delta = v3(u.vel.x * DT, u.vel.y * DT, u.vel.z * DT);
-    const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && !jumped && u.vel.y <= 0);
+    // Where the keys point, while they steer: a hero pushing at a ledge they have all but cleared is put up on it.
+    const steering = !h.dash && wishLen > 0.001 ? v3(targetX, 0, targetZ) : undefined;
+    const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && !jumped && u.vel.y <= 0, steering);
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
 
-    // Walls take away the speed that pushed into them.
-    if (Math.abs(moved.x - delta.x) > 1e-5) u.vel.x = moved.x / DT;
-    if (Math.abs(moved.z - delta.z) > 1e-5) u.vel.z = moved.z / DT;
+    // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
+    // not of speed: the hero keeps the speed they came with.
+    if (!result.stepped) {
+      const before = Math.hypot(u.vel.x, u.vel.z);
+      if (Math.abs(moved.x - delta.x) > 1e-5) u.vel.x = moved.x / DT;
+      if (Math.abs(moved.z - delta.z) > 1e-5) u.vel.z = moved.z / DT;
+      // They turn a hero aside, and never give speed: one nudged off the corner of a crate is not flung from it.
+      const after = Math.hypot(u.vel.x, u.vel.z);
+      if (after > before + 1e-6) {
+        u.vel.x *= before / after;
+        u.vel.z *= before / after;
+      }
+    }
     if (u.grounded) {
       if (!wasGrounded && fallSpeed > 2) this.events.push({ type: 'land', unit: u.id, speed: fallSpeed });
       u.vel.y = 0;
-    } else if (u.vel.y > 0 && moved.y < delta.y - 1e-4) {
-      u.vel.y = 0; // Bumped a ceiling.
+    } else if (u.vel.y > 0 && moved.y < delta.y * 0.5) {
+      // Bumped a ceiling: most of the rise was lost. A wall met on the way up takes a hair off the rise
+      // too, now and then, and that must not end the jump: it used to, about one jump in ten at a crate.
+      u.vel.y = 0;
+    } else if (u.vel.y < 0 && moved.y > delta.y + 1e-4) {
+      // Held up by something too steep to stand on, the rim of a wall say: the fall goes no faster than
+      // the slide down it, so that no speed is stored up for the moment it lets go.
+      u.vel.y = Math.min(0, moved.y / DT);
     }
 
     if (h.dash) {
