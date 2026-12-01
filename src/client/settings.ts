@@ -19,6 +19,8 @@ export interface Settings {
   fov: number;
   /** Master volume, 0 to 1. */
   volume: number;
+  /** How loud the music is, 0 to 1, under the master volume. */
+  music: number;
   quality: Quality;
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sensitivity: 45,
   fov: 103,
   volume: 0.7,
+  music: 0.6,
   quality: 'high',
   autoQuality: true,
   invertY: false,
@@ -67,6 +70,7 @@ const sound = (settings: Settings): Settings => {
   if (!GAMES.includes(settings.game)) settings.game = DEFAULT_SETTINGS.game;
   if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
+  if (typeof settings.music !== 'number' || !(settings.music >= 0 && settings.music <= 1)) settings.music = DEFAULT_SETTINGS.music;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;

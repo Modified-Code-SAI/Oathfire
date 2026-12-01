@@ -52,6 +52,12 @@ const STRANDED_DROP = 30;
  * eave of a roof flies on a long way before landing, over the walk below and on into the river.
  */
 const CAREFUL = 0.35;
+/**
+ * At a cart that someone out of sight is holding up, most likely from behind it, a bot goes round it to find
+ * them: this long at each place, then this far round to the next.
+ */
+const CIRCLE_TICKS = Math.round(TICK_RATE * 1.5);
+const CIRCLE_STEP = 2.2;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -126,6 +132,8 @@ export class Bot {
   /** Where in the ring, or beside the cart, this bot likes to stand: an angle, and a share of the way out from the middle. */
   private spotAngle = 0;
   private spotShare = 0.5;
+  /** When to move on round the cart to look for whoever is holding it up out of sight. 0 while nobody is. */
+  private circleTick = 0;
 
   constructor(
     private readonly world: BotWorld,
@@ -179,6 +187,7 @@ export class Bot {
     }
 
     const goal = this.world.objective?.goal(u) ?? null;
+    if (!goal?.contested) this.circleTick = 0;
     if ((tick + this.phase) % 6 === 0) this.look(tick);
     const stranded = this.world.nav.stranded(u.pos);
     this.careful = u.grounded ? stranded : this.careful || stranded;
@@ -261,6 +270,14 @@ export class Bot {
     } else if (goal) {
       // Nobody in plain sight: be where the match is decided, not off after someone who slipped away.
       if (target && tick - this.seenTick >= MEMORY_TICKS) this.target = null;
+      if (goal.contested) {
+        // But somebody is there, out of sight on the cart's far side: go round it to find them.
+        if (this.circleTick === 0) this.circleTick = tick + CIRCLE_TICKS;
+        else if (tick >= this.circleTick) {
+          this.spotAngle += CIRCLE_STEP;
+          this.circleTick = tick + CIRCLE_TICKS;
+        }
+      }
       const steer = this.toGoal(goal, tick);
       wantX = steer.x;
       wantZ = steer.z;
@@ -553,8 +570,10 @@ export class Bot {
       if (reached || Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + 7) this.via = null;
       else return this.follow(this.via, tick);
     }
-    // Each bot has its own place, so a team spreads over a ring instead of standing in a heap.
-    const out = goal.radius * this.spotShare;
+    // Each bot has its own place, so a team spreads over a ring instead of standing in a heap. Beside the
+    // cart that ring starts outside the cart, or a bot would spend the push walking into its side.
+    const inner = goal.clear ?? 0;
+    const out = inner + (goal.radius - inner) * this.spotShare;
     let spot = v3(goal.pos.x + Math.sin(this.spotAngle) * out, goal.pos.y, goal.pos.z + Math.cos(this.spotAngle) * out);
     const id = nav.nearest(spot);
     const node = id >= 0 ? nav.nodes[id]! : null;

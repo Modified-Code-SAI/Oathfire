@@ -31,7 +31,7 @@ To play on it, open the game with `?server=local` on the end of its address
 menu's Online match card is then open: type a name, leave the room code empty
 for a new room, and press the big button. The published game is pointed at a
 hosted server when it is built, by setting `VITE_MATCH_SERVER` to the server's
-`wss://` address; until then its Online match card says Soon.
+`wss://` address (see "Where it is hosted" below).
 
 ## The match
 
@@ -126,10 +126,34 @@ does a short run over real WebSockets. `tests/standing.test.ts` plays matches
 to the end and into the next, and checks what a player's screen is told of who
 sits where and how the match stands.
 
+## Where it is hosted
+
+The published game plays on Google Cloud Run: the service `oathfire-match` in
+the project `oathfire-516402`, region `us-east1`. The game connects to
+`wss://oathfire-match-550907447942.us-east1.run.app/play`, and its status page
+is the same address with `https://` and no `/play`. `.github/workflows/deploy.yml`
+gives the published game that address when it builds.
+
+It is built from the `Dockerfile` at the top of the project; `.gcloudignore`
+sends Google only what that copies. It runs one copy at most, so that every
+room is in the same place, and sleeps when nobody is playing (the first player
+in a while waits a few seconds for it to wake). It holds up to six rooms
+(`MAX_ROOMS=6`); a room costs about 1.5 ms of each 16.7 ms tick. A Google
+budget on the project emails the owner at $2.50, $4.50 and $5 a month.
+
+The server runs the rules in `src/sim/`, so **it must be put up again whenever
+those rules change**, or online players see their game and the server disagree.
+From the top folder of the project, signed in to `gcloud` as the project's owner:
+
+```
+gcloud run deploy oathfire-match --source . --region us-east1 --project oathfire-516402 --allow-unauthenticated --max-instances=1 --min-instances=0 --timeout=3600 --concurrency=100 --cpu=1 --memory=1Gi --set-env-vars=MAX_ROOMS=6
+```
+
+Cloud Run ends a connection after an hour; the game then says it lost the
+server, and Play joins again.
+
 ## Not done yet
 
-- **Hosting.** This runs on a developer's machine. Putting it on Google Cloud
-  waits for the project to be set up there.
 - **A match of its own.** Online play is the match against bots with people in
   it. The objective and the map made for it arrive with the capture-and-escort
   mode.

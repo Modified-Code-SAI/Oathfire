@@ -1,0 +1,215 @@
+// Music: a theme for the menu, a piece for matches, and a short tune for how a match ends.
+//
+// The pieces are plain audio elements, apart from the sound engine. They are minutes long, so they
+// stream from their files as they play rather than being held whole in memory, and they must not be
+// squeezed together with the blows and spells. Each piece has a level that eases toward where the
+// game wants it every frame, so one piece fades out as the next comes in.
+//
+// How a match is scored: the match music swells as the fight begins, gives way to the wind and the
+// birds after a minute, and comes back for the last stretch. It sits under the spells, and dips for
+// a moment under the greatest blows. The menu theme plays while the menu is up and nothing is under
+// way. The pieces chosen are listed in public/assets/ART-CREDITS.md.
+
+import { TICK_RATE } from '../../sim/data';
+import type { ObjectiveView } from '../../sim/modes/types';
+
+export type Piece = 'menu' | 'match' | 'win' | 'loss';
+export const PIECES: readonly Piece[] = ['menu', 'match', 'win', 'loss'];
+
+export const MUSIC = {
+  /** How loud each piece sits at full, before the player's Volume and Music sliders. */
+  level: { menu: 0.6, match: 0.42, win: 0.8, loss: 0.8 } as Record<Piece, number>,
+  /** Seconds of match music as a fight begins. */
+  opening: 60,
+  /** Seconds left on the match clock when the match music comes back. */
+  closing: 60,
+  /** In a match decided by defeats, the music comes back when either side is this close to winning. */
+  closeDefeats: 5,
+  /** Seconds to fade a piece in, and out. */
+  rise: 2.5,
+  fall: 4,
+  /** Seconds the other pieces take to fall silent under the tune of a match's end. */
+  clear: 0.7,
+};
+
+/** What the game is doing, as far as the music cares. */
+export interface Scene {
+  /** True while the menu is on screen. */
+  menu: boolean;
+  /** 'none' when nothing is being played for: the practice yard, or a match not yet entered. */
+  match: 'none' | 'on' | 'over';
+  /** Seconds this match has been played. */
+  played: number;
+  /** True in the match's last stretch: see `closing`. */
+  closing: boolean;
+}
+
+/** How loud each piece should be for a scene, from 0 to 1. The tune of a match's end is started by `Music.end`. */
+export const wanted = (scene: Scene): Record<Piece, number> => {
+  const out: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
+  if (scene.match === 'on') out.match = scene.played < MUSIC.opening || scene.closing ? 1 : 0;
+  else if (scene.menu) out.menu = 1;
+  return out;
+};
+
+/** What `closing` reads from a match. */
+export interface Standing {
+  /** Ticks left on the match clock. */
+  ticksLeft: number;
+  score: readonly [number, number];
+  /** Defeats that win a match decided by defeats. */
+  target: number;
+  objective: ObjectiveView | null;
+}
+
+/**
+ * True in the last stretch of a match, when the music comes back: the last minute on the clock, overtime
+ * at the cart, a cart nearly home for a team one point from winning, or either side a few defeats from the
+ * end of a match decided by defeats.
+ */
+export const closing = (s: Standing): boolean => {
+  if (s.ticksLeft <= MUSIC.closing * TICK_RATE) return true;
+  const o = s.objective;
+  if (o) {
+    if (o.overtime) return true;
+    const cart = o.cart;
+    return !!cart && o.score[cart.team]! >= o.target - 1 && cart.length > 0 && cart.along / cart.length >= 0.75;
+  }
+  return Math.max(s.score[0], s.score[1]) >= s.target - MUSIC.closeDefeats;
+};
+
+/**
+ * Plays the music. `start` must be called from a click or a key press before any music can sound;
+ * `scene` and `frame` are called every drawn frame.
+ */
+export class Music {
+  private readonly el = new Map<Piece, HTMLAudioElement>();
+  private readonly now: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
+  private target: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
+  private volume = 0.7;
+  private own = 0.6;
+  private allowed = false;
+  /** The tune of a match's end, while it plays. The menu theme waits for it. */
+  private ending: Piece | null = null;
+  private endingLeft = 0;
+  /** A dip under a great blow: how deep, seconds still held, and seconds to come back. */
+  private dip = 0;
+  private dipHold = 0;
+  private dipBack = 1;
+  /** When each piece was last asked to play, so a browser that says no is not asked sixty times a second. */
+  private readonly tried = new Map<Piece, number>();
+
+  constructor(private readonly base = `${import.meta.env.BASE_URL}assets/music/`) {}
+
+  /** Browsers only let music start after a click or a key press, so call this from one. */
+  start(): void {
+    this.allowed = true;
+    this.tried.clear();
+    for (const p of PIECES) if (this.target[p] > 0) this.resume(p);
+  }
+
+  /** The player's Volume slider, and their Music slider, each 0 to 1. */
+  setVolume(volume: number, music: number): void {
+    this.volume = volume;
+    this.own = music;
+  }
+
+  /** Where the game is now. Called every frame. */
+  scene(scene: Scene): void {
+    const next = wanted(scene);
+    if (this.ending) {
+      next.menu = 0;
+      next.match = 0;
+      next[this.ending] = 1;
+    }
+    if (scene.match === 'on' && this.target.match === 0 && next.match > 0 && this.now.match === 0 && scene.played < 1) this.restart();
+    this.target = next;
+  }
+
+  /** A new match: its music starts again from the top. */
+  restart(): void {
+    const e = this.el.get('match');
+    if (e) e.currentTime = 0;
+  }
+
+  /** A match has ended: its tune plays once, and the menu theme comes in after it. A draw has no tune. */
+  end(outcome: 'won' | 'lost' | 'draw'): void {
+    if (outcome === 'draw') return;
+    const piece: Piece = outcome === 'won' ? 'win' : 'loss';
+    this.ending = piece;
+    this.endingLeft = 30;
+    const e = this.element(piece);
+    e.currentTime = 0;
+    this.now[piece] = 1;
+    this.target = { menu: 0, match: 0, win: 0, loss: 0, [piece]: 1 };
+    this.resume(piece);
+  }
+
+  /** Dips the music for a moment under a great blow. `depth` is 0 to 1. */
+  duck(depth: number, hold: number, back: number): void {
+    if (depth <= this.dip) return;
+    this.dip = Math.min(0.85, depth);
+    this.dipHold = hold;
+    this.dipBack = Math.max(0.1, back);
+  }
+
+  /** Eases every piece toward where it is wanted. */
+  frame(dt: number): void {
+    if (this.dipHold > 0) this.dipHold -= dt;
+    else if (this.dip > 0) this.dip = Math.max(0, this.dip - (dt / this.dipBack) * 0.85);
+    if (this.ending) {
+      this.endingLeft -= dt;
+      const e = this.el.get(this.ending);
+      if (this.endingLeft <= 0 || (e && e.ended)) {
+        this.now[this.ending] = 0;
+        this.target[this.ending] = 0;
+        this.ending = null;
+      }
+    }
+    for (const p of PIECES) {
+      const goal = this.target[p];
+      const was = this.now[p];
+      if (goal > was) this.now[p] = Math.min(goal, was + dt / MUSIC.rise);
+      else if (goal < was) this.now[p] = Math.max(goal, was - dt / (this.ending && p !== this.ending ? MUSIC.clear : MUSIC.fall));
+      const e = this.el.get(p);
+      if (this.now[p] > 0) {
+        const level = Math.max(0, Math.min(1, this.volume * this.own * MUSIC.level[p] * this.now[p] ** 2 * (1 - this.dip)));
+        const el = this.element(p);
+        el.volume = level;
+        this.resume(p);
+      } else if (e && !e.paused) e.pause();
+    }
+  }
+
+  /** How loud each piece is now, from 0 to 1, for tests and for bug reports. */
+  get levels(): Readonly<Record<Piece, number>> {
+    return this.now;
+  }
+
+  private element(p: Piece): HTMLAudioElement {
+    let e = this.el.get(p);
+    if (!e) {
+      e = new Audio(`${this.base}${p}.mp3`);
+      e.preload = 'auto';
+      e.loop = p === 'menu' || p === 'match';
+      e.volume = 0;
+      this.el.set(p, e);
+    }
+    return e;
+  }
+
+  private resume(p: Piece): void {
+    if (!this.allowed) return;
+    const e = this.element(p);
+    if (!e.paused) return;
+    const now = performance.now();
+    if (now - (this.tried.get(p) ?? -1e9) < 1000) return;
+    this.tried.set(p, now);
+    try {
+      // A browser may still refuse until the next click. `start` is called again then.
+      Promise.resolve(e.play()).catch(() => {});
+    } catch {
+      // Nothing to do: the next click tries again.
+    }
+  }
+}

@@ -29,7 +29,7 @@ const marching = (cart: Partial<CartView> = {}): ObjectiveView => {
   return {
     ...kindling(),
     phase: 'march',
-    cart: { pos: road.at(along).pos, yaw: 0, team: 0, along, length: road.length, pushers: 0, blocked: false, rolling: 0, ...cart },
+    cart: { pos: road.at(along).pos, yaw: 0, pitch: 0, team: 0, along, length: road.length, pushers: 0, blocked: false, rolling: 0, ...cart },
   };
 };
 
@@ -64,6 +64,19 @@ describe('what a bot makes of the objective', () => {
       expect(flat(goal.pos, view.cart!.pos)).toBe(0);
       expect(goal.radius).toBeLessThan(EMBER_RUN.cartReach);
     }
+  });
+
+  it('gives everyone at the cart a place beside it, not inside it', () => {
+    const view = marching({ pushers: 1, blocked: false });
+    const objective = botObjective(view, def);
+    for (const [id, team] of [['warrior', 0], ['cleric', 0], ['templar', 1], ['pyromancer', 1]] as const) {
+      const goal = objective.goal(hero(id, team))!;
+      // Half the cart's length and a body's reach, with room between that and the edge of its reach.
+      expect(goal.clear).toBeGreaterThan(1.26 + 0.4);
+      expect(goal.radius).toBeGreaterThan(goal.clear! + 0.8);
+    }
+    // In the shrine's ring there is nothing solid in the middle.
+    expect(botObjective(kindling(), def).goal(hero('warrior', 0))!.clear ?? 0).toBe(0);
   });
 
   it('lets a prowler range ahead of the cart, but only while someone else pushes it', () => {

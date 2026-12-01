@@ -52,6 +52,15 @@ const thud = (from: number, to: number, seconds: number, gain: number, delay = 0
   t({ freq: [[0, from], [1, to]], drive: 1.5, release: seconds, gain, delay });
 
 const table = {
+  // -------------------------------------------------------- the world and the menu
+  /** Birdsong in the trees round about, now and then, from somewhere near. Being far and faint, it is the first thing left out when a great many sounds are playing. */
+  'ambience.birds': { level: 0.42, echo: 0.05, layers: [s('birds', 1, { vary: 0.02 })] },
+  /** The pointer passing over something in the menu that can be pressed. */
+  'ui.hover': { level: 0.5, echo: 0, gap: 0.05, layers: [s('ui_hover', 0.4, { lowpass: 5200 })] },
+  /** A button pressed in the menu: a small click with a knock of wood under it. */
+  'ui.press': { level: 0.7, echo: 0, gap: 0.05, layers: [s('ui_press', 0.45, { lowpass: 6000 }), s('knock', 0.16, { rate: 1.3, length: 0.14 })] },
+  /** A hero chosen in the menu: cloth and a weapon taken up. */
+  'ui.pick': { level: 0.75, echo: 0.05, gap: 0.1, layers: [s('cloth', 0.45, { length: 0.4 }), s('draw', 0.3, { rate: 1.1, length: 0.5, delay: 0.04 }), s('ui_press', 0.25, { lowpass: 5000 })] },
   // ------------------------------------------------------------------ feet
   //
   // Stone is the gritty scuff of a sole with a low knock under it. Timber is a plank's knock
