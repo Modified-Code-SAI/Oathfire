@@ -25,6 +25,7 @@ import { initPhysics } from '../sim/physics';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
+import { Music, closing as closingStretch } from './audio/music';
 import { Builds, browserKeeper } from './builds/store';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { Input } from './input';
@@ -115,6 +116,10 @@ const start = async (): Promise<void> => {
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
   const director = new SoundDirector(audio);
+  const music = new Music();
+  music.setVolume(settings.volume, settings.music);
+  // The music dips with everything else under the greatest blows.
+  audio.onHush = (depth, hold, back) => music.duck(depth, hold, back);
 
   let running = false;
   let everPlayed = false;
@@ -137,6 +142,14 @@ const start = async (): Promise<void> => {
     onChoice: () => {
       saveSettings(settings);
       showAction();
+    },
+    onUi: (what) => {
+      // A press is a click, so sound and music may start from it. Pointing at something is not.
+      if (what !== 'hover') {
+        audio.start();
+        music.start();
+      }
+      audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
   }, builds);
   if (server) hud.offerOnline(params.get('room') ?? '');
@@ -161,7 +174,10 @@ const start = async (): Promise<void> => {
   };
   showSound();
   for (const type of ['pointerdown', 'mousedown', 'keydown'] as const) {
-    window.addEventListener(type, () => audio.wake(), { capture: true, passive: true });
+    window.addEventListener(type, () => {
+      audio.wake();
+      music.start();
+    }, { capture: true, passive: true });
   }
 
   // Let the menu paint before the heavy set-up starts.
@@ -288,6 +304,7 @@ const start = async (): Promise<void> => {
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
     else if (key === 'volume') audio.setVolume(settings.volume);
+    if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
     else if (key === 'quality') {
       settings.autoQuality = false;
       applyQuality(settings.quality);
@@ -410,8 +427,13 @@ const start = async (): Promise<void> => {
     lastFeetY = hero.pos.y;
   };
 
+  /** True once the player has gone into the sitting under way, and seconds of its match played: for the music. */
+  let entered = false;
+  let matchPlayed = 0;
   /** Takes up a new sitting of play, and lets go of the one before it. */
   const enter = (next: Sitting): void => {
+    entered = false;
+    matchPlayed = 0;
     if (online && online !== next) online.leave();
     dummies?.dispose();
     dummies = null;
@@ -520,6 +542,7 @@ const start = async (): Promise<void> => {
   const setRunning = (on: boolean): void => {
     running = on;
     if (on) everPlayed = true;
+    if (on) entered = true;
     hud.setMenu(!on);
     showAction();
     if (on) hud.setFoot('');
@@ -536,7 +559,7 @@ const start = async (): Promise<void> => {
   };
   play = () => {
     audio.start();
-    audio.click();
+    music.start();
     if (!choiceChanged()) return go();
     const config = chosen();
     if (config.mode !== 'online') {
@@ -586,6 +609,7 @@ const start = async (): Promise<void> => {
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, ...next });
+    music.end(outcome);
     // A match played to its end counts toward the next form of the hero it was played as. A match on a server
     // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
     // match they sat out in the menu counts for nothing.
@@ -783,6 +807,7 @@ const start = async (): Promise<void> => {
       // The next match has begun.
       resultShown = false;
       playedOnline = 0;
+      matchPlayed = 0;
       hud.setResult(null);
       hud.clearWorld();
       hud.setFallen(null, '');
@@ -1061,6 +1086,16 @@ const start = async (): Promise<void> => {
     pending.length = 0;
 
     director.frame(sound, dt, running);
+    // Music follows the match: see audio/music.ts for when it plays.
+    const fight = session.mode !== 'practice';
+    if (fight && entered && !session.over && (running || (online !== null && !online.spent))) matchPlayed += dt;
+    music.scene({
+      menu: !running,
+      match: !fight || !entered ? 'none' : session.over ? 'over' : 'on',
+      played: matchPlayed,
+      closing: fight && closingStretch({ ticksLeft: session.ticksLeft, score: session.score, target: SKIRMISH.target, objective: session.objective }),
+    });
+    music.frame(dt);
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (asleep) gfx.flash(0xc9a56a, 0.4);
@@ -1194,7 +1229,7 @@ const start = async (): Promise<void> => {
       get online() { return online; },
       get actors() { return actors; },
       get world() { return world; },
-      gfx, input, hud, fx, kit, audio, settings, builds, THREE, view, props,
+      gfx, input, hud, fx, kit, audio, music, settings, builds, THREE, view, props,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

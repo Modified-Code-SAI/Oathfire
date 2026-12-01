@@ -243,6 +243,9 @@ export class GameAudio {
   /** Set to play the made-up sounds only, as the game did before it had recordings. */
   synthOnly = false;
 
+  /** Told when a great blow hushes everything else for a moment, so the music can dip with it. */
+  onHush: ((depth: number, hold: number, back: number) => void) | null = null;
+
   /** Told whenever the answer to "can the player hear the game?" changes. */
   onState: ((state: SoundState) => void) | null = null;
   private told: SoundState = 'idle';
@@ -861,6 +864,7 @@ export class GameAudio {
   private hush(depth: number, hold: number, back: number): void {
     const bed = this.bed;
     if (!bed || depth <= 0) return;
+    if (!this.offline) this.onHush?.(depth, hold, back);
     const now = this.now();
     bed.gain.cancelScheduledValues(now);
     bed.gain.setTargetAtTime(1 - Math.min(0.9, depth), now, 0.012);

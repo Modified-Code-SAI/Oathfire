@@ -24,6 +24,7 @@ export const SETS = {
   thunder: 3, zap: 5, fire: 2, fireball: 1, flame: 3, wind: 1, splash: 2, bubble: 1, puff: 2, quake: 1,
   // Creatures and voices.
   bear: 3, cat: 3, giant: 3, shade: 4, breath: 1, choir: 2, chime: 3, horn: 2,
+  birds: 3, ui_hover: 3, ui_press: 3,
 } as const;
 
 export type SetName = keyof typeof SETS;
