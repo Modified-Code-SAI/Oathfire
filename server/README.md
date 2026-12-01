@@ -143,7 +143,20 @@ budget on the project emails the owner at $2.50, $4.50 and $5 a month.
 
 The server runs the rules in `src/sim/`, so **it must be put up again whenever
 those rules change**, or online players see their game and the server disagree.
-From the top folder of the project, signed in to `gcloud` as the project's owner:
+GitHub does this by itself: the `server` job in `.github/workflows/deploy.yml`
+runs after each push to `main`, once the tests have passed. The service carries
+a `commit` label naming the commit it was built from, and the job puts it up
+again only if what the server is built from (`server/`, `src/sim/`,
+`src/client/match/`, the package files, `tsconfig.json`, `Dockerfile`,
+`.gcloudignore`) has changed since that commit. Putting it up again
+ends the matches being played on it; players are told and Play joins again.
+GitHub signs in to Google through workload identity federation as the service
+account `github-deploy`, which may only build and deploy Cloud Run services,
+and only for builds of `main` in this repository. No key is stored anywhere.
+Running the workflow by hand ("Run workflow" on GitHub) always deploys.
+
+To do it by hand instead, from the top folder of the project, signed in to
+`gcloud` as the project's owner:
 
 ```
 gcloud run deploy oathfire-match --source . --region us-east1 --project oathfire-516402 --allow-unauthenticated --max-instances=1 --min-instances=0 --timeout=3600 --concurrency=100 --cpu=1 --memory=1Gi --set-env-vars=MAX_ROOMS=6
