@@ -9,7 +9,7 @@ import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, triangle
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
-import { type Site, YARD_SITE, blockedAt } from './site';
+import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -763,6 +763,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         break;
       }
       case 'earth': {
+        // A floor at the height of the low ground is left to the ground, which draws its walkways too.
+        if (earthOnGround(site, piece)) break;
         // Raised ground: turf on top, and either a retaining wall or more turf down its sides.
         solid.add(site.earthFace === 'turf' ? 'turf' : 'wall', box(w, h - 0.1, d), V(p.x, p.y - 0.05, p.z), { gradient: [0.8, 1.0] });
         solid.add('turf', box(w, 0.1, d), V(p.x, top - 0.05, p.z), {});

@@ -211,6 +211,21 @@ const SITES: Record<string, Site> = {
 /** The site that goes with a map. Any version of the Proving Yard has the yard's. */
 export const siteFor = (map: MapDef): Site => SITES[map.id] ?? YARD_SITE;
 
+/** True where the low ground is laid under z1 to z2: everywhere, or on a river map only out on its banks. */
+export const groundLaid = (site: Site, z1: number, z2: number): boolean => !site.water || z1 >= site.water.bank || z2 <= -site.water.bank;
+
+/**
+ * True for earth that is not raised at all: a floor whose top is the low ground itself, there to be stood on.
+ * The ground draws grass there already, and the walkways painted on it, at that very height. Drawn there as
+ * well, the two fight over every dot of the screen, and the walkways flicker through the grass as the eye moves.
+ */
+export const earthOnGround = (site: Site, piece: Piece): boolean =>
+  piece.shape === 'box' &&
+  piece.style === 'earth' &&
+  !piece.ramp &&
+  Math.abs(piece.pos.y + piece.half.y) < 0.02 &&
+  groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z);
+
 /** True where a solid piece stands on ground of height `y`, so nothing grows through it. */
 export const blockedAt = (pieces: readonly Piece[], x: number, y: number, z: number): boolean => {
   for (const piece of pieces) {
