@@ -1,0 +1,8 @@
+# What is sent to Google Cloud to build the match server: only what the Dockerfile copies.
+/*
+!/Dockerfile
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/server/
+!/src/
