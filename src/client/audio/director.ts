@@ -49,6 +49,9 @@ const WEIGHT: Record<HeroId, number> = {
   shaman: 1,
 };
 
+/** Birdsong: seconds between one song and the next, how far off in metres, and how high up in the trees. */
+export const BIRDS = { every: [6, 12] as const, far: [9, 15] as const, up: 5 };
+
 /** Metres of ground covered between one footfall and the next, at a run. */
 const STRIDE = 2.3;
 
@@ -157,6 +160,8 @@ export class SoundDirector {
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
   /** Who loosed each shot still in the air. */
   private readonly shots = new Map<number, number>();
+  /** Seconds until the next birdsong. */
+  private birdsIn = 3;
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
   private readonly riders = new Set<number>();
   /** Who called each blow still falling out of the sky, and at whom, if it was sent at someone. */
@@ -602,9 +607,18 @@ export class SoundDirector {
   // -------------------------------------------------------------------- frames
 
   /** `running` is false while the menu is open. */
-  frame(ctx: SoundContext, _dt: number, running: boolean): void {
+  frame(ctx: SoundContext, dt: number, running: boolean): void {
     const hero = ctx.me.hero;
     if (running && hero?.charging) this.audio.chargeSet(hero.charge);
     else this.audio.chargeStop();
+    // Birds in the trees round about, now and then, each time from somewhere else near by.
+    this.birdsIn -= dt;
+    if (this.birdsIn <= 0) {
+      this.birdsIn = BIRDS.every[0] + Math.random() * (BIRDS.every[1] - BIRDS.every[0]);
+      const turn = Math.random() * Math.PI * 2;
+      const far = BIRDS.far[0] + Math.random() * (BIRDS.far[1] - BIRDS.far[0]);
+      const p = ctx.me.pos;
+      this.audio.play('ambience.birds', { x: p.x + Math.cos(turn) * far, y: p.y + BIRDS.up, z: p.z + Math.sin(turn) * far }, { gain: 0.7 + Math.random() * 0.3 });
+    }
   }
 }

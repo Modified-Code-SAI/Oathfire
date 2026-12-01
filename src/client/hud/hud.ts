@@ -152,6 +152,8 @@ export interface HudCallbacks {
   onSoundTest(): void;
   /** The player picked a different mode, hero, version or build in the menu, or typed a room code. The choice is already in the settings, or in the builds. */
   onChoice(): void;
+  /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
+  onUi?(what: 'hover' | 'press' | 'pick'): void;
 }
 
 
@@ -379,6 +381,7 @@ export class Hud {
                 <label>Mouse speed<input type="range" data-set="sensitivity" min="1" max="100" step="1"><output></output></label>
                 <label>Field of view<input type="range" data-set="fov" min="80" max="110" step="1"><output></output></label>
                 <label>Volume<input type="range" data-set="volume" min="0" max="100" step="1"><output></output></label>
+                <label>Music<input type="range" data-set="music" min="0" max="100" step="1"><output></output></label>
                 <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
                 <label>Bots<select data-set="difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
                 <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
@@ -504,6 +507,20 @@ export class Hud {
     }
 
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
+    // The menu's small sounds: the pointer coming onto something that can be pressed, and a press.
+    let pointedAt: Element | null = null;
+    const pressable = (target: EventTarget | null): HTMLElement | null =>
+      target instanceof Element ? target.closest<HTMLElement>('button:not(:disabled), select, label.check') : null;
+    root.addEventListener('pointerover', (event) => {
+      const at = pressable(event.target);
+      if (at === pointedAt) return;
+      pointedAt = at;
+      if (at) this.callbacks.onUi?.('hover');
+    });
+    root.addEventListener('click', (event) => {
+      const at = pressable(event.target);
+      if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
+    });
     // The end of a match offers another, right beside the score.
     this.result.addEventListener('click', (event) => {
       if ((event.target as HTMLElement).closest('.again')) this.callbacks.onPlay();
@@ -529,19 +546,20 @@ export class Hud {
   private bindSettings(root: HTMLElement): void {
     const s = this.settings;
     for (const input of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]')) {
-      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'quality' | 'difficulty' | 'invertY' | 'showFps';
+      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'music' | 'quality' | 'difficulty' | 'invertY' | 'showFps';
       const output = input.parentElement!.querySelector('output');
+      const share = key === 'volume' || key === 'music';
       const show = (): void => {
         if (!output) return;
-        output.textContent = key === 'volume' ? `${Math.round(s.volume * 100)}` : key === 'fov' ? `${s.fov}°` : `${s[key]}`;
+        output.textContent = share ? `${Math.round((s[key] as number) * 100)}` : key === 'fov' ? `${s.fov}°` : `${s[key]}`;
       };
       if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = s[key] as boolean;
-      else if (key === 'volume') input.value = `${Math.round(s.volume * 100)}`;
+      else if (share) input.value = `${Math.round((s[key] as number) * 100)}`;
       else input.value = `${s[key]}`;
       show();
       input.addEventListener('input', () => {
         if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
-        else if (key === 'volume') s.volume = Number(input.value) / 100;
+        else if (share) (s[key] as number) = Number(input.value) / 100;
         else if (key === 'quality') s.quality = input.value as Quality;
         else if (key === 'difficulty') s.difficulty = input.value as Difficulty;
         else (s[key] as number) = Number(input.value);

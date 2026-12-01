@@ -69,12 +69,14 @@ under CC0 1.0 Universal (a public domain dedication): free for any use, with no 
 credited here all the same, with thanks.
 
 The recordings are in `audio/<set>/<n>.mp3`: a set is one kind of sound, and each numbered file is one take
-of it. There are 240 takes in 65 sets. The game layers them, never plays the same take twice running, and
+of it. There are 249 takes in 68 sets. The game layers them, never plays the same take twice running, and
 shifts the pitch a little each time.
 
 Changes made to every recording: single sounds cut out of longer recordings, silence trimmed, rumble below
 the sound removed, a short fade at each end, loudness evened out across the takes of a set, mixed to one
 channel and saved as MP3. Where a set is noted below as "darkened", the top was rolled off as well.
+The birdsong is the one exception to one channel: its three takes keep both channels, as they are
+heard all around rather than from one place.
 
 ### Packs
 
@@ -110,6 +112,8 @@ channel and saved as MP3. Where a set is noted below as "darkened", the top was 
 | `shade` | Ghost breath | qubodup | https://opengameart.org/content/ghost-breath |
 | `chime` | Magic Words + Healing Sound Effect | Spring Spring | https://opengameart.org/content/magic-words-healing-sound-effect |
 | `drum` | Sound Effects Pack | OwlishMedia | https://opengameart.org/content/sound-effects-pack |
+| `birds` | Ambient Bird Sounds | isaiah658 | https://opengameart.org/content/ambient-bird-sounds |
+| `ui_hover`, `ui_press` | UI SFX Set ("rollover2", "rollover5", "rollover6", "click1", "click2", "click3") | Kenney | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks |
 
 "Footsteps Leather, Cloth, Armor" is offered under either OGA-BY 3.0 or CC0; it is used here under CC0.
 
@@ -174,6 +178,23 @@ Each is at `https://freesound.org/s/<number>/`.
 | `horn` | medieval horn by kris klavenes .wav..wav | klavo1985 | 402753 |
 
 Darkened sets: `heel_stone` and `hollow_wood`, so that they sit under the brighter layer of a footstep.
+
+## Music
+
+The pieces are in `music/`. Each was published on OpenGameArt under CC0 1.0 Universal (a public domain
+dedication): free for any use, with no credit required. They are credited here all the same, with thanks.
+
+| File | Where it plays | Piece | By | From |
+| --- | --- | --- | --- | --- |
+| `music/menu.mp3` | The menu | Epic Main Menu Theme ~ Loop | CleytonKauffman | https://opengameart.org/content/epic-main-menu-theme-loop |
+| `music/match.mp3` | The start and the last stretch of a match | Determined Pursuit (epic orchestra loop) | Emma_MA | https://opengameart.org/content/determined-pursuit-epic-orchestra-loop |
+| `music/win.mp3` | A match won | Medieval: Victory Theme | RandomMind | https://opengameart.org/content/medieval-victory-theme |
+| `music/loss.mp3` | A match lost | Medieval: Defeat Theme | RandomMind | https://opengameart.org/content/medieval-defeat-theme |
+
+Changes made: loudness evened out across the pieces and saved as MP3 in stereo. The menu and match pieces
+are loops: the end of each is blended into its start over 20 milliseconds, and the loop is repeated inside
+the file (four times for the menu, twice for the match), so that it goes round without a seam. The victory
+and defeat tunes are cut to their first 16 seconds, with a fade at the end.
 
 ## Animations
 
