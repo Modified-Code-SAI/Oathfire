@@ -237,23 +237,38 @@ describe('the Sunhammer', () => {
     return { m, templar, foe };
   };
 
-  it('rings close by when the player lands it, a note higher with each hit in a run, however far off it fell', () => {
+  it('lands a second, deeper blow and the ring of the anvil close by for the player who called it, the blow lower and the ring higher with each hit in a run, however far off it fell', () => {
     const { m, templar } = duel();
     const { audio, calls } = listener();
     stage(m, templar, new SoundDirector(audio), 1.6, [[templar, { buttons: BTN.FIRE }]]);
-    // Each one whistles down for as long as it falls.
+    // Each one is heard coming down for as long as it falls.
     const falls = calls.filter((c) => c.name === 'hammerFall');
     expect(falls.length).toBeGreaterThanOrEqual(3);
     expect(falls[0].args[1]).toBeCloseTo(0.25);
+    // It was sent at someone, so it is called and falls with its whistle.
+    for (const c of falls) expect(c.args[3]).toBe(true);
+    expect(plays(calls, 'strikeCall.sunhammerAimed').length).toBe(falls.length);
+    expect(plays(calls, 'strikeCall.sunhammer')).toEqual([]);
     // The blow is thirty metres off and is heard as if eight.
     const lands = plays(calls, 'strikeLand.sunhammer');
     expect(lands.length).toBeGreaterThanOrEqual(3);
     for (const c of [...lands, ...falls]) expect(flat(templar.pos, c.args[c.name === 'play' ? 1 : 0] as V3)).toBeLessThan(8.1);
-    // The reward has no place at all: it is the player's own, and climbs.
+    // The reward has no place at all: it is the player's own, and each one in a run lands lower.
     const rings = plays(calls, 'confirm.sunhammer');
     expect(rings.length).toBe(lands.length);
     expect(rings[0].args[1]).toBeNull();
-    expect(rings.slice(0, 3).map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
+    expect(rings.slice(0, 3).map(pitchOf)).toEqual([1, 0.94, 0.89]);
+    // The ring of the anvil goes the other way, a note higher each time.
+    const chimes = plays(calls, 'confirm.sunhammerRing');
+    expect(chimes.length).toBe(lands.length);
+    expect(chimes[0].args[1]).toBeNull();
+    expect(chimes.slice(0, 3).map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
+    // The ring is the hammer's own, so the general "that landed" keeps only half of its bright tick, and there is no clatter of armour.
+    const told = calls.filter((c) => c.name === 'confirm');
+    expect(told.length).toBe(lands.length);
+    for (const c of told) expect(c.args[3]).toBe(0.5);
+    expect(plays(calls, 'struck.sunhammer').length).toBe(lands.length);
+    expect(plays(calls, 'struck.plate')).toEqual([]);
     expect(plays(calls, 'strikeMiss.sunhammer')).toEqual([]);
   });
 
@@ -269,10 +284,13 @@ describe('the Sunhammer', () => {
     stage(m, templar, ears, 1, [[templar, { buttons: BTN.FIRE }]]);
     expect(plays(calls, 'strikeMiss.sunhammer').length).toBeGreaterThanOrEqual(1);
     expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('ground.'))).toBe(true);
+    // One sent at no one has nothing bright in it from the start: a plain call and no whistle as it falls.
+    expect(plays(calls, 'strikeCall.sunhammer').length).toBeGreaterThanOrEqual(1);
+    expect(calls.filter((c) => c.name === 'hammerFall').some((c) => c.args[3] === false)).toBe(true);
     // The last of the hits may still land in the first moment of looking away.
     const stray = plays(calls, 'confirm.sunhammer').length;
     expect(stray).toBeLessThanOrEqual(1);
-    // Back on target, the ring starts again from its first note.
+    // Back on target, the run starts again from its first blow.
     calls.length = 0;
     m.look(templar, foe);
     stage(m, templar, ears, 0.7, [[templar, { buttons: BTN.FIRE }]]);
@@ -298,6 +316,83 @@ describe('the Sunhammer', () => {
     expect(felt.length).toBeGreaterThanOrEqual(1);
     expect(felt[0].args[1]).toBeNull();
     expect((felt[0].args[2] as { gain: number }).gain).toBe(1);
+  });
+});
+
+describe('Radiant Rebuff', () => {
+  /** A templar with one enemy four metres in front of her. */
+  const close = (): { m: Match; templar: Unit; foe: Unit } => {
+    const m = new Match();
+    const templar = m.add('templar', 0, 0, 12);
+    const foe = m.add('warrior', 1, 0, 8);
+    m.ready();
+    m.look(templar, foe);
+    return { m, templar, foe };
+  };
+
+  it('clears a space for itself when it is the player\'s own, and each enemy it throws is a blow of its own', () => {
+    const { m, templar, foe } = close();
+    const { audio, calls } = listener();
+    stage(m, templar, new SoundDirector(audio), 0.2, [[templar, { buttons: BTN.F }]]);
+    const casts = plays(calls, 'cast.radiantRebuff');
+    expect(casts.length).toBe(1);
+    expect(casts[0].args[1]).toBeNull();
+    expect(casts[0].args[2]).toEqual({ great: true, hush: 0.4 });
+    const thrown = plays(calls, 'struck.radiantRebuff');
+    expect(thrown.length).toBe(1);
+    // Heard from where the enemy stood when the fire reached them, not from where they were thrown to.
+    expect(flat({ x: 0, y: 0, z: 8 }, thrown[0].args[1] as V3)).toBeLessThan(1);
+    expect(flat({ x: 0, y: 0, z: 8 }, foe.pos)).toBeGreaterThan(1);
+    // The general "that landed" keeps its punch and leaves off its bright tick.
+    const told = calls.filter((c) => c.name === 'confirm');
+    expect(told.length).toBe(1);
+    expect(told[0].args[3]).toBe(0);
+  });
+
+  it('is an ordinary sound, from where she stands, for everyone else', () => {
+    const { m, templar, foe } = close();
+    const { audio, calls } = listener();
+    stage(m, foe, new SoundDirector(audio), 0.2, [[templar, { buttons: BTN.F }]]);
+    const casts = plays(calls, 'cast.radiantRebuff');
+    expect(casts.length).toBe(1);
+    expect(flat(templar.pos, casts[0].args[1] as V3)).toBeLessThan(0.5);
+    expect(casts[0].args[2]).toEqual({ gain: 0.6 });
+  });
+});
+
+describe('the Cinder Bolt', () => {
+  it('lands with a burst of flame of its own for the player who loosed it, and no bright tick', () => {
+    const m = new Match();
+    const pyro = m.add('pyromancer', 0, 0, 12);
+    const foe = m.add('warrior', 1, 0, 2);
+    m.ready();
+    m.look(pyro, foe);
+    const { audio, calls } = listener();
+    stage(m, pyro, new SoundDirector(audio), 1.2, [[pyro, { buttons: BTN.FIRE }]]);
+    expect(calls.filter((c) => c.name === 'bolt').length).toBeGreaterThanOrEqual(2);
+    const bursts = calls.filter((c) => c.name === 'boltImpact');
+    expect(bursts.length).toBeGreaterThanOrEqual(2);
+    const landed = plays(calls, 'confirm.cinderBolt');
+    expect(landed.length).toBe(bursts.length);
+    expect(landed[0].args[1]).toBeNull();
+    const told = calls.filter((c) => c.name === 'confirm');
+    expect(told.length).toBe(bursts.length);
+    for (const c of told) expect(c.args[3]).toBe(0);
+    expect(plays(calls, 'struck.cinderBolt').length).toBe(bursts.length);
+    expect(plays(calls, 'struck.plate')).toEqual([]);
+  });
+
+  it('keeps the bright tick for every other kind of hit', () => {
+    const m = new Match();
+    const rogue = m.add('rogue', 0, 0, 12);
+    const foe = m.add('warrior', 1, 0, 2);
+    m.ready();
+    m.look(rogue, foe);
+    const { audio, calls } = listener();
+    stage(m, rogue, new SoundDirector(audio), 1.2, [[rogue, { buttons: BTN.FIRE }]]);
+    const told = calls.filter((c) => c.name === 'confirm');
+    expect(told.length).toBeGreaterThanOrEqual(1);
+    for (const c of told) expect(c.args[3]).toBe(1);
   });
 });
 
