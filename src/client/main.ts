@@ -698,12 +698,15 @@ const start = async (): Promise<void> => {
       point(cart.pos, 3);
       if (pushing) {
         o.what = 'Push the cart';
-        o.note = cart.blocked ? (cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy stands at the cart. Drive them off!')
+        o.note = cart.blocked
+          ? cart.rolling > 0 ? 'Held up, but you are more: it creeps on' : cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy stands at the cart. Drive them off!'
           : cart.pushers === 0 ? (cart.rolling < 0 ? 'It is rolling back. Stand by it!' : 'Stand by the cart to push it')
           : cart.pushers >= EMBER_RUN.cartSpeed.length ? 'Rolling at full speed' : 'Rolling. More of you push it faster';
       } else {
         o.what = 'Stop the cart';
-        o.note = cart.blocked ? 'Your team is holding it' : cart.pushers > 0 ? 'It is rolling. Stand by it to stop it!' : 'Hold them off until the clock runs out';
+        o.note = cart.blocked
+          ? cart.rolling > 0 ? 'They are more at the cart: it creeps on' : 'Your team is holding it'
+          : cart.pushers > 0 ? 'It is rolling. Stand by it to stop it!' : 'Hold them off until the clock runs out';
       }
     } else if (view.phase === 'rest') {
       o.what = view.mode === 'stronghold' ? 'The ring moves' : 'Next round';

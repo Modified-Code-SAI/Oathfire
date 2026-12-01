@@ -525,13 +525,13 @@ export class MapCollision {
   }
 
   /**
-   * First map surface along a ray, or null. `dir` must be unit length. Things that move about the map are not
-   * in its way: the cart is solid to walk into and to stand on, but shots, sight and aim pass through it.
+   * First map surface along a ray, or null. `dir` must be unit length. Whatever moves about the map counts as
+   * much as a wall: the cart stops shots and blocks sight, and is cover to hide behind.
    */
   raycast(origin: V3, dir: V3, maxDistance: number): RayHit | null {
     this.ray.origin = origin;
     this.ray.dir = dir;
-    const hit = this.world.castRayAndGetNormal(this.ray, maxDistance, true, undefined, QUERY_WORLD, undefined, undefined, this.out > 0 ? this.notPlatform : undefined);
+    const hit = this.world.castRayAndGetNormal(this.ray, maxDistance, true, undefined, QUERY_WORLD);
     if (!hit) return null;
     return { distance: hit.timeOfImpact, normal: v3(hit.normal.x, hit.normal.y, hit.normal.z) };
   }

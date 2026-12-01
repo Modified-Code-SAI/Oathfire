@@ -33,6 +33,13 @@ export const EMBER_RUN = {
   cartReach: 4.5,
   /** The cart's speed with one, two, and three or more at it, in metres a second. */
   cartSpeed: [0.9, 1.15, 1.35],
+  /**
+   * Held up, the cart still creeps on at this speed while there are more of its own side at it than of the
+   * other. The cart is cover, so a fight round it lasts, and without this a stubborn few behind it could hold
+   * it all round: in bot matches carts came home a third as often. With it they come home about as often as
+   * they did before the cart was solid.
+   */
+  creepSpeed: 0.7,
   /** Left alone this long, the cart starts to roll back. */
   rollBackAfter: 5,
   rollBackSpeed: 0.6,
@@ -164,13 +171,19 @@ export class EmberRun implements Objective {
     const cart = view.cart!;
     const road = this.roads[cart.team]!;
     const at = headcount(this.sim, cart.pos, EMBER_RUN.cartReach);
+    const theirs = at[1 - cart.team as 0 | 1];
     cart.pushers = at[cart.team as 0 | 1];
-    cart.blocked = at[1 - cart.team as 0 | 1] > 0;
+    cart.blocked = theirs > 0;
     cart.rolling = 0;
     if (cart.pushers > 0) {
       this.alone = 0;
-      if (!cart.blocked) {
-        cart.along = Math.min(road.length, cart.along + EMBER_RUN.cartSpeed[Math.min(cart.pushers, EMBER_RUN.cartSpeed.length) - 1]! / TICK_RATE);
+      const speed = !cart.blocked
+        ? EMBER_RUN.cartSpeed[Math.min(cart.pushers, EMBER_RUN.cartSpeed.length) - 1]!
+        : cart.pushers > theirs
+          ? EMBER_RUN.creepSpeed
+          : 0;
+      if (speed > 0) {
+        cart.along = Math.min(road.length, cart.along + speed / TICK_RATE);
         cart.rolling = 1;
       }
     } else if (++this.alone > secs(EMBER_RUN.rollBackAfter) && cart.along > 0) {

@@ -17,6 +17,8 @@ export interface BotGoal {
   radius: number;
   /** How near the middle nobody can stand, because something solid is there: the cart. */
   clear?: number;
+  /** Someone of the other side is there too, whether or not they can be seen: the cart is held up, or being pushed. */
+  contested?: boolean;
 }
 
 export interface BotObjective {
@@ -55,11 +57,11 @@ export const botObjective = (view: ObjectiveView, def: ObjectiveDef): BotObjecti
           if (role === 'prowler' && cart.pushers > 0 && cart.along + AHEAD < cart.length) {
             return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
           }
-          return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR };
+          return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.blocked };
         }
         // Stopping it. The sturdy and the strikers stand in its way; the rest hold the road just behind
         // them, unless nobody is stopping the cart, when everyone must.
-        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR };
+        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.pushers > 0 };
         return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
       }
       const ring = view.ring;

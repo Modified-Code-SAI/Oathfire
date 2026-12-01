@@ -90,10 +90,15 @@ describe('the cart is solid', () => {
     }
   });
 
-  it('lets shots and sight through, as it always has', () => {
-    const { m } = setUp();
-    for (const y of [0.5, 1.2, 2.2]) expect(m.sim.collision.lineOfSight(v3(-6, y, 0), v3(6, y, 0))).toBe(true);
-    expect(m.sim.collision.raycast(v3(0, 5, 0), v3(0, -1, 0), 10)!.distance).toBeCloseTo(5, 3);
+  it('stops shots and blocks sight, as cover, and only while it is out', () => {
+    const { m, cart } = setUp();
+    for (const y of [0.5, 1.2, 2.2]) expect(m.sim.collision.lineOfSight(v3(-6, y, 0), v3(6, y, 0))).toBe(false);
+    // Over it, past its fire, the way is clear.
+    expect(m.sim.collision.lineOfSight(v3(-6, 3.4, 0), v3(6, 3.4, 0))).toBe(true);
+    // A shot from above comes down on its boards.
+    expect(m.sim.collision.raycast(v3(0, 5, 1.1), v3(0, -1, 0), 10)!.distance).toBeCloseTo(5 - RIM, 2);
+    m.sim.placePlatform(cart, null);
+    expect(m.sim.collision.lineOfSight(v3(-6, 1.2, 0), v3(6, 1.2, 0))).toBe(true);
   });
 
   it('puts out whoever finds themselves inside it: a skeleton raised there, or a hero who teleports there', () => {
