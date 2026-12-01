@@ -50,8 +50,14 @@ no score and never ends.
 
 A player brings their hero's build with them when they join: which form sits
 on each button. Every player's game is told every hero's build, so each sees
-what the others carry. The server does not yet check that a form was earned;
-that waits on accounts.
+what the others carry. A player signed in with Google also sends their sign-in
+token; the server checks Google's signature on it, reads their save with it, and
+seats them with only the forms the save says they earned, putting the standard
+form on any other button (`accounts.ts`; see `firebase/README.md`). A player who
+has not signed in is seated with the forms they bring: those were earned in their
+own browser, and every form is built to the same strength, so nothing is gained by
+claiming one. If Google cannot be reached within four seconds, a signed-in player
+is seated the same way.
 
 ### Settings
 
@@ -70,6 +76,8 @@ All optional, set as environment variables before the command:
 | `TARGET` | Defeats that win a match | 50 |
 | `MINUTES` | Minutes on the match clock | 8 |
 | `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
+| `ACCOUNTS` | Set to `off` to seat everyone with the forms they bring, without checking signed-in players' saves | on |
+| `FIREBASE_PROJECT` | The Google Cloud project whose sign-in and saves are used | `oathfire-516402` |
 
 For example: `BOT_SKILL=0.2 npm run server`.
 
@@ -99,6 +107,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | File | What it does |
 | --- | --- |
 | `main.ts` | Starts the server from the command line |
+| `accounts.ts` | Signed-in players: checks their sign-in token and the forms their save says they earned |
 | `listen.ts` | The network side: WebSockets and the status page |
 | `lobby.ts` | Rooms and room codes |
 | `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |

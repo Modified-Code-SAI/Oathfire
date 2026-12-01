@@ -48,6 +48,8 @@ export interface ConnectOptions {
   build?: Hello['build'];
   /** A friend's room code, or leave out to start a new room with bots. */
   room?: string | null;
+  /** The player's sign-in token, if they are signed in, so the server can check their forms against their save. */
+  token?: string | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -275,6 +277,7 @@ export class NetClient {
           build: options.build ?? null,
           room: options.room?.trim() ? options.room.trim().toUpperCase() : null,
         };
+        if (options.token) hello.token = options.token;
         transport.send(JSON.stringify(hello));
       };
     });

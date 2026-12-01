@@ -17,6 +17,7 @@ came from elsewhere is listed, with its terms, in
 | [Vitest](https://vitest.dev) | Running the rules tests | MIT |
 | [ws](https://github.com/websockets/ws) | The match server's WebSocket connections | MIT |
 | [tsx](https://tsx.is) | Starting the match server | MIT |
+| [Firebase](https://firebase.google.com) (`firebase`) | Signing in with Google | Apache 2.0 |
 
 ## Fonts
 

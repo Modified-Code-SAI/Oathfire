@@ -5,6 +5,7 @@ import './hud.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import { BuildScreen } from '../builds/screen';
+import type { AccountView } from '../account/account';
 import { Builds, type Earned } from '../builds/store';
 import { tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
@@ -154,7 +155,12 @@ export interface HudCallbacks {
   onChoice(): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   onUi?(what: 'hover' | 'press' | 'pick'): void;
+  /** The player pressed Sign in or Sign out. */
+  onAccount?(what: 'in' | 'out'): void;
 }
+
+/** Google's mark, which their sign-in buttons carry. */
+const GOOGLE_MARK = '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 
 const ULT_CIRCUMFERENCE = 2 * Math.PI * 44;
@@ -237,6 +243,12 @@ export class Hud {
   private readonly roomBox: HTMLInputElement;
   private readonly roomLine: HTMLElement;
   private readonly roomTag: HTMLElement;
+  private readonly accountEl: HTMLElement;
+  private readonly accountWho: HTMLElement;
+  private readonly accountButton: HTMLButtonElement;
+  private readonly accountLine: HTMLElement;
+  /** Puts every setting's control back in step with the settings, after the account changed some. */
+  private readonly settingShows: Array<() => void> = [];
   /** The room being played in, or '' when not in one. */
   private inRoom = '';
   private busy = false;
@@ -343,6 +355,10 @@ export class Hud {
           <div class="head">
             <h1>Oathfire</h1>
             <p class="tag-line">The Proving Yard</p>
+          </div>
+          <div class="account hidden">
+            <div class="a-row"><span class="a-who"></span><button type="button" class="a-btn"></button></div>
+            <p class="a-line"></p>
           </div>
           <div class="result hidden"></div>
           <div class="modes">
@@ -458,6 +474,11 @@ export class Hud {
     this.roomBox = q('.o-room');
     this.roomLine = q('.o-line');
     this.roomTag = q('.s-room');
+    this.accountEl = q('.account');
+    this.accountWho = q('.a-who');
+    this.accountButton = q('.a-btn');
+    this.accountLine = q('.a-line');
+    this.accountButton.addEventListener('click', () => this.callbacks.onAccount?.(this.accountButton.dataset.do === 'out' ? 'out' : 'in'));
     this.nameBox.value = settings.name;
     this.nameBox.addEventListener('input', () => {
       this.settings.name = this.nameBox.value.slice(0, 16);
@@ -553,10 +574,14 @@ export class Hud {
         if (!output) return;
         output.textContent = share ? `${Math.round((s[key] as number) * 100)}` : key === 'fov' ? `${s.fov}°` : `${s[key]}`;
       };
-      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = s[key] as boolean;
-      else if (share) input.value = `${Math.round((s[key] as number) * 100)}`;
-      else input.value = `${s[key]}`;
-      show();
+      const put = (): void => {
+        if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = s[key] as boolean;
+        else if (share) input.value = `${Math.round((s[key] as number) * 100)}`;
+        else input.value = `${s[key]}`;
+        show();
+      };
+      put();
+      this.settingShows.push(put);
       input.addEventListener('input', () => {
         if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
         else if (share) (s[key] as number) = Number(input.value) / 100;
@@ -599,6 +624,30 @@ export class Hud {
     this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
     // The five abilities as they would be carried into this kind of play, each with the forms it could take.
     this.buildScreen.show(hero, shortName(heroName(hero, body)), mode);
+  }
+
+  /** Shows the settings again after something other than the menu changed them: the player's account. */
+  showSettings(): void {
+    for (const put of this.settingShows) put();
+    if (document.activeElement !== this.nameBox) this.nameBox.value = this.settings.name;
+  }
+
+  /** Shows who is signed in and how their save stands, with a button to sign in or out. Null leaves it out. */
+  setAccount(view: AccountView | null): void {
+    this.accountEl.classList.toggle('hidden', view === null);
+    if (!view) return;
+    this.accountEl.dataset.state = view.state;
+    this.accountWho.textContent = view.state === 'in' || (view.state === 'busy' && view.name) ? `Signed in as ${view.name}` : '';
+    this.accountButton.disabled = view.state === 'busy';
+    this.accountButton.dataset.do = view.state === 'guest' ? 'in' : 'out';
+    this.accountButton.innerHTML = view.state === 'guest' || (view.state === 'busy' && !view.name) ? `${GOOGLE_MARK}<span>Sign in with Google</span>` : '<span>Sign out</span>';
+    this.accountLine.textContent = view.line;
+    this.accountLine.classList.toggle('warn', view.warn);
+  }
+
+  /** Draws the builds again after the account changed them. */
+  showBuilds(): void {
+    this.showChoice();
   }
 
   /** Reflects a quality change the game made on its own. */

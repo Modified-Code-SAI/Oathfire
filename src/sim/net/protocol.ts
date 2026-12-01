@@ -33,6 +33,11 @@ export interface Hello {
    * kit. The server puts the standard form wherever it does not know a number.
    */
   build?: Partial<Record<AbilitySlot, number>> | null;
+  /**
+   * For a player signed in with Google: the sign-in token Firebase gave them. The server checks it and
+   * reads their save, to seat them only with forms they have earned. Left out by anyone not signed in.
+   */
+  token?: string | null;
 }
 
 /** One of the ten places in a match. */

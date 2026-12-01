@@ -6,6 +6,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, SOCKET_PATH } from '../src/sim/net/protocol';
 import { initPhysics } from '../src/sim/physics';
+import { type Accounts, TOKEN_MAX } from './accounts';
 import { Lobby, type LobbyOptions, type Seated } from './lobby';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
@@ -16,6 +17,8 @@ export interface ListenOptions extends LobbyOptions {
   /** Web addresses allowed to connect. A `*` stands for anything, as in `http://localhost:*`. */
   allowedOrigins?: string[];
   log?: (line: string) => void;
+  /** Checks signed-in players' forms against their saves. Left out, every build is taken as sent. */
+  accounts?: Accounts;
 }
 
 export interface MatchServer {
@@ -25,7 +28,8 @@ export interface MatchServer {
 }
 
 const HELLO_TIMEOUT_MS = 5000;
-const HELLO_MAX_BYTES = 600;
+/** A hello is small, but a signed-in player's carries their sign-in token, about a kilobyte. */
+const HELLO_MAX_BYTES = 600 + TOKEN_MAX;
 /** More than this many malformed messages and the connection is dropped. */
 const STRIKES_ALLOWED = 8;
 
@@ -72,6 +76,7 @@ const parseHello = (text: string): Hello | null => {
       body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
       room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
       build: parseBuild(raw.build),
+      token: typeof raw.token === 'string' && raw.token.length <= TOKEN_MAX ? raw.token : null,
     };
   } catch {
     return null;
@@ -127,6 +132,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
 
   wss.on('connection', (ws: WebSocket) => {
     let seated: Seated | null = null;
+    /** True from the hello until the player is seated, while a signed-in player's save is read. */
+    let greeted = false;
+    let gone = false;
     let strikes = 0;
     const conn: Connection = {
       send: (data) => {
@@ -139,16 +147,29 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     };
     const helloTimer = setTimeout(() => ws.close(), HELLO_TIMEOUT_MS);
 
+    const seat = (hello: Hello): void => {
+      if (gone) return;
+      seated = lobby.enter(conn, hello);
+      if (seated) log(`${seated.player.name} joined room ${seated.match.code} (${seated.match.humans} in the room)`);
+    };
+
     ws.on('message', (data: Buffer, isBinary: boolean) => {
       if (!seated) {
+        // Nothing more is read until the player is seated: their game sends nothing else until welcomed.
+        if (greeted) return;
+        greeted = true;
         clearTimeout(helloTimer);
         const hello = isBinary ? null : parseHello(data.toString('utf8'));
         if (!hello) {
           ws.close();
           return;
         }
-        seated = lobby.enter(conn, hello);
-        if (seated) log(`${seated.player.name} joined room ${seated.match.code} (${seated.match.humans} in the room)`);
+        if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
+        else {
+          // The token is only ever a key to the player's save, so it goes no further than the check.
+          delete hello.token;
+          seat(hello);
+        }
         return;
       }
       if (!isBinary) return;
@@ -156,6 +177,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
+      gone = true;
       if (!seated) return;
       seated.match.leave(seated.player);
       log(`${seated.player.name} left room ${seated.match.code}`);
