@@ -150,6 +150,7 @@ export class Sim {
     const build = cleanBuild(heroId, options.build);
     const waits = logic.cooldownsFor?.(build) ?? logic.cooldowns;
     const cooldownMax = { alt: ticks(waits.alt), q: ticks(waits.q), f: ticks(waits.f) };
+    const chargesMax = { alt: 1, q: 1, f: 1, ...logic.chargesFor?.(build) };
     const hero: HeroState = {
       heroId,
       body: options.body ?? HERO_DEFAULT_BODY[heroId],
@@ -157,8 +158,12 @@ export class Sim {
       lastButtons: 0,
       jumpBuffer: 0,
       coyote: 0,
+      airJumps: 0,
       cooldown: { alt: 0, q: 0, f: 0 },
       cooldownMax,
+      charges: { ...chargesMax },
+      chargesMax,
+      recharge: { alt: 0, q: 0, f: 0 },
       buffer: { alt: 0, q: 0, f: 0 },
       fireTimer: 0,
       charging: false,
@@ -278,7 +283,16 @@ export class Sim {
 
   private tickHeroTimers(h: HeroState): void {
     for (const slot of SLOTS) {
-      if (h.cooldown[slot] > 0) h.cooldown[slot]--;
+      if (h.chargesMax[slot] > 1) {
+        // Charges come back one at a time, each after the full wait. The button is ready while any is in hand.
+        if (h.recharge[slot] > 0 && --h.recharge[slot] === 0) {
+          h.charges[slot]++;
+          if (h.charges[slot] < h.chargesMax[slot]) h.recharge[slot] = h.cooldownMax[slot];
+        }
+        h.cooldown[slot] = h.charges[slot] > 0 ? 0 : h.recharge[slot];
+      } else if (h.cooldown[slot] > 0) {
+        h.cooldown[slot]--;
+      }
       if (h.buffer[slot] > 0) h.buffer[slot]--;
     }
     if (h.fireTimer > 0) h.fireTimer--;
@@ -295,6 +309,8 @@ export class Sim {
 
     // Abilities first, so a teleport or a slow applies to this tick's movement.
     this.tickHeroTimers(h);
+    // A leap that starts this tick is not yet a place to jump from: only a hero already in the air can jump again.
+    const wasInAir = !u.grounded;
     logic.tick(this, u, cmd);
     this.gainUltPassive(u, logic);
 
@@ -338,8 +354,12 @@ export class Sim {
     const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
     if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
     else if (h.jumpBuffer > 0) h.jumpBuffer--;
-    if (u.grounded) h.coyote = ticks(MOVE.coyoteTime);
-    else if (h.coyote > 0) h.coyote--;
+    if (u.grounded) {
+      h.coyote = ticks(MOVE.coyoteTime);
+      h.airJumps = 0;
+    } else if (h.coyote > 0) {
+      h.coyote--;
+    }
     let jumped = false;
     if (h.jumpBuffer > 0 && h.coyote > 0 && !pinned && !h.dash) {
       u.vel.y = MOVE.jumpSpeed * (logic.jumpFactor ? logic.jumpFactor(u) : 1);
@@ -347,6 +367,13 @@ export class Sim {
       h.coyote = 0;
       jumped = true;
       this.events.push({ type: 'jump', unit: u.id });
+    } else if (jumpPressed && wasInAir && h.coyote === 0 && !pinned && !h.dash && h.airJumps < (logic.airJumps?.(u) ?? 0)) {
+      // A second jump, for a hero who has one: a fresh press of the key while already in the air. It is as strong
+      // as the first, whatever speed the hero was rising or falling at.
+      u.vel.y = MOVE.jumpSpeed * (logic.jumpFactor ? logic.jumpFactor(u) : 1);
+      h.jumpBuffer = 0;
+      h.airJumps++;
+      this.events.push({ type: 'jump', unit: u.id, air: true });
     }
     h.lastButtons = cmd.buttons;
 

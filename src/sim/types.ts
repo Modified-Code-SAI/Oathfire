@@ -93,10 +93,19 @@ export interface HeroState {
   lastButtons: number;
   jumpBuffer: number;
   coyote: number;
-  /** Ticks left on each cooldown. */
+  /** Jumps made in the air since the hero last stood on the ground. Only a hero whose kit allows one can make any. */
+  airJumps: number;
+  /** Ticks until each button can be used again. 0 while a button that holds several charges has one in hand. */
   cooldown: Record<CooldownSlot, number>;
   /** Full length of each cooldown in ticks, for the HUD. */
   cooldownMax: Record<CooldownSlot, number>;
+  /**
+   * For a button that holds more than one use (`chargesMax` above 1): how many are in hand, and the ticks until
+   * the next comes back. They come back one at a time, each after the full cooldown. Other buttons keep 1 and 0.
+   */
+  charges: Record<CooldownSlot, number>;
+  chargesMax: Record<CooldownSlot, number>;
+  recharge: Record<CooldownSlot, number>;
   /** Ticks for which a pressed ability stays queued. */
   buffer: Record<CooldownSlot, number>;
   /** Ticks until the primary attack can fire again. */
@@ -292,6 +301,7 @@ export type ZoneKind =
   | 'vigil'
   | 'emberRain'
   | 'cinderPatch'
+  | 'emberTrail'
   | 'pilgrimsHalo'
   | 'scouringLight'
   | 'paleAcre'
@@ -446,5 +456,5 @@ export type SimEvent =
   | { type: 'summon'; unit: number; kind: SummonKind; owner: number; team: number; pos: V3; duration: number }
   | { type: 'summonEnd'; unit: number; kind: SummonKind; reason: 'expired' | 'defeated' }
   // Movement.
-  | { type: 'jump'; unit: number }
+  | { type: 'jump'; unit: number; /** True for a second jump made in the air. */ air?: true }
   | { type: 'land'; unit: number; speed: number };

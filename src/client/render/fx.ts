@@ -127,6 +127,84 @@ export const heatMap = (): THREE.Texture =>
     g.fillRect(0, 0, mid * 2, mid * 2);
   }));
 
+/** The outline of one lick of flame: rooted at (`x`, `y`), `long` high, its tip leaning `lean` to one side. */
+const lickPath = (g: CanvasRenderingContext2D, x: number, y: number, wide: number, long: number, lean: number): void => {
+  g.beginPath();
+  g.moveTo(x - wide / 2, y);
+  // Up one side to the tip and down the other, with a belly a third of the way up.
+  g.bezierCurveTo(x - wide * 0.75, y - long * 0.35, x + lean * 0.2 - wide * 0.3, y - long * 0.7, x + lean, y - long);
+  g.bezierCurveTo(x + lean * 0.6 + wide * 0.35, y - long * 0.6, x + wide * 0.75, y - long * 0.3, x + wide / 2, y);
+  g.quadraticCurveTo(x, y + wide * 0.5, x - wide / 2, y);
+};
+
+/** The colours of holy fire up one lick, from root to tip, as the screen shows them: `[place, red, green, blue, strength]`. */
+type Flame = ReadonlyArray<readonly [number, number, number, number, number]>;
+const HOLY_BODY: Flame = [[0, 255, 176, 52, 0], [0.12, 255, 176, 52, 0.5], [0.5, 246, 140, 34, 0.42], [0.82, 226, 104, 18, 0.22], [1, 206, 84, 10, 0]];
+const HOLY_LICK: Flame = [[0, 255, 222, 120, 0], [0.1, 255, 222, 120, 0.95], [0.42, 255, 190, 62, 0.9], [0.78, 242, 136, 30, 0.55], [1, 214, 96, 14, 0]];
+const HOLY_HEART: Flame = [[0, 255, 246, 200, 0], [0.1, 255, 246, 200, 0.95], [0.5, 255, 224, 130, 0.8], [0.85, 255, 190, 70, 0.3], [1, 250, 160, 40, 0]];
+
+const lick = (g: CanvasRenderingContext2D, x: number, y: number, wide: number, long: number, lean: number, flame: Flame): void => {
+  const shade = g.createLinearGradient(x, y, x + lean, y - long);
+  for (const [at, red, green, blue, strength] of flame) shade.addColorStop(at, `rgba(${red},${green},${blue},${strength})`);
+  g.fillStyle = shade;
+  lickPath(g, x, y, wide, long, lean);
+  g.fill();
+};
+
+const holyFire: THREE.Texture[] = [];
+/**
+ * Holy fire: flame in its own colours, pale gold at the root and amber at the tip. Each picture runs off one
+ * edge and on at the other, so it can be laid end to end and slid upward for ever, which is how the fire
+ * climbs. There are two: the body of a fire, wide soft flames with brighter licks over them, and its pale heart.
+ */
+export const holyFireMap = (heart = false): THREE.Texture => {
+  const at = heart ? 1 : 0;
+  let texture = holyFire[at];
+  if (texture) return texture;
+  texture = canvasMap(512, (g, mid) => {
+    const size = mid * 2;
+    const random = rng(heart ? 23 : 11);
+    const strew = (count: number, wide: [number, number], long: [number, number], flame: Flame): void => {
+      for (let i = 0; i < count; i++) {
+        const x = random() * size, y = random() * size;
+        const w = size * (wide[0] + random() * (wide[1] - wide[0])), l = size * (long[0] + random() * (long[1] - long[0]));
+        const lean = (random() - 0.5) * w * 2.4;
+        for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) lick(g, x + dx, y + dy, w, l, lean, flame);
+      }
+    };
+    if (heart) {
+      strew(30, [0.03, 0.07], [0.2, 0.42], HOLY_HEART);
+    } else {
+      strew(16, [0.2, 0.34], [0.5, 0.85], HOLY_BODY);
+      strew(26, [0.07, 0.15], [0.3, 0.62], HOLY_LICK);
+      strew(12, [0.03, 0.06], [0.18, 0.36], HOLY_HEART);
+    }
+  });
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  holyFire[at] = texture;
+  return texture;
+};
+
+let lickTexture: THREE.Texture | null = null;
+/**
+ * One lick of flame by itself, in white, for a flame that flies free: whatever throws it gives it its colour.
+ * It is brightest low in its middle and thins to nothing at its tip and its edges.
+ */
+const lickMap = (): THREE.Texture =>
+  (lickTexture ??= canvasMap(128, (g, mid) => {
+    const size = mid * 2;
+    g.filter = 'blur(3px)';
+    const shade = g.createLinearGradient(mid, size * 0.96, mid, size * 0.04);
+    shade.addColorStop(0, 'rgba(255,255,255,0)');
+    shade.addColorStop(0.12, 'rgba(255,255,255,1)');
+    shade.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    shade.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = shade;
+    lickPath(g, mid, size * 0.94, size * 0.36, size * 0.88, size * 0.1);
+    g.fill();
+  }));
+
 // ------------------------------------------------------------- particles
 
 const PARTICLE_VERT = /* glsl */ `
@@ -149,6 +227,16 @@ void main() {
   float a = smoothstep(0.5, 0.5 - softness, d);
   if (a * vTint.a < 0.004) discard;
   gl_FragColor = vec4(vTint.rgb, vTint.a * a);
+}
+`;
+/** For particles that are each a picture, standing upright on the screen: a lick of flame. */
+const PICTURE_FRAG = /* glsl */ `
+uniform sampler2D map;
+varying vec4 vTint;
+void main() {
+  float a = texture2D(map, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y)).a * vTint.a;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vTint.rgb, a);
 }
 `;
 
@@ -179,7 +267,8 @@ export class Particles {
   private cursor = 0;
   readonly material: THREE.ShaderMaterial;
 
-  constructor(max: number, additive: boolean, softness = additive ? 0.5 : 0.12) {
+  /** With a `map`, every particle is that picture, upright on the screen and tinted, in place of a round dot. */
+  constructor(max: number, additive: boolean, softness = additive ? 0.5 : 0.12, map: THREE.Texture | null = null) {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.tint = new Float32Array(max * 4);
@@ -196,8 +285,8 @@ export class Particles {
     geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     this.material = new THREE.ShaderMaterial({
       vertexShader: PARTICLE_VERT,
-      fragmentShader: PARTICLE_FRAG,
-      uniforms: { pixelsPerMetre: { value: 800 }, softness: { value: softness } },
+      fragmentShader: map ? PICTURE_FRAG : PARTICLE_FRAG,
+      uniforms: { pixelsPerMetre: { value: 800 }, softness: { value: softness }, map: { value: map } },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -459,6 +548,8 @@ export class Effects {
   readonly glow = new Particles(2600, true);
   /** Solid scraps: straw, cloth, chips of rock. */
   readonly paint = new Particles(900, false, 0.2);
+  /** Licks of flame that fly free: each is drawn as a flame standing upright, as tall as its size. */
+  readonly licks = new Particles(1000, false, 0.2, lickMap());
   /** Smoke, dust and cold mist: soft all the way to the edge. */
   readonly mist = new Particles(500, false, 0.5);
   private readonly transients: Transient[] = [];
@@ -490,7 +581,7 @@ export class Effects {
     /** Where the ground is, so marks on it can follow steps and slopes. Flat if not given. */
     readonly ground: Ground = (_x, _z, near) => near,
   ) {
-    scene.add(this.glow.points, this.paint.points, this.mist.points);
+    scene.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points);
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
       scene.add(light);
@@ -991,6 +1082,7 @@ export class Effects {
     this.glow.material.uniforms.pixelsPerMetre!.value = k;
     this.paint.material.uniforms.pixelsPerMetre!.value = k;
     this.mist.material.uniforms.pixelsPerMetre!.value = k;
+    this.licks.material.uniforms.pixelsPerMetre!.value = k;
   }
 
   /** Runs effects so that even those out of sight are drawn once, which builds their shaders ahead of need. */
@@ -1097,6 +1189,7 @@ export class Effects {
     }
     this.glow.update(dt);
     this.paint.update(dt);
+    this.licks.update(dt);
     this.mist.update(dt);
   }
 }

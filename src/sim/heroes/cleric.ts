@@ -88,8 +88,9 @@ const mostHurtNear = (sim: Sim, u: Unit, range: number): Unit | null => {
 
 const mendingLight = (sim: Sim, u: Unit): void => {
   const M = C.mendingLight;
-  const ally = sim.pickAlly(u, M.range, M.coneDegrees);
-  if (!ally) return; // Nobody to heal: nothing is spent, and holding the button keeps looking.
+  // With no ally under the crosshair the light is for herself, if she is hurt.
+  const ally = sim.pickAlly(u, M.range, M.coneDegrees) ?? u;
+  if (ally === u && u.hp >= u.maxHp) return; // Nobody to heal: nothing is spent, and holding the button keeps looking.
   sim.heal(ally, M.heal, u, 'mendingLight');
   sim.events.push({ type: 'cast', unit: u.id, ability: 'mendingLight', pos: sim.center(ally), dir: sim.aim(u), target: ally.id });
   startCooldown(u, 'alt');

@@ -7,9 +7,18 @@ import { BTN, type CooldownSlot, type InputCmd, type ProjectileKind, type Unit }
 import { type V3, levelDir, normalize, v3 } from '../vec';
 import type { ProjectileSpec } from '../sim';
 
-/** Starts a cooldown at its full length, or at `seconds` if given. */
+/**
+ * Starts a cooldown at its full length, or at `seconds` if given. On a button that holds several charges it
+ * spends one instead: the button stays ready while any is left, and the spent ones come back one at a time.
+ */
 export const startCooldown = (u: Unit, slot: CooldownSlot, seconds?: number): void => {
   const h = u.hero!;
+  if (h.chargesMax[slot] > 1 && seconds === undefined) {
+    h.charges[slot] = Math.max(0, h.charges[slot] - 1);
+    if (h.recharge[slot] === 0) h.recharge[slot] = h.cooldownMax[slot];
+    h.cooldown[slot] = h.charges[slot] > 0 ? 0 : h.recharge[slot];
+    return;
+  }
   h.cooldown[slot] = seconds === undefined ? h.cooldownMax[slot] : ticks(seconds);
 };
 

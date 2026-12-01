@@ -273,7 +273,8 @@ export class SoundDirector {
       case 'damage': {
         const target = sim.unit(ev.target);
         const warded = ev.amount > 0 ? ev.absorbed / ev.amount : 0;
-        const burn = ev.ability === 'lingeringCinder' && ev.amount <= BURN_DROP;
+        // Burning ground, and the trail of an Emberstep, which burns the same way.
+        const burn = (ev.ability === 'lingeringCinder' || ev.ability === 'emberstep') && ev.amount <= BURN_DROP;
         const drip = burn || DRIP.has(ev.ability);
         if (ev.target === me.id) {
           audio.hurt(drip ? ev.amount * 0.5 : ev.amount, warded);
@@ -448,7 +449,8 @@ export class SoundDirector {
         break;
       }
       case 'zone':
-        this.say(`zone.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
+        // The trail of an Emberstep is burning ground, and sounds like it.
+        this.say(`zone.${ev.kind === 'emberTrail' ? 'cinderPatch' : ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;
       case 'barrier':
         this.barriers.set(ev.barrier, { kind: ev.kind, pos: ev.pos, owner: ev.owner });

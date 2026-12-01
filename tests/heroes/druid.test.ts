@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BODY, DRUID as D } from '../../src/sim/data';
+import { BODY, DRUID as D, MOVE, TICK_RATE } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
 import { BTN } from '../../src/sim/types';
 import { COVER_X } from '../arena';
@@ -142,6 +142,81 @@ describe('Dire Cat', () => {
     expect(dru.hero!.stance).toBe('');
     expect(dru.hero!.cooldown.f).toBeGreaterThan(0);
     expect(dru.hero!.gauge).toBe(0);
+  });
+
+  it('jumps a second time in the air, once, and can again after it lands', () => {
+    const m = new Match();
+    const dru = m.add('druid', 0, 0, 20);
+    m.ready();
+    m.tap(dru, BTN.F);
+    m.run(0.8); // The pounce is over and the cat is on the ground.
+    expect(dru.grounded).toBe(true);
+    m.clear();
+    m.tap(dru, BTN.JUMP);
+    m.run(0.25);
+    expect(dru.grounded).toBe(false);
+    const before = dru.pos.y;
+    m.tap(dru, BTN.JUMP);
+    expect(dru.vel.y).toBeCloseTo(MOVE.jumpSpeed * C.jump - MOVE.gravity / TICK_RATE, 3);
+    expect(m.count('jump')).toBe(2);
+    m.run(0.2);
+    expect(dru.pos.y).toBeGreaterThan(before);
+    // A third press in the same leap does nothing.
+    m.tap(dru, BTN.JUMP);
+    expect(m.count('jump')).toBe(2);
+    m.run(1.5);
+    expect(dru.grounded).toBe(true);
+    // Holding the key down is one jump, not two.
+    m.clear();
+    m.run(0.5, [[dru, { buttons: BTN.JUMP }]]);
+    expect(m.count('jump')).toBe(1);
+    m.run(1.2);
+    expect(dru.grounded).toBe(true);
+    expect(dru.hero!.stance).toBe('cat');
+    m.clear();
+    m.tap(dru, BTN.JUMP);
+    m.run(0.2);
+    m.tap(dru, BTN.JUMP);
+    expect(m.count('jump')).toBe(2);
+  });
+
+  it('gives the second jump to a cat that walked off a ledge or is in its pounce', () => {
+    const m = new Match();
+    const dru = m.add('druid', 0, 0, 20);
+    m.ready();
+    m.tap(dru, BTN.F);
+    m.run(0.2);
+    expect(dru.grounded).toBe(false); // Pouncing.
+    m.clear();
+    m.tap(dru, BTN.JUMP);
+    expect(m.count('jump')).toBe(1);
+    expect(dru.vel.y).toBeGreaterThan(MOVE.jumpSpeed);
+    m.tap(dru, BTN.JUMP);
+    m.run(0.1);
+    m.tap(dru, BTN.JUMP);
+    expect(m.count('jump')).toBe(1);
+  });
+
+  it('is the cat alone that jumps twice: not the druid on two legs, nor the bear', () => {
+    const m = new Match();
+    const dru = m.add('druid', 0, 0, 20);
+    m.ready();
+    m.tap(dru, BTN.JUMP);
+    m.run(0.25);
+    m.tap(dru, BTN.JUMP);
+    m.run(0.1);
+    expect(m.count('jump')).toBe(1);
+    m.run(2);
+    m.charge(dru);
+    m.tap(dru, BTN.ULT);
+    m.run(1);
+    expect(dru.hero!.stance).toBe('bear');
+    m.clear();
+    m.tap(dru, BTN.JUMP);
+    m.run(0.25);
+    m.tap(dru, BTN.JUMP);
+    m.run(0.1);
+    expect(m.count('jump')).toBe(1);
   });
 
   it('claws instead of throwing thorns', () => {

@@ -343,6 +343,9 @@ const start = async (): Promise<void> => {
     shield: 0,
     cooldown: { alt: 0, q: 0, f: 0 },
     cooldownMax: { alt: 1, q: 1, f: 1 },
+    chargesMax: { alt: 1, q: 1, f: 1 },
+    charges: { alt: 1, q: 1, f: 1 },
+    recharge: { alt: 0, q: 0, f: 0 },
     charging: false,
     charge: 0,
     targeting: false,
@@ -835,6 +838,14 @@ const start = async (): Promise<void> => {
         }
         break;
       }
+      case 'heal': {
+        // Health given back shows as a green number: beside the player's own health when it is theirs, and over
+        // the head of anyone else they (or something of theirs, like a totem) have healed.
+        const target = sim.unit(ev.target);
+        if (ev.target === hero.id) hud.healed(ev.amount);
+        else if (byMe(ev.source) && target) hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+        break;
+      }
       case 'death': {
         const unit = sim.unit(ev.unit);
         const fallen = session.seatOf(ev.unit);
@@ -1073,6 +1084,9 @@ const start = async (): Promise<void> => {
     for (const slot of ['alt', 'q', 'f'] as const) {
       hudFrame.cooldown[slot] = heroState.cooldown[slot] / TICK_RATE;
       hudFrame.cooldownMax[slot] = heroState.cooldownMax[slot] / TICK_RATE;
+      hudFrame.chargesMax[slot] = heroState.chargesMax[slot];
+      hudFrame.charges[slot] = heroState.charges[slot];
+      hudFrame.recharge[slot] = heroState.recharge[slot] / TICK_RATE;
     }
     hudFrame.charging = heroState.charging;
     hudFrame.charge = heroState.charge;

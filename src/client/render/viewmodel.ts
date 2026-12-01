@@ -88,6 +88,15 @@ const PALM_GLOW: Record<HeroId, [number, number, number]> = {
 };
 /** The name the rogue's left-handed throw goes by: the right hand's `primary`, in a mirror. */
 const LEFT_THROW = 'primary_l';
+/**
+ * The templar's call to the sky: the mace thrust straight up, as he calls a hammer of light down. It is the raise
+ * of the mace from his `ult`, made quicker. Each pair is a moment of the call and the moment of `ult` shown then:
+ * up in a tenth of a second, held there until after the hammer has landed, and lowered again.
+ */
+const SKY_CALL = 'sky_call';
+const SKY_CALL_BEATS = [[0, 0], [0.1, 0.1], [0.4, 0.6], [0.7, 1]] as const;
+/** While he goes on calling, the mace stays up and is pumped at each call: the call starts again from this far in. */
+const SKY_CALL_AGAIN = 0.035;
 /** How much of a hidden hero's hands still shows, and the dusk they take on. */
 const VEIL_SHOWS = 0.3;
 const VEIL_TINT = new THREE.Color(0.5, 0.36, 0.85);
@@ -278,6 +287,8 @@ export class ViewModel {
     this.arms = arms;
     // The rogue's throw is drawn for the right hand. The left hand is given the same throw in a mirror.
     if (heroId === 'rogue') arms.mirror('primary', LEFT_THROW);
+    // The templar's mace goes up to the sky for a hammer: his right arm's part of the raise in his `ult`.
+    if (heroId === 'templar') arms.retime('ult', SKY_CALL, 'r', SKY_CALL_BEATS);
     this.leftThrow = true;
     arms.carry(true, true, 1);
     arms.root.position.set(0, 0, 0);
@@ -384,6 +395,20 @@ export class ViewModel {
     this.lastCast = 'primary';
     this.lastCastTime = this.time;
     this.kick(0.9, 2.5);
+  }
+
+  /** The templar calls a hammer down: the mace goes up to the sky, and stays there while he goes on calling. */
+  private skyCall(): boolean {
+    const arms = this.arms;
+    if (!arms || this.form || !this.alive || !arms.has(SKY_CALL)) return false;
+    // Already up from the call before: a pump of the arm, not the whole way up from his side again.
+    const up = arms.reached(SKY_CALL) >= SKY_CALL_BEATS[1][0];
+    if (!arms.shot(SKY_CALL, up ? { from: SKY_CALL_AGAIN } : undefined)) return false;
+    this.lastCast = 'primary';
+    this.lastCastTime = this.time;
+    // The arm jolts upward with the call, where a throw would kick it back.
+    this.kick(-0.5, -1.6);
+    return true;
   }
 
   /** Takes, and waits in, the pose from which the held button pours. */
@@ -507,13 +532,16 @@ export class ViewModel {
         break;
       case 'strikeCall':
         // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
-        if (ev.unit === me && ev.kind !== 'ember') this.cast(this.slots.get(ev.kind));
+        if (ev.unit !== me || ev.kind === 'ember') break;
+        // A hammer of light is called down with the mace held up to the sky.
+        if (ev.kind === 'sunhammer' && this.skyCall()) break;
+        this.cast(this.slots.get(ev.kind));
         break;
       case 'zone':
       case 'barrier':
         // The warrior's own shield is a held pose, raised and lowered with the stance. A patch of burning
         // ground is the work of a bolt already thrown, not a new move of the hand.
-        if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch') this.cast(this.slots.get(ev.kind));
+        if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch' && ev.kind !== 'emberTrail') this.cast(this.slots.get(ev.kind));
         break;
       case 'summon':
         // The necromancer's giant is the only thing called up without a cast of its own.

@@ -27,8 +27,12 @@ export interface HeroLogic {
   tick(sim: Sim, u: Unit, cmd: InputCmd): void;
   /** Multiplier on walking speed from the hero's own kit, such as the slow while charging a shot. */
   moveSpeedFactor(u: Unit): number;
+  /** How many uses a build's buttons hold, for a hero with a button that holds more than one. Buttons left out hold one. */
+  chargesFor?(build: Readonly<Build>): Partial<Record<CooldownSlot, number>>;
   /** Multiplier on jump height from the hero's own kit. */
   jumpFactor?(u: Unit): number;
+  /** How many more times the hero can jump before landing, once already in the air. Nobody can unless their kit says so. */
+  airJumps?(u: Unit): number;
   /** One of the hero's projectiles hit a unit, or stopped on the map or a barrier (`hitUnit` null). */
   /** `hitBarrier` is the enemy barrier that stopped the shot, already hurt by it, if one did. */
   onProjectileHit(sim: Sim, p: Projectile, at: V3, normal: V3, hitUnit: Unit | null, hitBarrier: Barrier | null): void;

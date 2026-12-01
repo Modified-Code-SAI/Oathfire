@@ -113,12 +113,20 @@ interface Walker {
   skin: Skin;
 }
 
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+const SKYWARD = new THREE.Vector3(0, 1, 0);
+
 /** A hero other than the player's own. */
 class HeroActor {
   readonly group = new THREE.Group();
   private body: Biped | null = null;
   private readonly beasts = new Map<string, Beast>();
   private tip: THREE.Object3D | null = null;
+  /** The place in the right hand a weapon hangs from, how it sits there at rest, and how far (0 to 1) it is turned up to the sky. */
+  private rightHand: THREE.Object3D | null = null;
+  private readonly handRest = new THREE.Quaternion();
+  private lift = 0;
   /** What the right hand carries. An axe thrown to come back is out of the hand until it is caught. */
   private rightItem: THREE.Object3D | null = null;
   private throwsBack = false;
@@ -161,6 +169,8 @@ class HeroActor {
       const hand = biped.node('hand_r_attach');
       this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1);
       this.rightItem = hand?.children.at(-1) ?? null;
+      this.rightHand = hand ?? null;
+      if (hand) this.handRest.copy(hand.quaternion);
       this.throwsBack = primary === 'returningAxe';
     }
     if (carry.left) {
@@ -222,7 +232,8 @@ class HeroActor {
       case 'strikeCall':
         // The strikes that are called with nothing else to show for it: a hammer or a bolt from the sky, a circle of light.
         if (ev.unit !== id || !body) break;
-        if (ev.kind === 'sunhammer') body.shot('cast_ult', true, 2.1);
+        // The templar holds his mace up to the sky while the hammer falls, and for a moment after.
+        if (ev.kind === 'sunhammer') body.raise(ev.delay + 0.2);
         else if (ev.kind === 'boltFromTheBlue') body.thrust();
         else if (ev.kind === 'arrestingLight') body.shot('cast_primary', false, 1.2);
         break;
@@ -345,6 +356,30 @@ class HeroActor {
     }
     if (beast) beast.update(dt);
     else body.update(dt, this.downFor < 0 ? u.pitch : 0);
+    this.pointUp(dt);
+  }
+
+  /**
+   * While the body holds its weapon arm up to the sky, the weapon itself is turned in the hand to point straight
+   * up: the clip only throws the arm up, and leaves whatever the hand holds lying on its side.
+   */
+  private pointUp(dt: number): void {
+    const hand = this.rightHand, tip = this.tip;
+    if (!hand || !tip || !this.body) return;
+    const want = this.body.raised && !this.beast ? 1 : 0;
+    if (want === 0 && this.lift === 0) return;
+    this.lift += (want - this.lift) * Math.min(1, dt * 12);
+    if (this.lift < 0.01) this.lift = 0;
+    hand.quaternion.copy(this.handRest);
+    if (this.lift === 0) return;
+    hand.updateWorldMatrix(true, true);
+    const along = tip.getWorldPosition(v2).sub(hand.getWorldPosition(v1));
+    if (along.lengthSq() < 0.01) return;
+    // The turn that stands the weapon on end, taken part of the way while it rises and settles.
+    q1.setFromUnitVectors(along.normalize(), SKYWARD);
+    q2.identity().slerp(q1, this.lift);
+    hand.parent!.getWorldQuaternion(q1);
+    hand.quaternion.copy(q1).invert().multiply(q2).multiply(q1).multiply(this.handRest);
   }
 
   /** Where a bolt leaves this hero's weapon. False until the weapon is in hand. */
