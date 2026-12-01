@@ -35,9 +35,6 @@ export interface PitchedRoof {
   /** Half the block's width across the ridge, and half its length along it: where the gables stand. */
   wallHalfSpan: number;
   wallHalfLength: number;
-  /** The beam along the ridge: its half width, and how far its top stands above the ridge. */
-  ridgeHalfWidth: number;
-  ridgeAbove: number;
   /** Tiles and slate are stone underfoot; thatch is straw. */
   surface: Surface;
   thatched: boolean;
@@ -78,8 +75,6 @@ export const roofOf = (piece: Piece): PitchedRoof | null => {
       halfLength: (depth + 1.5) / 2,
       wallHalfSpan: width / 2,
       wallHalfLength: depth / 2,
-      ridgeHalfWidth: 0.1,
-      ridgeAbove: 0.09,
       surface: 'stone',
       thatched: false,
       chimney: {
@@ -104,8 +99,6 @@ export const roofOf = (piece: Piece): PitchedRoof | null => {
       halfLength: (depth + 1.3) / 2,
       wallHalfSpan: width / 2,
       wallHalfLength: depth / 2,
-      ridgeHalfWidth: 0.11,
-      ridgeAbove: 0.11,
       surface: thatched ? 'hay' : 'stone',
       thatched,
     };
@@ -119,8 +112,9 @@ const SLOPE_THICK = 0.3;
 const FILL_STEPS = 5;
 
 /**
- * A roof as solid pieces: its two slopes, the beam along the ridge, the space under it filled in so that
- * nobody gets in at a gable end, and its chimney.
+ * A roof as solid pieces: its two slopes, the space under it filled in so that nobody gets in at a gable
+ * end, and its chimney. The beam drawn along the ridge is left out: it stands only a hand's width proud of
+ * the slopes, and as a solid it stopped anyone walking up a slope from getting over the top.
  */
 export const roofSolids = (roof: PitchedRoof): Piece[] => {
   const { x, z, alongZ, surface } = roof;
@@ -132,8 +126,6 @@ export const roofSolids = (roof: PitchedRoof): Piece[] => {
   for (const side of [-1, 1]) {
     out.push({ ...ramp(at(side * roof.halfSpan, roof.eave, 0), at(0, ridge, 0), 2 * roof.halfLength, surface, SLOPE_THICK), style: 'part' });
   }
-  const beamBottom = ridge - 0.3;
-  out.push(box(at(0, (beamBottom + ridge + roof.ridgeAbove) / 2, 0), sized(roof.ridgeHalfWidth, (ridge + roof.ridgeAbove - beamBottom) / 2, roof.halfLength), surface, 'part'));
   for (let i = 0; i < FILL_STEPS; i++) {
     // Each step reaches up to where the slopes are at its own edge, so none of it shows through the roof.
     const halfWide = (roof.wallHalfSpan * (FILL_STEPS - i)) / FILL_STEPS;
@@ -146,7 +138,7 @@ export const roofSolids = (roof: PitchedRoof): Piece[] => {
   return out;
 };
 
-/** How high the roof stands at a point, or null if the point is not under it. Slopes only: the ridge beam and chimney are left out. */
+/** How high the roof stands at a point, or null if the point is not under it. Slopes only: the chimney is left out. */
 export const roofHeightAt = (roof: PitchedRoof, x: number, z: number): number | null => {
   const across = Math.abs(roof.alongZ ? x - roof.x : z - roof.z);
   const along = Math.abs(roof.alongZ ? z - roof.z : x - roof.x);

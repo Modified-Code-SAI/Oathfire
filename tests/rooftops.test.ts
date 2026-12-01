@@ -32,7 +32,7 @@ const onRoof = (roof: PitchedRoof, across: number, along: number): { x: number; 
   return roof.alongZ ? { x: roof.x + a, z: roof.z + b } : { x: roof.x + b, z: roof.z + a };
 };
 
-/** True where something besides the roof's own slopes stands up through it: its chimney, a merlon, the ridge beam. */
+/** True where something besides the roof's own slopes stands up through it, its chimney or a merlon, or right on the ridge. */
 const cluttered = (map: MapDef, roof: PitchedRoof, x: number, z: number): boolean => {
   const c = roof.chimney;
   if (c && Math.abs(x - c.x) < c.half + 0.6 && Math.abs(z - c.z) < c.half + 0.6) return true;
@@ -124,7 +124,7 @@ describe('the roofs', () => {
             const where = `${map.id}: roof at ${x.toFixed(1)}, ${z.toFixed(1)}`;
             expect(u.grounded, where).toBe(true);
             // On a slope the round foot of the body rests a little above the roof under its middle: no higher
-            // than the highest roof it reaches over, ridge beam and all, and a little more where two roofs meet.
+            // than the highest roof it reaches over, and a little more where two roofs meet.
             let reach = top;
             for (const dx of [-0.4, -0.2, 0, 0.2, 0.4]) for (const dz of [-0.4, -0.2, 0, 0.2, 0.4]) reach = Math.max(reach, ...roofsOver(map, x + dx, z + dz));
             expect(u.pos.y, where).toBeGreaterThan(top - 0.05);
@@ -135,6 +135,39 @@ describe('the roofs', () => {
             expect(Math.hypot(u.pos.x - settled.x, u.pos.y - settled.y, u.pos.z - settled.z), where).toBeLessThan(0.05);
           }
         }
+      }
+    }
+  });
+});
+
+describe('a hero up on a roof', () => {
+  it('walks up one slope, over the ridge and down the other', () => {
+    for (const map of Object.values(MATCH_MAPS)) {
+      const m = new Match(map, true);
+      const u = m.add('warrior', 0, 0, 0);
+      for (const roof of roofsOf(map)) {
+        // Along a line square across the ridge, clear of the chimney.
+        const along = [-0.4, 0.4].find((b) => {
+          const c = roof.chimney;
+          if (!c) return true;
+          const line = onRoof(roof, 0, b);
+          return roof.alongZ ? Math.abs(line.z - c.z) > c.half + 1 : Math.abs(line.x - c.x) > c.half + 1;
+        })!;
+        const from = onRoof(roof, -0.6, along), to = onRoof(roof, 0.6, along);
+        m.place(u, from.x, from.z, roofHeightAt(roof, from.x, from.z)! + 0.3);
+        m.run(0.5);
+        m.face(u, Math.atan2(-(to.x - from.x), -(to.z - from.z)));
+        m.hold(u, { moveZ: 1 });
+        const where = `${map.id}: roof at ${roof.x}, ${roof.z}`;
+        let over = false;
+        for (let i = 0; i < 40 && !over; i++) {
+          m.run(0.1);
+          const across = roof.alongZ ? u.pos.x - roof.x : u.pos.z - roof.z;
+          const sign = roof.alongZ ? Math.sign(to.x - from.x) : Math.sign(to.z - from.z);
+          over = across * sign > 0.25 * roof.halfSpan;
+        }
+        m.release(u);
+        expect(over, where).toBe(true);
       }
     }
   });

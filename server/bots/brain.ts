@@ -47,6 +47,11 @@ const LEDGE_LOOK = 1.4;
 const LEDGE_DROP = 3.6;
 /** The furthest down a bot will step off an edge it was carried up onto, where the walk never goes. */
 const STRANDED_DROP = 30;
+/**
+ * How fast, as a share of a run, a bot goes while up where the walk never goes. A hero who runs off the
+ * eave of a roof flies on a long way before landing, over the walk below and on into the river.
+ */
+const CAREFUL = 0.35;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -112,6 +117,8 @@ export class Bot {
   private checkTick = 0;
   private checkPos = v3();
   private stuck = 0;
+  /** Up on a roof or the like, or falling from one: going at a careful walk. */
+  private careful = false;
   private wasAlive = false;
 
   /** A spot to pass through on the way to the objective this life: a way round. Null for the main road. */
@@ -173,6 +180,8 @@ export class Bot {
 
     const goal = this.world.objective?.goal(u) ?? null;
     if ((tick + this.phase) % 6 === 0) this.look(tick);
+    const stranded = this.world.nav.stranded(u.pos);
+    this.careful = u.grounded ? stranded : this.careful || stranded;
     const hero = (u.hero ?? {}) as LooseHero;
     // A hero that has changed shape fights differently.
     const stance = hero.stance ?? '';
@@ -248,7 +257,7 @@ export class Bot {
         this.strafeUntil = tick + Math.round(0.6 * TICK_RATE);
         wantX = wantZ = 0;
       }
-      if (rng() < 0.004) this.jumpTick = tick;
+      if (rng() < 0.004 && !this.careful) this.jumpTick = tick;
     } else if (goal) {
       // Nobody in plain sight: be where the match is decided, not off after someone who slipped away.
       if (target && tick - this.seenTick >= MEMORY_TICKS) this.target = null;
@@ -427,6 +436,10 @@ export class Bot {
       wantX /= len;
       wantZ /= len;
     }
+    if (this.careful) {
+      wantX *= CAREFUL;
+      wantZ *= CAREFUL;
+    }
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     return {
       moveX: wantX * cos - wantZ * sin,
@@ -554,17 +567,22 @@ export class Bot {
 
   /**
    * True if there is ground to stand on a step that way: level, or a drop a hero walks away from. Up on a
-   * roof, where every way down is a long drop, any drop will do onto ground the walk reaches, or onto
-   * something a short drop from it.
+   * roof, where every way down is a long drop, more will do: on along the roof, which is too steep for the
+   * walk to know, and off its edge onto anything the walk reaches from, however far down.
    */
   private groundAhead(dx: number, dz: number): boolean {
     const len = Math.hypot(dx, dz);
     if (len < 0.05) return true;
     const u = this.unit;
-    const { nav } = this.world;
+    const { nav, sim } = this.world;
     const x = u.pos.x + (dx / len) * LEDGE_LOOK, z = u.pos.z + (dz / len) * LEDGE_LOOK;
-    if (nav.standable(u.pos.x, u.pos.y, u.pos.z, LEDGE_DROP)) return nav.standable(x, u.pos.y, z, LEDGE_DROP);
-    return nav.landable(x, u.pos.y, z, STRANDED_DROP);
+    if (!nav.stranded(u.pos)) return nav.standable(x, u.pos.y, z, LEDGE_DROP);
+    const from = u.pos.y + 0.5;
+    const hit = sim.collision.raycast(v3(x, from, z), v3(0, -1, 0), STRANDED_DROP);
+    if (!hit) return false;
+    const floor = from - hit.distance;
+    if (floor < sim.map.killY + 1) return false;
+    return u.pos.y - floor <= LEDGE_DROP || nav.reachedNear(x, floor, z);
   }
 
   /** Where the other team starts from. */

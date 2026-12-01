@@ -33,6 +33,8 @@ const MAX_LAYERS = 4;
  * does: a roof that a leap or a teleport carried a bot up onto, say. In cells.
  */
 const STRANDED_REACH = 12;
+/** Up on something by more than this above all the ground the walk reaches round about, a hero is stranded there. */
+const STRANDED_HEIGHT = 1.5;
 const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [1, 0], [-1, 0], [0, 1], [0, -1],
   [1, 1], [1, -1], [-1, 1], [-1, -1],
@@ -194,6 +196,23 @@ export class NavGrid {
     return best;
   }
 
+  /**
+   * True if a hero is up somewhere the walk never goes, a roof say: no ground the walk reaches is close
+   * by at about their height, only further down.
+   */
+  stranded(pos: V3): boolean {
+    const ix = Math.round(pos.x / this.cell), iz = Math.round(pos.z / this.cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const id of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
+          const n = this.nodes[id]!;
+          if (n.reached && Math.abs(n.y - pos.y) <= STRANDED_HEIGHT) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /** True if a hero at height `y` who steps to (x, z) has ground to stand on there, no more than `drop` below. */
   standable(x: number, y: number, z: number, drop: number): boolean {
     const layers = this.cells.get(cellKey(Math.round(x / this.cell), Math.round(z / this.cell)));
@@ -205,20 +224,14 @@ export class NavGrid {
     return false;
   }
 
-  /**
-   * Like `standable`, for a hero up where the walk never goes: ground the walk does not reach will do too,
-   * a crate top or a low wall say, so long as it is only a short drop from ground beside it that it does.
-   */
-  landable(x: number, y: number, z: number, drop: number): boolean {
-    if (this.standable(x, y, z, drop)) return true;
+  /** True if there is ground the walk reaches beside a point, or a short drop below it. */
+  reachedNear(x: number, y: number, z: number): boolean {
     const ix = Math.round(x / this.cell), iz = Math.round(z / this.cell);
-    for (const id of this.cells.get(cellKey(ix, iz)) ?? []) {
-      const n = this.nodes[id]!;
-      if (n.y > y + 1.5 || y - n.y > drop) continue;
-      for (const [dx, dz] of NEIGHBOURS) {
-        for (const near of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
-          const m = this.nodes[near]!;
-          if (m.reached && m.y <= n.y + 0.5 && n.y - m.y <= MAX_DROP) return true;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const id of this.cells.get(cellKey(ix + dx, iz + dz)) ?? []) {
+          const n = this.nodes[id]!;
+          if (n.reached && n.y <= y + 0.5 && y - n.y <= MAX_DROP) return true;
         }
       }
     }
