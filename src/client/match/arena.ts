@@ -8,6 +8,7 @@
 // The yard's props stand in a match as they do in practice, with their solid shapes.
 
 import { type MapDef, type Piece, box } from '../../sim/map';
+import { withParts } from '../../sim/maps/shapes';
 import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
 import { PROP_PIECES } from './props';
@@ -25,8 +26,8 @@ const screen = (z: number, out: 1 | -1): Piece[] => [
   box(v3(0, HEIGHT / 2, z + out * 3.1), v3(4.5, HEIGHT / 2, HALF_THICK), 'stone', 'wall'),
 ];
 
-/** The walls that are only stood up for a match. The practice yard is left open. */
-export const MATCH_SCREENS: Piece[] = [...screen(17, -1), ...screen(-26, 1)];
+/** The walls that are only stood up for a match, with their merlons. The practice yard is left open. */
+export const MATCH_SCREENS: Piece[] = withParts([...screen(17, -1), ...screen(-26, 1)]);
 
 export const MATCH_YARD: MapDef = {
   ...SKIRMISH_YARD,

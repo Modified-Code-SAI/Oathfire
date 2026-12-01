@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
+import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
@@ -417,11 +418,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // A footing that the damp has darkened, and a dressed course along the walk.
     course('wall', length + 0.06, 0.6, thick + 0.24, 0, foot + 0.3, { tint: 0xcfc8bd, gradient: [0.74, 0.92] });
     course('dressed', length + 0.08, 0.2, thick + 0.26, 0, foot + height - 0.1, { gradient: [0.96, 1.04] });
-    const merlons = Math.floor(length / 2.3);
-    for (let i = 0; i < merlons; i++) {
-      const along = -length / 2 + (i + 0.5) * (length / merlons);
-      course('wall', 1.15, 0.8, thick * 0.72, along, foot + height + 0.4, { vary: 0.06, gradient: [0.98, 1.06] });
-      course('dressed', 1.25, 0.09, thick * 0.72 + 0.1, along, foot + height + 0.845, {});
+    // The merlons stand where the rules have them (see `merlonsOf`), as solid as they look.
+    for (const m of merlonsOf(piece)) {
+      const [mw, md] = [2 * m.half.x, 2 * m.half.z];
+      solid.add('wall', box(mw, 0.8, md), V(m.pos.x, foot + height + 0.4, m.pos.z), { vary: 0.06, gradient: [0.98, 1.06] });
+      solid.add('dressed', box(mw + 0.1, 0.09, md + 0.1), V(m.pos.x, foot + height + 0.845, m.pos.z), {});
     }
   };
 
@@ -443,7 +444,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   };
 
   // A timber-framed house. Those beyond the walls are only looked at; those of a town are also solid pieces.
-  const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall'): void => {
+  const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall', chimney?: { x: number; z: number }): void => {
     const origin = V(x, baseY, z);
     const at = (lx: number, ly: number, lz: number): THREE.Vector3 => V(lx, ly, lz).applyAxisAngle(UP, yaw).add(origin);
     const rot: [number, number, number] = [0, yaw, 0];
@@ -492,8 +493,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
       scenery.add('beam', box(slope + 0.1, 0.22, 0.09), at(sx * (rw / 4), top - 0.15 + roofH / 2 - 0.09, sz * (rd / 2)), {}, [0, yaw, -sx * pitch]);
     }
-    scenery.add('wall', box(0.8, roofH * 0.8, 0.8), at(w * 0.22, top + roofH * 0.55, d * 0.2), STONE, rot);
-    scenery.add('dressed', box(0.95, 0.12, 0.95), at(w * 0.22, top + roofH * 0.95, d * 0.2), {}, rot);
+    const stack = chimney ? V(chimney.x, 0, chimney.z) : at(w * 0.22, 0, d * 0.2);
+    scenery.add('wall', box(0.8, roofH * 0.8, 0.8), V(stack.x, baseY + top + roofH * 0.55, stack.z), STONE, rot);
+    scenery.add('dressed', box(0.95, 0.12, 0.95), V(stack.x, baseY + top + roofH * 0.95, stack.z), {}, rot);
   };
 
   // Trees: a trunk and limbs in bark, and a crown of leafy branches on crossed cards.
@@ -551,6 +553,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   };
 
   const dressPiece = (piece: Piece): void => {
+    // Part of the solid shape of something drawn with another piece: nothing of its own to draw.
+    if (piece.style === 'part') return;
     if (piece.shape === 'cylinder') {
       const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
       const h = piece.halfHeight * 2;
@@ -561,9 +565,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.35, piece.radius + 0.4, 0.28, 28), V(p.x, foot + 0.14, p.z), { tint: 0xd6cfc3 });
         solid.add('wall', new THREE.CylinderGeometry(piece.radius, piece.radius + 0.06, h - 0.5, 28), V(p.x, p.y + 0.03, p.z), { gradient: [0.84, 1.02] });
         solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.14, piece.radius + 0.1, 0.22, 28), V(p.x, foot + h - 0.11, p.z), {});
-        scenery.add('iron', new THREE.CylinderGeometry(0.95, 0.5, 0.55, 20), V(p.x, foot + h + 0.28, p.z), {});
-        scenery.add('brass', new THREE.TorusGeometry(0.95, 0.05, 8, 28).rotateX(Math.PI / 2), V(p.x, foot + h + 0.55, p.z), {});
-        shrinePoints.push(V(p.x, foot + h + 0.75, p.z));
+        // The bowl is solid (see `fireBowlsOf`): a hero who gets up on the shrine stands on its rim, not in it.
+        for (const b of fireBowlsOf(piece)) {
+          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 20), V(b.x, b.y + b.height / 2, b.z), {});
+          scenery.add('brass', new THREE.TorusGeometry(b.rim, 0.05, 8, 28).rotateX(Math.PI / 2), V(b.x, b.y + b.height, b.z), {});
+          shrinePoints.push(V(b.x, b.y + 0.75, b.z));
+        }
       } else if (piece.style === 'plinth') {
         // A round stone kerb: a well, or the foot of a statue.
         solid.add('rubble', new THREE.CylinderGeometry(piece.radius, piece.radius + 0.05, h, 20), p, { gradient: [0.84, 1.02] });
@@ -674,12 +681,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       case 'lintel': {
         solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3 });
         solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
-        // Fire bowls on the ends.
-        for (const sx of [-1, 1]) {
-          const bx = p.x + sx * (w / 2 - 0.9);
-          const by = p.y + h / 2;
-          scenery.add('iron', new THREE.CylinderGeometry(0.55, 0.3, 0.4, 16), V(bx, by + 0.2, p.z), {});
-          flamePoints.push(V(bx, by + 0.5, p.z));
+        // Fire bowls on the ends, as solid as they look (see `fireBowlsOf`).
+        for (const b of fireBowlsOf(piece)) {
+          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          flamePoints.push(V(b.x, b.y + 0.5, b.z));
         }
         break;
       }
@@ -727,12 +732,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       }
       case 'house':
       case 'archroom': {
-        // A house of the town: the piece is its walls, and the roof stands on top of it.
-        const alongZ = d >= w;
-        const width = alongZ ? w : d, depth = alongZ ? d : w;
-        const pick = hash2(p.x * 0.37 + 1.3, p.z * 0.61 - 2.2);
-        const roofH = Math.min(5.6, width * (0.5 + 0.14 * pick));
-        house(p.x, p.z, alongZ ? 0 : Math.PI / 2, width, depth, h - 1.1, roofH, hash2(p.z * 0.29, p.x * 0.53) < 0.58 ? 'roofRed' : 'roofTeal', p.y - h / 2, piece.style === 'archroom' ? 'beam' : 'wall');
+        // A house of the town: the piece is its walls, and the roof stands on top of it, as solid as it looks (see `roofOf`).
+        const roof = roofOf(piece)!;
+        const width = 2 * (roof.alongZ ? piece.half.x : piece.half.z), depth = 2 * (roof.alongZ ? piece.half.z : piece.half.x);
+        const tone = hash2(p.z * 0.29, p.x * 0.53) < 0.58 ? 'roofRed' : 'roofTeal';
+        house(p.x, p.z, roof.alongZ ? 0 : Math.PI / 2, width, depth, h - 1.1, roof.rise, tone, p.y - h / 2, piece.style === 'archroom' ? 'beam' : 'wall', roof.chimney);
         break;
       }
       case 'archside':
@@ -743,8 +747,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', box(w + 0.3, 0.3, d + 0.3), V(p.x, p.y - h / 2 + 0.15, p.z), { tint: 0xd6cfc3 });
         solid.add('wall', box(w, h - 0.5, d), V(p.x, p.y + 0.05, p.z), { gradient: [0.84, 1.02] });
         solid.add('dressed', box(w + 0.24, 0.2, d + 0.24), V(p.x, top - 0.1, p.z), {});
-        scenery.add('iron', new THREE.CylinderGeometry(0.5, 0.26, 0.36, 16), V(p.x, top + 0.18, p.z), {});
-        flamePoints.push(V(p.x, top + 0.46, p.z));
+        for (const b of fireBowlsOf(piece)) {
+          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          flamePoints.push(V(b.x, b.y + 0.46, b.z));
+        }
         break;
       case 'gatewall':
         dressWall(piece);
@@ -797,12 +803,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         break;
       }
       case 'roof': {
-        // The piece is the ceiling. The roof over it is thatch on a barn and tile on a hall.
-        const alongZ = d >= w;
+        // The piece is the ceiling. The roof over it is thatch on a barn and tile on a hall, as solid as it looks (see `roofOf`).
+        const roof = roofOf(piece)!;
+        const alongZ = roof.alongZ;
         const width = alongZ ? w : d, depth = alongZ ? d : w;
-        const rise = Math.min(width * 0.44, 4.6);
+        const rise = roof.rise;
         const turn: [number, number, number] = [0, alongZ ? 0 : Math.PI / 2, 0];
-        const thatched = piece.surface === 'wood';
+        const thatched = roof.thatched;
         solid.add('beam', box(w, h, d), p, {});
         wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + 1.3, thatched ? 1.6 : roofSize), V(p.x, top - 0.12, p.z), 0xffffff, turn, [0.88, 1.05]);
         scenery.add(thatched ? 'plank' : 'plaster', roofGeo(width, rise * (width / (width + 1.3)), depth - 0.05, 0), V(p.x, top, p.z), { gradient: [0.9, 1.03] }, turn);

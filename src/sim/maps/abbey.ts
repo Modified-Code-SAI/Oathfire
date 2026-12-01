@@ -12,6 +12,7 @@
 import { type MapDef, type Piece, cylinder } from '../map';
 import { v3 } from '../vec';
 import { LID, block, bothSides, bothWays, capped, gatehouse, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { withParts } from './shapes';
 
 const TOP = 6; // The hilltop.
 const MID = 3; // The middle terrace.
@@ -27,6 +28,8 @@ const BASE_DEPTH = 13;
 const CLOISTER = 10; // Half the cloister, to the inside of its outer wall.
 const GARTH = 7; // Half the open court.
 const ROOF = TOP + 3.3;
+const HALL_TOP = TOP + 8; // The top of the great hall's walls.
+const HALL_END = 12.8; // Where the hall ends, each side of the middle.
 
 const south: Piece[] = [];
 const middle: Piece[] = [];
@@ -39,8 +42,17 @@ south.push(block(-HALF - 4, HALF + 4, DEEP, LOW, MID_END, BASE_FRONT + BASE_DEPT
 for (const sx of [-1, 1]) {
   south.push(block(sx * HALF, sx * (HALF - 0.5), TOP, TOP + 1.1, 0, TOP_END, 'stone', 'parapet'));
   south.push(block(sx * HALF, sx * (HALF - 0.5), MID, MID + 1.1, TOP_END, MID_END, 'stone', 'parapet'));
-  south.push(unseen(sx * HALF, sx * (HALF + 1), DEEP, LID, 0, MID_END));
-  south.push(...capped(block(sx * (HALF + 4), sx * (HALF + 5.5), LOW, LOW + 4, MID_END, BASE_FRONT, 'stone', 'wall')));
+  // Along the great hall the edge is the outside of the hall's west wall, so its roof can be walked to the
+  // eaves. Past the hall's end the edge comes back in to the parapet, but under the roof's overhang only.
+  if (sx < 0) {
+    const overhang = HALL_END + 0.7;
+    south.push(unseen(-HALF - 0.8, -HALF - 1.8, DEEP, LID, 0, overhang));
+    south.push(unseen(-HALF, -HALF - 0.8, DEEP, HALL_TOP, HALL_END, overhang));
+    south.push(unseen(-HALF, -HALF - 1, DEEP, LID, overhang, MID_END));
+  } else south.push(unseen(HALF, HALF + 1, DEEP, LID, 0, MID_END));
+  // The wall round the foot of the hill has a walk along its top, behind merlons on its outer face.
+  south.push({ ...block(sx * (HALF + 4), sx * (HALF + 5.5), LOW, LOW + 4, MID_END, BASE_FRONT, 'stone', 'wall'), merlonSide: sx > 0 ? 1 : -1 });
+  south.push(unseen(sx * (HALF + 5.5), sx * (HALF + 6.5), DEEP, LID, MID_END - 1, BASE_FRONT));
   // The terrace walls close the gap between the hill's edge and the wall round its foot.
   south.push(unseen(sx * HALF, sx * (HALF + 5.5), DEEP, LID, MID_END - 1, MID_END));
 }
@@ -64,38 +76,38 @@ for (const x of [-17, 16.5]) {
 
 // ------------------------------------------------------------------------ the cloister
 // Its outer wall: the gate on the south side, a door to the hall on the west, and the east side open at the middle.
+// The wall's merlons stand up through the edge of the walk's roof, a parapet round anyone up there.
 const WALL = 0.8;
-south.push(...capped(block(-CLOISTER - WALL, -2.5, TOP, ROOF, CLOISTER, CLOISTER + WALL, 'stone', 'wall')));
-south.push(...capped(block(2.5, CLOISTER + WALL, TOP, ROOF, CLOISTER, CLOISTER + WALL, 'stone', 'wall')));
-south.push(...capped(block(-CLOISTER - WALL, -CLOISTER, TOP, ROOF, 0, 4, 'stone', 'wall')));
-south.push(...capped(block(-CLOISTER - WALL, -CLOISTER, TOP, ROOF, 6.5, CLOISTER, 'stone', 'wall')));
-south.push(...capped(block(CLOISTER, CLOISTER + WALL, TOP, ROOF, 1.6, CLOISTER, 'stone', 'wall')));
+south.push(block(-CLOISTER - WALL, -2.5, TOP, ROOF, CLOISTER, CLOISTER + WALL, 'stone', 'wall'));
+south.push(block(2.5, CLOISTER + WALL, TOP, ROOF, CLOISTER, CLOISTER + WALL, 'stone', 'wall'));
+south.push(block(-CLOISTER - WALL, -CLOISTER, TOP, ROOF, 0, 4, 'stone', 'wall'));
+south.push(block(-CLOISTER - WALL, -CLOISTER, TOP, ROOF, 6.5, CLOISTER, 'stone', 'wall'));
+south.push(block(CLOISTER, CLOISTER + WALL, TOP, ROOF, 1.6, CLOISTER, 'stone', 'wall'));
 // The pillars of the covered walk.
 for (const [x, z] of [[-GARTH, GARTH], [-3.5, GARTH], [3.5, GARTH], [GARTH, GARTH], [GARTH, 3.5], [-GARTH, 3.5]] as const) {
   south.push(block(x - 0.35, x + 0.35, TOP, ROOF, z - 0.35, z + 0.35, 'stone', 'pillar'));
 }
-// Its roof, which nobody stands on.
-south.push(...capped(block(-CLOISTER - WALL, CLOISTER + WALL, ROOF, ROOF + 0.4, GARTH, CLOISTER + WALL, 'stone', 'arcade')));
-south.push(...capped(block(GARTH, CLOISTER + WALL, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade')));
-south.push(...capped(block(-CLOISTER - WALL, -GARTH, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade')));
+// Its roof, flat, for anyone who gets up there.
+south.push(block(-CLOISTER - WALL, CLOISTER + WALL, ROOF, ROOF + 0.4, GARTH, CLOISTER + WALL, 'stone', 'arcade'));
+south.push(block(GARTH, CLOISTER + WALL, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
+south.push(block(-CLOISTER - WALL, -GARTH, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
 // Low walls between the pillars to fight from.
 south.push(block(-6.6, -4.2, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
 south.push(block(4.2, 6.6, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
 
 // ----------------------------------------------------------------------- the great hall
-const HALL_TOP = TOP + 8;
-south.push(...capped(block(-HALF, -CLOISTER - WALL, HALL_TOP, HALL_TOP + 0.4, 0, 12.8, 'stone', 'roof')));
-south.push(...capped(block(-HALF, -17, TOP, HALL_TOP, 12, 12.8, 'stone', 'wall')));
-south.push(...capped(block(-14.5, -CLOISTER - WALL, TOP, HALL_TOP, 12, 12.8, 'stone', 'wall')));
-south.push(...capped(block(-17, -14.5, TOP + 3, HALL_TOP, 12, 12.8, 'stone', 'wall')));
-south.push(...capped(block(-CLOISTER - WALL, -CLOISTER, TOP, HALL_TOP, CLOISTER, 12.8, 'stone', 'wall')));
+south.push(block(-HALF, -CLOISTER - WALL, HALL_TOP, HALL_TOP + 0.4, 0, 12.8, 'stone', 'roof'));
+south.push(block(-HALF, -17, TOP, HALL_TOP, 12, 12.8, 'stone', 'wall'));
+south.push(block(-14.5, -CLOISTER - WALL, TOP, HALL_TOP, 12, 12.8, 'stone', 'wall'));
+south.push(block(-17, -14.5, TOP + 3, HALL_TOP, 12, 12.8, 'stone', 'wall'));
+south.push(block(-CLOISTER - WALL, -CLOISTER, TOP, HALL_TOP, CLOISTER, 12.8, 'stone', 'wall'));
 // Pillars and benches inside.
 south.push(block(-16.3, -15.5, TOP, HALL_TOP, 7.6, 8.4, 'stone', 'pillar'));
 south.push(block(-15.2, -12.2, TOP, TOP + 0.9, 2.2, 2.8, 'wood', 'lowwall'));
 
 // ------------------------------------------------------------------- the middle terrace
 // The press house, west of the road.
-south.push(...house(-13, -6.5, 17.5, 25, 4.6));
+south.push(house(-13, -6.5, 17.5, 25, 4.6));
 // Rows of vines east of it. They hide a hero and stop a shot, and there is a gap to step through in each.
 for (const z of [17, 20.5, 24, 27.5]) {
   south.push(block(5.5, 9.5, MID, MID + 1.5, z - 0.4, z + 0.4, 'grass', 'hedge'));
@@ -114,16 +126,17 @@ south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF 
 // --------------------------------------------------------------------- in the middle
 // The shrine in the court, the hall's long west wall, the pillars on the middle line, and the bell tower.
 middle.push(cylinder(v3(0, TOP + 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
-middle.push(...capped(block(-HALF - 0.8, -HALF, TOP, HALL_TOP, -12.8, 12.8, 'stone', 'wall')));
+middle.push(block(-HALF - 0.8, -HALF, TOP, HALL_TOP, -12.8, 12.8, 'stone', 'wall'));
 middle.push(block(GARTH - 0.35, GARTH + 0.35, TOP, ROOF, -0.35, 0.35, 'stone', 'pillar'));
 middle.push(block(-GARTH - 0.35, -GARTH + 0.35, TOP, ROOF, -0.35, 0.35, 'stone', 'pillar'));
+// Far too tall for anyone to reach its top, and too steep a roof to stand on if they did.
 middle.push(...capped(block(13.5, 18, TOP, TOP + 17, -2.25, 2.25, 'stone', 'belltower')));
 middle.push(unseen(-HALF - 8, HALF + 8, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
 export const ABBEY: MapDef = {
   id: 'bellgarth',
   name: 'Bellgarth',
-  pieces: mirrored(south, middle),
+  pieces: withParts(mirrored(south, middle)),
   spawns: spawnRows(BASE_FRONT + 8.5),
   dummies: [],
   killY: -20,

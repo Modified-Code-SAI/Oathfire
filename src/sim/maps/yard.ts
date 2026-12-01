@@ -4,6 +4,7 @@
 
 import { type MapDef, type Piece, box, cylinder, ramp } from '../map';
 import { v3 } from '../vec';
+import { withParts } from './shapes';
 
 const WALL_HEIGHT = 4.6;
 const WALL_HALF_THICK = 0.7;
@@ -18,21 +19,27 @@ const pieces: Piece[] = [];
 // Ground. One big slab whose top is at height 0.
 pieces.push(box(v3(0, -1, Z_MID), v3(70, 1, 70), 'grass', 'ground'));
 
-// Yard walls, with unseen barriers above them so nothing leaves the arena.
+// Yard walls. Each has a walk along its top, behind merlons on its outer face, and an unseen barrier
+// rises from that face to the lid, so anyone up there can walk the walls but nobody leaves the arena.
+const LID = 45;
+const OUTER = 2 * WALL_HALF_THICK;
+const BARRIER_HALF = 0.5;
 const wallSpecs = [
-  { pos: v3(0, 0, Z_NORTH - WALL_HALF_THICK), half: v3(X_EDGE + 2 * WALL_HALF_THICK, 0, WALL_HALF_THICK) },
-  { pos: v3(0, 0, Z_SOUTH + WALL_HALF_THICK), half: v3(X_EDGE + 2 * WALL_HALF_THICK, 0, WALL_HALF_THICK) },
-  { pos: v3(X_EDGE + WALL_HALF_THICK, 0, Z_MID), half: v3(WALL_HALF_THICK, 0, Z_HALF) },
-  { pos: v3(-X_EDGE - WALL_HALF_THICK, 0, Z_MID), half: v3(WALL_HALF_THICK, 0, Z_HALF) },
+  { pos: v3(0, 0, Z_NORTH - WALL_HALF_THICK), half: v3(X_EDGE + OUTER, 0, WALL_HALF_THICK), out: v3(0, 0, -1) },
+  { pos: v3(0, 0, Z_SOUTH + WALL_HALF_THICK), half: v3(X_EDGE + OUTER, 0, WALL_HALF_THICK), out: v3(0, 0, 1) },
+  { pos: v3(X_EDGE + WALL_HALF_THICK, 0, Z_MID), half: v3(WALL_HALF_THICK, 0, Z_HALF), out: v3(1, 0, 0) },
+  { pos: v3(-X_EDGE - WALL_HALF_THICK, 0, Z_MID), half: v3(WALL_HALF_THICK, 0, Z_HALF), out: v3(-1, 0, 0) },
 ];
 for (const w of wallSpecs) {
-  pieces.push(
-    box(v3(w.pos.x, WALL_HEIGHT / 2, w.pos.z), v3(w.half.x, WALL_HEIGHT / 2, w.half.z), 'stone', 'wall'),
-  );
-  pieces.push(box(v3(w.pos.x, WALL_HEIGHT + 20, w.pos.z), v3(w.half.x, 20, w.half.z), 'stone', 'barrier'));
+  const side = (w.out.x + w.out.z) as -1 | 1;
+  pieces.push({ ...box(v3(w.pos.x, WALL_HEIGHT / 2, w.pos.z), v3(w.half.x, WALL_HEIGHT / 2, w.half.z), 'stone', 'wall'), merlonSide: side });
+  // The barrier stands against the wall's outer face and runs past its ends, so the corners are closed.
+  const face = v3(w.pos.x + w.out.x * (WALL_HALF_THICK + BARRIER_HALF), LID / 2, w.pos.z + w.out.z * (WALL_HALF_THICK + BARRIER_HALF));
+  const along = w.out.x === 0 ? v3(X_EDGE + OUTER + 2 * BARRIER_HALF, LID / 2, BARRIER_HALF) : v3(BARRIER_HALF, LID / 2, Z_HALF + OUTER + 2 * BARRIER_HALF);
+  pieces.push(box(face, along, 'stone', 'barrier'));
 }
 // A lid, so a teleport or a blast can never carry anyone over the barriers.
-pieces.push(box(v3(0, 45, Z_MID), v3(X_EDGE + 2, 0.5, Z_HALF + 2), 'stone', 'barrier'));
+pieces.push(box(v3(0, LID, Z_MID), v3(X_EDGE + OUTER + 2 * BARRIER_HALF, 0.5, Z_HALF + OUTER + 2 * BARRIER_HALF), 'stone', 'barrier'));
 
 // Round towers fill the four corners. They are far taller than they look, so
 // nobody can end up standing on one.
@@ -92,7 +99,7 @@ pieces.push(box(v3(-16.4, 0.4, 1.2), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 export const YARD: MapDef = {
   id: 'proving-yard',
   name: 'The Proving Yard',
-  pieces,
+  pieces: withParts(pieces),
   spawns: [{ pos: v3(0, 0, 19), yaw: 0 }],
   dummies: [
     // Close pair, ten metres from the spawn.

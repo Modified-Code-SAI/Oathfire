@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
+import { merlonsOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
@@ -130,11 +131,10 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
         t += w;
       }
     }
-    // Battlements.
-    const merlons = Math.floor(length / 2.3);
-    for (let i = 0; i < merlons; i++) {
-      const t = -length / 2 + (i + 0.5) * (length / merlons);
-      place(t, height + 0.42, 1.15, 0.84, thickness * 0.72, { ...STONE, gradient: [1.02, 1.12] });
+    // Battlements, where the rules have them (see `merlonsOf`).
+    for (const m of merlonsOf(piece)) {
+      const geo = wobble(chunkyBox(2 * m.half.x, 0.84, 2 * m.half.z, 0.1), 0.022, Math.floor(rand(1, 9999)));
+      solid.add('stone', geo, V(m.pos.x, height + 0.42, m.pos.z), { ...STONE, gradient: [1.02, 1.12] });
     }
   };
 
@@ -156,6 +156,8 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
   };
 
   for (const piece of map.pieces) {
+    // Part of the solid shape of something drawn with another piece: nothing of its own to draw.
+    if (piece.style === 'part') continue;
     if (piece.shape === 'cylinder') {
       const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
       if (piece.style === 'tower') dressTower(piece);

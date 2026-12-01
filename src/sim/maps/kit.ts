@@ -20,17 +20,20 @@ export const unseen = (x1: number, x2: number, y1: number, y2: number, z1: numbe
   block(x1, x2, y1, y2, z1, z2, 'stone', 'barrier');
 
 /**
- * Something tall that nobody is meant to stand on: the piece itself, and an unseen block from its
- * top to the lid. Without it a hero with a high jump ends up inside a roof that is only drawn.
+ * Something nobody is meant to stand on: the piece itself, and an unseen block from its top to the lid.
+ * Kept for the walls round each team's start, and for towers too tall for anyone to reach the top of.
  */
 export const capped = (piece: BoxPiece): Piece[] => {
   const top = piece.pos.y + piece.half.y;
   return [piece, unseen(piece.pos.x - piece.half.x, piece.pos.x + piece.half.x, top, LID, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z)];
 };
 
-/** A building as one solid block, roofed over by the renderer. */
-export const house = (x1: number, x2: number, z1: number, z2: number, height: number, floor = 0, style: PieceStyle = 'house'): Piece[] =>
-  capped(block(x1, x2, floor, floor + height, z1, z2, 'stone', style));
+/**
+ * A building as one solid block. The renderer puts a pitched roof and a chimney on it, and `withParts`
+ * (`shapes.ts`) gives the rules the same roof to stand on.
+ */
+export const house = (x1: number, x2: number, z1: number, z2: number, height: number, floor = 0, style: PieceStyle = 'house'): BoxPiece =>
+  block(x1, x2, floor, floor + height, z1, z2, 'stone', style);
 
 /** A slope whose walking surface runs from the middle of its foot to the middle of its head. */
 export const slope = (fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, width: number, surface: Surface = 'stone', thickness = 0.4): BoxPiece =>

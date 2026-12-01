@@ -45,6 +45,8 @@ const GOAL_FIGHT_NEAR = 8;
 const LEDGE_LOOK = 1.4;
 /** The furthest down a bot will step off an edge while it fights. */
 const LEDGE_DROP = 3.6;
+/** The furthest down a bot will step off an edge it was carried up onto, where the walk never goes. */
+const STRANDED_DROP = 30;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -550,12 +552,19 @@ export class Bot {
     return this.follow(spot, tick);
   }
 
-  /** True if there is ground to stand on a step that way: level, or a drop a hero walks away from. */
+  /**
+   * True if there is ground to stand on a step that way: level, or a drop a hero walks away from. Up on a
+   * roof, where every way down is a long drop, any drop will do onto ground the walk reaches, or onto
+   * something a short drop from it.
+   */
   private groundAhead(dx: number, dz: number): boolean {
     const len = Math.hypot(dx, dz);
     if (len < 0.05) return true;
     const u = this.unit;
-    return this.world.nav.standable(u.pos.x + (dx / len) * LEDGE_LOOK, u.pos.y, u.pos.z + (dz / len) * LEDGE_LOOK, LEDGE_DROP);
+    const { nav } = this.world;
+    const x = u.pos.x + (dx / len) * LEDGE_LOOK, z = u.pos.z + (dz / len) * LEDGE_LOOK;
+    if (nav.standable(u.pos.x, u.pos.y, u.pos.z, LEDGE_DROP)) return nav.standable(x, u.pos.y, z, LEDGE_DROP);
+    return nav.landable(x, u.pos.y, z, STRANDED_DROP);
   }
 
   /** Where the other team starts from. */
