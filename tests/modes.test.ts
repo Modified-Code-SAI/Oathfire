@@ -136,7 +136,7 @@ describe('Ember Run', () => {
     expect(r.mode.view.ring!.progress).toBeGreaterThan(made - 0.3);
   });
 
-  it('rolls the cart toward the enemy gate while its team is at it, faster with more, and not at all while an enemy is', () => {
+  it('rolls the cart toward the enemy gate while its team is at it, faster with more, only creeping while an enemy is too, and not at all once they are as many', () => {
     const r = emberRun();
     const a = r.hero(0), a2 = r.hero(0), b = r.hero(1);
     light(r, a);
@@ -152,11 +152,19 @@ describe('Ember Run', () => {
     r.run(5);
     expect(cart.along - alone).toBeCloseTo(EMBER_RUN.cartSpeed[1] * 5, 0);
     const before = cart.along;
-    r.toCart(b, 0);
+    r.toCart(b, 2.2);
+    r.run(3);
+    expect(cart.blocked).toBe(true);
+    expect(cart.rolling).toBe(1);
+    expect(cart.along - before).toBeCloseTo(EMBER_RUN.creepSpeed * 3, 0);
+    expect(EMBER_RUN.creepSpeed).toBeLessThan(EMBER_RUN.cartSpeed[0]);
+    // One against one: held.
+    r.move(a2, 0, 59);
+    const held = cart.along;
     r.run(3);
     expect(cart.blocked).toBe(true);
     expect(cart.rolling).toBe(0);
-    expect(cart.along).toBeCloseTo(before, 5);
+    expect(cart.along).toBeCloseTo(held, 5);
   });
 
   it('rolls back when left alone, but never past where it started', () => {

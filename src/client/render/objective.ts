@@ -279,11 +279,9 @@ export class ObjectiveVisuals {
     // How far it rolled this frame along the way it faces, for the wheels and for the lie of the ground.
     const fx = -Math.sin(cart.yaw), fz = -Math.cos(cart.yaw);
     const step = this.cartShown ? (this.cartAt.x - before.x) * fx + (this.cartAt.z - before.z) * fz : 0;
-    if (Math.abs(step) > 1e-4) {
-      this.rolled += step / WHEEL;
-      const slope = Math.atan((this.cartAt.y - before.y) / step);
-      this.pitch += (slope - this.pitch) * Math.min(1, dt * 8);
-    } else if (!this.cartShown) this.pitch = 0;
+    if (Math.abs(step) > 1e-4) this.rolled += step / WHEEL;
+    // It lies as the rules say it does, so that whoever stands on it stands on what is drawn.
+    this.pitch = this.cartShown ? this.pitch + (cart.pitch - this.pitch) * Math.min(1, dt * 18) : cart.pitch;
     this.cartShown = true;
     root.position.copy(this.cartAt);
     root.rotation.set(this.pitch, cart.yaw, 0);

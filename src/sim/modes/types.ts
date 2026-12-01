@@ -31,6 +31,8 @@ export interface CartView {
   pos: V3;
   /** The way it faces along its road, as a turn about the upright. */
   yaw: number;
+  /** How much its front is tipped up by the lie of the road, in radians. */
+  pitch: number;
   /** The team pushing it. */
   team: number;
   /** How far along its road it is, and how long the road is, in metres. */

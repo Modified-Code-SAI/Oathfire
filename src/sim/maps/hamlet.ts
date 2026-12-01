@@ -42,10 +42,11 @@ for (const sx of [-1, 1]) {
 
 // -------------------------------------------------------------------------- the lane
 south.push(block(-3.4, -1.2, LANE, LANE + 1.1, 15.4, 16.2, 'stone', 'drystone'));
-south.push(block(0.4, 2.1, LANE, LANE + 0.8, 19.6, 20.6, 'hay', 'haybale'));
-south.push(block(0.6, 1.9, LANE + 0.8, LANE + 1.6, 19.7, 20.5, 'hay', 'haybale'));
+// The cart is 1.9 wide and keeps to the middle of the lane, so nothing stands within 1.2 of the middle.
+south.push(block(1.2, 2.9, LANE, LANE + 0.8, 19.6, 20.6, 'hay', 'haybale'));
+south.push(block(1.4, 2.7, LANE + 0.8, LANE + 1.6, 19.7, 20.5, 'hay', 'haybale'));
 south.push(block(1.2, 3.4, LANE, LANE + 1.1, 31.4, 32.2, 'stone', 'drystone'));
-south.push(block(-2.6, -0.9, LANE, LANE + 0.8, 36.6, 37.6, 'hay', 'haybale'));
+south.push(block(-2.9, -1.2, LANE, LANE + 0.8, 36.6, 37.6, 'hay', 'haybale'));
 south.push(block(-3.6, -2.4, LANE, LANE + 1.2, 41, 42.2, 'wood', 'crate'));
 
 // ---------------------------------------------------------------- the barn, on the east bank
