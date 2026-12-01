@@ -108,7 +108,20 @@ export interface Tread {
 /** What a hit landed on, which decides how it sounds from where it happened. */
 export type Struck = 'flesh' | 'plate' | 'straw' | 'bone' | 'wood' | 'ward';
 
+/** One sound's way out of the engine, kept so that it can be taken apart when the sound is over. */
+interface Voice {
+  /** What was wired in for it, apart from its layers, which take themselves apart. */
+  nodes: AudioNode[];
+  /** How many of its layers have yet to finish. */
+  left: number;
+  /** When it starts and when the last of its layers is due to end, on the sound clock. */
+  from: number;
+  until: number;
+}
+
 interface ChargeLoop {
+  /** Its way out, held open for as long as the charge is. */
+  way: Voice;
   sources: AudioScheduledSourceNode[];
   roarFilter: BiquadFilterNode;
   roar: GainNode;
@@ -149,6 +162,45 @@ export type SoundState = 'idle' | 'on' | 'blocked' | 'stuck' | 'none';
 /** How many times the game rebuilds a broken sound chain before it gives up and says so. */
 const MAX_REPAIRS = 2;
 
+/**
+ * A browser makes sound a few thousandths of a second at a time and has to finish each piece
+ * before it is due. Every sound wired in adds to the sums, and when a piece is late the player
+ * hears nothing at all until the browser catches up. So the game keeps count of what is sounding
+ * and, in a crowd, leaves out what would be heard least.
+ *
+ * Up to `BUSY` sounds at once, everything plays. From there a bar rises: a sound from the world
+ * around the player is left out if it would arrive fainter than the bar, which reaches `FAINT` at
+ * `FULL` sounds and keeps rising. The player's own sounds and the greatest blows are never weighed,
+ * and nothing at all is added past `MOST`, which a real fight does not come near.
+ */
+export const BUSY = 24, FULL = 48, MOST = 96;
+const FAINT = 0.5;
+/** The sound clock is behind when it covers less than this share of each second. */
+const BEHIND = 0.85;
+
+/**
+ * How hard pressed the browser is after another second, given the share of that second its sound
+ * clock covered. Falling behind tightens every limit at once; keeping up loosens them slowly, so
+ * that the game does not swing straight back into what it could not manage.
+ */
+export const keeping = (strain: number, pace: number): number => (pace < BEHIND ? Math.min(3, strain + 1) : Math.max(0, strain - 0.2));
+/** How long a finished sound is given to report that it has ended before it is taken apart regardless. */
+const OVERDUE = 0.4;
+
+/**
+ * Whether a sound should be left out because too much is sounding already. `sounding` is how many
+ * sounds are wired in, `heard` how loud this one would arrive (1 is a full sound at the player's
+ * ear), and `strain` how hard pressed the browser is, which lowers every limit. `own` is for the
+ * player's own sounds and the greatest blows.
+ */
+export const crowded = (sounding: number, heard: number, own = false, strain = 0): boolean => {
+  const ease = 1 + Math.max(0, strain);
+  if (sounding >= MOST / ease) return true;
+  if (own) return false;
+  const busy = BUSY / ease, full = FULL / ease;
+  return sounding > busy && heard < (FAINT * (sounding - busy)) / (full - busy);
+};
+
 export class GameAudio {
   private ctx: BaseAudioContext | null = null;
   /** Where every sound is mixed together. */
@@ -176,6 +228,14 @@ export class GameAudio {
   private readonly lastPlayed = new Map<string, number>();
   /** When each recording now playing will end, to know how much is sounding at once. */
   private ends: number[] = [];
+  /** Every sound wired in, so that each can be taken apart when it is over and the game knows how much it is asking for. */
+  private readonly open = new Set<Voice>();
+  private readonly ways = new WeakMap<AudioNode, Voice>();
+  /** How hard pressed the browser is to make sound in time: 0 when it keeps up, rising while it falls behind. */
+  private strain = 0;
+  /** How many times the sound has fallen behind since it started, for bug reports. */
+  private slips = 0;
+  private lastWall = 0;
   /** What the player last stood on, for sounds that are not told. */
   private lastGround: Surface = 'grass';
   /** Counts every named sound and recording played, when a test asks for it. */
@@ -261,7 +321,8 @@ export class GameAudio {
   get detail(): string {
     if (!this.ctx) return this.missing ? 'not available' : 'not started';
     const rebuilt = Math.min(this.repairs, MAX_REPAIRS);
-    return `${this.ctx.state} at ${this.ctx.sampleRate}${rebuilt ? `, rebuilt ${rebuilt} time${rebuilt === 1 ? '' : 's'}` : ''}`;
+    const times = (n: number): string => `${n} time${n === 1 ? '' : 's'}`;
+    return `${this.ctx.state} at ${this.ctx.sampleRate}${rebuilt ? `, rebuilt ${times(rebuilt)}` : ''}${this.slips ? `, fell behind ${times(this.slips)}` : ''}`;
   }
 
   private tell(): void {
@@ -274,7 +335,8 @@ export class GameAudio {
   /**
    * Once a second, makes sure sound is still flowing. The yard's wind never stops, so a
    * running chain is never perfectly silent. If it is, or it is putting out broken numbers,
-   * or its clock has stopped, the whole chain is thrown away and built again.
+   * or its clock has stopped, the whole chain is thrown away and built again. A clock that runs
+   * but falls behind means the browser cannot make the sound in time, and the game asks for less.
    */
   private check(): void {
     const ctx = this.ctx;
@@ -297,7 +359,15 @@ export class GameAudio {
       this.quiet = loudest === 0 ? this.quiet + 1 : 0;
     }
     this.stalled = ctx.currentTime === this.lastClock ? this.stalled + 1 : 0;
+    const wall = performance.now();
+    if (this.lastWall > 0 && this.lastClock >= 0 && wall > this.lastWall && !(typeof document !== 'undefined' && document.hidden)) {
+      const pace = (ctx.currentTime - this.lastClock) / ((wall - this.lastWall) / 1000);
+      this.strain = keeping(this.strain, pace);
+      if (pace < BEHIND) this.slips++;
+    }
+    this.lastWall = wall;
     this.lastClock = ctx.currentTime;
+    this.sweep();
     if (broken || this.quiet >= 3 || this.stalled >= 3) {
       this.repairs++;
       console.warn(`Oathfire's sound stopped (${broken ? 'broken samples' : this.quiet >= 3 ? 'silence' : 'stalled clock'}).`);
@@ -322,6 +392,9 @@ export class GameAudio {
     this.lastKill = -1;
     this.lastPlayed.clear();
     this.ends = [];
+    this.open.clear();
+    this.strain = 0;
+    this.lastWall = 0;
     try {
       if (old && old.state !== 'closed') Promise.resolve(old.close()).catch(() => {});
     } catch {
@@ -543,14 +616,22 @@ export class GameAudio {
   /**
    * One sound's way out. A sound with a place in the world gets quieter and duller with
    * distance and sits to the left or right; `echo` is how much of it the yard throws back.
+   * Null when too much is sounding already and this one is to be left out: the layers take a null
+   * and make nothing.
    */
-  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false): GainNode {
+  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false): GainNode | null {
     const ctx = this.ctx!;
+    const from = this.now();
+    this.sweep();
+    let sounding = 0;
+    for (const v of this.open) if (v.from <= from && v.until > from) sounding++;
+    if (crowded(sounding, level / (1 + this.distance(at) / 12), !at || great, this.strain)) return null;
     const input = ctx.createGain();
     input.gain.value = level;
     // A great blow is not hushed by its own arrival.
     const mix = great ? this.master! : this.bed!;
     let far = 0;
+    const nodes: AudioNode[] = [input];
     if (at) {
       const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z;
       far = Math.hypot(dx, dy, dz);
@@ -563,6 +644,7 @@ export class GameAudio {
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
       input.connect(dull).connect(fade).connect(pan).connect(mix);
+      nodes.push(dull, fade, pan);
     } else {
       input.connect(mix);
     }
@@ -571,8 +653,44 @@ export class GameAudio {
       const send = ctx.createGain();
       send.gain.value = echo / (1 + far / 34);
       input.connect(send).connect(this.echo);
+      nodes.push(send);
     }
+    // Until its layers say otherwise, it is taken to last a moment, so one that gets none is still cleared away.
+    const voice: Voice = { nodes, left: 0, from, until: from + 0.25 };
+    this.open.add(voice);
+    this.ways.set(input, voice);
     return input;
+  }
+
+  /**
+   * Takes a layer apart the moment its source ends, and the sound's whole way out when its last
+   * layer has. Left alone, a browser keeps every finished sound wired in until it next tidies its
+   * memory, and goes on doing sums for all of them: in a long fight that is thousands of dead
+   * sounds, and more work than it can do in time. `end` is when the layer is due to finish.
+   */
+  private ending(out: AudioNode, src: AudioScheduledSourceNode, nodes: AudioNode[], end: number): void {
+    const voice = this.ways.get(out);
+    if (voice) {
+      voice.left++;
+      if (end > voice.until) voice.until = end;
+    }
+    src.onended = () => {
+      src.disconnect();
+      for (const n of nodes) n.disconnect();
+      if (voice && --voice.left === 0) this.undo(voice);
+    };
+  }
+
+  private undo(voice: Voice): void {
+    if (!this.open.delete(voice)) return;
+    for (const n of voice.nodes) n.disconnect();
+  }
+
+  /** Takes apart any sound that is well past its end and has not said so, so that none can be left wired in. */
+  private sweep(): void {
+    if (!this.ctx) return;
+    const late = this.ctx.currentTime - OVERDUE;
+    for (const v of this.open) if (v.until < late) this.undo(v);
   }
 
   private ride(param: AudioParam, curve: Curve, start: number, length: number): void {
@@ -584,17 +702,19 @@ export class GameAudio {
     for (let i = 1; i < curve.length; i++) param.exponentialRampToValueAtTime(Math.max(1, curve[i][1]), start + curve[i][0] * length);
   }
 
-  /** Shapes a layer's loudness over time and sends it on its way. */
-  private shape(input: AudioNode, out: AudioNode, s: Shape): void {
+  /** Shapes a layer's loudness over time and sends it on its way. Gives back what it wired in. */
+  private shape(input: AudioNode, out: AudioNode, s: Shape): AudioNode[] {
     const ctx = this.ctx!;
     const start = this.now() + (s.delay ?? 0);
     const attack = s.attack ?? 0.004, hold = s.hold ?? 0;
+    const nodes: AudioNode[] = [];
     if (s.drive && this.grit) {
       const push = ctx.createGain();
       push.gain.value = s.drive;
       const clip = ctx.createWaveShaper();
       clip.curve = this.grit;
       input = input.connect(push).connect(clip);
+      nodes.push(push, clip);
     }
     const env = ctx.createGain();
     if (s.swell) {
@@ -607,13 +727,16 @@ export class GameAudio {
     env.gain.setValueAtTime(s.gain, start + attack + hold);
     env.gain.exponentialRampToValueAtTime(s.gain * SILENT, start + attack + hold + s.release);
     input.connect(env).connect(out);
+    nodes.push(env);
+    return nodes;
   }
 
   private span(s: Shape): number {
     return (s.attack ?? 0.004) + (s.hold ?? 0) + s.release;
   }
 
-  private noise(out: AudioNode, l: NoiseLayer): void {
+  private noise(out: AudioNode | null, l: NoiseLayer): void {
+    if (!out) return;
     const ctx = this.ctx!;
     const start = this.now() + (l.delay ?? 0), length = this.span(l);
     const src = ctx.createBufferSource();
@@ -624,31 +747,35 @@ export class GameAudio {
     filter.type = l.filter;
     filter.Q.value = l.q ?? 0.8;
     this.ride(filter.frequency, l.freq, start, length);
-    this.shape(src.connect(filter), out, l);
+    this.ending(out, src, [filter, ...this.shape(src.connect(filter), out, l)], start + length + 0.03);
     src.start(start, Math.random() * (src.buffer.duration - 0.1));
     src.stop(start + length + 0.03);
   }
 
-  private tone(out: AudioNode, l: ToneLayer): void {
+  private tone(out: AudioNode | null, l: ToneLayer): void {
+    if (!out) return;
     const ctx = this.ctx!;
     const start = this.now() + (l.delay ?? 0), length = this.span(l);
     const osc = ctx.createOscillator();
     osc.type = l.wave ?? 'sine';
     this.ride(osc.frequency, l.freq, start, length);
     let node: AudioNode = osc;
+    const nodes: AudioNode[] = [];
     if (l.soften) {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = l.soften;
       node = osc.connect(lp);
+      nodes.push(lp);
     }
-    this.shape(node, out, l);
+    this.ending(out, osc, [...nodes, ...this.shape(node, out, l)], start + length + 0.03);
     osc.start(start);
     osc.stop(start + length + 0.03);
   }
 
   /** Plays one take of a recording. False if the recording is not there to play. */
-  private sample(out: AudioNode, l: SampleLayer): boolean {
+  private sample(out: AudioNode | null, l: SampleLayer): boolean {
+    if (!out) return true;
     if (this.synthOnly) return false;
     if (l.chance !== undefined && Math.random() > l.chance) return true;
     const take = bank.take(l.set, l.pick);
@@ -671,19 +798,24 @@ export class GameAudio {
     src.buffer = back ? bank.backwards(take) : take.buffer;
     src.playbackRate.value = rate;
     let node: AudioNode = src;
+    const nodes: AudioNode[] = [];
     if (l.highpass) {
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = l.highpass;
       node = node.connect(hp);
+      nodes.push(hp);
     }
     if (l.lowpass) {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = l.lowpass;
       node = node.connect(lp);
+      nodes.push(lp);
     }
     const env = ctx.createGain();
+    nodes.push(env);
+    this.ending(out, src, nodes, start + length + 0.02);
     if (l.attack || back) {
       env.gain.setValueAtTime(0, start);
       env.gain.linearRampToValueAtTime(gain, start + Math.min(l.attack ?? 0.05, length * 0.9));
@@ -759,10 +891,12 @@ export class GameAudio {
     // Small sounds give way when a fight is already loud, so the big ones stay clear.
     if (recipe.minor && this.busy() > CROWD) return false;
     if (level <= 0.001) return false;
+    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great);
+    // Left out because too much is sounding already.
+    if (!out) return false;
     this.lastPlayed.set(name, now);
     this.log?.set(name, (this.log.get(name) ?? 0) + 1);
     if (o.hush) this.hush(o.hush, 0.25, 0.8);
-    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great);
     const held = this.offset;
     this.offset += o.delay ?? 0;
     const bend = (o.rate ?? 1) * (o.pitch ?? 1);
@@ -779,6 +913,9 @@ export class GameAudio {
       this.noise(out, { filter: 'lowpass', freq: [[0, 1400], [1, 300]], release: 0.14, gain: 0.5 });
     }
     this.offset = held;
+    // Chance can leave a sound with nothing to play. Its way out is not left standing.
+    const way = this.ways.get(out);
+    if (way && way.left === 0) this.undo(way);
     return true;
   }
 
@@ -936,7 +1073,12 @@ export class GameAudio {
     const out = ctx.createGain();
     out.gain.setValueAtTime(0, now);
     out.gain.linearRampToValueAtTime(1, now + 0.06);
-    out.connect(this.voice(null, 0.2));
+    // The player's own, so never left out. It has no layers to end it, and stays open until the charge is let go.
+    const input = this.voice(null, 0.2);
+    if (!input) return;
+    const way = this.ways.get(input)!;
+    way.until = Infinity;
+    out.connect(input);
 
     const roarSrc = this.loop('pink');
     const roarFilter = ctx.createBiquadFilter();
@@ -981,7 +1123,7 @@ export class GameAudio {
 
     const sources = [roarSrc, flutterSrc, hum, fifth, sparkSrc, shimmerSrc];
     for (const s of sources) s.start(now);
-    this.charge = { sources, roarFilter, roar, flutter, hum, fifth, humGain, sparks, shimmer, out };
+    this.charge = { way, sources, roarFilter, roar, flutter, hum, fifth, humGain, sparks, shimmer, out };
   }
 
   chargeSet(charge: number): void {
@@ -1006,6 +1148,9 @@ export class GameAudio {
     c.out.gain.cancelScheduledValues(now);
     c.out.gain.setTargetAtTime(0, now, 0.015);
     for (const s of c.sources) s.stop(now + 0.12);
+    // Its way out is cleared away once the last of it has died down.
+    c.way.until = now + 0.15;
+    c.sources[0].onended = () => c.out.disconnect();
   }
 
   /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */

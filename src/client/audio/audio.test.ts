@@ -1,0 +1,280 @@
+// Checks how the sound engine looks after itself. A browser has to make each few thousandths of a
+// second of sound before it is due, and every sound left wired in adds to the work. When it could
+// not keep up in a busy fight, the player heard nothing at all. Nobody can listen in a test, so
+// these use a stand-in for the browser's sound system that only keeps track of what is wired to what.
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { V3 } from '../../sim/vec';
+import { BUSY, FULL, GameAudio, MOST, crowded, keeping } from './audio';
+import { bank } from './bank';
+
+class Param {
+  value = 0;
+  automationRate = 'a-rate';
+  setValueAtTime(): this { return this; }
+  linearRampToValueAtTime(): this { return this; }
+  exponentialRampToValueAtTime(): this { return this; }
+  setTargetAtTime(): this { return this; }
+  cancelScheduledValues(): this { return this; }
+}
+
+class Node {
+  readonly to = new Set<Node>();
+  readonly gain = new Param();
+  readonly frequency = new Param();
+  readonly Q = new Param();
+  readonly pan = new Param();
+  readonly playbackRate = new Param();
+  readonly threshold = new Param();
+  readonly knee = new Param();
+  readonly ratio = new Param();
+  readonly attack = new Param();
+  readonly release = new Param();
+  type = '';
+  loop = false;
+  curve: Float32Array | null = null;
+  fftSize = 256;
+  buffer: { duration: number } | null = null;
+  onended: (() => void) | null = null;
+  /** When a source is due to fall silent, if it has been told. */
+  ends = Infinity;
+  started = -1;
+  constructor(readonly kind: string, private readonly ctx: Chain) {}
+  connect<T>(to: T): T {
+    this.to.add(to as unknown as Node);
+    return to;
+  }
+  disconnect(): void {
+    this.to.clear();
+  }
+  start(when = 0, offset = 0): void {
+    this.started = when;
+    // A recording played to its end stops by itself.
+    if (this.kind === 'source' && !this.loop && this.buffer) this.ends = Math.min(this.ends, when + (this.buffer.duration - offset) / (this.playbackRate.value || 1));
+    this.ctx.sources.push(this);
+  }
+  stop(when = 0): void {
+    this.ends = Math.min(this.ends, when);
+  }
+  getFloatTimeDomainData(): void {}
+}
+
+/** The browser's sound system, as far as wiring goes. */
+class Chain {
+  currentTime = 0;
+  readonly sampleRate = 8000;
+  readonly state = 'running';
+  readonly destination = new Node('destination', this);
+  readonly made: Node[] = [];
+  readonly sources: Node[] = [];
+  private make(kind: string): Node {
+    const node = new Node(kind, this);
+    this.made.push(node);
+    return node;
+  }
+  createGain = (): Node => this.make('gain');
+  createBiquadFilter = (): Node => this.make('filter');
+  createStereoPanner = (): Node => this.make('panner');
+  createWaveShaper = (): Node => this.make('shaper');
+  createDynamicsCompressor = (): Node => this.make('compressor');
+  createAnalyser = (): Node => this.make('analyser');
+  createConvolver = (): Node => this.make('convolver');
+  createBufferSource = (): Node => this.make('source');
+  createOscillator = (): Node => this.make('source');
+  createBuffer(channels: number, length: number, rate: number): { duration: number; getChannelData: (c: number) => Float32Array } {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { duration: length / rate, getChannelData: (c) => data[c] };
+  }
+  /** Moves the clock on. With `report`, every source whose time has come says that it has ended, as a browser's would. */
+  pass(seconds: number, report = true): void {
+    this.currentTime += seconds;
+    if (!report) return;
+    for (const src of this.sources.splice(0)) {
+      if (src.ends <= this.currentTime) src.onended?.();
+      else this.sources.push(src);
+    }
+  }
+}
+
+interface Inside {
+  attach(ctx: unknown): void;
+  offline: boolean;
+  open: Set<unknown>;
+  strain: number;
+}
+
+/** A sound engine on the stand-in, and the nodes that belong to it for good. */
+const engine = (): { audio: GameAudio; chain: Chain; fixed: Set<Node>; wired: () => Node[] } => {
+  const chain = new Chain();
+  const audio = new GameAudio();
+  const inside = audio as unknown as Inside;
+  inside.offline = true;
+  inside.attach(chain);
+  const fixed = new Set(chain.made);
+  // Whatever a sound made that still leads somewhere.
+  const wired = (): Node[] => chain.made.filter((n) => !fixed.has(n) && n.to.size > 0);
+  return { audio, chain, fixed, wired };
+};
+
+const open = (audio: GameAudio): number => (audio as unknown as Inside).open.size;
+const near: V3 = { x: 0, y: 0, z: 3 };
+const far: V3 = { x: 0, y: 0, z: 60 };
+
+beforeEach(() => {
+  // One recording to hand, so that sounds made of recordings are tried as well as the made-up ones.
+  const takes = (bank as unknown as { takes: Map<string, unknown[]> }).takes;
+  takes.clear();
+  for (const set of ['thump', 'hit_heavy', 'blast', 'slam']) takes.set(set, [{ buffer: { duration: 0.5 }, lead: 0, length: 0.5 }]);
+});
+
+describe('a finished sound', () => {
+  it('is taken apart the moment it ends, with nothing of it left wired in', () => {
+    const { audio, chain, wired } = engine();
+    audio.bolt(near);
+    audio.boltImpact(near, 'stone');
+    audio.hammerFall(near, 0.25, 1, true);
+    expect(audio.play('strikeLand.sunhammer', near)).toBe(true);
+    expect(audio.play('weight.cinderBolt', null)).toBe(true);
+    audio.confirm(false, 300);
+    audio.lance(0.5, near);
+    expect(open(audio)).toBeGreaterThanOrEqual(7);
+    expect(wired().length).toBeGreaterThan(40);
+    // Part of the way through, the short layers have gone and the long ones are still playing.
+    chain.pass(0.2);
+    const midway = wired().length;
+    expect(midway).toBeGreaterThan(0);
+    chain.pass(6);
+    expect(wired().map((n) => n.kind)).toEqual([]);
+    expect(open(audio)).toBe(0);
+  });
+
+  it('is taken apart all the same if the browser never says that it ended', () => {
+    const { audio, chain, wired } = engine();
+    audio.boltImpact(near, 'stone');
+    audio.play('strikeLand.sunhammer', near);
+    expect(wired().length).toBeGreaterThan(10);
+    chain.pass(8, false);
+    // The next sound asked for clears away what is long overdue.
+    audio.play('weight.cinderBolt', null);
+    expect(open(audio)).toBe(1);
+    const left = wired();
+    chain.pass(8);
+    expect(left.length).toBeGreaterThan(0);
+    expect(wired().map((n) => n.kind)).toEqual([]);
+  });
+
+  it('with no layers at all is cleared away too', () => {
+    const { audio, chain, wired } = engine();
+    // Nothing loaded: a sound made only of recordings that are not there, with nothing to stand in.
+    (bank as unknown as { takes: Map<string, unknown[]> }).takes.clear();
+    audio.synthOnly = true;
+    (audio as unknown as { voice(at: V3 | null, echo: number): unknown }).voice(near, 0.2);
+    expect(wired().length).toBeGreaterThan(0);
+    chain.pass(2);
+    audio.play('weight.cinderBolt', null);
+    chain.pass(2);
+    audio.play('weight.cinderBolt', null);
+    chain.pass(4);
+    expect(wired().map((n) => n.kind)).toEqual([]);
+  });
+
+  it('keeps a held charge wired in for as long as it is held, and no longer', () => {
+    const { audio, chain, wired } = engine();
+    audio.chargeStart();
+    chain.pass(5);
+    audio.play('weight.cinderBolt', null);
+    chain.pass(5);
+    // Still held after ten seconds: its way out has not been swept away.
+    expect(open(audio)).toBe(1);
+    expect(wired().length).toBeGreaterThan(5);
+    audio.chargeStop();
+    chain.pass(2);
+    audio.play('weight.cinderBolt', null);
+    chain.pass(4);
+    expect(open(audio)).toBe(0);
+  });
+});
+
+describe('a crowd of sounds', () => {
+  it('never grows past what the browser can make in time, however much is asked for', () => {
+    const { audio, chain, wired } = engine();
+    let most = 0, played = 0, asked = 0;
+    // Three seconds of five hundred sounds a second from all around: far more than any fight.
+    for (let step = 0; step < 150; step++) {
+      for (let i = 0; i < 10; i++) {
+        const angle = (asked * 2.4) % 6.283, away = 2 + ((asked * 7) % 50);
+        asked++;
+        if (audio.play(asked % 3 ? 'strikeLand.sunhammer' : 'weight.cinderBolt', { x: Math.cos(angle) * away, y: 0, z: Math.sin(angle) * away })) played++;
+      }
+      most = Math.max(most, open(audio));
+      chain.pass(0.02);
+    }
+    expect(asked).toBe(1500);
+    expect(most).toBeLessThanOrEqual(MOST);
+    // What gets through is the near and the loud, and a good many do.
+    expect(played).toBeGreaterThan(100);
+    expect(played).toBeLessThan(asked / 2);
+    chain.pass(8);
+    expect(wired().map((n) => n.kind)).toEqual([]);
+  });
+
+  it('leaves out the far and faint first, and never the player\'s own', () => {
+    const { audio } = engine();
+    // A fight already in full swing close by.
+    for (let i = 0; i < FULL; i++) audio.play('strikeLand.sunhammer', null);
+    expect(open(audio)).toBe(FULL);
+    expect(audio.play('strikeLand.sunhammer', far, { gain: 0.3 })).toBe(false);
+    expect(audio.play('strikeLand.sunhammer', near, { gain: 0.3 })).toBe(false);
+    expect(audio.play('strikeLand.sunhammer', null)).toBe(true);
+    expect(audio.play('strikeLand.sunhammer', far, { great: true })).toBe(true);
+    // A sound that was left out is not written down as played, so the next one is not held back by it.
+    const { audio: quiet } = engine();
+    expect(quiet.play('strikeLand.sunhammer', far, { gain: 0.3 })).toBe(true);
+  });
+});
+
+describe('the rule for leaving sounds out', () => {
+  it('lets everything play until it is busy', () => {
+    expect(crowded(0, 0.001)).toBe(false);
+    expect(crowded(BUSY, 0.001)).toBe(false);
+  });
+
+  it('raises the bar as more is sounding, so the faintest go first', () => {
+    const halfway = (BUSY + FULL) / 2;
+    expect(crowded(halfway, 0.1)).toBe(true);
+    expect(crowded(halfway, 0.4)).toBe(false);
+    expect(crowded(FULL, 0.4)).toBe(true);
+    expect(crowded(FULL, 0.6)).toBe(false);
+    // A sound at the player's feet is still made a little past full.
+    expect(crowded(FULL + 6, 0.9)).toBe(false);
+    expect(crowded(MOST - 1, 0.9)).toBe(true);
+  });
+
+  it('never weighs the player\'s own sounds, short of the most the engine will ever wire in', () => {
+    expect(crowded(FULL, 0, true)).toBe(false);
+    expect(crowded(MOST - 1, 0, true)).toBe(false);
+    expect(crowded(MOST, 1, true)).toBe(true);
+  });
+
+  it('tightens every limit while the browser is falling behind', () => {
+    expect(crowded(BUSY, 0.05, false, 0)).toBe(false);
+    expect(crowded(BUSY, 0.05, false, 1)).toBe(true);
+    expect(crowded(MOST / 2, 1, true, 1)).toBe(true);
+    expect(crowded(MOST / 2 - 1, 1, true, 1)).toBe(false);
+  });
+
+  it('counts the browser as hard pressed while its sound clock falls behind, and lets up slowly once it keeps pace', () => {
+    expect(keeping(0, 1)).toBe(0);
+    expect(keeping(0, 0.98)).toBe(0);
+    expect(keeping(0, 0.5)).toBe(1);
+    expect(keeping(2.5, 0.2)).toBe(3);
+    expect(keeping(3, 0)).toBe(3);
+    expect(keeping(1, 1)).toBeCloseTo(0.8);
+    let strain = 3, seconds = 0;
+    while (strain > 0) {
+      strain = keeping(strain, 1);
+      seconds++;
+    }
+    expect(seconds).toBe(15);
+  });
+});
