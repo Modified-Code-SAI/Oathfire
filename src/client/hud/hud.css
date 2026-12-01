@@ -560,9 +560,14 @@
 /* A narrow window has no room for the standing picture. */
 @media (max-width: 1040px) { .hero-row { grid-template-columns: 1fr; } .portrait { display: none; } }
 
-/* The account in a shorter window: beside the title, which is drawn on one line with the tag line. */
-@media (max-height: 915px) and (min-width: 761px) {
-  .card .account { top: 16px; right: 44px; display: flex; align-items: center; flex-direction: row-reverse; gap: 14px; max-width: 640px; }
+/* The account in a shorter window, where the title and tag line share one line: one row beside them. */
+@media (max-height: 1079px) and (min-width: 761px) {
+  .card .account { top: 22px; right: 46px; display: flex; flex-direction: row-reverse; align-items: center; gap: 14px; max-width: 680px; }
   .card .account.hidden { display: none; }
-  .account .a-line { margin: 0; }
+  .account .a-line { margin: 0; max-width: 380px; font-size: 13px; line-height: 1.2; }
+  .account .a-btn { padding: 3px 12px 3px 9px; font-size: 14px; }
+  .account .a-btn .g { width: 16px; height: 16px; padding: 2px; }
+}
+@media (max-height: 915px) and (min-width: 761px) {
+  .card .account { top: 17px; right: 42px; }
 }
