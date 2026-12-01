@@ -30,6 +30,45 @@ export const worldTexture = (path: string, color: boolean, repeat = true): THREE
 export const realGlobals = {
   time: { value: 0 },
   noise: { value: null as THREE.Texture | null },
+  /** Along the ground, in metres: the way the eye is going, and how far a paved floor is smeared for it. */
+  travel: { value: new THREE.Vector2() },
+};
+
+/** The finest joints of a paved floor are about this far apart, in metres: one row of cobbles. */
+const TREAD = 0.2;
+const eyeBefore = new THREE.Vector3();
+const eyeSpeed = new THREE.Vector2();
+let eyeSeen = false;
+let frameTime = 1 / 60;
+
+/**
+ * Tells paved floors how the eye moved over the ground in this frame, so they can stop flickering.
+ *
+ * Cobbles lie in rows a hand apart. At a run the eye covers about half a row between one frame and the
+ * next on a screen drawing sixty a second, so each dot of paving swaps between stone and dark joint from
+ * frame to frame: a flicker, not a floor sliding by. No screen can show detail finer than twice what it
+ * steps over per frame, so that detail is smeared out along the way the eye is going (and only that way).
+ * Standing still, or on a screen fast enough to show the rows moving, nothing is smeared at all.
+ */
+export const realEyeMoved = (eye: THREE.Vector3, dt: number): void => {
+  if (!(dt > 0)) return;
+  const dx = eye.x - eyeBefore.x, dz = eye.z - eyeBefore.z;
+  const jumped = !eyeSeen || dx * dx + dz * dz > 4;
+  eyeBefore.copy(eye);
+  eyeSeen = true;
+  const step = Math.min(dt, 0.1);
+  // A fall back to the start, or a blink across the map, is not travel.
+  const ease = 1 - Math.exp(-step / 0.08);
+  eyeSpeed.x += ((jumped ? 0 : dx / dt) - eyeSpeed.x) * ease;
+  eyeSpeed.y += ((jumped ? 0 : dz / dt) - eyeSpeed.y) * ease;
+  frameTime += (step - frameTime) * (1 - Math.exp(-step / 0.25));
+  const speed = eyeSpeed.length();
+  const perFrame = speed * frameTime;
+  // Nothing until a frame covers a good part of a row; from a third of a row, twice what the frame covers.
+  // Two whole rows is the most it is ever worth: that still takes the rows out, at any speed.
+  const smear = Math.min(2 * perFrame * THREE.MathUtils.smoothstep(perFrame, TREAD * 0.15, TREAD * 0.35), TREAD * 2);
+  if (smear < 0.004) realGlobals.travel.value.set(0, 0);
+  else realGlobals.travel.value.copy(eyeSpeed).multiplyScalar(smear / speed);
 };
 
 /** Soft blotches, used to vary a surface over a few metres so the repeat of its picture does not show. */
@@ -70,6 +109,8 @@ export interface RealOptions {
   turn?: boolean;
   /** Wraps the picture by the shape's own space, not the world's, so it stays put on a thing that moves. */
   objectSpace?: boolean;
+  /** A floor of fine, even stones that is run over: its level faces are smeared along the eye's travel. See `realEyeMoved`. */
+  walked?: boolean;
 }
 
 export interface GroundOptions {
@@ -141,6 +182,35 @@ float realDrift(vec3 p) {
   return (a * 0.65 + b * 0.35) - 0.5;
 }
 
+#if defined(REAL_GROUND) || defined(REAL_WALKED)
+// A paved floor read with a footprint drawn out along the eye's travel, so the graphics card itself averages
+// the picture along that line. With no travel this is the plain reading the card would have made anyway.
+uniform vec2 realTravel;
+vec2 gRealLong = vec2(0.0);
+vec2 gRealShort = vec2(0.0);
+void realTread(vec2 uv, vec2 smear) {
+  // The footprint of one screen dot on the picture, as an ellipse.
+  vec2 a = dFdx(uv), b = dFdy(uv);
+  float xx = a.x * a.x + b.x * b.x, yy = a.y * a.y + b.y * b.y, xy = a.x * a.y + b.x * b.y;
+  float mid = 0.5 * (xx + yy), spread = length(vec2(0.5 * (xx - yy), xy));
+  // Seen at a low angle it is never taken as more than eight times longer than wide, as it was before the smear existed.
+  float pad = max((mid + spread) / 64.0 - (mid - spread), 0.0);
+  xx += pad + smear.x * smear.x;
+  yy += pad + smear.y * smear.y;
+  xy += smear.x * smear.y;
+  // Its long and short axes once the smear is added.
+  mid = 0.5 * (xx + yy);
+  spread = length(vec2(0.5 * (xx - yy), xy));
+  float turn = spread > 0.0 ? 0.5 * atan(2.0 * xy, xx - yy) : 0.0;
+  vec2 along = vec2(cos(turn), sin(turn));
+  gRealLong = along * sqrt(mid + spread);
+  gRealShort = vec2(-along.y, along.x) * sqrt(max(mid - spread, 0.0));
+}
+vec4 realTrodden(sampler2D map, vec2 uv) {
+  return textureGrad(map, uv, gRealLong, gRealShort);
+}
+#endif
+
 #ifdef REAL_GROUND
 uniform sampler2D realColor2;
 uniform sampler2D realNormal2;
@@ -182,9 +252,10 @@ const FRAG_COLOR = /* glsl */ `
     field = mix(field, texture2D(realColor, at.yx * realScale * 0.23 + 0.31).rgb, 0.4) * realFieldTint;
     vec3 earth = texture2D(realColor3, at * realScale3).rgb;
     field = mix(field, earth, bare);
-    vec3 paved = texture2D(realColor2, at * realScale2).rgb;
+    realTread(at * realScale2, realTravel * realScale2);
+    vec3 paved = realTrodden(realColor2, at * realScale2).rgb;
     diffuseColor.rgb *= mix(field, paved, gRealPath) * (1.0 + realDrift(vRealPos) * realBlotch);
-    gRealArm = mix(texture2D(realArm, at * realScale).rgb, texture2D(realArm2, at * realScale2).rgb, gRealPath);
+    gRealArm = mix(texture2D(realArm, at * realScale).rgb, realTrodden(realArm2, at * realScale2).rgb, gRealPath);
   }
 #else
   {
@@ -196,8 +267,18 @@ const FRAG_COLOR = /* glsl */ `
       vec2 uvY = vRealPos.xz * realScale;
     #endif
     vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
-    vec3 c = texture2D(realColor, uvX).rgb * gRealWeights.x + texture2D(realColor, uvY).rgb * gRealWeights.y + texture2D(realColor, uvZ).rgb * gRealWeights.z;
-    gRealArm = texture2D(realArm, uvX).rgb * gRealWeights.x + texture2D(realArm, uvY).rgb * gRealWeights.y + texture2D(realArm, uvZ).rgb * gRealWeights.z;
+    #ifdef REAL_WALKED
+      #ifdef REAL_TURN
+        realTread(uvY, realTravel.yx * realScale);
+      #else
+        realTread(uvY, realTravel * realScale);
+      #endif
+      vec3 cY = realTrodden(realColor, uvY).rgb, armY = realTrodden(realArm, uvY).rgb;
+    #else
+      vec3 cY = texture2D(realColor, uvY).rgb, armY = texture2D(realArm, uvY).rgb;
+    #endif
+    vec3 c = texture2D(realColor, uvX).rgb * gRealWeights.x + cY * gRealWeights.y + texture2D(realColor, uvZ).rgb * gRealWeights.z;
+    gRealArm = texture2D(realArm, uvX).rgb * gRealWeights.x + armY * gRealWeights.y + texture2D(realArm, uvZ).rgb * gRealWeights.z;
     diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
   }
 #endif
@@ -211,7 +292,7 @@ const FRAG_NORMAL = /* glsl */ `
   vec3 n = normalize(vRealNormal);
   #ifdef REAL_GROUND
     vec2 at = vRealPos.xz;
-    vec3 t = mix(texture2D(realNormal, at * realScale).xyz, texture2D(realNormal2, at * realScale2).xyz, gRealPath) * 2.0 - 1.0;
+    vec3 t = mix(texture2D(realNormal, at * realScale).xyz, realTrodden(realNormal2, at * realScale2).xyz, gRealPath) * 2.0 - 1.0;
     vec3 worldN = normalize(vec3(t.x * realRelief, t.z, t.y * realRelief));
   #else
     #ifdef REAL_TURN
@@ -221,7 +302,11 @@ const FRAG_NORMAL = /* glsl */ `
     #endif
     vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
     vec3 tX = texture2D(realNormal, uvX).xyz * 2.0 - 1.0;
-    vec3 tY = texture2D(realNormal, uvY).xyz * 2.0 - 1.0;
+    #ifdef REAL_WALKED
+      vec3 tY = realTrodden(realNormal, uvY).xyz * 2.0 - 1.0;
+    #else
+      vec3 tY = texture2D(realNormal, uvY).xyz * 2.0 - 1.0;
+    #endif
     #ifdef REAL_TURN
       tY.xy = tY.yx;
     #endif
@@ -280,7 +365,13 @@ const shared = (set: string, size: number, relief: number, blotch: number): Reco
     realRelief: { value: relief },
     realBlotch: { value: blotch },
     realTime: realGlobals.time,
+    realTravel: realGlobals.travel,
   };
+};
+
+/** Lets the graphics card average a picture along a longer line than usual, which the smear of a walked floor needs. */
+const drawnOut = (...maps: Array<{ value: THREE.Texture }>): void => {
+  for (const map of maps) map.value.anisotropy = 16;
 };
 
 /** A photographed surface wrapped onto any shape. Pieces are tinted through their vertex colours. */
@@ -295,8 +386,10 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   const uniforms = shared(opts.set, opts.size, opts.relief ?? 1, opts.blotch ?? 0.22);
   uniforms.realSway = { value: opts.sway ?? 0 };
   uniforms.realSwayPivot = { value: opts.swayPivot ?? 0 };
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}`);
+  const walked = !!opts.walked && !opts.objectSpace;
+  if (walked) drawnOut(uniforms.realColor as { value: THREE.Texture }, uniforms.realNormal as { value: THREE.Texture }, uniforms.realArm as { value: THREE.Texture });
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };
@@ -318,6 +411,7 @@ export const realGround = (opts: GroundOptions): THREE.MeshStandardMaterial => {
     groundSegments: { value: opts.segments },
     groundWidths: { value: opts.widths },
   });
+  drawnOut(uniforms.realColor2, uniforms.realNormal2, uniforms.realArm2);
   hook(mat, uniforms, ['#define REAL_GROUND', `#define GROUND_SEGMENTS ${opts.segments.length}`], `real-ground-${opts.segments.length}`);
   mat.name = 'real:ground';
   return mat;

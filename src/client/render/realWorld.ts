@@ -304,7 +304,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
-    paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3) }),
+    paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
     turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
