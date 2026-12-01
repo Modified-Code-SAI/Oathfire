@@ -179,19 +179,30 @@ export class Account {
       this.show();
       return;
     }
-    if (this.who?.uid === who.uid && this.ready) return;
+    if ((this.who?.uid === who.uid && this.ready) || this.joining === who.uid) return;
     await this.joined(who, this.who?.uid !== who.uid);
     this.show();
   }
 
   /** True once the account's save has been brought in, after which changes are written to it. */
   private ready = false;
+  /** The account whose save is being brought in. */
+  private joining: string | null = null;
 
   /**
    * Someone is signed in: take up their builds, bring in their save and write back what this browser adds.
    * @param fresh true when they have just signed in here, so what was played here without signing in joins their account.
    */
   private async joined(who: SignedIn, fresh: boolean): Promise<void> {
+    this.joining = who.uid;
+    try {
+      await this.join(who, fresh);
+    } finally {
+      this.joining = null;
+    }
+  }
+
+  private async join(who: SignedIn, fresh: boolean): Promise<void> {
     const { builds, settings } = this.o;
     const guest = fresh && builds.keptAs === GUEST_KEY ? builds.forAccount() : {};
     builds.switchTo(accountKey(who.uid));
