@@ -282,22 +282,15 @@ interface LiveArc {
 /** A hammer of light on its way down. */
 interface Hammer {
   group: THREE.Group;
-  /** The pillar of holy fire it falls down, standing on its mark. */
-  shaft: THREE.Group;
-  /** The fire of the pillar and the thread of light at its heart, which both grow as the hammer nears. */
-  blaze: THREE.MeshBasicMaterial;
+  shaft: THREE.Mesh;
+  /** The light of the shaft, which grows as the hammer nears. */
   beam: THREE.MeshBasicMaterial;
-  /** The fire that streams up off the head as it falls, and the paler fire inside that. */
-  tail: THREE.Mesh;
-  heart: THREE.Mesh;
   mats: THREE.Material[];
   /** The unit it follows down, or 0 when it falls on a spot. */
   target: number;
   to: THREE.Vector3;
   delay: number;
   age: number;
-  /** The height at which it last shed a lick of flame. */
-  shed: number;
 }
 
 /** A gout of flame that pours for as long as it is held. */
@@ -419,11 +412,8 @@ function rakeShape(half: number): THREE.BufferGeometry {
 const nearThin = (distance: number): number => Math.min(1, 0.1 + distance / 7);
 /** How far above its mark the templar's hammer of light begins its fall, in metres. */
 const HAMMER_FALL = 8;
-/** How wide the thread of light at the heart of its pillar is, in metres, and how wide the fire of the pillar. */
-const HAMMER_SHAFT = 0.06;
-const HAMMER_BLAZE = 0.9;
-/** How wide and how long the fire that streams off its head is, in metres. */
-const HAMMER_TAIL = [2.3, 3.4] as const;
+/** How wide the pillar of light it falls down is, in metres, before it lands. */
+const HAMMER_SHAFT = 0.14;
 /**
  * Holy fire: pale gold at its heart, gold in its body and amber at its tips. It is never the red of the
  * pyromancer's fire, and never white, so that it reads as flame in daylight and as the templar's own.
@@ -437,68 +427,6 @@ const EMBER_HEART: RGB = [1.0, 0.82, 0.3];
 const EMBER_BODY: RGB = [1.0, 0.5, 0.07];
 const EMBER_TIP: RGB = [0.86, 0.14, 0.01];
 const HOLY_EMBER: RGB = [0.7, 0.22, 0.02];
-/**
- * Upright sheets that cross on one line, to carry a picture of fire and show a face of it to every side. Each is
- * one wide at its widest and one high. `shape(s)` is how wide it is at each height, from its foot (0) to its top
- * (1), and `show(s)` how strongly it is drawn there. Down its middle it is drawn in full, and at its two edges
- * not at all. The picture is laid `tiles` times up its height.
- */
-const fireSheets = (sheets: number, rows: number, tiles: number, shape: (s: number) => number, show: (s: number) => number): THREE.BufferGeometry => {
-  const place: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = [];
-  for (let k = 0; k < sheets; k++) {
-    const turn = (Math.PI * k) / sheets, cos = Math.cos(turn), sin = Math.sin(turn);
-    const first = place.length / 3;
-    for (let r = 0; r <= rows; r++) {
-      const s = r / rows, half = shape(s) / 2, lit = show(s);
-      for (const side of [-1, 0, 1]) {
-        place.push(cos * half * side, s, sin * half * side);
-        uv.push(k * 0.37 + (side + 1) / 2, s * tiles);
-        color.push(1, 1, 1, side === 0 ? lit : 0);
-      }
-    }
-    for (let r = 0; r < rows; r++) {
-      for (const c of [0, 1]) {
-        const a = first + r * 3 + c, b = a + 3;
-        index.push(a, a + 1, b, a + 1, b + 1, b);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
-  geo.setIndex(index);
-  return geo;
-};
-/**
- * A ring of fire standing on the ground: one across at its foot and one high, leaning outward by `flare` at its
- * top, where it thins to nothing. The picture of fire is laid `around` times round it.
- */
-const fireRing = (around: number, tiles: number, flare: number): THREE.BufferGeometry => {
-  const SPOKES = 28, ROWS = 4;
-  const place: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = [];
-  for (let r = 0; r <= ROWS; r++) {
-    const s = r / ROWS, out = 1 + flare * s;
-    for (let i = 0; i <= SPOKES; i++) {
-      const a = (i / SPOKES) * Math.PI * 2;
-      place.push(Math.cos(a) * out, s, Math.sin(a) * out);
-      uv.push((i / SPOKES) * around, s * tiles);
-      color.push(1, 1, 1, Math.pow(1 - s, 1.3));
-    }
-  }
-  for (let r = 0; r < ROWS; r++) {
-    for (let i = 0; i < SPOKES; i++) {
-      const a = r * (SPOKES + 1) + i, b = a + SPOKES + 1;
-      index.push(a, a + 1, b, a + 1, b + 1, b);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
-  geo.setIndex(index);
-  return geo;
-};
 /** Its golds, kept short of white so that the shape is not lost in its own glare. */
 const HAMMER_GOLD = [1, 0.8, 0.3] as const;
 const HAMMER_BAND = [0.78, 0.46, 0.1] as const;
@@ -554,12 +482,6 @@ export class KitFx {
   private readonly hammerBandGeo = new THREE.BoxGeometry(0.22, 0.9, 0.9);
   private readonly hammerHaftGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.7, 6).translate(0, 1.23, 0);
   private readonly hammerCapGeo = new THREE.BoxGeometry(0.3, 0.2, 0.3).translate(0, 2.1, 0);
-  /** The pillar of holy fire a hammer falls down: the same from foot to top, with the picture of fire laid many times up it. */
-  private readonly fireShaftGeo = fireSheets(3, 1, 22, () => 1, () => 1);
-  /** Fire streaming off something that falls: widest a little above its foot, and drawn out to a point. */
-  private readonly fireTailGeo = fireSheets(3, 8, 1.2, (s) => Math.pow(1 - s, 0.75) * (0.8 + 0.5 * Math.sin(Math.PI * Math.min(1, s * 2.4))), (s) => Math.min(1, s * 8) * Math.pow(1 - s, 0.8));
-  /** Holy fire leaping up in a ring from the ground. */
-  private readonly fireRingGeo = fireRing(3, 0.55, 0.22);
   private readonly rootGeo: THREE.BufferGeometry;
   private readonly rootMat = new THREE.MeshStandardMaterial({ color: 0x5b4127, roughness: 0.95, metalness: 0, flatShading: true });
   /** Broken paving, thrown up by the Riftcleave. It carries a little light of its own, so that no face of it is ever black. */
@@ -1018,54 +940,33 @@ export class KitFx {
     const pale = fx.flatMat(HAMMER_GOLD, 1, false);
     const gold = fx.flatMat(HAMMER_BAND, 1, false);
     const deep = fx.flatMat(HAMMER_DEEP, 1, false);
+    const halo = fx.sprite(SUN.cool, 3);
+    halo.position.y = 0.3;
     const bands = [-0.52, 0.52].map((x) => {
       const band = new THREE.Mesh(this.hammerBandGeo, gold);
       band.position.x = x;
       return band;
     });
-    const solid = [new THREE.Mesh(this.hammerHeadGeo, pale), ...bands, new THREE.Mesh(this.hammerHaftGeo, gold), new THREE.Mesh(this.hammerCapGeo, deep)];
-    // It burns as it falls. Holy fire streams up off the head, with a paler fire inside it and only a little glow
-    // under both: the fire is painted, and the hammer is drawn over it.
-    const halo = fx.sprite(HOLY_GLOW, 1.8);
-    halo.material.opacity = 0.7;
-    halo.position.y = 0.3;
-    const flame = this.holyMat(false, 1), heat = this.holyMat(true, 0.7);
-    const tail = new THREE.Mesh(this.fireTailGeo, flame), heart = new THREE.Mesh(this.fireTailGeo, heat);
-    tail.position.y = -0.5;
-    heart.position.y = -0.3;
-    heart.rotation.y = 0.5;
-    tail.renderOrder = 1;
-    heart.renderOrder = 2;
-    for (const mesh of solid) mesh.renderOrder = 3;
-    group.add(halo, tail, heart, ...solid);
-    // What it comes down: a pillar of holy fire on the spot from the moment it is called, so the eye knows where to
-    // look, with a thread of light at its heart.
-    const blaze = this.holyMat(false, 0.6);
-    const fire = new THREE.Mesh(this.fireShaftGeo, blaze);
-    fire.scale.set(HAMMER_BLAZE, 60, HAMMER_BLAZE);
-    fire.rotation.y = fx.rand(0, 3);
-    const beam = fx.flatMat(HOLY_GLOW, 0.2, true);
-    const thread = new THREE.Mesh(this.pillarGeo, beam);
-    thread.scale.set(HAMMER_SHAFT, 60, HAMMER_SHAFT);
-    const shaft = new THREE.Group();
-    shaft.add(fire, thread);
+    group.add(new THREE.Mesh(this.hammerHeadGeo, pale), ...bands, new THREE.Mesh(this.hammerHaftGeo, gold), new THREE.Mesh(this.hammerCapGeo, deep), halo);
+    // The light it comes down: a thin pillar on the spot from the moment it is called, so the eye knows where to look.
+    const beam = fx.flatMat(SUN.paintMid, 0.3, true);
+    const shaft = new THREE.Mesh(this.pillarGeo, beam);
+    shaft.scale.set(HAMMER_SHAFT, 60, HAMMER_SHAFT);
     const target = ev.target ?? sim.strikes.find((s) => s.id === ev.strike)?.target ?? 0;
     const unit = target ? sim.unit(target) : undefined;
     // On the player themselves it would come down through their own eye: they see the blow, not the hammer.
     const me = this.host.me();
     group.visible = shaft.visible = unit !== me;
     fx.scene.add(group, shaft);
-    const hammer: Hammer = { group, shaft, blaze, beam, tail, heart, mats: [pale, gold, deep, halo.material, flame, heat, blaze, beam], target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0, shed: 0 };
+    const hammer: Hammer = { group, shaft, beam, mats: [pale, gold, deep, beam, halo.material], target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0 };
     this.hammers.set(ev.strike, hammer);
     this.hammerPlaced(hammer, sim);
-    hammer.shed = group.position.y;
     // Broadside to whoever is watching, a little askew.
     group.rotation.set(0, me ? Math.atan2(me.pos.x - hammer.to.x, me.pos.z - hammer.to.z) : 0, fx.rand(-0.2, 0.2));
   }
 
   /** Puts a falling hammer where it has got to. It follows whoever it was sent at, and ends on the crown of their head. */
   private hammerPlaced(hammer: Hammer, sim: WorldView): void {
-    const { fx } = this;
     const unit = hammer.target ? sim.unit(hammer.target) : undefined;
     let ground = hammer.to.y;
     if (unit && unit.alive) {
@@ -1078,28 +979,7 @@ export class KitFx {
     // It starts slowly and comes down hard. The head is half its own height above the mark when it lands.
     hammer.group.position.set(hammer.to.x, hammer.to.y + 0.38 + HAMMER_FALL * (1 - t * t), hammer.to.z);
     hammer.shaft.position.set(hammer.to.x, ground, hammer.to.z);
-    hammer.blaze.opacity = 0.6 + 0.4 * t;
-    hammer.beam.opacity = 0.2 + 0.25 * t;
-    // The fire on it leaps and gutters, and is drawn out longer the faster it falls.
-    const [wide, long] = HAMMER_TAIL;
-    const breadth = wide * fx.rand(0.88, 1.1), reach = long * (0.55 + 0.6 * t) * fx.rand(0.86, 1.14);
-    hammer.tail.scale.set(breadth, reach, breadth);
-    hammer.tail.rotation.y += 0.9;
-    hammer.heart.scale.set(breadth * 0.55, reach * 0.62, breadth * 0.55);
-    hammer.heart.rotation.y -= 1.3;
-  }
-
-  /** Fire comes off a falling hammer and hangs in the air where it passed for a moment: licks, and embers after them. */
-  private hammerSheds(hammer: Hammer): void {
-    if (!hammer.group.visible) return;
-    const { fx } = this;
-    const low = hammer.group.position.y;
-    for (let i = 0; hammer.shed - low >= 0.22 && i < 48; i++) {
-      hammer.shed -= 0.22;
-      const at = this.v2.set(hammer.to.x + fx.rand(-0.5, 0.5), hammer.shed + fx.rand(0, 0.6), hammer.to.z + fx.rand(-0.5, 0.5));
-      this.holyLick(at, this.v1.set(fx.rand(-0.4, 0.4), fx.rand(0.8, 2.6), fx.rand(-0.4, 0.4)), fx.rand(0.7, 1.25), fx.rand(0.3, 0.55));
-      if (i % 2 === 0) fx.glow.spawn({ pos: at, vel: this.v1.set(fx.rand(-0.9, 0.9), fx.rand(0.4, 1.6), fx.rand(-0.9, 0.9)), life: fx.rand(0.5, 0.95), size: [0.07, 0.01], color: SUN.hot, colorEnd: HOLY_EMBER, gravity: -1, drag: 0.8 });
-    }
+    hammer.beam.opacity = 0.3 + 0.3 * t;
   }
 
   private dropHammer(strike: number): void {
@@ -1110,7 +990,7 @@ export class KitFx {
     this.hammers.delete(strike);
   }
 
-  /** The hammer lands: on someone, in a blaze of holy fire, or on the bare ground, with less. */
+  /** The hammer lands: on someone, with a blaze of gold, or on the bare ground, with less. */
   private hammerLanded(ev: Extract<SimEvent, { type: 'strikeLand' }>, sim: WorldView): void {
     const { fx } = this;
     const hammer = this.hammers.get(ev.strike);
@@ -1120,60 +1000,24 @@ export class KitFx {
     const height = hit && unit ? unit.height : 0;
     const mid = at.clone().setY(at.y + (hit ? height * 0.6 : 0.25));
     if (hammer) {
-      // It is seen where it struck for a moment, and goes out with the fire it came down, which flares as it goes.
+      // It is seen where it struck for a moment, and goes out with the light it came down.
       this.hammers.delete(ev.strike);
-      const { group, shaft, mats, tail } = hammer;
+      const { group, shaft, mats } = hammer;
       group.position.set(at.x, at.y + height + 0.38, at.z);
       shaft.position.copy(at);
       const full = mats.map((mat) => mat.opacity);
-      const long = tail.scale.y;
       for (const mat of mats) mat.transparent = true;
-      fx.addTransient([group, shaft], 0.34, (t) => {
+      fx.addTransient([group, shaft], 0.3, (t) => {
         mats.forEach((mat, i) => (mat.opacity = full[i]! * (1 - t) * (1 - t)));
         group.scale.setScalar(1 + t * 0.2);
-        tail.scale.y = long * (1 + t * 0.5);
-        shaft.scale.x = shaft.scale.z = 1 + t * 0.9;
+        shaft.scale.x = shaft.scale.z = HAMMER_SHAFT * (1 + t * 4);
       });
     }
-    // Where it lands the fire leaps up round the mark and dies down again, with embers rising out of it.
-    this.flash(mid, HOLY_GLOW, hit ? 1.5 : 1, 0.2);
-    this.wave(at, hit ? 2 : 1.3, HOLY_BODY, 0.4, 0.8, false);
-    this.holyBlaze(at, hit ? 0.85 : 0.6, hit ? Math.max(1.5, height * 1.05) : 1.1, 0.55);
-    this.sparks(mid, UP, SUN, hit ? 14 : 7, 6, 0.13, -1.5);
+    this.flash(mid, SUN.hot, hit ? 2.4 : 1.4, 0.22);
+    this.wave(at, hit ? 2 : 1.3, SUN.paintHot, 0.4, 0.9, true);
+    this.sparks(mid, UP, SUN, hit ? 16 : 8, 8, 0.16, 7);
     if (!hit) this.puff(at, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
     fx.flashLight(mid, SUN.light, hit ? 34 : 18, 0.22);
-  }
-
-  /** Holy fire leaps up in a ring from a spot on the ground, `radius` across at its foot, and dies down again. */
-  private holyBlaze(at: THREE.Vector3, radius: number, height: number, life: number): void {
-    const { fx } = this;
-    // Round the player's own feet it would be a wall of flame against the eye.
-    const show = this.clear(this.v3.set(at.x, at.y + 1.2, at.z));
-    if (show < 0.06) return;
-    const flame = this.holyMat(false, 0.95), heat = this.holyMat(true, 0.5);
-    const ring = new THREE.Mesh(this.fireRingGeo, flame), core = new THREE.Mesh(this.fireRingGeo, heat);
-    ring.position.copy(at);
-    core.position.copy(at);
-    ring.rotation.y = fx.rand(0, 6);
-    core.rotation.y = fx.rand(0, 6);
-    core.renderOrder = 1;
-    fx.addTransient([ring, core], life, (t) => {
-      // Up in the first quarter of its life, then thinning as it stands.
-      const up = 1 - Math.pow(1 - Math.min(1, t * 4), 2);
-      const fade = (t < 0.3 ? 1 : Math.pow(1 - (t - 0.3) / 0.7, 1.5)) * show;
-      const out = radius * (0.55 + 0.45 * up);
-      ring.scale.set(out, height * (0.2 + 0.8 * up) * (1 + t * 0.3), out);
-      core.scale.set(out * 0.7, height * 0.65 * (0.2 + 0.8 * up), out * 0.7);
-      flame.opacity = 0.95 * fade;
-      heat.opacity = 0.5 * fade;
-    });
-    // Licks that break off its top and climb, and embers that drift up after them.
-    for (let i = 0; i < 14; i++) {
-      const a = fx.rand(0, Math.PI * 2), r = radius * fx.rand(0.5, 1);
-      const from = this.v2.set(at.x + Math.cos(a) * r, at.y + fx.rand(0.2, height * 0.7), at.z + Math.sin(a) * r);
-      this.holyLick(from, this.v1.set(Math.cos(a) * 0.6, fx.rand(1.6, 3.6), Math.sin(a) * 0.6), fx.rand(0.7, 1.2), fx.rand(0.35, 0.6), 0.9 * show);
-      if (i % 2 === 0) fx.glow.spawn({ pos: from, vel: this.v1.set(Math.cos(a) * 1.2, fx.rand(0.8, 2.4), Math.sin(a) * 1.2), life: fx.rand(0.6, 1.1), size: [0.07, 0.01], color: SUN.hot, colorEnd: HOLY_EMBER, gravity: -1, drag: 0.8 });
-    }
   }
 
   /** Radiant Rebuff: holy fire bursts out in front of the templar, in the arc it reaches, and throws back whoever it meets. */
@@ -3223,7 +3067,14 @@ export class KitFx {
       light.vertexColors = true;
       samples.push(new THREE.Mesh(lit, light));
       // Holy fire, body and heart: a picture, with its strength written into its own corners.
-      samples.push(new THREE.Mesh(this.fireRingGeo, this.holyMat(false, 0)), new THREE.Mesh(this.fireRingGeo, this.holyMat(true, 0)));
+      const burning = new THREE.PlaneGeometry(1, 1);
+      burning.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
+      burning.userData.own = true;
+      for (const heart of [false, true]) {
+        const flame = this.holyMat(heart, 0);
+        flame.side = THREE.DoubleSide;
+        samples.push(new THREE.Mesh(burning, flame));
+      }
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -3508,7 +3359,6 @@ export class KitFx {
     for (const [id, hammer] of this.hammers) {
       hammer.age += dt;
       this.hammerPlaced(hammer, sim);
-      this.hammerSheds(hammer);
       // One that never lands, because whoever called it has left the match, is cleared soon after it was due.
       if (hammer.age > hammer.delay + 0.5) this.dropHammer(id);
     }
