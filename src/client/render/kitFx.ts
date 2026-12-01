@@ -1618,9 +1618,10 @@ export class KitFx {
         break;
       case 'ray':
         if (ev.ability === 'kilnbreath') {
-          // The flame lights whatever it pours over, in pulses. Where it ends is drawn with the flame itself.
+          // The flame lights whatever it pours over, steadily: a flash for each pulse made the paving flicker.
+          // Where it ends is drawn with the flame itself.
           const lit = this.v3.set((ev.from.x + ev.to.x) / 2, (ev.from.y + ev.to.y) / 2, (ev.from.z + ev.to.z) / 2);
-          fx.flashLight(lit, FIRE.light, ev.unit === this.host.me().id ? 10 : 16, 0.16);
+          fx.glowLight(ev.unit + 1, lit, FIRE.light, ev.unit === this.host.me().id ? 6.5 : 10.5, PYROMANCER.kilnbreath.interval);
           break;
         }
         // Where the held beam ends, it spits.
