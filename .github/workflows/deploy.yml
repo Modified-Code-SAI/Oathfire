@@ -51,3 +51,46 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Puts the match server up again on Google Cloud Run when the rules it runs have changed (see server/README.md).
+  # GitHub signs in through workload identity federation: no key is stored, and Google only lets in builds of
+  # main in this repository. The server is labelled with the commit it was built from, and what changed since
+  # that commit decides, so a run cut short by a newer push is made up by the next one.
+  server:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/550907447942/locations/global/workloadIdentityPools/github/providers/oathfire-repo
+          service_account: github-deploy@oathfire-516402.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: See whether the server's code changed
+        id: changed
+        run: |
+          # Everything the server is built from.
+          paths='server/ src/sim/ src/client/match/ package.json package-lock.json tsconfig.json Dockerfile .gcloudignore'
+          running=$(gcloud run services describe oathfire-match --region us-east1 --project oathfire-516402 --format='value(metadata.labels.commit)' || true)
+          echo "The server was built from: ${running:-unknown}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$running" ] || ! git cat-file -e "$running^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$running" HEAD -- $paths; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the server is built from has changed since."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            git diff --stat "$running" HEAD -- $paths
+          fi
+      - name: Put the match server up again
+        if: steps.changed.outputs.deploy == 'true'
+        run: >
+          gcloud run deploy oathfire-match --source . --region us-east1 --project oathfire-516402
+          --max-instances=1 --min-instances=0 --timeout=3600 --concurrency=100 --cpu=1 --memory=1Gi
+          --set-env-vars=MAX_ROOMS=6 --update-labels=commit=${{ github.sha }} --quiet
