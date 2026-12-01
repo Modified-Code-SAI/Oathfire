@@ -29,6 +29,9 @@ jobs:
         run: npm test
       - name: Build the site
         run: npx vite build
+        env:
+          # The match server on Google Cloud Run (see server/README.md). Not a secret: every player's game connects to it.
+          VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
       - name: Keep the built site for publishing
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
