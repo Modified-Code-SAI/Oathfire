@@ -555,7 +555,8 @@ export class Effects {
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
   private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
-  private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number }> = [];
+  /** `holder` is 0 for a flash. A light that something holds lit stays level for `hold` seconds before it fades. */
+  private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number; holder: number; hold: number }> = [];
   private readonly target: GroundSheet;
   /** Where the aiming circle was last laid on the ground (x, y, z, radius). */
   private readonly targetAt = new THREE.Vector4(NaN, 0, 0, 0);
@@ -585,7 +586,7 @@ export class Effects {
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
       scene.add(light);
-      this.lights.push({ light, life: 0, maxLife: 1, peak: 0 });
+      this.lights.push({ light, life: 0, maxLife: 1, peak: 0, holder: 0, hold: 0 });
     }
     // The circle of light shown on the ground while aiming the meteor.
     this.target = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.7));
@@ -668,12 +669,38 @@ export class Effects {
     });
   }
 
+  /** The light with the least left to give. One that is being held lit is taken only when there is no other. */
+  private spareLight(): (typeof this.lights)[number] {
+    return this.lights.reduce((a, b) => (a.life + (a.holder ? 100 : 0) <= b.life + (b.holder ? 100 : 0) ? a : b));
+  }
+
   flashLight(pos: THREE.Vector3, color: THREE.ColorRepresentation, peak: number, life: number): void {
-    const slot = this.lights.reduce((a, b) => (a.life <= b.life ? a : b));
+    const slot = this.spareLight();
     slot.light.position.copy(pos);
     slot.light.color.set(color);
     slot.life = slot.maxLife = life;
     slot.peak = peak;
+    slot.holder = 0;
+  }
+
+  /**
+   * Light from something that burns on, such as a poured flame. Call it again while the thing lasts, every
+   * `every` seconds or sooner, with a `holder` (not 0) that is its own each time. The light comes up, stays
+   * level with a slow waver, and dies away once the calls stop. A flash for each call made the ground under
+   * a flame throb ten times a second, which on pale paving was a flicker.
+   */
+  glowLight(holder: number, pos: THREE.Vector3, color: THREE.ColorRepresentation, level: number, every: number): void {
+    let slot = this.lights.find((s) => s.holder === holder);
+    if (slot) slot.light.position.lerp(pos, 0.5);
+    else {
+      slot = this.spareLight();
+      slot.light.position.copy(pos);
+      slot.holder = holder;
+    }
+    slot.light.color.set(color);
+    slot.peak = level;
+    slot.life = slot.maxLife = 0.2;
+    slot.hold = every * 1.6;
   }
 
   /** Orients a flat shape (built facing +Z) to lie on a surface. */
@@ -1073,7 +1100,7 @@ export class Effects {
     for (const strike of [...this.meteors.keys()]) this.clearMeteor(strike);
     for (const t of this.transients) t.dispose();
     this.transients.length = 0;
-    for (const slot of this.lights) slot.life = 0;
+    for (const slot of this.lights) slot.life = slot.holder = 0;
     this.setTarget(null, 0);
   }
 
@@ -1178,6 +1205,16 @@ export class Effects {
     }
 
     for (const slot of this.lights) {
+      if (slot.holder) {
+        // A held light never jumps: it eases to its level, and from it once it is let go.
+        slot.hold -= dt;
+        if (slot.hold <= 0) slot.life = Math.max(0, slot.life - dt);
+        const waver = 1 + Math.sin(time * 13 + slot.holder) * 0.07 + Math.sin(time * 29 + slot.holder * 2.3) * 0.04;
+        const aim = slot.peak * (slot.life / slot.maxLife) * waver;
+        slot.light.intensity += (aim - slot.light.intensity) * (1 - Math.exp(-dt / 0.06));
+        if (slot.life <= 0 && slot.light.intensity < 0.05) slot.holder = 0;
+        continue;
+      }
       slot.life = Math.max(0, slot.life - dt);
       slot.light.intensity = slot.peak * Math.pow(slot.life / slot.maxLife, 2);
     }
