@@ -19,7 +19,7 @@ import {
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
 import type { MapDef, SpawnPoint } from './map';
-import type { MapCollision, RayHit } from './physics';
+import { type MapCollision, type Mover, type Platform, type Pose, type RayHit, type SolidPart, into, outOf } from './physics';
 import {
   BTN,
   type Barrier,
@@ -114,6 +114,10 @@ export class Sim {
   /** Who last hurt each unit, and when: a fall to the death is theirs if it follows soon after. */
   private readonly hurtBy = new Map<number, { by: number; tick: number }>();
   private anyRemoved = false;
+  /** Who came to stand on a platform at their last step, by unit. */
+  private readonly riders = new Map<number, Platform>();
+  /** Everything solid that moves about the map. */
+  private readonly platforms: Platform[] = [];
 
   constructor(
     readonly collision: MapCollision,
@@ -274,6 +278,7 @@ export class Sim {
       else if (u.dummy) this.stepDummy(u);
       else if (u.summon) this.stepSummon(u);
     }
+    this.clearPlatforms();
     this.stepBarriers();
     this.stepZones();
     this.stepProjectiles();
@@ -388,6 +393,7 @@ export class Sim {
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
+    this.rides(u, u.grounded ? result.platform : undefined);
 
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
@@ -1411,6 +1417,7 @@ export class Sim {
     const result = this.collision.move(mover, u.pos, delta, u.grounded);
     u.pos = result.pos;
     u.grounded = result.grounded;
+    this.rides(u, result.platform);
     if (u.grounded) u.vel.y = 0;
     if (u.pos.y < this.map.killY) this.removeSummon(u, 'expired');
   }
@@ -1429,6 +1436,82 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- movement
+
+  private rides(u: Unit, platform: Platform | undefined): void {
+    if (platform) this.riders.set(u.id, platform);
+    else this.riders.delete(u.id);
+  }
+
+  /** Makes something solid that moves about the map, out of its parts: the fire cart. It is put away until it is placed. */
+  addPlatform(parts: readonly SolidPart[]): Platform {
+    const platform = this.collision.addPlatform(parts);
+    this.platforms.push(platform);
+    return platform;
+  }
+
+  /**
+   * Stands a platform somewhere, or puts it away with null. Whoever stands on it goes with it. Whoever is in
+   * its way is pushed along by it, or aside where there is no room ahead, so that nobody is ever left inside it.
+   */
+  placePlatform(platform: Platform, pose: Pose | null): void {
+    const from = platform.pose;
+    this.collision.placePlatform(platform, pose);
+    if (!pose) return;
+    for (const u of this.units) {
+      const mover = u.hero?.mover ?? u.summon?.mover;
+      if (!mover || !u.alive || u.removed) continue;
+      if (from && this.riders.get(u.id) === platform) {
+        // Carried: the feet keep their place on it, wherever it has gone and however it has turned.
+        u.pos = this.collision.shift(mover, u.pos, sub(outOf(pose, into(from, u.pos)), u.pos));
+        continue;
+      }
+      if (this.collision.touches(mover, u.pos, platform)) this.putOut(u, mover, platform, pose, from ? sub(pose.pos, from.pos) : null);
+    }
+  }
+
+  /**
+   * Nobody is left inside something that moves, whatever put them there: a thrall raised where the cart
+   * stands, or a hero who teleports back to a spot it has since rolled onto. Those who ride it are let be.
+   */
+  private clearPlatforms(): void {
+    for (const platform of this.platforms) {
+      const pose = platform.pose;
+      if (!pose) continue;
+      for (const u of this.units) {
+        const mover = u.hero?.mover ?? u.summon?.mover;
+        if (!mover || !u.alive || u.removed || this.riders.get(u.id) === platform) continue;
+        if (this.collision.touches(mover, u.pos, platform, true)) this.putOut(u, mover, platform, pose, null);
+      }
+    }
+  }
+
+  /**
+   * Puts someone out of a platform they are in among: pushed along by `push`, the way it rolled, if that frees
+   * them; else aside, to the nearer side of it; else, walled in on both sides, up to come down on top of it.
+   */
+  private putOut(u: Unit, mover: Mover, platform: Platform, pose: Pose, push: V3 | null): void {
+    if (push) {
+      const to = this.collision.shift(mover, u.pos, push);
+      if (!this.collision.touches(mover, to, platform)) {
+        u.pos = to;
+        return;
+      }
+    }
+    const rightX = Math.cos(pose.yaw), rightZ = -Math.sin(pose.yaw);
+    const side = (u.pos.x - pose.pos.x) * rightX + (u.pos.z - pose.pos.z) * rightZ >= 0 ? 1 : -1;
+    for (let k = 1; k <= 24; k++) {
+      // Nearest first: a little to the near side, then as much to the far side, then further out.
+      const way = (k % 2 === 1 ? side : -side) * 0.2 * Math.ceil(k / 2);
+      const to = this.collision.shift(mover, u.pos, v3(rightX * way, 0, rightZ * way));
+      if (!this.collision.touches(mover, to, platform)) {
+        u.pos = to;
+        return;
+      }
+    }
+    u.pos = v3(u.pos.x, pose.pos.y + platform.height + 0.05, u.pos.z);
+    u.grounded = false;
+    u.vel.y = 0;
+  }
 
   /**
    * Throws a hero into the air with the given velocity: a leap or a pounce.

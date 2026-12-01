@@ -15,6 +15,8 @@ export interface BotGoal {
   pos: V3;
   /** How far from it still counts as being there. */
   radius: number;
+  /** How near the middle nobody can stand, because something solid is there: the cart. */
+  clear?: number;
 }
 
 export interface BotObjective {
@@ -28,6 +30,8 @@ export interface BotObjective {
 
 /** A hero has to be this much inside the cart's reach to be told they are at it, so nobody hovers on the edge. */
 const AT_CART = EMBER_RUN.cartReach - 1.3;
+/** The cart is solid. A place beside it is at least this far from its middle: half its length, a body, and a little room. */
+const CART_CLEAR = 2;
 /** How far down the road from the cart the defenders who hang back stand. */
 const AHEAD = 9;
 
@@ -51,11 +55,11 @@ export const botObjective = (view: ObjectiveView, def: ObjectiveDef): BotObjecti
           if (role === 'prowler' && cart.pushers > 0 && cart.along + AHEAD < cart.length) {
             return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
           }
-          return { pos: cart.pos, radius: AT_CART };
+          return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR };
         }
         // Stopping it. The sturdy and the strikers stand in its way; the rest hold the road just behind
         // them, unless nobody is stopping the cart, when everyone must.
-        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART };
+        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR };
         return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
       }
       const ring = view.ring;

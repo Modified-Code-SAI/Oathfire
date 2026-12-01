@@ -29,4 +29,14 @@ export class Road {
       yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z)),
     };
   }
+
+  /**
+   * How much the front of something standing on the road at `along` is tipped up, in radians: the lie of the
+   * road between its two axles, each `axle` metres from its middle. Over a change of slope it tips over
+   * gradually, as a cart does.
+   */
+  tilt(along: number, axle: number): number {
+    const back = this.at(along - axle).pos, front = this.at(along + axle).pos;
+    return Math.atan2(front.y - back.y, Math.hypot(front.x - back.x, front.z - back.z) || 1);
+  }
 }

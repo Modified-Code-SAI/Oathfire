@@ -56,6 +56,10 @@ const STEP_IN = 0.12;
 const STEP_TOUCH = SKIN + 0.04;
 /** How squarely a hero must be going at a ledge they have run into to be put up onto it: this is about 70 degrees off head on. */
 const STEP_SQUARE = 0.35;
+/** How far a tick slides a body off something that nobody can stand on. */
+const SHED_STEP = 0.04;
+/** How far a body may be in among a platform's parts before it counts as inside: a brush or a corner is not. */
+const INSIDE_SLACK = 0.04;
 
 let ready: Promise<void> | null = null;
 
@@ -75,6 +79,53 @@ export interface MoveResult {
   grounded: boolean;
   /** The mover was put up onto a ledge this step. That is a change of place, not of speed. */
   stepped?: boolean;
+  /** What the mover came to stand on, when that is something that moves. */
+  platform?: Platform;
+}
+
+/** One solid part of something that moves, in its own space: metres, from the middle of where it meets the ground, with its front toward -z. */
+export type SolidPart =
+  | { shape: 'box'; at: V3; half: V3 }
+  /**
+   * A cone stands point up. Nothing can stand on one: it is for fire, and whoever comes down on it slides
+   * off. A cylinder marked bare is the same: solid to walk into, and no ground to anyone.
+   */
+  | { shape: 'cylinder' | 'cone'; at: V3; halfHeight: number; radius: number; bare?: boolean };
+
+/** Where a platform stands: the middle of where it meets the ground, the way it faces, and how its front is tipped up. */
+export interface Pose {
+  pos: V3;
+  yaw: number;
+  pitch: number;
+}
+
+/** A point of a platform's own space, out in the world. */
+export const outOf = (pose: Pose, p: V3): V3 => {
+  const sp = Math.sin(pose.pitch), cp = Math.cos(pose.pitch), sy = Math.sin(pose.yaw), cy = Math.cos(pose.yaw);
+  const y = p.y * cp - p.z * sp, z = p.y * sp + p.z * cp;
+  return v3(pose.pos.x + p.x * cy + z * sy, pose.pos.y + y, pose.pos.z - p.x * sy + z * cy);
+};
+
+/** A point of the world, in a platform's own space. */
+export const into = (pose: Pose, p: V3): V3 => {
+  const sp = Math.sin(pose.pitch), cp = Math.cos(pose.pitch), sy = Math.sin(pose.yaw), cy = Math.cos(pose.yaw);
+  const dx = p.x - pose.pos.x, dy = p.y - pose.pos.y, dz = p.z - pose.pos.z;
+  const x = dx * cy - dz * sy, z = dx * sy + dz * cy;
+  return v3(x, dy * cp + z * sp, -dy * sp + z * cp);
+};
+
+/**
+ * Something solid that moves about the map: the fire cart. Unlike the map it can be put somewhere else from
+ * one tick to the next, and it can be stood on while it goes.
+ */
+export class Platform {
+  /** Where it stands. Null while it is put away. */
+  pose: Pose | null = null;
+  constructor(
+    readonly parts: ReadonlyArray<{ part: SolidPart; collider: RAPIER.Collider }>,
+    /** How high its tallest part reaches above the ground it stands on. */
+    readonly height: number,
+  ) {}
 }
 
 /** A capsule that walks around the map. */
@@ -87,12 +138,24 @@ export class Mover {
     readonly height: number,
     /** The soles of the feet: a flat disc, for finding what there is to stand on. */
     readonly foot: RAPIER.Cylinder = new RAPIER.Cylinder(FOOT_HALF_THICK, radius * FOOT_SHARE),
+    /** The body less a little all round, for telling a body that is inside something from one that brushes it. */
+    readonly core: RAPIER.Capsule = new RAPIER.Capsule(shape.halfHeight, radius - INSIDE_SLACK),
   ) {}
 }
 
 export class MapCollision {
   private readonly world: RAPIER.World;
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  /** The platform each of its solid parts belongs to. */
+  private readonly platformOf = new Map<number, Platform>();
+  /** How many platforms are out on the map. */
+  private out = 0;
+  private readonly isPlatform = (collider: RAPIER.Collider): boolean => this.platformOf.has(collider.handle);
+  private readonly notPlatform = (collider: RAPIER.Collider): boolean => !this.platformOf.has(collider.handle);
+  /** Solid parts that are no ground to anyone: the cart's brazier and its fire. */
+  private readonly bare = new Set<number>();
+  private readonly isBare = (collider: RAPIER.Collider): boolean => this.bare.has(collider.handle);
+  private readonly isGround = (collider: RAPIER.Collider): boolean => !this.bare.has(collider.handle);
 
   constructor(map: MapDef) {
     this.world = new RAPIER.World({ x: 0, y: 0, z: 0 });
@@ -128,12 +191,133 @@ export class MapCollision {
     this.world.removeCollider(mover.collider, false);
   }
 
+  /** Makes a platform out of its solid parts. It is put away until it is placed. */
+  addPlatform(parts: readonly SolidPart[]): Platform {
+    let height = 0;
+    const made = parts.map((part) => {
+      const desc =
+        part.shape === 'box'
+          ? RAPIER.ColliderDesc.cuboid(part.half.x, part.half.y, part.half.z)
+          : part.shape === 'cylinder'
+            ? RAPIER.ColliderDesc.cylinder(part.halfHeight, part.radius)
+            : RAPIER.ColliderDesc.cone(part.halfHeight, part.radius);
+      height = Math.max(height, part.at.y + (part.shape === 'box' ? part.half.y : part.halfHeight));
+      return { part, collider: this.world.createCollider(desc.setCollisionGroups(WORLD_GROUPS).setEnabled(false)) };
+    });
+    const platform = new Platform(made, height);
+    for (const { part, collider } of made) {
+      this.platformOf.set(collider.handle, platform);
+      if (part.shape === 'cone' || (part.shape === 'cylinder' && part.bare)) this.bare.add(collider.handle);
+    }
+    return platform;
+  }
+
+  /** Stands a platform somewhere, or puts it away with null. Whoever is on it or in its way is the caller's to see to. */
+  placePlatform(platform: Platform, pose: Pose | null): void {
+    if (pose && !platform.pose) this.out++;
+    if (!pose && platform.pose) this.out--;
+    platform.pose = pose;
+    if (pose) {
+      const sp = Math.sin(pose.pitch / 2), cp = Math.cos(pose.pitch / 2), sy = Math.sin(pose.yaw / 2), cy = Math.cos(pose.yaw / 2);
+      // A turn about the upright, after a tip about the axle.
+      const rot = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
+      for (const { part, collider } of platform.parts) {
+        collider.setTranslation(outOf(pose, part.at));
+        collider.setRotation(rot);
+        collider.setEnabled(true);
+      }
+    } else {
+      for (const { collider } of platform.parts) collider.setEnabled(false);
+    }
+    // A step rebuilds the lookup structure that queries use. It costs a few hundredths of a millisecond.
+    this.world.step();
+  }
+
+  /**
+   * True when a body standing at `feet` is in among a platform's solid parts at all, or with `deep`, by more
+   * than a brush: a body resting against it, or on a corner of it, is not deep in it.
+   */
+  touches(mover: Mover, feet: V3, platform: Platform, deep = false): boolean {
+    if (!platform.pose) return false;
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    const inPlatform = (collider: RAPIER.Collider): boolean => this.platformOf.get(collider.handle) === platform;
+    const shape = deep ? mover.core : mover.shape;
+    return this.world.intersectionWithShape(centre, IDENTITY_ROT, shape, undefined, QUERY_WORLD, undefined, undefined, inPlatform) !== null;
+  }
+
+  /**
+   * Where a body ends up when a platform carries or pushes it by `delta`: all the way, or as far as the map
+   * lets it go. Platforms themselves are passed through: this is for the one doing the carrying.
+   */
+  shift(mover: Mover, feet: V3, delta: V3): V3 {
+    const length = Math.hypot(delta.x, delta.y, delta.z);
+    if (length < 1e-9) return feet;
+    const dir = { x: delta.x / length, y: delta.y / length, z: delta.z / length };
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    const hit = this.world.castShape(centre, IDENTITY_ROT, dir, mover.shape, 0, length + SKIN, PASS_TOUCHING, undefined, QUERY_WORLD, undefined, undefined, this.notPlatform);
+    const go = hit ? Math.max(0, hit.time_of_impact - SKIN) : length;
+    return v3(feet.x + dir.x * go, feet.y + dir.y * go, feet.z + dir.z * go);
+  }
+
+  /** The platform under a standing mover's feet, if what they stand on is one. Any part of the feet on it counts. */
+  private platformUnder(mover: Mover, feet: V3): Platform | undefined {
+    const hit = this.world.castShape(
+      { x: feet.x, y: feet.y + FOOT_LIFT + FOOT_HALF_THICK, z: feet.z },
+      IDENTITY_ROT,
+      DOWN,
+      mover.foot,
+      0,
+      FOOT_LIFT + GROUND_GAP + 0.04,
+      true,
+      undefined,
+      QUERY_WORLD,
+      undefined,
+      undefined,
+      this.isPlatform,
+    );
+    return hit && !this.bare.has(hit.collider.handle) ? this.platformOf.get(hit.collider.handle) : undefined;
+  }
+
+  /** What may be stood on, for a search for ground. With no platform out everything may, and nothing need be asked. */
+  private get ground(): ((collider: RAPIER.Collider) => boolean) | undefined {
+    return this.out > 0 && this.bare.size > 0 ? this.isGround : undefined;
+  }
+
+  /**
+   * Where a mover that has come down on something that is no ground to anyone is slid to: a little way off
+   * it, straight out from its middle. Null when there is nothing of the kind under them.
+   */
+  private shedFrom(mover: Mover, feet: V3): V3 | null {
+    if (this.out === 0 || this.bare.size === 0) return null;
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    const hit = this.world.castShape(centre, IDENTITY_ROT, DOWN, mover.shape, 0, LANDED_REACH + SHED_STEP, true, undefined, QUERY_WORLD, undefined, undefined, this.isBare);
+    if (!hit) return null;
+    const middle = hit.collider.translation();
+    let dx = feet.x - middle.x, dz = feet.z - middle.z;
+    const off = Math.hypot(dx, dz);
+    // Dead on its point there is no way that is out, so any way will do.
+    if (off < 1e-4) { dx = 1; dz = 0; } else { dx /= off; dz /= off; }
+    mover.collider.setTranslation(centre);
+    mover.controller.computeColliderMovement(mover.collider, { x: dx * SHED_STEP, y: 0, z: dz * SHED_STEP }, undefined, QUERY_WORLD);
+    const moved = mover.controller.computedMovement();
+    return v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
+  }
+
   /**
    * Slides a capsule standing at `feet` by `delta`, stepping up small ledges and following slopes.
    * `snapToGround` says the mover was standing and is to walk; without it the mover is in the air.
    * `wish` is the way whoever steers the mover is trying to go, if they are: only its direction counts.
    */
   move(mover: Mover, feet: V3, delta: V3, snapToGround: boolean, wish?: V3): MoveResult {
+    const result = this.moveOnMap(mover, feet, delta, snapToGround, wish);
+    if (this.out > 0 && result.grounded) {
+      const platform = this.platformUnder(mover, result.pos);
+      if (platform) result.platform = platform;
+    }
+    return result;
+  }
+
+  private moveOnMap(mover: Mover, feet: V3, delta: V3, snapToGround: boolean, wish?: V3): MoveResult {
     if (snapToGround) return this.walk(mover, feet, delta);
 
     // Coming down: if the soles reach something level this tick, that is a landing, however little of
@@ -151,6 +335,9 @@ export class MapCollision {
     const moved = mover.controller.computedMovement();
     const pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
     if (delta.y > 0) return { pos, grounded: false }; // Still rising.
+    // Come down on fire: off it, down its side.
+    const shed = this.shedFrom(mover, pos);
+    if (shed) return { pos: shed, grounded: false };
     // At a ledge the feet have almost cleared: up onto it.
     const ledge = this.stepOnto(mover, pos, delta, wish);
     if (ledge) return { pos: ledge, grounded: true, stepped: true };
@@ -184,6 +371,9 @@ export class MapCollision {
       PASS_TOUCHING,
       undefined,
       QUERY_WORLD,
+      undefined,
+      undefined,
+      this.ground,
     );
     // Where the body comes to rest: a little above the surface, clear of the walker's own margin.
     const seat = below ? y + GROUND_GAP / Math.max(0.5, Math.abs(below.normal1.y)) - Math.max(0, below.time_of_impact) : -Infinity;
@@ -203,7 +393,7 @@ export class MapCollision {
   private groundUnder(x: number, y: number, z: number): boolean {
     this.ray.origin = { x, y: y + FOOT_LIFT, z };
     this.ray.dir = DOWN;
-    const hit = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + GROUND_GAP + MOVE.stepHeight, true, undefined, QUERY_WORLD);
+    const hit = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + GROUND_GAP + MOVE.stepHeight, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
     return hit !== null && hit.normal.y >= WALKABLE_NORMAL_Y;
   }
 
@@ -222,6 +412,9 @@ export class MapCollision {
       true,
       undefined,
       QUERY_WORLD,
+      undefined,
+      undefined,
+      this.ground,
     );
     if (!hit) return null;
     // Started inside something: the feet are on a slope, or against a kerb. Neither is level footing.
@@ -259,6 +452,9 @@ export class MapCollision {
       PASS_TOUCHING,
       undefined,
       QUERY_WORLD,
+      undefined,
+      undefined,
+      this.ground,
     );
     if (below && below.normal1.y >= WALKABLE_NORMAL_Y) return true;
     return this.footing(mover, feet.x, feet.y, feet.z, LANDED_REACH) !== null;
@@ -328,11 +524,14 @@ export class MapCollision {
     return v3(x, top + GROUND_GAP, z);
   }
 
-  /** First map surface along a ray, or null. `dir` must be unit length. */
+  /**
+   * First map surface along a ray, or null. `dir` must be unit length. Things that move about the map are not
+   * in its way: the cart is solid to walk into and to stand on, but shots, sight and aim pass through it.
+   */
   raycast(origin: V3, dir: V3, maxDistance: number): RayHit | null {
     this.ray.origin = origin;
     this.ray.dir = dir;
-    const hit = this.world.castRayAndGetNormal(this.ray, maxDistance, true, undefined, QUERY_WORLD);
+    const hit = this.world.castRayAndGetNormal(this.ray, maxDistance, true, undefined, QUERY_WORLD, undefined, undefined, this.out > 0 ? this.notPlatform : undefined);
     if (!hit) return null;
     return { distance: hit.timeOfImpact, normal: v3(hit.normal.x, hit.normal.y, hit.normal.z) };
   }

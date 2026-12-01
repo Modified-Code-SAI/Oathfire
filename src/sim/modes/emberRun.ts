@@ -11,7 +11,9 @@
 
 import { TICK_RATE } from '../data';
 import type { ObjectiveDef } from '../map';
+import type { Platform, SolidPart } from '../physics';
 import type { Sim } from '../sim';
+import { v3 } from '../vec';
 import { headcount } from './heroes';
 import { Road } from './road';
 import type { CartView, Objective, ObjectiveEvent, ObjectiveView, RingView } from './types';
@@ -44,6 +46,24 @@ export const EMBER_RUN = {
 
 const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
 
+/** How far each of the cart's axles is from its middle. */
+const AXLE = 0.78;
+/** The height of the cart's bed, of the rims of the boards round it, and of the top of its fire bowl. */
+const BED = 0.74, RIM = 1.05, BOWL = 1.86;
+
+/**
+ * The cart's solid shape, as the screen draws it (`buildCart`): the body from the ground to the bed, out to
+ * the wheels; the boards round the bed, as one block whose top is their rims; and the fire bowl on its legs in
+ * the middle. There is room to stand at either end and at the corners, on the rims. The fire is a cone, too
+ * steep to stand on: whoever comes down on it slides off.
+ */
+export const CART_SOLID: readonly SolidPart[] = [
+  { shape: 'box', at: v3(0, BED / 2, 0), half: v3(0.93, BED / 2, 1.25) },
+  { shape: 'box', at: v3(0, (BED + RIM) / 2, 0), half: v3(0.755, (RIM - BED) / 2, 1.255) },
+  { shape: 'cylinder', at: v3(0, (RIM + BOWL) / 2, 0.05), halfHeight: (BOWL - RIM) / 2, radius: 0.68, bare: true },
+  { shape: 'cone', at: v3(0, BOWL + 0.625, 0.05), halfHeight: 0.625, radius: 0.68 },
+];
+
 export class EmberRun implements Objective {
   readonly view: ObjectiveView;
   private readonly ring: RingView;
@@ -53,12 +73,15 @@ export class EmberRun implements Objective {
   private alone = 0;
   private fuse = 0;
   private started = false;
+  /** The cart as a solid thing in the world: it can be stood on and ridden, and it is cover. */
+  private readonly solid: Platform;
 
   constructor(
     private readonly sim: Sim,
     def: ObjectiveDef,
   ) {
     this.roads = [new Road(def.tracks[0]), new Road(def.tracks[1])];
+    this.solid = sim.addPlatform(CART_SOLID);
     this.ring = { pos: def.point.pos, radius: def.point.radius, owner: -1, progress: 0, leader: -1, contested: false, inside: [0, 0] };
     this.view = {
       mode: 'emberRun',
@@ -124,8 +147,10 @@ export class EmberRun implements Objective {
     if (this.view.winner !== null) return;
     const road = this.roads[team]!;
     const start = road.at(0);
-    const cart: CartView = { pos: start.pos, yaw: start.yaw, team, along: 0, length: road.length, pushers: 0, blocked: false, rolling: 0 };
+    const cart: CartView = { pos: start.pos, yaw: start.yaw, pitch: road.tilt(0, AXLE), team, along: 0, length: road.length, pushers: 0, blocked: false, rolling: 0 };
     this.view.cart = cart;
+    // Anyone standing where it rolls out is moved aside.
+    this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
     this.view.phase = 'march';
     this.view.clock = secs(EMBER_RUN.marchSeconds);
     this.view.overtime = false;
@@ -152,9 +177,14 @@ export class EmberRun implements Objective {
       cart.along = Math.max(0, cart.along - EMBER_RUN.rollBackSpeed / TICK_RATE);
       cart.rolling = -1;
     }
-    const spot = road.at(cart.along);
-    cart.pos = spot.pos;
-    cart.yaw = spot.yaw;
+    if (cart.rolling !== 0) {
+      const spot = road.at(cart.along);
+      cart.pos = spot.pos;
+      cart.yaw = spot.yaw;
+      cart.pitch = road.tilt(cart.along, AXLE);
+      // Whoever rides it goes with it, and whoever stands in its way is pushed along.
+      this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
+    }
 
     if (cart.along >= road.length) {
       out.push({ type: 'cartHome', team: cart.team });
@@ -193,6 +223,7 @@ export class EmberRun implements Objective {
   private nextRound(out: ObjectiveEvent[]): void {
     const view = this.view, ring = this.ring;
     view.cart = null;
+    this.sim.placePlatform(this.solid, null);
     view.phase = 'kindle';
     view.clock = -1;
     ring.owner = -1;

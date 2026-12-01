@@ -538,8 +538,10 @@ export class Bot {
       if (reached || Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + 7) this.via = null;
       else return this.follow(this.via, tick);
     }
-    // Each bot has its own place, so a team spreads over a ring instead of standing in a heap.
-    const out = goal.radius * this.spotShare;
+    // Each bot has its own place, so a team spreads over a ring instead of standing in a heap. Beside the
+    // cart that ring starts outside the cart, or a bot would spend the push walking into its side.
+    const inner = goal.clear ?? 0;
+    const out = inner + (goal.radius - inner) * this.spotShare;
     let spot = v3(goal.pos.x + Math.sin(this.spotAngle) * out, goal.pos.y, goal.pos.z + Math.cos(this.spotAngle) * out);
     const id = nav.nearest(spot);
     const node = id >= 0 ? nav.nodes[id]! : null;
