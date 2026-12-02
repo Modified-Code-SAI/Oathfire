@@ -98,8 +98,12 @@ export interface Standing {
   winner: number | null;
   /** The server tick the next match starts at, once this one is decided. */
   nextAt: number | null;
-  /** Each seat's defeats and falls, in seat order. */
-  tallies: [number, number][];
+  /**
+   * Each seat's tally, in seat order: defeats, assists, falls, damage, healing and shielding, whole numbers in
+   * the order of `TALLY_KEYS` (`src/sim/tally.ts`). Told at once when someone falls, and otherwise at most once
+   * a second while damage and healing move.
+   */
+  tallies: number[][];
 }
 
 export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked';

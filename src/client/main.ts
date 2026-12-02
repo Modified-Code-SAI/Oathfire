@@ -31,7 +31,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
+import { CHORUSES, DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -362,6 +362,8 @@ const start = async (): Promise<void> => {
   // ------------------------------------------------------------ the frame
 
   let debugCmd: Partial<InputCmd> = {};
+  /** The play-test robot holds the scoreboard up with this, having no Tab key to hold. */
+  let debugBoard = false;
   const pending: SimEvent[] = [];
   let acc = 0;
   let last = performance.now();
@@ -537,7 +539,7 @@ const start = async (): Promise<void> => {
     }
     armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body, heroState.build);
-    hud.setMode(config.mode, online ? online.target : session.objective ? session.objective.target : SKIRMISH.target);
+    hud.setMode(config.mode, goalOf());
     hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
     hud.setResult(null);
     hud.setFallen(null, '');
@@ -560,6 +562,38 @@ const start = async (): Promise<void> => {
   };
 
   /** What an online room plays, in words: "Ember Run on Vowbridge". */
+  /** How many defeats or points win the match being played, or 0 if no score is kept. */
+  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : SKIRMISH.target);
+
+  /** What the match being played is, for the top of the scoreboard: "Ember Run on Vowbridge". */
+  const matchTitle = (): string => {
+    const where = session.map.name.replace(/^The /, 'the ');
+    const mode = session.objective?.mode;
+    return mode ? `${mode === 'emberRun' ? 'Ember Run' : 'Stronghold'} on ${where}` : `Skirmish in ${where}`;
+  };
+
+  /**
+   * Each seat's line on the scoreboard, with what its hero has done. In seat order while the match is played, so
+   * that lines stay put; best first once it is over.
+   */
+  const tallyRows = (ranked: boolean): ResultRow[] => {
+    const mine = session.me.team;
+    const rows = session.seats.map((seat) => ({
+      name: seat.name,
+      role: HERO_DATA[seat.hero].role,
+      friend: seat.team === mine,
+      you: seat === session.me,
+      down: !ranked && !seat.unit.alive,
+      defeats: seat.defeats,
+      assists: seat.assists,
+      falls: seat.falls,
+      damage: seat.damage,
+      healing: seat.healing,
+      shielded: seat.shielded,
+    }));
+    return rows.sort((a, b) => Number(b.friend) - Number(a.friend) || (ranked ? b.defeats - a.defeats || b.assists - a.assists || a.falls - b.falls : 0));
+  };
+
   const playedFor = (room: OnlineSession): string =>
     room.game === 'skirmish' ? 'a skirmish' : `${room.game === 'emberRun' ? 'Ember Run' : 'Stronghold'} on ${room.map.name}`;
 
@@ -686,9 +720,7 @@ const start = async (): Promise<void> => {
   const finish = (): void => {
     resultShown = true;
     const mine = session.me.team;
-    const rows: ResultRow[] = session.seats
-      .map((seat) => ({ name: seat.name, role: HERO_DATA[seat.hero].role, friend: seat.team === mine, you: seat === session.me, defeats: seat.defeats, falls: seat.falls }))
-      .sort((a, b) => Number(b.friend) - Number(a.friend) || b.defeats - a.defeats || a.falls - b.falls);
+    const rows = tallyRows(true);
     const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
@@ -1038,6 +1070,9 @@ const start = async (): Promise<void> => {
         break;
       case 'meteorImpact':
       case 'burst': {
+        // The player's chorus: how many friends it reached, under the crosshair.
+        const friends = ev.type === 'burst' && mine && CHORUSES.has(ev.ability) ? ev.hits - 1 : 0;
+        if (friends > 0) impactHud.tally(friends === 1 ? '1 ally healed' : `${friends} allies healed`);
         // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
         const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
         const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
@@ -1277,6 +1312,13 @@ const start = async (): Promise<void> => {
       hud.setObjective(describe(objective, session.me.team));
     } else hud.setObjective(null);
 
+    // Holding Tab puts up the scoreboard over the match, the way the player keeps playing.
+    if (session.mode !== 'practice' && running && !resultShown && (input.held('Tab') || debugBoard)) {
+      const team = session.me.team;
+      const goal = goalOf();
+      hud.setBoard({ title: matchTitle(), ours: session.score[team]!, theirs: session.score[1 - team]!, goal: goal > 0 ? `First to ${goal}` : '', rows: tallyRows(false) });
+    } else hud.setBoard(null);
+
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
     for (const { unit: held, tag, seat } of tagged) {
       // A seat is asked for its unit each frame: online the match swaps the object for a newer one.
@@ -1386,6 +1428,8 @@ const start = async (): Promise<void> => {
       play,
       pause() { setRunning(false); },
       cmd(c: Partial<InputCmd>) { debugCmd = c; },
+      /** Holds the scoreboard up, or lets it go. */
+      board(on: boolean) { debugBoard = on; },
       place(x: number, y: number, z: number, yaw = 0, pitch = 0) {
         hero.pos = { x, y, z }; hero.prevPos = { x, y, z }; hero.vel = { x: 0, y: 0, z: 0 };
         debugCmd = { ...debugCmd, yaw, pitch }; input.setView(yaw, pitch);

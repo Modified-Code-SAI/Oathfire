@@ -12,6 +12,7 @@ import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import { type V3, rayCapsule } from '../../sim/vec';
 import { glowMap } from './viewmodel';
+import { chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
@@ -479,6 +480,8 @@ export class KitFx {
   private readonly lodged: Lodged[] = [];
   /** Bodies a Kilnbreath has burned, and the seconds each smoulders on for. */
   private readonly smoulders = new Map<number, number>();
+  /** Who was cleansed, and in which tick: a Chorus of Dawn cleanses every friend it reaches just before it is let go. */
+  private readonly cleansed: { unit: number; tick: number }[] = [];
   /** Lances of bone still in the air, by the shot's id: how many bodies each has gone through. */
   private readonly pierced = new Map<number, number>();
   private readonly zones = new Map<number, ZoneView>();
@@ -883,17 +886,56 @@ export class KitFx {
   }
 
   /** A column of light standing on the ground. */
-  private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6): void {
+  private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6, strength = 0.5): void {
     const me = this.host.me();
     if (Math.hypot(pos.x - me.pos.x, pos.z - me.pos.z) < radius + 0.4) return;
-    const mat = this.fx.flatMat(color, 0.5, true);
+    const mat = this.fx.flatMat(color, strength, true);
     const mesh = new THREE.Mesh(this.pillarGeo, mat);
     mesh.position.copy(pos);
     this.fx.addTransient([mesh], life, (t) => {
       const w = radius * (1 - t * 0.6);
       mesh.scale.set(w, height * (0.4 + 0.6 * Math.min(1, t * 5)), w);
-      mat.opacity = 0.5 * (1 - t);
+      mat.opacity = strength * (1 - t);
     });
+  }
+
+  /**
+   * A Chorus of Dawn reaches every friend in the cleric's sight: a note of light runs out from her to each of them,
+   * and where it arrives, light falls on them and rings out at their feet. The furthest is reached last.
+   */
+  private chorusReaches(sim: WorldView, caster: Unit, reached: number[]): void {
+    const { fx } = this;
+    const me = this.host.me();
+    const from = new THREE.Vector3(caster.pos.x, caster.pos.y + caster.height * 0.8, caster.pos.z);
+    for (const id of reached) {
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive) continue;
+      const own = unit === me;
+      const to = new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height * (own ? 0.4 : 0.6), unit.pos.z);
+      const delay = Math.max(0.12, chorusDelay(from.distanceTo(to)));
+      const note = fx.sprite(DAWN.hot, 0.55);
+      const at = new THREE.Vector3().copy(from);
+      note.position.copy(at);
+      let landed = false;
+      fx.addTransient([note], delay, (t) => {
+        // Up in an arc and down onto them, like a thrown thing.
+        at.lerpVectors(from, to, t);
+        at.y += Math.sin(t * Math.PI) * Math.min(3, from.distanceTo(to) * 0.15);
+        note.position.copy(at);
+        note.material.opacity = this.clear(at);
+        if (t < 1) {
+          fx.glow.spawn({ pos: at, vel: fx.randomDir(this.v1).multiplyScalar(0.3), life: fx.rand(0.25, 0.45), size: [0.18, 0.02], color: DAWN.hot, colorEnd: DAWN.cool, drag: 2 });
+          return;
+        }
+        if (landed) return;
+        landed = true;
+        const feet = new THREE.Vector3(unit.pos.x, unit.pos.y, unit.pos.z);
+        this.pillar(feet, 0.4, 7, DAWN.paintHot, 0.55, 0.25);
+        this.wave(feet, 1.8, DAWN.paintHot, 0.6, 0.85, true);
+        this.motes(unit, DAWN.hot, DAWN.mid, 14, 0.15);
+        if (!own) this.flash(this.v2.set(unit.pos.x, unit.pos.y + unit.height * 0.6, unit.pos.z), DAWN.hot, 1.4, 0.3);
+      });
+    }
   }
 
   /** A blow that shakes the ground: a blast, a ring, flying earth and a dark mark. */
@@ -1891,6 +1933,8 @@ export class KitFx {
       }
       case 'cleanse': {
         const unit = sim.unit(ev.unit);
+        if (this.cleansed.length >= 16) this.cleansed.shift();
+        this.cleansed.push({ unit: ev.unit, tick: sim.tick });
         if (unit) {
           this.shell(unit, [1.2, 1.2, 1.0], 0.5, 0.3);
           this.motes(unit, WHITE, DAWN.mid, 8);
@@ -2629,16 +2673,22 @@ export class KitFx {
         this.slam(p, ev.radius, GRAVE, BONE);
         break;
       case 'chorusOfDawn': {
-        // The whole team is healed at once, so the light climbs high enough for all of them to see.
-        this.pillar(p, 1.6, 16, DAWN.paintHot, 1.1);
+        // The whole team is healed at once, so the light climbs high enough for all of them to see. Up close it
+        // is drawn softer, or a friend standing near her sees nothing but white.
+        const me = this.host.me();
+        const near = Math.min(1, Math.max(0, (Math.hypot(p.x - me.pos.x, p.z - me.pos.z) - 3) / 17));
+        this.pillar(p, 0.8 + 0.8 * near, 16, DAWN.paintHot, 1.1, 0.16 + 0.34 * near);
         this.wave(p, 12, DAWN.paintHot, 0.9, 0.9, true);
         this.wave(p, 7, DAWN.paintCool, 0.7, 0.8, true);
-        this.flash(this.v3.set(p.x, p.y + 1.6, p.z), DAWN.hot, 4, 0.5);
+        this.flash(this.v3.set(p.x, p.y + 1.6, p.z), DAWN.hot, 1.4 + 2.6 * near, 0.5);
         for (let i = 0; i < 30; i++) {
           const a = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 3);
           fx.glow.spawn({ pos: this.v2.set(p.x + Math.cos(a) * r, p.y + fx.rand(0, 1), p.z + Math.sin(a) * r), vel: this.v1.set(0, fx.rand(3, 9), 0), life: fx.rand(0.6, 1.2), size: [0.2, 0.02], color: DAWN.hot, colorEnd: DAWN.cool, drag: 1 });
         }
         fx.flashLight(this.v3, DAWN.light, 90, 0.6);
+        const reached = this.cleansed.filter((c) => c.tick === sim.tick && c.unit !== ev.unit).map((c) => c.unit);
+        this.cleansed.length = 0;
+        if (unit) this.chorusReaches(sim, unit, reached);
         break;
       }
       case 'thunderhead': {
@@ -3418,6 +3468,7 @@ export class KitFx {
     while (this.lodged.length > 0) this.dropLodged(0);
     this.smoulders.clear();
     this.pierced.clear();
+    this.cleansed.length = 0;
     for (const id of [...this.zones.keys()]) this.dropZone(id);
     for (const id of [...this.barriers.keys()]) this.dropBarrier(id);
     for (const id of [...this.summons.keys()]) this.dropSummon(id);

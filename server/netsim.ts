@@ -44,8 +44,13 @@ export class ServerSim extends Sim {
   readonly history = new PoseHistory();
   /** Set by the match. Null turns lag compensation off. */
   views: ViewTimes | null = null;
-  /** The furthest back a player's view is honoured, in ticks. 12 is 200 ms. */
-  maxRewindTicks = 12;
+  /**
+   * The furthest back a player's view is honoured, in ticks. 18 is 300 ms. A player's view is a round trip
+   * and about a twentieth of a second more behind the server, so this is fair up to a round trip of about
+   * 170 ms; past that, they must lead a moving target a little. (At 200 ms it was fair only to about 100 ms,
+   * and a player on 120 ms saw half their close-range shots land that the server then counted as misses.)
+   */
+  maxRewindTicks = 18;
 
   private causes: (number | undefined)[] = [];
   private depth = 0;

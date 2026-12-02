@@ -248,6 +248,14 @@ const MAX_GAP_SECONDS = 30;
 const SNAP_DISTANCE = 3;
 /** How quickly a small correction is blended away. About a tenth of a second. */
 const BLEND_PER_TICK = Math.exp(-DT / 0.09);
+/**
+ * A knock from someone else is only heard of a round trip after it landed, by when the hero should already
+ * be well on their way. They catch up over about a fifth of a second, so that it reads as a shove: caught
+ * up in a tenth, it was a jerk three times the speed of the knock, and over 3 m a jump.
+ */
+const KNOCK_BLEND_PER_TICK = Math.exp(-DT / 0.22);
+/** A knock is caught up with, not jumped to, unless the hero is this far from where they are drawn. */
+const KNOCK_SNAP_DISTANCE = 8;
 
 export class NetClient {
   /** Opens a connection and resolves once the match is ready to draw. */
@@ -337,6 +345,8 @@ export class NetClient {
   private predictor: Predictor | null = null;
   private view: Unit | null = null;
   private readonly blend = { x: 0, y: 0, z: 0 };
+  /** How much of the blend is left after each tick: quicker for a nudge, slower for a knock being caught up with. */
+  private blendRate = BLEND_PER_TICK;
   private acc = 0;
   /** The usual time between drawn frames, in milliseconds. */
   private frameMs = TICK_MS;
@@ -611,13 +621,18 @@ export class NetClient {
       this.stats.corrections++;
       this.stats.lastCorrection = size;
     }
-    if (size > SNAP_DISTANCE) this.blend.x = this.blend.y = this.blend.z = 0;
+    // Knocked by someone: the server's word is the first this game heard of it.
+    const me = this.predictor!.me;
+    const knocked = this.predictor!.tick < me.knockUntil;
+    const snap = knocked ? KNOCK_SNAP_DISTANCE : SNAP_DISTANCE;
+    this.blendRate = knocked ? KNOCK_BLEND_PER_TICK : BLEND_PER_TICK;
+    if (size > snap) this.blend.x = this.blend.y = this.blend.z = 0;
     else {
       // Keep drawing the hero where it was, and ease across to where it should be.
       this.blend.x -= moved.x;
       this.blend.y -= moved.y;
       this.blend.z -= moved.z;
-      if (Math.hypot(this.blend.x, this.blend.y, this.blend.z) > SNAP_DISTANCE) {
+      if (Math.hypot(this.blend.x, this.blend.y, this.blend.z) > snap) {
         this.blend.x = this.blend.y = this.blend.z = 0;
       }
     }
@@ -808,9 +823,11 @@ export class NetClient {
     view.prevPos.x = real.prevPos.x + b.x;
     view.prevPos.y = real.prevPos.y + b.y;
     view.prevPos.z = real.prevPos.z + b.z;
-    b.x *= BLEND_PER_TICK;
-    b.y *= BLEND_PER_TICK;
-    b.z *= BLEND_PER_TICK;
+    b.x *= this.blendRate;
+    b.y *= this.blendRate;
+    b.z *= this.blendRate;
+    // Never drawn sunk into the ground the hero stands on, as one still catching up with a knock could be on landing.
+    if (real.grounded && b.y < 0) b.y = 0;
     if (Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.z) < 0.001) b.x = b.y = b.z = 0;
     view.pos.x = real.pos.x + b.x;
     view.pos.y = real.pos.y + b.y;

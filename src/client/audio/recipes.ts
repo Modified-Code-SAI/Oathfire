@@ -362,6 +362,8 @@ const table = {
   'cast.mendingLight': { level: 1.16, echo: 0.3, layers: [s('chime', 0.44, { pick: 2 }), s('choir', 0.22, { pick: 1, length: 1.2, attack: 0.1 }), t({ wave: 'triangle', freq: [[0, 660], [1, 990]], attack: 0.05, release: 0.5, gain: 0.06 }), shimmer(1400, 5200, 0.5, 0.34)] },
   'zone.vigil': { level: 1.20, echo: 0.4, layers: [s('bell', 0.44, { rate: 0.8, pick: 2 }), s('choir', 0.4, { pick: 1, length: 2.4, attack: 0.15 }), s('chime', 0.22, { pick: 0, length: 1.6 }), ...ring([440, 660, 880], 1.2, 0.05)] },
   'cast.wingedVow': { level: 1.09, echo: 0.25, layers: [s('wings', 0.8), s('wings', 0.6, { delay: 0.22 }), s('whoosh_big', 0.5), s('cloth', 0.4), s('chime', 0.18, { pick: 1, length: 0.6 })] },
+  /** Rung on each friend a Chorus of Dawn reaches, as it arrives. */
+  'reach.chorusOfDawn': { level: 0.72, echo: 0.5, layers: [s('chime', 0.6), s('bell', 0.3, { rate: 1.5 }), s('choir', 0.22, { pick: 0, length: 0.6, attack: 0.02 })] },
   'burst.chorusOfDawn': { echo: 0.6, layers: [s('choir', 0.9, { pick: 0, attack: 0.05 }), s('choir', 0.5, { pick: 1, delay: 0.1, attack: 0.1 }), s('bell_big', 0.5), s('chime', 0.4, { pick: 0 }), s('wings', 0.34), ...ring([262, 330, 392, 523, 784], 2.2, 0.09), shimmer(800, 7000, 1.2, 0.6)] },
 
   // ----------------------------------------------------------------- shaman

@@ -16,6 +16,7 @@ import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective,
 import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
+import { Scorekeeper, type Tally, emptyTally } from '../../sim/tally';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
@@ -67,8 +68,8 @@ export interface SessionConfig {
   room?: string;
 }
 
-/** One place in a match: a hero, and whoever is playing them. */
-export interface Seat {
+/** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */
+export interface Seat extends Tally {
   index: number;
   team: number;
   hero: HeroId;
@@ -78,8 +79,6 @@ export interface Seat {
   unit: Unit;
   /** The bot playing the seat here in the browser. Null for the player's own seat, and for every seat online. */
   bot: BotBrain | null;
-  defeats: number;
-  falls: number;
 }
 
 /**
@@ -154,6 +153,8 @@ export class Session implements Sitting {
 
   private readonly inputs = new Map<number, InputCmd>();
   private readonly byUnit = new Map<number, Seat>();
+  /** Counts each seat's defeats, assists, falls, damage, healing and shielding from the rules' events. */
+  private readonly scorekeeper = new Scorekeeper<Seat>((unit) => this.byUnit.get(unit), (unit) => this.creditTo(unit));
 
   constructor(readonly config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.mode = config.mode;
@@ -176,8 +177,7 @@ export class Session implements Sitting {
         name: heroName(hero, body),
         unit,
         bot: bot && world ? new Bot(world, unit) : null,
-        defeats: 0,
-        falls: 0,
+        ...emptyTally(),
       };
       this.seats.push(made);
       this.byUnit.set(unit.id, made);
@@ -262,13 +262,7 @@ export class Session implements Sitting {
     const rules = this.rules;
     /** The team of each hero who fell this tick. */
     const lost: number[] = [];
-    for (const ev of events) {
-      if (ev.type !== 'death') continue;
-      const fallen = this.byUnit.get(ev.unit);
-      if (!fallen) continue;
-      fallen.falls++;
-      const by = this.creditTo(ev.killer);
-      if (by && by.team !== fallen.team) by.defeats++;
+    for (const { fallen } of this.scorekeeper.take(events, this.sim.tick)) {
       lost.push(fallen.team);
       if (!rules) this.score[fallen.team === 0 ? 1 : 0]++;
     }

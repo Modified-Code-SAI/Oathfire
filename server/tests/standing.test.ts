@@ -33,6 +33,8 @@ const wire = (): Wire => {
 };
 
 const standings = (w: Wire): Standing[] => w.texts.filter((t): t is Standing => t.t === 'standing');
+/** A seat's defeats and falls, out of the tally it is told. */
+const df = (t: number[]): [number, number] => [t[0]!, t[2]!];
 
 /** One hero of `by`'s team defeats `fallen`, there and then. */
 const defeat = (match: Match, fallen: Seat, by: Seat): void => {
@@ -56,7 +58,7 @@ describe('the score', () => {
     const { conn, seat } = join(match, 'Ada');
     expect(conn.texts[0]!.t).toBe('welcome');
     expect(standings(conn)).toEqual([
-      { t: 'standing', score: [0, 0], target: 3, tickRate: TICK_RATE, endsAt: 8 * 60 * TICK_RATE, winner: null, nextAt: null, tallies: match.seats.map(() => [0, 0]) },
+      { t: 'standing', score: [0, 0], target: 3, tickRate: TICK_RATE, endsAt: 8 * 60 * TICK_RATE, winner: null, nextAt: null, tallies: match.seats.map(() => [0, 0, 0, 0, 0, 0]) },
     ]);
 
     const foe = match.seats.find((s) => s.team !== seat.team)!;
@@ -64,8 +66,8 @@ describe('the score', () => {
     const now = standings(conn).at(-1)!;
     expect(now.score[seat.team]).toBe(1);
     expect(now.score[foe.team]).toBe(0);
-    expect(now.tallies[seat.index]).toEqual([1, 0]);
-    expect(now.tallies[foe.index]).toEqual([0, 1]);
+    expect(df(now.tallies[seat.index]!)).toEqual([1, 0]);
+    expect(df(now.tallies[foe.index]!)).toEqual([0, 1]);
     expect(now.winner).toBeNull();
   });
 
@@ -77,7 +79,43 @@ describe('the score', () => {
     const thrall = match.sim.addSummon(necro.unit, 'thrall', { ...necro.unit.pos }, 0, { hp: 400, radius: 0.4, height: 1.7, duration: 20 });
     match.sim.damage(foe.unit, 1e6, thrall, 'thrall', foe.unit.pos);
     match.step();
-    expect(standings(conn).at(-1)!.tallies[necro.index]).toEqual([1, 0]);
+    expect(df(standings(conn).at(-1)!.tallies[necro.index]!)).toEqual([1, 0]);
+  });
+
+  it('tells damage and healing as they mount, at most once a second, and the last of it when the match ends', () => {
+    const match = newMatch({ target: 1 });
+    const { conn, seat } = join(match, 'Ada');
+    const foe = match.seats.find((s) => s.team !== seat.team)!;
+    const friend = match.seats.find((s) => s.team === seat.team && s !== seat)!;
+    const told = (): number => standings(conn).length;
+    const mine = (): number[] => standings(conn).at(-1)!.tallies[seat.index]!;
+
+    match.sim.damage(foe.unit, 50, seat.unit, 'cinderBolt', foe.unit.pos);
+    match.step();
+    const first = told();
+    expect(mine()[3]).toBe(50);
+
+    // More within the second is held back, then told together.
+    match.sim.damage(foe.unit, 30, seat.unit, 'cinderBolt', foe.unit.pos);
+    match.sim.damage(friend.unit, 120, foe.unit, 'cinderBolt', friend.unit.pos);
+    match.sim.heal(friend.unit, 40, seat.unit, 'test');
+    match.step();
+    expect(told()).toBe(first);
+    for (let i = 0; i < TICK_RATE; i++) match.step();
+    expect(told()).toBe(first + 1);
+    // The friend was hurt a moment before, so the 40 healed lands as 30 (healing under fire).
+    expect(mine()).toEqual([0, 0, 0, 80, 30, 0]);
+    // Nothing new, nothing told.
+    for (let i = 0; i < 2 * TICK_RATE; i++) match.step();
+    expect(told()).toBe(first + 1);
+
+    // The defeat that wins the match is told at once, with everything else up to that tick.
+    match.sim.damage(foe.unit, 25, seat.unit, 'cinderBolt', foe.unit.pos);
+    defeat(match, foe, seat);
+    const last = standings(conn).at(-1)!;
+    expect(last.winner).toBe(seat.team);
+    expect(last.tallies[seat.index]![0]).toBe(1);
+    expect(last.tallies[seat.index]![3]).toBeGreaterThan(105);
   });
 
   it('is not kept in a practice room', () => {
@@ -145,7 +183,7 @@ describe('the end of a match', () => {
 
     const fresh = standings(conn).at(-1)!;
     expect(fresh).toMatchObject({ score: [0, 0], winner: null, nextAt: null, endsAt: match.tick + 8 * 60 * TICK_RATE });
-    expect(fresh.tallies.every(([d, f]) => d === 0 && f === 0)).toBe(true);
+    expect(fresh.tallies.every((t) => t.every((n) => n === 0))).toBe(true);
     const roster = conn.texts.filter((t) => t.t === 'roster').at(-1)!;
     expect(roster.t === 'roster' && roster.roster.map((r) => r.unit)).toEqual(match.seats.map((s) => s.unit.id));
   });

@@ -16,6 +16,7 @@ import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
+import { CHORUSES, chorusDelay } from '../feel/feel';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
@@ -135,6 +136,9 @@ const RUN = 1.1;
 /** How much lower each hammer in a run lands than the one before, so that a run is heard getting heavier. */
 const DEEPEN = [1, 0.94, 0.89, 0.84, 0.8, 0.76] as const;
 
+/** The notes a chorus rings on the friends it reaches, nearest first: up a major chord and on to the octave. */
+const CHORD = CLIMB;
+
 /**
  * Blows that have a landed sound of their own, and how much of the bright tick in the player's
  * general "that landed" each keeps. The tick made a heavy blow sound small, so two of them leave it
@@ -160,6 +164,8 @@ export class SoundDirector {
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
   /** Who loosed each shot still in the air. */
   private readonly shots = new Map<number, number>();
+  /** Who was cleansed, and in which tick: a Chorus of Dawn cleanses every friend it reaches just before it is let go. */
+  private readonly cleansed: { unit: number; tick: number }[] = [];
   /** Lances of bone in the air, by the shot's id: how many bodies each has gone through. */
   private readonly pierced = new Map<number, number>();
   /** Seconds until the next birdsong. */
@@ -182,6 +188,7 @@ export class SoundDirector {
     this.summons.clear();
     this.shots.clear();
     this.pierced.clear();
+    this.cleansed.length = 0;
     this.riders.clear();
     this.strikes.clear();
     this.run.count = 0;
@@ -195,6 +202,26 @@ export class SoundDirector {
   private from(u: Unit | undefined, ctx: SoundContext): V3 | null {
     if (!u || u.id === ctx.me.id) return null;
     return { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z };
+  }
+
+  /**
+   * A chorus rings out on every friend it reaches as it arrives, the nearest first, a step higher each: the one who
+   * sang it hears all of them, as a tally, and anyone else hears each where it lands.
+   */
+  private chorus(caster: number, from: V3, ctx: SoundContext): void {
+    const { sim, me } = ctx;
+    const reached = this.cleansed.filter((c) => c.tick === sim.tick && c.unit !== caster);
+    this.cleansed.length = 0;
+    const own = caster === me.id;
+    const friends = reached
+      .map((c) => sim.unit(c.unit))
+      .filter((u): u is Unit => u !== undefined)
+      .map((u) => ({ u, d: Math.hypot(u.pos.x - from.x, u.pos.y - from.y, u.pos.z - from.z) }))
+      .sort((a, b) => a.d - b.d);
+    friends.forEach(({ u, d }, i) => {
+      const at = own || u.id === me.id ? null : this.from(u, ctx);
+      this.say('reach.chorusOfDawn', at, { delay: chorusDelay(d) + 0.05, rate: CHORD[Math.min(i, CHORD.length - 1)], gain: own ? 0.8 : u.id === me.id ? 1 : 0.6 });
+    });
   }
 
   /**
@@ -366,6 +393,10 @@ export class SoundDirector {
       case 'knock':
       case 'cleanse': {
         const unit = sim.unit(ev.unit);
+        if (ev.type === 'cleanse') {
+          if (this.cleansed.length >= 16) this.cleansed.shift();
+          this.cleansed.push({ unit: ev.unit, tick: sim.tick });
+        }
         if (unit) audio.play(ev.type, this.from(unit, ctx), { gain: ev.unit === me.id ? 1 : 0.5 });
         break;
       }
@@ -381,6 +412,7 @@ export class SoundDirector {
         // A burst around the player themselves has no direction.
         const own = ev.unit === me.id && Math.hypot(ev.pos.x - me.pos.x, ev.pos.z - me.pos.z) < 2;
         this.say(`burst.${ev.ability}`, own ? null : ev.pos, { gain: this.loud(ev.unit, ctx, ev.ability) });
+        if (CHORUSES.has(ev.ability)) this.chorus(ev.unit, ev.pos, ctx);
         break;
       }
       case 'melee':

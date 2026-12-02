@@ -1094,6 +1094,8 @@ export class Sim {
     let left = Math.round(amount * this.damageTakenFactor(target));
     if (left <= 0) return 0;
     let absorbed = 0;
+    /** Whose shields soaked the hit, and how much each, for the scoreboard. */
+    let soaked: { source: number; amount: number }[] | undefined;
     if (target.shields.length > 0) {
       // Shields are kept in the order they run out, so the oldest is spent first.
       while (left > 0 && target.shields.length > 0) {
@@ -1102,6 +1104,12 @@ export class Sim {
         s.amount -= take;
         left -= take;
         absorbed += take;
+        if (take > 0) {
+          soaked ??= [];
+          const same = soaked.find((x) => x.source === s.source);
+          if (same) same.amount += take;
+          else soaked.push({ source: s.source, amount: take });
+        }
         if (s.amount <= 0) target.shields.shift();
       }
       this.sumShields(target);
@@ -1120,6 +1128,7 @@ export class Sim {
       source: source.id,
       amount: total,
       absorbed,
+      ...(soaked ? { soaked } : {}),
       pos: clone(at),
       ability,
       killed,
