@@ -382,6 +382,8 @@ export type SimEvent =
       amount: number;
       /** The part of `amount` that a shield soaked up. */
       absorbed: number;
+      /** Whose shields soaked it up, and how much each. Left out when no shield did. */
+      soaked?: { source: number; amount: number }[];
       pos: V3;
       ability: string;
       killed: boolean;
