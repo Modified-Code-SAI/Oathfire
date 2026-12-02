@@ -343,11 +343,12 @@ describe('Riftcleave', () => {
   it('holds the warrior all but still through the swing, with no leap', () => {
     const { m, war } = line();
     m.tap(war, BTN.ULT);
-    m.run(0.3, [[war, { moveZ: 1, buttons: BTN.FIRE }]]);
+    // Sideways, so that he does not walk into the templar in the line ahead of him.
+    m.run(0.3, [[war, { moveX: -1, buttons: BTN.FIRE }]]);
     expect(m.speed(war)).toBeCloseTo(W.moveSpeed * C.moveSpeedWhileSwinging, 1);
     expect(war.pos.y).toBeLessThan(0.1);
     expect(m.count('fire')).toBe(0);
-    m.run(C.delay + 0.6, [[war, { moveZ: 1 }]]);
+    m.run(C.delay + 0.6, [[war, { moveX: -1 }]]);
     expect(m.speed(war)).toBeCloseTo(W.moveSpeed, 1);
   });
 

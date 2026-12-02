@@ -34,6 +34,21 @@ export const BODY = {
   eyeHeight: 1.62,
 } as const;
 
+/**
+ * Heroes' bodies are solid to one another. An enemy cannot be walked through: a hero who runs into one
+ * stops at their shoulder, or slides round it, so a doorway can be held by standing in it.
+ */
+export const BODIES = {
+  /** Team mates block one another too. Off: they slip through each other, and drift apart where they overlap. */
+  friendsBlock: false,
+  /** Two bodies only meet if they share this much of their height. One well above the other (on a crate, say) passes over. */
+  minShared: 0.6,
+  /** A hero found already inside an enemy (one dashed into them, say) is eased out at this speed, in metres a second, never thrown. */
+  easeOut: 4,
+  /** Team mates who overlap drift apart at this speed, in metres a second. Slow enough to walk straight through. */
+  friendDrift: 1.5,
+} as const;
+
 /** Rules for a match between two teams. */
 export const MATCH = {
   /** Seconds a defeated hero waits before coming back. */

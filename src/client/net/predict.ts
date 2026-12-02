@@ -41,6 +41,7 @@ import {
 import type { MapCollision, Platform } from '../../sim/physics';
 import { Sim, type SimOptions } from '../../sim/sim';
 import type { InputCmd, SimEvent, Unit } from '../../sim/types';
+import type { V3 } from '../../sim/vec';
 import { type CartTrack, samePose } from './cart';
 
 type Entry = { id: number };
@@ -171,6 +172,8 @@ interface Frame {
   ids: number;
   /** What the hero has made (its bolts in flight, its shield and so on) after this tick. */
   lists: Record<string, Plain[]>;
+  /** Where everyone else stood while this tick was run, by unit id: a re-run puts them back there, to be bumped into as before. */
+  bodies: Map<number, V3>;
   /** How many events of each kind were shown for this tick. */
   shown: Map<string, number>;
   /** How many of those the server has since reported too. */
@@ -413,10 +416,26 @@ export class Predictor {
       counters: captureCounters(this.sim),
       ids: nextIdOf(this.sim) - this.base,
       lists,
+      bodies: this.bodies(),
       shown,
       claimed,
     });
     this.frames.delete(tick - HISTORY_MAX);
+  }
+
+  /** Where each stand-in for a hero stands now. */
+  private bodies(): Map<number, V3> {
+    const out = new Map<number, V3>();
+    for (const o of this.sim.others.values()) if (o.alive && o.kind !== 'summon') out.set(o.id, { x: o.pos.x, y: o.pos.y, z: o.pos.z });
+    return out;
+  }
+
+  /** Stands the stand-ins where `bodies` has them. */
+  private standAt(bodies: ReadonlyMap<number, V3>): void {
+    for (const [id, at] of bodies) {
+      const o = this.sim.others.get(id);
+      if (o) o.pos = { x: at.x, y: at.y, z: at.z };
+    }
   }
 
   // ------------------------------------------------------------------ running
@@ -615,8 +634,12 @@ export class Predictor {
       this.remember(false, last, new Map(), new Map());
     } else {
       const fresh: SimEvent[] = [];
+      // Everyone else is put back where they stood on each tick as it is run again, so that the hero
+      // meets the same bodies as the first time round, and as the server judged it.
+      const drawn = this.bodies();
       for (let t = tick + 1; t <= newest; t++) {
         const f = this.frames.get(t);
+        if (f) this.standAt(f.bodies);
         let used = last;
         if (f?.real) {
           used = owed !== 0 ? { ...f.cmd, buttons: f.cmd.buttons | owed } : f.cmd;
@@ -636,6 +659,7 @@ export class Predictor {
         }
         this.remember(f?.real ?? false, f?.real ? f.cmd : last, now, f?.claimed ?? new Map());
       }
+      this.standAt(drawn);
       for (const ev of fresh) {
         // The same thing a tick or two off from where it was first shown is not news.
         const n = spare.get(ev.type) ?? 0;

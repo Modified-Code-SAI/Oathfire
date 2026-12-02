@@ -2,6 +2,7 @@
 // access, so the same code runs in the browser, in tests and on the match server.
 
 import {
+  BODIES,
   BODY,
   COMBAT,
   CONTROL,
@@ -387,6 +388,8 @@ export class Sim {
     const wasGrounded = u.grounded;
     const fallSpeed = -u.vel.y;
     const delta = v3(u.vel.x * DT, u.vel.y * DT, u.vel.z * DT);
+    // Other heroes' bodies are in the way, unless a dash or a flight carries this one through them.
+    if (!h.dash) this.keepClear(u, delta);
     // Where the keys point, while they steer: a hero pushing at a ledge they have all but cleared is put up on it.
     const steering = !h.dash && wishLen > 0.001 ? v3(targetX, 0, targetZ) : undefined;
     const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && !jumped && u.vel.y <= 0, steering);
@@ -1436,6 +1439,136 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- movement
+
+  /**
+   * Where `other` stands as far as `mover` can bump into it. Here, where it stands. The match server
+   * answers with where the mover's player saw it, so that a player is stopped by the body on their screen
+   * and their own game, which only knows that picture, agrees. False if there is nothing there to meet.
+   */
+  protected bodyAt(_mover: Unit, other: Unit, out: V3): boolean {
+    out.x = other.pos.x;
+    out.y = other.pos.y;
+    out.z = other.pos.z;
+    return true;
+  }
+
+  /**
+   * Keeps a hero's move for this tick out of other bodies: `delta` is changed in place. An enemy (or a
+   * practice dummy) stops the hero at its edge, so a hero who walks into one slides round it rather than
+   * through it; one found already inside is eased out a little each tick. Team mates only drift apart.
+   * The velocity that pushed into a body is taken away, the way a wall takes it.
+   */
+  private keepClear(u: Unit, delta: V3): void {
+    if (this.isPhased(u)) return;
+    const footY = u.pos.y + delta.y;
+    const step = Math.hypot(delta.x, delta.z);
+    const near = this.near;
+    let count = 0;
+    for (const o of this.units) {
+      if (o === u || !o.alive || o.removed || o.kind === 'summon') continue;
+      if (o.hero && this.isPhased(o)) continue;
+      const at = this.bodyProbe;
+      if (!this.bodyAt(u, o, at)) continue;
+      const shared = Math.min(footY + u.height, at.y + o.height) - Math.max(footY, at.y);
+      if (shared < BODIES.minShared) continue;
+      const reach = u.radius + o.radius;
+      const d0 = Math.hypot(u.pos.x - at.x, u.pos.z - at.z);
+      if (d0 >= reach + step) continue; // Out of reach of this move.
+      const b = near[count] ?? (near[count] = { x: 0, z: 0, reach: 0, d0: 0, friend: false });
+      count++;
+      b.x = at.x;
+      b.z = at.z;
+      b.reach = reach;
+      b.d0 = d0;
+      b.friend = o.team === u.team && o.kind === 'hero' && !BODIES.friendsBlock;
+    }
+    if (count === 0) return;
+
+    // Team mates first: no obstacle, only a drift apart. Only its sideways part is felt by one walking
+    // through, so that they are neither held back on the way in nor hurried on the way out.
+    for (let i = 0; i < count; i++) {
+      const b = near[i]!;
+      if (!b.friend) continue;
+      const out = this.awayFrom(u, delta, b);
+      if (!out) continue;
+      const amount = Math.min(b.reach - out.d, BODIES.friendDrift * DT);
+      let px = out.nx * amount, pz = out.nz * amount;
+      if (step > 1e-6) {
+        const along = (px * delta.x + pz * delta.z) / step;
+        px -= (delta.x / step) * along;
+        pz -= (delta.z / step) * along;
+      }
+      delta.x += px;
+      delta.z += pz;
+    }
+
+    // Then enemies: the end of the move is put out of each in turn, a few times over so that one put out
+    // of one is not left inside another.
+    for (let pass = 0; pass < 3; pass++) {
+      let pushed = false;
+      for (let i = 0; i < count; i++) {
+        const b = near[i]!;
+        if (b.friend) continue;
+        const out = this.awayFrom(u, delta, b);
+        if (!out) continue;
+        const want = b.d0 >= b.reach ? b.reach : Math.min(b.reach, Math.max(out.d, b.d0 + BODIES.easeOut * DT));
+        if (out.d >= want - 1e-6) continue;
+        delta.x += out.nx * (want - out.d);
+        delta.z += out.nz * (want - out.d);
+        const into = u.vel.x * out.nx + u.vel.z * out.nz;
+        if (into < 0) {
+          u.vel.x -= out.nx * into;
+          u.vel.z -= out.nz * into;
+        }
+        pushed = true;
+      }
+      if (!pushed) return;
+    }
+    // Wedged between bodies with no way through: stay where they are.
+    for (let i = 0; i < count; i++) {
+      const b = near[i]!;
+      if (b.friend) continue;
+      const d = Math.hypot(u.pos.x + delta.x - b.x, u.pos.z + delta.z - b.z);
+      if (d < Math.min(b.d0, b.reach) - 1e-3) {
+        delta.x = delta.z = 0;
+        u.vel.x = u.vel.z = 0;
+        return;
+      }
+    }
+  }
+
+  /**
+   * How far the end of a move is from a body's middle, and the way out of it: away from the middle. Null
+   * when it is clear of the body. Standing right on the middle, a way picked from the unit's id, the same
+   * in every copy of the game.
+   */
+  private awayFrom(u: Unit, delta: V3, b: { x: number; z: number; reach: number }): { d: number; nx: number; nz: number } | null {
+    const toX = u.pos.x + delta.x - b.x, toZ = u.pos.z + delta.z - b.z;
+    const d = Math.hypot(toX, toZ);
+    if (d >= b.reach) return null;
+    const out = this.way;
+    if (d > 1e-4) {
+      out.nx = toX / d;
+      out.nz = toZ / d;
+      out.d = d;
+      return out;
+    }
+    const fromX = u.pos.x - b.x, fromZ = u.pos.z - b.z;
+    const d0 = Math.hypot(fromX, fromZ);
+    if (d0 > 1e-4) {
+      out.nx = fromX / d0;
+      out.nz = fromZ / d0;
+    } else {
+      const angle = u.id * 2.399963;
+      out.nx = Math.cos(angle);
+      out.nz = Math.sin(angle);
+    }
+    out.d = 0;
+    return out;
+  }
+  private readonly bodyProbe = v3();
+  private readonly near: { x: number; z: number; reach: number; d0: number; friend: boolean }[] = [];
+  private readonly way = { d: 0, nx: 0, nz: 0 };
 
   private rides(u: Unit, platform: Platform | undefined): void {
     if (platform) this.riders.set(u.id, platform);
