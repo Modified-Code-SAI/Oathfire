@@ -9,6 +9,7 @@
 // and metal (arm).
 
 import * as THREE from 'three';
+import { lightAtCorners } from './grassLight';
 
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
@@ -523,8 +524,12 @@ export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMat
   return mat;
 };
 
-/** Tufts of grass on small crossed cards, tinted one by one and moved by the wind. */
-export const grassMaterial = (sheet: string, sway: number): THREE.MeshStandardMaterial => {
+/**
+ * Tufts of grass on small crossed cards, tinted one by one and moved by the wind. Short tufts are lit at the
+ * corners of their cards (see grassLight.ts). Tall ones such as wheat are lit for every dot: their cards are
+ * big enough near the eye for the difference to show, and lighting them at the corners saves nothing.
+ */
+export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.MeshStandardMaterial => {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: worldTexture(sheet, true, false),
@@ -535,7 +540,14 @@ export const grassMaterial = (sheet: string, sway: number): THREE.MeshStandardMa
     roughness: 0.85,
     metalness: 0,
   });
-  blow(mat, sway, 0, 'grass', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  blow(mat, sway, 0, tall ? 'grass-tall' : 'grass', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  if (!tall) {
+    const windOnly = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      windOnly.call(mat, shader, renderer);
+      lightAtCorners(shader);
+    };
+  }
   mat.name = 'grass';
   return mat;
 };
