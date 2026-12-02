@@ -63,6 +63,17 @@ signed in as the project's owner:
 6. Firestore, Rules: paste `firestore.rules` and Publish. **When that file
    changes, paste and publish it again.**
 
+Before publishing a change to the rules, check it on this computer against
+Firebase's stand-in database (it needs Java; nothing touches the real project):
+
+```
+npx --yes firebase-tools@15.36.0 emulators:exec --config firebase/firebase.json \
+  --only firestore --project demo-oathfire "npx tsx firebase/check-rules.mts"
+```
+
+It writes, reads and deletes a save as its owner, and checks that other players,
+anyone not signed in, and saves of the wrong shape are all turned away.
+
 The match server needs nothing in this project: it reads saves with the player's
 own token, and checks tokens against Google's published keys.
 
