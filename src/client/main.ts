@@ -218,18 +218,24 @@ const start = async (): Promise<void> => {
     shadow.map?.dispose();
     shadow.map = null;
   };
+  /** The world a map is played in, built the first time it is asked for. Building takes a moment. */
+  const raise = (map: MapDef): WorldVisuals => {
+    const key = worldKey(map);
+    let built = worlds.get(key);
+    if (!built) {
+      built = key === 'yard'
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
+        : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
+      worlds.set(key, built);
+    }
+    return built;
+  };
   /** Puts up the world a map is played in, building it if this is the first time. Returns true if the world changed. */
   const showWorld = (map: MapDef): boolean => {
     const key = worldKey(map);
     if (key === worldShown) return false;
     if (world) gfx.scene.remove(world.group);
-    let next = worlds.get(key);
-    if (!next) {
-      next = key === 'yard'
-        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
-        : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
-      worlds.set(key, next);
-    }
+    const next = raise(map);
     world = next;
     worldShown = key;
     gfx.scene.add(world.group);
@@ -401,8 +407,13 @@ const start = async (): Promise<void> => {
       if (playing !== 'skirmish' && settings.map !== session.map.id) return true;
       return settings.difficulty !== (session.config.difficulty ?? 'normal');
     }
-    // Online, a code for some other room means going there.
-    if (online) return hud.room.length === 5 && hud.room !== online.room;
+    // Online, a code for some other room means going there. With no code, a new room is opened if the
+    // menu asks for something other than what this room plays.
+    if (online) {
+      if (hud.room.length === 5) return hud.room !== online.room;
+      if (hud.room.length > 0) return false;
+      return settings.game !== online.game || (settings.game !== 'skirmish' && settings.map !== online.map.id);
+    }
     return false;
   };
 
@@ -479,7 +490,7 @@ const start = async (): Promise<void> => {
     armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, config.body, heroState.build);
     hud.setMode(config.mode, online ? online.target : session.objective ? session.objective.target : SKIRMISH.target);
-    hud.setRoom(online ? online.room : '');
+    hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
     hud.setResult(null);
     hud.setFallen(null, '');
     // Someone who walks into a room between matches is not shown the result of one they were not in.
@@ -496,6 +507,10 @@ const start = async (): Promise<void> => {
     fovKick = 0;
     hudFrame.maxHp = hero.maxHp;
   };
+
+  /** What an online room plays, in words: "Ember Run on Vowbridge". */
+  const playedFor = (room: OnlineSession): string =>
+    room.game === 'skirmish' ? 'a skirmish' : `${room.game === 'emberRun' ? 'Ember Run' : 'Stronghold'} on ${room.map.name}`;
 
   /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
   const begin = (config: SessionConfig): void => enter(new Session(config));
@@ -523,6 +538,9 @@ const start = async (): Promise<void> => {
         body: config.body,
         build: config.build ?? null,
         room: config.room || null,
+        // What a new room is played for. A friend's room plays what it plays.
+        game: config.game ?? 'skirmish',
+        map: config.map ?? null,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
       enter(new OnlineSession(config, net));
@@ -578,9 +596,20 @@ const start = async (): Promise<void> => {
     }
     // The server takes a moment to answer, and a browser only captures the mouse straight after
     // a click. If it has waited too long by then, the menu stays up and one more click goes in.
-    void join(config).then((seated) => {
-      if (seated) go();
-    });
+    const joinNow = (): void => {
+      void join(config).then((seated) => {
+        if (seated) go();
+      });
+    };
+    // A new room on a map not played yet: raise it first, so that the match is not kept waiting while it is.
+    const fresh = !config.room && config.game && config.game !== 'skirmish' ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
+    if (!fresh || worlds.has(worldKey(fresh))) return joinNow();
+    hud.setBusy('Raising the map\u2026');
+    requestAnimationFrame(() => setTimeout(() => {
+      raise(fresh);
+      hud.setBusy(null);
+      joinNow();
+    }, 0));
   };
   input.onLockChange = (locked) => setRunning(locked);
   document.addEventListener('pointerlockerror', () => {
@@ -641,14 +670,17 @@ const start = async (): Promise<void> => {
     if (jumped) stepOffset = 0;
     director.tick(sound);
     for (const news of (session as Session).takeNews()) announce(news);
-    // The run out of the gate is told the first couple of times, so that the speed is no surprise.
+    tellRun();
+    if (session.over) finish();
+  };
+  /** The run out of the gate is told the first couple of times, so that the speed is no surprise. */
+  const tellRun = (): void => {
     const hasty = session.objective !== null && hero.alive && homeRunning(hero);
     if (hasty && !wasHasty && runTold < 2) {
       runTold++;
       hud.notice('You run at double speed until you are near the fight.', 5);
     }
     wasHasty = hasty;
-    if (session.over) finish();
   };
   let wasHasty = false;
   /** How many times this visit the player has been told about the run out of the gate. */
@@ -804,6 +836,8 @@ const start = async (): Promise<void> => {
       actors.sync();
       tagEveryone();
     }
+    for (const news of room.takeNews()) announce(news);
+    tellRun();
     if (running && !room.over) playedOnline += dt;
     if (room.over && !resultShown) finish();
     else if (!room.over && resultShown) {
