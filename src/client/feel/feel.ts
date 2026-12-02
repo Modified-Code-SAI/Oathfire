@@ -135,6 +135,11 @@ const FINISHERS: Record<string, Finisher> = {
   killingMark: { at: 0, hold: 0.08, roll: 1.6, dip: 0.7, shake: 0.32, lens: -3.4, color: 0x9a6cff, glow: 0.55 },
 };
 
+/** The shaman's storms: each bolt that comes down is felt, and lights the sky, for anyone near where it strikes. */
+const STORMS = new Set(['thunderhead', 'walkingStorm']);
+/** How far off a storm's bolt can strike and still be felt, in metres. */
+const BOLT_FELT = 26;
+
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
@@ -253,6 +258,17 @@ export class Feel {
         this.side = -this.side;
         this.lift.punch(pour.lift);
         this.tilt.punch(pour.roll * this.side);
+        break;
+      }
+      case 'arc': {
+        // A bolt of a storm: a crack felt by distance, and a flash of white-blue at the edges of sight close by.
+        if (!STORMS.has(ev.ability)) break;
+        const d = Math.hypot(ev.to.x - c.at.x, ev.to.y - c.at.y, ev.to.z - c.at.z);
+        const near = Math.max(0, 1 - d / BOLT_FELT);
+        if (near <= 0) break;
+        this.hooks.shake(0.16 * near);
+        if (near > 0.35) this.hooks.flash?.(0xbfd8ff, 0.22 * near);
+        this.lens.punch(-0.6 * near);
         break;
       }
       case 'beam':
