@@ -36,7 +36,7 @@ describe('grass lit at the corners', () => {
     const fragment = spelled(shader.fragmentShader);
     // The sky picture's settings reach the corners, and the work there comes after the corner is placed.
     expect(vertex).toContain('#define ENVMAP_TYPE_PMREM\n#define ENVMAP_MAX_LOD 5.0');
-    expect(vertex.indexOf('vGrassSkySpecular = grassSky.indirectSpecular;')).toBeGreaterThan(vertex.indexOf('mvPosition = modelViewMatrix'));
+    expect(vertex.indexOf('vGrassSkySpecular = grassSky.indirectSpecular * grassOpen;')).toBeGreaterThan(vertex.indexOf('mvPosition = modelViewMatrix'));
     for (const used of ['getIBLRadiance(', 'RE_Direct_Physical(', 'RE_IndirectSpecular_Physical(', 'getDirectionalLightInfo(', 'uniform sampler2D dfgLUT;']) expect(vertex).toContain(used);
     // Per dot: no sky picture, no shine table, no sun worked out, but its shadow and the flash lights are.
     expect(fragment).not.toContain('getIBLRadiance( geometryViewDir');

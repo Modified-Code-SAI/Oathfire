@@ -10,6 +10,7 @@ import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
+import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
@@ -1109,6 +1110,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // The pieces that are only there for a match are built apart, so the practice yard can put them away.
   solid = new Batcher(12);
   for (const piece of matchOnly) dressPiece(piece);
+  // Shade where walls meet the ground and in corners, worked out once for this map's solid pieces. With the
+  // pieces that are only there for a match it is worked out again, the first time a match stands them up.
+  const openShade = bakeWorldShade(map.pieces, realm.shade ?? 0);
+  let matchShade: WorldShade | null | undefined = matchOnly.length ? undefined : openShade;
+  let wallShade = openShade;
+  showWorldShade(wallShade);
   const matchGroup = solid.build(mats);
   matchGroup.name = 'match';
   matchGroup.visible = false;
@@ -1296,6 +1303,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     },
     setMatch(on) {
       matchGroup.visible = on;
+      if (on && matchShade === undefined) matchShade = bakeWorldShade([...map.pieces, ...matchOnly], realm.shade ?? 0);
+      wallShade = on ? (matchShade ?? null) : openShade;
+      showWorldShade(wallShade);
     },
     setShrine(level) {
       shrineLit = Math.min(1, Math.max(0, level));
@@ -1307,6 +1317,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       }
     },
     dress(renderer, scene, lit) {
+      showWorldShade(wallShade);
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light
       // that fills every shadow and shows in every polished surface.
       new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`, (picture) => {
