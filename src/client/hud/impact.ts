@@ -61,6 +61,12 @@ export class ImpactHud {
     this.update(0);
   }
 
+  /** A line under the crosshair, shown as a run's name is: how many friends the player's ultimate reached. */
+  tally(text: string): void {
+    this.streakEl.textContent = text;
+    this.streakAge = 0;
+  }
+
   /** The player put a foe down. `streak` is how many in a row that makes. */
   defeat(streak: number): void {
     this.burstAge = 0;

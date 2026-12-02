@@ -31,7 +31,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
+import { CHORUSES, DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -1070,6 +1070,9 @@ const start = async (): Promise<void> => {
         break;
       case 'meteorImpact':
       case 'burst': {
+        // The player's chorus: how many friends it reached, under the crosshair.
+        const friends = ev.type === 'burst' && mine && CHORUSES.has(ev.ability) ? ev.hits - 1 : 0;
+        if (friends > 0) impactHud.tally(friends === 1 ? '1 ally healed' : `${friends} allies healed`);
         // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
         const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
         const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
