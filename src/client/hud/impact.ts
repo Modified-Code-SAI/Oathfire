@@ -121,17 +121,18 @@ export class ImpactHud {
       this.streakEl.style.transform = `translateX(-50%) scale(${pop.toFixed(3)})`;
     } else this.streakEl.style.opacity = '0';
 
-    // The ultimate's name slams in large, holds, and lifts away; a flare of light opens behind it.
+    // The ultimate's name slams in large, holds, and lifts away; a flare of light opens behind it. It sits high and
+    // goes quickly, so it never hides the ultimate itself.
     this.bannerAge += dt;
     const u = this.bannerAge;
-    if (u < 1.6) {
+    if (u < 1.25) {
       const slam = u < 0.11 ? 1.7 - ease(u / 0.11) * 0.7 : 1 + Math.max(0, 0.04 - (u - 0.11) * 0.1);
-      const fade = u < 0.06 ? u / 0.06 : u > 1.15 ? Math.max(0, 1 - (u - 1.15) / 0.45) : 1;
-      const rise = u > 1.15 ? (u - 1.15) * 30 : 0;
+      const fade = u < 0.06 ? u / 0.06 : u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.4) : 1;
+      const rise = u > 0.85 ? (u - 0.85) * 30 : 0;
       this.banner.style.opacity = `${fade}`;
       this.bannerName.style.transform = `translateY(${(-rise).toFixed(1)}px) scale(${slam.toFixed(3)})`;
       this.bannerFlare.style.transform = `scaleX(${ease(u / 0.35).toFixed(3)})`;
-      this.bannerFlare.style.opacity = `${Math.min(1, u / 0.05) * Math.max(0, 1 - Math.max(0, u - 0.5) / 0.8)}`;
+      this.bannerFlare.style.opacity = `${Math.min(1, u / 0.05) * Math.max(0, 1 - Math.max(0, u - 0.4) / 0.6)}`;
     } else this.banner.style.opacity = '0';
   }
 }

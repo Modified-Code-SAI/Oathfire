@@ -173,4 +173,31 @@ describe('Feel', () => {
     expect(feel.holding).toBe(true);
     expect(shaken()).toBeCloseTo(0.28, 6);
   });
+
+  it('makes the landing of a Killing Mark a moment of its own', () => {
+    let lit = 0;
+    const feel = new Feel({ shake: () => {}, flash: (_c, n) => (lit = n) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    feel.handle(hit(FOE, 1500, false, 'killingMark'), ctx);
+    expect(feel.holding).toBe(true);
+    expect(lit).toBeGreaterThan(0.4);
+    let tightest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      tightest = Math.min(tightest, feel.fov);
+    }
+    expect(tightest).toBeLessThan(-3);
+  });
+
+  it('rumbles a held flame a little with each pulse, never enough to spoil the aim', () => {
+    const { feel, ctx } = setup();
+    let most = 0;
+    for (let i = 0; i < 30; i++) {
+      if (i % 6 === 0) feel.handle({ type: 'ray', unit: ME, ability: 'kilnbreath', from: at, to: at, hits: 1 }, ctx);
+      feel.step(1 / 60);
+      most = Math.max(most, Math.abs(feel.pitch), Math.abs(feel.roll));
+    }
+    expect(most).toBeGreaterThan(0.05 * (Math.PI / 180));
+    expect(most).toBeLessThan(0.4 * (Math.PI / 180));
+  });
 });

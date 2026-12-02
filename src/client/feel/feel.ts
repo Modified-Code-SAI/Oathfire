@@ -74,6 +74,17 @@ export const THROWS: Record<string, Throw> = {
 };
 
 /**
+ * Beams and flames held on: each pulse jostles the eye a little, one side then the other, so a held flame
+ * rumbles in the hands. Small enough never to spoil the aim.
+ */
+export const POURS: Record<string, { lift: number; roll: number }> = {
+  kilnbreath: { lift: 0.1, roll: 0.14 },
+  stormleash: { lift: 0.08, roll: 0.18 },
+  reproach: { lift: 0.06, roll: 0.1 },
+  passingGrace: { lift: 0.03, roll: 0.05 },
+};
+
+/**
  * A blow of claws or a weapon that lands: when it meets the target, how long the arms hold still on it, and what
  * it does to the eye. The rules count the hit the moment the button is pressed, but the swing on screen takes a
  * few hundredths of a second to arrive, so `at` is the time from the start of the swing to the moment of contact.
@@ -110,6 +121,20 @@ const RAMS: Record<string, Blow> = {
   radiantRebuff: { at: 0, hold: 0.06, roll: 0, dip: 0.5, shake: 0.14 },
 };
 
+/**
+ * The payoff of an ultimate that sets up one great hit: the moment it lands. A hold, a hard jolt, the view
+ * snatched in, and the edges of sight lit in the ultimate's colour.
+ */
+interface Finisher extends Blow {
+  lens: number;
+  color: number;
+  glow: number;
+}
+const FINISHERS: Record<string, Finisher> = {
+  // The rogue's Killing Mark: the marked foe's next wound opens wide.
+  killingMark: { at: 0, hold: 0.08, roll: 1.6, dip: 0.7, shake: 0.32, lens: -3.4, color: 0x9a6cff, glow: 0.55 },
+};
+
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
@@ -120,6 +145,8 @@ export const STREAK_GAP = 4.5;
 export interface FeelHooks {
   /** Adds to the shake of the whole view, 0 to 1. */
   shake(amount: number): void;
+  /** Lights the edges of the player's sight in a colour, for a moment. */
+  flash?(color: number, amount: number): void;
 }
 
 /** What the game knows when an event comes in. */
@@ -220,6 +247,14 @@ export class Feel {
         if (t.shake > 0) this.hooks.shake(t.shake);
         break;
       }
+      case 'ray': {
+        const pour = ev.unit === c.me ? POURS[ev.ability] : undefined;
+        if (!pour) break;
+        this.side = -this.side;
+        this.lift.punch(pour.lift);
+        this.tilt.punch(pour.roll * this.side);
+        break;
+      }
       case 'beam':
         // The charged lance: the fuller it was, the harder it bucks.
         if (ev.unit !== c.me) break;
@@ -263,7 +298,13 @@ export class Feel {
       case 'damage': {
         if (!c.mine(ev.source) || ev.target === c.me) break;
         const ram = RAMS[ev.ability];
-        if (ram && c.tick !== this.lastRam) {
+        const finisher = FINISHERS[ev.ability];
+        if (finisher) {
+          this.side = -this.side;
+          this.land(finisher, this.side);
+          this.lens.punch(finisher.lens);
+          this.hooks.flash?.(finisher.color, finisher.glow);
+        } else if (ram && c.tick !== this.lastRam) {
           this.lastRam = c.tick;
           this.land(ram, 0);
           this.lens.punch(-2.2);

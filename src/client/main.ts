@@ -378,7 +378,7 @@ const start = async (): Promise<void> => {
     trauma = Math.min(1, trauma + amount);
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
-  const feel = new Feel({ shake });
+  const feel = new Feel({ shake, flash: (color, amount) => gfx.flash(color, amount) });
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
   /** The player's ultimate meter as it stood last frame, to see the moment it is spent. */
   let lastUlt = 0;
