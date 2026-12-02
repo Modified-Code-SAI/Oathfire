@@ -160,6 +160,8 @@ export class SoundDirector {
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
   /** Who loosed each shot still in the air. */
   private readonly shots = new Map<number, number>();
+  /** Lances of bone in the air, by the shot's id: how many bodies each has gone through. */
+  private readonly pierced = new Map<number, number>();
   /** Seconds until the next birdsong. */
   private birdsIn = 3;
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
@@ -179,6 +181,7 @@ export class SoundDirector {
     this.barriers.clear();
     this.summons.clear();
     this.shots.clear();
+    this.pierced.clear();
     this.riders.clear();
     this.strikes.clear();
     this.run.count = 0;
@@ -192,6 +195,19 @@ export class SoundDirector {
   private from(u: Unit | undefined, ctx: SoundContext): V3 | null {
     if (!u || u.id === ctx.me.id) return null;
     return { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z };
+  }
+
+  /**
+   * A lance of bone that goes through one body and on into the next cracks as it breaks through, a step higher
+   * for every body after the first.
+   */
+  private runThrough(projectile: number, at: V3 | null, gain: number): void {
+    const bodies = (this.pierced.get(projectile) ?? 0) + 1;
+    this.pierced.delete(projectile);
+    this.pierced.set(projectile, bodies);
+    // Only the last few shots are worth remembering.
+    if (this.pierced.size > 16) this.pierced.delete(this.pierced.keys().next().value!);
+    if (bodies >= 2) this.say('skewer.marrowLance', at, { gain, rate: 1 + 0.09 * Math.min(4, bodies - 2) });
   }
 
   /** Plays the sound of this name if the book has one. */
@@ -279,6 +295,7 @@ export class SoundDirector {
           audio.boltImpact(ev.pos, on ?? undefined, gain);
         } else if (on === 'body') {
           this.say(`flesh.${shot}`, ev.hitUnit === me.id ? null : ev.pos, { gain });
+          if (ev.kind === 'marrowLance') this.runThrough(ev.projectile, ev.hitUnit === me.id ? null : ev.pos, gain);
         } else if (on) {
           this.say(`impact.${shot}`, ev.pos, { gain });
           audio.play(`ground.${on}`, ev.pos, { gain: (SHOT_WEIGHT[ev.kind] ?? 0.5) * gain, delay: 0.01 });
@@ -303,6 +320,8 @@ export class SoundDirector {
         if (this.mine(ev.source, ctx) && ev.target !== me.id && audio.confirm(ev.killed, ev.amount, warded, OWN_LANDED[ev.ability] ?? 1) && ev.ability === 'cinderBolt') {
           audio.play('confirm.cinderBolt', null, { great: true });
         }
+        // A foe drained dry: the last of them is drunk down in one long draught.
+        if (ev.killed && ev.ability === 'witheringGrasp') this.say('drink.witheringGrasp', this.from(sim.unit(ev.source), ctx), { gain: this.mine(ev.source, ctx) ? 1 : 0.8 });
         break;
       }
       case 'heal': {

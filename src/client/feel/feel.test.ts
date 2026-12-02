@@ -264,4 +264,75 @@ describe('Feel', () => {
     expect(peakPitch(dry.feel)).toBeGreaterThan(peakPitch(letGo.feel) * 2.5);
     expect(dry.shaken()).toBeGreaterThan(0);
   });
+
+  it('snatches the view in when a lance of the player\'s goes through a second body, harder for each after', () => {
+    const lance = (projectile: number, tick: number): SimEvent => ({ type: 'fire', unit: ME, ability: 'marrowLance', origin: at, dir: at, projectile });
+    const through = (projectile: number, hitUnit: number | null): SimEvent => ({ type: 'impact', kind: 'marrowLance', pos: at, normal: at, hitUnit, projectile });
+    const squeeze = (feel: Feel): number => {
+      let low = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        low = Math.min(low, feel.fov);
+      }
+      return low;
+    };
+    const one = setup(), two = setup(), three = setup();
+    for (const s of [one, two, three]) {
+      s.feel.handle(lance(7, 10), s.ctx);
+      for (let i = 0; i < 30; i++) s.feel.step(1 / 60);
+    }
+    one.feel.handle(through(7, FOE), one.ctx);
+    two.feel.handle(through(7, FOE), two.ctx);
+    two.feel.handle(through(7, 3), two.ctx);
+    three.feel.handle(through(7, FOE), three.ctx);
+    three.feel.handle(through(7, 3), three.ctx);
+    three.feel.handle(through(7, 4), three.ctx);
+    // Through one body is only a hit; through two it is felt, and through three more so.
+    expect(squeeze(one.feel)).toBe(0);
+    const twice = squeeze(two.feel);
+    expect(twice).toBeLessThan(-0.6);
+    expect(squeeze(three.feel)).toBeLessThan(twice * 1.5);
+    expect(two.shaken()).toBeGreaterThan(0);
+    // Someone else's lance, and a lance that stops in a wall, are not the player's to feel.
+    const other = setup();
+    other.feel.handle({ ...lance(8, 10), unit: FOE } as SimEvent, other.ctx);
+    other.feel.handle(through(8, 3), other.ctx);
+    other.feel.handle(through(8, 4), other.ctx);
+    expect(squeeze(other.feel)).toBe(0);
+  });
+
+  it('leans in as a drain takes hold, glows at the edges as it drinks, swells with each draught, and darkens the drained', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ type: 'channelStart', unit: FOE, ability: 'witheringGrasp', target: ME }, ctx);
+    for (let i = 0; i < 30; i++) feel.step(1 / 60);
+    expect(feel.drink).toBe(0);
+    feel.handle({ type: 'channelStart', unit: ME, ability: 'witheringGrasp', target: FOE }, ctx);
+    let squeeze = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      squeeze = Math.min(squeeze, feel.fov);
+    }
+    expect(squeeze).toBeLessThan(-0.6);
+    const held = feel.drink;
+    expect(held).toBeGreaterThan(0.08);
+    feel.handle(hit(FOE, 75, false, 'witheringGrasp'), ctx);
+    feel.step(1 / 60);
+    expect(feel.drink).toBeGreaterThan(held + 0.05);
+    for (let i = 0; i < 60; i++) feel.step(1 / 60);
+    // Drawn dry: a great swell.
+    feel.handle(hit(FOE, 75, true, 'witheringGrasp'), ctx);
+    feel.step(1 / 60);
+    expect(feel.drink).toBeGreaterThan(held + 0.2);
+    feel.handle({ type: 'channelEnd', unit: ME, ability: 'witheringGrasp' }, ctx);
+    for (let i = 0; i < 90; i++) feel.step(1 / 60);
+    expect(feel.drink).toBeLessThan(0.01);
+
+    // The one drained: the edges of their sight darken with each draught taken from them, and clear again.
+    const victim = setup();
+    victim.feel.handle({ type: 'damage', target: ME, source: FOE, amount: 75, absorbed: 0, pos: at, ability: 'witheringGrasp', killed: false }, victim.ctx);
+    victim.feel.step(1 / 60);
+    expect(victim.feel.drained).toBeGreaterThan(0.15);
+    for (let i = 0; i < 120; i++) victim.feel.step(1 / 60);
+    expect(victim.feel.drained).toBe(0);
+  });
 });
