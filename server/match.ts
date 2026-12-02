@@ -234,7 +234,7 @@ export class Match {
     // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
     this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
     this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
-    this.sim.maxRewindTicks = Math.round(((options.maxRewindMs ?? 200) / 1000) * TICK_RATE);
+    this.sim.maxRewindTicks = Math.round(((options.maxRewindMs ?? 300) / 1000) * TICK_RATE);
     if (options.lagCompensation !== false) {
       this.sim.views = {
         viewTick: (unit) => {
