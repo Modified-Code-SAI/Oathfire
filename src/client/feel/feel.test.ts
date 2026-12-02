@@ -335,4 +335,33 @@ describe('Feel', () => {
     for (let i = 0; i < 120; i++) victim.feel.step(1 / 60);
     expect(victim.feel.drained).toBe(0);
   });
+
+  it('gives the player a breath of relief and a warm glow when a friend\'s chorus reaches them, as its light arrives', () => {
+    const chorus = (unit: number, x: number): SimEvent => ({ type: 'burst', unit, ability: 'chorusOfDawn', pos: { x, y: 0, z: 0 }, radius: 45, hits: 3 });
+    const flashes: number[] = [];
+    const feel = new Feel({ shake: () => {}, flash: (color, amount) => flashes.push(amount) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    // A chorus that did not reach the player (no cleanse of theirs this tick) is not theirs to feel.
+    feel.handle(chorus(FOE, 3), ctx);
+    for (let i = 0; i < 30; i++) feel.step(1 / 60);
+    expect(flashes).toHaveLength(0);
+    // Reached from 18 metres off: nothing at once, then the view opens and the edges warm when it arrives.
+    feel.handle({ type: 'cleanse', unit: ME }, ctx);
+    feel.handle(chorus(FOE, 18), ctx);
+    feel.step(1 / 60);
+    expect(flashes).toHaveLength(0);
+    let widest = 0;
+    for (let i = 0; i < 40; i++) {
+      feel.step(1 / 60);
+      widest = Math.max(widest, feel.fov);
+    }
+    expect(flashes).toHaveLength(1);
+    expect(widest).toBeGreaterThan(1.5);
+    // The player's own chorus is told by the ultimate's own moment, not this.
+    const own = new Feel({ shake: () => {}, flash: (color, amount) => flashes.push(amount) });
+    own.handle({ type: 'cleanse', unit: ME }, ctx);
+    own.handle(chorus(ME, 0), ctx);
+    for (let i = 0; i < 40; i++) own.step(1 / 60);
+    expect(flashes).toHaveLength(1);
+  });
 });
