@@ -2491,7 +2491,7 @@ export class KitFx {
         // A spiral of wind wound up around him as the gust throws him up.
         for (let i = 0; i < 18; i++) {
           const a = (i / 18) * Math.PI * 4, r = 0.7 + i * 0.03;
-          fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * r, feet.y + 0.2 + i * 0.12, feet.z + Math.sin(a) * r), vel: this.v1.set(-Math.sin(a) * 3, fx.rand(5, 8), Math.cos(a) * 3), life: fx.rand(0.3, 0.5), size: [0.14, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
+          fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * r, feet.y + 0.2 + i * 0.12, feet.z + Math.sin(a) * r), vel: this.v1.set(-Math.sin(a) * 3, fx.rand(5, 8), Math.cos(a) * 3), life: fx.rand(0.4, 0.6), size: [0.22, 0.03], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
         }
         for (let i = 0; i < 14; i++) {
           const a = fx.rand(0, Math.PI * 2);
@@ -3839,8 +3839,11 @@ export class KitFx {
     const sky = new THREE.Vector3(pos.x + fx.rand(-3, 3), pos.y + 34, pos.z + fx.rand(-3, 3));
     this.lightning(sky, top.clone(), STORM, 0.16, 0.45, false, 1.3);
     this.lightning(sky.clone(), top.clone(), STORM, 0.06, 0.35, false, 1.8);
-    this.flash(top, STORM.hot, 4.5, 0.35);
-    this.pillar(pos, 1.6, 16, STORM.paintHot, 0.6, 0.6);
+    // Up close the light is drawn thinner and softer, or whoever stands by the totem sees nothing but white.
+    const me = this.host.me();
+    const far = Math.min(1, Math.max(0, (Math.hypot(pos.x - me.pos.x, pos.z - me.pos.z) - 4) / 16));
+    this.flash(top, STORM.hot, 1.4 + 3 * far, 0.3);
+    this.pillar(pos, 0.3 + 0.9 * far, 16, STORM.paintHot, 0.5, 0.16 + 0.4 * far);
     this.wave(pos, SHAMAN.thunderhead.auraRadius, this.rim(STORM, team), 0.6, 0.8, true);
     this.wave(pos, 4, [1.2, 1.3, 1.5], 0.35, 0.6, true);
     this.scraps(this.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.3, 0.24], 14, 7, 0.16);
@@ -4087,8 +4090,8 @@ export class KitFx {
       }
       this.gales.set(id, age + dt);
       if (unit.grounded || age > 1.4 || unit === me || Math.random() > dt * 40) continue;
-      this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(-unit.vel.x * 0.15, -unit.vel.y * 0.1, -unit.vel.z * 0.15), life: fx.rand(0.35, 0.6), size: [0.3, 0.9], color: [0.88, 0.94, 1], colorEnd: [0.96, 0.98, 1], alpha: 0.22, drag: 2 });
-      if (Math.random() < 0.5) fx.glow.spawn({ pos: this.v2, vel: this.v1.set(-unit.vel.x * 0.3, 0, -unit.vel.z * 0.3), life: 0.3, size: [0.12, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
+      this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(-unit.vel.x * 0.15, -unit.vel.y * 0.1, -unit.vel.z * 0.15), life: fx.rand(0.4, 0.7), size: [0.4, 1.2], color: [0.88, 0.94, 1], colorEnd: [0.96, 0.98, 1], alpha: 0.3, drag: 2 });
+      if (Math.random() < 0.5) fx.glow.spawn({ pos: this.v2, vel: this.v1.set(-unit.vel.x * 0.3, 0, -unit.vel.z * 0.3), life: 0.35, size: [0.18, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
     }
 
     // Circles on the ground.
