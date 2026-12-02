@@ -367,9 +367,12 @@ export class SoundDirector {
         if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('ward', this.from(target, ctx));
         break;
       }
-      case 'immune':
-        if (ev.target === me.id || this.mine(ev.source, ctx)) audio.play('immune', ev.target === me.id ? null : ev.pos);
+      case 'immune': {
+        // Heard by whoever was struck, whoever struck, and whoever's dome turned the blow aside.
+        const kept = sim.unit(ev.target)?.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === me.id) ?? false;
+        if (ev.target === me.id || kept || this.mine(ev.source, ctx)) audio.play('immune', ev.target === me.id ? null : ev.pos);
         break;
+      }
       case 'death': {
         const unit = sim.unit(ev.unit);
         this.held.delete(ev.unit);

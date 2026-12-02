@@ -242,6 +242,21 @@ export class WaysBack {
   }
 }
 
+/**
+ * The templar's walls of light. Planting one, the eye dips with the blow of it going into the ground, and the edges
+ * of sight catch its light; a great wall, harder. Her own wall broken in front of her is a jolt, the view snatched in.
+ */
+const PLANTS: Record<string, { dip: number; shake: number; glow: number }> = {
+  lightwall: { dip: 0.75, shake: 0.08, glow: 0.2 },
+  rollingDawn: { dip: 0.6, shake: 0.06, glow: 0.16 },
+  curtainOfDay: { dip: 1.2, shake: 0.18, glow: 0.3 },
+};
+const SHATTER = { shake: 0.15, lens: -1.5, roll: 1, glow: 0.42 };
+/** The colour of holy light at the edges of sight. */
+export const HALLOW = 0xffd36b;
+/** A blow that could not hurt the player: a glint of light at the edges of sight. */
+const WARDED = 0.18;
+
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
@@ -324,6 +339,10 @@ export class Feel {
   /** True while the player is hidden in a shroud, and the tick they last threw or struck in. */
   private veiled = false;
   private lastStrike = -1;
+  /** The player's own walls of light still standing. */
+  private readonly walls = new Set<number>();
+  /** The tick a blow last glanced off the player, so that a spray of them is one glint. */
+  private lastWard = -1;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -347,6 +366,8 @@ export class Feel {
     this.steppedBack = false;
     this.veiled = false;
     this.lastStrike = -1;
+    this.walls.clear();
+    this.lastWard = -1;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -589,6 +610,28 @@ export class Feel {
           this.lens.punch(1.4);
         }
         this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
+        break;
+      case 'barrier': {
+        const plant = ev.owner === c.me ? PLANTS[ev.kind] : undefined;
+        if (!plant) break;
+        this.walls.add(ev.barrier);
+        this.lift.punch(-plant.dip);
+        this.hooks.shake(plant.shake);
+        this.hooks.flash?.(HALLOW, plant.glow);
+        break;
+      }
+      case 'barrierEnd':
+        if (!this.walls.delete(ev.barrier) || ev.reason !== 'broken') break;
+        this.side = -this.side;
+        this.lens.punch(SHATTER.lens);
+        this.tilt.punch(SHATTER.roll * this.side);
+        this.hooks.shake(SHATTER.shake);
+        this.hooks.flash?.(HALLOW, SHATTER.glow);
+        break;
+      case 'immune':
+        if (ev.target !== c.me || c.tick - this.lastWard < 6) break;
+        this.lastWard = c.tick;
+        this.hooks.flash?.(HALLOW, WARDED);
         break;
       case 'damage': {
         // The player's own life drawn out of them by a foe's drain.
