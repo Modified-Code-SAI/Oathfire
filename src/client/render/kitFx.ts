@@ -383,6 +383,12 @@ interface Channel {
   palette: Palette;
   /** True when it runs out from the caster into its victim, as a leash of lightning does. A drain runs the other way. */
   outward: boolean;
+  /** Where it was last drawn from, at its victim, and to, at the caster's hand. */
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  age: number;
+  /** How swollen it is with a draught just drawn along it, 1 falling to 0. */
+  swell: number;
 }
 
 /** A beam that burns for as long as it is held. */
@@ -473,6 +479,8 @@ export class KitFx {
   private readonly lodged: Lodged[] = [];
   /** Bodies a Kilnbreath has burned, and the seconds each smoulders on for. */
   private readonly smoulders = new Map<number, number>();
+  /** Lances of bone still in the air, by the shot's id: how many bodies each has gone through. */
+  private readonly pierced = new Map<number, number>();
   private readonly zones = new Map<number, ZoneView>();
   private readonly barriers = new Map<number, BarrierView>();
   private readonly summons = new Map<number, SummonView>();
@@ -1253,6 +1261,98 @@ export class KitFx {
     this.flash(mouth, FIRE.hot, 0.8, 0.12);
   }
 
+  /**
+   * A lance of bone that goes through a body bursts out of its back: splinters and grave-light thrown on along its
+   * flight. The second body it goes through, and every one after, it breaks open with a flare and a ring of light.
+   */
+  private runThrough(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView, p: THREE.Vector3, n: THREE.Vector3): void {
+    const { fx } = this;
+    if (this.pierced.size > 24) {
+      for (const id of this.pierced.keys()) if (!sim.projectiles.some((q) => q.id === id)) this.pierced.delete(id);
+    }
+    const bodies = (this.pierced.get(ev.projectile) ?? 0) + 1;
+    this.pierced.set(ev.projectile, bodies);
+    const unit = ev.hitUnit !== null ? sim.unit(ev.hitUnit) : undefined;
+    // Out of the player's own back it goes where they cannot see it.
+    if (unit === this.host.me()) return;
+    const shot = sim.projectiles.find((q) => q.id === ev.projectile);
+    const way = shot ? new THREE.Vector3(shot.dir.x, shot.dir.y, shot.dir.z) : n.clone().negate();
+    way.normalize();
+    const back = p.clone().addScaledVector(way, (unit?.radius ?? 0.4) * 1.3);
+    const skewer = bodies >= 2;
+    for (let i = 0, count = skewer ? 14 : 8; i < count; i++) {
+      fx.paint.spawn({ pos: back, vel: fx.randomDir(this.v1, way, 0.45).multiplyScalar(fx.rand(4, skewer ? 13 : 10)), life: fx.rand(0.35, 0.6), size: [fx.rand(0.06, 0.11), 0.04], color: BONE, gravity: 12, drag: 1.2 });
+    }
+    for (let i = 0, count = skewer ? 10 : 5; i < count; i++) {
+      fx.glow.spawn({ pos: back, vel: fx.randomDir(this.v1, way, 0.3).multiplyScalar(fx.rand(9, 16)), life: fx.rand(0.1, 0.2), size: [0.13, 0.01], color: GRAVE.hot, colorEnd: GRAVE.cool, drag: 3 });
+    }
+    this.puff(back, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], skewer ? 3 : 1, [0.3, 0.9], 0.3, 0.6);
+    if (!skewer) return;
+    const more = Math.min(3, bodies - 2);
+    this.flash(p, GRAVE.hot, 1.2 + 0.2 * more, 0.2);
+    this.ring(p, way, 0.7 + 0.25 * more, GRAVE.paintMid, 0.2);
+    fx.flashLight(p, GRAVE.light, 18, 0.16);
+  }
+
+  /** A drain takes hold: a snap of grave-light on its victim, as if a cold hand had closed on them. */
+  private graspTaken(sim: WorldView, target: number): void {
+    const unit = sim.unit(target);
+    if (!unit || unit === this.host.me() || !this.seen(sim, unit)) return;
+    const c = tv(sim.center(unit));
+    this.flash(c, GRAVE.hot, 1, 0.16);
+    this.sparks(c, null, GRAVE, 8, 4, 0.12, 0);
+  }
+
+  /**
+   * A draught of life drawn along a drain. Wisps are pulled out of the victim's body into the beam, and a bead of
+   * light runs up it to the caster's hand, quicker as it nears, where it flares and the caster glows with it.
+   * Drawn dry, the victim gives up all that is left of them at once.
+   */
+  private gulp(sim: WorldView, caster: number, victim: number, dry: boolean): void {
+    const channel = this.channels.get(caster);
+    if (!channel || channel.outward) return;
+    const { fx } = this;
+    const palette = channel.palette;
+    channel.swell = 1;
+    const me = this.host.me();
+    const own = caster === me.id;
+    const body = sim.unit(victim);
+    if (body && body !== me && this.seen(sim, body)) {
+      for (let i = 0, count = dry ? 16 : 5; i < count; i++) {
+        const turn = fx.rand(0, Math.PI * 2), r = body.radius * fx.rand(0.9, 1.5);
+        const from = this.v2.set(body.pos.x + Math.cos(turn) * r, body.pos.y + fx.rand(0.2, body.height * 0.95), body.pos.z + Math.sin(turn) * r);
+        const life = fx.rand(0.14, 0.24);
+        fx.glow.spawn({ pos: from, vel: this.v1.copy(channel.a).sub(from).divideScalar(life), life, size: [0.05, dry ? 0.2 : 0.15], color: palette.cool, colorEnd: palette.hot });
+      }
+      if (dry) {
+        this.flash(channel.a, palette.paintHot, 1.6, 0.3);
+        this.puff(channel.a, [0.25, 0.45, 0.3], [0.4, 0.55, 0.45], 5, [0.4, 1.2], 0.4, 1.2);
+      }
+    }
+    // The bead is small in the caster's own eye, where it ends at their hand.
+    const bead = fx.sprite(palette.hot, own ? 0.14 : dry ? 0.75 : 0.45);
+    bead.position.copy(channel.a);
+    let home = false;
+    fx.addTransient([bead], dry ? 0.26 : 0.2, (t) => {
+      const e = t * t;
+      bead.position.lerpVectors(channel.a, channel.b, e);
+      bead.material.opacity = own ? 0.9 * (1 - e * 0.7) : this.clear(bead.position);
+      // It sheds a little of itself as it runs, a tail along the beam.
+      if (!own && t < 0.9) {
+        for (let i = 0, count = dry ? 3 : 1; i < count; i++) {
+          fx.glow.spawn({ pos: bead.position, vel: fx.randomDir(this.v1).multiplyScalar(0.4), life: fx.rand(0.15, 0.3), size: [dry ? 0.22 : 0.14, 0.02], color: palette.mid, colorEnd: palette.cool, drag: 2 });
+        }
+      }
+      if (home || t < 0.92) return;
+      home = true;
+      const hand = sim.unit(caster);
+      if (own || !hand) return;
+      this.flash(channel.b, palette.hot, dry ? 1.1 : 0.6, 0.16);
+      this.motes(hand, palette.hot, palette.mid, dry ? 10 : 2, 0.12);
+      if (dry) fx.flashLight(channel.b, palette.light, 16, 0.2);
+    });
+  }
+
   private startFlame(unitId: number): void {
     this.endFlame(unitId);
     const core = new THREE.Mesh(this.fx.beamGeo, this.fx.flatMat(FIRE.paintMid, 0.2, true));
@@ -1632,6 +1732,7 @@ export class KitFx {
         this.scraps(p, n, BONE, solid ? 7 : 3, 5, 0.1);
         this.sparks(p, n, palette, 6, 5, 0.13, 3);
         this.puff(p, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], 2, [0.25, 0.8], 0.35, 0.8);
+        if (!solid) this.runThrough(ev, sim, p, n);
         break;
       case 'knife':
         this.flash(p, palette.hot, 0.45, 0.12);
@@ -1725,6 +1826,7 @@ export class KitFx {
           // It smoulders a moment after the flame leaves it.
           this.smoulders.set(ev.target, SMOULDER);
         }
+        if (ev.ability === 'witheringGrasp') this.gulp(sim, ev.source, ev.target, ev.killed);
         if (ev.ability === 'killingMark') {
           this.flash(p, DUSK.hot, 1.6, 0.25);
           this.sparks(p, null, DUSK, 14, 9, 0.18, 2);
@@ -1877,7 +1979,10 @@ export class KitFx {
         if (ev.ability === 'kilnbreath') this.startFlame(ev.unit);
         else if (ev.ability === 'reproach') this.startSweep(ev.unit, DAWN, CLERIC.reproach.range, CLERIC.reproach.beamRadius * 0.6, true);
         else if (ev.ability === 'rootfast') this.anchor(sim, ev.unit);
-        else this.startChannel(ev.unit, ev.target, ev.ability === 'stormleash' ? STORM : GRAVE, ev.ability === 'stormleash');
+        else {
+          this.startChannel(ev.unit, ev.target, ev.ability === 'stormleash' ? STORM : GRAVE, ev.ability === 'stormleash');
+          if (ev.ability === 'witheringGrasp') this.graspTaken(sim, ev.target);
+        }
         break;
       case 'channelEnd':
         this.endChannel(ev.unit);
@@ -3293,7 +3398,7 @@ export class KitFx {
     const beam = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.6, true));
     const knot = fx.sprite(palette.hot, 0.9);
     fx.scene.add(beam, knot);
-    this.channels.set(unitId, { target, beam, knot, palette, outward });
+    this.channels.set(unitId, { target, beam, knot, palette, outward, a: new THREE.Vector3(), b: new THREE.Vector3(), age: 0, swell: 0 });
   }
 
   private endChannel(unitId: number): void {
@@ -3312,6 +3417,7 @@ export class KitFx {
     for (const id of [...this.shots.keys()]) this.dropShot(id);
     while (this.lodged.length > 0) this.dropLodged(0);
     this.smoulders.clear();
+    this.pierced.clear();
     for (const id of [...this.zones.keys()]) this.dropZone(id);
     for (const id of [...this.barriers.keys()]) this.dropBarrier(id);
     for (const id of [...this.summons.keys()]) this.dropSummon(id);
@@ -3546,16 +3652,22 @@ export class KitFx {
         this.endChannel(caster);
         continue;
       }
-      const b = this.muzzle(sim, caster, new THREE.Vector3());
-      const a = this.cut(b, this.lowered(tv(sim.center(from))));
-      const length = a.distanceTo(b);
+      const b = this.muzzle(sim, caster, channel.b);
+      const a = this.cut(b, this.lowered(channel.a.copy(tv(sim.center(from)))));
+      channel.age += dt;
+      channel.swell = Math.max(0, channel.swell - dt * 6);
+      // A drain lunges out of the hand to take hold, in less than a tenth of a second.
+      const reach = channel.outward ? 1 : Math.min(1, channel.age / 0.09);
+      const near = channel.outward ? a : this.v2.lerpVectors(b, a, reach);
+      const length = near.distanceTo(b);
       // A drain is drawn thin at its victim and thick at the hand it feeds. A leash is the other way about.
-      channel.beam.position.copy(channel.outward ? b : a);
+      channel.beam.position.copy(channel.outward ? b : near);
       channel.beam.lookAt(channel.outward ? a : b);
-      // A leash of lightning is a thin steady line: its bites are drawn as they land.
-      const throb = (channel.outward ? 0.05 : 0.09) * (1 + Math.sin(time * 26) * 0.25);
-      channel.beam.scale.set(throb, throb, length);
-      channel.knot.position.copy(a);
+      // A leash of lightning is a thin steady line: its bites are drawn as they land. A drain swells with each draught,
+      // a little at the caster's own hand, where it is near the eye.
+      const throb = (channel.outward ? 0.05 : 0.09) * (1 + Math.sin(time * 26) * 0.25) * (1 + channel.swell * (to === me ? 0.35 : 1.3));
+      channel.beam.scale.set(throb, throb, Math.max(0.01, length));
+      channel.knot.position.copy(near);
       channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
       channel.knot.material.opacity = this.clear(a);
       const dir = this.v1.copy(b).sub(a).normalize();

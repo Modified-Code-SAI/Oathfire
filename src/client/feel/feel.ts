@@ -93,6 +93,27 @@ const IGNITIONS: Record<string, { lift: number; lens: number; shake: number }> =
   kilnbreath: { lift: -0.45, lens: -1.3, shake: 0.06 },
 };
 
+/** Drains held on a foe: the eye leans in as the grasp takes hold. */
+const GRASPS: Record<string, { lift: number; lens: number; shake: number }> = {
+  witheringGrasp: { lift: -0.35, lens: -1.1, shake: 0.03 },
+};
+/** The colour the necromancer's own drain throws at the edges of his sight, and how strongly while it holds. */
+export const DRAIN = 0x8dffa0;
+const DRAIN_HELD = 0.2;
+/** How much each draught of life that reaches his hand swells it, and how much a foe drained dry does. */
+const DRAIN_GULP = 0.12;
+const DRAIN_DRY = 0.35;
+/** The colour the edges of sight darken to, and how far, each time the player's own life is drawn out of them. */
+export const DRAINED = 0x14281e;
+const DRAINED_PULL = 0.4;
+
+/**
+ * Shots that go on through whoever they hit. Going through a second body, and each after it, is felt: the view
+ * snatches in, harder for each one.
+ */
+const PIERCING = new Set(['marrowLance']);
+const SKEWER = { lens: 0.9, more: 0.4, dip: 0.3, shake: 0.06 };
+
 /**
  * A blow of claws or a weapon that lands: when it meets the target, how long the arms hold still on it, and what
  * it does to the eye. The rules count the hit the moment the button is pressed, but the swing on screen takes a
@@ -234,6 +255,16 @@ export class Feel {
   /** How warm the edges of sight are from the player's own flame, 0 to `HEAT_FULL`, flickering a little. */
   heat = 0;
   private warmth = 0;
+  /** True while the player's own drain holds a foe. */
+  private drinking = false;
+  private thirst = 0;
+  private swell = 0;
+  /** How strongly the player's own drain lights the edges of their sight, 0 to about 0.6. */
+  drink = 0;
+  /** How dark the edges of sight are from the player's own life being drawn out of them. */
+  drained = 0;
+  /** The player's own piercing shots still in the air: how many bodies each has gone through, and when it left. */
+  private readonly through = new Map<number, { bodies: number; tick: number }>();
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -248,6 +279,9 @@ export class Feel {
     this.shape = '';
     this.pouring = false;
     this.heat = this.warmth = 0;
+    this.drinking = false;
+    this.thirst = this.swell = this.drink = this.drained = 0;
+    this.through.clear();
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -275,6 +309,12 @@ export class Feel {
     // The flame's heat comes up over a quarter of a second and goes as quickly, with a flicker in it.
     this.warmth = Math.min(1, Math.max(0, this.warmth + (this.pouring ? dt : -dt) / 0.25));
     this.heat = this.warmth * HEAT_FULL * (0.85 + 0.15 * Math.sin(this.clock * 23));
+    // A drain's glow comes up as the grasp takes and swells with each draught; drawn on, the player's own edges darken.
+    this.thirst = Math.min(1, Math.max(0, this.thirst + (this.drinking ? dt : -dt) / 0.2));
+    this.swell *= Math.exp(-6 * dt);
+    this.drink = this.thirst * DRAIN_HELD + this.swell;
+    this.drained *= Math.exp(-3.5 * dt);
+    if (this.drained < 1e-3) this.drained = 0;
     this.pitch = this.lift.step(dt) * DEG;
     this.roll = this.tilt.step(dt) * DEG;
     this.fov = this.lens.step(dt) + this.wide.step(dt);
@@ -311,7 +351,12 @@ export class Feel {
   handle(ev: SimEvent, c: FeelContext): boolean {
     switch (ev.type) {
       case 'fire': {
-        if (ev.unit !== c.me || c.tick === this.lastThrow) break;
+        if (ev.unit !== c.me) break;
+        if (PIERCING.has(ev.ability)) {
+          for (const [id, shot] of this.through) if (c.tick - shot.tick > 120) this.through.delete(id);
+          this.through.set(ev.projectile, { bodies: 0, tick: c.tick });
+        }
+        if (c.tick === this.lastThrow) break;
         this.lastThrow = c.tick;
         const t = THROWS[ev.ability];
         if (!t) break;
@@ -329,7 +374,29 @@ export class Feel {
         this.tilt.punch(pour.roll * this.side);
         break;
       }
+      case 'impact': {
+        // A shot of the player's that goes through one body and on into the next.
+        const shot = ev.hitUnit !== null ? this.through.get(ev.projectile) : undefined;
+        if (!shot) break;
+        shot.bodies++;
+        if (shot.bodies < 2) break;
+        this.lens.punch(-(SKEWER.lens + SKEWER.more * Math.min(3, shot.bodies - 2)));
+        this.lift.punch(-SKEWER.dip);
+        this.hooks.shake(SKEWER.shake);
+        break;
+      }
+      case 'channelEnd':
+        if (ev.unit === c.me && GRASPS[ev.ability]) this.drinking = false;
+        break;
       case 'channelStart': {
+        const grasp = ev.unit === c.me ? GRASPS[ev.ability] : undefined;
+        if (grasp) {
+          this.drinking = true;
+          this.lift.punch(grasp.lift);
+          this.lens.punch(grasp.lens);
+          this.hooks.shake(grasp.shake);
+          break;
+        }
         const lit = ev.unit === c.me ? IGNITIONS[ev.ability] : undefined;
         if (!lit) break;
         this.pouring = true;
@@ -410,10 +477,16 @@ export class Feel {
         this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
         break;
       case 'damage': {
+        // The player's own life drawn out of them by a foe's drain.
+        if (ev.target === c.me && GRASPS[ev.ability]) this.drained = Math.max(this.drained, DRAINED_PULL);
         if (!c.mine(ev.source) || ev.target === c.me) break;
         const ram = RAMS[ev.ability];
         const finisher = FINISHERS[ev.ability];
-        if (finisher) {
+        if (GRASPS[ev.ability]) {
+          // A draught of a foe's life reaches the hand: a swallow, and the glow swells. Drawn dry, a great one.
+          this.swell = Math.min(0.4, this.swell + (ev.killed ? DRAIN_DRY : DRAIN_GULP));
+          this.lift.punch(ev.killed ? -0.6 : 0.12);
+        } else if (finisher) {
           this.side = -this.side;
           this.land(finisher, this.side);
           this.lens.punch(finisher.lens);
@@ -439,6 +512,7 @@ export class Feel {
         if (ev.unit === c.me) {
           this.streak = 0;
           this.pouring = false;
+          this.drinking = false;
         }
         break;
       default:

@@ -31,7 +31,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { Feel, HEAT, type FeelContext } from './feel/feel';
+import { DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -1142,8 +1142,11 @@ const start = async (): Promise<void> => {
     const shakeYaw = rattle * 0.02 * Math.sin(time * 59.1);
     const shakeRoll = rattle * 0.03 * Math.sin(time * 47.7 + 4.1);
     feel.step(dt);
-    // The heat of the player's own flame, held at the edges of sight while it pours.
+    // The heat of the player's own flame, held at the edges of sight while it pours; the glow of their own drain
+    // while it drinks; and the dark at the edges as a foe's drain draws on them.
     if (feel.heat > 0.005) gfx.flash(HEAT, feel.heat);
+    else if (feel.drink > 0.005) gfx.flash(DRAIN, feel.drink);
+    if (feel.drained > 0.005) gfx.flash(DRAINED, feel.drained);
     const kick = feel.pitch;
 
     // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.
