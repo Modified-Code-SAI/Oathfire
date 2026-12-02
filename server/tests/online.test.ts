@@ -310,6 +310,77 @@ describe('other players', () => {
     const unfair = await trial(120, false);
     expect(unfair.confirmed).toBeLessThan(unfair.seen);
   });
+  it('are hit by your quick shots where you saw them, up close on a slow link: every hit you see counts', async () => {
+    // The shaman's and necromancer's bolts are quick enough to land the moment they are seen to, so any
+    // difference between the server's picture and the player's shows as a hit seen and not counted.
+    for (const hero of ['shaman', 'necromancer', 'rogue'] as const) {
+      for (const latencyMs of [40, 150]) {
+        const net = new TestNet({ practice: true });
+        const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 }, 60, hero);
+        const bob = await net.join('Bob', { latencyMs: 30 }, 60, 'warrior');
+        const target = net.unitOf(bob);
+        place(net, ann, 0, 14);
+        place(net, bob, 0, 6);
+        target.maxHp = target.hp = 1e9;
+        net.run(1);
+        let seen = 0, counted = 0;
+        ann.onFrame = () => {
+          // Ann keeps her aim on Bob exactly as her screen shows him.
+          const shownBob = ann.client.world.unit(target.id);
+          const me = ann.client.me;
+          if (shownBob) {
+            const look = lookAt({ x: me.pos.x, y: me.pos.y + BODY.eyeHeight, z: me.pos.z }, { x: shownBob.pos.x, y: shownBob.pos.y + 1, z: shownBob.pos.z });
+            ann.input = { ...ann.input, yaw: look.yaw, pitch: look.pitch };
+          }
+          for (const e of ann.client.drainEvents()) {
+            if (e.predicted && e.ev.type === 'impact' && e.ev.hitUnit === target.id) seen++;
+            if (!e.predicted && e.ev.type === 'damage' && e.ev.target === target.id && e.ev.source === net.unitOf(ann).id) counted++;
+          }
+        };
+        // Bob runs side to side; Ann holds the trigger down.
+        for (let step = 0; step < 40; step++) {
+          bob.input = { ...bob.input, moveX: Math.floor(step / 7) % 2 === 0 ? 1 : -1 };
+          ann.input = { ...ann.input, buttons: BTN.FIRE };
+          net.run(0.1);
+        }
+        ann.input = { ...ann.input, buttons: 0 };
+        net.run(1.5);
+        expect(seen, `${hero} ${latencyMs} ms`).toBeGreaterThanOrEqual(5);
+        expect(counted, `${hero} ${latencyMs} ms`).toBe(seen);
+      }
+    }
+  });
+
+  it('knock you about smoothly on your own screen: a knock heard of late is caught up with, never jumped', async () => {
+    for (const latencyMs of [80, 200]) {
+      for (const push of [9, 16]) {
+        const net = new TestNet();
+        const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 }, 60);
+        const u = net.unitOf(ann);
+        place(net, ann, 0, 10);
+        net.run(2);
+        const drawn: { t: number; x: number; z: number }[] = [];
+        ann.onFrame = () => {
+          const d = ann.drawn();
+          drawn.push({ t: net.time, x: d.x, z: d.z });
+        };
+        // Someone knocks her south.
+        net.match.sim.knock(u, { x: 0, y: 5, z: push });
+        net.run(1.2);
+        let fastest = 0;
+        for (let i = 1; i < drawn.length; i++) {
+          const a = drawn[i - 1]!, b = drawn[i]!;
+          fastest = Math.max(fastest, Math.hypot(b.x - a.x, b.z - a.z) / ((b.t - a.t) / 1000));
+        }
+        // Never jumped, and never yanked at much more than twice the speed of the knock. (Caught up with in
+        // a tenth of a second, it was three times that at 200 ms, and a 16 m/s knock was a jump of 4 m.)
+        expect(fastest, `${latencyMs} ms, ${push} m/s`).toBeLessThan(push * 2.5);
+        // And drawn where she really is once it is over.
+        const end = drawn[drawn.length - 1]!;
+        expect(Math.hypot(end.x - ann.client.me.pos.x, end.z - ann.client.me.pos.z)).toBeLessThan(0.05);
+      }
+    }
+  });
 });
 
 describe('things a hero makes', () => {
