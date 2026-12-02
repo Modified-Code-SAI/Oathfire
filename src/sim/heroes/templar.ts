@@ -34,6 +34,8 @@ interface TemplarKit {
   steadfastUntil: number;
   /** Suncrowned: the tick the crown fades, or 0 when she wears none. */
   crownedUntil: number;
+  /** Sunhammer: the tick of a click of left mouse not yet answered with a hammer, or -1. */
+  click: number;
 }
 
 const kitOf = (u: Unit): TemplarKit => u.hero!.kit as TemplarKit;
@@ -240,7 +242,7 @@ export const templar: HeroLogic = {
   },
 
   createKit(): TemplarKit {
-    return { rolling: 0, halo: 0, steadfastUntil: 0, crownedUntil: 0 };
+    return { rolling: 0, halo: 0, steadfastUntil: 0, crownedUntil: 0, click: -1 };
   },
 
   moveSpeedFactor(u) {
@@ -253,6 +255,7 @@ export const templar: HeroLogic = {
     const held = cmd.buttons;
     const pressed = pressedNow(u, cmd);
     queuePresses(u, pressed, true);
+    if (pressed & BTN.FIRE) k.click = sim.tick;
 
     // What she set going earlier and still tends.
     if (k.rolling) {
@@ -275,16 +278,21 @@ export const templar: HeroLogic = {
       k.steadfastUntil = 0;
     }
 
-    // Left mouse.
-    if (held & BTN.FIRE && h.fireTimer === 0 && !h.dash) {
-      const primary = form(u, 'primary');
+    // Left mouse. The Sunhammer comes down once for each click: holding the button calls no more. A click a
+    // moment too soon is kept until the hammer is ready again. The other forms go on while the button is held.
+    const primary = form(u, 'primary');
+    if (primary === 'sunhammer') {
+      if (k.click >= 0 && sim.tick - k.click > ticks(T.sunhammer.clickKept)) k.click = -1;
+      if (k.click >= 0 && h.fireTimer === 0 && !h.dash) {
+        k.click = -1;
+        callHammer(sim, u);
+      }
+    } else if (held & BTN.FIRE && h.fireTimer === 0 && !h.dash) {
       if (primary === 'tollingMace') {
         swingMace(sim, u);
-      } else if (primary === 'noonstar') {
+      } else {
         shoot(sim, u, 'noonstar', sim.aim(u), T.noonstar, T.noonstar.damage * might(u));
         h.fireTimer = ticks(T.noonstar.interval);
-      } else {
-        callHammer(sim, u);
       }
     }
 
@@ -436,6 +444,7 @@ export const templar: HeroLogic = {
   onRespawn(_sim, u) {
     const k = kitOf(u);
     k.steadfastUntil = 0;
+    k.click = -1;
     k.halo = 0;
     dropCrown(u);
   },

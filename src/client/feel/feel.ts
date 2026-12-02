@@ -207,6 +207,41 @@ const STORMS = new Set(['thunderhead', 'walkingStorm']);
 /** How far off a storm's bolt can strike and still be felt, in metres. */
 const BOLT_FELT = 26;
 
+/**
+ * The rogue's Duskstep: stepping out, the eye leans after her; pressed again, reeled back to where she left, it is
+ * snatched in and turned a little, as if pulled by the collar.
+ */
+const STEP_OUT = { lift: -0.5, shake: 0.03 };
+const STEP_BACK = { lens: -3.2, roll: 1.4, lift: 0.35, shake: 0.06, glow: 0.6 };
+/** The colour of the rogue's shroud at the edges of her sight, and of her steps. */
+export const VEIL = 0x9a6cff;
+/** Striking out of the shroud: the veil torn away at the edges of sight, and the eye snatched in on the blow. */
+const AMBUSH = { lens: -1.8, lift: -0.35, glow: 0.55 };
+/** The shroud running out of its own accord: only the veil thinning away. */
+const VEIL_LIFTS = 0.22;
+
+/**
+ * Steps through space that go back to where they came from: the rogue's Duskstep pressed again. A step is known
+ * for one by where it lands alone, which is exactly where the same hero's last step left from, so it reads the
+ * same online and off, and for anyone watching.
+ */
+export class WaysBack {
+  private readonly left = new Map<number, { x: number; y: number; z: number }>();
+  /** Hears a step through space. Returns true if it went back to the spot the same unit's last step left. */
+  step(unit: number, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const was = this.left.get(unit);
+    if (was && Math.hypot(to.x - was.x, to.y - was.y, to.z - was.z) < 0.05) {
+      this.left.delete(unit);
+      return true;
+    }
+    this.left.set(unit, { x: from.x, y: from.y, z: from.z });
+    return false;
+  }
+  clear(): void {
+    this.left.clear();
+  }
+}
+
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
@@ -282,6 +317,13 @@ export class Feel {
   private relief = -1;
   /** The player's own piercing shots still in the air: how many bodies each has gone through, and when it left. */
   private readonly through = new Map<number, { bodies: number; tick: number }>();
+  /** The player's own steps through space, to know one that goes back. */
+  private readonly ways = new WaysBack();
+  /** True if the player's last step through space took them back to where the one before it left from. */
+  steppedBack = false;
+  /** True while the player is hidden in a shroud, and the tick they last threw or struck in. */
+  private veiled = false;
+  private lastStrike = -1;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -301,6 +343,10 @@ export class Feel {
     this.through.clear();
     this.cleansedTick = -1;
     this.relief = -1;
+    this.ways.clear();
+    this.steppedBack = false;
+    this.veiled = false;
+    this.lastStrike = -1;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -379,6 +425,7 @@ export class Feel {
     switch (ev.type) {
       case 'fire': {
         if (ev.unit !== c.me) break;
+        this.lastStrike = c.tick;
         if (PIERCING.has(ev.ability)) {
           for (const [id, shot] of this.through) if (c.tick - shot.tick > 120) this.through.delete(id);
           this.through.set(ev.projectile, { bodies: 0, tick: c.tick });
@@ -451,6 +498,7 @@ export class Feel {
         break;
       case 'melee': {
         if (ev.unit !== c.me) break;
+        this.lastStrike = c.tick;
         const b = BLOWS[ev.ability] ?? BLOW;
         this.side = -this.side;
         if (ev.hits <= 0) {
@@ -478,6 +526,8 @@ export class Feel {
       }
       case 'cast': {
         if (ev.unit !== c.me) break;
+        // A dash or a storm of knives brings the rogue out of her shroud as a thrown knife does.
+        this.lastStrike = c.tick;
         if (ev.ability === 'radiantRebuff') {
           // A shove of holy fire: the eye leans into it.
           this.lift.punch(-0.7);
@@ -504,8 +554,35 @@ export class Feel {
         this.relief = chorusDelay(d);
         break;
       }
+      case 'teleport': {
+        if (ev.unit !== c.me) break;
+        this.steppedBack = this.ways.step(ev.unit, ev.from, ev.to);
+        if (this.steppedBack) {
+          this.side = -this.side;
+          this.lens.punch(STEP_BACK.lens);
+          this.tilt.punch(STEP_BACK.roll * this.side);
+          this.lift.punch(STEP_BACK.lift);
+          this.hooks.shake(STEP_BACK.shake);
+          this.hooks.flash?.(VEIL, STEP_BACK.glow);
+        } else {
+          this.lift.punch(STEP_OUT.lift);
+          this.hooks.shake(STEP_OUT.shake);
+        }
+        break;
+      }
       case 'stance':
         if (ev.unit !== c.me) break;
+        // Out of the shroud: torn away by a blow struck from it, or thinning away as it runs out.
+        if (this.veiled && ev.stance !== 'veiled') {
+          if (c.tick === this.lastStrike) {
+            this.lens.punch(AMBUSH.lens);
+            this.lift.punch(AMBUSH.lift);
+            this.hooks.flash?.(VEIL, AMBUSH.glow);
+          } else {
+            this.hooks.flash?.(VEIL, VEIL_LIFTS);
+          }
+        }
+        this.veiled = ev.stance === 'veiled';
         // Back on two feet: the eye rises, lighter again.
         if (!ev.stance && this.shape) {
           this.lift.punch(0.7);
@@ -550,6 +627,7 @@ export class Feel {
           this.streak = 0;
           this.pouring = false;
           this.drinking = false;
+          this.veiled = false;
         }
         break;
       default:

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { Feel, type FeelContext, Punch, STREAK_GAP, THROWS } from './feel';
+import { Feel, type FeelContext, Punch, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -363,5 +363,87 @@ describe('Feel', () => {
     own.handle(chorus(ME, 0), ctx);
     for (let i = 0; i < 40; i++) own.step(1 / 60);
     expect(flashes).toHaveLength(1);
+  });
+
+  it('knows a step through space that goes back to where the same hero last stepped from', () => {
+    const ways = new WaysBack();
+    const a = { x: 0, y: 0, z: 17 }, b = { x: 0, y: 0.12, z: 3 }, c = { x: 4, y: 0.12, z: 3 };
+    expect(ways.step(ME, a, b)).toBe(false);
+    // Another hero landing on the spot is not her going back.
+    expect(ways.step(FOE, c, a)).toBe(false);
+    expect(ways.step(ME, b, a)).toBe(true);
+    // Once back, the way is spent: stepping out again and landing near is a new step.
+    expect(ways.step(ME, a, c)).toBe(false);
+    expect(ways.step(ME, c, { x: 0.2, y: 0, z: 17 })).toBe(false);
+  });
+
+  it('leans after a Duskstep going out, and snatches the eye in with a flash of dusk on the way back', () => {
+    const flashes: Array<[number, number]> = [];
+    let shaken = 0;
+    const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    const a = { x: 0, y: 0, z: 17 }, b = { x: 0, y: 0.12, z: 3 };
+    feel.handle({ type: 'teleport', unit: ME, from: a, to: b }, ctx);
+    expect(feel.steppedBack).toBe(false);
+    let lowest = 0;
+    for (let i = 0; i < 20; i++) {
+      feel.step(1 / 60);
+      lowest = Math.min(lowest, feel.pitch);
+      // Going out, the view is thrown wide elsewhere; here it is never drawn in.
+      expect(feel.fov).toBeGreaterThanOrEqual(0);
+    }
+    expect(lowest).toBeLessThan(-0.3 * (Math.PI / 180));
+    expect(flashes).toHaveLength(0);
+    for (let i = 0; i < 60; i++) feel.step(1 / 60);
+
+    // A foe's step back is not the player's.
+    feel.handle({ type: 'teleport', unit: FOE, from: b, to: a }, ctx);
+    expect(feel.steppedBack).toBe(false);
+    feel.handle({ type: 'teleport', unit: ME, from: b, to: a }, ctx);
+    expect(feel.steppedBack).toBe(true);
+    let tightest = 0, rolled = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      tightest = Math.min(tightest, feel.fov);
+      rolled = Math.max(rolled, Math.abs(feel.roll));
+    }
+    expect(tightest).toBeLessThan(-2.5);
+    expect(rolled).toBeGreaterThan(1 * (Math.PI / 180));
+    expect(flashes).toEqual([[VEIL, expect.closeTo(0.6, 2)]]);
+    expect(shaken).toBeGreaterThan(0.08);
+  });
+
+  it('tears the shroud away with a blow struck out of it, and only thins it when it runs out', () => {
+    const veil = (stance: string): SimEvent => ({ type: 'stance', unit: ME, stance });
+    const run = (struck: boolean) => {
+      const flashes: number[] = [];
+      const feel = new Feel({ shake: () => {}, flash: (_c, amount) => flashes.push(amount) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      feel.handle(veil('veiled'), ctx);
+      ctx.tick = 200;
+      if (struck) feel.handle(fire('knife'), ctx);
+      feel.handle(veil(''), ctx);
+      let tightest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        tightest = Math.min(tightest, feel.fov);
+      }
+      return { flashes, tightest };
+    };
+    const ambush = run(true), lifted = run(false);
+    expect(ambush.flashes).toHaveLength(1);
+    expect(ambush.flashes[0]).toBeGreaterThan(0.45);
+    expect(ambush.tightest).toBeLessThan(-1.2);
+    expect(lifted.flashes).toHaveLength(1);
+    expect(lifted.flashes[0]).toBeLessThan(0.3);
+    expect(lifted.tightest).toBeGreaterThan(-0.2);
+    // Leaving any other stance is not leaving the shroud.
+    const flashes: number[] = [];
+    const feel = new Feel({ shake: () => {}, flash: (_c, amount) => flashes.push(amount) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    feel.handle(veil('shield'), ctx);
+    feel.handle(fire('knife'), ctx);
+    feel.handle(veil(''), ctx);
+    expect(flashes).toHaveLength(0);
   });
 });

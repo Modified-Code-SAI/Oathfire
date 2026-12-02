@@ -959,6 +959,11 @@ export class Hud {
     this.replay(this.tiles[slot].el, 'ready');
   }
 
+  /** Waits wiped at a stroke, as the rogue's are when her marked foe goes down: those buttons flare up ready. */
+  renewed(slots: ReadonlyArray<'alt' | 'q' | 'f'>): void {
+    for (const slot of slots) this.replay(this.tiles[slot].el, 'renewed');
+  }
+
   /** A number that floats up from a hit. Quick hits on one target add together. */
   damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean): void {
     this.total += amount;

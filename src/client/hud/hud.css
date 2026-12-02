@@ -156,6 +156,13 @@
   0% { transform: scale(1.2); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 24px 6px var(--gold-bright); }
   100% { transform: scale(1); }
 }
+/* A wait wiped at a stroke: a bigger flare in the hero's own colour, held a moment longer. After `.ready`, so it wins. */
+.tile.renewed { animation: renewed 0.85s ease-out; }
+@keyframes renewed {
+  0% { transform: scale(1.38); box-shadow: 0 0 0 2px var(--hero-light, var(--gold-bright)), 0 0 36px 12px var(--hero, var(--gold-bright)); }
+  35% { transform: scale(1.14); box-shadow: 0 0 0 2px var(--hero-light, var(--gold-bright)), 0 0 26px 8px var(--hero, var(--gold-bright)); }
+  100% { transform: scale(1); }
+}
 @keyframes denied {
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-4px); }
