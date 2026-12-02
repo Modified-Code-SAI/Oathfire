@@ -299,6 +299,24 @@
 .play:disabled { filter: grayscale(0.75) brightness(0.8); cursor: default; }
 .card .foot { margin: 18px 0 0; font: 500 14px var(--body); color: var(--parchment-dim); text-align: center; min-height: 1.3em; }
 .card .foot.warn { color: #ff8f7a; font-weight: 700; }
+/* Signing in with Google, top right of the menu, opposite the title. */
+.card .account { position: absolute; top: 36px; right: 50px; max-width: 420px; text-align: right; }
+.card .account.hidden { display: none; }
+.account .a-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.account .a-who { font: 700 15px var(--body); color: var(--parchment); }
+.account .a-who:empty { display: none; }
+.account .a-btn {
+  display: inline-flex; align-items: center; gap: 9px; font: 700 15px var(--body); color: var(--parchment);
+  background: linear-gradient(180deg, #4a3b2e, #2a2019); border: 1px solid var(--gold-dim); border-radius: 3px; padding: 5px 14px 5px 12px; cursor: pointer;
+}
+.account .a-btn:hover:not(:disabled) { filter: brightness(1.2); }
+.account .a-btn:active:not(:disabled) { transform: translateY(1px); }
+.account .a-btn:disabled { opacity: 0.6; cursor: default; }
+.account .a-btn .g { width: 18px; height: 18px; padding: 3px; background: #fff; border-radius: 2px; }
+.account[data-state="in"] .a-btn, .account[data-state="busy"] .a-btn { padding: 3px 12px; font-size: 14px; color: var(--parchment-dim); }
+.account .a-line { margin: 6px 0 0; font: 500 14px/1.3 var(--body); color: var(--parchment-dim); }
+.account .a-line.warn { color: #ff8f7a; font-weight: 700; }
+@media (max-width: 760px) { .card .account { position: static; max-width: none; margin: 0 0 14px; text-align: left; } .account .a-row { justify-content: flex-start; } }
 
 .notice {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%); padding: 8px 18px; border-radius: 3px;
@@ -530,3 +548,15 @@
 }
 /* A narrow window has no room for the standing picture. */
 @media (max-width: 1040px) { .hero-row { grid-template-columns: 1fr; } .portrait { display: none; } }
+
+/* The account in a shorter window, where the title and tag line share one line: one row beside them. */
+@media (max-height: 1079px) and (min-width: 761px) {
+  .card .account { top: 22px; right: 46px; display: flex; flex-direction: row-reverse; align-items: center; gap: 14px; max-width: 680px; }
+  .card .account.hidden { display: none; }
+  .account .a-line { margin: 0; max-width: 380px; font-size: 13px; line-height: 1.2; }
+  .account .a-btn { padding: 3px 12px 3px 9px; font-size: 14px; }
+  .account .a-btn .g { width: 16px; height: 16px; padding: 2px; }
+}
+@media (max-height: 915px) and (min-width: 761px) {
+  .card .account { top: 17px; right: 42px; }
+}
