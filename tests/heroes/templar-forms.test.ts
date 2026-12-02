@@ -240,10 +240,12 @@ describe('Steadfast Light', () => {
     expect(m.count('strikeCall')).toBe(0);
     expect(m.speed(me)).toBeCloseTo(T.moveSpeed * S.moveSpeed, 1);
     expect(from.z - me.pos.z).toBeLessThan(T.moveSpeed * S.moveSpeed * 0.9);
-    // Then it ends: she can be hurt, and her hammer falls again.
-    m.run(0.4, [[me, { buttons: BTN.FIRE }]]);
+    // Then it ends: she can be hurt, and her hammer falls again at a click. One made while she stood fast is not kept.
+    m.run(0.4);
     expect(m.sim.isImmune(me)).toBe(false);
-    expect(m.count('strikeCall')).toBeGreaterThan(0);
+    expect(m.count('strikeCall')).toBe(0);
+    m.tap(me, BTN.FIRE);
+    expect(m.count('strikeCall')).toBe(1);
     m.sim.damage(me, 500, foe, 'test', me.pos);
     m.flush();
     expect(m.damageTo(me, 'test')).toBe(500);

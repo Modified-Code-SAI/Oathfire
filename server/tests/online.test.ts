@@ -191,7 +191,7 @@ describe('other players', () => {
     for (const [latencyMs, jitterMs, fps] of [[60, 0, 60], [80, 25, 144], [150, 60, 60]] as const) {
       const net = new TestNet();
       const ann = await net.join('Ann', { latencyMs, jitterMs }, fps);
-      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5 });
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 });
       const bobId = net.unitOf(bob).id;
       net.run(1);
       bob.input = { ...bob.input, moveX: 1 };
@@ -224,7 +224,7 @@ describe('other players', () => {
     for (const strafing of [false, true]) {
       const net = new TestNet();
       const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 20 }, 60);
-      const bob = await net.join('Bob', { latencyMs: 60, jitterMs: 10 });
+      const bob = await net.join('Bob', { latencyMs: 60, jitterMs: 10, team: 1 });
       const a = net.unitOf(ann), b = net.unitOf(bob);
       expect(a.team).not.toBe(b.team);
       place(net, ann, 0, 8);
@@ -262,7 +262,7 @@ describe('other players', () => {
       const net = new TestNet({ lagCompensation, practice: true });
       // Ann carries the Scorchlance, the second form of her right mouse.
       const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 }, 60, 'pyromancer', { alt: 1 });
-      const bob = await net.join('Bob', { latencyMs: 30 });
+      const bob = await net.join('Bob', { latencyMs: 30, team: 1 });
       const target = net.unitOf(bob);
       place(net, ann, 0, 20);
       place(net, bob, 0, 9);
@@ -317,7 +317,7 @@ describe('other players', () => {
       for (const latencyMs of [40, 150]) {
         const net = new TestNet({ practice: true });
         const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 6 }, 60, hero);
-        const bob = await net.join('Bob', { latencyMs: 30 }, 60, 'warrior');
+        const bob = await net.join('Bob', { latencyMs: 30, team: 1 }, 60, 'warrior');
         const target = net.unitOf(bob);
         place(net, ann, 0, 14);
         place(net, bob, 0, 6);
@@ -388,7 +388,7 @@ describe('things a hero makes', () => {
     for (const latencyMs of [0, 160]) {
       const net = new TestNet();
       const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 8 }, 60, 'warrior');
-      const bob = await net.join('Bob', { latencyMs, jitterMs: latencyMs / 8 }, 60, 'pyromancer');
+      const bob = await net.join('Bob', { latencyMs, jitterMs: latencyMs / 8, team: 1 }, 60, 'pyromancer');
       place(net, ann, 0, 0);
       place(net, bob, 0, -12);
       net.run(0.5);
@@ -434,7 +434,7 @@ describe('things a hero makes', () => {
   it('a wall stops an enemy\'s shots on their own screen too', async () => {
     const net = new TestNet();
     const ann = await net.join('Ann', { latencyMs: 80, jitterMs: 10 }, 60, 'templar');
-    const bob = await net.join('Bob', { latencyMs: 80, jitterMs: 10 }, 60, 'pyromancer');
+    const bob = await net.join('Bob', { latencyMs: 80, jitterMs: 10, team: 1 }, 60, 'pyromancer');
     place(net, ann, 0, 0);
     place(net, bob, 0, -14);
     net.run(0.6);
@@ -466,7 +466,7 @@ describe('things a hero makes', () => {
       for (const latencyMs of [0, 200]) {
         const net = new TestNet();
         const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 8 }, 60, hero);
-        const bob = await net.join('Bob', { latencyMs: 40 }, 60, 'pyromancer');
+        const bob = await net.join('Bob', { latencyMs: 40, team: 1 }, 60, 'pyromancer');
         place(net, ann, 0, 4);
         place(net, bob, 0, -10);
         net.run(0.6);
@@ -541,5 +541,46 @@ describe('a busy match', () => {
     expect(ann.player.lateInputs).toBe(0);
     expect(ann.client.world.units.length).toBeGreaterThanOrEqual(10);
     expect(ann.client.stats.stalled).toBe(false);
+  });
+});
+
+describe('changing hero or team in the room', () => {
+  it('gives the player their new hero at the gate over a slow link, and their game follows it at once', async () => {
+    const net = new TestNet();
+    const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 15 }, 60, 'warrior');
+    net.run(1);
+    const was = net.unitOf(ann).id;
+    ann.client.pick({ hero: 'pyromancer', body: null, build: { alt: 1 } });
+    net.run(1);
+    expect(net.unitOf(ann).id).not.toBe(was);
+    expect(net.unitOf(ann).hero!.heroId).toBe('pyromancer');
+    expect(ann.client.me.id).toBe(net.unitOf(ann).id);
+    expect(ann.client.me.hero!.heroId).toBe('pyromancer');
+    expect(ann.client.me.hero!.build).toEqual(cleanBuild('pyromancer', { alt: 1 }));
+    expect(ann.client.waiting).toBeNull();
+    // Off with the new hero, in step with the server.
+    const corrections = ann.client.stats.corrections;
+    ann.input = { ...ann.input, moveZ: 1, moveX: 0.3 };
+    net.run(2);
+    expect(ann.client.stats.corrections).toBe(corrections);
+    expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(1.5);
+  });
+
+  it('moves the player to the other team, and their game takes up the new seat', async () => {
+    const net = new TestNet();
+    const ann = await net.join('Ann', { latencyMs: 80, jitterMs: 10 }, 60, 'warrior');
+    net.run(0.5);
+    const team = net.unitOf(ann).team;
+    ann.client.pick({ hero: 'warrior', body: null, team: 1 - team });
+    net.run(1);
+    expect(ann.player.seat.team).toBe(1 - team);
+    expect(ann.client.seat).toBe(ann.player.seat.index);
+    expect(ann.client.me.id).toBe(net.unitOf(ann).id);
+    expect(ann.client.me.team).toBe(1 - team);
+    expect(ann.client.roster.find((s) => s.seat === ann.client.seat)).toMatchObject({ name: 'Ann', team: 1 - team, bot: false });
+    ann.input = { ...ann.input, moveZ: -1 };
+    const corrections = ann.client.stats.corrections;
+    net.run(2);
+    expect(ann.client.stats.corrections).toBe(corrections);
   });
 });

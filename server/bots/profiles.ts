@@ -78,6 +78,8 @@ export interface BotProfile {
   melee?: boolean;
   /** The main attack comes down on the ground a moment after it is called: point at the target's feet, a little ahead of them. */
   groundShot?: boolean;
+  /** The main attack goes off once for each click, not while held: seconds between the bot's clicks. */
+  clickEvery?: number;
   /** For each button, the moments it is used, most important first. */
   uses: Partial<Record<BotSlot, readonly AbilityUse[]>>;
   /** Changes while the hero is in a named stance (a druid's cat form, say). */
@@ -111,6 +113,8 @@ const PROFILES: Record<string, BotProfile> = {
     range: Math.min(60, TEMPLAR.sunhammer.range),
     keepAt: 11,
     shotSpeed: Infinity,
+    // A hammer a click, at about the pace a player keeps up in a fight.
+    clickEvery: 0.2,
     uses: {
       alt: [{ when: 'underFire', near: TEMPLAR.lightwall.placeDistance * 2, far: 60, aim: 'enemy', rest: [2, 4] }],
       q: [
@@ -249,7 +253,7 @@ const PROFILES: Record<string, BotProfile> = {
 /** What changes for the bot when a button carries one of its other forms. */
 export interface FormChange {
   /** For a left-mouse form: how the main attack reaches and where to stand for it. */
-  attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees' | 'melee' | 'groundShot'>;
+  attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees' | 'melee' | 'groundShot' | 'clickEvery'>;
   /** For any other button: the moments this form is used, in place of the standard ones. */
   uses?: readonly AbilityUse[];
 }
@@ -342,9 +346,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
 
   [TEMPLAR.id]: {
     // A slow star: thrown from nearer, where it still finds someone.
-    noonstar: { attack: { range: 40, keepAt: 11, shotSpeed: TEMPLAR.noonstar.speed } },
+    noonstar: { attack: { range: 40, keepAt: 11, shotSpeed: TEMPLAR.noonstar.speed, clickEvery: undefined } },
     // No hammer thrown: she walks in and swings.
-    tollingMace: { attack: { range: TEMPLAR.tollingMace.reach - 0.3, keepAt: 1.8, shotSpeed: Infinity, melee: true } },
+    tollingMace: { attack: { range: TEMPLAR.tollingMace.reach - 0.3, keepAt: 1.8, shotSpeed: Infinity, melee: true, clickEvery: undefined } },
     // On a hurt friend she can see, else on herself when the blows start landing.
     daymantle: {
       uses: [

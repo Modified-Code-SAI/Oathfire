@@ -8,6 +8,7 @@ import { OWN_ID_SPAN } from '../../src/sim/net/internals';
 import {
   type Hello,
   INPUT_WINDOW_TICKS,
+  type SeatNote,
   LATE_TOO_EARLY,
   MSG,
   PROTOCOL_VERSION,
@@ -26,7 +27,7 @@ import { BTN, type InputCmd, type SimEvent } from '../../src/sim/types';
 import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profileFor } from '../bots/profiles';
 import { Lobby } from '../lobby';
 import { Bot, type BotWorld } from '../bots/brain';
-import { type Connection, Match, type Player, navFor } from '../match';
+import { type Connection, HERO_SWITCH, Match, type Player, navFor } from '../match';
 import { seeded } from './harness';
 
 beforeAll(async () => {
@@ -112,9 +113,9 @@ describe('seats', () => {
     expect(welcome.map).toBe(DEFAULT_MAP);
     expect(welcome.roster.filter((s) => !s.bot).map((s) => s.name)).toEqual(['Ann']);
 
-    // The second person goes to the other team, and the first is told.
+    // The second person plays beside the first, so that friends who join by code are on one side, and the first is told.
     const bob = seat(match, 'Bob', 'cleric', { body: 'male' });
-    expect(bob.player.seat.team).not.toBe(ann.player.seat.team);
+    expect(bob.player.seat.team).toBe(ann.player.seat.team);
     expect(bob.player.seat.body).toBe('male');
     const update = ann.conn.texts.at(-1)!;
     expect(update.t).toBe('roster');
@@ -173,6 +174,177 @@ describe('seats', () => {
     // The bot carries on with the same hero from where it stands.
     for (let i = 0; i < TICK_RATE * 6; i++) match.step();
     expect(Math.hypot(unit.pos.x - start.x, unit.pos.z - start.z)).toBeGreaterThan(3);
+    match.dispose();
+  });
+});
+
+describe('changing hero or team in the room', () => {
+  /** The last word the player had about their seat. */
+  const lastNote = (conn: Wire): SeatNote | undefined => conn.texts.filter((t): t is SeatNote => t.t === 'seat').at(-1);
+  /** Stands a hero far out from their gate. */
+  const outInTheField = (match: Match, p: Player): void => {
+    p.seat.unit.pos = { x: 0, y: 0.2, z: 0 };
+    p.seat.unit.vel = { x: 0, y: 0, z: 0 };
+  };
+  const steps = (match: Match, n: number): void => {
+    for (let i = 0; i < n; i++) match.step();
+  };
+
+  it('seats friends who join by code on one team, until it is full, and honours a team asked for', () => {
+    const match = newMatch();
+    const people = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'].map((name) => seat(match, name));
+    expect(new Set(people.map((p) => p.player.seat.team)).size).toBe(1);
+    const theirs = people[0]!.player.seat.team;
+    // The sixth has no room there, so goes to the other side.
+    expect(seat(match, 'Fay').player.seat.team).not.toBe(theirs);
+    // Asking for a team with room gets it; asking for a full one gets a seat on the other.
+    const other = newMatch();
+    expect(seat(other, 'Ann', 'rogue', { team: 1 }).player.seat.team).toBe(1);
+    expect(seat(other, 'Bob', 'rogue', { team: 0 }).player.seat.team).toBe(0);
+    expect(seat(match, 'Gus', 'rogue', { team: theirs }).player.seat.team).not.toBe(theirs);
+    match.dispose();
+    other.dispose();
+  });
+
+  it('changes hero at the gate at once, in the same seat, with the same tally', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    const bob = seat(match, 'Bob', 'rogue');
+    steps(match, 5);
+    const seatWas = ann.player.seat;
+    const unitWas = seatWas.unit;
+    seatWas.defeats = 3;
+    match.pick(ann.player, { hero: 'pyromancer', body: 'male', build: { primary: 1 } });
+    steps(match, 1);
+    expect(ann.player.seat).toBe(seatWas);
+    expect(seatWas.hero).toBe('pyromancer');
+    expect(seatWas.body).toBe('male');
+    expect(seatWas.unit).not.toBe(unitWas);
+    expect(seatWas.unit.hero!.heroId).toBe('pyromancer');
+    expect(seatWas.unit.hero!.build).toEqual(cleanBuild('pyromancer', { primary: 1 }));
+    expect(seatWas.defeats).toBe(3);
+    expect(seatWas.name).toBe('Ann');
+    expect(match.sim.units.includes(unitWas)).toBe(false);
+    expect(match.humans).toBe(2);
+    expect(lastNote(ann.conn)).toEqual({ t: 'seat', seat: seatWas.index, team: seatWas.team, waiting: null });
+    // Everyone is told who is in which seat now.
+    const roster = bob.conn.texts.filter((t) => t.t === 'roster').at(-1);
+    expect(roster?.t === 'roster' && roster.roster[seatWas.index]).toMatchObject({ hero: 'pyromancer', unit: seatWas.unit.id, name: 'Ann', bot: false });
+    match.dispose();
+  });
+
+  it('holds a change asked for out in the field until the hero is back at the gate', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    steps(match, 5);
+    outInTheField(match, ann.player);
+    const unitWas = ann.player.seat.unit;
+    match.pick(ann.player, { hero: 'cleric', body: null });
+    steps(match, TICK_RATE * 2);
+    expect(ann.player.seat.unit).toBe(unitWas);
+    expect(ann.player.seat.hero).toBe('warrior');
+    expect(lastNote(ann.conn)?.waiting).toEqual({ hero: 'cleric', body: HERO_DEFAULT_BODY.cleric, team: ann.player.seat.team });
+    // Walking back in through the gate makes it.
+    const gate = match.map.spawns.find((s) => s.team === undefined || s.team === ann.player.seat.team)!;
+    unitWas.pos = { ...gate.pos };
+    steps(match, 2);
+    expect(ann.player.seat.hero).toBe('cleric');
+    expect(lastNote(ann.conn)?.waiting).toBeNull();
+    match.dispose();
+  });
+
+  it('holds a change asked for while down until the hero comes back, without cutting the wait short', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    const bob = seat(match, 'Bob', 'rogue', { team: 1 });
+    steps(match, 5);
+    outInTheField(match, ann.player);
+    const unitWas = ann.player.seat.unit;
+    match.sim.damage(unitWas, 1e6, bob.player.seat.unit, 'cinderBolt', unitWas.pos);
+    expect(unitWas.alive).toBe(false);
+    const back = unitWas.respawnTick;
+    match.pick(ann.player, { hero: 'shaman', body: null });
+    while (match.tick < back - 1) {
+      match.step();
+      expect(ann.player.seat.unit).toBe(unitWas);
+    }
+    steps(match, 3);
+    expect(ann.player.seat.hero).toBe('shaman');
+    expect(ann.player.seat.unit.alive).toBe(true);
+    match.dispose();
+  });
+
+  it('calls off a waiting change when asked for what is already played', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    steps(match, 5);
+    outInTheField(match, ann.player);
+    match.pick(ann.player, { hero: 'cleric', body: null });
+    expect(ann.player.wanted).not.toBeNull();
+    match.pick(ann.player, { hero: 'warrior', body: ann.player.seat.body, build: ann.player.seat.unit.hero!.build });
+    expect(ann.player.wanted).toBeNull();
+    expect(lastNote(ann.conn)?.waiting).toBeNull();
+    match.dispose();
+  });
+
+  it('moves a player to the other team at the gate, and the bot they replace takes their old seat', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    const bob = seat(match, 'Bob', 'rogue');
+    steps(match, 5);
+    const from = ann.player.seat;
+    const fromUnit = from.unit;
+    from.defeats = 4;
+    const team = 1 - from.team;
+    match.pick(ann.player, { hero: 'warrior', body: from.body, build: fromUnit.hero!.build, team });
+    steps(match, 1);
+    const to = ann.player.seat;
+    expect(to).not.toBe(from);
+    expect(to.team).toBe(team);
+    expect(to.hero).toBe('warrior');
+    expect(to.name).toBe('Ann');
+    expect(to.defeats).toBe(4);
+    // The old seat is a bot's now, playing on with the hero where it stood, with the bot's own name and tally.
+    expect(from.player).toBeNull();
+    expect(from.unit).toBe(fromUnit);
+    expect(from.defeats).toBe(0);
+    expect(from.name).not.toBe('Ann');
+    expect(lastNote(ann.conn)).toMatchObject({ seat: to.index, team, waiting: null });
+    expect(match.roster().filter((s) => !s.bot)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'Ann', team, seat: to.index }), expect.objectContaining({ name: 'Bob', team: bob.player.seat.team })]),
+    );
+    expect(match.humans).toBe(2);
+    match.dispose();
+  });
+
+  it('keeps a player where they are when the team they ask for is full of people', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    for (const name of ['B', 'C', 'D', 'E', 'F']) seat(match, name, 'rogue', { team: 1 });
+    match.pick(ann.player, { hero: 'warrior', body: ann.player.seat.body, team: 1 });
+    expect(ann.player.seat.team).toBe(0);
+    expect(ann.player.wanted).toBeNull();
+    expect(lastNote(ann.conn)?.note).toMatch(/full/);
+    match.dispose();
+  });
+
+  it('changes at once anywhere between matches, and no more often than once a second', () => {
+    const match = new Match({ code: 'ROOM1', idleBots: true, rng: seeded(3), now: () => 0, target: 1, restSeconds: 30 });
+    const ann = seat(match, 'Ann', 'warrior');
+    const bob = seat(match, 'Bob', 'rogue', { team: 1 });
+    steps(match, 5);
+    match.sim.damage(bob.player.seat.unit, 1e6, ann.player.seat.unit, 'cinderBolt', bob.player.seat.unit.pos);
+    steps(match, 1);
+    expect(match.winner).toBe(ann.player.seat.team);
+    steps(match, TICK_RATE * HERO_SWITCH.gapSeconds);
+    outInTheField(match, ann.player);
+    match.pick(ann.player, { hero: 'druid', body: null });
+    expect(ann.player.seat.hero).toBe('druid');
+    // A second change straight after waits out the gap.
+    match.pick(ann.player, { hero: 'necromancer', body: null });
+    expect(ann.player.seat.hero).toBe('druid');
+    steps(match, TICK_RATE * HERO_SWITCH.gapSeconds + 1);
+    expect(ann.player.seat.hero).toBe('necromancer');
     match.dispose();
   });
 });

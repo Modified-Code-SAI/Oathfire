@@ -16,7 +16,7 @@ import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
-import { CHORUSES, chorusDelay } from '../feel/feel';
+import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
@@ -172,6 +172,8 @@ export class SoundDirector {
   private birdsIn = 3;
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
   private readonly riders = new Set<number>();
+  /** Steps through space, to hear one that goes back the way it came. */
+  private readonly ways = new WaysBack();
   /** Who called each blow still falling out of the sky, and at whom, if it was sent at someone. */
   private readonly strikes = new Map<number, { unit: number; target?: number }>();
   /** The player's unbroken run of landed hammers: how many, and the tick of the last. */
@@ -190,6 +192,7 @@ export class SoundDirector {
     this.pierced.clear();
     this.cleansed.length = 0;
     this.riders.clear();
+    this.ways.clear();
     this.strikes.clear();
     this.run.count = 0;
     this.run.tick = -1;
@@ -436,7 +439,7 @@ export class SoundDirector {
         if (!this.held.delete(ev.unit)) break;
         // A flame burned dry coughs out instead of easing off: its rest has begun.
         const unit = sim.unit(ev.unit);
-        const dry = ev.ability === 'kilnbreath' && (unit?.hero?.cooldown.alt ?? 0) > 0;
+        const dry = ev.ability === 'kilnbreath' && (unit?.hero?.cooldown?.alt ?? 0) > 0;
         this.say(`${dry ? 'channelDry' : 'channelEnd'}.${ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       }
@@ -454,8 +457,9 @@ export class SoundDirector {
         const unit = sim.unit(ev.unit);
         const at = ev.unit === me.id ? null : ev.to;
         if (this.riders.delete(ev.unit)) break;
+        const back = this.ways.step(ev.unit, ev.from, ev.to);
         if (unit?.hero?.heroId === 'pyromancer') audio.blink(at, this.loud(ev.unit, ctx));
-        else audio.play('teleport.rogue', at, { gain: this.loud(ev.unit, ctx) });
+        else audio.play(back ? 'return.rogue' : 'teleport.rogue', at, { gain: this.loud(ev.unit, ctx) });
         break;
       }
       case 'ultReady':

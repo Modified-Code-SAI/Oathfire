@@ -25,13 +25,35 @@ describe('Sunhammer', () => {
   const calls = (m: Match) => m.of('strikeCall').filter((e) => e.kind === 'sunhammer');
   const landings = (m: Match) => m.of('strikeLand').filter((e) => e.kind === 'sunhammer');
 
-  it('calls a hammer down at its set rhythm, and each lands for its damage', () => {
+  it('calls one hammer for each click, none more for holding the button down, and each lands for its damage', () => {
     const { m, tem, foe } = duel(10);
+    // Held down for a second: the one hammer of the click that began it.
     m.run(1, [[tem, { buttons: BTN.FIRE }]]);
     m.run(0.4);
-    expect(calls(m).length).toBe(3);
+    expect(calls(m).length).toBe(1);
     expect(m.count('fire')).toBe(0);
+    expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage);
+    // Three clicks: three hammers.
+    m.clear();
+    for (let i = 0; i < 3; i++) {
+      m.tap(tem, BTN.FIRE);
+      m.run(0.2);
+    }
+    m.run(0.4);
+    expect(calls(m).length).toBe(3);
     expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage * 3);
+  });
+
+  it('keeps two clicks at least a tenth of a second apart, holding a click made too soon until the hammer is ready', () => {
+    expect(H.interval).toBe(0.1);
+    const { m, tem } = duel(10);
+    m.tap(tem, BTN.FIRE);
+    m.run(0.03);
+    m.tap(tem, BTN.FIRE);
+    m.run(0.03);
+    expect(calls(m).length).toBe(1);
+    m.run(0.1);
+    expect(calls(m).length).toBe(2);
   });
 
   it('lands a moment after the click, not at once', () => {

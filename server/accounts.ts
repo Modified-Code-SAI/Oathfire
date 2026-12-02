@@ -97,7 +97,14 @@ export interface Accounts {
    * says they have earned. A player who has not signed in, or whose account cannot be reached in time, is
    * seated with the build they sent.
    */
-  check(hello: Hello): Promise<Hello>;
+  check<T extends Checked>(hello: T): Promise<Omit<T, 'token'>>;
+}
+
+/** What a hello or a pick carries that an account check looks at. */
+export interface Checked {
+  hero: string;
+  build?: Hello['build'];
+  token?: string | null;
 }
 
 export const accounts = (options: AccountsOptions = {}): Accounts => {
@@ -108,7 +115,7 @@ export const accounts = (options: AccountsOptions = {}): Accounts => {
   const log = options.log ?? (() => {});
   const timeoutMs = options.timeoutMs ?? 4000;
 
-  const checked = async (hello: Hello, token: string): Promise<Hello> => {
+  const checked = async <T extends Checked>(hello: Omit<T, 'token'>, token: string): Promise<Omit<T, 'token'>> => {
     const who = verifyIdToken(token, await keys(), project, nowMs() / 1000);
     // A token that is not good is not an account. The player is seated as anyone else is.
     if (!who) return hello;
@@ -118,15 +125,15 @@ export const accounts = (options: AccountsOptions = {}): Accounts => {
   };
 
   return {
-    async check(hello) {
+    async check<T extends Checked>(hello: T): Promise<Omit<T, 'token'>> {
       const { token, ...rest } = hello;
       // The token is not kept: it is a key to the player's save.
-      const plain: Hello = rest;
+      const plain: Omit<T, 'token'> = rest;
       if (!token) return plain;
       try {
         return await Promise.race([
-          checked(plain, token),
-          new Promise<Hello>((_, reject) => setTimeout(() => reject(new Error('timed out')), timeoutMs).unref?.()),
+          checked<T>(plain, token),
+          new Promise<Omit<T, 'token'>>((_, reject) => setTimeout(() => reject(new Error('timed out')), timeoutMs).unref?.()),
         ]);
       } catch (error) {
         log(`Could not check an account (${error instanceof Error ? error.message : 'unknown'}); seating the player with the build they sent.`);
