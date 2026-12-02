@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { Feel, type FeelContext, Punch, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { Feel, type FeelContext, HALLOW, Punch, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -445,5 +445,59 @@ describe('Feel', () => {
     feel.handle(fire('knife'), ctx);
     feel.handle(veil(''), ctx);
     expect(flashes).toHaveLength(0);
+  });
+
+  it('dips the eye as her own wall of light goes in, harder for a great one, and jolts it when that wall is broken', () => {
+    const wall = (barrier: number, kind: string, owner = ME): SimEvent => ({ type: 'barrier', barrier, kind: kind as never, owner, team: 0, pos: at, yaw: 0, halfWidth: 3.5, halfHeight: 2, duration: 6 });
+    const end = (barrier: number, reason: 'broken' | 'expired'): SimEvent => ({ type: 'barrierEnd', barrier, kind: 'lightwall', reason });
+    const run = (events: SimEvent[]) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      for (const ev of events) feel.handle(ev, ctx);
+      let lowest = 0, tightest = 0, rolled = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+        rolled = Math.max(rolled, Math.abs(feel.roll));
+      }
+      return { flashes, shaken, lowest, tightest, rolled };
+    };
+    const light = run([wall(5, 'lightwall')]), great = run([wall(5, 'curtainOfDay')]);
+    expect(light.lowest).toBeLessThan(-0.5 * (Math.PI / 180));
+    expect(great.lowest).toBeLessThan(light.lowest);
+    expect(great.shaken).toBeGreaterThan(light.shaken);
+    expect(light.flashes).toEqual([[HALLOW, expect.closeTo(0.2, 2)]]);
+    // A foe's wall, or a warrior's shield, is not hers.
+    expect(run([wall(5, 'lightwall', FOE)]).shaken).toBe(0);
+    expect(run([wall(5, 'towerShield')]).shaken).toBe(0);
+    // Broken in front of her: the view snatched in, rolled, and a flash of its light. Run out, nothing more.
+    const broken = run([wall(5, 'lightwall'), end(5, 'broken')]);
+    const gone = run([wall(5, 'lightwall'), end(5, 'expired')]);
+    expect(broken.tightest).toBeLessThan(-1.2);
+    expect(broken.rolled).toBeGreaterThan(0.6 * (Math.PI / 180));
+    expect(broken.flashes).toHaveLength(2);
+    expect(gone.flashes).toHaveLength(1);
+    expect(gone.tightest).toBe(0);
+    // A foe's wall broken is not felt as hers.
+    expect(run([wall(6, 'lightwall', FOE), end(6, 'broken')]).tightest).toBe(0);
+  });
+
+  it('glints at the edges of sight when a blow cannot hurt the player, once for a spray of them', () => {
+    const flashes: Array<[number, number]> = [];
+    const feel = new Feel({ shake: () => {}, flash: (color, amount) => flashes.push([color, amount]) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    const turned = (target: number): SimEvent => ({ type: 'immune', target, source: FOE, pos: at, ability: 'cinderBolt' });
+    feel.handle(turned(ME), ctx);
+    feel.handle(turned(ME), ctx);
+    ctx.tick = 13;
+    feel.handle(turned(ME), ctx);
+    feel.handle(turned(FOE), ctx);
+    expect(flashes).toEqual([[HALLOW, expect.closeTo(0.18, 2)]]);
+    ctx.tick = 30;
+    feel.handle(turned(ME), ctx);
+    expect(flashes).toHaveLength(2);
   });
 });
