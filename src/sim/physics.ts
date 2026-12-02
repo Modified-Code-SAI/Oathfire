@@ -48,6 +48,8 @@ const FOOT_LIFT = 0.04;
 const LEVEL_NORMAL_Y = 0.985;
 /** A slope the body can stand on: no steeper than the steepest it can climb. */
 const WALKABLE_NORMAL_Y = Math.cos(((MOVE.maxSlopeDegrees + 0.5) * Math.PI) / 180);
+/** How far under the soles to look for the slope a hero stands on: on the steepest that can be climbed, the body's round end hangs about this far over it. */
+const SLOPE_SEARCH = 0.3;
 /** Just after a landing the body hangs this far above what stopped it, at most. */
 const LANDED_REACH = SKIN + 0.02;
 /** How far onto a ledge a hero is put when they step up onto it: enough for the feet to have a hold. */
@@ -81,6 +83,12 @@ export interface MoveResult {
   stepped?: boolean;
   /** What the mover came to stand on, when that is something that moves. */
   platform?: Platform;
+  /**
+   * The level part of the move the walker set out to make, when that was not the level part of the move
+   * asked for: going up a slope, the step is taken along it, so less of it is level. Anything short of
+   * this was a wall's doing.
+   */
+  planned?: { x: number; z: number };
 }
 
 /** One solid part of something that moves, in its own space: metres, from the middle of where it meets the ground, with its front toward -z. */
@@ -353,9 +361,24 @@ export class MapCollision {
     // a slope or a wall now and then and swallows the whole step, which showed
     // up as a hitch in walking, worst when moving at an angle to the map.
     let x = feet.x, y = feet.y, z = feet.z;
+    let planned: { x: number; z: number } | undefined;
     if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.z) > 1e-9) {
+      // Up a slope the step is taken along it, as long as a step on the level. Pushed level into a slope,
+      // the walker would slide up it and lose more of the step the steeper it is: a roof was climbed at
+      // half speed.
+      let step = { x: delta.x, y: 0, z: delta.z };
+      const slope = this.slopeUnder(x, y, z);
+      if (slope) {
+        const rise = -(slope.x * delta.x + slope.z * delta.z) / slope.y;
+        if (rise > 0) {
+          const level = Math.hypot(delta.x, delta.z);
+          const k = level / Math.hypot(level, rise);
+          step = { x: delta.x * k, y: rise * k, z: delta.z * k };
+          planned = { x: step.x, z: step.z };
+        }
+      }
       mover.collider.setTranslation({ x, y: y + mover.height / 2, z });
-      mover.controller.computeColliderMovement(mover.collider, { x: delta.x, y: 0, z: delta.z }, undefined, QUERY_WORLD);
+      mover.controller.computeColliderMovement(mover.collider, step, undefined, QUERY_WORLD);
       const moved = mover.controller.computedMovement();
       x += moved.x;
       y += moved.y;
@@ -379,14 +402,25 @@ export class MapCollision {
     const seat = below ? y + GROUND_GAP / Math.max(0.5, Math.abs(below.normal1.y)) - Math.max(0, below.time_of_impact) : -Infinity;
     // With ground no more than a step below the middle of the body, the body's round end rolls down over
     // the edge of a stair or a kerb onto it, which is how stairs are walked down.
-    if (this.groundUnder(x, y, z)) return below ? { pos: v3(x, seat, z), grounded: true } : { pos: v3(x, y, z), grounded: false };
+    const plan = planned ? { planned } : {};
+    if (this.groundUnder(x, y, z)) return below ? { pos: v3(x, seat, z), grounded: true, ...plan } : { pos: v3(x, y, z), grounded: false, ...plan };
     // Otherwise the middle of the body is out over a drop, and to roll is to hang from the edge and sink.
     // Feet still partly on the level hold the hero up; an edge too steep to stand on does not.
     let rest = below && below.normal1.y >= WALKABLE_NORMAL_Y ? seat : -Infinity;
     const top = this.footing(mover, x, y, z, MOVE.snapToGround);
     if (top !== null) rest = Math.max(rest, top + GROUND_GAP);
-    if (rest === -Infinity) return { pos: v3(x, y, z), grounded: false }; // Walked off an edge.
-    return { pos: v3(x, rest, z), grounded: true };
+    if (rest === -Infinity) return { pos: v3(x, y, z), grounded: false, ...plan }; // Walked off an edge.
+    return { pos: v3(x, rest, z), grounded: true, ...plan };
+  }
+
+  /** The way a walkable slope straight under the feet faces, or null where the ground there is level, too steep, or not there. */
+  private slopeUnder(x: number, y: number, z: number): V3 | null {
+    this.ray.origin = { x, y: y + FOOT_LIFT, z };
+    this.ray.dir = DOWN;
+    // A round-ended body on a slope stands clear of the slope straight under its middle, the more so the steeper it is.
+    const hit = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + GROUND_GAP + SLOPE_SEARCH, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
+    if (!hit || hit.normal.y >= LEVEL_NORMAL_Y || hit.normal.y < WALKABLE_NORMAL_Y) return null;
+    return v3(hit.normal.x, hit.normal.y, hit.normal.z);
   }
 
   /** True when there is ground to stand on straight below a point, no further down than a step. */

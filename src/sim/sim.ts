@@ -400,10 +400,12 @@ export class Sim {
 
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
+    // Going up a slope, less of the step is level by design: only what falls short of the plan is a wall's.
     if (!result.stepped) {
       const before = Math.hypot(u.vel.x, u.vel.z);
-      if (Math.abs(moved.x - delta.x) > 1e-5) u.vel.x = moved.x / DT;
-      if (Math.abs(moved.z - delta.z) > 1e-5) u.vel.z = moved.z / DT;
+      const goal = result.planned ?? delta;
+      if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = moved.x / DT;
+      if (Math.abs(moved.z - goal.z) > 1e-5) u.vel.z = moved.z / DT;
       // They turn a hero aside, and never give speed: one nudged off the corner of a crate is not flung from it.
       const after = Math.hypot(u.vel.x, u.vel.z);
       if (after > before + 1e-6) {
