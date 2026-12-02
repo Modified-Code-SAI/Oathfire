@@ -202,6 +202,23 @@ export const SHAPES: Record<string, Shape> = {
 /** The shapes a beast's stance can be, so that leaving one (and only one of these) is felt. */
 const BEASTS = new Set(['cat', 'bear']);
 
+/**
+ * The shaman's Skyfork leaping on from the one it struck to the next: each jump snatches the view in a little more,
+ * a crackle felt in the hands.
+ */
+const CHAIN = { lens: 0.6, more: 0.35, shake: 0.03 };
+/**
+ * Riding a Galeleap: the eye is thrown up and the view opens with the gust; coming down from it, the weight of the
+ * landing. A landing within `GALE_AIR` seconds of the leap is the leap's.
+ */
+const GALE = { lift: 1.3, wide: 3, shake: 0.04 };
+const GALE_LAND = { dip: 1.1, shake: 0.09, lens: -0.8 };
+const GALE_AIR = 2.5;
+/** A Thunderhead brought down from the sky: felt by everyone near where it lands, most of all close by. */
+const THUNDERHEAD_FELT = 40;
+/** The colour of a storm's lightning at the edges of sight. */
+export const STORMLIGHT = 0xbfd8ff;
+
 /** The shaman's storms: each bolt that comes down is felt, and lights the sky, for anyone near where it strikes. */
 const STORMS = new Set(['thunderhead', 'walkingStorm']);
 /** How far off a storm's bolt can strike and still be felt, in metres. */
@@ -343,6 +360,11 @@ export class Feel {
   private readonly walls = new Set<number>();
   /** The tick a blow last glanced off the player, so that a spray of them is one glint. */
   private lastWard = -1;
+  /** The player's own Skyfork's jumps this tick, so that each jump on is felt a little more. */
+  private forkTick = -1;
+  private forks = 0;
+  /** The clock time the player last rode a Galeleap, so that its landing is felt as its own. */
+  private leaptAt = -100;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -368,6 +390,9 @@ export class Feel {
     this.lastStrike = -1;
     this.walls.clear();
     this.lastWard = -1;
+    this.forkTick = -1;
+    this.forks = 0;
+    this.leaptAt = -100;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -501,13 +526,20 @@ export class Feel {
         break;
       }
       case 'arc': {
+        if (ev.ability === 'skyfork' && ev.unit === c.me) {
+          this.forks = c.tick === this.forkTick ? this.forks + 1 : 1;
+          this.forkTick = c.tick;
+          this.lens.punch(-(CHAIN.lens + CHAIN.more * (this.forks - 1)));
+          this.hooks.shake(CHAIN.shake);
+          break;
+        }
         // A bolt of a storm: a crack felt by distance, and a flash of white-blue at the edges of sight close by.
         if (!STORMS.has(ev.ability)) break;
         const d = Math.hypot(ev.to.x - c.at.x, ev.to.y - c.at.y, ev.to.z - c.at.z);
         const near = Math.max(0, 1 - d / BOLT_FELT);
         if (near <= 0) break;
         this.hooks.shake(0.16 * near);
-        if (near > 0.35) this.hooks.flash?.(0xbfd8ff, 0.22 * near);
+        if (near > 0.35) this.hooks.flash?.(STORMLIGHT, 0.22 * near);
         this.lens.punch(-0.6 * near);
         break;
       }
@@ -553,6 +585,13 @@ export class Feel {
           // A shove of holy fire: the eye leans into it.
           this.lift.punch(-0.7);
           this.lens.punch(-1.6);
+          break;
+        }
+        if (ev.ability === 'galeleap') {
+          this.leaptAt = this.clock;
+          this.lift.punch(GALE.lift);
+          this.wide.punch(GALE.wide);
+          this.hooks.shake(GALE.shake);
           break;
         }
         const shape = SHAPES[ev.ability];
@@ -611,6 +650,25 @@ export class Feel {
         }
         this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
         break;
+      case 'land':
+        // Down from a Galeleap: the gust's ride ends with the weight of the landing.
+        if (ev.unit !== c.me || this.clock - this.leaptAt > GALE_AIR) break;
+        this.leaptAt = -100;
+        this.lift.punch(-GALE_LAND.dip);
+        this.lens.punch(GALE_LAND.lens);
+        this.hooks.shake(GALE_LAND.shake);
+        break;
+      case 'summon': {
+        // A Thunderhead comes down out of the sky: a crack of thunder felt by distance, and its lightning at the edges of sight.
+        if (ev.kind !== 'thunderheadTotem') break;
+        const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
+        const near = Math.max(0, 1 - d / THUNDERHEAD_FELT);
+        if (near <= 0) break;
+        this.hooks.shake(0.3 * near);
+        this.lens.punch(-1.4 * near);
+        this.hooks.flash?.(STORMLIGHT, 0.45 * near);
+        break;
+      }
       case 'barrier': {
         const plant = ev.owner === c.me ? PLANTS[ev.kind] : undefined;
         if (!plant) break;

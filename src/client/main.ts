@@ -33,6 +33,7 @@ import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { CHORUSES, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { StormTally, stormWords } from './feel/storm';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -435,6 +436,8 @@ const start = async (): Promise<void> => {
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
   /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
   const bulwark = new Bulwark();
+  /** How many times the player's own Thunderhead struck, told under the crosshair when it is done. */
+  const storms = new StormTally();
   /** The player's ultimate meter as it stood last frame, and whose it was, to see the moment it is spent. */
   let lastUlt = 0;
   let lastUltOf = -1;
@@ -601,6 +604,7 @@ const start = async (): Promise<void> => {
     feel.reset();
     impactHud.reset();
     bulwark.clear();
+    storms.clear();
     waitedOf = -1;
     lastUlt = heroState.ult;
     hudFrame.maxHp = hero.maxHp;
@@ -1110,6 +1114,8 @@ const start = async (): Promise<void> => {
       return unit !== undefined && unit.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === hero.id);
     });
     if (held) impactHud.tally(heldWords(held));
+    const struck = storms.handle(ev, hero.id);
+    if (struck) impactHud.tally(stormWords(struck));
     // The player's own flame giving out: a store burned dry has started its rest.
     if (ev.type === 'channelEnd' && ev.ability === 'kilnbreath' && ev.unit === hero.id) feel.flameOut(heroState.cooldown.alt > 0);
     const mine = 'unit' in ev && ev.unit === hero.id;

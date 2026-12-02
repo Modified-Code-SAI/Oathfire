@@ -577,6 +577,8 @@ export class KitFx {
   private readonly landings = new Map<number, GroundSheet>();
   /** Pyromancers who are in the sky on a Starfall Ride. */
   private readonly riders = new Set<number>();
+  /** Shamen riding a Galeleap, and seconds since each leapt: a wake of wind behind them, and the gust they land in. */
+  private readonly gales = new Map<number, number>();
   /** Steps through space, to know one that goes back the way it came. */
   private readonly ways = new WaysBack();
   /** The player's own way back along a Duskstep while it is open: the mark where she left. */
@@ -1925,6 +1927,7 @@ export class KitFx {
         fx.flashLight(p, palette.light, 16, 0.2);
         break;
       case 'skyfork':
+        if (ev.hitUnit !== null) this.shocked(sim, ev.pos);
         // Where the arc earths itself: a small flash, a ring, and small forks crawling off over whatever it struck.
         // The flash is kept small and short, or its glare hides the arcs that leap on from here.
         this.flash(p, palette.hot, 0.8, 0.1);
@@ -2110,6 +2113,7 @@ export class KitFx {
           this.lightning(from, to, STORM, 0.036, 0.38, false, 2);
           this.lightning(from.clone(), to.clone(), STORM, 0.016, 0.28, false, 2.4);
           this.ring(to, UP, 0.45, STORM.paintMid, 0.22);
+          this.shocked(sim, ev.to);
         } else {
           this.lightning(tv(ev.from), tv(ev.to), STORM, 0.045);
         }
@@ -2304,6 +2308,10 @@ export class KitFx {
       }
       case 'summon':
         this.summoned(ev);
+        if (ev.kind === 'thunderheadTotem') this.stormCalled(tv(ev.pos), ev.team);
+        break;
+      case 'land':
+        if (this.gales.delete(ev.unit) && ev.speed > 5) this.galeLanded(sim, ev.unit);
         break;
       case 'summonEnd': {
         const view = this.summons.get(ev.unit);
@@ -2478,7 +2486,13 @@ export class KitFx {
         // The totem's arrival is drawn when it is summoned.
         break;
       case 'galeleap':
+        this.gales.set(ev.unit, 0);
         this.wave(feet, 3, STORM.paintHot, 0.45, 0.8, true);
+        // A spiral of wind wound up around him as the gust throws him up.
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 4, r = 0.7 + i * 0.03;
+          fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * r, feet.y + 0.2 + i * 0.12, feet.z + Math.sin(a) * r), vel: this.v1.set(-Math.sin(a) * 3, fx.rand(5, 8), Math.cos(a) * 3), life: fx.rand(0.3, 0.5), size: [0.14, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
+        }
         for (let i = 0; i < 14; i++) {
           const a = fx.rand(0, Math.PI * 2);
           this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.2, feet.z + Math.sin(a) * 0.5), vel: this.v1.set(Math.cos(a) * 3, fx.rand(2, 6), Math.sin(a) * 3), life: fx.rand(0.4, 0.7), size: [0.4, 1.4], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.35, drag: 2.5 });
@@ -3774,6 +3788,65 @@ export class KitFx {
     fx.flashLight(mesh.position, SUN.light, 70, 0.4);
   }
 
+  /**
+   * Whoever the Skyfork strikes, the bolt or a fork of it, is lit up by it for a moment: a shell of blue-white light
+   * and small arcs crawling over the body from head to foot.
+   */
+  private shocked(sim: WorldView, at: V3): void {
+    let struck: Unit | undefined, best = 1.6;
+    for (const u of sim.units) {
+      if (!u.alive || u.removed) continue;
+      const d = Math.hypot(u.pos.x - at.x, u.pos.y + u.height * 0.5 - at.y, u.pos.z - at.z);
+      if (d < best) [struck, best] = [u, d];
+    }
+    // On the player's own body the arcs would cross the whole view: being struck is told to them in other ways.
+    if (!struck || struck === this.host.me() || !this.seen(sim, struck)) return;
+    this.shell(struck, STORM.paintMid, 0.3, 0.55);
+    const { fx } = this;
+    const u = struck;
+    for (let i = 0; i < 3; i++) {
+      const a = fx.rand(0, Math.PI * 2), b = a + fx.rand(-1.2, 1.2);
+      const top = new THREE.Vector3(u.pos.x + Math.cos(a) * u.radius, u.pos.y + u.height * fx.rand(0.65, 1), u.pos.z + Math.sin(a) * u.radius);
+      const low = new THREE.Vector3(u.pos.x + Math.cos(b) * u.radius, u.pos.y + u.height * fx.rand(0.05, 0.4), u.pos.z + Math.sin(b) * u.radius);
+      this.lightning(top, low, STORM, 0.018, 0.16, false, 1.6);
+    }
+  }
+
+  /**
+   * A Galeleap comes down: the gust he rode slams into the ground with him and blows out all round, throwing up
+   * dust and a ring of wind.
+   */
+  private galeLanded(sim: WorldView, id: number): void {
+    const unit = sim.unit(id);
+    if (!unit) return;
+    const { fx } = this;
+    const feet = new THREE.Vector3(unit.pos.x, unit.pos.y, unit.pos.z);
+    this.wave(feet, 3.6, STORM.paintMid, 0.4, 0.7, true);
+    this.wave(feet, 2.2, [0.9, 0.95, 1], 0.3, 0.45, true);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.6, feet.y + 0.2, feet.z + Math.sin(a) * 0.6), vel: this.v1.set(Math.cos(a) * 6, fx.rand(0.3, 0.9), Math.sin(a) * 6), life: fx.rand(0.4, 0.65), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.32, drag: 3 });
+    }
+  }
+
+  /**
+   * A Thunderhead is brought down out of the sky: a great bolt strikes where it lands, light floods the ground as
+   * far as it reaches, and a column of storm-light stands over it for a moment.
+   */
+  private stormCalled(pos: THREE.Vector3, team: number): void {
+    const { fx } = this;
+    const top = new THREE.Vector3(pos.x, pos.y + SHAMAN.thunderhead.height, pos.z);
+    const sky = new THREE.Vector3(pos.x + fx.rand(-3, 3), pos.y + 34, pos.z + fx.rand(-3, 3));
+    this.lightning(sky, top.clone(), STORM, 0.16, 0.45, false, 1.3);
+    this.lightning(sky.clone(), top.clone(), STORM, 0.06, 0.35, false, 1.8);
+    this.flash(top, STORM.hot, 4.5, 0.35);
+    this.pillar(pos, 1.6, 16, STORM.paintHot, 0.6, 0.6);
+    this.wave(pos, SHAMAN.thunderhead.auraRadius, this.rim(STORM, team), 0.6, 0.8, true);
+    this.wave(pos, 4, [1.2, 1.3, 1.5], 0.35, 0.6, true);
+    this.scraps(this.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.3, 0.24], 14, 7, 0.16);
+    fx.flashLight(this.v3.set(pos.x, pos.y + 4, pos.z), STORM.light, 120, 0.5);
+  }
+
   /** A dome whose time is up lets go of its light: motes lift off all over it. */
   private domeLifts(zone: ZoneView): void {
     const { fx } = this;
@@ -3908,6 +3981,7 @@ export class KitFx {
     for (const id of [...this.hammers.keys()]) this.dropHammer(id);
     for (const id of [...this.warnings.keys()]) this.dropWarning(id);
     this.riders.clear();
+    this.gales.clear();
     this.ways.clear();
     if (this.door) this.door.closed = true;
     this.door = null;
@@ -4002,6 +4076,19 @@ export class KitFx {
         if (shot.arc) this.arcLaid(shot.arc, this.arcTail(sim, shot, at, this.a3), at, shot.own ? 0.045 : 0.06, dt, shot.own);
         shot.last.copy(at);
       }
+    }
+
+    // A Galeleap's wake: wind streaming off him as he rides the gust, until he lands or it is long gone.
+    for (const [id, age] of this.gales) {
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive || age > 2.5) {
+        this.gales.delete(id);
+        continue;
+      }
+      this.gales.set(id, age + dt);
+      if (unit.grounded || age > 1.4 || unit === me || Math.random() > dt * 40) continue;
+      this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(-unit.vel.x * 0.15, -unit.vel.y * 0.1, -unit.vel.z * 0.15), life: fx.rand(0.35, 0.6), size: [0.3, 0.9], color: [0.88, 0.94, 1], colorEnd: [0.96, 0.98, 1], alpha: 0.22, drag: 2 });
+      if (Math.random() < 0.5) fx.glow.spawn({ pos: this.v2, vel: this.v1.set(-unit.vel.x * 0.3, 0, -unit.vel.z * 0.3), life: 0.3, size: [0.12, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
     }
 
     // Circles on the ground.
