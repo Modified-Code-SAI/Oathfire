@@ -9,6 +9,7 @@ import {
   CONTROL,
   DT,
   DUMMY,
+  FALLEN,
   HERO_DEFAULT_BODY,
   MATCH,
   MOVE,
@@ -98,6 +99,7 @@ const PRACTICE_ULT_MULTIPLIER = 4;
 /** Practice dummies are on a team of their own, so both sides can hit them. */
 export const TEAM_TARGETS = 2;
 const LONG_AGO = -100000;
+const DOWN = v3(0, -1, 0);
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
 const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
@@ -271,7 +273,10 @@ export class Sim {
       const u = this.units[i]!;
       if (u.removed) continue;
       if (!u.alive) {
-        if (u.hero) this.tickHeroTimers(u.hero);
+        if (u.hero) {
+          this.tickHeroTimers(u.hero);
+          this.stepFallen(u);
+        }
         if (u.respawnTick >= 0 && this.tick >= u.respawnTick) this.respawn(u);
         continue;
       }
@@ -499,6 +504,65 @@ export class Sim {
     const carry = inLen > 1e-6 ? (logic.numbers.moveSpeed * CLIMB.carry) / inLen : 0;
     u.vel = v3(inX * carry, 0, inZ * carry);
     logic.onLand?.(this, u, 0);
+  }
+
+  /**
+   * One tick of a defeated hero's body. It is not left hanging where they fell: it goes on with the speed it
+   * had, drops, slides to a stop on the ground and lies there. Nothing steers it, and the living pass through it.
+   */
+  private stepFallen(u: Unit): void {
+    const h = u.hero!;
+    // At rest, and on nothing that moves: nothing to do until something throws it.
+    if (u.grounded && u.vel.x === 0 && u.vel.y === 0 && u.vel.z === 0 && !this.riders.has(u.id)) return;
+    const wasGrounded = u.grounded;
+    // Lying on the very rim of something, with nothing under its middle, it slides on off it.
+    if (wasGrounded && this.footed(u.pos)) {
+      const flat = Math.hypot(u.vel.x, u.vel.z), slow = FALLEN.friction * DT;
+      const keep = flat > slow ? (flat - slow) / flat : 0;
+      u.vel.x *= keep;
+      u.vel.z *= keep;
+    }
+    u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
+    const fallSpeed = -u.vel.y;
+    const delta = v3(u.vel.x * DT, u.vel.y * DT, u.vel.z * DT);
+    const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && u.vel.y <= 0);
+    const moved = sub(result.pos, u.pos);
+    u.pos = result.pos;
+    u.grounded = result.grounded && u.vel.y <= 0;
+    this.rides(u, u.grounded ? result.platform : undefined);
+    // Walls take the speed that pushed into them, as they do from the living.
+    if (!result.stepped) {
+      const goal = result.planned ?? delta;
+      if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = moved.x / DT;
+      if (Math.abs(moved.z - goal.z) > 1e-5) u.vel.z = moved.z / DT;
+    }
+    if (u.grounded) {
+      const footed = this.footed(u.pos);
+      if (!wasGrounded) {
+        if (fallSpeed > 2) this.events.push({ type: 'land', unit: u.id, speed: fallSpeed });
+        // Coming down takes much of the speed out of it, unless it comes down on a rim to slide off.
+        if (footed) {
+          u.vel.x *= FALLEN.landKeep;
+          u.vel.z *= FALLEN.landKeep;
+        }
+      }
+      u.vel.y = 0;
+      if (footed && Math.hypot(u.vel.x, u.vel.z) < 0.05) u.vel.x = u.vel.z = 0;
+    } else if (u.vel.y > 0 && moved.y < delta.y * 0.5) {
+      u.vel.y = 0; // Thrown up against a ceiling.
+    } else if (u.vel.y < 0 && moved.y > delta.y + 1e-4) {
+      u.vel.y = Math.min(0, moved.y / DT); // Caught on a rim: it slides off no faster than it slides.
+    }
+    if (u.pos.y < this.map.killY) {
+      // Out of the world: it falls no further.
+      u.vel = v3();
+      u.grounded = true;
+    }
+  }
+
+  /** True when there is ground under the middle of a body lying at `feet`, and not only under its edge. */
+  private footed(feet: V3): boolean {
+    return this.collision.raycast(v3(feet.x, feet.y + 0.05, feet.z), DOWN, 0.4) !== null;
   }
 
   /** Whoever hurt a unit in the last few seconds, if they are an enemy still in the match. */
@@ -1204,6 +1268,13 @@ export class Sim {
     target.shield = 0;
     this.events.push({ type: 'death', unit: target.id, pos: clone(target.pos), killer: killer ? killer.id : null });
     if (target.hero) {
+      // The felling blow throws the body back from whoever dealt it, on top of the speed it had.
+      const dx = target.pos.x - (killer?.pos.x ?? target.pos.x), dz = target.pos.z - (killer?.pos.z ?? target.pos.z);
+      const flat = Math.hypot(dx, dz);
+      if (killer && killer !== target && flat > 0.05) {
+        target.vel.x += (dx / flat) * FALLEN.push;
+        target.vel.z += (dz / flat) * FALLEN.push;
+      }
       const logic = this.logicFor(target.hero.heroId);
       logic.onInterrupt?.(this, target);
       target.hero.dash = null;
@@ -1331,7 +1402,14 @@ export class Sim {
 
   /** Throws a hero with the given velocity. Only heroes can be thrown. */
   knock(target: Unit, vel: V3): void {
-    if (!target.alive || !target.hero || this.holdsFirm(target)) return;
+    if (!target.hero || target.removed) return;
+    if (!target.alive) {
+      // A blow that fells a hero throws the body.
+      target.vel = clone(vel);
+      if (vel.y > 0) target.grounded = false;
+      return;
+    }
+    if (this.holdsFirm(target)) return;
     if (target.hero.dash) this.endDash(target, 'blocked');
     target.hero.climb = null;
     target.vel = clone(vel);
@@ -1676,7 +1754,8 @@ export class Sim {
     if (!pose) return;
     for (const u of this.units) {
       const mover = u.hero?.mover ?? u.summon?.mover;
-      if (!mover || !u.alive || u.removed) continue;
+      // A fallen hero's body is carried and pushed aside too, so that it is never left inside the cart.
+      if (!mover || (!u.alive && !u.hero) || u.removed) continue;
       if (from && this.riders.get(u.id) === platform) {
         // Carried: the feet keep their place on it, wherever it has gone and however it has turned.
         u.pos = this.collision.shift(mover, u.pos, sub(outOf(pose, into(from, u.pos)), u.pos));
@@ -1696,7 +1775,7 @@ export class Sim {
       if (!pose) continue;
       for (const u of this.units) {
         const mover = u.hero?.mover ?? u.summon?.mover;
-        if (!mover || !u.alive || u.removed || this.riders.get(u.id) === platform) continue;
+        if (!mover || (!u.alive && !u.hero) || u.removed || this.riders.get(u.id) === platform) continue;
         if (this.collision.touches(mover, u.pos, platform, true)) this.putOut(u, mover, platform, pose, null);
       }
     }
