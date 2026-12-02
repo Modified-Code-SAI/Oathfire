@@ -23,24 +23,42 @@ shows which rooms are open and how many people are in them. Stop it with Ctrl+C.
 whenever the code changes.
 
 A room is opened when someone joins without a room code, and they are told the
-code. A friend who types that code is seated in the same room. A room closes
-after it has been empty of people for half a minute.
+code. They choose what it is played for (see "The match" below). A friend who
+types that code is seated in the same room and plays what it plays. A room
+closes after it has been empty of people for half a minute.
 
 To play on it, open the game with `?server=local` on the end of its address
 (for example `http://localhost:5173/?server=local` beside `npm run dev`). The
-menu's Online match card is then open: type a name, leave the room code empty
-for a new room, and press the big button. The published game is pointed at a
+menu's Online match card is then open: type a name, pick what to play, leave
+the room code empty for a new room, and press the big button. The published game is pointed at a
 hosted server when it is built, by setting `VITE_MATCH_SERVER` to the server's
 `wss://` address (see "Where it is hosted" below).
 
 ## The match
 
-A room plays the same match the game plays against bots in the browser: two
-teams of five on the Proving Yard as the game draws it (the screens before
-each end and the props are solid), the first team to defeat fifty wins, and if
-neither has by eight minutes the team ahead does. The server keeps the score,
-the clock and each seat's defeats and falls, and tells every player whenever
-any of it changes.
+A room plays the same matches the game plays against bots in the browser, two
+teams of five. Whoever opens it chooses which:
+
+- **Ember Run** or **Stronghold**, on one of the maps built for them
+  (Vowbridge, Bellgarth, Harrowmill). The server runs the mode's own rules
+  (`src/sim/modes`), the same ones the browser runs against bots: the shrine,
+  the fire cart and its road, the ring, the points, the rounds and the run out
+  of the gate. Its bots play for the objective. Each player is sent the
+  objective with every snapshot and told of each turn (the shrine lit, the cart
+  home) as it happens (`src/sim/net/objective.ts`). The cart is solid: a
+  player's game stands it where the server has it, so that walking into it and
+  riding it feel as they do against bots (`src/client/net/cart.ts`).
+- **Skirmish**: the Proving Yard as the game draws it (the screens before each
+  end and the props are solid), the first team to defeat fifty wins, and if
+  neither has by eight minutes the team ahead does.
+
+A game that asks for nothing, or for something the server does not know, gets
+a skirmish. The server keeps the score, the clock and each seat's defeats and
+falls, and tells every player whenever any of it changes.
+
+The first room on each map since the server started takes about a second to
+open, while the bots' route map is worked out; every other room stutters for
+that second. After that the route map is kept.
 
 When a match is decided the room rests for fifteen seconds, in which nothing
 counts. Then the next match starts in the same room: everyone keeps their seat,
@@ -66,7 +84,7 @@ All optional, set as environment variables before the command:
 | `BOT_SKILL` | 0 (gentle) to 1 (sharp) | 0.5 |
 | `SNAPSHOT_EVERY` | Send the state of the match every N ticks | 1, the smoothest |
 | `PRACTICE` | Set to 1 for practice rules (ultimates fill faster, no score) | off |
-| `MAP` | The id of the map to play on | the match yard |
+| `MAP` | The id of the map a skirmish is played on | the match yard |
 | `TARGET` | Defeats that win a match | 50 |
 | `MINUTES` | Minutes on the match clock | 8 |
 | `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
@@ -167,6 +185,5 @@ server, and Play joins again.
 
 ## Not done yet
 
-- **A match of its own.** Online play is the match against bots with people in
-  it. The objective and the map made for it arrive with the capture-and-escort
-  mode.
+- **Choosing again in a room.** A room plays one mode on one map for as long as
+  it is open. To play something else, open a new room.

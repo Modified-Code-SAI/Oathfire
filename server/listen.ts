@@ -71,6 +71,9 @@ const parseHello = (text: string): Hello | null => {
       hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
       body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
       room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
+      // Checked against what is known when a room is opened (`roomChoice`).
+      game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
+      map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
       build: parseBuild(raw.build),
     };
   } catch {
@@ -94,6 +97,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     if (req.url === '/' || req.url === '/status') {
       const rooms = [...lobby.rooms.values()].map((m) => ({
         code: m.code,
+        game: m.game,
         map: m.map.id,
         people: m.humans,
         minutes: Math.round(m.tick / TICK_RATE / 6) / 10,

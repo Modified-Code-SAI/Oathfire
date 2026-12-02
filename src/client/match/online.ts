@@ -1,12 +1,16 @@
 // A sitting of play on a match server: two teams of five, with other people in some of the
-// seats and the server's bots in the rest.
+// seats and the server's bots in the rest, played for an objective or for defeats alone.
 //
 // The server runs the match. This keeps track of who is in which seat and how the match stands,
 // in the same shape the screen reads from a match played here in the browser (`Sitting`).
 
 import type { Body, HeroId } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
+import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
+import type { RoomGame } from '../../sim/net/arena';
+import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import type { SeatInfo, Standing } from '../../sim/net/protocol';
+import type { Plain } from '../../sim/net/state';
 import type { Unit } from '../../sim/types';
 import type { NetClient, NetWorld } from '../net/client';
 import type { Seat, SessionConfig, Sitting } from './session';
@@ -51,10 +55,10 @@ export class OnlineSession implements Sitting {
   me!: OnlineSeat;
   readonly score: [number, number] = [0, 0];
   ticksLeft = 0;
-  /** How many defeats win the match, or 0 if the server is not keeping score. */
+  /** How many defeats (or points, in an objective mode) win the match, or 0 if the server is not keeping score. */
   target = 0;
-  /** The match server plays for defeats alone. */
-  readonly objective = null;
+  /** The objective being played for, as the server's rules show it. Null in a room played for defeats alone. */
+  objective: ObjectiveView | null = null;
   winner: number | null = null;
   /** Seconds until the next match starts, once this one is over. */
   nextIn = 0;
@@ -81,11 +85,28 @@ export class OnlineSession implements Sitting {
     net.onClose = (reason) => (this.lost = reason);
     this.seat();
     if (net.standing) this.stand(net.standing);
+    this.read();
   }
 
   /** The code a friend types to join this room. */
   get room(): string {
     return this.net.room;
+  }
+
+  /** What the room is played for. */
+  get game(): RoomGame {
+    return this.net.game;
+  }
+
+  /** What the objective's rules have announced since this was last asked, oldest first, in step with the picture. */
+  takeNews(): ObjectiveEvent[] {
+    return this.net.drainNews();
+  }
+
+  /** Takes the objective from the picture of the match. The cart is shown where the player's own game stands it. */
+  private read(): void {
+    const entries = this.world.lists.get(OBJECTIVE_LIST) as Plain[] | undefined;
+    this.objective = entries && entries.length > 0 ? readObjective(entries, this.net.cartPose()) : null;
   }
 
   get over(): boolean {
@@ -118,6 +139,7 @@ export class OnlineSession implements Sitting {
    * Returns true when a seat has changed hands or changed its name, so that bodies and name tags are gone over again.
    */
   sync(): boolean {
+    this.read();
     const s = this.standing;
     if (s) {
       const now = this.net.stats.serverTick;
