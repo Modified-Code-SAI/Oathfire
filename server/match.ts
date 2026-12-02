@@ -8,7 +8,9 @@
 
 import { type Body, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
+import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
+import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
+import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
   GAP_MAX,
   GAP_NEVER,
@@ -37,6 +39,7 @@ import { MapCollision } from '../src/sim/physics';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
+import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
 import { NavGrid } from './bots/nav';
 import { ServerSim } from './netsim';
@@ -53,6 +56,8 @@ export interface MatchOptions {
   /** The room code friends join with. */
   code: string;
   mapId?: string;
+  /** What the room is played for. An objective mode needs a map built for it. A plain fight if left out. */
+  game?: RoomGame;
   /** Practice rules: ultimates fill faster. */
   practice?: boolean;
   /** 0 to 1. */
@@ -168,14 +173,16 @@ export const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
 export class Match {
   readonly code: string;
   readonly map: MapDef;
+  /** What the room is played for. */
+  readonly game: RoomGame;
   readonly sim: ServerSim;
   readonly seats: Seat[] = [];
   readonly players = new Set<Player>();
   readonly snapshotEvery: number;
   readonly practice: boolean;
-  /** Defeats scored by each team in the match being played. */
+  /** Defeats scored by each team in the match being played, or points in an objective mode. */
   readonly score: [number, number] = [0, 0];
-  /** The first team to this many defeats wins. 0 if this room keeps no score. */
+  /** The first team to this many wins. 0 if this room keeps no score. */
   readonly target: number;
   /** The tick the match clock runs out at. */
   endsAt = 0;
@@ -202,6 +209,11 @@ export class Match {
   private readonly idleBots: boolean;
   private readonly clockTicks: number;
   private readonly restTicks: number;
+  /** The objective mode's rules, in a room that plays one. Made afresh for each match. */
+  private rules: Objective | null = null;
+  private readonly sender = new ObjectiveSender();
+  /** The rules' events of the tick being played, for the run out of the gate. */
+  private readonly happened: SimEvent[] = [];
 
   constructor(options: MatchOptions) {
     this.idleBots = options.idleBots ?? false;
@@ -209,16 +221,19 @@ export class Match {
     this.now = options.now ?? (() => performance.now());
     this.rng = options.rng ?? Math.random;
     this.practice = options.practice ?? false;
-    this.target = this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
+    this.game = options.game ?? 'skirmish';
     this.clockTicks = Math.max(1, Math.round((options.minutes ?? MATCH_RULES.minutes) * 60 * TICK_RATE));
     this.restTicks = Math.max(1, Math.round((options.restSeconds ?? MATCH_RULES.restSeconds) * TICK_RATE));
-    this.endsAt = this.clockTicks;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
     const map = MAPS[options.mapId ?? DEFAULT_MAP];
     if (!map) throw new Error(`Unknown map: ${options.mapId}`);
     this.map = map;
     this.collision = new MapCollision(map);
     this.sim = new ServerSim(this.collision, map, { practice: this.practice });
+    if (this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, map, this.rng() < 0.5 ? 0 : 1);
+    // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
+    this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
+    this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
     this.sim.maxRewindTicks = Math.round(((options.maxRewindMs ?? 200) / 1000) * TICK_RATE);
     if (options.lagCompensation !== false) {
       this.sim.views = {
@@ -233,6 +248,7 @@ export class Match {
       nav: navFor(map, this.collision),
       rng: this.rng,
       skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
+      ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective) } : {}),
     };
 
     const taken = new Set<string>();
@@ -261,6 +277,8 @@ export class Match {
         this.byUnit.set(unit.id, seat);
       }
     }
+    // Everyone runs out of their gate at the start, as they will each time they come back.
+    if (this.rules) startHomeRun(this.sim);
   }
 
   /** Heroes for one team of bots: one of each role, then whoever is left, in a shuffled order. */
@@ -343,6 +361,7 @@ export class Match {
       t: 'welcome',
       v: PROTOCOL_VERSION,
       room: this.code,
+      game: this.game,
       map: this.map.id,
       tickRate: TICK_RATE,
       snapshotEvery: this.snapshotEvery,
@@ -519,11 +538,13 @@ export class Match {
     sim.step(inputs);
     const events = sim.takeEvents();
     const tick = sim.tick;
-    if (this.target > 0) this.keepScore(events, tick);
+    if (this.rules) this.playObjective(events, tick);
+    else if (this.target > 0) this.keepScore(events, tick);
 
     if (this.players.size > 0) {
       this.tables.beginTick();
       const lists = entityLists(sim, this.listNames);
+      if (this.rules) lists.push({ name: OBJECTIVE_LIST, list: this.sender.entries(this.rules.view) });
       const sendNow = tick % this.snapshotEvery === 0;
       for (const player of this.players) this.update(player, lists, events, tick, sendNow);
     }
@@ -572,10 +593,61 @@ export class Match {
   }
 
   /**
+   * Plays the objective's rules for the tick just stepped. Tallies who fell and tells the rules, gives the
+   * heroes who came back their run out of the gate, passes on what the rules announce, and takes the score
+   * and the result from them. Nothing counts during the rest between matches.
+   */
+  private playObjective(events: OutgoingEvent[], tick: number): void {
+    const rules = this.rules!;
+    if (this.winner !== null) {
+      if (this.nextAt !== null && tick >= this.nextAt) this.rematch();
+      return;
+    }
+    let changed = false;
+    /** The team of each hero who fell this tick. */
+    const lost: number[] = [];
+    for (const { ev } of events) {
+      const e = ev as SimEvent;
+      if (e.type !== 'death') continue;
+      const fallen = this.byUnit.get(e.unit);
+      if (!fallen) continue;
+      fallen.falls++;
+      const by = this.creditTo(e.killer);
+      if (by && by.team !== fallen.team) by.defeats++;
+      lost.push(fallen.team);
+      changed = true;
+    }
+    const news = rules.step(lost);
+    // A new round sends everyone home, which the rules tell as each hero coming back.
+    if (this.sim.events.length > 0) for (const e of this.sim.takeEvents()) events.push(e);
+    const view = rules.view;
+    this.happened.length = 0;
+    for (const { ev } of events) this.happened.push(ev as SimEvent);
+    stepHomeRun(this.sim, this.happened, view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
+    for (const n of news) events.push({ cause: 0, back: 0, ev: { type: NEWS, news: n } satisfies NewsEvent });
+    if (view.score[0] !== this.score[0] || view.score[1] !== this.score[1]) {
+      this.score[0] = view.score[0];
+      this.score[1] = view.score[1];
+      changed = true;
+    }
+    if (view.winner !== null) {
+      this.winner = view.winner;
+      this.nextAt = tick + this.restTicks;
+      this.matchesPlayed++;
+      changed = true;
+    }
+    if (changed) this.announceStanding();
+  }
+
+  /**
    * Starts the next match in the same room: every seat keeps its hero and whoever is playing it,
    * and gets that hero afresh at its own end of the map, with the score and the clock set back.
    */
   private rematch(): void {
+    if (this.rules) {
+      this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
+      this.botWorld.objective = botObjective(this.rules.view, this.map.objective!);
+    }
     for (const seat of this.seats) {
       // The hero comes back built as it was: the same form on every button.
       const build = seat.unit.hero?.build;
@@ -593,7 +665,8 @@ export class Match {
     this.score[0] = this.score[1] = 0;
     this.winner = null;
     this.nextAt = null;
-    this.endsAt = this.sim.tick + this.clockTicks;
+    this.endsAt = this.sim.tick + (this.rules ? this.rules.view.matchClock : this.clockTicks);
+    if (this.rules) startHomeRun(this.sim);
     this.announceRoster(null);
     this.announceStanding();
   }

@@ -23,6 +23,7 @@
 import { HERO_IDS, type HeroId } from '../../sim/data';
 import type { HeroLogic } from '../../sim/heroes';
 import type { MapDef } from '../../sim/map';
+import { CART_SOLID } from '../../sim/modes';
 import { isServerDecided } from '../../sim/net/events';
 import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId, stepOnly } from '../../sim/net/internals';
 import { KEPT_ON_RESTORE, matchesSent } from '../../sim/net/policy';
@@ -37,10 +38,11 @@ import {
   restoreState,
   statesEqual,
 } from '../../sim/net/state';
-import type { MapCollision } from '../../sim/physics';
+import type { MapCollision, Platform } from '../../sim/physics';
 import { Sim, type SimOptions } from '../../sim/sim';
 import type { InputCmd, SimEvent, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
+import { type CartTrack, samePose } from './cart';
 
 type Entry = { id: number };
 
@@ -226,6 +228,8 @@ export class Predictor {
   private readonly placed = new Map<number, Placeholder>();
   /** The first id in the hero's own range. */
   private readonly base: number;
+  /** The fire cart, in a match that has one: only the server moves it, and it stands here where the server has it. */
+  private cart: { track: CartTrack; solid: Platform } | null = null;
   /** The last input the server is known to have used. It repeats this one when nothing arrives in time. */
   private applied: InputCmd;
   /** Buttons from this player's inputs that arrived late, which the server adds to the next one it uses. */
@@ -271,6 +275,30 @@ export class Predictor {
   dispose(): void {
     for (const id of [...this.placed.keys()]) this.drop(id);
     if (this.me.hero) this.sim.collision.removeMover(this.me.hero.mover);
+    if (this.cart) this.sim.collision.placePlatform(this.cart.solid, null);
+  }
+
+  /**
+   * Stands the fire cart in this world, where `track` says the server has it, so that the hero bumps into it
+   * and rides it here as on the server. Call once, in a match that has a cart.
+   */
+  followCart(track: CartTrack): void {
+    if (this.cart) return;
+    this.cart = { track, solid: this.sim.addPlatform(CART_SOLID) };
+    this.standCart(false);
+  }
+
+  /**
+   * Stands the cart where the server has it after the tick this world is on. Before a tick is run, that is
+   * where the tick before left it. After, it is where the server moved it in that tick, after the heroes had
+   * moved: then whoever rides it goes with it and whoever is in its way is pushed, as the server does.
+   */
+  private standCart(moving: boolean): void {
+    const { track, solid } = this.cart!;
+    const pose = track.poseAt(this.sim.tick);
+    if (samePose(solid.pose, pose)) return;
+    if (moving) this.sim.placePlatform(solid, pose);
+    else this.sim.collision.placePlatform(solid, pose);
   }
 
   // ------------------------------------------------------------ everyone else
@@ -459,7 +487,9 @@ export class Predictor {
     const { sim } = this;
     this.inputs.clear();
     this.inputs.set(this.me.id, cmd);
+    if (this.cart) this.standCart(false);
     sim.step(this.inputs);
+    if (this.cart) this.standCart(true);
     const events = sim.events;
     sim.events = [];
 

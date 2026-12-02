@@ -182,6 +182,23 @@ float realDrift(vec3 p) {
   return (a * 0.65 + b * 0.35) - 0.5;
 }
 
+#ifndef REAL_GROUND
+// A surface wrapped from three sides reads each side's picture only where that side shows: a wall that
+// faces east is drawn from the east picture alone. The steepness of each reading is taken outside any
+// branch (x and y of a gradient are its steps across and down the screen), so all three agree at corners.
+vec4 gRealStepX = vec4(0.0), gRealStepY = vec4(0.0), gRealStepZ = vec4(0.0);
+void realSteps(vec2 uvX, vec2 uvY, vec2 uvZ) {
+  gRealStepX = vec4(dFdx(uvX), dFdy(uvX));
+  gRealStepY = vec4(dFdx(uvY), dFdy(uvY));
+  gRealStepZ = vec4(dFdx(uvZ), dFdy(uvZ));
+}
+/** One side's picture, or a flat stand-in (it is weighted to nothing) where that side has almost no share of the surface. */
+vec4 realSide(sampler2D map, vec2 uv, vec4 steps, float share) {
+  if (share < 0.0005) return vec4(0.5, 0.5, 1.0, 1.0);
+  return textureGrad(map, uv, steps.xy, steps.zw);
+}
+#endif
+
 #if defined(REAL_GROUND) || defined(REAL_WALKED)
 // A paved floor read with a footprint drawn out along the eye's travel, so the graphics card itself averages
 // the picture along that line. With no travel this is the plain reading the card would have made anyway.
@@ -267,18 +284,23 @@ const FRAG_COLOR = /* glsl */ `
       vec2 uvY = vRealPos.xz * realScale;
     #endif
     vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
+    realSteps(uvX, uvY, uvZ);
     #ifdef REAL_WALKED
       #ifdef REAL_TURN
         realTread(uvY, realTravel.yx * realScale);
       #else
         realTread(uvY, realTravel * realScale);
       #endif
-      vec3 cY = realTrodden(realColor, uvY).rgb, armY = realTrodden(realArm, uvY).rgb;
+      vec3 cY = vec3(0.5), armY = vec3(0.5);
+      if (gRealWeights.y >= 0.0005) {
+        cY = realTrodden(realColor, uvY).rgb;
+        armY = realTrodden(realArm, uvY).rgb;
+      }
     #else
-      vec3 cY = texture2D(realColor, uvY).rgb, armY = texture2D(realArm, uvY).rgb;
+      vec3 cY = realSide(realColor, uvY, gRealStepY, gRealWeights.y).rgb, armY = realSide(realArm, uvY, gRealStepY, gRealWeights.y).rgb;
     #endif
-    vec3 c = texture2D(realColor, uvX).rgb * gRealWeights.x + cY * gRealWeights.y + texture2D(realColor, uvZ).rgb * gRealWeights.z;
-    gRealArm = texture2D(realArm, uvX).rgb * gRealWeights.x + armY * gRealWeights.y + texture2D(realArm, uvZ).rgb * gRealWeights.z;
+    vec3 c = realSide(realColor, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + cY * gRealWeights.y + realSide(realColor, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
+    gRealArm = realSide(realArm, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + armY * gRealWeights.y + realSide(realArm, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
     diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
   }
 #endif
@@ -301,16 +323,17 @@ const FRAG_NORMAL = /* glsl */ `
       vec2 uvY = vRealPos.xz * realScale;
     #endif
     vec2 uvX = vRealPos.zy * realScale, uvZ = vRealPos.xy * realScale;
-    vec3 tX = texture2D(realNormal, uvX).xyz * 2.0 - 1.0;
+    vec3 tX = realSide(realNormal, uvX, gRealStepX, gRealWeights.x).xyz * 2.0 - 1.0;
     #ifdef REAL_WALKED
-      vec3 tY = realTrodden(realNormal, uvY).xyz * 2.0 - 1.0;
+      vec3 tY = vec3(0.0, 0.0, 1.0);
+      if (gRealWeights.y >= 0.0005) tY = realTrodden(realNormal, uvY).xyz * 2.0 - 1.0;
     #else
-      vec3 tY = texture2D(realNormal, uvY).xyz * 2.0 - 1.0;
+      vec3 tY = realSide(realNormal, uvY, gRealStepY, gRealWeights.y).xyz * 2.0 - 1.0;
     #endif
     #ifdef REAL_TURN
       tY.xy = tY.yx;
     #endif
-    vec3 tZ = texture2D(realNormal, uvZ).xyz * 2.0 - 1.0;
+    vec3 tZ = realSide(realNormal, uvZ, gRealStepZ, gRealWeights.z).xyz * 2.0 - 1.0;
     // Each picture's relief is leaned onto the real surface before the three are mixed.
     tX = vec3(tX.xy * realRelief + n.zy, abs(tX.z) * n.x);
     tY = vec3(tY.xy * realRelief + n.xz, abs(tY.z) * n.y);
