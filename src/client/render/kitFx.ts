@@ -665,6 +665,40 @@ export class KitFx {
     });
   }
 
+  /**
+   * A druid taking a beast's shape, seen at the feet, where the player taking it sees it too: a ring of leaves runs
+   * out over the ground, with leaves thrown low along it. A bear comes down with earth in it, a cat lightly.
+   */
+  private shapeTaken(unit: Unit, bear: boolean): void {
+    const { fx } = this;
+    const feet = new THREE.Vector3(unit.pos.x, unit.pos.y, unit.pos.z);
+    const reach = bear ? 3.4 : 2;
+    // Leaf-green for friend and foe alike: it hurts no one, so it is not marked as a foe's ground is.
+    this.wave(feet, reach, LEAF.paintHot, bear ? 0.6 : 0.4, 0.9, true);
+    if (bear) {
+      this.wave(feet, reach * 0.6, EARTH.paintMid, 0.5, 0.55, true);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.8, feet.y + 0.25, feet.z + Math.sin(a) * 0.8), vel: this.v1.set(Math.cos(a) * 6, 0.5, Math.sin(a) * 6), life: fx.rand(0.4, 0.6), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.38, drag: 3 });
+      }
+      fx.flashLight(this.v2.set(feet.x, feet.y + 1.2, feet.z), LEAF.light, 30, 0.3);
+    }
+    // Leaves skimming out low over the ground, below the eye of whoever changed.
+    const n = bear ? 22 : 14;
+    for (let i = 0; i < n; i++) {
+      const a = fx.rand(0, Math.PI * 2), speed = fx.rand(bear ? 3 : 2, bear ? 7 : 4.5);
+      fx.paint.spawn({
+        pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.15, feet.z + Math.sin(a) * 0.5),
+        vel: this.v1.set(Math.cos(a) * speed, fx.rand(0.8, bear ? 2.4 : 1.6), Math.sin(a) * speed),
+        life: fx.rand(0.5, 0.9),
+        size: [fx.rand(0.07, 0.12), 0.05],
+        color: i % 3 === 0 ? LEAF.paintCool : LEAF.paintMid,
+        gravity: 9,
+        drag: 1.4,
+      });
+    }
+  }
+
   /** A wide ring that runs out over the ground, following steps and slopes. */
   private wave(pos: THREE.Vector3, radius: number, color: RGB, life = 0.5, opacity = 0.9, additive = false): void {
     const sheet = new GroundSheet(this.fx.drawnMat(shockMap(), color, opacity, additive));
@@ -1797,6 +1831,7 @@ export class KitFx {
           if (unit !== this.host.me()) this.scraps(at, null, LEAF.paintMid, 16, 5, 0.13);
           this.puff(at, [0.4, 0.55, 0.25], [0.6, 0.7, 0.4], 5, [0.5, 1.6], 0.4, 1.4);
           this.flash(at, LEAF.hot, 1.8, 0.25);
+          if (ev.stance) this.shapeTaken(unit, ev.stance === 'bear');
         }
         break;
       }

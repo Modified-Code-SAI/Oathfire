@@ -385,6 +385,8 @@ const start = async (): Promise<void> => {
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
   const feel = new Feel({ shake, flash: (color, amount) => gfx.flash(color, amount) });
+  // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
+  view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
   /** The player's ultimate meter as it stood last frame, and whose it was, to see the moment it is spent. */
   let lastUlt = 0;

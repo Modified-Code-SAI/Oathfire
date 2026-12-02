@@ -200,4 +200,43 @@ describe('Feel', () => {
     expect(most).toBeGreaterThan(0.05 * (Math.PI / 180));
     expect(most).toBeLessThan(0.4 * (Math.PI / 180));
   });
+
+  it('opens the view with a cat\'s pounce, and brings a bear down hard once it has risen into view', () => {
+    const cat = setup();
+    const shift = (ability: string): SimEvent => ({ type: 'cast', unit: ME, ability: ability as never, pos: at, dir: at, target: null });
+    cat.feel.handle({ type: 'stance', unit: ME, stance: 'cat' }, cat.ctx);
+    cat.feel.handle(shift('direCat'), cat.ctx);
+    let wide = 0;
+    for (let i = 0; i < 20; i++) {
+      cat.feel.step(1 / 60);
+      wide = Math.max(wide, cat.feel.fov);
+    }
+    expect(wide).toBeGreaterThan(2.5);
+
+    const bear = setup();
+    bear.feel.handle({ type: 'stance', unit: ME, stance: 'bear' }, bear.ctx);
+    bear.feel.handle(shift('elderbear'), bear.ctx);
+    const before = bear.shaken();
+    // Nothing much while the hands leave: once the bear's head is up, the eye drops with its weight and the view shakes.
+    for (let i = 0; i < 30; i++) bear.feel.step(1 / 60);
+    expect(Math.abs(bear.feel.pitch)).toBeLessThan(0.2 * (Math.PI / 180));
+    bear.feel.beastUp('bear');
+    let dip = 0;
+    for (let i = 0; i < 30; i++) {
+      bear.feel.step(1 / 60);
+      dip = Math.min(dip, bear.feel.pitch);
+    }
+    expect(dip).toBeLessThan(-1.5 * (Math.PI / 180));
+    expect(bear.shaken() - before).toBeGreaterThan(0.25);
+  });
+
+  it('lifts the eye on leaving a beast\'s shape, and not on leaving any other stance', () => {
+    const druid = setup(), rogue = setup();
+    druid.feel.handle({ type: 'stance', unit: ME, stance: 'cat' }, druid.ctx);
+    druid.feel.handle({ type: 'stance', unit: ME, stance: '' }, druid.ctx);
+    rogue.feel.handle({ type: 'stance', unit: ME, stance: 'veiled' }, rogue.ctx);
+    rogue.feel.handle({ type: 'stance', unit: ME, stance: '' }, rogue.ctx);
+    expect(peakPitch(druid.feel)).toBeGreaterThan(0.4 * (Math.PI / 180));
+    expect(peakPitch(rogue.feel)).toBe(0);
+  });
 });
