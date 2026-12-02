@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { merlonsOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
+import { clearHaze } from './haze';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
 import { buildRealWorld } from './realWorld';
@@ -35,6 +36,7 @@ const DRAWS_BEFORE_SCENERY = 2760;
 
 /** `site` is what stands around the map to be looked at (see `site.ts`). Only the looks built from photographs can draw a site other than the yard's. */
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean, site: Site = YARD_SITE): WorldVisuals => {
+  clearHaze();
   // A look that starts from the hero models is built from photographed materials instead of paint.
   if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site);
   const group = new THREE.Group();
