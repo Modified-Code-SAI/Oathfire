@@ -31,7 +31,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { CHORUSES, DRAIN, DRAINED, Feel, HEAT, type FeelContext } from './feel/feel';
+import { CHORUSES, DRAIN, DRAINED, Feel, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -375,6 +375,9 @@ const start = async (): Promise<void> => {
   let lastFeetY = 0;
   let smoothStep = false;
   let fovKick = 0;
+  /** The waits on Q and F as last seen, in seconds, and whose they were: a wait wiped at a stroke is told from one run out. */
+  const waited = { q: 0, f: 0 };
+  let waitedOf = -1;
   /** A longer or wider lens for the picture-taking tools, in degrees. */
   let lens = 0;
   let focus = 0;
@@ -557,6 +560,7 @@ const start = async (): Promise<void> => {
     fovKick = 0;
     feel.reset();
     impactHud.reset();
+    waitedOf = -1;
     lastUlt = heroState.ult;
     hudFrame.maxHp = hero.maxHp;
   };
@@ -1061,7 +1065,8 @@ const start = async (): Promise<void> => {
         if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + Math.round(ev.duration * TICK_RATE);
         break;
       case 'teleport':
-        if (!mine) break;
+        // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
+        if (!mine || feel.steppedBack) break;
         gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
@@ -1264,7 +1269,7 @@ const start = async (): Promise<void> => {
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (asleep) gfx.flash(0xc9a56a, 0.4);
-    else if (hero.alive && heroState.stance === 'veiled') gfx.flash(0x9a6cff, 0.34);
+    else if (hero.alive && heroState.stance === 'veiled') gfx.flash(VEIL, 0.34);
     else if (hero.alive && hero.shield > 0 && sim.tick < vowUntil) gfx.flash(0x8fffe0, 0.3);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
@@ -1290,6 +1295,16 @@ const start = async (): Promise<void> => {
       hudFrame.charges[slot] = heroState.charges[slot];
       hudFrame.recharge[slot] = heroState.recharge[slot] / TICK_RATE;
     }
+    // The rogue's marked foe put down: her shroud and her step are back at once, and she is told so.
+    const renewed = (['q', 'f'] as const).filter((slot) => waitedOf === hero.id && hero.alive && waited[slot] > 0.3 && hudFrame.cooldown[slot] === 0);
+    if (renewed.length > 0) {
+      hud.renewed(renewed);
+      impactHud.tally('Cooldowns reset');
+      audio.play('renewed', null, { great: true });
+    }
+    waited.q = hudFrame.cooldown.q;
+    waited.f = hudFrame.cooldown.f;
+    waitedOf = hero.alive ? hero.id : -1;
     hudFrame.charging = heroState.charging;
     hudFrame.charge = heroState.charge;
     hudFrame.targeting = heroState.targeting;

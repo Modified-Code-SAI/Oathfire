@@ -66,6 +66,19 @@ const stage = (m: Match, me: Unit, director: SoundDirector, seconds: number, ext
   }
 };
 
+/** As `stage`, with the player clicking left mouse every `every` seconds: the Sunhammer comes down once a click. */
+const clicking = (m: Match, me: Unit, director: SoundDirector, seconds: number, every = 0.3): void => {
+  const ctx = { sim: m.sim, me };
+  const gap = Math.round(every * TICK_RATE);
+  for (let i = 0; i < TICK_RATE * seconds; i++) {
+    const from = m.events.length;
+    m.ticks(1, i % gap === 0 ? [[me, { buttons: BTN.FIRE }]] : []);
+    director.tick(ctx);
+    for (const ev of m.events.slice(from)) director.handle(ev, ctx);
+    director.frame(ctx, 1 / TICK_RATE, true);
+  }
+};
+
 describe('the recordings', () => {
   it('are all on disk, and nothing on disk is unused', () => {
     const root = 'public/assets/audio';
@@ -240,7 +253,7 @@ describe('the Sunhammer', () => {
   it('lands a second, deeper blow and the ring of the anvil close by for the player who called it, the blow lower and the ring higher with each hit in a run, however far off it fell', () => {
     const { m, templar } = duel();
     const { audio, calls } = listener();
-    stage(m, templar, new SoundDirector(audio), 1.6, [[templar, { buttons: BTN.FIRE }]]);
+    clicking(m, templar, new SoundDirector(audio), 1.6);
     // Each one is heard coming down for as long as it falls.
     const falls = calls.filter((c) => c.name === 'hammerFall');
     expect(falls.length).toBeGreaterThanOrEqual(3);
@@ -276,12 +289,12 @@ describe('the Sunhammer', () => {
     const { m, templar, foe } = duel();
     const { audio, calls } = listener();
     const ears = new SoundDirector(audio);
-    stage(m, templar, ears, 0.9, [[templar, { buttons: BTN.FIRE }]]);
+    clicking(m, templar, ears, 0.9);
     expect(plays(calls, 'confirm.sunhammer').length).toBeGreaterThanOrEqual(2);
     // She looks away at bare ground and keeps swinging.
     calls.length = 0;
     m.look(templar, { x: 7, y: 0, z: 6 });
-    stage(m, templar, ears, 1, [[templar, { buttons: BTN.FIRE }]]);
+    clicking(m, templar, ears, 1);
     expect(plays(calls, 'strikeMiss.sunhammer').length).toBeGreaterThanOrEqual(1);
     expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('ground.'))).toBe(true);
     // One sent at no one has nothing bright in it from the start: a plain call and no whistle as it falls.
@@ -293,7 +306,7 @@ describe('the Sunhammer', () => {
     // Back on target, the run starts again from its first blow.
     calls.length = 0;
     m.look(templar, foe);
-    stage(m, templar, ears, 0.7, [[templar, { buttons: BTN.FIRE }]]);
+    clicking(m, templar, ears, 0.7);
     expect(plays(calls, 'confirm.sunhammer').map(pitchOf)[0]).toBe(1);
   });
 

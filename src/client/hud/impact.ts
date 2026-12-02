@@ -61,9 +61,13 @@ export class ImpactHud {
     this.update(0);
   }
 
-  /** A line under the crosshair, shown as a run's name is: how many friends the player's ultimate reached. */
+  /**
+   * A line under the crosshair, shown as a run's name is: how many friends the player's ultimate reached, or that
+   * their waits were wiped. A run's name shown this same moment stays, with this after it.
+   */
   tally(text: string): void {
-    this.streakEl.textContent = text;
+    const shown = this.streakAge < 0.05 ? this.streakEl.textContent : '';
+    this.streakEl.textContent = shown ? `${shown} · ${text}` : text;
     this.streakAge = 0;
   }
 

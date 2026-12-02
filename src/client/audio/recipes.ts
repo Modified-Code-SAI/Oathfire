@@ -145,6 +145,8 @@ const table = {
   immune: { level: 1.42, echo: 0.2, gap: 0.08, layers: [s('anvil', 0.3, { rate: 1.35, length: 0.3 }), s('knock', 0.3, { rate: 0.7 })] },
   /** An aimed ability with nobody to use it on. */
   noTarget: { level: 1.28, echo: 0, gap: 0.2, layers: [s('knock', 0.26, { rate: 0.62, length: 0.16 }), t({ freq: [[0, 180], [1, 140]], release: 0.09, gain: 0.07 })] },
+  /** Told to the rogue when her marked foe goes down and her shroud and step are hers again: a blade drawn bright, and a chime. */
+  renewed: { level: 0.9, echo: 0.3, layers: [s('draw', 0.55, { rate: 1.25 }), s('chime', 0.3, { pick: 0, rate: 1.5, length: 0.7, delay: 0.06 }), s('shade', 0.2, { rate: 1.5, length: 0.5 }), t({ wave: 'triangle', freq: [[0, 660], [1, 1320]], attack: 0.02, release: 0.25, gain: 0.05, delay: 0.05 })] },
   /** Told to the player when the rogue's Killing Mark is put on them. */
   marked: { level: 0.92, echo: 0.3, layers: [s('bell_big', 0.34, { rate: 0.7, length: 2.2 }), s('shade', 0.3, { length: 1.2, rate: 0.9 }), thud(70, 40, 0.8, 0.2)] },
 
@@ -338,6 +340,8 @@ const table = {
   'cast.nightshroud': { level: 0.55, echo: 0.2, layers: [s('puff', 0.6), s('cloth', 0.5), s('breath', 0.3, { rate: 0.8 }), n({ filter: 'lowpass', freq: [[0, 2400], [1, 200]], attack: 0.02, release: 0.7, gain: 0.7 })] },
   'stanceEnd.veiled': { level: 0.93, echo: 0.1, layers: [s('cloth', 0.44), s('whoosh', 0.3, { rate: 1.3, length: 0.25 })] },
   'teleport.rogue': { level: 0.85, echo: 0.25, layers: [s('whoosh', 0.7, { rate: 1.3 }), s('puff', 0.5, { delay: 0.05 }), s('cloth', 0.36), n({ filter: 'bandpass', q: 2.4, freq: [[0, 500], [1, 4200]], attack: 0.06, swell: true, release: 0.03, gain: 1.4 })] },
+  /** Duskstep pressed again: the step played backwards, rushing in and stopping dead where she left from. */
+  'return.rogue': { level: 0.85, echo: 0.25, layers: [s('whoosh', 0.7, { rate: 1.2, until: 0.16, length: 0.3 }), s('shade', 0.3, { rate: 1.4, length: 0.4 }), s('puff', 0.42, { rate: 0.85, delay: 0.14 }), s('knock', 0.22, { rate: 0.8, delay: 0.15 }), n({ filter: 'bandpass', q: 2.4, freq: [[0, 4200], [1, 500]], attack: 0.02, release: 0.18, gain: 1.2 })] },
   'cast.killingMark': { echo: 0.3, layers: [s('draw', 0.6, { rate: 0.8 }), s('anvil', 0.24, { rate: 0.6, length: 0.9 }), s('shade', 0.26, { length: 0.7, rate: 1.3 }), thud(73, 55, 0.6, 0.14)] },
   'struck.killingMark': { level: 0.74, echo: 0.25, layers: [s('slice', 0.8), s('hit_heavy', 0.7), s('glass', 0.2, { rate: 1.5, length: 0.3 })] },
 

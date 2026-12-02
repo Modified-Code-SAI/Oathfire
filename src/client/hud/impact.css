@@ -50,5 +50,5 @@
   overflow: visible; opacity: 0; will-change: transform, opacity;
 }
 
-.impact .streak { top: calc(50% + 130px); font-size: 22px; }
+.impact .streak { top: calc(50% + 146px); font-size: 22px; }
 }

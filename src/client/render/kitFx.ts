@@ -12,7 +12,7 @@ import type { WorldView } from '../world';
 import type { BarrierKind, Projectile, ProjectileKind, SimEvent, SummonKind, Unit, ZoneKind } from '../../sim/types';
 import { type V3, rayCapsule } from '../../sim/vec';
 import { glowMap } from './viewmodel';
-import { chorusDelay } from '../feel/feel';
+import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
 
@@ -38,6 +38,9 @@ const DUSK: Palette = {
   paintHot: [0.92, 0.78, 1.0], paintMid: [0.66, 0.36, 0.95], paintCool: [0.3, 0.12, 0.6],
   light: 0xb47dff,
 };
+/** The rogue's shadow, in smoke: a deep violet that goes grey as it thins. */
+const SHADE: RGB = [0.16, 0.1, 0.26];
+const SHADE_END: RGB = [0.36, 0.32, 0.44];
 const VENOM: Palette = {
   hot: [0.9, 1.6, 0.3], mid: [0.4, 1.2, 0.1], cool: [0.1, 0.5, 0.05],
   paintHot: [0.86, 1.0, 0.46], paintMid: [0.46, 0.86, 0.16], paintCool: [0.15, 0.45, 0.08],
@@ -493,6 +496,12 @@ export class KitFx {
   private readonly landings = new Map<number, GroundSheet>();
   /** Pyromancers who are in the sky on a Starfall Ride. */
   private readonly riders = new Set<number>();
+  /** Steps through space, to know one that goes back the way it came. */
+  private readonly ways = new WaysBack();
+  /** The player's own way back along a Duskstep while it is open: the mark where she left. */
+  private door: { unit: number; closed: boolean } | null = null;
+  /** Rogues hidden in a shroud, to see them come out of it. */
+  private readonly veiled = new Set<number>();
   /** The held beam of each cleric burning a Reproach, by caster. */
   private readonly sweeps = new Map<number, Sweep>();
   /** The flame of each pyromancer pouring a Kilnbreath, by caster. */
@@ -1897,6 +1906,8 @@ export class KitFx {
       }
       case 'death': {
         const unit = sim.unit(ev.unit);
+        // A rogue who falls in her shroud does not come out of it in a burst when she rises again.
+        this.veiled.delete(ev.unit);
         this.marks.get(ev.unit)?.removeFromParent();
         this.marks.delete(ev.unit);
         this.endChannel(ev.unit);
@@ -2058,6 +2069,10 @@ export class KitFx {
       }
       case 'stance': {
         const unit = sim.unit(ev.unit);
+        if (unit?.hero?.heroId === 'rogue') {
+          if (ev.stance === 'veiled') this.veiled.add(ev.unit);
+          else if (this.veiled.delete(ev.unit) && unit.alive) this.unveiled(unit);
+        }
         if (unit?.hero?.heroId === 'druid') {
           // Leaves fly as the druid changes shape, either way.
           const at = this.v3.set(unit.pos.x, unit.pos.y + 0.9, unit.pos.z);
@@ -2073,7 +2088,9 @@ export class KitFx {
         const unit = sim.unit(ev.unit);
         // A pyromancer coming down on a Starfall Ride arrives with her meteor, which is show enough.
         if (this.riders.delete(ev.unit)) break;
+        const back = this.ways.step(ev.unit, ev.from, ev.to);
         if (unit?.hero?.heroId === 'pyromancer') fx.blink(ev.from, ev.to);
+        else if (unit?.hero?.heroId === 'rogue') this.duskstep(unit, ev.from, ev.to, back);
         else this.step(ev.from, ev.to, DUSK);
         break;
       }
@@ -2938,6 +2955,137 @@ export class KitFx {
     });
   }
 
+  /**
+   * The rogue's Duskstep. Stepping out, her shadow is torn loose where she stood and pulled along after her, and she
+   * lands in a ring of dusk; while she can still go back, she alone sees the spot she left, marked on the ground.
+   * Going back, the mark is gone and the dusk rushes in on her from all round.
+   */
+  private duskstep(unit: Unit, from: V3, to: V3, back: boolean): void {
+    const { fx } = this;
+    const own = unit === this.host.me();
+    const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
+    const length = a.distanceTo(b);
+    // Her shadow, in wisps, dragged from where she was to where she is.
+    if (length > 0.5) {
+      const way = new THREE.Vector3().subVectors(b, a).normalize();
+      const at = new THREE.Vector3(), vel = new THREE.Vector3();
+      for (let i = 0; i < 24; i++) {
+        at.lerpVectors(a, b, fx.rand(0, 0.8)).add(fx.randomDir(this.v1).multiplyScalar(fx.rand(0, 0.35)));
+        at.y += fx.rand(-0.7, 0.6);
+        vel.copy(way).multiplyScalar(length * fx.rand(1.4, 2.6));
+        this.fog({ pos: at, vel, life: fx.rand(0.22, 0.42), size: [0.55, 0.15], color: SHADE, colorEnd: SHADE_END, alpha: 0.55, drag: 3.5 });
+      }
+    }
+    this.puff(a, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
+    this.sparks(a, null, DUSK, 14, 3, 0.16, -2);
+    // A streak of dusk along the way, for those watching. Her own eye is at one end of it, where it would be a
+    // wedge across the view: she sees the wisps instead.
+    if (!own) {
+      const streak = new THREE.Mesh(fx.beamGeo, fx.flatMat(DUSK.paintMid, 0.55, false));
+      streak.position.copy(a);
+      streak.lookAt(b);
+      fx.addTransient([streak], 0.22, (t) => {
+        streak.scale.set(0.3 * (1 - t), 0.55 * (1 - t), length);
+        (streak.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t);
+      });
+    }
+    const feet = tv(to);
+    if (back) {
+      if (this.door?.unit === unit.id) this.door.closed = true;
+      // Dusk rushing in on her from all round, onto her middle, and a ring on the ground closing on her feet.
+      const heart = own ? new THREE.Vector3(to.x, to.y + 0.6, to.z) : b;
+      for (let i = 0; i < 22; i++) {
+        const dir = fx.randomDir(this.v1);
+        dir.y = Math.abs(dir.y) * 0.6;
+        const reach = fx.rand(1.6, 2.4);
+        const life = fx.rand(0.18, 0.26);
+        fx.glow.spawn({ pos: this.v2.copy(heart).addScaledVector(dir, reach), vel: this.v3.copy(dir).multiplyScalar(-reach / life), life, size: [0.16, 0.05], color: DUSK.hot, colorEnd: DUSK.mid, drag: 0 });
+      }
+      this.closing(feet, 2.6, DUSK.paintMid, 0.28);
+      this.flash(b, DUSK.hot, 1.8, 0.22);
+      if (!own) this.puff(b, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 5, [0.5, 1.3], 0.5, 0.8);
+    } else {
+      this.wave(feet, 2.3, DUSK.paintMid, 0.45, 0.8, true);
+      // Dust and dusk thrown low off her landing, below her own eye.
+      for (let i = 0; i < 12; i++) {
+        const angle = fx.rand(0, Math.PI * 2), speed = fx.rand(2.5, 5);
+        this.fog({ pos: this.v2.set(feet.x + Math.cos(angle) * 0.5, feet.y + 0.2, feet.z + Math.sin(angle) * 0.5), vel: this.v1.set(Math.cos(angle) * speed, fx.rand(0.2, 0.8), Math.sin(angle) * speed), life: fx.rand(0.35, 0.55), size: [0.4, 1.1], color: SHADE, colorEnd: SHADE_END, alpha: 0.4, drag: 3 });
+      }
+      if (!own) {
+        this.puff(b, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
+        this.sparks(b, null, DUSK, 12, 3, 0.16, -2);
+      }
+      if (own) this.doorway(unit, tv(from));
+    }
+  }
+
+  /** A ring that closes in over the ground on a point, following steps and slopes. */
+  private closing(pos: THREE.Vector3, radius: number, color: RGB, life = 0.3): void {
+    const sheet = new GroundSheet(this.fx.drawnMat(shockMap(), color, 0.9, true));
+    sheet.drape(pos, radius, this.level, 0.07);
+    this.fx.addTransient([sheet.mesh], life, (t) => {
+      sheet.picture(1 - 0.88 * t * t);
+      sheet.material.opacity = 0.9 * Math.min(1, t * 5) * (1 - 0.6 * t);
+    });
+  }
+
+  /**
+   * The spot the player's rogue stepped out of, while a second press can still take her back there: a ring of dusk
+   * on the ground with a faint column over it and motes rising, seen by her alone. It thins as the time runs out.
+   */
+  private doorway(unit: Unit, feet: THREE.Vector3): void {
+    const { fx } = this;
+    if (this.door) this.door.closed = true;
+    const door = { unit: unit.id, closed: false };
+    this.door = door;
+    const life = ROGUE.duskstep.returnWindow;
+    const ringMat = fx.drawnMat(shockMap(), DUSK.paintMid, 0.75, true);
+    const sheet = new GroundSheet(ringMat);
+    sheet.drape(feet, 0.95, this.level, 0.05);
+    const columnMat = fx.flatMat(DUSK.paintMid, 0.22, true);
+    const column = new THREE.Mesh(this.pillarGeo, columnMat);
+    column.position.copy(feet);
+    column.scale.set(0.34, 1.9, 0.34);
+    let age = 0, drift = 0;
+    fx.addTransient([sheet.mesh, column], life, (t, dt) => {
+      age += dt;
+      if (!door.closed && !unit.alive) door.closed = true;
+      if (door.closed) {
+        sheet.mesh.visible = column.visible = false;
+        return;
+      }
+      // It opens at once, breathes while it waits, and thins away over its last second.
+      const open = Math.min(1, age / 0.25) * Math.min(1, (1 - t) * life);
+      const breath = 0.85 + 0.15 * Math.sin(age * 5.5);
+      sheet.picture(0.8 + 0.08 * Math.sin(age * 3), age * 0.6);
+      ringMat.opacity = 0.75 * open * breath;
+      columnMat.opacity = 0.22 * open * breath;
+      drift += dt * 16 * open;
+      while (drift >= 1) {
+        drift -= 1;
+        const angle = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 0.85);
+        fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(angle) * r, feet.y + 0.1, feet.z + Math.sin(angle) * r), vel: this.v1.set(0, fx.rand(0.8, 1.8), 0), life: fx.rand(0.6, 1), size: [0.12, 0.02], color: DUSK.hot, colorEnd: DUSK.cool, drag: 0.6 });
+      }
+    });
+  }
+
+  /**
+   * A rogue coming out of her shroud, seen by everyone else: the dusk she was hidden in thrown off her all at
+   * once, with a crack of sparks. Her own eyes are told at the edges of sight.
+   */
+  private unveiled(unit: Unit): void {
+    if (unit === this.host.me()) return;
+    const { fx } = this;
+    const chest = new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
+    for (let i = 0; i < 14; i++) {
+      const dir = fx.randomDir(this.v1);
+      dir.y *= 0.5;
+      this.fog({ pos: this.v2.copy(chest).addScaledVector(dir, 0.3), vel: this.v3.copy(dir).multiplyScalar(fx.rand(2.5, 4.5)), life: fx.rand(0.3, 0.55), size: [0.5, 1.2], color: SHADE, colorEnd: SHADE_END, alpha: 0.5, drag: 3.5 });
+    }
+    this.sparks(chest, null, DUSK, 10, 5, 0.14, 2);
+    this.flash(chest, DUSK.hot, 1.2, 0.16);
+  }
+
   /** A vanishing step from one place to another, in the stepper's own colour. */
   private step(from: V3, to: V3, palette: Palette): void {
     const { fx } = this;
@@ -3479,6 +3627,10 @@ export class KitFx {
     for (const id of [...this.hammers.keys()]) this.dropHammer(id);
     for (const id of [...this.warnings.keys()]) this.dropWarning(id);
     this.riders.clear();
+    this.ways.clear();
+    if (this.door) this.door.closed = true;
+    this.door = null;
+    this.veiled.clear();
     this.anchored.clear();
     for (const mark of this.marks.values()) {
       mark.removeFromParent();

@@ -116,6 +116,8 @@ export class Bot {
   private task: Task | null = null;
   private readonly nextTry: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
   private fireHold = 0;
+  /** The tick of the bot's last click of a main attack that goes off once a click. */
+  private lastClick = -1e9;
   private ultSteady = 0;
   private ultSince = 0;
   private jumpTick = -1;
@@ -423,7 +425,14 @@ export class Bot {
 
       if (!busy && reacted) {
         if (this.fireHold > 0) this.fireHold--;
-        else if (dist < profile.range && onEnemy) buttons |= BTN.FIRE;
+        else if (dist < profile.range && onEnemy) {
+          // A main attack that goes off once a click is clicked at a steady pace, not held down.
+          if (!profile.clickEvery) buttons |= BTN.FIRE;
+          else if (tick - this.lastClick >= Math.round(profile.clickEvery * TICK_RATE)) {
+            buttons |= BTN.FIRE;
+            this.lastClick = tick;
+          }
+        }
       }
     }
 
