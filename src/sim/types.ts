@@ -84,6 +84,16 @@ export interface Dash {
   stopsAtWalls: boolean;
 }
 
+/** A pull-up onto a ledge, in progress. */
+export interface Climb {
+  /** Where the feet were when the hero took hold, and where they will stand on top. */
+  from: V3;
+  to: V3;
+  /** Ticks gone, and ticks the whole pull-up takes. */
+  t: number;
+  ticks: number;
+}
+
 export interface HeroState {
   heroId: HeroId;
   /** Which version of the hero is shown. It changes nothing about how they play. */
@@ -124,6 +134,8 @@ export interface HeroState {
   /** A 0 to 1 meter each hero uses for its own purpose (shield strength, time left in a form). */
   gauge: number;
   dash: Dash | null;
+  /** A pull-up onto a ledge, while one is under way. */
+  climb: Climb | null;
   /** True during a leap: there is no steering until the hero lands. */
   airLock: boolean;
   /** State that belongs to this hero's own kit. Plain data. */
@@ -457,4 +469,5 @@ export type SimEvent =
   | { type: 'summonEnd'; unit: number; kind: SummonKind; reason: 'expired' | 'defeated' }
   // Movement.
   | { type: 'jump'; unit: number; /** True for a second jump made in the air. */ air?: true }
+  | { type: 'climb'; unit: number; /** How far up the pull-up goes, in metres. */ rise: number }
   | { type: 'land'; unit: number; speed: number };

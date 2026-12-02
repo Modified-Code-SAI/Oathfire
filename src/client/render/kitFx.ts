@@ -250,6 +250,36 @@ const markMap = (): THREE.Texture =>
 
 // ----------------------------------------------------------------- views
 
+/**
+ * A thrown blade that bit into what it hit and stays there a moment: in a body it rides along with it, in the
+ * ground or a wall it stays put a little longer. `off` is where it sits from the body's feet, as the body faced
+ * (`yaw`) when it went in, and `turn` how it lay then.
+ */
+interface Lodged {
+  group: THREE.Group;
+  unit: number | null;
+  off: THREE.Vector3;
+  yaw: number;
+  turn: THREE.Quaternion;
+  life: number;
+}
+
+/**
+ * Thrown blades that bite into what they hit, by how far they go in (metres), how long they stay in a body and how
+ * long in the ground (seconds). Things of light and bolts of magic are not here: they burst, they do not stick.
+ */
+const LODGES: Partial<Record<ProjectileKind, { depth: number; body: number; ground: number }>> = {
+  hurledAxe: { depth: 0.1, body: 0.9, ground: 2.4 },
+  hatchet: { depth: 0.08, body: 0.7, ground: 2 },
+  knife: { depth: 0.15, body: 0.7, ground: 2 },
+  barbedKnife: { depth: 0.17, body: 1, ground: 2 },
+  venomBlade: { depth: 0.14, body: 0.6, ground: 1.6 },
+  giftBlade: { depth: 0.14, body: 0.6, ground: 1.6 },
+};
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+/** The most blades that can be lodged at once; the oldest goes first. */
+const MOST_LODGED = 24;
+
 interface Shot {
   group: THREE.Group;
   /** The part that tumbles, if any. */
@@ -436,6 +466,7 @@ const ARC_REACH = 16;
 
 export class KitFx {
   private readonly shots = new Map<number, Shot>();
+  private readonly lodged: Lodged[] = [];
   private readonly zones = new Map<number, ZoneView>();
   private readonly barriers = new Map<number, BarrierView>();
   private readonly summons = new Map<number, SummonView>();
@@ -498,6 +529,7 @@ export class KitFx {
   private readonly a1 = new THREE.Vector3();
   private readonly a2 = new THREE.Vector3();
   private readonly a3 = new THREE.Vector3();
+  private readonly q1 = new THREE.Quaternion();
 
   constructor(
     private readonly fx: Effects,
@@ -1311,6 +1343,126 @@ export class KitFx {
     this.shots.delete(id);
   }
 
+  /**
+   * A blade that has stopped in something stays there: point first for a knife, and for an axe one bit in, with
+   * the haft hanging out and down toward whoever threw it. It is taken from the shots in flight.
+   */
+  private lodge(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
+    const how = LODGES[ev.kind];
+    const shot = this.shots.get(ev.projectile);
+    // Not in the player's own body: it would stand in front of their eyes.
+    if (!how || !shot || ev.hitUnit === this.host.me().id) return;
+    const { fx } = this;
+    this.shots.delete(ev.projectile);
+    const group = shot.group;
+    // The way it was going, or straight into the surface if it had not yet moved.
+    const way = new THREE.Vector3().copy(group.position).sub(shot.last);
+    if (way.lengthSq() < 1e-6) way.set(-ev.normal.x, -ev.normal.y, -ev.normal.z);
+    way.normalize();
+    // Only the metal stays: its glow goes out.
+    for (const child of [...group.children]) {
+      if (!(child as THREE.Sprite).isSprite) continue;
+      group.remove(child);
+      const mat = (child as THREE.Sprite).material;
+      if (!mat.userData.shared) mat.dispose();
+    }
+    group.scale.setScalar(1);
+    // Where it bites: on a body, the skin under the point it struck (the rules say where the shot's own width first
+    // touched, a hand's breadth out); elsewhere, where it struck.
+    const unit = ev.hitUnit === null ? undefined : sim.unit(ev.hitUnit);
+    const at = this.v2.set(ev.pos.x, ev.pos.y, ev.pos.z);
+    const face = this.v3.set(ev.normal.x, ev.normal.y, ev.normal.z);
+    if (unit) {
+      const dx = at.x - unit.pos.x, dz = at.z - unit.pos.z, d = Math.hypot(dx, dz);
+      if (d > 1e-3) {
+        at.x = unit.pos.x + (dx / d) * unit.radius * 0.85;
+        at.z = unit.pos.z + (dz / d) * unit.radius * 0.85;
+        face.set(dx / d, 0, dz / d);
+      }
+    }
+    if (face.lengthSq() < 1e-6) face.copy(way).negate();
+    face.normalize();
+    const spin = group.children[0];
+    if (shot.spin && spin) {
+      // An axe, two-bitted. One bit (its own +X) goes into the target and the other stands out. In a body or a wall
+      // the haft (its own +Y, toward the head) hangs from the head and out, its end toward whoever threw it, leaning
+      // a little to one side so it never hides edge-on behind the sights. In the ground one bit goes down and the
+      // haft rises back toward the thrower.
+      const edge = new THREE.Vector3(), haft = new THREE.Vector3();
+      if (face.y > 0.6) {
+        const ahead = new THREE.Vector3(way.x, 0, way.z);
+        if (ahead.lengthSq() < 1e-6) ahead.set(1, 0, 0);
+        ahead.normalize().applyAxisAngle(UP_AXIS, fx.rand(-0.35, 0.35));
+        const raise = 0.65;
+        haft.copy(ahead).multiplyScalar(Math.cos(raise)).addScaledVector(face, -Math.sin(raise));
+        edge.copy(face).multiplyScalar(-Math.cos(raise)).addScaledVector(ahead, -Math.sin(raise));
+      } else {
+        const droop = 0.55;
+        edge.copy(face).multiplyScalar(-Math.cos(droop)).addScaledVector(UP_AXIS, -Math.sin(droop));
+        haft.copy(UP_AXIS).multiplyScalar(Math.cos(droop)).addScaledVector(face, -Math.sin(droop));
+        const lean = fx.rand(0.25, 0.55) * (Math.random() < 0.5 ? -1 : 1);
+        edge.applyAxisAngle(face, lean);
+        haft.applyAxisAngle(face, lean);
+      }
+      group.quaternion.identity();
+      spin.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(edge, haft, new THREE.Vector3().crossVectors(edge, haft)));
+      // The edge of the bit meets the target: it is out along +X from the haft and a little up it from the middle.
+      const size = spin.scale.x;
+      const bit = new THREE.Vector3(0.18 * size, 0.155 * size, 0).applyQuaternion(spin.quaternion);
+      group.position.copy(at).addScaledVector(edge, how.depth).sub(bit);
+    } else {
+      // A knife flies point first, centred on its middle: the point goes in, the rest stands out. In a body its
+      // weight tips the handle down a little, and no two sit quite alike.
+      const lie = new THREE.Vector3().copy(way);
+      if (unit) lie.y += 0.3;
+      lie.add(fx.randomDir(this.v1).multiplyScalar(0.2)).normalize();
+      group.position.copy(at);
+      group.lookAt(this.v1.copy(at).add(lie));
+      const half = spin ? 0.17 * spin.scale.x : 0.15;
+      group.position.addScaledVector(lie, how.depth - half);
+    }
+    const off = new THREE.Vector3().copy(group.position);
+    if (unit) off.sub(this.v3.set(unit.pos.x, unit.pos.y, unit.pos.z));
+    this.lodged.push({ group, unit: unit ? unit.id : null, off, yaw: unit ? unit.yaw : 0, turn: group.quaternion.clone(), life: unit ? how.body : how.ground });
+    if (this.lodged.length > MOST_LODGED) this.dropLodged(0);
+  }
+
+  private dropLodged(i: number): void {
+    const [gone] = this.lodged.splice(i, 1);
+    if (!gone) return;
+    this.fx.scene.remove(gone.group);
+    gone.group.traverse((node) => {
+      const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
+      if (mat && !mat.userData.shared) mat.dispose();
+    });
+  }
+
+  /** Lodged blades ride along with the bodies they are in, and shrink away when their time is up. */
+  private updateLodged(sim: WorldView, alpha: number, dt: number): void {
+    for (let i = this.lodged.length - 1; i >= 0; i--) {
+      const l = this.lodged[i]!;
+      l.life -= dt;
+      const unit = l.unit === null ? undefined : sim.unit(l.unit);
+      if (l.life <= 0 || (l.unit !== null && (!unit || !unit.alive))) {
+        this.dropLodged(i);
+        continue;
+      }
+      if (unit) {
+        // Hidden with a hidden foe, or it would give them away.
+        l.group.visible = this.seen(sim, unit);
+        const turn = l.yaw - unit.yaw;
+        const yawQ = this.q1.setFromAxisAngle(UP_AXIS, -turn);
+        l.group.position.copy(l.off).applyQuaternion(yawQ).add(this.v1.set(
+          unit.prevPos.x + (unit.pos.x - unit.prevPos.x) * alpha,
+          unit.prevPos.y + (unit.pos.y - unit.prevPos.y) * alpha,
+          unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha,
+        ));
+        l.group.quaternion.copy(yawQ).multiply(l.turn);
+      }
+      l.group.scale.setScalar(Math.min(1, l.life / 0.15));
+    }
+  }
+
   private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
     if (ev.kind === 'cinderBolt') {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
@@ -1323,8 +1475,11 @@ export class KitFx {
       const shot = this.shots.get(ev.projectile);
       if (shot?.arc) this.lightning(this.arcTail(sim, shot, p, new THREE.Vector3()), p.clone(), STORM, shot.own ? 0.05 : 0.065, 0.32, shot.own);
     }
-    // A shot that passes through its target flies on.
-    if (!sim.projectiles.some((q) => q.id === ev.projectile)) this.dropShot(ev.projectile);
+    // A shot that passes through its target flies on. A blade that stops bites in and stays a moment.
+    if (!sim.projectiles.some((q) => q.id === ev.projectile)) {
+      this.lodge(ev, sim);
+      this.dropShot(ev.projectile);
+    }
     const palette = BY_SHOT[ev.kind];
     const solid = ev.hitUnit === null;
     switch (ev.kind) {
@@ -3035,6 +3190,7 @@ export class KitFx {
   /** Takes everything out of the world, for a new sitting of play. */
   reset(): void {
     for (const id of [...this.shots.keys()]) this.dropShot(id);
+    while (this.lodged.length > 0) this.dropLodged(0);
     for (const id of [...this.zones.keys()]) this.dropZone(id);
     for (const id of [...this.barriers.keys()]) this.dropBarrier(id);
     for (const id of [...this.summons.keys()]) this.dropSummon(id);
@@ -3089,6 +3245,7 @@ export class KitFx {
     holyFireMap().offset.y = -((time * 1.5) % 1);
     holyFireMap(true).offset.y = -((time * 2.3) % 1);
 
+    if (this.lodged.length > 0) this.updateLodged(sim, alpha, dt);
     // Shots in flight.
     if (this.shots.size > 0) {
       const live = new Map<number, Projectile>();

@@ -29,8 +29,8 @@ const RAIL = { x: -8, z: 0, halfLength: 3, halfThick: 0.15, top: 1.4 };
 const CART = { x: 0, z: -12, half: 1, top: 1.45 };
 /** As the shrine on Vowbridge: round, and too tall to clear. */
 const SHRINE = { x: 9, z: -12, radius: 1.3, top: 1.5 };
-/** Out of reach of any jump. */
-const TALL = { x: -9, z: -12, half: 1, top: 1.9 };
+/** Out of reach of any jump, and of a climb from the top of one. */
+const TALL = { x: -9, z: -12, half: 1, top: 2.6 };
 
 const pieces: Piece[] = [
   ...ARENA.pieces,
