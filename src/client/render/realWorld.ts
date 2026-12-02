@@ -1024,7 +1024,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const all = asked.reduce((sum, n) => sum + n, 0);
     // The yard has always had this many.
     const total = yard ? 34000 : Math.min(most, Math.round(all));
-    const mesh = new THREE.InstancedMesh(tuftGeo, grassMaterial(picture, 2.4), Math.max(1, total));
+    const mesh = new THREE.InstancedMesh(tuftGeo, grassMaterial(picture, 2.4, kind === 'wheat'), Math.max(1, total));
     let placed = 0;
     lawns.forEach((lawn, i) => {
       const share = Math.round((asked[i]! / Math.max(all, 1)) * total);
