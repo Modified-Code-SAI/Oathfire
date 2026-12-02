@@ -1,0 +1,206 @@
+// Heroes' bodies. An enemy cannot be walked through: a hero who runs into one stops at their shoulder or
+// slides round them, so a doorway can be held by standing in it. Team mates slip through one another.
+// Nobody is ever thrown out of another body, and a dash still carries a hero through.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BODIES, BODY, DT, HERO_DATA } from '../src/sim/data';
+import { initPhysics } from '../src/sim/physics';
+import type { Unit } from '../src/sim/types';
+import { ARENA, LEDGE } from './arena';
+import { Match } from './helpers';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+const REACH = BODY.radius * 2;
+const apart = (a: Unit, b: Unit): number => Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z);
+
+/** Runs a tick at a time, keeping the closest the two bodies came. */
+const closest = (m: Match, a: Unit, b: Unit, seconds: number): number => {
+  let near = Infinity;
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    m.ticks(1);
+    near = Math.min(near, apart(a, b));
+  }
+  return near;
+};
+
+describe('an enemy', () => {
+  it('stops a hero who runs straight into them, at their shoulder', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, wall, 2);
+    expect(near).toBeGreaterThan(REACH - 0.01);
+    expect(apart(runner, wall)).toBeLessThan(REACH + 0.05);
+    // Still pushing, and going nowhere: the speed that pushed into them is gone, as at a wall.
+    expect(m.speed(runner)).toBeLessThan(0.5);
+    // The one stood in the way was not moved by it.
+    expect(wall.pos.x).toBeCloseTo(0, 5);
+    expect(wall.pos.z).toBeCloseTo(2, 5);
+  });
+
+  it('turns aside a hero who runs at their shoulder, who goes on past', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('rogue', 0, 0.35, 8);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, wall, 2.5);
+    expect(near).toBeGreaterThan(REACH - 0.01);
+    // Round the shoulder and on beyond.
+    expect(runner.pos.z).toBeLessThan(wall.pos.z - 4);
+    expect(m.speed(runner)).toBeCloseTo(HERO_DATA.rogue.moveSpeed, 1);
+  });
+
+  it('can hold a gap: two enemies side by side are a wall', () => {
+    const m = new Match(ARENA);
+    // A gap half a body wide between them: too narrow to get through.
+    const runner = m.add('rogue', 0, 0.25, 8);
+    const left = m.add('templar', 1, -0.4, 2);
+    const right = m.add('warrior', 1, 0.9, 2);
+    m.ready();
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    m.run(2);
+    expect(runner.pos.z).toBeGreaterThan(2);
+    expect(apart(runner, left)).toBeGreaterThan(REACH - 0.01);
+    expect(apart(runner, right)).toBeGreaterThan(REACH - 0.01);
+  });
+
+  it('blocks the other way too: both are stopped running into each other', () => {
+    const m = new Match(ARENA);
+    const a = m.add('warrior', 0, 0, 8);
+    const b = m.add('pyromancer', 1, 0, 0);
+    m.ready();
+    m.face(a, 0);
+    m.face(b, Math.PI);
+    m.hold(a, { moveZ: 1 });
+    m.hold(b, { moveZ: 1 });
+    const near = closest(m, a, b, 2);
+    expect(near).toBeGreaterThan(REACH - 0.01);
+    expect(apart(a, b)).toBeLessThan(REACH + 0.05);
+  });
+
+  it('is passed over from above: one at the edge of a ledge does not meet one at its foot', () => {
+    const m = new Match(ARENA);
+    const edge = LEDGE.x + LEDGE.half;
+    const high = m.add('rogue', 0, edge - 0.3, LEDGE.z);
+    m.place(high, edge - 0.3, LEDGE.z, LEDGE.top + 0.02);
+    const low = m.add('templar', 1, edge + 0.42, LEDGE.z);
+    m.ready();
+    m.run(1);
+    expect(high.pos.y).toBeGreaterThan(LEDGE.top - 0.1);
+    // Right over one another, and neither was pushed.
+    expect(high.pos.x).toBeCloseTo(edge - 0.3, 3);
+    expect(low.pos.x).toBeCloseTo(edge + 0.42, 3);
+  });
+
+  it('eases a hero out of their body a little at a time, never flinging them', () => {
+    const m = new Match(ARENA);
+    const stuck = m.add('cleric', 0, 0, 2.2);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    const fastest = { v: 0 };
+    let before = apart(stuck, wall);
+    for (let i = 0; i < 60; i++) {
+      m.ticks(1);
+      const now = apart(stuck, wall);
+      fastest.v = Math.max(fastest.v, (now - before) / DT);
+      before = now;
+    }
+    expect(apart(stuck, wall)).toBeGreaterThan(REACH - 0.01);
+    expect(fastest.v).toBeLessThan(BODIES.easeOut + 0.01);
+  });
+
+  it('stops a hero knocked back into them', () => {
+    const m = new Match(ARENA);
+    const flown = m.add('pyromancer', 0, 0, 4);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.sim.knock(flown, { x: 0, y: 2, z: -12 });
+    const near = closest(m, flown, wall, 0.6);
+    expect(near).toBeGreaterThan(REACH - 0.01);
+    expect(flown.pos.z).toBeGreaterThan(wall.pos.z);
+  });
+
+  it('does not stop a hero passing through as mist', () => {
+    const m = new Match(ARENA);
+    const ghost = m.add('necromancer', 0, 0, 8);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.sim.addEffect(ghost, 'phased', ghost, 'test', 3);
+    m.face(ghost, 0);
+    m.hold(ghost, { moveZ: 1 });
+    m.run(2);
+    expect(ghost.pos.z).toBeLessThan(wall.pos.z - 4);
+  });
+
+  it('does not stop a dash: the rogue still runs straight through', () => {
+    const m = new Match(ARENA);
+    const rogue = m.add('rogue', 0, 0, 6);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.face(rogue, 0);
+    m.sim.startDash(rogue, 'test', { x: 0, y: 0, z: -18 }, 0.5);
+    m.run(0.6);
+    expect(rogue.pos.z).toBeLessThan(wall.pos.z - 2);
+  });
+
+  it('includes the practice dummies', () => {
+    const m = new Match({ ...ARENA, dummies: [{ pos: { x: 0, y: 0, z: 2 }, yaw: 0 }] });
+    const runner = m.add('warrior', 0, 0, 8);
+    const dummy = m.sim.units.find((u) => u.dummy)!;
+    m.ready();
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, dummy, 2);
+    expect(near).toBeGreaterThan(BODY.radius + dummy.radius - 0.01);
+  });
+
+  it('is no longer in the way once fallen', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const wall = m.add('templar', 1, 0, 2);
+    m.ready();
+    m.sim.damage(wall, 99999, runner, 'test', wall.pos);
+    expect(wall.alive).toBe(false);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    m.run(2.5);
+    expect(runner.pos.z).toBeLessThan(-4);
+  });
+});
+
+describe('a team mate', () => {
+  it('is walked straight through, at full speed', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('rogue', 0, 0, 8);
+    m.add('templar', 0, 0, 2);
+    m.ready();
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    m.run(0.3);
+    let slowest = Infinity;
+    for (let i = 0; i < 90; i++) {
+      m.ticks(1);
+      slowest = Math.min(slowest, m.speed(runner));
+    }
+    expect(runner.pos.z).toBeLessThan(-4);
+    expect(slowest).toBeCloseTo(HERO_DATA.rogue.moveSpeed, 2);
+  });
+
+  it('drifts apart from another standing in the same place', () => {
+    const m = new Match(ARENA);
+    const a = m.add('cleric', 0, 0, 2);
+    const b = m.add('templar', 0, 0.1, 2);
+    m.ready();
+    m.run(1.5);
+    expect(apart(a, b)).toBeGreaterThan(REACH - 0.02);
+  });
+});

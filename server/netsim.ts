@@ -206,6 +206,21 @@ export class ServerSim extends Sim {
   }
 
   /**
+   * A hero bumps into others where their player saw them. Their own game only has that picture to go by,
+   * so it then agrees with the server about where the bump leaves them, and they are never pulled back
+   * from a body that was not on their screen, nor stopped by one that was not there.
+   */
+  protected override bodyAt(mover: Unit, other: Unit, out: V3): boolean {
+    const tick = this.rewindTick(mover);
+    if (tick >= 0) {
+      const found = this.history.sample(other.id, tick, out);
+      if (found === 'seen') return true;
+      if (found === 'gone') return false;
+    }
+    return super.bodyAt(mover, other, out);
+  }
+
+  /**
    * A projectile in flight is tested against where its owner saw each unit.
    * The rules call this for every projectile and unit, passing the
    * projectile's own position and direction, which is how it is recognised.
