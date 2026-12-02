@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { lightAtCorners } from './grassLight';
+import { lightAtCorners, setGrassGlow } from './grassLight';
 
 const chunks = THREE.ShaderChunk as Record<string, string>;
 const standard = THREE.ShaderLib.standard;
@@ -51,6 +51,20 @@ describe('grass lit at the corners', () => {
       expect(vertex).toContain(`varying vec${name === 'vGrassDfg' ? 2 : 3} ${name};`);
       expect(fragment).toContain(name);
     }
+  });
+
+  it('lets grass glow with the sun behind it, by one setting every grass material reads', () => {
+    const one = program();
+    const two = program();
+    lightAtCorners(one);
+    lightAtCorners(two);
+    expect(one.vertexShader).toContain('uniform vec2 grassGlow;');
+    expect(one.vertexShader).toContain('dot( - geometryViewDir, directLight.direction )');
+    const glow = (one.uniforms as Record<string, { value: THREE.Vector2 }>).grassGlow!;
+    expect((two.uniforms as Record<string, unknown>).grassGlow).toBe(glow);
+    setGrassGlow(1.4, 3);
+    expect(glow.value.toArray()).toEqual([1.4, 3]);
+    setGrassGlow(0, 4);
   });
 
   it('leaves the usual lighting where there is more than one sun or shadow', () => {

@@ -101,6 +101,10 @@ const AT_CORNERS = /* glsl */ `
 		getDirectionalLightInfo( directionalLights[ 0 ], directLight );
 		RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, grassSun );
 
+		// Light through the blades: looking toward a low sun, thin grass glows, most at the tips.
+		float grassThrough = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), grassGlow.y ) * uv.y;
+		grassSun.directDiffuse += directLight.color * RECIPROCAL_PI * grassGlow.x * grassThrough;
+
 	#endif
 
 	vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );
@@ -145,6 +149,14 @@ const AT_CORNERS = /* glsl */ `
 }
 `;
 
+/** How brightly grass glows with the sun behind it (1 is as bright as the sun from straight above), and how
+ * narrowly around the sun it does. Every grass material reads this one setting. */
+const glow = { value: new THREE.Vector2(0, 4) };
+
+export const setGrassGlow = (strength: number, focus: number): void => {
+  glow.value.set(strength, focus);
+};
+
 type Program = THREE.WebGLProgramParametersWithUniforms & {
   numDirLights: number;
   numDirLightShadows: number;
@@ -165,13 +177,14 @@ export const lightAtCorners = (shader: THREE.WebGLProgramParametersWithUniforms)
   if (p.envMap && (!p.envMapPMREM || p.envMapMaxLod == null)) return;
   // The sky picture's settings, which three only gives the second half of the shader.
   const sky = p.envMap ? `#define ENVMAP_TYPE_PMREM\n#define ENVMAP_MAX_LOD ${p.envMapMaxLod}.0\n` : '';
+  shader.uniforms.grassGlow = glow;
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
       () =>
         '#include <common>\n' +
         sky +
-        '#include <lights_pars_begin>\n#include <envmap_common_pars_fragment>\n#include <envmap_physical_pars_fragment>\n#include <lights_physical_pars_fragment>\nuniform float roughness;\n' +
+        '#include <lights_pars_begin>\n#include <envmap_common_pars_fragment>\n#include <envmap_physical_pars_fragment>\n#include <lights_physical_pars_fragment>\nuniform float roughness;\nuniform vec2 grassGlow;\n' +
         VARYINGS,
     )
     .replace('#include <fog_vertex>', () => AT_CORNERS + '#include <fog_vertex>');

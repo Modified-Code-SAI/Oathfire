@@ -7,6 +7,7 @@ import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
+import { setGrassGlow } from './grassLight';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
@@ -286,6 +287,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [hazeHex, hazeStrength, hazeReach] = realm.sunHaze ?? [0x000000, 0, 100];
   const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
   setHaze(SUN_DIR, sunGlow, hazeReach);
+  setGrassGlow(...(realm.grassGlow ?? [0, 4]));
   const yard = site === YARD_SITE;
   setHandMade(0);
   const random = rng(20261130);

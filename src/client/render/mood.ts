@@ -73,6 +73,11 @@ export interface Realm {
    * builds up between the eye and what it sees. Left out, the haze is one colour all round.
    */
   sunHaze?: [number, number, number];
+  /**
+   * How brightly short grass glows when the sun is behind it (1 is as bright as the sun from straight above),
+   * and how narrowly around the sun it does: higher is narrower. Left out, grass does not glow.
+   */
+  grassGlow?: [number, number];
 }
 
 export interface Mood {
@@ -367,6 +372,7 @@ const goldenHour: Mood = {
     autumn: 0.4,
     windowGlow: 1.6,
     sunHaze: [0xffb46a, 0.9, 90],
+    grassGlow: [1.4, 3],
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };
