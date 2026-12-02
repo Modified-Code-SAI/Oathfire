@@ -661,9 +661,9 @@ export class NetClient {
       this.stats.corrections++;
       this.stats.lastCorrection = size;
     }
-    // Knocked by someone: the server's word is the first this game heard of it.
+    // Knocked by someone, or felled and thrown: the server's word is the first this game heard of it.
     const me = this.predictor!.me;
-    const knocked = this.predictor!.tick < me.knockUntil;
+    const knocked = !me.alive || this.predictor!.tick < me.knockUntil;
     const snap = knocked ? KNOCK_SNAP_DISTANCE : SNAP_DISTANCE;
     this.blendRate = knocked ? KNOCK_BLEND_PER_TICK : BLEND_PER_TICK;
     if (size > snap) this.blend.x = this.blend.y = this.blend.z = 0;

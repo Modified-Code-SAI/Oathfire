@@ -89,6 +89,20 @@ export const COMBAT = {
   knockControlLoss: 0.35,
 } as const;
 
+/**
+ * A defeated hero's body. It is not left hanging where they fell: it keeps the speed it had, drops to the
+ * ground and slides to a stop, and the blow that felled them throws it. Nothing can hit it, and the living pass
+ * through it.
+ */
+export const FALLEN = {
+  /** How hard the felling blow throws the body away from whoever dealt it, in metres a second. */
+  push: 2.5,
+  /** How quickly a body on the ground slides to a stop: metres a second lost each second. */
+  friction: 30,
+  /** The share of its speed along the ground a thrown body keeps as it comes down. */
+  landKeep: 0.5,
+} as const;
+
 /** Chained stuns and roots get shorter: each one inside the window lasts this share of the last. */
 export const CONTROL = {
   diminishWindow: 6,

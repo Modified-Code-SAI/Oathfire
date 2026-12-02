@@ -53,7 +53,7 @@ cannot go unnoticed:
 
 - the id counter `nextId`, so each hero's creations are numbered from that
   hero's own range and a player's game arrives at the same ids as the server;
-- the per-unit steps `stepEffects`, `stepHero`, `stepDummy`, `stepSummon`,
+- the per-unit steps `stepEffects`, `stepHero`, `stepFallen`, `stepDummy`, `stepSummon`,
   `respawn` and `tickHeroTimers`, so a player's game can step its own hero
   and hold everyone else still.
 

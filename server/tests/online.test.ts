@@ -383,6 +383,40 @@ describe('other players', () => {
   });
 });
 
+describe('a felled hero', () => {
+  it('drops to the ground and lies there, on your own screen as on everyone else\'s, however slow the link', async () => {
+    for (const latencyMs of [40, 160]) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs, jitterMs: latencyMs / 8 }, 60);
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 }, 60);
+      place(net, ann, 0, 10);
+      place(net, bob, 6, 10);
+      net.run(1);
+      const u = net.unitOf(ann);
+      // She jumps, and is felled near the top of it, a metre and more up.
+      ann.input = { ...ann.input, buttons: BTN.JUMP };
+      for (let i = 0; i < 120 && !(u.pos.y > 1 && u.vel.y < 1.5); i++) net.run(1 / 60);
+      ann.input = { ...ann.input, buttons: 0 };
+      expect(u.pos.y, `${latencyMs} ms`).toBeGreaterThan(1);
+      net.match.sim.damage(u, 99999, net.unitOf(bob), 'test', net.match.sim.center(u));
+      expect(u.alive).toBe(false);
+      let highest = 0;
+      ann.onFrame = () => {
+        const d = ann.drawn();
+        if (!ann.client.me.alive) highest = Math.max(highest, d.y);
+      };
+      net.run(1.5);
+      // On the ground everywhere: the server, her own screen, and Bob's.
+      expect(u.pos.y, `${latencyMs} ms`).toBeLessThan(0.1);
+      expect(ann.drawn().y, `${latencyMs} ms`).toBeLessThan(0.1);
+      expect(bob.client.world.unit(u.id)!.pos.y, `${latencyMs} ms`).toBeLessThan(0.1);
+      // And drawn where she lies, having come down from no higher than she was.
+      expect(distance(ann.drawn(), u.pos), `${latencyMs} ms`).toBeLessThan(0.05);
+      expect(highest, `${latencyMs} ms`).toBeLessThan(2);
+    }
+  });
+});
+
 describe('things a hero makes', () => {
   it('a shield goes up at once, is drawn once, and follows the server as it is hit', async () => {
     for (const latencyMs of [0, 160]) {
