@@ -7,8 +7,8 @@
 
 import { type Progress, cleanProgress } from '../progress';
 
-/** The Google Cloud project that holds the game's Firebase: sign-in and the saves. */
-export const FIREBASE_PROJECT = 'oathfire-516402';
+/** The Firebase project that signs players in and holds their saves. It is its own Google Cloud project, apart from the match server's. */
+export const FIREBASE_PROJECT = 'oathfire-a77d7';
 
 /** Where saves are kept: one document for each player, named by their account's id. */
 export const SAVES = 'players';

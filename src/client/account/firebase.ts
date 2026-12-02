@@ -13,4 +13,11 @@ export interface FirebaseConfig {
   storageBucket?: string;
 }
 
-export const FIREBASE_CONFIG: FirebaseConfig | null = null;
+export const FIREBASE_CONFIG: FirebaseConfig | null = {
+  apiKey: 'AIzaSyALgmSe_nXhPxPsT1if7Dn5y22VfwYtgnY',
+  authDomain: 'oathfire-a77d7.firebaseapp.com',
+  projectId: 'oathfire-a77d7',
+  storageBucket: 'oathfire-a77d7.firebasestorage.app',
+  messagingSenderId: '434861099728',
+  appId: '1:434861099728:web:786e8fcd1966d65c356cd5',
+};

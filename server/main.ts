@@ -14,7 +14,7 @@
 //   MINUTES           minutes on the match clock (default 8)
 //   REST_SECONDS      seconds between one match ending and the next starting (default 15)
 //   ACCOUNTS          set to off to take every player's forms as sent, without checking signed-in players' saves
-//   FIREBASE_PROJECT  the Google Cloud project whose sign-in and saves are used (default: the game's own)
+//   FIREBASE_PROJECT  the Firebase project whose sign-in and saves are used (default: the game's own, oathfire-a77d7)
 
 import { MATCH_YARD } from '../src/client/match/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';

@@ -77,7 +77,7 @@ All optional, set as environment variables before the command:
 | `MINUTES` | Minutes on the match clock | 8 |
 | `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
 | `ACCOUNTS` | Set to `off` to seat everyone with the forms they bring, without checking signed-in players' saves | on |
-| `FIREBASE_PROJECT` | The Google Cloud project whose sign-in and saves are used | `oathfire-516402` |
+| `FIREBASE_PROJECT` | The Firebase project whose sign-in and saves are used | `oathfire-a77d7` |
 
 For example: `BOT_SKILL=0.2 npm run server`.
 

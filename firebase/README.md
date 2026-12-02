@@ -8,8 +8,9 @@ before, with everything kept in their browser.
 
 ## How it fits together
 
-- **Firebase**, in the Google Cloud project `oathfire-516402`, signs players in
-  with Google. The game loads Firebase's code only when someone presses Sign in, or
+- **Firebase**, in its own project `oathfire-a77d7` (apart from the match
+  server's Google Cloud project `oathfire-516402`), signs players in with
+  Google. The game loads Firebase's code only when someone presses Sign in, or
   comes back to a browser where they were signed in.
 - **Firestore**, Firebase's database (region `us-east1`), holds one save for each
   player: `players/<their account id>`. It holds progress and settings and nothing
@@ -46,34 +47,27 @@ writing a save), `server/accounts.ts` (the server's check).
 
 ## Setting it up
 
-This was done once, on 2026-12-01. It is written down for doing again.
+This was done once, on 2026-12-01, by hand in the
+[Firebase console](https://console.firebase.google.com/project/oathfire-a77d7),
+signed in as the project's owner:
 
-By hand, in the [Firebase console](https://console.firebase.google.com), signed in
-as the project's owner (these accept Google's terms, and only the console can make
-the Google sign-in client):
-
-1. Add Firebase to the existing Google Cloud project `oathfire-516402`.
+1. Create the Firebase project (it became `oathfire-a77d7`).
 2. Authentication, Get started, Google: switch it on, public-facing name
    "Oathfire", a support email, Save.
+3. Project settings, Your apps, Web: register an app named "Oathfire". Its
+   settings go in `src/client/account/firebase.ts`, and the project's id in
+   `FIREBASE_PROJECT` in `src/sim/net/firestore.ts`.
+4. Authentication, Settings, Authorized domains: add `modified-code-sai.github.io`,
+   so the published game may open Google's sign-in window.
+5. Firestore Database, Create database: location `us-east1`, production mode.
+6. Firestore, Rules: paste `firestore.rules` and Publish. **When that file
+   changes, paste and publish it again.**
 
-The rest can be done from a computer with `gcloud` signed in as the owner. Every
-call carries `Authorization: Bearer $(gcloud auth print-access-token)` and
-`x-goog-user-project: oathfire-516402`:
-
-3. Register a web app: `POST https://firebase.googleapis.com/v1beta1/projects/oathfire-516402/webApps`
-   with `{"displayName":"Oathfire"}`, then read its settings from
-   `.../webApps/<appId>/config`. They go in `src/client/account/firebase.ts`.
-4. Let the published game's address use sign-in: add `modified-code-sai.github.io`
-   to `authorizedDomains` with `PATCH https://identitytoolkit.googleapis.com/admin/v2/projects/oathfire-516402/config?updateMask=authorizedDomains`.
-5. Make the database: `gcloud firestore databases create --location=us-east1 --project=oathfire-516402`.
-6. Put the rules in force: `POST https://firebaserules.googleapis.com/v1/projects/oathfire-516402/rulesets`
-   with `firestore.rules` as the source, then point the release
-   `projects/oathfire-516402/releases/cloud.firestore` at the new ruleset.
-
-When `firestore.rules` changes, step 6 is done again.
+The match server needs nothing in this project: it reads saves with the player's
+own token, and checks tokens against Google's published keys.
 
 ## What it costs
 
 Signing in with Google is free. Firestore's free allowance is 50,000 reads and
-20,000 writes a day; a player uses a few of each per match. The project's budget
-alert (see `server/README.md`) covers it too.
+20,000 writes a day; a player saves a few times per match, each save a read and a
+write, and joining an online match is one more read.
