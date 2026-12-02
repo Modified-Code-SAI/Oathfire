@@ -68,6 +68,11 @@ export interface Realm {
   /** Share of the trees that have turned for autumn, and how brightly the windows beyond the walls are lit. */
   autumn: number;
   windowGlow: number;
+  /**
+   * The colour the haze gains as it lies toward the sun, how strongly, and over how many metres sunlit air
+   * builds up between the eye and what it sees. Left out, the haze is one colour all round.
+   */
+  sunHaze?: [number, number, number];
 }
 
 export interface Mood {
@@ -361,6 +366,7 @@ const goldenHour: Mood = {
     skyBright: 1.1,
     autumn: 0.4,
     windowGlow: 1.6,
+    sunHaze: [0xffb46a, 0.9, 90],
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };

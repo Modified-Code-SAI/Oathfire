@@ -9,7 +9,7 @@
 //   BOT_SKILL         0 (gentle) to 1 (sharp), default 0.5
 //   SNAPSHOT_EVERY    send state every N ticks (default 1, the smoothest)
 //   PRACTICE          set to 1 for practice rules (ultimates fill faster, and no score is kept)
-//   MAP               the id of the map to play on (default: the match yard, as a match against bots uses)
+//   MAP               the id of the map a skirmish is played on (default: the match yard, as a match against bots uses)
 //   TARGET            defeats that win a match (default 50)
 //   MINUTES           minutes on the match clock (default 8)
 //   REST_SECONDS      seconds between one match ending and the next starting (default 15)
@@ -38,7 +38,8 @@ const server = await listen({
     botSkill: number(env.BOT_SKILL, 0.5),
     snapshotEvery: number(env.SNAPSHOT_EVERY, 1),
     practice: env.PRACTICE === '1',
-    // The yard as the game draws it: the screens before each end, and the props with their solid shapes.
+    // Where a skirmish is played: the yard as the game draws it, the screens before each end and the props with their
+    // solid shapes. A room played for an objective is played on the map its opener chose.
     mapId: env.MAP || MATCH_YARD.id,
     target: number(env.TARGET, MATCH_RULES.target),
     minutes: number(env.MINUTES, MATCH_RULES.minutes),

@@ -28,10 +28,45 @@ export const MOVE = {
   snapToGround: 0.3,
 } as const;
 
+/**
+ * Climbing up onto a ledge a jump does not clear: a hero in the air who keeps pushing at a wall, near the
+ * top of their jump or on the way down, pulls themselves up onto it if its top is within reach.
+ */
+export const CLIMB = {
+  /** The highest top above the soles that can be reached: from a plain jump, a ledge of about 2.2 m. */
+  reach: 0.95,
+  /** Rising faster than this, a hero is still on the way up and will clear lower things by jumping. */
+  maxRise: 2.5,
+  /** How squarely the keys must point at the wall: 1 is head on, 0.7 is about 45 degrees off it. */
+  square: 0.7,
+  /** Seconds a pull-up takes: this much at the least, and this much more for each metre climbed. */
+  baseTime: 0.12,
+  timePerMetre: 0.24,
+  /** The share of the pull-up spent going up; the rest is the step in over the top. */
+  upShare: 0.7,
+  /** The speed a hero walks on at, once up, as a share of their running speed. */
+  carry: 0.5,
+} as const;
+
 export const BODY = {
   radius: 0.4,
   height: 1.8,
   eyeHeight: 1.62,
+} as const;
+
+/**
+ * Heroes' bodies are solid to one another. An enemy cannot be walked through: a hero who runs into one
+ * stops at their shoulder, or slides round it, so a doorway can be held by standing in it.
+ */
+export const BODIES = {
+  /** Team mates block one another too. Off: they slip through each other, and drift apart where they overlap. */
+  friendsBlock: false,
+  /** Two bodies only meet if they share this much of their height. One well above the other (on a crate, say) passes over. */
+  minShared: 0.6,
+  /** A hero found already inside an enemy (one dashed into them, say) is eased out at this speed, in metres a second, never thrown. */
+  easeOut: 4,
+  /** Team mates who overlap drift apart at this speed, in metres a second. Slow enough to walk straight through. */
+  friendDrift: 1.5,
 } as const;
 
 /** Rules for a match between two teams. */

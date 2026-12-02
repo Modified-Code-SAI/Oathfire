@@ -44,6 +44,7 @@ const RULES: Record<string, Record<string, Policy>> = {
     'hero.buffer': { ownerOnly: true },
     'hero.fireTimer': { ownerOnly: true },
     'hero.dash': { ownerOnly: true },
+    'hero.climb': { ownerOnly: true },
     'hero.airLock': { ownerOnly: true },
     'hero.ultLocked': { ownerOnly: true },
     // A hero's private workings. What others need for drawing is in `stance` and `gauge`.
@@ -77,6 +78,15 @@ const RULES: Record<string, Record<string, Policy>> = {
     id: { skip: true },
     pos: { quant: 256 },
     yaw: { quant: 512 },
+  },
+  // The objective of an online match (`objective.ts`). The cart's place is only drawn; its `along` is
+  // what a player's game stands it by, and is sent exactly.
+  objectives: {
+    id: { skip: true },
+    prevPos: { skip: true },
+    pos: { quant: 512 },
+    yaw: { quant: 512 },
+    pitch: { quant: 512 },
   },
 };
 

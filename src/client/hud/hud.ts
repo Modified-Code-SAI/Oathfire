@@ -239,6 +239,8 @@ export class Hud {
   private readonly roomTag: HTMLElement;
   /** The room being played in, or '' when not in one. */
   private inRoom = '';
+  /** What the room being played in plays, in words: "Ember Run on Vowbridge". */
+  private roomAbout = '';
   private busy = false;
   private busyLabel = '';
   private ready_ = false;
@@ -470,6 +472,7 @@ export class Hud {
     this.roomBox.addEventListener('input', () => {
       const tidy = tidyRoom(this.roomBox.value);
       if (tidy !== this.roomBox.value) this.roomBox.value = tidy;
+      this.showGames();
       this.showRoom();
       this.callbacks.onChoice();
     });
@@ -577,9 +580,7 @@ export class Hud {
   private showChoice(): void {
     const { mode, hero, body, game, map } = this.settings;
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
-    // A match against bots has a choice of what is played for, and the objective modes a choice of where.
-    this.gamesRow.classList.toggle('hidden', mode !== 'skirmish');
-    this.mapsRow.classList.toggle('hidden', mode !== 'skirmish' || game === 'skirmish');
+    this.showGames();
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-game]')) button.classList.toggle('on', button.dataset.game === game);
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-map]')) button.classList.toggle('on', button.dataset.map === map);
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
@@ -603,6 +604,17 @@ export class Hud {
     this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
     // The five abilities as they would be carried into this kind of play, each with the forms it could take.
     this.buildScreen.show(hero, shortName(heroName(hero, body)), mode);
+  }
+
+  /**
+   * A match against bots has a choice of what is played for, and the objective modes a choice of where. So
+   * does a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
+   */
+  private showGames(): void {
+    const { mode, game } = this.settings;
+    const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
+    this.gamesRow.classList.toggle('hidden', !choose);
+    this.mapsRow.classList.toggle('hidden', !choose || game === 'skirmish');
   }
 
   /** Reflects a quality change the game made on its own. */
@@ -630,23 +642,31 @@ export class Hud {
     return tidyRoom(this.roomBox.value);
   }
 
-  /** Says which room is being played in, in the menu and beside the score. '' when not in one. */
-  setRoom(code: string): void {
+  /**
+   * Says which room is being played in, in the menu and beside the score. '' when not in one. `about` is what
+   * it plays, in words.
+   */
+  setRoom(code: string, about = ''): void {
     this.inRoom = code;
+    this.roomAbout = about;
     if (code) this.roomBox.value = code;
     this.roomTag.textContent = code ? `Room ${code}` : '';
+    this.showGames();
     this.showRoom();
   }
 
   private showRoom(): void {
     const typed = this.room;
-    this.roomLine.textContent = this.inRoom && (typed === '' || typed === this.inRoom)
-      ? `You are in room ${this.inRoom}. Give that code to a friend and they can join you.`
+    const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
+    this.roomLine.textContent = here && typed === this.inRoom
+      ? `${here} Give that code to a friend and they can join you.`
       : typed.length === 5
-        ? `Play will take you to room ${typed}.`
+        ? `Play will take you to room ${typed}, to play whatever it plays.`
         : typed
           ? 'A room code has five letters or numbers.'
-          : 'Leave the code empty to open a new room, or type a friend\u2019s code to join theirs.';
+          : here
+            ? `${here} Pick something else above to open a new room, or type a friend\u2019s code.`
+            : 'Pick what to play above and a new room is opened for it, or type a friend\u2019s code to join theirs.';
   }
 
   setReady(): void {

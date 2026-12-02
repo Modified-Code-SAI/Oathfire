@@ -220,6 +220,43 @@ describe('other players', () => {
     }
   });
 
+  it('are solid where you saw them: you are stopped by the body on your screen, and not pulled back', async () => {
+    for (const strafing of [false, true]) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 20 }, 60);
+      const bob = await net.join('Bob', { latencyMs: 60, jitterMs: 10 });
+      const a = net.unitOf(ann), b = net.unitOf(bob);
+      expect(a.team).not.toBe(b.team);
+      place(net, ann, 0, 8);
+      place(net, bob, 0.2, 2);
+      net.run(1.5);
+      const before = ann.client.stats.corrections;
+      let seen = before, worst = 0, nearest = Infinity;
+      ann.onFrame = () => {
+        nearest = Math.min(nearest, Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z));
+        if (ann.client.stats.corrections !== seen) {
+          seen = ann.client.stats.corrections;
+          worst = Math.max(worst, ann.client.stats.lastCorrection);
+        }
+      };
+      // Ann runs straight at Bob, who stands still or steps from side to side across her path.
+      ann.input = { ...ann.input, moveZ: 1, yaw: 0 };
+      for (let i = 0; i < 20; i++) {
+        if (strafing) bob.input = { ...bob.input, moveX: i % 2 ? 1 : -1 };
+        net.run(i === 0 ? 0.1 : 0.2);
+      }
+      // She got round him in the end, and never went through.
+      expect(a.pos.z).toBeLessThan(b.pos.z - 4);
+      if (!strafing) {
+        expect(nearest).toBeGreaterThan(BODY.radius * 2 - 0.01);
+        expect(ann.client.stats.corrections - before).toBe(0);
+      } else {
+        // He moves between what she sees and what is true, so a nudge now and then; never a jerk back.
+        expect(worst).toBeLessThan(0.15);
+      }
+    }
+  });
+
   it('are hit where you saw them, however slow your connection', async () => {
     const trial = async (latencyMs: number, lagCompensation: boolean): Promise<{ lances: number; seen: number; confirmed: number }> => {
       const net = new TestNet({ lagCompensation, practice: true });

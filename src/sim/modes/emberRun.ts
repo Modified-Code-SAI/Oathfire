@@ -54,7 +54,7 @@ export const EMBER_RUN = {
 const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
 
 /** How far each of the cart's axles is from its middle. */
-const AXLE = 0.78;
+export const AXLE = 0.78;
 /** The height of the cart's bed, of the rims of the boards round it, and of the top of its fire bowl. */
 const BED = 0.74, RIM = 1.05, BOWL = 1.86;
 
@@ -81,14 +81,18 @@ export class EmberRun implements Objective {
   private fuse = 0;
   private started = false;
   /** The cart as a solid thing in the world: it can be stood on and ridden, and it is cover. */
-  private readonly solid: Platform;
+  readonly solid: Platform;
 
+  /** `solid` is the cart of a match played before this one on the same world, to be used again. */
   constructor(
     private readonly sim: Sim,
     def: ObjectiveDef,
+    solid?: Platform,
   ) {
     this.roads = [new Road(def.tracks[0]), new Road(def.tracks[1])];
-    this.solid = sim.addPlatform(CART_SOLID);
+    this.solid = solid ?? sim.addPlatform(CART_SOLID);
+    // It stays put away until the shrine is lit.
+    if (solid) sim.placePlatform(solid, null);
     this.ring = { pos: def.point.pos, radius: def.point.radius, owner: -1, progress: 0, leader: -1, contested: false, inside: [0, 0] };
     this.view = {
       mode: 'emberRun',
