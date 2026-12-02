@@ -1,10 +1,13 @@
 // Keeps track of the rooms. Each room is one match with its own code.
 //
 // Someone who arrives without a code gets a new room, filled with bots, and is
-// told its code. A friend who types that code is seated in the same room. A
-// room closes once it has been empty of people for a little while.
+// told its code. They say what it is played for: an objective mode and its map,
+// or the plain fight. A friend who types that code is seated in the same room,
+// and plays what it plays. A room closes once it has been empty of people for a
+// little while.
 
 import { TICK_RATE } from '../src/sim/data';
+import { roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -67,7 +70,15 @@ export class Lobby {
       if (!match) return refuse('room-not-found');
     } else {
       if (this.rooms.size >= this.maxRooms) return refuse('server-full');
-      match = new Match({ ...this.options.match, code: this.newCode(), rng: this.options.match?.rng ?? this.rng });
+      // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
+      const { game, map } = roomChoice(hello.game, hello.map);
+      match = new Match({
+        ...this.options.match,
+        code: this.newCode(),
+        rng: this.options.match?.rng ?? this.rng,
+        game,
+        ...(map ? { mapId: map } : {}),
+      });
       this.rooms.set(match.code, match);
     }
     const player = match.join(conn, hello);

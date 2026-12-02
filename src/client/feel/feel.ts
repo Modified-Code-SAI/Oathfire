@@ -1,0 +1,413 @@
+// How the player's own blows feel: what the eye does when a weapon leaves the hand, the short hold of the arms
+// when a blow lands, the moment a foe falls, and the moment an ultimate is let loose.
+//
+// None of it touches the rules or where a shot goes: it moves only the picture (the camera's tip, roll and field
+// of view, and how fast the arms play), so it is the same online and off. Every number is in this file, so a
+// hero that feels too light or too heavy is tuned here.
+
+import type { SimEvent } from '../../sim/types';
+
+/**
+ * A value that springs back to rest without overshooting. `punch(peak)` sends it out so that it reaches `peak`
+ * after `1 / rate` seconds and then settles home. Stepped exactly, so a long frame cannot make it ring.
+ */
+export class Punch {
+  x = 0;
+  v = 0;
+  constructor(private readonly rate: number) {}
+  punch(peak: number): void {
+    this.v += peak * this.rate * Math.E;
+  }
+  step(dt: number): number {
+    const w = this.rate, decay = Math.exp(-w * dt);
+    const b = this.v + w * this.x;
+    this.x = (this.x + b * dt) * decay;
+    this.v = (this.v - w * b * dt) * decay;
+    if (Math.abs(this.x) < 1e-6 && Math.abs(this.v) < 1e-5) this.x = this.v = 0;
+    return this.x;
+  }
+}
+
+const DEG = Math.PI / 180;
+
+/** What letting go of one shot does to the eye: tip up (degrees), roll (degrees), and a little shake. */
+interface Throw {
+  lift: number;
+  roll: number;
+  shake: number;
+}
+
+/**
+ * The weight of every shot a hero throws, by what is thrown. Heavy, slow throws kick hard and settle slowly in
+ * the player's mind; quick light ones barely stir the eye, so a stream of them never blurs the aim.
+ */
+export const THROWS: Record<string, Throw> = {
+  // Warrior.
+  hurledAxe: { lift: 1.5, roll: 0.7, shake: 0.06 },
+  returningAxe: { lift: 1.3, roll: 0.6, shake: 0.05 },
+  hatchet: { lift: 0.75, roll: 0.45, shake: 0.02 },
+  // Pyromancer.
+  cinderBolt: { lift: 0.85, roll: 0.3, shake: 0.03 },
+  sparkFan: { lift: 0.7, roll: 0.25, shake: 0.02 },
+  lingeringCinder: { lift: 0.8, roll: 0.3, shake: 0.03 },
+  thrownRing: { lift: 0.6, roll: 0.5, shake: 0.02 },
+  // Templar.
+  noonstar: { lift: 0.75, roll: 0.35, shake: 0.02 },
+  // Necromancer.
+  marrowLance: { lift: 1.05, roll: 0.2, shake: 0.04 },
+  knucklebone: { lift: 0.55, roll: 0.3, shake: 0.01 },
+  corpseCandle: { lift: 0.6, roll: 0.25, shake: 0.02 },
+  // Rogue: light and quick, each hand in turn.
+  knife: { lift: 0.3, roll: 0.35, shake: 0 },
+  barbedKnife: { lift: 0.38, roll: 0.35, shake: 0 },
+  venomBlade: { lift: 0.5, roll: 0.4, shake: 0.01 },
+  hemlockFlask: { lift: 0.45, roll: 0.3, shake: 0 },
+  giftBlade: { lift: 0.4, roll: 0.3, shake: 0 },
+  // Druid.
+  thorn: { lift: 0.45, roll: 0.2, shake: 0 },
+  longthorn: { lift: 0.95, roll: 0.25, shake: 0.03 },
+  // Cleric.
+  rebuke: { lift: 0.6, roll: 0.25, shake: 0.01 },
+  tithe: { lift: 0.5, roll: 0.25, shake: 0.01 },
+  // Shaman: the fork bucks in the hand.
+  skyfork: { lift: 0.75, roll: 0.4, shake: 0.035 },
+};
+
+/**
+ * Beams and flames held on: each pulse jostles the eye a little, one side then the other, so a held flame
+ * rumbles in the hands. Small enough never to spoil the aim.
+ */
+export const POURS: Record<string, { lift: number; roll: number }> = {
+  kilnbreath: { lift: 0.1, roll: 0.14 },
+  stormleash: { lift: 0.08, roll: 0.18 },
+  reproach: { lift: 0.06, roll: 0.1 },
+  passingGrace: { lift: 0.03, roll: 0.05 },
+};
+
+/**
+ * A blow of claws or a weapon that lands: when it meets the target, how long the arms hold still on it, and what
+ * it does to the eye. The rules count the hit the moment the button is pressed, but the swing on screen takes a
+ * few hundredths of a second to arrive, so `at` is the time from the start of the swing to the moment of contact.
+ */
+interface Blow {
+  at: number;
+  hold: number;
+  roll: number;
+  dip: number;
+  shake: number;
+}
+
+/** Every blow struck at arm's length, by the ability that struck it. Anything not named here is `BLOW`. */
+export const BLOWS: Record<string, Blow> = {
+  // The druid's cat: quick rakes that barely stop.
+  direCat: { at: 0.09, hold: 0.045, roll: 0.8, dip: 0.3, shake: 0.03 },
+  stalkingCat: { at: 0.09, hold: 0.06, roll: 0.9, dip: 0.35, shake: 0.05 },
+  boundingCat: { at: 0.09, hold: 0.045, roll: 0.8, dip: 0.3, shake: 0.03 },
+  // The bear: slow, heavy swipes that stop dead in what they hit.
+  elderbear: { at: 0.12, hold: 0.09, roll: 1.5, dip: 0.9, shake: 0.12 },
+  denkeeper: { at: 0.12, hold: 0.09, roll: 1.5, dip: 0.9, shake: 0.12 },
+  redmaw: { at: 0.12, hold: 0.09, roll: 1.5, dip: 0.9, shake: 0.12 },
+  whipvine: { at: 0.08, hold: 0.04, roll: 0.9, dip: 0.2, shake: 0.03 },
+  // A mace rung on a skull.
+  tollingMace: { at: 0.07, hold: 0.08, roll: 1, dip: 0.8, shake: 0.1 },
+  knifework: { at: 0.06, hold: 0.04, roll: 0.7, dip: 0.25, shake: 0.02 },
+};
+const BLOW: Blow = { at: 0.07, hold: 0.06, roll: 0.9, dip: 0.5, shake: 0.06 };
+
+/** Charges and pushes that land on someone: the stop, felt in the whole body. */
+const RAMS: Record<string, Blow> = {
+  bullRush: { at: 0, hold: 0.08, roll: 0.6, dip: 0.6, shake: 0.28 },
+  breakthrough: { at: 0, hold: 0.06, roll: 0.5, dip: 0.4, shake: 0.18 },
+  radiantRebuff: { at: 0, hold: 0.06, roll: 0, dip: 0.5, shake: 0.14 },
+};
+
+/**
+ * The payoff of an ultimate that sets up one great hit: the moment it lands. A hold, a hard jolt, the view
+ * snatched in, and the edges of sight lit in the ultimate's colour.
+ */
+interface Finisher extends Blow {
+  lens: number;
+  color: number;
+  glow: number;
+}
+const FINISHERS: Record<string, Finisher> = {
+  // The rogue's Killing Mark: the marked foe's next wound opens wide.
+  killingMark: { at: 0, hold: 0.08, roll: 1.6, dip: 0.7, shake: 0.32, lens: -3.4, color: 0x9a6cff, glow: 0.55 },
+};
+
+/**
+ * Taking a beast's shape, by the form taken. A cat springs, bounds or slips away. A bear's own weight comes once its
+ * head has risen into view (`BEAR_LANDS`), after the ultimate's moment has opened the view wide.
+ */
+interface Shape {
+  lift: number;
+  roll: number;
+  wide: number;
+  lens: number;
+  shake: number;
+}
+/** The bear comes down: `at` is from its head starting up into the picture to its being all but there. */
+const BEAR_LANDS: Blow = { at: 0.16, hold: 0, roll: 0.7, dip: 2.6, shake: 0.34 };
+export const SHAPES: Record<string, Shape> = {
+  // A long low pounce: the eye leans into it and the view opens with the speed.
+  direCat: { lift: -0.9, roll: 0.9, wide: 4.5, lens: 0, shake: 0.05 },
+  // A spring up and away.
+  boundingCat: { lift: 1.1, roll: 0.6, wide: 3.5, lens: 0, shake: 0.04 },
+  // Gone from sight: the view draws in, quietly.
+  stalkingCat: { lift: -0.4, roll: 0.3, wide: 0, lens: -2.2, shake: 0 },
+  elderbear: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+  denkeeper: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+  redmaw: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+};
+/** The shapes a beast's stance can be, so that leaving one (and only one of these) is felt. */
+const BEASTS = new Set(['cat', 'bear']);
+
+/** The shaman's storms: each bolt that comes down is felt, and lights the sky, for anyone near where it strikes. */
+const STORMS = new Set(['thunderhead', 'walkingStorm']);
+/** How far off a storm's bolt can strike and still be felt, in metres. */
+const BOLT_FELT = 26;
+
+/** How far off a hammer of light can come down and still be felt, in metres. */
+const HAMMER_FELT = 34;
+
+/** Seconds after one defeat within which the next counts toward a run of them. */
+export const STREAK_GAP = 4.5;
+
+/** What the feel asks of the rest of the game. */
+export interface FeelHooks {
+  /** Adds to the shake of the whole view, 0 to 1. */
+  shake(amount: number): void;
+  /** Lights the edges of the player's sight in a colour, for a moment. */
+  flash?(color: number, amount: number): void;
+}
+
+/** What the game knows when an event comes in. */
+export interface FeelContext {
+  /** The player's own unit. */
+  me: number;
+  /** The rules' tick now. Several shots let go in one tick are one throw. */
+  tick: number;
+  /** Where the player stands. */
+  at: { x: number; y: number; z: number };
+  /** True if this unit's work is the player's: the player, or something of theirs. */
+  mine(unit: number | null): boolean;
+  /** True if this unit counts for a run of defeats: a hero or a dummy, not a summoned thing. */
+  counts(unit: number): boolean;
+}
+
+export class Feel {
+  /** Extra tip of the eye, in radians, up positive. */
+  pitch = 0;
+  /** Extra roll of the eye, in radians. */
+  roll = 0;
+  /** Extra field of view, in degrees. */
+  fov = 0;
+  /** How many foes the player has put down in a row, each within `STREAK_GAP` of the last. */
+  streak = 0;
+
+  private readonly lift = new Punch(22);
+  private readonly tilt = new Punch(16);
+  private readonly lens = new Punch(13);
+  private readonly wide = new Punch(6.5);
+  /** Seconds the arms are held still for, on a blow that has just landed. */
+  private hold = 0;
+  /** A blow struck whose swing has yet to reach its target on screen, and in how many seconds it will. */
+  private coming: { blow: Blow; side: number; in: number } | null = null;
+  private side = 1;
+  private lastThrow = -1;
+  private lastRam = -1;
+  private clock = 0;
+  private lastKill = -100;
+  /** The beast's shape the player wears, if any. */
+  private shape = '';
+
+  constructor(private readonly hooks: FeelHooks) {}
+
+  reset(): void {
+    for (const p of [this.lift, this.tilt, this.lens, this.wide]) p.x = p.v = 0;
+    this.pitch = this.roll = this.fov = 0;
+    this.hold = 0;
+    this.coming = null;
+    this.streak = 0;
+    this.lastKill = -100;
+    this.lastThrow = this.lastRam = -1;
+    this.shape = '';
+  }
+
+  /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
+  armsDt(dt: number): number {
+    if (this.hold <= 0) return dt;
+    const held = Math.min(dt, this.hold);
+    this.hold -= dt;
+    return dt - held + held * 0.06;
+  }
+
+  /** True while a landed blow holds the arms. */
+  get holding(): boolean {
+    return this.hold > 0;
+  }
+
+  step(dt: number): void {
+    this.clock += dt;
+    if (this.coming) {
+      this.coming.in -= dt;
+      if (this.coming.in <= 0) {
+        this.land(this.coming.blow, this.coming.side);
+        this.coming = null;
+      }
+    }
+    this.pitch = this.lift.step(dt) * DEG;
+    this.roll = this.tilt.step(dt) * DEG;
+    this.fov = this.lens.step(dt) + this.wide.step(dt);
+  }
+
+  /** The player let their ultimate go. */
+  ultimate(): void {
+    this.wide.punch(7.5);
+    this.lift.punch(-0.8);
+    this.hooks.shake(0.24);
+  }
+
+  /** The beast whose shape the player has taken starts up into the picture. A bear comes down with all its weight. */
+  beastUp(form: string): void {
+    if (form !== 'bear') return;
+    this.side = -this.side;
+    this.coming = { blow: BEAR_LANDS, side: this.side, in: BEAR_LANDS.at };
+  }
+
+  /** Hears one thing that happened in the rules. Returns true if it was a defeat that adds to the player's run. */
+  handle(ev: SimEvent, c: FeelContext): boolean {
+    switch (ev.type) {
+      case 'fire': {
+        if (ev.unit !== c.me || c.tick === this.lastThrow) break;
+        this.lastThrow = c.tick;
+        const t = THROWS[ev.ability];
+        if (!t) break;
+        this.side = -this.side;
+        this.lift.punch(t.lift);
+        this.tilt.punch(t.roll * this.side);
+        if (t.shake > 0) this.hooks.shake(t.shake);
+        break;
+      }
+      case 'ray': {
+        const pour = ev.unit === c.me ? POURS[ev.ability] : undefined;
+        if (!pour) break;
+        this.side = -this.side;
+        this.lift.punch(pour.lift);
+        this.tilt.punch(pour.roll * this.side);
+        break;
+      }
+      case 'arc': {
+        // A bolt of a storm: a crack felt by distance, and a flash of white-blue at the edges of sight close by.
+        if (!STORMS.has(ev.ability)) break;
+        const d = Math.hypot(ev.to.x - c.at.x, ev.to.y - c.at.y, ev.to.z - c.at.z);
+        const near = Math.max(0, 1 - d / BOLT_FELT);
+        if (near <= 0) break;
+        this.hooks.shake(0.16 * near);
+        if (near > 0.35) this.hooks.flash?.(0xbfd8ff, 0.22 * near);
+        this.lens.punch(-0.6 * near);
+        break;
+      }
+      case 'beam':
+        // The charged lance: the fuller it was, the harder it bucks.
+        if (ev.unit !== c.me) break;
+        this.lift.punch(0.6 + ev.charge * 1.6);
+        this.lens.punch(-(0.5 + ev.charge * 1.5));
+        break;
+      case 'melee': {
+        if (ev.unit !== c.me) break;
+        const b = BLOWS[ev.ability] ?? BLOW;
+        this.side = -this.side;
+        if (ev.hits <= 0) {
+          // A swing through the air only sways the eye.
+          this.tilt.punch(b.roll * 0.4 * this.side);
+          break;
+        }
+        // It lands when the swing on screen reaches the target.
+        this.coming = { blow: b, side: this.side, in: b.at };
+        break;
+      }
+      case 'strikeCall':
+        // The mace goes up to call the hammer down: the eye lifts with the arm.
+        if (ev.unit === c.me && ev.kind === 'sunhammer') this.lift.punch(0.5);
+        break;
+      case 'strikeLand': {
+        // A hammer of light felt where it lands, by whoever stands near, most of all the one who called it.
+        if (ev.kind !== 'sunhammer') break;
+        const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
+        const near = Math.max(0, 1 - d / HAMMER_FELT);
+        if (near <= 0) break;
+        this.hooks.shake((ev.hits > 0 ? 0.16 : 0.1) * near);
+        if (ev.hits > 0 && near > 0.3) this.lens.punch(-0.8 * near);
+        break;
+      }
+      case 'cast': {
+        if (ev.unit !== c.me) break;
+        if (ev.ability === 'radiantRebuff') {
+          // A shove of holy fire: the eye leans into it.
+          this.lift.punch(-0.7);
+          this.lens.punch(-1.6);
+          break;
+        }
+        const shape = SHAPES[ev.ability];
+        if (!shape) break;
+        this.side = -this.side;
+        this.lift.punch(shape.lift);
+        this.tilt.punch(shape.roll * this.side);
+        this.wide.punch(shape.wide);
+        this.lens.punch(shape.lens);
+        if (shape.shake > 0) this.hooks.shake(shape.shake);
+        break;
+      }
+      case 'stance':
+        if (ev.unit !== c.me) break;
+        // Back on two feet: the eye rises, lighter again.
+        if (!ev.stance && this.shape) {
+          this.lift.punch(0.7);
+          this.lens.punch(1.4);
+        }
+        this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
+        break;
+      case 'damage': {
+        if (!c.mine(ev.source) || ev.target === c.me) break;
+        const ram = RAMS[ev.ability];
+        const finisher = FINISHERS[ev.ability];
+        if (finisher) {
+          this.side = -this.side;
+          this.land(finisher, this.side);
+          this.lens.punch(finisher.lens);
+          this.hooks.flash?.(finisher.color, finisher.glow);
+        } else if (ram && c.tick !== this.lastRam) {
+          this.lastRam = c.tick;
+          this.land(ram, 0);
+          this.lens.punch(-2.2);
+        } else if (!ev.killed && ev.amount >= 350) {
+          // A heavy shot landing far off is felt as a small catch of breath, not a shake.
+          this.lens.punch(-Math.min(1.1, 0.35 + ev.amount / 900));
+        }
+        if (ev.killed && c.counts(ev.target)) {
+          this.streak = this.clock - this.lastKill <= STREAK_GAP ? this.streak + 1 : 1;
+          this.lastKill = this.clock;
+          this.lens.punch(-1.5);
+          this.hooks.shake(0.05);
+          return true;
+        }
+        break;
+      }
+      case 'death':
+        if (ev.unit === c.me) this.streak = 0;
+        break;
+      default:
+        break;
+    }
+    return false;
+  }
+
+  /** A blow that lands: the arms stop in it for a moment and the eye takes the jolt. */
+  private land(b: Blow, side: number): void {
+    this.hold = Math.max(this.hold, b.hold);
+    this.tilt.punch(b.roll * (side || 1));
+    this.lift.punch(-b.dip);
+    if (b.shake > 0) this.hooks.shake(b.shake);
+  }
+}

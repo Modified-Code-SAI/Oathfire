@@ -1,12 +1,12 @@
 // The frame pipeline: the world, then the first-person hands drawn over it with
-// their own lens, then glow, tone mapping, and a final painterly pass that
-// turns fine detail into brush dabs and grades the colour.
+// their own lens, both into one picture with smoothed edges. The glow is spread
+// from that picture at half size. Then one pass to the screen adds the glow, tone
+// maps, grades the colour and, for the painted looks, turns fine detail into
+// brush dabs. Only the world and the hands are drawn with smoothed edges: the
+// after-effects read the smoothed picture once and write each screen dot once.
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, verticalFov } from '../settings';
 import { DEFAULT_MOOD, type Mood } from './mood';
@@ -14,6 +14,7 @@ import { DEFAULT_MOOD, type Mood } from './mood';
 const FinalShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
+    tGlow: { value: null as THREE.Texture | null },
     texel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
     vignette: { value: 0.3 },
     saturation: { value: 1.14 },
@@ -34,6 +35,7 @@ const FinalShader = {
   fragmentShader: /* glsl */ `
     precision highp float;
     uniform sampler2D tDiffuse;
+    uniform sampler2D tGlow;
     uniform vec2 texel;
     uniform float vignette;
     uniform float saturation;
@@ -45,6 +47,19 @@ const FinalShader = {
     uniform float frost;
     varying vec2 vUv;
 
+    // One dot of the finished picture before grading: the world with its glow added, tone mapped
+    // and in screen colours. The renderer supplies toneMapping() and linearToOutputTexel().
+    vec3 shown(vec2 uv) {
+      vec3 col = texture2D(tDiffuse, uv).rgb;
+      #if GLOW
+        col += texture2D(tGlow, uv).rgb;
+      #endif
+      #ifdef TONE_MAPPING
+        col = toneMapping(col);
+      #endif
+      return linearToOutputTexel(vec4(col, 1.0)).rgb;
+    }
+
     #if PAINT_RADIUS > 0
     // Kuwahara filter: each pixel takes the average of whichever neighbouring
     // quarter is the most even. Edges stay crisp; texture becomes flat dabs.
@@ -54,7 +69,7 @@ const FinalShader = {
       for (int k = 0; k < 4; k++) { mean[k] = vec3(0.0); sq[k] = vec3(0.0); }
       for (int j = -PAINT_RADIUS; j <= PAINT_RADIUS; j++) {
         for (int i = -PAINT_RADIUS; i <= PAINT_RADIUS; i++) {
-          vec3 c = texture2D(tDiffuse, uv + vec2(float(i), float(j)) * texel).rgb;
+          vec3 c = shown(uv + vec2(float(i), float(j)) * texel);
           vec3 c2 = c * c;
           if (i <= 0 && j <= 0) { mean[0] += c; sq[0] += c2; }
           if (i >= 0 && j <= 0) { mean[1] += c; sq[1] += c2; }
@@ -79,7 +94,7 @@ const FinalShader = {
       #if PAINT_RADIUS > 0
         vec3 col = painterly(vUv);
       #else
-        vec3 col = texture2D(tDiffuse, vUv).rgb;
+        vec3 col = shown(vUv);
       #endif
 
       // Grade: the mood's colour strength, a tint for the darks and one for the lights, and its contrast.
@@ -100,6 +115,62 @@ const FinalShader = {
   `,
 };
 
+/** The two ways the glow is blurred. */
+const ACROSS = new THREE.Vector2(1, 0);
+const DOWN = new THREE.Vector2(0, 1);
+
+/**
+ * The bloom's own steps without its last one, which adds the glow onto the full-size picture. Here
+ * the glow stays in its own half-size picture, and the final pass adds it as it reads each dot.
+ */
+class Glow extends UnrealBloomPass {
+  private readonly quad = new FullScreenQuad();
+  private readonly oldClear = new THREE.Color();
+
+  /** Spreads the bright parts of `input` and returns the glow, at half the size of the screen. */
+  spread(renderer: THREE.WebGLRenderer, input: THREE.Texture): THREE.Texture {
+    renderer.getClearColor(this.oldClear);
+    const oldAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(this.clearColor, 0);
+    const bright = this.highPassUniforms as Record<string, THREE.IUniform>;
+    bright.tDiffuse!.value = input;
+    bright.luminosityThreshold!.value = this.threshold;
+    this.draw(renderer, this.materialHighPassFilter, this.renderTargetBright);
+    let from = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+      const blur = this.separableBlurMaterials[i]!;
+      const across = this.renderTargetsHorizontal[i]!, down = this.renderTargetsVertical[i]!;
+      blur.uniforms.colorTexture!.value = from.texture;
+      blur.uniforms.direction!.value = ACROSS;
+      this.draw(renderer, blur, across);
+      blur.uniforms.colorTexture!.value = across.texture;
+      blur.uniforms.direction!.value = DOWN;
+      this.draw(renderer, blur, down);
+      from = down;
+    }
+    const mix = this.compositeMaterial.uniforms;
+    mix.bloomStrength!.value = this.strength;
+    mix.bloomRadius!.value = this.radius;
+    mix.bloomTintColors!.value = this.bloomTintColors;
+    const out = this.renderTargetsHorizontal[0]!;
+    this.draw(renderer, this.compositeMaterial, out);
+    renderer.setClearColor(this.oldClear, oldAlpha);
+    return out.texture;
+  }
+
+  private draw(renderer: THREE.WebGLRenderer, material: THREE.Material, target: THREE.WebGLRenderTarget): void {
+    this.quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    this.quad.render(renderer);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.quad.dispose();
+  }
+}
+
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -107,9 +178,11 @@ export class GameRenderer {
   /** The first-person hands live in their own scene so they never clip into walls. */
   readonly viewScene = new THREE.Scene();
   readonly viewCamera: THREE.PerspectiveCamera;
-  private composer!: EffectComposer;
-  private finalPass!: ShaderPass;
-  private bloom: UnrealBloomPass | null = null;
+  /** The world and the hands are drawn into this, with smoothed edges, in full light (before tone mapping). */
+  private target!: THREE.WebGLRenderTarget;
+  private glow: Glow | null = null;
+  private finalMaterial!: THREE.ShaderMaterial;
+  private readonly finalQuad = new FullScreenQuad();
   private baseFov = 71;
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
@@ -135,34 +208,33 @@ export class GameRenderer {
 
   private buildPipeline(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const target = new THREE.WebGLRenderTarget(Math.max(size.x, 1), Math.max(size.y, 1), {
+    this.target = new THREE.WebGLRenderTarget(Math.max(size.x, 1), Math.max(size.y, 1), {
       type: THREE.HalfFloatType,
       samples: this.profile.msaa,
+      // Nothing reads the depth afterwards, so only the colours are carried over from the smoothed samples.
+      resolveDepthBuffer: false,
     });
-    this.composer = new EffectComposer(this.renderer, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    const viewPass = new RenderPass(this.viewScene, this.viewCamera);
-    viewPass.clear = false;
-    viewPass.clearDepth = true;
-    this.composer.addPass(viewPass);
-    if (this.profile.bloom) {
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 1.15);
-      this.composer.addPass(this.bloom);
-    } else {
-      this.bloom = null;
-    }
-    this.composer.addPass(new OutputPass());
-    this.finalPass = new ShaderPass({
-      ...FinalShader,
+    this.glow = this.profile.bloom ? new Glow(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 1.15) : null;
+    this.finalMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
-      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly) },
-    } as unknown as THREE.ShaderMaterialParameters & { uniforms: Record<string, THREE.IUniform> });
-    this.composer.addPass(this.finalPass);
+      vertexShader: FinalShader.vertexShader,
+      fragmentShader: FinalShader.fragmentShader,
+      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly), GLOW: this.glow ? 1 : 0 },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.finalQuad.material = this.finalMaterial;
     this.applyGrade();
   }
 
+  private disposePipeline(): void {
+    this.target.dispose();
+    this.glow?.dispose();
+    this.finalMaterial.dispose();
+  }
+
   private applyGrade(): void {
-    const g = this.mood.grade, u = this.finalPass.uniforms;
+    const g = this.mood.grade, u = this.finalMaterial.uniforms;
     u.vignette!.value = g.vignette;
     u.saturation!.value = g.saturation;
     u.contrast!.value = g.contrast;
@@ -182,7 +254,7 @@ export class GameRenderer {
 
   setQuality(profile: QualityProfile): void {
     this.profile = profile;
-    this.composer.dispose();
+    this.disposePipeline();
     this.buildPipeline();
     this.resize();
   }
@@ -197,21 +269,23 @@ export class GameRenderer {
     const ratio = Math.min(window.devicePixelRatio || 1, this.profile.pixelRatioCap);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(ratio);
-    this.composer.setSize(w, h);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.target.setSize(size.x, size.y);
+    this.glow?.setSize(size.x, size.y);
     this.camera.aspect = this.viewCamera.aspect = w / h;
     this.viewCamera.updateProjectionMatrix();
-    (this.finalPass.uniforms.texel!.value as THREE.Vector2).set(1 / (w * ratio), 1 / (h * ratio));
+    (this.finalMaterial.uniforms.texel!.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
   }
 
   /** Screen-edge tint, 0 to 1. Fades on its own in `render`. */
   flash(color: THREE.ColorRepresentation, amount: number): void {
-    (this.finalPass.uniforms.flashColor!.value as THREE.Color).set(color);
-    this.finalPass.uniforms.flash!.value = Math.max(this.finalPass.uniforms.flash!.value as number, amount);
+    const u = this.finalMaterial.uniforms;
+    (u.flashColor!.value as THREE.Color).set(color);
+    u.flash!.value = Math.max(u.flash!.value as number, amount);
   }
 
   setFrost(amount: number): void {
-    this.finalPass.uniforms.frost!.value = amount;
+    this.finalMaterial.uniforms.frost!.value = amount;
   }
 
   render(dt: number): void {
@@ -219,12 +293,25 @@ export class GameRenderer {
     this.camera.fov = this.baseFov + this.fovOffset;
     this.camera.updateProjectionMatrix();
     this.fade(dt);
-    this.composer.render(dt);
+    const r = this.renderer;
+    const autoClear = r.autoClear;
+    r.autoClear = false;
+    r.setRenderTarget(this.target);
+    r.clear();
+    r.render(this.scene, this.camera);
+    r.clearDepth();
+    r.render(this.viewScene, this.viewCamera);
+    const u = this.finalMaterial.uniforms;
+    u.tDiffuse!.value = this.target.texture;
+    u.tGlow!.value = this.glow ? this.glow.spread(r, this.target.texture) : null;
+    r.setRenderTarget(null);
+    this.finalQuad.render(r);
+    r.autoClear = autoClear;
   }
 
   /** Lets the screen-edge tint die away. `render` does this itself; it is for time that passes undrawn. */
   fade(dt: number): void {
-    const flash = this.finalPass.uniforms.flash!;
+    const flash = this.finalMaterial.uniforms.flash!;
     flash.value = Math.max(0, (flash.value as number) - dt * 2.4);
   }
 }

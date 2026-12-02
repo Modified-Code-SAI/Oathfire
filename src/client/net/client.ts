@@ -4,7 +4,9 @@
 
 import { BODY, type Body, DT } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
-import { MAPS } from '../../sim/net/arena';
+import type { ObjectiveEvent } from '../../sim/modes';
+import { MAPS, type RoomGame } from '../../sim/net/arena';
+import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
 import {
   DEFAULT_PORT,
@@ -28,9 +30,10 @@ import {
 import type { IncomingEvent } from '../../sim/net/snapshot';
 import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
-import { MapCollision, type RayHit, initPhysics } from '../../sim/physics';
+import { MapCollision, type Pose, type RayHit, initPhysics } from '../../sim/physics';
 import type { Barrier, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
 import { type V3, aimDir, rayUprightRect } from '../../sim/vec';
+import { CartTrack } from './cart';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
 import { Predictor, type ServerWord } from './predict';
 import { RemoteWorld } from './remote';
@@ -50,6 +53,9 @@ export interface ConnectOptions {
   room?: string | null;
   /** The player's sign-in token, if they are signed in, so the server can check their forms against their save. */
   token?: string | null;
+  /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
+  game?: RoomGame | null;
+  map?: string | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -276,6 +282,8 @@ export class NetClient {
           body: options.body ?? null,
           build: options.build ?? null,
           room: options.room?.trim() ? options.room.trim().toUpperCase() : null,
+          game: options.game ?? null,
+          map: options.map ?? null,
         };
         if (options.token) hello.token = options.token;
         transport.send(JSON.stringify(hello));
@@ -285,6 +293,8 @@ export class NetClient {
 
   /** The code a friend types to join this room. */
   room = '';
+  /** What the room is played for. */
+  game: RoomGame = 'skirmish';
   roster: SeatInfo[] = [];
   seat = -1;
   map!: MapDef;
@@ -350,6 +360,10 @@ export class NetClient {
 
   private readonly events: WorldEvent[] = [];
   private readonly feedback: SimEvent[] = [];
+  /** What the objective's rules have announced, in step with the picture, and not yet handed out. */
+  private readonly news: ObjectiveEvent[] = [];
+  /** Where the server has the fire cart, in a room that plays for one. */
+  private cart: CartTrack | null = null;
   private readonly outbox: InputCmd[] = [];
   private outboxFirst = 0;
   private readonly writer = new ByteWriter(256);
@@ -447,12 +461,14 @@ export class NetClient {
     }
     this.welcome = w;
     this.room = w.room;
+    this.game = w.game;
     this.roster = w.roster;
     this.seat = w.seat;
     this.practice = w.practice;
     this.map = map;
     this.clock = new ViewClock(w.snapshotEvery);
     this.world = new NetWorld(map, new MapCollision(map));
+    this.cart = w.game === 'emberRun' && map.objective ? new CartTrack(map.objective) : null;
   }
 
   /** Takes in every message that has arrived since the last call. */
@@ -480,6 +496,7 @@ export class NetClient {
     r.u8();
     const header = readSnapshotHeader(r);
     const events = this.remote.receive(header.tick, data, r.offset);
+    this.cart?.record(header.tick, cartOnRoad(this.remote.latest.items(OBJECTIVE_LIST).values()));
     this.clock.arrived(header.tick, at);
     this.stats.serverTick = header.tick;
     this.lastIds = header.ids;
@@ -559,6 +576,7 @@ export class NetClient {
   private begin(word: ServerWord): void {
     this.predictor?.dispose();
     this.predictor = new Predictor(this.world.collision, this.map, { practice: this.practice }, word);
+    if (this.cart) this.predictor.followCart(this.cart);
     const real = this.predictor.me;
     // What the renderer sees: the real hero, with a drawing position that can be eased.
     const view = Object.create(real) as Unit;
@@ -729,6 +747,10 @@ export class NetClient {
     const me = predictor.me.id;
     const tick = Math.max(0, clock.tick);
     for (const { event } of remote.playTo(Math.floor(tick))) {
+      if (event.ev.type === NEWS) {
+        this.news.push((event.ev as unknown as NewsEvent).news);
+        continue;
+      }
       // What this player's own hero did was dealt with the moment the server's word arrived.
       if (event.cause === me && !isServerDecided(event.ev.type)) continue;
       this.events.push({
@@ -838,6 +860,21 @@ export class NetClient {
     const out = this.events.slice();
     this.events.length = 0;
     return out;
+  }
+
+  /** What the objective's rules have announced since the last call, in step with what is drawn. */
+  drainNews(): ObjectiveEvent[] {
+    const out = this.news.slice();
+    this.news.length = 0;
+    return out;
+  }
+
+  /**
+   * Where the fire cart stands in this player's own run of the rules, which is where it is drawn: the hero
+   * rides it and bumps into it there. Null in a room without one, or while it is put away.
+   */
+  cartPose(): Pose | null {
+    return this.cart && this.predictor ? this.cart.poseAt(this.predictor.tick) : null;
   }
 
   /**

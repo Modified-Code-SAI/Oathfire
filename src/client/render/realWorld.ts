@@ -6,10 +6,11 @@ import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { hazeAir, hazeShine, setHaze } from './haze';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
-import { type Site, YARD_SITE, blockedAt } from './site';
+import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -199,7 +200,7 @@ const layered = (x: number, y: number, octaves: number, ridged = false): number 
  * on the tallest. It is too far to need real light, so the sun, the sky's fill and the haze of distance
  * are worked out once here and kept in its colours.
  */
-const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0): THREE.BufferGeometry => {
+const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0, sunGlow = new THREE.Color(0, 0, 0)): THREE.BufferGeometry => {
   const around = 260, rings = 44;
   const inner = 124, outer = 600;
   const heightAt = (x: number, z: number): number => {
@@ -236,7 +237,7 @@ const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Co
   const normal = geo.getAttribute('normal') as THREE.BufferAttribute;
   const colors = new Float32Array(position.length);
   const meadow = new THREE.Color(0.1, 0.15, 0.045), wood = new THREE.Color(0.035, 0.07, 0.028), skyFill = new THREE.Color(0.3, 0.38, 0.5);
-  const c = new THREE.Color(), haze = new THREE.Color(), n = V(0, 0, 0);
+  const c = new THREE.Color(), haze = new THREE.Color(), n = V(0, 0, 0), ray = V(0, 0, 0);
   for (let i = 0; i < position.length / 3; i++) {
     const x = position[i * 3]!, y = position[i * 3 + 1]!, z = position[i * 3 + 2]!;
     n.fromBufferAttribute(normal, i);
@@ -252,7 +253,13 @@ const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Co
     const far = Math.hypot(x, z);
     const fog = 1 - Math.exp(-Math.pow(fogDensity * far, 2));
     haze.copy(nearHaze).lerp(farHaze, THREE.MathUtils.smoothstep(far, 150, 420));
+    // Warmer and brighter where it lies toward the sun, as the haze over the yard is (see haze.ts).
+    ray.set(x, y - 1.6, z).normalize();
+    const shine = hazeShine(ray.dot(SUN_DIR));
+    haze.setRGB(haze.r + sunGlow.r * shine, haze.g + sunGlow.g * shine, haze.b + sunGlow.b * shine);
     c.lerp(haze, Math.min(fog, 0.46 + far * 0.0005));
+    const air = shine * hazeAir(far);
+    c.setRGB(c.r + sunGlow.r * air, c.g + sunGlow.g * air, c.b + sunGlow.b * air);
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -276,6 +283,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...(site.sunDir ?? mood.sunDir)).normalize();
+  const [hazeHex, hazeStrength, hazeReach] = realm.sunHaze ?? [0x000000, 0, 100];
+  const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
+  setHaze(SUN_DIR, sunGlow, hazeReach);
   const yard = site === YARD_SITE;
   setHandMade(0);
   const random = rng(20261130);
@@ -763,6 +773,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         break;
       }
       case 'earth': {
+        // A floor at the height of the low ground is left to the ground, which draws its walkways too.
+        if (earthOnGround(site, piece)) break;
         // Raised ground: turf on top, and either a retaining wall or more turf down its sides.
         solid.add(site.earthFace === 'turf' ? 'turf' : 'wall', box(w, h - 0.1, d), V(p.x, p.y - 0.05, p.z), { gradient: [0.8, 1.0] });
         solid.add('turf', box(w, 0.1, d), V(p.x, top - 0.05, p.z), {});
@@ -962,7 +974,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   // Low hills that rise into mountains, as one sheet of land round the yard.
   const land = new THREE.Mesh(
-    landGeo(new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0),
+    landGeo(new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
     new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }),
   );
   land.name = 'land';

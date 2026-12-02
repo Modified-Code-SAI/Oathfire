@@ -60,18 +60,7 @@
 .cross .hitmark { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; opacity: 0; }
 .hitmark path { stroke: #fff6e0; stroke-width: 2.6; stroke-linecap: round; fill: none; paint-order: stroke; }
 .hitmark.kill path { stroke: #ff5340; stroke-width: 3.6; }
-.hitmark.show { animation: hit 0.24s ease-out; }
-.hitmark.kill.show { animation: hit-kill 0.42s ease-out; }
-@keyframes hit {
-  0% { opacity: 1; transform: scale(1.5); }
-  30% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.92); }
-}
-@keyframes hit-kill {
-  0% { opacity: 1; transform: scale(2.1) rotate(8deg); }
-  25% { opacity: 1; transform: scale(1.25); }
-  100% { opacity: 0; transform: scale(1.1); }
-}
+/* The mark pops and fades by hud.ts (popHitmark), in step with the game. */
 
 .hint {
   position: absolute; left: 50%; top: calc(50% + 74px); transform: translateX(-50%);

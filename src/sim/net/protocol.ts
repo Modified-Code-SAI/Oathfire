@@ -6,10 +6,11 @@
 
 import { type AbilitySlot, type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
+import type { RoomGame } from './arena';
 import { ByteReader, type ByteWriter } from './wire';
 
-/** Bumped whenever either end would misread the other. */
-export const PROTOCOL_VERSION = 1;
+/** Bumped whenever either end would misread the other. 2: rooms play the objective modes. */
+export const PROTOCOL_VERSION = 2;
 
 export const DEFAULT_PORT = 8787;
 export const SOCKET_PATH = '/play';
@@ -27,6 +28,12 @@ export interface Hello {
   body: Body | null;
   /** A room code to join a friend, or null to start a new room. */
   room: string | null;
+  /**
+   * What a new room is to be played for, and the id of the map for an objective mode. Only the one who
+   * opens a room chooses: whoever joins by its code plays what it plays. Left out, a plain fight.
+   */
+  game?: RoomGame | null;
+  map?: string | null;
   /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard
@@ -57,6 +64,8 @@ export interface Welcome {
   v: number;
   /** The code a friend types to join this room. */
   room: string;
+  /** What the room is played for. The map is `map`. */
+  game: RoomGame;
   map: string;
   tickRate: number;
   /** A snapshot is sent every this many ticks. */
@@ -73,13 +82,14 @@ export interface RosterUpdate {
 
 /**
  * How the match stands: the score, the clock and what each seat has done. Sent to a player
- * when they join, and to everyone whenever any of it changes.
+ * when they join, and to everyone whenever any of it changes. In an objective mode the score is
+ * points and the target is the points that win; the rest of the objective comes with each snapshot.
  */
 export interface Standing {
   t: 'standing';
-  /** Defeats scored by each team. */
+  /** Defeats scored by each team, or points in an objective mode. */
   score: [number, number];
-  /** The first team to this many defeats wins. 0 if the room keeps no score. */
+  /** The first team to this many wins. 0 if the room keeps no score. */
   target: number;
   tickRate: number;
   /** The server tick the match clock runs out at. */

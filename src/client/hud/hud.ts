@@ -251,6 +251,8 @@ export class Hud {
   private readonly settingShows: Array<() => void> = [];
   /** The room being played in, or '' when not in one. */
   private inRoom = '';
+  /** What the room being played in plays, in words: "Ember Run on Vowbridge". */
+  private roomAbout = '';
   private busy = false;
   private busyLabel = '';
   private ready_ = false;
@@ -258,6 +260,10 @@ export class Hud {
   private readonly buildScreen: BuildScreen;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
+  /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
+  private hitAge = 9;
+  private hitKill = false;
+  private hitSize = 1;
   private lastHp = -1;
   private lastWard = -1;
   private lastUlt = -1;
@@ -487,6 +493,7 @@ export class Hud {
     this.roomBox.addEventListener('input', () => {
       const tidy = tidyRoom(this.roomBox.value);
       if (tidy !== this.roomBox.value) this.roomBox.value = tidy;
+      this.showGames();
       this.showRoom();
       this.callbacks.onChoice();
     });
@@ -598,9 +605,7 @@ export class Hud {
   private showChoice(): void {
     const { mode, hero, body, game, map } = this.settings;
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
-    // A match against bots has a choice of what is played for, and the objective modes a choice of where.
-    this.gamesRow.classList.toggle('hidden', mode !== 'skirmish');
-    this.mapsRow.classList.toggle('hidden', mode !== 'skirmish' || game === 'skirmish');
+    this.showGames();
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-game]')) button.classList.toggle('on', button.dataset.game === game);
     for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-map]')) button.classList.toggle('on', button.dataset.map === map);
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
@@ -650,6 +655,17 @@ export class Hud {
     this.showChoice();
   }
 
+  /**
+   * A match against bots has a choice of what is played for, and the objective modes a choice of where. So
+   * does a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
+   */
+  private showGames(): void {
+    const { mode, game } = this.settings;
+    const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
+    this.gamesRow.classList.toggle('hidden', !choose);
+    this.mapsRow.classList.toggle('hidden', !choose || game === 'skirmish');
+  }
+
   /** Reflects a quality change the game made on its own. */
   showQuality(quality: Quality): void {
     const select = this.menu.querySelector<HTMLSelectElement>('[data-set="quality"]');
@@ -675,23 +691,31 @@ export class Hud {
     return tidyRoom(this.roomBox.value);
   }
 
-  /** Says which room is being played in, in the menu and beside the score. '' when not in one. */
-  setRoom(code: string): void {
+  /**
+   * Says which room is being played in, in the menu and beside the score. '' when not in one. `about` is what
+   * it plays, in words.
+   */
+  setRoom(code: string, about = ''): void {
     this.inRoom = code;
+    this.roomAbout = about;
     if (code) this.roomBox.value = code;
     this.roomTag.textContent = code ? `Room ${code}` : '';
+    this.showGames();
     this.showRoom();
   }
 
   private showRoom(): void {
     const typed = this.room;
-    this.roomLine.textContent = this.inRoom && (typed === '' || typed === this.inRoom)
-      ? `You are in room ${this.inRoom}. Give that code to a friend and they can join you.`
+    const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
+    this.roomLine.textContent = here && typed === this.inRoom
+      ? `${here} Give that code to a friend and they can join you.`
       : typed.length === 5
-        ? `Play will take you to room ${typed}.`
+        ? `Play will take you to room ${typed}, to play whatever it plays.`
         : typed
           ? 'A room code has five letters or numbers.'
-          : 'Leave the code empty to open a new room, or type a friend\u2019s code to join theirs.';
+          : here
+            ? `${here} Pick something else above to open a new room, or type a friend\u2019s code.`
+            : 'Pick what to play above and a new room is opened for it, or type a friend\u2019s code to join theirs.';
   }
 
   setReady(): void {
@@ -903,9 +927,12 @@ export class Hud {
     this.firedTimer = 0.05;
   }
 
-  hit(killed: boolean): void {
+  /** The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger. */
+  hit(killed: boolean, amount = 0): void {
     this.hitmark.classList.toggle('kill', killed);
-    this.replay(this.hitmark, 'show');
+    this.hitAge = 0;
+    this.hitKill = killed;
+    this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
   }
 
   kill(what: string): void {
@@ -979,6 +1006,26 @@ export class Hud {
     return f;
   }
 
+  /**
+   * The mark at the crosshair: it pops in large and settles, then fades. A defeat pops larger, turned a little,
+   * and lasts longer. Driven from here rather than by CSS, so it keeps the game's time.
+   */
+  private popHitmark(dt: number): void {
+    this.hitAge += dt;
+    const life = this.hitKill ? 0.42 : 0.24;
+    const t = this.hitAge / life;
+    if (t >= 1) {
+      if (this.hitmark.style.opacity !== '0') this.hitmark.style.opacity = '0';
+      return;
+    }
+    const settle = this.hitKill ? 0.25 : 0.3;
+    const from = this.hitKill ? 2.1 : 1.5, to = this.hitKill ? 1.25 : 1, end = this.hitKill ? 1.1 : 0.92;
+    const k = t < settle ? from + (to - from) * (t / settle) : to + (end - to) * ((t - settle) / (1 - settle));
+    const turn = this.hitKill ? 8 * Math.max(0, 1 - t / settle) : 0;
+    this.hitmark.style.opacity = `${t < settle ? 1 : 1 - (t - settle) / (1 - settle)}`;
+    this.hitmark.style.transform = `scale(${(k * (this.hitKill ? 1 : this.hitSize)).toFixed(3)}) rotate(${turn.toFixed(1)}deg)`;
+  }
+
   update(dt: number, s: HudFrame): void {
     this.clock += dt;
     if (this.noticeTimer > 0) {
@@ -989,6 +1036,7 @@ export class Hud {
       this.firedTimer -= dt;
       if (this.firedTimer <= 0) this.cross.classList.remove('fired');
     }
+    this.popHitmark(dt);
 
     // Health, and any shield over it.
     if (s.hp !== this.lastHp || s.shield !== this.lastWard) {
