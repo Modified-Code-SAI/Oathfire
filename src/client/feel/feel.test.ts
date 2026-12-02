@@ -239,4 +239,29 @@ describe('Feel', () => {
     expect(peakPitch(druid.feel)).toBeGreaterThan(0.4 * (Math.PI / 180));
     expect(peakPitch(rogue.feel)).toBe(0);
   });
+
+  it('lights a held flame with a push of heat, warms the edges of sight as it pours, and coughs when it runs dry', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ type: 'channelStart', unit: FOE, ability: 'kilnbreath', target: 0 }, ctx);
+    for (let i = 0; i < 30; i++) feel.step(1 / 60);
+    // Someone else's flame warms nobody's eyes.
+    expect(feel.heat).toBe(0);
+    feel.handle({ type: 'channelStart', unit: ME, ability: 'kilnbreath', target: 0 }, ctx);
+    let squeeze = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      squeeze = Math.min(squeeze, feel.fov);
+    }
+    expect(squeeze).toBeLessThan(-0.8);
+    expect(feel.heat).toBeGreaterThan(0.1);
+    feel.flameOut(true);
+    for (let i = 0; i < 30; i++) feel.step(1 / 60);
+    expect(feel.heat).toBe(0);
+
+    const dry = setup(), letGo = setup();
+    dry.feel.flameOut(true);
+    letGo.feel.flameOut(false);
+    expect(peakPitch(dry.feel)).toBeGreaterThan(peakPitch(letGo.feel) * 2.5);
+    expect(dry.shaken()).toBeGreaterThan(0);
+  });
 });

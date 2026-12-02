@@ -277,6 +277,10 @@ const LODGES: Partial<Record<ProjectileKind, { depth: number; body: number; grou
   giftBlade: { depth: 0.14, body: 0.6, ground: 1.6 },
 };
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
+/** Seconds a body burned by Kilnbreath goes on smouldering after the flame leaves it. Only a look: it does no harm. */
+const SMOULDER = 1.1;
+/** The smoke off a burned body: darker than a flame's own, the soot of it. */
+const SMOULDER_SMOKE: RGB = [0.16, 0.14, 0.13];
 /** The most blades that can be lodged at once; the oldest goes first. */
 const MOST_LODGED = 24;
 
@@ -467,6 +471,8 @@ const ARC_REACH = 16;
 export class KitFx {
   private readonly shots = new Map<number, Shot>();
   private readonly lodged: Lodged[] = [];
+  /** Bodies a Kilnbreath has burned, and the seconds each smoulders on for. */
+  private readonly smoulders = new Map<number, number>();
   private readonly zones = new Map<number, ZoneView>();
   private readonly barriers = new Map<number, BarrierView>();
   private readonly summons = new Map<number, SummonView>();
@@ -1201,6 +1207,52 @@ export class KitFx {
 
   // ----------------------------------------------------- the held flame
 
+  /**
+   * Whoever Kilnbreath burns catches: tongues of flame lick up the body from where it is struck, and the odd
+   * ember lifts off. Round the player's own body they stay a stride out, so they never fill the eye.
+   */
+  private licks(unit: Unit): void {
+    const { fx } = this;
+    const own = unit === this.host.me();
+    const out = own ? 1.4 : unit.radius * 0.75;
+    for (let i = 0; i < (own ? 2 : 4); i++) {
+      const a = fx.rand(0, Math.PI * 2), r = out * fx.rand(0.7, 1.1);
+      fx.paint.spawn({
+        pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.2, unit.height * 0.75), unit.pos.z + Math.sin(a) * r),
+        vel: this.v1.set(Math.cos(a) * 0.4, fx.rand(1.6, 3), Math.sin(a) * 0.4),
+        life: fx.rand(0.22, 0.4),
+        size: [fx.rand(0.18, 0.28), 0.04],
+        color: FIRE.paintHot,
+        colorEnd: FIRE.paintCool,
+        gravity: -3,
+        drag: 2,
+        alpha: 0.9,
+      });
+    }
+    if (Math.random() < 0.5) {
+      fx.glow.spawn({
+        pos: this.v2.set(unit.pos.x + fx.rand(-out, out), unit.pos.y + fx.rand(0.6, unit.height), unit.pos.z + fx.rand(-out, out)),
+        vel: this.v1.set(fx.rand(-0.5, 0.5), fx.rand(1.5, 3), fx.rand(-0.5, 0.5)),
+        life: fx.rand(0.5, 0.9),
+        size: [0.09, 0.01],
+        color: FIRE.hot,
+        colorEnd: FIRE.cool,
+        drag: 1,
+      });
+    }
+  }
+
+  /** A Kilnbreath burned dry: the staff coughs out its last, a spit of sparks and a puff of black smoke. */
+  private sputter(sim: WorldView, unitId: number): void {
+    const { fx } = this;
+    const mouth = this.muzzle(sim, unitId, new THREE.Vector3());
+    const mine = unitId === this.host.me().id;
+    const aim = sim.aim(sim.unit(unitId)!);
+    this.sparks(mouth, tv(aim), FIRE, mine ? 6 : 10, 4, 0.1, 3);
+    this.puff(mouth, SMOKE, SMOKE_END, mine ? 2 : 4, [0.3, 1.1], 0.5, 0.8);
+    this.flash(mouth, FIRE.hot, 0.8, 0.12);
+  }
+
   private startFlame(unitId: number): void {
     this.endFlame(unitId);
     const core = new THREE.Mesh(this.fx.beamGeo, this.fx.flatMat(FIRE.paintMid, 0.2, true));
@@ -1497,6 +1549,32 @@ export class KitFx {
     }
   }
 
+  /** Bodies the flame has left: smoke and a few embers rise off them, thinning as they cool. */
+  private updateSmoulders(sim: WorldView, dt: number): void {
+    const { fx } = this;
+    const me = this.host.me();
+    for (const [id, left] of this.smoulders) {
+      const unit = sim.unit(id);
+      const now = left - dt;
+      if (!unit || !unit.alive || now <= 0) {
+        this.smoulders.delete(id);
+        continue;
+      }
+      this.smoulders.set(id, now);
+      if (unit === me || !this.seen(sim, unit)) continue;
+      const k = now / SMOULDER;
+      const r = unit.radius * 0.6;
+      // Dark smoke off the shoulders, and embers that cling a moment and lift away.
+      if (Math.random() < dt * 20 * k) {
+        this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-r, r), unit.pos.y + fx.rand(unit.height * 0.55, unit.height * 0.95), unit.pos.z + fx.rand(-r, r)), vel: this.v1.set(fx.rand(-0.2, 0.2), fx.rand(0.9, 1.7), fx.rand(-0.2, 0.2)), life: fx.rand(0.7, 1.1), size: [0.4, 1.3], color: SMOULDER_SMOKE, colorEnd: SMOKE_END, alpha: 0.55 * k, drag: 1 });
+      }
+      for (let i = 0; i < 2; i++) {
+        if (Math.random() >= dt * 24 * k) continue;
+        fx.glow.spawn({ pos: this.v2.set(unit.pos.x + fx.rand(-r, r), unit.pos.y + fx.rand(0.3, unit.height * 0.9), unit.pos.z + fx.rand(-r, r)), vel: this.v1.set(fx.rand(-0.3, 0.3), fx.rand(0.6, 2), fx.rand(-0.3, 0.3)), life: fx.rand(0.5, 0.9), size: [0.12, 0.02], color: [1.6, 0.8, 0.25], colorEnd: FIRE.cool, drag: 1.4 });
+      }
+    }
+  }
+
   private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
     if (ev.kind === 'cinderBolt') {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
@@ -1641,6 +1719,12 @@ export class KitFx {
         const palette = BY_ABILITY[ev.ability] ?? FIRE;
         const p = tv(ev.pos);
         this.sparks(p, null, palette, ev.amount >= 400 ? 9 : 5, 5, 0.15, 4);
+        if (ev.ability === 'kilnbreath') {
+          const unit = sim.unit(ev.target);
+          if (unit && this.seen(sim, unit)) this.licks(unit);
+          // It smoulders a moment after the flame leaves it.
+          this.smoulders.set(ev.target, SMOULDER);
+        }
         if (ev.ability === 'killingMark') {
           this.flash(p, DUSK.hot, 1.6, 0.25);
           this.sparks(p, null, DUSK, 14, 9, 0.18, 2);
@@ -1798,6 +1882,7 @@ export class KitFx {
       case 'channelEnd':
         this.endChannel(ev.unit);
         this.endSweep(ev.unit);
+        if (ev.ability === 'kilnbreath' && this.flames.has(ev.unit) && (sim.unit(ev.unit)?.hero?.cooldown.alt ?? 0) > 0) this.sputter(sim, ev.unit);
         this.endFlame(ev.unit);
         if (this.anchored.delete(ev.unit)) {
           // The roots let go.
@@ -3226,6 +3311,7 @@ export class KitFx {
   reset(): void {
     for (const id of [...this.shots.keys()]) this.dropShot(id);
     while (this.lodged.length > 0) this.dropLodged(0);
+    this.smoulders.clear();
     for (const id of [...this.zones.keys()]) this.dropZone(id);
     for (const id of [...this.barriers.keys()]) this.dropBarrier(id);
     for (const id of [...this.summons.keys()]) this.dropSummon(id);
@@ -3281,6 +3367,7 @@ export class KitFx {
     holyFireMap(true).offset.y = -((time * 2.3) % 1);
 
     if (this.lodged.length > 0) this.updateLodged(sim, alpha, dt);
+    if (this.smoulders.size > 0) this.updateSmoulders(sim, dt);
     // Shots in flight.
     if (this.shots.size > 0) {
       const live = new Map<number, Projectile>();
