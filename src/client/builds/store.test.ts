@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ABILITY_SLOTS, HERO_IDS, STANDARD_BUILD, formsOf } from '../../sim/data';
-import { Builds, EARNING, type Keeper } from './store';
+import { Builds, EARNING, type Keeper, accountKey } from './store';
 
 /** A stand-in for the browser's storage. */
 const shelf = (): Keeper & { held: Map<string, string> } => {
@@ -145,5 +145,37 @@ describe('a player\'s builds', () => {
     const plain = new Builds(kept);
     expect(plain.chosen('warrior', 'ult')).toBe('riftcleave');
     expect(plain.buildFor('warrior', 'skirmish').ult).toBe(0);
+  });
+
+  it('go to an account and come back the same, and an account\'s copy is kept apart from the rest', () => {
+    const kept = shelf();
+    const b = new Builds(kept);
+    for (let i = 0; i < 4; i++) b.matchEnded('warrior', MATCH, true);
+    b.unlock('warrior', 'returningAxe');
+    b.choose('warrior', 'q', 'dreadRoar');
+    const sent = b.forAccount();
+    // One form earned, one more waiting to be chosen, and 40 toward the next.
+    expect(sent.warrior).toEqual({ earned: ['returningAxe'], total: 240, chosen: { primary: 'returningAxe', q: 'dreadRoar' } });
+    // A hero only looked at is not sent.
+    b.progress('cleric');
+    expect(Object.keys(sent)).toEqual(['warrior']);
+
+    b.switchTo(accountKey('ann'));
+    expect(b.points('warrior')).toBe(0);
+    b.fromAccount(sent);
+    expect(b.picks('warrior')).toBe(1);
+    expect(b.points('warrior')).toBe(40);
+    expect(b.has('warrior', 'returningAxe')).toBe(true);
+    expect(b.forAccount()).toEqual(sent);
+    expect(kept.held.has(accountKey('ann'))).toBe(true);
+    // Taking builds from the account is not a change for the account to be told of; a choice is.
+    let told = 0;
+    b.onChange = () => told++;
+    b.fromAccount(sent);
+    expect(told).toBe(0);
+    b.choose('warrior', 'q', 'marchingRoar');
+    expect(told).toBe(1);
+    b.switchTo('oathfire.builds.v1');
+    expect(b.chosen('warrior', 'q')).toBe('dreadRoar');
   });
 });

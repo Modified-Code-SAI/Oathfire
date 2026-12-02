@@ -1,11 +1,13 @@
 // What a player has made of each hero: the form chosen for each button, the forms earned so far,
-// and how far along the next one is. Kept in the browser, like the settings.
+// and how far along the next one is. Kept in the browser, like the settings, and for a player who
+// has signed in, with their account as well (src/client/account/).
 //
 // Every form of a button is built to the same strength, so earning one gives a player another
 // way to play and never more power. The standard forms are everyone's from the start. The rest
 // are earned by playing matches as that hero. Any of them can be tried in the practice yard.
 
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
+import { FORM_COST, type HeroProgress, type Progress } from '../../sim/progress';
 import type { Mode } from '../settings';
 
 /**
@@ -14,7 +16,7 @@ import type { Mode } from '../settings';
  */
 export const EARNING = {
   /** Points that earn one form. */
-  cost: 100,
+  cost: FORM_COST,
   /** Points for each minute of a match played as the hero. */
   perMinute: 10,
   /** Points for seeing a match through to its end. */
@@ -37,6 +39,7 @@ interface Kept {
 export interface Keeper {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 /** What a match was worth toward the next form. */
@@ -48,6 +51,9 @@ export interface Earned {
 }
 
 const KEY = 'oathfire.builds.v1';
+
+/** Where this browser keeps its copy of a signed-in player's builds, apart from those played without signing in. */
+export const accountKey = (uid: string): string => `${KEY}@${uid}`;
 
 const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0 });
 
@@ -62,19 +68,79 @@ const MOVED: Partial<Record<HeroId, { earned: Record<string, string>; chosen: Re
   cleric: { earned: { spokenVow: 'wingedVow' }, chosen: { spokenVow: 'shieldingVow' } },
 };
 
+/** One hero's builds as an account keeps them. */
+const toProgress = (k: Kept): HeroProgress => ({
+  earned: [...k.earned],
+  total: (k.earned.length + k.picks) * FORM_COST + k.points,
+  chosen: { ...k.chosen },
+});
+
+/** One hero's builds from an account. Every FORM_COST of points is a form: earned, or waiting to be chosen. */
+const fromProgress = (h: HeroProgress): Kept => {
+  const forms = Math.floor(h.total / FORM_COST);
+  return {
+    chosen: { ...h.chosen },
+    earned: [...h.earned],
+    points: h.total - forms * FORM_COST,
+    picks: Math.max(0, forms - h.earned.length),
+  };
+};
+
 export class Builds {
   private readonly kept = new Map<HeroId, Kept>();
+  /** Called whenever the player changes something, after it is kept. A signed-in player's account listens here. */
+  onChange: (() => void) | null = null;
 
   /**
    * @param keeper where to remember things between visits, or null to forget them.
    * @param open true to treat every form as earned, for looking the game over. Nothing is saved differently.
+   * @param key the name they are kept under: the builds played without signing in, or a signed-in player's.
    */
   constructor(
     private readonly keeper: Keeper | null,
     readonly open = false,
+    private key = KEY,
   ) {
+    this.load();
+  }
+
+  /** The name the builds are kept under. */
+  get keptAs(): string {
+    return this.key;
+  }
+
+  /** Puts away the builds in hand and takes up those kept under another name: on signing in or out. */
+  switchTo(key: string): void {
+    if (key === this.key) return;
+    this.key = key;
+    this.kept.clear();
+    this.load();
+  }
+
+  /** Every hero's builds, as an account keeps them. */
+  forAccount(): Progress['heroes'] {
+    const heroes: Progress['heroes'] = {};
+    for (const [hero, k] of this.kept) {
+      // A hero only looked at in the menu has nothing worth keeping.
+      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
+    }
+    return heroes;
+  }
+
+  /** Takes every hero's builds from an account, in place of those in hand, and keeps them. */
+  fromAccount(heroes: Progress['heroes']): void {
+    this.kept.clear();
+    for (const hero of HERO_IDS) {
+      const h = heroes[hero];
+      if (h) this.kept.set(hero, fromProgress(h));
+    }
+    this.save(false);
+  }
+
+  private load(): void {
+    const keeper = this.keeper;
     try {
-      const raw = keeper?.getItem(KEY);
+      const raw = keeper?.getItem(this.key);
       const read = raw ? (JSON.parse(raw) as Partial<Record<HeroId, Partial<Kept>>>) : {};
       for (const hero of HERO_IDS) {
         const k = read[hero];
@@ -106,12 +172,14 @@ export class Builds {
     return k;
   }
 
-  private save(): void {
+  /** @param changed false when the builds came from the account, which then need not be told. */
+  private save(changed = true): void {
     try {
-      this.keeper?.setItem(KEY, JSON.stringify(Object.fromEntries(this.kept)));
+      this.keeper?.setItem(this.key, JSON.stringify(Object.fromEntries(this.kept)));
     } catch {
       // Private windows may refuse storage. The builds then last until the page is closed.
     }
+    if (changed) this.onChange?.();
   }
 
   /** True if a hero has any button with more than one form. */

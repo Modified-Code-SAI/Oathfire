@@ -51,6 +51,8 @@ export interface ConnectOptions {
   build?: Hello['build'];
   /** A friend's room code, or leave out to start a new room with bots. */
   room?: string | null;
+  /** The player's sign-in token, if they are signed in, so the server can check their forms against their save. */
+  token?: string | null;
   /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
   game?: RoomGame | null;
   map?: string | null;
@@ -283,6 +285,7 @@ export class NetClient {
           game: options.game ?? null,
           map: options.map ?? null,
         };
+        if (options.token) hello.token = options.token;
         transport.send(JSON.stringify(hello));
       };
     });

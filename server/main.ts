@@ -13,9 +13,12 @@
 //   TARGET            defeats that win a match (default 50)
 //   MINUTES           minutes on the match clock (default 8)
 //   REST_SECONDS      seconds between one match ending and the next starting (default 15)
+//   ACCOUNTS          set to off to take every player's forms as sent, without checking signed-in players' saves
+//   FIREBASE_PROJECT  the Firebase project whose sign-in and saves are used (default: the game's own, oathfire-a77d7)
 
 import { MATCH_YARD } from '../src/client/match/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';
+import { accounts } from './accounts';
 import { DEFAULT_ORIGINS, listen } from './listen';
 import { MATCH_RULES } from './match';
 
@@ -28,6 +31,7 @@ const number = (value: string | undefined, fallback: number): number => {
 const port = number(env.PORT, DEFAULT_PORT);
 const origins = env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean) ?? DEFAULT_ORIGINS;
 const stamp = (): string => new Date().toISOString().slice(11, 19);
+const log = (line: string): void => console.log(`${stamp()}  ${line}`);
 
 const server = await listen({
   port,
@@ -45,7 +49,8 @@ const server = await listen({
     minutes: number(env.MINUTES, MATCH_RULES.minutes),
     restSeconds: number(env.REST_SECONDS, MATCH_RULES.restSeconds),
   },
-  log: (line) => console.log(`${stamp()}  ${line}`),
+  log,
+  accounts: env.ACCOUNTS === 'off' ? undefined : accounts({ project: env.FIREBASE_PROJECT || undefined, log }),
 });
 
 console.log(`Oathfire match server is up.`);
