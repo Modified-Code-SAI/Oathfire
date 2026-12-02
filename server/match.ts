@@ -36,6 +36,7 @@ import { type OutgoingEvent, SnapshotEncoder, SnapshotTables } from '../src/sim/
 import { entityLists } from '../src/sim/net/state';
 import { ByteReader, ByteWriter } from '../src/sim/net/wire';
 import { MapCollision } from '../src/sim/physics';
+import { type Fall, Scorekeeper, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
@@ -142,7 +143,8 @@ export class Player {
   }
 }
 
-export interface Seat {
+/** A place in the match, with what its hero has done in the match being played. */
+export interface Seat extends Tally {
   index: number;
   team: number;
   slot: number;
@@ -152,10 +154,6 @@ export interface Seat {
   unit: Unit;
   bot: Bot;
   player: Player | null;
-  /** Heroes of the other team this seat has defeated in the match being played. */
-  defeats: number;
-  /** Times this seat's hero has fallen in it. */
-  falls: number;
 }
 
 const navCache = new Map<string, NavGrid>();
@@ -202,6 +200,11 @@ export class Match {
   private readonly tables = new SnapshotTables();
   private readonly listNames = new Set<string>();
   private readonly byUnit = new Map<number, Seat>();
+  /** Counts each seat's defeats, assists, falls, damage, healing and shielding from the rules' events. */
+  private readonly scorekeeper = new Scorekeeper<Seat>((unit) => this.byUnit.get(unit), (unit) => this.creditTo(unit));
+  /** True when a tally has changed since players were last told. Damage and healing change all the time, so they are told at most once a second. */
+  private talliesMoved = false;
+  private toldAt = -Infinity;
   private readonly inputs = new Map<number, InputCmd>();
   private readonly out = new ByteWriter(4096);
   private readonly now: () => number;
@@ -270,8 +273,7 @@ export class Match {
           unit,
           bot: new Bot(this.botWorld, unit),
           player: null,
-          defeats: 0,
-          falls: 0,
+          ...emptyTally(),
         };
         this.seats.push(seat);
         this.byUnit.set(unit.id, seat);
@@ -327,7 +329,7 @@ export class Match {
       endsAt: this.endsAt,
       winner: this.winner,
       nextAt: this.nextAt,
-      tallies: this.seats.map((s) => [s.defeats, s.falls]),
+      tallies: this.seats.map(packTally),
     };
   }
 
@@ -433,6 +435,8 @@ export class Match {
   }
 
   private announceStanding(): void {
+    this.talliesMoved = false;
+    this.toldAt = this.sim.tick;
     const text = this.standing();
     for (const p of this.players) this.sendText(p, text);
   }
@@ -540,6 +544,8 @@ export class Match {
     const tick = sim.tick;
     if (this.rules) this.playObjective(events, tick);
     else if (this.target > 0) this.keepScore(events, tick);
+    // Defeats are told at once. Damage and healing move all the time, so the board is brought up to date once a second.
+    if (this.talliesMoved && this.winner === null && tick - this.toldAt >= TICK_RATE) this.announceStanding();
 
     if (this.players.size > 0) {
       this.tables.beginTick();
@@ -561,6 +567,22 @@ export class Match {
     return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
   }
 
+  /** The tick's events that a tally counts, gathered here so as not to make a new list each tick. */
+  private readonly counting: SimEvent[] = [];
+
+  /** Counts the tick's events into the seats' tallies. Returns the heroes who fell, with who defeated each. */
+  private tally(events: readonly OutgoingEvent[], tick: number): Fall<Seat>[] {
+    const counting = this.counting;
+    counting.length = 0;
+    for (const { ev } of events) {
+      const e = ev as SimEvent;
+      if (e.type === 'damage' || e.type === 'heal' || e.type === 'shield' || e.type === 'death') counting.push(e);
+    }
+    if (counting.length === 0) return [];
+    this.talliesMoved = true;
+    return this.scorekeeper.take(counting, tick);
+  }
+
   /**
    * Counts the heroes that fell this tick, decides the match when a team reaches the target or
    * the clock runs out, and starts the next one after a rest. Nothing counts during the rest.
@@ -571,14 +593,7 @@ export class Match {
       return;
     }
     let changed = false;
-    for (const { ev } of events) {
-      const e = ev as SimEvent;
-      if (e.type !== 'death') continue;
-      const fallen = this.byUnit.get(e.unit);
-      if (!fallen) continue;
-      fallen.falls++;
-      const by = this.creditTo(e.killer);
-      if (by && by.team !== fallen.team) by.defeats++;
+    for (const { fallen } of this.tally(events, tick)) {
       this.score[fallen.team === 0 ? 1 : 0]++;
       changed = true;
     }
@@ -606,14 +621,7 @@ export class Match {
     let changed = false;
     /** The team of each hero who fell this tick. */
     const lost: number[] = [];
-    for (const { ev } of events) {
-      const e = ev as SimEvent;
-      if (e.type !== 'death') continue;
-      const fallen = this.byUnit.get(e.unit);
-      if (!fallen) continue;
-      fallen.falls++;
-      const by = this.creditTo(e.killer);
-      if (by && by.team !== fallen.team) by.defeats++;
+    for (const { fallen } of this.tally(events, tick)) {
       lost.push(fallen.team);
       changed = true;
     }
@@ -655,13 +663,14 @@ export class Match {
       seat.unit = this.sim.addHero(seat.hero, seat.team, seat.slot, { body: seat.body, build });
       this.byUnit.set(seat.unit.id, seat);
       seat.bot.control(seat.unit);
-      seat.defeats = seat.falls = 0;
+      clearTally(seat);
       const player = seat.player;
       if (player) {
         player.lastCmd = { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 };
         player.carryButtons = 0;
       }
     }
+    this.scorekeeper.reset();
     this.score[0] = this.score[1] = 0;
     this.winner = null;
     this.nextAt = null;

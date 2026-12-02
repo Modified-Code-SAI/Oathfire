@@ -75,6 +75,11 @@ export class Input {
     }
   }
 
+  /** True while a key is held down in play, by its code, such as 'Tab'. */
+  held(code: string): boolean {
+    return this.keys.has(code);
+  }
+
   setView(yaw: number, pitch: number): void {
     this.yaw = yaw;
     this.pitch = pitch;

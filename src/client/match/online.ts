@@ -11,6 +11,7 @@ import type { RoomGame } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import type { SeatInfo, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
+import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
 import type { NetClient, NetWorld } from '../net/client';
 import type { Seat, SessionConfig, Sitting } from './session';
@@ -22,7 +23,11 @@ export const tidyRoom = (typed: string): string => typed.toUpperCase().replace(/
 class OnlineSeat implements Seat {
   readonly bot = null;
   defeats = 0;
+  assists = 0;
   falls = 0;
+  damage = 0;
+  healing = 0;
+  shielded = 0;
 
   constructor(
     private readonly world: NetWorld,
@@ -203,9 +208,7 @@ export class OnlineSession implements Sitting {
     if (!tallies) return;
     for (const s of this.seats) {
       const t = tallies[s.index];
-      if (!t) continue;
-      s.defeats = t[0];
-      s.falls = t[1];
+      if (t) unpackTally(s, t);
     }
   }
 }
