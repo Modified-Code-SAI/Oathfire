@@ -2042,7 +2042,7 @@ export class KitFx {
       case 'channelEnd':
         this.endChannel(ev.unit);
         this.endSweep(ev.unit);
-        if (ev.ability === 'kilnbreath' && this.flames.has(ev.unit) && (sim.unit(ev.unit)?.hero?.cooldown.alt ?? 0) > 0) this.sputter(sim, ev.unit);
+        if (ev.ability === 'kilnbreath' && this.flames.has(ev.unit) && (sim.unit(ev.unit)?.hero?.cooldown?.alt ?? 0) > 0) this.sputter(sim, ev.unit);
         this.endFlame(ev.unit);
         if (this.anchored.delete(ev.unit)) {
           // The roots let go.

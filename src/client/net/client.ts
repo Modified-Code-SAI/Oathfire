@@ -15,8 +15,11 @@ import {
   LATE_TOO_EARLY,
   MSG,
   PROTOCOL_VERSION,
+  type Pick,
   REFUSALS,
+  type RefusalCode,
   SOCKET_PATH,
+  type SeatNote,
   type SeatInfo,
   type ServerText,
   type Standing,
@@ -63,7 +66,22 @@ export interface ConnectOptions {
   transport?: Transport;
   /** Milliseconds to wait for the server before giving up. */
   timeoutMs?: number;
+  /** The team to play on, 0 or 1, if it has room. Left out, the server seats the player beside the people already there. */
+  team?: number | null;
 }
+
+/** Why the server would not seat the player, in words that can be shown, with the server's code for it when it gave one. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly code: RefusalCode | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** What a player asks to change to in the room they are in. */
+export type PickAsk = Omit<Pick, 't'>;
 
 /** The address of a match server running on this same machine. */
 export const localServerUrl = (port: number = DEFAULT_PORT): string => `ws://localhost:${port}${SOCKET_PATH}`;
@@ -276,9 +294,9 @@ export class NetClient {
         clearTimeout(timer);
         resolve(client);
       };
-      client.onRefused = (message) => {
+      client.onRefused = (message, code) => {
         clearTimeout(timer);
-        reject(new Error(message));
+        reject(new Refused(message, code));
       };
       transport.onOpen = () => {
         client.helloAt = now();
@@ -293,6 +311,7 @@ export class NetClient {
           game: options.game ?? null,
           map: options.map ?? null,
         };
+        if (options.team === 0 || options.team === 1) hello.team = options.team;
         if (options.token) hello.token = options.token;
         transport.send(JSON.stringify(hello));
       };
@@ -305,6 +324,8 @@ export class NetClient {
   game: RoomGame = 'skirmish';
   roster: SeatInfo[] = [];
   seat = -1;
+  /** A change of hero or team this player asked for that the server is holding until they are at their gate. */
+  waiting: SeatNote['waiting'] = null;
   map!: MapDef;
   world!: NetWorld;
   readonly stats: NetStats = {
@@ -330,9 +351,11 @@ export class NetClient {
   onStanding: (standing: Standing) => void = () => {};
   /** Called once if the connection ends, with a reason that can be shown to the player. */
   onClose: (reason: string) => void = () => {};
+  /** Called when the server answers a pick: the seat may be another, and a change may be waiting. */
+  onSeat: (note: SeatNote) => void = () => {};
 
   private onReady: () => void = () => {};
-  private onRefused: (message: string) => void = () => {};
+  private onRefused: (message: string, code: RefusalCode | null) => void = () => {};
   private ready = false;
   private closed = false;
   private welcome: Welcome | null = null;
@@ -399,6 +422,19 @@ export class NetClient {
     return this.world.me;
   }
 
+  /**
+   * Asks to play another hero, version or set of forms, or on the other team, without leaving the room. The
+   * server makes the change at the player's gate, and answers through `onSeat`.
+   */
+  pick(ask: PickAsk): void {
+    if (this.closed || !this.ready) return;
+    const text: Pick = { t: 'pick', hero: ask.hero, body: ask.body, build: ask.build ?? null, team: ask.team ?? null };
+    if (ask.token) text.token = ask.token;
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.transport.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -410,7 +446,7 @@ export class NetClient {
     if (this.closed) return;
     this.closed = true;
     this.predictor?.dispose();
-    if (!this.ready) this.onRefused(reason);
+    if (!this.ready) this.onRefused(reason, null);
     else this.onClose(reason);
   }
 
@@ -434,12 +470,16 @@ export class NetClient {
       } else if (text.t === 'standing') {
         this.standing = text;
         if (this.ready) this.onStanding(text);
+      } else if (text.t === 'seat') {
+        this.seat = text.seat;
+        this.waiting = text.waiting;
+        if (this.ready) this.onSeat(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;
         this.transport.close();
         this.predictor?.dispose();
-        if (!this.ready) this.onRefused(message);
+        if (!this.ready) this.onRefused(message, text.code ?? null);
         else this.onClose(message);
       }
       return;
@@ -466,7 +506,7 @@ export class NetClient {
     if (w.v !== PROTOCOL_VERSION || !map) {
       this.closed = true;
       this.transport.close();
-      this.onRefused(REFUSALS.version);
+      this.onRefused(REFUSALS.version, 'version');
       return;
     }
     this.welcome = w;
@@ -493,7 +533,7 @@ export class NetClient {
         this.closed = true;
         this.transport.close();
         const reason = 'The game and the server fell out of step. Refresh the page to rejoin.';
-        if (!this.ready) this.onRefused(reason);
+        if (!this.ready) this.onRefused(reason, null);
         else this.onClose(reason);
         break;
       }

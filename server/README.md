@@ -7,6 +7,12 @@ nobody can cheat by changing their own copy of the game.
 
 Empty seats are filled by bots, so a match is always five against five. A
 person who joins takes over a bot's seat; when they leave, a bot takes it back.
+Newcomers sit on the team that already has the most people and a bot's seat
+left, so friends who join by code play side by side, unless they ask for a team.
+In the room, a player can change hero, version, forms or team without leaving
+(a `pick` message). The change is made at their own gate, or once they come back
+from a defeat; out in the field it waits until then (`HERO_SWITCH` in
+`match.ts`). Between matches it is made at once.
 
 ## Running it on your own machine
 

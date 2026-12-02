@@ -4,7 +4,7 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, SOCKET_PATH } from '../src/sim/net/protocol';
+import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
 import { Lobby, type LobbyOptions, type Seated } from './lobby';
@@ -63,6 +63,30 @@ const parseBuild = (raw: unknown): Hello['build'] => {
   return build;
 };
 
+/** 0 or 1 for a team asked for, or null for none. */
+const parseTeam = (raw: unknown): number | null => (raw === 0 || raw === 1 ? raw : null);
+
+const parseToken = (raw: unknown): string | null => (typeof raw === 'string' && raw.length <= TOKEN_MAX ? raw : null);
+
+/** A seated player's ask to change hero, version, forms or team. Null for anything else. */
+const parsePick = (text: string): Pick | null => {
+  if (text.length > HELLO_MAX_BYTES) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'pick') return null;
+    return {
+      t: 'pick',
+      hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
+      body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
+      build: parseBuild(raw.build),
+      team: parseTeam(raw.team),
+      token: parseToken(raw.token),
+    };
+  } catch {
+    return null;
+  }
+};
+
 const parseHello = (text: string): Hello | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
   try {
@@ -79,7 +103,8 @@ const parseHello = (text: string): Hello | null => {
       game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
       map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
       build: parseBuild(raw.build),
-      token: typeof raw.token === 'string' && raw.token.length <= TOKEN_MAX ? raw.token : null,
+      token: parseToken(raw.token),
+      team: parseTeam(raw.team),
     };
   } catch {
     return null;
@@ -140,6 +165,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     let greeted = false;
     let gone = false;
     let strikes = 0;
+    /** True while a signed-in player's pick is being checked against their save, and the newest pick sent meanwhile. */
+    let checking = false;
+    let nextPick: Pick | null = null;
     const conn: Connection = {
       send: (data) => {
         if (ws.readyState === ws.OPEN) ws.send(data, { binary: typeof data !== 'string' });
@@ -155,6 +183,35 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       if (gone) return;
       seated = lobby.enter(conn, hello);
       if (seated) log(`${seated.player.name} joined room ${seated.match.code} (${seated.match.humans} in the room)`);
+    };
+
+    /** Hands a pick to the match, checking a signed-in player's forms first. One check at a time: only the newest pick waits. */
+    const pick = (asked: Pick): void => {
+      if (gone || !seated) return;
+      if (checking) {
+        nextPick = asked;
+        return;
+      }
+      const take = (p: Omit<Pick, 'token'>): void => {
+        if (!gone && seated) seated.match.pick(seated.player, p);
+      };
+      if (!asked.token || !options.accounts) {
+        delete asked.token;
+        take(asked);
+        return;
+      }
+      checking = true;
+      const { token: _token, ...plain } = asked;
+      void options.accounts
+        .check(asked)
+        .catch(() => plain)
+        .then((checked) => {
+          checking = false;
+          take(checked);
+          const waiting = nextPick;
+          nextPick = null;
+          if (waiting) pick(waiting);
+        });
     };
 
     ws.on('message', (data: Buffer, isBinary: boolean) => {
@@ -176,7 +233,13 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         }
         return;
       }
-      if (!isBinary) return;
+      if (!isBinary) {
+        // Once seated, the only text a player sends is a pick: another hero, or the other team.
+        const asked = parsePick(data.toString('utf8'));
+        if (asked) pick(asked);
+        else if (++strikes > STRIKES_ALLOWED) ws.close();
+        return;
+      }
       if (!seated.match.receive(seated.player, data) && ++strikes > STRIKES_ALLOWED) ws.close();
     });
     ws.on('close', () => {

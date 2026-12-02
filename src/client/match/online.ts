@@ -9,11 +9,12 @@ import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import type { RoomGame } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import type { SeatInfo, Standing } from '../../sim/net/protocol';
+import { TEAM_COUNT } from '../../sim/net/arena';
+import type { SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
-import type { NetClient, NetWorld } from '../net/client';
+import type { NetClient, NetWorld, PickAsk } from '../net/client';
 import type { Seat, SessionConfig, Sitting } from './session';
 
 /** A room code as it is typed: five letters and digits, in capitals. */
@@ -49,6 +50,14 @@ class OnlineSeat implements Seat {
   }
 }
 
+/** Who is playing on one team of a room. */
+export interface TeamLine {
+  /** The people on it, by name, in seat order. */
+  people: string[];
+  /** True while a bot still has a seat on it, so that one more person can play there. */
+  open: boolean;
+}
+
 /** A player's name is shown whole. The display shows the first word of a name, so the gaps are made unbreakable. */
 const shown = (name: string): string => name.replace(/ /g, ' ');
 
@@ -74,9 +83,11 @@ export class OnlineSession implements Sitting {
   private roster: SeatInfo[];
   private stale = true;
   private standing: Standing | null = null;
+  private readonly notes: SeatNote[] = [];
 
   constructor(
-    readonly config: SessionConfig,
+    /** What the player has asked to play: changed in place when they pick another hero or team in the room. */
+    public config: SessionConfig,
     readonly net: NetClient,
   ) {
     this.map = net.map;
@@ -88,7 +99,14 @@ export class OnlineSession implements Sitting {
     };
     net.onStanding = (standing) => this.stand(standing);
     net.onClose = (reason) => (this.lost = reason);
+    net.onSeat = (note) => {
+      // The seat may be another one now, on the other team.
+      this.stale = true;
+      this.notes.push(note);
+    };
     this.seat();
+    // The team asked for is the one the server gave, until the player asks for another.
+    this.config = { ...config, team: this.me.team };
     if (net.standing) this.stand(net.standing);
     this.read();
   }
@@ -131,6 +149,38 @@ export class OnlineSession implements Sitting {
     if (unitId === null) return undefined;
     const unit = this.world.unit(unitId);
     return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
+  }
+
+  /** The team the player is on. */
+  get team(): number {
+    return this.me.team;
+  }
+
+  /** What the player has asked to change to that waits until they are at their gate, or null. */
+  get waiting(): SeatNote['waiting'] {
+    return this.net.waiting;
+  }
+
+  /** Asks to play another hero, version or set of forms, or on the other team, without leaving the room. */
+  pick(ask: PickAsk): void {
+    this.net.pick(ask);
+  }
+
+  /** The server's answers to picks since this was last asked, oldest first. */
+  takeSeatNotes(): SeatNote[] {
+    return this.notes.splice(0);
+  }
+
+  /** Who is playing on each team, as the server last said. */
+  teams(): TeamLine[] {
+    const lines: TeamLine[] = Array.from({ length: TEAM_COUNT }, () => ({ people: [], open: false }));
+    for (const info of this.roster) {
+      const line = lines[info.team];
+      if (!line) continue;
+      if (info.bot) line.open = true;
+      else line.people.push(info.seat === this.net.seat ? 'You' : info.name);
+    }
+    return lines;
   }
 
   /** Leaves the room. */

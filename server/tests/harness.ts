@@ -23,6 +23,8 @@ export interface LinkOptions {
   latencyMs?: number;
   /** Extra random delay per message, up to this many milliseconds. */
   jitterMs?: number;
+  /** The team the player asks to play on. Left out, they go where the people already in the match are. */
+  team?: number;
 }
 
 interface Parcel {
@@ -114,7 +116,7 @@ export class TestNet {
 
     let client: NetClient | null = null;
     let failure: unknown = null;
-    NetClient.connect({ url: '', name, hero, build, transport, now: () => this.time, timeoutMs: 20000 }).then(
+    NetClient.connect({ url: '', name, hero, build, team: link.team, transport, now: () => this.time, timeoutMs: 20000 }).then(
       (c) => (client = c),
       (e) => (failure = e),
     );
@@ -156,8 +158,12 @@ export class TestNet {
       for (const link of this.toServer) {
         while (link.parcels.length > 0 && link.parcels[0]!.at <= this.time) {
           const { data } = link.parcels.shift()!;
-          if (typeof data === 'string') (link as unknown as { hello(text: string): void }).hello(data);
-          else {
+          if (typeof data === 'string') {
+            // The first text is the hello. Anything after it is a pick: another hero, or the other team.
+            const seatedAs = link.player();
+            if (seatedAs) this.match.pick(seatedAs, JSON.parse(data));
+            else (link as unknown as { hello(text: string): void }).hello(data);
+          } else {
             const player = link.player();
             if (player) this.match.receive(player, data);
           }

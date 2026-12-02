@@ -88,7 +88,7 @@ describe('checking a player\'s forms', () => {
     const seated = await check.check(hello({ token: token() }));
     expect(seated.build).toEqual({ primary: 1, alt: 0, q: 0 });
     // The token goes no further.
-    expect(seated.token).toBeUndefined();
+    expect('token' in seated).toBe(false);
     expect(lingeringCinder).toBeTruthy();
   });
 
@@ -102,7 +102,7 @@ describe('checking a player\'s forms', () => {
     // A token that is not good is the same as none.
     const seated = await check.check(hello({ token: token({ key: stranger.priv }) }));
     expect(seated.build).toEqual(ASKED);
-    expect(seated.token).toBeUndefined();
+    expect('token' in seated).toBe(false);
   });
 
   it('seats the player as they came if their account cannot be reached in time', async () => {

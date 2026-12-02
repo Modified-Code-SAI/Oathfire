@@ -96,6 +96,12 @@ being drawn, so waiting for the picture would only show it late.)
   at, each seat's tally for the scoreboard (defeats, assists, falls, damage,
   healing and shielding, see `src/sim/tally.ts`), the winner once there is
   one, and when the next match starts.
+- `net.pick({ hero, body, build, team })`: plays another hero, version or set
+  of forms, or on the other team, without leaving the room. The server makes
+  the change at the player's gate and answers with a seat note
+  (`net.onSeat`, `net.seat`, `net.waiting`): which seat is theirs now, and what
+  still waits for the gate. A pick that matches what is played calls off a
+  waiting one. `connect({ team })` asks for a team on joining.
 - `net.stats`: ping, how far in the past others are drawn, whether the
   connection has stalled, and more, for a small connection readout.
 - `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow
