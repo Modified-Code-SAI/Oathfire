@@ -1190,6 +1190,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   sky.name = 'sky';
+  // The sky goes wherever the eye goes, as a real one does. Left in the middle of the map, part of it lies
+  // beyond the farthest the eye draws (900 metres) from the edges of the larger maps, and shows as a black hole.
+  sky.onBeforeRender = (_renderer, _scene, camera) => {
+    sky.position.setFromMatrixPosition(camera.matrixWorld);
+    sky.updateMatrixWorld();
+  };
   group.add(sky);
 
   // --------------------------------------------------------------- lights
