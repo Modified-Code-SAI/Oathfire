@@ -44,7 +44,7 @@ export const OWN_ID_SPAN = 65536;
 export const ownIdBase = (hero: number): number => hero * OWN_ID_SPAN;
 
 /** The steps the rules take for one unit at a time, by the names the rules give them. */
-const UNIT_STEPS = ['stepEffects', 'stepHero', 'stepDummy', 'stepSummon', 'respawn'] as const;
+const UNIT_STEPS = ['stepEffects', 'stepHero', 'stepFallen', 'stepDummy', 'stepSummon', 'respawn'] as const;
 /** The same, for steps that are handed a hero's state rather than its unit. */
 const HERO_STEPS = ['tickHeroTimers'] as const;
 
