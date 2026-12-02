@@ -16,7 +16,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { YARD } from '../sim/maps/yard';
@@ -38,8 +38,9 @@ import { ImpactHud } from './hud/impact';
 import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
+import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
-import { NetClient } from './net/client';
+import { NetClient, type PickAsk, Refused } from './net/client';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
@@ -446,9 +447,39 @@ const start = async (): Promise<void> => {
     build: builds.buildFor(settings.hero, settings.mode),
     name: settings.name,
     room: hud.room,
+    team: hud.team,
   });
+  /** Online, in a room: true if the menu asks for another room, by its code or by what it plays. */
+  const otherRoom = (room: OnlineSession): boolean => {
+    if (hud.room.length === 5) return hud.room !== room.room;
+    if (hud.room.length > 0) return false;
+    return settings.game !== room.game || (settings.game !== 'skirmish' && settings.map !== room.map.id);
+  };
+
+  /**
+   * Online, in a room: what the menu asks to change in it (another hero, version or forms, or the other team),
+   * against what the player has already asked for. Null if nothing.
+   */
+  const changeInRoom = (room: OnlineSession): PickAsk | null => {
+    const asked = room.config;
+    const build = builds.buildFor(settings.hero, 'online');
+    const team = hud.team ?? asked.team ?? room.team;
+    const same =
+      settings.hero === asked.hero &&
+      settings.body === asked.body &&
+      team === (asked.team ?? room.team) &&
+      ABILITY_SLOTS.every((slot) => build[slot] === (asked.build?.[slot] ?? 0));
+    return same ? null : { hero: settings.hero, body: settings.body, build, team };
+  };
+
+  /** Online, in a room the player is still in, with the menu asking to change something there rather than go elsewhere. */
+  const roomToChange = (): OnlineSession | null =>
+    online && !online.spent && settings.mode === 'online' && !otherRoom(online) && changeInRoom(online) ? online : null;
+
   /** True if what the menu shows is not what is being played, so Play must start afresh. */
   const choiceChanged = (): boolean => {
+    // In a room, another hero or team is changed to in place: no leaving, no joining again.
+    if (online && !online.spent && settings.mode === 'online') return otherRoom(online) || changeInRoom(online) !== null;
     if (session.spent || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body) return true;
     // A different form on any button is a different hero to play. Online that means taking the seat again with it.
     const build = builds.buildFor(settings.hero, settings.mode);
@@ -459,13 +490,6 @@ const start = async (): Promise<void> => {
       if (settings.game !== playing) return true;
       if (playing !== 'skirmish' && settings.map !== session.map.id) return true;
       return settings.difficulty !== (session.config.difficulty ?? 'normal');
-    }
-    // Online, a code for some other room means going there. With no code, a new room is opened if the
-    // menu asks for something other than what this room plays.
-    if (online) {
-      if (hud.room.length === 5) return hud.room !== online.room;
-      if (hud.room.length > 0) return false;
-      return settings.game !== online.game || (settings.game !== 'skirmish' && settings.map !== online.map.id);
     }
     return false;
   };
@@ -518,20 +542,11 @@ const start = async (): Promise<void> => {
     sim = session.world;
     hero = session.me.unit;
     heroState = hero.hero!;
-    heroId = config.hero;
     sound = { sim, me: hero };
-    slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, heroState.build), slot]));
-    onAClock = ABILITY_SLOTS.some((slot) => CLOCKED.has(formOf(heroId, slot, heroState.build)));
-    primaryForm = formOf(heroId, 'primary', heroState.build);
-    altForm = formOf(heroId, 'alt', heroState.build);
-    const ultForm = formOf(heroId, 'ult', heroState.build);
-    targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
-    // The names the rules use for a few things differ from the name of the button that makes them.
-    slotOf.set('thunderheadTotem', 'ult');
-    slotOf.set('thrall', 'q');
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(gfx.scene, session, false);
+    actorsTeam = session.me.team;
     tagEveryone();
 
     world.setMatch?.(config.mode !== 'practice');
@@ -540,10 +555,10 @@ const start = async (): Promise<void> => {
       goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
       gfx.scene.add(goalVisuals.group);
     }
-    armsReady = view.setHero(heroId, config.body, heroState.build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
-    hud.setHero(heroId, config.body, heroState.build);
+    takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
+    showTeams();
     hud.setResult(null);
     hud.setFallen(null, '');
     // Someone who walks into a room between matches is not shown the result of one they were not in.
@@ -558,12 +573,91 @@ const start = async (): Promise<void> => {
     slump = 0;
     trauma = 0;
     fovKick = 0;
+  };
+
+  /**
+   * Takes up the hero the player plays: what sits on each button, the arms in front of the eye and the pictures
+   * on the screen. Online it is called again when the player changes hero in the room.
+   */
+  const takeHero = (): void => {
+    heroId = heroState.heroId;
+    const build = heroState.build;
+    slotOf = new Map(ABILITY_SLOTS.map((slot) => [formOf(heroId, slot, build), slot]));
+    onAClock = ABILITY_SLOTS.some((slot) => CLOCKED.has(formOf(heroId, slot, build)));
+    primaryForm = formOf(heroId, 'primary', build);
+    altForm = formOf(heroId, 'alt', build);
+    const ultForm = formOf(heroId, 'ult', build);
+    targetRadius = ultForm === 'emberRain' ? PYROMANCER.emberRain.radius : ultForm === 'starfallRide' ? PYROMANCER.starfallRide.radius : PYROMANCER.cinderfall.radius;
+    // The names the rules use for a few things differ from the name of the button that makes them.
+    slotOf.set('thunderheadTotem', 'ult');
+    slotOf.set('thrall', 'q');
+    armsReady = view.setHero(heroId, heroState.body, build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
+    hud.setHero(heroId, heroState.body, build);
+    took = { id: heroId, body: heroState.body, build: { ...build } };
+    ride = null;
     feel.reset();
     impactHud.reset();
     waitedOf = -1;
     lastUlt = heroState.ult;
     hudFrame.maxHp = hero.maxHp;
   };
+  /** The team the bodies were made for, friend and foe. Online the player can move to the other team. */
+  let actorsTeam = 0;
+
+  /** Puts who is on each team of the room in the menu, for the player to pick a side. Nothing outside a room. */
+  const showTeams = (): void => hud.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team } : null);
+
+  /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
+  const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
+    if (ask.team !== (room.config.team ?? room.team)) return `Move to Team ${(ask.team ?? 0) + 1}`;
+    if (ask.hero !== room.config.hero) return `Switch to ${HERO_DATA[ask.hero as HeroId].archetype}`;
+    if (ask.body !== room.config.body) return `Switch to ${heroName(ask.hero as HeroId, ask.body ?? undefined).split(' ')[0]}`;
+    return 'Switch to these forms';
+  };
+
+  /**
+   * Asks the server for what the menu shows, in the room being played in: another hero, version or forms, or the
+   * other team. The match goes on meanwhile; the change is made at the player's gate.
+   */
+  const pickInRoom = (room: OnlineSession): void => {
+    const ask = changeInRoom(room);
+    if (!ask) return;
+    room.config = { ...room.config, hero: ask.hero as HeroId, body: ask.body ?? room.config.body, build: ask.build ?? null, team: ask.team };
+    hud.clearTeamPick();
+    showTeams();
+    showAction();
+    void (async () => {
+      // A signed-in player's forms are checked against their save, so what they have just earned is saved first.
+      await account?.flush();
+      const token = (await account?.matchToken()) ?? null;
+      room.pick({ ...ask, ...(token ? { token } : {}) });
+    })();
+  };
+
+  /** The server's answer to a change asked for in the room: it waits for the gate, or it could not all be done. */
+  const seatNote = (room: OnlineSession, note: SeatNote): void => {
+    room.config = { ...room.config, team: note.waiting ? note.waiting.team : note.team };
+    const w = note.waiting;
+    const text =
+      note.note ??
+      (w === null
+        ? ''
+        : w.team !== note.team
+          ? `You move to Team ${w.team + 1} at your gate, or when you next come back from a defeat.`
+          : `You become the ${HERO_DATA[w.hero].archetype} at your gate, or when you next come back from a defeat.`);
+    if (text) {
+      hud.notice(text, 7);
+      hud.setFoot(text);
+    }
+    showTeams();
+    showAction();
+  };
+
+  /** The hero, version and forms the screen was last set up for, so that a change online is seen. */
+  let took: { id: HeroId; body: Body; build: Record<AbilitySlot, number> } | null = null;
+  /** True if the player's hero is not the one the screen was set up for: online, they changed hero in the room. */
+  const heroChanged = (): boolean =>
+    !took || took.id !== heroState.heroId || took.body !== heroState.body || ABILITY_SLOTS.some((slot) => took!.build[slot] !== heroState.build[slot]);
 
   /** What an online room plays, in words: "Ember Run on Vowbridge". */
   /** How many defeats or points win the match being played, or 0 if no score is kept. */
@@ -615,8 +709,9 @@ const start = async (): Promise<void> => {
     joining = true;
     hud.setBusy('Joining\u2026');
     hud.setFoot('');
-    // A seat in the room is given up before another is asked for, so that changing hero does not take two.
+    // A seat in the room is given up before another is asked for.
     lostShown = true;
+    const was = online;
     online?.leave();
     try {
       const lag = Number(params.get('lag'));
@@ -634,11 +729,19 @@ const start = async (): Promise<void> => {
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
+        // Back into the room just left, on the same side.
+        team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
       enter(new OnlineSession(config, net));
       return true;
     } catch (error) {
+      if (error instanceof Refused && error.code === 'room-not-found' && was && config.room === was.room) {
+        // The room just played in has closed, most likely because the server was updated. Play opens a new one.
+        hud.forgetRoom();
+        hud.setFoot(`Room ${was.room} has closed, most likely because the game server was updated. Play opens a new room.`, true);
+        return false;
+      }
       hud.setFoot(error instanceof Error ? error.message : 'Could not reach the match server.', true);
       return false;
     } finally {
@@ -660,7 +763,11 @@ const start = async (): Promise<void> => {
   };
   showAction = () => {
     const fresh = choiceChanged();
-    if (settings.mode === 'online') hud.setAction(!fresh ? 'Resume' : hud.room.length === 5 ? `Join room ${hud.room}` : 'Open a new room');
+    if (settings.mode === 'online') {
+      const room = fresh ? roomToChange() : null;
+      const ask = room ? changeInRoom(room) : null;
+      hud.setAction(!fresh ? 'Resume' : room && ask ? changeLabel(room, ask) : hud.room.length === 5 ? `Join room ${hud.room}` : 'Open a new room');
+    }
     else hud.setAction(!everPlayed ? 'Play' : fresh ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
   };
   /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
@@ -672,6 +779,12 @@ const start = async (): Promise<void> => {
     audio.start();
     music.start();
     if (!choiceChanged()) return go();
+    // Another hero or team in the room being played in is asked for in place, and the match goes on.
+    const room = roomToChange();
+    if (room) {
+      pickInRoom(room);
+      return go();
+    }
     const config = chosen();
     if (config.mode !== 'online') {
       if (!unbuilt(config)) {
@@ -906,6 +1019,8 @@ const start = async (): Promise<void> => {
     hero = net.me;
     heroState = hero.hero!;
     sound.me = hero;
+    // The player changed hero in the room: the server has given them the new one at their gate.
+    if (hero.id !== was.id && heroChanged()) takeHero();
     let jumped = hero.id !== was.id;
     // The server's word on what the player did, or had done to them, is shown the moment it arrives...
     for (const ev of net.drainFeedback()) {
@@ -924,9 +1039,18 @@ const start = async (): Promise<void> => {
     for (let i = 0; i < ticks; i++) director.tick(sound);
 
     if (room.sync()) {
-      actors.sync();
+      if (room.me.team !== actorsTeam) {
+        // The player moved to the other team: every body changes side, so each is made again as friend or foe.
+        actors.dispose();
+        actors = new Actors(gfx.scene, session, false);
+        actorsTeam = room.me.team;
+        hud.notice(`You are on Team ${actorsTeam + 1} now.`, 4);
+      } else actors.sync();
       tagEveryone();
+      showTeams();
+      showAction();
     }
+    for (const note of room.takeSeatNotes()) seatNote(room, note);
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -1143,6 +1267,7 @@ const start = async (): Promise<void> => {
         // The connection has gone. Say why, in the menu, where Play will join again.
         lostShown = true;
         hud.setFoot(online.lost, true);
+        showTeams();
         toMenu();
         showAction();
       }

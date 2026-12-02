@@ -6,7 +6,7 @@
 // player is anything that can be sent bytes, which is what lets the tests run
 // whole matches in memory.
 
-import { type Body, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE } from '../src/sim/data';
+import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
@@ -22,6 +22,7 @@ import {
   MAX_CLIENT_MESSAGE_BYTES,
   MSG,
   PROTOCOL_VERSION,
+  type Pick,
   REFUSALS,
   type RefusalCode,
   type SeatInfo,
@@ -44,6 +45,13 @@ import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
 import { NavGrid } from './bots/nav';
 import { ServerSim } from './netsim';
+
+/** Two seats trade what their heroes have done, when a player moves from one to the other and a bot the other way. */
+const swapTallies = (a: Tally, b: Tally): void => {
+  const held = { ...a };
+  Object.assign(a, { defeats: b.defeats, assists: b.assists, falls: b.falls, damage: b.damage, healing: b.healing, shielded: b.shielded });
+  Object.assign(b, { defeats: held.defeats, assists: held.assists, falls: held.falls, damage: held.damage, healing: held.healing, shielded: held.shielded });
+};
 
 /** Anything a match can send bytes to. */
 export interface Connection {
@@ -84,6 +92,27 @@ export interface MatchOptions {
 
 /** How a match is won, unless the room is set up otherwise. The same as a match against bots in the browser. */
 export const MATCH_RULES = { target: 50, minutes: 8, restSeconds: 15 } as const;
+
+/**
+ * Changing hero or team in a room. A change asked for out in the field waits until the hero is back at their gate,
+ * or back from a defeat, so that it is no way out of a fight. Between matches, and in a practice room, it is at once.
+ */
+export const HERO_SWITCH = {
+  /** True to change at once wherever the hero is. */
+  anywhere: false,
+  /** Metres from the nearest of the team's starting places that count as being at the gate. */
+  gateRadius: 10,
+  /** Seconds between one change and the next, so that a game sending change after change cannot flood the room. */
+  gapSeconds: 1,
+} as const;
+
+/** What a player has asked to play, once it is known to be something the rules have. */
+interface Wanted {
+  hero: HeroId;
+  body: Body;
+  build: Build;
+  team: number;
+}
 
 interface WaitingInput {
   cmd: InputCmd;
@@ -131,6 +160,10 @@ export class Player {
   /** Inputs that arrived after their tick had been played. */
   lateInputs = 0;
   closed = false;
+  /** A change of hero or team the player has asked for that waits until they are at their gate. */
+  wanted: Wanted | null = null;
+  /** The tick of their last change of hero or team. */
+  changedAt = -Infinity;
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
 
@@ -338,7 +371,7 @@ export class Match {
   /** Seats a new player, or says why not. */
   join(conn: Connection, hello: Hello): Player | RefusalCode {
     if (hello.v !== PROTOCOL_VERSION) return 'version';
-    const seat = this.freeSeat();
+    const seat = this.freeSeat(hello.team);
     if (!seat) return 'room-full';
 
     const others = new Set(this.seats.filter((s) => s !== seat).map((s) => s.name));
@@ -376,16 +409,157 @@ export class Match {
     return player;
   }
 
-  /** The seat a newcomer gets: a bot's seat on the team with fewer people. */
-  private freeSeat(): Seat | null {
-    const people = new Array<number>(TEAM_COUNT).fill(0);
-    for (const s of this.seats) if (s.player) people[s.team]!++;
+  /**
+   * The seat a newcomer gets: a bot's seat on the team they asked for, if it has one. Otherwise one on the team
+   * with the most people that still has a bot's seat, so that friends who join by code play side by side.
+   */
+  private freeSeat(team?: number | null): Seat | null {
+    if (team === 0 || team === 1) {
+      const asked = this.botSeatOn(team);
+      if (asked) return asked;
+    }
+    const people = this.peopleOn();
     let best: Seat | null = null;
     for (const s of this.seats) {
       if (s.player) continue;
-      if (!best || people[s.team]! < people[best.team]!) best = s;
+      if (!best || people[s.team]! > people[best.team]!) best = s;
     }
     return best;
+  }
+
+  /** A seat on `team` that a bot is playing, or null if people fill every one. */
+  private botSeatOn(team: number): Seat | null {
+    return this.seats.find((s) => s.team === team && !s.player) ?? null;
+  }
+
+  /** How many people are playing on each team. */
+  private peopleOn(): number[] {
+    const people = new Array<number>(TEAM_COUNT).fill(0);
+    for (const s of this.seats) if (s.player) people[s.team]!++;
+    return people;
+  }
+
+  // ------------------------------------------------------ changing hero or team
+
+  /**
+   * A seated player asks to play another hero, version or set of forms, or on the other team. It happens now
+   * if they are at their gate (or the room allows it anywhere), and otherwise once they are. Asking for what
+   * they already play calls off anything waiting. The player is told how it stands either way.
+   */
+  pick(player: Player, pick: Omit<Pick, 't' | 'token'>): void {
+    if (player.closed || !this.players.has(player)) return;
+    const seat = player.seat;
+    const known = (HERO_IDS as readonly string[]).includes(pick.hero);
+    const hero = known ? (pick.hero as HeroId) : seat.hero;
+    const body: Body = pick.body === 'female' || pick.body === 'male' ? pick.body : hero === seat.hero ? seat.body : HERO_DEFAULT_BODY[hero];
+    // Anything in the build the rules do not know becomes the standard form, as when joining.
+    const build = cleanBuild(hero, known ? pick.build : seat.unit.hero?.build);
+    let team = pick.team === 0 || pick.team === 1 ? pick.team : seat.team;
+    let note: string | undefined;
+    if (team !== seat.team && !this.botSeatOn(team)) {
+      note = `Team ${team + 1} is full of players, so you stay where you are.`;
+      team = seat.team;
+    }
+    const want: Wanted = { hero, body, build, team };
+    if (this.plays(seat, want)) {
+      player.wanted = null;
+      this.tellSeat(player, note);
+      return;
+    }
+    player.wanted = want;
+    if (this.mayChange(player)) this.change(player);
+    else this.tellSeat(player, note);
+  }
+
+  /** True if the seat already plays what is wanted. */
+  private plays(seat: Seat, want: Wanted): boolean {
+    const now = seat.unit.hero?.build;
+    return (
+      seat.hero === want.hero &&
+      seat.body === want.body &&
+      seat.team === want.team &&
+      !!now &&
+      ABILITY_SLOTS.every((slot) => now[slot] === want.build[slot])
+    );
+  }
+
+  /** True if the player's change can be made this moment. */
+  private mayChange(player: Player): boolean {
+    if (this.sim.tick - player.changedAt < HERO_SWITCH.gapSeconds * TICK_RATE) return false;
+    if (HERO_SWITCH.anywhere || this.practice || this.winner !== null) return true;
+    const { unit } = player.seat;
+    // A fallen hero changes when they come back, at the gate, not before: the wait to come back is not skipped.
+    return unit.alive && this.atGate(unit);
+  }
+
+  /** True if the hero stands near one of their team's starting places. */
+  private atGate(unit: Unit): boolean {
+    const near = HERO_SWITCH.gateRadius;
+    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && Math.hypot(s.pos.x - unit.pos.x, s.pos.z - unit.pos.z) <= near);
+  }
+
+  /** Makes the changes that have been waiting for their players to reach their gates. Run before each tick. */
+  private changeWaiting(): void {
+    for (const player of this.players) if (player.wanted && this.mayChange(player)) this.change(player);
+  }
+
+  /**
+   * Gives the player what they asked for. A new team means a bot's seat there: the bot steps out, and the
+   * player's old seat goes to a bot, which carries on with the hero where it stands. Each player keeps their own
+   * tally. Either way the player's hero starts afresh at the gate, as it would coming back from a defeat.
+   */
+  private change(player: Player): void {
+    const want = player.wanted;
+    player.wanted = null;
+    if (!want) return;
+    let seat = player.seat;
+    let note: string | undefined;
+    if (want.team !== seat.team) {
+      const to = this.botSeatOn(want.team);
+      if (!to) {
+        // Someone took the last seat there while this waited. The rest of the change still goes ahead.
+        note = `Team ${want.team + 1} filled up, so you stay where you are.`;
+        if (this.plays(seat, { ...want, team: seat.team })) {
+          this.tellSeat(player, note);
+          return;
+        }
+      } else {
+        // The bot that had the seat takes over the one the player leaves, under its own name, with its own tally.
+        const left = seat;
+        swapTallies(left, to);
+        left.player = null;
+        left.name = to.name;
+        left.bot.control(left.unit);
+        seat = to;
+      }
+    }
+    this.retire(seat.unit);
+    seat.unit = this.sim.addHero(want.hero, seat.team, seat.slot, { body: want.body, build: want.build });
+    seat.hero = want.hero;
+    seat.body = want.body;
+    seat.name = player.name;
+    seat.player = player;
+    player.seat = seat;
+    player.changedAt = this.sim.tick;
+    player.lastCmd = { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 };
+    player.carryButtons = 0;
+    this.byUnit.set(seat.unit.id, seat);
+    // Told as the hero coming back, so that it runs out of the gate as everyone does, and every screen treats it so.
+    this.sim.events.push({ type: 'respawn', unit: seat.unit.id });
+    this.announceRoster(null);
+    this.tellSeat(player, note);
+  }
+
+  /** Tells a player which seat is theirs, what is waiting to change, and anything they should know about it. */
+  private tellSeat(player: Player, note?: string): void {
+    const w = player.wanted;
+    this.sendText(player, {
+      t: 'seat',
+      seat: player.seat.index,
+      team: player.seat.team,
+      waiting: w ? { hero: w.hero, body: w.body, team: w.team } : null,
+      ...(note ? { note } : {}),
+    });
   }
 
   /** Hands a player's seat back to a bot, which carries on with the same hero where it stands. */
@@ -532,6 +706,8 @@ export class Match {
   step(): void {
     const started = this.now();
     const { sim, inputs } = this;
+    // Changes of hero or team are made between ticks, as a newcomer is seated, so the tick plays them as it plays the rest.
+    this.changeWaiting();
     inputs.clear();
     const next = sim.tick + 1;
     for (const seat of this.seats) {

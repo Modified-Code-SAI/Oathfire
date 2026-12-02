@@ -66,6 +66,8 @@ export interface SessionConfig {
   name?: string;
   /** Online: a friend's room code, or nothing to start a new room. */
   room?: string;
+  /** Online: the team to play on in the room, 0 or 1, or null to go where the people already there are. */
+  team?: number | null;
 }
 
 /** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */

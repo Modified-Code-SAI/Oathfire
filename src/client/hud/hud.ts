@@ -7,7 +7,7 @@ import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO
 import { BuildScreen } from '../builds/screen';
 import type { AccountView } from '../account/account';
 import { Builds, type Earned } from '../builds/store';
-import { tidyRoom } from '../match/online';
+import { type TeamLine, tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
@@ -287,6 +287,12 @@ export class Hud {
   private readonly roomBox: HTMLInputElement;
   private readonly roomLine: HTMLElement;
   private readonly roomTag: HTMLElement;
+  private readonly teamRow: HTMLElement;
+  private readonly teamButtons: HTMLButtonElement[];
+  /** Who is on each team of the room being played in, and the team the player is on or has asked for. */
+  private teamView: { lines: TeamLine[]; asked: number } | null = null;
+  /** A team clicked in the menu and not yet played on, or null. */
+  private pickedTeam: number | null = null;
   private readonly accountEl: HTMLElement;
   private readonly accountWho: HTMLElement;
   private readonly accountButton: HTMLButtonElement;
@@ -427,6 +433,7 @@ export class Hud {
             <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
             <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
             <p class="o-line"></p>
+            <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
           </div>
           <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
           <div class="cols">
@@ -526,6 +533,17 @@ export class Hud {
     this.roomBox = q('.o-room');
     this.roomLine = q('.o-line');
     this.roomTag = q('.s-room');
+    this.teamRow = q('.o-teams');
+    this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
+    for (const button of this.teamButtons) {
+      button.addEventListener('click', () => {
+        if (!this.teamView) return;
+        const team = Number(button.dataset.team);
+        this.pickedTeam = team === this.teamView.asked ? null : team;
+        this.showTeams();
+        this.callbacks.onChoice();
+      });
+    }
     this.accountEl = q('.account');
     this.accountWho = q('.a-who');
     this.accountButton = q('.a-btn');
@@ -739,11 +757,55 @@ export class Hud {
     return tidyRoom(this.roomBox.value);
   }
 
+  /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
+  forgetRoom(): void {
+    this.roomBox.value = '';
+    this.setRoom('', '');
+  }
+
+  /** The team clicked in the menu to move to in the room being played in, or null to stay. */
+  get team(): number | null {
+    return this.teamView ? this.pickedTeam : null;
+  }
+
+  /**
+   * Shows who plays on each team of the room being played in, for the player to pick a side; null when not
+   * in a room. `asked` is the team the player is on, or has asked to move to.
+   */
+  setTeams(view: { lines: TeamLine[]; asked: number } | null): void {
+    this.teamView = view;
+    if (!view || this.pickedTeam === view.asked) this.pickedTeam = null;
+    this.showTeams();
+  }
+
+  /** Forgets a team clicked in the menu, once it has been asked for. */
+  clearTeamPick(): void {
+    this.pickedTeam = null;
+    this.showTeams();
+  }
+
+  private showTeams(): void {
+    const view = this.teamView;
+    this.teamRow.classList.toggle('hidden', !view);
+    if (!view) return;
+    const chosen = this.pickedTeam ?? view.asked;
+    this.teamButtons.forEach((button, team) => {
+      const line = view.lines[team] ?? { people: [], open: false };
+      const mine = team === view.asked;
+      // A team full of people cannot be moved to.
+      button.disabled = !mine && !line.open;
+      button.classList.toggle('on', team === chosen);
+      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : 'Bots only';
+      button.title = button.disabled ? 'Every seat on this team has a player in it.' : '';
+    });
+  }
+
   /**
    * Says which room is being played in, in the menu and beside the score. '' when not in one. `about` is what
    * it plays, in words.
    */
   setRoom(code: string, about = ''): void {
+    if (code !== this.inRoom) this.pickedTeam = null;
     this.inRoom = code;
     this.roomAbout = about;
     if (code) this.roomBox.value = code;

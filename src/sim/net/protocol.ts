@@ -9,7 +9,10 @@ import type { InputCmd } from '../types';
 import type { RoomGame } from './arena';
 import { ByteReader, type ByteWriter } from './wire';
 
-/** Bumped whenever either end would misread the other. 2: rooms play the objective modes. */
+/**
+ * Bumped whenever either end would misread the other. 2: rooms play the objective modes. Changing hero or team
+ * in a room (`Pick`, `SeatNote`, `Hello.team`) came later without a bump: an end that does not know them leaves them be.
+ */
 export const PROTOCOL_VERSION = 2;
 
 export const DEFAULT_PORT = 8787;
@@ -45,7 +48,32 @@ export interface Hello {
    * reads their save, to seat them only with forms they have earned. Left out by anyone not signed in.
    */
   token?: string | null;
+  /**
+   * The team to play on, 0 or 1, when it has a free seat. Left out, or null, the newcomer goes where the people
+   * already in the room are, so that friends who join by code play together.
+   */
+  team?: number | null;
 }
+
+/**
+ * From a player already seated: play another hero, version or set of forms, or play on the other team, without
+ * leaving the room. Unless the room says otherwise, it happens at the player's own gate, or once they are back
+ * from a defeat; until then it waits, and the server says so (`SeatNote`). Sending what is already played calls off
+ * whatever was waiting.
+ */
+export interface Pick {
+  t: 'pick';
+  hero: string;
+  body: Body | null;
+  build?: Partial<Record<AbilitySlot, number>> | null;
+  /** The team to play on, 0 or 1. Left out, or null, to stay on the team the player is on. */
+  team?: number | null;
+  /** For a player signed in with Google, as in the hello: their forms are checked against their save. */
+  token?: string | null;
+}
+
+/** The messages a player's game sends as text: the hello, then any picks. */
+export type ClientText = Hello | Pick;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -106,6 +134,21 @@ export interface Standing {
   tallies: number[][];
 }
 
+/**
+ * To one player, after they asked to change: which seat is theirs now, and what they asked for that has not
+ * happened yet. Sent again when it happens, with nothing waiting.
+ */
+export interface SeatNote {
+  t: 'seat';
+  seat: number;
+  /** The team that seat plays on. */
+  team: number;
+  /** The hero, version and team the player will have at their gate or once back from a defeat. Null if nothing waits. */
+  waiting: { hero: HeroId; body: Body; team: number } | null;
+  /** Something the player should be told in words, such as the team they asked for being full. */
+  note?: string;
+}
+
 export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked';
 
 export interface Refusal {
@@ -115,11 +158,11 @@ export interface Refusal {
   message: string;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | Refusal;
+export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',
-  'room-not-found': 'No room has that code. Check it and try again.',
+  'room-not-found': 'No room has that code. A room closes when everyone has left it, and when the server is updated. Clear the code to open a new room.',
   'room-full': 'That room is full.',
   'server-full': 'The server is full right now. Try again in a minute.',
   'bad-hello': 'The game sent something the server did not understand.',

@@ -439,7 +439,7 @@ export class SoundDirector {
         if (!this.held.delete(ev.unit)) break;
         // A flame burned dry coughs out instead of easing off: its rest has begun.
         const unit = sim.unit(ev.unit);
-        const dry = ev.ability === 'kilnbreath' && (unit?.hero?.cooldown.alt ?? 0) > 0;
+        const dry = ev.ability === 'kilnbreath' && (unit?.hero?.cooldown?.alt ?? 0) > 0;
         this.say(`${dry ? 'channelDry' : 'channelEnd'}.${ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx) });
         break;
       }
