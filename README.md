@@ -48,6 +48,8 @@ Every push to `main` is checked, built and published to GitHub Pages by
   (`render/`), the on-screen display (`hud/`), sound made partly on the spot
   and partly from free recordings (`audio/`), and mouse and keyboard handling.
 - `tests/` checks the rules.
+- `firebase/` is signing in with Google and saved progress: the database's
+  rules, and how it all fits together and was set up.
 
 All art, sound and code here is original to this project. Third-party
 libraries and fonts are listed in [CREDITS.md](CREDITS.md), and the free

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, verticalFov } from '../settings';
+import './darkLights';
 import { DEFAULT_MOOD, type Mood } from './mood';
 
 const FinalShader = {

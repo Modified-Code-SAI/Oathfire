@@ -2,6 +2,7 @@
 
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import type { ObjectiveMode } from '../sim/modes/types';
+import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 
 export type Quality = 'low' | 'medium' | 'high';
 /** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
@@ -75,6 +76,38 @@ const sound = (settings: Settings): Settings => {
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   return settings;
+};
+
+/** The settings that follow a signed-in player to any computer, as their account keeps them. */
+export const syncedOf = (settings: Settings): SyncedSettings => {
+  const synced: SyncedSettings = {};
+  for (const key of SYNCED_SETTINGS) synced[key] = settings[key];
+  return synced;
+};
+
+/**
+ * Takes in the settings an account carries, leaving out any that are not sound.
+ * @returns the names of those that changed.
+ */
+export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSetting[] => {
+  const changed: SyncedSetting[] = [];
+  const within = (value: unknown, low: number, high: number): value is number => typeof value === 'number' && value >= low && value <= high;
+  for (const key of SYNCED_SETTINGS) {
+    const value = synced[key];
+    let ok: boolean;
+    switch (key) {
+      case 'sensitivity': ok = within(value, 1, 100); break;
+      case 'fov': ok = within(value, 80, 110); break;
+      case 'volume': case 'music': ok = within(value, 0, 1); break;
+      case 'invertY': case 'showFps': ok = typeof value === 'boolean'; break;
+      case 'difficulty': ok = value === 'easy' || value === 'normal' || value === 'hard'; break;
+      case 'name': ok = typeof value === 'string' && value.length <= 16; break;
+    }
+    if (!ok || settings[key] === value) continue;
+    (settings as unknown as Record<string, unknown>)[key] = value;
+    changed.push(key);
+  }
+  return changed;
 };
 
 export const loadSettings = (): Settings => {

@@ -26,7 +26,11 @@ import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
-import { Builds, browserKeeper } from './builds/store';
+import { readSave, writeSave } from '../sim/net/firestore';
+import { Account, rememberedAccount } from './account/account';
+import { FIREBASE_CONFIG } from './account/firebase';
+import { firebaseSigner } from './account/signer';
+import { Builds, accountKey, browserKeeper } from './builds/store';
 import { Feel, HEAT, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
@@ -114,7 +118,10 @@ const start = async (): Promise<void> => {
   if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
 
   // The form of each button the player carries, and the ones they have earned. ?unlock=all opens every form for a look.
-  const builds = new Builds(browserKeeper(), params.get('unlock') === 'all');
+  // A player who was signed in when they last came has their own builds from the start.
+  const keeper = browserKeeper();
+  const remembered = FIREBASE_CONFIG ? rememberedAccount(keeper) : null;
+  const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
@@ -135,6 +142,7 @@ const start = async (): Promise<void> => {
     onSettings: (_s, key) => {
       applySetting(key);
       saveSettings(settings);
+      account?.settingsChanged(key);
       if (key === 'volume') showSound();
       if (key === 'difficulty') showAction();
     },
@@ -154,7 +162,37 @@ const start = async (): Promise<void> => {
       }
       audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
+    onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds);
+  // Signing in with Google, so that progress and settings follow the player to any computer. Without
+  // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
+  const config = FIREBASE_CONFIG;
+  const account: Account | null = config
+    ? new Account({
+        signer: () => firebaseSigner(config),
+        read: (uid, token) => readSave(uid, token, { project: config.projectId }),
+        write: (uid, token, progress) => writeSave(uid, token, progress, { project: config.projectId }),
+        builds,
+        settings,
+        keeper,
+        onSettings: (changed) => {
+          // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
+          audio.setVolume(settings.volume);
+          music.setVolume(settings.volume, settings.music);
+          for (const key of changed) applySetting(key);
+          hud.showSettings();
+          if (changed.includes('volume')) showSound();
+          showAction();
+        },
+        onBuilds: () => {
+          hud.showBuilds();
+          showAction();
+        },
+        onView: (view) => hud.setAccount(view),
+      })
+    : null;
+  hud.setAccount(account?.view ?? null);
+  account?.restore();
   if (server) hud.offerOnline(params.get('room') ?? '');
   // ---------------------------------------------------------- sound check
   //
@@ -544,6 +582,9 @@ const start = async (): Promise<void> => {
     online?.leave();
     try {
       const lag = Number(params.get('lag'));
+      // A signed-in player's forms are checked against their save, so what they have just earned is saved first.
+      await account?.flush();
+      const token = (await account?.matchToken()) ?? null;
       const net = await NetClient.connect({
         url: server,
         name: config.name?.trim() || 'Player',
@@ -551,6 +592,7 @@ const start = async (): Promise<void> => {
         body: config.body,
         build: config.build ?? null,
         room: config.room || null,
+        token,
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
@@ -1315,7 +1357,7 @@ const start = async (): Promise<void> => {
       get online() { return online; },
       get actors() { return actors; },
       get world() { return world; },
-      gfx, input, hud, fx, kit, audio, music, settings, builds, THREE, view, props,
+      gfx, input, hud, fx, kit, audio, music, settings, builds, account, THREE, view, props,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

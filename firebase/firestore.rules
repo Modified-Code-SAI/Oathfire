@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Who may read and write what in the game's database (see firebase/README.md).
+// Anything not allowed here is refused.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // One save for each signed-in player, named by their account's id. Only that player can read or
+    // change it. It holds their progress and settings, and nothing about who they are.
+    match /players/{uid} {
+      function own() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function wellFormed() {
+        let save = request.resource.data;
+        return save.keys().hasOnly(['v', 'heroes', 'settings', 'saved'])
+          && save.v is int
+          && save.heroes is map
+          && save.settings is map
+          && save.saved is timestamp;
+      }
+      allow read, delete: if own();
+      allow create, update: if own() && wellFormed();
+    }
+  }
+}
