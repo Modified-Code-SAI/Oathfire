@@ -9,6 +9,7 @@ import type { AccountView } from '../account/account';
 import { Builds, type Earned } from '../builds/store';
 import { tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
+import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
 
 const INK = '#140e0a';
@@ -87,15 +88,56 @@ export interface TagFrame {
   side?: 'friend' | 'foe';
 }
 
-/** One hero's line in the table shown when a match ends. */
-export interface ResultRow {
+/** One hero's line on the scoreboard, and in the table shown when a match ends. */
+export interface ResultRow extends Tally {
   name: string;
   role: Role;
   friend: boolean;
   you: boolean;
-  defeats: number;
-  falls: number;
+  /** True while the hero is down, waiting to come back. */
+  down?: boolean;
 }
+
+/** The scoreboard shown while Tab is held in a match. */
+export interface Board {
+  /** What is being played, such as "Ember Run on Vowbridge". */
+  title: string;
+  ours: number;
+  theirs: number;
+  /** How the match is won, such as "First to 4". */
+  goal: string;
+  rows: ResultRow[];
+}
+
+/** The scoreboard's columns: what each is called, over the numbers in `TALLY_KEYS` order. */
+const TALLY_HEADS: Record<keyof Tally, string> = {
+  defeats: 'Defeats',
+  assists: 'Assists',
+  falls: 'Falls',
+  damage: 'Damage',
+  healing: 'Healing',
+  shielded: 'Shielded',
+};
+
+const whole = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/**
+ * Both teams' tables, the player's own first: a line for each hero with what they have done. The best number
+ * in each column is picked out in gold, except falls, where most is not best.
+ */
+const teamTables = (rows: readonly ResultRow[]): string => {
+  const best = new Map<keyof Tally, number>();
+  for (const key of TALLY_KEYS) {
+    if (key === 'falls') continue;
+    const top = Math.max(0, ...rows.map((r) => r[key]));
+    if (top > 0) best.set(key, top);
+  }
+  const row = (r: ResultRow): string =>
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}</span>${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+  const side = (friend: boolean): string =>
+    `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
+  return `<div class="teams">${side(true)}${side(false)}</div>`;
+};
 
 /** What an objective mode has to show at the top of the screen this frame. */
 export interface ObjectiveFrame {
@@ -234,6 +276,8 @@ export class Hud {
   private readonly foot: HTMLElement;
   private readonly soundState: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly boardEl: HTMLElement;
+  private boardHtml = '';
   private readonly heroName: HTMLElement;
   private readonly heroLine: HTMLElement;
   private readonly controls: HTMLElement;
@@ -332,6 +376,7 @@ export class Hud {
         <div class="herald outlined"><b></b><span></span></div>
         <div class="waymark"><i></i><span class="outlined"></span></div>
         <div class="feed"></div>
+        <div class="board tally hidden"></div>
         <div class="fallen outlined"><b>You have fallen</b><span class="by"></span><span class="back"></span></div>
         <div class="plate">
           <div class="who outlined"><span class="name"></span><span class="role"></span></div>
@@ -395,7 +440,7 @@ export class Hud {
                 <div class="portrait"><img alt="" draggable="false"></div>
                 <div class="controls"></div>
               </div>
-              <p class="moves"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Esc</kbd> this menu</p>
+              <p class="moves"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Tab</kbd> scores &nbsp; <kbd>Esc</kbd> this menu</p>
             </div>
             <div>
               <h2>Settings</h2>
@@ -471,6 +516,7 @@ export class Hud {
     this.foot = q('.foot');
     this.soundState = q('.sound-state');
     this.result = q('.result');
+    this.boardEl = q('.board');
     this.heroName = q('.h-name');
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
@@ -871,12 +917,19 @@ export class Hud {
     this.result.classList.toggle('hidden', result === null);
     if (!result) return;
     const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
-    const row = (r: ResultRow): string =>
-      `<div class="row${r.you ? ' you' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}</span><b>${r.defeats}</b><i>${r.falls}</i></div>`;
-    const side = (friend: boolean): string =>
-      `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span><b>Defeats</b><i>Falls</i></div>${result.rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
-    this.result.className = `result ${result.outcome}`;
-    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b>${result.note ? ` <span class="note">${esc(result.note)}</span>` : ''}</p></div><button class="again">${esc(result.again ?? 'Play again')}</button></div><div class="teams">${side(true)}${side(false)}</div>`;
+    this.result.className = `result tally ${result.outcome}`;
+    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b>${result.note ? ` <span class="note">${esc(result.note)}</span>` : ''}</p></div><button class="again">${esc(result.again ?? 'Play again')}</button></div>${teamTables(result.rows)}`;
+  }
+
+  /** Shows the scoreboard over the match, or takes it down with null. Cheap to call every frame. */
+  setBoard(board: Board | null): void {
+    const html = board
+      ? `<div class="b-head"><b class="b-title">${esc(board.title)}</b><span class="b-score"><b>${board.ours}</b> to <b>${board.theirs}</b></span><span class="b-goal">${esc(board.goal)}</span></div>${teamTables(board.rows)}`
+      : '';
+    if (html === this.boardHtml) return;
+    this.boardHtml = html;
+    this.boardEl.classList.toggle('hidden', board === null);
+    if (board) this.boardEl.innerHTML = html;
   }
 
   /** Takes down every name and health bar over a head. They are put up again as they are next needed. */

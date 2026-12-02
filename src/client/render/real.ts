@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { lightAtCorners } from './grassLight';
+import { glowThroughLeaves } from './leafGlow';
 
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
@@ -509,7 +510,10 @@ export const wrappedMaterial = (opts: WrappedOptions): THREE.MeshStandardMateria
   return mat;
 };
 
-/** Leafy branches on flat cards. The card's own normals are kept on both faces, so a crown shades as one soft mass. */
+/**
+ * Leafy branches on flat cards. The card's own normals are kept on both faces, so a crown shades as one soft mass.
+ * Leaves the sun still reaches glow when it is behind them (see leafGlow.ts).
+ */
 export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMaterial => {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -520,6 +524,11 @@ export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMat
     metalness: 0,
   });
   blow(mat, sway, 0, 'leaves', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  const windOnly = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    windOnly.call(mat, shader, renderer);
+    glowThroughLeaves(shader);
+  };
   mat.name = 'leaves';
   return mat;
 };

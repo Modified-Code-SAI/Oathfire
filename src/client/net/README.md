@@ -93,8 +93,9 @@ being drawn, so waiting for the picture would only show it late.)
   which hero, and whether they are a bot. A seat's unit changes when someone
   joins, and for every seat when a new match starts in the room.
 - `net.standing` and `net.onStanding`: the score, the tick the clock runs out
-  at, each seat's defeats and falls, the winner once there is one, and when
-  the next match starts.
+  at, each seat's tally for the scoreboard (defeats, assists, falls, damage,
+  healing and shielding, see `src/sim/tally.ts`), the winner once there is
+  one, and when the next match starts.
 - `net.stats`: ping, how far in the past others are drawn, whether the
   connection has stalled, and more, for a small connection readout.
 - `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow

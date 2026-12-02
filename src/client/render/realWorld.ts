@@ -8,6 +8,8 @@ import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
+import { setLeafGlow } from './leafGlow';
+import { setSunRays } from './sunRays';
 import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
@@ -288,6 +290,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
   setHaze(SUN_DIR, sunGlow, hazeReach);
   setGrassGlow(...(realm.grassGlow ?? [0, 4]));
+  setLeafGlow(...(realm.leafGlow ?? [0, 4]));
+  setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
   const yard = site === YARD_SITE;
   setHandMade(0);
   const random = rng(20261130);
@@ -1189,6 +1193,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     panoramaGeo(860, realm.skySun, SKY_LOWEST),
     new THREE.MeshBasicMaterial({ map: skyPicture, color: new THREE.Color().setScalar(realm.skyBright), side: THREE.DoubleSide, fog: false, depthWrite: false }),
   );
+  // The sky leaves its alpha empty and everything drawn in front of it fills it, so the rays of sunlight can
+  // tell open sky from the rest (see sunRays.ts).
+  const skyMaterial = sky.material as THREE.MeshBasicMaterial;
+  skyMaterial.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor.a = 0.0;');
+  };
+  skyMaterial.customProgramCacheKey = () => 'sky-open';
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   sky.name = 'sky';
