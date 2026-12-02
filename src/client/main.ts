@@ -31,7 +31,8 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { CHORUSES, DRAIN, DRAINED, Feel, HEAT, VEIL, type FeelContext } from './feel/feel';
+import { CHORUSES, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
+import { Bulwark, heldWords } from './feel/guard';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -432,6 +433,8 @@ const start = async (): Promise<void> => {
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
+  const bulwark = new Bulwark();
   /** The player's ultimate meter as it stood last frame, and whose it was, to see the moment it is spent. */
   let lastUlt = 0;
   let lastUltOf = -1;
@@ -597,6 +600,7 @@ const start = async (): Promise<void> => {
     ride = null;
     feel.reset();
     impactHud.reset();
+    bulwark.clear();
     waitedOf = -1;
     lastUlt = heroState.ult;
     hudFrame.maxHp = hero.maxHp;
@@ -1101,6 +1105,11 @@ const start = async (): Promise<void> => {
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
+    const held = bulwark.handle(ev, hero.id, (target) => {
+      const unit = sim.unit(target);
+      return unit !== undefined && unit.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === hero.id);
+    });
+    if (held) impactHud.tally(heldWords(held));
     // The player's own flame giving out: a store burned dry has started its rest.
     if (ev.type === 'channelEnd' && ev.ability === 'kilnbreath' && ev.unit === hero.id) feel.flameOut(heroState.cooldown.alt > 0);
     const mine = 'unit' in ev && ev.unit === hero.id;
@@ -1396,6 +1405,8 @@ const start = async (): Promise<void> => {
     else if (asleep) gfx.flash(0xc9a56a, 0.4);
     else if (hero.alive && heroState.stance === 'veiled') gfx.flash(VEIL, 0.34);
     else if (hero.alive && hero.shield > 0 && sim.tick < vowUntil) gfx.flash(0x8fffe0, 0.3);
+    // Kept safe under a friend's Aegis, or her own: warm gold at the edges of sight.
+    else if (hero.alive && sim.hasEffect(hero, 'immune', 'aegis')) gfx.flash(HALLOW, 0.2);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 

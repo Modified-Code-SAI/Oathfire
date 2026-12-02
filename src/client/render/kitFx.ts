@@ -198,6 +198,81 @@ const wallMap = (): THREE.Texture =>
     g.fillRect(252, 0, 4, 256);
   }));
 
+let crackTexture: THREE.Texture | null = null;
+/**
+ * A wall of light worn near to breaking: bright cracks running out from a few blows, with forks off them. Drawn over
+ * the wall in light, so the light is seen to leak through where it is splitting.
+ */
+const crackMap = (): THREE.Texture =>
+  (crackTexture ??= canvasMap(256, (g) => {
+    // The same cracks every time: a small fixed roll of the dice.
+    let seed = 7;
+    const roll = (): number => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.shadowColor = 'rgba(255,255,255,0.8)';
+    g.shadowBlur = 6;
+    const crack = (x: number, y: number, a: number, length: number, width: number, forks: number): void => {
+      g.lineWidth = width;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let run = 0; run < length; ) {
+        // Straight runs that break off at a sharp angle now and then, as glass splits; not the wander of a bolt.
+        const step = 8 + roll() * 14;
+        if (roll() < 0.45) a += (roll() - 0.5) * 1.3;
+        x += Math.cos(a) * step;
+        y += Math.sin(a) * step;
+        run += step;
+        g.lineTo(x, y);
+        if (forks > 0 && roll() < 0.12) {
+          g.stroke();
+          crack(x, y, a + (roll() < 0.5 ? -1 : 1) * (0.5 + roll() * 0.6), length * 0.4, Math.max(1, width * 0.6), forks - 1);
+          g.lineWidth = width;
+          g.beginPath();
+          g.moveTo(x, y);
+        }
+      }
+      g.stroke();
+    };
+    for (const [x, y] of [[70, 110], [180, 70], [150, 190]] as const) {
+      const spokes = 4 + Math.floor(roll() * 3);
+      for (let i = 0; i < spokes; i++) crack(x, y, (i / spokes) * Math.PI * 2 + roll() * 0.8, 35 + roll() * 55, 2.4, 2);
+    }
+  }));
+
+let domeTexture: THREE.Texture | null = null;
+/**
+ * The Aegis over a hemisphere, from its crown (the top of the picture) to where it meets the ground (the bottom): a
+ * bright band at its foot that fades going up, crossed by faint ribs and rings of light, so it reads as a shell.
+ */
+const domeMap = (): THREE.Texture =>
+  (domeTexture ??= canvasMap(256, (g) => {
+    const rise = g.createLinearGradient(0, 256, 0, 0);
+    rise.addColorStop(0, 'rgba(255,255,255,1)');
+    rise.addColorStop(0.08, 'rgba(255,255,255,0.7)');
+    rise.addColorStop(0.35, 'rgba(255,255,255,0.32)');
+    rise.addColorStop(1, 'rgba(255,255,255,0.22)');
+    g.fillStyle = rise;
+    g.fillRect(0, 0, 256, 256);
+    g.lineWidth = 2;
+    // Ribs from the crown down; they meet at the top, so they thin out toward it.
+    for (let x = 0; x < 256; x += 16) {
+      const rib = g.createLinearGradient(0, 256, 0, 0);
+      rib.addColorStop(0, 'rgba(255,255,255,0.55)');
+      rib.addColorStop(1, 'rgba(255,255,255,0.05)');
+      g.strokeStyle = rib;
+      g.beginPath();
+      g.moveTo(x + 1, 0);
+      g.lineTo(x + 1, 256);
+      g.stroke();
+    }
+    for (const [y, a] of [[64, 0.25], [128, 0.35], [192, 0.45]] as const) {
+      g.fillStyle = `rgba(255,255,255,${a})`;
+      g.fillRect(0, y, 256, 2);
+    }
+  }));
+
 let auraTexture: THREE.Texture | null = null;
 /** The reach of a totem: a thin bright line at the edge and a breath of light just inside it. */
 const auraMap = (): THREE.Texture =>
@@ -354,6 +429,10 @@ interface ZoneView {
   age: number;
   /** Seconds since it ended, or -1 while it lasts. */
   ending: number;
+  /** How brightly a dome flares, 0 to 1: as it comes down, and where a blow glances off it. */
+  flare: number;
+  /** Seconds since a blow last rippled over a dome. */
+  rippled: number;
 }
 
 interface BarrierView {
@@ -369,6 +448,8 @@ interface BarrierView {
   prop: THREE.Object3D | null;
   /** That thing's own paint, where it thins when seen from close by. */
   propPaint: THREE.MeshStandardMaterial[];
+  /** The cracks of a wall of light worn near to breaking, drawn over it, if it is one. */
+  cracks: THREE.Mesh | null;
 }
 
 interface SummonView {
@@ -525,6 +606,8 @@ export class KitFx {
   /** The player's own claws come from one side and then the other. */
   private rakeSide = 1;
   private readonly domeGeo = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  /** A flat sliver of a broken wall of light. */
+  private readonly sliverGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.35, 0, 0.55, -0.25, 0, 0.05, 0.6, 0], 3));
   /**
    * The ground for a wide circle to lie on: it follows a slope or a low step, and runs straight through
    * a crate or a wall in place of climbing it. Draped over a stack of crates, a glowing sheet is a tent.
@@ -1902,6 +1985,7 @@ export class KitFx {
         const p = tv(ev.pos);
         this.flash(p, WHITE, 0.5, 0.14);
         this.sparks(p, null, SUN, 4, 4, 0.1, 2);
+        this.domeRipple(sim, ev);
         break;
       }
       case 'death': {
@@ -2159,10 +2243,19 @@ export class KitFx {
         break;
       case 'zone':
         this.zoneBegan(ev);
+        if (ev.kind === 'aegis') {
+          // Everyone the dome keeps is lit as it comes down over them.
+          for (const unit of sim.units) {
+            if (unit.alive && !unit.removed && unit.hero && unit.team === ev.team && Math.hypot(unit.pos.x - ev.pos.x, unit.pos.z - ev.pos.z) < ev.radius) this.shell(unit, SUN.paintMid, 0.7, 0.5);
+          }
+        }
         break;
       case 'zoneEnd': {
         const zone = this.zones.get(ev.zone);
-        if (zone && zone.ending < 0) zone.ending = 0;
+        if (zone && zone.ending < 0) {
+          zone.ending = 0;
+          if (zone.dome) this.domeLifts(zone);
+        }
         break;
       }
       case 'barrier':
@@ -2173,15 +2266,28 @@ export class KitFx {
         const p = tv(ev.pos);
         if (view) {
           view.struck = 1;
-          this.sparks(p, null, { ...STEEL, hot: view.color, cool: view.color }, 6, 5, 0.12, 3);
-          this.ring(p, this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y)), 0.7, view.color, 0.25);
+          const normal = this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y));
+          if (WALLS.has(view.kind)) {
+            // A wall of light shows the weight of every blow: a heavy one rings out wide and throws more light.
+            const weight = Math.min(1, ev.amount / 450);
+            this.ring(p, normal, 0.6 + 1.2 * weight, view.color, 0.3);
+            this.ring(p, normal, 0.3 + 0.4 * weight, [1.5, 1.4, 1.1], 0.16);
+            this.sparks(p, null, { ...STEEL, hot: view.color, cool: view.color }, 4 + Math.round(8 * weight), 5, 0.12, 3);
+            this.flash(p, view.color, 0.6 + 0.8 * weight, 0.14);
+          } else {
+            this.sparks(p, null, { ...STEEL, hot: view.color, cool: view.color }, 6, 5, 0.12, 3);
+            this.ring(p, normal, 0.7, view.color, 0.25);
+          }
         }
         break;
       }
       case 'barrierEnd': {
         const view = this.barriers.get(ev.barrier);
         if (!view || view.ending >= 0) break;
-        if (ev.reason === 'broken') {
+        if (ev.reason === 'broken' && WALLS.has(view.kind)) {
+          this.wallShattered(view);
+          this.dropBarrier(ev.barrier);
+        } else if (ev.reason === 'broken') {
           // It bursts into pieces of light.
           const mesh = view.mesh;
           const across = this.v3.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
@@ -3393,7 +3499,7 @@ export class KitFx {
     sigil.mesh.renderOrder = 1;
     let dome: THREE.Mesh | null = null;
     if (ev.kind === 'aegis') {
-      dome = new THREE.Mesh(this.domeGeo, fx.flatMat(palette.paintMid, 0.16, true));
+      dome = new THREE.Mesh(this.domeGeo, fx.drawnMat(domeMap(), palette.paintMid, 0.24, true));
       dome.position.copy(pos);
       dome.scale.setScalar(ev.radius);
       dome.renderOrder = 2;
@@ -3401,7 +3507,7 @@ export class KitFx {
     }
     fx.scene.add(fill.mesh, sigil.mesh);
     const growth = ev.kind === 'briarPatch' ? this.briars(pos, ev.radius) : [];
-    this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, growth, laid: pos.clone(), age: 0, ending: -1 });
+    this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, growth, laid: pos.clone(), age: 0, ending: -1, flare: dome ? 1 : 0, rippled: 9 });
     if (ev.kind === 'hemlockCloud') {
       // The flask's own splash announced it. The cloud is the thing to see, and it is drawn as it hangs there.
       return;
@@ -3419,8 +3525,97 @@ export class KitFx {
       for (let i = 0; i < 4; i++) this.flame(pos.x + fx.rand(-0.6, 0.6), pos.y, pos.z + fx.rand(-0.6, 0.6), fx.rand(0.9, 1.3), fx.rand(0.3, 0.5), fx.rand(2.5, 4.5));
       return;
     }
+    if (ev.kind === 'aegis') {
+      this.domeRaised(pos, ev.radius, palette);
+      return;
+    }
     this.wave(pos, ev.radius, palette.paintHot, 0.4, 0.45, true);
     fx.flashLight(this.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 40, 0.35);
+  }
+
+  /**
+   * The Aegis comes down over everyone near the templar: a column of light up from her, a ring of it running out
+   * over the ground to where the dome meets it, and light leaping up all round its edge. The dome itself flares
+   * bright as it closes and settles (in the update).
+   */
+  private domeRaised(pos: THREE.Vector3, radius: number, palette: Palette): void {
+    const { fx } = this;
+    this.pillar(pos, 1.1, 12, palette.paintHot, 0.7, 0.7);
+    this.wave(pos, radius, palette.paintHot, 0.5, 0.8, true);
+    this.wave(pos, radius * 0.55, [1.4, 1.3, 1.0], 0.35, 0.5, true);
+    const n = 36;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + fx.rand(-0.05, 0.05);
+      const x = pos.x + Math.cos(a) * radius, z = pos.z + Math.sin(a) * radius;
+      fx.glow.spawn({ pos: this.v2.set(x, fx.ground(x, z, pos.y) + 0.1, z), vel: this.v1.set(Math.cos(a) * 0.6, fx.rand(3.5, 7), Math.sin(a) * 0.6), life: fx.rand(0.45, 0.8), size: [0.22, 0.02], color: palette.hot, colorEnd: palette.cool, gravity: 3, drag: 1 });
+    }
+    fx.flashLight(this.v3.set(pos.x, pos.y + 2.5, pos.z), palette.light, 70, 0.5);
+  }
+
+  /**
+   * A blow turned aside by a dome, seen where it would have come through: a ripple of light over the dome on the
+   * line from whoever it saved toward whoever struck. A blow struck from inside the dome makes none.
+   */
+  private domeRipple(sim: WorldView, ev: Extract<SimEvent, { type: 'immune' }>): void {
+    const target = sim.unit(ev.target), source = sim.unit(ev.source);
+    if (!target || !source) return;
+    for (const zone of this.zones.values()) {
+      if (!zone.dome || zone.ending >= 0 || Math.hypot(target.pos.x - zone.pos.x, target.pos.z - zone.pos.z) > zone.radius) continue;
+      const o = this.a1.set(ev.pos.x, ev.pos.y, ev.pos.z);
+      const toward = this.a2.set(source.pos.x, source.pos.y + source.height * 0.8, source.pos.z).sub(o);
+      if (this.a3.set(source.pos.x, source.pos.y, source.pos.z).distanceTo(zone.pos) < zone.radius) return;
+      toward.normalize();
+      // Where the line out from the one saved meets the dome.
+      const off = this.a3.copy(o).sub(zone.pos);
+      const b = toward.dot(off), c = off.lengthSq() - zone.radius * zone.radius;
+      const along = -b + Math.sqrt(Math.max(0, b * b - c));
+      const at = o.addScaledVector(toward, along);
+      if (at.y < zone.pos.y + 0.2) at.y = zone.pos.y + 0.2;
+      zone.flare = Math.max(zone.flare, 0.45);
+      if (zone.rippled < 0.06) return;
+      zone.rippled = 0;
+      const normal = this.a3.copy(at).sub(zone.pos).normalize();
+      this.ring(at, normal, 1.3, zone.palette.paintHot, 0.35);
+      this.ring(at, normal, 0.6, [1.5, 1.4, 1.1], 0.2);
+      this.sparks(at, normal, SUN, 5, 4, 0.12, 4);
+      return;
+    }
+  }
+
+  /**
+   * A wall of light driven into the ground: dust and light thrown out all along its foot, a seam of light opening
+   * along the ground from its middle to its ends, and the wall flaring as it rises (in the update).
+   */
+  private wallPlanted(center: THREE.Vector3, yaw: number, halfWidth: number, halfHeight: number, great: boolean): void {
+    const { fx } = this;
+    const across = this.a1.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    const facing = this.a2.set(Math.sin(yaw), 0, Math.cos(yaw));
+    const footY = center.y - halfHeight;
+    const n = Math.round(halfWidth * 2.4);
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1)) * 2 - 1;
+      const x = center.x + across.x * t * halfWidth, z = center.z + across.z * t * halfWidth;
+      const y = fx.ground(x, z, footY);
+      // Dust thrown low out of both faces.
+      for (const side of [1, -1]) {
+        const out = fx.rand(2.5, 4.5) * side;
+        this.fog({ pos: this.v2.set(x, y + 0.25, z), vel: this.v1.set(facing.x * out, fx.rand(0.3, 0.9), facing.z * out), life: fx.rand(0.5, 0.8), size: [0.5, 1.4], color: DUST, colorEnd: DUST_END, alpha: 0.24, drag: 2.8 });
+      }
+      // Light leaping up the face.
+      for (let k = 0; k < (great ? 2 : 3); k++) {
+        fx.glow.spawn({ pos: this.v2.set(x + across.x * fx.rand(-0.4, 0.4), y + 0.05, z + across.z * fx.rand(-0.4, 0.4)), vel: this.v1.set(fx.rand(-0.3, 0.3), fx.rand(3, 8), fx.rand(-0.3, 0.3)), life: fx.rand(0.3, 0.6), size: [0.2, 0.02], color: SUN.hot, colorEnd: SUN.cool, gravity: 5, drag: 1 });
+      }
+    }
+    const seamMat = fx.drawnMat(glowMap(), SUN.paintHot, 1, true);
+    const seam = new THREE.Mesh(fx.planeGeo, seamMat);
+    seam.position.set(center.x, fx.ground(center.x, center.z, footY) + 0.06, center.z);
+    seam.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ');
+    seam.renderOrder = 2;
+    fx.addTransient([seam], 0.55, (t) => {
+      seam.scale.set(halfWidth * 1.3 * (1 - Math.pow(1 - Math.min(1, t * 4), 3)), 0.35 * (1 - t * 0.5), 1);
+      seamMat.opacity = (1 - t) * (1 - t);
+    });
+    fx.flashLight(this.v3.set(center.x, footY + 1, center.z), SUN.light, great ? 70 : 45, 0.35);
   }
 
   /** Low thorned stems all over a circle of ground. They stand for as long as the patch lasts. */
@@ -3499,11 +3694,93 @@ export class KitFx {
       fx.scene.add(prop);
     }
     if (ev.kind === 'rimewall') prop = this.iceWall(ev.halfWidth, ev.halfHeight, ev.yaw);
-    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: 0, ending: -1, prop, propPaint });
+    let cracks: THREE.Mesh | null = null;
     if (wall) {
-      const foot = this.v3.set(ev.pos.x, ev.pos.y - ev.halfHeight, ev.pos.z);
-      this.sparks(foot, UP, SUN, ev.kind === 'curtainOfDay' ? 30 : 14, 6, 0.14, 2);
-      fx.flashLight(mesh.position, SUN.light, 40, 0.3);
+      // The cracks are there from the start, unseen until the wall is worn.
+      cracks = new THREE.Mesh(fx.planeGeo, fx.drawnMat(crackMap(), friend ? [1.3, 1.05, 0.6] : [1.4, 0.7, 0.35], 0, true));
+      cracks.renderOrder = 4;
+      cracks.userData.flip = Math.random() < 0.5 ? -1 : 1;
+      fx.scene.add(cracks);
+    }
+    // A wall of light flares as it rises.
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: wall ? 1 : 0, ending: -1, prop, propPaint, cracks });
+    if (wall) this.wallPlanted(mesh.position, ev.yaw, ev.halfWidth, ev.halfHeight, ev.kind === 'curtainOfDay');
+  }
+
+  /**
+   * A wall of light broken: it bursts in a flash of white that swells as it goes, and flies apart in shards of
+   * light that tumble to the ground, with dust thrown up along its foot.
+   */
+  private wallShattered(view: BarrierView): void {
+    const { fx } = this;
+    const mesh = view.mesh;
+    const across = this.a1.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
+    const facing = this.a2.set(Math.sin(mesh.rotation.y), 0, Math.cos(mesh.rotation.y));
+    // The last of it, a ghost in white swelling out as it goes.
+    const ghostMat = fx.drawnMat(wallMap(), [1.6, 1.45, 1.1], 0.9, true);
+    const ghost = new THREE.Mesh(fx.planeGeo, ghostMat);
+    ghost.position.copy(mesh.position);
+    ghost.rotation.y = mesh.rotation.y;
+    ghost.renderOrder = 3;
+    const eye = this.host.me().pos;
+    const seen = 0.35 + 0.65 * Math.min(1, Math.max(0, (Math.hypot(mesh.position.x - eye.x, mesh.position.z - eye.z) - 2.5) / 9));
+    fx.addTransient([ghost], 0.22, (t) => {
+      ghost.scale.set(view.halfWidth * (1 + t * 0.1), view.halfHeight * (1 + t * 0.12), 1);
+      ghostMat.opacity = 0.9 * (1 - t) * (1 - t) * seen;
+    });
+    // Slivers of the wall itself, flung out both ways, tumbling as they fall and fade.
+    const shardMat = fx.flatMat([view.color[0] * 1.3, view.color[1] * 1.3, view.color[2] * 1.3], 0.85, true);
+    const slivers: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3 }[] = [];
+    const count = Math.round(Math.min(30, 8 + view.halfWidth * view.halfHeight * 1.5));
+    for (let i = 0; i < count; i++) {
+      const sliver = new THREE.Mesh(this.sliverGeo, shardMat);
+      sliver.position.copy(mesh.position).addScaledVector(across, fx.rand(-0.95, 0.95) * view.halfWidth).setY(mesh.position.y + fx.rand(-0.9, 0.9) * view.halfHeight);
+      sliver.rotation.set(fx.rand(-0.4, 0.4), mesh.rotation.y + fx.rand(-0.4, 0.4), fx.rand(0, Math.PI * 2));
+      sliver.scale.setScalar(fx.rand(0.25, 0.6) * Math.min(1.6, Math.sqrt(view.halfHeight / 2)));
+      const out = (i % 2 === 0 ? 1 : -1) * fx.rand(1, 4.5);
+      slivers.push({
+        mesh: sliver,
+        vel: new THREE.Vector3(facing.x * out + across.x * fx.rand(-1.5, 1.5), fx.rand(0.5, 3.5), facing.z * out + across.z * fx.rand(-1.5, 1.5)),
+        spin: new THREE.Vector3(fx.rand(-9, 9), fx.rand(-9, 9), fx.rand(-9, 9)),
+      });
+    }
+    fx.addTransient(slivers.map((b) => b.mesh), 0.85, (t, dt) => {
+      for (const b of slivers) {
+        b.vel.y -= 9 * dt;
+        b.mesh.position.addScaledVector(b.vel, dt);
+        b.mesh.rotation.x += b.spin.x * dt;
+        b.mesh.rotation.y += b.spin.y * dt;
+        b.mesh.rotation.z += b.spin.z * dt;
+      }
+      shardMat.opacity = 0.85 * Math.pow(1 - t, 1.5);
+    });
+    const big = view.halfWidth * view.halfHeight;
+    const n = Math.round(Math.min(60, 10 + big * 3.2));
+    for (let i = 0; i < n; i++) {
+      const at = this.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-1, 1) * view.halfHeight);
+      const out = (i % 2 === 0 ? 1 : -1) * fx.rand(1, 5);
+      // Shards: solid flakes of gold that tumble down. Sparks: light that flies and is gone.
+      if (i % 3 === 0) {
+        fx.paint.spawn({ pos: at, vel: this.v1.set(facing.x * out + fx.rand(-1.5, 1.5), fx.rand(0.5, 4), facing.z * out + fx.rand(-1.5, 1.5)), life: fx.rand(0.6, 1.1), size: [fx.rand(0.08, 0.16), 0.06], color: [1.0, 0.82, 0.42], gravity: 12, drag: 1 });
+      } else {
+        fx.glow.spawn({ pos: at, vel: this.v1.set(facing.x * out + fx.rand(-2, 2), fx.rand(-1, 4), facing.z * out + fx.rand(-2, 2)), life: fx.rand(0.35, 0.8), size: [fx.rand(0.14, 0.28), 0.02], color: view.color, colorEnd: view.color, gravity: 7, drag: 1.4 });
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const at = this.v2.copy(mesh.position).addScaledVector(across, (((i + 0.5) / 6) * 2 - 1) * view.halfWidth * 0.9).setY(mesh.position.y - view.halfHeight + 0.3);
+      this.puff(at, DUST, DUST_END, 2, [0.6, 1.6], 0.32, 1.6);
+    }
+    this.flash(mesh.position, view.color, 3.4, 0.35);
+    fx.flashLight(mesh.position, SUN.light, 70, 0.4);
+  }
+
+  /** A dome whose time is up lets go of its light: motes lift off all over it. */
+  private domeLifts(zone: ZoneView): void {
+    const { fx } = this;
+    for (let i = 0; i < 40; i++) {
+      const a = fx.rand(0, Math.PI * 2), up = Math.acos(fx.rand(0.05, 1));
+      const r = zone.radius;
+      fx.glow.spawn({ pos: this.v2.set(zone.pos.x + Math.cos(a) * Math.sin(up) * r, zone.pos.y + Math.cos(up) * r, zone.pos.z + Math.sin(a) * Math.sin(up) * r), vel: this.v1.set(0, fx.rand(0.8, 2), 0), life: fx.rand(0.6, 1.1), size: [0.16, 0.02], color: zone.palette.hot, colorEnd: zone.palette.cool, drag: 0.6 });
     }
   }
 
@@ -3541,6 +3818,10 @@ export class KitFx {
     // The shield's shape and pictures belong to the model it was copied from, so only the copy and its own paint go.
     if (view.prop) this.fx.scene.remove(view.prop);
     for (const paint of view.propPaint) paint.dispose();
+    if (view.cracks) {
+      this.fx.scene.remove(view.cracks);
+      (view.cracks.material as THREE.Material).dispose();
+    }
     this.barriers.delete(id);
   }
 
@@ -3764,7 +4045,15 @@ export class KitFx {
       const inside = Math.hypot(me.pos.x - zone.pos.x, me.pos.z - zone.pos.z) < zone.radius + 0.5 ? 0.4 : 1;
       zone.sigil.material.opacity = 0.9 * fade * beat;
       zone.fill.material.opacity = 0.34 * fade * inside;
-      if (zone.dome) (zone.dome.material as THREE.MeshBasicMaterial).opacity = 0.16 * fade * (0.8 + beat * 0.3) * grow * inside;
+      if (zone.dome) {
+        // The Aegis comes down fast from above her and settles, flaring as it closes; a blow glancing off flares it again.
+        zone.rippled += dt;
+        zone.flare = Math.max(0, zone.flare - dt * 2.6);
+        const close = Math.min(1, zone.age / 0.3);
+        const settle = 1 + Math.sin(close * Math.PI) * 0.06 * (1 - close);
+        zone.dome.scale.setScalar(zone.radius * (0.2 + 0.8 * (1 - Math.pow(1 - close, 3))) * settle);
+        (zone.dome.material as THREE.MeshBasicMaterial).opacity = (0.24 * (0.8 + beat * 0.3) * grow + zone.flare * 0.36) * fade * inside;
+      }
     }
 
     // Shields and walls.
@@ -3826,7 +4115,23 @@ export class KitFx {
       // Light is mixed before it is made ready for the eye, so a dark thing must stay mostly there to look half there.
       for (const paint of view.propPaint) paint.opacity = 0.84 + 0.16 * Math.min(1, Math.max(0, (away - 2.5) / 4));
       const base = (wall ? 0.5 : view.kind === 'rimewall' ? 0.2 : view.prop ? 0.26 : 0.4) * near;
-      (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * (0.92 + Math.sin(time * 6 + id) * 0.08));
+      // A wall of light worn past half shows it: cracks of light spread over it, it stutters, and it sheds its light.
+      const worn = wall ? Math.min(1, Math.max(0, (0.6 - health) / 0.5)) : 0;
+      const stutter = 1 - worn * 0.3 * Math.max(0, Math.sin(time * 29 + id * 3) * Math.sin(time * 17.3 + id));
+      (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * stutter * (0.92 + Math.sin(time * 6 + id) * 0.08));
+      if (view.cracks) {
+        view.cracks.position.copy(view.mesh.position);
+        view.cracks.rotation.y = view.mesh.rotation.y;
+        view.cracks.scale.set(view.halfWidth * view.cracks.userData.flip, view.mesh.scale.y, 1);
+        // From right behind her own wall they are only a hint, so she can still see to fight through it.
+        const seen = Math.min(1, Math.max(0.12, (away - 3) / 6));
+        (view.cracks.material as THREE.MeshBasicMaterial).opacity = Math.min(1, worn * seen * (0.85 * stutter + view.struck * 0.3) * fade);
+        if (worn > 0 && barrier && view.ending < 0 && Math.random() < dt * (4 + 26 * worn)) {
+          const across = fx.rand(-1, 1) * view.halfWidth;
+          const at = this.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y + fx.rand(-0.6, 1) * view.halfHeight, barrier.pos.z - Math.sin(barrier.yaw) * across);
+          fx.glow.spawn({ pos: at, vel: this.v1.set(fx.rand(-0.3, 0.3), fx.rand(-0.5, 0.3), fx.rand(-0.3, 0.3)), life: fx.rand(0.5, 0.9), size: [0.12, 0.02], color: SUN.hot, colorEnd: SUN.cool, gravity: 5, drag: 0.6 });
+        }
+      }
     }
 
     // Totems' circles, and where the dead last stood.

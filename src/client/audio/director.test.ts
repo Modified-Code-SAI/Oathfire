@@ -373,6 +373,42 @@ describe('Radiant Rebuff', () => {
   });
 });
 
+describe('the Aegis', () => {
+  it('lets the templar hear each blow her dome turns aside from a friend, from where it was struck', () => {
+    const m = new Match();
+    const templar = m.add('templar', 0, 0, 12);
+    const friend = m.add('cleric', 0, 2, 12);
+    const foe = m.add('pyromancer', 1, 2, 2);
+    m.ready();
+    m.look(foe, friend);
+    templar.hero!.ult = 100;
+    const { audio, calls } = listener();
+    const ears = new SoundDirector(audio);
+    stage(m, templar, ears, 0.1, [[templar, { buttons: BTN.ULT }]]);
+    stage(m, templar, ears, 1.2, [[foe, { buttons: BTN.FIRE }]]);
+    const turned = m.events.filter((ev) => ev.type === 'immune' && ev.target === friend.id);
+    expect(turned.length).toBeGreaterThan(0);
+    const heard = plays(calls, 'immune');
+    expect(heard.length).toBeGreaterThan(0);
+    expect(flat(friend.pos, heard[0].args[1] as V3)).toBeLessThan(1.5);
+    // A bystander on the same side hears none of it.
+    const other = listener();
+    const m2 = new Match();
+    const t2 = m2.add('templar', 0, 0, 12);
+    const f2 = m2.add('cleric', 0, 2, 12);
+    const by = m2.add('warrior', 0, -8, 20);
+    const p2 = m2.add('pyromancer', 1, 2, 2);
+    m2.ready();
+    m2.look(p2, f2);
+    t2.hero!.ult = 100;
+    const ears2 = new SoundDirector(other.audio);
+    stage(m2, by, ears2, 0.1, [[t2, { buttons: BTN.ULT }]]);
+    stage(m2, by, ears2, 1.2, [[p2, { buttons: BTN.FIRE }]]);
+    expect(m2.events.some((ev) => ev.type === 'immune' && ev.target === f2.id)).toBe(true);
+    expect(plays(other.calls, 'immune')).toHaveLength(0);
+  });
+});
+
 describe('the Cinder Bolt', () => {
   it('lands with a burst of flame of its own for the player who loosed it, and no bright tick', () => {
     const m = new Match();
