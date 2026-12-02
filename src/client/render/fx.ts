@@ -1093,6 +1093,40 @@ export class Effects {
     }
   }
 
+  /**
+   * A foe the player has put down: the fire of their oath goes out of them. Embers burst from the chest, a few
+   * rise slowly like sparks off a dying fire, and a breath of ash hangs where they stood. `pos` is where they stood.
+   */
+  heroFall(pos: V3, strong = true): void {
+    const chest = this.scratch2.set(pos.x, pos.y + 1.15, pos.z);
+    const n = strong ? 30 : 18;
+    for (let i = 0; i < n; i++) {
+      this.glow.spawn({
+        pos: chest,
+        vel: this.randomDir(this.scratch).multiplyScalar(this.rand(2.5, 7.5)).setY(this.rand(1, 6)),
+        life: this.rand(0.35, 0.8),
+        size: [this.rand(0.1, 0.2), 0.02],
+        color: [1, 0.62, 0.24],
+        colorEnd: [0.55, 0.12, 0.04],
+        gravity: 5,
+        drag: 2.6,
+      });
+    }
+    for (let i = 0; i < (strong ? 14 : 8); i++) {
+      this.glow.spawn({
+        pos: this.scratch2.set(pos.x + this.rand(-0.35, 0.35), pos.y + this.rand(0.4, 1.6), pos.z + this.rand(-0.35, 0.35)),
+        vel: this.scratch.set(this.rand(-0.3, 0.3), this.rand(1.2, 2.8), this.rand(-0.3, 0.3)),
+        life: this.rand(1, 1.9),
+        size: [this.rand(0.07, 0.13), 0.01],
+        color: [1, 0.7, 0.3],
+        colorEnd: [0.7, 0.2, 0.05],
+        drag: 0.6,
+      });
+    }
+    this.mist.spawn({ pos: this.scratch2.set(pos.x, pos.y + 0.9, pos.z), vel: this.scratch.set(0, 0.7, 0), life: 1.1, size: [0.9, 2.6], color: [0.42, 0.36, 0.32], alpha: 0.5 });
+    this.flashLight(this.scratch2.set(pos.x, pos.y + 1.4, pos.z), 0xff9a4a, strong ? 46 : 28, 0.4);
+  }
+
   /** Clears away everything in flight or fading, for a new sitting of play. */
   reset(): void {
     for (const view of this.bolts.values()) this.scene.remove(view.group);

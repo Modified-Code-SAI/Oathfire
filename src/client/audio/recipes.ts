@@ -104,6 +104,8 @@ const table = {
   confirm: { level: 0.91, echo: 0, layers: [s('thump', 0.5, { rate: 1.3, length: 0.14 }), s('hit_flesh', 0.3, { rate: 1.15, length: 0.16, highpass: 300 })] },
   'confirm.ward': { level: 0.89, echo: 0, layers: [s('hit_plate', 0.34, { rate: 1.25, length: 0.22 }), s('thump', 0.3, { rate: 1.1, length: 0.12, lowpass: 1200 })] },
   'confirm.kill': { level: 0.71, echo: 0.12, layers: [s('hit_heavy', 0.62), s('thump', 0.5, { rate: 0.85 }), s('bell', 0.16, { rate: 1.5, pick: 0, length: 0.7 }), thud(140, 46, 0.3, 0.22)] },
+  /** A run of defeats, each within a few seconds of the last: a war drum and a bell under the defeat's own chime, a step higher for each. */
+  'confirm.streak': { level: 0.78, echo: 0.2, layers: [s('drum', 0.6, { rate: 0.92 }), s('bell_big', 0.16, { rate: 1.25, length: 0.9 }), s('horn', 0.1, { length: 0.55 }), thud(120, 42, 0.32, 0.24)] },
   /**
    * The player's own Sunhammer finding its mark, heard close however far off it fell. It is two
    * sounds so that a run of hits can pull them apart: a deep blow that is played lower with each
