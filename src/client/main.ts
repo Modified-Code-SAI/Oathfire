@@ -31,7 +31,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { Feel, type FeelContext } from './feel/feel';
+import { Feel, HEAT, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -941,6 +941,8 @@ const start = async (): Promise<void> => {
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
+    // The player's own flame giving out: a store burned dry has started its rest.
+    if (ev.type === 'channelEnd' && ev.ability === 'kilnbreath' && ev.unit === hero.id) feel.flameOut(heroState.cooldown.alt > 0);
     const mine = 'unit' in ev && ev.unit === hero.id;
     switch (ev.type) {
       case 'fire':
@@ -1140,6 +1142,8 @@ const start = async (): Promise<void> => {
     const shakeYaw = rattle * 0.02 * Math.sin(time * 59.1);
     const shakeRoll = rattle * 0.03 * Math.sin(time * 47.7 + 4.1);
     feel.step(dt);
+    // The heat of the player's own flame, held at the edges of sight while it pours.
+    if (feel.heat > 0.005) gfx.flash(HEAT, feel.heat);
     const kick = feel.pitch;
 
     // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.

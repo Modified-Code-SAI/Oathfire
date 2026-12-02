@@ -84,6 +84,15 @@ export const POURS: Record<string, { lift: number; roll: number }> = {
   passingGrace: { lift: 0.03, roll: 0.05 },
 };
 
+/** The colour of the heat a held flame throws back at the edges of sight, and how strongly at the full. */
+export const HEAT = 0xff7a2e;
+const HEAT_FULL = 0.3;
+
+/** Flames lit with a held button: the moment the flame catches, a push of heat in the face. */
+const IGNITIONS: Record<string, { lift: number; lens: number; shake: number }> = {
+  kilnbreath: { lift: -0.45, lens: -1.3, shake: 0.06 },
+};
+
 /**
  * A blow of claws or a weapon that lands: when it meets the target, how long the arms hold still on it, and what
  * it does to the eye. The rules count the hit the moment the button is pressed, but the swing on screen takes a
@@ -220,6 +229,11 @@ export class Feel {
   private lastKill = -100;
   /** The beast's shape the player wears, if any. */
   private shape = '';
+  /** True while the player's own flame pours. */
+  private pouring = false;
+  /** How warm the edges of sight are from the player's own flame, 0 to `HEAT_FULL`, flickering a little. */
+  heat = 0;
+  private warmth = 0;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -232,6 +246,8 @@ export class Feel {
     this.lastKill = -100;
     this.lastThrow = this.lastRam = -1;
     this.shape = '';
+    this.pouring = false;
+    this.heat = this.warmth = 0;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -256,6 +272,9 @@ export class Feel {
         this.coming = null;
       }
     }
+    // The flame's heat comes up over a quarter of a second and goes as quickly, with a flicker in it.
+    this.warmth = Math.min(1, Math.max(0, this.warmth + (this.pouring ? dt : -dt) / 0.25));
+    this.heat = this.warmth * HEAT_FULL * (0.85 + 0.15 * Math.sin(this.clock * 23));
     this.pitch = this.lift.step(dt) * DEG;
     this.roll = this.tilt.step(dt) * DEG;
     this.fov = this.lens.step(dt) + this.wide.step(dt);
@@ -266,6 +285,19 @@ export class Feel {
     this.wide.punch(7.5);
     this.lift.punch(-0.8);
     this.hooks.shake(0.24);
+  }
+
+  /** The player's held flame gives out: let go, it eases off; burned dry, the staff coughs and kicks up. */
+  flameOut(dry: boolean): void {
+    this.pouring = false;
+    if (!dry) {
+      this.lift.punch(0.2);
+      return;
+    }
+    this.side = -this.side;
+    this.lift.punch(0.8);
+    this.tilt.punch(0.6 * this.side);
+    this.hooks.shake(0.05);
   }
 
   /** The beast whose shape the player has taken starts up into the picture. A bear comes down with all its weight. */
@@ -295,6 +327,15 @@ export class Feel {
         this.side = -this.side;
         this.lift.punch(pour.lift);
         this.tilt.punch(pour.roll * this.side);
+        break;
+      }
+      case 'channelStart': {
+        const lit = ev.unit === c.me ? IGNITIONS[ev.ability] : undefined;
+        if (!lit) break;
+        this.pouring = true;
+        this.lift.punch(lit.lift);
+        this.lens.punch(lit.lens);
+        this.hooks.shake(lit.shake);
         break;
       }
       case 'arc': {
@@ -395,7 +436,10 @@ export class Feel {
         break;
       }
       case 'death':
-        if (ev.unit === c.me) this.streak = 0;
+        if (ev.unit === c.me) {
+          this.streak = 0;
+          this.pouring = false;
+        }
         break;
       default:
         break;
