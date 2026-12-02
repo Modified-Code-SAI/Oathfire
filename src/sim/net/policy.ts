@@ -44,6 +44,7 @@ const RULES: Record<string, Record<string, Policy>> = {
     'hero.buffer': { ownerOnly: true },
     'hero.fireTimer': { ownerOnly: true },
     'hero.dash': { ownerOnly: true },
+    'hero.climb': { ownerOnly: true },
     'hero.airLock': { ownerOnly: true },
     'hero.ultLocked': { ownerOnly: true },
     // A hero's private workings. What others need for drawing is in `stance` and `gauge`.
