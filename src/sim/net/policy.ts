@@ -78,6 +78,15 @@ const RULES: Record<string, Record<string, Policy>> = {
     pos: { quant: 256 },
     yaw: { quant: 512 },
   },
+  // The objective of an online match (`objective.ts`). The cart's place is only drawn; its `along` is
+  // what a player's game stands it by, and is sent exactly.
+  objectives: {
+    id: { skip: true },
+    prevPos: { skip: true },
+    pos: { quant: 512 },
+    yaw: { quant: 512 },
+    pitch: { quant: 512 },
+  },
 };
 
 const FALLBACK: Record<string, Policy> = {

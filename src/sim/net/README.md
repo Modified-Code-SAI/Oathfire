@@ -72,4 +72,5 @@ Official hooks for these two things in `Sim` would let `internals.ts` go away.
 | `events.ts` | Which events only the server may announce |
 | `interp.ts` | Where something is between two ticks |
 | `internals.ts` | The few private parts of the rules this needs |
-| `arena.ts` | Where online matches are played for now |
+| `arena.ts` | The maps online matches are played on, and what a room is played for |
+| `objective.ts` | The objective of an online match: the view and the cart as list entries, its news as events |
