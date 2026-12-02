@@ -111,11 +111,18 @@ export class Account {
   }
 
   private load(): Promise<Signer> {
-    this.loading ??= this.o.signer().then((signer) => {
-      this.signer = signer;
-      signer.watch((who) => void this.watched(who));
-      return signer;
-    });
+    this.loading ??= this.o.signer().then(
+      (signer) => {
+        this.signer = signer;
+        signer.watch((who) => void this.watched(who));
+        return signer;
+      },
+      (error: unknown) => {
+        // Fetching Firebase failed (the connection dropped, say). The next try fetches it afresh.
+        this.loading = null;
+        throw error;
+      },
+    );
     return this.loading;
   }
 
@@ -133,6 +140,16 @@ export class Account {
       // Firebase could not be fetched. The builds in hand are the player's own; they are saved when it can be.
       this.failed = true;
       this.show();
+    });
+  }
+
+  /**
+   * Fetches Firebase ahead of a press of Sign in. Google's window has to open straight after the press or the
+   * browser blocks it, and fetching Firebase then could take too long.
+   */
+  prepare(): void {
+    this.load().catch(() => {
+      // Tried again on the press, which says what went wrong.
     });
   }
 

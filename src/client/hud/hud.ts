@@ -155,8 +155,8 @@ export interface HudCallbacks {
   onChoice(): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   onUi?(what: 'hover' | 'press' | 'pick'): void;
-  /** The player pressed Sign in or Sign out. */
-  onAccount?(what: 'in' | 'out'): void;
+  /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
+  onAccount?(what: 'in' | 'out' | 'ready'): void;
 }
 
 /** Google's mark, which their sign-in buttons carry. */
@@ -485,6 +485,8 @@ export class Hud {
     this.accountButton = q('.a-btn');
     this.accountLine = q('.a-line');
     this.accountButton.addEventListener('click', () => this.callbacks.onAccount?.(this.accountButton.dataset.do === 'out' ? 'out' : 'in'));
+    // Google's window must open at once on the press, or the browser blocks it, so Firebase is fetched as the pointer arrives.
+    for (const event of ['pointerenter', 'focus']) this.accountButton.addEventListener(event, () => this.callbacks.onAccount?.('ready'));
     this.nameBox.value = settings.name;
     this.nameBox.addEventListener('input', () => {
       this.settings.name = this.nameBox.value.slice(0, 16);

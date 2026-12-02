@@ -162,7 +162,7 @@ const start = async (): Promise<void> => {
       }
       audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
-    onAccount: (what) => void (what === 'in' ? account?.signIn() : account?.signOut()),
+    onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
