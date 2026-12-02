@@ -16,18 +16,21 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, formOf, formsOf } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf } from '../sim/data';
 import type { MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
-import { GameAudio, type SoundState } from './audio/audio';
+import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
 import { Builds, browserKeeper } from './builds/store';
+import { Feel, type FeelContext } from './feel/feel';
 import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { HERO_COLORS } from './hud/icons';
+import { ImpactHud } from './hud/impact';
 import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
@@ -322,7 +325,6 @@ const start = async (): Promise<void> => {
 
   // Camera feel.
   const landDip = new Spring(150, 15);
-  const recoil = new Spring(210, 17);
   let stepOffset = 0;
   let lastFeetY = 0;
   let smoothStep = false;
@@ -375,6 +377,11 @@ const start = async (): Promise<void> => {
   const shake = (amount: number): void => {
     trauma = Math.min(1, trauma + amount);
   };
+  /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
+  const feel = new Feel({ shake });
+  const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** The player's ultimate meter as it stood last frame, to see the moment it is spent. */
+  let lastUlt = 0;
 
   /** What the menu says to play. */
   const chosen = (): SessionConfig => ({
@@ -494,6 +501,9 @@ const start = async (): Promise<void> => {
     slump = 0;
     trauma = 0;
     fovKick = 0;
+    feel.reset();
+    impactHud.reset();
+    lastUlt = heroState.ult;
     hudFrame.maxHp = hero.maxHp;
   };
 
@@ -830,18 +840,33 @@ const start = async (): Promise<void> => {
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
   /** The tick at which a Shielding Vow on the player runs out. */
   let vowUntil = 0;
+  /** What the feel of the player's blows is told with each event. */
+  const feelContext: FeelContext = {
+    get me() { return hero.id; },
+    get tick() { return sim.tick; },
+    get at() { return hero.pos; },
+    mine: (unit) => byMe(unit),
+    counts: (unit) => {
+      const u = sim.unit(unit);
+      return u !== undefined && (u.hero !== undefined || u.dummy !== undefined);
+    },
+  };
   const dispatch = (ev: SimEvent): void => {
     // The arms first, so that a spell's effect starts from the hand that has just begun to cast it.
     view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
     director.handle(ev, sound);
+    if (feel.handle(ev, feelContext)) {
+      impactHud.defeat(feel.streak);
+      // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
+      if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
+    }
     const mine = 'unit' in ev && ev.unit === hero.id;
     switch (ev.type) {
       case 'fire':
         if (!mine) break;
         hud.fired();
-        recoil.v += 0.5;
         break;
       case 'impact':
         lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
@@ -863,7 +888,7 @@ const start = async (): Promise<void> => {
           hud.hurt(bearing, Math.min(1, ev.amount / 700));
           shake(Math.min(0.3, ev.amount / 2600));
         } else if (byMe(ev.source)) {
-          hud.hit(ev.killed);
+          hud.hit(ev.killed, ev.amount);
           if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed);
         }
         break;
@@ -873,7 +898,11 @@ const start = async (): Promise<void> => {
         // the head of anyone else they (or something of theirs, like a totem) have healed.
         const target = sim.unit(ev.target);
         if (ev.target === hero.id) hud.healed(ev.amount);
-        else if (byMe(ev.source) && target) hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+        else if (byMe(ev.source) && target) {
+          hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+          // Healing the player's own hands gave lands at the crosshair, as a hit does. A totem's pulses do not.
+          if (ev.source === hero.id) impactHud.mend(ev.amount);
+        }
         break;
       }
       case 'death': {
@@ -886,6 +915,8 @@ const start = async (): Promise<void> => {
           hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
+          // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
+          if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
           const team = session.me.team;
           hud.feed(by ? by.name : '', by ? by.team === team : false, fallen.name, fallen.team === team, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
@@ -905,7 +936,6 @@ const start = async (): Promise<void> => {
         break;
       case 'beam':
         if (!mine) break;
-        recoil.v += 1.1 + ev.charge * 1.6;
         shake(0.22 + ev.charge * 0.3);
         break;
       case 'frostRing':
@@ -1030,7 +1060,8 @@ const start = async (): Promise<void> => {
     const shakePitch = rattle * 0.02 * Math.sin(time * 71.3 + 1.7);
     const shakeYaw = rattle * 0.02 * Math.sin(time * 59.1);
     const shakeRoll = rattle * 0.03 * Math.sin(time * 47.7 + 4.1);
-    const kick = recoil.step(dt) * 0.011;
+    feel.step(dt);
+    const kick = feel.pitch;
 
     // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.
     slump += ((hero.alive ? 0 : 1) - slump) * Math.min(1, dt * (hero.alive ? 30 : 5));
@@ -1054,13 +1085,13 @@ const start = async (): Promise<void> => {
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42);
+    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + feel.roll);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11;
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov;
 
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -1082,11 +1113,20 @@ const start = async (): Promise<void> => {
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
     view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
-    view.update(dt, viewState, gfx.camera.quaternion);
+    // A blow that has just landed holds the arms still in it for a moment.
+    view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
 
     // ---- everything that happened in the rules since the last frame
     for (const ev of pending) dispatch(ev);
     pending.length = 0;
+    // The moment the player's ultimate is spent, it is let go: its name across the screen and the eye thrown wide.
+    if (lastUlt >= 99.5 && heroState.ult < 50 && hero.alive) {
+      const [deep, light] = HERO_COLORS[heroId];
+      feel.ultimate();
+      impactHud.ultimate(abilityText(heroId, 'ult', heroState.build).name, deep, light);
+      gfx.flash(deep, 0.5);
+    }
+    lastUlt = heroState.ult;
 
     director.frame(sound, dt, running);
     // Music follows the match: see audio/music.ts for when it plays.
@@ -1136,6 +1176,7 @@ const start = async (): Promise<void> => {
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
     hud.update(worldDt, hudFrame);
+    impactHud.update(worldDt);
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));

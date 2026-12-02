@@ -1,0 +1,54 @@
+/* The big moments: the defeat burst at the crosshair, the name of a run of defeats, and the ultimate's name.
+   Moved by impact.ts each frame, so nothing here animates by itself. */
+
+.impact { position: absolute; inset: 0; pointer-events: none; }
+
+.impact .burst {
+  position: absolute; left: 50%; top: 50%; width: 100px; height: 100px; margin: -50px 0 0 -50px;
+  overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+.impact .burst-ink { fill: none; stroke-width: 6.4; stroke-linecap: round; }
+.impact .burst-rays { fill: none; stroke: #ff6a3d; stroke-width: 3.2; stroke-linecap: round; }
+.impact .burst-ring { fill: none; stroke: #ffcf7a; stroke-width: 2; }
+
+.impact .mendmark {
+  position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+
+.impact .streak {
+  position: absolute; left: 50%; top: calc(50% + 150px); transform: translateX(-50%);
+  font: 700 26px var(--display); letter-spacing: 0.12em; color: var(--fire-hot); white-space: nowrap;
+  opacity: 0; will-change: transform, opacity;
+}
+
+.impact .ult-banner {
+  --deep: #ff7a2a; --light: #ffd98a;
+  position: absolute; left: 0; right: 0; top: 23%; height: 0; opacity: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.impact .ult-banner b {
+  position: relative; display: block; white-space: nowrap;
+  font: 700 clamp(34px, 4.4vw, 64px) var(--display); letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--light);
+  text-shadow:
+    -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 2px 2px 0 var(--ink),
+    0 0 18px var(--deep), 0 3px 8px rgba(0, 0, 0, 0.7);
+  will-change: transform;
+}
+.impact .ult-flare {
+  position: absolute; left: 50%; width: min(70vw, 900px); height: 4px; margin-left: calc(min(70vw, 900px) / -2);
+  background: linear-gradient(90deg, transparent, var(--deep) 22%, var(--light) 50%, var(--deep) 78%, transparent);
+  box-shadow: 0 0 14px var(--deep);
+  transform: scaleX(0); will-change: transform, opacity;
+}
+
+/* A smaller screen gets a smaller burst and banner. */
+@media (max-height: 820px) {
+  .impact .mendmark {
+  position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+  overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+
+.impact .streak { top: calc(50% + 130px); font-size: 22px; }
+}

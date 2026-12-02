@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import type { SimEvent } from '../../sim/types';
+import { Feel, type FeelContext, Punch, STREAK_GAP, THROWS } from './feel';
+
+const ME = 1, FOE = 2, THRALL = 99;
+const at = { x: 0, y: 0, z: 0 };
+
+const setup = () => {
+  let shaken = 0;
+  const feel = new Feel({ shake: (n) => (shaken += n) });
+  const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: (u) => u !== THRALL };
+  return { feel, ctx, shaken: () => shaken };
+};
+
+const fire = (ability: string): SimEvent => ({ type: 'fire', unit: ME, ability: ability as never, origin: at, dir: at, projectile: 0 });
+const hit = (target: number, amount: number, killed = false, ability = 'hurledAxe'): SimEvent => ({ type: 'damage', target, source: ME, amount, absorbed: 0, pos: at, ability, killed });
+
+/** The highest the eye tips over the next half second. */
+const peakPitch = (feel: Feel): number => {
+  let peak = 0;
+  for (let i = 0; i < 30; i++) {
+    feel.step(1 / 60);
+    peak = Math.max(peak, Math.abs(feel.pitch));
+  }
+  return peak;
+};
+
+describe('Punch', () => {
+  it('reaches its peak after one over its rate, then settles home without overshooting', () => {
+    const p = new Punch(20);
+    p.punch(2);
+    let peak = 0, peakAt = 0, low = 0;
+    for (let t = 0; t < 1; t += 1 / 240) {
+      const x = p.step(1 / 240);
+      if (x > peak) [peak, peakAt] = [x, t];
+      low = Math.min(low, x);
+    }
+    expect(peak).toBeCloseTo(2, 1);
+    expect(peakAt).toBeCloseTo(1 / 20, 1);
+    expect(low).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(p.x)).toBeLessThan(0.01);
+  });
+
+  it('stays steady through a long frame', () => {
+    const p = new Punch(25);
+    p.punch(1);
+    for (let i = 0; i < 5; i++) expect(Math.abs(p.step(0.1))).toBeLessThan(1.1);
+  });
+});
+
+describe('Feel', () => {
+  it('kicks the eye harder for a heavy axe than for a light knife', () => {
+    const axe = setup(), knife = setup();
+    axe.feel.handle(fire('hurledAxe'), axe.ctx);
+    knife.feel.handle(fire('knife'), knife.ctx);
+    const a = peakPitch(axe.feel), k = peakPitch(knife.feel);
+    expect(a).toBeGreaterThan(k * 3);
+    // About a degree and a half for the axe: plain to see, never enough to lose the target.
+    expect(a).toBeGreaterThan(1.2 * (Math.PI / 180));
+    expect(a).toBeLessThan(2 * (Math.PI / 180));
+  });
+
+  it('has a weight for every shot a hero can throw', () => {
+    for (const kind of ['cinderBolt', 'hurledAxe', 'returningAxe', 'sparkFan', 'thrownRing', 'lingeringCinder', 'hatchet', 'noonstar', 'marrowLance', 'knucklebone', 'corpseCandle', 'knife', 'venomBlade', 'barbedKnife', 'hemlockFlask', 'giftBlade', 'thorn', 'longthorn', 'rebuke', 'tithe', 'skyfork']) {
+      expect(THROWS[kind], kind).toBeDefined();
+    }
+  });
+
+  it('counts three darts let go in one instant as one throw', () => {
+    const one = setup(), three = setup();
+    one.feel.handle(fire('thorn'), one.ctx);
+    for (let i = 0; i < 3; i++) three.feel.handle(fire('thorn'), three.ctx);
+    expect(peakPitch(three.feel)).toBeCloseTo(peakPitch(one.feel), 6);
+  });
+
+  it('ignores shots thrown by anyone else', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ ...fire('hurledAxe'), unit: FOE } as SimEvent, ctx);
+    expect(peakPitch(feel)).toBe(0);
+  });
+
+  it('holds the arms still for a moment when a blow lands, and not when it misses', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ type: 'melee', unit: ME, ability: 'elderbear', hits: 0 }, ctx);
+    expect(feel.holding).toBe(false);
+    feel.handle({ type: 'melee', unit: ME, ability: 'elderbear', hits: 1 }, ctx);
+    // Not until the swing on screen reaches the target...
+    expect(feel.holding).toBe(false);
+    feel.step(0.06);
+    expect(feel.holding).toBe(false);
+    // ...and then it stops dead in it.
+    feel.step(0.07);
+    expect(feel.holding).toBe(true);
+    // The arms all but stop while held, then go on at full pace.
+    expect(feel.armsDt(1 / 60)).toBeLessThan(0.002);
+    let frames = 1;
+    while (feel.holding) {
+      feel.armsDt(1 / 60);
+      frames++;
+    }
+    expect(frames).toBeGreaterThanOrEqual(5);
+    expect(frames).toBeLessThanOrEqual(7);
+    expect(feel.armsDt(1 / 60)).toBeCloseTo(1 / 60, 6);
+  });
+
+  it('holds a bear\'s swipe longer than a cat\'s rake', () => {
+    const bear = setup(), cat = setup();
+    bear.feel.handle({ type: 'melee', unit: ME, ability: 'elderbear', hits: 1 }, bear.ctx);
+    cat.feel.handle({ type: 'melee', unit: ME, ability: 'direCat', hits: 1 }, cat.ctx);
+    bear.feel.step(0.2);
+    cat.feel.step(0.2);
+    const held = (f: Feel): number => {
+      let n = 0;
+      while (f.holding) {
+        f.armsDt(1 / 240);
+        n++;
+      }
+      return n;
+    };
+    expect(held(bear.feel)).toBeGreaterThan(held(cat.feel) * 1.5);
+  });
+
+  it('counts a run of defeats, each within a few seconds of the last', () => {
+    const { feel, ctx } = setup();
+    expect(feel.handle(hit(FOE, 500, true), ctx)).toBe(true);
+    expect(feel.streak).toBe(1);
+    feel.step(1);
+    feel.handle(hit(FOE + 10, 500, true), ctx);
+    expect(feel.streak).toBe(2);
+    feel.step(STREAK_GAP - 0.5);
+    feel.handle(hit(FOE + 11, 500, true), ctx);
+    expect(feel.streak).toBe(3);
+    feel.step(STREAK_GAP + 0.5);
+    feel.handle(hit(FOE + 12, 500, true), ctx);
+    expect(feel.streak).toBe(1);
+  });
+
+  it('does not count a summoned thing, a hit that does not finish, or a defeat by someone else', () => {
+    const { feel, ctx } = setup();
+    expect(feel.handle(hit(THRALL, 500, true), ctx)).toBe(false);
+    expect(feel.handle(hit(FOE, 500, false), ctx)).toBe(false);
+    expect(feel.handle({ ...hit(FOE, 500, true), source: FOE + 1 } as SimEvent, ctx)).toBe(false);
+    expect(feel.streak).toBe(0);
+  });
+
+  it('ends the run when the player falls', () => {
+    const { feel, ctx } = setup();
+    feel.handle(hit(FOE, 500, true), ctx);
+    feel.handle({ type: 'death', unit: ME, pos: at, killer: FOE }, ctx);
+    feel.handle(hit(FOE + 1, 500, true), ctx);
+    expect(feel.streak).toBe(1);
+  });
+
+  it('throws the view wide and shakes it when the ultimate is let go', () => {
+    const { feel, shaken } = setup();
+    feel.ultimate();
+    let widest = 0;
+    for (let i = 0; i < 60; i++) {
+      feel.step(1 / 60);
+      widest = Math.max(widest, feel.fov);
+    }
+    expect(widest).toBeGreaterThan(6);
+    expect(shaken()).toBeGreaterThan(0.2);
+    // And it is back to the player's own view within a second and a half.
+    for (let i = 0; i < 30; i++) feel.step(1 / 60);
+    expect(Math.abs(feel.fov)).toBeLessThan(0.3);
+  });
+
+  it('stops dead with a charge that lands, once for all it hits in one instant', () => {
+    const { feel, ctx, shaken } = setup();
+    feel.handle(hit(FOE, 300, false, 'bullRush'), ctx);
+    feel.handle(hit(FOE + 1, 300, false, 'bullRush'), ctx);
+    expect(feel.holding).toBe(true);
+    expect(shaken()).toBeCloseTo(0.28, 6);
+  });
+});

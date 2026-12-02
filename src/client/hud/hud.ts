@@ -246,6 +246,10 @@ export class Hud {
   private readonly buildScreen: BuildScreen;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
+  /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
+  private hitAge = 9;
+  private hitKill = false;
+  private hitSize = 1;
   private lastHp = -1;
   private lastWard = -1;
   private lastUlt = -1;
@@ -854,9 +858,12 @@ export class Hud {
     this.firedTimer = 0.05;
   }
 
-  hit(killed: boolean): void {
+  /** The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger. */
+  hit(killed: boolean, amount = 0): void {
     this.hitmark.classList.toggle('kill', killed);
-    this.replay(this.hitmark, 'show');
+    this.hitAge = 0;
+    this.hitKill = killed;
+    this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
   }
 
   kill(what: string): void {
@@ -930,6 +937,26 @@ export class Hud {
     return f;
   }
 
+  /**
+   * The mark at the crosshair: it pops in large and settles, then fades. A defeat pops larger, turned a little,
+   * and lasts longer. Driven from here rather than by CSS, so it keeps the game's time.
+   */
+  private popHitmark(dt: number): void {
+    this.hitAge += dt;
+    const life = this.hitKill ? 0.42 : 0.24;
+    const t = this.hitAge / life;
+    if (t >= 1) {
+      if (this.hitmark.style.opacity !== '0') this.hitmark.style.opacity = '0';
+      return;
+    }
+    const settle = this.hitKill ? 0.25 : 0.3;
+    const from = this.hitKill ? 2.1 : 1.5, to = this.hitKill ? 1.25 : 1, end = this.hitKill ? 1.1 : 0.92;
+    const k = t < settle ? from + (to - from) * (t / settle) : to + (end - to) * ((t - settle) / (1 - settle));
+    const turn = this.hitKill ? 8 * Math.max(0, 1 - t / settle) : 0;
+    this.hitmark.style.opacity = `${t < settle ? 1 : 1 - (t - settle) / (1 - settle)}`;
+    this.hitmark.style.transform = `scale(${(k * (this.hitKill ? 1 : this.hitSize)).toFixed(3)}) rotate(${turn.toFixed(1)}deg)`;
+  }
+
   update(dt: number, s: HudFrame): void {
     this.clock += dt;
     if (this.noticeTimer > 0) {
@@ -940,6 +967,7 @@ export class Hud {
       this.firedTimer -= dt;
       if (this.firedTimer <= 0) this.cross.classList.remove('fired');
     }
+    this.popHitmark(dt);
 
     // Health, and any shield over it.
     if (s.hp !== this.lastHp || s.shield !== this.lastWard) {
