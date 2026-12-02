@@ -56,6 +56,10 @@ const LANDED_REACH = SKIN + 0.02;
 const STEP_IN = 0.12;
 /** A ledge this near is near enough to step onto: a body stopped by one stands a skin's width off it. */
 const STEP_TOUCH = SKIN + 0.04;
+/** A wall this near is near enough to take hold of for a climb. */
+const CLIMB_TOUCH = SKIN + 0.08;
+/** How far in over the top of a wall a climb ends: well onto it if there is room, else just onto its edge. */
+const CLIMB_IN = [0.5, 0.12];
 /** How squarely a hero must be going at a ledge they have run into to be put up onto it: this is about 70 degrees off head on. */
 const STEP_SQUARE = 0.35;
 /** How far a tick slides a body off something that nobody can stand on. */
@@ -529,6 +533,39 @@ export class MapCollision {
       if (to) return to;
     }
     return travel > 1e-6 ? this.stepToward(mover, feet, delta.x / travel, delta.z / travel, travel + STEP_TOUCH) : null;
+  }
+
+  /**
+   * Where a mover in the air can pull themselves up to, on top of the wall they are pushing at along the level
+   * direction (`dirX`, `dirZ`), or null. The top must lie between `lowest` and `reach` above the soles, with
+   * room to rise straight up beside the wall, to move in over its top, and to stand there.
+   */
+  climbSpot(mover: Mover, feet: V3, dirX: number, dirZ: number, lowest: number, reach: number, square: number): V3 | null {
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    // A cart or other moving platform is not climbed: it would move off from under the end of the climb.
+    const wall = this.world.castShape(
+      centre, IDENTITY_ROT, { x: dirX, y: 0, z: dirZ }, mover.shape, 0, CLIMB_TOUCH, true, undefined, QUERY_WORLD, undefined, undefined, this.notPlatform,
+    );
+    if (!wall) return null;
+    const flat = Math.hypot(wall.normal1.x, wall.normal1.z);
+    if (flat < 0.5) return null; // A floor or a ceiling, not a wall.
+    const nx = wall.normal1.x / flat, nz = wall.normal1.z / flat;
+    if (-(dirX * nx + dirZ * nz) < square) return null; // Brushing along it, not pushing at it.
+    for (const inward of CLIMB_IN) {
+      const x = feet.x - nx * inward, z = feet.z - nz * inward;
+      const top = this.footing(mover, x, feet.y + reach, z, reach - lowest);
+      if (top === null) continue;
+      const rise = top + GROUND_GAP - feet.y;
+      if (rise < lowest) continue;
+      // Room to go up beside the wall, to move in over the top, and to stand there.
+      if (this.world.castShape(centre, IDENTITY_ROT, UP, mover.shape, 0, rise, PASS_TOUCHING, undefined, QUERY_WORLD)) return null;
+      const high = { x: feet.x, y: top + GROUND_GAP + mover.height / 2, z: feet.z };
+      if (this.world.castShape(high, IDENTITY_ROT, { x: -nx, y: 0, z: -nz }, mover.shape, 0, inward, PASS_TOUCHING, undefined, QUERY_WORLD)) continue;
+      const there = { x, y: top + GROUND_GAP + mover.height / 2, z };
+      if (this.world.intersectionWithShape(there, IDENTITY_ROT, mover.shape, undefined, QUERY_WORLD)) continue;
+      return v3(x, top + GROUND_GAP, z);
+    }
+    return null;
   }
 
   /** The place up on a ledge that lies within `reach` of a mover along a level direction, or null. */

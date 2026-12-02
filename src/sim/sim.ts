@@ -4,6 +4,7 @@
 import {
   BODIES,
   BODY,
+  CLIMB,
   COMBAT,
   CONTROL,
   DT,
@@ -180,6 +181,7 @@ export class Sim {
       stance: '',
       gauge: 0,
       dash: null,
+      climb: null,
       airLock: false,
       kit: logic.createKit ? logic.createKit() : {},
       mover: this.collision.createMover(BODY.radius, BODY.height),
@@ -321,6 +323,14 @@ export class Sim {
     this.gainUltPassive(u, logic);
 
     const pinned = this.isFrozen(u) || stunned;
+    if (h.climb) {
+      if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
+      else {
+        this.climbOn(u, h, logic);
+        h.lastButtons = cmd.buttons;
+        return;
+      }
+    }
     let wishX = pinned ? 0 : clamp(cmd.moveX, -1, 1);
     let wishZ = pinned ? 0 : clamp(cmd.moveZ, -1, 1);
     const wishLen = Math.hypot(wishX, wishZ);
@@ -438,11 +448,57 @@ export class Sim {
       h.airLock = false;
       logic.onLand?.(this, u, fallSpeed);
     }
+    // In the air and still pushing at a wall near the top of a jump: take hold of its top, if in reach.
+    if (!u.grounded && !h.dash && !h.airLock && !pinned && u.vel.y < CLIMB.maxRise && wishLen > 0.5 && this.tick >= u.knockUntil) {
+      this.takeHold(u, h, targetX, targetZ);
+    }
 
     if (u.pos.y < this.map.killY) {
       if (this.map.deadlyFall) this.defeat(u, this.pusherOf(u));
       else this.placeAtSpawn(u);
     }
+  }
+
+  /** Starts a pull-up onto the wall a hero is pushing at, along (`wishX`, `wishZ`), if its top is in reach. */
+  private takeHold(u: Unit, h: HeroState, wishX: number, wishZ: number): void {
+    const wish = Math.hypot(wishX, wishZ);
+    if (wish < 1e-6) return; // Held where they are: pushing at nothing.
+    const to = this.collision.climbSpot(h.mover, u.pos, wishX / wish, wishZ / wish, MOVE.stepHeight, CLIMB.reach, CLIMB.square);
+    if (!to || this.bodyIn(u, to)) return; // An enemy standing at the top holds it.
+    const rise = to.y - u.pos.y;
+    h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre)) };
+    u.vel = v3();
+    this.events.push({ type: 'climb', unit: u.id, rise });
+  }
+
+  /** One tick of a pull-up: straight up the wall, then in over its top, and standing at the end of it. */
+  private climbOn(u: Unit, h: HeroState, logic: HeroLogic): void {
+    const c = h.climb!;
+    c.t++;
+    const k = Math.min(1, c.t / c.ticks);
+    let x = c.from.x, y = c.to.y, z = c.from.z;
+    if (k < CLIMB.upShare) {
+      // Quick at first, slowing as the top comes level with the hips.
+      const s = k / CLIMB.upShare;
+      y = c.from.y + (c.to.y - c.from.y) * (1 - (1 - s) * (1 - s));
+    } else {
+      const s = (k - CLIMB.upShare) / (1 - CLIMB.upShare);
+      x = c.from.x + (c.to.x - c.from.x) * s;
+      z = c.from.z + (c.to.z - c.from.z) * s;
+    }
+    u.vel = v3((x - u.pos.x) / DT, (y - u.pos.y) / DT, (z - u.pos.z) / DT);
+    u.pos = v3(x, y, z);
+    u.grounded = false;
+    if (c.t < c.ticks) return;
+    // Up: standing on top, and walking on in over it.
+    h.climb = null;
+    u.grounded = true;
+    h.coyote = ticks(MOVE.coyoteTime);
+    h.airJumps = 0;
+    const inX = c.to.x - c.from.x, inZ = c.to.z - c.from.z, inLen = Math.hypot(inX, inZ);
+    const carry = inLen > 1e-6 ? (logic.numbers.moveSpeed * CLIMB.carry) / inLen : 0;
+    u.vel = v3(inX * carry, 0, inZ * carry);
+    logic.onLand?.(this, u, 0);
   }
 
   /** Whoever hurt a unit in the last few seconds, if they are an enemy still in the match. */
@@ -1142,6 +1198,7 @@ export class Sim {
       const logic = this.logicFor(target.hero.heroId);
       logic.onInterrupt?.(this, target);
       target.hero.dash = null;
+      target.hero.climb = null;
       target.hero.airLock = false;
       logic.onDeath?.(this, target);
       target.respawnTick = this.tick + ticks(MATCH.respawnTime);
@@ -1267,6 +1324,7 @@ export class Sim {
   knock(target: Unit, vel: V3): void {
     if (!target.alive || !target.hero || this.holdsFirm(target)) return;
     if (target.hero.dash) this.endDash(target, 'blocked');
+    target.hero.climb = null;
     target.vel = clone(vel);
     if (vel.y > 0) target.grounded = false;
     target.knockUntil = this.tick + ticks(COMBAT.knockControlLoss);
@@ -1460,6 +1518,21 @@ export class Sim {
    * through it; one found already inside is eased out a little each tick. Team mates only drift apart.
    * The velocity that pushed into a body is taken away, the way a wall takes it.
    */
+  /** True when the body of someone who blocks this hero stands where they would stand at `feet`. */
+  private bodyIn(u: Unit, feet: V3): boolean {
+    if (this.isPhased(u)) return false;
+    for (const o of this.units) {
+      if (o === u || !o.alive || o.removed || o.kind === 'summon') continue;
+      if (o.hero && this.isPhased(o)) continue;
+      if (o.team === u.team && o.kind === 'hero' && !BODIES.friendsBlock) continue;
+      const at = this.bodyProbe;
+      if (!this.bodyAt(u, o, at)) continue;
+      const shared = Math.min(feet.y + u.height, at.y + o.height) - Math.max(feet.y, at.y);
+      if (shared >= BODIES.minShared && Math.hypot(feet.x - at.x, feet.z - at.z) < u.radius + o.radius) return true;
+    }
+    return false;
+  }
+
   private keepClear(u: Unit, delta: V3): void {
     if (this.isPhased(u)) return;
     const footY = u.pos.y + delta.y;
@@ -1655,6 +1728,7 @@ export class Sim {
   launch(u: Unit, vel: V3, locked: boolean): void {
     const h = u.hero!;
     if (h.dash) this.endDash(u, 'done');
+    h.climb = null;
     u.vel = clone(vel);
     u.grounded = false;
     h.airLock = locked;
@@ -1667,6 +1741,7 @@ export class Sim {
   startDash(u: Unit, ability: string, vel: V3, seconds: number, gravity = true, stopsAtWalls = true): void {
     const h = u.hero!;
     if (h.dash) this.endDash(u, 'done');
+    h.climb = null;
     h.dash = { ability, vel: clone(vel), ticks: Math.max(1, ticks(seconds)), gravity, stopsAtWalls };
     if (!gravity || vel.y > 0) u.grounded = false;
   }
@@ -1737,6 +1812,7 @@ export class Sim {
     u.prevPos = clone(to);
     u.vel = v3();
     u.grounded = false;
+    if (u.hero) u.hero.climb = null;
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
 
@@ -1789,6 +1865,7 @@ export class Sim {
     u.vel = v3();
     u.grounded = false;
     h.dash = null;
+    h.climb = null;
     h.airLock = false;
   }
 }

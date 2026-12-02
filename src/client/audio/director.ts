@@ -505,7 +505,9 @@ export class SoundDirector {
         if (!this.say(`summonEnd.${ENDS_AS[ev.kind] ?? ev.kind}`, at, { gain })) audio.play('summonEnd.totem', at, { gain });
         break;
       }
-      case 'jump': {
+      // A pull-up onto a ledge is pushed off with the same scuff of the feet as a jump.
+      case 'jump':
+      case 'climb': {
         const unit = sim.unit(ev.unit);
         if (unit) audio.jump(this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit));
         break;
