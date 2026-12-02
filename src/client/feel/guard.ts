@@ -1,18 +1,25 @@
-// What the player's own walls of light and dome kept off them and their friends, told to them when each is done:
-// how much harm a wall held back, and how many blows the dome turned aside.
+// What the player's own walls of light, shields and dome kept off them and their friends, told to them when each is
+// done: how much harm a wall or shield held back, and how many blows the dome turned aside.
 //
 // It reads only what the rules tell everyone (a wall going up, a blow on it, its end; a dome, the blows it turned
 // aside, its end), so it is the same online and off.
 
-import { TEMPLAR } from '../../sim/data';
+import { TEMPLAR, WARRIOR } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
-/** The walls whose holding is counted, the templar's walls of light, by their names. */
+/** The walls whose holding is counted, the templar's walls of light and the warrior's shields, by their names. */
 const HELD_WALLS: Readonly<Record<string, string>> = {
   lightwall: TEMPLAR.lightwall.name,
   rollingDawn: TEMPLAR.rollingDawn.name,
   curtainOfDay: TEMPLAR.curtainOfDay.name,
+  towerShield: WARRIOR.raiseShield.name,
+  plantedShield: WARRIOR.plantedShield.name,
 };
+/**
+ * A shield held up is raised and lowered all through a fight, so it only tells what it held back when that was worth
+ * hearing: a good share of what it can take, or everything, broken.
+ */
+const HELD_ENOUGH: Readonly<Record<string, number>> = { towerShield: 1000 };
 
 /** What a wall or a dome kept off, when it is done. */
 export type Held = { kind: 'wall'; wall: string; amount: number } | { kind: 'dome'; hits: number };
@@ -41,7 +48,8 @@ export class Bulwark {
         const wall = this.walls.get(ev.barrier);
         if (!wall) break;
         this.walls.delete(ev.barrier);
-        return wall.held > 0 ? { kind: 'wall', wall: wall.wall, amount: wall.held } : null;
+        const enough = ev.reason === 'broken' ? 1 : (HELD_ENOUGH[wall.wall] ?? 1);
+        return wall.held >= enough ? { kind: 'wall', wall: wall.wall, amount: wall.held } : null;
       }
       case 'zone':
         if (ev.owner === me && ev.kind === 'aegis') this.domes.set(ev.zone, 0);

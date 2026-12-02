@@ -445,6 +445,9 @@ export class ViewModel {
   }
 
   /** A shove back toward the eye and a tip upward, both of which spring back. */
+  /** The warrior's own tower shield while he holds it up, or 0. */
+  private shield = 0;
+
   private kick(back: number, tilt: number): void {
     this.kickBack.v += back;
     this.kickTilt.v += tilt;
@@ -541,9 +544,20 @@ export class ViewModel {
         break;
       case 'zone':
       case 'barrier':
+        if (ev.type === 'barrier' && ev.owner === me && ev.kind === 'towerShield') this.shield = ev.barrier;
         // The warrior's own shield is a held pose, raised and lowered with the stance. A patch of burning
         // ground is the work of a bolt already thrown, not a new move of the hand.
         if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch' && ev.kind !== 'emberTrail') this.cast(this.slots.get(ev.kind));
+        break;
+      case 'barrierHit': {
+        // A blow on the shield the warrior holds up drives it back against him, a heavy one further.
+        if (ev.barrier !== this.shield) break;
+        const weight = Math.min(1, 0.35 + ev.amount / 500);
+        this.kick(ev.broken ? 3.4 : 1 + 1.6 * weight, ev.broken ? 9 : 3 + 4 * weight);
+        break;
+      }
+      case 'barrierEnd':
+        if (ev.barrier === this.shield) this.shield = 0;
         break;
       case 'summon':
         // The necromancer's giant is the only thing called up without a cast of its own.
