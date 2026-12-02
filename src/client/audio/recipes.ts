@@ -310,9 +310,13 @@ const table = {
   'fire.marrowLance': { level: 0.92, echo: 0.2, layers: [s('bone', 0.6), s('whoosh', 0.6, { rate: 0.85 }), s('shade', 0.22, { length: 0.6, rate: 1.2 }), n({ filter: 'bandpass', q: 2, freq: [[0, 500], [1, 1400]], attack: 0.02, release: 0.28, gain: 0.6 })] },
   'impact.marrowLance': { echo: 0.25, layers: [s('bone', 0.8), s('bone', 0.5, { delay: 0.04, rate: 0.8 }), s('knock', 0.36), s('puff', 0.24)] },
   'flesh.marrowLance': { echo: 0.2, layers: [s('bone', 0.6), s('squish', 0.4)] },
+  /** Through one body and on into the next: the crack of it breaking through. */
+  'skewer.marrowLance': { level: 0.9, echo: 0.25, layers: [s('bone', 0.8, { rate: 0.75 }), s('break_rock', 0.22, { rate: 1.6, length: 0.3 }), s('squish', 0.35, { rate: 0.85, delay: 0.015 }), s('knock', 0.4, { rate: 0.7 }), thud(120, 45, 0.22, 0.3)] },
   'channel.witheringGrasp': { level: 0.87, echo: 0.3, layers: [s('shade', 0.6), s('breath', 0.4, { rate: 0.7 }), s('wind', 0.3, { length: 1.5, attack: 0.2, lowpass: 900 }), n({ source: 'brown', filter: 'bandpass', q: 3, freq: [[0, 180], [1, 420]], attack: 0.3, release: 0.6, gain: 0.5 })] },
   /** Played over and over while the grasp is held. */
   'pulse.witheringGrasp': { level: 0.85, echo: 0.25, layers: [s('shade', 0.34, { length: 1.1 }), s('breath', 0.22, { rate: 0.8 }), n({ source: 'brown', filter: 'bandpass', q: 3, freq: [[0, 420], [0.5, 240], [1, 420]], attack: 0.3, release: 0.6, gain: 0.34 })] },
+  /** A foe drained dry: the last of them drunk down in one long draught. */
+  'drink.witheringGrasp': { level: 0.9, echo: 0.35, layers: [s('shade', 0.6, { rate: 0.7, length: 1.2 }), s('breath', 0.5, { rate: 0.6 }), s('whoosh', 0.4, { rate: 0.6, delay: 0.02 }), n({ source: 'brown', filter: 'bandpass', q: 2, freq: [[0, 900], [1, 160]], attack: 0.02, release: 0.7, gain: 0.6 }), thud(90, 40, 0.4, 0.3)] },
   'channelEnd.witheringGrasp': { level: 0.67, echo: 0.2, layers: [s('puff', 0.3, { rate: 0.8 }), s('breath', 0.24, { rate: 1.1 })] },
   'cast.raiseThralls': { level: 1.36, echo: 0.35, layers: [s('quake', 0.34, { length: 1.2 }), s('break_rock', 0.3, { rate: 1.3, delay: 0.12, length: 0.7 }), s('bone', 0.7), s('bone', 0.6, { delay: 0.13 }), s('rattle', 0.6, { delay: 0.2 }), s('shade', 0.36, { delay: 0.08, length: 1.2 })] },
   'summon.thrall': { level: 1.09, echo: 0.2, gap: 0.08, reach: 40, layers: [s('bone', 0.5), s('rattle', 0.36), s('debris', 0.2, { length: 0.5 })] },
