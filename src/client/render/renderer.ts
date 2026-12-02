@@ -1,7 +1,7 @@
 // The frame pipeline: the world, then the first-person hands drawn over it with
 // their own lens, both into one picture with smoothed edges. The glow is spread
-// from that picture at half size. Then one pass to the screen adds the glow, tone
-// maps, grades the colour and, for the painted looks, turns fine detail into
+// from that picture at half size, and rays of sunlight are drawn from it at a quarter
+// size. Then one pass to the screen adds the glow and the rays, tone maps, grades the colour and, for the painted looks, turns fine detail into
 // brush dabs. Only the world and the hands are drawn with smoothed edges: the
 // after-effects read the smoothed picture once and write each screen dot once.
 
@@ -11,11 +11,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { type QualityProfile, verticalFov } from '../settings';
 import './darkLights';
 import { DEFAULT_MOOD, type Mood } from './mood';
+import { SunRays } from './sunRays';
 
 const FinalShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     tGlow: { value: null as THREE.Texture | null },
+    tRays: { value: null as THREE.Texture | null },
+    raysStrength: { value: 0 },
     texel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
     vignette: { value: 0.3 },
     saturation: { value: 1.14 },
@@ -37,6 +40,8 @@ const FinalShader = {
     precision highp float;
     uniform sampler2D tDiffuse;
     uniform sampler2D tGlow;
+    uniform sampler2D tRays;
+    uniform float raysStrength;
     uniform vec2 texel;
     uniform float vignette;
     uniform float saturation;
@@ -54,6 +59,9 @@ const FinalShader = {
       vec3 col = texture2D(tDiffuse, uv).rgb;
       #if GLOW
         col += texture2D(tGlow, uv).rgb;
+      #endif
+      #if RAYS
+        col += texture2D(tRays, uv).rgb * raysStrength;
       #endif
       #ifdef TONE_MAPPING
         col = toneMapping(col);
@@ -182,6 +190,7 @@ export class GameRenderer {
   /** The world and the hands are drawn into this, with smoothed edges, in full light (before tone mapping). */
   private target!: THREE.WebGLRenderTarget;
   private glow: Glow | null = null;
+  private rays: SunRays | null = null;
   private finalMaterial!: THREE.ShaderMaterial;
   private readonly finalQuad = new FullScreenQuad();
   private baseFov = 71;
@@ -216,11 +225,12 @@ export class GameRenderer {
       resolveDepthBuffer: false,
     });
     this.glow = this.profile.bloom ? new Glow(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 1.15) : null;
+    this.rays = this.profile.bloom ? new SunRays(size.x, size.y) : null;
     this.finalMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
       vertexShader: FinalShader.vertexShader,
       fragmentShader: FinalShader.fragmentShader,
-      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly), GLOW: this.glow ? 1 : 0 },
+      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly), GLOW: this.glow ? 1 : 0, RAYS: this.rays ? 1 : 0 },
       depthTest: false,
       depthWrite: false,
     });
@@ -231,6 +241,7 @@ export class GameRenderer {
   private disposePipeline(): void {
     this.target.dispose();
     this.glow?.dispose();
+    this.rays?.dispose();
     this.finalMaterial.dispose();
   }
 
@@ -273,6 +284,7 @@ export class GameRenderer {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.target.setSize(size.x, size.y);
     this.glow?.setSize(size.x, size.y);
+    this.rays?.setSize(size.x, size.y);
     this.camera.aspect = this.viewCamera.aspect = w / h;
     this.viewCamera.updateProjectionMatrix();
     (this.finalMaterial.uniforms.texel!.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
@@ -305,6 +317,10 @@ export class GameRenderer {
     const u = this.finalMaterial.uniforms;
     u.tDiffuse!.value = this.target.texture;
     u.tGlow!.value = this.glow ? this.glow.spread(r, this.target.texture) : null;
+    // Rays of sunlight only while the sun is near enough the middle of the view.
+    const shine = this.rays ? this.rays.strength(this.camera) : 0;
+    u.raysStrength!.value = shine;
+    if (shine > 0) u.tRays!.value = this.rays!.shine(r, this.target.texture, this.camera, this.viewScene, this.viewCamera);
     r.setRenderTarget(null);
     this.finalQuad.render(r);
     r.autoClear = autoClear;
