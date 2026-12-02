@@ -135,6 +135,33 @@ const FINISHERS: Record<string, Finisher> = {
   killingMark: { at: 0, hold: 0.08, roll: 1.6, dip: 0.7, shake: 0.32, lens: -3.4, color: 0x9a6cff, glow: 0.55 },
 };
 
+/**
+ * Taking a beast's shape, by the form taken. A cat springs, bounds or slips away. A bear's own weight comes once its
+ * head has risen into view (`BEAR_LANDS`), after the ultimate's moment has opened the view wide.
+ */
+interface Shape {
+  lift: number;
+  roll: number;
+  wide: number;
+  lens: number;
+  shake: number;
+}
+/** The bear comes down: `at` is from its head starting up into the picture to its being all but there. */
+const BEAR_LANDS: Blow = { at: 0.16, hold: 0, roll: 0.7, dip: 2.6, shake: 0.34 };
+export const SHAPES: Record<string, Shape> = {
+  // A long low pounce: the eye leans into it and the view opens with the speed.
+  direCat: { lift: -0.9, roll: 0.9, wide: 4.5, lens: 0, shake: 0.05 },
+  // A spring up and away.
+  boundingCat: { lift: 1.1, roll: 0.6, wide: 3.5, lens: 0, shake: 0.04 },
+  // Gone from sight: the view draws in, quietly.
+  stalkingCat: { lift: -0.4, roll: 0.3, wide: 0, lens: -2.2, shake: 0 },
+  elderbear: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+  denkeeper: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+  redmaw: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+};
+/** The shapes a beast's stance can be, so that leaving one (and only one of these) is felt. */
+const BEASTS = new Set(['cat', 'bear']);
+
 /** The shaman's storms: each bolt that comes down is felt, and lights the sky, for anyone near where it strikes. */
 const STORMS = new Set(['thunderhead', 'walkingStorm']);
 /** How far off a storm's bolt can strike and still be felt, in metres. */
@@ -191,6 +218,8 @@ export class Feel {
   private lastRam = -1;
   private clock = 0;
   private lastKill = -100;
+  /** The beast's shape the player wears, if any. */
+  private shape = '';
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -202,6 +231,7 @@ export class Feel {
     this.streak = 0;
     this.lastKill = -100;
     this.lastThrow = this.lastRam = -1;
+    this.shape = '';
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -236,6 +266,13 @@ export class Feel {
     this.wide.punch(7.5);
     this.lift.punch(-0.8);
     this.hooks.shake(0.24);
+  }
+
+  /** The beast whose shape the player has taken starts up into the picture. A bear comes down with all its weight. */
+  beastUp(form: string): void {
+    if (form !== 'bear') return;
+    this.side = -this.side;
+    this.coming = { blow: BEAR_LANDS, side: this.side, in: BEAR_LANDS.at };
   }
 
   /** Hears one thing that happened in the rules. Returns true if it was a defeat that adds to the player's run. */
@@ -304,12 +341,32 @@ export class Feel {
         if (ev.hits > 0 && near > 0.3) this.lens.punch(-0.8 * near);
         break;
       }
-      case 'cast':
-        if (ev.unit === c.me && ev.ability === 'radiantRebuff') {
+      case 'cast': {
+        if (ev.unit !== c.me) break;
+        if (ev.ability === 'radiantRebuff') {
           // A shove of holy fire: the eye leans into it.
           this.lift.punch(-0.7);
           this.lens.punch(-1.6);
+          break;
         }
+        const shape = SHAPES[ev.ability];
+        if (!shape) break;
+        this.side = -this.side;
+        this.lift.punch(shape.lift);
+        this.tilt.punch(shape.roll * this.side);
+        this.wide.punch(shape.wide);
+        this.lens.punch(shape.lens);
+        if (shape.shake > 0) this.hooks.shake(shape.shake);
+        break;
+      }
+      case 'stance':
+        if (ev.unit !== c.me) break;
+        // Back on two feet: the eye rises, lighter again.
+        if (!ev.stance && this.shape) {
+          this.lift.punch(0.7);
+          this.lens.punch(1.4);
+        }
+        this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
         break;
       case 'damage': {
         if (!c.mine(ev.source) || ev.target === c.me) break;

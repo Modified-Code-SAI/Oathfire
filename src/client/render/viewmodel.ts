@@ -172,6 +172,8 @@ export class ViewModel {
   private form: Form | '' = '';
   /** True once the beast whose shape is now worn has come up into view. */
   private beastIn = false;
+  /** Told when a beast's head starts up into the picture, as the shape is taken. */
+  onBeast: ((form: Form) => void) | null = null;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
 
@@ -638,6 +640,7 @@ export class ViewModel {
         this.beastIn = true;
         beast.scene.visible = true;
         beast.enter();
+        if (this.form) this.onBeast?.(this.form);
       }
       if (this.beastIn) {
         // The same springs as the arms: the beast's `root` is the eye too.
