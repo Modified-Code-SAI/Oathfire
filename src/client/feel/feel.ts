@@ -108,6 +108,16 @@ export const DRAINED = 0x14281e;
 const DRAINED_PULL = 0.4;
 
 /**
+ * Ultimates that reach every friend in sight: how fast the reach runs out across the field, in metres a second,
+ * so that the light, the sound and the feel arrive together, the furthest friend last.
+ */
+export const CHORUSES = new Set(['chorusOfDawn']);
+export const CHORUS_SPEED = 60;
+/** A friend's Chorus of Dawn reaching the player: a breath of relief, and warm light at the edges of sight. */
+export const DAWN_RUSH = 0xffe2a0;
+const RELIEF = { wide: 2.6, lift: 0.6, glow: 0.5 };
+
+/**
  * Shots that go on through whoever they hit. Going through a second body, and each after it, is felt: the view
  * snatches in, harder for each one.
  */
@@ -200,6 +210,9 @@ const BOLT_FELT = 26;
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
+/** How long a chorus takes to reach a friend this many metres away. */
+export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
+
 /** Seconds after one defeat within which the next counts toward a run of them. */
 export const STREAK_GAP = 4.5;
 
@@ -263,6 +276,10 @@ export class Feel {
   drink = 0;
   /** How dark the edges of sight are from the player's own life being drawn out of them. */
   drained = 0;
+  /** The tick the player was last cleansed in: a chorus cleanses everyone it reaches, just before it is let go. */
+  private cleansedTick = -1;
+  /** Seconds until a friend's chorus reaches the player, or below zero for none on its way. */
+  private relief = -1;
   /** The player's own piercing shots still in the air: how many bodies each has gone through, and when it left. */
   private readonly through = new Map<number, { bodies: number; tick: number }>();
 
@@ -282,6 +299,8 @@ export class Feel {
     this.drinking = false;
     this.thirst = this.swell = this.drink = this.drained = 0;
     this.through.clear();
+    this.cleansedTick = -1;
+    this.relief = -1;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -299,6 +318,14 @@ export class Feel {
 
   step(dt: number): void {
     this.clock += dt;
+    if (this.relief >= 0) {
+      this.relief -= dt;
+      if (this.relief < 0) {
+        this.wide.punch(RELIEF.wide);
+        this.lift.punch(RELIEF.lift);
+        this.hooks.flash?.(DAWN_RUSH, RELIEF.glow);
+      }
+    }
     if (this.coming) {
       this.coming.in -= dt;
       if (this.coming.in <= 0) {
@@ -465,6 +492,16 @@ export class Feel {
         this.wide.punch(shape.wide);
         this.lens.punch(shape.lens);
         if (shape.shake > 0) this.hooks.shake(shape.shake);
+        break;
+      }
+      case 'cleanse':
+        if (ev.unit === c.me) this.cleansedTick = c.tick;
+        break;
+      case 'burst': {
+        // A friend's chorus that reached the player: it arrives when its light does.
+        if (!CHORUSES.has(ev.ability) || ev.unit === c.me || this.cleansedTick !== c.tick) break;
+        const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
+        this.relief = chorusDelay(d);
         break;
       }
       case 'stance':
