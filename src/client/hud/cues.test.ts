@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Unit } from '../../sim/types';
-import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, countAt, hudInset, lowHealthGlow, paintingFor } from './cues';
+import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, countAt, declutter, formName, hudInset, lowHealthGlow, paintingFor, recapOf } from './cues';
 
 describe('where the display sits on a wide screen', () => {
   it('fills a 16:9 screen, or a narrower one, whatever the setting', () => {
@@ -182,5 +182,66 @@ describe('the marks for who stands at the objective', () => {
     const hiddenFriend = hero(0, 1);
     const hidden = (u: Unit): boolean => u === hiddenFoe || u === hiddenFriend;
     expect(countAt([summon, above, hiddenFoe, hiddenFriend], { x: 0, y: 0, z: 0 }, 4.5, 0, hidden)).toEqual([1, 0]);
+  });
+});
+
+describe('names over heads in a crowd', () => {
+  const box = (x: number, y: number) => ({ x, y, half: 45, up: 22, down: 8 });
+
+  it('leaves tags that do not touch where they are', () => {
+    expect(declutter([box(100, 300), box(400, 300), box(100, 100)], 60)).toEqual([0, 0, 0]);
+  });
+
+  it('lifts a later tag just clear above an earlier one it would cover', () => {
+    const [a, b] = declutter([box(500, 300), box(520, 305)], 60);
+    expect(a).toBe(0);
+    // Its bottom (305 + 8 - lift) sits 2 px above the first one's top (300 - 22).
+    expect(b).toBe(305 + 8 - (300 - 22) + 2);
+  });
+
+  it('stacks three heads in a huddle one above another', () => {
+    const lifts = declutter([box(500, 300), box(505, 300), box(495, 300)], 100);
+    expect(lifts[0]).toBe(0);
+    expect(lifts[1]).toBe(32);
+    expect(lifts[2]).toBe(64);
+  });
+
+  it('gives up on a tag that would have to climb too far, so it can drop its name instead', () => {
+    expect(declutter([box(500, 300), box(505, 300), box(495, 300)], 40)).toEqual([0, 32, -1]);
+  });
+});
+
+describe('the account of what brought the player down', () => {
+  const at = 100;
+  it('adds up each foe\u2019s harm in the last moments, most first, naming the ability that did most', () => {
+    const recap = recapOf([
+      { by: 7, ability: 'hurledAxe', amount: 120, at: 95 },
+      { by: 7, ability: 'bullRush', amount: 60, at: 96 },
+      { by: 7, ability: 'hurledAxe', amount: 120, at: 99 },
+      { by: 9, ability: 'cinderBolt', amount: 400, at: 98 },
+      { by: 4, ability: 'bleed', amount: 30, at: 97 },
+    ], at);
+    expect(recap).toEqual([
+      { by: 9, total: 400, ability: 'cinderBolt' },
+      { by: 7, total: 300, ability: 'hurledAxe' },
+      { by: 4, total: 30, ability: 'bleed' },
+    ]);
+  });
+
+  it('forgets harm from long before, and keeps to the few who did most', () => {
+    const recap = recapOf([
+      { by: 1, ability: 'a', amount: 999, at: 80 },
+      { by: 2, ability: 'a', amount: 10, at: 99 },
+      { by: 3, ability: 'a', amount: 20, at: 99 },
+      { by: 4, ability: 'a', amount: 30, at: 99 },
+      { by: 5, ability: 'a', amount: 40, at: 99 },
+    ], at);
+    expect(recap.map((r) => r.by)).toEqual([5, 4, 3]);
+  });
+
+  it('names a painted ability as the game does, and nothing for one no hero carries', () => {
+    expect(formName('returningAxe')).toBe('Returning Axe');
+    expect(formName('cinderBolt').length).toBeGreaterThan(0);
+    expect(formName('test')).toBe('');
   });
 });

@@ -11,7 +11,7 @@ import { type TeamLine, tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
-import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, hudInset, lowHealthGlow, paintingFor } from './cues';
+import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthGlow, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
@@ -204,7 +204,26 @@ interface Tag {
   ghost: HTMLElement;
   ward: HTMLElement | null;
   shown: boolean;
+  /** Half its width in pixels at full size, and whether it carries a name. */
+  half: number;
+  named: boolean;
+  /** How far it is lifted now, easing toward where it should be so tags glide apart rather than jump. */
+  lift: number;
 }
+
+/** Where a tag goes this frame, before it is lifted clear of the others. */
+interface Placing {
+  tag: Tag;
+  x: number;
+  y: number;
+  depth: number;
+  size: number;
+  aimed: boolean;
+  far: boolean;
+}
+
+/** The most a tag is lifted above its head to clear the others, in pixels: about two tags' height. */
+const TAG_LIFT = 66;
 
 export interface HudCallbacks {
   onPlay(): void;
@@ -282,6 +301,7 @@ export class Hud {
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
   private readonly fallenBy: HTMLElement;
+  private readonly fallenRecap: HTMLElement;
   private readonly fallenBack: HTMLElement;
   private readonly hurtEl: HTMLElement;
   /**
@@ -304,6 +324,7 @@ export class Hud {
   private readonly tagLayer: HTMLElement;
   private readonly floaters: Floater[] = [];
   private readonly tags = new Map<number, Tag>();
+  private readonly placing: Placing[] = [];
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
   private readonly soundState: HTMLElement;
@@ -416,7 +437,7 @@ export class Hud {
         <div class="waymark"><i></i><span class="outlined"></span></div>
         <div class="feed"></div>
         <div class="board tally hidden"></div>
-        <div class="fallen outlined"><b>You have fallen</b><span class="by"></span><span class="back"></span></div>
+        <div class="fallen"><b class="outlined">You have fallen</b><div class="by"></div><div class="recap"></div><span class="back outlined"></span></div>
         <div class="plate">
           <div class="who outlined"><span class="name"></span><span class="role"></span></div>
           <div class="hp outlined"></div>
@@ -549,6 +570,7 @@ export class Hud {
     this.feedEl = q('.feed');
     this.fallen = q('.fallen');
     this.fallenBy = q('.fallen .by');
+    this.fallenRecap = q('.fallen .recap');
     this.fallenBack = q('.fallen .back');
     this.hurtEl = q('.hurt');
     this.lowEl = q('.low-hp');
@@ -998,20 +1020,41 @@ export class Hud {
     while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
   }
 
-  /** Shows that the player's hero is down and when they return, or clears it with null. Leave `by` out to keep what was shown. */
-  setFallen(seconds: number | null, by?: string): void {
+  /** Shows that the player's hero is down and when they return, or clears it with null. */
+  setFallen(seconds: number | null): void {
     this.fallen.classList.toggle('show', seconds !== null);
     this.hud.classList.toggle('down', seconds !== null);
     if (seconds === null) {
       this.lastBack = -1;
+      this.fallenBy.innerHTML = this.fallenRecap.innerHTML = '';
       return;
     }
-    if (by !== undefined) this.fallenBy.textContent = by ? `Defeated by ${by}` : '';
     const whole = Math.ceil(seconds);
     if (whole !== this.lastBack) {
       this.lastBack = whole;
       this.fallenBack.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
     }
+  }
+
+  /**
+   * Tells the fallen player what brought them down: who struck the last blow and with what, and the foes who
+   * hurt them most in the moments before, each with the harm they did and the ability that did most of it.
+   */
+  fallenAccount(killer: FeedHero | null, ability: string | null, harm: ReadonlyArray<{ who: FeedHero; total: number; ability: string }>): void {
+    const who = (h: FeedHero): string =>
+      `<span class="who ${h.friend ? 'friend' : 'foe'}"><img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">${shortName(h.name)}</span>`;
+    const how = (ability: string | null): string => {
+      const painting = ability ? paintingFor(ability) : null;
+      return painting ? `<img class="how" alt="" draggable="false" src="${pictureOf(painting)}">` : '';
+    };
+    const painting = ability ? paintingFor(ability) : null;
+    const named = painting ? formName(painting) : '';
+    this.fallenBy.innerHTML = killer
+      ? `<em>Defeated by</em>${who(killer)}${painting ? `<em>with</em>${how(ability)}<span class="what">${esc(named)}</span>` : ''}`
+      : '';
+    this.fallenRecap.innerHTML = harm.length
+      ? `<em>Harm taken</em>${harm.map((h) => `<div class="row">${who(h.who)}${how(h.ability)}<b>${Math.round(h.total)}</b></div>`).join('')}`
+      : '';
   }
 
   /**
@@ -1472,6 +1515,10 @@ export class Hud {
       this.waymark.classList.toggle('show', wayShown);
     }
 
+    // Tags are placed in two passes: first where each head is, then lifted clear of one another where heads
+    // crowd together, the one being looked at and the nearest keeping their places.
+    const placing = this.placing;
+    placing.length = 0;
     for (const { tag: frame } of tagged) {
       let tag = this.tags.get(frame.id);
       if (!tag) {
@@ -1481,25 +1528,44 @@ export class Hud {
         el.style.display = 'none';
         this.tagLayer.appendChild(el);
         const bar = el.lastElementChild as HTMLElement;
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false };
+        // A name's width is guessed from its letters, so nothing is measured while drawing.
+        const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
+        const half = frame.name ? Math.max(barHalf, shortName(frame.name).length * 4.75) : barHalf;
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!frame.name, lift: 0 };
         this.tags.set(frame.id, tag);
       }
       const visible = frame.show && project(frame.pos);
       if (visible !== tag.shown) {
         tag.shown = visible;
         tag.el.style.display = visible ? '' : 'none';
+        tag.lift = -1;
       }
       if (!visible) continue;
       // Far off, a tag shrinks and drops its name, unless it is the one being looked at.
       const size = Math.min(1, Math.max(0.5, 13 / depth));
-      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px) scale(${size.toFixed(3)})`;
       const aimed = Math.hypot(this.tmp.x - width / 2, this.tmp.y - height / 2) < Math.min(width, height) * 0.14;
-      tag.el.classList.toggle('far', depth > 20 && !aimed);
+      const far = depth > 20 && !aimed;
+      placing.push({ tag, x: this.tmp.x, y: this.tmp.y, depth, size, aimed, far });
       const scale = `scaleX(${Math.max(0, frame.fraction)})`;
       if (tag.fill.style.transform !== scale) tag.fill.style.transform = tag.ghost.style.transform = scale;
       const ward = `scaleX(${Math.min(1, Math.max(0, frame.shield ?? 0))})`;
       if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
       tag.el.classList.toggle('frozen', frame.frozen);
+    }
+    placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
+    const lifts = declutter(
+      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: 9 * p.size })),
+      TAG_LIFT,
+    );
+    for (let i = 0; i < placing.length; i++) {
+      const p = placing[i]!;
+      const want = Math.max(0, lifts[i]!);
+      // A tag that has just come into view goes straight to its place.
+      p.tag.lift = p.tag.lift < 0 ? want : p.tag.lift + (want - p.tag.lift) * Math.min(1, dt * 14);
+      p.tag.el.style.transform = `translate(${p.x.toFixed(1)}px, ${(p.y - p.tag.lift).toFixed(1)}px) scale(${p.size.toFixed(3)})`;
+      p.tag.el.classList.toggle('far', p.far);
+      // A tag with no room left above the crowd keeps its bar but lets its name go.
+      p.tag.el.classList.toggle('crowded', lifts[i] === -1);
     }
   }
 }

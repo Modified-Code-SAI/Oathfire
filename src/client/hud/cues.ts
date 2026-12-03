@@ -3,7 +3,7 @@
 // one that could not be used, and which painting stands for the blow that felled a hero. Kept apart from
 // the drawing so it can be tested.
 
-import { ABILITY_SLOTS, HERO_IDS, formsOf } from '../../sim/data';
+import { ABILITY_SLOTS, HERO_IDS, formText, formsOf } from '../../sim/data';
 import { standsAt } from '../../sim/modes/heroes';
 import type { Unit } from '../../sim/types';
 
@@ -170,4 +170,76 @@ export const countAt = (
     else if (!hidden(u)) into[1]++;
   }
   return into;
+};
+
+/** A name and health bar over a head, as placed on the screen: where its anchor is, and how far it reaches each way. */
+export interface TagBox {
+  x: number;
+  y: number;
+  /** Half its width, and how far it reaches above and below its anchor, in pixels. */
+  half: number;
+  up: number;
+  down: number;
+}
+
+/**
+ * Lifts tags clear of each other where heads crowd together. Tags are taken in the order given (the one being
+ * looked at, then nearest first), and each later one is lifted just above any earlier one it would overlap.
+ * @returns how far to lift each tag, in pixels; -1 where it would have to go higher than `most`, so it should
+ * drop its name and stay where it is.
+ */
+export const declutter = (tags: readonly TagBox[], most: number, gap = 2): number[] => {
+  const placed: Array<{ x: number; half: number; top: number; bottom: number }> = [];
+  return tags.map((t) => {
+    let lift = 0;
+    for (let tries = 0; tries < 8; tries++) {
+      const top = t.y - lift - t.up, bottom = t.y - lift + t.down;
+      const hit = placed.find((p) => Math.abs(p.x - t.x) < p.half + t.half && bottom > p.top && top < p.bottom);
+      if (!hit) break;
+      lift = t.y + t.down - hit.top + gap;
+    }
+    if (lift > most) return -1;
+    placed.push({ x: t.x, half: t.half, top: t.y - lift - t.up, bottom: t.y - lift + t.down });
+    return lift;
+  });
+};
+
+/** One blow the player took, for the account of what brought them down. `by` is whoever dealt it. */
+export interface Blow {
+  by: number;
+  ability: string;
+  amount: number;
+  /** When, in seconds. */
+  at: number;
+}
+
+/** What one foe did to the player in the moments before they fell: the harm all told, and the ability that did most of it. */
+export interface Recap {
+  by: number;
+  total: number;
+  ability: string;
+}
+
+/** Who hurt the player most in the last `window` seconds before `now`, most first, at most `most` of them. */
+export const recapOf = (blows: readonly Blow[], now: number, window = 10, most = 3): Recap[] => {
+  const by = new Map<number, { total: number; abilities: Map<string, number> }>();
+  for (const b of blows) {
+    if (b.at < now - window || b.at > now || b.amount <= 0) continue;
+    let r = by.get(b.by);
+    if (!r) by.set(b.by, (r = { total: 0, abilities: new Map() }));
+    r.total += b.amount;
+    r.abilities.set(b.ability, (r.abilities.get(b.ability) ?? 0) + b.amount);
+  }
+  return [...by.entries()]
+    .map(([who, r]) => ({ by: who, total: r.total, ability: [...r.abilities.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0] }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, most);
+};
+
+/** The name a painted ability goes by, such as "Returning Axe", or '' if no hero carries it. */
+export const formName = (form: string): string => {
+  for (const hero of HERO_IDS) {
+    for (const slot of ABILITY_SLOTS) if (formsOf(hero, slot).includes(form)) return formText(hero, form).name;
+  }
+  return '';
 };

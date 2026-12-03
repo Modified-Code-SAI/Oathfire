@@ -36,7 +36,7 @@ import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
-import { Denials, type DenySlot, countAt } from './hud/cues';
+import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { Input } from './input';
@@ -457,6 +457,8 @@ const start = async (): Promise<void> => {
   let assistsTold = 0;
   /** The blow that felled each hero, by the unit felled, for the painting in the list of defeats. */
   const fellBy = new Map<number, string>();
+  // The blows foes landed on the player, for the account of what brought them down. Kept short.
+  const blowsTaken: Blow[] = [];
   /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
   const bulwark = new Bulwark();
   /** How many times the player's own Thunderhead struck, told under the crosshair when it is done. */
@@ -566,6 +568,7 @@ const start = async (): Promise<void> => {
     hud.clearWorld();
     denials.clear();
     fellBy.clear();
+    blowsTaken.length = 0;
     lastFoeDown = '';
     assistsTold = 0;
     pending.length = 0;
@@ -595,7 +598,7 @@ const start = async (): Promise<void> => {
     hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
     showTeams();
     hud.setResult(null);
-    hud.setFallen(null, '');
+    hud.setFallen(null);
     // Someone who walks into a room between matches is not shown the result of one they were not in.
     resultShown = online !== null && online.over;
     playedOnline = 0;
@@ -1105,7 +1108,7 @@ const start = async (): Promise<void> => {
       matchPlayed = 0;
       hud.setResult(null);
       hud.clearWorld();
-      hud.setFallen(null, '');
+      hud.setFallen(null);
       if (!running) hud.setFoot('The next match has started.');
     }
     return alpha;
@@ -1186,6 +1189,11 @@ const start = async (): Promise<void> => {
         if (ev.target === hero.id) {
           // Where it came from, for the arc that points there while the player turns to face it.
           hud.hurt(source && source !== hero ? { x: source.pos.x, z: source.pos.z } : null, Math.min(1, ev.amount / 700));
+          const by = session.creditTo(ev.source);
+          if (by && by.team !== session.me.team && ev.amount > 0) {
+            blowsTaken.push({ by: by.index, ability: ev.ability, amount: ev.amount, at: sim.tick / TICK_RATE });
+            if (blowsTaken.length > 80) blowsTaken.shift();
+          }
           shake(Math.min(0.3, ev.amount / 2600));
         } else if (byMe(ev.source)) {
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
@@ -1239,7 +1247,15 @@ const start = async (): Promise<void> => {
           if (fallen.team !== team) lastFoeDown = fallen.name;
           hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
-          if (fallen === session.me) hud.setFallen(backIn(), by && by !== fallen ? by.name : '');
+          if (fallen === session.me) {
+            hud.setFallen(backIn());
+            const harm = recapOf(blowsTaken, sim.tick / TICK_RATE).flatMap((r) => {
+              const seat = session.seats.find((x) => x.index === r.by);
+              return seat ? [{ who: named(seat), total: r.total, ability: r.ability }] : [];
+            });
+            blowsTaken.length = 0;
+            hud.fallenAccount(by && by !== fallen ? named(by) : null, felled ?? null, harm);
+          }
         }
         break;
       }
@@ -1249,7 +1265,7 @@ const start = async (): Promise<void> => {
       case 'respawn':
         dummies?.onRespawn(ev.unit);
         if (ev.unit === hero.id) {
-          hud.setFallen(null, '');
+          hud.setFallen(null);
           faceSpawn();
         }
         break;
