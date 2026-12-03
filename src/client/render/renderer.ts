@@ -297,6 +297,11 @@ export class GameRenderer {
     u.flash!.value = Math.max(u.flash!.value as number, amount);
   }
 
+  /** Takes the screen-edge tint away at once: the camera has left the eye it was about. */
+  calm(): void {
+    this.finalMaterial.uniforms.flash!.value = 0;
+  }
+
   setFrost(amount: number): void {
     this.finalMaterial.uniforms.frost!.value = amount;
   }

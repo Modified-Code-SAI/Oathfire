@@ -37,6 +37,8 @@ import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
+import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
+import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { Input } from './input';
@@ -63,7 +65,7 @@ import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings } from './settings';
+import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov } from './settings';
 import type { WorldView } from './world';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
@@ -147,8 +149,16 @@ const start = async (): Promise<void> => {
   let applySetting: (key: keyof typeof settings) => void = () => {};
   let play: () => void = () => {};
   let showAction: () => void = () => {};
-  const hud = new Hud(document.getElementById('ui')!, settings, {
+  let resume: () => void = () => {};
+  let leave: () => void = () => {};
+  let spin: (by: number) => void = () => {};
+  const ui = document.getElementById('ui')!;
+  const hud = new Hud(ui, settings);
+  const menu = new Menu(ui, settings, {
     onPlay: () => play(),
+    onResume: () => resume(),
+    onLeave: () => leave(),
+    onSpin: (by) => spin(by),
     onSettings: (_s, key) => {
       applySetting(key);
       saveSettings(settings);
@@ -174,6 +184,7 @@ const start = async (): Promise<void> => {
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds);
+  menu.loadStep('Loading the game', 0.12);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
   const config = FIREBASE_CONFIG;
@@ -190,21 +201,21 @@ const start = async (): Promise<void> => {
           audio.setVolume(settings.volume);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
-          hud.showSettings();
+          menu.showSettings();
           if (changed.includes('volume')) showSound();
           showAction();
         },
         onBuilds: () => {
-          hud.showBuilds();
+          menu.showBuilds();
           showAction();
         },
-        onView: (view) => hud.setAccount(view),
+        onView: (view) => menu.setAccount(view),
       })
     : null;
-  hud.setAccount(account?.view ?? null);
+  menu.setAccount(account?.view ?? null);
   account?.restore();
-  if (server) hud.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
-  if (keptSeat) hud.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
+  if (server) menu.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
+  if (keptSeat) menu.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
   // ---------------------------------------------------------- sound check
   //
   // Browsers can hold sound back until a click or key press, and a sound device can drop out.
@@ -212,15 +223,15 @@ const start = async (): Promise<void> => {
 
   const showSound = (): void => {
     const state = audio.state;
-    if (state === 'on' && settings.volume === 0) hud.setSound('Sound is on, but Volume is set to 0.', true);
-    else hud.setSound(SOUND_LINES[state], state !== 'idle' && state !== 'on');
+    if (state === 'on' && settings.volume === 0) menu.setSound('Sound is on, but Volume is set to 0.', true);
+    else menu.setSound(SOUND_LINES[state], state !== 'idle' && state !== 'on');
   };
   let soundWasOff = false;
   audio.onState = (state) => {
     showSound();
     const off = state === 'blocked' || state === 'stuck' || state === 'none';
     if (running && state === 'blocked') hud.notice('Your browser is holding the sound back. Click or press a key to turn it on.', 8);
-    else if (running && off) hud.notice('Sound is not reaching your speakers. Press Esc for the sound check.', 8);
+    else if (running && off) hud.notice('Sound is not reaching your speakers. Press Esc, then Settings, for the sound check.', 8);
     else if (running && state === 'on' && soundWasOff) hud.notice('Sound is back on.', 3);
     soundWasOff = off;
   };
@@ -236,6 +247,7 @@ const start = async (): Promise<void> => {
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
   await initPhysics();
+  menu.loadStep('Lighting the world', 0.3);
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
@@ -249,6 +261,10 @@ const start = async (): Promise<void> => {
   // The racks, stalls, cart, well and statues that stand about the Proving Yard, in practice and in a skirmish alike.
   const props = new YardProps(YARD_PROPS);
   gfx.scene.add(props.group);
+  // The hero chosen in the menu, standing in the world while the menu is up.
+  const stage = new Stage(gfx.scene);
+  stage.show(settings.hero, settings.body, false);
+  spin = (by) => stage.turn(by);
 
   // ------------------------------------------------------------- the world
   //
@@ -302,7 +318,12 @@ const start = async (): Promise<void> => {
     });
     return true;
   };
-  showWorld(mapOf(settings.mode, settings.game, settings.map));
+  // The first world takes a moment to raise: the title says so before it starts.
+  const firstMap = mapOf(settings.mode, settings.game, settings.map);
+  menu.loadStep(`Raising ${MATCH_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  showWorld(firstMap);
+  menu.loadStep('Bringing in the heroes', 0.72);
 
   // ------------------------------------------------- the sitting of play
   //
@@ -331,6 +352,10 @@ const start = async (): Promise<void> => {
 
   /** Hero bodies standing in the world. Only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
+  /** Every other hero's body, in one group, so the menu can put them out of the picture behind it. */
+  const crowd = new THREE.Group();
+  crowd.name = 'crowd';
+  gfx.scene.add(crowd);
   // Marks drawn on the ground (the meteor's circle, a frost ring) ask the map where the ground is,
   // so they follow steps and slopes. Looks down from a little above; inside something solid counts as no ground.
   const DOWN = { x: 0, y: -1, z: 0 };
@@ -377,6 +402,8 @@ const start = async (): Promise<void> => {
   let debugCmd: Partial<InputCmd> = {};
   /** The play-test robot holds the scoreboard up with this, having no Tab key to hold. */
   let debugBoard = false;
+  /** A camera set by the picture-taking tools: where the eye is, what it looks at, and its upright field of view. */
+  let debugEye: { at: [number, number, number]; look: [number, number, number]; fov: number } | null = null;
   const pending: SimEvent[] = [];
   let acc = 0;
   let last = performance.now();
@@ -487,13 +514,13 @@ const start = async (): Promise<void> => {
     difficulty: settings.difficulty,
     build: builds.buildFor(settings.hero, settings.mode),
     name: settings.name,
-    room: hud.room,
-    team: hud.team,
+    room: menu.room,
+    team: menu.team,
   });
   /** Online, in a room: true if the menu asks for another room, by its code or by what it plays. */
   const otherRoom = (room: OnlineSession): boolean => {
-    if (hud.room.length === 5) return hud.room !== room.room;
-    if (hud.room.length > 0) return false;
+    if (menu.room.length === 5) return menu.room !== room.room;
+    if (menu.room.length > 0) return false;
     return settings.game !== room.game || (settings.game !== 'skirmish' && settings.map !== room.map.id);
   };
 
@@ -504,7 +531,7 @@ const start = async (): Promise<void> => {
   const changeInRoom = (room: OnlineSession): PickAsk | null => {
     const asked = room.config;
     const build = builds.buildFor(settings.hero, 'online');
-    const team = hud.team ?? asked.team ?? room.team;
+    const team = menu.team ?? asked.team ?? room.team;
     const same =
       settings.hero === asked.hero &&
       settings.body === asked.body &&
@@ -593,7 +620,7 @@ const start = async (): Promise<void> => {
     sound = { sim, me: hero };
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
-    actors = new Actors(gfx.scene, session, false);
+    actors = new Actors(crowd, session, false);
     actorsTeam = session.me.team;
     tagEveryone();
 
@@ -609,9 +636,10 @@ const start = async (): Promise<void> => {
     }
     takeHero();
     hud.setMode(config.mode, goalOf());
-    hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
+    hud.setRoomTag(online ? online.room : '');
+    menu.setRoom(online ? online.room : '', online ? playedFor(online) : '');
     showTeams();
-    hud.setResult(null);
+    menu.summary(null);
     hud.setFallen(null);
     // Someone who walks into a room between matches is not shown the result of one they were not in.
     resultShown = online !== null && online.over;
@@ -660,7 +688,7 @@ const start = async (): Promise<void> => {
   let actorsTeam = 0;
 
   /** Puts who is on each team of the room in the menu, for the player to pick a side. Nothing outside a room. */
-  const showTeams = (): void => hud.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team } : null);
+  const showTeams = (): void => menu.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team } : null);
 
   /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
   const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
@@ -678,7 +706,7 @@ const start = async (): Promise<void> => {
     const ask = changeInRoom(room);
     if (!ask) return;
     room.config = { ...room.config, hero: ask.hero as HeroId, body: ask.body ?? room.config.body, build: ask.build ?? null, team: ask.team };
-    hud.clearTeamPick();
+    menu.clearTeamPick();
     showTeams();
     showAction();
     void (async () => {
@@ -702,7 +730,7 @@ const start = async (): Promise<void> => {
           : `You become the ${HERO_DATA[w.hero].archetype} at your gate, or when you next come back from a defeat.`);
     if (text) {
       hud.notice(text, 7);
-      hud.setFoot(text);
+      menu.setFoot(text);
     }
     showTeams();
     showAction();
@@ -764,9 +792,9 @@ const start = async (): Promise<void> => {
   const join = async (config: SessionConfig): Promise<boolean> => {
     if (!server || joining) return false;
     joining = true;
-    const quick = !config.room && hud.quick;
-    hud.setBusy(quick ? 'Finding a match\u2026' : 'Joining\u2026');
-    hud.setFoot('');
+    const quick = !config.room && menu.quick;
+    menu.setBusy(quick ? 'Finding a match\u2026' : 'Joining\u2026');
+    menu.setFoot('');
     // Back to a room this browser was just in: its key takes back the same seat, if the server still keeps it.
     const kept = config.room ? recallSeat(server) : null;
     const key = kept && kept.room === config.room ? kept.key : null;
@@ -806,42 +834,77 @@ const start = async (): Promise<void> => {
       if (gone && config.room && (was?.room === config.room || kept?.room === config.room)) {
         // The room just played in has closed, most likely because the server was updated. Play opens a new one.
         forgetSeat();
-        hud.forgetRoom();
-        hud.setFoot(`Room ${config.room} has closed, most likely because the game server was updated. ${hud.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`, true);
+        menu.forgetRoom();
+        menu.setFoot(`Room ${config.room} has closed, most likely because the game server was updated. ${menu.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`, true);
         return false;
       }
-      hud.setFoot(error instanceof Error ? error.message : 'Could not reach the match server.', true);
+      menu.setFoot(error instanceof Error ? error.message : 'Could not reach the match server.', true);
       return false;
     } finally {
       joining = false;
-      hud.setBusy(null);
+      menu.setBusy(null);
       showAction();
     }
   };
 
   // ------------------------------------------------------- play and pause
 
+  /** True while there is a sitting the player has played in and can go back to: the menu over it is a pause. */
+  const underWay = (): boolean => entered && !resultShown && (online ? !online.spent : !session.spent);
+  /** What the pause says about the sitting under way. */
+  const pauseInfo = (): PauseInfo => {
+    if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
+    const team = session.me.team;
+    const score = `${session.score[team]} to ${session.score[1 - team]}`;
+    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
+    return { title: 'Paused', line: `${matchTitle()}, ${score}`, leave: 'Leave match' };
+  };
   const setRunning = (on: boolean): void => {
     running = on;
     if (on) everPlayed = true;
     if (on) entered = true;
-    hud.setMenu(!on);
+    hud.setShown(on);
+    if (on) menu.close();
+    else menu.open(underWay(), underWay() ? pauseInfo() : null);
     showAction();
-    if (on) hud.setFoot('');
+    if (on) menu.setFoot('');
   };
   showAction = () => {
     const fresh = choiceChanged();
     if (settings.mode === 'online') {
       const room = fresh ? roomToChange() : null;
       const ask = room ? changeInRoom(room) : null;
-      hud.setAction(!fresh ? 'Resume' : room && ask ? changeLabel(room, ask) : hud.room.length === 5 ? `Join room ${hud.room}` : hud.quick ? 'Quick play' : 'Open a private room');
+      menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : menu.quick ? 'Quick play' : 'Open a private room');
     }
-    else hud.setAction(!everPlayed ? 'Play' : fresh ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
+    else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
   /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
   const go = (): void => {
     if (debug) setRunning(true);
     else input.lock();
+  };
+  /** What the loading screen says while the world for `config` is raised, or its room joined. */
+  const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
+    const game = config.game ?? 'skirmish';
+    const map = config.mode !== 'practice' && game !== 'skirmish' ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? 'Online match' : game === 'emberRun' ? 'Ember Run' : game === 'stronghold' ? 'Stronghold' : 'Skirmish';
+    if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
+    return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
+  };
+  /** Starts `config` here in the browser, raising its map first behind a loading screen if it has not been built yet. */
+  const beginThen = (config: SessionConfig, then: () => void): void => {
+    if (!unbuilt(config)) {
+      begin(config);
+      return then();
+    }
+    // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
+    menu.setBusy('Raising the map\u2026');
+    menu.loading(loadingFor(config, 'Raising the map'));
+    requestAnimationFrame(() => setTimeout(() => {
+      begin(config);
+      menu.setBusy(null);
+      then();
+    }, 0));
   };
   play = () => {
     audio.start();
@@ -854,40 +917,54 @@ const start = async (): Promise<void> => {
       return go();
     }
     const config = chosen();
-    if (config.mode !== 'online') {
-      if (!unbuilt(config)) {
-        begin(config);
-        return go();
-      }
-      // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
-      hud.setBusy('Raising the map\u2026');
-      requestAnimationFrame(() => setTimeout(() => {
-        begin(config);
-        hud.setBusy(null);
-        go();
-      }, 0));
-      return;
-    }
+    if (config.mode !== 'online') return beginThen(config, go);
     // The server takes a moment to answer, and a browser only captures the mouse straight after
     // a click. If it has waited too long by then, the menu stays up and one more click goes in.
     const joinNow = (): void => {
+      menu.loading(loadingFor(config, config.room ? `Joining room ${config.room}` : 'Opening a room'));
       void join(config).then((seated) => {
         if (seated) go();
+        else menu.loading(null);
       });
     };
     // A new room on a map not played yet: raise it first, so that the match is not kept waiting while it is.
     const fresh = !config.room && config.game && config.game !== 'skirmish' ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
     if (!fresh || worlds.has(worldKey(fresh))) return joinNow();
-    hud.setBusy('Raising the map\u2026');
+    menu.setBusy('Raising the map\u2026');
+    menu.loading(loadingFor(config, 'Raising the map'));
     requestAnimationFrame(() => setTimeout(() => {
       raise(fresh);
-      hud.setBusy(null);
+      menu.setBusy(null);
       joinNow();
     }, 0));
   };
+  resume = () => {
+    audio.start();
+    music.start();
+    go();
+  };
+  /**
+   * Out of the sitting under way, back to the menu. A fresh one is set up behind it on the same ground, so the
+   * world stays as it is and nothing is raised: online, a match against bots on the room's map, unplayed.
+   */
+  leave = () => {
+    const was = session.config;
+    const map = session.map.id;
+    const game = online ? online.game : (was.game ?? 'skirmish');
+    const mode = was.mode === 'practice' ? 'practice' : 'skirmish';
+    online?.leave();
+    menu.leftMatch();
+    resultShown = false;
+    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null });
+    menu.summary(null);
+    menu.go('play');
+    showTeams();
+    showAction();
+  };
   input.onLockChange = (locked) => setRunning(locked);
   document.addEventListener('pointerlockerror', () => {
-    hud.setFoot(online && !session.spent ? 'You are in. Click Resume to start playing.' : 'The browser was not ready to capture the mouse. Click Play once more.', true);
+    menu.loading(null);
+    menu.setFoot(online && !session.spent ? 'You are in. Click Play to start playing.' : 'The browser was not ready to capture the mouse. Click Play once more.', true);
   });
 
   /** Back to the menu, with the mouse set free. */
@@ -900,7 +977,7 @@ const start = async (): Promise<void> => {
   /** The connection has gone for good. Say why, in the menu, where Play will join again. */
   const showLost = (room: OnlineSession): void => {
     if (!room.dropped) forgetSeat();
-    hud.setFoot(room.lost ?? 'The connection to the match server was lost.', true);
+    menu.setFoot(room.lost ?? 'The connection to the match server was lost.', true);
     showTeams();
     toMenu();
     showAction();
@@ -950,9 +1027,9 @@ const start = async (): Promise<void> => {
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
           forgetSeat();
-          if (error.code === 'room-not-found') hud.forgetRoom();
+          if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'
-            ? `Room ${lost.room} has closed, most likely because the game server was updated. ${hud.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`
+            ? `Room ${lost.room} has closed, most likely because the game server was updated. ${menu.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`
             : error.message;
           showLost(lost);
           return;
@@ -974,15 +1051,17 @@ const start = async (): Promise<void> => {
     const mine = session.me.team;
     const rows = tallyRows(true);
     const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
-    // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
-    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    hud.setResult({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, ...next });
     music.end(outcome);
     // A match played to its end counts toward the next form of the hero it was played as. A match on a server
     // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
     // match they sat out in the menu counts for nothing.
     const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
-    if (!online || seconds > 0) hud.showEarned(builds.matchEnded(session.config.hero, seconds, true));
+    const earned = !online || seconds > 0 ? builds.matchEnded(session.config.hero, seconds, true) : undefined;
+    if (earned) menu.showEarned(earned);
+    // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
+    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero: session.config.hero, body: session.config.body, earned, ...next });
+    if (outcome === 'won') stage.cheer();
     toMenu();
   };
 
@@ -1182,7 +1261,7 @@ const start = async (): Promise<void> => {
       if (room.me.team !== actorsTeam) {
         // The player moved to the other team: every body changes side, so each is made again as friend or foe.
         actors.dispose();
-        actors = new Actors(gfx.scene, session, false);
+        actors = new Actors(crowd, session, false);
         actorsTeam = room.me.team;
         hud.notice(`You are on Team ${actorsTeam + 1} now.`, 4);
       } else actors.sync();
@@ -1200,10 +1279,10 @@ const start = async (): Promise<void> => {
       resultShown = false;
       playedOnline = 0;
       matchPlayed = 0;
-      hud.setResult(null);
+      menu.summary(null);
       hud.clearWorld();
       hud.setFallen(null);
-      if (!running) hud.setFoot('The next match has started.');
+      if (!running) menu.setFoot('The next match has started.');
     }
     return alpha;
   };
@@ -1535,6 +1614,26 @@ const start = async (): Promise<void> => {
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov;
+    // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
+    const staged = !running && menu.staged;
+    // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
+    // and so are the other heroes, wherever the match left them.
+    if (goalVisuals) goalVisuals.group.visible = !staged;
+    crowd.visible = !staged;
+    if (staged) {
+      stage.show(settings.hero, settings.body);
+      stage.place(worldShown, groundAt);
+    }
+    const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
+    const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
+    if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
+    if (debugEye) {
+      gfx.camera.position.set(...debugEye.at);
+      gfx.camera.lookAt(...debugEye.look);
+      gfx.camera.updateMatrixWorld();
+      gfx.fovOffset = debugEye.fov - verticalFov(settings.fov);
+    }
+    menu.update(dt);
 
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
@@ -1551,7 +1650,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -1694,6 +1793,8 @@ const start = async (): Promise<void> => {
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
 
     realEyeMoved(gfx.camera.position, dt);
+    // The tints at the edges of sight are about the player's own eye, which the camera has left.
+    if (staged) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
@@ -1711,7 +1812,7 @@ const start = async (): Promise<void> => {
             settings.quality = settings.quality === 'high' ? 'medium' : 'low';
             applyQuality(settings.quality);
             saveSettings(settings);
-            hud.showQuality(settings.quality);
+            menu.showQuality(settings.quality);
             hud.notice(`Picture quality set to ${QUALITY_NAMES[settings.quality]} to keep things smooth. You can change it in the menu (Esc).`, 7);
             slowTime = 0;
             grace = 5;
@@ -1734,9 +1835,14 @@ const start = async (): Promise<void> => {
   fx.prewarm();
   kit.prewarm();
 
-  hud.setReady();
-  hud.setMenu(true);
+  menu.loadStep('Ready', 1);
+  menu.setReady();
+  hud.setShown(false);
   showAction();
+  // The picture held up while the game loaded gives way once the hero stands in the world, two frames on.
+  void Promise.race([stage.ready, new Promise((resolve) => setTimeout(resolve, 6000))]).then(() =>
+    requestAnimationFrame(() => requestAnimationFrame(() => menu.worldShown())),
+  );
   // With ?manual the play-test robot turns the crank itself, one frame at a time.
   const manual = debug && params.has('manual');
   if (manual) advance(0);
@@ -1751,7 +1857,7 @@ const start = async (): Promise<void> => {
       get online() { return online; },
       get actors() { return actors; },
       get world() { return world; },
-      gfx, input, hud, fx, kit, audio, music, settings, builds, account, THREE, view, props,
+      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -1785,6 +1891,10 @@ const start = async (): Promise<void> => {
         stepOffset = 0;
       },
       quality(q: Quality) { settings.quality = q; applyQuality(q); },
+      /** Puts the camera somewhere for a picture of the world, or back in the eye with null. */
+      eye(at: [number, number, number] | null, look: [number, number, number] = [0, 0, 0], fov = 50) { debugEye = at ? { at, look, fov } : null; },
+      /** Stands the hero behind the menu on a spot of the world shown, to try it out for pictures. */
+      stageAt(at: [number, number, number], from: number) { stage.place(worldShown, groundAt, { at, from }); },
       frames(n: number, dt = 1 / 60) {
         const gl = gfx.renderer.getContext();
         const px = new Uint8Array(4);

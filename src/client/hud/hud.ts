@@ -1,49 +1,22 @@
-// The on-screen display: crosshair, hit confirms, health, the five abilities,
-// damage numbers, target health bars and the start / pause menu.
+// The on-screen display during play: crosshair, hit confirms, health, the five abilities,
+// damage numbers, target health bars, the score and the scoreboard. The menu is in ../menu.
 
 import './hud.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, type Body, type Build, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
-import { BuildScreen } from '../builds/screen';
-import type { AccountView } from '../account/account';
-import { Builds, type Earned } from '../builds/store';
-import { type TeamLine, tidyRoom } from '../match/online';
-import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
+import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
+import type { Mode, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
-import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
+import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
 import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthGlow, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
 const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
 
-/** The key for each of a hero's five buttons, as the menu names it. */
-const KEYS: Record<AbilitySlot, string> = {
-  primary: '<kbd>Left mouse</kbd>',
-  alt: '<kbd>Right mouse</kbd>',
-  q: '<kbd>Q</kbd>',
-  f: '<kbd>F</kbd> or <kbd>Shift</kbd>',
-  ult: '<kbd>E</kbd>',
-};
-
-/** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one for the hero chosen. */
-const PICTURES = `${import.meta.env.BASE_URL}assets/portraits/`;
-const facePicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}_face.webp`;
-const tallPicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}.webp`;
-
 /** Points a picture at a file, leaving it alone if it shows that one already. */
 const show = (image: HTMLImageElement, file: string): void => {
   if (image.getAttribute('src') !== file) image.src = file;
 };
-
-/** The maps an objective match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
-const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }> = [
-  { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
-  { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
-  { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
-  { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
-];
-const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 
 /** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
 const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -142,9 +115,10 @@ const whole = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /**
  * Both teams' tables, the player's own first: a line for each hero with what they have done. The best number
- * in each column is picked out in gold, except falls, where most is not best.
+ * in each column is picked out in gold, except falls, where most is not best. Shown with Tab, and in the
+ * menu's summary when a match ends.
  */
-const teamTables = (rows: readonly ResultRow[]): string => {
+export const teamTables = (rows: readonly ResultRow[]): string => {
   const best = new Map<keyof Tally, number>();
   for (const key of TALLY_KEYS) {
     if (key === 'falls') continue;
@@ -186,17 +160,6 @@ export interface ObjectiveFrame {
   at: { x: number; y: number; z: number } | null;
   /** How many of the player's team and of the enemy stand at it, shown as marks at each end of the bar. Null for none. */
   here?: readonly [number, number] | null;
-}
-
-export interface MatchResult {
-  outcome: 'won' | 'lost' | 'draw';
-  ours: number;
-  theirs: number;
-  rows: ResultRow[];
-  /** A line under the score, such as when the next match starts. */
-  note?: string;
-  /** What the button beside the score says. "Play again" if left out. */
-  again?: string;
 }
 
 interface Floater {
@@ -241,28 +204,11 @@ interface Placing {
 /** The most a tag is lifted above its head to clear the others, in pixels: about two tags' height. */
 const TAG_LIFT = 66;
 
-export interface HudCallbacks {
-  onPlay(): void;
-  onSettings(settings: Settings, changed: keyof Settings): void;
-  onSoundTest(): void;
-  /** The player picked a different mode, hero, version or build in the menu, or typed a room code. The choice is already in the settings, or in the builds. */
-  onChoice(): void;
-  /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
-  onUi?(what: 'hover' | 'press' | 'pick'): void;
-  /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
-  onAccount?(what: 'in' | 'out' | 'ready'): void;
-}
-
-/** Google's mark, which their sign-in buttons carry. */
-const GOOGLE_MARK = '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
-
-
 const ULT_CIRCUMFERENCE = 2 * Math.PI * 44;
 const CHARGE_CIRCUMFERENCE = 2 * Math.PI * 21;
 
 export class Hud {
   private readonly hud: HTMLDivElement;
-  private readonly menu: HTMLDivElement;
   private readonly cross: HTMLElement;
   private readonly hitmark: HTMLElement;
   private readonly chargeArc: SVGCircleElement;
@@ -307,8 +253,6 @@ export class Hud {
   private readonly heraldEl: HTMLElement;
   private readonly waymark: HTMLElement;
   private readonly wayText: HTMLElement;
-  private readonly gamesRow: HTMLElement;
-  private readonly mapsRow: HTMLElement;
   /** Where the mark that points to the objective is to be put, in the world. */
   private readonly wayAt = new THREE.Vector3();
   private wayOn = false;
@@ -341,43 +285,9 @@ export class Hud {
   private readonly floaters: Floater[] = [];
   private readonly tags = new Map<number, Tag>();
   private readonly placing: Placing[] = [];
-  private readonly playButton: HTMLButtonElement;
-  private readonly foot: HTMLElement;
-  private readonly soundState: HTMLElement;
-  private readonly result: HTMLElement;
   private readonly boardEl: HTMLElement;
   private boardHtml = '';
-  private readonly heroName: HTMLElement;
-  private readonly heroLine: HTMLElement;
-  private readonly controls: HTMLElement;
-  private readonly portrait: HTMLImageElement;
-  private readonly onlineRow: HTMLElement;
-  private readonly nameBox: HTMLInputElement;
-  private readonly roomBox: HTMLInputElement;
-  private readonly roomLine: HTMLElement;
   private readonly roomTag: HTMLElement;
-  private readonly teamRow: HTMLElement;
-  private readonly teamButtons: HTMLButtonElement[];
-  private readonly kindRow: HTMLElement;
-  /** Who is on each team of the room being played in, and the team the player is on or has asked for. */
-  private teamView: { lines: TeamLine[]; asked: number } | null = null;
-  /** A team clicked in the menu and not yet played on, or null. */
-  private pickedTeam: number | null = null;
-  private readonly accountEl: HTMLElement;
-  private readonly accountWho: HTMLElement;
-  private readonly accountButton: HTMLButtonElement;
-  private readonly accountLine: HTMLElement;
-  /** Puts every setting's control back in step with the settings, after the account changed some. */
-  private readonly settingShows: Array<() => void> = [];
-  /** The room being played in, or '' when not in one. */
-  private inRoom = '';
-  /** What the room being played in plays, in words: "Ember Run on Vowbridge". */
-  private roomAbout = '';
-  private busy = false;
-  private busyLabel = '';
-  private ready_ = false;
-  private action = 'Play';
-  private readonly buildScreen: BuildScreen;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
@@ -402,16 +312,10 @@ export class Hud {
 
   constructor(
     root: HTMLElement,
+    /** The player's settings, which say how the display is laid out. */
     private readonly settings: Settings,
-    private readonly callbacks: HudCallbacks,
-    /** The form the player carries on each button of each hero. */
-    private readonly builds: Builds = new Builds(null),
   ) {
-    const heroButton = (id: HeroId): string => {
-      const hero = HERO_DATA[id];
-      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}"><img class="face" alt="" draggable="false">${svg(ROLE_MARKS[hero.role], 'role')}<b>${hero.archetype}</b><span>${ROLE_NAMES[hero.role]}</span></button>`;
-    };
-    root.innerHTML = `
+    root.insertAdjacentHTML('beforeend', `
       <div class="hud hidden">
         <div class="hurt"></div>
         <div class="low-hp"></div>
@@ -477,74 +381,10 @@ export class Hud {
           <div class="tile" data-slot="alt"><img class="art" alt="" draggable="false"><div class="sweep"></div><div class="secs outlined"></div><div class="count"></div><div class="key">RMB</div></div>
           <div class="tile" data-slot="primary"><img class="art" alt="" draggable="false"><div class="key">LMB</div></div>
         </div>
-      </div>
-      <div class="menu">
-        <div class="card">
-          <div class="head">
-            <h1>Oathfire</h1>
-            <p class="tag-line">The Proving Yard</p>
-          </div>
-          <div class="account hidden">
-            <div class="a-row"><span class="a-who"></span><button type="button" class="a-btn"></button></div>
-            <p class="a-line"></p>
-          </div>
-          <div class="result hidden"></div>
-          <div class="modes">
-            <button type="button" data-mode="skirmish"><b>Match against bots</b><span>Five against five, with a bot in every seat but yours.</span></button>
-            <button type="button" data-mode="practice"><b>Practice yard</b><span>Dummies to try a hero on, with no one shooting back.</span></button>
-            <button type="button" class="soon" data-mode="online" disabled><i>Soon</i><b>Online match</b><span>Five against five with real players. Opens when the game server is switched on.</span></button>
-          </div>
-          <div class="games hidden">
-            <button type="button" data-game="emberRun"><b>Ember Run</b><span>Light the shrine, then push its fire to their gate. First to four.</span></button>
-            <button type="button" data-game="stronghold"><b>Stronghold</b><span>Hold the lit ring. It moves, so nobody can dig in.</span></button>
-            <button type="button" data-game="skirmish"><b>Skirmish</b><span>No objective, in the Proving Yard. First to fifty defeats.</span></button>
-          </div>
-          <div class="maps hidden">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b><span>${m.line}</span></button>`).join('')}</div>
-          <div class="online hidden">
-            <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Only friends with its code</i></button></div>
-            <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
-            <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
-            <p class="o-line"></p>
-            <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
-          </div>
-          <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
-          <div class="cols">
-            <div>
-              <div class="chosen">
-                <h2 class="h-name"></h2>
-                <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
-              </div>
-              <p class="h-line"></p>
-              <div class="hero-row">
-                <div class="portrait"><img alt="" draggable="false"></div>
-                <div class="controls"></div>
-              </div>
-              <p class="moves"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Tab</kbd> scores &nbsp; <kbd>Esc</kbd> this menu</p>
-            </div>
-            <div>
-              <h2>Settings</h2>
-              <div class="settings">
-                <label>Mouse speed<input type="range" data-set="sensitivity" min="1" max="100" step="1"><output></output></label>
-                <label>Field of view<input type="range" data-set="fov" min="80" max="110" step="1"><output></output></label>
-                <label>Volume<input type="range" data-set="volume" min="0" max="100" step="1"><output></output></label>
-                <label>Music<input type="range" data-set="music" min="0" max="100" step="1"><output></output></label>
-                <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
-                <label>Bots<select data-set="difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-                <label title="On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.">Display width<select data-set="hudWidth"><option value="16:9">Middle 16:9</option><option value="21:9">Middle 21:9</option><option value="full">Whole screen</option></select></label>
-                <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
-                <label class="check">Flip up / down<input type="checkbox" data-set="invertY"></label>
-                <label class="check">Show frame rate<input type="checkbox" data-set="showFps"></label>
-              </div>
-            </div>
-          </div>
-          <button class="play" disabled>Loading…</button>
-          <p class="foot"></p>
-        </div>
-      </div>`;
+      </div>`);
 
-    const q = <T extends Element>(sel: string): T => root.querySelector(sel) as T;
-    this.hud = q('.hud');
-    this.menu = q('.menu');
+    this.hud = root.querySelector<HTMLDivElement>(':scope > .hud')!;
+    const q = <T extends Element>(sel: string): T => this.hud.querySelector(sel) as T;
     this.cross = q('.cross');
     this.hitmark = q('.hitmark');
     this.chargeArc = q('.charge');
@@ -583,8 +423,6 @@ export class Hud {
     this.heraldEl = q('.herald');
     this.waymark = q('.waymark');
     this.wayText = q('.waymark span');
-    this.gamesRow = q('.games');
-    this.mapsRow = q('.maps');
     this.feedEl = q('.feed');
     this.fallen = q('.fallen');
     this.fallenBy = q('.fallen .by');
@@ -597,75 +435,8 @@ export class Hud {
     this.stanceFill = q('.stance i');
     this.floaterLayer = q('.floaters');
     this.tagLayer = q('.tags');
-    this.playButton = q('.play');
-    this.foot = q('.foot');
-    this.soundState = q('.sound-state');
-    this.result = q('.result');
     this.boardEl = q('.board');
-    this.heroName = q('.h-name');
-    this.heroLine = q('.h-line');
-    this.controls = q('.controls');
-    this.portrait = q('.portrait img');
-    this.onlineRow = q('.online');
-    this.nameBox = q('.o-name');
-    this.roomBox = q('.o-room');
-    this.roomLine = q('.o-line');
     this.roomTag = q('.s-room');
-    this.teamRow = q('.o-teams');
-    this.kindRow = q('.o-kind');
-    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) {
-      button.addEventListener('click', () => {
-        this.settings.roomKind = button.dataset.kind === 'private' ? 'private' : 'quick';
-        this.showRoom();
-        this.callbacks.onChoice();
-      });
-    }
-    this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
-    for (const button of this.teamButtons) {
-      button.addEventListener('click', () => {
-        if (!this.teamView) return;
-        const team = Number(button.dataset.team);
-        this.pickedTeam = team === this.teamView.asked ? null : team;
-        this.showTeams();
-        this.callbacks.onChoice();
-      });
-    }
-    this.accountEl = q('.account');
-    this.accountWho = q('.a-who');
-    this.accountButton = q('.a-btn');
-    this.accountLine = q('.a-line');
-    this.accountButton.addEventListener('click', () => this.callbacks.onAccount?.(this.accountButton.dataset.do === 'out' ? 'out' : 'in'));
-    // Google's window must open at once on the press, or the browser blocks it, so Firebase is fetched as the pointer arrives.
-    for (const event of ['pointerenter', 'focus']) this.accountButton.addEventListener(event, () => this.callbacks.onAccount?.('ready'));
-    this.nameBox.value = settings.name;
-    this.nameBox.addEventListener('input', () => {
-      this.settings.name = this.nameBox.value.slice(0, 16);
-      this.callbacks.onSettings(this.settings, 'name');
-    });
-    this.roomBox.addEventListener('input', () => {
-      const tidy = tidyRoom(this.roomBox.value);
-      if (tidy !== this.roomBox.value) this.roomBox.value = tidy;
-      this.showGames();
-      this.showRoom();
-      this.callbacks.onChoice();
-    });
-    // Enter in either box is the same as pressing the big button.
-    for (const box of [this.nameBox, this.roomBox]) {
-      box.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !this.playButton.disabled) this.callbacks.onPlay();
-      });
-    }
-    // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
-    this.buildScreen = new BuildScreen(this.builds, {
-      list: this.controls,
-      picture: pictureOf,
-      key: (slot) => KEYS[slot],
-      onChange: () => {
-        this.showChoice();
-        this.callbacks.onChoice();
-      },
-    });
-    q<HTMLElement>('.hero-row').after(this.buildScreen.el);
     const tile = (slot: string): Hud['tiles']['alt'] => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, count: el.querySelector('.count') as HTMLElement, cooling: false, turning: false, held: -1 };
@@ -685,280 +456,16 @@ export class Hud {
       hurtDir.appendChild(el);
       this.hurtArcs.push({ el, life: 0, x: 0, z: 0, strength: 0 });
     }
-
-    this.playButton.addEventListener('click', () => this.callbacks.onPlay());
-    // The menu's small sounds: the pointer coming onto something that can be pressed, and a press.
-    let pointedAt: Element | null = null;
-    const pressable = (target: EventTarget | null): HTMLElement | null =>
-      target instanceof Element ? target.closest<HTMLElement>('button:not(:disabled), select, label.check') : null;
-    root.addEventListener('pointerover', (event) => {
-      const at = pressable(event.target);
-      if (at === pointedAt) return;
-      pointedAt = at;
-      if (at) this.callbacks.onUi?.('hover');
-    });
-    root.addEventListener('click', (event) => {
-      const at = pressable(event.target);
-      if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
-    });
-    // The end of a match offers another, right beside the score.
-    this.result.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('.again')) this.callbacks.onPlay();
-    });
-    q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body]')) {
-      button.addEventListener('click', () => {
-        const s = this.settings;
-        if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
-        if (button.dataset.game) s.game = button.dataset.game as Game;
-        if (button.dataset.map) s.map = button.dataset.map;
-        if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
-        if (button.dataset.body) s.body = button.dataset.body as Body;
-        this.showChoice();
-        this.callbacks.onChoice();
-      });
-    }
-    this.bindSettings(root);
-    this.showChoice();
-    if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
   }
 
-  private bindSettings(root: HTMLElement): void {
-    const s = this.settings;
-    for (const input of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]')) {
-      const key = input.dataset.set as 'sensitivity' | 'fov' | 'volume' | 'music' | 'quality' | 'difficulty' | 'hudWidth' | 'invertY' | 'showFps';
-      const output = input.parentElement!.querySelector('output');
-      const share = key === 'volume' || key === 'music';
-      const show = (): void => {
-        if (!output) return;
-        output.textContent = share ? `${Math.round((s[key] as number) * 100)}` : key === 'fov' ? `${s.fov}°` : `${s[key]}`;
-      };
-      const put = (): void => {
-        if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = s[key] as boolean;
-        else if (share) input.value = `${Math.round((s[key] as number) * 100)}`;
-        else input.value = `${s[key]}`;
-        show();
-      };
-      put();
-      this.settingShows.push(put);
-      input.addEventListener('input', () => {
-        if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
-        else if (share) (s[key] as number) = Number(input.value) / 100;
-        else if (key === 'quality') s.quality = input.value as Quality;
-        else if (key === 'difficulty') s.difficulty = input.value as Difficulty;
-        else if (key === 'hudWidth') s.hudWidth = input.value as HudWidth;
-        else (s[key] as number) = Number(input.value);
-        show();
-        this.callbacks.onSettings(s, key);
-      });
-    }
-  }
-
-  /** Shows in the menu what the player has chosen to play, and what that hero can do. */
-  private showChoice(): void {
-    const { mode, hero, body, game, map } = this.settings;
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-mode]')) button.classList.toggle('on', button.dataset.mode === mode);
-    this.showGames();
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-game]')) button.classList.toggle('on', button.dataset.game === game);
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-map]')) button.classList.toggle('on', button.dataset.map === map);
-    this.onlineRow.classList.toggle('hidden', mode !== 'online');
-    this.showRoom();
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
-      const which = button.dataset.hero as HeroId;
-      button.classList.toggle('on', which === hero);
-      // Every hero's face follows the version picked, so the row shows who you would be playing.
-      show(button.querySelector('img')!, facePicture(which, body));
-    }
-    show(this.portrait, tallPicture(hero, body));
-    this.portrait.alt = heroName(hero, body);
-    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('[data-body]')) {
-      const which = button.dataset.body as Body;
-      button.classList.toggle('on', which === body);
-      button.textContent = shortName(HERO_NAMES[hero][which]);
-    }
-    const data = HERO_DATA[hero];
-    this.menu.style.setProperty('--hero', HERO_COLORS[hero][0]);
-    this.heroName.textContent = heroName(hero, body);
-    this.heroLine.innerHTML = `<b>${ROLE_NAMES[data.role]}</b> ${data.tagline}`;
-    // The five abilities as they would be carried into this kind of play, each with the forms it could take.
-    this.buildScreen.show(hero, shortName(heroName(hero, body)), mode);
-  }
-
-  /** Shows the settings again after something other than the menu changed them: the player's account. */
-  showSettings(): void {
-    for (const put of this.settingShows) put();
-    if (document.activeElement !== this.nameBox) this.nameBox.value = this.settings.name;
-  }
-
-  /** Shows who is signed in and how their save stands, with a button to sign in or out. Null leaves it out. */
-  setAccount(view: AccountView | null): void {
-    this.accountEl.classList.toggle('hidden', view === null);
-    if (!view) return;
-    this.accountEl.dataset.state = view.state;
-    this.accountWho.textContent = view.state === 'in' || (view.state === 'busy' && view.name) ? `Signed in as ${view.name}` : '';
-    this.accountButton.disabled = view.state === 'busy';
-    this.accountButton.dataset.do = view.state === 'guest' ? 'in' : 'out';
-    this.accountButton.innerHTML = view.state === 'guest' || (view.state === 'busy' && !view.name) ? `${GOOGLE_MARK}<span>Sign in with Google</span>` : '<span>Sign out</span>';
-    this.accountLine.textContent = view.line;
-    this.accountLine.classList.toggle('warn', view.warn);
-  }
-
-  /** Draws the builds again after the account changed them. */
-  showBuilds(): void {
-    this.showChoice();
-  }
-
-  /**
-   * A match against bots has a choice of what is played for, and the objective modes a choice of where. So
-   * does a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
-   */
-  private showGames(): void {
-    const { mode, game } = this.settings;
-    const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
-    this.gamesRow.classList.toggle('hidden', !choose);
-    this.mapsRow.classList.toggle('hidden', !choose || game === 'skirmish');
-  }
-
-  /** Reflects a quality change the game made on its own. */
-  showQuality(quality: Quality): void {
-    const select = this.menu.querySelector<HTMLSelectElement>('[data-set="quality"]');
-    if (select) select.value = quality;
-  }
-
-  /**
-   * Opens the Online match card. Called once, at the start, if this copy of the game knows of a
-   * match server; until then the card says Soon and cannot be pressed. `room` is a code to put in
-   * the box to begin with, from a link a friend sent.
-   */
-  offerOnline(room = ''): void {
-    const card = this.menu.querySelector<HTMLButtonElement>('[data-mode="online"]')!;
-    card.disabled = false;
-    card.classList.remove('soon');
-    card.innerHTML = '<b>Online match</b><span>Five against five with real players. Bots fill the empty seats.</span>';
-    this.roomBox.value = tidyRoom(room);
-    this.showChoice();
-  }
-
-  /** The room code typed in the menu, or '' for a new room. */
-  get room(): string {
-    return tidyRoom(this.roomBox.value);
-  }
-
-  /** True if Play is to find a room with other people in it (Quick play) rather than open a private one. */
-  get quick(): boolean {
-    return this.settings.roomKind === 'quick' && this.room === '';
-  }
-
-  /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
-  forgetRoom(): void {
-    this.roomBox.value = '';
-    this.setRoom('', '');
-  }
-
-  /** The team clicked in the menu to move to in the room being played in, or null to stay. */
-  get team(): number | null {
-    return this.teamView ? this.pickedTeam : null;
-  }
-
-  /**
-   * Shows who plays on each team of the room being played in, for the player to pick a side; null when not
-   * in a room. `asked` is the team the player is on, or has asked to move to.
-   */
-  setTeams(view: { lines: TeamLine[]; asked: number } | null): void {
-    this.teamView = view;
-    if (!view || this.pickedTeam === view.asked) this.pickedTeam = null;
-    this.showTeams();
-  }
-
-  /** Forgets a team clicked in the menu, once it has been asked for. */
-  clearTeamPick(): void {
-    this.pickedTeam = null;
-    this.showTeams();
-  }
-
-  private showTeams(): void {
-    const view = this.teamView;
-    this.teamRow.classList.toggle('hidden', !view);
-    if (!view) return;
-    const chosen = this.pickedTeam ?? view.asked;
-    this.teamButtons.forEach((button, team) => {
-      const line = view.lines[team] ?? { people: [], open: false };
-      const mine = team === view.asked;
-      // A team full of people cannot be moved to.
-      button.disabled = !mine && !line.open;
-      button.classList.toggle('on', team === chosen);
-      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : 'Bots only';
-      button.title = button.disabled ? 'Every seat on this team has a player in it.' : '';
-    });
-  }
-
-  /**
-   * Says which room is being played in, in the menu and beside the score. '' when not in one. `about` is what
-   * it plays, in words.
-   */
-  setRoom(code: string, about = ''): void {
-    if (code !== this.inRoom) this.pickedTeam = null;
-    this.inRoom = code;
-    this.roomAbout = about;
-    if (code) this.roomBox.value = code;
+  /** Says beside the score which room is being played in, or nothing with ''. */
+  setRoomTag(code: string): void {
     this.roomTag.textContent = code ? `Room ${code}` : '';
-    this.showGames();
-    this.showRoom();
   }
 
-  private showRoom(): void {
-    const typed = this.room;
-    const quick = this.settings.roomKind === 'quick';
-    // Quick play or a private room is only a choice while no room code is typed.
-    this.kindRow.classList.toggle('hidden', typed !== '');
-    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);
-    const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
-    this.roomLine.textContent = here && typed === this.inRoom
-      ? `${here} Give that code to a friend and they can join you.`
-      : typed.length === 5
-        ? `Play will take you to room ${typed}, to play whatever it plays.`
-        : typed
-          ? 'A room code has five letters or numbers.'
-          : quick
-            ? 'Quick play seats you in a match with other players, with bots in the empty seats. If nobody is on, it opens one of what you picked above, and the next player joins you.'
-            : here
-              ? `${here} Pick something else above to open a private room, or type a friend\u2019s code.`
-              : 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.';
-  }
-
-  setReady(): void {
-    this.ready_ = true;
-    this.showAction();
-  }
-
-  /** While something is under way that Play has to wait for (joining a server), the button says what, and cannot be pressed. */
-  setBusy(label: string | null): void {
-    this.busy = label !== null;
-    if (label !== null) this.busyLabel = label;
-    this.showAction();
-  }
-
-  private showAction(): void {
-    this.playButton.disabled = !this.ready_ || this.busy;
-    this.playButton.textContent = !this.ready_ ? 'Loading\u2026' : this.busy ? this.busyLabel : this.action;
-  }
-
-  setMenu(open: boolean): void {
-    this.menu.classList.toggle('hidden', !open);
-    this.hud.classList.toggle('hidden', open);
-    if (open) this.menu.scrollTop = 0;
-  }
-
-  /** What the big button will do: Play, Resume, or start something new. */
-  setAction(label: string): void {
-    this.action = label;
-    this.showAction();
-  }
-
-  /** Says beside the builds what the match just played was worth toward the hero's next form. */
-  showEarned(earned: Earned): void {
-    this.buildScreen.earned(earned);
-    this.showChoice();
+  /** Shows the display during play, or hides it while the menu is up. */
+  setShown(on: boolean): void {
+    this.hud.classList.toggle('hidden', !on);
   }
 
   /** Dresses the display for the hero being played: their name, their colours and the five abilities they carry. */
@@ -980,7 +487,6 @@ export class Hud {
       t.el.classList.remove('cooling', 'active', 'ready');
       t.el.style.setProperty('--left', '0%');
     }
-    this.showChoice();
   }
 
   /**
@@ -1141,15 +647,6 @@ export class Hud {
     this.hud.style.setProperty('--inset', `${this.inset}px`);
   }
 
-  /** Shows how a match went above the menu, or clears it with null. */
-  setResult(result: MatchResult | null): void {
-    this.result.classList.toggle('hidden', result === null);
-    if (!result) return;
-    const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
-    this.result.className = `result tally ${result.outcome}`;
-    this.result.innerHTML = `<div class="head"><div><h2>${title}</h2><p class="score"><b>${result.ours}</b> to <b>${result.theirs}</b>${result.note ? ` <span class="note">${esc(result.note)}</span>` : ''}</p></div><button class="again">${esc(result.again ?? 'Play again')}</button></div>${teamTables(result.rows)}`;
-  }
-
   /** Shows the scoreboard over the match, or takes it down with null. Cheap to call every frame. */
   setBoard(board: Board | null): void {
     const html = board
@@ -1189,17 +686,6 @@ export class Hud {
     this.callout.classList.remove('show');
     this.heraldEl.classList.remove('show');
     this.setObjective(null);
-  }
-
-  /** The line under the test chime button. */
-  setSound(text: string, warn = false): void {
-    this.soundState.textContent = text;
-    this.soundState.classList.toggle('warn', warn);
-  }
-
-  setFoot(text: string, warn = false): void {
-    this.foot.textContent = text;
-    this.foot.classList.toggle('warn', warn);
   }
 
   private replay(el: Element, cls: string): void {
