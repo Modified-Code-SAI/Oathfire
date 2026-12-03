@@ -14,6 +14,7 @@ import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
+import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { Scorekeeper, type Tally, emptyTally } from '../../sim/tally';
@@ -27,6 +28,22 @@ export type { Difficulty, Game, Mode };
 
 /** The map an objective match is played on when none is asked for. */
 export const FIRST_MAP = 'vowbridge';
+
+/** Changing hero in a match against bots, as in an online room (server/match.ts HERO_SWITCH). */
+export const HERO_SWITCH = {
+  /** Metres from the nearest of the team's starting places that count as being at the gate. */
+  gateRadius: 10,
+} as const;
+
+/** A hero, version and forms the player has asked to play, in place of the one they play now. */
+export interface HeroAsk {
+  hero: HeroId;
+  body: Body;
+  build: Build;
+}
+
+/** How a change of hero asked for stands: made at once, waiting for the gate, or nothing to change. */
+export type HeroSwitch = 'now' | 'waiting' | 'same';
 
 /** How a match against bots is won. */
 export const SKIRMISH = {
@@ -133,6 +150,8 @@ const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
 };
 
 export class Session implements Sitting {
+  /** What was asked for. The hero, version and forms follow the player's changes of hero during the match. */
+  config: SessionConfig;
   readonly mode: Mode;
   readonly map: MapDef;
   readonly sim: Sim;
@@ -153,17 +172,25 @@ export class Session implements Sitting {
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
   private news: ObjectiveEvent[] = [];
 
+  /** A change of hero the player has asked for, waiting for them to reach their gate. */
+  private wanted_: HeroAsk | null = null;
+  private readonly collision: MapCollision;
+  /** The lists of things in the rules world, as `entityLists` finds them. */
+  private readonly listNames = new Set<string>();
+
   private readonly inputs = new Map<number, InputCmd>();
   private readonly byUnit = new Map<number, Seat>();
   /** Counts each seat's defeats, assists, falls, damage, healing and shielding from the rules' events. */
   private readonly scorekeeper = new Scorekeeper<Seat>((unit) => this.byUnit.get(unit), (unit) => this.creditTo(unit));
 
-  constructor(readonly config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
+  constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
+    this.config = config;
     this.mode = config.mode;
     this.game = config.mode === 'practice' ? null : (config.game ?? 'skirmish');
     const played = this.game !== null && this.game !== 'skirmish' ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
     this.map = config.mode === 'practice' ? PRACTICE_YARD : (played ?? MATCH_YARD);
     const collision = new MapCollision(this.map);
+    this.collision = collision;
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);
     // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
@@ -252,9 +279,93 @@ export class Session implements Sitting {
     return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
   }
 
+  // ------------------------------------------------------ changing hero
+
+  /** The change of hero waiting for the player to reach their gate, or null. */
+  get wanted(): HeroAsk | null {
+    return this.wanted_;
+  }
+
+  /**
+   * The player asks to play another hero, version or set of forms. It is made at once if they stand at their
+   * gate (or anywhere in the practice yard), and otherwise once they are there: walking back, or coming back
+   * from a defeat. Asking for what they already play calls off anything waiting. As in an online room.
+   */
+  pick(ask: HeroAsk): HeroSwitch {
+    if (this.plays(ask)) {
+      this.wanted_ = null;
+      return 'same';
+    }
+    this.wanted_ = { hero: ask.hero, body: ask.body, build: { ...ask.build } };
+    if (!this.mayChange()) return 'waiting';
+    this.change();
+    return 'now';
+  }
+
+  /** True if the player's seat already plays what is asked. */
+  private plays(ask: HeroAsk): boolean {
+    const now = this.me.unit.hero?.build;
+    return this.me.hero === ask.hero && this.me.body === ask.body && !!now && (Object.keys(ask.build) as Array<keyof Build>).every((slot) => now[slot] === ask.build[slot]);
+  }
+
+  /** True if the player's change of hero can be made this moment: at their gate, alive. A fallen hero changes as they come back there. */
+  private mayChange(): boolean {
+    if (this.mode === 'practice' || this.over) return true;
+    const unit = this.me.unit;
+    if (!unit.alive) return false;
+    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && Math.hypot(s.pos.x - unit.pos.x, s.pos.z - unit.pos.z) <= HERO_SWITCH.gateRadius);
+  }
+
+  /**
+   * Gives the player the hero asked for: the old one leaves the world with everything it put there, and the new
+   * one starts at the gate as if coming back from a defeat. The seat keeps its tally.
+   */
+  private change(): void {
+    const want = this.wanted_;
+    this.wanted_ = null;
+    if (!want) return;
+    const seat = this.me;
+    this.retire(seat.unit);
+    seat.unit = this.sim.addHero(want.hero, seat.team, 0, { body: want.body, build: want.build });
+    seat.hero = want.hero;
+    seat.body = want.body;
+    seat.name = heroName(want.hero, want.body);
+    this.byUnit.set(seat.unit.id, seat);
+    this.config = { ...this.config, hero: want.hero, body: want.body, build: want.build };
+    // Told as the hero coming back, so that it runs out of the gate as everyone does, and the screen treats it so.
+    this.sim.events.push({ type: 'respawn', unit: seat.unit.id });
+  }
+
+  /** Takes a hero out of the world, with its summons, walls and everything else of theirs. As the match server does. */
+  private retire(unit: Unit): void {
+    const { sim } = this;
+    this.byUnit.delete(unit.id);
+    for (const other of [...sim.units]) if (other.summon?.owner === unit.id) sim.removeSummon(other, 'expired');
+    for (const barrier of [...sim.barriers]) if (barrier.owner === unit.id) sim.removeBarrier(barrier, 'dropped');
+    for (const { name, list } of entityLists(sim, this.listNames)) {
+      if (name === 'units') continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const thing = list[i] as { id: number; owner?: unknown; kind?: unknown };
+        if (thing.owner !== unit.id) continue;
+        list.splice(i, 1);
+        if (name === 'zones') sim.events.push({ type: 'zoneEnd', zone: thing.id, kind: thing.kind } as SimEvent);
+      }
+    }
+    unit.alive = false;
+    unit.respawnTick = -1;
+    unit.team = -1;
+    unit.vel = { x: 0, y: 0, z: 0 };
+    if (unit.hero) this.collision.removeMover(unit.hero.mover);
+    const at = sim.units.indexOf(unit);
+    if (at >= 0) (sim.units as Unit[]).splice(at, 1);
+    for (let i = sim.units.length - 1; i >= 0; i--) if (sim.units[i]!.removed) (sim.units as Unit[]).splice(i, 1);
+  }
+
   /** Runs one tick of the rules with the player's input and each bot's. Returns what happened. */
   step(cmd: InputCmd): SimEvent[] {
     if (this.over) return [];
+    // A change of hero waiting for the gate is made as the player reaches it, or comes back there from a defeat.
+    if (this.wanted_ && this.mayChange()) this.change();
     for (const s of this.seats) this.inputs.set(s.unit.id, s.bot ? s.bot.think() : s === this.me ? cmd : NO_INPUT);
     this.sim.step(this.inputs);
     const events = this.sim.events;
