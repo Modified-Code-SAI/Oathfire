@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 // The flash lights' own saving is kept for grass too, so it has to be in the shared lines first.
 import './darkLights';
+import { SHADE_PARS, shadeUniforms } from './worldShade';
 
 const chunks = THREE.ShaderChunk as Record<string, string>;
 
@@ -141,11 +142,18 @@ const AT_CORNERS = /* glsl */ `
 
 	RE_IndirectSpecular_Physical( radiance, iblIrradiance, vec3( 0.0 ), geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, grassSky );
 
+	// Less of the sky reaches grass at the foot of a wall or in a corner (see worldShade.ts).
+	vec4 grassWorld = vec4( transformed, 1.0 );
+	#ifdef USE_INSTANCING
+		grassWorld = instanceMatrix * grassWorld;
+	#endif
+	float grassOpen = worldOpen( ( modelMatrix * grassWorld ).xyz, vec3( 0.0, 1.0, 0.0 ) );
+
 	vGrassDfg = material.dfg;
 	vGrassSunDiffuse = grassSun.directDiffuse;
 	vGrassSunSpecular = grassSun.directSpecular;
-	vGrassSkyDiffuse = grassSky.indirectDiffuse;
-	vGrassSkySpecular = grassSky.indirectSpecular;
+	vGrassSkyDiffuse = grassSky.indirectDiffuse * grassOpen;
+	vGrassSkySpecular = grassSky.indirectSpecular * grassOpen;
 }
 `;
 
@@ -178,6 +186,7 @@ export const lightAtCorners = (shader: THREE.WebGLProgramParametersWithUniforms)
   // The sky picture's settings, which three only gives the second half of the shader.
   const sky = p.envMap ? `#define ENVMAP_TYPE_PMREM\n#define ENVMAP_MAX_LOD ${p.envMapMaxLod}.0\n` : '';
   shader.uniforms.grassGlow = glow;
+  shadeUniforms(shader);
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
@@ -185,6 +194,7 @@ export const lightAtCorners = (shader: THREE.WebGLProgramParametersWithUniforms)
         '#include <common>\n' +
         sky +
         '#include <lights_pars_begin>\n#include <envmap_common_pars_fragment>\n#include <envmap_physical_pars_fragment>\n#include <lights_physical_pars_fragment>\nuniform float roughness;\nuniform vec2 grassGlow;\n' +
+        SHADE_PARS +
         VARYINGS,
     )
     .replace('#include <fog_vertex>', () => AT_CORNERS + '#include <fog_vertex>');

@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
+import { takeShade } from './worldShade';
 
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
@@ -374,6 +375,7 @@ const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IU
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG_OCCLUSION);
     if (!shader.fragmentShader.includes('gRealArm.g')) throw new Error('Real surface hook missing: three.js standard shader changed');
+    takeShade(shader);
   };
   // Materials with different options must not share a compiled program.
   mat.customProgramCacheKey = () => key;
@@ -506,6 +508,13 @@ export const wrappedMaterial = (opts: WrappedOptions): THREE.MeshStandardMateria
     side: opts.side ?? THREE.FrontSide,
   });
   if (opts.sway) blow(mat, opts.sway, opts.swayPivot ?? 0, 'wrapped-sway');
+  else mat.customProgramCacheKey = () => 'wrapped';
+  // Dimmed where walls hide the sky, like the rest of the world (see worldShade.ts).
+  const windOnly = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    windOnly.call(mat, shader, renderer);
+    takeShade(shader);
+  };
   mat.name = `wrapped:${opts.set}`;
   return mat;
 };
@@ -550,13 +559,13 @@ export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.
     metalness: 0,
   });
   blow(mat, sway, 0, tall ? 'grass-tall' : 'grass', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
-  if (!tall) {
-    const windOnly = mat.onBeforeCompile;
-    mat.onBeforeCompile = (shader, renderer) => {
-      windOnly.call(mat, shader, renderer);
-      lightAtCorners(shader);
-    };
-  }
+  const windOnly = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    windOnly.call(mat, shader, renderer);
+    // Short grass takes the shade where walls hide the sky at its corners, with the rest of its light.
+    if (tall) takeShade(shader);
+    else lightAtCorners(shader);
+  };
   mat.name = 'grass';
   return mat;
 };
