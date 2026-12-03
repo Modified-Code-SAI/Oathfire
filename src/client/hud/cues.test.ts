@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, hudInset, lowHealthGlow, paintingFor } from './cues';
+import type { Unit } from '../../sim/types';
+import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, countAt, hudInset, lowHealthGlow, paintingFor } from './cues';
 
 describe('where the display sits on a wide screen', () => {
   it('fills a 16:9 screen, or a narrower one, whatever the setting', () => {
@@ -161,5 +162,25 @@ describe('the painting shown for the blow that felled a hero', () => {
   it('is none for harm that comes from no ability', () => {
     expect(paintingFor('fall')).toBeNull();
     expect(paintingFor('test')).toBeNull();
+  });
+});
+
+describe('the marks for who stands at the objective', () => {
+  const hero = (team: number, x: number, more: Partial<Unit> = {}): Unit =>
+    ({ id: Math.random(), team, alive: true, removed: false, hero: {}, pos: { x, y: 0, z: 0 }, ...more }) as unknown as Unit;
+
+  it('counts the living heroes of each side within reach, from the player’s side of it', () => {
+    const units = [hero(0, 1), hero(0, 2), hero(1, -1), hero(1, 9), hero(0, 3, { alive: false })];
+    expect(countAt(units, { x: 0, y: 0, z: 0 }, 4.5, 0, () => false)).toEqual([2, 1]);
+    expect(countAt(units, { x: 0, y: 0, z: 0 }, 4.5, 1, () => false)).toEqual([1, 2]);
+  });
+
+  it('leaves out summons, heroes on another level, and a hidden foe, but never a hidden friend', () => {
+    const summon = { ...hero(1, 0), hero: undefined } as Unit;
+    const above = hero(1, 0, { pos: { x: 0, y: 6, z: 0 } } as Partial<Unit>);
+    const hiddenFoe = hero(1, 1);
+    const hiddenFriend = hero(0, 1);
+    const hidden = (u: Unit): boolean => u === hiddenFoe || u === hiddenFriend;
+    expect(countAt([summon, above, hiddenFoe, hiddenFriend], { x: 0, y: 0, z: 0 }, 4.5, 0, hidden)).toEqual([1, 0]);
   });
 });

@@ -4,6 +4,8 @@
 // the drawing so it can be tested.
 
 import { ABILITY_SLOTS, HERO_IDS, formsOf } from '../../sim/data';
+import { standsAt } from '../../sim/modes/heroes';
+import type { Unit } from '../../sim/types';
 
 /** How wide the display spreads on a screen wider than 16:9: kept to the middle 16:9, the middle 21:9, or the whole width. */
 export type HudWidth = '16:9' | '21:9' | 'full';
@@ -147,4 +149,25 @@ export const HARM_FROM: Readonly<Record<string, string>> = {
 export const paintingFor = (ability: string): string | null => {
   const name = HARM_FROM[ability] ?? ability;
   return FORMS.has(name) ? name : null;
+};
+
+/**
+ * How many of the player's team and of the enemy stand at the thing fought over, as the rules count them (living
+ * heroes on its level, within its reach). A foe the player cannot see is left out, so the marks never give one away.
+ */
+export const countAt = (
+  units: Iterable<Unit>,
+  pos: { x: number; y: number; z: number },
+  radius: number,
+  mine: number,
+  hidden: (u: Unit) => boolean,
+  into: [number, number] = [0, 0],
+): [number, number] => {
+  into[0] = into[1] = 0;
+  for (const u of units) {
+    if (!standsAt(u, pos, radius)) continue;
+    if (u.team === mine) into[0]++;
+    else if (!hidden(u)) into[1]++;
+  }
+  return into;
 };

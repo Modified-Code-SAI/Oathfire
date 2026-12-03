@@ -99,6 +99,9 @@ export interface ResultRow extends Tally {
   down?: boolean;
 }
 
+/** What a blow of the player's landed on, for the mark at the crosshair. */
+export type HitOn = 'body' | 'ward' | 'wall' | 'immune';
+
 /** One hero named in the list of who defeated whom. */
 export interface FeedHero {
   name: string;
@@ -165,6 +168,8 @@ export interface ObjectiveFrame {
   overtime: boolean;
   /** Where in the world the thing being fought over is, for the mark that points the way to it. Null for no mark. */
   at: { x: number; y: number; z: number } | null;
+  /** How many of the player's team and of the enemy stand at it, shown as marks at each end of the bar. Null for none. */
+  here?: readonly [number, number] | null;
 }
 
 export interface MatchResult {
@@ -189,6 +194,8 @@ interface Floater {
   killed: boolean;
   /** True for health given back, shown in green with a plus, apart from the harm done to the same target. */
   heal: boolean;
+  /** True for a word rather than a number ("Immune"), kept apart from both. */
+  note: boolean;
 }
 
 interface Tag {
@@ -260,6 +267,8 @@ export class Hud {
   private readonly objectiveClock: HTMLElement;
   private readonly objectiveFill: HTMLElement;
   private readonly objectiveNote: HTMLElement;
+  private readonly hereOurs: HTMLElement;
+  private readonly hereTheirs: HTMLElement;
   private readonly heraldEl: HTMLElement;
   private readonly waymark: HTMLElement;
   private readonly wayText: HTMLElement;
@@ -379,7 +388,7 @@ export class Hud {
             <circle class="ring" cx="40" cy="40" r="9"/>
             <circle class="dot" cx="40" cy="40" r="2.1"/>
           </svg>
-          <svg class="hitmark" viewBox="0 0 36 36"><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
+          <svg class="hitmark" viewBox="0 0 36 36"><circle class="nohit" cx="18" cy="18" r="15.6"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
         </div>
         <div class="stance"><i></i></div>
         <div class="hint"></div>
@@ -400,7 +409,7 @@ export class Hud {
         </div>
         <div class="objective hidden">
           <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
-          <div class="o-bar"><i></i></div>
+          <div class="o-mid"><span class="o-here friend"></span><div class="o-bar"><i></i></div><span class="o-here foe"></span></div>
           <div class="o-note"></div>
         </div>
         <div class="herald outlined"><b></b><span></span></div>
@@ -530,6 +539,8 @@ export class Hud {
     this.objectiveClock = q('.o-clock');
     this.objectiveFill = q('.o-bar i');
     this.objectiveNote = q('.o-note');
+    this.hereOurs = q('.o-here.friend');
+    this.hereTheirs = q('.o-here.foe');
     this.heraldEl = q('.herald');
     this.waymark = q('.waymark');
     this.wayText = q('.waymark span');
@@ -618,7 +629,7 @@ export class Hud {
       el.className = 'dmg outlined';
       el.style.opacity = '0';
       this.floaterLayer.appendChild(el);
-      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false });
+      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false, note: false });
     }
     const hurtDir = q<HTMLElement>('.hurt-dir');
     for (let i = 0; i < 4; i++) {
@@ -921,7 +932,7 @@ export class Hud {
     this.wayOn = o !== null && o.at !== null;
     if (o?.at) this.wayAt.set(o.at.x, o.at.y, o.at.z);
     const whole = o && o.seconds !== null ? Math.ceil(o.seconds) : -1;
-    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}` : '';
+    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}|${o.here ? o.here.join() : ''}` : '';
     if (text === this.lastObjective) return;
     this.lastObjective = text;
     this.objectiveEl.classList.toggle('hidden', o === null);
@@ -932,7 +943,11 @@ export class Hud {
     this.objectiveClock.textContent = o.overtime ? 'Overtime' : whole >= 0 ? `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}` : '';
     this.objectiveClock.classList.toggle('late', o.overtime || (whole >= 0 && whole <= 20));
     this.objectiveFill.style.transform = `scaleX(${Math.min(1, Math.max(0, o.progress)).toFixed(4)})`;
-    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}`;
+    // A mark for each hero at it, your team's at the left end of the bar and the enemy's at the right.
+    const marks = (n: number): string => '<i></i>'.repeat(Math.min(5, n));
+    this.hereOurs.innerHTML = o.here ? marks(o.here[0]) : '';
+    this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
+    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}`;
     this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
   }
 
@@ -1119,9 +1134,14 @@ export class Hud {
     this.firedTimer = 0.05;
   }
 
-  /** The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger. */
-  hit(killed: boolean, amount = 0): void {
+  /**
+   * The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger.
+   * `on` says what it landed on: a body, a shield over one (pale blue), a wall (dull gold), or someone who could
+   * not be hurt just then (grey, ringed).
+   */
+  hit(killed: boolean, amount = 0, on: HitOn = 'body'): void {
     this.hitmark.classList.toggle('kill', killed);
+    for (const kind of ['ward', 'wall', 'immune'] as const) this.hitmark.classList.toggle(kind, !killed && on === kind);
     this.hitAge = 0;
     this.hitKill = killed;
     this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
@@ -1130,6 +1150,12 @@ export class Hud {
   kill(what: string): void {
     this.defeated++;
     this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
+    this.replay(this.toast, 'show');
+  }
+
+  /** The player helped bring down a foe someone else finished. `what` is the fallen foe's name. */
+  assist(what: string): void {
+    this.toast.innerHTML = `<b class="assist">Assist</b> ${esc(what)}`;
     this.replay(this.toast, 'show');
   }
 
@@ -1155,13 +1181,14 @@ export class Hud {
   }
 
   /** A number that floats up from a hit. Quick hits on one target add together. */
-  damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean): void {
+  damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean, warded = false): void {
     this.total += amount;
     this.recent.push([this.clock, amount]);
     const f = this.floater(target, amount, pos, false);
     f.killed = killed;
     f.el.textContent = `${Math.round(f.amount)}`;
-    f.el.className = `dmg outlined${killed ? ' kill' : f.amount >= 600 ? ' big' : ''}`;
+    // Harm that a shield soaked up is pale blue: it has not yet reached the body.
+    f.el.className = `dmg outlined${killed ? ' kill' : warded ? ' ward' : f.amount >= 600 ? ' big' : ''}`;
     f.el.style.fontSize = `${Math.round(23 + Math.min(20, f.amount / 55))}px`;
   }
 
@@ -1171,6 +1198,14 @@ export class Hud {
     f.el.textContent = `+${Math.round(f.amount)}`;
     f.el.className = 'dmg outlined heal';
     f.el.style.fontSize = `${Math.round(22 + Math.min(14, f.amount / 70))}px`;
+  }
+
+  /** A word over the head of someone the player's blow could not hurt just then. */
+  immune(target: number, pos: THREE.Vector3): void {
+    const f = this.floater(target, 0, pos, false, true);
+    f.el.textContent = 'Immune';
+    f.el.className = 'dmg outlined note';
+    f.el.style.fontSize = '19px';
   }
 
   /** Health given back to the player themselves, by anyone: a green number that rises beside their own health. */
@@ -1183,8 +1218,8 @@ export class Hud {
   }
 
   /** The floating number to write on: the one already rising from this target if it is fresh, else the oldest. */
-  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean): Floater {
-    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.age < 0.45 && !x.killed);
+  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean, note = false): Floater {
+    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.note === note && x.age < 0.45 && !x.killed);
     if (f) {
       f.amount += amount;
       f.age = Math.min(f.age, 0.06);
@@ -1194,10 +1229,11 @@ export class Hud {
       f.amount = amount;
       f.age = 0;
       // Health rises on one side and harm on the other, so the two never sit on top of each other.
-      f.drift = heal ? -28 - Math.random() * 22 : (Math.random() - 0.5) * 46;
+      f.drift = heal ? -28 - Math.random() * 22 : note ? 0 : (Math.random() - 0.5) * 46;
       f.pos.copy(pos);
     }
     f.heal = heal;
+    f.note = note;
     f.killed = false;
     f.life = 0.95;
     return f;
