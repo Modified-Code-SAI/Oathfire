@@ -13,13 +13,13 @@ import { FOE_TONES } from '../teamColors';
 /** The settings a control on the Settings page can change. */
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
-  | 'volume' | 'music' | 'effects' | 'heartbeat'
+  | 'volume' | 'music' | 'effects' | 'voices' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'wideView' | 'showFps'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
 /** Settings kept from 0 to 1 and shown from 0 to 100. */
-const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'shake', 'flashes']);
+const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'shake', 'flashes']);
 /** Settings shown as a percentage. */
 const PERCENT: ReadonlySet<PanelKey> = new Set<PanelKey>(['shake', 'flashes', 'crossSize']);
 
@@ -53,6 +53,7 @@ export const SETTINGS_MARKUP = `
       ${slider('Volume', 'volume', 0, 100)}
       ${slider('Music', 'music', 0, 100)}
       ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
+      ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, and their words when they defeat someone or fall. Part of the effects.')}
       ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>
