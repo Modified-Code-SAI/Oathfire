@@ -893,7 +893,7 @@ const start = async (): Promise<void> => {
           build: lost.config.build ?? null,
           room: lost.room,
           key: lost.net.key,
-          timeoutMs: 6000,
+          timeoutMs: 8000,
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.

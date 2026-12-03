@@ -295,10 +295,18 @@ export class NetClient {
     }
     const client = new NetClient(transport, now);
     return new Promise<NetClient>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const waitMs = options.timeoutMs ?? 8000;
+      const giveUp = (): void => {
         client.close();
         reject(new Error('Could not reach the match server.'));
-      }, options.timeoutMs ?? 8000);
+      };
+      let timer = setTimeout(giveUp, waitMs);
+      // Once the server has answered, the player has a seat, and what is left is this game's own work of raising
+      // the map, which a slow machine can take a while over: the wait starts again, and is longer.
+      client.onWelcome = () => {
+        clearTimeout(timer);
+        timer = setTimeout(giveUp, Math.max(waitMs, 15000));
+      };
       client.onReady = () => {
         clearTimeout(timer);
         resolve(client);
@@ -378,6 +386,7 @@ export class NetClient {
   onSeat: (note: SeatNote) => void = () => {};
 
   private onReady: () => void = () => {};
+  private onWelcome: () => void = () => {};
   private onRefused: (message: string, code: RefusalCode | null) => void = () => {};
   private ready = false;
   private closed = false;
@@ -557,6 +566,7 @@ export class NetClient {
     this.clock = new ViewClock(w.snapshotEvery);
     this.world = new NetWorld(map, new MapCollision(map));
     this.cart = w.game === 'emberRun' && map.objective ? new CartTrack(map.objective) : null;
+    this.onWelcome();
   }
 
   /** Takes in every message that has arrived since the last call. */
