@@ -576,22 +576,32 @@ export class Effects {
   readonly rockGeo = blobGeo(1, 1, 0.22, 5);
   readonly iceMat = iceMaterial();
 
+  /**
+   * Where the effects of play are put: bolts, marks on the ground, walls, domes. A group of its own, so that it
+   * can be put away with the match while the hero stands behind the menu.
+   */
+  readonly scene = new THREE.Group();
+
   constructor(
-    readonly scene: THREE.Scene,
+    world: THREE.Object3D,
     private flamePoints: THREE.Vector3[],
     /** Where the ground is, so marks on it can follow steps and slopes. Flat if not given. */
     readonly ground: Ground = (_x, _z, near) => near,
   ) {
-    scene.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points);
+    this.scene.name = 'effects';
+    world.add(this.scene);
+    // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
+    // number of lights the picture is drawn with costs a stall, so these stay out of the group.
+    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points);
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
-      scene.add(light);
+      world.add(light);
       this.lights.push({ light, life: 0, maxLife: 1, peak: 0, holder: 0, hold: 0 });
     }
     // The circle of light shown on the ground while aiming the meteor.
     this.target = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.7));
     this.target.mesh.visible = false;
-    scene.add(this.target.mesh);
+    this.scene.add(this.target.mesh);
   }
 
   /** The fires embers rise from, when the map being played changes. The list is read each time, so its owner may add to it and take from it. */
