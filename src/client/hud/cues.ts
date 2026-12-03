@@ -43,11 +43,19 @@ export const LOW_HEALTH = 0.35;
  * not low, else a beat that rises fast and falls slowly, between a floor that never goes away and a peak.
  * At the edge of low it beats about once a second, near the end nearly twice as fast.
  */
-export const lowHealthGlow = (fraction: number, time: number): number => {
+export const lowHealthGlow = (fraction: number, time: number): number => lowHealthAt(fraction, (time * lowHealthRate(fraction)) % 1);
+
+/** Beats a second of the low-health warning at a share of health: 0 when health is not low, else from 1 up to nearly 2. */
+export const lowHealthRate = (fraction: number): number => (!(fraction > 0) || fraction >= LOW_HEALTH ? 0 : 1 + (1 - fraction / LOW_HEALTH) * 0.9);
+
+/** When in a beat the heart's two knocks are heard, as shares of the beat: the first as the red comes to its height, the second while it falls. */
+export const FIRST_BEAT = 0.1;
+export const SECOND_BEAT = 0.35;
+
+/** How strongly the low-health warning shows `phase` of the way (0 to 1) through one beat, at a share of health. */
+export const lowHealthAt = (fraction: number, phase: number): number => {
   if (!(fraction > 0) || fraction >= LOW_HEALTH) return 0;
   const depth = 1 - fraction / LOW_HEALTH;
-  const rate = 1 + depth * 0.9;
-  const phase = (time * rate) % 1;
   // A heartbeat: a quick rise, then a long fall, with a smaller second beat behind the first.
   const beat = phase < 0.12 ? phase / 0.12 : Math.max(0, 1 - (phase - 0.12) / 0.5);
   const echo = phase > 0.2 && phase < 0.5 ? 0.35 * Math.sin(((phase - 0.2) / 0.3) * Math.PI) : 0;
