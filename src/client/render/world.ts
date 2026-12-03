@@ -7,6 +7,7 @@ import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { merlonsOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mountainGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo, wobble } from './geo';
 import { clearHaze } from './haze';
+import { setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
 import { YardProps } from './props';
@@ -44,6 +45,7 @@ const standProps = (map: MapDef, visuals: WorldVisuals): WorldVisuals => {
 /** `site` is what stands around the map to be looked at (see `site.ts`). Only the looks built from photographs can draw a site other than the yard's. */
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean, site: Site = YARD_SITE): WorldVisuals => {
   clearHaze();
+  setHeroRelief(mood.realm?.heroRelief ?? 0);
   // A look that starts from the hero models is built from photographed materials instead of paint.
   if (mood.realm) return standProps(map, buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site));
   const group = new THREE.Group();
