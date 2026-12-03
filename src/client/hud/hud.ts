@@ -11,7 +11,7 @@ import { type TeamLine, tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, pictureOf } from './icons';
-import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, hudInset, lowHealthGlow, paintingFor } from './cues';
+import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthGlow, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
@@ -99,6 +99,9 @@ export interface ResultRow extends Tally {
   down?: boolean;
 }
 
+/** What a blow of the player's landed on, for the mark at the crosshair. */
+export type HitOn = 'body' | 'ward' | 'wall' | 'immune';
+
 /** One hero named in the list of who defeated whom. */
 export interface FeedHero {
   name: string;
@@ -165,6 +168,8 @@ export interface ObjectiveFrame {
   overtime: boolean;
   /** Where in the world the thing being fought over is, for the mark that points the way to it. Null for no mark. */
   at: { x: number; y: number; z: number } | null;
+  /** How many of the player's team and of the enemy stand at it, shown as marks at each end of the bar. Null for none. */
+  here?: readonly [number, number] | null;
 }
 
 export interface MatchResult {
@@ -189,6 +194,8 @@ interface Floater {
   killed: boolean;
   /** True for health given back, shown in green with a plus, apart from the harm done to the same target. */
   heal: boolean;
+  /** True for a word rather than a number ("Immune"), kept apart from both. */
+  note: boolean;
 }
 
 interface Tag {
@@ -197,7 +204,26 @@ interface Tag {
   ghost: HTMLElement;
   ward: HTMLElement | null;
   shown: boolean;
+  /** Half its width in pixels at full size, and whether it carries a name. */
+  half: number;
+  named: boolean;
+  /** How far it is lifted now, easing toward where it should be so tags glide apart rather than jump. */
+  lift: number;
 }
+
+/** Where a tag goes this frame, before it is lifted clear of the others. */
+interface Placing {
+  tag: Tag;
+  x: number;
+  y: number;
+  depth: number;
+  size: number;
+  aimed: boolean;
+  far: boolean;
+}
+
+/** The most a tag is lifted above its head to clear the others, in pixels: about two tags' height. */
+const TAG_LIFT = 66;
 
 export interface HudCallbacks {
   onPlay(): void;
@@ -260,6 +286,8 @@ export class Hud {
   private readonly objectiveClock: HTMLElement;
   private readonly objectiveFill: HTMLElement;
   private readonly objectiveNote: HTMLElement;
+  private readonly hereOurs: HTMLElement;
+  private readonly hereTheirs: HTMLElement;
   private readonly heraldEl: HTMLElement;
   private readonly waymark: HTMLElement;
   private readonly wayText: HTMLElement;
@@ -273,6 +301,7 @@ export class Hud {
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
   private readonly fallenBy: HTMLElement;
+  private readonly fallenRecap: HTMLElement;
   private readonly fallenBack: HTMLElement;
   private readonly hurtEl: HTMLElement;
   /**
@@ -295,6 +324,7 @@ export class Hud {
   private readonly tagLayer: HTMLElement;
   private readonly floaters: Floater[] = [];
   private readonly tags = new Map<number, Tag>();
+  private readonly placing: Placing[] = [];
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
   private readonly soundState: HTMLElement;
@@ -379,7 +409,7 @@ export class Hud {
             <circle class="ring" cx="40" cy="40" r="9"/>
             <circle class="dot" cx="40" cy="40" r="2.1"/>
           </svg>
-          <svg class="hitmark" viewBox="0 0 36 36"><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
+          <svg class="hitmark" viewBox="0 0 36 36"><circle class="nohit" cx="18" cy="18" r="15.6"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
         </div>
         <div class="stance"><i></i></div>
         <div class="hint"></div>
@@ -400,14 +430,14 @@ export class Hud {
         </div>
         <div class="objective hidden">
           <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
-          <div class="o-bar"><i></i></div>
+          <div class="o-mid"><span class="o-here friend"></span><div class="o-bar"><i></i></div><span class="o-here foe"></span></div>
           <div class="o-note"></div>
         </div>
         <div class="herald outlined"><b></b><span></span></div>
         <div class="waymark"><i></i><span class="outlined"></span></div>
         <div class="feed"></div>
         <div class="board tally hidden"></div>
-        <div class="fallen outlined"><b>You have fallen</b><span class="by"></span><span class="back"></span></div>
+        <div class="fallen"><b class="outlined">You have fallen</b><div class="by"></div><div class="recap"></div><span class="back outlined"></span></div>
         <div class="plate">
           <div class="who outlined"><span class="name"></span><span class="role"></span></div>
           <div class="hp outlined"></div>
@@ -530,6 +560,8 @@ export class Hud {
     this.objectiveClock = q('.o-clock');
     this.objectiveFill = q('.o-bar i');
     this.objectiveNote = q('.o-note');
+    this.hereOurs = q('.o-here.friend');
+    this.hereTheirs = q('.o-here.foe');
     this.heraldEl = q('.herald');
     this.waymark = q('.waymark');
     this.wayText = q('.waymark span');
@@ -538,6 +570,7 @@ export class Hud {
     this.feedEl = q('.feed');
     this.fallen = q('.fallen');
     this.fallenBy = q('.fallen .by');
+    this.fallenRecap = q('.fallen .recap');
     this.fallenBack = q('.fallen .back');
     this.hurtEl = q('.hurt');
     this.lowEl = q('.low-hp');
@@ -618,7 +651,7 @@ export class Hud {
       el.className = 'dmg outlined';
       el.style.opacity = '0';
       this.floaterLayer.appendChild(el);
-      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false });
+      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false, note: false });
     }
     const hurtDir = q<HTMLElement>('.hurt-dir');
     for (let i = 0; i < 4; i++) {
@@ -921,7 +954,7 @@ export class Hud {
     this.wayOn = o !== null && o.at !== null;
     if (o?.at) this.wayAt.set(o.at.x, o.at.y, o.at.z);
     const whole = o && o.seconds !== null ? Math.ceil(o.seconds) : -1;
-    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}` : '';
+    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}|${o.here ? o.here.join() : ''}` : '';
     if (text === this.lastObjective) return;
     this.lastObjective = text;
     this.objectiveEl.classList.toggle('hidden', o === null);
@@ -932,7 +965,11 @@ export class Hud {
     this.objectiveClock.textContent = o.overtime ? 'Overtime' : whole >= 0 ? `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}` : '';
     this.objectiveClock.classList.toggle('late', o.overtime || (whole >= 0 && whole <= 20));
     this.objectiveFill.style.transform = `scaleX(${Math.min(1, Math.max(0, o.progress)).toFixed(4)})`;
-    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}`;
+    // A mark for each hero at it, your team's at the left end of the bar and the enemy's at the right.
+    const marks = (n: number): string => '<i></i>'.repeat(Math.min(5, n));
+    this.hereOurs.innerHTML = o.here ? marks(o.here[0]) : '';
+    this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
+    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}`;
     this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
   }
 
@@ -983,20 +1020,41 @@ export class Hud {
     while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
   }
 
-  /** Shows that the player's hero is down and when they return, or clears it with null. Leave `by` out to keep what was shown. */
-  setFallen(seconds: number | null, by?: string): void {
+  /** Shows that the player's hero is down and when they return, or clears it with null. */
+  setFallen(seconds: number | null): void {
     this.fallen.classList.toggle('show', seconds !== null);
     this.hud.classList.toggle('down', seconds !== null);
     if (seconds === null) {
       this.lastBack = -1;
+      this.fallenBy.innerHTML = this.fallenRecap.innerHTML = '';
       return;
     }
-    if (by !== undefined) this.fallenBy.textContent = by ? `Defeated by ${by}` : '';
     const whole = Math.ceil(seconds);
     if (whole !== this.lastBack) {
       this.lastBack = whole;
       this.fallenBack.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
     }
+  }
+
+  /**
+   * Tells the fallen player what brought them down: who struck the last blow and with what, and the foes who
+   * hurt them most in the moments before, each with the harm they did and the ability that did most of it.
+   */
+  fallenAccount(killer: FeedHero | null, ability: string | null, harm: ReadonlyArray<{ who: FeedHero; total: number; ability: string }>): void {
+    const who = (h: FeedHero): string =>
+      `<span class="who ${h.friend ? 'friend' : 'foe'}"><img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">${shortName(h.name)}</span>`;
+    const how = (ability: string | null): string => {
+      const painting = ability ? paintingFor(ability) : null;
+      return painting ? `<img class="how" alt="" draggable="false" src="${pictureOf(painting)}">` : '';
+    };
+    const painting = ability ? paintingFor(ability) : null;
+    const named = painting ? formName(painting) : '';
+    this.fallenBy.innerHTML = killer
+      ? `<em>Defeated by</em>${who(killer)}${painting ? `<em>with</em>${how(ability)}<span class="what">${esc(named)}</span>` : ''}`
+      : '';
+    this.fallenRecap.innerHTML = harm.length
+      ? `<em>Harm taken</em>${harm.map((h) => `<div class="row">${who(h.who)}${how(h.ability)}<b>${Math.round(h.total)}</b></div>`).join('')}`
+      : '';
   }
 
   /**
@@ -1119,9 +1177,14 @@ export class Hud {
     this.firedTimer = 0.05;
   }
 
-  /** The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger. */
-  hit(killed: boolean, amount = 0): void {
+  /**
+   * The player's blow landed. `amount` sets how hard the mark at the crosshair pops: heavy blows pop larger.
+   * `on` says what it landed on: a body, a shield over one (pale blue), a wall (dull gold), or someone who could
+   * not be hurt just then (grey, ringed).
+   */
+  hit(killed: boolean, amount = 0, on: HitOn = 'body'): void {
     this.hitmark.classList.toggle('kill', killed);
+    for (const kind of ['ward', 'wall', 'immune'] as const) this.hitmark.classList.toggle(kind, !killed && on === kind);
     this.hitAge = 0;
     this.hitKill = killed;
     this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
@@ -1130,6 +1193,12 @@ export class Hud {
   kill(what: string): void {
     this.defeated++;
     this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
+    this.replay(this.toast, 'show');
+  }
+
+  /** The player helped bring down a foe someone else finished. `what` is the fallen foe's name. */
+  assist(what: string): void {
+    this.toast.innerHTML = `<b class="assist">Assist</b> ${esc(what)}`;
     this.replay(this.toast, 'show');
   }
 
@@ -1155,13 +1224,14 @@ export class Hud {
   }
 
   /** A number that floats up from a hit. Quick hits on one target add together. */
-  damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean): void {
+  damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean, warded = false): void {
     this.total += amount;
     this.recent.push([this.clock, amount]);
     const f = this.floater(target, amount, pos, false);
     f.killed = killed;
     f.el.textContent = `${Math.round(f.amount)}`;
-    f.el.className = `dmg outlined${killed ? ' kill' : f.amount >= 600 ? ' big' : ''}`;
+    // Harm that a shield soaked up is pale blue: it has not yet reached the body.
+    f.el.className = `dmg outlined${killed ? ' kill' : warded ? ' ward' : f.amount >= 600 ? ' big' : ''}`;
     f.el.style.fontSize = `${Math.round(23 + Math.min(20, f.amount / 55))}px`;
   }
 
@@ -1171,6 +1241,14 @@ export class Hud {
     f.el.textContent = `+${Math.round(f.amount)}`;
     f.el.className = 'dmg outlined heal';
     f.el.style.fontSize = `${Math.round(22 + Math.min(14, f.amount / 70))}px`;
+  }
+
+  /** A word over the head of someone the player's blow could not hurt just then. */
+  immune(target: number, pos: THREE.Vector3): void {
+    const f = this.floater(target, 0, pos, false, true);
+    f.el.textContent = 'Immune';
+    f.el.className = 'dmg outlined note';
+    f.el.style.fontSize = '19px';
   }
 
   /** Health given back to the player themselves, by anyone: a green number that rises beside their own health. */
@@ -1183,8 +1261,8 @@ export class Hud {
   }
 
   /** The floating number to write on: the one already rising from this target if it is fresh, else the oldest. */
-  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean): Floater {
-    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.age < 0.45 && !x.killed);
+  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean, note = false): Floater {
+    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.note === note && x.age < 0.45 && !x.killed);
     if (f) {
       f.amount += amount;
       f.age = Math.min(f.age, 0.06);
@@ -1194,10 +1272,11 @@ export class Hud {
       f.amount = amount;
       f.age = 0;
       // Health rises on one side and harm on the other, so the two never sit on top of each other.
-      f.drift = heal ? -28 - Math.random() * 22 : (Math.random() - 0.5) * 46;
+      f.drift = heal ? -28 - Math.random() * 22 : note ? 0 : (Math.random() - 0.5) * 46;
       f.pos.copy(pos);
     }
     f.heal = heal;
+    f.note = note;
     f.killed = false;
     f.life = 0.95;
     return f;
@@ -1436,6 +1515,10 @@ export class Hud {
       this.waymark.classList.toggle('show', wayShown);
     }
 
+    // Tags are placed in two passes: first where each head is, then lifted clear of one another where heads
+    // crowd together, the one being looked at and the nearest keeping their places.
+    const placing = this.placing;
+    placing.length = 0;
     for (const { tag: frame } of tagged) {
       let tag = this.tags.get(frame.id);
       if (!tag) {
@@ -1445,25 +1528,44 @@ export class Hud {
         el.style.display = 'none';
         this.tagLayer.appendChild(el);
         const bar = el.lastElementChild as HTMLElement;
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false };
+        // A name's width is guessed from its letters, so nothing is measured while drawing.
+        const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
+        const half = frame.name ? Math.max(barHalf, shortName(frame.name).length * 4.75) : barHalf;
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!frame.name, lift: 0 };
         this.tags.set(frame.id, tag);
       }
       const visible = frame.show && project(frame.pos);
       if (visible !== tag.shown) {
         tag.shown = visible;
         tag.el.style.display = visible ? '' : 'none';
+        tag.lift = -1;
       }
       if (!visible) continue;
       // Far off, a tag shrinks and drops its name, unless it is the one being looked at.
       const size = Math.min(1, Math.max(0.5, 13 / depth));
-      tag.el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px) scale(${size.toFixed(3)})`;
       const aimed = Math.hypot(this.tmp.x - width / 2, this.tmp.y - height / 2) < Math.min(width, height) * 0.14;
-      tag.el.classList.toggle('far', depth > 20 && !aimed);
+      const far = depth > 20 && !aimed;
+      placing.push({ tag, x: this.tmp.x, y: this.tmp.y, depth, size, aimed, far });
       const scale = `scaleX(${Math.max(0, frame.fraction)})`;
       if (tag.fill.style.transform !== scale) tag.fill.style.transform = tag.ghost.style.transform = scale;
       const ward = `scaleX(${Math.min(1, Math.max(0, frame.shield ?? 0))})`;
       if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
       tag.el.classList.toggle('frozen', frame.frozen);
+    }
+    placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
+    const lifts = declutter(
+      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: 9 * p.size })),
+      TAG_LIFT,
+    );
+    for (let i = 0; i < placing.length; i++) {
+      const p = placing[i]!;
+      const want = Math.max(0, lifts[i]!);
+      // A tag that has just come into view goes straight to its place.
+      p.tag.lift = p.tag.lift < 0 ? want : p.tag.lift + (want - p.tag.lift) * Math.min(1, dt * 14);
+      p.tag.el.style.transform = `translate(${p.x.toFixed(1)}px, ${(p.y - p.tag.lift).toFixed(1)}px) scale(${p.size.toFixed(3)})`;
+      p.tag.el.classList.toggle('far', p.far);
+      // A tag with no room left above the crowd keeps its bar but lets its name go.
+      p.tag.el.classList.toggle('crowded', lifts[i] === -1);
     }
   }
 }
