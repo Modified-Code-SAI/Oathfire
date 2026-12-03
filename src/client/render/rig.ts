@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { heroSurface } from './heroSurface';
+import { movesFor } from './moves';
 
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
 const ARM_R = /^(clavicle|upperarm|lowerarm|hand)_r\./;
@@ -117,6 +118,79 @@ export interface BipedOptions {
   holdLeft: boolean;
 }
 
+/**
+ * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
+ * reference body: the distance the planted foot travels while it is down, over the time it is down.
+ */
+export const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.3, strafe_r: 4.25, sprint: 5.8, walk: 0.8 };
+/** The four runs the legs blend between, by the way the body is going. */
+export const RUNS = ['run_fwd', 'run_back', 'strafe_l', 'strafe_r'] as const;
+/**
+ * Where in its cycle each run has the left foot just coming down, as a share of the cycle. The runs are played
+ * in step, so that a run between two of them puts each foot down once, not twice. Running back is running
+ * forward played in reverse, so its left foot lands near the end of the cycle instead of the start.
+ */
+const RUN_STEP: Readonly<Record<string, number>> = { run_fwd: 0, run_back: 13 / 16, strafe_l: 0, strafe_r: 0 };
+
+/**
+ * How much of each of the four runs to play for a body going `ahead` metres a second along the way it faces and
+ * `across` metres a second to its right. The shares add up to one: straight on is all one run, a diagonal is
+ * half of each of its two neighbours.
+ */
+export const runShares = (ahead: number, across: number): Record<(typeof RUNS)[number], number> => {
+  const f = Math.max(0, ahead), b = Math.max(0, -ahead), r = Math.max(0, across), l = Math.max(0, -across);
+  const sum = f + b + r + l;
+  if (sum < 1e-6) return { run_fwd: 1, run_back: 0, strafe_l: 0, strafe_r: 0 };
+  return { run_fwd: f / sum, run_back: b / sum, strafe_l: l / sum, strafe_r: r / sum };
+};
+
+/** A spring that settles on zero with a little give, for a body knocked by a blow. */
+class Sway {
+  x = 0;
+  z = 0;
+  private vx = 0;
+  private vz = 0;
+  /** A push, in radians a second, toward (dx, dz). */
+  kick(dx: number, dz: number, speed: number): void {
+    this.vx += dx * speed;
+    this.vz += dz * speed;
+  }
+  step(dt: number): void {
+    // About three swings a second, damped so it settles after one small overshoot.
+    const k = 360, c = 22;
+    for (let left = dt; left > 0; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120);
+      this.vx += (-k * this.x - c * this.vx) * h;
+      this.vz += (-k * this.z - c * this.vz) * h;
+      this.x += this.vx * h;
+      this.z += this.vz * h;
+    }
+    const most = 0.42;
+    const size = Math.hypot(this.x, this.z);
+    if (size > most) {
+      this.x *= most / size;
+      this.z *= most / size;
+    }
+  }
+}
+
+/** A clip laid over the legs (and the chest, unless a cast holds it) for a moment: the spring of a jump, the give of a landing. */
+interface Overlay {
+  legs: THREE.AnimationAction;
+  chest: THREE.AnimationAction;
+  /** Seconds since it began. */
+  t: number;
+  /** How strongly it shows at its height, 0 to 1. */
+  peak: number;
+  /** Seconds to rise, to hold, and to fade. */
+  rise: number;
+  hold: number;
+  fade: number;
+}
+
+/** What the legs and chest come back to between casts: one loop played at a pace, or the runs blended by the way the body goes. */
+type Base = { kind: 'one'; name: string; speed: number } | { kind: 'run'; ahead: number; across: number; speed: number };
+
 /** A hero or a raised skeleton, on the shared skeleton and clips. */
 export class Biped {
   readonly root: THREE.Group;
@@ -128,12 +202,28 @@ export class Biped {
   private readonly chestAll = new Map<string, THREE.AnimationAction>();
   private readonly arm = new Map<string, THREE.AnimationAction>();
   private readonly spine: THREE.Object3D | undefined;
+  /** The bones that turn the upper body toward where the eyes look while the feet stay put, and each one's share of the turn. */
+  private readonly twisters: Array<[THREE.Object3D, number]> = [];
+  private readonly upper: THREE.Object3D | undefined;
+  private readonly neck: THREE.Object3D | undefined;
+  /** This body's stride against the reference body's: longer legs cover more ground a step. */
+  private readonly stride: number;
 
-  private loop = '';
-  private legsNow: THREE.AnimationAction | null = null;
-  private chestNow: THREE.AnimationAction | null = null;
+  /** What the legs and chest are playing between casts, and how fast a change of it is blended in, per second. */
+  private base: Base = { kind: 'one', name: 'idle', speed: 1 };
+  private blend = 1 / 0.18;
+  /** How much of each loop is playing on legs and chest, by clip name. */
+  private readonly weights = new Map<string, number>();
+  /** How far through a running step the legs are, 0 to 1, shared by every run so that they stay in step. */
+  private phase = 0;
+  /** Clips played once over the chest (casts, swings, the arm raised) and over the legs (falling down), fading by themselves. */
+  private readonly chestShots = new Set<THREE.AnimationAction>();
+  private readonly legShots = new Set<THREE.AnimationAction>();
+  private readonly overlays: Overlay[] = [];
+
   private shotNow: THREE.AnimationAction | null = null;
   private shotLeft = 0;
+  private shotFade = 0.16;
   private shotTookArms = false;
   private rightNow: THREE.AnimationAction | null = null;
   private rightShotLeft = 0;
@@ -141,18 +231,37 @@ export class Biped {
   private down = false;
   private up = false;
 
+  private readonly sway = new Sway();
+  private readonly baseTurn: THREE.Quaternion;
+  private leanAhead = 0;
+  private leanSide = 0;
+
   private readonly q = new THREE.Quaternion();
   private readonly parentQ = new THREE.Quaternion();
   private readonly axis = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
+  private readonly by = new THREE.Quaternion();
+  private readonly side = new THREE.Vector3();
+  private readonly away = new THREE.Vector3();
+  private readonly tilt = new THREE.Vector3();
+  private readonly leanAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
     this.root = stand(body, options.light, this.skin);
+    this.baseTurn = this.root.quaternion.clone();
     this.spine = this.root.getObjectByName('spine_02');
+    this.upper = this.root.getObjectByName('spine_03');
+    this.neck = this.root.getObjectByName('neck_01');
+    for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
+      const bone = this.root.getObjectByName(name);
+      if (bone) this.twisters.push([bone, share]);
+    }
     this.mixer = new THREE.AnimationMixer(this.root);
 
     // Hip travel in the clips is for the reference body; rescale it for this one.
     const hip = findExtra(body, 'hip_height'), refHip = findExtra(clips, 'ref_hip_height');
-    const stride = hip && refHip ? hip / refHip : 1;
+    this.stride = hip && refHip ? hip / refHip : 1;
+    const stride = this.stride;
     const part = (source: THREE.AnimationClip, keep: (track: string) => boolean, tag: string): THREE.AnimationAction => {
       const clip = source.clone();
       clip.name = `${source.name}:${tag}`;
@@ -174,6 +283,13 @@ export class Biped {
       this.chest.set(source.name, part(source, (t) => !LEGS.test(t) && !held(t), 'chest'));
       this.chestAll.set(source.name, part(source, (t) => !LEGS.test(t), 'all'));
     }
+    // The moves made in code (a hurled axe, a flicked knife, a swing and a backhand) start and end in this body's
+    // own way of standing, weapon in hand, so they lay over it without a jolt.
+    const rest = ['idle', ...(options.holdRight ? ['hold_staff'] : []), ...(options.holdLeft ? ['hold_shield'] : [])];
+    for (const move of movesFor(body, clips, rest)) {
+      this.chest.set(move.name, part(move, (t) => !held(t), 'chest'));
+      this.chestAll.set(move.name, part(move, () => true, 'all'));
+    }
     if (options.holdRight) this.rightNow = this.begin(this.arm.get('hold_staff'), 0);
     if (options.holdLeft) this.leftNow = this.begin(this.arm.get('hold_shield'), 0);
     this.setLoop('idle', 1, 0);
@@ -190,27 +306,35 @@ export class Biped {
     return action.play();
   }
 
+  /** Sets what the body comes back to, blending it in over `fade` seconds (at once for 0). */
+  private setBase(base: Base, fade: number): void {
+    this.base = base;
+    this.blend = fade > 0 ? 1 / fade : Infinity;
+  }
+
   /** The clip the body keeps returning to: standing, running one way or another, falling. */
   setLoop(name: string, speed = 1, fade = 0.18): void {
-    if (this.down) return;
-    if (name === this.loop) {
-      this.legsNow?.setEffectiveTimeScale(speed);
-      if (!this.shotNow) this.chestNow?.setEffectiveTimeScale(speed);
+    if (this.down || !this.legs.has(name)) return;
+    const was = this.base;
+    if (was.kind === 'one' && was.name === name) {
+      was.speed = speed;
       return;
     }
-    const legs = this.legs.get(name), chest = this.chest.get(name);
-    if (!legs || !chest) return;
-    this.loop = name;
-    this.legsNow?.fadeOut(fade);
-    this.legsNow = this.begin(legs, fade, false, speed);
-    if (this.shotNow) {
-      // The chest is busy with a cast; the new loop's chest takes over when that ends.
-      this.chestNow?.stop();
-      this.chestNow = chest;
-    } else {
-      this.chestNow?.fadeOut(fade);
-      this.chestNow = this.begin(chest, fade, false, speed);
+    this.setBase({ kind: 'one', name, speed }, fade);
+  }
+
+  /**
+   * Runs the way the body is going: `ahead` metres a second along the way it faces and `across` to its right.
+   * The four runs are blended by that direction and played at the pace that keeps the planted foot still on the ground.
+   */
+  run(ahead: number, across: number, fade = 0.15): void {
+    if (this.down) return;
+    const speed = Math.hypot(ahead, across);
+    if (this.base.kind === 'run') {
+      Object.assign(this.base, { ahead, across, speed });
+      return;
     }
+    this.setBase({ kind: 'run', ahead, across, speed }, fade);
   }
 
   /**
@@ -222,11 +346,14 @@ export class Biped {
     const action = (arms ? this.chestAll : this.chest).get(name);
     if (!action) return;
     if (this.shotNow && this.shotNow !== action) this.shotNow.fadeOut(fade);
-    else if (!this.shotNow) this.chestNow?.fadeOut(fade);
     if (this.shotTookArms && !arms) this.holds(true, fade);
     this.up = false;
     this.shotNow = this.begin(action, fade, true, speed);
-    this.shotLeft = action.getClip().duration / speed - 0.16;
+    this.chestShots.add(action);
+    // A short, quick move is let go of a little later, so that most of it is seen before it fades.
+    const length = action.getClip().duration / speed;
+    this.shotLeft = Math.max(0.6 * length, length - 0.16);
+    this.shotFade = Math.max(0.05, Math.min(0.16, length - this.shotLeft));
     this.shotTookArms = arms;
     if (arms) this.holds(false, fade);
   }
@@ -244,10 +371,6 @@ export class Biped {
     this.up = false;
     this.shotNow.fadeOut(fade);
     this.shotNow = null;
-    if (this.chestNow && this.legsNow) {
-      this.begin(this.chestNow, fade, false, this.legsNow.getEffectiveTimeScale());
-      this.chestNow.time = this.legsNow.time;
-    }
     if (this.shotTookArms) this.holds(true, fade);
     this.shotTookArms = false;
   }
@@ -261,13 +384,14 @@ export class Biped {
     if (this.down || !up) return;
     const again = this.shotNow === up;
     if (this.shotNow && !again) this.shotNow.fadeOut(0.1);
-    else if (!this.shotNow) this.chestNow?.fadeOut(0.1);
     if (!again) {
       this.shotNow = this.begin(up, 0.1, true, 0.6);
+      this.chestShots.add(up);
       up.time = RAISED_FROM;
     }
     // Called again while it is still up, the arm stays where it is, and stays longer.
     this.shotLeft = hold;
+    this.shotFade = 0.16;
     this.shotTookArms = true;
     this.up = true;
     this.holds(false, 0.1);
@@ -297,38 +421,194 @@ export class Biped {
     if (this.shotTookArms || this.down) next.setEffectiveWeight(0);
   }
 
+  /** Lays a clip over the legs and chest for a moment, starting `from` seconds into it. */
+  private overlay(name: string, from: number, speed: number, peak: number, rise: number, hold: number, fade: number): void {
+    const legs = this.legs.get(name), chest = this.chest.get(name);
+    if (this.down || !legs || !chest) return;
+    for (let i = this.overlays.length - 1; i >= 0; i--) {
+      const o = this.overlays[i]!;
+      if (o.legs === legs) this.overlays.splice(i, 1);
+    }
+    for (const action of [legs, chest]) {
+      action.reset().setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      action.setEffectiveTimeScale(speed).setEffectiveWeight(0).play();
+      action.time = from;
+    }
+    this.overlays.push({ legs, chest, t: 0, peak, rise, hold, fade });
+  }
+
+  /** Springs off the ground: the legs tuck up under the body. A jump made in the air tucks harder and sooner. */
+  jump(air = false): void {
+    if (air) this.overlay('jump', 0.2, 1.4, 0.85, 0.05, 0.12, 0.3);
+    else this.overlay('jump', 0.09, 1.2, 0.9, 0.06, 0.2, 0.3);
+  }
+
+  /** Comes down to the ground: knees give and the chest dips, deeper the harder the landing, `strength` 0 to 1. */
+  land(strength: number): void {
+    const s = Math.max(0, Math.min(1, strength));
+    if (s <= 0) return;
+    // The deepest part of the landing clip is a fifth of a second in; it is played from just before it, quickly.
+    this.overlay('land', 0.1, 1.5, 0.35 + 0.5 * s, 0.05, 0.03 + 0.08 * s, 0.22 + 0.2 * s);
+  }
+
+  /**
+   * A blow lands from the direction (dx, dz) in the world, pointing from the body toward where the blow came from.
+   * The upper body is knocked away from it and springs back; `strength` 0 to 1.
+   */
+  flinch(dx: number, dz: number, strength: number): void {
+    if (this.down) return;
+    const size = Math.hypot(dx, dz);
+    if (size < 1e-4) return;
+    const s = Math.max(0, Math.min(1, strength));
+    this.sway.kick(-dx / size, -dz / size, 2.2 + 5.5 * s);
+  }
+
+  /** Leans the whole body: forward (positive) or back as it speeds up or slows, and to its right (positive) or left into a turn. In radians. */
+  lean(ahead: number, side: number): void {
+    this.leanAhead = ahead;
+    this.leanSide = side;
+  }
+
   /** Falls and stays down until `rise`. */
   fall(): void {
     if (this.down) return;
     this.endShot(0.1);
     this.down = true;
-    this.loop = '';
-    this.legsNow?.fadeOut(0.12);
-    this.chestNow?.fadeOut(0.12);
+    this.overlays.length = 0;
+    this.setBase({ kind: 'one', name: '', speed: 1 }, 0.12);
     this.holds(false, 0.12);
-    this.legsNow = this.begin(this.legs.get('death'), 0.12, true);
-    this.chestNow = this.begin(this.chestAll.get('death'), 0.12, true);
+    const legs = this.begin(this.legs.get('death'), 0.12, true), chest = this.begin(this.chestAll.get('death'), 0.12, true);
+    if (legs) this.legShots.add(legs);
+    if (chest) this.chestShots.add(chest);
   }
 
   rise(): void {
     if (!this.down) return;
     this.down = false;
-    this.legsNow?.stop();
-    this.chestNow?.stop();
-    this.legsNow = this.chestNow = null;
+    for (const action of [...this.legShots, ...this.chestShots]) action.stop();
+    this.legShots.clear();
+    this.chestShots.clear();
+    this.shotNow = null;
     this.holds(true, 0);
-    this.setLoop('idle', 1, 0);
+    this.weights.clear();
+    this.setBase({ kind: 'one', name: 'idle', speed: 1 }, 0);
   }
 
   node(name: string): THREE.Object3D | undefined {
     return this.root.getObjectByName(name);
   }
 
-  /** `pitch` leans the chest back or forward to look up or down, in radians. */
-  update(dt: number, pitch = 0): void {
+  /** The loops and their shares that the base asks for now. */
+  private wanted(): Map<string, number> {
+    const want = new Map<string, number>();
+    const base = this.base;
+    if (this.down) return want;
+    if (base.kind === 'one') {
+      if (base.name) want.set(base.name, 1);
+      return want;
+    }
+    const shares = runShares(base.ahead, base.across);
+    for (const name of RUNS) if (shares[name] > 0) want.set(name, shares[name]);
+    return want;
+  }
+
+  /** Plays the loops by their shares, with the runs kept in step, and lays any cast or overlay over them. */
+  private mix(dt: number): void {
+    const want = this.wanted();
+    const share = this.blend === Infinity ? 1 : 1 - Math.exp(-dt * this.blend);
+    for (const name of want.keys()) if (!this.weights.has(name)) this.weights.set(name, 0);
+    for (const [name, w] of this.weights) {
+      const next = w + ((want.get(name) ?? 0) - w) * share;
+      if (next < 0.002 && !want.has(name)) {
+        this.weights.delete(name);
+        this.legs.get(name)?.stop();
+        this.chest.get(name)?.stop();
+        continue;
+      }
+      if (w === 0) {
+        // A loop coming in from nothing starts at its beginning.
+        for (const action of [this.legs.get(name), this.chest.get(name)]) action?.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+      }
+      this.weights.set(name, next);
+    }
+
+    // The runs share one step, at the pace that keeps the planted foot still for how fast the body really goes.
+    const base = this.base;
+    const cycle = this.legs.get('run_fwd')?.getClip().duration ?? 0.93;
+    if (base.kind === 'run') {
+      const shares = runShares(base.ahead, base.across);
+      let ground = 0;
+      for (const name of RUNS) ground += shares[name] * (CLIP_SPEED[name] ?? 4.9);
+      const pace = Math.max(0.55, Math.min(1.7, base.speed / (ground * this.stride)));
+      this.phase = (this.phase + (dt * pace) / cycle) % 1;
+    } else if ((RUNS as readonly string[]).includes(base.name)) {
+      // One run asked for by name, at a pace of its own.
+      this.phase = (this.phase + (dt * base.speed) / cycle) % 1;
+    }
+    for (const name of RUNS) {
+      if (!this.weights.has(name)) continue;
+      for (const action of [this.legs.get(name), this.chest.get(name)]) {
+        if (!action) continue;
+        action.setEffectiveTimeScale(0);
+        action.time = ((this.phase + RUN_STEP[name]!) % 1) * action.getClip().duration;
+      }
+    }
+    if (base.kind === 'one' && base.name && !(RUNS as readonly string[]).includes(base.name)) {
+      this.legs.get(base.name)?.setEffectiveTimeScale(base.speed);
+      this.chest.get(base.name)?.setEffectiveTimeScale(base.speed);
+    }
+
+    // What lies over the loops: the overlays' own envelopes, and the casts' and the fall's fades.
+    let legOver = 0, chestOver = 0;
+    for (const action of this.legShots) {
+      if (!action.enabled) this.legShots.delete(action);
+      else legOver += action.getEffectiveWeight();
+    }
+    for (const action of this.chestShots) {
+      if (!action.enabled && action !== this.shotNow) this.chestShots.delete(action);
+      else chestOver += action.getEffectiveWeight();
+    }
+    legOver = Math.min(1, legOver);
+    chestOver = Math.min(1, chestOver);
+    let overlay = 0;
+    for (let i = this.overlays.length - 1; i >= 0; i--) {
+      const o = this.overlays[i]!;
+      o.t += dt;
+      const { t, rise, hold, fade, peak } = o;
+      const env = t < rise ? t / rise : t < rise + hold ? 1 : t < rise + hold + fade ? 1 - (t - rise - hold) / fade : 0;
+      if (env <= 0 && t > rise) {
+        o.legs.stop();
+        o.chest.stop();
+        this.overlays.splice(i, 1);
+        continue;
+      }
+      // Eased in and out, so the knees do not snap.
+      const w = peak * env * env * (3 - 2 * env);
+      o.legs.setEffectiveWeight(w * (1 - legOver));
+      o.chest.setEffectiveWeight(w * (1 - chestOver));
+      overlay = Math.max(overlay, w);
+    }
+    for (const [name, w] of this.weights) {
+      this.legs.get(name)?.setEffectiveWeight(w * (1 - legOver) * (1 - overlay));
+      this.chest.get(name)?.setEffectiveWeight(w * (1 - chestOver) * (1 - overlay));
+    }
+  }
+
+  /** Turns a bone by `turn`, a turn about the world's axes, whatever pose the clip left it in. */
+  private turnBone(bone: THREE.Object3D, turn: THREE.Quaternion): void {
+    bone.parent!.getWorldQuaternion(this.parentQ);
+    bone.quaternion.premultiply(this.q.copy(this.parentQ).invert().multiply(turn).multiply(this.parentQ));
+  }
+
+  /**
+   * `pitch` leans the chest back or forward to look up or down, in radians. `twist` turns the upper body to the
+   * left (positive) of where the hips face, for a body whose feet have not yet turned to where it looks.
+   */
+  update(dt: number, pitch = 0, twist = 0): void {
     if (this.shotNow) {
       this.shotLeft -= dt;
-      if (this.shotLeft <= 0) this.endShot(0.16);
+      if (this.shotLeft <= 0) this.endShot(this.shotFade);
     }
     if (this.rightShotLeft > 0) {
       this.rightShotLeft -= dt;
@@ -339,14 +619,37 @@ export class Biped {
         if (this.shotTookArms || this.down) hold?.setEffectiveWeight(0);
       }
     }
+    this.mix(dt);
     this.mixer.update(dt);
-    if (this.spine && !this.down && Math.abs(pitch) > 0.01) {
-      // Turn the chest about the body's own side-to-side line, whatever pose the clip left it in.
-      this.root.getWorldQuaternion(this.q);
-      this.axis.set(1, 0, 0).applyQuaternion(this.q);
-      this.spine.parent!.getWorldQuaternion(this.parentQ);
-      this.q.setFromAxisAngle(this.axis, -pitch * 0.55);
-      this.spine.quaternion.premultiply(this.parentQ.clone().invert().multiply(this.q).multiply(this.parentQ));
+
+    // The whole body leans from the feet: into a turn, forward as it sets off, back as it stops.
+    const leanAhead = this.down ? 0 : this.leanAhead, leanSide = this.down ? 0 : this.leanSide;
+    this.root.quaternion.copy(this.baseTurn);
+    if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
+    if (this.down) return;
+    this.root.getWorldQuaternion(this.turn);
+    const up = this.axis.set(0, 1, 0);
+
+    // The upper body turns to where the eyes look, from the hips up, while the feet stay where they are.
+    if (Math.abs(twist) > 0.001) {
+      for (const [bone, part] of this.twisters) this.turnBone(bone, this.by.setFromAxisAngle(up, twist * part));
+    }
+    // Then leans back or forward to look up or down, about the side-to-side line of where it now faces.
+    if (this.spine && Math.abs(pitch) > 0.01) {
+      const side = this.side.set(1, 0, 0).applyQuaternion(this.turn).applyAxisAngle(up, twist);
+      this.turnBone(this.spine, this.by.setFromAxisAngle(side, -pitch * 0.55));
+    }
+    // A blow knocks the chest away from it, and the head a little more.
+    this.sway.step(dt);
+    const sx = this.sway.x, sz = this.sway.z;
+    const amount = Math.hypot(sx, sz);
+    if (amount > 0.002 && this.upper) {
+      // Turning about (up x away) tips the top of the body toward `away`.
+      const away = this.away.set(sx / amount, 0, sz / amount);
+      const tilt = this.tilt.crossVectors(up, away).normalize();
+      this.turnBone(this.upper, this.by.setFromAxisAngle(tilt, amount * 0.7));
+      if (this.spine) this.turnBone(this.spine, this.by.setFromAxisAngle(tilt, amount * 0.3));
+      if (this.neck) this.turnBone(this.neck, this.by.setFromAxisAngle(tilt, amount * 0.35));
     }
   }
 
@@ -354,8 +657,14 @@ export class Biped {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
     this.skin.dispose();
+    disposeSkeletons(this.root);
   }
 }
+
+/** Lets go of the pictures each skinned body keeps of its bones on the graphics card. */
+const disposeSkeletons = (root: THREE.Object3D): void => {
+  root.traverse((node) => (node as THREE.SkinnedMesh).skeleton?.dispose());
+};
 
 /** One of the druid's beasts: its own skeleton, its own clips, played whole. */
 export class Beast {
@@ -420,5 +729,6 @@ export class Beast {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
     this.skin.dispose();
+    disposeSkeletons(this.root);
   }
 }

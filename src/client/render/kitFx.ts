@@ -15,6 +15,7 @@ import { glowMap } from './viewmodel';
 import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
+import { FOE_FX, FOE_GLOW } from '../teamColors';
 
 // ------------------------------------------------------------- palettes
 
@@ -97,8 +98,8 @@ const GLOAM: Palette = {
   light: 0xff8ac8,
 };
 
-/** The rim on anything an enemy has placed. */
-const FOE_RIM: RGB = [1.0, 0.22, 0.14];
+/** The rim on anything an enemy has placed, in the enemy's colour (see teamColors.ts). */
+const FOE_RIM: RGB = FOE_FX;
 const DUST: RGB = [0.62, 0.52, 0.4];
 const DUST_END: RGB = [0.8, 0.72, 0.6];
 const BONE: RGB = [0.9, 0.86, 0.72];
@@ -2030,7 +2031,7 @@ export class KitFx {
         this.riders.delete(ev.unit);
         this.anchored.delete(ev.unit);
         if (unit?.hero) {
-          const tint: RGB = this.friendly(unit.team) ? [0.5, 1.0, 1.6] : [1.6, 0.5, 0.35];
+          const tint: RGB = this.friendly(unit.team) ? [0.5, 1.0, 1.6] : [FOE_GLOW[0], FOE_GLOW[1], FOE_GLOW[2]];
           this.motes(unit, tint, [1.2, 1.2, 1.2], 16, 0.18);
           this.flash(this.v3.set(ev.pos.x, ev.pos.y + 1, ev.pos.z), tint, 1.8, 0.3);
         }

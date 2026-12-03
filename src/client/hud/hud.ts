@@ -5,9 +5,11 @@ import './hud.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
+import { type Action, keyName, keysHtml } from '../keys';
+import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthGlow, paintingFor } from './cues';
+import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
@@ -308,6 +310,10 @@ export class Hud {
   private total = 0;
   private defeated = 0;
   private clock = 0;
+  /** How far through a beat of the low-health warning, from 0 to 1. */
+  private beatAt = 1;
+  /** A beat of the low-health warning begins: how low health is (0 at the edge of low, 1 near none), and seconds to the next. */
+  onHeartbeat: ((depth: number, period: number) => void) | null = null;
   private statTimer = 0;
 
   constructor(
@@ -326,9 +332,7 @@ export class Hud {
           <svg viewBox="0 0 80 80">
             <circle class="charge-track" cx="40" cy="40" r="21"/>
             <circle class="charge" cx="40" cy="40" r="21" stroke-dasharray="${CHARGE_CIRCUMFERENCE}" stroke-dashoffset="${CHARGE_CIRCUMFERENCE}"/>
-            <circle class="ring-shadow" cx="40" cy="40" r="9"/>
-            <circle class="ring" cx="40" cy="40" r="9"/>
-            <circle class="dot" cx="40" cy="40" r="2.1"/>
+            ${CROSS_MARKS}
           </svg>
           <svg class="hitmark" viewBox="0 0 36 36"><circle class="nohit" cx="18" cy="18" r="15.6"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7" stroke="${INK}" style="stroke:${INK};stroke-width:5.2"/><path d="M5 5l7 7M31 5l-7 7M5 31l7-7M31 31l-7-7"/></svg>
         </div>
@@ -442,6 +446,7 @@ export class Hud {
       return { el, secs: el.querySelector('.secs') as HTMLElement, count: el.querySelector('.count') as HTMLElement, cooling: false, turning: false, held: -1 };
     };
     this.tiles = { alt: tile('alt'), q: tile('q'), f: tile('f') };
+    this.showKeys();
 
     for (let i = 0; i < 14; i++) {
       const el = document.createElement('div');
@@ -633,6 +638,19 @@ export class Hud {
   /** A button was pressed that could not be used yet: it gives a short shake and a red edge. */
   denied(slot: DenySlot): void {
     this.replay(slot === 'ult' ? this.ult : this.tiles[slot].el, 'denied');
+  }
+
+  /** Labels each ability with the key the player has put it on, after the keys change. */
+  showKeys(): void {
+    const label: Record<string, Action> = { q: 'q', f: 'f', alt: 'alt', primary: 'fire' };
+    for (const [slot, action] of Object.entries(label)) {
+      const code = this.settings.keys[action][0];
+      const key = this.hud.querySelector<HTMLElement>(`.tile[data-slot="${slot}"] .key`);
+      if (key) key.textContent = code ? keyName(code, true) : '';
+    }
+    const ult = this.settings.keys.ult[0];
+    this.ult.querySelector<HTMLElement>('.key')!.textContent = ult ? keyName(ult, true) : '';
+    this.hintText = '';
   }
 
   /**
@@ -859,7 +877,8 @@ export class Hud {
     // Being hurt: red at the edges of the screen, and an arc toward whoever did it.
     if (this.hurt_ > 0) {
       this.hurt_ = Math.max(0, this.hurt_ - dt * 1.6);
-      this.hurtEl.style.opacity = `${this.hurt_ * this.hurt_}`;
+      // With fewer flashes wanted it is softer, but never gone: it says the player is being hurt.
+      this.hurtEl.style.opacity = `${this.hurt_ * this.hurt_ * (0.35 + 0.65 * this.settings.flashes)}`;
     }
     for (const arc of this.hurtArcs) {
       if (arc.life <= 0) continue;
@@ -870,7 +889,16 @@ export class Hud {
 
     // Low health: the edges of the screen beat red like a heart, faster the lower it goes, until healed.
     const share = s.maxHp > 0 ? s.hp / s.maxHp : 1;
-    const low = lowHealthGlow(share, this.clock);
+    // The beat keeps its own place, so it neither skips nor stumbles as health changes, and starts the moment health is low.
+    const rate = lowHealthRate(share);
+    if (rate > 0) {
+      this.beatAt += dt * rate;
+      if (this.beatAt >= 1) {
+        this.beatAt %= 1;
+        this.onHeartbeat?.(1 - share / LOW_HEALTH, 1 / rate);
+      }
+    } else this.beatAt = 1;
+    const low = lowHealthAt(share, this.beatAt);
     const shown = Math.round(low * 100) / 100;
     if (shown !== this.lowShown) {
       this.lowShown = shown;
@@ -934,7 +962,7 @@ export class Hud {
     }
 
     const hint = s.targeting
-      ? `<kbd>Left mouse</kbd> call ${this.ultName} &nbsp; <kbd>Right mouse</kbd> cancel`
+      ? `${keysHtml(this.settings.keys, 'fire')} call ${this.ultName} &nbsp; ${keysHtml(this.settings.keys, 'alt')} cancel`
       : s.charging && s.charge >= 1
         ? 'Let go to fire'
         : '';

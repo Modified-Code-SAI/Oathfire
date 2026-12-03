@@ -1033,4 +1033,83 @@ describe('Feel', () => {
       expect(run([vine(FOE, 7)]).shaken).toBe(0);
     });
   });
+
+  describe('the forms of right mouse', () => {
+    const run = (events: SimEvent[], where = at) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      for (const ev of events) feel.handle(ev, { me: ME, tick: 10, at: where, mine: (u) => u === ME, counts: () => true });
+      let lowest = 0, highest = 0, tightest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        highest = Math.max(highest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+      }
+      return { flashes, shaken, lowest, highest, tightest };
+    };
+    const deg = Math.PI / 180;
+    const cast = (ability: string, unit = ME, target: number | null = null): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target });
+
+    it('gives each a weight of its own as the player casts it', () => {
+      for (const ability of ['ironhide', 'daymantle', 'ribcage', 'brittleHex', 'bristle', 'keptFlame', 'suddenRain', 'twinSprings']) {
+        const r = run([cast(ability)]);
+        expect(r.flashes, ability).toHaveLength(1);
+        expect(run([cast(ability, FOE)]).flashes, ability).toHaveLength(0);
+      }
+      expect(run([cast('ironhide')]).lowest).toBeLessThan(-0.3 * deg);
+      expect(run([cast('ironhide')]).shaken).toBeGreaterThan(run([cast('daymantle')]).shaken);
+      // Bristle snatches the view in for each foe it throws back.
+      const thrown = (hits: number): SimEvent => ({ type: 'burst', unit: ME, ability: 'bristle', pos: at, radius: 3, hits });
+      expect(run([thrown(2)]).tightest).toBeLessThan(run([thrown(0)]).tightest);
+    });
+
+    it('plants the warrior\'s shield in steel and strews the rogue\'s caltrops', () => {
+      const shield: SimEvent = { type: 'barrier', barrier: 12, kind: 'plantedShield', owner: ME, team: 0, pos: at, yaw: 0, halfWidth: 1, halfHeight: 1, duration: 8 };
+      const planted = run([shield]);
+      expect(planted.lowest).toBeLessThan(-0.4 * deg);
+      expect(planted.flashes).toEqual([[STEELLIGHT, expect.closeTo(0.18, 2)]]);
+      expect(run([shield, { type: 'barrierEnd', barrier: 12, kind: 'plantedShield', reason: 'broken' }]).flashes[1]).toEqual([STEELLIGHT, expect.closeTo(0.42, 2)]);
+      const strewn: SimEvent = { type: 'zone', zone: 6, kind: 'caltrops', owner: ME, team: 0, pos: at, radius: 2, duration: 6 };
+      expect(run([strewn]).flashes).toHaveLength(1);
+    });
+
+    it('roots the druid fast and lets him up, and lands the charged lance harder on whoever it finds', () => {
+      const rooted = run([{ type: 'channelStart', unit: ME, ability: 'rootfast', target: 0 }]);
+      expect(rooted.lowest).toBeLessThan(-0.4 * deg);
+      expect(rooted.flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.24, 2)]]);
+      expect(run([{ type: 'channelEnd', unit: ME, ability: 'rootfast' }]).highest).toBeGreaterThan(0.2 * deg);
+      const beam = (hits: number): SimEvent => ({ type: 'beam', unit: ME, from: at, to: at, charge: 0.5, hits });
+      expect(run([beam(2)]).tightest).toBeLessThan(run([beam(0)]).tightest);
+      expect(run([beam(1)]).flashes).toEqual([[HEAT, expect.closeTo(0.16, 2)]]);
+      expect(run([beam(0)]).flashes).toHaveLength(0);
+    });
+
+    it('calls down the shaman\'s Bolt from the Blue, and feels anyone else\'s by distance', () => {
+      const call = (unit: number): SimEvent => ({ type: 'strikeCall', unit, strike: 30, kind: 'boltFromTheBlue', pos: at, radius: 1.5, delay: 0.5, yaw: 0, length: 0 });
+      const land = (hits: number, pos = at): SimEvent => ({ type: 'strikeLand', strike: 30, kind: 'boltFromTheBlue', pos, radius: 1.5, yaw: 0, length: 0, hits });
+      expect(run([call(ME)]).highest).toBeGreaterThan(0.1 * deg);
+      const struck = run([call(ME), land(2)]), missed = run([call(ME), land(0)]);
+      expect(struck.tightest).toBeLessThan(missed.tightest);
+      expect(struck.flashes).toEqual([[STORMLIGHT, expect.closeTo(0.14, 2)]]);
+      expect(missed.flashes).toHaveLength(0);
+      expect(run([call(FOE), land(1, { x: 0, y: 0, z: 4 })]).shaken).toBeGreaterThan(0);
+      expect(run([call(FOE), land(1, { x: 0, y: 0, z: 60 })]).shaken).toBe(0);
+    });
+
+    it('feels a friend\'s gifts and a foe\'s cage and hex on the player', () => {
+      const FRIEND = 3;
+      expect(run([{ type: 'shield', target: ME, source: FRIEND, amount: 200, duration: 4, ability: 'daymantle' }]).flashes).toEqual([[HALLOW, expect.closeTo(0.2, 2)]]);
+      expect(run([{ type: 'shield', target: ME, source: ME, amount: 200, duration: 4, ability: 'daymantle' }]).flashes).toHaveLength(0);
+      expect(run([{ type: 'effect', unit: ME, kind: 'hot', ability: 'keptFlame', source: FRIEND, duration: 6 }]).flashes).toEqual([[MORNLIGHT, expect.closeTo(0.2, 2)]]);
+      expect(run([{ type: 'heal', target: ME, source: FRIEND, amount: 150, ability: 'suddenRain' }]).flashes).toEqual([[SPRINGLIGHT, expect.closeTo(0.2, 2)]]);
+      expect(run([{ type: 'heal', target: ME, source: ME, amount: 150, ability: 'suddenRain' }]).flashes).toHaveLength(0);
+      const caged = run([cast('ribcage', FOE, ME)]);
+      expect(caged.shaken).toBeGreaterThan(0.1);
+      expect(caged.flashes).toEqual([[DRAIN, expect.closeTo(0.24, 2)]]);
+      expect(run([cast('brittleHex', FOE, ME)]).tightest).toBeLessThan(-0.5);
+      expect(run([cast('ribcage', FOE, FRIEND)]).shaken).toBe(0);
+    });
+  });
 });

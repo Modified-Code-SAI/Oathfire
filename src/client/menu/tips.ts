@@ -1,12 +1,13 @@
 // Short things worth knowing, shown while a map is raised or a match server answers, and on the title screen
 // while the game loads. Each one is true of the game as it is: change a tip when the rule it tells of changes.
+// A key is named by its action in braces, `{scores}`, and shown as the player has it (keys.ts sayKeys).
 
 export const TIPS: readonly string[] = [
-  'Hold Tab in a match to see the scoreboard: defeats, assists, damage, healing and shielding for every hero.',
+  'Hold {scores} in a match to see the scoreboard: defeats, assists, damage, healing and shielding for every hero.',
   'Every ability button has more than one form. All of them are equally strong; they just play differently.',
   'New forms are earned by playing matches as a hero. Any form, earned or not, can be tried in the practice yard.',
-  'F and Shift both use your movement ability.',
-  'Your ultimate fills as you deal damage or heal, and a little on its own. When the ring around E is full, press E.',
+  '{f} uses your movement ability. Any key can be changed in Settings.',
+  'Your ultimate fills as you deal damage or heal, and a little on its own. When the ring around {ult} is full, press {ult}.',
   'In Ember Run, light the shrine first, then push its fire along the road to the enemy gate. First to four wins.',
   'In Stronghold the lit ring moves from place to place, so nobody can dig in for long.',
   'Team mates slip through one another. Enemies are solid: they can block a doorway, and so can you.',

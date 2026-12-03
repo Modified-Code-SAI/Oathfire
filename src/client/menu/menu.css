@@ -251,8 +251,9 @@
 
 /* The Settings page: a card for each group, two to a row where there is room. */
 .m-page[data-page='settings'] { width: min(52em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
-.settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(22em, 1fr)); gap: 1em; align-items: start; font: 500 1.02em var(--body); }
-.s-group { display: grid; gap: 0.6em; padding: 0.8em 1.1em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); }
+/* Laid in columns rather than rows, so a tall card (the keys) does not leave a gap beside a short one. */
+.settings { columns: 22em 2; column-gap: 1em; font: 500 1.02em var(--body); }
+.s-group { display: grid; gap: 0.6em; margin: 0 0 1em; padding: 0.8em 1.1em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); break-inside: avoid; }
 .s-group h3 { margin: 0 0 0.2em; padding: 0 0 0.45em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); border-bottom: 1px solid var(--line); }
 .settings label { display: grid; grid-template-columns: 8em 1fr 3em; gap: 0.8em; align-items: center; }
 .settings label.check { grid-template-columns: 8em 1fr; }
@@ -270,6 +271,30 @@
 .sound-test:hover { filter: brightness(1.2); }
 .sound-state { grid-column: 1 / -1; margin: 0; min-height: 2.6em; font: 500 0.9em/1.3 var(--body); color: var(--parchment-dim); }
 .sound-state.warn { color: #ff8f7a; font-weight: 700; }
+/* Keys: each action and the keys on it. A click waits for the next key or mouse button (settingsPanel.ts). */
+.s-keys { gap: 0.35em; }
+.k-row { display: grid; grid-template-columns: 1fr 10.5em; gap: 0.8em; align-items: center; }
+.k-bind {
+  min-height: 2em; padding: 0.15em 0.5em; cursor: pointer; text-align: center; font: 600 0.92em var(--body); color: var(--parchment-dim);
+  background: #1d1510; border: 1px solid var(--gold-dim); border-radius: 3px; transition: filter 0.12s, box-shadow 0.12s;
+}
+.k-bind:hover { filter: brightness(1.25); }
+.k-bind kbd { margin: 0 0.08em; }
+.k-bind.waiting { color: var(--fire-hot); border-color: var(--fire); box-shadow: 0 0 0 1px var(--fire), 0 0 14px rgba(255, 122, 42, 0.45); animation: k-wait 1s ease-in-out infinite; }
+@keyframes k-wait { 50% { box-shadow: 0 0 0 1px var(--fire), 0 0 4px rgba(255, 122, 42, 0.2); } }
+.k-note { margin: 0.3em 0 0; min-height: 2.6em; font: 500 0.88em/1.3 var(--body); color: var(--parchment-dim); }
+.k-reset { font: 700 0.9em var(--body); color: var(--parchment); background: var(--card); border: 1px solid var(--gold-dim); border-radius: 3px; padding: 0.3em 0.9em; cursor: pointer; justify-self: start; }
+.k-reset:hover { filter: brightness(1.2); }
+/* The crosshair as it will look, over a corner of the world. */
+.cross-view {
+  position: relative; height: 5.4em; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line);
+  background: linear-gradient(180deg, #a9c4d8 0%, #e8c99a 46%, #8a6a46 47%, #5e4a33 100%);
+}
+.cross-view .cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.s-note { margin: 0; display: flex; align-items: center; gap: 0.4em; font: 500 0.9em var(--body); color: var(--parchment-dim); }
+.s-note .chip { width: 0.9em; height: 0.9em; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.s-note .chip.friend { background: #4aa3ff; }
+.s-note .chip.foe { margin-left: 0.8em; background: var(--foe); }
 
 /* ------------------------------------------------- the dock: who, what, and Play */
 
@@ -279,6 +304,30 @@
   color: var(--parchment); background: rgba(14, 10, 7, 0.72); border: 1px solid var(--line); border-radius: 3px; transition: filter 0.12s;
 }
 .m-who:hover { filter: brightness(1.2); }
+/* The guided first match, offered at the top of the Play page to someone new, and by a small link after. */
+.m-guide {
+  position: relative; display: grid; gap: 0.7em; margin: 0 0 1.3em; padding: 0.9em 1.1em 1em 1.2em; border-radius: 3px;
+  background: linear-gradient(180deg, rgba(110, 62, 28, 0.86), rgba(48, 28, 16, 0.88));
+  box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 3px #060403, inset 0 1px 0 rgba(255, 230, 163, 0.25), 0 0 1.6em rgba(255, 122, 42, 0.3);
+}
+.m-guide::before { content: ''; position: absolute; left: -1px; top: 14%; bottom: 14%; width: 3px; border-radius: 2px; background: var(--fire-hot); box-shadow: 0 0 10px var(--fire); }
+.m-guide p { margin: 0; font: 500 1em/1.4 var(--body); color: var(--parchment); }
+.m-guide p b { display: block; margin-bottom: 0.15em; font: 700 1.2em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.m-guide div { display: flex; gap: 0.6em; align-items: center; }
+.mg-go, .mg-no, .mg-again { font-family: inherit; cursor: pointer; border-radius: 3px; transition: filter 0.12s, transform 0.06s; }
+.mg-go {
+  padding: 0.45em 1.1em 0.5em; border: none; font: 700 1em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff6e0;
+  background: linear-gradient(180deg, #ff9d42, #e2601f 55%, #b9421a); box-shadow: 0 0 0 1px var(--fire-hot), 0 0 0 2px #060403, inset 0 1px 0 rgba(255, 240, 200, 0.5);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+.mg-no { padding: 0.45em 0.9em; background: none; border: 1px solid rgba(217, 180, 90, 0.5); font: 700 0.92em var(--body); letter-spacing: 0.08em; color: var(--parchment-dim); }
+.mg-go:hover, .mg-no:hover, .mg-again:hover { filter: brightness(1.2); }
+.mg-go:active { transform: translateY(0.1em); }
+.mg-again {
+  display: block; margin: 0.7em 0 0 auto; padding: 0.2em 0.1em; background: none; border: none;
+  font: 800 0.8em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold);
+}
+
 .m-who img { width: 3.2em; height: 3.2em; border-radius: 2px; object-fit: cover; object-position: 50% 18%; background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--hero) 62%, #2a2019), #1a130e 82%); box-shadow: 0 0 0 1px var(--hero); }
 .m-who span { display: grid; min-width: 0; }
 .m-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 1.05em var(--display); letter-spacing: 0.05em; color: #fff6e0; }
