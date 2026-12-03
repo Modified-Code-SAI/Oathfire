@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -993,7 +993,7 @@ describe('Feel', () => {
       expect(empty.tightest).toBeLessThan(-0.5);
       expect(empty.flashes).toHaveLength(0);
       expect(held.tightest).toBeLessThan(empty.tightest);
-      expect(held.flashes).toEqual([[HALLOW, expect.closeTo(0.26, 2)]]);
+      expect(held.flashes).toEqual([[MORNLIGHT, expect.closeTo(0.26, 2)]]);
       // Another cleric's is not hers to feel.
       expect(run([{ ...call, unit: FOE } as SimEvent, land(2)]).shaken).toBe(0);
     });

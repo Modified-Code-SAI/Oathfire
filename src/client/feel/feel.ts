@@ -310,6 +310,8 @@ const PLANTS: Record<string, { dip: number; shake: number; glow: number; color?:
 
 /** The colour of frost at the edges of sight. */
 export const FROSTLIGHT = 0xbfe8ff;
+/** The cleric's morning light, as her circles and her Arresting Light are drawn, at the edges of sight. */
+export const MORNLIGHT = 0x8fffe0;
 /**
  * The Q button's circles, laid down by the player: the press of setting it down, harder for one that burns, and the
  * circle's light at the edges of sight.
@@ -318,8 +320,8 @@ const CIRCLES: Record<string, { dip: number; lens: number; shake: number; color:
   sunward: { dip: 0.5, lens: -0.8, shake: 0.04, color: 0xffd36b, glow: 0.2 },
   pilgrimsHalo: { dip: 0.4, lens: -0.6, shake: 0.03, color: 0xffd36b, glow: 0.18 },
   scouringLight: { dip: 0.7, lens: -1.2, shake: 0.08, color: 0xffe9b0, glow: 0.26 },
-  vigil: { dip: 0.4, lens: -0.7, shake: 0.03, color: 0xffe2a0, glow: 0.2 },
-  carriedVigil: { dip: 0.3, lens: -0.5, shake: 0.02, color: 0xffe2a0, glow: 0.16 },
+  vigil: { dip: 0.4, lens: -0.7, shake: 0.03, color: MORNLIGHT, glow: 0.2 },
+  carriedVigil: { dip: 0.3, lens: -0.5, shake: 0.02, color: MORNLIGHT, glow: 0.16 },
 };
 /** A ring of frost going off: the player's own, harder for each foe it freezes; anyone else's, by distance. */
 const FROST = { lens: -1.2, more: 0.3, shake: 0.07, glow: 0.28 };
@@ -330,8 +332,8 @@ const ARREST = { lens: -1.0, more: 0.35, shake: 0.06, glow: 0.26 };
 const TOTEMS: Record<string, { dip: number; shake: number; color: number; glow: number }> = {
   wellspringTotem: { dip: 0.5, shake: 0.06, color: 0x9fe6ff, glow: 0.18 },
   graniteTotem: { dip: 0.7, shake: 0.09, color: 0xffb46a, glow: 0.2 },
-  mireTotem: { dip: 0.6, shake: 0.07, color: 0x8fb46a, glow: 0.2 },
-  shudderstoneTotem: { dip: 0.7, shake: 0.09, color: 0xffb46a, glow: 0.2 },
+  mireTotem: { dip: 0.6, shake: 0.07, color: 0xc8d860, glow: 0.2 },
+  shudderstoneTotem: { dip: 0.7, shake: 0.09, color: 0xffc890, glow: 0.2 },
 };
 const SHUDDER = { shake: 0.1, lens: -0.6 };
 const SHUDDER_FELT = 14;
@@ -744,7 +746,7 @@ export class Feel {
           if (!this.arrests.delete(ev.strike)) break;
           this.lens.punch(ARREST.lens - ARREST.more * Math.min(ev.hits, 3));
           this.hooks.shake(ARREST.shake);
-          if (ev.hits > 0) this.hooks.flash?.(HALLOW, ARREST.glow);
+          if (ev.hits > 0) this.hooks.flash?.(MORNLIGHT, ARREST.glow);
           break;
         }
         if (ev.kind === 'scorchedExit') {
