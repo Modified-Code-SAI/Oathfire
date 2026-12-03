@@ -13,13 +13,13 @@ import { FOE_TONES } from '../teamColors';
 /** The settings a control on the Settings page can change. */
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
-  | 'volume' | 'music' | 'effects' | 'heartbeat'
+  | 'volume' | 'music' | 'effects' | 'voices' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'wideView' | 'showFps'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
 /** Settings kept from 0 to 1 and shown from 0 to 100. */
-const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'shake', 'flashes']);
+const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'shake', 'flashes']);
 /** Settings shown as a percentage. */
 const PERCENT: ReadonlySet<PanelKey> = new Set<PanelKey>(['shake', 'flashes', 'crossSize']);
 
@@ -53,6 +53,7 @@ export const SETTINGS_MARKUP = `
       ${slider('Volume', 'volume', 0, 100)}
       ${slider('Music', 'music', 0, 100)}
       ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
+      ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, and their words when they defeat someone or fall. Part of the effects.')}
       ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>
@@ -72,7 +73,7 @@ export const SETTINGS_MARKUP = `
     </section>
     <section class="s-group" data-group="ease">
       <h3>Comfort and colour</h3>
-      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes at blows and blasts.')}
+      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
       ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
       ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
       <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>

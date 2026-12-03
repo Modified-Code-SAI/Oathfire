@@ -40,6 +40,8 @@ export interface Settings {
   music: number;
   /** How loud everything but the music is, 0 to 1, under the master volume. */
   effects: number;
+  /** How loud the heroes' voices are, 0 to 1, under the effects. */
+  voices: number;
   /** The player's heart is heard while their health is low. */
   heartbeat: boolean;
   /** Which key or mouse button does what: see keys.ts. */
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   music: 0.6,
   effects: 1,
+  voices: 1,
   heartbeat: true,
   keys: defaultKeys(),
   shake: 1,
@@ -128,6 +131,7 @@ const sound = (settings: Settings): Settings => {
   const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
+  if (!share(settings.voices)) settings.voices = DEFAULT_SETTINGS.voices;
   if (!share(settings.shake)) settings.shake = DEFAULT_SETTINGS.shake;
   if (!share(settings.flashes)) settings.flashes = DEFAULT_SETTINGS.flashes;
   settings.keys = soundKeys(settings.keys);
@@ -171,7 +175,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
     switch (key) {
       case 'sensitivity': ok = within(value, 1, 100); break;
       case 'fov': ok = within(value, 80, 110); break;
-      case 'volume': case 'music': case 'effects': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
+      case 'volume': case 'music': case 'effects': case 'voices': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = value === 'easy' || value === 'normal' || value === 'hard'; break;
