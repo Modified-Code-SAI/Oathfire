@@ -304,6 +304,38 @@ const RAMMED = { lens: -1.8, roll: 1.6, dip: 0.6 };
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
+/**
+ * The alternate ultimates that strike. Riftcleave: the eye rises with the axe going up, and goes down with it into
+ * the ground as the ground breaks; the breaking is felt along the line by everyone near it, and lights the edges of
+ * sight of the one who swung when it catches someone. Ember Rain: each coal felt where it lands, by distance.
+ */
+const RIFT_RAISED = 0.7;
+const RIFT_FELT = 28;
+const RIFT_BREAKS = { dip: 1.7, roll: 0.9, shake: 0.26, lens: -1.8, glow: 0.3 };
+/** The colour of broken earth at the edges of sight. */
+export const EARTHLIGHT = 0xffb46a;
+const EMBER_FELT = 18;
+const EMBER_FALLS = { shake: 0.09, lens: -0.55 };
+/**
+ * Hundred Knives: the eye whips round with the throw, and is snatched in by each foe it strikes. Dirge of Dusk: a
+ * toll, heavier for each foe it strikes; struck by one, dusk falls at the edges of sight.
+ */
+const KNIVES = { roll: 2.6, lens: -1.2, more: 0.45, shake: 0.12, glow: 0.3 };
+const DIRGE = { lens: -1.4, more: 0.4, dip: 0.8, shake: 0.16, glow: 0.34 };
+/** The colour of the day's end at the edges of sight. */
+export const DUSKFALL = 0xff8ac8;
+const DIRGED = { lens: -1.2, dip: 0.45, glow: 0.34 };
+/**
+ * Bonetide: the ground heaves as the six come up round him. Pale Acre: the blighting hand dips, then each draught of
+ * life the ground draws back to him swells the green at the edges of his sight, as a drain's does; standing on a
+ * foe's, the player's own edges darken.
+ */
+const BONETIDE = { dip: 1.0, lens: -1.3, shake: 0.2, glow: 0.3 };
+const BLIGHT = { dip: 0.6, shake: 0.08, glow: 0.18 };
+const ACRE_GULP = 0.06;
+const ACRE_FULL = 0.3;
+const ACRE_DRAINED = 0.3;
+
 /** How long a chorus takes to reach a friend this many metres away. */
 export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
 
@@ -394,6 +426,8 @@ export class Feel {
   private leaptAt = -100;
   /** The player's own tower shield while it is up, or 0. */
   private shield = 0;
+  /** The player's own Riftcleaves on their way, by strike. */
+  private readonly rifts = new Set<number>();
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -423,6 +457,7 @@ export class Feel {
     this.forks = 0;
     this.leaptAt = -100;
     this.shield = 0;
+    this.rifts.clear();
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -596,8 +631,40 @@ export class Feel {
       case 'strikeCall':
         // The mace goes up to call the hammer down: the eye lifts with the arm.
         if (ev.unit === c.me && ev.kind === 'sunhammer') this.lift.punch(0.5);
+        if (ev.unit === c.me && ev.kind === 'riftcleave') this.rifts.add(ev.strike);
         break;
       case 'strikeLand': {
+        if (ev.kind === 'riftcleave') {
+          // The ground breaks along the line: felt by the nearest point of it.
+          const mine = this.rifts.delete(ev.strike);
+          const fx = -Math.sin(ev.yaw), fz = -Math.cos(ev.yaw);
+          const along = Math.max(0, Math.min(ev.length, (c.at.x - ev.pos.x) * fx + (c.at.z - ev.pos.z) * fz));
+          const d = Math.hypot(ev.pos.x + fx * along - c.at.x, ev.pos.z + fz * along - c.at.z);
+          const near = mine ? 1 : Math.max(0, 1 - d / RIFT_FELT);
+          if (near <= 0) break;
+          this.hooks.shake(RIFT_BREAKS.shake * near * (ev.hits > 0 ? 1 : 0.6));
+          if (!mine) {
+            this.lens.punch(RIFT_BREAKS.lens * 0.4 * near);
+            break;
+          }
+          // The axe goes into the ground, and the eye goes down with it.
+          this.side = -this.side;
+          this.lift.punch(-RIFT_BREAKS.dip);
+          this.tilt.punch(RIFT_BREAKS.roll * this.side);
+          if (ev.hits <= 0) break;
+          this.lens.punch(RIFT_BREAKS.lens);
+          this.hooks.flash?.(EARTHLIGHT, RIFT_BREAKS.glow);
+          break;
+        }
+        if (ev.kind === 'ember') {
+          // One coal of a rain, felt where it lands.
+          const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
+          const near = Math.max(0, 1 - d / EMBER_FELT);
+          if (near <= 0) break;
+          this.hooks.shake(EMBER_FALLS.shake * near);
+          if (ev.hits > 0) this.lens.punch(EMBER_FALLS.lens * near);
+          break;
+        }
         // A hammer of light felt where it lands, by whoever stands near, most of all the one who called it.
         if (ev.kind !== 'sunhammer') break;
         const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
@@ -621,6 +688,24 @@ export class Feel {
           this.lift.punch(AVALANCHE_UP.lift);
           this.wide.punch(AVALANCHE_UP.wide);
           this.hooks.shake(AVALANCHE_UP.shake);
+          break;
+        }
+        if (ev.ability === 'riftcleave') {
+          // The axe goes up: the eye rises with it.
+          this.lift.punch(RIFT_RAISED);
+          break;
+        }
+        if (ev.ability === 'bonetide') {
+          this.lift.punch(-BONETIDE.dip);
+          this.lens.punch(BONETIDE.lens);
+          this.hooks.shake(BONETIDE.shake);
+          this.hooks.flash?.(DRAIN, BONETIDE.glow);
+          break;
+        }
+        if (ev.ability === 'paleAcre') {
+          this.lift.punch(-BLIGHT.dip);
+          this.hooks.shake(BLIGHT.shake);
+          this.hooks.flash?.(DRAIN, BLIGHT.glow);
           break;
         }
         if (ev.ability === 'galeleap') {
@@ -651,6 +736,24 @@ export class Feel {
           this.lens.punch(AVALANCHE_DOWN.lens);
           this.tilt.punch(AVALANCHE_DOWN.roll * this.side);
           this.hooks.flash?.(IRONLIGHT, AVALANCHE_DOWN.glow);
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'hundredKnives') {
+          // The eye whips round with the throw, and is snatched in by every foe it strikes.
+          this.side = -this.side;
+          this.tilt.punch(KNIVES.roll * this.side);
+          this.hooks.shake(KNIVES.shake);
+          if (ev.hits <= 0) break;
+          this.lens.punch(KNIVES.lens - KNIVES.more * Math.min(4, ev.hits - 1));
+          this.hooks.flash?.(VEIL, KNIVES.glow);
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'dirgeOfDusk') {
+          // A toll, heavier for every foe it reaches.
+          this.lens.punch(DIRGE.lens - DIRGE.more * Math.min(4, ev.hits));
+          this.lift.punch(-DIRGE.dip);
+          this.hooks.shake(DIRGE.shake);
+          this.hooks.flash?.(DUSKFALL, DIRGE.glow);
           break;
         }
         if (ev.unit === c.me && ROARS.has(ev.ability)) {
@@ -770,8 +873,15 @@ export class Feel {
         if (ev.unit === c.me && ev.kind === 'guard' && ROARS.has(ev.ability) && ev.source !== c.me) this.hooks.flash?.(STEELLIGHT, STEELED);
         break;
       case 'damage': {
-        // The player's own life drawn out of them by a foe's drain.
+        // The player's own life drawn out of them by a foe's drain, or by the blighted ground they stand on.
         if (ev.target === c.me && GRASPS[ev.ability]) this.drained = Math.max(this.drained, DRAINED_PULL);
+        if (ev.target === c.me && ev.ability === 'paleAcre' && !c.mine(ev.source)) this.drained = Math.max(this.drained, ACRE_DRAINED);
+        // Struck by a foe's Dirge of Dusk: dusk falls at the edges of sight.
+        if (ev.target === c.me && ev.ability === 'dirgeOfDusk' && !c.mine(ev.source)) {
+          this.lens.punch(DIRGED.lens);
+          this.lift.punch(-DIRGED.dip);
+          this.hooks.flash?.(DUSKFALL, DIRGED.glow);
+        }
         // Run into by a foe's charge.
         if (ev.target === c.me && RAMS[ev.ability] && !c.mine(ev.source)) {
           this.side = -this.side;
@@ -782,7 +892,10 @@ export class Feel {
         if (!c.mine(ev.source) || ev.target === c.me) break;
         const ram = RAMS[ev.ability];
         const finisher = FINISHERS[ev.ability];
-        if (GRASPS[ev.ability]) {
+        if (ev.ability === 'paleAcre') {
+          // A draught of life drawn up out of the blighted ground, on its way back to him.
+          this.swell = Math.min(ACRE_FULL, this.swell + ACRE_GULP);
+        } else if (GRASPS[ev.ability]) {
           // A draught of a foe's life reaches the hand: a swallow, and the glow swells. Drawn dry, a great one.
           this.swell = Math.min(0.4, this.swell + (ev.killed ? DRAIN_DRY : DRAIN_GULP));
           this.lift.punch(ev.killed ? -0.6 : 0.12);
