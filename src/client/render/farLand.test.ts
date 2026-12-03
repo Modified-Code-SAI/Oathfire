@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CLEAR_BY, CLEAR_FROM, farLandMaterial } from './farLand';
+import { CLEAR_BY, CLEAR_FROM, SHADE_BY, SHADE_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { landGeo } from './realWorld';
 
 const basic = THREE.ShaderLib.basic;
@@ -8,7 +8,7 @@ const basic = THREE.ShaderLib.basic;
 const program = (): THREE.WebGLProgramParametersWithUniforms =>
   ({ vertexShader: basic.vertexShader, fragmentShader: basic.fragmentShader, uniforms: {} }) as unknown as THREE.WebGLProgramParametersWithUniforms;
 
-const light = (detail: number, clear: number) => ({ toSun: new THREE.Vector3(0, 1, -3), sun: new THREE.Color(1, 0.8, 0.6), sky: new THREE.Color(0.3, 0.38, 0.5), detail, clear });
+const light = (detail: number, clear: number, clouds?: [number, number]) => ({ toSun: new THREE.Vector3(0, 1, -3), sun: new THREE.Color(1, 0.8, 0.6), sky: new THREE.Color(0.3, 0.38, 0.5), detail, clear, ...(clouds ? { clouds } : {}) });
 
 const compile = (mat: THREE.Material): THREE.WebGLProgramParametersWithUniforms => {
   const shader = program();
@@ -43,6 +43,38 @@ describe('the far land lit for each dot', () => {
     expect(one.customProgramCacheKey()).toBe('far-land');
     expect(one.fog).toBe(false);
     expect(one.vertexColors).toBe(true);
+  });
+
+  it('dims only the sun under the clouds, and only away from the map', () => {
+    const fragment = compile(farLandMaterial(light(1, 0.6, [0.5, 0.3]))).fragmentShader;
+    const shaded = fragment.indexOf('sunlit *= 1.0 - landClouds.w * landCloud( vLandAt )');
+    expect(shaded).toBeGreaterThan(0);
+    expect(fragment.indexOf('vec3 lit = diffuseColor.rgb * ( landSunLight * sunlit + landSky * sky );')).toBeGreaterThan(shaded);
+    expect(fragment).toContain(`smoothstep( ${SHADE_FROM.toFixed(1)}, ${SHADE_BY.toFixed(1)}, length( vLandAt.xz ) )`);
+    // The land near the map, where heroes can look down on it, is never in a cloud's shade.
+    expect(SHADE_FROM).toBeGreaterThan(124);
+  });
+
+  it('carries each world\'s clouds on with the wind, and has none unless asked', () => {
+    const cloudy = farLandMaterial(light(1, 0.6, [0.5, 0.3]));
+    const clear = farLandMaterial(light(1, 0.6));
+    const clouds = (compile(cloudy).uniforms as Record<string, { value: THREE.Vector4 }>).landClouds!.value;
+    expect(clouds.w).toBe(0.5);
+    expect(clouds.z).toBeCloseTo(cloudLevel(0.3), 6);
+    expect(clear.userData.land.landClouds.value.w).toBe(0);
+    driftClouds(cloudy, 30);
+    expect([clouds.x, clouds.y]).toEqual(cloudDrift(30));
+    expect(clear.userData.land.landClouds.value.x).toBe(0);
+    // Slowly: a cloud's shadow some hundred metres long takes about half a minute to pass.
+    expect(Math.hypot(...cloudDrift(1))).toBeLessThan(6);
+    // More cloud in the sky starts the clouds lower in the noise.
+    expect(cloudLevel(0.2)).toBeGreaterThan(cloudLevel(0.3));
+    expect(cloudLevel(0.5)).toBeCloseTo(-0.06, 6);
+    // A picture made once, like the river's mirror, is made without them, and they come back after.
+    let during = -1;
+    withoutClouds(cloudy, () => { during = clouds.w; });
+    expect(during).toBe(0);
+    expect(clouds.w).toBe(0.5);
   });
 
   it('says so if three changes the shader it is built on', () => {

@@ -112,6 +112,7 @@ export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }
   { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
   { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
   { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
+  { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
 ];
 export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 /** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */

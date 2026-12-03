@@ -44,6 +44,12 @@ export type PieceStyle =
   | 'arcade'
   | 'belltower'
   | 'tree'
+  // Fanewood's: what is left of a temple and its precinct, and the wood round it.
+  | 'ruin'
+  | 'platform'
+  | 'column'
+  | 'log'
+  | 'rock'
   /**
    * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
    * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.

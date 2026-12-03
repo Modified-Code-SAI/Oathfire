@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { heroSurface } from './heroSurface';
 
 export type Body = 'male' | 'female';
 
@@ -96,6 +97,7 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
     // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
     mat.metalness = 0;
     mat.roughness = 0.82;
+    heroSurface(mat);
   });
 
   // Hip travel in the clips is for the reference body; rescale it for this one.

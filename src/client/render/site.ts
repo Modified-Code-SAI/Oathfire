@@ -202,10 +202,35 @@ const HAMLET_SITE: Site = {
   shadow: { halfX: 44, halfZ: 70 },
 };
 
+/** Fanewood: the beech wood all round, close outside the precinct's walls, and nothing built in sight. */
+const TEMPLE_SITE: Site = {
+  paths: [[0, -47, 0, 47, 3.2], [0, 47, 0, 60, 3], [0, -47, 0, -60, 3]],
+  banners: bothEnds<BannerSpot>([[-6.2, 47.95, Math.PI, 1, 5], [6.2, 47.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  houses: [],
+  trees: [
+    ...scatter(51, 26, -40, -27, -64, 64), ...scatter(52, 26, 27, 40, -64, 64),
+    ...scatter(53, 10, -24, 24, 64, 72), ...scatter(54, 10, -24, 24, -72, -64),
+  ],
+  keep: false,
+  spawnRing: false,
+  wood: (x, z) => Math.abs(x) > 42 || Math.abs(z) > 74,
+  woodRing: { from: 44, to: 120, count: 150 },
+  lawns: [
+    { x1: -23.8, x2: 23.8, z1: -47.8, z2: 47.8, y: 0 },
+    { x1: 25.2, x2: 44, z1: -64, z2: 64, y: 0, thick: 4 }, { x1: -44, x2: -25.2, z1: -64, z2: 64, y: 0, thick: 4 },
+  ],
+  bare: [],
+  earthFace: 'turf',
+  // Low across the hall from the west, through the trees: the long light of the end of a day.
+  sunDir: [-0.6, 0.4, 0.69],
+  shadow: { halfX: 44, halfZ: 70 },
+};
+
 const SITES: Record<string, Site> = {
   vowbridge: BRIDGE_SITE,
   bellgarth: ABBEY_SITE,
   harrowmill: HAMLET_SITE,
+  fanewood: TEMPLE_SITE,
 };
 
 /** The site that goes with a map. Any version of the Proving Yard has the yard's. */

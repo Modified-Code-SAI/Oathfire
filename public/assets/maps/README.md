@@ -8,3 +8,4 @@
   - vowbridge: eye `[34, 5, 24]`, looking at `[4, 7, -4]` (the bridge from the river)
   - bellgarth: eye `[1, 1.7, 46.5]`, looking at `[0, 6, 16]` (the road up to the abbey gate)
   - harrowmill: eye `[6, 2.2, 16]`, looking at `[-13, 8, 0]` (the windmill)
+  - fanewood: eye `[1, 1.7, 30]`, looking at `[0, 3, 0]` (the road through the precinct gate to the temple)
