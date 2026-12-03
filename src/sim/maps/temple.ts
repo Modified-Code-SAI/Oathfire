@@ -151,4 +151,6 @@ export const TEMPLE: MapDef = withProps({
     // Past the foot of the tower's stair, and through the wood.
     flanks: bothSides([v3(-10.8, GROUND, 31), v3(16, GROUND, 28.5)]),
   },
+  // A draught through the gap in the precinct wall by the tower stump, and one among the beeches.
+  draughts: bothSides([v3(-15.5, GROUND, 22.4), v3(17.4, GROUND, 25.4)]).flat(),
 }, mirroredProps(southProps));
