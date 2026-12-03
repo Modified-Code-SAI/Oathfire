@@ -16,8 +16,8 @@
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
 import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
-import { type V3, v3 } from '../vec';
-import { LID, block, bothSides, bothWays, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
+import { v3 } from '../vec';
+import { LID, block, bothSides, bothWays, eased, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -222,25 +222,6 @@ middle.push(block(12.4, 14.1, LANE, LANE + 0.8, -0.5, 0.5, 'hay', 'haybale'));
 // The hay shed's roof, which is one roof over both halves.
 middle.push(block(10.4, 19.6, 3.4, 3.8, -4.6, 4.6, 'wood', 'roof'));
 middle.push(unseen(-HALF - 6, HALF + 6, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
-
-/**
- * A road with its corners eased: each turn is taken over `r` metres either side of the corner, in two half
- * turns, so the cart swings round it rather than snapping from one heading to the next.
- */
-const eased = (points: V3[], r: number): V3[] => {
-  const out: V3[] = [points[0]!];
-  for (let i = 1; i + 1 < points.length; i++) {
-    const a = points[i - 1]!, p = points[i]!, b = points[i + 1]!;
-    const toward = (q: V3): V3 => {
-      const d = Math.hypot(q.x - p.x, q.z - p.z);
-      return v3(p.x + ((q.x - p.x) * r) / d, p.y + ((q.y - p.y) * r) / d, p.z + ((q.z - p.z) * r) / d);
-    };
-    const inA = toward(a), outB = toward(b);
-    out.push(inA, v3((inA.x + 2 * p.x + outB.x) / 4, (inA.y + 2 * p.y + outB.y) / 4, (inA.z + 2 * p.z + outB.z) / 4), outB);
-  }
-  out.push(points[points.length - 1]!);
-  return out;
-};
 
 /** The cart's road for the team whose gate is in the north: out through the farm gate, west round the farmhouse, and back. */
 const ROAD = eased([v3(0, LANE, 3.5), v3(0, LANE, 14.5), v3(-8, LANE, 22.5), v3(-8, LANE, 30), v3(0, LANE, 38), v3(0, LANE, 43)], 1.6).map((p) => v3(p.x, p.y, -p.z));
