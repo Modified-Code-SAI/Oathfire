@@ -1421,6 +1421,8 @@ const start = async (): Promise<void> => {
     else if (hero.alive && hero.shield > 0 && sim.tick < vowUntil) gfx.flash(0x8fffe0, 0.3);
     // Kept safe under a friend's Aegis, or her own: warm gold at the edges of sight.
     else if (hero.alive && sim.hasEffect(hero, 'immune', 'aegis')) gfx.flash(HALLOW, 0.2);
+    // Standing fast in her own Steadfast Light: gold at the edges of sight for as long as nothing can hurt her.
+    else if (hero.alive && sim.hasEffect(hero, 'immune', 'steadfastLight')) gfx.flash(HALLOW, 0.28);
     // Hidden by a friend's Moonless Hour, crowned by Suncrowned, or anointed: each kept at the edges of sight while it lasts.
     else if (hero.alive && sim.hasEffect(hero, 'stealth', 'moonlessHour')) gfx.flash(VEIL, 0.3);
     else if (hero.alive && sim.hasEffect(hero, 'steady', 'suncrowned')) gfx.flash(HALLOW, 0.18);
@@ -1433,7 +1435,7 @@ const start = async (): Promise<void> => {
     world.update(time);
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt);
-    actors.update(sim, alpha, worldDt, time);
+    actors.update(sim, alpha, worldDt, time, gfx.camera.position);
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
