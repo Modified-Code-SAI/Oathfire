@@ -8,6 +8,7 @@ import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
+import { farLandMaterial } from './farLand';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
@@ -199,21 +200,25 @@ const layered = (x: number, y: number, octaves: number, ridged = false): number 
   return sum / weight;
 };
 
+/** The sky's fill on the far land, in linear light. */
+const LAND_SKY = new THREE.Color(0.3, 0.38, 0.5);
+
 /**
  * The land beyond the trees: meadow that rolls up into wooded hills and then bare mountains with snow
- * on the tallest. It is too far to need real light, so the sun, the sky's fill and the haze of distance
- * are worked out once here and kept in its colours.
+ * on the tallest. It is too far to need real light, so its colours, the haze of distance and the sunlit
+ * air are worked out once here for each corner and kept with it; the sun on it is worked out for each dot
+ * by its material (see farLand.ts).
  */
-const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0, sunGlow = new THREE.Color(0, 0, 0)): THREE.BufferGeometry => {
-  const around = 260, rings = 44;
+export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0, sunGlow = new THREE.Color(0, 0, 0)): THREE.BufferGeometry => {
+  const around = 640, rings = 96;
   const inner = 124, outer = 600;
   const heightAt = (x: number, z: number): number => {
     const r = Math.hypot(x, z);
     const t = (r - inner) / (outer - inner);
-    const hills = THREE.MathUtils.smoothstep(t, 0, 0.14) * (5 + 26 * layered(x * 0.011, z * 0.011, 4));
+    const hills = THREE.MathUtils.smoothstep(t, 0, 0.14) * (5 + 26 * layered(x * 0.011, z * 0.011, 5));
     // The range is tallest to the north, behind the keep.
     const north = 0.5 + 0.5 * Math.max(0, -z / Math.max(r, 1));
-    const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 5, true), 1.6)) * north;
+    const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 7, true), 1.6)) * north;
     if (!valley) return hills + peaks - 1;
     // A river runs east and west through the middle: the land opens into a valley for it, and its bed lies under the water.
     const open = THREE.MathUtils.smoothstep(Math.abs(z), valley, valley * 2.8);
@@ -239,20 +244,25 @@ const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Co
   geo.setIndex(index);
   geo.computeVertexNormals();
   const normal = geo.getAttribute('normal') as THREE.BufferAttribute;
-  const colors = new Float32Array(position.length);
-  const meadow = new THREE.Color(0.1, 0.15, 0.045), wood = new THREE.Color(0.035, 0.07, 0.028), skyFill = new THREE.Color(0.3, 0.38, 0.5);
+  const count = position.length / 3;
+  const colors = new Float32Array(count * 3), hazes = new Float32Array(count * 4), airs = new Float32Array(count * 3);
+  const meadow = new THREE.Color(0.1, 0.15, 0.045), wood = new THREE.Color(0.035, 0.07, 0.028);
   const c = new THREE.Color(), haze = new THREE.Color(), n = V(0, 0, 0), ray = V(0, 0, 0);
-  for (let i = 0; i < position.length / 3; i++) {
+  for (let i = 0; i < count; i++) {
     const x = position[i * 3]!, y = position[i * 3 + 1]!, z = position[i * 3 + 2]!;
     n.fromBufferAttribute(normal, i);
-    if (n.y < 0) n.negate();
+    if (n.y < 0) {
+      n.negate();
+      normal.setXYZ(i, n.x, n.y, n.z);
+    }
     const patch = layered(x * 0.02 + 40, z * 0.02 - 12, 3);
     // Woods in patches on the lower slopes, bare rock where it is high or steep, snow on the tops.
     c.copy(meadow).lerp(wood, Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40)));
     c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, 62, 118));
     c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, 150, 176));
-    const lit = Math.max(0, n.dot(SUN_DIR));
-    c.setRGB(c.r * (sunLight.r * lit + skyFill.r), c.g * (sunLight.g * lit + skyFill.g), c.b * (sunLight.b * lit + skyFill.b));
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
     // The same haze as the ground wears, but never so thick that the mountains are lost in it.
     const far = Math.hypot(x, z);
     const fog = 1 - Math.exp(-Math.pow(fogDensity * far, 2));
@@ -260,15 +270,37 @@ const landGeo = (sunLight: THREE.Color, nearHaze: THREE.Color, farHaze: THREE.Co
     // Warmer and brighter where it lies toward the sun, as the haze over the yard is (see haze.ts).
     ray.set(x, y - 1.6, z).normalize();
     const shine = hazeShine(ray.dot(SUN_DIR));
-    haze.setRGB(haze.r + sunGlow.r * shine, haze.g + sunGlow.g * shine, haze.b + sunGlow.b * shine);
-    c.lerp(haze, Math.min(fog, 0.46 + far * 0.0005));
+    hazes[i * 4] = haze.r + sunGlow.r * shine;
+    hazes[i * 4 + 1] = haze.g + sunGlow.g * shine;
+    hazes[i * 4 + 2] = haze.b + sunGlow.b * shine;
+    hazes[i * 4 + 3] = Math.min(fog, 0.46 + far * 0.0005);
     const air = shine * hazeAir(far);
-    c.setRGB(c.r + sunGlow.r * air, c.g + sunGlow.g * air, c.b + sunGlow.b * air);
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
+    airs[i * 3] = sunGlow.r * air;
+    airs[i * 3 + 1] = sunGlow.g * air;
+    airs[i * 3 + 2] = sunGlow.b * air;
   }
+  normal.needsUpdate = true;
+  // Hollows and crests: how far each corner lies below or above the ones round it, for the far land's light.
+  const hollows = new Float32Array(count);
+  for (let j = 0; j <= rings; j++) {
+    for (let i = 0; i < around; i++) {
+      const at = j * around + i;
+      const near = [j * around + ((i + 1) % around), j * around + ((i + around - 1) % around)];
+      if (j > 0) near.push(at - around);
+      if (j < rings) near.push(at + around);
+      let sum = 0, gap = 0;
+      for (const k of near) {
+        sum += position[k * 3 + 1]!;
+        gap += Math.hypot(position[k * 3]! - position[at * 3]!, position[k * 3 + 2]! - position[at * 3 + 2]!);
+      }
+      const rise = position[at * 3 + 1]! - sum / near.length;
+      hollows[at] = THREE.MathUtils.clamp(1 + (rise / (gap / near.length)) * 1.5, 0.55, 1.2);
+    }
+  }
+  geo.setAttribute('landHollow', new THREE.BufferAttribute(hollows, 1));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('landHaze', new THREE.BufferAttribute(hazes, 4));
+  geo.setAttribute('landAir', new THREE.BufferAttribute(airs, 3));
   return geo;
 };
 
@@ -980,9 +1012,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   }
 
   // Low hills that rise into mountains, as one sheet of land round the yard.
+  const [landDetail, landClear] = realm.farLand ?? [0, 0];
   const land = new THREE.Mesh(
-    landGeo(new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
-    new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }),
+    landGeo(new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
+    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear }),
   );
   land.name = 'land';
   group.add(land);
