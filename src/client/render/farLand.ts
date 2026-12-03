@@ -4,7 +4,10 @@
 // though, each slope is one flat colour across many metres and the range reads as a cut-out. Here the sun is
 // worked out again for each dot, on a surface roughened by gullies and crests far finer than the sheet's
 // corners: crests catch the low sun and gullies fall into shade. The haze also thins toward the peaks, so
-// the range stands out from the air in front of it instead of melting into it.
+// the range stands out from the air in front of it instead of melting into it. And the clouds in the sky
+// throw their shadows on it: patches where the sun is dimmed, carried slowly across the hills and mountains
+// by the wind, so the land beyond the map is alive. They are kept off the land near the map, so a match is
+// never fought in a cloud's shade.
 
 import * as THREE from 'three';
 
@@ -16,6 +19,8 @@ export interface FarLandLight {
   /** How much the land's shape shows in its light, 0 for none and 1 for full; and how much of the haze is lifted off the peaks, 0 to 1. */
   detail: number;
   clear: number;
+  /** How much of the sun a cloud's shadow takes away, 0 to 1, and how much of the sky is cloud, 0 to 1. Left out, no clouds. */
+  clouds?: [number, number];
 }
 
 /** Heights the haze starts to thin at and is thinnest by, in metres. */
@@ -24,6 +29,24 @@ export const CLEAR_BY = 150;
 
 /** How rough the land is made below the size of the sheet's corners, in metres of height, at full detail. */
 const ROUGH = 5;
+
+/** How high the clouds are, in metres, and how far from the middle of the map their shadows start to fall and fall in full. */
+export const CLOUD_HIGH = 600;
+export const SHADE_FROM = 140;
+export const SHADE_BY = 260;
+
+/** Where the cloud shadows have drifted to after this many seconds, in metres, along x and z. */
+export const cloudDrift = (time: number): [number, number] => [time * 4.2, time * 1.6];
+
+/** The edge of a cloud: the noise rises from nothing to full cloud over this much. */
+const EDGE = 0.12;
+
+/**
+ * The noise level clouds start at, for a share of the sky that is cloud. The noise below has a spread of
+ * about 0.2 round 0 and is close to evenly spread in the middle, so a share is turned into a level by its
+ * quantile, less half the edge.
+ */
+export const cloudLevel = (cover: number): number => 0.27 * (1 - 2 * cover) - EDGE / 2;
 
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 landHaze;
@@ -49,6 +72,7 @@ uniform vec3 landSun;
 uniform vec3 landSunLight;
 uniform vec3 landSky;
 uniform vec2 landShape;
+uniform vec4 landClouds;
 varying vec3 vLandAt;
 varying vec3 vLandNormal;
 varying vec4 vLandHaze;
@@ -90,6 +114,13 @@ vec2 landRough( vec2 p, float footprint ) {
 	}
 	return slope;
 }
+// How much of this spot lies in a cloud's shadow, 0 to 1. The clouds are a layer of noise high up, and the
+// shadow is found where the way to the sun crosses it, so higher land sees it shifted, as it would.
+float landCloud( vec3 at ) {
+	vec2 p = at.xz + landSun.xz / max( landSun.y, 0.05 ) * ( ${CLOUD_HIGH.toFixed(1)} - at.y ) + landClouds.xy;
+	float f = landNoise( p / 150.0 ).x * 0.6 + landNoise( p / 65.0 + 3.7 ).x * 0.3 + landNoise( p / 28.0 + 9.1 ).x * 0.15;
+	return smoothstep( landClouds.z, landClouds.z + ${EDGE.toFixed(2)}, f );
+}
 `;
 
 const FRAGMENT = /* glsl */ `
@@ -103,7 +134,9 @@ const FRAGMENT = /* glsl */ `
 		// The sky's light comes from above, so steep faces and the bottoms of gullies get less of it.
 		sky = mix( 1.0, ( 0.7 + 0.45 * n.y ) * vLandHollow, min( detail, 1.0 ) );
 	}
-	vec3 lit = diffuseColor.rgb * ( landSunLight * max( dot( n, landSun ), 0.0 ) + landSky * sky );
+	float sunlit = max( dot( n, landSun ), 0.0 );
+	if ( landClouds.w > 0.0 ) sunlit *= 1.0 - landClouds.w * landCloud( vLandAt ) * smoothstep( ${SHADE_FROM.toFixed(1)}, ${SHADE_BY.toFixed(1)}, length( vLandAt.xz ) );
+	vec3 lit = diffuseColor.rgb * ( landSunLight * sunlit + landSky * sky );
 	float clear = landShape.y * smoothstep( ${CLEAR_FROM.toFixed(1)}, ${CLEAR_BY.toFixed(1)}, vLandAt.y );
 	diffuseColor.rgb = mix( lit, vLandHaze.rgb, vLandHaze.a * ( 1.0 - clear ) ) + vLandAir;
 }
@@ -117,6 +150,7 @@ export const farLandMaterial = (light: FarLandLight): THREE.MeshBasicMaterial =>
     landSunLight: { value: light.sun.clone() },
     landSky: { value: light.sky.clone() },
     landShape: { value: new THREE.Vector2(light.detail, light.clear) },
+    landClouds: { value: new THREE.Vector4(0, 0, cloudLevel(light.clouds?.[1] ?? 0), light.clouds?.[0] ?? 0) },
   };
   mat.onBeforeCompile = (shader) => {
     for (const part of ['#include <common>', '#include <begin_vertex>']) {
@@ -135,4 +169,24 @@ export const farLandMaterial = (light: FarLandLight): THREE.MeshBasicMaterial =>
   mat.userData.land = uniforms;
   mat.name = 'far-land';
   return mat;
+};
+
+/** Carries the cloud shadows on with the wind. */
+export const driftClouds = (mat: THREE.MeshBasicMaterial, time: number): void => {
+  const [x, z] = cloudDrift(time);
+  const clouds = (mat.userData.land as { landClouds: { value: THREE.Vector4 } }).landClouds.value;
+  clouds.x = x;
+  clouds.y = z;
+};
+
+/** Draws something with the land out of the clouds' shade: for a picture made once, which cannot show them moving on. */
+export const withoutClouds = (mat: THREE.MeshBasicMaterial, draw: () => void): void => {
+  const clouds = (mat.userData.land as { landClouds: { value: THREE.Vector4 } }).landClouds.value;
+  const dim = clouds.w;
+  clouds.w = 0;
+  try {
+    draw();
+  } finally {
+    clouds.w = dim;
+  }
 };
