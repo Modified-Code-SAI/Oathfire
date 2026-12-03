@@ -8,7 +8,7 @@ import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
-import { farLandMaterial } from './farLand';
+import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
@@ -1075,7 +1075,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [landDetail, landClear] = realm.farLand ?? [0, 0];
   const land = new THREE.Mesh(
     landGeo(new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
-    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear }),
+    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear, ...(realm.clouds ? { clouds: realm.clouds } : {}) }),
   );
   land.name = 'land';
   group.add(land);
@@ -1386,6 +1386,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         f.rotation.y = time * 1.3 + i;
       }
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
+      driftClouds(land.material, time);
       if (river) driftWater(river, time);
       else if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
     },
@@ -1424,7 +1425,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
           }
           const skyAgain = new THREE.Mesh(sky.geometry, sky.material);
           skyAgain.renderOrder = -10;
-          mirrorWater(renderer, water, [skyAgain, new THREE.Mesh(land.geometry, land.material)], level, realm.skyBright);
+          // The mirror is made once, so the clouds' shadows, which move on, are left out of it.
+          withoutClouds(land.material, () => mirrorWater(renderer, water, [skyAgain, new THREE.Mesh(land.geometry, land.material)], level, realm.skyBright));
         };
         mirror(80);
       }
