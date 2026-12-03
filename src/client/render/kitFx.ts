@@ -1988,6 +1988,10 @@ export class KitFx {
           this.flash(p, DUSK.hot, 1.6, 0.25);
           this.sparks(p, null, DUSK, 14, 9, 0.18, 2);
         }
+        if (ev.ability === 'dirgeOfDusk') this.duskFalls(sim, ev.target);
+        else if (ev.ability === 'hundredKnives') this.knivesStrike(sim, ev);
+        else if (ev.ability === 'riftcleave') this.riftCaught(sim, ev.target);
+        else if (ev.ability === 'paleAcre') this.draught(sim, ev.source, ev.target);
         break;
       }
       case 'heal': {
@@ -2909,14 +2913,18 @@ export class KitFx {
         break;
       }
       case 'hundredKnives': {
-        // Steel in every direction at once, out to as far as it reaches.
+        // Steel in every direction at once, out to as far as it reaches. From her own eyes the knives leave her a
+        // stride out and small: thrown from her eye they were great white blots across the view.
+        const own = unit === this.host.me();
         const middle = this.v3.set(p.x, p.y + 1.1, p.z).clone();
         this.wave(p, ev.radius, unit ? this.rim(DUSK, unit.team) : DUSK.paintHot, 0.3, 0.95, true);
-        this.wave(p, ev.radius * 0.6, DUSK.paintMid, 0.22, 0.6, true);
+        this.wave(p, ev.radius * 0.6, DUSK.paintMid, 0.22, own ? 0.35 : 0.6, true);
         this.flash(middle, DUSK.hot, 2.4, 0.2);
+        const out = own ? 1.5 : 0;
         for (let i = 0; i < 44; i++) {
           const a = (i / 44) * Math.PI * 2 + fx.rand(-0.05, 0.05), speed = ev.radius / 0.24;
-          fx.glow.spawn({ pos: middle, vel: this.v1.set(Math.cos(a) * speed, fx.rand(-1.5, 2.5), Math.sin(a) * speed), life: fx.rand(0.2, 0.26), size: [0.16, 0.04], color: [1.3, 1.3, 1.5], colorEnd: DUSK.mid, drag: 0.2 });
+          const from = this.v2.set(middle.x + Math.cos(a) * out, middle.y - (own ? 0.25 : 0), middle.z + Math.sin(a) * out);
+          fx.glow.spawn({ pos: from, vel: this.v1.set(Math.cos(a) * speed, fx.rand(-1.5, 2.5), Math.sin(a) * speed), life: fx.rand(0.2, 0.26) * (1 - out / ev.radius), size: own ? [0.09, 0.03] : [0.16, 0.04], color: [1.3, 1.3, 1.5], colorEnd: DUSK.mid, drag: 0.2 });
         }
         fx.flashLight(middle, DUSK.light, 50, 0.3);
         break;
@@ -2952,7 +2960,9 @@ export class KitFx {
       case 'dirgeOfDusk': {
         // The mirror of the Chorus: the same tall light, the colour of the day's end, and it falls in place of rising.
         this.pillar(p, 0.45, 16, GLOAM.paintMid, 1.1);
-        for (let i = 0; i < 8; i++) {
+        // The shafts that fall round her are not drawn in her own eyes: a stride off, each stood as a white bar
+        // through the middle of her view for a second. She sees the dusk fall on those it strikes instead.
+        for (let i = 0; i < 8 && unit !== this.host.me(); i++) {
           const a = (i / 8) * Math.PI * 2 + fx.rand(-0.3, 0.3), r = fx.rand(1.3, 3.4);
           this.pillar(this.v2.set(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r), fx.rand(0.08, 0.18), fx.rand(9, 15), GLOAM.paintHot, fx.rand(0.8, 1.2));
         }
@@ -3365,9 +3375,12 @@ export class KitFx {
       for (const s of shards) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * up), s.userData.w);
     });
     const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+    const me = this.host.me();
     for (const share of [0.2, 0.7]) {
       const at = this.v3.set(pos.x + fwdX * length * share, pos.y + 0.8, pos.z + fwdZ * length * share);
-      this.flash(at, EARTH.hot, 2.4, 0.22);
+      // A few strides off, a full flash hides whoever the line has caught: close to the eye it is drawn smaller.
+      const near = Math.min(1, Math.hypot(at.x - me.pos.x, at.z - me.pos.z) / 10);
+      this.flash(at, EARTH.hot, 1.1 + 1.3 * near, 0.22);
       fx.flashLight(at, EARTH.light, 30, 0.3);
     }
   }
@@ -3377,8 +3390,8 @@ export class KitFx {
     const { fx } = this;
     const group = new THREE.Group();
     const coal = new THREE.Mesh(fx.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...FIRE.paintHot), toneMapped: false }));
-    coal.scale.setScalar(0.42);
-    group.add(coal, fx.sprite(FIRE.mid, 2.4));
+    coal.scale.setScalar(0.5);
+    group.add(coal, fx.sprite(FIRE.mid, 3));
     return group;
   }
 
@@ -3422,7 +3435,15 @@ export class KitFx {
     this.dropWarning(strike);
     fx.burst(at, UP, radius * (small ? 0.75 : 0.6), FIRE, small ? 2.1 : 2.6);
     fx.scorch(at, UP, radius * 0.55, small ? 4 : 6);
-    if (!small) this.wave(at, radius, FIRE.paintHot, 0.45, 0.8, true);
+    if (!small) {
+      this.wave(at, radius, FIRE.paintHot, 0.45, 0.8, true);
+      return;
+    }
+    // One coal of a rain lands hard enough to throw fire and earth up, and lights the ground round it.
+    const up = this.v3.set(at.x, at.y + 0.3, at.z);
+    this.sparks(up, UP, FIRE, 12, 8, 0.16, 9);
+    this.scraps(up, UP, [0.3, 0.22, 0.16], 6, 6, 0.12);
+    fx.flashLight(this.v3.set(at.x, at.y + 1, at.z), FIRE.light, 24, 0.25);
   }
 
   /** Light comes down on a marked circle and stands there a moment: whoever it caught is held. */
@@ -3964,6 +3985,80 @@ export class KitFx {
     this.sparks(p, into, STEEL, 12, own ? 6 : 8, own ? 0.08 : 0.14, 9);
     this.scraps(p, into, [0.42, 0.36, 0.3], 8, 6, 0.1);
     fx.flashLight(p, EARTH.light, 26, 0.22);
+  }
+
+  /**
+   * A Dirge of Dusk falls on every foe it strikes, wherever they stand: a narrow shaft of the day's-end light comes
+   * down on them with motes falling through it, and rings out at their feet. Struck themselves, the player sees only
+   * the ring at their feet; the dusk at the edges of their sight is the feel's.
+   */
+  private duskFalls(sim: WorldView, target: number): void {
+    const unit = sim.unit(target);
+    if (!unit || !this.seen(sim, unit)) return;
+    const { fx } = this;
+    const feet = new THREE.Vector3(unit.pos.x, unit.pos.y + 0.1, unit.pos.z);
+    this.wave(feet, 1.9, GLOAM.paintHot, 0.6, 0.85, true);
+    if (unit === this.host.me()) return;
+    this.pillar(feet, 0.5, 12, GLOAM.paintMid, 0.9, 0.45);
+    for (let i = 0; i < 14; i++) {
+      const a = fx.rand(0, Math.PI * 2), r = fx.rand(0, 0.6);
+      fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * r, feet.y + fx.rand(3, 7), feet.z + Math.sin(a) * r), vel: this.v1.set(0, -fx.rand(5, 9), 0), life: fx.rand(0.45, 0.8), size: [0.16, 0.02], color: GLOAM.hot, colorEnd: GLOAM.cool, drag: 0.6 });
+    }
+    const chest = this.v3.set(unit.pos.x, unit.pos.y + unit.height * 0.6, unit.pos.z);
+    this.flash(chest, GLOAM.hot, 1.6, 0.3);
+    fx.flashLight(chest, GLOAM.light, 24, 0.35);
+  }
+
+  /** Hundred Knives reaches a foe: steel strikes them from her side, high and low, in sprays of sparks. */
+  private knivesStrike(sim: WorldView, ev: Extract<SimEvent, { type: 'damage' }>): void {
+    const target = sim.unit(ev.target);
+    if (!target || target === this.host.me() || !this.seen(sim, target)) return;
+    const source = sim.unit(ev.source);
+    const into = new THREE.Vector3(target.pos.x - (source?.pos.x ?? target.pos.x), 0, target.pos.z - (source?.pos.z ?? target.pos.z + 1));
+    if (into.lengthSq() < 1e-6) into.set(0, 0, 1);
+    into.normalize();
+    // Struck on the side that faces her.
+    const face = new THREE.Vector3(target.pos.x - into.x * target.radius, 0, target.pos.z - into.z * target.radius);
+    for (const up of [0.35, 0.55, 0.75]) {
+      const at = this.v3.set(face.x + this.fx.rand(-0.15, 0.15), target.pos.y + target.height * up, face.z + this.fx.rand(-0.15, 0.15));
+      this.sparks(at, into, STEEL, 5, 7, 0.11, 9);
+    }
+    const chest = this.v3.set(face.x, target.pos.y + target.height * 0.55, face.z);
+    this.flash(chest, DUSK.hot, 0.9, 0.14);
+    this.fx.flashLight(chest, DUSK.light, 18, 0.2);
+  }
+
+  /** A Riftcleave catches someone on its line: the ground breaks up under them in a burst of dust and stone. */
+  private riftCaught(sim: WorldView, target: number): void {
+    const unit = sim.unit(target);
+    if (!unit || !this.seen(sim, unit)) return;
+    const feet = new THREE.Vector3(unit.pos.x, unit.pos.y + 0.15, unit.pos.z);
+    this.wave(feet, 2.2, EARTH.paintHot, 0.4, 0.8, true);
+    this.puff(feet, DUST, DUST_END, 8, [0.6, 1.8], 0.45, 1.4);
+    if (unit === this.host.me()) return;
+    this.scraps(feet, UP, [0.42, 0.36, 0.3], 12, 7, 0.16);
+    this.sparks(this.v3.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z), UP, EARTH, 10, 6, 0.14, 6);
+    this.shell(unit, EARTH.mid, 0.45, 0.2);
+  }
+
+  /**
+   * Pale Acre draws life up out of whoever stands on it and back to the necromancer: motes lift off them, and a
+   * draught of green runs from them to him. Into his own eye it ends low, at his hands.
+   */
+  private draught(sim: WorldView, owner: number, victim: number): void {
+    const body = sim.unit(victim), hand = sim.unit(owner);
+    const me = this.host.me();
+    if (!body || body === me || !this.seen(sim, body)) return;
+    const { fx } = this;
+    this.motes(body, GRAVE.hot, GRAVE.mid, 5, 0.18);
+    if (!hand) return;
+    const own = hand === me;
+    const to = new THREE.Vector3(hand.pos.x, hand.pos.y + hand.height * (own ? 0.45 : 0.6), hand.pos.z);
+    for (let i = 0; i < 4; i++) {
+      const from = this.v2.set(body.pos.x + fx.rand(-0.3, 0.3), body.pos.y + fx.rand(0.6, body.height * 0.9), body.pos.z + fx.rand(-0.3, 0.3));
+      const life = fx.rand(0.6, 0.85);
+      fx.glow.spawn({ pos: from, vel: this.v1.copy(to).sub(from).divideScalar(life), life, size: [own ? 0.17 : 0.24, 0.06], color: GRAVE.hot, colorEnd: GRAVE.mid });
+    }
   }
 
   private stormCalled(pos: THREE.Vector3, team: number): void {
@@ -4547,7 +4642,9 @@ export class KitFx {
       if (warning.falling) {
         warning.falling.position.lerpVectors(warning.from, warning.to, t * t);
         warning.falling.lookAt(warning.to);
-        if (Math.random() < dt * 45) fx.glow.spawn({ pos: warning.falling.position, vel: fx.randomDir(this.v1).multiplyScalar(0.8), life: fx.rand(0.2, 0.4), size: [0.24, 0.03], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
+        // A tail of fire behind it, and smoke torn off it.
+        for (let n = Math.floor(dt * 70 + Math.random()); n > 0; n--) fx.glow.spawn({ pos: warning.falling.position, vel: fx.randomDir(this.v1).multiplyScalar(0.8), life: fx.rand(0.25, 0.45), size: [0.34, 0.03], color: FIRE.hot, colorEnd: FIRE.cool, drag: 2 });
+        if (Math.random() < dt * 14) this.fog({ pos: warning.falling.position, vel: fx.randomDir(this.v1).multiplyScalar(0.4), life: fx.rand(0.5, 0.8), size: [0.4, 1.1], color: [0.22, 0.18, 0.16], colorEnd: [0.4, 0.36, 0.33], alpha: 0.35, drag: 1.5 });
       }
       // A strike that never lands, because whoever called it has left the match, is cleared soon after it was due.
       if (warning.age > warning.delay + 0.5) this.dropWarning(id);

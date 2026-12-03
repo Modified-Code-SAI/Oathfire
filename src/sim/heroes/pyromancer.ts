@@ -255,14 +255,19 @@ const stepDir = (sim: Sim, u: Unit): V3 => {
 
 const castEmberstep = (sim: Sim, u: Unit): void => {
   const E = P.emberstep;
-  const left = clone(u.pos);
-  const reached = clone(sim.blink(u, stepDir(sim, u), E.distance));
-  // The ground between the two spots is left burning: a row of patches, each on whatever floor lies under her path.
-  const gone = Math.hypot(reached.x - left.x, reached.y - left.y, reached.z - left.z);
+  const path: V3[] = [];
+  sim.blink(u, stepDir(sim, u), E.distance, path);
+  // The ground along her way is left burning, up a stair or a slope as on the level: a row of patches, each on
+  // whatever floor lies under her path.
+  const legs = path.slice(1).map((to, i) => Math.hypot(to.x - path[i]!.x, to.y - path[i]!.y, to.z - path[i]!.z));
+  const gone = legs.reduce((a, b) => a + b, 0);
   const patches = Math.max(1, Math.round(gone / E.trailStep));
-  for (let i = 0; i <= patches; i++) {
-    const t = i / patches;
-    const over = v3(left.x + (reached.x - left.x) * t, left.y + (reached.y - left.y) * t + 0.4, left.z + (reached.z - left.z) * t);
+  for (let i = 0, leg = 0, before = 0; i <= patches; i++) {
+    const at = (gone * i) / patches;
+    while (leg < legs.length - 1 && before + legs[leg]! < at) before += legs[leg++]!;
+    const a = path[leg]!, b = path[Math.min(leg + 1, path.length - 1)]!;
+    const t = legs[leg] ? Math.min(1, (at - before) / legs[leg]!) : 1;
+    const over = v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + 0.4, a.z + (b.z - a.z) * t);
     const floor = sim.collision.raycast(over, v3(0, -1, 0), E.dropReach + 0.4);
     if (floor) sim.addZone(u, 'emberTrail', v3(over.x, over.y - floor.distance, over.z), E.trailRadius, E.trailDuration, E.burnInterval);
   }

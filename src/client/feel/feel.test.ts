@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -648,5 +648,92 @@ describe('Feel', () => {
     }
     expect(tightest).toBeLessThan(-1.2);
     expect(rolled).toBeGreaterThan(0.8 * (Math.PI / 180));
+  });
+
+  describe('the alternate ultimates that strike', () => {
+    /** Runs events through a fresh feel and watches it settle for half a second. */
+    const run = (events: SimEvent[], where = at) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      const ctx: FeelContext = { me: ME, tick: 10, at: where, mine: (u) => u === ME, counts: () => true };
+      for (const ev of events) feel.handle(ev, ctx);
+      let lowest = 0, tightest = 0, rolled = 0, drink = 0, drained = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+        rolled = Math.max(rolled, Math.abs(feel.roll));
+        drink = Math.max(drink, feel.drink);
+        drained = Math.max(drained, feel.drained);
+      }
+      return { flashes, shaken, lowest, tightest, rolled, drink, drained };
+    };
+    const cast = (ability: string, unit = ME): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+    const burst = (ability: string, hits: number, unit = ME): SimEvent => ({ type: 'burst', unit, ability, pos: at, radius: 9, hits });
+
+    it('raises the eye with the Riftcleave\'s axe, brings it down as the ground breaks, and is felt near the line', () => {
+      const swing = run([cast('riftcleave')]);
+      expect(swing.lowest).toBe(0);
+      expect(swing.shaken).toBe(0);
+      expect(run([cast('riftcleave', FOE)]).shaken).toBe(0);
+      const call = (unit: number): SimEvent => ({ type: 'strikeCall', unit, strike: 7, kind: 'riftcleave', pos: at, radius: 1.7, delay: 0.55, yaw: 0, length: 20 });
+      const land = (hits: number): SimEvent => ({ type: 'strikeLand', strike: 7, kind: 'riftcleave', pos: at, radius: 1.7, yaw: 0, length: 20, hits });
+      // The player's own, catching two: a jolt, and broken earth at the edges of sight.
+      const own = run([call(ME), land(2)]);
+      expect(own.lowest).toBeLessThan(-1.3 * (Math.PI / 180));
+      expect(own.tightest).toBeLessThan(-1.5);
+      expect(own.flashes).toEqual([[EARTHLIGHT, expect.closeTo(0.3, 2)]]);
+      // Catching nobody, the axe still goes into the ground, without the light.
+      const missed = run([call(ME), land(0)]);
+      expect(missed.lowest).toBeLessThan(-1.3 * (Math.PI / 180));
+      expect(missed.flashes).toHaveLength(0);
+      // A foe's, felt by the nearest point of its line: beside its far end as much as beside its start.
+      const beside = run([call(FOE), land(1)], { x: 3, y: 0, z: -18 });
+      const away = run([call(FOE), land(1)], { x: 20, y: 0, z: -10 });
+      expect(beside.shaken).toBeGreaterThan(away.shaken * 2);
+      expect(beside.flashes).toHaveLength(0);
+      expect(run([call(FOE), land(1)], { x: 40, y: 0, z: 0 }).shaken).toBe(0);
+    });
+
+    it('feels each coal of an Ember Rain where it lands, by distance', () => {
+      const coal = (z: number, hits = 1): SimEvent => ({ type: 'strikeLand', strike: 3, kind: 'ember', pos: { x: 0, y: 0, z }, radius: 3, yaw: 0, length: 0, hits });
+      const close = run([coal(3)]), far = run([coal(14)]);
+      expect(close.shaken).toBeGreaterThan(far.shaken * 2);
+      expect(close.tightest).toBeLessThan(0);
+      expect(run([coal(3, 0)]).tightest).toBe(0);
+      expect(run([coal(30)]).shaken).toBe(0);
+    });
+
+    it('whips the eye round with Hundred Knives, snatching it in more for each foe struck', () => {
+      const none = run([burst('hundredKnives', 0)]), one = run([burst('hundredKnives', 1)]), three = run([burst('hundredKnives', 3)]);
+      expect(none.rolled).toBeGreaterThan(1.8 * (Math.PI / 180));
+      expect(none.tightest).toBe(0);
+      expect(three.tightest).toBeLessThan(one.tightest);
+      expect(three.flashes).toEqual([[VEIL, expect.closeTo(0.3, 2)]]);
+      expect(run([burst('hundredKnives', 3, FOE)]).rolled).toBe(0);
+    });
+
+    it('tolls the Dirge of Dusk heavier for each foe struck, and lets dusk fall on a player it strikes', () => {
+      const one = run([burst('dirgeOfDusk', 1)]), four = run([burst('dirgeOfDusk', 4)]);
+      expect(four.tightest).toBeLessThan(one.tightest);
+      expect(one.flashes).toEqual([[DUSKFALL, expect.closeTo(0.34, 2)]]);
+      const struck = run([{ type: 'damage', target: ME, source: FOE, amount: 850, absorbed: 0, pos: at, ability: 'dirgeOfDusk', killed: false }]);
+      expect(struck.flashes).toEqual([[DUSKFALL, expect.closeTo(0.34, 2)]]);
+      expect(struck.tightest).toBeLessThan(-0.9);
+    });
+
+    it('heaves the ground as the Bonetide comes up, and swells the green with each draught of the player\'s Pale Acre', () => {
+      const tide = run([cast('bonetide')]);
+      expect(tide.lowest).toBeLessThan(-0.8 * (Math.PI / 180));
+      expect(tide.flashes).toEqual([[DRAIN, expect.closeTo(0.3, 2)]]);
+      const draught = (target: number, source: number): SimEvent => ({ type: 'damage', target, source, amount: 110, absorbed: 0, pos: at, ability: 'paleAcre', killed: false });
+      const one = run([draught(FOE, ME)]), three = run([draught(FOE, ME), draught(4, ME), draught(5, ME)]);
+      expect(one.drink).toBeGreaterThan(0.03);
+      expect(three.drink).toBeGreaterThan(one.drink * 2);
+      // Standing on a foe's: the player's own edges darken.
+      expect(run([draught(ME, FOE)]).drained).toBeGreaterThan(0.2);
+      expect(one.drained).toBe(0);
+    });
   });
 });

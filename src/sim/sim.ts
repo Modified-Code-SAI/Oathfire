@@ -100,6 +100,13 @@ const PRACTICE_ULT_MULTIPLIER = 4;
 export const TEAM_TARGETS = 2;
 const LONG_AGO = -100000;
 const DOWN = v3(0, -1, 0);
+/** A blink sets out this far off the floor, so that its sweep does not begin in contact with it, and stops this far short of whatever is in its way. */
+const BLINK_LIFT = 0.12;
+const BLINK_GAP = 0.1;
+/** The length of each step of a blink taken over the ground, short enough for it to rise and fall with the ground as running does. */
+const BLINK_STRIDE = 0.5;
+/** A wall that turns a blink's step aside so that less than this share of it goes the way the blink was going stops the blink. A wall met at a slant of less than 60 degrees is slid along. */
+const BLINK_SLANT = 0.25;
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
 const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
@@ -1855,19 +1862,77 @@ export class Sim {
    * Moves a hero up to `distance` along `dir` in one instant, stopping short of
    * anything solid. Returns where they ended up.
    */
-  blink(u: Unit, dir: V3, distance: number): V3 {
+  /**
+   * Moves a hero up to `distance` along `dir` in an instant, short of whatever is in the way. Stopped by a stair,
+   * a kerb or a slope that could be walked up, the rest of the way is taken over the ground, up it and on, as far
+   * across the map as the straight line would have gone; a wall met at a slant is slid along. `path`, if given, is
+   * filled with the spots the hero passed through, from where they set out to where they ended.
+   */
+  blink(u: Unit, dir: V3, distance: number, path?: V3[]): V3 {
     const h = u.hero!;
     const from = clone(u.pos);
     // Lift a touch so the sweep does not start in contact with the floor.
-    const start = v3(u.pos.x, u.pos.y + 0.12, u.pos.z);
+    const start = v3(u.pos.x, u.pos.y + BLINK_LIFT, u.pos.z);
     const free = this.collision.sweep(h.mover, start, dir, distance);
-    const travel = Math.max(0, free - 0.1);
-    u.pos = addScaled(start, dir, travel);
+    const travel = Math.max(0, free - BLINK_GAP);
+    const way = [from, addScaled(start, dir, travel)];
+    let end: { pos: V3; grounded: boolean; platform?: Platform } = { pos: way[1]!, grounded: false };
+    const level = Math.hypot(dir.x, dir.z);
+    if (free < distance && level > 0.3) {
+      const heading = v3(dir.x / level, 0, dir.z / level);
+      const over: V3[] = [];
+      const on = this.blinkOver(h.mover, way[1]!, heading, (distance - travel) * level, over);
+      // Taken only where it gets on a good step further the way the hero was going than the straight line did.
+      if (on && (on.pos.x - way[1]!.x) * heading.x + (on.pos.z - way[1]!.z) * heading.z > BLINK_STRIDE) {
+        end = on;
+        way.push(...over);
+      }
+    }
+    u.pos = clone(end.pos);
     u.prevPos = clone(u.pos); // No smearing across the gap when drawn.
     u.vel.y = 0;
-    u.grounded = false;
+    u.grounded = end.grounded;
+    this.rides(u, end.grounded ? end.platform : undefined);
+    if (path) path.push(...way.map(clone));
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(u.pos) });
     return u.pos;
+  }
+
+  /**
+   * The rest of a blink that something stopped at `at`, taken over the ground for `level` metres across the map
+   * along `heading`: up stairs, kerbs and slopes as a step goes, along a wall met at a slant, and off an edge
+   * straight on through the air. Null when there is no ground close under `at` to take it over. The spots passed
+   * through go into `way`.
+   */
+  private blinkOver(mover: Mover, at: V3, heading: V3, level: number, way: V3[]): { pos: V3; grounded: boolean; platform?: Platform } | null {
+    const reach = MOVE.stepHeight + BLINK_LIFT;
+    const drop = this.collision.sweep(mover, at, DOWN, reach);
+    if (drop >= reach) return null;
+    let pos = v3(at.x, at.y - drop, at.z);
+    let platform: Platform | undefined;
+    let left = level;
+    for (let i = 0, most = 4 * Math.ceil(level / BLINK_STRIDE) + 4; left > 0.01 && i < most; i++) {
+      const stride = Math.min(BLINK_STRIDE, left);
+      const r = this.collision.move(mover, pos, v3(heading.x * stride, 0, heading.z * stride), true);
+      const along = (r.pos.x - pos.x) * heading.x + (r.pos.z - pos.z) * heading.z;
+      // A wall met head on, or near enough, is the end of it: the hero does not creep along it to the next way round.
+      if (along < BLINK_SLANT * stride) break;
+      // Up a slope or a stair, a step covers less of the map than it was asked to, and the rest is still owed. A
+      // wall turns a step aside along it and takes the part that pushed into it.
+      left -= r.planned ? Math.hypot(r.planned.x, r.planned.z) : r.pos.y > pos.y + 0.02 ? along : stride;
+      pos = r.pos;
+      platform = r.platform;
+      way.push(clone(pos));
+      if (!r.grounded) {
+        // Off an edge: the rest of the way straight on through the air.
+        const rest = Math.max(0, left);
+        const free = this.collision.sweep(mover, pos, heading, rest);
+        pos = addScaled(pos, heading, free < rest ? Math.max(0, free - BLINK_GAP) : rest);
+        way.push(clone(pos));
+        return { pos, grounded: false };
+      }
+    }
+    return { pos, grounded: true, platform };
   }
 
   /**
