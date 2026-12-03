@@ -297,6 +297,16 @@ const start = async (): Promise<void> => {
     return true;
   };
   showWorld(mapOf(settings.mode, settings.game, settings.map));
+  // A graphics card that is reset (a driver update, a laptop changing cards, too much asked of it at once) loses
+  // everything made on it. The renderer sends the world up again by itself; the light from the sky and the river's
+  // mirror were pictures made on the card, so they are made again, and the game carries on where it was.
+  gfx.canvas.addEventListener('webglcontextrestored', () => {
+    const before = gfx.scene.environment;
+    world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
+      view.lightFromSky(sky, strength);
+      if (before && before !== sky) before.dispose();
+    }, true);
+  });
 
   // ------------------------------------------------- the sitting of play
   //
