@@ -529,7 +529,8 @@ export class Actors {
   ready: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly scene: THREE.Scene,
+    /** Where the bodies are put: the scene, or a group in it. */
+    private readonly scene: THREE.Object3D,
     private readonly session: Sitting,
     /** Draw the lighter meshes. */
     private readonly light: boolean,
