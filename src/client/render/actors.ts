@@ -21,17 +21,17 @@ interface Carry {
   left?: string;
   holdRight: boolean;
   holdLeft: boolean;
-  /** What the body does as its main attack leaves: a thrust of the staff, an overhand swing, a left-hand throw. */
-  primary: 'thrust' | 'swing' | 'throw';
+  /** What the body does as its main attack leaves: a thrust of the staff, an overhand hurl, a knife flicked from either hand. */
+  primary: 'thrust' | 'hurl' | 'flick';
 }
 
 /** What each hero carries, and in which hand. */
 export const CARRY: Record<HeroId, Carry> = {
-  warrior: { right: 'axe', left: 'shield', holdRight: true, holdLeft: true, primary: 'swing' },
-  templar: { right: 'mace', holdRight: true, holdLeft: false, primary: 'swing' },
+  warrior: { right: 'axe', left: 'shield', holdRight: true, holdLeft: true, primary: 'hurl' },
+  templar: { right: 'mace', holdRight: true, holdLeft: false, primary: 'hurl' },
   pyromancer: { right: 'staff', holdRight: true, holdLeft: false, primary: 'thrust' },
   necromancer: { right: 'scepter', holdRight: true, holdLeft: false, primary: 'thrust' },
-  rogue: { right: 'knife', left: 'knife', holdRight: false, holdLeft: false, primary: 'throw' },
+  rogue: { right: 'knife', left: 'knife', holdRight: false, holdLeft: false, primary: 'flick' },
   druid: { right: 'staff', holdRight: true, holdLeft: false, primary: 'thrust' },
   cleric: { right: 'scepter', holdRight: true, holdLeft: false, primary: 'thrust' },
   shaman: { right: 'fork', holdRight: true, holdLeft: false, primary: 'thrust' },
@@ -79,12 +79,24 @@ const MADE_TALL: Partial<Record<SummonKind, number>> = {
   deepwellTotem: SHAMAN.wellspringTotem.height,
 };
 
-const turnToward = (from: number, to: number, share: number): number => {
+/** The shortest turn from one heading to another, in radians, between -pi and pi. */
+export const turnGap = (from: number, to: number): number => {
   let gap = (to - from) % (Math.PI * 2);
   if (gap > Math.PI) gap -= Math.PI * 2;
   if (gap < -Math.PI) gap += Math.PI * 2;
-  return from + gap * share;
+  return gap;
 };
+
+const turnToward = (from: number, to: number, share: number): number => from + turnGap(from, to) * share;
+
+/**
+ * How far the upper body may turn from where the feet point before they step round after it, in radians, and how
+ * fast they step round, in radians a second.
+ */
+export const FEET_LAG = 0.95;
+export const FEET_TURN = 7;
+/** Most a body leans into a turn or a start, in radians. */
+const LEAN_MOST = 0.13;
 
 /** A hatchet in the hand beside the axe, as the two are drawn in flight. */
 export const HATCHET_SIZE = 0.63;
@@ -133,12 +145,24 @@ class HeroActor {
   /** What the left hand carries, and the barrier it has become while it stands planted in the ground. */
   private leftItem: THREE.Object3D | null = null;
   private planted = 0;
+  /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
+  private feetYaw: number;
+  /** True while the feet are stepping round to catch up with the upper body. */
+  private stepping = false;
+  /** The hero's speed along and across the way they face, a frame ago, and how far the body leans now. */
+  private lastAhead = 0;
+  private lastAcross = 0;
+  private lastYaw = 0;
+  private leanAhead = 0;
+  private leanSide = 0;
   private form = '';
   private airTime = 0;
   private downFor = -1;
   private flash = 0;
   private flinchWait = 0;
+  /** Blows and throws so far, so that each comes from the other hand or the other way from the last. */
+  private strokes = 0;
   private opacity = 1;
   /** How far into the ground a sleeping necromancer has sunk, from 0 to 1. */
   private buried = 0;
@@ -151,7 +175,7 @@ class HeroActor {
     private readonly friend: boolean,
     light: boolean,
   ) {
-    this.yaw = seat.unit.yaw;
+    this.yaw = this.feetYaw = seat.unit.yaw;
     this.ready = this.load(light).catch((error: unknown) => console.warn(`Oathfire: ${seat.name} did not load.`, error));
   }
 
@@ -203,6 +227,17 @@ class HeroActor {
     return this.beasts.get(this.form) ?? null;
   }
 
+  /**
+   * How fast to play a move `length` seconds long for the main attack: never slower than `least` times, and
+   * fast enough to be done before the next one comes, however quickly this hero's attack repeats.
+   */
+  private pace(length: number, least: number): number {
+    const hero = this.seat.hero;
+    const form = formOf(hero, 'primary', this.seat.unit.hero!.build);
+    const interval = (HERO_DATA[hero] as unknown as Record<string, { interval?: number } | undefined>)[form]?.interval ?? length;
+    return Math.max(least, length / Math.max(0.15, interval * 0.95));
+  }
+
   private fall(): void {
     this.downFor = 0;
     this.body?.fall();
@@ -213,12 +248,14 @@ class HeroActor {
     const id = this.seat.unit.id;
     const body = this.body, beast = this.beast;
     switch (ev.type) {
-      case 'fire':
+      case 'fire': {
         if (ev.unit !== id || !body) break;
-        if (CARRY[this.seat.hero].primary === 'thrust') body.thrust();
-        else if (CARRY[this.seat.hero].primary === 'swing') body.shot('cast_ult', true, 2.1);
-        else body.shot('cast_primary', false, 1.5);
+        const primary = CARRY[this.seat.hero].primary;
+        if (primary === 'thrust') body.thrust();
+        else if (primary === 'hurl') body.shot('throw_over', true, this.pace(0.64, 1.25));
+        else body.shot(this.strokes++ % 2 ? 'flick_l' : 'flick_r', false, this.pace(0.4, 1.1));
         break;
+      }
       case 'beam':
         if (ev.unit === id) body?.thrust();
         break;
@@ -245,7 +282,8 @@ class HeroActor {
       case 'melee':
         if (ev.unit !== id) break;
         if (beast) beast.shot('attack');
-        else body?.shot('cast_ult', true, 2);
+        // Blow after blow, the weapon comes down across the body and sweeps back the other way.
+        else body?.shot(this.strokes++ % 2 ? 'swing_back' : 'swing_down', true, this.pace(0.56, 1.15));
         break;
       case 'channelStart':
         if (ev.unit === id) this.channelling = true;
@@ -253,14 +291,29 @@ class HeroActor {
       case 'channelEnd':
         if (ev.unit === id) this.channelling = false;
         break;
-      case 'damage':
+      case 'damage': {
         if (ev.target !== id || ev.killed) break;
         this.flash = 1;
-        if (this.flinchWait <= 0 && ev.amount >= 250) {
-          this.flinchWait = 0.7;
-          if (beast) beast.shot('hit');
-          else body?.shot('hit', false, 1, 0.05);
+        const u = this.seat.unit;
+        // The chest is knocked away from where the blow landed; a blow at the very middle comes from in front.
+        let dx = ev.pos.x - u.pos.x, dz = ev.pos.z - u.pos.z;
+        if (Math.hypot(dx, dz) < 0.05) {
+          dx = -Math.sin(this.yaw);
+          dz = -Math.cos(this.yaw);
         }
+        body?.flinch(dx, dz, ev.amount / Math.max(1, u.maxHp * 0.22));
+        if (beast && this.flinchWait <= 0 && ev.amount >= 250) {
+          this.flinchWait = 0.7;
+          beast.shot('hit');
+        }
+        break;
+      }
+      case 'jump':
+        if (ev.unit === id) body?.jump(ev.air === true);
+        break;
+      case 'land':
+        // A step down a kerb is nothing; a drop from a roof buckles the knees.
+        if (ev.unit === id && ev.speed > 3) body?.land((ev.speed - 3) / 9);
         break;
       // A shield planted in the ground is off the arm for as long as it stands there.
       case 'barrier':
@@ -281,7 +334,8 @@ class HeroActor {
         this.downFor = -1;
         this.channelling = false;
         body?.rise();
-        this.yaw = this.seat.unit.yaw;
+        this.yaw = this.feetYaw = this.seat.unit.yaw;
+        this.stepping = false;
         break;
     }
   }
@@ -314,10 +368,29 @@ class HeroActor {
     } else {
       this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 16));
     }
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    // Speed along the way the hero faces, and across it.
+    const ahead = -u.vel.x * sin - u.vel.z * cos, across = u.vel.x * cos - u.vel.z * sin;
+    const speed = Math.hypot(ahead, across);
+    // The feet keep their place while the hero only looks about, and step round once the turn grows too far
+    // for the waist. On the move, in the air, in a beast's shape or down, the whole body turns together.
+    const planted = this.downFor < 0 && u.grounded && speed < 0.6 && !this.beast;
+    if (!planted) {
+      this.feetYaw = turnToward(this.feetYaw, this.yaw, Math.min(1, dt * 14));
+      this.stepping = false;
+    } else {
+      const gap = turnGap(this.feetYaw, this.yaw);
+      if (Math.abs(gap) > FEET_LAG) this.stepping = true;
+      if (this.stepping) {
+        const step = Math.min(Math.abs(gap), FEET_TURN * dt);
+        this.feetYaw += Math.sign(gap) * step;
+        if (Math.abs(gap) - step < 0.05) this.stepping = false;
+      }
+    }
     // Barrow Sleep: he goes down into the ground where he stands, and comes back up out of it.
     this.buried += ((u.alive && h.stance === 'barrow' ? 1 : 0) - this.buried) * Math.min(1, dt * 9);
     this.group.position.set(x, y - sink - this.buried * u.height * 0.94, z);
-    this.group.rotation.y = this.yaw + Math.PI;
+    this.group.rotation.y = this.feetYaw + Math.PI;
 
     // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
     const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
@@ -335,27 +408,43 @@ class HeroActor {
     if (!this.group.visible) return;
 
     if (this.downFor < 0) {
-      const sin = Math.sin(u.yaw), cos = Math.cos(u.yaw);
-      // Speed along the way the hero faces, and across it.
-      const ahead = -u.vel.x * sin - u.vel.z * cos, across = u.vel.x * cos - u.vel.z * sin;
-      const speed = Math.hypot(ahead, across);
       this.airTime = u.grounded ? 0 : this.airTime + dt;
+      const held = sim.isStunned(u) || sim.isFrozen(u);
       if (beast) {
         beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? Math.min(1.5, Math.max(0.6, speed / beast.runSpeed)) : 1);
       } else if (this.airTime > 0.12) {
         body.setLoop('fall');
-      } else if (speed < 0.6 || sim.isStunned(u) || sim.isFrozen(u)) {
-        body.setLoop(this.channelling || h.targeting ? 'spell_ready' : 'idle');
+      } else if (speed < 0.6 || held) {
+        // Feet stepping round to follow the eyes take small steps on the spot.
+        if (this.stepping && !held) body.setLoop('walk', 2.2, 0.12);
+        else body.setLoop(this.channelling || h.targeting ? 'spell_ready' : 'idle');
+      } else if (h.dash && h.dash.gravity) {
+        body.setLoop('sprint', 1.15);
       } else {
-        const pace = Math.min(1.5, Math.max(0.7, speed / 5.2));
-        if (h.dash && h.dash.gravity) body.setLoop('sprint', 1.15);
-        else if (Math.abs(across) > Math.abs(ahead) * 1.2) body.setLoop(across > 0 ? 'strafe_r' : 'strafe_l', pace);
-        else body.setLoop(ahead >= 0 ? 'run_fwd' : 'run_back', pace);
+        body.run(ahead, across);
       }
       body.shield(h.stance === 'shield');
+
+      // Lean into the push: forward as the hero sets off, back as they pull up, and to the side the way they are
+      // being swung, whether by a turn while running or by a sideways start.
+      const step = Math.max(dt, 1 / 240);
+      // The push the body feels, in its own frame: its change of speed along and across, and the pull to the inside
+      // of a turn (turning left, which raises the heading, pulls to the left).
+      const spin = turnGap(this.lastYaw, this.yaw) / step;
+      const pushAhead = (ahead - this.lastAhead) / step + spin * across, pushSide = (across - this.lastAcross) / step - spin * ahead;
+      const grounded = u.grounded && !held;
+      const wantAhead = grounded ? Math.max(-LEAN_MOST, Math.min(LEAN_MOST, pushAhead * 0.006)) : 0;
+      const wantSide = grounded ? Math.max(-LEAN_MOST, Math.min(LEAN_MOST, pushSide * 0.008)) : 0;
+      const ease = Math.min(1, dt * 7);
+      this.leanAhead += (wantAhead - this.leanAhead) * ease;
+      this.leanSide += (wantSide - this.leanSide) * ease;
+      body.lean(this.leanAhead, this.leanSide);
     }
+    this.lastAhead = ahead;
+    this.lastAcross = across;
+    this.lastYaw = this.yaw;
     if (beast) beast.update(dt);
-    else body.update(dt, this.downFor < 0 ? u.pitch : 0);
+    else body.update(dt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
     this.pointUp(dt);
   }
 
