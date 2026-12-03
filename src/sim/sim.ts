@@ -367,15 +367,32 @@ export class Sim {
       else if (u.grounded) accel = MOVE.airAccel; // Knocked along the ground: a slide, not a stop.
       else if (h.airLock) accel = 0;
       else accel = hasInput ? MOVE.airAccel : 0;
-      let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
-      const dv = Math.hypot(dvx, dvz);
-      const maxDv = accel * DT;
-      if (dv > maxDv && dv > 0) {
-        dvx *= maxDv / dv;
-        dvz *= maxDv / dv;
+      const going = Math.hypot(u.vel.x, u.vel.z);
+      const want = Math.hypot(targetX, targetZ);
+      if (!u.grounded && accel > 0 && want > 1e-6 && going > want) {
+        // Thrown through the air faster than they could run. The keys steer and brake, but pressing the way the
+        // throw goes, or across it, takes nothing off it: only pushing back against it does. A hero who held any
+        // key at all used to be slowed to a run, so a knock threw them a third less far than one who held none.
+        const wx = targetX / want, wz = targetZ / want;
+        const add = clamp(want - (u.vel.x * wx + u.vel.z * wz), 0, accel * DT);
+        u.vel.x += wx * add;
+        u.vel.z += wz * add;
+        const now = Math.hypot(u.vel.x, u.vel.z);
+        if (now > going) {
+          u.vel.x *= going / now;
+          u.vel.z *= going / now;
+        }
+      } else {
+        let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
+        const dv = Math.hypot(dvx, dvz);
+        const maxDv = accel * DT;
+        if (dv > maxDv && dv > 0) {
+          dvx *= maxDv / dv;
+          dvz *= maxDv / dv;
+        }
+        u.vel.x += dvx;
+        u.vel.z += dvz;
       }
-      u.vel.x += dvx;
-      u.vel.z += dvz;
     }
 
     // Jumping, with a little forgiveness on both sides of the landing.
