@@ -142,4 +142,18 @@ describe('UltTally', () => {
     const land = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'snaringRoots', pos: at, radius: 1, yaw: 0, length: 14, hits });
     expect(told(t, [call(ME, 20), call(FRIEND, 21), land(21, 2), land(20, 3), call(ME, 22), land(22, 0)])).toEqual(['Snaring Roots held 3 foes']);
   });
+
+  it('tells what Bristle threw back, Sudden Rain healed, Kept Flame mended and Brittle Hex added', () => {
+    const t = new UltTally();
+    expect(told(t, [burst(ME, 'bristle', 2), burst(ME, 'bristle', 0), burst(FRIEND, 'bristle', 3)])).toEqual(['Bristle threw back 2 foes']);
+    // The rain falls on him too.
+    expect(told(t, [burst(ME, 'suddenRain', 3), burst(ME, 'suddenRain', 1), burst(FRIEND, 'suddenRain', 4)])).toEqual(['Sudden Rain healed 2 allies']);
+    const cast = (ability: string, target: number): SimEvent => ({ type: 'cast', unit: ME, ability, pos: at, dir: at, target });
+    const mend = (amount: number, target = FRIEND): SimEvent => ({ type: 'heal', target, source: ME, amount, ability: 'keptFlame' });
+    const out = (unit: number, kind: 'hot' | 'brittle', ability: string): SimEvent => ({ type: 'effectEnd', unit, kind, ability });
+    expect(told(t, [cast('keptFlame', FRIEND), mend(60), mend(60), mend(60, 7), out(7, 'hot', 'keptFlame'), out(FRIEND, 'hot', 'keptFlame')])).toEqual(['Kept Flame mended 120 health']);
+    // A hex that makes blows land a fifth harder: the hex's share of 1,200 dealt is 200.
+    expect(told(t, [hurt(ME, 'knucklebones', 300), cast('brittleHex', FOE), hurt(ME, 'marrowLance', 600), hurt(FRIEND, 'hurledAxe', 600), hurt(ME, 'marrowLance', 600, 9), out(FOE, 'brittle', 'brittleHex')]))
+      .toEqual(['Brittle Hex added 200 damage']);
+  });
 });

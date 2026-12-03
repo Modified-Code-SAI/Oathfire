@@ -6,7 +6,8 @@
 // a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught. And four of the Q button's:
 // how many a Frost Ring or a Thrown Ring froze, an Arresting Light held, and how often a Shudderstone Totem struck;
 // how many the Snaring Roots held; what the necromancer's raised dead dealt before the last of them fell; what the rogue
-// dealt with her blood up, and what Slip Away mended.
+// dealt with her blood up, and what Slip Away mended. And right mouse's: how many a Bristle threw back and a Sudden Rain
+// healed, what a Kept Flame mended, and how much harder a Brittle Hex made its foe's blows land.
 //
 // It reads only what the rules tell everyone, so it is the same online and off.
 
@@ -35,7 +36,10 @@ const STRUCK: Record<string, (hits: number) => string> = {
   moonlessHour: (hits) => `${ROGUE.moonlessHour.name} hid ${allies(hits)}`,
   vaultingRush: (hits) => `${WARRIOR.vaultingRush.name} slowed ${foes(hits)}`,
   gildedWake: (hits) => `${TEMPLAR.gildedWake.name} sped on ${allies(hits)}`,
+  bristle: (hits) => `${DRUID.bristle.name} threw back ${foes(hits)}`,
 };
+/** Sudden Rain falls on him too: it is told by the allies it reached besides him. */
+const RAIN = (hits: number): string | null => (hits > 1 ? `${SHAMAN.suddenRain.name} healed ${allies(hits - 1)}` : null);
 
 export class UltTally {
   /** The player's Riftcleaves on their way, by strike. */
@@ -71,6 +75,10 @@ export class UltTally {
   private blood: { dealt: number } | null = null;
   /** What the rogue's Slip Away has mended. */
   private slip: { mended: number } | null = null;
+  /** The friend under the cleric's Kept Flame, and what it has mended. */
+  private kept: { unit: number; mended: number } | null = null;
+  /** The foe under the necromancer's Brittle Hex, and what the blows on them have dealt while it lasted. */
+  private hex: { unit: number; dealt: number } | null = null;
 
   /** Hears one thing that happened in the rules. Returns the words to tell, once one of the player's is done. */
   handle(ev: SimEvent, me: number): string | null {
@@ -102,6 +110,7 @@ export class UltTally {
         }
         break;
       case 'burst': {
+        if (ev.ability === 'suddenRain') return ev.unit === me ? RAIN(ev.hits) : null;
         if (ev.ability === 'shudderstoneTotem' && this.stone?.unit === ev.unit) {
           this.stone.hits += ev.hits;
           break;
@@ -137,6 +146,8 @@ export class UltTally {
         }
         break;
       case 'damage': {
+        // Every blow on the hexed foe lands harder, the player's or a friend's.
+        if (this.hex?.unit === ev.target) this.hex.dealt += ev.amount;
         if (ev.source !== me) break;
         if (ev.ability === 'paleAcre' && this.acre) this.acre.drained += ev.amount;
         else if (ev.ability === 'bonetide' && this.tide) this.tide.dealt += ev.amount;
@@ -152,6 +163,7 @@ export class UltTally {
         if (ev.ability === 'anoint' && this.anointed?.unit === ev.target) this.anointed.mended += ev.amount;
         else if (ev.ability === 'deepwellTotem' && this.well) this.well.mended += ev.amount;
         else if (ev.ability === 'slipAway' && this.slip && ev.target === me) this.slip.mended += ev.amount;
+        else if (ev.ability === 'keptFlame' && this.kept?.unit === ev.target) this.kept.mended += ev.amount;
         break;
       case 'cast':
         if (ev.unit !== me) break;
@@ -159,6 +171,8 @@ export class UltTally {
         else if (ev.ability === 'anoint' && ev.target !== null) this.anointed = { unit: ev.target, mended: 0 };
         else if (ev.ability === 'bloodUp') this.blood = { dealt: 0 };
         else if (ev.ability === 'slipAway') this.slip = { mended: 0 };
+        else if (ev.ability === 'keptFlame' && ev.target !== null) this.kept = { unit: ev.target, mended: 0 };
+        else if (ev.ability === 'brittleHex' && ev.target !== null) this.hex = { unit: ev.target, dealt: 0 };
         break;
       case 'effectEnd':
         if (ev.unit === me && ev.kind === 'steady' && ev.ability === 'suncrowned' && this.crown) {
@@ -175,6 +189,17 @@ export class UltTally {
           const mended = this.slip.mended;
           this.slip = null;
           return mended >= 1 ? `${ROGUE.slipAway.name} mended ${amount(mended)} health` : null;
+        }
+        if (ev.kind === 'hot' && ev.ability === 'keptFlame' && this.kept?.unit === ev.unit) {
+          const mended = this.kept.mended;
+          this.kept = null;
+          return mended >= 1 ? `${CLERIC.keptFlame.name} mended ${amount(mended)} health` : null;
+        }
+        if (ev.kind === 'brittle' && ev.ability === 'brittleHex' && this.hex?.unit === ev.unit) {
+          // What the hex added: the share of each blow that was the hex's.
+          const extra = this.hex.dealt * (1 - 1 / NECROMANCER.brittleHex.damageTaken);
+          this.hex = null;
+          return extra >= 1 ? `${NECROMANCER.brittleHex.name} added ${amount(extra)} damage` : null;
         }
         if (ev.kind === 'hot' && ev.ability === 'anoint' && this.anointed?.unit === ev.unit) {
           const mended = this.anointed.mended;
@@ -239,6 +264,7 @@ export class UltTally {
     this.dead.clear();
     this.rings = 0;
     this.blood = this.slip = null;
+    this.kept = this.hex = null;
     this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = this.stone = null;
   }
 }

@@ -1513,6 +1513,9 @@ const start = async (): Promise<void> => {
     else if (hero.alive && sim.hasEffect(hero, 'hot', 'anoint')) gfx.flash(DAWN_RUSH, 0.16);
     // The rogue's blood up: red at the edges of sight while it runs.
     else if (hero.alive && sim.hasEffect(hero, 'haste', 'bloodUp')) gfx.flash(0xff5a4a, 0.16);
+    // Braced as iron, or rooted fast: steel, or green, at the edges of sight while it holds.
+    else if (hero.alive && sim.hasEffect(hero, 'guard', 'ironhide')) gfx.flash(0xd6e4ff, 0.16);
+    else if (hero.alive && sim.hasEffect(hero, 'steady', 'rootfast')) gfx.flash(0xb8f060, 0.16);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 

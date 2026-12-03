@@ -232,7 +232,35 @@ export const SHAPES: Record<string, Shape> = {
   bloodUp: { lift: 0.3, roll: 0, wide: 2.5, lens: -1.0, shake: 0.08, glow: [0xff5a4a, 0.3] },
   // A vine thrown and hauled on: the eye leans into the pull.
   reelingVine: { lift: -0.3, roll: 0.5, wide: 0, lens: -2.0, shake: 0.1, glow: [0xb8f060, 0.2] },
+  // The forms of right mouse. Braced as iron: the eye set down hard and the view drawn in.
+  ironhide: { lift: -0.6, roll: 0, wide: 0, lens: -1.4, shake: 0.12, glow: [0xd6e4ff, 0.3] },
+  // Light given to a friend, or to herself.
+  daymantle: { lift: 0.3, roll: 0, wide: 0, lens: -0.6, shake: 0.02, glow: [0xffd36b, 0.18] },
+  // Ribs torn up out of the ground around a foe, and a hex laid on one: the hand clenches and the view draws in.
+  ribcage: { lift: -0.3, roll: 0.3, wide: 0, lens: -1.6, shake: 0.08, glow: [0x8dffa0, 0.2] },
+  brittleHex: { lift: 0, roll: 0.2, wide: 0, lens: -0.9, shake: 0.03, glow: [0xe8f0dc, 0.16] },
+  // Thorns thrust outward: a shove felt in the chest.
+  bristle: { lift: 0.4, roll: 0, wide: 1.5, lens: 0, shake: 0.12, glow: [0xb8f060, 0.22] },
+  // Flame left on a friend, rain all about him, two springs set down.
+  keptFlame: { lift: 0.2, roll: 0, wide: 0, lens: -0.5, shake: 0.02, glow: [0x8fffe0, 0.14] },
+  suddenRain: { lift: 0.4, roll: 0, wide: 1.2, lens: 0, shake: 0.04, glow: [0x9fe6ff, 0.26] },
+  twinSprings: { lift: -0.5, roll: 0, wide: 0, lens: -0.6, shake: 0.07, glow: [0x9fe6ff, 0.2] },
 };
+/** Rooted fast as a tree: the eye settles down into the ground, and comes up as he lets go. */
+const ROOTFAST = { dip: 0.8, lens: -1.0, shake: 0.1, glow: 0.24 };
+const UPROOTED = { lift: 0.5, wide: 0.8 };
+/** Caught in a foe's ribs, or hexed by them: a jolt and a cold glint. */
+const CAGED = { lens: -1.8, shake: 0.14, glow: 0.24 };
+const HEXED = { lens: -0.8, glow: 0.2 };
+/** Thorns thrown back at foes: each one caught snatches the view in a little more. */
+const BRISTLE_HITS = { lens: -0.5, most: 3 };
+/** A Bolt from the Blue called down: the hand goes up, and the bolt is felt landing, more for each it strikes. */
+const BOLT_CALLED = { lift: 0.25 };
+const BOLT_LANDS = { lens: -0.4, more: 0.3, shake: 0.04, glow: 0.14 };
+/** A friend's light, flame or rain given to the player: a glint of it at the edges of sight. */
+const GIVEN = { lift: 0.25, glow: 0.2 };
+/** A charged lance that finds someone: the view snatched in a little more for each. */
+const LANCE_HITS = { lens: -0.5, glow: 0.16 };
 /** The colour of growing things at the edges of sight. */
 export const LEAFLIGHT = 0xb8f060;
 /** The druid's Snaring Roots: his hand to the ground as they are sent out, and their grip felt by how many they hold. */
@@ -324,6 +352,8 @@ const PLANTS: Record<string, { dip: number; shake: number; glow: number; color?:
   curtainOfDay: { dip: 1.2, shake: 0.18, glow: 0.3 },
   // The pyromancer's wall of ice, raised with a crack of frost.
   rimewall: { dip: 0.6, shake: 0.08, glow: 0.22, color: 0xbfe8ff },
+  // The warrior's shield driven into the ground in front of him.
+  plantedShield: { dip: 0.8, shake: 0.1, glow: 0.18, color: 0xd6e4ff },
 };
 
 /** The colour of frost at the edges of sight. */
@@ -341,6 +371,7 @@ const CIRCLES: Record<string, { dip: number; lens: number; shake: number; color:
   vigil: { dip: 0.4, lens: -0.7, shake: 0.03, color: MORNLIGHT, glow: 0.2 },
   carriedVigil: { dip: 0.3, lens: -0.5, shake: 0.02, color: MORNLIGHT, glow: 0.16 },
   briarPatch: { dip: 0.5, lens: -0.8, shake: 0.05, color: 0xb8f060, glow: 0.2 },
+  caltrops: { dip: 0.3, lens: -0.4, shake: 0.03, color: 0xb47dff, glow: 0.16 },
 };
 /** A ring of frost going off: the player's own, harder for each foe it freezes; anyone else's, by distance. */
 const FROST = { lens: -1.2, more: 0.3, shake: 0.07, glow: 0.28 };
@@ -549,6 +580,8 @@ export class Feel {
   private readonly arrests = new Set<number>();
   /** The player's own Snaring Roots still to come up, by strike. */
   private readonly roots = new Set<number>();
+  /** The player's own Bolts from the Blue still to land, by strike. */
+  private readonly bolts = new Set<number>();
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -584,6 +617,7 @@ export class Feel {
     this.exits.clear();
     this.arrests.clear();
     this.roots.clear();
+    this.bolts.clear();
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -699,8 +733,19 @@ export class Feel {
       }
       case 'channelEnd':
         if (ev.unit === c.me && GRASPS[ev.ability]) this.drinking = false;
+        if (ev.unit === c.me && ev.ability === 'rootfast') {
+          this.lift.punch(UPROOTED.lift);
+          this.wide.punch(UPROOTED.wide);
+        }
         break;
       case 'channelStart': {
+        if (ev.unit === c.me && ev.ability === 'rootfast') {
+          this.lift.punch(-ROOTFAST.dip);
+          this.lens.punch(ROOTFAST.lens);
+          this.hooks.shake(ROOTFAST.shake);
+          this.hooks.flash?.(LEAFLIGHT, ROOTFAST.glow);
+          break;
+        }
         const grasp = ev.unit === c.me ? GRASPS[ev.ability] : undefined;
         if (grasp) {
           this.drinking = true;
@@ -740,6 +785,11 @@ export class Feel {
         if (ev.unit !== c.me) break;
         this.lift.punch(0.6 + ev.charge * 1.6);
         this.lens.punch(-(0.5 + ev.charge * 1.5));
+        // Through whoever it finds, and lit with its heat when it finds someone.
+        if (ev.hits > 0) {
+          this.lens.punch(LANCE_HITS.lens * Math.min(ev.hits, 3));
+          this.hooks.flash?.(HEAT, LANCE_HITS.glow);
+        }
         break;
       case 'melee': {
         if (ev.unit !== c.me) break;
@@ -761,6 +811,10 @@ export class Feel {
         if (ev.unit === c.me && ev.kind === 'riftcleave') this.rifts.add(ev.strike);
         if (ev.unit === c.me && ev.kind === 'scorchedExit') this.exits.add(ev.strike);
         if (ev.unit === c.me && ev.kind === 'arrestingLight') this.arrests.add(ev.strike);
+        if (ev.unit === c.me && ev.kind === 'boltFromTheBlue') {
+          this.bolts.add(ev.strike);
+          this.lift.punch(BOLT_CALLED.lift);
+        }
         if (ev.unit === c.me && ev.kind === 'snaringRoots') {
           this.roots.add(ev.strike);
           this.lift.punch(-ROOTS_SENT.dip);
@@ -768,6 +822,18 @@ export class Feel {
         }
         break;
       case 'strikeLand': {
+        if (ev.kind === 'boltFromTheBlue') {
+          // His own bolt landing, more for each it strikes; anyone else's, a crack felt by distance.
+          if (this.bolts.delete(ev.strike)) {
+            this.lens.punch(BOLT_LANDS.lens - BOLT_LANDS.more * Math.min(ev.hits, 3));
+            this.hooks.shake(BOLT_LANDS.shake);
+            if (ev.hits > 0) this.hooks.flash?.(STORMLIGHT, BOLT_LANDS.glow);
+            break;
+          }
+          const near = Math.max(0, 1 - Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z) / BOLT_FELT);
+          if (near > 0) this.hooks.shake(0.08 * near);
+          break;
+        }
         if (ev.kind === 'snaringRoots') {
           // The roots coming up under them: a grip felt by how many they hold.
           if (!this.roots.delete(ev.strike) || ev.hits === 0) break;
@@ -836,6 +902,18 @@ export class Feel {
         break;
       }
       case 'cast': {
+        if (ev.ability === 'ribcage' && ev.target === c.me && ev.unit !== c.me) {
+          // Ribs torn up around the player by a foe.
+          this.lens.punch(CAGED.lens);
+          this.hooks.shake(CAGED.shake);
+          this.hooks.flash?.(DRAIN, CAGED.glow);
+          break;
+        }
+        if (ev.ability === 'brittleHex' && ev.target === c.me && ev.unit !== c.me) {
+          this.lens.punch(HEXED.lens);
+          this.hooks.flash?.(0xe8f0dc, HEXED.glow);
+          break;
+        }
         if (ev.ability === 'reelingVine' && ev.target === c.me && ev.unit !== c.me) {
           // Caught by a foe's vine and hauled off one's feet.
           this.side = -this.side;
@@ -926,6 +1004,10 @@ export class Feel {
           if (near <= 0) break;
           this.hooks.shake(SHUDDER.shake * near);
           if (ev.hits > 0) this.lens.punch(SHUDDER.lens * near);
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'bristle') {
+          if (ev.hits > 0) this.lens.punch(BRISTLE_HITS.lens * Math.min(ev.hits, BRISTLE_HITS.most));
           break;
         }
         if (ev.unit === c.me && ev.ability === 'vaultingRush') {
@@ -1131,11 +1213,23 @@ export class Feel {
         this.hooks.shake(SHATTER.shake);
         this.hooks.flash?.(wall, SHATTER.glow);
         break;
+      case 'heal':
+        // Caught in a friend's Sudden Rain.
+        if (ev.target === c.me && ev.ability === 'suddenRain' && !c.mine(ev.source)) {
+          this.lift.punch(GIVEN.lift);
+          this.hooks.flash?.(SPRINGLIGHT, GIVEN.glow);
+        }
+        break;
       case 'shield':
         // Down from a Winged Vow or a Lone Wing, under the shield it brings.
         if (ev.target === c.me && WINGS.has(ev.ability) && ev.source === c.me) {
           this.lift.punch(-WINGS_LAND.dip);
           this.hooks.flash?.(DAWN_RUSH, WINGS_LAND.glow);
+        }
+        // Mantled in light by a friend.
+        if (ev.target === c.me && ev.ability === 'daymantle' && ev.source !== c.me) {
+          this.lift.punch(GIVEN.lift);
+          this.hooks.flash?.(HALLOW, GIVEN.glow);
         }
         break;
       case 'immune':
@@ -1165,6 +1259,11 @@ export class Feel {
           this.hooks.flash?.(HALLOW, GILDED_FRIEND.glow);
         }
         if (ev.kind === 'haste' && ev.ability === 'cloudstride' && !friend) this.cloudUntil = c.tick + Math.round(ev.duration * TICK_RATE);
+        // A friend's flame kept on the player.
+        if (ev.kind === 'hot' && ev.ability === 'keptFlame' && friend) {
+          this.lift.punch(GIVEN.lift);
+          this.hooks.flash?.(MORNLIGHT, GIVEN.glow);
+        }
         // Anointed, by a friend or by her own hand: lifted by it.
         if (ev.kind === 'hot' && ev.ability === 'anoint') {
           this.wide.punch(RELIEF.wide);
