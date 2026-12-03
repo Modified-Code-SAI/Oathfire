@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
@@ -642,6 +642,20 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         // A door, and a window above it.
         scenery.add('beam', box(0.2, 2.3, 1.3), V(p.x + r * 0.99, foot + 1.15, p.z), {});
         scenery.add('glass', new THREE.PlaneGeometry(0.7, 1.0), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
+      } else if (piece.style === 'column') {
+        // A temple's column on its base. A whole one carries its capital; a broken one ends in a slanted break.
+        const r = piece.radius, foot = p.y - h / 2;
+        const whole = h >= 4;
+        solid.add('dressed', new THREE.CylinderGeometry(r + 0.14, r + 0.2, 0.3, 20), V(p.x, foot + 0.15, p.z), { tint: 0xd8d0c2 });
+        const shaft = h - 0.3 - (whole ? 0.45 : 0.12);
+        solid.add('dressed', new THREE.CylinderGeometry(r * 0.88, r, shaft, 20), V(p.x, foot + 0.3 + shaft / 2, p.z), { tint: 0xeae2d4, vary: 0.04, gradient: [0.82, 1.03] });
+        if (whole) {
+          solid.add('dressed', new THREE.CylinderGeometry(r + 0.12, r * 0.88, 0.2, 20), V(p.x, foot + h - 0.35, p.z), { tint: 0xe2dacb });
+          solid.add('dressed', box(2 * r + 0.42, 0.25, 2 * r + 0.42), V(p.x, foot + h - 0.125, p.z), { tint: 0xd8d0c2 });
+        } else {
+          const lean = hash2(p.x * 1.3, p.z * 0.7) * TAU;
+          solid.add('dressed', new THREE.CylinderGeometry(r * 0.86, r * 0.88, 0.22, 20), V(p.x, foot + h - 0.13, p.z), { tint: 0xe6ddcf }, [0.22 * Math.cos(lean), lean, 0.22 * Math.sin(lean)]);
+        }
       } else if (piece.style === 'barrel') {
         // Staves bowed out at the middle, bound with iron hoops.
         const profile = [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1].map((t) => new THREE.Vector2(piece.radius * (0.84 + 0.16 * Math.sin(t * Math.PI)), (t - 0.5) * h));
@@ -887,6 +901,48 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         }
         wrapped.add('slate', repeats(new THREE.ConeGeometry(w * 0.82, 6.5, 4, 3, true), 6, 3).rotateY(Math.PI / 4), V(p.x, top + 3.25, p.z), 0xffffff, undefined, [0.86, 1.06]);
         scenery.add('brass', new THREE.SphereGeometry(0.2, 12, 8), V(p.x, top + 6.6, p.z), {});
+        break;
+      }
+      case 'ruin': {
+        // What is left of a wall: rough courses, and along the top a ragged line of stones, some gone green.
+        const alongZ = d > w;
+        const length = alongZ ? d : w, thick = alongZ ? w : d;
+        solid.add('wall', box(w, h - 0.3, d), V(p.x, p.y - 0.15, p.z), { vary: 0.05, gradient: [0.74, 1.0] });
+        const stones = Math.max(1, Math.round(length / 0.62));
+        for (let i = 0; i < stones; i++) {
+          const k = hash2(p.x * 0.7 + i * 1.3, p.z * 0.9 - i * 0.7);
+          // Here and there a stone has gone altogether.
+          if (k < 0.14) continue;
+          const t = -length / 2 + ((i + 0.5) * length) / stones;
+          const tall = 0.06 + 0.3 * k * k;
+          const mossy = hash2(i * 2.1 + p.z, p.x) < 0.25;
+          const stone = chunkyBox(alongZ ? thick * (0.78 + 0.2 * k) : length / stones - 0.03, tall + 0.08, alongZ ? length / stones - 0.03 : thick * (0.78 + 0.2 * k), 0.06);
+          solid.add('rubble', stone, alongZ ? V(p.x, top - 0.34 + tall / 2 + 0.04, p.z + t) : V(p.x + t, top - 0.34 + tall / 2 + 0.04, p.z), { tint: mossy ? 0xc9cba8 : 0xeae1d0, vary: 0.1 }, [0, (k - 0.5) * 0.16, 0]);
+        }
+        break;
+      }
+      case 'platform': {
+        // A built floor of great flags on a footing of courses: a temple's, or what is left of a tower.
+        solid.add('wall', box(w, h - 0.1, d), V(p.x, p.y - 0.05, p.z), { gradient: [0.76, 1.0] });
+        solid.add('dressed', box(w + 0.12, 0.12, d + 0.12), V(p.x, top - 0.06, p.z), { tint: 0xeee5d6 });
+        break;
+      }
+      case 'rock': {
+        // A boulder of the wood, its top gone green with moss.
+        // A lumpy stone a little sunk into the ground, filling the piece, with a smaller one leaning on it.
+        const seed = Math.round(hash2(p.x, p.z) * 1000);
+        const boulder = blobGeo(0.5, 2, 0.16, seed).scale(w * 1.02, h * 1.24, d * 1.02);
+        solid.add('rubble', boulder, V(p.x, p.y - h * 0.12, p.z), { tint: 0xd3cbbb, vary: 0.08, gradient: [0.66, 1.08] });
+        const stone = blobGeo(0.5, 1, 0.2, seed + 7).scale(w * 0.42, h * 0.5, d * 0.46);
+        solid.add('rubble', stone, V(p.x - w * 0.42, p.y - h * 0.32, p.z + d * 0.38), { tint: 0xbfc1a0, vary: 0.08, gradient: [0.7, 1.05] });
+        break;
+      }
+      case 'log': {
+        // A beech that fell long ago, lying on its side, the length of the piece.
+        const alongZ = d > w;
+        const length = alongZ ? d : w, r = h / 2;
+        const trunk = repeats(new THREE.CylinderGeometry(r * 0.92, r, length, 14, 1, false), 2, length / 1.8);
+        wrapped.add('bark', trunk, p, 0xffffff, alongZ ? [Math.PI / 2, 0, 0] : [0, 0, Math.PI / 2], [0.8, 1]);
         break;
       }
       default:
