@@ -44,6 +44,12 @@ export type PieceStyle =
   | 'arcade'
   | 'belltower'
   | 'tree'
+  // Fanewood's: what is left of a temple and its precinct, and the wood round it.
+  | 'ruin'
+  | 'platform'
+  | 'column'
+  | 'log'
+  | 'rock'
   /**
    * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
    * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.
@@ -117,10 +123,29 @@ export interface ObjectiveDef {
   flanks?: [V3[], V3[]];
 }
 
+/** The modelled things that can stand about a map (`public/assets/props`). */
+export type PropKind = 'weapon_rack' | 'market_stall' | 'hay_cart' | 'well' | 'statue_knight';
+
+/** One modelled prop, where it stands. Its solid shape is made from it by `propPieces` (`maps/props.ts`). */
+export interface PropSpot {
+  kind: PropKind;
+  x: number;
+  z: number;
+  /** The turn about the upright. At 0 the prop's front faces south (+Z), the way it was made. */
+  yaw: number;
+  /** The height of the ground it stands on. 0 if left out. */
+  y?: number;
+}
+
 export interface MapDef {
   id: string;
   name: string;
   pieces: Piece[];
+  /**
+   * Modelled props that stand on the map, to be drawn by the game. Their solid shapes are already among
+   * `pieces`, as pieces of style `part`, so the rules and the server need nothing else from this list.
+   */
+  props?: PropSpot[];
   spawns: SpawnPoint[];
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */

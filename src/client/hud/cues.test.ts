@@ -1,0 +1,247 @@
+import { existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { Unit } from '../../sim/types';
+import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, countAt, declutter, formName, hudInset, lowHealthGlow, paintingFor, recapOf } from './cues';
+
+describe('where the display sits on a wide screen', () => {
+  it('fills a 16:9 screen, or a narrower one, whatever the setting', () => {
+    for (const fit of ['16:9', '21:9', 'full'] as const) {
+      expect(hudInset(1920, 1080, fit)).toBe(0);
+      expect(hudInset(1280, 1024, fit)).toBe(0);
+    }
+  });
+
+  it('keeps to the middle 16:9 of a 32:9 screen: a quarter of the width in from each side', () => {
+    // Austin's screen: 5120 by 1440 at a scale of 1.25, which the page sees as 4096 by 1152.
+    expect(hudInset(4096, 1152, '16:9')).toBe(1024);
+    expect(hudInset(4096, 1152, '21:9')).toBe(665);
+    expect(hudInset(4096, 1152, 'full')).toBe(0);
+  });
+
+  it('brings a 21:9 screen in only when asked to keep to 16:9', () => {
+    expect(hudInset(3440, 1440, '16:9')).toBe(440);
+    expect(hudInset(3440, 1440, '21:9')).toBe(0);
+    expect(hudInset(2560, 1080, '21:9')).toBe(0);
+  });
+});
+
+describe('the arcs that point to whoever hurt the player', () => {
+  it('points ahead, right, left and behind for a player facing along -z', () => {
+    expect(bearingTo(0, -10, 0, 0, 0)).toBeCloseTo(0);
+    expect(bearingTo(10, 0, 0, 0, 0)).toBeCloseTo(Math.PI / 2);
+    expect(bearingTo(-10, 0, 0, 0, 0)).toBeCloseTo(-Math.PI / 2);
+    expect(Math.abs(bearingTo(0, 10, 0, 0, 0))).toBeCloseTo(Math.PI);
+  });
+
+  it('swings round as the player turns toward the attacker, and points ahead once they face them', () => {
+    // An attacker to the right. Yaw grows to the left, so turning right is a falling yaw.
+    const before = bearingTo(10, 0, 0, 0, 0);
+    const halfway = bearingTo(10, 0, 0, 0, -Math.PI / 4);
+    const facing = bearingTo(10, 0, 0, 0, -Math.PI / 2);
+    expect(halfway).toBeLessThan(before);
+    expect(halfway).toBeGreaterThan(0);
+    expect(facing).toBeCloseTo(0);
+  });
+
+  it('measures from where the player stands, not from the middle of the map', () => {
+    expect(bearingTo(20, -5, 20, 5, 0)).toBeCloseTo(0);
+  });
+});
+
+describe('the low-health warning', () => {
+  it('stays dark while health is above the line, and while the hero is down', () => {
+    for (let t = 0; t < 3; t += 0.05) {
+      expect(lowHealthGlow(1, t)).toBe(0);
+      expect(lowHealthGlow(LOW_HEALTH, t)).toBe(0);
+      expect(lowHealthGlow(0, t)).toBe(0);
+    }
+  });
+
+  it('beats between a floor that never goes away and a peak, never past full', () => {
+    const glows = Array.from({ length: 200 }, (_, i) => lowHealthGlow(0.2, i / 100));
+    expect(Math.min(...glows)).toBeGreaterThan(0.2);
+    expect(Math.max(...glows)).toBeLessThanOrEqual(1);
+    expect(Math.max(...glows) - Math.min(...glows)).toBeGreaterThan(0.3);
+  });
+
+  it('beats harder and faster the lower health goes', () => {
+    const peaks = (share: number): { top: number; beats: number } => {
+      let top = 0, beats = 0, rising = false, last = 0;
+      for (let i = 0; i < 1000; i++) {
+        const g = lowHealthGlow(share, i / 200);
+        top = Math.max(top, g);
+        if (g < last && rising) beats++;
+        rising = g > last;
+        last = g;
+      }
+      return { top, beats };
+    };
+    const edge = peaks(0.3), near = peaks(0.05);
+    expect(near.top).toBeGreaterThan(edge.top);
+    expect(near.beats).toBeGreaterThan(edge.beats);
+  });
+});
+
+const ready = (more: Partial<Readiness> = {}): Readiness => ({
+  alive: true,
+  cooldown: { alt: 0, q: 0, f: 0 },
+  chargesMax: { alt: 1, q: 1, f: 1 },
+  charges: { alt: 1, q: 1, f: 1 },
+  ult: 40,
+  stance: '',
+  timed: false,
+  targeting: false,
+  ...more,
+});
+
+describe('a button pressed before it is ready', () => {
+  it('is told off a moment later when the rules did nothing with it', () => {
+    const d = new Denials();
+    d.press('q', ready({ cooldown: { alt: 0, q: 4, f: 0 } }));
+    expect(d.update(0.05)).toEqual([]);
+    expect(d.update(0.05)).toEqual(['q']);
+    expect(d.update(0.5)).toEqual([]);
+  });
+
+  it('is not told off when the rules answered it: a second step, a stance let go', () => {
+    const d = new Denials();
+    d.press('f', ready({ cooldown: { alt: 0, q: 0, f: 6 } }));
+    d.answered('f');
+    expect(d.update(0.2)).toEqual([]);
+  });
+
+  it('is never told off when it was ready, nearly ready, or one of several uses was in hand', () => {
+    const d = new Denials();
+    d.press('q', ready());
+    d.press('f', ready({ cooldown: { alt: 0, q: 0, f: 0.1 } }));
+    d.press('alt', ready({ cooldown: { alt: 5, q: 0, f: 0 }, chargesMax: { alt: 3, q: 1, f: 1 }, charges: { alt: 1, q: 1, f: 1 } }));
+    expect(d.update(0.5)).toEqual([]);
+  });
+
+  it('tells off the ultimate pressed before it is full, but not once full, nor in a borrowed shape', () => {
+    const d = new Denials();
+    d.press('ult', ready({ ult: 99 }));
+    expect(d.update(0.2)).toEqual(['ult']);
+    d.press('ult', ready({ ult: 100 }));
+    d.press('ult', ready({ ult: 20, stance: 'bear' }));
+    expect(d.update(0.2)).toEqual([]);
+  });
+
+  it('says nothing while the hero is down, choosing where to call their ultimate, or on a clock', () => {
+    const d = new Denials();
+    d.press('q', ready({ alive: false, cooldown: { alt: 0, q: 4, f: 0 } }));
+    d.press('alt', ready({ targeting: true, cooldown: { alt: 4, q: 0, f: 0 } }));
+    d.press('f', ready({ timed: true, cooldown: { alt: 0, q: 0, f: 4 } }));
+    expect(d.update(0.5)).toEqual([]);
+  });
+
+  it('gives a press online longer to be answered', () => {
+    const d = new Denials();
+    d.press('q', ready({ cooldown: { alt: 0, q: 4, f: 0 } }), 0.3);
+    expect(d.update(0.2)).toEqual([]);
+    expect(d.update(0.15)).toEqual(['q']);
+  });
+});
+
+describe('the painting shown for the blow that felled a hero', () => {
+  it('is the ability itself when it is one a button carries', () => {
+    expect(paintingFor('cinderBolt')).toBe('cinderBolt');
+    expect(paintingFor('returningAxe')).toBe('returningAxe');
+  });
+
+  it('is the ability it came from for harm named apart: a bleed, a splash, a thrall', () => {
+    expect(paintingFor('bleed')).toBe('barbedKnives');
+    expect(paintingFor('cinderBurst')).toBe('cinderBolt');
+    expect(paintingFor('thrall')).toBe('raiseThralls');
+    for (const [, from] of Object.entries(HARM_FROM)) {
+      expect(paintingFor(from), from).toBe(from);
+      expect(existsSync(`public/assets/icons/${from}.webp`), from).toBe(true);
+    }
+  });
+
+  it('is none for harm that comes from no ability', () => {
+    expect(paintingFor('fall')).toBeNull();
+    expect(paintingFor('test')).toBeNull();
+  });
+});
+
+describe('the marks for who stands at the objective', () => {
+  const hero = (team: number, x: number, more: Partial<Unit> = {}): Unit =>
+    ({ id: Math.random(), team, alive: true, removed: false, hero: {}, pos: { x, y: 0, z: 0 }, ...more }) as unknown as Unit;
+
+  it('counts the living heroes of each side within reach, from the player’s side of it', () => {
+    const units = [hero(0, 1), hero(0, 2), hero(1, -1), hero(1, 9), hero(0, 3, { alive: false })];
+    expect(countAt(units, { x: 0, y: 0, z: 0 }, 4.5, 0, () => false)).toEqual([2, 1]);
+    expect(countAt(units, { x: 0, y: 0, z: 0 }, 4.5, 1, () => false)).toEqual([1, 2]);
+  });
+
+  it('leaves out summons, heroes on another level, and a hidden foe, but never a hidden friend', () => {
+    const summon = { ...hero(1, 0), hero: undefined } as Unit;
+    const above = hero(1, 0, { pos: { x: 0, y: 6, z: 0 } } as Partial<Unit>);
+    const hiddenFoe = hero(1, 1);
+    const hiddenFriend = hero(0, 1);
+    const hidden = (u: Unit): boolean => u === hiddenFoe || u === hiddenFriend;
+    expect(countAt([summon, above, hiddenFoe, hiddenFriend], { x: 0, y: 0, z: 0 }, 4.5, 0, hidden)).toEqual([1, 0]);
+  });
+});
+
+describe('names over heads in a crowd', () => {
+  const box = (x: number, y: number) => ({ x, y, half: 45, up: 22, down: 8 });
+
+  it('leaves tags that do not touch where they are', () => {
+    expect(declutter([box(100, 300), box(400, 300), box(100, 100)], 60)).toEqual([0, 0, 0]);
+  });
+
+  it('lifts a later tag just clear above an earlier one it would cover', () => {
+    const [a, b] = declutter([box(500, 300), box(520, 305)], 60);
+    expect(a).toBe(0);
+    // Its bottom (305 + 8 - lift) sits 2 px above the first one's top (300 - 22).
+    expect(b).toBe(305 + 8 - (300 - 22) + 2);
+  });
+
+  it('stacks three heads in a huddle one above another', () => {
+    const lifts = declutter([box(500, 300), box(505, 300), box(495, 300)], 100);
+    expect(lifts[0]).toBe(0);
+    expect(lifts[1]).toBe(32);
+    expect(lifts[2]).toBe(64);
+  });
+
+  it('gives up on a tag that would have to climb too far, so it can drop its name instead', () => {
+    expect(declutter([box(500, 300), box(505, 300), box(495, 300)], 40)).toEqual([0, 32, -1]);
+  });
+});
+
+describe('the account of what brought the player down', () => {
+  const at = 100;
+  it('adds up each foe\u2019s harm in the last moments, most first, naming the ability that did most', () => {
+    const recap = recapOf([
+      { by: 7, ability: 'hurledAxe', amount: 120, at: 95 },
+      { by: 7, ability: 'bullRush', amount: 60, at: 96 },
+      { by: 7, ability: 'hurledAxe', amount: 120, at: 99 },
+      { by: 9, ability: 'cinderBolt', amount: 400, at: 98 },
+      { by: 4, ability: 'bleed', amount: 30, at: 97 },
+    ], at);
+    expect(recap).toEqual([
+      { by: 9, total: 400, ability: 'cinderBolt' },
+      { by: 7, total: 300, ability: 'hurledAxe' },
+      { by: 4, total: 30, ability: 'bleed' },
+    ]);
+  });
+
+  it('forgets harm from long before, and keeps to the few who did most', () => {
+    const recap = recapOf([
+      { by: 1, ability: 'a', amount: 999, at: 80 },
+      { by: 2, ability: 'a', amount: 10, at: 99 },
+      { by: 3, ability: 'a', amount: 20, at: 99 },
+      { by: 4, ability: 'a', amount: 30, at: 99 },
+      { by: 5, ability: 'a', amount: 40, at: 99 },
+    ], at);
+    expect(recap.map((r) => r.by)).toEqual([5, 4, 3]);
+  });
+
+  it('names a painted ability as the game does, and nothing for one no hero carries', () => {
+    expect(formName('returningAxe')).toBe('Returning Axe');
+    expect(formName('cinderBolt').length).toBeGreaterThan(0);
+    expect(formName('test')).toBe('');
+  });
+});

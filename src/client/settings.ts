@@ -3,6 +3,7 @@
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import type { ObjectiveMode } from '../sim/modes/types';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
+import { HUD_WIDTHS, type HudWidth } from './hud/cues';
 
 export type Quality = 'low' | 'medium' | 'high';
 /** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
@@ -29,6 +30,11 @@ export interface Settings {
   autoQuality: boolean;
   invertY: boolean;
   showFps: boolean;
+  /**
+   * How far across a screen wider than 16:9 the display spreads: health, buttons and the list of defeats kept
+   * to the middle 16:9 or 21:9 of it, or out at the very edges. Kept on this computer only, as it goes with the screen.
+   */
+  hudWidth: HudWidth;
   /** What the player last chose to play, and as whom. */
   mode: Mode;
   /** In a match against bots: what is played for, and on which map (by its id) when the game has a choice of them. */
@@ -52,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoQuality: true,
   invertY: false,
   showFps: false,
+  hudWidth: '16:9',
   mode: 'skirmish',
   game: 'emberRun',
   map: 'vowbridge',
@@ -81,6 +88,7 @@ const sound = (settings: Settings): Settings => {
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
+  if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   return settings;
 };
 
