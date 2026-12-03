@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import type { SimEvent } from '../../sim/types';
+import { UltTally } from './ults';
+
+const ME = 1, FOE = 2, FRIEND = 3;
+const at = { x: 0, y: 0, z: 0 };
+const call = (unit: number, strike: number, kind: 'riftcleave' | 'ember'): SimEvent => ({ type: 'strikeCall', unit, strike, kind, pos: at, radius: 2, delay: 0.5, yaw: 0, length: 20 });
+const land = (strike: number, kind: 'riftcleave' | 'ember', hits: number): SimEvent => ({ type: 'strikeLand', strike, kind, pos: at, radius: 2, yaw: 0, length: 20, hits });
+const zone = (zone: number, kind: 'emberRain' | 'paleAcre', owner: number): SimEvent => ({ type: 'zone', zone, kind, owner, team: 0, pos: at, radius: 8, duration: 4 });
+const zoneEnd = (zone: number, kind: 'emberRain' | 'paleAcre'): SimEvent => ({ type: 'zoneEnd', zone, kind });
+const hurt = (source: number, ability: string, amount: number, target = FOE): SimEvent => ({ type: 'damage', target, source, amount, absorbed: 0, pos: at, ability, killed: false });
+const burst = (unit: number, ability: string, hits: number): SimEvent => ({ type: 'burst', unit, ability, pos: at, radius: 9, hits });
+
+/** Every line told, in order. */
+const told = (t: UltTally, events: SimEvent[], me = ME): string[] => events.map((ev) => t.handle(ev, me)).filter((w): w is string => w !== null);
+
+describe('UltTally', () => {
+  it('tells how many the player\'s own Riftcleave stunned, as the ground breaks', () => {
+    const t = new UltTally();
+    expect(told(t, [call(ME, 5, 'riftcleave'), call(FRIEND, 6, 'riftcleave'), land(6, 'riftcleave', 3), land(5, 'riftcleave', 2)])).toEqual(['Riftcleave stunned 2 foes']);
+    expect(told(t, [call(ME, 7, 'riftcleave'), land(7, 'riftcleave', 1)])).toEqual(['Riftcleave stunned 1 foe']);
+    expect(told(t, [call(ME, 8, 'riftcleave'), land(8, 'riftcleave', 0)])).toEqual([]);
+  });
+
+  it('tells how many the player\'s own Hundred Knives and Dirge of Dusk struck', () => {
+    const t = new UltTally();
+    expect(told(t, [burst(ME, 'hundredKnives', 3), burst(FRIEND, 'hundredKnives', 2), burst(ME, 'dirgeOfDusk', 1), burst(ME, 'dirgeOfDusk', 0), burst(ME, 'avalanche', 2)]))
+      .toEqual(['Hundred Knives struck 3 foes', 'Dirge of Dusk struck 1 foe']);
+  });
+
+  it('counts the player\'s Ember Rain until its last coal is down, though its circle goes first', () => {
+    const t = new UltTally();
+    const events = [zone(10, 'emberRain', ME), zone(11, 'emberRain', FRIEND), call(ME, 1, 'ember'), call(FRIEND, 2, 'ember'), land(1, 'ember', 2), land(2, 'ember', 3), call(ME, 3, 'ember'), call(ME, 4, 'ember'), land(3, 'ember', 0), zoneEnd(11, 'emberRain'), zoneEnd(10, 'emberRain')];
+    expect(told(t, events)).toEqual([]);
+    expect(told(t, [land(4, 'ember', 1)])).toEqual(['Ember Rain struck 3 times']);
+    // One that landed once, and one that never found anyone.
+    expect(told(t, [zone(12, 'emberRain', ME), call(ME, 5, 'ember'), land(5, 'ember', 1), zoneEnd(12, 'emberRain')])).toEqual(['Ember Rain struck once']);
+    expect(told(t, [zone(13, 'emberRain', ME), call(ME, 6, 'ember'), land(6, 'ember', 0), zoneEnd(13, 'emberRain')])).toEqual([]);
+  });
+
+  it('tells how much life the player\'s Pale Acre drained when it fades', () => {
+    const t = new UltTally();
+    const events = [zone(20, 'paleAcre', ME), hurt(ME, 'paleAcre', 110), hurt(ME, 'paleAcre', 110), hurt(FRIEND, 'paleAcre', 110), hurt(ME, 'marrowLance', 500), ...Array.from({ length: 8 }, () => hurt(ME, 'paleAcre', 110))];
+    expect(told(t, events)).toEqual([]);
+    expect(told(t, [zoneEnd(20, 'paleAcre')])).toEqual(['Pale Acre drained 1,100 health']);
+    expect(told(t, [zone(21, 'paleAcre', ME), zoneEnd(21, 'paleAcre')])).toEqual([]);
+  });
+
+  it('tells what the player\'s Bonetide dealt once the last of its thralls is gone', () => {
+    const t = new UltTally();
+    const up = (unit: number, owner = ME): SimEvent => ({ type: 'summon', unit, kind: 'tideThrall', owner, team: 0, pos: at, duration: 8 });
+    const down = (unit: number): SimEvent => ({ type: 'summonEnd', unit, kind: 'tideThrall', reason: 'expired' });
+    expect(told(t, [up(50), up(51), up(60, FRIEND), hurt(ME, 'bonetide', 300), hurt(ME, 'bonetide', 900), hurt(FRIEND, 'bonetide', 300), down(50), down(60)])).toEqual([]);
+    expect(told(t, [down(51)])).toEqual(['Bonetide dealt 1,200 damage']);
+    expect(told(t, [up(52), down(52)])).toEqual([]);
+  });
+
+  it('is told nothing of anyone else\'s, and forgets everything when cleared', () => {
+    const t = new UltTally();
+    told(t, [zone(30, 'paleAcre', ME), hurt(ME, 'paleAcre', 110)]);
+    t.clear();
+    expect(told(t, [zoneEnd(30, 'paleAcre'), zone(31, 'paleAcre', FOE), hurt(FOE, 'paleAcre', 110), zoneEnd(31, 'paleAcre')])).toEqual([]);
+  });
+});
