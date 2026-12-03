@@ -174,8 +174,12 @@ const ABBEY_SITE: Site = {
 
 /** Harrowmill: grass on the banks, wheat beyond the field walls, and the farms it belongs to. */
 const HAMLET_SITE: Site = {
-  paths: [[0, -47, 0, 47, 3.7], [0, 0, 0, 0, 7.6], [0, 47, 0, 60, 3], [0, -47, 0, -60, 3]],
-  banners: bothEnds<BannerSpot>([[-6.2, 47.95, Math.PI, 1, 5], [6.2, 47.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  // The farm lane, worn down between the fields, round each farmhouse and through each team's gate.
+  paths: [
+    ...bothEnds<PathSeg>([[0, 0, 0, 14.5, 3], [0, 14.5, -8, 22.5, 3], [-8, 22.5, -8, 30, 3], [-8, 30, 0, 38, 3], [0, 38, 0, 46, 3], [0, 46, 0, 58, 3]], (p) => [p[0], p[1], p[2], -p[3], p[4]]),
+    [0, 0, 0, 0, 7.6],
+  ],
+  banners: bothEnds<BannerSpot>([[-6.2, 45.95, Math.PI, 1, 5], [6.2, 45.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
   houses: [
     [-44, 30, 0.1, 8, 10, 5.2, 5.8, 'roofRed'], [-48, -24, -0.08, 8, 9, 5.6, 5.6, 'roofRed'],
     [46, 36, -0.1, 8, 9, 5.4, 5.6, 'roofRed'], [48, -30, 0.07, 8, 10, 5.2, 5.8, 'roofTeal'],
@@ -190,13 +194,16 @@ const HAMLET_SITE: Site = {
   wood: (x, z) => Math.abs(x) > 86 || Math.abs(z) > 82,
   woodRing: { from: 84, to: 121, count: 160 },
   lawns: [
-    { x1: 4.3, x2: 23.8, z1: 12.5, z2: 40.5, y: 1.2 }, { x1: -23.8, x2: -4.3, z1: 12.5, z2: 40.5, y: 1.2 },
-    { x1: 4.3, x2: 23.8, z1: -40.5, z2: -12.5, y: 1.2 }, { x1: -23.8, x2: -4.3, z1: -40.5, z2: -12.5, y: 1.2 },
-    { x1: -23.8, x2: 23.8, z1: -9, z2: 9, y: 0 },
-    { x1: -23.8, x2: 23.8, z1: 44, z2: 47.8, y: 0, thick: 6 }, { x1: -23.8, x2: 23.8, z1: -47.8, z2: -44, y: 0, thick: 6 },
+    // The fields: the barn's east of the lane, and the meadow west of it with the field corner the lane is cut through.
+    ...([
+      { x1: 4.3, x2: 23.8, z1: 10.6, z2: 39.7, y: 1.2 }, { x1: -23.8, x2: -10.8, z1: 10.6, z2: 39.7, y: 1.2 },
+      { x1: -10.2, x2: -4.3, z1: 10.6, z2: 14.2, y: 1.2 },
+      { x1: -23.8, x2: 23.8, z1: 43, z2: 45.8, y: 0, thick: 6 },
+    ] as Lawn[]).flatMap((l) => [l, { ...l, z1: -l.z2, z2: -l.z1 }]),
+    { x1: -23.8, x2: 23.8, z1: -10, z2: 10, y: 0 },
     { x1: 25.2, x2: 82, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 }, { x1: -82, x2: -25.2, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 },
   ],
-  bare: [[9, 21, 14.5, 31], [9, 21, -31, -14.5], [10.4, 19.6, -4.6, 4.6], [-17.5, -8.5, -4.5, 4.5]],
+  bare: [[9, 21, 14.5, 31], [9, 21, -31, -14.5], [-3.5, 4, 24, 30.5], [-3.5, 4, -30.5, -24], [10.4, 19.6, -4.6, 4.6], [-17.5, -8.5, -4.5, 4.5]],
   earthFace: 'turf',
   sunDir: [-0.52, 0.42, 0.74],
   shadow: { halfX: 44, halfZ: 70 },

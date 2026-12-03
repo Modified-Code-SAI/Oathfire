@@ -50,7 +50,7 @@ describe('the roofs', () => {
     const count = (id: string): number => roofsOf(MATCH_MAPS[id]!).length;
     expect(count('vowbridge')).toBe(14); // Twelve houses and the room over each toll arch.
     expect(count('bellgarth')).toBe(4); // The hall, in two halves, and the press house on each terrace.
-    expect(count('harrowmill')).toBe(3); // A barn on each side and the hay shed in the middle.
+    expect(count('harrowmill')).toBe(5); // A barn and a farmhouse on each side, and the hay shed in the middle.
   });
 
   it('are solid exactly where they are drawn, with nothing unseen above them', () => {
