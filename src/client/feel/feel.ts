@@ -476,6 +476,67 @@ const DEEPWELL = { dip: 0.8, shake: 0.1, glow: 0.26 };
 /** The colour of spring water at the edges of sight. */
 export const SPRINGLIGHT = 0x9fe6ff;
 
+/**
+ * Struck by a foe's great blow: the view snatched in (`lens`), the eye knocked down by it (`dip`, or thrown up when
+ * below zero) and turned aside (`roll`), and the blow's own colour at the edges of sight. The shake and the red at
+ * the edges are the game's, by the size of the wound, so none is added here. A blow mostly taken on a shield is
+ * felt the less for it.
+ */
+interface Struck {
+  lens: number;
+  dip: number;
+  roll: number;
+  color: number;
+  glow: number;
+}
+export const STRUCK: Record<string, Struck> = {
+  // Fire: the meteors press the eye down into the blast; a lance runs into the chest.
+  cinderfall: { lens: -1.6, dip: 1.2, roll: 0.8, color: HEAT, glow: 0.4 },
+  starfallRide: { lens: -1.3, dip: 1.0, roll: 0.6, color: HEAT, glow: 0.34 },
+  emberRain: { lens: -0.5, dip: 0.3, roll: 0.3, color: HEAT, glow: 0.18 },
+  scorchedExit: { lens: -0.6, dip: 0.3, roll: 0.3, color: HEAT, glow: 0.2 },
+  flameLance: { lens: -1.0, dip: 0.2, roll: 0.5, color: HEAT, glow: 0.22 },
+  ricochetLance: { lens: -1.0, dip: 0.2, roll: 0.5, color: HEAT, glow: 0.22 },
+  // The warrior comes down on top of the player; the ground breaks under their feet and throws the eye up.
+  avalanche: { lens: -1.4, dip: 1.4, roll: 0.9, color: IRONLIGHT, glow: 0.3 },
+  riftcleave: { lens: -0.8, dip: -1.2, roll: 1.0, color: EARTHLIGHT, glow: 0.3 },
+  // A hammer of light from above.
+  sunhammer: { lens: -1.0, dip: 1.0, roll: 0, color: HALLOW, glow: 0.28 },
+  // The rogue: a marked wound opening wide, and her knives all about.
+  killingMark: { lens: -2.0, dip: 0.6, roll: 1.4, color: VEIL, glow: 0.4 },
+  hundredKnives: { lens: -0.8, dip: 0.2, roll: 1.0, color: VEIL, glow: 0.24 },
+  // The dead: the giant's smash from above, the tide's claws, a lance of bone run through.
+  ossuaryGiant: { lens: -1.6, dip: 1.5, roll: 0.6, color: DRAIN, glow: 0.32 },
+  bonetide: { lens: -0.5, dip: 0.3, roll: 0.6, color: DRAIN, glow: 0.18 },
+  marrowLance: { lens: -1.0, dip: 0.3, roll: 0.4, color: DRAIN, glow: 0.2 },
+  // A bear's swipe rakes the eye across.
+  elderbear: { lens: -0.9, dip: 0.5, roll: 1.4, color: 0, glow: 0 },
+  denkeeper: { lens: -0.9, dip: 0.5, roll: 1.4, color: 0, glow: 0 },
+  redmaw: { lens: -0.9, dip: 0.5, roll: 1.4, color: 0, glow: 0 },
+  // Lightning jolts the eye upright. A storm's bolt is lit where it lands already, so only the jolt is added.
+  boltFromTheBlue: { lens: -1.0, dip: -0.8, roll: 0.4, color: STORMLIGHT, glow: 0.3 },
+  thunderhead: { lens: 0, dip: -0.5, roll: 0.5, color: 0, glow: 0 },
+  walkingStorm: { lens: 0, dip: -0.5, roll: 0.5, color: 0, glow: 0 },
+};
+/** Ticks within which a second blow of the same kind is felt as the first, so that a rain of them is one. */
+const STRUCK_GAP = 12;
+
+/**
+ * Held fast by a foe: the cold snapping shut, the roots dragging the eye down, the light pinning it in place, each
+ * with its own colour at the edges of sight. A foe's ribs torn up round the player are felt as they are cast.
+ */
+const HELD: Record<string, { lens: number; dip: number; color: number; glow: number }> = {
+  frostRing: { lens: -1.4, dip: 0.2, color: FROSTLIGHT, glow: 0.42 },
+  snaringRoots: { lens: -1.0, dip: 0.8, color: LEAFLIGHT, glow: 0.34 },
+  arrestingLight: { lens: -1.2, dip: 0.5, color: MORNLIGHT, glow: 0.36 },
+};
+
+/**
+ * Stunned: the view draws in and the eye sags, then it sways slowly from side to side, in degrees and radians a
+ * second, for as long as the stun holds. It comes in over `rise` seconds and dies away over the last `fade`.
+ */
+const DAZE = { lens: -1.2, dip: 0.4, roll: 1.6, sag: 0.5, rate: 5, rise: 0.15, fade: 0.5 };
+
 /** How long a chorus takes to reach a friend this many metres away. */
 export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
 
@@ -582,6 +643,11 @@ export class Feel {
   private readonly roots = new Set<number>();
   /** The player's own Bolts from the Blue still to land, by strike. */
   private readonly bolts = new Set<number>();
+  /** The tick the player was last struck by each of a foe's great blows, so that a rain of one kind is felt once. */
+  private readonly struckAt = new Map<string, number>();
+  /** Seconds the player stays stunned, and how long they have been, for the sway of it. */
+  private dazed = 0;
+  private dazedFor = 0;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -618,6 +684,8 @@ export class Feel {
     this.arrests.clear();
     this.roots.clear();
     this.bolts.clear();
+    this.struckAt.clear();
+    this.dazed = this.dazedFor = 0;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -660,8 +728,17 @@ export class Feel {
     this.drink = this.thirst * DRAIN_HELD + this.swell + this.bloom;
     this.drained *= Math.exp(-3.5 * dt);
     if (this.drained < 1e-3) this.drained = 0;
-    this.pitch = this.lift.step(dt) * DEG;
-    this.roll = this.tilt.step(dt) * DEG;
+    // Stunned, the eye hangs and sways from side to side until the stun lets go.
+    let sway = 0, sag = 0;
+    if (this.dazed > 0) {
+      this.dazed = Math.max(0, this.dazed - dt);
+      this.dazedFor += dt;
+      const held = Math.min(1, this.dazedFor / DAZE.rise, this.dazed / DAZE.fade);
+      sway = DAZE.roll * held * Math.sin(this.dazedFor * DAZE.rate);
+      sag = DAZE.sag * held;
+    }
+    this.pitch = (this.lift.step(dt) - sag) * DEG;
+    this.roll = (this.tilt.step(dt) + sway) * DEG;
     this.fov = this.lens.step(dt) + this.wide.step(dt);
   }
 
@@ -1307,6 +1384,17 @@ export class Feel {
           this.tilt.punch(RAMMED.roll * this.side);
           this.lift.punch(-RAMMED.dip);
         }
+        // Struck by one of a foe's great blows: felt as that blow, once for a rain of them, less through a shield.
+        const struck = ev.target === c.me && ev.amount > 0 && !c.mine(ev.source) ? STRUCK[ev.ability] : undefined;
+        if (struck && c.tick - (this.struckAt.get(ev.ability) ?? -STRUCK_GAP) >= STRUCK_GAP) {
+          this.struckAt.set(ev.ability, c.tick);
+          const felt = 1 - 0.75 * Math.min(1, ev.absorbed / ev.amount);
+          this.side = -this.side;
+          this.lens.punch(struck.lens * felt);
+          this.lift.punch(-struck.dip * felt);
+          this.tilt.punch(struck.roll * felt * this.side);
+          if (struck.glow > 0) this.hooks.flash?.(struck.color, struck.glow * felt);
+        }
         if (!c.mine(ev.source) || ev.target === c.me) break;
         const ram = RAMS[ev.ability];
         const finisher = FINISHERS[ev.ability];
@@ -1339,12 +1427,30 @@ export class Feel {
         }
         break;
       }
+      case 'frozen': {
+        // Held fast by a foe: the cold, the roots or the light take hold.
+        const held = ev.unit === c.me ? HELD[ev.ability] : undefined;
+        if (!held) break;
+        this.lens.punch(held.lens);
+        this.lift.punch(-held.dip);
+        this.hooks.flash?.(held.color, held.glow);
+        break;
+      }
+      case 'stun':
+        // Stunned: the view draws in and the eye drops, then sways until it lets go. The jolt of it is the game's.
+        if (ev.unit !== c.me) break;
+        this.lens.punch(DAZE.lens);
+        this.lift.punch(-DAZE.dip);
+        if (this.dazed <= 0) this.dazedFor = 0;
+        this.dazed = Math.max(this.dazed, ev.duration);
+        break;
       case 'death':
         if (ev.unit === c.me) {
           this.streak = 0;
           this.pouring = false;
           this.drinking = false;
           this.veiled = false;
+          this.dazed = 0;
         }
         break;
       default:
