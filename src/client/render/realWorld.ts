@@ -9,6 +9,7 @@ import { Batcher, type Shade, chunkyBox, coneGeo, roofGeo, setHandMade, triangle
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
 import { farLandMaterial } from './farLand';
+import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
@@ -401,8 +402,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     ground.name = 'ground';
     group.add(ground);
   };
-  /** The river's ripples, which drift. */
+  /** The river's ripples, which drift, and its mirroring material where the look has one. */
   let ripples: THREE.Texture | null = null;
+  let river: THREE.MeshStandardMaterial | null = null;
   if (site.water) {
     // A river runs under the map: water from hill to hill, and the ground only on its two banks.
     const { level, bank } = site.water;
@@ -442,7 +444,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     ripples.repeat.set(44, 44);
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(1800, 1800, 1, 1).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x33524d, roughness: 0.2, metalness: 0, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 0.85 }),
+      realm.water
+        ? (river = waterMaterial(ripples, { ripple: realm.water[0], calm: realm.water[1], blur: realm.water[2] }))
+        : new THREE.MeshStandardMaterial({ color: 0x33524d, roughness: 0.2, metalness: 0, normalMap: ripples, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 0.85 }),
     );
     water.position.y = level;
     water.receiveShadow = true;
@@ -1326,7 +1330,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         f.rotation.y = time * 1.3 + i;
       }
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
-      if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
+      if (river) driftWater(river, time);
+      else if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
     },
     thin(share) {
       const k = Math.min(1, Math.max(0, share));
@@ -1351,6 +1356,22 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     },
     dress(renderer, scene, lit) {
       showWorldShade(wallShade);
+      // The river mirrors the sky and the far land, from a picture made once the sky's own has come in.
+      if (river && !river.envMap) {
+        const water = river, level = site.water!.level;
+        const mirror = (tries: number): void => {
+          if (water.envMap) return;
+          const image = skyPicture.image as { width?: number } | undefined;
+          if (!image?.width) {
+            if (tries > 0) setTimeout(() => mirror(tries - 1), 250);
+            return;
+          }
+          const skyAgain = new THREE.Mesh(sky.geometry, sky.material);
+          skyAgain.renderOrder = -10;
+          mirrorWater(renderer, water, [skyAgain, new THREE.Mesh(land.geometry, land.material)], level, realm.skyBright);
+        };
+        mirror(80);
+      }
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light
       // that fills every shadow and shows in every polished surface.
       new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`, (picture) => {
