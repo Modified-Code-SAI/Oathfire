@@ -13,7 +13,7 @@ import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/type
 import { type V3, v3 } from '../../src/sim/vec';
 import type { NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
-import { type AbilityUse, type BotProfile, type BotSlot, profileFor } from './profiles';
+import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor } from './profiles';
 
 export interface BotWorld {
   sim: Sim;
@@ -111,6 +111,38 @@ const SPOT_NEAR = 1.2;
 const SPOT_NEAR_CLUMSY = 3;
 /** A bot this sharp or sharper aims an ultimate that lands on an area into the middle of the crowd, not at one enemy. */
 const CROWD_AIM_SKILL = 0.3;
+/**
+ * Facing many more enemies than it has friends beside it, a bot gives ground toward its friends, still
+ * shooting, rather than stand alone against a crowd. Not inside a place it has been told to hold.
+ */
+const OUTNUMBERED = {
+  /** Enemies in view within this many metres count against it, and friends within this many count for it. */
+  enemies: 30,
+  friends: 14,
+  /** How many more enemies than the bot and its friends before it gives ground. */
+  margin: 2,
+  /** The chance the clumsiest bot does it at all, and the sharpest. */
+  chance: 0.2,
+  chanceSkilled: 1,
+} as const;
+/**
+ * Under a marked strike it cannot walk out from in time, a bot uses its F to get clear, if its F can: a step,
+ * a leap, a dash, or a moment nobody can hurt it.
+ */
+const ESCAPE = {
+  /** Walking clear counts as possible if it takes no more than this share of the time left. */
+  walkShare: 0.9,
+  /** A bot this clumsy or clumsier does not think of it. */
+  minSkill: 0.25,
+  /** How near its aim must be to the way out before it presses, in radians. */
+  aim: 0.35,
+  /** Ticks before the strike lands that a moment of safety is used. */
+  lastMoment: 9,
+  /** Distances along the way out checked for ground to come down on, and how far below the bot it may be. */
+  landing: [4, 8, 11],
+  drop: 4,
+} as const;
+const ESCAPE_USE: AbilityUse = { when: 'enemy', aim: 'none', rest: [0.3, 0.6] };
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -137,6 +169,15 @@ interface Task {
   holdLeft: number;
   /** Give up lining it up after this tick. */
   deadline: number;
+}
+
+/** Which way to step to get out of harm, how far in it the bot stands, and for a strike, the ticks before it lands. */
+interface Harm {
+  x: number;
+  z: number;
+  urgent: boolean;
+  depth: number;
+  left: number;
 }
 
 const angleGap = (from: number, to: number): number => blendAngle(from, to, 1) - from;
@@ -203,6 +244,15 @@ export class Bot {
   private ultCrowd = 0;
   /** Hurt teammates in plain view at the last look, and how far off each is. */
   private friends: { unit: Unit; d: number }[] = [];
+  /** Teammates close beside it at the last look, and where the nearest of those further off stands. */
+  private beside = 0;
+  private rally: V3 | null = null;
+  /** How this bot's F gets it out from under a marked strike, if it can. */
+  private escape: Escape | undefined;
+  /** While using the F to get clear: the way out, and the tick the strike lands. */
+  private escapeWay: { x: number; z: number; impact: number } | null = null;
+  /** Whether this bot is one that gives ground when outnumbered, decided each life. */
+  private yields = false;
 
   constructor(
     private readonly world: BotWorld,
@@ -210,6 +260,7 @@ export class Bot {
   ) {
     this.unit = unit;
     this.profile = profileFor(unit.hero?.heroId ?? '', '', unit.hero?.build);
+    this.escape = escapeFor(unit.hero?.heroId ?? '', unit.hero?.build);
     this.phase = Math.floor(world.rng() * 60);
     this.yaw = unit.yaw;
   }
@@ -218,6 +269,7 @@ export class Bot {
   control(unit: Unit): void {
     this.unit = unit;
     this.profile = profileFor(unit.hero?.heroId ?? '', '', unit.hero?.build);
+    this.escape = escapeFor(unit.hero?.heroId ?? '', unit.hero?.build);
     this.stance = '';
     this.yaw = unit.yaw;
     this.pitch = 0;
@@ -229,6 +281,7 @@ export class Bot {
     this.targetSeen = false;
     this.ally = null;
     this.task = null;
+    this.escapeWay = null;
     this.path = [];
     this.goal = -1;
     this.ultSteady = 0;
@@ -253,6 +306,7 @@ export class Bot {
       this.pitch = 0;
       this.checkTick = tick;
       this.checkPos = v3(u.pos.x, u.pos.y, u.pos.z);
+      this.yields = rng() < OUTNUMBERED.chance + (OUTNUMBERED.chanceSkilled - OUTNUMBERED.chance) * skill;
       this.setOut();
     }
 
@@ -307,6 +361,15 @@ export class Bot {
       } else {
         wantX = nx * along + -nz * this.strafe * sideways;
         wantZ = nz * along + nx * this.strafe * sideways;
+      }
+      if (this.yields && this.outnumbered(goal)) {
+        // Alone against a crowd: back toward friends, or toward home, sidestepping as it goes.
+        const to = this.rally ?? u.hero?.spawn.pos ?? null;
+        if (to) {
+          const steer = this.follow(to, tick);
+          wantX = steer.x - nz * this.strafe * 0.4;
+          wantZ = steer.z + nx * this.strafe * 0.4;
+        }
       }
       if (goal) {
         // The fight is over a place, so it is fought from that place.
@@ -384,6 +447,24 @@ export class Bot {
       this.rest(task, tick, 0.5);
       task = this.task = null;
     }
+    if (this.escapeWay && task?.use !== ESCAPE_USE) this.escapeWay = null;
+    if (
+      harm?.urgent &&
+      this.escape &&
+      !hero.targeting &&
+      !stance &&
+      cool.f === 0 &&
+      task?.use !== ESCAPE_USE &&
+      (!task || !task.pressed) &&
+      skill >= ESCAPE.minSkill &&
+      harm.depth - DODGE.margin > (HERO_DATA[hero.heroId as HeroId]?.moveSpeed ?? 6) * (harm.left / TICK_RATE) * ESCAPE.walkShare &&
+      (this.escape === 'still' || this.landsSafe(harm.x, harm.z))
+    ) {
+      // Too deep under it to walk out in time: the F gets it clear.
+      this.escapeWay = { x: harm.x, z: harm.z, impact: tick + harm.left };
+      task = this.task = { slot: 'f', use: ESCAPE_USE, ally: null, pressed: false, holdLeft: 1, deadline: tick + harm.left };
+    }
+    const escaping = task?.use === ESCAPE_USE ? this.escapeWay : null;
     if (!task && !hero.targeting) {
       for (const slot of SLOTS) {
         if (tick < this.nextTry[slot]) continue;
@@ -413,7 +494,15 @@ export class Bot {
     let point: V3 | null = null;
     let pointIsEnemy = false;
     const aim = task?.use.aim ?? 'none';
-    if (task && aim === 'ownFeet') {
+    const escapeLook = escaping && (this.escape === 'look' || this.escape === 'back');
+    if (escapeLook) {
+      // Turned to face the way out (or, for a leap backward, away from it), level, to step clear.
+      const back = this.escape === 'back' ? -1 : 1;
+      aimYaw = Math.atan2(-escaping.x * back, -escaping.z * back);
+      aimPitch = 0;
+      aimError = Math.hypot(angleGap(this.yaw, aimYaw), this.pitch);
+      quick = true;
+    } else if (task && aim === 'ownFeet') {
       // A step ahead on the ground, the way the bot is already facing.
       point = v3(u.pos.x - Math.sin(this.yaw) * 1.5, u.pos.y, u.pos.z - Math.cos(this.yaw) * 1.5);
     } else if (task && task.ally && aim === 'ally') {
@@ -441,7 +530,10 @@ export class Bot {
       }
       pointIsEnemy = true;
     }
-    if (point) {
+    if (escapeLook) {
+      this.wobbleYaw *= 0.5;
+      this.wobblePitch *= 0.5;
+    } else if (point) {
       const ax = point.x - eye.x, ay = point.y - eye.y, az = point.z - eye.z;
       aimYaw = Math.atan2(-ax, -az);
       aimPitch = Math.atan2(ay, Math.hypot(ax, az));
@@ -494,8 +586,13 @@ export class Bot {
         // Abilities aimed at an enemy wait for the bot to have noticed them; the rest only need the aim.
         // A spot on the ground is lined up by where the crosshair meets the ground: looking along the ground from
         // a little way off, a hair too high puts the spot metres too far.
-        const lined =
-          aim === 'none' ||
+        const lined = escaping
+          ? this.escape === 'still'
+            ? escaping.impact - tick <= ESCAPE.lastMoment
+            : escapeLook
+              ? aimError < ESCAPE.aim
+              : true
+          : aim === 'none' ||
           (aim === 'enemyFeet'
             ? reacted && point !== null && this.groundMiss(point, eye) < this.spotTolerance()
             : aim === 'enemy'
@@ -612,12 +709,22 @@ export class Bot {
     let hurtShare = 1;
     this.seen = [];
     this.friends = [];
+    this.beside = 0;
+    this.rally = null;
+    let rallyD = Infinity;
     for (const other of sim.units) {
       if (other === u || !other.alive || other.removed) continue;
       const d = Math.hypot(other.pos.x - u.pos.x, other.pos.y - u.pos.y, other.pos.z - u.pos.z);
       if (d > SIGHT_RANGE) continue;
       const chest = v3(other.pos.x, other.pos.y + other.height * 0.6, other.pos.z);
       if (other.team === u.team) {
+        if (other.hero) {
+          if (d <= OUTNUMBERED.friends) this.beside++;
+          else if (d < rallyD) {
+            rallyD = d;
+            this.rally = v3(other.pos.x, other.pos.y, other.pos.z);
+          }
+        }
         // A teammate who is hurt: remember them, and which is worst hurt, for heroes who can help.
         const share = other.hp / other.maxHp;
         if (other.hero && d <= ALLY_RANGE && share < 0.9 && sim.collision.lineOfSight(eye, chest)) {
@@ -681,14 +788,15 @@ export class Bot {
    * team has marked on the ground (`urgent`), or off ground they have set burning. Ground is stood on all the
    * same inside the place an objective asks the bot to hold. A clumsy bot is slow to notice a mark, and misses some.
    */
-  private harm(tick: number, goal: BotGoal | null): { x: number; z: number; urgent: boolean } | null {
+  private harm(tick: number, goal: BotGoal | null): Harm | null {
     const { sim, skill } = this.world;
     const u = this.unit;
     const notice = Math.round((DODGE.notice + (1 - skill) * DODGE.noticeSlow) * TICK_RATE);
     const spotted = DODGE.spotted + (1 - DODGE.spotted) * skill;
-    let best: { x: number; z: number; urgent: boolean } | null = null;
+    let best: Harm | null = null;
     let deepest = 0;
-    const consider = (cx: number, cz: number, reach: number, id: number, side: number, urgent: boolean): void => {
+    const consider = (cx: number, cz: number, reach: number, id: number, side: number, left: number): void => {
+      const urgent = left > 0;
       const dx = u.pos.x - cx, dz = u.pos.z - cz;
       const d = Math.hypot(dx, dz);
       const depth = reach - d;
@@ -696,7 +804,7 @@ export class Bot {
       deepest = depth;
       // Square in the middle: out to one side, each bot its own.
       const a = this.phase * 0.7 + side;
-      best = d > 0.05 ? { x: dx / d, z: dz / d, urgent } : { x: Math.sin(a), z: Math.cos(a), urgent };
+      best = d > 0.05 ? { x: dx / d, z: dz / d, urgent, depth, left } : { x: Math.sin(a), z: Math.cos(a), urgent, depth, left };
     };
     for (const s of sim.strikes) {
       // A strike sent at one hero follows them wherever they go: there is no stepping out from under it.
@@ -710,16 +818,24 @@ export class Bot {
         cx = s.pos.x + fx * t;
         cz = s.pos.z + fz * t;
       }
-      consider(cx, cz, s.radius + u.radius + DODGE.margin, s.id, s.yaw + Math.PI / 2, true);
+      consider(cx, cz, s.radius + u.radius + DODGE.margin, s.id, s.yaw + Math.PI / 2, s.impactTick - tick);
     }
     if (best) return best;
     if (goal && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius) return null;
     for (const z of sim.zones) {
       if (z.team === u.team || !HARMFUL.has(z.kind) || tick - z.startTick < notice) continue;
       if (Math.abs(z.pos.y - u.pos.y) > DODGE.height) continue;
-      consider(z.pos.x, z.pos.z, z.radius + u.radius + 0.4, z.id + 7919, 0, false);
+      consider(z.pos.x, z.pos.z, z.radius + u.radius + 0.4, z.id + 7919, 0, 0);
     }
     return best;
+  }
+
+  /** True if a step, leap or dash of a few metres that way comes down on ground the walk reaches, not over a drop. */
+  private landsSafe(x: number, z: number): boolean {
+    const u = this.unit;
+    const { nav } = this.world;
+    for (const d of ESCAPE.landing) if (!nav.standable(u.pos.x + x * d, u.pos.y, u.pos.z + z * d, ESCAPE.drop)) return false;
+    return true;
   }
 
   /** The direction nearest to `x, z` with ground to stand on a step ahead, or null if every way is a drop. */
@@ -771,6 +887,15 @@ export class Bot {
   private patient(tick: number): boolean {
     const wait = (ULT_PATIENCE + ULT_PATIENCE_SKILLED * this.world.skill) * TICK_RATE;
     return this.ultFullSince > 0 && tick - this.ultFullSince < wait;
+  }
+
+  /** True if the bot faces enough more enemies than it has friends beside it to give ground, outside any place it must hold. */
+  private outnumbered(goal: BotGoal | null): boolean {
+    const u = this.unit;
+    if (goal && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + GOAL_FAR) return false;
+    let enemies = 0;
+    for (const e of this.seen) if (e.alive && Math.hypot(e.pos.x - u.pos.x, e.pos.z - u.pos.z) <= OUTNUMBERED.enemies) enemies++;
+    return enemies >= this.beside + 1 + OUTNUMBERED.margin;
   }
 
   /** True if an ability made for a crowd would catch one now, or the bot has waited long enough. */

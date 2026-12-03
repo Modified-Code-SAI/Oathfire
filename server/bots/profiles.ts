@@ -579,6 +579,35 @@ export const profileFor = (heroId: string, stance = '', build?: Readonly<Build> 
 };
 
 /**
+ * How a hero's F gets them out from under a strike marked on the ground, for the forms that can: a step or
+ * charge the way they look (`look`), a leap or dash the way they walk (`move`), a leap backward (`back`), or a
+ * moment nothing can hurt them, used just before it lands (`still`).
+ */
+export type Escape = 'look' | 'move' | 'back' | 'still';
+const ESCAPES: Record<string, Escape> = {
+  bullRush: 'look',
+  breakthrough: 'look',
+  vaultingRush: 'look',
+  steadfastLight: 'still',
+  gildedWake: 'move',
+  emberstep: 'look',
+  scorchedExit: 'look',
+  doubleStep: 'look',
+  gravewalk: 'still',
+  barrowSleep: 'still',
+  coldPassage: 'look',
+  duskstep: 'look',
+  runThrough: 'look',
+  partingGift: 'back',
+  loneWing: 'look',
+  galeleap: 'move',
+};
+
+/** How the F on this hero's build gets them out from under a marked strike, or undefined if it cannot. */
+export const escapeFor = (heroId: string, build?: Readonly<Build> | null): Escape | undefined =>
+  heroId in HERO_DATA ? ESCAPES[formOf(heroId as HeroId, 'f', build ?? STANDARD_BUILD)] : undefined;
+
+/**
  * Forms the bots can play but play badly: with these in hand they run straight at their enemy and fall on the
  * way. In mirrored matches a bot carrying one cost its team seven to eleven defeats in three minutes.
  */
