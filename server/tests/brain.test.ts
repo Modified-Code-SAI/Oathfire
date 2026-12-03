@@ -1,0 +1,154 @@
+// How a bot plays a moment: staged scenes on the flat test arena, each with one thing for the bot to get right.
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { PYROMANCER, TEMPLAR, type HeroId } from '../../src/sim/data';
+import { initPhysics } from '../../src/sim/physics';
+import type { Unit } from '../../src/sim/types';
+import { v3 } from '../../src/sim/vec';
+import { ARENA } from '../../tests/arena';
+import { Match } from '../../tests/helpers';
+import { Bot, type BotWorld } from '../bots/brain';
+import { NavGrid } from '../bots/nav';
+import { seeded } from './harness';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+let nav: NavGrid | null = null;
+
+/** A match on the test arena, and a way to hand heroes to bots of a given skill. */
+const bench = (skill = 1) => {
+  const m = new Match(ARENA);
+  nav ??= NavGrid.build(m.sim.collision, ARENA);
+  const world: BotWorld = { sim: m.sim, nav, rng: seeded(11), skill };
+  const bots: Bot[] = [];
+  const add = (hero: HeroId, team: number, x: number, z: number, thinking = true): Unit => {
+    const u = m.add(hero, team, x, z);
+    if (thinking) bots.push(new Bot(world, u));
+    return u;
+  };
+  /** Runs with every bot at its keys. Heroes without a bot stand still. */
+  const run = (seconds: number, each?: () => void): void => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      each?.();
+      m.ticks(1, bots.map((b) => [b.unit, b.think()] as const));
+    }
+  };
+  return { m, world, add, run };
+};
+
+const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+describe('a bot in the moment', () => {
+  it('steps out from under a meteor marked on it, where a bot that sees nothing would stand and take it', () => {
+    for (const hero of ['warrior', 'rogue', 'cleric'] as const) {
+      const { m, add, run } = bench();
+      const caster = add('pyromancer', 0, -6, 14, false);
+      const me = add(hero, 1, 0, 0);
+      m.ready();
+      const at = v3(me.pos.x, 0, me.pos.z);
+      const strike = m.sim.scheduleStrike(caster, 'cinderfall', at, PYROMANCER.cinderfall.radius, PYROMANCER.cinderfall.delay);
+      run(PYROMANCER.cinderfall.delay + 0.3);
+      expect(m.sim.strikes.includes(strike), hero).toBe(false);
+      expect(m.damageTo(me, 'cinderfall'), hero).toBe(0);
+      expect(flat(me.pos, at), hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
+    }
+  });
+
+  it('steps off ground the other team has set burning', () => {
+    const { m, add, run } = bench();
+    const templar = add('templar', 0, -10, 14, false);
+    const me = add('pyromancer', 1, 0, 0);
+    m.ready();
+    m.sim.addZone(templar, 'sunward', v3(0, 0, 0), TEMPLAR.sunward.radius, TEMPLAR.sunward.duration, TEMPLAR.sunward.interval);
+    run(2.5);
+    expect(flat(me.pos, v3(0, 0, 0))).toBeGreaterThan(TEMPLAR.sunward.radius);
+  });
+
+  it('goes for the enemy who is nearly beaten rather than the one who is nearest', () => {
+    const { m, add, run } = bench();
+    const near = add('warrior', 0, -3, 9, false);
+    const wounded = add('templar', 0, 4, 14, false);
+    const me = add('pyromancer', 1, 0, 0);
+    m.ready();
+    wounded.hp = wounded.maxHp * 0.15;
+    run(1.5);
+    expect(m.damageTo(wounded)).toBeGreaterThan(0);
+    expect(m.damageTo(near)).toBe(0);
+    expect(me.alive).toBe(true);
+  });
+
+  it('keeps a meteor for when enemies stand together, and drops it in the middle of them', () => {
+    const { m, add, run } = bench();
+    const me = add('pyromancer', 1, 0, -6);
+    const first = add('warrior', 0, 0, 14, false);
+    m.ready();
+    m.charge(me);
+    const meteors = () => m.of('meteorCall');
+    run(3);
+    expect(meteors()).toHaveLength(0);
+    // A second enemy walks up beside the first.
+    const second = add('templar', 0, 3, 15, false);
+    m.place(second, 3, 15);
+    run(4);
+    expect(meteors()).toHaveLength(1);
+    const middle = v3((first.pos.x + second.pos.x) / 2, 0, (first.pos.z + second.pos.z) / 2);
+    expect(flat(meteors()[0]!.pos, middle)).toBeLessThan(2.5);
+  });
+
+  it('does not keep a meteor for ever: a lone enemy gets it in the end', () => {
+    const { m, add, run } = bench();
+    const me = add('pyromancer', 1, 0, -6);
+    add('warrior', 0, 0, 14, false);
+    m.ready();
+    m.charge(me);
+    run(22);
+    expect(m.of('meteorCall').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('saves the Chorus for when several friends are hurt', () => {
+    const { m, add, run } = bench();
+    const foe = add('pyromancer', 0, 0, 30, false);
+    const me = add('cleric', 1, 0, -2);
+    const a = add('warrior', 1, -3, 2, false);
+    const b = add('rogue', 1, 3, 2, false);
+    m.ready();
+    m.charge(me);
+    const chorus = (): number => m.of('heal').filter((e) => e.ability === 'chorusOfDawn').length;
+    // One friend hurt: her own healing is enough for that.
+    m.sim.damage(a, a.maxHp * 0.7, foe, 'test', a.pos);
+    run(1);
+    expect(chorus()).toBe(0);
+    expect(me.hero!.ult).toBe(100);
+    // Then the other is hurt as badly.
+    m.sim.damage(a, a.hp * 0.8, foe, 'test', a.pos);
+    m.sim.damage(b, b.maxHp * 0.7, foe, 'test', b.pos);
+    run(1);
+    expect(chorus()).toBeGreaterThan(0);
+  });
+
+  it('notices a meteor later and less often the clumsier it is', () => {
+    const dodged = [0, 0];
+    for (let trial = 0; trial < 12; trial++) {
+      for (const [i, skill] of [[0, 1], [1, 0]] as const) {
+        const { m, world, add, run } = bench(skill);
+        // Holding a place with nobody about, it stands still: only seeing the mark moves it.
+        world.objective = { goal: () => ({ pos: v3(0, 0, 0), radius: 4 }), flanks: [[], []], flankChance: () => 0 };
+        const caster = add('pyromancer', 0, 25, 25, false);
+        const me = add('pyromancer', 1, 0, 0);
+        m.ready();
+        run(2);
+        // Each mark is a new strike, and each bot decides afresh whether it has seen it.
+        for (let k = 0; k < trial; k++) m.sim.scheduleStrike(caster, 'cinderfall', v3(-25, 0, -25), 1, 0.02);
+        run(0.1);
+        const at = v3(me.pos.x, 0, me.pos.z);
+        m.sim.scheduleStrike(caster, 'cinderfall', at, PYROMANCER.cinderfall.radius, PYROMANCER.cinderfall.delay);
+        run(PYROMANCER.cinderfall.delay + 0.3);
+        if (m.damageTo(me, 'cinderfall') === 0) dodged[i]!++;
+      }
+    }
+    expect(dodged[0]).toBe(12);
+    expect(dodged[1]).toBeLessThan(7);
+  });
+});

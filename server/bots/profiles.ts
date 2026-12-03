@@ -62,6 +62,17 @@ export interface AbilityUse {
   chance?: number;
   /** Seconds before the button is considered again: shortest and longest. */
   rest?: readonly [number, number];
+  /**
+   * For an ultimate that catches everyone in an area: kept back until at least `count` enemy heroes stand
+   * within `radius` metres of the enemy it is aimed at (or of the bot itself, `around: 'self'`). A bot that
+   * has waited a good while uses it on whoever comes.
+   */
+  crowd?: { readonly count: number; readonly radius: number; readonly around?: 'self' };
+  /**
+   * For an ultimate used when teammates are hurt: kept back until this many are hurt below `below` (the bot
+   * itself counting). A bot that has waited a good while uses it for one.
+   */
+  allies?: number;
 }
 
 export interface BotProfile {
@@ -103,7 +114,7 @@ const PROFILES: Record<string, BotProfile> = {
       alt: [{ when: 'underFire', near: 9, far: 60, aim: 'enemy', hold: 1.4, rest: [1.5, 3] }],
       q: [{ when: 'enemy', far: WARRIOR.rallyingRoar.radius - 1.5, aim: 'none' }],
       f: [{ when: 'enemy', near: 4, far: WARRIOR.bullRush.speed * WARRIOR.bullRush.duration - 1, aim: 'enemy', chance: 0.08 }],
-      ult: [{ when: 'enemy', near: 5, far: WARRIOR.avalanche.range - 2, aim: 'enemyFeet', chance: 0.05 }],
+      ult: [{ when: 'enemy', near: 5, far: WARRIOR.avalanche.range - 2, aim: 'enemyFeet', chance: 0.05, crowd: { count: 2, radius: WARRIOR.avalanche.radius - 1 } }],
     },
   },
 
@@ -122,7 +133,11 @@ const PROFILES: Record<string, BotProfile> = {
         { when: 'hurt', below: 0.6, aim: 'none' },
       ],
       f: [{ when: 'enemy', far: TEMPLAR.radiantRebuff.reach - 2, aim: 'enemy' }],
-      ult: [{ when: 'hurt', below: 0.4, aim: 'none' }],
+      // A dome for the team: kept for when several are hurt around her, or she is in trouble herself.
+      ult: [
+        { when: 'allyHurt', below: 0.5, far: TEMPLAR.aegis.radius - 1.5, aim: 'none', allies: 2 },
+        { when: 'hurt', below: 0.4, aim: 'none' },
+      ],
     },
   },
 
@@ -137,7 +152,7 @@ const PROFILES: Record<string, BotProfile> = {
       q: [{ when: 'enemy', far: PYROMANCER.frostRing.radius - 1, aim: 'none' }],
       f: [{ when: 'enemy', near: 22, far: 70, aim: 'enemy', chance: 0.03 }],
       // This one asks for a spot first. The brain steadies on the ground and confirms.
-      ult: [{ when: 'enemy', far: PYROMANCER.cinderfall.range - 6, aim: 'none', chance: 0.05 }],
+      ult: [{ when: 'enemy', far: PYROMANCER.cinderfall.range - 6, aim: 'none', chance: 0.05, crowd: { count: 2, radius: PYROMANCER.cinderfall.radius - 0.5 } }],
     },
   },
 
@@ -158,7 +173,7 @@ const PROFILES: Record<string, BotProfile> = {
       ],
       q: [{ when: 'enemy', far: NECROMANCER.raiseThralls.sightRange - 4, aim: 'enemy' }],
       f: [{ when: 'hurt', below: 0.35, aim: 'none' }],
-      ult: [{ when: 'enemy', near: 3, far: 16, aim: 'enemy', chance: 0.05 }],
+      ult: [{ when: 'enemy', near: 3, far: 16, aim: 'enemy', chance: 0.05, crowd: { count: 2, radius: 8 } }],
     },
   },
 
@@ -187,7 +202,7 @@ const PROFILES: Record<string, BotProfile> = {
       alt: [{ when: 'hurt', below: 0.75, aim: 'none' }],
       q: [{ when: 'enemy', near: 2, far: DRUID.snaringRoots.length - 3, aim: 'enemy', chance: 0.2 }],
       f: [{ when: 'enemy', near: 5, far: 14, aim: 'enemy', chance: 0.04 }],
-      ult: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05 }],
+      ult: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }],
     },
     stances: {
       // F again would end the form early, so the cat never presses it.
@@ -226,9 +241,10 @@ const PROFILES: Record<string, BotProfile> = {
         { when: 'allyHurt', below: 0.5, far: CLERIC.shieldingVow.range - 2, aim: 'ally' },
         { when: 'hurt', below: 0.4, aim: 'none' },
       ],
+      // Every friend in sight is healed: kept for when several are in trouble at once.
       ult: [
-        { when: 'allyHurt', below: 0.4, far: CLERIC.chorusOfDawn.range - 5, aim: 'none' },
-        { when: 'hurt', below: 0.4, aim: 'none' },
+        { when: 'allyHurt', below: 0.5, far: CLERIC.chorusOfDawn.range - 5, aim: 'none', allies: 2 },
+        { when: 'hurt', below: 0.3, aim: 'none' },
       ],
     },
   },
@@ -245,7 +261,7 @@ const PROFILES: Record<string, BotProfile> = {
       ],
       q: [{ when: 'underFire', far: 60, aim: 'ownFeet' }],
       f: [{ when: 'hurt', below: 0.35, aim: 'none', chance: 0.1 }],
-      ult: [{ when: 'enemy', far: SHAMAN.thunderhead.range - 2, aim: 'enemyFeet', chance: 0.05 }],
+      ult: [{ when: 'enemy', far: SHAMAN.thunderhead.range - 2, aim: 'enemyFeet', chance: 0.05, crowd: { count: 2, radius: SHAMAN.thunderhead.auraRadius - 2 } }],
     },
   },
 };
@@ -319,7 +335,7 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     // For when someone is on top of her: gone, and the spot she stood on burns.
     scorchedExit: { uses: [{ when: 'enemy', far: PYROMANCER.scorchedExit.radius - 0.5, aim: 'none', chance: 0.15 }] },
     // Asks for a spot first, as the meteor does.
-    emberRain: { uses: [{ when: 'enemy', far: PYROMANCER.emberRain.range - 6, aim: 'none', chance: 0.05 }] },
+    emberRain: { uses: [{ when: 'enemy', far: PYROMANCER.emberRain.range - 6, aim: 'none', chance: 0.05, crowd: { count: 2, radius: PYROMANCER.emberRain.radius - 1.5 } }] },
     // Slower in the air, so it is thrown from a little nearer.
     lingeringCinder: { attack: { range: 45, keepAt: 13, shotSpeed: PYROMANCER.lingeringCinder.speed } },
     // Charged and let go on the enemy, as the Scorchlance is. The glancing is left to luck.
@@ -341,7 +357,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     // Toward a far enemy, as the standard step. The second step is taken if the moment still asks for it.
     doubleStep: { uses: [{ when: 'enemy', near: 18, far: 70, aim: 'enemy', chance: 0.03, rest: [0.2, 0.5] }] },
     // Asks for a spot first. Not from point blank, where she would only land where she stands.
-    starfallRide: { uses: [{ when: 'enemy', near: 6, far: PYROMANCER.starfallRide.range - 4, aim: 'none', chance: 0.05 }] },
+    starfallRide: {
+      uses: [{ when: 'enemy', near: 6, far: PYROMANCER.starfallRide.range - 4, aim: 'none', chance: 0.05, crowd: { count: 2, radius: PYROMANCER.starfallRide.radius - 0.5 } }],
+    },
   },
 
   [TEMPLAR.id]: {
@@ -399,9 +417,11 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     barrowSleep: { uses: [{ when: 'hurt', below: 0.35, aim: 'none' }] },
     // A rush the way he is walking, out from under whoever is hurting him.
     coldPassage: { uses: [{ when: 'hurt', below: 0.4, aim: 'none' }] },
-    bonetide: { uses: [{ when: 'enemy', near: 3, far: 16, aim: 'enemy', chance: 0.05 }] },
+    bonetide: { uses: [{ when: 'enemy', near: 3, far: 16, aim: 'enemy', chance: 0.05, crowd: { count: 2, radius: 14, around: 'self' } }] },
     // Laid under the enemy from a way off.
-    paleAcre: { uses: [{ when: 'enemy', near: 4, far: NECROMANCER.paleAcre.range - 4, aim: 'enemyFeet', chance: 0.05 }] },
+    paleAcre: {
+      uses: [{ when: 'enemy', near: 4, far: NECROMANCER.paleAcre.range - 4, aim: 'enemyFeet', chance: 0.05, crowd: { count: 2, radius: NECROMANCER.paleAcre.radius - 1 } }],
+    },
   },
 
   [ROGUE.id]: {
@@ -417,7 +437,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     runThrough: { uses: [{ when: 'enemy', near: 2.5, far: ROGUE.runThrough.speed * ROGUE.runThrough.duration - 1, aim: 'enemy', chance: 0.08 }] },
     // Off the enemy who has got too close, with knives on the way out.
     partingGift: { uses: [{ when: 'enemy', far: 6, aim: 'enemy', chance: 0.1 }] },
-    hundredKnives: { uses: [{ when: 'enemy', far: ROGUE.hundredKnives.radius - 2, aim: 'none', chance: 0.1 }] },
+    hundredKnives: {
+      uses: [{ when: 'enemy', far: ROGUE.hundredKnives.radius - 2, aim: 'none', chance: 0.1, crowd: { count: 2, radius: ROGUE.hundredKnives.radius - 2, around: 'self' } }],
+    },
     // When she or someone beside her is in trouble.
     moonlessHour: {
       uses: [
@@ -441,8 +463,8 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     stalkingCat: { uses: [{ when: 'enemy', near: 5, far: 20, aim: 'enemy', chance: 0.04 }] },
     // The leap lands where he is looking: at the enemy's feet.
     boundingCat: { uses: [{ when: 'enemy', near: 6, far: DRUID.boundingCat.range - 1, aim: 'enemyFeet', chance: 0.06 }] },
-    denkeeper: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05 }] },
-    redmaw: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05 }] },
+    denkeeper: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }] },
+    redmaw: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }] },
   },
 
   [CLERIC.id]: {
@@ -469,7 +491,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     },
     // It flies the way she looks, so it is used to reach a hurt friend, and never while she faces the enemy.
     loneWing: { uses: [{ when: 'allyHurt', below: 0.45, near: 8, far: 22, aim: 'ally' }] },
-    dirgeOfDusk: { uses: [{ when: 'enemy', far: CLERIC.dirgeOfDusk.range - 10, aim: 'none', chance: 0.05 }] },
+    dirgeOfDusk: {
+      uses: [{ when: 'enemy', far: CLERIC.dirgeOfDusk.range - 10, aim: 'none', chance: 0.05, crowd: { count: 2, radius: CLERIC.dirgeOfDusk.range - 10, around: 'self' } }],
+    },
     anoint: {
       uses: [
         { when: 'allyHurt', below: 0.5, far: CLERIC.anoint.range - 2, aim: 'ally' },
@@ -507,7 +531,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
       ],
     },
     // It rides on him, so it is for when the enemy is already near.
-    walkingStorm: { uses: [{ when: 'enemy', far: SHAMAN.walkingStorm.auraRadius - 1, aim: 'none', chance: 0.1 }] },
+    walkingStorm: {
+      uses: [{ when: 'enemy', far: SHAMAN.walkingStorm.auraRadius - 1, aim: 'none', chance: 0.1, crowd: { count: 2, radius: SHAMAN.walkingStorm.auraRadius - 1, around: 'self' } }],
+    },
     deepwellTotem: {
       uses: [
         { when: 'allyHurt', below: 0.5, far: SHAMAN.deepwellTotem.range - 2, aim: 'allyFeet' },
