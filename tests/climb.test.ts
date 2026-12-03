@@ -3,7 +3,7 @@
 // pushing at it: a hero brushing along it, or jumping on the spot beside it, stays on the ground.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CLIMB, MOVE } from '../src/sim/data';
+import { CLIMB, MOVE, ticks } from '../src/sim/data';
 import { type MapDef, type Piece, box } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
@@ -137,5 +137,70 @@ describe('a wall', () => {
     expect(m.count('climb')).toBe(0);
     expect(u.pos.y).toBeLessThan(0.1);
     expect(guard.pos.y).toBeCloseTo(HEIGHTS[1]!, 1);
+  });
+});
+
+describe('a jump pressed around a pull-up', () => {
+  /** A warrior who runs at the 1.9 m block, jumps, and keeps pushing at it. */
+  const start = (): { m: Match; u: Unit } => {
+    const m = new Match(BLOCKS);
+    const u = m.add('warrior', 0, xOf(1), FACE + 5);
+    m.ready();
+    m.face(u, 0);
+    m.hold(u, { moveZ: 1 });
+    for (let k = 0; k < 120 && u.pos.z > FACE + u.radius + 0.9; k++) m.ticks(1);
+    m.tap(u, BTN.JUMP, { moveZ: 1 });
+    return { m, u };
+  };
+
+  // A first go, pressing nothing more, finds the tick they take hold on and how long the pull-up takes: the same
+  // every time.
+  const scout = { holdAt: 0, climbTicks: 0 };
+  beforeAll(() => {
+    const { m, u } = start();
+    for (let t = 1; t < 100; t++) {
+      m.ticks(1);
+      if (!scout.holdAt && u.hero!.climb) scout.holdAt = t;
+      if (scout.holdAt && !scout.climbTicks && !u.hero!.climb) scout.climbTicks = t - scout.holdAt;
+    }
+  });
+
+  /**
+   * The same, pressing jump once more at tick `at` of the pull-up (0 is the tick they take hold on, before it is
+   * in the air). How many jumps there were, and how high they went over the top once up.
+   */
+  const climbAndPress = (at: number): { jumps: number; over: number } => {
+    const { m, u } = start();
+    let over = 0;
+    for (let t = 1; t < 100; t++) {
+      if (t === scout.holdAt + at) m.tap(u, BTN.JUMP, { moveZ: 1 });
+      else m.ticks(1);
+      if (t > scout.holdAt + scout.climbTicks) over = Math.max(over, u.pos.y - HEIGHTS[1]!);
+    }
+    return { jumps: m.count('jump'), over };
+  };
+
+  it('just before taking hold is not saved up through the pull-up for a hop on top', () => {
+    expect(scout.climbTicks).toBeGreaterThan(ticks(MOVE.jumpBufferTime) + 2);
+    for (const at of [-3, -1]) {
+      const { jumps, over } = climbAndPress(at);
+      // The first jump only: up on top, they stand there.
+      expect(jumps).toBe(1);
+      expect(over).toBeLessThan(0.1);
+    }
+  });
+
+  it('just before standing up on top is not lost: they jump as they stand', () => {
+    for (const before of [1, 3, ticks(MOVE.jumpBufferTime) - 2]) {
+      const { jumps, over } = climbAndPress(scout.climbTicks - before);
+      expect(jumps).toBe(2);
+      expect(over).toBeGreaterThan(1);
+    }
+  });
+
+  it('early in the pull-up is let go, as a press long before landing is', () => {
+    const { jumps, over } = climbAndPress(2);
+    expect(jumps).toBe(1);
+    expect(over).toBeLessThan(0.1);
   });
 });
