@@ -980,7 +980,10 @@ export class KitFx {
   /** A soft shell of light around a unit that follows it and fades. */
   private shell(unit: Unit, color: RGB, life = 0.6, strength = 0.34): void {
     // The player is inside their own shell, where it would only tint the whole view.
-    if (unit === this.host.me()) return;
+    const me = this.host.me();
+    if (unit === me) return;
+    // A friend's at their elbow fills half the view and hides what is behind it: the nearer, the fainter.
+    strength *= Math.min(1, Math.max(0.3, (Math.hypot(unit.pos.x - me.pos.x, unit.pos.z - me.pos.z) - 1) / 4));
     const mat = this.fx.flatMat(color, strength, true);
     const mesh = new THREE.Mesh(this.fx.ballGeo, mat);
     this.fx.addTransient([mesh], life, (t) => {
