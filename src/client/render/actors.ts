@@ -14,7 +14,14 @@ import { loadClips, loadFile } from './heroModel';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { TEAM_COLORS } from '../teamColors';
+import { orderHero } from './xray';
 
+/** How bright a team mate's outline through walls is, at its edges. */
+export let FRIEND_OUTLINE = 0.9;
+/** Sets how bright team mates' outlines through walls are, for bodies dressed from now on (pictures and tests). */
+export const setFriendOutline = (strength: number): void => {
+  FRIEND_OUTLINE = strength;
+};
 
 interface Carry {
   right?: string;
@@ -216,11 +223,15 @@ class HeroActor {
       }
     }
     if (this.gone) return;
+    // Hands filled: what they hold is drawn after the outlines too.
+    orderHero(this.group);
     if (!this.seat.unit.alive) this.fall();
   }
 
   private dress(walker: Walker): void {
     walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.4 : 1.1);
+    // Team mates are seen through walls as an outline in the team's colour (see xray.ts).
+    if (this.friend) walker.skin.showThroughWalls(walker.root, TEAM_COLORS.friend, FRIEND_OUTLINE);
   }
 
   private get beast(): Beast | null {
