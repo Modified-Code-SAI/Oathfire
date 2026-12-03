@@ -153,6 +153,13 @@ const BRIGHT_SHOTS: ReadonlySet<ProjectileKind> = new Set(['rebuke', 'marrowLanc
 const CARRIED: ReadonlySet<ZoneKind> = new Set(['pilgrimsHalo', 'carriedVigil']);
 /** The walls of light, which rise from their foot. A shield is simply there. */
 const WALLS: ReadonlySet<BarrierKind> = new Set(['lightwall', 'rollingDawn', 'curtainOfDay']);
+/** The warrior's shields: iron and wood, not light. */
+const SHIELDS: ReadonlySet<BarrierKind> = new Set(['towerShield', 'plantedShield']);
+/** Splinters of a shield's wood and chips of its iron. */
+const SPLINTER: RGB = [0.45, 0.32, 0.2];
+const IRON: RGB = [0.62, 0.63, 0.66];
+/** The charges that throw whoever they run into. */
+const RAMS: ReadonlySet<string> = new Set(['bullRush', 'breakthrough']);
 /** The dead, who leave bones behind them. Everything else called up is a totem. */
 const BONES: ReadonlySet<SummonKind> = new Set(['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall']);
 
@@ -577,6 +584,13 @@ export class KitFx {
   private readonly landings = new Map<number, GroundSheet>();
   /** Pyromancers who are in the sky on a Starfall Ride. */
   private readonly riders = new Set<number>();
+  /** Shamen riding a Galeleap, and seconds since each leapt: a wake of wind behind them, and the gust they land in. */
+  private readonly gales = new Map<number, number>();
+  /** The player's own tower shield while it is up, and where and when it was last struck. */
+  private myShield = 0;
+  private shieldStruck = { tick: -1, x: 0, y: 0, z: 0 };
+  /** Units thrown by a charge, and how long they have been in the air. */
+  private readonly flung = new Map<number, number>();
   /** Steps through space, to know one that goes back the way it came. */
   private readonly ways = new WaysBack();
   /** The player's own way back along a Duskstep while it is open: the mark where she left. */
@@ -1810,6 +1824,13 @@ export class KitFx {
   }
 
   private shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
+    // A shot stopped by the shield the player holds up bursts an arm's length from their eye: it is drawn as fire or
+    // sparks thrown off round the shield, with the blow that struck it, not as a burst that fills the view.
+    const held = this.shieldStruck;
+    if (ev.hitUnit === null && held.tick === sim.tick && Math.hypot(ev.pos.x - held.x, ev.pos.y - held.y, ev.pos.z - held.z) < 0.6) {
+      this.dropShot(ev.projectile);
+      return;
+    }
     if (ev.kind === 'cinderBolt') {
       this.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
       return;
@@ -1925,6 +1946,7 @@ export class KitFx {
         fx.flashLight(p, palette.light, 16, 0.2);
         break;
       case 'skyfork':
+        if (ev.hitUnit !== null) this.shocked(sim, ev.pos);
         // Where the arc earths itself: a small flash, a ring, and small forks crawling off over whatever it struck.
         // The flash is kept small and short, or its glare hides the arcs that leap on from here.
         this.flash(p, palette.hot, 0.8, 0.1);
@@ -1961,6 +1983,7 @@ export class KitFx {
           this.smoulders.set(ev.target, SMOULDER);
         }
         if (ev.ability === 'witheringGrasp') this.gulp(sim, ev.source, ev.target, ev.killed);
+        if (RAMS.has(ev.ability)) this.rammed(sim, ev);
         if (ev.ability === 'killingMark') {
           this.flash(p, DUSK.hot, 1.6, 0.25);
           this.sparks(p, null, DUSK, 14, 9, 0.18, 2);
@@ -2110,6 +2133,7 @@ export class KitFx {
           this.lightning(from, to, STORM, 0.036, 0.38, false, 2);
           this.lightning(from.clone(), to.clone(), STORM, 0.016, 0.28, false, 2.4);
           this.ring(to, UP, 0.45, STORM.paintMid, 0.22);
+          this.shocked(sim, ev.to);
         } else {
           this.lightning(tv(ev.from), tv(ev.to), STORM, 0.045);
         }
@@ -2262,9 +2286,23 @@ export class KitFx {
         this.barrierBegan(ev);
         break;
       case 'barrierHit': {
+        if (ev.barrier === this.myShield) {
+          this.shieldStruck = { tick: sim.tick, x: ev.pos.x, y: ev.pos.y, z: ev.pos.z };
+          this.ownShieldStruck(ev);
+          break;
+        }
         const view = this.barriers.get(ev.barrier);
         const p = tv(ev.pos);
-        if (view) {
+        if (view && SHIELDS.has(view.kind)) {
+          // A warrior's shield rings like iron, a heavy blow wider; what is thrown off it is sparks and splinters.
+          view.struck = 1;
+          const normal = this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y));
+          const weight = Math.min(1, ev.amount / 450);
+          this.ring(p, normal, 0.5 + 1 * weight, view.color, 0.26);
+          this.flash(p, [1.4, 1.25, 1.0], 0.5 + 0.7 * weight, 0.12);
+          this.sparks(p, null, STEEL, 5 + Math.round(9 * weight), 7, 0.12, 9);
+          if (weight > 0.5) this.scraps(p, null, SPLINTER, 3, 4, 0.08);
+        } else if (view) {
           view.struck = 1;
           const normal = this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y));
           if (WALLS.has(view.kind)) {
@@ -2282,10 +2320,18 @@ export class KitFx {
         break;
       }
       case 'barrierEnd': {
+        if (ev.barrier === this.myShield) {
+          // Broken, it was drawn with the blow that broke it.
+          this.myShield = 0;
+          break;
+        }
         const view = this.barriers.get(ev.barrier);
         if (!view || view.ending >= 0) break;
         if (ev.reason === 'broken' && WALLS.has(view.kind)) {
           this.wallShattered(view);
+          this.dropBarrier(ev.barrier);
+        } else if (ev.reason === 'broken' && SHIELDS.has(view.kind)) {
+          this.shieldShattered(view.mesh.position, view.mesh.rotation.y, view.halfWidth, view.halfHeight, view.color);
           this.dropBarrier(ev.barrier);
         } else if (ev.reason === 'broken') {
           // It bursts into pieces of light.
@@ -2304,6 +2350,10 @@ export class KitFx {
       }
       case 'summon':
         this.summoned(ev);
+        if (ev.kind === 'thunderheadTotem') this.stormCalled(tv(ev.pos), ev.team);
+        break;
+      case 'land':
+        if (this.gales.delete(ev.unit) && ev.speed > 5) this.galeLanded(sim, ev.unit);
         break;
       case 'summonEnd': {
         const view = this.summons.get(ev.unit);
@@ -2322,6 +2372,12 @@ export class KitFx {
         break;
       }
       case 'effect': {
+        if (ev.kind === 'guard' && ev.ability === 'rallyingRoar') {
+          // Steeled by a roar: iron light closes over each friend it reached for a moment.
+          const unit = sim.unit(ev.unit);
+          if (unit && unit.hero && this.seen(sim, unit)) this.shell(unit, STEEL.paintMid, 0.5, 0.26);
+          break;
+        }
         if (ev.kind !== 'mark') break;
         const unit = sim.unit(ev.unit);
         if (!unit || this.marks.has(ev.unit)) break;
@@ -2478,7 +2534,13 @@ export class KitFx {
         // The totem's arrival is drawn when it is summoned.
         break;
       case 'galeleap':
+        this.gales.set(ev.unit, 0);
         this.wave(feet, 3, STORM.paintHot, 0.45, 0.8, true);
+        // A spiral of wind wound up around him as the gust throws him up.
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 4, r = 0.7 + i * 0.03;
+          fx.glow.spawn({ pos: this.v2.set(feet.x + Math.cos(a) * r, feet.y + 0.2 + i * 0.12, feet.z + Math.sin(a) * r), vel: this.v1.set(-Math.sin(a) * 3, fx.rand(5, 8), Math.cos(a) * 3), life: fx.rand(0.4, 0.6), size: [0.22, 0.03], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
+        }
         for (let i = 0; i < 14; i++) {
           const a = fx.rand(0, Math.PI * 2);
           this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.5, feet.y + 0.2, feet.z + Math.sin(a) * 0.5), vel: this.v1.set(Math.cos(a) * 3, fx.rand(2, 6), Math.sin(a) * 3), life: fx.rand(0.4, 0.7), size: [0.4, 1.4], color: [0.85, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.35, drag: 2.5 });
@@ -3659,7 +3721,10 @@ export class KitFx {
 
   private barrierBegan(ev: Extract<SimEvent, { type: 'barrier' }>): void {
     // The player's own shield is on their arm, in front of their eyes. A pane over it would only blind them.
-    if (ev.kind === 'towerShield' && ev.owner === this.host.me().id) return;
+    if (ev.kind === 'towerShield' && ev.owner === this.host.me().id) {
+      this.myShield = ev.barrier;
+      return;
+    }
     const { fx } = this;
     const friend = this.friendly(ev.team);
     const wall = WALLS.has(ev.kind);
@@ -3772,6 +3837,150 @@ export class KitFx {
     }
     this.flash(mesh.position, view.color, 3.4, 0.35);
     fx.flashLight(mesh.position, SUN.light, 70, 0.4);
+  }
+
+  /**
+   * Whoever the Skyfork strikes, the bolt or a fork of it, is lit up by it for a moment: a shell of blue-white light
+   * and small arcs crawling over the body from head to foot.
+   */
+  private shocked(sim: WorldView, at: V3): void {
+    let struck: Unit | undefined, best = 1.6;
+    for (const u of sim.units) {
+      if (!u.alive || u.removed) continue;
+      const d = Math.hypot(u.pos.x - at.x, u.pos.y + u.height * 0.5 - at.y, u.pos.z - at.z);
+      if (d < best) [struck, best] = [u, d];
+    }
+    // On the player's own body the arcs would cross the whole view: being struck is told to them in other ways.
+    if (!struck || struck === this.host.me() || !this.seen(sim, struck)) return;
+    this.shell(struck, STORM.paintMid, 0.3, 0.55);
+    const { fx } = this;
+    const u = struck;
+    for (let i = 0; i < 3; i++) {
+      const a = fx.rand(0, Math.PI * 2), b = a + fx.rand(-1.2, 1.2);
+      const top = new THREE.Vector3(u.pos.x + Math.cos(a) * u.radius, u.pos.y + u.height * fx.rand(0.65, 1), u.pos.z + Math.sin(a) * u.radius);
+      const low = new THREE.Vector3(u.pos.x + Math.cos(b) * u.radius, u.pos.y + u.height * fx.rand(0.05, 0.4), u.pos.z + Math.sin(b) * u.radius);
+      this.lightning(top, low, STORM, 0.018, 0.16, false, 1.6);
+    }
+  }
+
+  /**
+   * A Galeleap comes down: the gust he rode slams into the ground with him and blows out all round, throwing up
+   * dust and a ring of wind.
+   */
+  private galeLanded(sim: WorldView, id: number): void {
+    const unit = sim.unit(id);
+    if (!unit) return;
+    const { fx } = this;
+    const feet = new THREE.Vector3(unit.pos.x, unit.pos.y, unit.pos.z);
+    this.wave(feet, 3.6, STORM.paintMid, 0.4, 0.7, true);
+    this.wave(feet, 2.2, [0.9, 0.95, 1], 0.3, 0.45, true);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      this.fog({ pos: this.v2.set(feet.x + Math.cos(a) * 0.6, feet.y + 0.2, feet.z + Math.sin(a) * 0.6), vel: this.v1.set(Math.cos(a) * 6, fx.rand(0.3, 0.9), Math.sin(a) * 6), life: fx.rand(0.4, 0.65), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.32, drag: 3 });
+    }
+  }
+
+  /**
+   * A Thunderhead is brought down out of the sky: a great bolt strikes where it lands, light floods the ground as
+   * far as it reaches, and a column of storm-light stands over it for a moment.
+   */
+  /**
+   * A blow on the shield the player holds up. It lands an arm's length from the eye, so nothing is drawn there that
+   * would fill the view: what it throws off streams out past the shield's rim, and its light falls on the shield and
+   * the arm. Broken, the shield bursts outward into splinters and chips of iron, away from the eye.
+   */
+  private ownShieldStruck(ev: Extract<SimEvent, { type: 'barrierHit' }>): void {
+    const { fx } = this;
+    const me = this.host.me();
+    const p = tv(ev.pos);
+    // Out from the eye through the shield, along the ground.
+    const out = this.v3.set(ev.pos.x - me.pos.x, 0, ev.pos.z - me.pos.z);
+    if (out.lengthSq() < 1e-6) out.set(-Math.sin(me.yaw), 0, -Math.cos(me.yaw));
+    out.normalize();
+    const side = new THREE.Vector3(-out.z, 0, out.x);
+    const palette = BY_SHOT[ev.ability as ProjectileKind] ?? BY_ABILITY[ev.ability] ?? STEEL;
+    const weight = Math.min(1, 0.35 + ev.amount / 500);
+    const count = ev.broken ? 26 : 8 + Math.round(10 * weight);
+    for (let i = 0; i < count; i++) {
+      // Round the rim: across the face of the shield, and a little on past it.
+      const a = fx.rand(0, Math.PI * 2);
+      const across = this.v1.copy(side).multiplyScalar(Math.cos(a)).setY(Math.sin(a) * 0.8);
+      const from = this.v2.copy(p).addScaledVector(out, 0.15).addScaledVector(across, fx.rand(0.25, 0.45));
+      fx.glow.spawn({ pos: from, vel: across.multiplyScalar(fx.rand(4, 8)).addScaledVector(out, fx.rand(1, 4)), life: fx.rand(0.18, 0.35), size: [fx.rand(0.035, 0.07), 0.01], color: palette.hot, colorEnd: palette.cool, gravity: 6, drag: 2.5 });
+    }
+    fx.flashLight(this.v2.copy(p).addScaledVector(out, -0.3), palette.light, 10 + 14 * weight, 0.16);
+    if (!ev.broken) return;
+    // Splinters and iron flung out ahead, and dust where it was.
+    const ahead = this.v2.copy(p).addScaledVector(out, 0.5);
+    for (let i = 0; i < 22; i++) {
+      fx.paint.spawn({ pos: ahead, vel: this.v1.copy(out).multiplyScalar(fx.rand(3, 8)).add(new THREE.Vector3(side.x * fx.rand(-4, 4), fx.rand(0.5, 4), side.z * fx.rand(-4, 4))), life: fx.rand(0.5, 0.9), size: [fx.rand(0.05, 0.1), 0.04], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 15, drag: 1 });
+    }
+    this.puff(this.v2.copy(p).addScaledVector(out, 1.6), DUST, DUST_END, 5, [0.4, 1.2], 0.35, 0.8);
+    fx.flashLight(ahead, STEEL.light, 30, 0.25);
+  }
+
+  /** A warrior's shield seen broken: it bursts into splinters and chips of iron, both ways, with dust at its foot. */
+  private shieldShattered(pos: THREE.Vector3, yaw: number, halfWidth: number, halfHeight: number, color: RGB): void {
+    const { fx } = this;
+    const across = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const facing = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    for (let i = 0; i < 30; i++) {
+      const at = this.v2.copy(pos).addScaledVector(across, fx.rand(-1, 1) * halfWidth).setY(pos.y + fx.rand(-1, 1) * halfHeight);
+      const way = fx.rand(0, 1) < 0.5 ? -1 : 1;
+      fx.paint.spawn({ pos: at, vel: this.v1.copy(facing).multiplyScalar(way * fx.rand(2, 6)).addScaledVector(across, fx.rand(-2, 2)).setY(fx.rand(1, 4)), life: fx.rand(0.6, 1.1), size: [fx.rand(0.08, 0.18), 0.06], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 14, drag: 0.8 });
+    }
+    this.sparks(pos, null, STEEL, 18, 8, 0.16, 9);
+    this.flash(pos, color, 2.2, 0.25);
+    const foot = this.v3.copy(pos).setY(pos.y - halfHeight + 0.2);
+    this.puff(foot, DUST, DUST_END, 6, [0.5, 1.5], 0.4, halfWidth);
+    fx.flashLight(pos, STEEL.light, 36, 0.3);
+  }
+
+  /**
+   * A charge runs into someone: a hard ring of dust and a burst of grit where it struck, and they are thrown, dust
+   * torn off them as they fly. Struck themselves, the player sees only the dust.
+   */
+  private rammed(sim: WorldView, ev: Extract<SimEvent, { type: 'damage' }>): void {
+    const { fx } = this;
+    const target = sim.unit(ev.target);
+    if (!target) return;
+    this.flung.set(ev.target, 0);
+    const source = sim.unit(ev.source);
+    const p = tv(ev.pos);
+    const into = this.v3.set(target.pos.x - (source?.pos.x ?? p.x), 0, target.pos.z - (source?.pos.z ?? p.z));
+    if (into.lengthSq() < 1e-6) into.set(0, 0, 1);
+    into.normalize();
+    const feet = new THREE.Vector3(target.pos.x, target.pos.y + 0.15, target.pos.z);
+    this.wave(feet, 2.6, EARTH.paintHot, 0.4, 0.8, true);
+    this.puff(feet, DUST, DUST_END, 8, [0.5, 1.6], 0.45, 1.2);
+    const me = this.host.me();
+    if (target === me) return;
+    // The player's own charge strikes an arm's length from their eye: grit and sparks thrown on ahead, no light to fill the view.
+    const own = source === me;
+    if (!own) {
+      this.ring(p, into, 1.1, EARTH.paintHot, 0.24);
+      this.flash(p, EARTH.hot, 1.5, 0.16);
+    }
+    this.sparks(p, into, STEEL, 12, own ? 6 : 8, own ? 0.08 : 0.14, 9);
+    this.scraps(p, into, [0.42, 0.36, 0.3], 8, 6, 0.1);
+    fx.flashLight(p, EARTH.light, 26, 0.22);
+  }
+
+  private stormCalled(pos: THREE.Vector3, team: number): void {
+    const { fx } = this;
+    const top = new THREE.Vector3(pos.x, pos.y + SHAMAN.thunderhead.height, pos.z);
+    const sky = new THREE.Vector3(pos.x + fx.rand(-3, 3), pos.y + 34, pos.z + fx.rand(-3, 3));
+    this.lightning(sky, top.clone(), STORM, 0.16, 0.45, false, 1.3);
+    this.lightning(sky.clone(), top.clone(), STORM, 0.06, 0.35, false, 1.8);
+    // Up close the light is drawn thinner and softer, or whoever stands by the totem sees nothing but white.
+    const me = this.host.me();
+    const far = Math.min(1, Math.max(0, (Math.hypot(pos.x - me.pos.x, pos.z - me.pos.z) - 4) / 16));
+    this.flash(top, STORM.hot, 1.4 + 3 * far, 0.3);
+    this.pillar(pos, 0.3 + 0.9 * far, 16, STORM.paintHot, 0.5, 0.16 + 0.4 * far);
+    this.wave(pos, SHAMAN.thunderhead.auraRadius, this.rim(STORM, team), 0.6, 0.8, true);
+    this.wave(pos, 4, [1.2, 1.3, 1.5], 0.35, 0.6, true);
+    this.scraps(this.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.3, 0.24], 14, 7, 0.16);
+    fx.flashLight(this.v3.set(pos.x, pos.y + 4, pos.z), STORM.light, 120, 0.5);
   }
 
   /** A dome whose time is up lets go of its light: motes lift off all over it. */
@@ -3908,6 +4117,9 @@ export class KitFx {
     for (const id of [...this.hammers.keys()]) this.dropHammer(id);
     for (const id of [...this.warnings.keys()]) this.dropWarning(id);
     this.riders.clear();
+    this.gales.clear();
+    this.flung.clear();
+    this.myShield = 0;
     this.ways.clear();
     if (this.door) this.door.closed = true;
     this.door = null;
@@ -4002,6 +4214,31 @@ export class KitFx {
         if (shot.arc) this.arcLaid(shot.arc, this.arcTail(sim, shot, at, this.a3), at, shot.own ? 0.045 : 0.06, dt, shot.own);
         shot.last.copy(at);
       }
+    }
+
+    // A Galeleap's wake: wind streaming off him as he rides the gust, until he lands or it is long gone.
+    for (const [id, age] of this.gales) {
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive || age > 2.5) {
+        this.gales.delete(id);
+        continue;
+      }
+      this.gales.set(id, age + dt);
+      if (unit.grounded || age > 1.4 || unit === me || Math.random() > dt * 40) continue;
+      this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(-unit.vel.x * 0.15, -unit.vel.y * 0.1, -unit.vel.z * 0.15), life: fx.rand(0.4, 0.7), size: [0.4, 1.2], color: [0.88, 0.94, 1], colorEnd: [0.96, 0.98, 1], alpha: 0.3, drag: 2 });
+      if (Math.random() < 0.5) fx.glow.spawn({ pos: this.v2, vel: this.v1.set(-unit.vel.x * 0.3, 0, -unit.vel.z * 0.3), life: 0.35, size: [0.18, 0.02], color: [1.1, 1.25, 1.5], colorEnd: STORM.cool, drag: 2 });
+    }
+
+    // Thrown by a charge: dust torn off them while they fly.
+    for (const [id, age] of this.flung) {
+      const unit = sim.unit(id);
+      if (!unit || !unit.alive || age > 1.2 || (age > 0.15 && unit.grounded)) {
+        this.flung.delete(id);
+        continue;
+      }
+      this.flung.set(id, age + dt);
+      if (unit === me || Math.random() > dt * 30) continue;
+      this.fog({ pos: this.v2.set(unit.pos.x + fx.rand(-0.3, 0.3), unit.pos.y + fx.rand(0.1, unit.height * 0.8), unit.pos.z + fx.rand(-0.3, 0.3)), vel: this.v1.set(-unit.vel.x * 0.12, 0.3, -unit.vel.z * 0.12), life: fx.rand(0.4, 0.7), size: [0.4, 1.2], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 2 });
     }
 
     // Circles on the ground.
@@ -4360,7 +4597,8 @@ export class KitFx {
           case 'bullRush':
           case 'breakthrough':
             this.fog({ pos: feet, vel: this.v1.set(fx.rand(-1, 1), fx.rand(0.5, 1.5), fx.rand(-1, 1)), life: fx.rand(0.5, 0.8), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.45, drag: 2 });
-            fx.glow.spawn({ pos: body, vel: this.v1.set(-unit.vel.x * 0.2, 0.5, -unit.vel.z * 0.2), life: 0.3, size: [0.16, 0.02], color: STEEL.mid, colorEnd: STEEL.cool });
+            // The glints off him are drawn round his body, which for the player is round their own eye.
+            if (unit !== me) fx.glow.spawn({ pos: body, vel: this.v1.set(-unit.vel.x * 0.2, 0.5, -unit.vel.z * 0.2), life: 0.3, size: [0.16, 0.02], color: STEEL.mid, colorEnd: STEEL.cool });
             break;
           case 'gildedWake':
             for (let i = 0; i < 3; i++) fx.glow.spawn({ pos: this.v3.set(unit.pos.x, unit.pos.y + fx.rand(0.2, unit.height), unit.pos.z), vel: this.v1.set(0, 0.6, 0), life: fx.rand(0.25, 0.45), size: [0.3, 0.03], color: SUN.hot, colorEnd: SUN.cool });

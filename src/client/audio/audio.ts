@@ -898,7 +898,8 @@ export class GameAudio {
     const out = this.voice(at, recipe.echo ?? 0.15, level, o.great);
     // Left out because too much is sounding already.
     if (!out) return false;
-    this.lastPlayed.set(name, now);
+    // Kept by when it will be heard, so that sounds held back by different delays are spaced by those, not dropped.
+    this.lastPlayed.set(name, now + (o.delay ?? 0));
     this.log?.set(name, (this.log.get(name) ?? 0) + 1);
     if (o.hush) this.hush(o.hush, 0.25, 0.8);
     const held = this.offset;

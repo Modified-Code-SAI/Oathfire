@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { Feel, type FeelContext, HALLOW, Punch, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -499,5 +499,154 @@ describe('Feel', () => {
     ctx.tick = 30;
     feel.handle(turned(ME), ctx);
     expect(flashes).toHaveLength(2);
+  });
+
+  it('snatches the view in a little more for each jump of the player\'s own Skyfork', () => {
+    const fork = (unit: number): SimEvent => ({ type: 'arc', unit, ability: 'skyfork', from: at, to: at });
+    const tightest = (events: SimEvent[]) => {
+      const { feel, ctx } = setup();
+      for (const ev of events) feel.handle(ev, ctx);
+      let low = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        low = Math.min(low, feel.fov);
+      }
+      return low;
+    };
+    const one = tightest([fork(ME)]), two = tightest([fork(ME), fork(ME)]);
+    expect(one).toBeLessThan(-0.4);
+    expect(two).toBeLessThan(one - 0.5);
+    expect(tightest([fork(FOE), fork(FOE)])).toBe(0);
+  });
+
+  it('throws the eye up on a Galeleap, and comes down with weight on its landing only', () => {
+    const { feel, ctx, shaken } = setup();
+    const land: SimEvent = { type: 'land', unit: ME, speed: 14 };
+    // An ordinary landing is the arms' and the camera's own business, not the leap's.
+    feel.handle(land, ctx);
+    expect(shaken()).toBe(0);
+    feel.handle({ type: 'cast', unit: ME, ability: 'galeleap', pos: at, dir: at, target: null }, ctx);
+    let highest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      highest = Math.max(highest, feel.pitch);
+    }
+    expect(highest).toBeGreaterThan(1 * (Math.PI / 180));
+    const before = shaken();
+    feel.handle(land, ctx);
+    let lowest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      lowest = Math.min(lowest, feel.pitch);
+    }
+    expect(lowest).toBeLessThan(-0.8 * (Math.PI / 180));
+    expect(shaken() - before).toBeGreaterThan(0.05);
+    // Once only.
+    const after = shaken();
+    feel.handle(land, ctx);
+    expect(shaken()).toBe(after);
+  });
+
+  it('cracks a Thunderhead coming down over everyone near it, harder close by', () => {
+    const felt = (z: number) => {
+      const flashes: number[] = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => color === STORMLIGHT && flashes.push(amount) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      feel.handle({ type: 'summon', unit: 40, kind: 'thunderheadTotem', owner: FOE, team: 1, pos: { x: 0, y: 0, z }, duration: 8 }, ctx);
+      return { shaken, flash: flashes[0] ?? 0 };
+    };
+    const close = felt(4), far = felt(30), beyond = felt(60);
+    expect(close.shaken).toBeGreaterThan(far.shaken * 2);
+    expect(close.flash).toBeGreaterThan(0.3);
+    expect(beyond.shaken).toBe(0);
+    expect(beyond.flash).toBe(0);
+  });
+
+  it('takes each blow on the warrior\'s own shield in the arm, a heavy one more, and jolts when it breaks', () => {
+    const raised = (barrier: number, owner = ME): SimEvent => ({ type: 'barrier', barrier, kind: 'towerShield', owner, team: 0, pos: at, yaw: 0, halfWidth: 1.25, halfHeight: 1.3, duration: 0 });
+    const blow = (barrier: number, amount: number, broken = false): SimEvent => ({ type: 'barrierHit', barrier, source: FOE, amount, pos: at, ability: 'cinderBolt', broken });
+    const end = (barrier: number, reason: 'broken' | 'dropped'): SimEvent => ({ type: 'barrierEnd', barrier, kind: 'towerShield', reason });
+    const run = (events: SimEvent[]) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      for (const ev of events) feel.handle(ev, ctx);
+      let lowest = 0, tightest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+      }
+      return { flashes, shaken, lowest, tightest };
+    };
+    const light = run([raised(4), blow(4, 120)]), heavy = run([raised(4), blow(4, 600)]);
+    expect(light.lowest).toBeLessThan(0);
+    expect(heavy.lowest).toBeLessThan(light.lowest);
+    expect(heavy.shaken).toBeGreaterThan(light.shaken);
+    // Someone else's shield, or the player's own once lowered, is not felt.
+    expect(run([raised(4, FOE), blow(4, 600)]).shaken).toBe(0);
+    expect(run([raised(4), end(4, 'dropped'), blow(4, 600)]).shaken).toBe(0);
+    // Broken: the view snatched in, and iron at the edges of sight. Lowered, nothing.
+    const broken = run([raised(4), blow(4, 300, true), end(4, 'broken')]);
+    expect(broken.tightest).toBeLessThan(-1.2);
+    expect(broken.flashes).toEqual([[IRONLIGHT, expect.closeTo(0.3, 2)]]);
+    expect(run([raised(4), end(4, 'dropped')]).flashes).toHaveLength(0);
+  });
+
+  it('throws the eye up on an Avalanche, and brings it down hard on landing', () => {
+    const run = (events: SimEvent[]) => {
+      const flashes: Array<[number, number]> = [];
+      const feel = new Feel({ shake: () => {}, flash: (color, amount) => flashes.push([color, amount]) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      for (const ev of events) feel.handle(ev, ctx);
+      let highest = 0, lowest = 0, tightest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        highest = Math.max(highest, feel.pitch);
+        lowest = Math.min(lowest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+      }
+      return { flashes, highest, lowest, tightest };
+    };
+    const up = run([{ type: 'cast', unit: ME, ability: 'avalanche', pos: at, dir: at, target: null }]);
+    expect(up.highest).toBeGreaterThan(1.2 * (Math.PI / 180));
+    const slam = (unit: number): SimEvent => ({ type: 'burst', unit, ability: 'avalanche', pos: at, radius: 6.5, hits: 2 });
+    const down = run([slam(ME)]);
+    expect(down.lowest).toBeLessThan(-1.4 * (Math.PI / 180));
+    expect(down.tightest).toBeLessThan(-1.8);
+    expect(down.flashes).toEqual([[IRONLIGHT, expect.closeTo(0.32, 2)]]);
+    expect(run([slam(FOE)]).tightest).toBe(0);
+  });
+
+  it('feels the warrior\'s own roar in the chest, and glints when a friend\'s roar steels the player', () => {
+    const flashes: Array<[number, number]> = [];
+    let shaken = 0;
+    const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    const roar = (unit: number): SimEvent => ({ type: 'burst', unit, ability: 'rallyingRoar', pos: at, radius: 10, hits: 0 });
+    const steeled = (source: number): SimEvent => ({ type: 'effect', unit: ME, kind: 'guard', ability: 'rallyingRoar', source, duration: 4 });
+    feel.handle(roar(ME), ctx);
+    feel.handle(steeled(ME), ctx);
+    expect(shaken).toBeGreaterThan(0.1);
+    expect(flashes).toEqual([[STEELLIGHT, expect.closeTo(0.24, 2)]]);
+    // A friend's roar is not the player's own shout, only the steel of it.
+    feel.handle(roar(3), ctx);
+    feel.handle(steeled(3), ctx);
+    expect(flashes).toEqual([[STEELLIGHT, expect.closeTo(0.24, 2)], [STEELLIGHT, expect.closeTo(0.2, 2)]]);
+  });
+
+  it('snatches the view in and throws it aside when the player is run into by a charge', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ type: 'damage', target: ME, source: FOE, amount: 400, absorbed: 0, pos: at, ability: 'bullRush', killed: false }, ctx);
+    let tightest = 0, rolled = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      tightest = Math.min(tightest, feel.fov);
+      rolled = Math.max(rolled, Math.abs(feel.roll));
+    }
+    expect(tightest).toBeLessThan(-1.2);
+    expect(rolled).toBeGreaterThan(0.8 * (Math.PI / 180));
   });
 });
