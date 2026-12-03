@@ -2,10 +2,13 @@
 // to every connected player after each step.
 //
 // A seat is always filled. A bot plays it until a person takes it, and takes it
-// back the moment that person leaves. Nothing here knows about sockets; a
+// back the moment that person leaves. If their connection drops instead, the
+// bot covers for them under their name and the seat is kept for them a while,
+// so they can come back to the same hero. Nothing here knows about sockets; a
 // player is anything that can be sent bytes, which is what lets the tests run
 // whole matches in memory.
 
+import { randomBytes } from 'node:crypto';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
@@ -24,6 +27,7 @@ import {
   PROTOCOL_VERSION,
   type Pick,
   REFUSALS,
+  REJOIN_SECONDS,
   type RefusalCode,
   type SeatInfo,
   type ServerText,
@@ -85,6 +89,10 @@ export interface MatchOptions {
   minutes?: number;
   /** Seconds between one match being decided and the next starting. */
   restSeconds?: number;
+  /** True if the room is open to Quick play: strangers are seated in it. Otherwise only those with its code join. */
+  quick?: boolean;
+  /** Seconds a seat is kept for a person whose connection dropped. 0 hands it to a bot at once. */
+  rejoinSeconds?: number;
   /** A clock in milliseconds. */
   now?: () => number;
   rng?: () => number;
@@ -134,8 +142,13 @@ const BACKLOG_DROP_TICKS = TICK_RATE * 8;
 const QUIET_TICKS = Math.round(TICK_RATE / 2);
 const HELD_EVENTS_MAX = 600;
 
+/** A key that takes a seat back after a dropped link. Long and random, so that nobody can guess another's. */
+const newKey = (): string => randomBytes(15).toString('base64url');
+
 export class Player {
   seat!: Seat;
+  /** Takes this player's seat back if their connection drops. Sent to them alone, in their welcome. */
+  key = '';
   /**
    * Inputs that have arrived, each filed under the tick it is meant for. The
    * player's game runs a little ahead of the match so that every input is
@@ -187,6 +200,11 @@ export interface Seat extends Tally {
   unit: Unit;
   bot: Bot;
   player: Player | null;
+  /**
+   * Kept for a person whose connection dropped, while the bot covers for them under their name: the key they
+   * come back with, and the tick it is kept until. Null for a seat that nobody is coming back to.
+   */
+  away: { key: string; until: number } | null;
 }
 
 const navCache = new Map<string, NavGrid>();
@@ -227,6 +245,8 @@ export class Match {
   tickCostMs = 0;
   /** Bytes sent to players since the match began. */
   bytesOut = 0;
+  /** True if the room is open to Quick play. */
+  readonly quick: boolean;
 
   private readonly collision: MapCollision;
   private readonly botWorld: BotWorld;
@@ -245,6 +265,7 @@ export class Match {
   private readonly idleBots: boolean;
   private readonly clockTicks: number;
   private readonly restTicks: number;
+  private readonly rejoinTicks: number;
   /** The objective mode's rules, in a room that plays one. Made afresh for each match. */
   private rules: Objective | null = null;
   private readonly sender = new ObjectiveSender();
@@ -260,6 +281,8 @@ export class Match {
     this.game = options.game ?? 'skirmish';
     this.clockTicks = Math.max(1, Math.round((options.minutes ?? MATCH_RULES.minutes) * 60 * TICK_RATE));
     this.restTicks = Math.max(1, Math.round((options.restSeconds ?? MATCH_RULES.restSeconds) * TICK_RATE));
+    this.rejoinTicks = Math.max(0, Math.round((options.rejoinSeconds ?? REJOIN_SECONDS) * TICK_RATE));
+    this.quick = options.quick ?? false;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
     const map = MAPS[options.mapId ?? DEFAULT_MAP];
     if (!map) throw new Error(`Unknown map: ${options.mapId}`);
@@ -306,6 +329,7 @@ export class Match {
           unit,
           bot: new Bot(this.botWorld, unit),
           player: null,
+          away: null,
           ...emptyTally(),
         };
         this.seats.push(seat);
@@ -340,6 +364,20 @@ export class Match {
     return this.players.size;
   }
 
+  /** Seats kept for people whose connection dropped, with a bot covering for each. */
+  get held(): number {
+    let n = 0;
+    for (const s of this.seats) if (s.away) n++;
+    return n;
+  }
+
+  /** Seats a newcomer could take: a bot plays them and nobody is coming back to them. */
+  get openSeats(): number {
+    let n = 0;
+    for (const s of this.seats) if (!s.player && !s.away) n++;
+    return n;
+  }
+
   roster(): SeatInfo[] {
     return this.seats.map((s) => ({
       seat: s.index,
@@ -349,6 +387,7 @@ export class Match {
       body: s.body,
       name: s.name,
       bot: s.player === null,
+      ...(s.away ? { away: true } : {}),
     }));
   }
 
@@ -368,10 +407,13 @@ export class Match {
 
   // ------------------------------------------------------- joining and leaving
 
-  /** Seats a new player, or says why not. */
+  /** Seats a new player, or says why not. A player coming back with their key takes back the seat kept for them. */
   join(conn: Connection, hello: Hello): Player | RefusalCode {
     if (hello.v !== PROTOCOL_VERSION) return 'version';
-    const seat = this.freeSeat(hello.team);
+    const kept = hello.key ? this.keptFor(hello.key) : null;
+    if (kept) return this.rejoin(kept, conn);
+    // Strangers seated by Quick play are spread over both teams, so that people play against people.
+    const seat = this.freeSeat(hello.team, hello.quick === true);
     if (!seat) return 'room-full';
 
     const others = new Set(this.seats.filter((s) => s !== seat).map((s) => s.name));
@@ -384,6 +426,7 @@ export class Match {
     // Their build comes with them. Anything in it the rules do not know becomes the standard form.
     seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body, build: hello.build });
     const player = new Player(conn, name, seat.unit.yaw);
+    player.key = newKey();
     player.seat = seat;
     seat.hero = hero;
     seat.body = body;
@@ -391,7 +434,43 @@ export class Match {
     seat.player = player;
     this.byUnit.set(seat.unit.id, seat);
     this.players.add(player);
+    this.welcome(player);
+    this.announceRoster(player);
+    return player;
+  }
 
+  /** The seat kept for, or still held by, the player whose welcome carried `key`. */
+  private keptFor(key: string): Seat | null {
+    return this.seats.find((s) => s.away?.key === key || (s.player !== null && s.player.key === key)) ?? null;
+  }
+
+  /**
+   * Gives a player back their seat after a dropped link. The bot that covered for them steps out, and they take
+   * the hero as it stands, where it stands, with what it has charged and their tally. If their old connection has
+   * not yet been seen to close, as a dropped link can take a while to show, the new one takes over from it.
+   */
+  private rejoin(seat: Seat, conn: Connection): Player {
+    const old = seat.player;
+    const key = seat.away?.key ?? old!.key;
+    if (old) {
+      this.sendText(old, { t: 'error', code: 'replaced', message: REFUSALS.replaced });
+      this.players.delete(old);
+      old.closed = true;
+      old.conn.close();
+    }
+    seat.away = null;
+    const player = new Player(conn, seat.name, seat.unit.yaw);
+    player.key = key;
+    player.seat = seat;
+    seat.player = player;
+    this.players.add(player);
+    this.welcome(player);
+    this.announceRoster(player);
+    return player;
+  }
+
+  /** Tells a newly seated player where they are: the room, their seat, who sits where, and how the match stands. */
+  private welcome(player: Player): void {
     this.sendText(player, {
       t: 'welcome',
       v: PROTOCOL_VERSION,
@@ -401,19 +480,20 @@ export class Match {
       tickRate: TICK_RATE,
       snapshotEvery: this.snapshotEvery,
       practice: this.practice,
-      seat: seat.index,
+      seat: player.seat.index,
       roster: this.roster(),
+      key: player.key,
+      quick: this.quick,
     });
     this.sendText(player, this.standing());
-    this.announceRoster(player);
-    return player;
   }
 
   /**
    * The seat a newcomer gets: a bot's seat on the team they asked for, if it has one. Otherwise one on the team
-   * with the most people that still has a bot's seat, so that friends who join by code play side by side.
+   * with the most people that still has a bot's seat, so that friends who join by code play side by side. With
+   * `spread`, for a stranger seated by Quick play, the team with the fewest people instead.
    */
-  private freeSeat(team?: number | null): Seat | null {
+  private freeSeat(team?: number | null, spread = false): Seat | null {
     if (team === 0 || team === 1) {
       const asked = this.botSeatOn(team);
       if (asked) return asked;
@@ -421,21 +501,22 @@ export class Match {
     const people = this.peopleOn();
     let best: Seat | null = null;
     for (const s of this.seats) {
-      if (s.player) continue;
-      if (!best || people[s.team]! > people[best.team]!) best = s;
+      if (s.player || s.away) continue;
+      if (!best) best = s;
+      else if (spread ? people[s.team]! < people[best.team]! : people[s.team]! > people[best.team]!) best = s;
     }
     return best;
   }
 
-  /** A seat on `team` that a bot is playing, or null if people fill every one. */
+  /** A seat on `team` that a bot is playing and nobody is coming back to, or null if there is none. */
   private botSeatOn(team: number): Seat | null {
-    return this.seats.find((s) => s.team === team && !s.player) ?? null;
+    return this.seats.find((s) => s.team === team && !s.player && !s.away) ?? null;
   }
 
-  /** How many people are playing on each team. */
+  /** How many people are playing on each team, counting those a seat is kept for. */
   private peopleOn(): number[] {
     const people = new Array<number>(TEAM_COUNT).fill(0);
-    for (const s of this.seats) if (s.player) people[s.team]!++;
+    for (const s of this.seats) if (s.player || s.away) people[s.team]!++;
     return people;
   }
 
@@ -564,15 +645,39 @@ export class Match {
 
   /** Hands a player's seat back to a bot, which carries on with the same hero where it stands. */
   leave(player: Player): void {
+    this.letGo(player, false);
+  }
+
+  /**
+   * A player's connection dropped without them saying goodbye. A bot covers for them under their name, and the
+   * seat is kept for them for `REJOIN_SECONDS`, for them to come back to with their key.
+   */
+  drop(player: Player): void {
+    this.letGo(player, true);
+  }
+
+  private letGo(player: Player, keep: boolean): void {
     if (!this.players.delete(player)) return;
     player.closed = true;
     const seat = player.seat;
     if (seat.player !== player) return;
     seat.player = null;
-    const taken = new Set(this.seats.map((s) => s.name));
-    seat.name = botName(taken, this.rng);
+    if (keep && this.rejoinTicks > 0) seat.away = { key: player.key, until: this.sim.tick + this.rejoinTicks };
+    else seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
     seat.bot.control(seat.unit);
     this.announceRoster(null);
+  }
+
+  /** Gives the seats nobody came back to in time to their bots for good, under bots' names. */
+  private forgetAway(): void {
+    let changed = false;
+    for (const seat of this.seats) {
+      if (!seat.away || this.sim.tick < seat.away.until) continue;
+      seat.away = null;
+      seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
+      changed = true;
+    }
+    if (changed) this.announceRoster(null);
   }
 
   /**
@@ -621,10 +726,10 @@ export class Match {
     player.conn.send(json);
   }
 
-  /** Tells a player why they are being let go, then closes their connection. */
+  /** Tells a player why they are being let go, then closes their connection. Their seat is kept for them to come back to. */
   refuse(player: Player, code: RefusalCode): void {
     this.sendText(player, { t: 'error', code, message: REFUSALS[code] });
-    this.leave(player);
+    this.drop(player);
     player.conn.close();
   }
 
@@ -708,6 +813,7 @@ export class Match {
     const { sim, inputs } = this;
     // Changes of hero or team are made between ticks, as a newcomer is seated, so the tick plays them as it plays the rest.
     this.changeWaiting();
+    this.forgetAway();
     inputs.clear();
     const next = sim.tick + 1;
     for (const seat of this.seats) {

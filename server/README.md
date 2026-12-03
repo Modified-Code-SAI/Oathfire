@@ -28,10 +28,37 @@ That one command starts it. It prints the address the game connects to
 shows which rooms are open and how many people are in them. Stop it with Ctrl+C. `npm run server:watch` restarts it
 whenever the code changes.
 
-A room is opened when someone joins without a room code, and they are told the
-code. They choose what it is played for (see "The match" below). A friend who
-types that code is seated in the same room and plays what it plays. A room
-closes after it has been empty of people for half a minute.
+There are two ways in without a room code:
+
+- **Quick play** (the game's default) seats the player in an open room where
+  other people are already playing, with bots in the empty seats. It looks
+  first for a room playing the mode they picked, and if nobody is playing that,
+  any open room with people in it, so that nobody plays alone with bots while
+  someone else is online (`QUICK_PLAY` in `lobby.ts` can make it the mode picked
+  only, or any room at all). Among those it takes the one with the most people.
+  Strangers are spread over both teams, so people play against people. If no
+  room will do, a new open room is opened with what the player picked, and the
+  next player who presses Quick play joins them.
+- **A private room**: a new room just for the player, filled with bots. Quick
+  play never seats strangers in it.
+
+Either way the player is told the room's code. A friend who types that code is
+seated in the same room, on the same team when there is room, and plays what it
+plays. A room closes after it has been empty of people for half a minute.
+
+### Coming back after a dropped link
+
+A player's game says goodbye when it leaves on purpose, and their seat goes to a
+bot at once. If the connection drops instead (the Wi-Fi went, the laptop slept,
+the page was reloaded), the seat is kept for them for a minute and a half
+(`REJOIN_SECONDS` in `src/sim/net/protocol.ts`), with a bot playing their hero
+under their name meanwhile; other players see "(reconnecting)" beside the name.
+Each player's welcome carries a key known only to them. Coming back with it
+(`Hello.key`), they take back the same seat and the same hero, as it stands,
+with what it has charged and their tally. Their game does this by itself for up
+to a minute, and a page reloaded mid-match offers it from the menu. If their old
+connection has not yet been seen to close, the new one takes over from it. A
+room someone is coming back to stays open until their seat is let go.
 
 To play on it, open the game with `?server=local` on the end of its address
 (for example `http://localhost:5173/?server=local` beside `npm run dev`). The
@@ -133,7 +160,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | `main.ts` | Starts the server from the command line |
 | `accounts.ts` | Signed-in players: checks their sign-in token and the forms their save says they earned |
 | `listen.ts` | The network side: WebSockets and the status page |
-| `lobby.ts` | Rooms and room codes |
+| `lobby.ts` | Rooms, room codes and Quick play |
 | `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |
 | `netsim.ts` | The rules world as the server runs it: fair hits, who caused what |
 | `history.ts` | Where everyone was over the last fraction of a second |
