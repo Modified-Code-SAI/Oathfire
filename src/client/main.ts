@@ -51,6 +51,7 @@ import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
+import { DraughtVisuals } from './render/draughts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -335,6 +336,8 @@ const start = async (): Promise<void> => {
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
+  /** The healing draughts on the map's side routes, on maps that have them. */
+  let draughtVisuals: DraughtVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -561,6 +564,8 @@ const start = async (): Promise<void> => {
     actors?.dispose();
     goalVisuals?.dispose();
     goalVisuals = null;
+    draughtVisuals?.dispose();
+    draughtVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
@@ -592,6 +597,10 @@ const start = async (): Promise<void> => {
     if (session.objective && session.map.objective) {
       goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
       gfx.scene.add(goalVisuals.group);
+    }
+    if (session.map.draughts?.length) {
+      draughtVisuals = new DraughtVisuals(session.map.draughts);
+      gfx.scene.add(draughtVisuals.group);
     }
     takeHero();
     hud.setMode(config.mode, goalOf());
@@ -1554,6 +1563,7 @@ const start = async (): Promise<void> => {
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
+    draughtVisuals?.update(sim, time);
     const objective = session.objective;
     if (objective) {
       goalVisuals?.update(objective, session.me.team, worldDt, time);

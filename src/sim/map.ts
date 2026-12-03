@@ -146,6 +146,8 @@ export interface MapDef {
    * `pieces`, as pieces of style `part`, so the rules and the server need nothing else from this list.
    */
   props?: PropSpot[];
+  /** Where healing draughts stand, on the ground, on maps that have them: on the side routes, as a reason to take them. */
+  draughts?: V3[];
   spawns: SpawnPoint[];
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */

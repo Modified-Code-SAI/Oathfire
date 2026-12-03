@@ -158,4 +158,6 @@ export const HAMLET: MapDef = withProps({
     // Through the barn, and across the west meadow.
     flanks: bothSides([v3(15, BANK, 26), v3(-13, BANK, 25)]),
   },
+  // A draught just inside the barn's door from the lane, and one in the meadow behind its first wall.
+  draughts: bothSides([v3(11, BANK, 25.5), v3(-19.6, BANK, 22.5)]).flat(),
 }, mirroredProps(southProps, middleProps));
