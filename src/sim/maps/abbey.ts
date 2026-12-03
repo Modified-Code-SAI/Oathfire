@@ -9,9 +9,10 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, cylinder } from '../map';
+import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
 import { LID, block, bothSides, bothWays, capped, gatehouse, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
 const TOP = 6; // The hilltop.
@@ -33,6 +34,8 @@ const HALL_END = 12.8; // Where the hall ends, each side of the middle.
 
 const south: Piece[] = [];
 const middle: Piece[] = [];
+/** The modelled carts, wells and statues, written for the south half like the pieces. */
+const southProps: PropSpot[] = [];
 
 // ------------------------------------------------------------------------ the ground
 south.push(block(-HALF, HALF, DEEP, TOP, 0, TOP_END, 'grass', 'earth'));
@@ -91,6 +94,11 @@ for (const [x, z] of [[-GARTH, GARTH], [-3.5, GARTH], [3.5, GARTH], [GARTH, GART
 south.push(block(-CLOISTER - WALL, CLOISTER + WALL, ROOF, ROOF + 0.4, GARTH, CLOISTER + WALL, 'stone', 'arcade'));
 south.push(block(GARTH, CLOISTER + WALL, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
 south.push(block(-CLOISTER - WALL, -GARTH, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
+// Two stone knights keep the cloister's gate, either side of it, where the road comes up onto the hilltop.
+southProps.push({ kind: 'statue_knight', x: -3.75, z: 11.5, yaw: 0, y: TOP });
+southProps.push({ kind: 'statue_knight', x: 3.75, z: 11.5, yaw: 0, y: TOP });
+// The abbey's well, out on the open walk past the bell tower.
+southProps.push({ kind: 'well', x: 15.6, z: 9.4, yaw: -1.2, y: TOP });
 // Low walls between the pillars to fight from.
 south.push(block(-6.6, -4.2, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
 south.push(block(4.2, 6.6, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
@@ -106,8 +114,9 @@ south.push(block(-16.3, -15.5, TOP, HALL_TOP, 7.6, 8.4, 'stone', 'pillar'));
 south.push(block(-15.2, -12.2, TOP, TOP + 0.9, 2.2, 2.8, 'wood', 'lowwall'));
 
 // ------------------------------------------------------------------- the middle terrace
-// The press house, west of the road.
+// The press house, west of the road, and a cart of grapes come up to it, out of the way of the stairs.
 south.push(house(-13, -6.5, 17.5, 25, 4.6));
+southProps.push({ kind: 'hay_cart', x: -11.6, z: 28.8, yaw: 1.3, y: MID });
 // Rows of vines east of it. They hide a hero and stop a shot, and there is a gap to step through in each.
 for (const z of [17, 20.5, 24, 27.5]) {
   south.push(block(5.5, 9.5, MID, MID + 1.5, z - 0.4, z + 0.4, 'grass', 'hedge'));
@@ -117,6 +126,18 @@ for (const z of [17, 20.5, 24, 27.5]) {
 // ---------------------------------------------------------------- the foot of the hill
 south.push(cylinder(v3(-9, LOW + 2.2, 41), 2.2, 0.55, 'wood', 'tree'));
 south.push(cylinder(v3(9.5, LOW + 2.2, 38), 2.2, 0.55, 'wood', 'tree'));
+// The foot was open grass from wall to wall, under the eyes of anyone on the terrace above. A hay cart on
+// the west side, the farm's well on the east, and the abbey's wine barrels waiting by the terrace wall give
+// a team coming out of its gate somewhere to fight from.
+southProps.push({ kind: 'hay_cart', x: -14.2, z: 44.2, yaw: 0.5, y: LOW });
+southProps.push({ kind: 'well', x: 15.2, z: 41.6, yaw: -0.4, y: LOW });
+south.push(cylinder(v3(-12.6, LOW + 0.6, 34.6), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-11.6, LOW + 0.6, 34.9), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-12.1, LOW + 0.6, 35.8), 0.6, 0.48, 'wood', 'barrel'));
+south.push(block(-10.4, -9.2, LOW, LOW + 1.2, 34.0, 35.2, 'wood', 'crate'));
+// One more row of vines, come down off the terrace east of the road.
+south.push(block(6, 10, LOW, LOW + 1.5, 34.6, 35.4, 'grass', 'hedge'));
+south.push(block(12, 15, LOW, LOW + 1.5, 34.6, 35.4, 'grass', 'hedge'));
 // Cover beside the west door, clear of the way straight out of it.
 south.push(block(-8.6, -5.6, LOW, LOW + 1.1, 45.5, 46.3, 'stone', 'lowwall'));
 south.push(block(6, 9, LOW, LOW + 1.1, 44.5, 45.3, 'stone', 'lowwall'));
@@ -133,7 +154,7 @@ middle.push(block(-GARTH - 0.35, -GARTH + 0.35, TOP, ROOF, -0.35, 0.35, 'stone',
 middle.push(...capped(block(13.5, 18, TOP, TOP + 17, -2.25, 2.25, 'stone', 'belltower')));
 middle.push(unseen(-HALF - 8, HALF + 8, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
-export const ABBEY: MapDef = {
+export const ABBEY: MapDef = withProps({
   id: 'bellgarth',
   name: 'Bellgarth',
   pieces: withParts(mirrored(south, middle)),
@@ -151,4 +172,6 @@ export const ABBEY: MapDef = {
     // The stairs at either edge of the hill.
     flanks: bothSides([v3(-17, MID, 23), v3(16.5, MID, 23)]),
   },
-};
+  // A draught at each edge of the middle terrace, between the stair up from the foot and the stair on up to the top.
+  draughts: bothSides([v3(-18, MID, 27.5), v3(18.2, MID, 28)]).flat(),
+}, mirroredProps(southProps));

@@ -7,6 +7,8 @@ import {
   CLIMB,
   COMBAT,
   CONTROL,
+  DRAUGHT,
+  DRAUGHT_ABILITY,
   DT,
   DUMMY,
   FALLEN,
@@ -28,6 +30,7 @@ import {
   type Barrier,
   type BarrierKind,
   type CooldownSlot,
+  type Draught,
   type Effect,
   type EffectKind,
   type HeroState,
@@ -118,6 +121,8 @@ export class Sim {
   readonly strikes: Strike[] = [];
   readonly zones: Zone[] = [];
   readonly barriers: Barrier[] = [];
+  /** The healing draughts on the map's side routes, if it has any (`MapDef.draughts`). */
+  readonly draughts: Draught[] = [];
   /** Filled during a step. The caller reads it, then clears it. */
   events: SimEvent[] = [];
   private nextId = 1;
@@ -125,7 +130,7 @@ export class Sim {
   /** Who last hurt each unit, and when: a fall to the death is theirs if it follows soon after. */
   private readonly hurtBy = new Map<number, { by: number; tick: number }>();
   private anyRemoved = false;
-  /** Who came to stand on a platform at their last step, by unit. */
+  /** Who stands on a platform, or left it for the air and has not come down yet, by unit: it carries them along. */
   private readonly riders = new Map<number, Platform>();
   /** Everything solid that moves about the map. */
   private readonly platforms: Platform[] = [];
@@ -135,6 +140,7 @@ export class Sim {
     readonly map: MapDef,
     readonly options: SimOptions = { practice: false },
   ) {
+    (map.draughts ?? []).forEach((pos, i) => this.draughts.push({ id: i + 1, pos: clone(pos), back: 0 }));
     for (const spawn of map.dummies) {
       const tough = spawn.tough === true;
       this.addUnit(
@@ -294,11 +300,37 @@ export class Sim {
       else if (u.summon) this.stepSummon(u);
     }
     this.clearPlatforms();
+    this.stepDraughts();
     this.stepBarriers();
     this.stepZones();
     this.stepProjectiles();
     this.stepStrikes();
     this.sweepRemoved();
+  }
+
+  /**
+   * Each draught standing on the map is drunk by the nearest hurt hero within reach of it, of either team. It
+   * gives back its share of their health in full, under fire or not, and another stands there a while later.
+   */
+  private stepDraughts(): void {
+    for (const d of this.draughts) {
+      if (d.back > this.tick) continue;
+      let drinker: Unit | null = null;
+      let nearest: number = DRAUGHT.reach;
+      for (const u of this.units) {
+        if (!u.hero || !u.alive || u.removed || u.hp >= u.maxHp || Math.abs(u.pos.y - d.pos.y) > DRAUGHT.rise) continue;
+        const far = Math.hypot(u.pos.x - d.pos.x, u.pos.z - d.pos.z);
+        if (far < nearest) {
+          drinker = u;
+          nearest = far;
+        }
+      }
+      if (!drinker) continue;
+      const healed = Math.min(Math.round(drinker.maxHp * DRAUGHT.heal), drinker.maxHp - drinker.hp);
+      drinker.hp += healed;
+      d.back = this.tick + ticks(DRAUGHT.back);
+      this.events.push({ type: 'heal', target: drinker.id, source: drinker.id, amount: healed, ability: DRAUGHT_ABILITY });
+    }
   }
 
   private tickHeroTimers(h: HeroState): void {
@@ -435,7 +467,10 @@ export class Sim {
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
-    this.rides(u, u.grounded ? result.platform : undefined);
+    // One who leaves a platform for the air, by a jump, a throw or a step off its edge, goes on along with it until
+    // they come down, as a stone thrown from a cart keeps the cart's speed. A jump on the rolling fire cart used to
+    // leave the hero hanging while it rolled on beneath them, to come down a metre behind, off its tail.
+    this.rides(u, u.grounded ? result.platform : this.riders.get(u.id));
 
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
@@ -497,6 +532,7 @@ export class Sim {
     const rise = to.y - u.pos.y;
     h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre)) };
     u.vel = v3();
+    this.rides(u, undefined);
     this.events.push({ type: 'climb', unit: u.id, rise });
   }
 
@@ -1983,6 +2019,7 @@ export class Sim {
     u.vel = v3();
     u.grounded = false;
     if (u.hero) u.hero.climb = null;
+    this.rides(u, undefined);
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
 
@@ -2037,6 +2074,7 @@ export class Sim {
     h.dash = null;
     h.climb = null;
     h.airLock = false;
+    this.rides(u, undefined);
   }
 }
 

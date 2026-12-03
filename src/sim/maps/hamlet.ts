@@ -8,9 +8,10 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, cylinder } from '../map';
+import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
 import { LID, block, bothSides, bothWays, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
+import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
 const LANE = 0; // The lane, the threshing floor and each team's yard.
@@ -26,6 +27,9 @@ const GALLERY = 3.4;
 
 const south: Piece[] = [];
 const middle: Piece[] = [];
+/** The modelled carts and wells, written for the south half like the pieces. */
+const southProps: PropSpot[] = [];
+const middleProps: PropSpot[] = [];
 
 // ------------------------------------------------------------------------ the ground
 south.push(block(-HALF - 1.5, HALF + 1.5, DEEP, LANE, 0, BASE_FRONT + BASE_DEPTH + 1.5, 'grass', 'earth'));
@@ -79,6 +83,14 @@ south.push(block(10.6, 11.9, BANK + 0.8, BANK + 1.6, 18.6, 19.6, 'hay', 'haybale
 // The yard south of the barn.
 south.push(block(6, 6.8, BANK, BANK + 1.3, 33, 39, 'stone', 'drystone'));
 south.push(cylinder(v3(15, BANK + 0.6, 36), 0.6, 1.1, 'stone', 'plinth'));
+southProps.push({ kind: 'well', x: 20.2, z: 35.4, yaw: -1.9, y: BANK });
+
+// Where the banks meet the floor: a cart by the barn's corner, and crates on the west bank's edge, so that
+// coming up out of the lane onto either bank is not a walk across open grass.
+southProps.push({ kind: 'hay_cart', x: 6.4, z: 13.8, yaw: 0.15, y: BANK });
+south.push(block(-7.0, -5.8, BANK, BANK + 1.2, 14.2, 15.4, 'wood', 'crate'));
+south.push(block(-7.2, -6.0, BANK, BANK + 1.2, 15.6, 16.8, 'wood', 'crate'));
+south.push(block(-7.05, -5.95, BANK + 1.2, BANK + 2.3, 14.8, 15.9, 'wood', 'crate'));
 
 // ------------------------------------------------------------------- the west bank
 south.push(block(-20, -11, BANK, BANK + 1.3, 18, 18.8, 'stone', 'drystone'));
@@ -87,6 +99,9 @@ south.push(block(-7.6, -6.8, BANK, BANK + 1.3, 20, 27, 'stone', 'drystone'));
 south.push(cylinder(v3(-15, BANK + 2.2, 24.5), 2.2, 0.55, 'wood', 'tree'));
 south.push(cylinder(v3(-7.8, BANK + 2.2, 37), 2.2, 0.55, 'wood', 'tree'));
 south.push(block(-14.4, -12.7, BANK, BANK + 0.8, 35.6, 36.6, 'hay', 'haybale'));
+// A cart crossing the meadow between the oak and the wall, and the farm's well beyond it.
+southProps.push({ kind: 'hay_cart', x: -10.4, z: 28.0, yaw: 1.75, y: BANK });
+southProps.push({ kind: 'well', x: -18.0, z: 29.2, yaw: -0.5, y: BANK });
 
 // ------------------------------------------------------------- round the threshing floor
 // The mill's gallery: boards round the tower on posts, with a stair up from the west bank.
@@ -100,9 +115,14 @@ south.push(slope(-18.2, BANK, 13.4, -18.2, GALLERY, 6.4, 2.4, 'wood', 0.3));
 south.push(cylinder(v3(11, 1.7, 4), 1.7, 0.22, 'wood', 'post'));
 south.push(cylinder(v3(19, 1.7, 4), 1.7, 0.22, 'wood', 'post'));
 south.push(block(12.4, 14.1, LANE, LANE + 0.8, 1.6, 2.6, 'hay', 'haybale'));
-// Cover at the edge of the shrine's ring.
+// Cover at the edge of the shrine's ring: a stretch of wall, and a hay cart left where the lane comes in,
+// its shafts on the cobbles. A cart is as tall as a hero's chest and as wide as two, so a floor that was
+// open from the gallery to the shed now has somewhere to stand in each corner.
 south.push(block(5.2, 7.6, LANE, LANE + 1.1, 6.6, 7.4, 'stone', 'drystone'));
-south.push(block(-4.8, -3.1, LANE, LANE + 0.8, 7.2, 8.2, 'hay', 'haybale'));
+southProps.push({ kind: 'hay_cart', x: -3.6, z: 7.4, yaw: 0.35, y: LANE });
+// Bales stacked two high inside the ring on the mill side, out of the way of the cart's road.
+south.push(block(-4.9, -3.2, LANE, LANE + 0.8, 2.6, 3.6, 'hay', 'haybale'));
+south.push(block(-4.75, -3.35, LANE + 0.8, LANE + 1.6, 2.7, 3.5, 'hay', 'haybale'));
 
 // --------------------------------------------------------------------- a team's yard
 south.push(block(-9.5, -6.5, LANE, LANE + 1.1, 45.2, 46, 'stone', 'drystone'));
@@ -111,6 +131,8 @@ south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF,
 
 // --------------------------------------------------------------------- in the middle
 middle.push(cylinder(v3(0, 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
+// A hay cart on the east edge of the ring, side on to the middle line, its shafts toward the shed.
+middleProps.push({ kind: 'hay_cart', x: 7.4, z: 0, yaw: Math.PI / 2, y: LANE });
 // The windmill. It is far taller than anyone can climb.
 middle.push(cylinder(v3(-13, LID / 2, 0), LID / 2, 4, 'stone', 'mill'));
 middle.push(block(12.4, 14.1, LANE, LANE + 0.8, -0.5, 0.5, 'hay', 'haybale'));
@@ -118,7 +140,7 @@ middle.push(block(12.4, 14.1, LANE, LANE + 0.8, -0.5, 0.5, 'hay', 'haybale'));
 middle.push(block(10.4, 19.6, 3.4, 3.8, -4.6, 4.6, 'wood', 'roof'));
 middle.push(unseen(-HALF - 6, HALF + 6, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
-export const HAMLET: MapDef = {
+export const HAMLET: MapDef = withProps({
   id: 'harrowmill',
   name: 'Harrowmill',
   pieces: withParts(mirrored(south, middle)),
@@ -136,4 +158,6 @@ export const HAMLET: MapDef = {
     // Through the barn, and across the west meadow.
     flanks: bothSides([v3(15, BANK, 26), v3(-13, BANK, 25)]),
   },
-};
+  // A draught just inside the barn's door from the lane, and one in the meadow behind its first wall.
+  draughts: bothSides([v3(11, BANK, 25.5), v3(-19.6, BANK, 22.5)]).flat(),
+}, mirroredProps(southProps, middleProps));

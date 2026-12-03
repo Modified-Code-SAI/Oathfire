@@ -22,7 +22,7 @@ import { MATCH_MAPS } from '../sim/maps';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
-import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
+import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
@@ -35,7 +35,8 @@ import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type Fee
 import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
-import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { Input } from './input';
@@ -50,11 +51,12 @@ import { Effects, ridePath } from './render/fx';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
+import { DraughtVisuals } from './render/draughts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
-import { MATCH_SCREENS } from './match/arena';
+import { MATCH_ONLY } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
@@ -269,7 +271,7 @@ const start = async (): Promise<void> => {
     let built = worlds.get(key);
     if (!built) {
       built = key === 'yard'
-        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_ONLY, underProp)
         : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
       worlds.set(key, built);
     }
@@ -334,6 +336,8 @@ const start = async (): Promise<void> => {
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
+  /** The healing draughts on the map's side routes, on maps that have them. */
+  let draughtVisuals: DraughtVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -435,6 +439,29 @@ const start = async (): Promise<void> => {
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Buttons pressed before they were ready, told by a shake of their picture: see hud/cues.ts. */
+  const denials = new Denials();
+  const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
+  input.onPress = (bit) => {
+    if (!running || !hero) return;
+    for (const [b, slot] of DENY_BITS) {
+      if (!(bit & b)) continue;
+      // Online the server answers a press later than the rules here do, so it is given longer.
+      denials.press(slot, { alive: hero.alive, cooldown: hudFrame.cooldown, chargesMax: hudFrame.chargesMax, charges: hudFrame.charges, ult: heroState.ult, stance: heroState.stance, timed: !!hudFrame.timed, targeting: heroState.targeting }, online ? 0.3 : undefined);
+    }
+  };
+  /** The events in which the unit named is the one doing something, rather than having it done to them. */
+  const DOINGS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
+    'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
+    'chargeStart', 'beam', 'frostRing', 'ultTargetStart', 'ultTargetCancel', 'meteorCall', 'strikeCall',
+  ]);
+  /** The foe most lately brought down, and the player's assists as last told, for the word of an assist. */
+  let lastFoeDown = '';
+  let assistsTold = 0;
+  /** The blow that felled each hero, by the unit felled, for the painting in the list of defeats. */
+  const fellBy = new Map<number, string>();
+  // The blows foes landed on the player, for the account of what brought them down. Kept short.
+  const blowsTaken: Blow[] = [];
   /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
   const bulwark = new Bulwark();
   /** How many times the player's own Thunderhead struck, told under the crosshair when it is done. */
@@ -537,11 +564,18 @@ const start = async (): Promise<void> => {
     actors?.dispose();
     goalVisuals?.dispose();
     goalVisuals = null;
+    draughtVisuals?.dispose();
+    draughtVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
     ride = null;
     hud.clearWorld();
+    denials.clear();
+    fellBy.clear();
+    blowsTaken.length = 0;
+    lastFoeDown = '';
+    assistsTold = 0;
     pending.length = 0;
 
     const config = next.config;
@@ -564,12 +598,16 @@ const start = async (): Promise<void> => {
       goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
       gfx.scene.add(goalVisuals.group);
     }
+    if (session.map.draughts?.length) {
+      draughtVisuals = new DraughtVisuals(session.map.draughts);
+      gfx.scene.add(draughtVisuals.group);
+    }
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoom(online ? online.room : '', online ? playedFor(online) : '');
     showTeams();
     hud.setResult(null);
-    hud.setFallen(null, '');
+    hud.setFallen(null);
     // Someone who walks into a room between matches is not shown the result of one they were not in.
     resultShown = online !== null && online.over;
     playedOnline = 0;
@@ -694,6 +732,8 @@ const start = async (): Promise<void> => {
       friend: seat.team === mine,
       you: seat === session.me,
       down: !ranked && !seat.unit.alive,
+      // While playing, a friend's ultimate charge (the player's own too); a foe's is not theirs to know.
+      ...(ranked ? {} : { ult: seat.team === mine ? (seat.unit.hero?.ult ?? 0) : null }),
       defeats: seat.defeats,
       assists: seat.assists,
       falls: seat.falls,
@@ -946,7 +986,9 @@ const start = async (): Promise<void> => {
     }
   };
 
-  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null };
+  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null };
+  const here: [number, number] = [0, 0];
+  const hidden = (u: Unit): boolean => sim.isStealthed(u);
   const objectiveAt = { x: 0, y: 0, z: 0 };
   /** Puts an objective mode into the few words and the one bar at the top of the screen. */
   const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
@@ -957,6 +999,7 @@ const start = async (): Promise<void> => {
     o.overtime = view.overtime;
     o.seconds = view.clock >= 0 ? view.clock / TICK_RATE : null;
     o.at = null;
+    o.here = null;
     const point = (p: { x: number; y: number; z: number }, lift: number): void => {
       objectiveAt.x = p.x;
       objectiveAt.y = p.y + lift;
@@ -968,6 +1011,7 @@ const start = async (): Promise<void> => {
       o.progress = cart.along / cart.length;
       o.side = sideOf(cart.team);
       o.contested = cart.blocked && cart.pushers > 0;
+      o.here = countAt(sim.units, cart.pos, EMBER_RUN.cartReach, mine, hidden, here);
       point(cart.pos, 3);
       if (pushing) {
         o.what = 'Push the cart';
@@ -990,6 +1034,7 @@ const start = async (): Promise<void> => {
     } else if (ring) {
       const inside = ring.inside[mine as 0 | 1], others = ring.inside[(1 - mine) as 0 | 1];
       o.contested = ring.contested;
+      o.here = countAt(sim.units, ring.pos, ring.radius, mine, hidden, here);
       point(ring.pos, view.mode === 'emberRun' ? 5 : 3.6);
       if (view.mode === 'emberRun') {
         o.what = 'Light the shrine';
@@ -1074,7 +1119,7 @@ const start = async (): Promise<void> => {
       matchPlayed = 0;
       hud.setResult(null);
       hud.clearWorld();
-      hud.setFallen(null, '');
+      hud.setFallen(null);
       if (!running) hud.setFoot('The next match has started.');
     }
     return alpha;
@@ -1125,6 +1170,18 @@ const start = async (): Promise<void> => {
     // The player's own flame giving out: a store burned dry has started its rest.
     if (ev.type === 'channelEnd' && ev.ability === 'kilnbreath' && ev.unit === hero.id) feel.flameOut(heroState.cooldown.alt > 0);
     const mine = 'unit' in ev && ev.unit === hero.id;
+    // Anything the player's hero did answers a press of the button it is on; something done by a button the
+    // display does not know (a beast's blow) answers every press, so that none is wrongly told off. Things done
+    // to the hero (a burn, a stun) answer nothing.
+    if (mine && DOINGS.has(ev.type)) {
+      if (ev.type === 'ultTargetStart' || ev.type === 'ultTargetCancel') denials.answered('ult');
+      else if (ev.type === 'teleport') denials.answered('f');
+      else if ('ability' in ev && typeof ev.ability === 'string') {
+        const slot = slotOf.get(ev.ability);
+        if (slot && slot !== 'primary') denials.answered(slot);
+        else if (!slot) for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
+      } else if (ev.type === 'stance') for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
+    }
     switch (ev.type) {
       case 'fire':
         if (!mine) break;
@@ -1139,22 +1196,36 @@ const start = async (): Promise<void> => {
         const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit' || ev.ability === 'starfallRide';
         const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
         dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
+        if (ev.killed) fellBy.set(ev.target, ev.ability);
         if (ev.target === hero.id) {
-          // Where it came from, as a turn from the way the player faces: 0 ahead, a quarter turn to the right.
-          let bearing: number | null = null;
-          if (source && source !== hero) {
-            const dx = source.pos.x - hero.pos.x, dz = source.pos.z - hero.pos.z;
-            const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
-            bearing = Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos);
+          // Where it came from, for the arc that points there while the player turns to face it.
+          hud.hurt(source && source !== hero ? { x: source.pos.x, z: source.pos.z } : null, Math.min(1, ev.amount / 700));
+          const by = session.creditTo(ev.source);
+          if (by && by.team !== session.me.team && ev.amount > 0) {
+            blowsTaken.push({ by: by.index, ability: ev.ability, amount: ev.amount, at: sim.tick / TICK_RATE });
+            if (blowsTaken.length > 80) blowsTaken.shift();
           }
-          hud.hurt(bearing, Math.min(1, ev.amount / 700));
           shake(Math.min(0.3, ev.amount / 2600));
         } else if (byMe(ev.source)) {
-          hud.hit(ev.killed, ev.amount);
-          if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed);
+          // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
+          const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
+          hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
+          if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
         }
         break;
       }
+      case 'immune': {
+        // The player's blow reached someone who cannot be hurt just then: told, so it is not taken for a miss.
+        const target = sim.unit(ev.target);
+        if (ev.target === hero.id || !byMe(ev.source)) break;
+        hud.hit(false, 0, 'immune');
+        if (target) hud.immune(ev.target, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+        break;
+      }
+      case 'barrierHit':
+        // A blow of the player's stopped by a wall: a duller mark, so they know what they are striking.
+        if (byMe(ev.source) && sim.barriers.find((b) => b.id === ev.barrier)?.team !== hero.team) hud.hit(false, ev.amount, 'wall');
+        break;
       case 'heal': {
         // Health given back shows as a green number: beside the player's own health when it is theirs, and over
         // the head of anyone else they (or something of theirs, like a totem) have healed.
@@ -1169,6 +1240,9 @@ const start = async (): Promise<void> => {
       }
       case 'death': {
         const unit = sim.unit(ev.unit);
+        // Read below, then forgotten: the next time this hero falls it will be to some other blow.
+        const felled = fellBy.get(ev.unit);
+        fellBy.delete(ev.unit);
         const fallen = session.seatOf(ev.unit);
         if (unit?.dummy) {
           dummies?.onDeath(ev.unit);
@@ -1180,9 +1254,19 @@ const start = async (): Promise<void> => {
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
           if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
           const team = session.me.team;
-          hud.feed(by ? by.name : '', by ? by.team === team : false, fallen.name, fallen.team === team, by === session.me || fallen === session.me);
+          const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team });
+          if (fallen.team !== team) lastFoeDown = fallen.name;
+          hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
-          if (fallen === session.me) hud.setFallen(backIn(), by && by !== fallen ? by.name : '');
+          if (fallen === session.me) {
+            hud.setFallen(backIn());
+            const harm = recapOf(blowsTaken, sim.tick / TICK_RATE).flatMap((r) => {
+              const seat = session.seats.find((x) => x.index === r.by);
+              return seat ? [{ who: named(seat), total: r.total, ability: r.ability }] : [];
+            });
+            blowsTaken.length = 0;
+            hud.fallenAccount(by && by !== fallen ? named(by) : null, felled ?? null, harm);
+          }
         }
         break;
       }
@@ -1192,7 +1276,7 @@ const start = async (): Promise<void> => {
       case 'respawn':
         dummies?.onRespawn(ev.unit);
         if (ev.unit === hero.id) {
-          hud.setFallen(null, '');
+          hud.setFallen(null);
           faceSpawn();
         }
         break;
@@ -1470,6 +1554,12 @@ const start = async (): Promise<void> => {
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
+    hud.facing(hero.pos.x, hero.pos.z, input.yaw);
+    // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
+    // count can come a moment after the defeat, so this watches the count rather than the defeat.
+    if (session.me.assists > assistsTold && lastFoeDown) hud.assist(lastFoeDown);
+    assistsTold = session.me.assists;
+    for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
     impactHud.update(worldDt);
     if (session.mode !== 'practice') {
@@ -1477,6 +1567,7 @@ const start = async (): Promise<void> => {
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
+    draughtVisuals?.update(sim, time);
     const objective = session.objective;
     if (objective) {
       goalVisuals?.update(objective, session.me.team, worldDt, time);

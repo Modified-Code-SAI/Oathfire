@@ -12,7 +12,7 @@ import { OBJECTIVE_LIST, readObjective } from '../../src/sim/net/objective';
 import { type Hello, PROTOCOL_VERSION, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import type { Plain } from '../../src/sim/net/state';
 import { initPhysics, outOf } from '../../src/sim/physics';
-import type { Unit } from '../../src/sim/types';
+import { BTN, type Unit } from '../../src/sim/types';
 import { Lobby } from '../lobby';
 import type { Connection, Match } from '../match';
 import { TestNet, seeded } from './harness';
@@ -173,6 +173,35 @@ describe('an Ember Run room', () => {
     // Her game had her where the server did: hardly a correction, and drawn where she is but for her head start.
     expect(ann.client.stats.corrections - corrections).toBeLessThanOrEqual(2);
     expect(Math.max(...drift)).toBeLessThan(0.35);
+  });
+
+  it('lets a rider jump on the rolling cart and come down on it, here as on the server', async () => {
+    const net = new TestNet({ game: 'emberRun', mapId: 'harrowmill' });
+    const ann = await net.join('Ann', { latencyMs: 80, jitterMs: 10 });
+    lightShrine(net, net.unitOf(ann).team);
+    const cart = () => rulesOf(net.match).view.cart!;
+    put(net.unitOf(ann), outOf({ pos: cart().pos, yaw: cart().yaw, pitch: cart().pitch }, { x: 0, y: 1.15, z: 1.15 }));
+    net.run(2);
+    const along = cart().along;
+    const corrections = ann.client.stats.corrections;
+    let off = false;
+    ann.onFrame = () => {
+      if (net.unitOf(ann).pos.y < cart().pos.y + 0.5) off = true;
+    };
+    // Three jumps on its tail as it rolls. Each comes down on it, where it went up from on it.
+    let jumped = 0;
+    for (let j = 0; j < 3; j++) {
+      ann.input = { ...ann.input, buttons: BTN.JUMP };
+      net.run(0.1);
+      if (!net.unitOf(ann).grounded) jumped++;
+      ann.input = { ...ann.input, buttons: 0 };
+      net.run(1);
+    }
+    expect(jumped).toBe(3);
+    expect(off).toBe(false);
+    expect(cart().along - along).toBeGreaterThan(2);
+    // And her game knew where she would come down: hardly a correction.
+    expect(ann.client.stats.corrections - corrections).toBeLessThanOrEqual(2);
   });
 
   it('is solid to walk into, here as on the server', async () => {
