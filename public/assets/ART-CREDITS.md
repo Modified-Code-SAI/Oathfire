@@ -196,6 +196,22 @@ are loops: the end of each is blended into its start over 20 milliseconds, and t
 the file (four times for the menu, twice for the match), so that it goes round without a seam. The victory
 and defeat tunes are cut to their first 16 seconds, with a fade at the end.
 
+## Hero voices
+
+`voice/<hero>/<male|female>/<kind>-<n>.mp3`: six spoken lines for each of the sixteen heroes (two ultimate
+calls, ultimate ready, two for defeating someone, one for falling). There are no actors: every line was made on
+a computer with two free voice programs, and the words were written for this game.
+
+| What | Made with | Licence |
+|---|---|---|
+| The sixteen voices themselves | Kokoro 82M (hexgrad), one of its stock voices for each hero, reading a plain sentence | Apache 2.0 |
+| Every line, in that voice | Chatterbox (Resemble AI), which reads each line in the voice of the Kokoro sentence, livelier than Kokoro reads it | MIT. Chatterbox marks what it makes with a watermark that cannot be heard, so the lines can be told apart from a real person |
+
+Changes made to every line: several takes made and the clearest kept (checked by a speech reader, Whisper),
+silence trimmed, loudness evened out, rumble below the voice removed, mixed to one channel and saved as MP3. The
+druid's man's voice was lowered two semitones before Chatterbox heard it. The scripts and the casting are kept with
+the project's files, not in the game.
+
 ## Animations
 
 | Files | What | Source | Terms |
