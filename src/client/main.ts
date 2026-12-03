@@ -141,6 +141,7 @@ const start = async (): Promise<void> => {
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
+  audio.setVoices(settings.voices);
   // The crosshair and the enemy's colour as the player has them, before anything is drawn.
   showCrosshair(settings);
   setFoeColor(settings.foeColor);
@@ -217,6 +218,7 @@ const start = async (): Promise<void> => {
         onSettings: (changed) => {
           // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
           audio.setVolume(settings.volume * settings.effects);
+          audio.setVoices(settings.voices);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
           menu.showSettings();
@@ -421,6 +423,7 @@ const start = async (): Promise<void> => {
     if (key === 'fov') gfx.setFov(settings.fov);
     if (key === 'wideView') gfx.setWidest(widestOf(settings.wideView));
     if (key === 'volume' || key === 'effects') audio.setVolume(settings.volume * settings.effects);
+    if (key === 'voices') audio.setVoices(settings.voices);
     if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
     if (key === 'quality') {
       settings.autoQuality = false;

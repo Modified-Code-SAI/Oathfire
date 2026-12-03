@@ -11,7 +11,7 @@
 // The sounds themselves are in `recipes.ts`, named after what happened in the rules, so most of
 // this file is a matter of looking up `fire.knife` when a knife is thrown.
 
-import { DT, HERO_DATA, type HeroId, PYROMANCER } from '../../sim/data';
+import { DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/data';
 import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
@@ -152,6 +152,25 @@ const FIRE_STRIKES = new Set(['ember', 'starfallRide', 'scorchedExit']);
 /** Seconds between the sounds of something held, such as the necromancer's grasp. */
 const PULSE = 0.9;
 
+/**
+ * How the heroes' spoken lines are heard. Anyone near hears a hero call out their ultimate, an enemy's the
+ * loudest, as warning. Only the player hears their own ultimate is ready, and their own word on a defeat,
+ * now and then rather than every time. A hero's last words are heard close by.
+ */
+export const SPEECH = {
+  /** Metres beyond which another hero's ultimate call is not heard. */
+  callReach: 45,
+  /** How loud another hero's ultimate call is: an enemy's, and a friend's. */
+  foeCall: 1.8,
+  friendCall: 0.9,
+  /** Metres beyond which another hero's last words are not heard, and how loud they are: softer than a call. */
+  fallReach: 18,
+  fallGain: 0.6,
+  /** The chance the player says something on a defeat, and the seconds before they can again. */
+  boast: 0.6,
+  boastGap: 6,
+};
+
 export class SoundDirector {
   /** How far each walker has gone since their last footfall. */
   private readonly strides = new Map<number, number>();
@@ -180,6 +199,10 @@ export class SoundDirector {
   private readonly strikes = new Map<number, { unit: number; target?: number }>();
   /** The player's unbroken run of landed hammers: how many, and the tick of the last. */
   private readonly run = { count: 0, tick: -1 };
+  /** Each hero's ultimate meter last tick, and who they were, to hear the ultimate being used. */
+  private readonly ults = new Map<number, { hero: HeroId; ult: number }>();
+  /** The tick the player last spoke on a defeat. */
+  private boasted = -1e9;
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -198,6 +221,8 @@ export class SoundDirector {
     this.strikes.clear();
     this.run.count = 0;
     this.run.tick = -1;
+    this.ults.clear();
+    this.boasted = -1e9;
     this.audio.chargeStop();
   }
 
@@ -288,6 +313,44 @@ export class SoundDirector {
    */
   private seared(hits: number, after: number): void {
     for (let i = 0; i < Math.min(hits, CLIMB.length); i++) this.audio.play('confirm.seared', null, { great: true, delay: after + i * 0.09, pitch: CLIMB[i] });
+  }
+
+  /** Metres from the player to a place. */
+  private far(at: V3, ctx: SoundContext): number {
+    const { me } = ctx;
+    return Math.hypot(at.x - me.pos.x, at.y - me.pos.y, at.z - me.pos.z);
+  }
+
+  /**
+   * Fetches a hero's voice the first time they are seen, and has them call out their ultimate as they use it:
+   * a meter that was full and is suddenly far lower has just been spent.
+   */
+  private voiced(u: Unit, ctx: SoundContext): void {
+    const h = u.hero!;
+    this.audio.wantVoice(h.heroId, h.body);
+    const before = this.ults.get(u.id);
+    this.ults.set(u.id, { hero: h.heroId, ult: h.ult });
+    if (!before || before.hero !== h.heroId || before.ult < 99.5 || h.ult > before.ult - 30 || !u.alive) return;
+    const { me, sim } = ctx;
+    const own = u.id === me.id;
+    const at = this.from(u, ctx);
+    if (at && this.far(at, ctx) > SPEECH.callReach) return;
+    const gain = own ? 1 : sim.isEnemy(me, u) ? SPEECH.foeCall : SPEECH.friendCall;
+    this.audio.speak(u.id, h.heroId, h.body, 'ult', at, { form: formOf(h.heroId, 'ult', h.build), gain, great: true, hush: own ? 0.2 : 0.12 });
+  }
+
+  /** A hero's last words as they fall, and the player's word when they defeat an enemy hero. */
+  private spoken(ev: Extract<SimEvent, { type: 'death' }>, unit: Unit | undefined, ctx: SoundContext): void {
+    const { me, sim } = ctx;
+    if (!unit?.hero) return;
+    const own = ev.unit === me.id;
+    const at = this.from(unit, ctx);
+    if (own || (at && this.far(at, ctx) <= SPEECH.fallReach)) {
+      this.audio.speak(unit.id, unit.hero.heroId, unit.hero.body, 'fall', at, { gain: own ? 1 : SPEECH.fallGain, delay: 0.15 });
+    }
+    if (own || !me.hero || !me.alive || !this.mine(ev.killer, ctx) || !sim.isEnemy(me, unit)) return;
+    if (sim.tick - this.boasted < SPEECH.boastGap / DT || Math.random() >= SPEECH.boast) return;
+    if (this.audio.speak(me.id, me.hero.heroId, me.hero.body, 'defeat', null, { delay: 0.45 })) this.boasted = sim.tick;
   }
 
   /** True if this unit's deeds count as the player's own: the player, or something the player summoned. */
@@ -382,6 +445,7 @@ export class SoundDirector {
         if (unit?.dummy) audio.dummyBreak(ev.pos);
         else if (ev.unit === me.id) audio.play('death.me');
         else if (unit?.hero) audio.play(`death.${GEAR[unit.hero.heroId]}`, ev.pos);
+        this.spoken(ev, unit, ctx);
         break;
       }
       case 'respawn': {
@@ -475,7 +539,10 @@ export class SoundDirector {
         break;
       }
       case 'ultReady':
-        if (ev.unit === me.id) audio.ultReady();
+        if (ev.unit === me.id && me.hero) {
+          audio.ultReady();
+          audio.speak(me.id, me.hero.heroId, me.hero.body, 'ready', null, { delay: 0.55 });
+        }
         break;
       case 'chargeStart':
         if (ev.unit === me.id) audio.chargeStart();
@@ -627,6 +694,7 @@ export class SoundDirector {
     const { sim } = ctx;
     for (const u of sim.units) {
       if (u.summon) this.summons.set(u.id, { kind: u.summon.kind, owner: u.summon.owner, pos: { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z } });
+      if (u.hero) this.voiced(u, ctx);
       if (!u.alive || !(u.hero || u.summon?.mover)) continue;
       this.walk(u, ctx);
     }
