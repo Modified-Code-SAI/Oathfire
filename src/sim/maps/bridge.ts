@@ -168,4 +168,6 @@ export const BRIDGE: MapDef = withProps({
     // The wall walk, and the river walk.
     flanks: bothSides([v3(-14, HIGH, 14), v3(14, LOW, 24)]),
   },
+  // A draught on the wall walk where the lane comes up to it, and one on the river walk where the lane comes down.
+  draughts: bothSides([v3(-14.2, HIGH, 23.8), v3(14.6, LOW, 20.8)]).flat(),
 }, mirroredProps(southProps));

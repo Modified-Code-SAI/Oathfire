@@ -98,6 +98,11 @@ export interface ResultRow extends Tally {
   you: boolean;
   /** True while the hero is down, waiting to come back. */
   down?: boolean;
+  /**
+   * The hero's ultimate charge, 0 to 100, shown on the scoreboard during play so a team can line its ultimates up.
+   * Null for a foe, whose charge is not the player's to know; left out of the table shown when a match ends.
+   */
+  ult?: number | null;
 }
 
 /** What a blow of the player's landed on, for the mark at the crosshair. */
@@ -146,11 +151,21 @@ const teamTables = (rows: readonly ResultRow[]): string => {
     const top = Math.max(0, ...rows.map((r) => r[key]));
     if (top > 0) best.set(key, top);
   }
+  // During play the player's own team shows how full each ultimate is; the enemy's column stays empty so the numbers line up.
+  const ults = rows.some((r) => r.ult !== undefined);
+  const ult = (r: ResultRow): string => {
+    if (!ults) return '';
+    if (r.ult === null || r.ult === undefined) return '<i></i>';
+    const charge = Math.max(0, Math.min(100, Math.floor(r.ult)));
+    return charge >= 100
+      ? '<i class="ult-charge ready"><u style="width:100%"></u><em>Ready</em></i>'
+      : `<i class="ult-charge"><u style="width:${charge}%"></u><em>${charge}%</em></i>`;
+  };
   const row = (r: ResultRow): string =>
-    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}</span>${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
-    `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
-  return `<div class="teams">${side(true)}${side(false)}</div>`;
+    `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
+  return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
 };
 
 /** What an objective mode has to show at the top of the screen this frame. */

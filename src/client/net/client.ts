@@ -35,7 +35,7 @@ import type { IncomingEvent } from '../../sim/net/snapshot';
 import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
 import { MapCollision, type Pose, type RayHit, initPhysics } from '../../sim/physics';
-import type { Barrier, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
+import type { Barrier, Draught, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
 import { type V3, aimDir, rayUprightRect } from '../../sim/vec';
 import { CartTrack } from './cart';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
@@ -145,6 +145,7 @@ export class NetWorld {
   readonly strikes: Strike[] = [];
   readonly zones: Zone[] = [];
   readonly barriers: Barrier[] = [];
+  readonly draughts: Draught[] = [];
   /** Every list of things in the match by name, including any the rules add later. */
   readonly lists = new Map<string, { id: number }[]>([
     ['units', this.units],
@@ -152,6 +153,7 @@ export class NetWorld {
     ['strikes', this.strikes],
     ['zones', this.zones],
     ['barriers', this.barriers],
+    ['draughts', this.draughts],
   ]);
   /** This player's own hero. */
   me!: Unit;
