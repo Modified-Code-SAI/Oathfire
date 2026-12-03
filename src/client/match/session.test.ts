@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TICK_RATE } from '../../sim/data';
+import { TICK_RATE, heroName } from '../../sim/data';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
 import { MATCH_YARD } from './arena';
@@ -115,5 +115,75 @@ describe('a match against bots', () => {
     expect(s.sim.units.some((u) => u.dummy)).toBe(true);
     s.step(NO_INPUT);
     expect(s.over).toBe(false);
+  });
+});
+
+describe('changing hero in a match against bots', () => {
+  const STANDARD = { primary: 0, alt: 0, q: 0, f: 0, ult: 0 };
+  /** Runs the match on with the player standing still. */
+  const run = (s: Session, ticks: number): string[] => {
+    const seen: string[] = [];
+    for (let i = 0; i < ticks; i++) for (const ev of s.step(NO_INPUT)) if (ev.type === 'respawn' && ev.unit === s.me.unit.id) seen.push('respawn');
+    return seen;
+  };
+
+  it('changes at once at the gate, keeping the seat and its tally', () => {
+    const s = new Session({ mode: 'skirmish', hero: 'pyromancer', body: 'female', game: 'emberRun', map: 'vowbridge' }, 3);
+    run(s, 5);
+    const was = s.me.unit;
+    s.me.defeats = 2;
+    expect(s.pick({ hero: 'templar', body: 'male', build: { ...STANDARD, q: 1 } })).toBe('now');
+    expect(s.me.unit).not.toBe(was);
+    expect(s.me.hero).toBe('templar');
+    expect(s.me.unit.hero!.heroId).toBe('templar');
+    expect(s.me.unit.hero!.build.q).toBe(1);
+    expect(s.me.name).toBe(heroName('templar', 'male'));
+    expect(s.me.defeats).toBe(2);
+    expect(s.config.hero).toBe('templar');
+    expect(s.wanted).toBeNull();
+    // The old hero has left the world; the new one is in it, and is told as coming back, so it runs out of the gate.
+    expect(s.sim.units).not.toContain(was);
+    expect(s.sim.units).toContain(s.me.unit);
+    expect(s.seatOf(s.me.unit.id)).toBe(s.me);
+    expect(s.seatOf(was.id)).toBeUndefined();
+    expect(run(s, 1)).toEqual(['respawn']);
+  });
+
+  it('waits until the player is back at the gate, and can be called off', () => {
+    const s = new Session({ mode: 'skirmish', hero: 'pyromancer', body: 'female', game: 'emberRun', map: 'vowbridge' }, 3);
+    run(s, 5);
+    const gate = { ...s.me.unit.pos };
+    // Out in the middle of the map.
+    s.me.unit.pos = { x: 0, y: s.me.unit.pos.y, z: 0 };
+    expect(s.pick({ hero: 'rogue', body: 'female', build: STANDARD })).toBe('waiting');
+    expect(s.wanted?.hero).toBe('rogue');
+    expect(s.me.hero).toBe('pyromancer');
+    run(s, 3);
+    expect(s.me.hero).toBe('pyromancer');
+    // Asking for the hero already played calls it off.
+    expect(s.pick({ hero: 'pyromancer', body: 'female', build: STANDARD })).toBe('same');
+    expect(s.wanted).toBeNull();
+    // Asked again, it is made once the player stands at the gate.
+    s.pick({ hero: 'rogue', body: 'female', build: STANDARD });
+    s.me.unit.pos = gate;
+    s.me.unit.prevPos = { ...gate };
+    run(s, 1);
+    expect(s.me.hero).toBe('rogue');
+    expect(s.wanted).toBeNull();
+  });
+
+  it('waits while the hero is down, and is made as they come back at the gate', () => {
+    const s = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 5);
+    run(s, 5);
+    const unit = s.me.unit;
+    unit.pos = { x: 0, y: unit.pos.y, z: 0 };
+    unit.alive = false;
+    unit.respawnTick = s.sim.tick + 30;
+    expect(s.pick({ hero: 'cleric', body: 'female', build: STANDARD })).toBe('waiting');
+    run(s, 10);
+    expect(s.me.hero).toBe('warrior');
+    run(s, 60);
+    expect(s.me.hero).toBe('cleric');
+    expect(s.me.unit.alive).toBe(true);
   });
 });

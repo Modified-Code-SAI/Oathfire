@@ -47,7 +47,7 @@ import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
-import { FIRST_MAP, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -561,19 +561,30 @@ const start = async (): Promise<void> => {
   const choiceChanged = (): boolean => {
     // In a room, another hero or team is changed to in place: no leaving, no joining again.
     if (online && !online.spent && settings.mode === 'online') return otherRoom(online) || changeInRoom(online) !== null;
-    if (session.spent || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body) return true;
-    // A different form on any button is a different hero to play. Online that means taking the seat again with it.
-    const build = builds.buildFor(settings.hero, settings.mode);
-    if (ABILITY_SLOTS.some((slot) => build[slot] !== heroState.build[slot])) return true;
-    // What is played for, where, and how good the bots are only matter where there are bots.
-    if (settings.mode === 'skirmish') {
-      const playing = session.config.game ?? 'skirmish';
-      if (settings.game !== playing) return true;
-      if (playing !== 'skirmish' && settings.map !== session.map.id) return true;
-      return settings.difficulty !== (session.config.difficulty ?? 'normal');
-    }
-    return false;
+    if (session.spent || settings.mode !== session.config.mode || heroAsked()) return true;
+    return settings.mode === 'skirmish' && !sameMatch();
   };
+  /** What is played for, where, and how good the bots are: true if the menu shows the match under way. Only matters where there are bots. */
+  const sameMatch = (): boolean => {
+    const playing = session.config.game ?? 'skirmish';
+    if (settings.game !== playing) return false;
+    if (playing !== 'skirmish' && settings.map !== session.map.id) return false;
+    return settings.difficulty === (session.config.difficulty ?? 'normal');
+  };
+  /** The hero, version and forms the player plays, or has asked to change to at their gate in a match against bots. */
+  const playingAs = (): HeroAsk => (session instanceof Session && session.wanted) || { hero: session.config.hero, body: session.config.body, build: heroState.build };
+  /** True if the menu shows another hero, version or forms than the player plays, or has asked for. A different form on any button is a different hero to play. */
+  const heroAsked = (): boolean => {
+    const now = playingAs();
+    const build = builds.buildFor(settings.hero, settings.mode);
+    return settings.hero !== now.hero || settings.body !== now.body || ABILITY_SLOTS.some((slot) => build[slot] !== now.build[slot]);
+  };
+  /**
+   * In a match against bots the player has been playing: true if the menu asks only for another hero, version or
+   * forms. That is changed to in the match, at the gate, as in an online room, rather than starting a new match.
+   */
+  const heroToSwitch = (): boolean =>
+    !online && session instanceof Session && session.mode === 'skirmish' && settings.mode === 'skirmish' && entered && !session.spent && sameMatch() && heroAsked();
 
   /** Puts a name and a health bar over every dummy and every hero but the player's own. */
   const tagEveryone = (): void => {
@@ -715,9 +726,45 @@ const start = async (): Promise<void> => {
   /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
   const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
     if (ask.team !== (room.config.team ?? room.team)) return `Move to Team ${(ask.team ?? 0) + 1}`;
-    if (ask.hero !== room.config.hero) return `Switch to ${HERO_DATA[ask.hero as HeroId].archetype}`;
-    if (ask.body !== room.config.body) return `Switch to ${heroName(ask.hero as HeroId, ask.body ?? undefined).split(' ')[0]}`;
+    return switchLabel(room.config, { hero: ask.hero as HeroId, body: ask.body ?? room.config.body });
+  };
+  /** What the menu's button says for a change of hero (another hero, or its other version, or other forms) in the match under way. */
+  const switchLabel = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string => {
+    if (to.hero !== from.hero) return `Switch to ${HERO_DATA[to.hero].archetype}`;
+    if (to.body !== from.body) return `Switch to ${heroName(to.hero, to.body).split(' ')[0]}`;
     return 'Switch to these forms';
+  };
+  /** Who the player becomes at the gate, in words: "the Templar", "Sorcha", or null for new forms on the same hero. */
+  const becomes = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string | null =>
+    to.hero !== from.hero ? `the ${HERO_DATA[to.hero].archetype}` : to.body !== from.body ? heroName(to.hero, to.body).split(' ')[0]! : null;
+
+  /** In a match against bots: asks for the hero the menu shows, which the player becomes at once at their gate, or once they are there. */
+  const switchHero = (): void => {
+    const was = playingAs();
+    const ask: HeroAsk = { hero: settings.hero, body: settings.body, build: builds.buildFor(settings.hero, 'skirmish') };
+    const how = (session as Session).pick(ask);
+    if (how === 'now') heroSwapped();
+    else if (how === 'waiting') {
+      const who = becomes(was, ask);
+      const text = who ? `You become ${who} at your gate, or when you next come back from a defeat.` : 'Your new forms come at your gate, or when you next come back from a defeat.';
+      hud.notice(text, 7);
+      menu.setFoot(text);
+    }
+  };
+  /** The player's hero was changed in a match against bots: the screen is set up for the new one, at the gate. */
+  const heroSwapped = (): void => {
+    hero = session.me.unit;
+    heroState = hero.hero!;
+    sound.me = hero;
+    takeHero();
+    faceSpawn();
+    actors.sync();
+    hud.notice(`You are ${heroName(heroState.heroId, heroState.body)} now.`, 3);
+    // The guide's goals name the hero's own buttons, so it is made again for the new one, keeping what was done.
+    if (guide) {
+      guideBefore = guide;
+      startGuide();
+    }
   };
 
   /**
@@ -868,7 +915,10 @@ const start = async (): Promise<void> => {
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
-    return { title: 'Paused', line: `${matchTitle()}, ${score}`, leave: 'Leave match' };
+    const waiting = session instanceof Session ? session.wanted : null;
+    const who = waiting ? becomes(session.config, waiting) : null;
+    const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
   };
   const setRunning = (on: boolean): void => {
     running = on;
@@ -889,6 +939,7 @@ const start = async (): Promise<void> => {
       const ask = room ? changeInRoom(room) : null;
       menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : 'Open a new room');
     }
+    else if (fresh && heroToSwitch()) menu.setAction(switchLabel(playingAs(), settings));
     else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
   /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
@@ -927,6 +978,11 @@ const start = async (): Promise<void> => {
     const room = roomToChange();
     if (room) {
       pickInRoom(room);
+      return go();
+    }
+    // Another hero in a match against bots is changed to in the match, at the gate, as online.
+    if (heroToSwitch()) {
+      switchHero();
       return go();
     }
     const config = chosen();
@@ -1026,7 +1082,10 @@ const start = async (): Promise<void> => {
     const cmd = sample();
     const groundedBefore = hero.grounded;
     let jumped = false;
-    for (const ev of (session as Session).step(cmd)) {
+    const events = (session as Session).step(cmd);
+    // A change of hero asked for in the menu was made as the player reached their gate.
+    if (session.me.unit !== hero) heroSwapped();
+    for (const ev of events) {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
