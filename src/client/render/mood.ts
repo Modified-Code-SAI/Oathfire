@@ -90,6 +90,11 @@ export interface Realm {
    * walls hide, more to deepen it. Left out, it is not dimmed (see worldShade.ts).
    */
   shade?: number;
+  /**
+   * The far hills and mountains: how deep the gullies and crests the low sun picks out on them are, and how
+   * much of the haze is lifted off the peaks, 0 to 1. Left out, neither (see farLand.ts).
+   */
+  farLand?: [number, number];
 }
 
 export interface Mood {
@@ -388,6 +393,7 @@ const goldenHour: Mood = {
     leafGlow: [1.4, 3],
     sunRays: [0.35, 0.9],
     shade: 1,
+    farLand: [1, 0.6],
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };
