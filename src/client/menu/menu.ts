@@ -114,6 +114,8 @@ export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }
   { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
 ];
 export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
+/** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
+export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
 
 /** What can be played for in a match against bots, as the menu names and tells them. */
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
@@ -664,7 +666,7 @@ export class Menu {
     }
     if (this.view !== 'loading') this.underLoading = this.view === 'closed' ? 'pages' : this.view;
     const picture = this.q<HTMLImageElement>('.l-pic');
-    if (info.map) show(picture, mapPicture(info.map));
+    if (info.map) show(picture, loadingPicture(info.map));
     else show(picture, tallPicture(this.settings.hero, this.settings.body));
     picture.classList.toggle('hero', !info.map);
     this.q('.l-kind').textContent = info.kind;
@@ -697,6 +699,8 @@ export class Menu {
     const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
     const { hero, body } = result;
     const colour = HERO_COLORS[hero][0];
+    // Four tiles stand in one row; five or six in two.
+    const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
     this.summaryEl.innerHTML = `
       <div class="r-card ${result.outcome}" style="--hero:${colour}">
         <div class="r-banner">
@@ -707,7 +711,7 @@ export class Menu {
         <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}"><div><b>${esc(heroName(hero, body))}</b><span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
-          <div class="r-stats">${statTiles(result.rows)}</div>
+          <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
           ${this.earnedLine(hero, body, result.earned)}
         </div>
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
@@ -928,6 +932,8 @@ export class Menu {
     this.el.classList.add('ready');
     this.loadStep('', 1);
     this.showAction();
+    // Raising a map holds everything up for a moment, so the picture shown meanwhile has to be here already.
+    for (const map of MAP_CARDS) new Image().src = loadingPicture(map.id);
   }
 
   /** While something is under way that Play has to wait for (joining a server), the button says what, and cannot be pressed. */

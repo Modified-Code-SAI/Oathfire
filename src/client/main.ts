@@ -346,6 +346,10 @@ const start = async (): Promise<void> => {
 
   /** Hero bodies standing in the world. Only placed by the picture-taking tools. */
   const bodies: HeroModel[] = [];
+  /** Every other hero's body, in one group, so the menu can put them out of the picture behind it. */
+  const crowd = new THREE.Group();
+  crowd.name = 'crowd';
+  gfx.scene.add(crowd);
   // Marks drawn on the ground (the meteor's circle, a frost ring) ask the map where the ground is,
   // so they follow steps and slopes. Looks down from a little above; inside something solid counts as no ground.
   const DOWN = { x: 0, y: -1, z: 0 };
@@ -390,6 +394,8 @@ const start = async (): Promise<void> => {
   let debugCmd: Partial<InputCmd> = {};
   /** The play-test robot holds the scoreboard up with this, having no Tab key to hold. */
   let debugBoard = false;
+  /** A camera set by the picture-taking tools: where the eye is, what it looks at, and its upright field of view. */
+  let debugEye: { at: [number, number, number]; look: [number, number, number]; fov: number } | null = null;
   const pending: SimEvent[] = [];
   let acc = 0;
   let last = performance.now();
@@ -596,7 +602,7 @@ const start = async (): Promise<void> => {
     sound = { sim, me: hero };
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
-    actors = new Actors(gfx.scene, session, false);
+    actors = new Actors(crowd, session, false);
     actorsTeam = session.me.team;
     tagEveryone();
 
@@ -1148,7 +1154,7 @@ const start = async (): Promise<void> => {
       if (room.me.team !== actorsTeam) {
         // The player moved to the other team: every body changes side, so each is made again as friend or foe.
         actors.dispose();
-        actors = new Actors(gfx.scene, session, false);
+        actors = new Actors(crowd, session, false);
         actorsTeam = room.me.team;
         hud.notice(`You are on Team ${actorsTeam + 1} now.`, 4);
       } else actors.sync();
@@ -1473,8 +1479,10 @@ const start = async (): Promise<void> => {
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov;
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
-    // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away.
+    // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
+    // and so are the other heroes, wherever the match left them.
     if (goalVisuals) goalVisuals.group.visible = !staged;
+    crowd.visible = !staged;
     if (staged) {
       stage.show(settings.hero, settings.body);
       stage.place(worldShown, groundAt);
@@ -1482,6 +1490,12 @@ const start = async (): Promise<void> => {
     const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
+    if (debugEye) {
+      gfx.camera.position.set(...debugEye.at);
+      gfx.camera.lookAt(...debugEye.look);
+      gfx.camera.updateMatrixWorld();
+      gfx.fovOffset = debugEye.fov - verticalFov(settings.fov);
+    }
     menu.update(dt);
 
     // ---- hands and weapon
@@ -1499,7 +1513,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -1635,6 +1649,8 @@ const start = async (): Promise<void> => {
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
 
     realEyeMoved(gfx.camera.position, dt);
+    // The tints at the edges of sight are about the player's own eye, which the camera has left.
+    if (staged) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
@@ -1731,6 +1747,8 @@ const start = async (): Promise<void> => {
         stepOffset = 0;
       },
       quality(q: Quality) { settings.quality = q; applyQuality(q); },
+      /** Puts the camera somewhere for a picture of the world, or back in the eye with null. */
+      eye(at: [number, number, number] | null, look: [number, number, number] = [0, 0, 0], fov = 50) { debugEye = at ? { at, look, fov } : null; },
       /** Stands the hero behind the menu on a spot of the world shown, to try it out for pictures. */
       stageAt(at: [number, number, number], from: number) { stage.place(worldShown, groundAt, { at, from }); },
       frames(n: number, dt = 1 / 60) {
