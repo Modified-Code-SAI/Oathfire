@@ -325,6 +325,16 @@ const start = async (): Promise<void> => {
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   showWorld(firstMap);
   menu.loadStep('Bringing in the heroes', 0.72);
+  // A graphics card that is reset (a driver update, a laptop changing cards, too much asked of it at once) loses
+  // everything made on it. The renderer sends the world up again by itself; the light from the sky and the river's
+  // mirror were pictures made on the card, so they are made again, and the game carries on where it was.
+  gfx.canvas.addEventListener('webglcontextrestored', () => {
+    const before = gfx.scene.environment;
+    world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
+      view.lightFromSky(sky, strength);
+      if (before && before !== sky) before.dispose();
+    }, true);
+  });
 
   // ------------------------------------------------- the sitting of play
   //
@@ -336,6 +346,8 @@ const start = async (): Promise<void> => {
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
+  // Sounds from behind walls and cover come to the ear dull and soft, as the map of the match being played has it.
+  audio.clear = (from, to) => !sim || sim.collision.lineOfSight(from, to);
   let hero!: Unit;
   let heroState!: HeroState;
   let heroId: HeroId = settings.hero;
