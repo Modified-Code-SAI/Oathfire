@@ -58,6 +58,14 @@ const CAREFUL = 0.35;
  */
 const CIRCLE_TICKS = Math.round(TICK_RATE * 1.5);
 const CIRCLE_STEP = 2.2;
+/** Below this share of its health, a bot goes for a healing draught standing near enough, and drinks it. */
+const THIRSTY = 0.5;
+/** How far, straight, a draught may be for a bot to go for it. About five seconds' run there and back. */
+const DRAUGHT_NEAR = 28;
+/** Higher or lower than the bot by more than this, a draught is on some other level: not worth the climb. */
+const DRAUGHT_RISE = 6;
+/** A bot finishing off a foe this close to falling stays on them instead. */
+const FINISH_SHARE = 0.25;
 /**
  * Whom a bot would rather fight, beside whoever is nearest. Each is a factor on how far off the enemy is,
  * so under 1 makes them more wanted; a bot's skill decides how much it heeds them.
@@ -425,6 +433,14 @@ export class Bot {
     } else {
       this.target = null;
       const steer = this.roam(tick);
+      wantX = steer.x;
+      wantZ = steer.z;
+    }
+
+    // Badly hurt, with a healing draught standing a short run away: go and drink it, still fighting on the way.
+    const draught = this.draughtFor(tick, fighting ? target : null);
+    if (draught) {
+      const steer = this.follow(draught, tick);
       wantX = steer.x;
       wantZ = steer.z;
     }
@@ -978,6 +994,24 @@ export class Bot {
     const u = this.unit;
     const enemy = this.world.sim.units.find((o) => o.hero && o.team !== u.team && o.team >= 0);
     return enemy?.hero?.spawn.pos ?? null;
+  }
+
+  /** Where the healing draught is that this bot should go and drink now, if any. */
+  private draughtFor(tick: number, foe: Unit | null): V3 | null {
+    const u = this.unit;
+    if (u.hp >= u.maxHp * THIRSTY || this.careful) return null;
+    if (foe && foe.hp < foe.maxHp * FINISH_SHARE) return null;
+    let best: V3 | null = null;
+    let nearest = DRAUGHT_NEAR;
+    for (const d of this.world.sim.draughts) {
+      if (d.back > tick || Math.abs(d.pos.y - u.pos.y) > DRAUGHT_RISE) continue;
+      const far = Math.hypot(d.pos.x - u.pos.x, d.pos.z - u.pos.z);
+      if (far < nearest) {
+        best = d.pos;
+        nearest = far;
+      }
+    }
+    return best;
   }
 
   /** A unit direction along the route to `to`. */
