@@ -72,7 +72,7 @@ export const SETTINGS_MARKUP = `
     </section>
     <section class="s-group" data-group="ease">
       <h3>Comfort and colour</h3>
-      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes at blows and blasts.')}
+      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
       ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
       ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
       <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>

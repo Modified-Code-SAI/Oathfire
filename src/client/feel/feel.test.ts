@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -1110,6 +1110,94 @@ describe('Feel', () => {
       expect(caged.flashes).toEqual([[DRAIN, expect.closeTo(0.24, 2)]]);
       expect(run([cast('brittleHex', FOE, ME)]).tightest).toBeLessThan(-0.5);
       expect(run([cast('ribcage', FOE, FRIEND)]).shaken).toBe(0);
+    });
+  });
+
+  describe('struck by a foe', () => {
+    /** Runs events through a fresh feel, each at its own tick, and watches it for `frames` sixtieths of a second. */
+    const run = (events: Array<[number, SimEvent]>, frames = 30) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      for (const [tick, ev] of events) feel.handle(ev, { me: ME, tick, at, mine: (u) => u === ME, counts: () => true });
+      let lowest = 0, highest = 0, tightest = 0, left = 0, right = 0;
+      const rolls: number[] = [];
+      for (let i = 0; i < frames; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        highest = Math.max(highest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+        left = Math.min(left, feel.roll);
+        right = Math.max(right, feel.roll);
+        rolls.push(feel.roll);
+      }
+      return { flashes, shaken, lowest, highest, tightest, rolled: Math.max(right, -left), left, right, rolls, feel };
+    };
+    const deg = Math.PI / 180;
+    const blow = (ability: string, amount = 600, target = ME, source = FOE, absorbed = 0): SimEvent => ({ type: 'damage', target, source, amount, absorbed, pos: at, ability, killed: false });
+
+    it('feels each great blow of a foe as that blow, in its own colour, and adds no shake of its own', () => {
+      for (const [ability, struck] of Object.entries(STRUCK)) {
+        const r = run([[10, blow(ability)]]);
+        expect(r.rolled + Math.abs(r.tightest) + r.highest - r.lowest, ability).toBeGreaterThan(0.3 * deg);
+        expect(r.shaken, ability).toBe(0);
+        expect(r.flashes, ability).toEqual(struck.glow > 0 ? [[struck.color, expect.closeTo(struck.glow, 3)]] : []);
+        // The same blow on a friend is not felt as being struck.
+        expect(run([[10, blow(ability, 600, 3)]]).flashes, ability).toHaveLength(0);
+      }
+    });
+
+    it('presses the eye down under a meteor and throws it up when the ground breaks underfoot', () => {
+      expect(run([[10, blow('cinderfall', 1500)]]).lowest).toBeLessThan(-0.6 * deg);
+      expect(run([[10, blow('riftcleave', 750)]]).highest).toBeGreaterThan(0.6 * deg);
+      expect(run([[10, blow('boltFromTheBlue', 470)]]).flashes).toEqual([[STORMLIGHT, expect.closeTo(0.3, 2)]]);
+      expect(run([[10, blow('killingMark', 1500)]]).flashes).toEqual([[VEIL, expect.closeTo(0.4, 2)]]);
+    });
+
+    it('feels a blow mostly taken on a shield the less', () => {
+      const bare = run([[10, blow('ossuaryGiant', 600)]]), shielded = run([[10, blow('ossuaryGiant', 600, ME, FOE, 540)]]);
+      expect(shielded.tightest).toBeGreaterThan(bare.tightest * 0.5);
+      expect(shielded.flashes[0]![1]).toBeLessThan(bare.flashes[0]![1] * 0.5);
+      // A blow wholly turned aside is nothing to feel.
+      expect(run([[10, blow('ossuaryGiant', 0)]]).flashes).toHaveLength(0);
+    });
+
+    it('feels a rain of coals or knives once, not once for each', () => {
+      const one = run([[10, blow('emberRain', 300)]]);
+      const rain = run([[10, blow('emberRain', 300)], [12, blow('emberRain', 300)], [15, blow('emberRain', 300)]]);
+      expect(rain.flashes).toHaveLength(1);
+      expect(rain.tightest).toBeCloseTo(one.tightest, 3);
+      // A fifth of a second on, the next is felt again.
+      expect(run([[10, blow('emberRain', 300)], [22, blow('emberRain', 300)]]).flashes).toHaveLength(2);
+    });
+
+    it('feels the cold, the roots and the light that hold the player fast, each in its own colour', () => {
+      const held = (ability: string, unit = ME): SimEvent => ({ type: 'frozen', unit, duration: 1.5, ability });
+      expect(run([[10, held('frostRing')]]).flashes).toEqual([[FROSTLIGHT, expect.closeTo(0.42, 2)]]);
+      expect(run([[10, held('snaringRoots')]]).flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.34, 2)]]);
+      expect(run([[10, held('arrestingLight')]]).flashes).toEqual([[MORNLIGHT, expect.closeTo(0.36, 2)]]);
+      expect(run([[10, held('snaringRoots')]]).lowest).toBeLessThan(run([[10, held('frostRing')]]).lowest);
+      expect(run([[10, held('frostRing')]]).tightest).toBeLessThan(-0.8);
+      // Ribs are felt as they are cast round the player; a foe held fast is not the player held.
+      expect(run([[10, held('ribcage')]]).flashes).toHaveLength(0);
+      expect(run([[10, held('frostRing', FOE)]]).tightest).toBe(0);
+    });
+
+    it('sways the stunned player\'s eye from side to side until the stun lets go', () => {
+      const stun = (unit = ME): SimEvent => ({ type: 'stun', unit, duration: 1.2 });
+      const r = run([[10, stun()]], 66);
+      expect(r.left).toBeLessThan(-0.8 * deg);
+      expect(r.right).toBeGreaterThan(0.8 * deg);
+      expect(r.lowest).toBeLessThan(-0.3 * deg);
+      expect(r.tightest).toBeLessThan(-0.8);
+      // Let go, it is still again.
+      for (let i = 0; i < 30; i++) r.feel.step(1 / 60);
+      expect(Math.abs(r.feel.roll)).toBeLessThan(0.01 * deg);
+      expect(Math.abs(r.feel.pitch)).toBeLessThan(0.01 * deg);
+      // Someone else stunned, or the player fallen, is no sway.
+      expect(run([[10, stun(FOE)]], 66).rolled).toBe(0);
+      const fallen = run([[10, stun()], [11, { type: 'death', unit: ME, pos: at, killer: FOE }]], 66);
+      expect(fallen.rolled).toBeLessThan(0.05 * deg);
     });
   });
 });
