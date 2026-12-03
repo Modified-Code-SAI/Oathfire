@@ -7,6 +7,8 @@ import {
   CLIMB,
   COMBAT,
   CONTROL,
+  DRAUGHT,
+  DRAUGHT_ABILITY,
   DT,
   DUMMY,
   FALLEN,
@@ -28,6 +30,7 @@ import {
   type Barrier,
   type BarrierKind,
   type CooldownSlot,
+  type Draught,
   type Effect,
   type EffectKind,
   type HeroState,
@@ -118,6 +121,8 @@ export class Sim {
   readonly strikes: Strike[] = [];
   readonly zones: Zone[] = [];
   readonly barriers: Barrier[] = [];
+  /** The healing draughts on the map's side routes, if it has any (`MapDef.draughts`). */
+  readonly draughts: Draught[] = [];
   /** Filled during a step. The caller reads it, then clears it. */
   events: SimEvent[] = [];
   private nextId = 1;
@@ -135,6 +140,7 @@ export class Sim {
     readonly map: MapDef,
     readonly options: SimOptions = { practice: false },
   ) {
+    (map.draughts ?? []).forEach((pos, i) => this.draughts.push({ id: i + 1, pos: clone(pos), back: 0 }));
     for (const spawn of map.dummies) {
       const tough = spawn.tough === true;
       this.addUnit(
@@ -294,11 +300,37 @@ export class Sim {
       else if (u.summon) this.stepSummon(u);
     }
     this.clearPlatforms();
+    this.stepDraughts();
     this.stepBarriers();
     this.stepZones();
     this.stepProjectiles();
     this.stepStrikes();
     this.sweepRemoved();
+  }
+
+  /**
+   * Each draught standing on the map is drunk by the nearest hurt hero within reach of it, of either team. It
+   * gives back its share of their health in full, under fire or not, and another stands there a while later.
+   */
+  private stepDraughts(): void {
+    for (const d of this.draughts) {
+      if (d.back > this.tick) continue;
+      let drinker: Unit | null = null;
+      let nearest: number = DRAUGHT.reach;
+      for (const u of this.units) {
+        if (!u.hero || !u.alive || u.removed || u.hp >= u.maxHp || Math.abs(u.pos.y - d.pos.y) > DRAUGHT.rise) continue;
+        const far = Math.hypot(u.pos.x - d.pos.x, u.pos.z - d.pos.z);
+        if (far < nearest) {
+          drinker = u;
+          nearest = far;
+        }
+      }
+      if (!drinker) continue;
+      const healed = Math.min(Math.round(drinker.maxHp * DRAUGHT.heal), drinker.maxHp - drinker.hp);
+      drinker.hp += healed;
+      d.back = this.tick + ticks(DRAUGHT.back);
+      this.events.push({ type: 'heal', target: drinker.id, source: drinker.id, amount: healed, ability: DRAUGHT_ABILITY });
+    }
   }
 
   private tickHeroTimers(h: HeroState): void {
@@ -335,11 +367,18 @@ export class Sim {
     this.gainUltPassive(u, logic);
 
     const pinned = this.isFrozen(u) || stunned;
+    // A press of the jump key is held in hand a moment, so one made just before the feet touch down still jumps.
+    // The moment passes during a pull-up as at any other time: a press made in the air just before taking hold of
+    // a ledge used to be kept through the whole pull-up and spent on top, a hop nobody asked for, while one made
+    // just before standing up on top was lost.
+    const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
+    if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
+    else if (h.jumpBuffer > 0) h.jumpBuffer--;
+    h.lastButtons = cmd.buttons;
     if (h.climb) {
       if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
       else {
         this.climbOn(u, h, logic);
-        h.lastButtons = cmd.buttons;
         return;
       }
     }
@@ -396,9 +435,6 @@ export class Sim {
     }
 
     // Jumping, with a little forgiveness on both sides of the landing.
-    const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
-    if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
-    else if (h.jumpBuffer > 0) h.jumpBuffer--;
     if (u.grounded) {
       h.coyote = ticks(MOVE.coyoteTime);
       h.airJumps = 0;
@@ -420,7 +456,6 @@ export class Sim {
       h.airJumps++;
       this.events.push({ type: 'jump', unit: u.id, air: true });
     }
-    h.lastButtons = cmd.buttons;
 
     if (!h.dash || h.dash.gravity) u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
 

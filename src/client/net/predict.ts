@@ -77,6 +77,9 @@ export class LocalSim extends Sim {
   constructor(collision: MapCollision, map: MapDef, options: SimOptions) {
     super(collision, map, options);
     stepOnly(this, (u) => u === this.own);
+    // Only the server hands out the healing draughts: one may have been drunk there by someone this world
+    // knows nothing of. The player's health comes back from the server, as it does from a healer.
+    this.draughts.length = 0;
   }
 
   override unit(id: number): Unit | undefined {
