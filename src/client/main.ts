@@ -1422,7 +1422,7 @@ const start = async (): Promise<void> => {
     // Kept safe under a friend's Aegis, or her own: warm gold at the edges of sight.
     else if (hero.alive && sim.hasEffect(hero, 'immune', 'aegis')) gfx.flash(HALLOW, 0.2);
     // Standing fast in her own Steadfast Light: gold at the edges of sight for as long as nothing can hurt her.
-    else if (hero.alive && sim.hasEffect(hero, 'immune', 'steadfastLight')) gfx.flash(HALLOW, 0.28);
+    else if (hero.alive && sim.hasEffect(hero, 'immune', 'steadfastLight')) gfx.flash(HALLOW, 0.34);
     // Hidden by a friend's Moonless Hour, crowned by Suncrowned, or anointed: each kept at the edges of sight while it lasts.
     else if (hero.alive && sim.hasEffect(hero, 'stealth', 'moonlessHour')) gfx.flash(VEIL, 0.3);
     else if (hero.alive && sim.hasEffect(hero, 'steady', 'suncrowned')) gfx.flash(HALLOW, 0.18);

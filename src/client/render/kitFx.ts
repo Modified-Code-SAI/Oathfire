@@ -2624,10 +2624,11 @@ export class KitFx {
           // From inside the column the pillar and the shell are not drawn: a ring of light stays on the ground
           // about her feet for as long as nothing can hurt her, beating softly, and fades as it ends.
           const life = TEMPLAR.steadfastLight.duration;
-          const sheet = new GroundSheet(fx.drawnMat(shockMap(), SUN.paintHot, 0.7, true));
-          sheet.drape(feet, 1.3, this.level, 0.07);
+          // Wide enough to be seen at the foot of the view while she looks ahead.
+          const sheet = new GroundSheet(fx.drawnMat(shockMap(), SUN.paintHot, 0.85, true));
+          sheet.drape(feet, 2.8, this.level, 0.07);
           fx.addTransient([sheet.mesh], life, (t) => {
-            sheet.material.opacity = 0.7 * Math.min(1, ((1 - t) * life) / 0.3) * (0.85 + 0.15 * Math.sin(t * life * 9));
+            sheet.material.opacity = 0.85 * Math.min(1, ((1 - t) * life) / 0.3) * (0.8 + 0.2 * Math.sin(t * life * 9));
           });
         }
         break;
