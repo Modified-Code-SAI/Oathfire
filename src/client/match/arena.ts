@@ -5,13 +5,18 @@
 // trading shots from where they stand. The screens hide each end from the other, so a hero comes
 // back out of sight and the fight is over the middle of the yard.
 //
+// The yard was built for practice, which starts at the south end, so its crates, barrels and bales stand before
+// that end. In a match that left the north end bare, and with both teams of bots playing equally well the north
+// lost three matches in four. A match stands the same cover before the north end, turned about the yard's middle,
+// except where something there already does its work; with it the two ends won about as often as each other.
+//
 // The yard's props stand in a match as they do in practice, with their solid shapes.
 
-import { type MapDef, type Piece, box } from '../../sim/map';
+import { type MapDef, type Piece, box, cylinder } from '../../sim/map';
 import { withParts } from '../../sim/maps/shapes';
 import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
-import { PROP_PIECES } from './props';
+import { PROP_PIECES, YARD_PROPS } from './props';
 
 const HEIGHT = 3;
 const HALF_THICK = 0.5;
@@ -26,13 +31,29 @@ const screen = (z: number, out: 1 | -1): Piece[] => [
   box(v3(0, HEIGHT / 2, z + out * 3.1), v3(4.5, HEIGHT / 2, HALF_THICK), 'stone', 'wall'),
 ];
 
-/** The walls that are only stood up for a match, with their merlons. The practice yard is left open. */
-export const MATCH_SCREENS: Piece[] = withParts([...screen(17, -1), ...screen(-26, 1)]);
+/**
+ * The cover before the north end, each piece where its twin before the south end stands turned about the
+ * yard's middle (0, -4). The south's low wall has the hay cart for its twin, its well and the bale on its west
+ * flank have the watch platform and its ramp.
+ */
+const NORTH_COVER: Piece[] = [
+  box(v3(7, 0.6, -18), v3(0.6, 0.6, 0.6), 'wood', 'crate'),
+  box(v3(8.3, 0.6, -18.3), v3(0.6, 0.6, 0.6), 'wood', 'crate'),
+  box(v3(7.6, 1.8, -18.1), v3(0.6, 0.6, 0.6), 'wood', 'crate'),
+  cylinder(v3(-11.6, 0.6, -20.2), 0.6, 0.48, 'wood', 'barrel'),
+  cylinder(v3(-12.5, 0.6, -19.4), 0.6, 0.48, 'wood', 'barrel'),
+  box(v3(2.4, 0.4, -20.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'),
+  box(v3(-6.4, 0.4, -15.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'),
+];
+
+/** The walls and cover that are only stood up for a match, with the walls' merlons. The practice yard is left open. */
+export const MATCH_ONLY: Piece[] = withParts([...screen(17, -1), ...screen(-26, 1), ...NORTH_COVER]);
 
 export const MATCH_YARD: MapDef = {
   ...SKIRMISH_YARD,
   id: 'proving-yard-match',
-  pieces: [...SKIRMISH_YARD.pieces, ...MATCH_SCREENS, ...PROP_PIECES],
+  pieces: [...SKIRMISH_YARD.pieces, ...MATCH_ONLY, ...PROP_PIECES],
+  props: YARD_PROPS,
 };
 
 // The match server plays on this yard too. It and the player's game each find a map by its id,
