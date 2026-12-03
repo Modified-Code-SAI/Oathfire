@@ -5,6 +5,7 @@
 // The goals can be done in any order. The one the card points to is the first not yet done, so a player who
 // does nothing is led down the list, and one who does everything at once sees it all ticked.
 
+import { DEFAULT_KEYS, type Keys, keyName, keysHtml } from '../keys';
 import type { Game } from '../settings';
 
 export type GoalId = 'move' | 'jump' | 'leave' | 'hit' | 'alt' | 'q' | 'f' | 'ring' | 'cart' | 'ult';
@@ -46,20 +47,23 @@ export type GuideNames = Readonly<Record<'primary' | GuideSlot, string>>;
 /** How far a player walks before moving counts as learnt. */
 export const WALK = 8;
 
-const kbd = (key: string): string => `<kbd>${key}</kbd>`;
+/** The first key of an action, by name, for the end of a goal's line. */
+const first = (keys: Keys, action: keyof Keys): string => (keys[action][0] ? keyName(keys[action][0]!) : '');
 
-/** The goals for a match of `game`, naming the player's own abilities. */
-export const goalsFor = (game: Game, names: GuideNames): Goal[] => {
+/** The goals for a match of `game`, naming the player's own abilities and the keys they have put them on. */
+export const goalsFor = (game: Game, names: GuideNames, keys: Keys = DEFAULT_KEYS): Goal[] => {
+  const k = (action: keyof Keys): string => keysHtml(keys, action);
+  const moves = (['forward', 'left', 'back', 'right'] as const).map((action) => first(keys, action));
   const goals: Array<[GoalId, string, string, string]> = [
-    ['move', 'Move and look', 'WASD', `Move with ${kbd('W')} ${kbd('A')} ${kbd('S')} ${kbd('D')} and look round with the mouse.`],
-    ['jump', 'Jump', 'Space', `Jump with ${kbd('Space')}.`],
+    ['move', 'Move and look', moves.join(''), `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look round with the mouse.`],
+    ['jump', 'Jump', first(keys, 'jump'), `Jump with ${k('jump')}.`],
   ];
   if (game !== 'skirmish') goals.push(['leave', 'Leave your gate', '', 'Head out toward the fight. You run at double speed until you are near it.']);
   goals.push(
-    ['hit', 'Hit an enemy', 'Left mouse', `Hit an enemy hero with ${kbd('Left mouse')}: ${names.primary}.`],
-    ['alt', names.alt, 'Right mouse', `Use ${kbd('Right mouse')}: ${names.alt}.`],
-    ['q', names.q, 'Q', `Use ${kbd('Q')}: ${names.q}.`],
-    ['f', names.f, 'F', `Use ${kbd('F')} or ${kbd('Shift')}: ${names.f}.`],
+    ['hit', 'Hit an enemy', first(keys, 'fire'), `Hit an enemy hero with ${k('fire')}: ${names.primary}.`],
+    ['alt', names.alt, first(keys, 'alt'), `Use ${k('alt')}: ${names.alt}.`],
+    ['q', names.q, first(keys, 'q'), `Use ${k('q')}: ${names.q}.`],
+    ['f', names.f, first(keys, 'f'), `Use ${k('f')}: ${names.f}.`],
   );
   if (game === 'emberRun') {
     goals.push(['ring', 'Light the shrine', '', 'Stand in the ring round the shrine with your team to light it.']);
@@ -67,12 +71,12 @@ export const goalsFor = (game: Game, names: GuideNames): Goal[] => {
   } else if (game === 'stronghold') {
     goals.push(['ring', 'Hold the ring', '', 'Stand in the lit ring with your team to take it and hold it.']);
   }
-  goals.push(['ult', names.ult, 'E', `Your ultimate fills as you fight. When the ring round ${kbd('E')} is full, press ${kbd('E')}: ${names.ult}.`]);
+  goals.push(['ult', names.ult, first(keys, 'ult'), `Your ultimate fills as you fight. When the ring round ${k('ult')} is full, press ${k('ult')}: ${names.ult}.`]);
   return goals.map(([id, label, key, text]) => ({ id, label, key, text, done: false }));
 };
 
 /** What the card says of the ultimate once it is full, for the first time the player has one to use. */
-export const ultReadyText = (names: GuideNames): string => `Your ultimate is ready. Press ${kbd('E')}: ${names.ult}.`;
+export const ultReadyText = (names: GuideNames, keys: Keys = DEFAULT_KEYS): string => `Your ultimate is ready. Press ${keysHtml(keys, 'ult')}: ${names.ult}.`;
 
 /** The goals about the hero's own buttons, which change with the hero. */
 const SLOT_GOALS: ReadonlySet<GoalId> = new Set<GoalId>(['alt', 'q', 'f', 'ult']);
@@ -83,8 +87,8 @@ export class Guide {
   /** True once the player has been seen running out of their gate. */
   private ran = false;
 
-  constructor(game: Game, names: GuideNames) {
-    this.goals = goalsFor(game, names);
+  constructor(game: Game, names: GuideNames, keys: Keys = DEFAULT_KEYS) {
+    this.goals = goalsFor(game, names, keys);
   }
 
   /** The goal the card points to: the first not done yet, or null once all are. */

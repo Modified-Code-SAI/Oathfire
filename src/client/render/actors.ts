@@ -13,8 +13,8 @@ import type { WorldView } from '../world';
 import { loadClips, loadFile } from './heroModel';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
+import { TEAM_COLORS } from '../teamColors';
 
-export const TEAM_COLORS = { friend: 0x5cbcff, foe: 0xff4a36 } as const;
 
 interface Carry {
   right?: string;
@@ -481,6 +481,12 @@ class HeroActor {
     return true;
   }
 
+  /** Puts the team colour on again: the enemy's colour was changed in the settings. */
+  repaint(): void {
+    if (this.body) this.dress(this.body);
+    for (const beast of this.beasts.values()) this.dress(beast);
+  }
+
   dispose(): void {
     this.gone = true;
     this.group.removeFromParent();
@@ -500,6 +506,8 @@ class SummonActor {
   private flash = 0;
   private yaw: number;
   private gone = false;
+  /** The band round a totem, in its team's colour. */
+  private band: THREE.MeshStandardMaterial | null = null;
 
   constructor(
     /** The unit as the match holds it now. Online the object is swapped for another with the same id, so it is set again each frame. */
@@ -525,10 +533,10 @@ class SummonActor {
       const clips = await loadClips();
       if (this.gone) return;
       const biped = new Biped(file, clips, { light: true, holdRight: false, holdLeft: false });
-      biped.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.6 : 1.2);
       biped.root.scale.multiplyScalar(size);
       this.group.add(biped.root);
       this.body = biped;
+      this.repaint();
       if (kind === 'rusher') {
         // A skeleton that is going to burst carries the light of it in its chest, so it can be told from one that only bites.
         this.glow = glowSprite(new THREE.Color(0.5, 1.5, 0.55), 0.9, true);
@@ -547,8 +555,9 @@ class SummonActor {
       mesh.receiveShadow = true;
       if (mesh.name === 'team_band') {
         // The band round a totem says whose it is.
-        const color = this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe;
-        mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.6 });
+        this.band ??= new THREE.MeshStandardMaterial({ emissiveIntensity: 1.4, roughness: 0.6 });
+        mesh.material = this.band;
+        this.repaint();
       }
     });
     this.group.add(totem);
@@ -557,6 +566,14 @@ class SummonActor {
     this.glow = glowSprite(new THREE.Color(...tone), 1.3, true);
     this.glow.position.copy(crown?.position ?? new THREE.Vector3(0, 1.6, 0)).multiplyScalar(size);
     this.group.add(this.glow);
+  }
+
+  /** Puts the team colour on again: the enemy's colour was changed in the settings. */
+  repaint(): void {
+    const color = this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe;
+    this.body?.skin.setRim(color, this.friend ? 0.6 : 1.2);
+    this.band?.color.setHex(color);
+    this.band?.emissive.setHex(color);
   }
 
   handle(ev: SimEvent): void {
@@ -694,6 +711,12 @@ export class Actors {
   /** True if the hero can be seen at all (a foe under a shroud cannot). */
   shown(unitId: number): boolean {
     return this.heroes.get(unitId)?.group.visible ?? true;
+  }
+
+  /** Puts the team colours on every body again: the enemy's colour was changed in the settings. */
+  repaint(): void {
+    for (const actor of this.heroes.values()) actor.repaint();
+    for (const actor of this.summons.values()) actor.repaint();
   }
 
   dispose(): void {

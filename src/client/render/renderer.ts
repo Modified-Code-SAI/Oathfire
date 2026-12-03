@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { type QualityProfile, verticalFov } from '../settings';
+import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { SunRays } from './sunRays';
@@ -194,6 +194,8 @@ export class GameRenderer {
   private finalMaterial!: THREE.ShaderMaterial;
   private readonly finalQuad = new FullScreenQuad();
   private baseFov = 71;
+  /** The widest shape of screen (width over height) that sees more to the sides: past it, a screen sees less up and down instead. */
+  private widest = Infinity;
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
   private mood: Mood = DEFAULT_MOOD;
@@ -275,6 +277,11 @@ export class GameRenderer {
     this.baseFov = verticalFov(horizontalFov);
   }
 
+  /** How wide a screen may be and still see more to the sides: width over height, or Infinity for no end. */
+  setWidest(widest: number): void {
+    this.widest = widest;
+  }
+
   resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
@@ -307,8 +314,8 @@ export class GameRenderer {
   }
 
   render(dt: number): void {
-    // Wider screens see more to the sides rather than less up and down.
-    this.camera.fov = this.baseFov + this.fovOffset;
+    // Wider screens see more to the sides rather than less up and down, as far as the player's Wide view allows.
+    this.camera.fov = fittedFov(this.baseFov, this.camera.aspect, this.widest) + this.fovOffset;
     this.camera.updateProjectionMatrix();
     this.fade(dt);
     const r = this.renderer;

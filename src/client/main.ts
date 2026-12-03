@@ -36,7 +36,8 @@ import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
-import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
+import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
+import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
 import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
@@ -66,7 +67,8 @@ import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov } from './settings';
+import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
@@ -134,7 +136,10 @@ const start = async (): Promise<void> => {
   const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
 
   const audio = new GameAudio();
-  audio.setVolume(settings.volume);
+  audio.setVolume(settings.volume * settings.effects);
+  // The crosshair and the enemy's colour as the player has them, before anything is drawn.
+  showCrosshair(settings);
+  setFoeColor(settings.foeColor);
   const director = new SoundDirector(audio);
   const music = new Music();
   music.setVolume(settings.volume, settings.music);
@@ -153,6 +158,13 @@ const start = async (): Promise<void> => {
   let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
+  // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
+  hud.onHeartbeat = (depth, period) => {
+    if (!settings.heartbeat) return;
+    const gain = 0.55 + depth * 0.45;
+    audio.play('heart.lub', null, { gain, delay: FIRST_BEAT * period });
+    audio.play('heart.dub', null, { gain: gain * 0.8, delay: SECOND_BEAT * period });
+  };
   // The guided first match's list sits over the display and under the menu.
   const guideCard = new GuideCard(ui);
   const menu = new Menu(ui, settings, {
@@ -200,7 +212,7 @@ const start = async (): Promise<void> => {
         keeper,
         onSettings: (changed) => {
           // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
-          audio.setVolume(settings.volume);
+          audio.setVolume(settings.volume * settings.effects);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
           menu.showSettings();
@@ -252,6 +264,7 @@ const start = async (): Promise<void> => {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
+  gfx.setWidest(widestOf(settings.wideView));
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
@@ -401,11 +414,21 @@ const start = async (): Promise<void> => {
   };
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
-    else if (key === 'volume') audio.setVolume(settings.volume);
+    if (key === 'wideView') gfx.setWidest(widestOf(settings.wideView));
+    if (key === 'volume' || key === 'effects') audio.setVolume(settings.volume * settings.effects);
     if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
-    else if (key === 'quality') {
+    if (key === 'quality') {
       settings.autoQuality = false;
       applyQuality(settings.quality);
+    }
+    if (key === 'keys') {
+      hud.showKeys();
+      menu.showKeys();
+    }
+    if (key === 'crosshair' || key === 'crossColor' || key === 'crossSize') showCrosshair(settings);
+    if (key === 'foeColor') {
+      setFoeColor(settings.foeColor);
+      actors?.repaint();
     }
   };
   window.addEventListener('resize', () => gfx.resize());
@@ -477,10 +500,14 @@ const start = async (): Promise<void> => {
   };
 
   const shake = (amount: number): void => {
-    trauma = Math.min(1, trauma + amount);
+    trauma = Math.min(1, trauma + amount * settings.shake);
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
-  const feel = new Feel({ shake, flash: (color, amount) => gfx.flash(color, amount) });
+  /** A sudden flash at the edges of sight, as strong as the player wants flashes. Tints that tell a state go to gfx.flash itself. */
+  const burst = (color: THREE.ColorRepresentation, amount: number): void => {
+    if (settings.flashes > 0) gfx.flash(color, amount * settings.flashes);
+  };
+  const feel = new Feel({ shake, flash: burst });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
@@ -1138,7 +1165,7 @@ const start = async (): Promise<void> => {
   };
   const startGuide = (): void => {
     guideArmed = false;
-    guide = new Guide(session.config.game ?? 'skirmish', guideNames());
+    guide = new Guide(session.config.game ?? 'skirmish', guideNames(), settings.keys);
     if (guideBefore) guide.carry(guideBefore);
     guideBefore = null;
     sight.moved = 0;
@@ -1207,7 +1234,7 @@ const start = async (): Promise<void> => {
       }
       // The first time the ultimate is full, the card says so, in fire.
       const ultGoal = guide.goals.find((g) => g.id === 'ult');
-      if (ultGoal && !ultGoal.done) guideCard.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(guideNames()) : null);
+      if (ultGoal && !ultGoal.done) guideCard.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(guideNames(), settings.keys) : null);
     }
     sight.moved = 0;
     sight.jumped = sight.hit = false;
@@ -1570,7 +1597,7 @@ const start = async (): Promise<void> => {
         break;
       case 'frostRing':
         if (!mine) break;
-        gfx.flash(0x9fe2ff, 0.4);
+        burst(0x9fe2ff, 0.4);
         shake(0.16);
         break;
       case 'shield':
@@ -1580,7 +1607,7 @@ const start = async (): Promise<void> => {
       case 'teleport':
         // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
         if (!mine || feel.steppedBack) break;
-        gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
+        burst(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
       case 'ultReady':
@@ -1602,7 +1629,7 @@ const start = async (): Promise<void> => {
         const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
         const weight = ev.type === 'meteorImpact' ? 1 : vault ? 0.34 : 0.6;
         shake((0.25 + near * 0.75) * weight * (near > 0 ? 1 : 0));
-        if (ev.type === 'meteorImpact') gfx.flash(0xffb45e, 0.2 + near * 0.5);
+        if (ev.type === 'meteorImpact') burst(0xffb45e, 0.2 + near * 0.5);
         break;
       }
       case 'land':
@@ -1615,7 +1642,7 @@ const start = async (): Promise<void> => {
       case 'strikeCall':
         // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
         if (mine && ev.kind === 'starfallRide') {
-          gfx.flash(0xffa256, 0.9);
+          burst(0xffa256, 0.9);
           ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, Math.round(ev.delay * TICK_RATE)) };
         }
         break;
@@ -1626,7 +1653,7 @@ const start = async (): Promise<void> => {
           const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
           const near = Math.max(0, 1 - d / 50);
           if (near > 0) shake((0.25 + near * 0.75) * 0.85);
-          gfx.flash(0xffb45e, 0.2 + near * 0.4);
+          burst(0xffb45e, 0.2 + near * 0.4);
         }
         break;
       case 'stun':
@@ -1787,7 +1814,7 @@ const start = async (): Promise<void> => {
       const [deep, light] = HERO_COLORS[heroId];
       feel.ultimate();
       impactHud.ultimate(abilityText(heroId, 'ult', heroState.build).name, deep, light);
-      gfx.flash(deep, 0.5);
+      burst(deep, 0.5);
     }
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
@@ -1886,7 +1913,7 @@ const start = async (): Promise<void> => {
     } else hud.setObjective(null);
 
     // Holding Tab puts up the scoreboard over the match, the way the player keeps playing.
-    if (session.mode !== 'practice' && running && !resultShown && (input.held('Tab') || debugBoard)) {
+    if (session.mode !== 'practice' && running && !resultShown && (input.active('scores') || debugBoard)) {
       const team = session.me.team;
       const goal = goalOf();
       hud.setBoard({ title: matchTitle(), ours: session.score[team]!, theirs: session.score[1 - team]!, goal: goal > 0 ? `First to ${goal}` : '', rows: tallyRows(false) });

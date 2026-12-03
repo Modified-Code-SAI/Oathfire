@@ -1,7 +1,9 @@
 // Mouse and keyboard. Looking around is applied the instant the mouse moves;
-// everything else is sampled once per rules tick.
+// everything else is sampled once per rules tick. Which key does what is the player's choice (keys.ts):
+// keys and mouse buttons are both held here by their codes, `KeyW` or `Mouse0`, and read through the settings.
 
-import { BTN, type InputCmd } from '../sim/types';
+import type { InputCmd } from '../sim/types';
+import { ACTION_BUTTON, type Action, actionOf, heldButtons, heldMove, isHeld } from './keys';
 import { type Settings, radiansPerCount } from './settings';
 
 const MAX_PITCH = 1.55;
@@ -13,8 +15,8 @@ export class Input {
   /** Mouse travel since the last frame, for weapon sway. Cleared by the reader. */
   lookDeltaX = 0;
   lookDeltaY = 0;
-  private readonly keys = new Set<string>();
-  private mouseButtons = 0;
+  /** The keys and mouse buttons held down, by their codes. */
+  private readonly down = new Set<string>();
   /** Buttons pressed since the last sample, so a quick tap between ticks is never lost. */
   private tapped = 0;
   onLockChange: (locked: boolean) => void = () => {};
@@ -41,27 +43,21 @@ export class Input {
     });
     document.addEventListener('mousedown', (e) => {
       if (!this.locked) return;
-      const bit = e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.ALT : 0;
-      this.mouseButtons |= bit;
-      this.tapped |= bit;
-      if (bit) this.onPress(bit);
+      this.press(`Mouse${e.button}`, false);
     });
     document.addEventListener('mouseup', (e) => {
-      const bit = e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.ALT : 0;
-      this.mouseButtons &= ~bit;
+      // The side buttons would take the browser back a page.
+      if (this.locked && (e.button === 3 || e.button === 4)) e.preventDefault();
+      this.down.delete(`Mouse${e.button}`);
     });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', (e) => {
       if (!this.locked) return;
-      if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      if (!e.repeat) {
-        const bit = keyBit(e.code);
-        this.tapped |= bit;
-        if (bit) this.onPress(bit);
-      }
-      this.keys.add(e.code);
+      // A key put to play does only that: Space does not scroll, Tab does not move about, F5 does not reload.
+      if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || actionOf(this.settings.keys, e.code)) e.preventDefault();
+      this.press(e.code, e.repeat);
     });
-    document.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    document.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.releaseAll());
   }
 
@@ -82,9 +78,24 @@ export class Input {
     }
   }
 
-  /** True while a key is held down in play, by its code, such as 'Tab'. */
-  held(code: string): boolean {
-    return this.keys.has(code);
+  /** True while any key put to `action` is held down in play. */
+  active(action: Action): boolean {
+    return isHeld(this.settings.keys, action, this.down);
+  }
+
+  /** A key or button went down: held, and told at once if it is a button of play. A key held long enough to repeat is not pressed again. */
+  private press(code: string, repeat: boolean): void {
+    this.down.add(code);
+    if (repeat) return;
+    const bit = this.bitOf(code);
+    this.tapped |= bit;
+    if (bit) this.onPress(bit);
+  }
+
+  /** The button of play a key presses in the rules, as the player has the keys, or 0. */
+  private bitOf(code: string): number {
+    const action = actionOf(this.settings.keys, code);
+    return (action && ACTION_BUTTON[action]) || 0;
   }
 
   setView(yaw: number, pitch: number): void {
@@ -93,39 +104,21 @@ export class Input {
   }
 
   private releaseAll(): void {
-    this.keys.clear();
-    this.mouseButtons = 0;
+    this.down.clear();
     this.tapped = 0;
   }
 
   /** Builds this tick's input command. */
   sample(): InputCmd {
-    const k = this.keys;
-    let buttons = this.mouseButtons | this.tapped;
-    for (const code of k) buttons |= keyBit(code);
+    const buttons = this.tapped | heldButtons(this.settings.keys, this.down);
     this.tapped = 0;
+    const move = heldMove(this.settings.keys, this.down);
     return {
-      moveX: (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0),
-      moveZ: (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0),
+      moveX: move.x,
+      moveZ: move.z,
       yaw: this.yaw,
       pitch: this.pitch,
       buttons,
     };
   }
 }
-
-const keyBit = (code: string): number => {
-  switch (code) {
-    case 'Space':
-      return BTN.JUMP;
-    case 'KeyQ':
-      return BTN.Q;
-    case 'KeyF':
-    case 'ShiftLeft':
-      return BTN.F;
-    case 'KeyE':
-      return BTN.ULT;
-    default:
-      return 0;
-  }
-};

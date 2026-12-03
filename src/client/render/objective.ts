@@ -9,12 +9,14 @@ import type { ObjectiveDef } from '../../sim/map';
 import type { CartView, ObjectiveView } from '../../sim/modes/types';
 import { Batcher, chunkyBox, coneGeo } from './geo';
 import { realMaterial } from './real';
+import { FOE_GLOW } from '../teamColors';
 
 /** Where the ground is under a spot, looking from about `near`. */
 export type GroundAt = (x: number, z: number, near: number) => number;
 
 const FRIEND = new THREE.Color(0.32, 0.72, 1.6);
-const FOE = new THREE.Color(1.7, 0.42, 0.3);
+/** The enemy's colour, made again from the setting each time it is asked for (see teamColors.ts). */
+const FOE = new THREE.Color();
 const NOBODY = new THREE.Color(1.5, 1.12, 0.5);
 const CONTESTED = new THREE.Color(1.9, 1.7, 1.25);
 
@@ -73,7 +75,7 @@ class Band {
 }
 
 /** The colour a team is shown in to this player. */
-const colourOf = (team: number, mine: number): THREE.Color => (team < 0 ? NOBODY : team === mine ? FRIEND : FOE);
+const colourOf = (team: number, mine: number): THREE.Color => (team < 0 ? NOBODY : team === mine ? FRIEND : FOE.setRGB(...FOE_GLOW));
 
 const WHEEL = 0.46;
 

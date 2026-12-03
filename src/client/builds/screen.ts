@@ -103,6 +103,11 @@ export class BuildScreen {
     this.render();
   }
 
+  /** Draws the list again, as when the keys it names have changed. */
+  refresh(): void {
+    this.render();
+  }
+
   private render(): void {
     const { builds, hero, mode } = this;
     const many = builds.hasForms(hero);
