@@ -160,6 +160,10 @@ const RAMS: Record<string, Blow> = {
   bullRush: { at: 0, hold: 0.08, roll: 0.6, dip: 0.6, shake: 0.28 },
   breakthrough: { at: 0, hold: 0.06, roll: 0.5, dip: 0.4, shake: 0.18 },
   radiantRebuff: { at: 0, hold: 0.06, roll: 0, dip: 0.5, shake: 0.14 },
+  // Cut on the way through, passed through as mist, thrown back by a gust.
+  runThrough: { at: 0, hold: 0.05, roll: 0.9, dip: 0.3, shake: 0.08 },
+  coldPassage: { at: 0, hold: 0.03, roll: 0, dip: 0.25, shake: 0.06 },
+  squall: { at: 0, hold: 0.04, roll: 0, dip: 0.3, shake: 0.1 },
 };
 
 /**
@@ -186,6 +190,8 @@ interface Shape {
   wide: number;
   lens: number;
   shake: number;
+  /** A colour at the edges of sight, and how strongly. */
+  glow?: [number, number];
 }
 /** The bear comes down: `at` is from its head starting up into the picture to its being all but there. */
 const BEAR_LANDS: Blow = { at: 0.16, hold: 0, roll: 0.7, dip: 2.6, shake: 0.34 };
@@ -199,7 +205,37 @@ export const SHAPES: Record<string, Shape> = {
   elderbear: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
   denkeeper: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
   redmaw: { lift: 0, roll: 0, wide: 0, lens: 0, shake: 0.04 },
+  // The alternate forms of the F button. Leaps and flights throw the eye up and open the view with the speed.
+  vaultingRush: { lift: 1.4, roll: 0.3, wide: 3.5, lens: 0, shake: 0.05 },
+  wingedVow: { lift: 1.0, roll: 0.3, wide: 4, lens: 0, shake: 0.03, glow: [0xffe2a0, 0.24] },
+  loneWing: { lift: 0.9, roll: 0.3, wide: 3.5, lens: 0, shake: 0.03, glow: [0xffe2a0, 0.2] },
+  cloudstride: { lift: 1.0, roll: 0, wide: 3, lens: 0, shake: 0.03, glow: [0xbfd8ff, 0.24] },
+  // Dashes lean the eye into them.
+  gildedWake: { lift: -0.5, roll: 0.4, wide: 4, lens: 0, shake: 0.03, glow: [0xffd27a, 0.22] },
+  coldPassage: { lift: -0.4, roll: 0.3, wide: 4.5, lens: 0, shake: 0.03, glow: [0x8fe0b4, 0.3] },
+  runThrough: { lift: -0.7, roll: 0.6, wide: 5, lens: 0, shake: 0.05 },
+  // A leap straight back: the eye is thrown up and the view drawn out after it.
+  partingGift: { lift: 0.9, roll: 0.5, wide: 0, lens: 1.6, shake: 0.03 },
+  // A gust thrown from the hand: the eye braces into it.
+  squall: { lift: -0.3, roll: 0, wide: 0, lens: -1.4, shake: 0.07, glow: [0xbfd8ff, 0.16] },
+  // Standing fast in the light, and sinking into the earth: the view draws in.
+  steadfastLight: { lift: -0.5, roll: 0, wide: 0, lens: -1.6, shake: 0.08, glow: [0xffd27a, 0.36] },
+  barrowSleep: { lift: -2.0, roll: 0, wide: 0, lens: -1.2, shake: 0.08, glow: [0xc9a56a, 0.3] },
 };
+/** Coming down from a Vaulting Rush, heavier for each foe it lands among. */
+const VAULT_LANDS = { dip: 1.2, lens: -0.8, more: 0.3, shake: 0.1, glow: 0.22 };
+/** Rising out of a Barrow Sleep: the eye comes up out of the earth, and the view opens. */
+const BARROW_RISES = { lift: 1.3, wide: 2.5, shake: 0.04 };
+/** Landing from a Winged Vow or a Lone Wing, with the shield it brings. */
+const WINGS_LAND = { dip: 0.6, glow: 0.24 };
+const WINGS = new Set(['wingedVow', 'loneWing']);
+/** A Gilded Wake set off beside a friend, felt by them: the speed of it, and a glint of gold. */
+const GILDED_FRIEND = { wide: 1.6, lift: 0.3, glow: 0.2 };
+/** Each landing while a Cloudstride lasts is felt by how hard it comes down, up to a limit. */
+const CLOUD_LANDING = { dip: 0.12, most: 1.4 };
+/** The fire a Scorched Exit leaves where the pyromancer stood, felt by anyone near it, by distance. */
+const EXIT_FELT = 16;
+const EXIT_BURSTS = { shake: 0.12, lens: -0.7 };
 /** The shapes a beast's stance can be, so that leaving one (and only one of these) is felt. */
 const BEASTS = new Set(['cat', 'bear']);
 
@@ -454,6 +490,10 @@ export class Feel {
   private readonly rifts = new Set<number>();
   /** The tick a friend's Moonless Hour would leave the player of itself, so that leaving it sooner is known as a blow. */
   private hiddenUntil = -1;
+  /** The tick the player's Cloudstride ends, while their landings are felt. */
+  private cloudUntil = -1;
+  /** The player's own Scorched Exits still to burst, by strike. */
+  private readonly exits = new Set<number>();
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -485,6 +525,8 @@ export class Feel {
     this.shield = 0;
     this.rifts.clear();
     this.hiddenUntil = -1;
+    this.cloudUntil = -1;
+    this.exits.clear();
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -660,8 +702,20 @@ export class Feel {
         // The mace goes up to call the hammer down: the eye lifts with the arm.
         if (ev.unit === c.me && ev.kind === 'sunhammer') this.lift.punch(0.5);
         if (ev.unit === c.me && ev.kind === 'riftcleave') this.rifts.add(ev.strike);
+        if (ev.unit === c.me && ev.kind === 'scorchedExit') this.exits.add(ev.strike);
         break;
       case 'strikeLand': {
+        if (ev.kind === 'scorchedExit') {
+          // The fire left on the spot she stepped from: felt by distance, and lit for her if it caught anyone.
+          const mine = this.exits.delete(ev.strike);
+          const near = Math.max(0, 1 - Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z) / EXIT_FELT);
+          if (near > 0) {
+            this.hooks.shake(EXIT_BURSTS.shake * near);
+            if (ev.hits > 0 || !mine) this.lens.punch(EXIT_BURSTS.lens * near);
+          }
+          if (mine && ev.hits > 0) this.hooks.flash?.(HEAT, 0.2);
+          break;
+        }
         if (ev.kind === 'riftcleave') {
           // The ground breaks along the line: felt by the nearest point of it.
           const mine = this.rifts.delete(ev.strike);
@@ -770,12 +824,21 @@ export class Feel {
         this.wide.punch(shape.wide);
         this.lens.punch(shape.lens);
         if (shape.shake > 0) this.hooks.shake(shape.shake);
+        if (shape.glow) this.hooks.flash?.(shape.glow[0], shape.glow[1]);
         break;
       }
       case 'cleanse':
         if (ev.unit === c.me) this.cleansedTick = c.tick;
         break;
       case 'burst': {
+        if (ev.unit === c.me && ev.ability === 'vaultingRush') {
+          // Down from the vault, among them.
+          this.lift.punch(-VAULT_LANDS.dip);
+          this.lens.punch(VAULT_LANDS.lens - VAULT_LANDS.more * Math.min(ev.hits, 3));
+          this.hooks.shake(VAULT_LANDS.shake + 0.03 * Math.min(ev.hits, 3));
+          if (ev.hits > 0) this.hooks.flash?.(EARTHLIGHT, VAULT_LANDS.glow);
+          break;
+        }
         if (ev.unit === c.me && ev.ability === 'avalanche') {
           // Down on them: the shake of it is the game's, felt by everyone near.
           this.side = -this.side;
@@ -874,8 +937,14 @@ export class Feel {
         this.shape = BEASTS.has(ev.stance) ? ev.stance : '';
         break;
       case 'land':
+        if (ev.unit !== c.me) break;
+        // Down from one of a Cloudstride's great jumps: felt by how hard it comes down.
+        if (c.tick < this.cloudUntil && this.clock - this.leaptAt > GALE_AIR) {
+          this.lift.punch(-Math.min(CLOUD_LANDING.most, ev.speed * CLOUD_LANDING.dip));
+          break;
+        }
         // Down from a Galeleap: the gust's ride ends with the weight of the landing.
-        if (ev.unit !== c.me || this.clock - this.leaptAt > GALE_AIR) break;
+        if (this.clock - this.leaptAt > GALE_AIR) break;
         this.leaptAt = -100;
         this.lift.punch(-GALE_LAND.dip);
         this.lens.punch(GALE_LAND.lens);
@@ -937,6 +1006,13 @@ export class Feel {
         this.hooks.shake(SHATTER.shake);
         this.hooks.flash?.(HALLOW, SHATTER.glow);
         break;
+      case 'shield':
+        // Down from a Winged Vow or a Lone Wing, under the shield it brings.
+        if (ev.target === c.me && WINGS.has(ev.ability) && ev.source === c.me) {
+          this.lift.punch(-WINGS_LAND.dip);
+          this.hooks.flash?.(DAWN_RUSH, WINGS_LAND.glow);
+        }
+        break;
       case 'immune':
         if (ev.target !== c.me || c.tick - this.lastWard < 6) break;
         this.lastWard = c.tick;
@@ -957,6 +1033,13 @@ export class Feel {
           this.lens.punch(MOONLESS.lens * 0.5);
           this.hooks.flash?.(VEIL, MOONLESS_FRIEND);
         }
+        // Sped on by a friend's Gilded Wake.
+        if (ev.kind === 'haste' && ev.ability === 'gildedWake' && friend) {
+          this.wide.punch(GILDED_FRIEND.wide);
+          this.lift.punch(GILDED_FRIEND.lift);
+          this.hooks.flash?.(HALLOW, GILDED_FRIEND.glow);
+        }
+        if (ev.kind === 'haste' && ev.ability === 'cloudstride' && !friend) this.cloudUntil = c.tick + Math.round(ev.duration * TICK_RATE);
         // Anointed, by a friend or by her own hand: lifted by it.
         if (ev.kind === 'hot' && ev.ability === 'anoint') {
           this.wide.punch(RELIEF.wide);
@@ -966,6 +1049,12 @@ export class Feel {
         break;
       }
       case 'effectEnd':
+        if (ev.unit === c.me && ev.kind === 'phased' && ev.ability === 'barrowSleep') {
+          this.lift.punch(BARROW_RISES.lift);
+          this.wide.punch(BARROW_RISES.wide);
+          this.hooks.shake(BARROW_RISES.shake);
+          break;
+        }
         // Out of a friend's Moonless Hour: torn away by a blow struck from it, or thinning away as it runs out.
         if (ev.unit !== c.me || ev.kind !== 'stealth' || ev.ability !== 'moonlessHour' || this.hiddenUntil < 0) break;
         if (c.tick < this.hiddenUntil - 2) {
