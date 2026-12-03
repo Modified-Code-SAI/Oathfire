@@ -60,28 +60,35 @@ float landHash( vec2 p ) {
 	q += dot( q, q.yzx + 33.33 );
 	return fract( ( q.x + q.y ) * q.z );
 }
-// Smooth noise from slopes at the corners of a grid, from -1 to 1 or near it.
-float landNoise( vec2 p ) {
+// Smooth noise from slopes at the corners of a grid, and how steeply it rises each way: x is the height,
+// from -1 to 1 or near it, and y and z its slope along the two sides of the grid.
+vec3 landNoise( vec2 p ) {
 	vec2 i = floor( p ), f = fract( p );
 	vec2 u = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 );
+	vec2 du = 30.0 * f * f * ( f * ( f - 2.0 ) + 1.0 );
 	float a = landHash( i ) * 6.2831853, b = landHash( i + vec2( 1.0, 0.0 ) ) * 6.2831853;
 	float c = landHash( i + vec2( 0.0, 1.0 ) ) * 6.2831853, d = landHash( i + vec2( 1.0, 1.0 ) ) * 6.2831853;
-	return 1.4 * mix(
-		mix( dot( vec2( cos( a ), sin( a ) ), f ), dot( vec2( cos( b ), sin( b ) ), f - vec2( 1.0, 0.0 ) ), u.x ),
-		mix( dot( vec2( cos( c ), sin( c ) ), f - vec2( 0.0, 1.0 ) ), dot( vec2( cos( d ), sin( d ) ), f - vec2( 1.0, 1.0 ) ), u.x ),
-		u.y );
+	vec2 ga = vec2( cos( a ), sin( a ) ), gb = vec2( cos( b ), sin( b ) ), gc = vec2( cos( c ), sin( c ) ), gd = vec2( cos( d ), sin( d ) );
+	float va = dot( ga, f ), vb = dot( gb, f - vec2( 1.0, 0.0 ) ), vc = dot( gc, f - vec2( 0.0, 1.0 ) ), vd = dot( gd, f - vec2( 1.0, 1.0 ) );
+	float k = va - vb - vc + vd;
+	return 1.4 * vec3(
+		va + u.x * ( vb - va ) + u.y * ( vc - va ) + u.x * u.y * k,
+		ga + u.x * ( gb - ga ) + u.y * ( gc - ga ) + u.x * u.y * ( ga - gb - gc + gd ) + du * ( u.yx * k + vec2( vb, vc ) - va ) );
 }
-// Roughness below the size of the sheet's corners, in parts of ROUGH. Layers too fine for a dot to show
-// are left out, so nothing shimmers in the distance.
-float landRough( vec2 p, float footprint ) {
-	float sum = 0.0, amp = 0.5, size = 24.0;
+// How steeply the roughness below the size of the sheet's corners rises along x and along z, in parts of
+// ROUGH a metre. Layers too fine for a dot to show are left out, so nothing shimmers in the distance; the
+// layers get finer, so once one is left out the rest are too.
+vec2 landRough( vec2 p, float footprint ) {
+	vec2 slope = vec2( 0.0 );
+	float amp = 0.5, size = 24.0;
 	for ( int o = 0; o < 4; o ++ ) {
 		float shown = clamp( size / ( footprint * 6.0 ) - 1.0, 0.0, 1.0 );
-		sum += amp * shown * landNoise( p / size + float( o ) * 7.31 );
+		if ( shown <= 0.0 ) break;
+		slope += amp * shown / size * landNoise( p / size + float( o ) * 7.31 ).yz;
 		amp *= 0.5;
 		size *= 0.5;
 	}
-	return sum;
+	return slope;
 }
 `;
 
@@ -91,12 +98,8 @@ const FRAGMENT = /* glsl */ `
 	float detail = landShape.x;
 	float sky = 1.0;
 	if ( detail > 0.0 ) {
-		float footprint = max( length( fwidth( vLandAt.xz ) ), 0.05 );
-		float stride = max( footprint, 1.0 );
-		float h = landRough( vLandAt.xz, footprint );
-		float hx = landRough( vLandAt.xz + vec2( stride, 0.0 ), footprint );
-		float hz = landRough( vLandAt.xz + vec2( 0.0, stride ), footprint );
-		n = normalize( n - vec3( hx - h, 0.0, hz - h ) * ( ${ROUGH.toFixed(1)} * detail / stride ) );
+		vec2 slope = landRough( vLandAt.xz, max( length( fwidth( vLandAt.xz ) ), 0.05 ) );
+		n = normalize( n - vec3( slope.x, 0.0, slope.y ) * ( ${ROUGH.toFixed(1)} * detail ) );
 		// The sky's light comes from above, so steep faces and the bottoms of gullies get less of it.
 		sky = mix( 1.0, ( 0.7 + 0.45 * n.y ) * vLandHollow, min( detail, 1.0 ) );
 	}
