@@ -335,11 +335,18 @@ export class Sim {
     this.gainUltPassive(u, logic);
 
     const pinned = this.isFrozen(u) || stunned;
+    // A press of the jump key is held in hand a moment, so one made just before the feet touch down still jumps.
+    // The moment passes during a pull-up as at any other time: a press made in the air just before taking hold of
+    // a ledge used to be kept through the whole pull-up and spent on top, a hop nobody asked for, while one made
+    // just before standing up on top was lost.
+    const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
+    if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
+    else if (h.jumpBuffer > 0) h.jumpBuffer--;
+    h.lastButtons = cmd.buttons;
     if (h.climb) {
       if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
       else {
         this.climbOn(u, h, logic);
-        h.lastButtons = cmd.buttons;
         return;
       }
     }
@@ -396,9 +403,6 @@ export class Sim {
     }
 
     // Jumping, with a little forgiveness on both sides of the landing.
-    const jumpPressed = (cmd.buttons & BTN.JUMP) !== 0 && (h.lastButtons & BTN.JUMP) === 0;
-    if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
-    else if (h.jumpBuffer > 0) h.jumpBuffer--;
     if (u.grounded) {
       h.coyote = ticks(MOVE.coyoteTime);
       h.airJumps = 0;
@@ -420,7 +424,6 @@ export class Sim {
       h.airJumps++;
       this.events.push({ type: 'jump', unit: u.id, air: true });
     }
-    h.lastButtons = cmd.buttons;
 
     if (!h.dash || h.dash.gravity) u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
 
