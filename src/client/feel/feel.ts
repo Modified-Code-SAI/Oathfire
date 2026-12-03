@@ -5,6 +5,7 @@
 // of view, and how fast the arms play), so it is the same online and off. Every number is in this file, so a
 // hero that feels too light or too heavy is tuned here.
 
+import { TICK_RATE } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 /**
@@ -338,6 +339,25 @@ const ACRE_FULL = 0.45;
 const ACRE_FADES = 3;
 const ACRE_DRAINED = 0.42;
 
+/**
+ * The alternate ultimates that guard and heal. Unbroken: a shout felt in the chest, gold at the edges of sight, and a
+ * glint of it for each friend it reaches. Suncrowned: the crown lifts her and opens the view. Moonless Hour: the view
+ * draws in as dusk takes her, a glint of it for each friend it hides, and leaving it early with a blow is an ambush.
+ * Anoint: the cleric's hand lifts with the blessing, and whoever it lands on is lifted by it. Walking Storm: the
+ * storm takes hold of him, and each crack of it that finds a foe is felt. Deepwell Totem: driven into the ground, with spring water at the edges of sight.
+ */
+const UNBROKEN = { lens: -1.8, lift: 0.6, shake: 0.16, glow: 0.3 };
+const UNBROKEN_FRIEND = 0.24;
+const SUNCROWNED = { lift: 0.9, wide: 3.5, shake: 0.08, glow: 0.4 };
+const MOONLESS = { lens: -2.4, lift: -0.3, glow: 0.42 };
+const MOONLESS_FRIEND = 0.28;
+const ANOINTING = { lift: 0.5, glow: 0.24 };
+const WALKING_STORM = { lift: 0.7, wide: 3, shake: 0.12, glow: 0.36 };
+const STORM_CRACK = { lens: -0.35, more: 0.2, shake: 0.05 };
+const DEEPWELL = { dip: 0.8, shake: 0.1, glow: 0.26 };
+/** The colour of spring water at the edges of sight. */
+export const SPRINGLIGHT = 0x9fe6ff;
+
 /** How long a chorus takes to reach a friend this many metres away. */
 export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
 
@@ -432,6 +452,8 @@ export class Feel {
   private shield = 0;
   /** The player's own Riftcleaves on their way, by strike. */
   private readonly rifts = new Set<number>();
+  /** The tick a friend's Moonless Hour would leave the player of itself, so that leaving it sooner is known as a blow. */
+  private hiddenUntil = -1;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -462,6 +484,7 @@ export class Feel {
     this.leaptAt = -100;
     this.shield = 0;
     this.rifts.clear();
+    this.hiddenUntil = -1;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -700,6 +723,25 @@ export class Feel {
           this.lift.punch(RIFT_RAISED);
           break;
         }
+        if (ev.ability === 'suncrowned') {
+          this.lift.punch(SUNCROWNED.lift);
+          this.wide.punch(SUNCROWNED.wide);
+          this.hooks.shake(SUNCROWNED.shake);
+          this.hooks.flash?.(HALLOW, SUNCROWNED.glow);
+          break;
+        }
+        if (ev.ability === 'anoint') {
+          this.lift.punch(ANOINTING.lift);
+          this.hooks.flash?.(DAWN_RUSH, ANOINTING.glow);
+          break;
+        }
+        if (ev.ability === 'walkingStorm') {
+          this.lift.punch(WALKING_STORM.lift);
+          this.wide.punch(WALKING_STORM.wide);
+          this.hooks.shake(WALKING_STORM.shake);
+          this.hooks.flash?.(STORMLIGHT, WALKING_STORM.glow);
+          break;
+        }
         if (ev.ability === 'bonetide') {
           this.lift.punch(-BONETIDE.dip);
           this.lens.punch(BONETIDE.lens);
@@ -741,6 +783,27 @@ export class Feel {
           this.lens.punch(AVALANCHE_DOWN.lens);
           this.tilt.punch(AVALANCHE_DOWN.roll * this.side);
           this.hooks.flash?.(IRONLIGHT, AVALANCHE_DOWN.glow);
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'unbroken') {
+          this.lens.punch(UNBROKEN.lens);
+          this.lift.punch(UNBROKEN.lift);
+          this.hooks.shake(UNBROKEN.shake);
+          this.hooks.flash?.(HALLOW, UNBROKEN.glow);
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'walkingStorm') {
+          // Each crack of the storm on him that finds a foe, a little sharper for each it finds.
+          if (ev.hits > 0) {
+            this.lens.punch(STORM_CRACK.lens - STORM_CRACK.more * Math.min(ev.hits, 3));
+            this.hooks.shake(STORM_CRACK.shake);
+          }
+          break;
+        }
+        if (ev.unit === c.me && ev.ability === 'moonlessHour') {
+          this.lens.punch(MOONLESS.lens);
+          this.lift.punch(MOONLESS.lift);
+          this.hooks.flash?.(VEIL, MOONLESS.glow);
           break;
         }
         if (ev.unit === c.me && ev.ability === 'hundredKnives') {
@@ -819,6 +882,12 @@ export class Feel {
         this.hooks.shake(GALE_LAND.shake);
         break;
       case 'summon': {
+        if (ev.kind === 'deepwellTotem' && ev.owner === c.me) {
+          this.lift.punch(-DEEPWELL.dip);
+          this.hooks.shake(DEEPWELL.shake);
+          this.hooks.flash?.(SPRINGLIGHT, DEEPWELL.glow);
+          break;
+        }
         // A Thunderhead comes down out of the sky: a crack of thunder felt by distance, and its lightning at the edges of sight.
         if (ev.kind !== 'thunderheadTotem') break;
         const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
@@ -873,9 +942,40 @@ export class Feel {
         this.lastWard = c.tick;
         this.hooks.flash?.(HALLOW, WARDED);
         break;
-      case 'effect':
-        // Steeled by a friend's roar.
-        if (ev.unit === c.me && ev.kind === 'guard' && ROARS.has(ev.ability) && ev.source !== c.me) this.hooks.flash?.(STEELLIGHT, STEELED);
+      case 'effect': {
+        if (ev.unit !== c.me) break;
+        const friend = ev.source !== c.me;
+        // Steeled by a friend's roar, or by their Unbroken.
+        if (ev.kind === 'guard' && ROARS.has(ev.ability) && friend) this.hooks.flash?.(STEELLIGHT, STEELED);
+        if (ev.kind === 'steady' && ev.ability === 'unbroken' && friend) {
+          this.lift.punch(0.3);
+          this.hooks.flash?.(HALLOW, UNBROKEN_FRIEND);
+        }
+        // Hidden by a friend's Moonless Hour. (Her own dusk is her shroud, and is felt as the shroud is.)
+        if (ev.kind === 'stealth' && ev.ability === 'moonlessHour' && friend) {
+          this.hiddenUntil = c.tick + Math.round(ev.duration * TICK_RATE);
+          this.lens.punch(MOONLESS.lens * 0.5);
+          this.hooks.flash?.(VEIL, MOONLESS_FRIEND);
+        }
+        // Anointed, by a friend or by her own hand: lifted by it.
+        if (ev.kind === 'hot' && ev.ability === 'anoint') {
+          this.wide.punch(RELIEF.wide);
+          this.lift.punch(RELIEF.lift);
+          this.hooks.flash?.(DAWN_RUSH, RELIEF.glow);
+        }
+        break;
+      }
+      case 'effectEnd':
+        // Out of a friend's Moonless Hour: torn away by a blow struck from it, or thinning away as it runs out.
+        if (ev.unit !== c.me || ev.kind !== 'stealth' || ev.ability !== 'moonlessHour' || this.hiddenUntil < 0) break;
+        if (c.tick < this.hiddenUntil - 2) {
+          this.lens.punch(AMBUSH.lens);
+          this.lift.punch(AMBUSH.lift);
+          this.hooks.flash?.(VEIL, AMBUSH.glow);
+        } else {
+          this.hooks.flash?.(VEIL, VEIL_LIFTS);
+        }
+        this.hiddenUntil = -1;
         break;
       case 'damage': {
         // The player's own life drawn out of them by a foe's drain, or by the blighted ground they stand on.

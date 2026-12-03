@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -734,6 +734,88 @@ describe('Feel', () => {
       // Standing on a foe's: the player's own edges darken.
       expect(run([draught(ME, FOE)]).drained).toBeGreaterThan(0.2);
       expect(one.drained).toBe(0);
+    });
+  });
+  describe('the alternate ultimates that guard and heal', () => {
+    const FRIEND = 3;
+    /** Runs events, each at its own tick, through a fresh feel and watches it settle for half a second. */
+    const run = (events: Array<[SimEvent, number]>) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      for (const [ev, tick] of events) feel.handle(ev, { me: ME, tick, at, mine: (u) => u === ME, counts: () => true });
+      let lowest = 0, highest = 0, tightest = 0, widest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        highest = Math.max(highest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+        widest = Math.max(widest, feel.fov);
+      }
+      return { flashes, shaken, lowest, highest, tightest, widest };
+    };
+    const now = (ev: SimEvent): [SimEvent, number] => [ev, 10];
+    const cast = (ability: string, unit = ME): [SimEvent, number] => now({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+    const burst = (ability: string, unit = ME): [SimEvent, number] => now({ type: 'burst', unit, ability, pos: at, radius: 10, hits: 2 });
+    const effect = (kind: string, ability: string, source: number, duration = 5): [SimEvent, number] => now({ type: 'effect', unit: ME, kind: kind as never, ability, source, duration });
+    const ended = (kind: string, ability: string, tick: number): [SimEvent, number] => [{ type: 'effectEnd', unit: ME, kind: kind as never, ability }, tick];
+
+    it('rallies the warrior with Unbroken, and lifts each friend it reaches', () => {
+      const own = run([burst('unbroken')]);
+      expect(own.tightest).toBeLessThan(-1.2);
+      expect(own.highest).toBeGreaterThan(0.3 * (Math.PI / 180));
+      expect(own.flashes).toEqual([[HALLOW, expect.closeTo(0.3, 2)]]);
+      expect(run([burst('unbroken', FOE)]).flashes).toHaveLength(0);
+      // His own steadiness is told by the shout, not again; a friend's is felt.
+      expect(run([effect('steady', 'unbroken', ME)]).flashes).toHaveLength(0);
+      expect(run([effect('steady', 'unbroken', FRIEND)]).flashes).toEqual([[HALLOW, expect.closeTo(0.24, 2)]]);
+    });
+
+    it('crowns the templar with Suncrowned and stirs the shaman with the Walking Storm, opening the view', () => {
+      const crown = run([cast('suncrowned')]);
+      expect(crown.widest).toBeGreaterThan(2);
+      expect(crown.highest).toBeGreaterThan(0.4 * (Math.PI / 180));
+      expect(crown.flashes).toEqual([[HALLOW, expect.closeTo(0.4, 2)]]);
+      const storm = run([cast('walkingStorm')]);
+      expect(storm.widest).toBeGreaterThan(1.8);
+      expect(storm.flashes).toEqual([[STORMLIGHT, expect.closeTo(0.36, 2)]]);
+      expect(run([cast('suncrowned', FOE)]).widest).toBe(0);
+      // Each crack of his storm that finds a foe, sharper for more; one that finds no one is not felt.
+      const strike = (hits: number): [SimEvent, number] => now({ type: 'burst', unit: ME, ability: 'walkingStorm', pos: at, radius: 8, hits });
+      expect(run([strike(0)]).shaken).toBe(0);
+      expect(run([strike(3)]).tightest).toBeLessThan(run([strike(1)]).tightest);
+      expect(run([strike(1)]).shaken).toBeGreaterThan(0);
+    });
+
+    it('draws the view in as the Moonless Hour falls, and tells a friend it hides whether a blow or the hour ended it', () => {
+      const own = run([burst('moonlessHour')]);
+      expect(own.tightest).toBeLessThan(-1.8);
+      expect(own.flashes).toEqual([[VEIL, expect.closeTo(0.42, 2)]]);
+      // Her own dusk is her shroud, felt as the shroud is: nothing more here.
+      expect(run([effect('stealth', 'moonlessHour', ME), ended('stealth', 'moonlessHour', 40)]).flashes).toHaveLength(0);
+      // A friend hidden: a glint of it, then out with a blow long before the five seconds, or as it runs out.
+      const hidden = run([effect('stealth', 'moonlessHour', FRIEND)]);
+      expect(hidden.flashes).toEqual([[VEIL, expect.closeTo(0.28, 2)]]);
+      const struck = run([effect('stealth', 'moonlessHour', FRIEND), ended('stealth', 'moonlessHour', 70)]);
+      expect(struck.flashes[1]).toEqual([VEIL, expect.closeTo(0.55, 2)]);
+      expect(struck.lowest).toBeLessThan(0);
+      const faded = run([effect('stealth', 'moonlessHour', FRIEND), ended('stealth', 'moonlessHour', 10 + 300)]);
+      expect(faded.flashes[1]).toEqual([VEIL, expect.closeTo(0.22, 2)]);
+    });
+
+    it('lifts the cleric with her Anoint, and whoever it lands on', () => {
+      expect(run([cast('anoint')]).flashes).toEqual([[DAWN_RUSH, expect.closeTo(0.24, 2)]]);
+      const anointed = run([effect('hot', 'anoint', FRIEND, 6)]);
+      expect(anointed.widest).toBeGreaterThan(2);
+      expect(anointed.flashes).toEqual([[DAWN_RUSH, expect.closeTo(0.5, 2)]]);
+    });
+
+    it('drives the shaman\'s Deepwell Totem into the ground with spring water at the edges of sight', () => {
+      const totem = (owner: number): [SimEvent, number] => now({ type: 'summon', unit: 50, kind: 'deepwellTotem', owner, team: 0, pos: at, duration: 8 });
+      const own = run([totem(ME)]);
+      expect(own.lowest).toBeLessThan(-0.6 * (Math.PI / 180));
+      expect(own.flashes).toEqual([[SPRINGLIGHT, expect.closeTo(0.26, 2)]]);
+      expect(run([totem(FRIEND)]).flashes).toHaveLength(0);
     });
   });
 });
