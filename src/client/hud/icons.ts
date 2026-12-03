@@ -1,7 +1,7 @@
 // The pictures and marks the display and the menu share: each hero's two colours, the painted picture of each
-// ability, and a small mark for each role.
+// ability, each hero's portrait, and a small mark for each role.
 
-import { type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
+import { type AbilitySlot, type Body, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 
 const INK = '#140e0a';
 
@@ -25,6 +25,12 @@ const p = (d: string, fill: string, more = ''): string => `<path d="${d}" fill="
  * ability. They were painted to show what each one does; `public/assets/icons/README.md` says how.
  */
 export const pictureOf = (ability: string): string => `${import.meta.env.BASE_URL}assets/icons/${ability}.webp`;
+
+const PORTRAITS = `${import.meta.env.BASE_URL}assets/portraits/`;
+/** A hero's painted face, square, for lists and the dock. */
+export const facePicture = (hero: HeroId, body: Body): string => `${PORTRAITS}${hero}_${body}_face.webp`;
+/** A hero's painted portrait, tall, as the menu shows them while the game loads. */
+export const tallPicture = (hero: HeroId, body: Body): string => `${PORTRAITS}${hero}_${body}.webp`;
 
 /** The picture of the ability a hero has on one of their five buttons: the standard form, or the one a build puts there. */
 export const abilityPicture = (hero: HeroId, slot: AbilitySlot, build: Readonly<Build> = STANDARD_BUILD): string => pictureOf(formOf(hero, slot, build));

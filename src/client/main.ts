@@ -22,7 +22,7 @@ import { MATCH_MAPS } from '../sim/maps';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
-import type { HeroState, InputCmd, SimEvent, Unit } from '../sim/types';
+import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
@@ -35,7 +35,8 @@ import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type Fee
 import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
-import { Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { Denials, type DenySlot } from './hud/cues';
 import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
@@ -56,7 +57,7 @@ import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
-import { MATCH_SCREENS } from './match/arena';
+import { MATCH_ONLY } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
@@ -285,7 +286,7 @@ const start = async (): Promise<void> => {
     let built = worlds.get(key);
     if (!built) {
       built = key === 'yard'
-        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_ONLY, underProp)
         : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
       worlds.set(key, built);
     }
@@ -456,6 +457,24 @@ const start = async (): Promise<void> => {
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Buttons pressed before they were ready, told by a shake of their picture: see hud/cues.ts. */
+  const denials = new Denials();
+  const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
+  input.onPress = (bit) => {
+    if (!running || !hero) return;
+    for (const [b, slot] of DENY_BITS) {
+      if (!(bit & b)) continue;
+      // Online the server answers a press later than the rules here do, so it is given longer.
+      denials.press(slot, { alive: hero.alive, cooldown: hudFrame.cooldown, chargesMax: hudFrame.chargesMax, charges: hudFrame.charges, ult: heroState.ult, stance: heroState.stance, timed: !!hudFrame.timed, targeting: heroState.targeting }, online ? 0.3 : undefined);
+    }
+  };
+  /** The events in which the unit named is the one doing something, rather than having it done to them. */
+  const DOINGS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
+    'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
+    'chargeStart', 'beam', 'frostRing', 'ultTargetStart', 'ultTargetCancel', 'meteorCall', 'strikeCall',
+  ]);
+  /** The blow that felled each hero, by the unit felled, for the painting in the list of defeats. */
+  const fellBy = new Map<number, string>();
   /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
   const bulwark = new Bulwark();
   /** How many times the player's own Thunderhead struck, told under the crosshair when it is done. */
@@ -563,6 +582,8 @@ const start = async (): Promise<void> => {
     director.reset();
     ride = null;
     hud.clearWorld();
+    denials.clear();
+    fellBy.clear();
     pending.length = 0;
 
     const config = next.config;
@@ -1198,6 +1219,18 @@ const start = async (): Promise<void> => {
     // The player's own flame giving out: a store burned dry has started its rest.
     if (ev.type === 'channelEnd' && ev.ability === 'kilnbreath' && ev.unit === hero.id) feel.flameOut(heroState.cooldown.alt > 0);
     const mine = 'unit' in ev && ev.unit === hero.id;
+    // Anything the player's hero did answers a press of the button it is on; something done by a button the
+    // display does not know (a beast's blow) answers every press, so that none is wrongly told off. Things done
+    // to the hero (a burn, a stun) answer nothing.
+    if (mine && DOINGS.has(ev.type)) {
+      if (ev.type === 'ultTargetStart' || ev.type === 'ultTargetCancel') denials.answered('ult');
+      else if (ev.type === 'teleport') denials.answered('f');
+      else if ('ability' in ev && typeof ev.ability === 'string') {
+        const slot = slotOf.get(ev.ability);
+        if (slot && slot !== 'primary') denials.answered(slot);
+        else if (!slot) for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
+      } else if (ev.type === 'stance') for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
+    }
     switch (ev.type) {
       case 'fire':
         if (!mine) break;
@@ -1212,15 +1245,10 @@ const start = async (): Promise<void> => {
         const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit' || ev.ability === 'starfallRide';
         const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
         dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
+        if (ev.killed) fellBy.set(ev.target, ev.ability);
         if (ev.target === hero.id) {
-          // Where it came from, as a turn from the way the player faces: 0 ahead, a quarter turn to the right.
-          let bearing: number | null = null;
-          if (source && source !== hero) {
-            const dx = source.pos.x - hero.pos.x, dz = source.pos.z - hero.pos.z;
-            const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
-            bearing = Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos);
-          }
-          hud.hurt(bearing, Math.min(1, ev.amount / 700));
+          // Where it came from, for the arc that points there while the player turns to face it.
+          hud.hurt(source && source !== hero ? { x: source.pos.x, z: source.pos.z } : null, Math.min(1, ev.amount / 700));
           shake(Math.min(0.3, ev.amount / 2600));
         } else if (byMe(ev.source)) {
           hud.hit(ev.killed, ev.amount);
@@ -1242,6 +1270,9 @@ const start = async (): Promise<void> => {
       }
       case 'death': {
         const unit = sim.unit(ev.unit);
+        // Read below, then forgotten: the next time this hero falls it will be to some other blow.
+        const felled = fellBy.get(ev.unit);
+        fellBy.delete(ev.unit);
         const fallen = session.seatOf(ev.unit);
         if (unit?.dummy) {
           dummies?.onDeath(ev.unit);
@@ -1253,7 +1284,8 @@ const start = async (): Promise<void> => {
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
           if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
           const team = session.me.team;
-          hud.feed(by ? by.name : '', by ? by.team === team : false, fallen.name, fallen.team === team, by === session.me || fallen === session.me);
+          const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team });
+          hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
           if (fallen === session.me) hud.setFallen(backIn(), by && by !== fallen ? by.name : '');
         }
@@ -1504,6 +1536,8 @@ const start = async (): Promise<void> => {
     else if (hero.alive && hero.shield > 0 && sim.tick < vowUntil) gfx.flash(0x8fffe0, 0.3);
     // Kept safe under a friend's Aegis, or her own: warm gold at the edges of sight.
     else if (hero.alive && sim.hasEffect(hero, 'immune', 'aegis')) gfx.flash(HALLOW, 0.2);
+    // Standing fast in her own Steadfast Light: gold at the edges of sight for as long as nothing can hurt her.
+    else if (hero.alive && sim.hasEffect(hero, 'immune', 'steadfastLight')) gfx.flash(HALLOW, 0.34);
     // Hidden by a friend's Moonless Hour, crowned by Suncrowned, or anointed: each kept at the edges of sight while it lasts.
     else if (hero.alive && sim.hasEffect(hero, 'stealth', 'moonlessHour')) gfx.flash(VEIL, 0.3);
     else if (hero.alive && sim.hasEffect(hero, 'steady', 'suncrowned')) gfx.flash(HALLOW, 0.18);
@@ -1516,7 +1550,7 @@ const start = async (): Promise<void> => {
     world.update(time);
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt);
-    actors.update(sim, alpha, worldDt, time);
+    actors.update(sim, alpha, worldDt, time, gfx.camera.position);
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
@@ -1549,6 +1583,8 @@ const start = async (): Promise<void> => {
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
+    hud.facing(hero.pos.x, hero.pos.z, input.yaw);
+    for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
     impactHud.update(worldDt);
     if (session.mode !== 'practice') {

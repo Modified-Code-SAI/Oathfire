@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
-import { HERO_COLORS, ROLE_MARKS, abilityPicture } from './icons';
+import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
+import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, hudInset, lowHealthGlow, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
@@ -70,6 +71,15 @@ export interface ResultRow extends Tally {
   you: boolean;
   /** True while the hero is down, waiting to come back. */
   down?: boolean;
+}
+
+/** One hero named in the list of who defeated whom. */
+export interface FeedHero {
+  name: string;
+  hero: HeroId;
+  body: Body;
+  /** True for the player's own team. */
+  friend: boolean;
 }
 
 /** The scoreboard shown while Tab is held in a match. */
@@ -210,7 +220,20 @@ export class Hud {
   private readonly fallenBy: HTMLElement;
   private readonly fallenBack: HTMLElement;
   private readonly hurtEl: HTMLElement;
-  private readonly hurtArcs: Array<{ el: HTMLElement; life: number }> = [];
+  /**
+   * The arcs around the crosshair that point to whoever hurt the player. Each keeps where the blow came from in
+   * the world, so it swings round as the player turns toward it.
+   */
+  private readonly hurtArcs: Array<{ el: HTMLElement; life: number; x: number; z: number; strength: number }> = [];
+  /** Where the player stands and which way they face, for the arcs. */
+  private readonly facing_ = { x: 0, z: 0, yaw: 0 };
+  /** The red that beats at the edges of the screen while health is low, and the plate whose numbers turn red with it. */
+  private readonly lowEl: HTMLElement;
+  private readonly plate: HTMLElement;
+  private lowShown = -1;
+  /** How far in from each side the display's corners sit on a wide screen, in pixels, and what it was worked out for. */
+  private inset = 0;
+  private fitFor = '';
   private readonly stanceEl: HTMLElement;
   private readonly stanceFill: HTMLElement;
   private readonly floaterLayer: HTMLElement;
@@ -250,6 +273,7 @@ export class Hud {
     root.insertAdjacentHTML('beforeend', `
       <div class="hud hidden">
         <div class="hurt"></div>
+        <div class="low-hp"></div>
         <div class="tags"></div>
         <div class="floaters"></div>
         <div class="hurt-dir"></div>
@@ -357,6 +381,8 @@ export class Hud {
     this.fallenBy = q('.fallen .by');
     this.fallenBack = q('.fallen .back');
     this.hurtEl = q('.hurt');
+    this.lowEl = q('.low-hp');
+    this.plate = q('.plate');
     this.stanceEl = q('.stance');
     this.stanceFill = q('.stance i');
     this.floaterLayer = q('.floaters');
@@ -380,7 +406,7 @@ export class Hud {
     for (let i = 0; i < 4; i++) {
       const el = document.createElement('i');
       hurtDir.appendChild(el);
-      this.hurtArcs.push({ el, life: 0 });
+      this.hurtArcs.push({ el, life: 0, x: 0, z: 0, strength: 0 });
     }
   }
 
@@ -467,13 +493,19 @@ export class Hud {
     this.clockEl.classList.toggle('late', whole <= 30);
   }
 
-  /** One line in the list of who defeated whom. */
-  feed(by: string, byFriend: boolean, fallen: string, fallenFriend: boolean, mine: boolean): void {
+  /**
+   * One line in the list of who defeated whom: each hero's face and name in their team's colour, with the
+   * painting of the blow that did it between them. `by` is null for a hero who fell with no one to thank for
+   * it. `ability` names the blow, or is null when it is not known.
+   */
+  feed(by: FeedHero | null, fallen: FeedHero, ability: string | null, mine: boolean): void {
     const el = document.createElement('div');
     el.className = `line${mine ? ' mine' : ''}`;
-    const who = (name: string, friend: boolean): string => `<span class="${friend ? 'friend' : 'foe'}">${shortName(name)}</span>`;
-    el.innerHTML = `${by ? who(by, byFriend) : ''}<em>${by ? 'defeated' : 'fell'}</em>${who(fallen, fallenFriend)}`;
-    if (!by) el.append(el.firstElementChild!);
+    const who = (h: FeedHero): string =>
+      `<span class="who ${h.friend ? 'friend' : 'foe'}"><img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">${shortName(h.name)}</span>`;
+    const painting = ability ? paintingFor(ability) : null;
+    const how = painting ? `<img class="how" alt="" draggable="false" src="${pictureOf(painting)}">` : `<em>${by ? 'defeated' : 'fell'}</em>`;
+    el.innerHTML = by ? `${who(by)}${how}${who(fallen)}` : `${who(fallen)}<em>fell</em>`;
     this.feedEl.prepend(el);
     this.feedLines.unshift({ el, life: 6 });
     while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
@@ -495,13 +527,51 @@ export class Hud {
     }
   }
 
-  /** The player was hurt. `bearing` is where from: 0 ahead, a quarter turn to the right is half pi. Null if unknown. */
-  hurt(bearing: number | null, strength: number): void {
+  /**
+   * The player was hurt, by a blow of `strength` 0 to 1. `from` is where in the world it came from, or null if
+   * that is not known. The arc that points there follows it as the player turns, and a heavier blow draws a
+   * thicker one. A second blow from about the same place renews its arc instead of drawing another.
+   */
+  hurt(from: { x: number; z: number } | null, strength: number): void {
     this.hurt_ = Math.min(1, Math.max(this.hurt_, 0.35 + strength * 0.65));
-    if (bearing === null) return;
-    const arc = this.hurtArcs.reduce((a, b) => (a.life <= b.life ? a : b));
+    if (from === null) return;
+    const near = this.hurtArcs.find((a) => a.life > 0 && Math.hypot(a.x - from.x, a.z - from.z) < 2.5);
+    const arc = near ?? this.hurtArcs.reduce((a, b) => (a.life <= b.life ? a : b));
+    arc.strength = near ? Math.max(near.strength, strength) : strength;
     arc.life = 1;
-    arc.el.style.transform = `rotate(${bearing}rad)`;
+    arc.x = from.x;
+    arc.z = from.z;
+    arc.el.style.borderWidth = `${(8 + 9 * Math.min(1, arc.strength * 1.6)).toFixed(1)}px`;
+    this.pointArc(arc);
+  }
+
+  /** Where the player stands and which way they face, given every frame so the arcs keep pointing true. */
+  facing(x: number, z: number, yaw: number): void {
+    this.facing_.x = x;
+    this.facing_.z = z;
+    this.facing_.yaw = yaw;
+  }
+
+  private pointArc(arc: Hud['hurtArcs'][number]): void {
+    const f = this.facing_;
+    arc.el.style.transform = `rotate(${bearingTo(arc.x, arc.z, f.x, f.z, f.yaw).toFixed(4)}rad)`;
+  }
+
+  /** A button was pressed that could not be used yet: it gives a short shake and a red edge. */
+  denied(slot: DenySlot): void {
+    this.replay(slot === 'ult' ? this.ult : this.tiles[slot].el, 'denied');
+  }
+
+  /**
+   * Keeps the display's corners within the middle of a screen wider than the width chosen in the settings.
+   * Cheap to call every frame: it only touches the page when the screen or the setting changes.
+   */
+  fit(width: number, height: number): void {
+    const key = `${width}x${height}:${this.settings.hudWidth}`;
+    if (key === this.fitFor) return;
+    this.fitFor = key;
+    this.inset = hudInset(width, height, this.settings.hudWidth);
+    this.hud.style.setProperty('--inset', `${this.inset}px`);
   }
 
   /** Shows the scoreboard over the match, or takes it down with null. Cheap to call every frame. */
@@ -535,7 +605,10 @@ export class Hud {
     this.recent.length = 0;
     this.total = this.defeated = 0;
     this.hurt_ = 0;
-    for (const arc of this.hurtArcs) arc.life = 0;
+    for (const arc of this.hurtArcs) {
+      arc.life = 0;
+      arc.el.style.opacity = '0';
+    }
     this.toast.classList.remove('show');
     this.callout.classList.remove('show');
     this.heraldEl.classList.remove('show');
@@ -677,7 +750,7 @@ export class Hud {
       const frac = Math.max(0, s.hp / s.maxHp);
       this.hpFill.style.transform = this.hpGhost.style.transform = `scaleX(${frac})`;
       this.hpWard.style.transform = `scaleX(${Math.min(1, s.shield / s.maxHp)})`;
-      this.hpBar.classList.toggle('low', frac < 0.3);
+      this.hpBar.classList.toggle('low', frac < LOW_HEALTH);
       this.hpText.innerHTML = `${Math.ceil(s.hp)}${s.shield > 0 ? ` <em>+${Math.ceil(s.shield)}</em>` : ''} <small>/ ${s.maxHp}</small>`;
     }
 
@@ -698,7 +771,18 @@ export class Hud {
       if (arc.life <= 0) continue;
       arc.life = Math.max(0, arc.life - dt * 0.9);
       arc.el.style.opacity = `${Math.min(1, arc.life * 1.6)}`;
+      this.pointArc(arc);
     }
+
+    // Low health: the edges of the screen beat red like a heart, faster the lower it goes, until healed.
+    const share = s.maxHp > 0 ? s.hp / s.maxHp : 1;
+    const low = lowHealthGlow(share, this.clock);
+    const shown = Math.round(low * 100) / 100;
+    if (shown !== this.lowShown) {
+      this.lowShown = shown;
+      this.lowEl.style.opacity = `${shown}`;
+    }
+    this.plate.classList.toggle('low', share > 0 && share < LOW_HEALTH);
 
     // Cooldowns.
     for (const slot of ['alt', 'q', 'f'] as const) {
@@ -796,6 +880,7 @@ export class Hud {
 
   /** Places damage numbers, health bars and names over the 3D view. */
   updateWorld(dt: number, camera: THREE.PerspectiveCamera, width: number, height: number, tagged: ReadonlyArray<{ tag: TagFrame }>): void {
+    this.fit(width, height);
     let depth = 0;
     const project = (pos: THREE.Vector3): boolean => {
       this.tmp.copy(pos).applyMatrix4(camera.matrixWorldInverse);
@@ -843,6 +928,8 @@ export class Hud {
         x *= k;
         y *= k;
         if (behind) y = Math.max(y, 0.5);
+        // Out of sight, it waits at the side of the display rather than the far edge of a wide screen.
+        x *= width > 0 ? 1 - (2 * this.inset) / width : 1;
       }
       // Close by, the thing itself is mark enough.
       wayShown = away > 11;

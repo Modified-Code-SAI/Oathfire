@@ -17,7 +17,7 @@ import type { AccountView } from '../account/account';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { type ResultRow, teamTables } from '../hud/hud';
-import { HERO_COLORS, ROLE_MARKS, pictureOf } from '../hud/icons';
+import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
@@ -101,9 +101,6 @@ const KEYS: Record<AbilitySlot, string> = {
 const MOVES = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Tab</kbd> scores &nbsp; <kbd>Esc</kbd> menu';
 
 /** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
-const PICTURES = `${import.meta.env.BASE_URL}assets/portraits/`;
-export const facePicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}_face.webp`;
-const tallPicture = (hero: HeroId, body: Body): string => `${PICTURES}${hero}_${body}.webp`;
 
 /** Points a picture at a file, leaving it alone if it shows that one already. */
 const show = (image: HTMLImageElement, file: string): void => {

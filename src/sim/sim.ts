@@ -125,7 +125,7 @@ export class Sim {
   /** Who last hurt each unit, and when: a fall to the death is theirs if it follows soon after. */
   private readonly hurtBy = new Map<number, { by: number; tick: number }>();
   private anyRemoved = false;
-  /** Who came to stand on a platform at their last step, by unit. */
+  /** Who stands on a platform, or left it for the air and has not come down yet, by unit: it carries them along. */
   private readonly riders = new Map<number, Platform>();
   /** Everything solid that moves about the map. */
   private readonly platforms: Platform[] = [];
@@ -435,7 +435,10 @@ export class Sim {
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
-    this.rides(u, u.grounded ? result.platform : undefined);
+    // One who leaves a platform for the air, by a jump, a throw or a step off its edge, goes on along with it until
+    // they come down, as a stone thrown from a cart keeps the cart's speed. A jump on the rolling fire cart used to
+    // leave the hero hanging while it rolled on beneath them, to come down a metre behind, off its tail.
+    this.rides(u, u.grounded ? result.platform : this.riders.get(u.id));
 
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
@@ -497,6 +500,7 @@ export class Sim {
     const rise = to.y - u.pos.y;
     h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre)) };
     u.vel = v3();
+    this.rides(u, undefined);
     this.events.push({ type: 'climb', unit: u.id, rise });
   }
 
@@ -1983,6 +1987,7 @@ export class Sim {
     u.vel = v3();
     u.grounded = false;
     if (u.hero) u.hero.climb = null;
+    this.rides(u, undefined);
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
 
@@ -2037,6 +2042,7 @@ export class Sim {
     h.dash = null;
     h.climb = null;
     h.airLock = false;
+    this.rides(u, undefined);
   }
 }
 

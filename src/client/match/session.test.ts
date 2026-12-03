@@ -56,6 +56,18 @@ describe('a match against bots', () => {
     }
   });
 
+  it('gives the north end the cover the south end has, turned about the middle of the yard', () => {
+    const cover = MATCH_YARD.pieces.filter((p) => p.style === 'crate' || p.style === 'barrel' || p.style === 'haybale');
+    const north = cover.filter((p) => p.pos.z < -4);
+    expect(north.length).toBeGreaterThanOrEqual(7);
+    for (const p of north) {
+      const twin = cover.find((o) => o.style === p.style && Math.abs(o.pos.x + p.pos.x) < 1e-6 && Math.abs(o.pos.z - (-8 - p.pos.z)) < 1e-6 && o.pos.y === p.pos.y);
+      expect(twin, `the ${p.style} at ${p.pos.x}, ${p.pos.z}`).toBeDefined();
+      // Out of the way of the north team's start.
+      for (const spawn of MATCH_YARD.spawns) expect(Math.hypot(p.pos.x - spawn.pos.x, p.pos.z - spawn.pos.z), `the ${p.style} at ${p.pos.x}, ${p.pos.z}`).toBeGreaterThan(5);
+    }
+  });
+
   it('is fought by the bots and keeps the score', () => {
     const s = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 11);
     let damage = 0;

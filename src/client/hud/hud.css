@@ -34,7 +34,8 @@
   overflow: hidden;
 }
 
-.hud { position: absolute; inset: 0; transition: opacity 0.18s; }
+.hud { position: absolute; inset: 0; transition: opacity 0.18s; --inset: 0px; }
+/* --inset keeps the corners of the display within the middle of a very wide screen (hud.ts fit, the Display width setting). */
 .hud.hidden { opacity: 0; }
 
 .outlined {
@@ -103,7 +104,8 @@
 
 /* ---------------------------------------------------------- hero plate */
 
-.plate { position: absolute; left: 36px; bottom: 34px; width: 400px; }
+.plate { position: absolute; left: calc(36px + var(--inset)); bottom: 34px; width: 400px; }
+.plate.low .hp { color: #ff8f7a; }
 .plate .who { display: flex; flex-direction: column-reverse; margin: 0 0 8px 2px; }
 .plate .name { font: 700 17px/1.2 var(--display); letter-spacing: 0.06em; color: #fff6e0; }
 .plate .role { font: 800 12px var(--body); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); }
@@ -125,7 +127,7 @@
 
 /* ------------------------------------------------------------ abilities */
 
-.kit { position: absolute; right: 36px; bottom: 32px; display: flex; align-items: flex-end; gap: 14px; }
+.kit { position: absolute; right: calc(36px + var(--inset)); bottom: 32px; display: flex; align-items: flex-end; gap: 14px; }
 .tile {
   position: relative; width: 64px; height: 64px; border-radius: 5px; background: var(--panel-fill);
   box-shadow: var(--frame);
@@ -151,7 +153,8 @@
 .tile.many.cooling .count { color: #fff6e0; background: linear-gradient(180deg, #6a5a48, #3d3025); }
 .tile.ready { animation: ready 0.45s ease-out; }
 .tile.active { box-shadow: 0 0 0 1px var(--hero-light, var(--fire-hot)), 0 0 0 2px rgba(0, 0, 0, 0.7), 0 0 18px 3px var(--hero, var(--fire)); }
-.tile.denied { animation: denied 0.25s; }
+/* A button pressed before it is ready: a short shake and a red edge. */
+.tile.denied { animation: denied 0.3s; }
 @keyframes ready {
   0% { transform: scale(1.2); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 24px 6px var(--gold-bright); }
   100% { transform: scale(1); }
@@ -165,9 +168,23 @@
 }
 @keyframes denied {
   0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-4px); }
-  75% { transform: translateX(4px); }
+  0%, 60% { box-shadow: 0 0 0 2px #ff4a36, 0 0 0 3px rgba(0, 0, 0, 0.7), 0 0 16px 2px rgba(255, 60, 40, 0.75); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-2px); }
 }
+.ult.denied { animation: ult-denied 0.3s; }
+@keyframes ult-denied {
+  0%, 100% { transform: translateX(-50%); }
+  20% { transform: translateX(calc(-50% - 5px)); }
+  45% { transform: translateX(calc(-50% + 5px)); }
+  70% { transform: translateX(calc(-50% - 2px)); }
+}
+/* The ring goes red for a moment and back: the class stays on until the next press, so only animations here. */
+.ult.denied .track { animation: ult-denied-track 0.45s ease-out; }
+.ult.denied .gauge-back { animation: ult-denied-back 0.45s ease-out; }
+@keyframes ult-denied-track { 0%, 50% { stroke: #6e1a10; } }
+@keyframes ult-denied-back { 0%, 50% { stroke: rgba(255, 74, 54, 0.85); } }
 .tile.small { width: 54px; height: 54px; }
 
 .ult { position: absolute; left: 50%; bottom: 36px; width: 104px; height: 104px; transform: translateX(-50%); }
@@ -201,7 +218,7 @@
 /* ------------------------------------------------------ practice readout */
 
 .practice {
-  position: absolute; right: 32px; top: 28px; min-width: 200px; padding: 12px 16px 11px;
+  position: absolute; right: calc(32px + var(--inset)); top: 28px; min-width: 200px; padding: 12px 16px 11px;
   background: var(--panel-fill); border-radius: 3px; box-shadow: var(--frame); font: 500 15px var(--body);
 }
 .practice h3 {
@@ -210,7 +227,7 @@
 }
 .practice div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.5; }
 .practice b { font: 700 15px var(--display); color: #fff6e0; }
-.fps { position: absolute; left: 32px; top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
+.fps { position: absolute; left: calc(32px + var(--inset)); top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
 
 /* -------------------------------------------------- numbers and health bars */
 
@@ -304,8 +321,14 @@
 .waymark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; transform: rotate(45deg); background: var(--side); box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }
 .waymark span { position: absolute; left: -40px; top: 15px; width: 80px; text-align: center; font: 800 13px var(--body); color: #fff6e0; letter-spacing: 0.04em; }
 
-.feed { position: absolute; right: 32px; top: 28px; display: grid; gap: 6px; justify-items: end; }
-.feed .line { padding: 5px 12px; border-radius: 3px; background: rgba(20, 14, 10, 0.72); font: 700 15px var(--body); white-space: nowrap; }
+.feed { position: absolute; right: calc(32px + var(--inset)); top: 28px; display: grid; gap: 6px; justify-items: end; }
+.feed .line { display: flex; align-items: center; padding: 4px 10px 4px 5px; border-radius: 3px; background: rgba(20, 14, 10, 0.72); font: 700 15px var(--body); white-space: nowrap; }
+/* Each hero's face in a frame of their team's colour, and the painting of the blow between them. */
+.feed .who { display: inline-flex; align-items: center; gap: 7px; }
+.feed .who img { width: 28px; height: 28px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e; }
+.feed .friend img { box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.feed .foe img { box-shadow: 0 0 0 1.5px #ff5a44, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.feed .how { width: 30px; height: 30px; margin: 0 10px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px rgba(0, 0, 0, 0.8); }
 .feed .line.mine { box-shadow: 0 0 0 1px var(--gold); background: rgba(52, 40, 30, 0.9); }
 .feed em { margin: 0 8px; font: 500 13px var(--body); font-style: normal; color: var(--parchment-dim); }
 .feed .friend { color: #bfe6ff; }
@@ -320,8 +343,12 @@
 .hud.down .hurt { opacity: 0.55 !important; background: radial-gradient(ellipse at center, rgba(20, 8, 6, 0.1) 30%, rgba(30, 6, 4, 0.8)); }
 
 .hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 48%, rgba(226, 40, 24, 0.62)); }
+/* Low health: a dark red at every edge, as deep at the top and bottom as at the sides however wide the screen.
+   Its strength beats from hud.ts. */
+.low-hp { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 16vh 2vh rgba(150, 14, 6, 0.9), inset 0 0 5vh 0 rgba(255, 40, 20, 0.55); will-change: opacity; }
+.hud.down .low-hp { display: none; }
 .hurt-dir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.hurt-dir i { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; box-sizing: border-box; border-radius: 50%; opacity: 0; border: 11px solid transparent; border-top-color: #ff4a36; filter: drop-shadow(0 0 6px rgba(255, 60, 40, 0.8)); }
+.hurt-dir i { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; box-sizing: border-box; border-radius: 50%; opacity: 0; border: 11px solid transparent; border-top-color: #ff4a36; filter: drop-shadow(0 0 6px rgba(255, 60, 40, 0.8)); will-change: transform, opacity; }
 
 .stance { position: absolute; left: 50%; top: calc(50% + 38px); width: 120px; height: 7px; margin-left: -60px; border-radius: 1px; background: rgba(12, 8, 6, 0.8); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5), 0 0 0 2px rgba(0, 0, 0, 0.7); overflow: hidden; opacity: 0; transition: opacity 0.12s; }
 .stance.show { opacity: 1; }

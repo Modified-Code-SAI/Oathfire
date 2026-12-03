@@ -1,13 +1,14 @@
 // The list of settings on the menu's Settings page: the controls, in headed groups, and how each is bound to
 // the player's settings. A control names the setting it changes with `data-set`; adding one is a line of
-// markup here, plus its case in `bind` if it is not a plain number, a share or a tick box.
+// markup here, plus its case in `bindSettings` if it is not a plain number, a share or a tick box.
 //
 // How well the bots play is chosen on the Play page, beside the match it is for.
 
+import type { HudWidth } from '../hud/cues';
 import type { Quality, Settings } from '../settings';
 
 /** The settings a control on the Settings page can change. */
-export type PanelKey = 'sensitivity' | 'fov' | 'volume' | 'music' | 'quality' | 'invertY' | 'showFps';
+export type PanelKey = 'sensitivity' | 'fov' | 'volume' | 'music' | 'quality' | 'hudWidth' | 'invertY' | 'showFps';
 
 const slider = (label: string, key: PanelKey, min: number, max: number): string =>
   `<label>${label}<input type="range" data-set="${key}" min="${min}" max="${max}" step="1"><output></output></label>`;
@@ -31,6 +32,7 @@ export const SETTINGS_MARKUP = `
     <section class="s-group" data-group="picture">
       <h3>Picture</h3>
       <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
+      <label title="On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.">Display width<select data-set="hudWidth"><option value="16:9">Middle 16:9</option><option value="21:9">Middle 21:9</option><option value="full">Whole screen</option></select></label>
       ${tick('Show frame rate', 'showFps')}
     </section>
   </div>`;
@@ -63,6 +65,7 @@ export const bindSettings = (root: ParentNode, settings: Settings, changed: (key
       if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
       else if (share) (s[key] as number) = Number(input.value) / 100;
       else if (key === 'quality') s.quality = input.value as Quality;
+      else if (key === 'hudWidth') s.hudWidth = input.value as HudWidth;
       else (s[key] as number) = Number(input.value);
       show();
       changed(key);
