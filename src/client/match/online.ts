@@ -177,16 +177,23 @@ export class OnlineSession implements Sitting {
     for (const info of this.roster) {
       const line = lines[info.team];
       if (!line) continue;
-      if (info.bot) line.open = true;
+      // A seat kept for someone whose connection dropped is theirs, not a bot's to give away.
+      if (info.away) line.people.push(`${info.name} (reconnecting)`);
+      else if (info.bot) line.open = true;
       else line.people.push(info.seat === this.net.seat ? 'You' : info.name);
     }
     return lines;
   }
 
-  /** Leaves the room. */
+  /** Leaves the room on purpose: the seat goes to a bot at once. */
   leave(): void {
     if (this.lost === null) this.lost = 'You left the match.';
-    this.net.close();
+    this.net.leave();
+  }
+
+  /** True if the connection dropped rather than being closed on purpose: the seat is kept, to be taken back with the key. */
+  get dropped(): boolean {
+    return this.net.dropped;
   }
 
   /**

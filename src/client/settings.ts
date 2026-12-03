@@ -12,6 +12,8 @@ export type Game = ObjectiveMode | 'skirmish';
 export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
 /** How well the bots on the other team play. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
+/** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
+export type RoomKind = 'quick' | 'private';
 
 export interface Settings {
   /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */
@@ -37,6 +39,8 @@ export interface Settings {
   difficulty: Difficulty;
   /** The name other players see in an online match. Empty until the player types one. */
   name: string;
+  /** Online, with no room code typed: Quick play, or a private room for friends. */
+  roomKind: RoomKind;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -55,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   body: 'female',
   difficulty: 'normal',
   name: '',
+  roomKind: 'quick',
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -71,6 +76,7 @@ const sound = (settings: Settings): Settings => {
   if (!GAMES.includes(settings.game)) settings.game = DEFAULT_SETTINGS.game;
   if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
+  if (settings.roomKind !== 'quick' && settings.roomKind !== 'private') settings.roomKind = DEFAULT_SETTINGS.roomKind;
   if (typeof settings.music !== 'number' || !(settings.music >= 0 && settings.music <= 1)) settings.music = DEFAULT_SETTINGS.music;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;

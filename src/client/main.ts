@@ -44,6 +44,7 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
@@ -117,6 +118,9 @@ const start = async (): Promise<void> => {
   if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
   if (server && params.get('room')) settings.mode = 'online';
+  // A page reloaded or reopened mid-match opens ready to go back to the seat, which the server keeps a while.
+  const keptSeat = server && !params.get('room') ? recallSeat(server) : null;
+  if (keptSeat) settings.mode = 'online';
   if (settings.mode === 'online' && !server) settings.mode = 'skirmish';
   if (HERO_IDS.includes(askedHero as HeroId)) settings.hero = askedHero as HeroId;
   if (askedBody === 'male' || askedBody === 'female') settings.body = askedBody;
@@ -197,7 +201,8 @@ const start = async (): Promise<void> => {
     : null;
   hud.setAccount(account?.view ?? null);
   account?.restore();
-  if (server) hud.offerOnline(params.get('room') ?? '');
+  if (server) hud.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
+  if (keptSeat) hud.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
   // ---------------------------------------------------------- sound check
   //
   // Browsers can hold sound back until a click or key press, and a sound device can drop out.
@@ -719,8 +724,12 @@ const start = async (): Promise<void> => {
   const join = async (config: SessionConfig): Promise<boolean> => {
     if (!server || joining) return false;
     joining = true;
-    hud.setBusy('Joining\u2026');
+    const quick = !config.room && hud.quick;
+    hud.setBusy(quick ? 'Finding a match\u2026' : 'Joining\u2026');
     hud.setFoot('');
+    // Back to a room this browser was just in: its key takes back the same seat, if the server still keeps it.
+    const kept = config.room ? recallSeat(server) : null;
+    const key = kept && kept.room === config.room ? kept.key : null;
     // A seat in the room is given up before another is asked for.
     lostShown = true;
     const was = online;
@@ -743,15 +752,22 @@ const start = async (): Promise<void> => {
         map: config.map ?? null,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
+        // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
+        quick,
+        leaving: quick && was ? was.room : null,
+        key,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
       enter(new OnlineSession(config, net));
+      rememberSeat(server, net.room, net.key);
       return true;
     } catch (error) {
-      if (error instanceof Refused && error.code === 'room-not-found' && was && config.room === was.room) {
+      const gone = error instanceof Refused && error.code === 'room-not-found';
+      if (gone && config.room && (was?.room === config.room || kept?.room === config.room)) {
         // The room just played in has closed, most likely because the server was updated. Play opens a new one.
+        forgetSeat();
         hud.forgetRoom();
-        hud.setFoot(`Room ${was.room} has closed, most likely because the game server was updated. Play opens a new room.`, true);
+        hud.setFoot(`Room ${config.room} has closed, most likely because the game server was updated. ${hud.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`, true);
         return false;
       }
       hud.setFoot(error instanceof Error ? error.message : 'Could not reach the match server.', true);
@@ -778,7 +794,7 @@ const start = async (): Promise<void> => {
     if (settings.mode === 'online') {
       const room = fresh ? roomToChange() : null;
       const ask = room ? changeInRoom(room) : null;
-      hud.setAction(!fresh ? 'Resume' : room && ask ? changeLabel(room, ask) : hud.room.length === 5 ? `Join room ${hud.room}` : 'Open a new room');
+      hud.setAction(!fresh ? 'Resume' : room && ask ? changeLabel(room, ask) : hud.room.length === 5 ? `Join room ${hud.room}` : hud.quick ? 'Quick play' : 'Open a private room');
     }
     else hud.setAction(!everPlayed ? 'Play' : fresh ? (settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard') : 'Resume');
   };
@@ -839,6 +855,73 @@ const start = async (): Promise<void> => {
     if (debug) setRunning(false);
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
+  };
+
+  /** The connection has gone for good. Say why, in the menu, where Play will join again. */
+  const showLost = (room: OnlineSession): void => {
+    if (!room.dropped) forgetSeat();
+    hud.setFoot(room.lost ?? 'The connection to the match server was lost.', true);
+    showTeams();
+    toMenu();
+    showAction();
+  };
+
+  /** When the room's seat was last noted in this browser, in milliseconds. */
+  let seatNotedAt = -Infinity;
+  // And at the moment the page goes, which is when the server starts keeping the seat: a reload finds it fresh.
+  window.addEventListener('pagehide', () => {
+    if (server && online && !online.spent) rememberSeat(server, online.room, online.net.key);
+  });
+
+  /**
+   * The link to the server dropped mid-match. The server keeps the seat for a minute and a half, with a bot
+   * covering, so the game tries to take it back by itself, more slowly as it goes, while the screen holds still.
+   * The player can leave meanwhile: anything they start ends the trying. If the room has gone, or a minute
+   * passes, the menu says so, and Play takes it from there.
+   */
+  const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
+    const gaveUpAt = performance.now() + 60_000;
+    let pause = 500;
+    for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
+      hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
+      try {
+        const net = await NetClient.connect({
+          url,
+          name: lost.config.name?.trim() || 'Player',
+          hero: lost.config.hero,
+          body: lost.config.body,
+          build: lost.config.build ?? null,
+          room: lost.room,
+          key: lost.net.key,
+          timeoutMs: 6000,
+        });
+        // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
+        // by hand, the seat must still be kept for their key.
+        if (online !== lost || joining) {
+          net.close();
+          return;
+        }
+        enter(new OnlineSession({ ...lost.config, room: lost.room }, net));
+        rememberSeat(url, net.room, net.key);
+        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        return;
+      } catch (error) {
+        // The server answered and said no: most likely the room closed because the server was updated.
+        if (error instanceof Refused && error.code !== null) {
+          if (online !== lost) return;
+          forgetSeat();
+          if (error.code === 'room-not-found') hud.forgetRoom();
+          lost.lost = error.code === 'room-not-found'
+            ? `Room ${lost.room} has closed, most likely because the game server was updated. ${hud.quick ? 'Quick play finds you another match.' : 'Play opens a new room.'}`
+            : error.message;
+          showLost(lost);
+          return;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, pause));
+      pause = Math.min(pause * 2, 8000);
+    }
+    if (online === lost) showLost(lost);
   };
 
   /** True once the result of the match being played has been put up, so that it is put up only once. */
@@ -1287,12 +1370,14 @@ const start = async (): Promise<void> => {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
       if (online.lost !== null && !lostShown) {
-        // The connection has gone. Say why, in the menu, where Play will join again.
         lostShown = true;
-        hud.setFoot(online.lost, true);
-        showTeams();
-        toMenu();
-        showAction();
+        // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
+        if (online.dropped && online.net.key && server) void comeBack(online, server);
+        else showLost(online);
+      } else if (!online.spent && performance.now() - seatNotedAt > 5000) {
+        // Noted every few seconds, so that a page reloaded mid-match knows its seat is still kept.
+        seatNotedAt = performance.now();
+        rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
       if (running) {

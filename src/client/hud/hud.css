@@ -464,17 +464,19 @@
 .online .o-line { margin: 0; color: var(--parchment-dim); font-size: 14px; line-height: 1.3; }
 /* In a room: which team to play on, with who is on each. */
 .online .o-teams { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.online .o-kind { grid-column: 1 / -1; display: flex; gap: 10px; min-width: 0; }
+.online .o-kind.hidden { display: none; }
 .online .o-teams.hidden { display: none; }
 .online .o-teams > span { white-space: nowrap; }
-.online .o-teams button {
+.online .o-teams button, .online .o-kind button {
   flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 4px 12px 5px; text-align: left;
   font: inherit; color: var(--parchment); cursor: pointer; background: linear-gradient(180deg, #33281e, #1f1812); border: 1px solid var(--gold-dim); border-radius: 3px; transition: filter 0.1s;
 }
-.online .o-teams button:hover:not(:disabled) { filter: brightness(1.2); }
+.online .o-teams button:hover:not(:disabled), .online .o-kind button:hover { filter: brightness(1.2); }
 .online .o-teams button:disabled { cursor: default; opacity: 0.55; }
-.online .o-teams b { flex: none; font: 700 14px var(--display); letter-spacing: 0.08em; color: #fff6e0; }
-.online .o-teams i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px var(--body); color: var(--parchment-dim); }
-.online .o-teams button.on { background: linear-gradient(180deg, #6a4526, #3b2616); border-color: var(--gold-bright); box-shadow: 0 0 14px rgba(255, 122, 42, 0.25); }
+.online .o-teams b, .online .o-kind b { flex: none; font: 700 14px var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.online .o-teams i, .online .o-kind i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px var(--body); color: var(--parchment-dim); }
+.online .o-teams button.on, .online .o-kind button.on { background: linear-gradient(180deg, #6a4526, #3b2616); border-color: var(--gold-bright); box-shadow: 0 0 14px rgba(255, 122, 42, 0.25); }
 @media (max-width: 1040px) { .online { grid-template-columns: 1fr; } .online .o-line { grid-column: 1; } }
 .heroes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin: 0 0 20px; }
 .heroes button { position: relative; display: grid; justify-items: center; gap: 1px; padding: 0 0 6px; overflow: hidden; }

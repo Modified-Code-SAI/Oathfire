@@ -289,6 +289,7 @@ export class Hud {
   private readonly roomTag: HTMLElement;
   private readonly teamRow: HTMLElement;
   private readonly teamButtons: HTMLButtonElement[];
+  private readonly kindRow: HTMLElement;
   /** Who is on each team of the room being played in, and the team the player is on or has asked for. */
   private teamView: { lines: TeamLine[]; asked: number } | null = null;
   /** A team clicked in the menu and not yet played on, or null. */
@@ -430,6 +431,7 @@ export class Hud {
           </div>
           <div class="maps hidden">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b><span>${m.line}</span></button>`).join('')}</div>
           <div class="online hidden">
+            <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Only friends with its code</i></button></div>
             <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
             <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
             <p class="o-line"></p>
@@ -534,6 +536,14 @@ export class Hud {
     this.roomLine = q('.o-line');
     this.roomTag = q('.s-room');
     this.teamRow = q('.o-teams');
+    this.kindRow = q('.o-kind');
+    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) {
+      button.addEventListener('click', () => {
+        this.settings.roomKind = button.dataset.kind === 'private' ? 'private' : 'quick';
+        this.showRoom();
+        this.callbacks.onChoice();
+      });
+    }
     this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
     for (const button of this.teamButtons) {
       button.addEventListener('click', () => {
@@ -757,6 +767,11 @@ export class Hud {
     return tidyRoom(this.roomBox.value);
   }
 
+  /** True if Play is to find a room with other people in it (Quick play) rather than open a private one. */
+  get quick(): boolean {
+    return this.settings.roomKind === 'quick' && this.room === '';
+  }
+
   /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
   forgetRoom(): void {
     this.roomBox.value = '';
@@ -816,6 +831,10 @@ export class Hud {
 
   private showRoom(): void {
     const typed = this.room;
+    const quick = this.settings.roomKind === 'quick';
+    // Quick play or a private room is only a choice while no room code is typed.
+    this.kindRow.classList.toggle('hidden', typed !== '');
+    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
     this.roomLine.textContent = here && typed === this.inRoom
       ? `${here} Give that code to a friend and they can join you.`
@@ -823,9 +842,11 @@ export class Hud {
         ? `Play will take you to room ${typed}, to play whatever it plays.`
         : typed
           ? 'A room code has five letters or numbers.'
-          : here
-            ? `${here} Pick something else above to open a new room, or type a friend\u2019s code.`
-            : 'Pick what to play above and a new room is opened for it, or type a friend\u2019s code to join theirs.';
+          : quick
+            ? 'Quick play seats you in a match with other players, with bots in the empty seats. If nobody is on, it opens one of what you picked above, and the next player joins you.'
+            : here
+              ? `${here} Pick something else above to open a private room, or type a friend\u2019s code.`
+              : 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.';
   }
 
   setReady(): void {

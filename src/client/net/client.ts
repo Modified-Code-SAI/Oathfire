@@ -10,6 +10,7 @@ import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/
 import { isServerDecided } from '../../sim/net/events';
 import {
   DEFAULT_PORT,
+  type Bye,
   type Hello,
   GAP_NEVER,
   LATE_TOO_EARLY,
@@ -68,6 +69,12 @@ export interface ConnectOptions {
   timeoutMs?: number;
   /** The team to play on, 0 or 1, if it has room. Left out, the server seats the player beside the people already there. */
   team?: number | null;
+  /** Quick play: with no room code, a seat in an open room where other people already play, or a new open room. */
+  quick?: boolean;
+  /** With Quick play, the room being left to play something else, so as not to be put straight back in it. */
+  leaving?: string | null;
+  /** With a room code: the key from an earlier welcome to it (`NetClient.key`), to take back the same seat. */
+  key?: string | null;
 }
 
 /** Why the server would not seat the player, in words that can be shown, with the server's code for it when it gave one. */
@@ -258,6 +265,8 @@ const START_LEAD = 2;
 const HOLD_ABOVE_MS = 150;
 const PING_EVERY_MS = 1000;
 const STALL_AFTER_MS = 1500;
+/** Nothing at all from the server for this long while the game is drawn, and the link is taken to have dropped. */
+const SILENT_AFTER_MS = 6000;
 /** Predicting further ahead than this without an answer is pointless; wait instead. */
 const MAX_PENDING = 150;
 /** The longest gap between frames that is counted in full. Past this the game was away, not stuttering. */
@@ -313,6 +322,11 @@ export class NetClient {
         };
         if (options.team === 0 || options.team === 1) hello.team = options.team;
         if (options.token) hello.token = options.token;
+        if (options.quick && !hello.room) {
+          hello.quick = true;
+          if (options.leaving) hello.leaving = options.leaving;
+        }
+        if (options.key && hello.room) hello.key = options.key;
         transport.send(JSON.stringify(hello));
       };
     });
@@ -320,6 +334,15 @@ export class NetClient {
 
   /** The code a friend types to join this room. */
   room = '';
+  /** Takes this player's seat back if the connection drops: pass it as `key` when connecting to the same room. */
+  key = '';
+  /** True if the room is open to Quick play, false if only those with its code can join. */
+  quick = false;
+  /**
+   * True once the connection has ended without the server saying why: most likely the link dropped, and the
+   * seat is being kept, so joining the room again with `key` takes it back. False for a refusal or a goodbye.
+   */
+  dropped = false;
   /** What the room is played for. */
   game: RoomGame = 'skirmish';
   roster: SeatInfo[] = [];
@@ -442,10 +465,21 @@ export class NetClient {
     this.predictor?.dispose();
   }
 
+  /** Leaves the room on purpose: the server is told, so that the seat goes to a bot at once rather than being kept. */
+  leave(): void {
+    if (this.closed) return;
+    if (this.ready) {
+      const bye: Bye = { t: 'bye' };
+      this.transport.send(JSON.stringify(bye));
+    }
+    this.close();
+  }
+
   private ended(reason: string): void {
     if (this.closed) return;
     this.closed = true;
     this.predictor?.dispose();
+    this.dropped = this.ready;
     if (!this.ready) this.onRefused(reason, null);
     else this.onClose(reason);
   }
@@ -477,6 +511,8 @@ export class NetClient {
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;
+        // A connection that could not keep up gets its seat kept, as a dropped one does.
+        this.dropped = this.ready && text.code === 'too-slow';
         this.transport.close();
         this.predictor?.dispose();
         if (!this.ready) this.onRefused(message, text.code ?? null);
@@ -511,6 +547,8 @@ export class NetClient {
     }
     this.welcome = w;
     this.room = w.room;
+    this.key = typeof w.key === 'string' ? w.key : '';
+    this.quick = w.quick === true;
     this.game = w.game;
     this.roster = w.roster;
     this.seat = w.seat;
@@ -691,6 +729,13 @@ export class NetClient {
     const now = this.now();
     this.pump();
     if (this.closed) return 0;
+    if (now - this.lastHeard > SILENT_AFTER_MS) {
+      // The server sends something every tick. This long without a word, the link has dropped, even if the
+      // browser has not noticed yet (as after a change of network): end it, so that the seat can be taken back.
+      this.transport.close();
+      this.ended('The connection to the match server was lost.');
+      return 0;
+    }
     if (this.rebase) this.startOver();
     const predictor = this.predictor;
 
