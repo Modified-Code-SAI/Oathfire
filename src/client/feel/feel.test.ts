@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -913,6 +913,124 @@ describe('Feel', () => {
       expect(caught.flashes).toEqual([[HEAT, expect.closeTo(0.2, 2)]]);
       expect(run([call, burst(0)]).flashes).toHaveLength(0);
       expect(run([burst(1)], { x: 0, y: 0, z: 30 }).shaken).toBe(0);
+    });
+  });
+
+  describe('the forms of the Q button', () => {
+    const run = (events: SimEvent[], where = at) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      for (const ev of events) feel.handle(ev, { me: ME, tick: 10, at: where, mine: (u) => u === ME, counts: () => true });
+      let lowest = 0, tightest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+      }
+      return { flashes, shaken, lowest, tightest };
+    };
+    const deg = Math.PI / 180;
+    const far = { x: 0, y: 0, z: 30 };
+    const near = { x: 0, y: 0, z: 4 };
+
+    it('presses the eye down as the templar or the cleric lays a circle, lit in its own light', () => {
+      const zone = (kind: string, owner = ME): SimEvent => ({ type: 'zone', zone: 3, kind: kind as never, owner, team: 0, pos: at, radius: 4, duration: 5 });
+      for (const kind of ['sunward', 'pilgrimsHalo', 'scouringLight', 'vigil', 'carriedVigil']) {
+        const r = run([zone(kind)]);
+        expect(r.lowest, kind).toBeLessThan(-0.2 * deg);
+        expect(r.tightest, kind).toBeLessThan(-0.3);
+        expect(r.flashes, kind).toHaveLength(1);
+      }
+      // The circle that burns lands harder than the ones that heal.
+      expect(run([zone('scouringLight')]).shaken).toBeGreaterThan(run([zone('sunward')]).shaken);
+      expect(run([zone('sunward', FOE)]).flashes).toHaveLength(0);
+      expect(run([zone('emberRain')]).flashes).toHaveLength(0);
+    });
+
+    it('feels the player\'s own ring of frost harder for each foe it freezes, and anyone else\'s by distance', () => {
+      const ring = (hits: number, unit = ME, pos = at): SimEvent => ({ type: 'frostRing', unit, pos, radius: 4, hits });
+      const none = run([ring(0)]), three = run([ring(3)]);
+      expect(none.tightest).toBeLessThan(-1);
+      expect(three.tightest).toBeLessThan(none.tightest);
+      expect(three.flashes).toEqual([[FROSTLIGHT, expect.closeTo(0.28, 2)]]);
+      // A foe's ring close by is felt, though not lit; far off, not at all.
+      const foes = run([ring(1, FOE, near)]);
+      expect(foes.shaken).toBeGreaterThan(0);
+      expect(foes.flashes).toHaveLength(0);
+      expect(run([ring(1, FOE, far)]).shaken).toBe(0);
+    });
+
+    it('raises a Rimewall in frost, and breaks it in frost', () => {
+      const wall: SimEvent = { type: 'barrier', barrier: 8, kind: 'rimewall', owner: ME, team: 0, pos: at, yaw: 0, halfWidth: 2, halfHeight: 1.2, duration: 6 };
+      const raised = run([wall]);
+      expect(raised.lowest).toBeLessThan(-0.3 * deg);
+      expect(raised.flashes).toEqual([[FROSTLIGHT, expect.closeTo(0.22, 2)]]);
+      const broken = run([wall, { type: 'barrierEnd', barrier: 8, kind: 'rimewall', reason: 'broken' }]);
+      expect(broken.flashes[1]).toEqual([FROSTLIGHT, expect.closeTo(0.42, 2)]);
+    });
+
+    it('drives the shaman\'s totems into the ground, and feels a Shudderstone\'s shudder by distance', () => {
+      const plant = (kind: string, owner = ME): SimEvent => ({ type: 'summon', unit: 40, kind: kind as never, owner, team: 0, pos: at, duration: 8 });
+      for (const kind of ['graniteTotem', 'mireTotem', 'shudderstoneTotem', 'wellspringTotem']) {
+        const r = run([plant(kind)]);
+        expect(r.lowest, kind).toBeLessThan(-0.2 * deg);
+        expect(r.flashes, kind).toHaveLength(1);
+      }
+      expect(run([plant('graniteTotem', FOE)]).flashes).toHaveLength(0);
+      const shudder = (hits: number): SimEvent => ({ type: 'burst', unit: 40, ability: 'shudderstoneTotem', pos: near, radius: 5, hits });
+      const struck = run([shudder(2)]);
+      expect(struck.shaken).toBeGreaterThan(0);
+      expect(struck.tightest).toBeLessThan(0);
+      expect(run([shudder(0)]).tightest).toBe(0);
+      expect(run([shudder(2)], far).shaken).toBe(0);
+    });
+
+    it('brings the cleric\'s Arresting Light down harder for each foe it holds', () => {
+      const call: SimEvent = { type: 'strikeCall', unit: ME, strike: 6, kind: 'arrestingLight', pos: near, radius: 3, delay: 0.6, yaw: 0, length: 0 };
+      const land = (hits: number): SimEvent => ({ type: 'strikeLand', strike: 6, kind: 'arrestingLight', pos: near, radius: 3, yaw: 0, length: 0, hits });
+      const empty = run([call, land(0)]), held = run([call, land(2)]);
+      expect(empty.tightest).toBeLessThan(-0.5);
+      expect(empty.flashes).toHaveLength(0);
+      expect(held.tightest).toBeLessThan(empty.tightest);
+      expect(held.flashes).toEqual([[MORNLIGHT, expect.closeTo(0.26, 2)]]);
+      // Another cleric's is not hers to feel.
+      expect(run([{ ...call, unit: FOE } as SimEvent, land(2)]).shaken).toBe(0);
+    });
+    it('raises the dead with the eye, sinks the rogue into her shroud, and sets her blood up', () => {
+      const cast = (ability: string, unit = ME): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+      for (const raise of ['raiseThralls', 'charnelRush', 'boneThane']) {
+        const r = run([cast(raise)]);
+        expect(r.shaken, raise).toBeGreaterThan(0.05);
+        expect(r.flashes, raise).toHaveLength(1);
+      }
+      expect(run([cast('boneThane')]).tightest).toBeLessThan(-1);
+      // The one great thane comes up heaviest.
+      expect(run([cast('boneThane')]).shaken).toBeGreaterThan(run([cast('raiseThralls')]).shaken);
+      expect(run([cast('nightshroud')]).lowest).toBeLessThan(-0.2 * deg);
+      expect(run([cast('slipAway')]).tightest).toBe(0);
+      expect(run([cast('bloodUp')]).flashes).toEqual([[0xff5a4a, expect.closeTo(0.3, 2)]]);
+      expect(run([cast('bloodUp', FOE)]).flashes).toHaveLength(0);
+    });
+
+    it('grips with the druid\'s roots by how many they hold, lays his briars, and hauls the one his vine catches', () => {
+      const call = (unit: number): SimEvent => ({ type: 'strikeCall', unit, strike: 9, kind: 'snaringRoots', pos: at, radius: 1, delay: 0.4, yaw: 0, length: 14 });
+      const land = (hits: number): SimEvent => ({ type: 'strikeLand', strike: 9, kind: 'snaringRoots', pos: at, radius: 1, yaw: 0, length: 14, hits });
+      const sent = run([call(ME), land(0)]), held = run([call(ME), land(2)]);
+      expect(sent.lowest).toBeLessThan(-0.2 * deg);
+      expect(sent.flashes).toHaveLength(0);
+      expect(held.tightest).toBeLessThan(-1);
+      expect(held.flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.24, 2)]]);
+      expect(run([call(FOE), land(2)]).shaken).toBe(0);
+      const briars: SimEvent = { type: 'zone', zone: 4, kind: 'briarPatch', owner: ME, team: 0, pos: at, radius: 3, duration: 5 };
+      expect(run([briars]).flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.2, 2)]]);
+      // Pulling, and being pulled.
+      const vine = (unit: number, target: number): SimEvent => ({ type: 'cast', unit, ability: 'reelingVine', pos: at, dir: at, target });
+      expect(run([vine(ME, FOE)]).tightest).toBeLessThan(-1.5);
+      const hauled = run([vine(FOE, ME)]);
+      expect(hauled.shaken).toBeGreaterThan(0.15);
+      expect(hauled.tightest).toBeLessThan(-2);
+      expect(run([vine(FOE, 7)]).shaken).toBe(0);
     });
   });
 });

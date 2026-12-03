@@ -3,17 +3,29 @@
 // Pale Acre drained, and how much a Bonetide's thralls dealt before the last of them fell. And the ones that guard and
 // heal: how many allies an Unbroken steadied or a Moonless Hour hid, what the crowned templar dealt under Suncrowned, and
 // how much an Anoint or a Deepwell Totem mended before it was done. And three of the F button's other forms: how many
-// a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught.
+// a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught. And four of the Q button's:
+// how many a Frost Ring or a Thrown Ring froze, an Arresting Light held, and how often a Shudderstone Totem struck;
+// how many the Snaring Roots held; what the necromancer's raised dead dealt before the last of them fell; what the rogue
+// dealt with her blood up, and what Slip Away mended.
 //
 // It reads only what the rules tell everyone, so it is the same online and off.
 
-import { CLERIC, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../sim/data';
+import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 const foes = (n: number): string => `${n} ${n === 1 ? 'foe' : 'foes'}`;
 const allies = (n: number): string => `${n} ${n === 1 ? 'ally' : 'allies'}`;
 const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
 const amount = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/** The necromancer's raised dead, by the kind raised, and the name they are told by. */
+const RAISED: Record<string, string> = {
+  thrall: NECROMANCER.raiseThralls.name,
+  rusher: NECROMANCER.charnelRush.name,
+  boneThane: NECROMANCER.boneThane.name,
+};
+/** The kind of raised dead each blow of theirs is counted as coming from. */
+const RAISED_BY_BLOW: Record<string, string> = { thrall: 'thrall', charnelRush: 'rusher', boneThane: 'boneThane' };
 
 /** The ultimates told by how many their one blow struck, and the words for each. */
 const STRUCK: Record<string, (hits: number) => string> = {
@@ -42,6 +54,23 @@ export class UltTally {
   private anointed: { unit: number; mended: number } | null = null;
   /** The player's Deepwell Totem, and what it has mended. */
   private well: { unit: number; mended: number } | null = null;
+  /**
+   * The player's Thrown Rings thrown and not yet gone off. Counted rather than matched by shot, since online the shot
+   * the player's game throws ahead and the one the server lands are not the same.
+   */
+  private rings = 0;
+  /** The player's Arresting Lights on their way, by strike. */
+  private readonly arrests = new Set<number>();
+  /** The player's Shudderstone Totem, and how many times it has struck. */
+  private stone: { unit: number; hits: number } | null = null;
+  /** The player's Snaring Roots on their way, by strike. */
+  private readonly roots = new Set<number>();
+  /** The necromancer's raised dead still up, of each kind, and what they have dealt. */
+  private readonly dead = new Map<string, { units: Set<number>; dealt: number }>();
+  /** What the rogue has dealt with her blood up. */
+  private blood: { dealt: number } | null = null;
+  /** What the rogue's Slip Away has mended. */
+  private slip: { mended: number } | null = null;
 
   /** Hears one thing that happened in the rules. Returns the words to tell, once one of the player's is done. */
   handle(ev: SimEvent, me: number): string | null {
@@ -50,6 +79,8 @@ export class UltTally {
         if (ev.unit !== me) break;
         if (ev.kind === 'riftcleave') this.rifts.add(ev.strike);
         else if (ev.kind === 'scorchedExit') this.exits.add(ev.strike);
+        else if (ev.kind === 'arrestingLight') this.arrests.add(ev.strike);
+        else if (ev.kind === 'snaringRoots') this.roots.add(ev.strike);
         else if (ev.kind === 'ember' && this.rain) this.rain.falling.add(ev.strike);
         break;
       case 'strikeLand':
@@ -59,14 +90,34 @@ export class UltTally {
         if (ev.kind === 'scorchedExit' && this.exits.delete(ev.strike)) {
           return ev.hits > 0 ? `${PYROMANCER.scorchedExit.name} burned ${foes(ev.hits)}` : null;
         }
+        if (ev.kind === 'snaringRoots' && this.roots.delete(ev.strike)) {
+          return ev.hits > 0 ? `${DRUID.snaringRoots.name} held ${foes(ev.hits)}` : null;
+        }
+        if (ev.kind === 'arrestingLight' && this.arrests.delete(ev.strike)) {
+          return ev.hits > 0 ? `${CLERIC.arrestingLight.name} held ${foes(ev.hits)}` : null;
+        }
         if (ev.kind === 'ember' && this.rain?.falling.delete(ev.strike)) {
           this.rain.hits += ev.hits;
           return this.rained();
         }
         break;
       case 'burst': {
+        if (ev.ability === 'shudderstoneTotem' && this.stone?.unit === ev.unit) {
+          this.stone.hits += ev.hits;
+          break;
+        }
         const words = ev.unit === me ? STRUCK[ev.ability] : undefined;
         return words && ev.hits > 0 ? words(ev.hits) : null;
+      }
+      case 'fire':
+        if (ev.unit === me && ev.ability === 'thrownRing') this.rings++;
+        break;
+      case 'frostRing': {
+        if (ev.unit !== me) break;
+        // A ring of hers going off while one she threw is still out is that one, not one at her feet.
+        const ring = this.rings > 0 ? PYROMANCER.thrownRing : PYROMANCER.frostRing;
+        this.rings = Math.max(0, this.rings - 1);
+        return ev.hits > 0 ? `${ring.name} froze ${foes(ev.hits)}` : null;
       }
       case 'zone':
         if (ev.owner !== me) break;
@@ -85,27 +136,45 @@ export class UltTally {
           return drained >= 1 ? `${NECROMANCER.paleAcre.name} drained ${amount(drained)} health` : null;
         }
         break;
-      case 'damage':
+      case 'damage': {
         if (ev.source !== me) break;
         if (ev.ability === 'paleAcre' && this.acre) this.acre.drained += ev.amount;
         else if (ev.ability === 'bonetide' && this.tide) this.tide.dealt += ev.amount;
         if (this.crown) this.crown.dealt += ev.amount;
+        if (this.blood) this.blood.dealt += ev.amount;
+        const raised = RAISED_BY_BLOW[ev.ability];
+        const group = raised ? this.dead.get(raised) : undefined;
+        if (group) group.dealt += ev.amount;
         break;
+      }
       case 'heal':
         if (ev.source !== me) break;
         if (ev.ability === 'anoint' && this.anointed?.unit === ev.target) this.anointed.mended += ev.amount;
         else if (ev.ability === 'deepwellTotem' && this.well) this.well.mended += ev.amount;
+        else if (ev.ability === 'slipAway' && this.slip && ev.target === me) this.slip.mended += ev.amount;
         break;
       case 'cast':
         if (ev.unit !== me) break;
         if (ev.ability === 'suncrowned') this.crown = { dealt: 0 };
         else if (ev.ability === 'anoint' && ev.target !== null) this.anointed = { unit: ev.target, mended: 0 };
+        else if (ev.ability === 'bloodUp') this.blood = { dealt: 0 };
+        else if (ev.ability === 'slipAway') this.slip = { mended: 0 };
         break;
       case 'effectEnd':
         if (ev.unit === me && ev.kind === 'steady' && ev.ability === 'suncrowned' && this.crown) {
           const dealt = this.crown.dealt;
           this.crown = null;
           return dealt >= 1 ? `${TEMPLAR.suncrowned.name} dealt ${amount(dealt)} damage` : null;
+        }
+        if (ev.unit === me && ev.kind === 'haste' && ev.ability === 'bloodUp' && this.blood) {
+          const dealt = this.blood.dealt;
+          this.blood = null;
+          return dealt >= 1 ? `${ROGUE.bloodUp.name} dealt ${amount(dealt)} damage` : null;
+        }
+        if (ev.unit === me && ev.kind === 'hot' && ev.ability === 'slipAway' && this.slip) {
+          const mended = this.slip.mended;
+          this.slip = null;
+          return mended >= 1 ? `${ROGUE.slipAway.name} mended ${amount(mended)} health` : null;
         }
         if (ev.kind === 'hot' && ev.ability === 'anoint' && this.anointed?.unit === ev.unit) {
           const mended = this.anointed.mended;
@@ -116,11 +185,28 @@ export class UltTally {
       case 'summon':
         if (ev.owner !== me) break;
         if (ev.kind === 'deepwellTotem') this.well = { unit: ev.unit, mended: 0 };
+        if (ev.kind === 'shudderstoneTotem') this.stone = { unit: ev.unit, hits: 0 };
+        if (ev.kind in RAISED) {
+          let group = this.dead.get(ev.kind);
+          if (!group) this.dead.set(ev.kind, (group = { units: new Set(), dealt: 0 }));
+          group.units.add(ev.unit);
+        }
         if (ev.kind !== 'tideThrall') break;
         this.tide ??= { thralls: new Set(), dealt: 0 };
         this.tide.thralls.add(ev.unit);
         break;
       case 'summonEnd': {
+        if (this.stone?.unit === ev.unit) {
+          const hits = this.stone.hits;
+          this.stone = null;
+          return hits > 0 ? `${SHAMAN.shudderstoneTotem.name} struck ${times(hits)}` : null;
+        }
+        const group = this.dead.get(ev.kind);
+        if (group?.units.delete(ev.unit)) {
+          if (group.units.size > 0) break;
+          this.dead.delete(ev.kind);
+          return group.dealt >= 1 ? `${RAISED[ev.kind]} dealt ${amount(group.dealt)} damage` : null;
+        }
         if (this.well?.unit === ev.unit) {
           const mended = this.well.mended;
           this.well = null;
@@ -148,6 +234,11 @@ export class UltTally {
   clear(): void {
     this.rifts.clear();
     this.exits.clear();
-    this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = null;
+    this.arrests.clear();
+    this.roots.clear();
+    this.dead.clear();
+    this.rings = 0;
+    this.blood = this.slip = null;
+    this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = this.stone = null;
   }
 }
