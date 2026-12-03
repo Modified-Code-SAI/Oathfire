@@ -94,6 +94,11 @@ south.push(block(-9.8, -8.2, LANE, LANE + 0.8, 31.2, 32.2, 'hay', 'haybale'));
 south.push(block(-9.6, -8.4, LANE + 0.8, LANE + 1.6, 31.3, 32.1, 'hay', 'haybale'));
 south.push(block(2.2, 3.8, LANE, LANE + 1.1, 38.6, 39.4, 'stone', 'drystone'));
 south.push(block(-3.6, -2.4, LANE, LANE + 1.2, 41.2, 42.4, 'wood', 'crate'));
+// Goods stacked where the field corner was, so the open ground is not one long look from the gate's west door
+// past the farmhouse and across the floor.
+south.push(block(-9.4, -8.2, LANE, LANE + 1.2, 38.2, 39.4, 'wood', 'crate'));
+south.push(block(-8.1, -6.9, LANE, LANE + 1.2, 38.2, 39.4, 'wood', 'crate'));
+south.push(block(-8.8, -7.6, LANE + 1.2, LANE + 2.3, 38.3, 39.3, 'wood', 'crate'));
 
 // ----------------------------------------------------------------------- the farmhouse
 // On a stone footing level with the fields, its walls of field stone under a thatch. A door up a few steps
@@ -177,7 +182,6 @@ south.push(block(14.6, 15.8, GRANARY, GRANARY + 1.1, 6.3, 7.5, 'wood', 'crate'))
 south.push(block(-20, -12.5, BANK, BANK + 1.3, 18, 18.8, 'stone', 'drystone'));
 south.push(block(-17, LANE_WEST - 0.6, BANK, BANK + 1.3, 31, 31.8, 'stone', 'drystone'));
 south.push(cylinder(v3(-15, BANK + 2.2, 24.5), 2.2, 0.55, 'wood', 'tree'));
-south.push(cylinder(v3(-7.6, LANE + 2.2, 39.6), 2.2, 0.55, 'wood', 'tree'));
 south.push(block(-14.4, -12.7, BANK, BANK + 0.8, 35.5, 36.5, 'hay', 'haybale'));
 southProps.push({ kind: 'hay_cart', x: -14.6, z: 27.4, yaw: 1.75, y: BANK });
 southProps.push({ kind: 'well', x: -19.5, z: 30.0, yaw: -0.5, y: BANK });
