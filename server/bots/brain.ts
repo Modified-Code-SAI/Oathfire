@@ -45,6 +45,8 @@ const GOAL_FIGHT_NEAR = 8;
 const LEDGE_LOOK = 1.4;
 /** The furthest down a bot will step off an edge while it fights. */
 const LEDGE_DROP = 3.6;
+/** Distances checked for ground to come down on before a hop: a running hop carries about five metres. */
+const HOP_LANDING = [1.5, 3, 4.5, 6];
 /** The furthest down a bot will step off an edge it was carried up onto, where the walk never goes. */
 const STRANDED_DROP = 30;
 /**
@@ -409,7 +411,8 @@ export class Bot {
         this.strafeUntil = tick + Math.round(0.6 * TICK_RATE);
         wantX = wantZ = 0;
       }
-      if (rng() < 0.004 && !this.careful) this.jumpTick = tick;
+      // Now and then a hop, to be harder to hit: never where it would carry the bot off an edge.
+      if (rng() < 0.004 && !this.careful && this.hopSafe(wantX, wantZ)) this.jumpTick = tick;
     } else if (goal) {
       // Nobody in plain sight: be where the match is decided, not off after someone who slipped away.
       if (target && tick - this.seenTick >= MEMORY_TICKS) this.target = null;
@@ -851,6 +854,21 @@ export class Bot {
     const u = this.unit;
     const { nav } = this.world;
     for (const d of ESCAPE.landing) if (!nav.standable(u.pos.x + x * d, u.pos.y, u.pos.z + z * d, ESCAPE.drop)) return false;
+    return true;
+  }
+
+  /**
+   * True if a hop now comes down on ground the walk reaches, whichever way the bot is carried: the way it is
+   * already going, and the way it wants to go. A hop near an edge goes on over it.
+   */
+  private hopSafe(wantX: number, wantZ: number): boolean {
+    const u = this.unit;
+    const { nav } = this.world;
+    for (const [x, z] of [[u.vel.x, u.vel.z], [wantX, wantZ]] as const) {
+      const len = Math.hypot(x, z);
+      if (len < 0.05) continue;
+      for (const d of HOP_LANDING) if (!nav.standable(u.pos.x + (x / len) * d, u.pos.y, u.pos.z + (z / len) * d, LEDGE_DROP)) return false;
+    }
     return true;
   }
 
