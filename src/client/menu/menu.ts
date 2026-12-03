@@ -1,0 +1,1009 @@
+// The menu: everything on screen that is not the match itself.
+//
+//   the title     the name of the game over the chosen hero, while the game loads, then "Click to begin"
+//   the pages     Play (how to play, and where), Heroes (who, and the forms they carry) and Settings, under a
+//                 bar of tabs, with the hero standing to the right and the big button at the bottom corner
+//   the pause     a short list over the match as it stood when Esc was pressed: back in, a hero, settings, out
+//   the summary   how a match went, the player's own part in it first, then both teams
+//   the loading   a map's picture, its name and a tip, while a map is raised or a match server answers
+//
+// The menu holds no game. It shows the choices kept in the settings and the builds, says when they change, and
+// asks the game (main.ts) to play, go back in, or leave. Whether the hero stands behind it is for the game to
+// draw: `staged` says when, and `across` says where.
+
+import './menu.css';
+import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import type { AccountView } from '../account/account';
+import { BuildScreen } from '../builds/screen';
+import { Builds, EARNING, type Earned } from '../builds/store';
+import { type ResultRow, teamTables } from '../hud/hud';
+import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
+import { type TeamLine, tidyRoom } from '../match/online';
+import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
+import { TALLY_KEYS, type Tally } from '../../sim/tally';
+import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
+import { TipDeck } from './tips';
+
+export type MenuPage = 'play' | 'heroes' | 'settings';
+export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
+
+export interface MenuCallbacks {
+  /** The big button: play what the menu shows, or go back to what is under way if it is the same. */
+  onPlay(): void;
+  /** Back into the sitting under way, just as it is, whatever the menu now shows. */
+  onResume(): void;
+  /** Out of the sitting under way, to the menu, with nothing under way. */
+  onLeave(): void;
+  onSettings(settings: Settings, changed: keyof Settings): void;
+  onSoundTest(): void;
+  /** The player picked a different mode, hero, version, build or bot strength, or typed a room code. The choice is already kept. */
+  onChoice(): void;
+  /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
+  onUi?(what: 'hover' | 'press' | 'pick'): void;
+  /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
+  onAccount?(what: 'in' | 'out' | 'ready'): void;
+  /** The hero behind the menu was dragged round, by this many radians. */
+  onSpin?(by: number): void;
+  /**
+   * The guided first match: 'play' it (the menu has already chosen what it plays), 'skip' the offer of it, or
+   * 'hide' the guide in the match under way.
+   */
+  onGuide?(what: 'play' | 'skip' | 'hide'): void;
+}
+
+/** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */
+export type GuideOffer = 'banner' | 'link';
+
+/** What the guided first match plays. */
+export const GUIDED = { game: 'emberRun', map: 'vowbridge', difficulty: 'easy' } as const;
+
+/** How a match went, for the summary. */
+export interface MatchResult {
+  outcome: 'won' | 'lost' | 'draw';
+  ours: number;
+  theirs: number;
+  rows: ResultRow[];
+  /** What was played, such as "Ember Run on Vowbridge". */
+  title: string;
+  /** The hero the player played it as. */
+  hero: HeroId;
+  body: Body;
+  /** A line under the score, such as when the next match starts. */
+  note?: string;
+  /** What the big button says. "Play again" if left out. */
+  again?: string;
+  /** What the match was worth toward the hero's next form, if anything. */
+  earned?: Earned;
+}
+
+/** What the pause says about the sitting under way. */
+export interface PauseInfo {
+  /** "Paused", or "Menu" online, where the match goes on. */
+  title: string;
+  /** What is being played and how it stands, such as "Ember Run on Vowbridge, 2 to 1". */
+  line: string;
+  /** What leaving is called: "Leave match", "Leave room", "Leave the yard". */
+  leave: string;
+}
+
+/** What a loading screen shows while a map is raised or a server answers. */
+export interface LoadingInfo {
+  /** The map's id, for its picture, or '' for none. */
+  map: string;
+  /** The map's name, or the place: "Vowbridge", "Practice yard". */
+  name: string;
+  /** What will be played there: "Ember Run", "Online match". */
+  kind: string;
+  /** What is happening: "Raising the map", "Finding your room". */
+  step: string;
+}
+
+const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
+
+/** The key for each of a hero's five buttons, as the menu names it. */
+const KEYS: Record<AbilitySlot, string> = {
+  primary: '<kbd>Left mouse</kbd>',
+  alt: '<kbd>Right mouse</kbd>',
+  q: '<kbd>Q</kbd>',
+  f: '<kbd>F</kbd> or <kbd>Shift</kbd>',
+  ult: '<kbd>E</kbd>',
+};
+
+const MOVES = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Tab</kbd> scores &nbsp; <kbd>Esc</kbd> menu';
+
+/** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
+
+/** Points a picture at a file, leaving it alone if it shows that one already. */
+const show = (image: HTMLImageElement, file: string): void => {
+  if (image.getAttribute('src') !== file) image.src = file;
+};
+
+/** The maps an objective match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
+export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }> = [
+  { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
+  { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
+  { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
+  { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
+];
+export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
+/** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
+export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
+
+/** What can be played for in a match against bots, as the menu names and tells them. */
+export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
+  emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
+  stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
+  skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
+};
+
+const LEVELS: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+
+/** Marks for the three ways to play: crossed blades, a shield of many, and a practice dummy. */
+const MODE_MARKS: Record<Mode, string> = {
+  skirmish: svg('<path d="M9 7l22 22M39 7L17 29" stroke="#ffd98a" stroke-width="4" stroke-linecap="round"/><path d="M12 34l5-5M36 34l-5-5M8 38l6-6M40 38l-6-6" stroke="#ff9d42" stroke-width="4" stroke-linecap="round"/>'),
+  online: svg('<circle cx="24" cy="24" r="16" fill="none" stroke="#bfe6ff" stroke-width="3.2"/><path d="M8 24h32M24 8c-7 8-7 24 0 32M24 8c7 8 7 24 0 32" fill="none" stroke="#bfe6ff" stroke-width="2.6"/>'),
+  practice: svg('<circle cx="24" cy="12" r="6" fill="#e8c79c"/><path d="M24 18v22M12 24h24M16 44h16" stroke="#e8c79c" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="28" r="5" fill="none" stroke="#ff7a2a" stroke-width="2.6"/>'),
+};
+
+/** Google's mark, which their sign-in buttons carry. */
+const GOOGLE_MARK = '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+
+/** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
+const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** A hero's given name. */
+const shortName = (name: string): string => esc(name.split(' ')[0]!);
+
+const whole = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/** The player's own numbers in the summary, each with what to call it. Falls are only told, never praised. */
+const STAT_NAMES: Record<keyof Tally, string> = {
+  defeats: 'Defeats',
+  assists: 'Assists',
+  falls: 'Falls',
+  damage: 'Damage',
+  healing: 'Healing',
+  shielded: 'Shielded',
+};
+
+/**
+ * What the player did in a match, as tiles: defeats, assists, falls and damage always; healing and shielding only
+ * when they did some. A tile is marked when no one in the match did more of it.
+ */
+export const statTiles = (rows: readonly ResultRow[]): string => {
+  const me = rows.find((r) => r.you);
+  if (!me) return '';
+  return TALLY_KEYS.filter((key) => key === 'defeats' || key === 'assists' || key === 'falls' || key === 'damage' || me[key] > 0)
+    .map((key) => {
+      const top = key !== 'falls' && me[key] > 0 && rows.every((r) => r[key] <= me[key]);
+      return `<div class="r-stat${top ? ' top' : ''}"><b>${whole(me[key])}</b><span>${STAT_NAMES[key]}</span>${top ? '<i>Best in the match</i>' : ''}</div>`;
+    })
+    .join('');
+};
+
+export class Menu {
+  readonly el: HTMLDivElement;
+  private view: MenuView = 'title';
+  private page: MenuPage = 'play';
+  /** True while a sitting the player has played in is under way, so the menu can go back to it. */
+  private inMatch = false;
+  /** The view under a loading screen, to go back to if what was loading does not happen. */
+  private underLoading: MenuView = 'pages';
+  private openedAt = 0;
+  private readonly q = <T extends Element>(sel: string): T => this.el.querySelector(sel) as T;
+
+  private readonly playButton: HTMLButtonElement;
+  private readonly foot: HTMLElement;
+  private readonly soundState: HTMLElement;
+  private readonly startButton: HTMLButtonElement;
+  private readonly loadBar: HTMLElement;
+  private readonly loadStepEl: HTMLElement;
+  private readonly titleTip: HTMLElement;
+  private readonly backdrop: HTMLImageElement;
+  private readonly heroNameEl: HTMLElement;
+  private readonly heroRole: HTMLElement;
+  private readonly heroLine: HTMLElement;
+  private readonly controls: HTMLElement;
+  private readonly dockFace: HTMLImageElement;
+  private readonly dockName: HTMLElement;
+  private readonly dockRole: HTMLElement;
+  private readonly dockWhat: HTMLElement;
+  private readonly gamesRow: HTMLElement;
+  private readonly gameLine: HTMLElement;
+  private readonly mapsRow: HTMLElement;
+  private readonly levelsRow: HTMLElement;
+  private readonly onlineRow: HTMLElement;
+  private readonly practiceRow: HTMLElement;
+  private readonly nameBox: HTMLInputElement;
+  private readonly roomBox: HTMLInputElement;
+  private readonly roomLine: HTMLElement;
+  private readonly teamRow: HTMLElement;
+  private readonly teamButtons: HTMLButtonElement[];
+  private readonly accountEl: HTMLElement;
+  private readonly accountWho: HTMLElement;
+  private readonly accountButton: HTMLButtonElement;
+  private readonly accountLine: HTMLElement;
+  private readonly pauseTitle: HTMLElement;
+  private readonly pauseLine: HTMLElement;
+  private readonly pauseLeave: HTMLButtonElement;
+  private readonly summaryEl: HTMLElement;
+  private readonly loadingEl: HTMLElement;
+  private readonly buildScreen: BuildScreen;
+  private readonly tips = new TipDeck();
+  private tipTimer = 0;
+
+  /** Who is on each team of the room being played in, and the team the player is on or has asked for. */
+  private teamView: { lines: TeamLine[]; asked: number } | null = null;
+  /** A team clicked in the menu and not yet played on, or null. */
+  private pickedTeam: number | null = null;
+  /** Puts every setting's control back in step with the settings, after the account changed some. */
+  private readonly settingShows: Array<() => void> = [];
+  /** The room being played in, or '' when not in one, and what it plays, in words. */
+  private inRoom = '';
+  private roomAbout = '';
+  private busy = false;
+  private busyLabel = '';
+  private ready_ = false;
+  private action = 'Play';
+  /** True while the hero behind the menu is being dragged round. */
+  private dragging_ = false;
+
+  constructor(
+    root: HTMLElement,
+    private readonly settings: Settings,
+    private readonly callbacks: MenuCallbacks,
+    /** The form the player carries on each button of each hero. */
+    private readonly builds: Builds = new Builds(null),
+  ) {
+    const heroButton = (id: HeroId): string => {
+      const hero = HERO_DATA[id];
+      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}" title="${hero.archetype}, ${ROLE_NAMES[hero.role]}"><img class="face" alt="" draggable="false">${svg(ROLE_MARKS[hero.role], 'role')}<b>${hero.archetype}</b></button>`;
+    };
+    const modeButton = (mode: Mode, name: string, line: string, soon = false): string =>
+      `<button type="button" data-mode="${mode}"${soon ? ' class="soon" disabled' : ''}>${MODE_MARKS[mode]}<b>${name}</b><span>${line}</span>${soon ? '<i>Soon</i>' : ''}</button>`;
+    this.el = document.createElement('div');
+    this.el.className = 'menu';
+    this.el.dataset.view = 'title';
+    this.el.innerHTML = `
+      <img class="m-backdrop" alt="" draggable="false">
+      <div class="m-veil"></div>
+      <section class="m-title">
+        <div class="t-mark">
+          <h1>Oathfire</h1>
+          <p>Eight heroes &middot; five against five</p>
+        </div>
+        <div class="t-foot">
+          <button type="button" class="t-start" disabled>Loading</button>
+          <div class="t-load"><i></i></div>
+          <p class="t-step"></p>
+          <p class="t-tip"></p>
+        </div>
+      </section>
+      <header class="m-top">
+        <button type="button" class="m-back" title="Back to the match (Esc)">&lsaquo; Back</button>
+        <div class="m-brand">Oathfire</div>
+        <nav class="m-tabs">
+          <button type="button" data-page="play">Play</button>
+          <button type="button" data-page="heroes">Heroes</button>
+          <button type="button" data-page="settings">Settings</button>
+        </nav>
+        <div class="account hidden">
+          <div class="a-row"><span class="a-who"></span><button type="button" class="a-btn"></button></div>
+          <p class="a-line"></p>
+        </div>
+      </header>
+      <section class="m-page" data-page="play">
+        <div class="m-guide hidden">
+          <p><b>New to Oathfire?</b> Play a guided first match: Ember Run on Vowbridge against easy bots, with a list of things to try, from your first steps to your ultimate.</p>
+          <div><button type="button" class="mg-go">Play the guided match</button><button type="button" class="mg-no">No thanks</button></div>
+        </div>
+        <h2 class="m-h">Choose how to play</h2>
+        <div class="modes">
+          ${modeButton('skirmish', 'Match against bots', 'Five against five, with a bot in every seat but yours.')}
+          ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
+          ${modeButton('practice', 'Practice yard', 'Dummies to try a hero on, with no one shooting back.')}
+        </div>
+        <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
+        <div class="m-sub games-block">
+          <h3>Objective</h3>
+          <div class="games">${(Object.keys(GAME_CARDS) as Game[]).map((g) => `<button type="button" data-game="${g}">${GAME_CARDS[g].name}</button>`).join('')}</div>
+          <p class="g-line"></p>
+        </div>
+        <div class="m-sub maps-block">
+          <h3>Map</h3>
+          <div class="maps">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}" title="${m.line}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
+        </div>
+        <div class="m-sub levels-block">
+          <h3>Bots</h3>
+          <div class="levels">${(Object.keys(LEVELS) as Difficulty[]).map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d]}</button>`).join('')}</div>
+        </div>
+        <div class="m-sub online hidden">
+          <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+          <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
+          <p class="o-line"></p>
+          <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
+        </div>
+        <div class="m-sub practice-block hidden">
+          <p>Dummies stand about the Proving Yard to be hit, some tougher than others. Every form of every ability can be tried here, earned or not.</p>
+        </div>
+      </section>
+      <section class="m-page" data-page="heroes">
+        <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
+        <div class="chosen">
+          <div><p class="h-role"></p><h2 class="h-name"></h2></div>
+          <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
+        </div>
+        <p class="h-line"></p>
+        <div class="controls"></div>
+        <p class="moves">${MOVES}</p>
+      </section>
+      <section class="m-page" data-page="settings">
+        <h2 class="m-h">Settings</h2>
+        ${SETTINGS_MARKUP}
+      </section>
+      <div class="m-dock">
+        <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
+        <p class="m-what"></p>
+        <button type="button" class="play" disabled>Loading&hellip;</button>
+        <p class="foot"></p>
+      </div>
+      <section class="m-pause">
+        <div class="p-card">
+          <h2 class="p-title">Paused</h2>
+          <p class="p-line"></p>
+          <button type="button" class="play p-resume">Resume</button>
+          <button type="button" class="p-btn" data-go="heroes">Change hero</button>
+          <button type="button" class="p-btn" data-go="settings">Settings</button>
+          <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
+          <button type="button" class="p-btn p-leave">Leave match</button>
+          <p class="moves">${MOVES}</p>
+        </div>
+      </section>
+      <section class="m-summary"></section>
+      <section class="m-loading">
+        <img class="l-pic" alt="" draggable="false">
+        <div class="l-text">
+          <p class="l-kind"></p>
+          <h2 class="l-name"></h2>
+          <div class="l-bar"><i></i></div>
+          <p class="l-step"></p>
+          <p class="l-tip"></p>
+        </div>
+      </section>`;
+    root.appendChild(this.el);
+
+    const q = this.q;
+    this.playButton = q('.m-dock .play');
+    this.foot = q('.m-dock .foot');
+    this.soundState = q('.sound-state');
+    this.startButton = q('.t-start');
+    this.loadBar = q('.t-load i');
+    this.loadStepEl = q('.t-step');
+    this.titleTip = q('.t-tip');
+    this.backdrop = q('.m-backdrop');
+    this.heroNameEl = q('.h-name');
+    this.heroRole = q('.h-role');
+    this.heroLine = q('.h-line');
+    this.controls = q('.controls');
+    this.dockFace = q('.m-who img');
+    this.dockName = q('.m-who b');
+    this.dockRole = q('.m-who i');
+    this.dockWhat = q('.m-what');
+    this.gamesRow = q('.games-block');
+    this.gameLine = q('.g-line');
+    this.mapsRow = q('.maps-block');
+    this.levelsRow = q('.levels-block');
+    this.onlineRow = q('.online');
+    this.practiceRow = q('.practice-block');
+    this.nameBox = q('.o-name');
+    this.roomBox = q('.o-room');
+    this.roomLine = q('.o-line');
+    this.teamRow = q('.o-teams');
+    this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
+    this.accountEl = q('.account');
+    this.accountWho = q('.a-who');
+    this.accountButton = q('.a-btn');
+    this.accountLine = q('.a-line');
+    this.pauseTitle = q('.p-title');
+    this.pauseLine = q('.p-line');
+    this.pauseLeave = q('.p-leave');
+    this.summaryEl = q('.m-summary');
+    this.loadingEl = q('.m-loading');
+    this.titleTip.textContent = this.tips.next();
+
+    for (const button of this.teamButtons) {
+      button.addEventListener('click', () => {
+        if (!this.teamView) return;
+        const team = Number(button.dataset.team);
+        this.pickedTeam = team === this.teamView.asked ? null : team;
+        this.showTeams();
+        this.callbacks.onChoice();
+      });
+    }
+    this.accountButton.addEventListener('click', () => this.callbacks.onAccount?.(this.accountButton.dataset.do === 'out' ? 'out' : 'in'));
+    // Google's window must open at once on the press, or the browser blocks it, so Firebase is fetched as the pointer arrives.
+    for (const event of ['pointerenter', 'focus']) this.accountButton.addEventListener(event, () => this.callbacks.onAccount?.('ready'));
+    this.nameBox.value = settings.name;
+    this.nameBox.addEventListener('input', () => {
+      this.settings.name = this.nameBox.value.slice(0, 16);
+      this.callbacks.onSettings(this.settings, 'name');
+    });
+    this.roomBox.addEventListener('input', () => {
+      const tidy = tidyRoom(this.roomBox.value);
+      if (tidy !== this.roomBox.value) this.roomBox.value = tidy;
+      this.showChoice();
+      this.callbacks.onChoice();
+    });
+    // Enter in either box is the same as pressing the big button.
+    for (const box of [this.nameBox, this.roomBox]) {
+      box.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !this.playButton.disabled) this.callbacks.onPlay();
+      });
+    }
+    // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
+    this.buildScreen = new BuildScreen(this.builds, {
+      list: this.controls,
+      picture: pictureOf,
+      key: (slot) => KEYS[slot],
+      onChange: () => {
+        this.showChoice();
+        this.callbacks.onChoice();
+      },
+    });
+    this.controls.after(this.buildScreen.el);
+
+    // The menu's small sounds: the pointer coming onto something that can be pressed, and a press.
+    let pointedAt: Element | null = null;
+    const pressable = (target: EventTarget | null): HTMLElement | null =>
+      target instanceof Element ? target.closest<HTMLElement>('button:not(:disabled), select, label.check') : null;
+    this.el.addEventListener('pointerover', (event) => {
+      const at = pressable(event.target);
+      if (at === pointedAt) return;
+      pointedAt = at;
+      if (at) this.callbacks.onUi?.('hover');
+    });
+    this.el.addEventListener('click', (event) => {
+      const at = pressable(event.target);
+      if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
+    });
+
+    this.playButton.addEventListener('click', () => this.callbacks.onPlay());
+    this.startButton.addEventListener('click', () => this.begin());
+    q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
+    q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
+    for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
+    q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
+    this.pauseLeave.addEventListener('click', () => this.callbacks.onLeave());
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
+    q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
+    const playGuided = (): void => {
+      // The guided match is a match against easy bots, so the Play page is set to show just that.
+      Object.assign(this.settings, { mode: 'skirmish', ...GUIDED });
+      this.showChoice();
+      this.callbacks.onSettings(this.settings, 'difficulty');
+      this.callbacks.onGuide?.('play');
+    };
+    q<HTMLButtonElement>('.mg-go').addEventListener('click', playGuided);
+    q<HTMLButtonElement>('.mg-again').addEventListener('click', playGuided);
+    q<HTMLButtonElement>('.mg-no').addEventListener('click', () => this.callbacks.onGuide?.('skip'));
+    q<HTMLButtonElement>('.p-guide').addEventListener('click', () => this.callbacks.onGuide?.('hide'));
+    this.summaryEl.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('.r-again')) this.callbacks.onPlay();
+      else if (target.closest('.r-menu')) this.callbacks.onLeave();
+      else if (target.closest('.r-forms')) this.go('heroes');
+      const tab = target.closest<HTMLElement>('[data-r]');
+      if (tab) {
+        for (const t of this.summaryEl.querySelectorAll<HTMLElement>('[data-r]')) t.classList.toggle('on', t === tab);
+        this.summaryEl.querySelector('.r-you')?.classList.toggle('hidden', tab.dataset.r !== 'you');
+        this.summaryEl.querySelector('.r-all')?.classList.toggle('hidden', tab.dataset.r !== 'all');
+      }
+    });
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
+      button.addEventListener('click', () => {
+        const s = this.settings;
+        if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
+        if (button.dataset.game) s.game = button.dataset.game as Game;
+        if (button.dataset.map) s.map = button.dataset.map;
+        if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
+        if (button.dataset.body) s.body = button.dataset.body as Body;
+        if (button.dataset.difficulty) {
+          s.difficulty = button.dataset.difficulty as Difficulty;
+          this.showChoice();
+          this.callbacks.onSettings(s, 'difficulty');
+          return;
+        }
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
+    this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
+
+    // The title gives way to the menu at a click or a key, which also lets the browser start the sound.
+    this.el.addEventListener('pointerdown', (event) => {
+      if (this.view === 'title' && this.ready_ && !(event.target as Element).closest('button')) this.begin();
+    });
+    document.addEventListener('keydown', (event) => this.key(event));
+    this.dragToSpin();
+    this.showChoice();
+    if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
+  }
+
+  // ------------------------------------------------------------------ views
+
+  /** What the menu is showing. */
+  get current(): MenuView {
+    return this.view;
+  }
+
+  /** The page under the tabs that is up, or was up last. */
+  get currentPage(): MenuPage {
+    return this.page;
+  }
+
+  /** True while the hero should stand behind the menu: on the title, the pages and the summary. */
+  get staged(): boolean {
+    return this.view === 'title' || this.view === 'pages' || this.view === 'summary';
+  }
+
+  /** Where the panel on the left ends and the dock on the right starts, in pixels, and the window size they were measured at. */
+  private edges = { panel: 0, dock: 0 };
+  private edgesFor = '';
+
+  /** How far over the screen the hero should stand, from 0 at the left edge to 1 at the right, for a screen `width` pixels wide. */
+  across(width: number): number {
+    if (this.view === 'title') return 0.67;
+    // A closed menu is not laid out, so there is nothing to measure.
+    if (this.view === 'closed') return 0.6;
+    // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
+    // out by the window's size, so it is measured again only when that changes.
+    const size = `${window.innerWidth}x${window.innerHeight}`;
+    if (size !== this.edgesFor) {
+      this.edgesFor = size;
+      const page = this.el.querySelector<HTMLElement>('.m-page')!;
+      const dock = this.el.querySelector<HTMLElement>('.m-dock')!;
+      this.edges.panel = page.offsetLeft + page.offsetWidth;
+      this.edges.dock = dock.offsetLeft;
+    }
+    const scale = width / Math.max(1, this.el.clientWidth);
+    const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
+    return Math.min(0.75, Math.max(0.5, middle / width));
+  }
+
+  /** True while the hero behind the menu is being dragged round. */
+  get dragging(): boolean {
+    return this.dragging_;
+  }
+
+  private setView(view: MenuView): void {
+    if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    this.view = view;
+    this.el.dataset.view = view;
+    this.el.classList.toggle('hidden', view === 'closed');
+    this.el.classList.toggle('in-match', this.inMatch);
+  }
+
+  /** The title gives way to the Play page. */
+  private begin(): void {
+    if (this.view !== 'title' || !this.ready_) return;
+    this.callbacks.onUi?.('press');
+    this.go('play');
+  }
+
+  /** Opens a page under the tabs. */
+  go(page: MenuPage): void {
+    this.page = page;
+    this.el.dataset.page = page;
+    for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
+    for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
+    this.setView('pages');
+  }
+
+  /**
+   * Opens the menu over the sitting under way, as Esc does: the pause, if the player has been playing in it;
+   * else the pages. `inMatch` says which.
+   */
+  open(inMatch: boolean, about: PauseInfo | null): void {
+    this.inMatch = inMatch;
+    if (this.view === 'summary' || this.view === 'loading') return this.setView(this.view);
+    if (inMatch && about) this.pause(about);
+    else if (this.view === 'title') this.setView('title');
+    else this.go(this.page);
+  }
+
+  /** Shows the pause over the match as it stands. */
+  pause(about: PauseInfo): void {
+    this.inMatch = true;
+    this.pauseTitle.textContent = about.title;
+    this.pauseLine.textContent = about.line;
+    this.pauseLeave.textContent = about.leave;
+    this.setView('pause');
+  }
+
+  private backToPause(): void {
+    if (!this.inMatch) return;
+    this.setView('pause');
+  }
+
+  /** Offers the guided first match on the Play page: a banner to someone new, a small link to anyone else. */
+  offerGuide(offer: GuideOffer): void {
+    this.q('.m-guide').classList.toggle('hidden', offer !== 'banner');
+    this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
+  }
+
+  /** Puts "Hide the guide" in the pause while the guide is up in the match under way. */
+  setGuideOn(on: boolean): void {
+    this.q('.p-guide').classList.toggle('hidden', !on);
+  }
+
+  /** Takes the menu away: play goes on. */
+  close(): void {
+    this.setView('closed');
+    this.loadingEl.classList.remove('on');
+  }
+
+  /** There is no longer a sitting the menu can go back to. */
+  leftMatch(): void {
+    this.inMatch = false;
+    this.el.classList.remove('in-match');
+  }
+
+  private key(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
+    // The press of Esc that freed the mouse can arrive here too: it opened the menu, and must not also close a part of it.
+    if (performance.now() - this.openedAt < 350) return;
+    if (this.view === 'pages' && this.inMatch) this.backToPause();
+    else if (this.view === 'pages' && this.page !== 'play') this.go('play');
+  }
+
+  /** Dragging anywhere the menu has nothing turns the hero standing behind it. */
+  private dragToSpin(): void {
+    let lastX = 0;
+    this.el.addEventListener('pointerdown', (event) => {
+      if (!this.staged || event.button !== 0) return;
+      const target = event.target as Element;
+      if (target !== this.el && !target.classList.contains('m-veil') && !target.classList.contains('m-page') && !target.classList.contains('m-title')) return;
+      this.dragging_ = true;
+      lastX = event.clientX;
+      this.el.setPointerCapture(event.pointerId);
+      this.el.classList.add('spinning');
+    });
+    this.el.addEventListener('pointermove', (event) => {
+      if (!this.dragging_) return;
+      this.callbacks.onSpin?.((event.clientX - lastX) * 0.011);
+      lastX = event.clientX;
+    });
+    const stop = (): void => {
+      this.dragging_ = false;
+      this.el.classList.remove('spinning');
+    };
+    this.el.addEventListener('pointerup', stop);
+    this.el.addEventListener('pointercancel', stop);
+  }
+
+  // ---------------------------------------------------------------- loading
+
+  /** While the game loads: what it is doing, and about how far along it is, 0 to 1. */
+  loadStep(text: string, share: number): void {
+    this.loadStepEl.textContent = text;
+    this.loadBar.style.transform = `scaleX(${Math.max(0, Math.min(1, share)).toFixed(3)})`;
+  }
+
+  /** The world and the hero standing in it are on screen: the picture held up while they loaded can go. */
+  worldShown(): void {
+    this.el.classList.add('world-up');
+  }
+
+  /**
+   * Puts up a loading screen while a map is raised or a match server answers, or takes it down with null. Taken
+   * down without play starting, the menu goes back to what it showed before.
+   */
+  loading(info: LoadingInfo | null): void {
+    if (!info) {
+      if (this.view === 'loading') this.setView(this.underLoading);
+      this.loadingEl.classList.remove('on');
+      return;
+    }
+    if (this.view !== 'loading') this.underLoading = this.view === 'closed' ? 'pages' : this.view;
+    const picture = this.q<HTMLImageElement>('.l-pic');
+    if (info.map) show(picture, loadingPicture(info.map));
+    else show(picture, tallPicture(this.settings.hero, this.settings.body));
+    picture.classList.toggle('hero', !info.map);
+    this.q('.l-kind').textContent = info.kind;
+    this.q('.l-name').textContent = info.name;
+    this.q('.l-step').textContent = info.step;
+    this.q('.l-tip').textContent = this.tips.next();
+    this.loadingEl.classList.add('on');
+    this.setView('loading');
+  }
+
+  /** Moves the tip on the title along now and then, while the game loads. */
+  update(dt: number): void {
+    if (this.view !== 'title') return;
+    this.tipTimer += dt;
+    if (this.tipTimer > 7) {
+      this.tipTimer = 0;
+      this.titleTip.textContent = this.tips.next();
+    }
+  }
+
+  // ---------------------------------------------------------------- summary
+
+  /** Shows how a match went, or clears it away with null. */
+  summary(result: MatchResult | null): void {
+    if (!result) {
+      this.summaryEl.innerHTML = '';
+      if (this.view === 'summary') this.go(this.page);
+      return;
+    }
+    const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
+    const { hero, body } = result;
+    const colour = HERO_COLORS[hero][0];
+    // Four tiles stand in one row; five or six in two.
+    const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
+    this.summaryEl.innerHTML = `
+      <div class="r-card ${result.outcome}" style="--hero:${colour}">
+        <div class="r-banner">
+          <h2>${title}</h2>
+          <p class="r-score"><b>${result.ours}</b><span>to</span><b>${result.theirs}</b></p>
+          <p class="r-what">${esc(result.title)}</p>
+        </div>
+        <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
+        <div class="r-you">
+          <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}"><div><b>${esc(heroName(hero, body))}</b><span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
+          <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
+          ${this.earnedLine(hero, body, result.earned)}
+        </div>
+        <div class="r-all tally hidden">${teamTables(result.rows)}</div>
+        <div class="r-buttons">
+          <button type="button" class="play r-again">${esc(result.again ?? 'Play again')}</button>
+          <button type="button" class="r-menu">Main menu</button>
+        </div>
+        ${result.note ? `<p class="r-note">${esc(result.note)}</p>` : ''}
+      </div>`;
+    this.setView('summary');
+  }
+
+  /** What the match was worth toward the hero's next form, as a bar, or that a new form is waiting. */
+  private earnedLine(hero: HeroId, body: Body, earned: Earned | undefined): string {
+    const { builds } = this;
+    if (!earned || builds.open || !builds.hasForms(hero) || builds.locked(hero).length === 0) return '';
+    const name = shortName(heroName(hero, body));
+    if (builds.picks(hero) > 0) {
+      return `<button type="button" class="r-forms r-new"><b>New form earned for ${name}</b><span>Choose it on the Heroes page</span></button>`;
+    }
+    const plus = earned.points > 0 ? `<em>+${earned.points}</em>` : '';
+    return `<div class="r-forms"><span>Toward ${name}’s next form</span><span class="b-bar"><i style="transform:scaleX(${builds.progress(hero).toFixed(3)})"></i></span><span>${builds.points(hero)} / ${EARNING.cost} ${plus}</span></div>`;
+  }
+
+  // ------------------------------------------------------------------ choices
+
+  /** Shows in the menu what the player has chosen to play, and what that hero can do. */
+  private showChoice(): void {
+    const { mode, hero, body, game, map, difficulty } = this.settings;
+    const mark = (sel: string, on: (b: HTMLElement) => boolean): void => {
+      for (const button of this.el.querySelectorAll<HTMLElement>(sel)) button.classList.toggle('on', on(button));
+    };
+    mark('[data-mode]', (b) => b.dataset.mode === mode);
+    mark('[data-game]', (b) => b.dataset.game === game);
+    mark('[data-map]', (b) => b.dataset.map === map);
+    mark('[data-difficulty]', (b) => b.dataset.difficulty === difficulty);
+    // A match against bots has a choice of what is played for, and the objective modes a choice of where. So does
+    // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
+    const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
+    this.gamesRow.classList.toggle('hidden', !choose);
+    this.mapsRow.classList.toggle('hidden', !choose || game === 'skirmish');
+    this.levelsRow.classList.toggle('hidden', mode !== 'skirmish');
+    this.onlineRow.classList.toggle('hidden', mode !== 'online');
+    this.practiceRow.classList.toggle('hidden', mode !== 'practice');
+    this.gameLine.textContent = GAME_CARDS[game].line;
+    this.showRoom();
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
+      const which = button.dataset.hero as HeroId;
+      // Every hero's face follows the version picked, so the row shows who you would be playing.
+      show(button.querySelector('img')!, facePicture(which, body));
+    }
+    mark('[data-hero]', (b) => b.dataset.hero === hero);
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-body]')) {
+      const which = button.dataset.body as Body;
+      button.classList.toggle('on', which === body);
+      button.textContent = shortName(HERO_NAMES[hero][which]);
+    }
+    const data = HERO_DATA[hero];
+    const name = heroName(hero, body);
+    this.el.style.setProperty('--hero', HERO_COLORS[hero][0]);
+    this.el.style.setProperty('--hero-light', HERO_COLORS[hero][1]);
+    this.heroNameEl.textContent = name;
+    this.heroRole.innerHTML = `${svg(ROLE_MARKS[data.role])}<span>${data.archetype}</span><b>${ROLE_NAMES[data.role]}</b>`;
+    this.heroLine.textContent = data.tagline;
+    show(this.dockFace, facePicture(hero, body));
+    this.dockName.textContent = name;
+    this.dockRole.textContent = `${data.archetype} · ${ROLE_NAMES[data.role]}`;
+    show(this.backdrop, tallPicture(hero, body));
+    this.dockWhat.textContent = this.whatLine();
+    // The five abilities as they would be carried into this kind of play, each with the forms it could take.
+    this.buildScreen.show(hero, shortName(name), mode);
+  }
+
+  /** What the big button will play, in a few words. */
+  private whatLine(): string {
+    const { mode, game, map, difficulty } = this.settings;
+    const where = game === 'skirmish' ? GAME_CARDS.skirmish.name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
+    if (mode === 'practice') return 'Practice yard';
+    if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty]} bots`;
+    const typed = this.room;
+    if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
+    if (typed.length === 5) return `Online · Room ${typed}`;
+    return `Online · ${where}`;
+  }
+
+  /** Shows the settings again after something other than the menu changed them: the player's account. */
+  showSettings(): void {
+    for (const put of this.settingShows) put();
+    if (document.activeElement !== this.nameBox) this.nameBox.value = this.settings.name;
+    this.showChoice();
+  }
+
+  /** Reflects a quality change the game made on its own. */
+  showQuality(quality: Quality): void {
+    const select = this.el.querySelector<HTMLSelectElement>('[data-set="quality"]');
+    if (select) select.value = quality;
+  }
+
+  /** Draws the builds again after the account changed them. */
+  showBuilds(): void {
+    this.showChoice();
+  }
+
+  /** Says beside the builds what the match just played was worth toward the hero's next form. */
+  showEarned(earned: Earned): void {
+    this.buildScreen.earned(earned);
+    this.showChoice();
+  }
+
+  /** Shows who is signed in and how their save stands, with a button to sign in or out. Null leaves it out. */
+  setAccount(view: AccountView | null): void {
+    this.accountEl.classList.toggle('hidden', view === null);
+    if (!view) return;
+    this.accountEl.dataset.state = view.state;
+    this.accountWho.textContent = view.state === 'in' || (view.state === 'busy' && view.name) ? `Signed in as ${view.name}` : '';
+    this.accountButton.disabled = view.state === 'busy';
+    this.accountButton.dataset.do = view.state === 'guest' ? 'in' : 'out';
+    this.accountButton.innerHTML = view.state === 'guest' || (view.state === 'busy' && !view.name) ? `${GOOGLE_MARK}<span>Sign in with Google</span>` : '<span>Sign out</span>';
+    this.accountLine.textContent = view.line;
+    this.accountLine.classList.toggle('warn', view.warn);
+  }
+
+  // -------------------------------------------------------------------- online
+
+  /**
+   * Opens the Online match card. Called once, at the start, if this copy of the game knows of a
+   * match server; until then the card says Soon and cannot be pressed. `room` is a code to put in
+   * the box to begin with, from a link a friend sent.
+   */
+  offerOnline(room = ''): void {
+    const card = this.el.querySelector<HTMLButtonElement>('[data-mode="online"]')!;
+    card.disabled = false;
+    card.classList.remove('soon');
+    card.querySelector('i')?.remove();
+    card.querySelector('span')!.textContent = 'Five against five with real players. Bots fill the empty seats.';
+    this.roomBox.value = tidyRoom(room);
+    this.showChoice();
+  }
+
+  /** The room code typed in the menu, or '' for a new room. */
+  get room(): string {
+    return tidyRoom(this.roomBox.value);
+  }
+
+  /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
+  forgetRoom(): void {
+    this.roomBox.value = '';
+    this.setRoom('', '');
+  }
+
+  /** The team clicked in the menu to move to in the room being played in, or null to stay. */
+  get team(): number | null {
+    return this.teamView ? this.pickedTeam : null;
+  }
+
+  /**
+   * Shows who plays on each team of the room being played in, for the player to pick a side; null when not
+   * in a room. `asked` is the team the player is on, or has asked to move to.
+   */
+  setTeams(view: { lines: TeamLine[]; asked: number } | null): void {
+    this.teamView = view;
+    if (!view || this.pickedTeam === view.asked) this.pickedTeam = null;
+    this.showTeams();
+  }
+
+  /** Forgets a team clicked in the menu, once it has been asked for. */
+  clearTeamPick(): void {
+    this.pickedTeam = null;
+    this.showTeams();
+  }
+
+  private showTeams(): void {
+    const view = this.teamView;
+    this.teamRow.classList.toggle('hidden', !view);
+    if (!view) return;
+    const chosen = this.pickedTeam ?? view.asked;
+    this.teamButtons.forEach((button, team) => {
+      const line = view.lines[team] ?? { people: [], open: false };
+      const mine = team === view.asked;
+      // A team full of people cannot be moved to.
+      button.disabled = !mine && !line.open;
+      button.classList.toggle('on', team === chosen);
+      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : 'Bots only';
+      button.title = button.disabled ? 'Every seat on this team has a player in it.' : '';
+    });
+  }
+
+  /** Says which room is being played in, and what it plays, in words. '' when not in one. */
+  setRoom(code: string, about = ''): void {
+    if (code !== this.inRoom) this.pickedTeam = null;
+    this.inRoom = code;
+    this.roomAbout = about;
+    if (code) this.roomBox.value = code;
+    this.showChoice();
+  }
+
+  private showRoom(): void {
+    const typed = this.room;
+    const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
+    this.roomLine.textContent = here && typed === this.inRoom
+      ? `${here} Give that code to a friend and they can join you.`
+      : typed.length === 5
+        ? `Play will take you to room ${typed}, to play whatever it plays.`
+        : typed
+          ? 'A room code has five letters or numbers.'
+          : here
+            ? `${here} Pick something else above to open a new room, or type a friend’s code.`
+            : 'Pick what to play above and a new room is opened for it, or type a friend’s code to join theirs.';
+  }
+
+  // ------------------------------------------------------------- the button
+
+  /** The game has loaded: the title can be clicked through, and the big button pressed. */
+  setReady(): void {
+    this.ready_ = true;
+    this.startButton.disabled = false;
+    this.startButton.textContent = 'Click to begin';
+    this.el.classList.add('ready');
+    this.loadStep('', 1);
+    this.showAction();
+    // Raising a map holds everything up for a moment, so the picture shown meanwhile has to be here already.
+    for (const map of MAP_CARDS) new Image().src = loadingPicture(map.id);
+  }
+
+  /** While something is under way that Play has to wait for (joining a server), the button says what, and cannot be pressed. */
+  setBusy(label: string | null): void {
+    this.busy = label !== null;
+    if (label !== null) this.busyLabel = label;
+    this.showAction();
+  }
+
+  /** What the big button will do: Play, Resume, or start something new. */
+  setAction(label: string): void {
+    this.action = label;
+    this.showAction();
+  }
+
+  private showAction(): void {
+    this.playButton.disabled = !this.ready_ || this.busy;
+    this.playButton.textContent = !this.ready_ ? 'Loading…' : this.busy ? this.busyLabel : this.action;
+    this.dockWhat.textContent = this.whatLine();
+  }
+
+  /** The line under the big button: why something did not happen, or what to do next. */
+  setFoot(text: string, warn = false): void {
+    this.foot.textContent = text;
+    this.foot.classList.toggle('warn', warn);
+  }
+
+  /** The line under the test chime button. */
+  setSound(text: string, warn = false): void {
+    this.soundState.textContent = text;
+    this.soundState.classList.toggle('warn', warn);
+  }
+}
