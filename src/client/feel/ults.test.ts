@@ -88,4 +88,12 @@ describe('UltTally', () => {
     expect(told(t, [totem(70), totem(71, FRIEND), ...Array.from({ length: 9 }, () => mend(ME, 'deepwellTotem', 240)), mend(FRIEND, 'deepwellTotem', 240), gone(71)])).toEqual([]);
     expect(told(t, [gone(70)])).toEqual(['Deepwell Totem mended 2,160 health']);
   });
+  it('tells what the player\'s Vaulting Rush, Gilded Wake and Scorched Exit did', () => {
+    const t = new UltTally();
+    expect(told(t, [burst(ME, 'vaultingRush', 2), burst(ME, 'vaultingRush', 0), burst(FRIEND, 'gildedWake', 3), burst(ME, 'gildedWake', 1)]))
+      .toEqual(['Vaulting Rush slowed 2 foes', 'Gilded Wake sped on 1 ally']);
+    const exit = (unit: number, strike: number): SimEvent => ({ type: 'strikeCall', unit, strike, kind: 'scorchedExit', pos: at, radius: 2.5, delay: 0.5, yaw: 0, length: 0 });
+    const burns = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'scorchedExit', pos: at, radius: 2.5, yaw: 0, length: 0, hits });
+    expect(told(t, [exit(ME, 9), exit(FRIEND, 10), burns(10, 2), burns(9, 3), exit(ME, 11), burns(11, 0)])).toEqual(['Scorched Exit burned 3 foes']);
+  });
 });

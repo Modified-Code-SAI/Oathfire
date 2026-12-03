@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, HALLOW, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -816,6 +816,103 @@ describe('Feel', () => {
       expect(own.lowest).toBeLessThan(-0.6 * (Math.PI / 180));
       expect(own.flashes).toEqual([[SPRINGLIGHT, expect.closeTo(0.26, 2)]]);
       expect(run([totem(FRIEND)]).flashes).toHaveLength(0);
+    });
+  });
+  describe('the alternate forms of the F button', () => {
+    const FRIEND = 3;
+    const run = (events: Array<[SimEvent, number]>, where = at) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      for (const [ev, tick] of events) feel.handle(ev, { me: ME, tick, at: where, mine: (u) => u === ME, counts: () => true });
+      let lowest = 0, highest = 0, tightest = 0, widest = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        lowest = Math.min(lowest, feel.pitch);
+        highest = Math.max(highest, feel.pitch);
+        tightest = Math.min(tightest, feel.fov);
+        widest = Math.max(widest, feel.fov);
+      }
+      return { flashes, shaken, lowest, highest, tightest, widest };
+    };
+    const now = (ev: SimEvent, tick = 10): [SimEvent, number] => [ev, tick];
+    const cast = (ability: string, unit = ME): [SimEvent, number] => now({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+    const deg = Math.PI / 180;
+
+    it('throws the eye up with the leaps and flights, and leans it into the dashes', () => {
+      for (const leap of ['vaultingRush', 'wingedVow', 'loneWing', 'cloudstride']) {
+        const r = run([cast(leap)]);
+        expect(r.highest, leap).toBeGreaterThan(0.6 * deg);
+        expect(r.widest, leap).toBeGreaterThan(2);
+      }
+      for (const dash of ['gildedWake', 'coldPassage', 'runThrough']) {
+        const r = run([cast(dash)]);
+        expect(r.lowest, dash).toBeLessThan(-0.3 * deg);
+        expect(r.widest, dash).toBeGreaterThan(2.5);
+      }
+      // A leap straight back draws the view out after it; Steadfast Light and Barrow Sleep draw it in.
+      expect(run([cast('partingGift')]).widest).toBeGreaterThan(0.8);
+      expect(run([cast('steadfastLight')]).tightest).toBeLessThan(-1);
+      const barrow = run([cast('barrowSleep')]);
+      expect(barrow.lowest).toBeLessThan(-1.4 * deg);
+      expect(barrow.flashes).toEqual([[0xc9a56a, expect.closeTo(0.3, 2)]]);
+      expect(run([cast('runThrough', FOE)]).widest).toBe(0);
+    });
+
+    it('brings the warrior down heavily from a Vaulting Rush, more so among foes', () => {
+      const down = (hits: number): [SimEvent, number] => now({ type: 'burst', unit: ME, ability: 'vaultingRush', pos: at, radius: 3, hits });
+      const none = run([down(0)]), three = run([down(3)]);
+      expect(none.lowest).toBeLessThan(-0.9 * deg);
+      expect(none.flashes).toHaveLength(0);
+      expect(three.tightest).toBeLessThan(none.tightest);
+      expect(three.shaken).toBeGreaterThan(none.shaken);
+      expect(three.flashes).toEqual([[EARTHLIGHT, expect.closeTo(0.22, 2)]]);
+    });
+
+    it('feels each foe cut by Run Through, passed through by Cold Passage, or thrown back by a Squall', () => {
+      for (const ability of ['runThrough', 'coldPassage', 'squall']) {
+        const r = run([now({ type: 'damage', target: FOE, source: ME, amount: 120, absorbed: 0, pos: at, ability, killed: false })]);
+        expect(r.shaken, ability).toBeGreaterThan(0.05);
+        expect(r.tightest, ability).toBeLessThan(-1.5);
+        // On the wrong end of a foe's.
+        const struck = run([now({ type: 'damage', target: ME, source: FOE, amount: 120, absorbed: 0, pos: at, ability, killed: false })]);
+        expect(struck.tightest, ability).toBeLessThan(-0.5);
+      }
+    });
+
+    it('raises the necromancer out of his Barrow Sleep, and lands the cleric under her wing\'s shield', () => {
+      const risen = run([[{ type: 'effectEnd', unit: ME, kind: 'phased', ability: 'barrowSleep' }, 130]]);
+      expect(risen.highest).toBeGreaterThan(0.8 * deg);
+      expect(risen.widest).toBeGreaterThan(1.5);
+      expect(run([[{ type: 'effectEnd', unit: ME, kind: 'phased', ability: 'coldPassage' }, 30]]).highest).toBe(0);
+      const shield = (ability: string, source = ME): [SimEvent, number] => now({ type: 'shield', target: ME, source, amount: 300, duration: 3, ability });
+      expect(run([shield('loneWing')]).flashes).toEqual([[DAWN_RUSH, expect.closeTo(0.24, 2)]]);
+      expect(run([shield('wingedVow')]).lowest).toBeLessThan(-0.4 * deg);
+      expect(run([shield('wingedVow', FRIEND)]).flashes).toHaveLength(0);
+      expect(run([shield('ironhide')]).flashes).toHaveLength(0);
+    });
+
+    it('feels the landings of a Cloudstride while it lasts, and a friend\'s Gilded Wake', () => {
+      const stride: [SimEvent, number] = now({ type: 'effect', unit: ME, kind: 'haste', ability: 'cloudstride', source: ME, duration: 4 });
+      const land = (tick: number, speed = 9): [SimEvent, number] => [{ type: 'land', unit: ME, speed }, tick];
+      expect(run([stride, land(100)]).lowest).toBeLessThan(-0.8 * deg);
+      expect(run([stride, land(100, 4)]).lowest).toBeGreaterThan(run([stride, land(100, 9)]).lowest);
+      // Once it has run out, a landing is only a landing.
+      expect(run([stride, land(10 + 300)]).lowest).toBe(0);
+      const sped = run([now({ type: 'effect', unit: ME, kind: 'haste', ability: 'gildedWake', source: FRIEND, duration: 3 })]);
+      expect(sped.widest).toBeGreaterThan(1);
+      expect(sped.flashes).toEqual([[HALLOW, expect.closeTo(0.2, 2)]]);
+      expect(run([now({ type: 'effect', unit: ME, kind: 'haste', ability: 'gildedWake', source: ME, duration: 3 })]).flashes).toHaveLength(0);
+    });
+
+    it('feels the fire a Scorched Exit leaves behind by distance, lit for her when it catches someone', () => {
+      const call: [SimEvent, number] = now({ type: 'strikeCall', unit: ME, strike: 4, kind: 'scorchedExit', pos: { x: 0, y: 0, z: 6 }, radius: 2.5, delay: 0.5, yaw: 0, length: 0 });
+      const burst = (hits: number): [SimEvent, number] => now({ type: 'strikeLand', strike: 4, kind: 'scorchedExit', pos: { x: 0, y: 0, z: 6 }, radius: 2.5, yaw: 0, length: 0, hits }, 40);
+      const caught = run([call, burst(2)]);
+      expect(caught.shaken).toBeGreaterThan(0);
+      expect(caught.flashes).toEqual([[HEAT, expect.closeTo(0.2, 2)]]);
+      expect(run([call, burst(0)]).flashes).toHaveLength(0);
+      expect(run([burst(1)], { x: 0, y: 0, z: 30 }).shaken).toBe(0);
     });
   });
 });
