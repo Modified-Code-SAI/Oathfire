@@ -732,6 +732,8 @@ const start = async (): Promise<void> => {
       friend: seat.team === mine,
       you: seat === session.me,
       down: !ranked && !seat.unit.alive,
+      // While playing, a friend's ultimate charge (the player's own too); a foe's is not theirs to know.
+      ...(ranked ? {} : { ult: seat.team === mine ? (seat.unit.hero?.ult ?? 0) : null }),
       defeats: seat.defeats,
       assists: seat.assists,
       falls: seat.falls,
