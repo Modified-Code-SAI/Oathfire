@@ -274,6 +274,33 @@ export const HALLOW = 0xffd36b;
 /** A blow that could not hurt the player: a glint of light at the edges of sight. */
 const WARDED = 0.18;
 
+/**
+ * The warrior's tower shield. Every blow it stops is taken in the arm and the eye dips with it, a heavy one more;
+ * broken, it is a jolt, the view snatched in and turned, and a flash of splintered iron at the edges of sight.
+ */
+const BRACE = { dip: 0.55, roll: 0.35, shake: 0.06 };
+/** A blow this big is felt in full. */
+const BRACE_FULL = 500;
+const SHIELD_BROKEN = { lens: -2, roll: 1.4, dip: 0.8, shake: 0.22, glow: 0.3 };
+/** The colour of struck iron at the edges of sight. */
+export const IRONLIGHT = 0xffc58a;
+/**
+ * The warrior's Avalanche: the eye is thrown up as he leaves the ground, and coming down on his foes it drops hard
+ * and is snatched in, the edges of sight lit with dust and fire.
+ */
+const AVALANCHE_UP = { lift: 1.6, wide: 4, shake: 0.06 };
+const AVALANCHE_DOWN = { dip: 1.9, lens: -2.6, roll: 1.1, glow: 0.32 };
+/**
+ * A roar: the warrior's own is a shout felt in the chest, the view drawn in and the edges of sight lit like steel.
+ * A friend's roar that steels the player is a glint of the same.
+ */
+const ROARS = new Set(['rallyingRoar', 'dreadRoar', 'marchingRoar']);
+const ROAR = { lens: -1.4, lift: 0.4, shake: 0.12, glow: 0.24 };
+const STEELED = 0.2;
+export const STEELLIGHT = 0xd6e4ff;
+/** Run into by a charge: the view snatched in and thrown aside. The knock that follows shakes it on its own. */
+const RAMMED = { lens: -1.8, roll: 1.6, dip: 0.6 };
+
 /** How far off a hammer of light can come down and still be felt, in metres. */
 const HAMMER_FELT = 34;
 
@@ -365,6 +392,8 @@ export class Feel {
   private forks = 0;
   /** The clock time the player last rode a Galeleap, so that its landing is felt as its own. */
   private leaptAt = -100;
+  /** The player's own tower shield while it is up, or 0. */
+  private shield = 0;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -393,6 +422,7 @@ export class Feel {
     this.forkTick = -1;
     this.forks = 0;
     this.leaptAt = -100;
+    this.shield = 0;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -587,6 +617,12 @@ export class Feel {
           this.lens.punch(-1.6);
           break;
         }
+        if (ev.ability === 'avalanche') {
+          this.lift.punch(AVALANCHE_UP.lift);
+          this.wide.punch(AVALANCHE_UP.wide);
+          this.hooks.shake(AVALANCHE_UP.shake);
+          break;
+        }
         if (ev.ability === 'galeleap') {
           this.leaptAt = this.clock;
           this.lift.punch(GALE.lift);
@@ -608,6 +644,22 @@ export class Feel {
         if (ev.unit === c.me) this.cleansedTick = c.tick;
         break;
       case 'burst': {
+        if (ev.unit === c.me && ev.ability === 'avalanche') {
+          // Down on them: the shake of it is the game's, felt by everyone near.
+          this.side = -this.side;
+          this.lift.punch(-AVALANCHE_DOWN.dip);
+          this.lens.punch(AVALANCHE_DOWN.lens);
+          this.tilt.punch(AVALANCHE_DOWN.roll * this.side);
+          this.hooks.flash?.(IRONLIGHT, AVALANCHE_DOWN.glow);
+          break;
+        }
+        if (ev.unit === c.me && ROARS.has(ev.ability)) {
+          this.lens.punch(ROAR.lens);
+          this.lift.punch(ROAR.lift);
+          this.hooks.shake(ROAR.shake);
+          this.hooks.flash?.(STEELLIGHT, ROAR.glow);
+          break;
+        }
         // A friend's chorus that reached the player: it arrives when its light does.
         if (!CHORUSES.has(ev.ability) || ev.unit === c.me || this.cleansedTick !== c.tick) break;
         const d = Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z);
@@ -670,6 +722,7 @@ export class Feel {
         break;
       }
       case 'barrier': {
+        if (ev.owner === c.me && ev.kind === 'towerShield') this.shield = ev.barrier;
         const plant = ev.owner === c.me ? PLANTS[ev.kind] : undefined;
         if (!plant) break;
         this.walls.add(ev.barrier);
@@ -678,7 +731,28 @@ export class Feel {
         this.hooks.flash?.(HALLOW, plant.glow);
         break;
       }
+      case 'barrierHit': {
+        // A blow taken on the player's own shield.
+        if (ev.barrier !== this.shield || ev.broken) break;
+        const weight = Math.min(1, 0.35 + ev.amount / BRACE_FULL);
+        this.side = -this.side;
+        this.lift.punch(-BRACE.dip * weight);
+        this.tilt.punch(BRACE.roll * weight * this.side);
+        this.hooks.shake(BRACE.shake * weight);
+        break;
+      }
       case 'barrierEnd':
+        if (ev.barrier === this.shield) {
+          this.shield = 0;
+          if (ev.reason !== 'broken') break;
+          this.side = -this.side;
+          this.lens.punch(SHIELD_BROKEN.lens);
+          this.tilt.punch(SHIELD_BROKEN.roll * this.side);
+          this.lift.punch(-SHIELD_BROKEN.dip);
+          this.hooks.shake(SHIELD_BROKEN.shake);
+          this.hooks.flash?.(IRONLIGHT, SHIELD_BROKEN.glow);
+          break;
+        }
         if (!this.walls.delete(ev.barrier) || ev.reason !== 'broken') break;
         this.side = -this.side;
         this.lens.punch(SHATTER.lens);
@@ -691,9 +765,20 @@ export class Feel {
         this.lastWard = c.tick;
         this.hooks.flash?.(HALLOW, WARDED);
         break;
+      case 'effect':
+        // Steeled by a friend's roar.
+        if (ev.unit === c.me && ev.kind === 'guard' && ROARS.has(ev.ability) && ev.source !== c.me) this.hooks.flash?.(STEELLIGHT, STEELED);
+        break;
       case 'damage': {
         // The player's own life drawn out of them by a foe's drain.
         if (ev.target === c.me && GRASPS[ev.ability]) this.drained = Math.max(this.drained, DRAINED_PULL);
+        // Run into by a foe's charge.
+        if (ev.target === c.me && RAMS[ev.ability] && !c.mine(ev.source)) {
+          this.side = -this.side;
+          this.lens.punch(RAMMED.lens);
+          this.tilt.punch(RAMMED.roll * this.side);
+          this.lift.punch(-RAMMED.dip);
+        }
         if (!c.mine(ev.source) || ev.target === c.me) break;
         const ram = RAMS[ev.ability];
         const finisher = FINISHERS[ev.ability];

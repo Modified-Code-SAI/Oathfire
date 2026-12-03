@@ -25,12 +25,27 @@ describe('Bulwark', () => {
     expect(held).toEqual({ kind: 'wall', wall: 'lightwall', amount: 800 });
     expect(heldWords(held!)).toBe('Lightwall blocked 800 damage');
     expect(heldWords({ kind: 'wall', wall: 'curtainOfDay', amount: 4820 })).toBe('Curtain of Day blocked 4,820 damage');
-    // A wall that held nothing back says nothing, and a warrior's shield is not a wall of light.
+    // A wall that held nothing back says nothing.
     b.handle(wall(7), ME, none);
     expect(b.handle(end(7), ME, none)).toBeNull();
+  });
+
+  it('tells a warrior what his shield held back: lowered, only once it was worth hearing; broken, always', () => {
+    const b = new Bulwark();
+    const none = () => false;
+    const lowered = (barrier: number): SimEvent => ({ type: 'barrierEnd', barrier, kind: 'towerShield', reason: 'dropped' });
     b.handle(wall(8, 'towerShield'), ME, none);
     b.handle(struck(8, 300), ME, none);
-    expect(b.handle(end(8, 'towerShield'), ME, none)).toBeNull();
+    expect(b.handle(lowered(8), ME, none)).toBeNull();
+    b.handle(wall(9, 'towerShield'), ME, none);
+    for (let i = 0; i < 4; i++) b.handle(struck(9, 300), ME, none);
+    expect(heldWords(b.handle(lowered(9), ME, none)!)).toBe('Raise Shield blocked 1,200 damage');
+    b.handle(wall(10, 'towerShield'), ME, none);
+    b.handle(struck(10, 500), ME, none);
+    expect(heldWords(b.handle(end(10, 'towerShield'), ME, none)!)).toBe('Raise Shield blocked 500 damage');
+    b.handle(wall(11, 'plantedShield'), ME, none);
+    b.handle(struck(11, 200), ME, none);
+    expect(heldWords(b.handle({ type: 'barrierEnd', barrier: 11, kind: 'plantedShield', reason: 'expired' }, ME, none)!)).toBe('Planted Shield blocked 200 damage');
   });
 
   it('counts the blows the player\'s own dome turned aside, on anyone it keeps, and tells them when it lifts', () => {
