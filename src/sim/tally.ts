@@ -3,7 +3,7 @@
 // A match played in the browser and a match on the server count the same way, from the rules' own events,
 // so the board reads the same in both. Work done by a summoned unit counts for the hero who summoned it.
 
-import { TICK_RATE } from './data';
+import { DRAUGHT_ABILITY, TICK_RATE } from './data';
 import type { SimEvent } from './types';
 
 /** What one hero has done in the match being played. */
@@ -99,6 +99,8 @@ export class Scorekeeper<S extends Counted> {
           break;
         }
         case 'heal': {
+          // A draught off the map is nobody's healing.
+          if (ev.ability === DRAUGHT_ABILITY) break;
           const target = this.seatOf(ev.target);
           const by = this.creditTo(ev.source);
           if (target && by && by.team === target.team) {

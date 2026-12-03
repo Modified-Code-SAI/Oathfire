@@ -405,7 +405,19 @@
 .tally .foe .row.top span { color: #ffb3a4; }
 .tally .row.you { background: rgba(217, 180, 90, 0.16); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5); }
 .tally .row.down { opacity: 0.45; }
+.tally .teams.ults .row { grid-template-columns: 22px minmax(0, 1fr) 76px repeat(6, 74px); }
+.tally .row.top b:empty { visibility: hidden; }
+.tally .teams.ults .row.top b:first-of-type { text-align: center; }
+/* How full a teammate's ultimate is, on the scoreboard during play: a bar with the share on it, gold once ready. */
+.tally .row i { display: block; font-style: normal; }
+.tally .row i.ult-charge { position: relative; height: 18px; border-radius: 2px; overflow: hidden; background: rgba(0, 0, 0, 0.4); box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.3); }
+.tally .row i.ult-charge u { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(70, 130, 210, 0.55), rgba(150, 205, 255, 0.75)); }
+.tally .row i.ult-charge em { position: relative; display: block; font: 700 12px/18px var(--display); font-style: normal; letter-spacing: 0.04em; text-align: center; color: #fff6e0; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+.tally .row i.ult-charge.ready { box-shadow: inset 0 0 0 1px var(--gold-bright), 0 0 10px rgba(255, 200, 90, 0.45); }
+.tally .row i.ult-charge.ready u { background: linear-gradient(90deg, #b7801f, #ffd877); }
+.tally .row i.ult-charge.ready em { color: #2a1a08; text-shadow: none; letter-spacing: 0.1em; text-transform: uppercase; }
 @media (max-width: 760px) { .tally .row { grid-template-columns: 18px minmax(0, 1fr) repeat(6, 46px); gap: 4px; font-size: 13px; } .tally .row b { font-size: 13px; } }
+@media (max-width: 760px) { .tally .teams.ults .row { grid-template-columns: 18px minmax(0, 1fr) 44px repeat(6, 46px); } }
 
 .board {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100vw - 40px));

@@ -1115,7 +1115,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       ? blockedForGrass(map, x, z)
       : blockedAt(map.pieces, x, y, z) ||
         site.bare.some(([x1, x2, z1, z2]) => x > x1 && x < x2 && z > z1 && z < z2) ||
-        (site.paved ?? []).some((p) => Math.abs(p.y - y) < 0.3 && x > p.x1 - 0.2 && x < p.x2 + 0.2 && z > p.z1 - 0.2 && z < p.z2 + 0.2)) || keepClear(x, z);
+        (site.paved ?? []).some((p) => Math.abs(p.y - y) < 0.3 && x > p.x1 - 0.2 && x < p.x2 + 0.2 && z > p.z1 - 0.2 && z < p.z2 + 0.2)) || keepClear(x, z) ||
+    // The stones the healing draughts stand over are kept clear, so the ring round each can be seen filling.
+    (map.draughts ?? []).some((d) => Math.abs(d.y - y) < 0.5 && Math.hypot(d.x - x, d.z - z) < 0.85);
   const areaOf = (l: { x1: number; x2: number; z1: number; z2: number }): number => (l.x2 - l.x1) * (l.z2 - l.z1);
   /** Grows one kind of tuft over the lawns of that kind, as thick as each asks, up to `most` in all. */
   const sow = (kind: 'grass' | 'wheat', picture: string, most: number): { mesh: THREE.InstancedMesh; placed: number } => {

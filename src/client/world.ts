@@ -6,7 +6,7 @@
 
 import type { MapDef } from '../sim/map';
 import type { MapCollision, RayHit } from '../sim/physics';
-import type { Barrier, EffectKind, Projectile, Strike, Unit, Zone } from '../sim/types';
+import type { Barrier, Draught, EffectKind, Projectile, Strike, Unit, Zone } from '../sim/types';
 import type { V3 } from '../sim/vec';
 
 export interface WorldView {
@@ -17,6 +17,8 @@ export interface WorldView {
   readonly strikes: readonly Strike[];
   readonly zones: readonly Zone[];
   readonly barriers: readonly Barrier[];
+  /** The healing draughts on the map, standing or drunk. */
+  readonly draughts: readonly Draught[];
   readonly map: MapDef;
   readonly collision: MapCollision;
   unit(id: number): Unit | undefined;
