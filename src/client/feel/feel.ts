@@ -300,11 +300,41 @@ export class WaysBack {
  * The templar's walls of light. Planting one, the eye dips with the blow of it going into the ground, and the edges
  * of sight catch its light; a great wall, harder. Her own wall broken in front of her is a jolt, the view snatched in.
  */
-const PLANTS: Record<string, { dip: number; shake: number; glow: number }> = {
+const PLANTS: Record<string, { dip: number; shake: number; glow: number; color?: number }> = {
   lightwall: { dip: 0.75, shake: 0.08, glow: 0.2 },
   rollingDawn: { dip: 0.6, shake: 0.06, glow: 0.16 },
   curtainOfDay: { dip: 1.2, shake: 0.18, glow: 0.3 },
+  // The pyromancer's wall of ice, raised with a crack of frost.
+  rimewall: { dip: 0.6, shake: 0.08, glow: 0.22, color: 0xbfe8ff },
 };
+
+/** The colour of frost at the edges of sight. */
+export const FROSTLIGHT = 0xbfe8ff;
+/**
+ * The Q button's circles, laid down by the player: the press of setting it down, harder for one that burns, and the
+ * circle's light at the edges of sight.
+ */
+const CIRCLES: Record<string, { dip: number; lens: number; shake: number; color: number; glow: number }> = {
+  sunward: { dip: 0.5, lens: -0.8, shake: 0.04, color: 0xffd36b, glow: 0.2 },
+  pilgrimsHalo: { dip: 0.4, lens: -0.6, shake: 0.03, color: 0xffd36b, glow: 0.18 },
+  scouringLight: { dip: 0.7, lens: -1.2, shake: 0.08, color: 0xffe9b0, glow: 0.26 },
+  vigil: { dip: 0.4, lens: -0.7, shake: 0.03, color: 0xffe2a0, glow: 0.2 },
+  carriedVigil: { dip: 0.3, lens: -0.5, shake: 0.02, color: 0xffe2a0, glow: 0.16 },
+};
+/** A ring of frost going off: the player's own, harder for each foe it freezes; anyone else's, by distance. */
+const FROST = { lens: -1.2, more: 0.3, shake: 0.07, glow: 0.28 };
+const FROST_FELT = 14;
+/** The cleric's Arresting Light coming down on its circle, harder for each foe it holds. */
+const ARREST = { lens: -1.0, more: 0.35, shake: 0.06, glow: 0.26 };
+/** The shaman's totems driven into the ground, and a Shudderstone's shudder felt by anyone near it. */
+const TOTEMS: Record<string, { dip: number; shake: number; color: number; glow: number }> = {
+  wellspringTotem: { dip: 0.5, shake: 0.06, color: 0x9fe6ff, glow: 0.18 },
+  graniteTotem: { dip: 0.7, shake: 0.09, color: 0xffb46a, glow: 0.2 },
+  mireTotem: { dip: 0.6, shake: 0.07, color: 0x8fb46a, glow: 0.2 },
+  shudderstoneTotem: { dip: 0.7, shake: 0.09, color: 0xffb46a, glow: 0.2 },
+};
+const SHUDDER = { shake: 0.1, lens: -0.6 };
+const SHUDDER_FELT = 14;
 const SHATTER = { shake: 0.15, lens: -1.5, roll: 1, glow: 0.42 };
 /** The colour of holy light at the edges of sight. */
 export const HALLOW = 0xffd36b;
@@ -476,7 +506,7 @@ export class Feel {
   private veiled = false;
   private lastStrike = -1;
   /** The player's own walls of light still standing. */
-  private readonly walls = new Set<number>();
+  private readonly walls = new Map<number, number>();
   /** The tick a blow last glanced off the player, so that a spray of them is one glint. */
   private lastWard = -1;
   /** The player's own Skyfork's jumps this tick, so that each jump on is felt a little more. */
@@ -494,6 +524,8 @@ export class Feel {
   private cloudUntil = -1;
   /** The player's own Scorched Exits still to burst, by strike. */
   private readonly exits = new Set<number>();
+  /** The player's own Arresting Lights still to come down, by strike. */
+  private readonly arrests = new Set<number>();
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -527,6 +559,7 @@ export class Feel {
     this.hiddenUntil = -1;
     this.cloudUntil = -1;
     this.exits.clear();
+    this.arrests.clear();
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -703,8 +736,17 @@ export class Feel {
         if (ev.unit === c.me && ev.kind === 'sunhammer') this.lift.punch(0.5);
         if (ev.unit === c.me && ev.kind === 'riftcleave') this.rifts.add(ev.strike);
         if (ev.unit === c.me && ev.kind === 'scorchedExit') this.exits.add(ev.strike);
+        if (ev.unit === c.me && ev.kind === 'arrestingLight') this.arrests.add(ev.strike);
         break;
       case 'strikeLand': {
+        if (ev.kind === 'arrestingLight') {
+          // The light comes down on the player's circle: harder for each foe it holds there.
+          if (!this.arrests.delete(ev.strike)) break;
+          this.lens.punch(ARREST.lens - ARREST.more * Math.min(ev.hits, 3));
+          this.hooks.shake(ARREST.shake);
+          if (ev.hits > 0) this.hooks.flash?.(HALLOW, ARREST.glow);
+          break;
+        }
         if (ev.kind === 'scorchedExit') {
           // The fire left on the spot she stepped from: felt by distance, and lit for her if it caught anyone.
           const mine = this.exits.delete(ev.strike);
@@ -831,6 +873,14 @@ export class Feel {
         if (ev.unit === c.me) this.cleansedTick = c.tick;
         break;
       case 'burst': {
+        if (ev.ability === 'shudderstoneTotem') {
+          // The totem shudders: felt in the ground by anyone near it.
+          const near = Math.max(0, 1 - Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z) / SHUDDER_FELT);
+          if (near <= 0) break;
+          this.hooks.shake(SHUDDER.shake * near);
+          if (ev.hits > 0) this.lens.punch(SHUDDER.lens * near);
+          break;
+        }
         if (ev.unit === c.me && ev.ability === 'vaultingRush') {
           // Down from the vault, among them.
           this.lift.punch(-VAULT_LANDS.dip);
@@ -950,7 +1000,33 @@ export class Feel {
         this.lens.punch(GALE_LAND.lens);
         this.hooks.shake(GALE_LAND.shake);
         break;
+      case 'zone': {
+        // A circle of the Q button laid down by the player.
+        const circle = ev.owner === c.me ? CIRCLES[ev.kind] : undefined;
+        if (!circle) break;
+        this.lift.punch(-circle.dip);
+        this.lens.punch(circle.lens);
+        this.hooks.shake(circle.shake);
+        this.hooks.flash?.(circle.color, circle.glow);
+        break;
+      }
+      case 'frostRing': {
+        const mine = ev.unit === c.me;
+        const near = mine ? 1 : Math.max(0, 1 - Math.hypot(ev.pos.x - c.at.x, ev.pos.y - c.at.y, ev.pos.z - c.at.z) / FROST_FELT);
+        if (near <= 0) break;
+        this.lens.punch((FROST.lens - (mine ? FROST.more * Math.min(ev.hits, 3) : 0)) * near);
+        this.hooks.shake(FROST.shake * near);
+        if (mine) this.hooks.flash?.(FROSTLIGHT, FROST.glow);
+        break;
+      }
       case 'summon': {
+        const totem = ev.owner === c.me ? TOTEMS[ev.kind] : undefined;
+        if (totem) {
+          this.lift.punch(-totem.dip);
+          this.hooks.shake(totem.shake);
+          this.hooks.flash?.(totem.color, totem.glow);
+          break;
+        }
         if (ev.kind === 'deepwellTotem' && ev.owner === c.me) {
           this.lift.punch(-DEEPWELL.dip);
           this.hooks.shake(DEEPWELL.shake);
@@ -971,10 +1047,10 @@ export class Feel {
         if (ev.owner === c.me && ev.kind === 'towerShield') this.shield = ev.barrier;
         const plant = ev.owner === c.me ? PLANTS[ev.kind] : undefined;
         if (!plant) break;
-        this.walls.add(ev.barrier);
+        this.walls.set(ev.barrier, plant.color ?? HALLOW);
         this.lift.punch(-plant.dip);
         this.hooks.shake(plant.shake);
-        this.hooks.flash?.(HALLOW, plant.glow);
+        this.hooks.flash?.(plant.color ?? HALLOW, plant.glow);
         break;
       }
       case 'barrierHit': {
@@ -999,12 +1075,14 @@ export class Feel {
           this.hooks.flash?.(IRONLIGHT, SHIELD_BROKEN.glow);
           break;
         }
-        if (!this.walls.delete(ev.barrier) || ev.reason !== 'broken') break;
+        const wall = this.walls.get(ev.barrier);
+        this.walls.delete(ev.barrier);
+        if (wall === undefined || ev.reason !== 'broken') break;
         this.side = -this.side;
         this.lens.punch(SHATTER.lens);
         this.tilt.punch(SHATTER.roll * this.side);
         this.hooks.shake(SHATTER.shake);
-        this.hooks.flash?.(HALLOW, SHATTER.glow);
+        this.hooks.flash?.(wall, SHATTER.glow);
         break;
       case 'shield':
         // Down from a Winged Vow or a Lone Wing, under the shield it brings.

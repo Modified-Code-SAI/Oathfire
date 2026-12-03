@@ -96,4 +96,26 @@ describe('UltTally', () => {
     const burns = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'scorchedExit', pos: at, radius: 2.5, yaw: 0, length: 0, hits });
     expect(told(t, [exit(ME, 9), exit(FRIEND, 10), burns(10, 2), burns(9, 3), exit(ME, 11), burns(11, 0)])).toEqual(['Scorched Exit burned 3 foes']);
   });
+
+  it('tells how many the player\'s Frost Ring or Thrown Ring froze, and her Arresting Light held', () => {
+    const t = new UltTally();
+    const ring = (unit: number, hits: number): SimEvent => ({ type: 'frostRing', unit, pos: at, radius: 4, hits });
+    const thrown = (unit: number, projectile: number): SimEvent => ({ type: 'fire', unit, ability: 'thrownRing', origin: at, dir: at, projectile });
+    expect(told(t, [ring(ME, 2), ring(FRIEND, 3), ring(ME, 0)])).toEqual(['Frost Ring froze 2 foes']);
+    expect(told(t, [thrown(ME, 30), thrown(FRIEND, 31), ring(FRIEND, 2), ring(ME, 1)])).toEqual(['Thrown Ring froze 1 foe']);
+    // The next ring at her feet is a Frost Ring again.
+    expect(told(t, [ring(ME, 1)])).toEqual(['Frost Ring froze 1 foe']);
+    const call = (unit: number, strike: number): SimEvent => ({ type: 'strikeCall', unit, strike, kind: 'arrestingLight', pos: at, radius: 3, delay: 0.6, yaw: 0, length: 0 });
+    const land = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'arrestingLight', pos: at, radius: 3, yaw: 0, length: 0, hits });
+    expect(told(t, [call(ME, 12), call(FRIEND, 13), land(13, 3), land(12, 2), call(ME, 14), land(14, 0)])).toEqual(['Arresting Light held 2 foes']);
+  });
+
+  it('tells how often the player\'s Shudderstone Totem struck once it is gone', () => {
+    const t = new UltTally();
+    const totem = (unit: number, owner = ME): SimEvent => ({ type: 'summon', unit, kind: 'shudderstoneTotem', owner, team: 0, pos: at, duration: 8 });
+    const gone = (unit: number): SimEvent => ({ type: 'summonEnd', unit, kind: 'shudderstoneTotem', reason: 'expired' });
+    expect(told(t, [totem(80), totem(81, FRIEND), burst(80, 'shudderstoneTotem', 2), burst(81, 'shudderstoneTotem', 4), burst(80, 'shudderstoneTotem', 0), burst(80, 'shudderstoneTotem', 1), gone(81)])).toEqual([]);
+    expect(told(t, [gone(80)])).toEqual(['Shudderstone Totem struck 3 times']);
+    expect(told(t, [totem(82), burst(82, 'shudderstoneTotem', 0), gone(82)])).toEqual([]);
+  });
 });

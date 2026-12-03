@@ -3,7 +3,8 @@
 // Pale Acre drained, and how much a Bonetide's thralls dealt before the last of them fell. And the ones that guard and
 // heal: how many allies an Unbroken steadied or a Moonless Hour hid, what the crowned templar dealt under Suncrowned, and
 // how much an Anoint or a Deepwell Totem mended before it was done. And three of the F button's other forms: how many
-// a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught.
+// a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught. And four of the Q button's:
+// how many a Frost Ring or a Thrown Ring froze, an Arresting Light held, and how often a Shudderstone Totem struck.
 //
 // It reads only what the rules tell everyone, so it is the same online and off.
 
@@ -42,6 +43,15 @@ export class UltTally {
   private anointed: { unit: number; mended: number } | null = null;
   /** The player's Deepwell Totem, and what it has mended. */
   private well: { unit: number; mended: number } | null = null;
+  /**
+   * The player's Thrown Rings thrown and not yet gone off. Counted rather than matched by shot, since online the shot
+   * the player's game throws ahead and the one the server lands are not the same.
+   */
+  private rings = 0;
+  /** The player's Arresting Lights on their way, by strike. */
+  private readonly arrests = new Set<number>();
+  /** The player's Shudderstone Totem, and how many times it has struck. */
+  private stone: { unit: number; hits: number } | null = null;
 
   /** Hears one thing that happened in the rules. Returns the words to tell, once one of the player's is done. */
   handle(ev: SimEvent, me: number): string | null {
@@ -50,6 +60,7 @@ export class UltTally {
         if (ev.unit !== me) break;
         if (ev.kind === 'riftcleave') this.rifts.add(ev.strike);
         else if (ev.kind === 'scorchedExit') this.exits.add(ev.strike);
+        else if (ev.kind === 'arrestingLight') this.arrests.add(ev.strike);
         else if (ev.kind === 'ember' && this.rain) this.rain.falling.add(ev.strike);
         break;
       case 'strikeLand':
@@ -59,14 +70,31 @@ export class UltTally {
         if (ev.kind === 'scorchedExit' && this.exits.delete(ev.strike)) {
           return ev.hits > 0 ? `${PYROMANCER.scorchedExit.name} burned ${foes(ev.hits)}` : null;
         }
+        if (ev.kind === 'arrestingLight' && this.arrests.delete(ev.strike)) {
+          return ev.hits > 0 ? `${CLERIC.arrestingLight.name} held ${foes(ev.hits)}` : null;
+        }
         if (ev.kind === 'ember' && this.rain?.falling.delete(ev.strike)) {
           this.rain.hits += ev.hits;
           return this.rained();
         }
         break;
       case 'burst': {
+        if (ev.ability === 'shudderstoneTotem' && this.stone?.unit === ev.unit) {
+          this.stone.hits += ev.hits;
+          break;
+        }
         const words = ev.unit === me ? STRUCK[ev.ability] : undefined;
         return words && ev.hits > 0 ? words(ev.hits) : null;
+      }
+      case 'fire':
+        if (ev.unit === me && ev.ability === 'thrownRing') this.rings++;
+        break;
+      case 'frostRing': {
+        if (ev.unit !== me) break;
+        // A ring of hers going off while one she threw is still out is that one, not one at her feet.
+        const ring = this.rings > 0 ? PYROMANCER.thrownRing : PYROMANCER.frostRing;
+        this.rings = Math.max(0, this.rings - 1);
+        return ev.hits > 0 ? `${ring.name} froze ${foes(ev.hits)}` : null;
       }
       case 'zone':
         if (ev.owner !== me) break;
@@ -116,11 +144,17 @@ export class UltTally {
       case 'summon':
         if (ev.owner !== me) break;
         if (ev.kind === 'deepwellTotem') this.well = { unit: ev.unit, mended: 0 };
+        if (ev.kind === 'shudderstoneTotem') this.stone = { unit: ev.unit, hits: 0 };
         if (ev.kind !== 'tideThrall') break;
         this.tide ??= { thralls: new Set(), dealt: 0 };
         this.tide.thralls.add(ev.unit);
         break;
       case 'summonEnd': {
+        if (this.stone?.unit === ev.unit) {
+          const hits = this.stone.hits;
+          this.stone = null;
+          return hits > 0 ? `${SHAMAN.shudderstoneTotem.name} struck ${times(hits)}` : null;
+        }
         if (this.well?.unit === ev.unit) {
           const mended = this.well.mended;
           this.well = null;
@@ -148,6 +182,8 @@ export class UltTally {
   clear(): void {
     this.rifts.clear();
     this.exits.clear();
-    this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = null;
+    this.arrests.clear();
+    this.rings = 0;
+    this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = this.stone = null;
   }
 }
