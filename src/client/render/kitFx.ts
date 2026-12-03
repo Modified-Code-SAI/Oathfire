@@ -2960,7 +2960,9 @@ export class KitFx {
       case 'dirgeOfDusk': {
         // The mirror of the Chorus: the same tall light, the colour of the day's end, and it falls in place of rising.
         this.pillar(p, 0.45, 16, GLOAM.paintMid, 1.1);
-        for (let i = 0; i < 8; i++) {
+        // The shafts that fall round her are not drawn in her own eyes: a stride off, each stood as a white bar
+        // through the middle of her view for a second. She sees the dusk fall on those it strikes instead.
+        for (let i = 0; i < 8 && unit !== this.host.me(); i++) {
           const a = (i / 8) * Math.PI * 2 + fx.rand(-0.3, 0.3), r = fx.rand(1.3, 3.4);
           this.pillar(this.v2.set(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r), fx.rand(0.08, 0.18), fx.rand(9, 15), GLOAM.paintHot, fx.rand(0.8, 1.2));
         }
