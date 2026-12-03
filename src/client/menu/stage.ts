@@ -23,13 +23,19 @@ export interface StageSpot {
 
 /**
  * Each world's spot, by the name its world goes by (a match map's id, or `yard`). The camera stands to the south
- * of the hero, with the evening sun behind it, so the hero is lit from the front and the map's middle is behind.
+ * of the hero, with the evening sun behind it, so the hero is lit from the front. Each spot was chosen from
+ * pictures: in the sun, with something worth seeing behind. The objective's ring and beam are put away while
+ * the hero stands there (main.ts), so a spot may be inside the ring.
  */
 export const STAGES: Readonly<Record<string, StageSpot>> = {
+  // In the yard before the castle wall, by the scarecrow and the banner.
   yard: { at: [0.4, 0, 8.6], from: 0.12 },
-  vowbridge: { at: [0.6, 8, 40], from: 0.1 },
-  bellgarth: { at: [0.6, 0, 40.5], from: 0.12 },
-  harrowmill: { at: [0.6, 0, 39.5], from: 0.12 },
+  // In the market square, a step south of the shrine's well, with the houses and the mountains behind.
+  vowbridge: { at: [2, 8, 5.5], from: -0.35 },
+  // In the cloister's court, beside the empty fire bowl, with the colonnade and the mountains behind.
+  bellgarth: { at: [-3, 6, 3], from: -0.4 },
+  // On the threshing floor, with a barn, a cart and the hay bales behind.
+  harrowmill: { at: [3, 0, 5], from: -0.6 },
 };
 
 /** How the camera frames the hero: how far away it stands, how high its eye is over the hero's feet, and its upright field of view. */
@@ -73,8 +79,9 @@ export class Stage {
   private standing: Standing | null = null;
   /** The hero asked for last, which may still be on its way. */
   private wanted = '';
-  /** The world's name the hero stands in, and where their feet are. */
+  /** The world's name the hero stands in, the spot they stand on there, and where their feet are. */
   private placedIn = '';
+  private spot: StageSpot = STAGES.yard!;
   private readonly feet = new THREE.Vector3();
   private readonly shot: Shot = { eye: new THREE.Vector3(), yaw: 0, pitch: 0 };
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -153,13 +160,13 @@ export class Stage {
 
   /**
    * Puts the stage in a world, by that world's name. `groundAt` says how high the ground is under a point,
-   * starting from a guess. A world with no spot of its own uses the yard's.
+   * starting from a guess. A world with no spot of its own uses the yard's; `spot` stands the hero somewhere else.
    */
-  place(world: string, groundAt: (x: number, z: number, near: number) => number): void {
-    if (world === this.placedIn) return;
+  place(world: string, groundAt: (x: number, z: number, near: number) => number, spot?: StageSpot): void {
+    if (world === this.placedIn && !spot) return;
     this.placedIn = world;
-    const spot = STAGES[world] ?? STAGES.yard!;
-    const [x, y, z] = spot.at;
+    this.spot = spot ?? STAGES[world] ?? STAGES.yard!;
+    const [x, y, z] = this.spot.at;
     this.feet.set(x, groundAt(x, z, y), z);
   }
 
@@ -179,7 +186,7 @@ export class Stage {
     this.time += dt;
     this.across += (across - this.across) * Math.min(1, dt * 5);
     if (!dragging) this.spin *= Math.exp(-dt * 1.6);
-    const spot = STAGES[this.placedIn] ?? STAGES.yard!;
+    const spot = this.spot;
     if (this.standing) {
       const { holder, biped } = this.standing;
       holder.position.copy(this.feet);

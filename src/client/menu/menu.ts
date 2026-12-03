@@ -515,24 +515,28 @@ export class Menu {
     return this.view === 'title' || this.view === 'pages' || this.view === 'summary';
   }
 
-  /** The menu's lettering size in pixels, and the window height it was read at. */
-  private em = 15;
-  private emFor = -1;
+  /** Where the panel on the left ends and the dock on the right starts, in pixels, and the window size they were measured at. */
+  private edges = { panel: 0, dock: 0 };
+  private edgesFor = '';
 
   /** How far over the screen the hero should stand, from 0 at the left edge to 1 at the right, for a screen `width` pixels wide. */
   across(width: number): number {
-    if (this.view === 'title') return 0.64;
-    // Between the end of the panel on the left and the start of the button at the bottom right.
-    // The menu's lettering scales with the window's height, so its size is read again only when the height changes.
-    const tall = window.innerHeight;
-    if (tall !== this.emFor) {
-      this.emFor = tall;
-      this.em = parseFloat(getComputedStyle(this.el).fontSize) || 15;
+    if (this.view === 'title') return 0.67;
+    // A closed menu is not laid out, so there is nothing to measure.
+    if (this.view === 'closed') return 0.6;
+    // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
+    // out by the window's size, so it is measured again only when that changes.
+    const size = `${window.innerWidth}x${window.innerHeight}`;
+    if (size !== this.edgesFor) {
+      this.edgesFor = size;
+      const page = this.el.querySelector<HTMLElement>('.m-page')!;
+      const dock = this.el.querySelector<HTMLElement>('.m-dock')!;
+      this.edges.panel = page.offsetLeft + page.offsetWidth;
+      this.edges.dock = dock.offsetLeft;
     }
-    const em = this.em;
-    const panel = 2.6 * em + 41 * em;
-    const dock = 25 * em + 2.6 * em;
-    return Math.min(0.72, Math.max(0.5, (panel + (width - dock)) / 2 / width));
+    const scale = width / Math.max(1, this.el.clientWidth);
+    const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
+    return Math.min(0.75, Math.max(0.5, middle / width));
   }
 
   /** True while the hero behind the menu is being dragged round. */

@@ -378,6 +378,10 @@
 .l-tip::before { content: 'Tip'; margin-right: 0.7em; font: 800 0.75em var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
 
 /* A narrow window: the panel takes the width, and the hero stands behind it. */
+/* A smaller window: the panel and the dock give up some of their width, so the hero still has room between them. */
+@media (max-width: 1240px) {
+  .menu { --panel: min(41em, 50vw - var(--pad)); --dock: min(25em, 31vw); }
+}
 @media (max-width: 900px) {
   .menu { --panel: calc(100vw - 2 * var(--pad)); --dock: calc(100vw - 2 * var(--pad)); }
   .m-page { max-height: calc(100% - var(--top) - 16em); }

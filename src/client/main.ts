@@ -1473,6 +1473,8 @@ const start = async (): Promise<void> => {
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov;
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
+    // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away.
+    if (goalVisuals) goalVisuals.group.visible = !staged;
     if (staged) {
       stage.show(settings.hero, settings.body);
       stage.place(worldShown, groundAt);
@@ -1729,6 +1731,8 @@ const start = async (): Promise<void> => {
         stepOffset = 0;
       },
       quality(q: Quality) { settings.quality = q; applyQuality(q); },
+      /** Stands the hero behind the menu on a spot of the world shown, to try it out for pictures. */
+      stageAt(at: [number, number, number], from: number) { stage.place(worldShown, groundAt, { at, from }); },
       frames(n: number, dt = 1 / 60) {
         const gl = gfx.renderer.getContext();
         const px = new Uint8Array(4);
