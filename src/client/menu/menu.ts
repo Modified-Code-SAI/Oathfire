@@ -44,7 +44,18 @@ export interface MenuCallbacks {
   onAccount?(what: 'in' | 'out' | 'ready'): void;
   /** The hero behind the menu was dragged round, by this many radians. */
   onSpin?(by: number): void;
+  /**
+   * The guided first match: 'play' it (the menu has already chosen what it plays), 'skip' the offer of it, or
+   * 'hide' the guide in the match under way.
+   */
+  onGuide?(what: 'play' | 'skip' | 'hide'): void;
 }
+
+/** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */
+export type GuideOffer = 'banner' | 'link';
+
+/** What the guided first match plays. */
+export const GUIDED = { game: 'emberRun', map: 'vowbridge', difficulty: 'easy' } as const;
 
 /** How a match went, for the summary. */
 export interface MatchResult {
@@ -282,12 +293,17 @@ export class Menu {
         </div>
       </header>
       <section class="m-page" data-page="play">
+        <div class="m-guide hidden">
+          <p><b>New to Oathfire?</b> Play a guided first match: Ember Run on Vowbridge against easy bots, with a list of things to try, from your first steps to your ultimate.</p>
+          <div><button type="button" class="mg-go">Play the guided match</button><button type="button" class="mg-no">No thanks</button></div>
+        </div>
         <h2 class="m-h">Choose how to play</h2>
         <div class="modes">
           ${modeButton('skirmish', 'Match against bots', 'Five against five, with a bot in every seat but yours.')}
           ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
           ${modeButton('practice', 'Practice yard', 'Dummies to try a hero on, with no one shooting back.')}
         </div>
+        <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
         <div class="m-sub games-block">
           <h3>Objective</h3>
           <div class="games">${(Object.keys(GAME_CARDS) as Game[]).map((g) => `<button type="button" data-game="${g}">${GAME_CARDS[g].name}</button>`).join('')}</div>
@@ -338,6 +354,7 @@ export class Menu {
           <button type="button" class="play p-resume">Resume</button>
           <button type="button" class="p-btn" data-go="heroes">Change hero</button>
           <button type="button" class="p-btn" data-go="settings">Settings</button>
+          <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
           <p class="moves">${MOVES}</p>
         </div>
@@ -459,6 +476,17 @@ export class Menu {
     this.pauseLeave.addEventListener('click', () => this.callbacks.onLeave());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
+    const playGuided = (): void => {
+      // The guided match is a match against easy bots, so the Play page is set to show just that.
+      Object.assign(this.settings, { mode: 'skirmish', ...GUIDED });
+      this.showChoice();
+      this.callbacks.onSettings(this.settings, 'difficulty');
+      this.callbacks.onGuide?.('play');
+    };
+    q<HTMLButtonElement>('.mg-go').addEventListener('click', playGuided);
+    q<HTMLButtonElement>('.mg-again').addEventListener('click', playGuided);
+    q<HTMLButtonElement>('.mg-no').addEventListener('click', () => this.callbacks.onGuide?.('skip'));
+    q<HTMLButtonElement>('.p-guide').addEventListener('click', () => this.callbacks.onGuide?.('hide'));
     this.summaryEl.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
       if (target.closest('.r-again')) this.callbacks.onPlay();
@@ -595,6 +623,17 @@ export class Menu {
   private backToPause(): void {
     if (!this.inMatch) return;
     this.setView('pause');
+  }
+
+  /** Offers the guided first match on the Play page: a banner to someone new, a small link to anyone else. */
+  offerGuide(offer: GuideOffer): void {
+    this.q('.m-guide').classList.toggle('hidden', offer !== 'banner');
+    this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
+  }
+
+  /** Puts "Hide the guide" in the pause while the guide is up in the match under way. */
+  setGuideOn(on: boolean): void {
+    this.q('.p-guide').classList.toggle('hidden', !on);
   }
 
   /** Takes the menu away: play goes on. */

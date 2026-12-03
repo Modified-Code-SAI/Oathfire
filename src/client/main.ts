@@ -37,6 +37,8 @@ import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
+import { GuideCard } from './guide/card';
+import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
 import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
@@ -148,10 +150,14 @@ const start = async (): Promise<void> => {
   let resume: () => void = () => {};
   let leave: () => void = () => {};
   let spin: (by: number) => void = () => {};
+  let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
+  // The guided first match's list sits over the display and under the menu.
+  const guideCard = new GuideCard(ui);
   const menu = new Menu(ui, settings, {
     onPlay: () => play(),
+    onGuide: (what) => guideAsked(what),
     onResume: () => resume(),
     onLeave: () => leave(),
     onSpin: (by) => spin(by),
@@ -585,6 +591,15 @@ const start = async (): Promise<void> => {
   const enter = (next: Sitting): void => {
     entered = false;
     matchPlayed = 0;
+    // A guided match given up for another hero, or another match against bots, takes its guide along.
+    if (guide) {
+      guideBefore = guide;
+      guideArmed = true;
+      guide = null;
+      guideCard.stop();
+      menu.setGuideOn(false);
+    }
+    if (next.config.mode !== 'skirmish') guideArmed = false;
     if (online && online !== next) online.leave();
     dummies?.dispose();
     dummies = null;
@@ -847,7 +862,9 @@ const start = async (): Promise<void> => {
     running = on;
     if (on) everPlayed = true;
     if (on) entered = true;
+    if (on && guideArmed) startGuide();
     hud.setShown(on);
+    guideCard.setShown(on);
     if (on) menu.close();
     else menu.open(underWay(), underWay() ? pauseInfo() : null);
     showAction();
@@ -932,6 +949,7 @@ const start = async (): Promise<void> => {
    * world stays as it is and nothing is raised: online, a match against bots on the room's map, unplayed.
    */
   leave = () => {
+    if (guide || guideArmed) endGuide(keepGuided());
     const was = session.config;
     const map = session.map.id;
     const game = online ? online.game : (was.game ?? 'skirmish');
@@ -965,6 +983,7 @@ const start = async (): Promise<void> => {
   /** The match is over: free the mouse and show how it went. */
   const finish = (): void => {
     resultShown = true;
+    if (guide) endGuide('done');
     const mine = session.me.team;
     const rows = tallyRows(true);
     const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
@@ -999,6 +1018,10 @@ const start = async (): Promise<void> => {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
+    if (guide && hero.alive) {
+      if (hero.grounded && !jumped) sight.moved += Math.hypot(hero.pos.x - hero.prevPos.x, hero.pos.z - hero.prevPos.z);
+      if ((cmd.buttons & BTN.JUMP) !== 0 && groundedBefore && !hero.grounded) sight.jumped = true;
+    }
     // Stairs and kerbs are climbed in a single step; the camera glides over them instead. So is the
     // edge of a crate that the end of a jump puts a hero up onto: a landing that goes up, not down.
     smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
@@ -1020,6 +1043,115 @@ const start = async (): Promise<void> => {
   let wasHasty = false;
   /** How many times this visit the player has been told about the run out of the gate. */
   let runTold = 0;
+
+  // ------------------------------------------------------- the guided first match
+  //
+  // A match against easy bots with a list of things to try, offered on the Play page to someone new. The frame
+  // code tells the guide what the player did (guide/guide.ts), and the card on screen shows the list (guide/card.ts).
+
+  /** The guide in the match under way, or null. */
+  let guide: Guide | null = null;
+  /** True from a press of the guided match's button until play starts, when the guide is put up. */
+  let guideArmed = false;
+  /** The guide put away when the player changed hero mid-match, whose ticks carry over to the next. */
+  let guideBefore: Guide | null = null;
+  /** What the player did since the guide last looked. */
+  const sight: GuideSight & { used: Set<GuideSlot> } = { moved: 0, jumped: false, hasty: false, hit: false, used: new Set(), inRing: false, atCart: false };
+  /** The player's cooldowns, charges and ultimate as last seen, to see a button used by its going down. */
+  const guideSeen = { cooldown: { alt: 0, q: 0, f: 0 }, charges: { alt: 0, q: 0, f: 0 }, ult: 0 };
+  const offerGuide = (): void => menu.offerGuide(guideState() === 'new' ? 'banner' : 'link');
+  offerGuide();
+  const guideNames = (): GuideNames => {
+    const name = (slot: AbilitySlot): string => abilityText(heroId, slot, heroState.build).name;
+    return { primary: name('primary'), alt: name('alt'), q: name('q'), f: name('f'), ult: name('ult') };
+  };
+  const startGuide = (): void => {
+    guideArmed = false;
+    guide = new Guide(session.config.game ?? 'skirmish', guideNames());
+    if (guideBefore) guide.carry(guideBefore);
+    guideBefore = null;
+    sight.moved = 0;
+    sight.jumped = sight.hit = false;
+    sight.used.clear();
+    for (const slot of ['alt', 'q', 'f'] as const) {
+      guideSeen.cooldown[slot] = heroState.cooldown[slot];
+      guideSeen.charges[slot] = heroState.charges[slot];
+    }
+    guideSeen.ult = heroState.ult;
+    guideCard.start(guide.goals);
+    menu.setGuideOn(true);
+  };
+  /** Puts the guide away, and keeps in this browser that it was seen through or turned down. */
+  const endGuide = (kept: 'done' | 'skipped'): void => {
+    guide = null;
+    guideArmed = false;
+    guideBefore = null;
+    guideCard.stop();
+    menu.setGuideOn(false);
+    keepGuideState(kept);
+    offerGuide();
+  };
+  /** A guided match left part way is kept as seen through once most of it is done, and as turned down before. */
+  const keepGuided = (): 'done' | 'skipped' => (guide && guide.goals.filter((g) => g.done).length * 2 >= guide.goals.length ? 'done' : 'skipped');
+  guideAsked = (what) => {
+    if (what === 'play') {
+      guideArmed = true;
+      guideBefore = null;
+      // A match already played in, though it be against easy bots on Vowbridge too, gives way to a fresh one.
+      if (entered && !choiceChanged()) {
+        audio.start();
+        music.start();
+        beginThen(chosen(), go);
+      } else play();
+    } else if (what === 'skip') {
+      keepGuideState('skipped');
+      offerGuide();
+    } else endGuide('skipped');
+  };
+  /** Each frame: shows the guide what the player did, and ticks off what that finished. */
+  const watchGuide = (dt: number): void => {
+    if (!guide) return;
+    if (running && hero.alive) {
+      sight.hasty = homeRunning(hero);
+      for (const slot of ['alt', 'q', 'f'] as const) {
+        // A button pressed shows as its cooldown starting, or one of its charges spent.
+        if (heroState.cooldown[slot] > guideSeen.cooldown[slot] + 2 || heroState.charges[slot] < guideSeen.charges[slot]) sight.used.add(slot);
+      }
+      if (guideSeen.ult >= 99.5 && heroState.ult < guideSeen.ult - 1) sight.used.add('ult');
+      const objective = session.objective;
+      sight.inRing = objective?.ring ? standsIn(objective.ring.pos, objective.ring.radius) : false;
+      const cart = objective?.cart;
+      sight.atCart = cart ? cart.team === session.me.team && standsIn(cart.pos, EMBER_RUN.cartReach) : false;
+    } else sight.hasty = false;
+    for (const slot of ['alt', 'q', 'f'] as const) {
+      guideSeen.cooldown[slot] = heroState.cooldown[slot];
+      guideSeen.charges[slot] = heroState.charges[slot];
+    }
+    guideSeen.ult = heroState.ult;
+    if (running) {
+      const ticked = guide.see(sight);
+      if (ticked.length > 0) {
+        guideCard.ticked(ticked);
+        audio.play(guide.finished ? 'ui.done' : 'ui.tick');
+      }
+      // The first time the ultimate is full, the card says so, in fire.
+      const ultGoal = guide.goals.find((g) => g.id === 'ult');
+      if (ultGoal && !ultGoal.done) guideCard.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(guideNames()) : null);
+    }
+    sight.moved = 0;
+    sight.jumped = sight.hit = false;
+    sight.used.clear();
+    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    if (guideCard.update(dt)) {
+      guide = null;
+      menu.setGuideOn(false);
+      keepGuideState('done');
+      offerGuide();
+    }
+  };
+  /** True while the player's hero stands within `radius` of a spot, on its level. */
+  const standsIn = (pos: { x: number; y: number; z: number }, radius: number): boolean =>
+    hero.pos.y - pos.y < 3.2 && pos.y - hero.pos.y < 1.6 && Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z) <= radius;
 
   // ------------------------------------------------------- objective modes
 
@@ -1258,6 +1390,7 @@ const start = async (): Promise<void> => {
       else if ('ability' in ev && typeof ev.ability === 'string') {
         const slot = slotOf.get(ev.ability);
         if (slot && slot !== 'primary') denials.answered(slot);
+        if (slot && slot !== 'primary' && ev.type !== 'noTarget') sight.used.add(slot);
         else if (!slot) for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
       } else if (ev.type === 'stance') for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
     }
@@ -1286,6 +1419,7 @@ const start = async (): Promise<void> => {
           }
           shake(Math.min(0.3, ev.amount / 2600));
         } else if (byMe(ev.source)) {
+          if (target?.hero && target.team !== hero.team && ev.amount > 0) sight.hit = true;
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
           const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
           hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
@@ -1532,9 +1666,10 @@ const start = async (): Promise<void> => {
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
-    // and so are the other heroes, wherever the match left them.
+    // and so are the other heroes and the effects of their blows, wherever the match left them.
     if (goalVisuals) goalVisuals.group.visible = !staged;
     crowd.visible = !staged;
+    fx.scene.visible = !staged;
     if (staged) {
       stage.show(settings.hero, settings.body);
       stage.place(worldShown, groundAt);
@@ -1661,6 +1796,7 @@ const start = async (): Promise<void> => {
     for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
     impactHud.update(worldDt);
+    watchGuide(worldDt);
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
@@ -1772,7 +1908,8 @@ const start = async (): Promise<void> => {
       get online() { return online; },
       get actors() { return actors; },
       get world() { return world; },
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props,
+      get guide() { return guide; },
+      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
