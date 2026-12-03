@@ -249,7 +249,7 @@ export class SoundDirector {
 
   private gearOf(u: Unit): Gear | undefined {
     if (u.hero) return u.hero.stance === 'cat' || u.hero.stance === 'bear' ? undefined : GEAR[u.hero.heroId];
-    if (u.summon?.mover) return 'bone';
+    if (u.summon?.walks) return 'bone';
     return undefined;
   }
 
@@ -627,7 +627,7 @@ export class SoundDirector {
     const { sim } = ctx;
     for (const u of sim.units) {
       if (u.summon) this.summons.set(u.id, { kind: u.summon.kind, owner: u.summon.owner, pos: { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z } });
-      if (!u.alive || !(u.hero || u.summon?.mover)) continue;
+      if (!u.alive || !(u.hero || u.summon?.walks)) continue;
       this.walk(u, ctx);
     }
     for (const [id, hold] of this.held) {
