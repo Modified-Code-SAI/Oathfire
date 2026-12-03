@@ -168,6 +168,8 @@ export class SoundDirector {
   private readonly cleansed: { unit: number; tick: number }[] = [];
   /** Lances of bone in the air, by the shot's id: how many bodies each has gone through. */
   private readonly pierced = new Map<number, number>();
+  /** A Skyfork's jumps in one tick: each cracks a beat after the last and a step higher, so the chain is heard going out. */
+  private readonly chain = { unit: -1, tick: -1, count: 0 };
   /** Seconds until the next birdsong. */
   private birdsIn = 3;
   /** Heroes in the air on a Starfall Ride, whose landing is told by the blast and not by a blink. */
@@ -424,9 +426,16 @@ export class SoundDirector {
       case 'melee':
         this.say(`melee.${MELEE_AS[ev.ability] ?? ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         break;
-      case 'arc':
-        this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
+      case 'arc': {
+        if (ev.ability !== 'skyfork') {
+          this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
+          break;
+        }
+        const next = this.chain.unit === ev.unit && this.chain.tick === sim.tick ? this.chain.count + 1 : 0;
+        Object.assign(this.chain, { unit: ev.unit, tick: sim.tick, count: next });
+        this.say('arc.skyfork', ev.to, { gain: this.loud(ev.unit, ctx), rate: 1 + 0.12 * next, delay: 0.06 * (next + 1) });
         break;
+      }
       case 'channelStart':
         this.say(`channel.${ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
         this.held.set(ev.unit, { ability: ev.ability, next: sim.tick + Math.round(PULSE / DT) });

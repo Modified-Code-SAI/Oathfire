@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { Feel, type FeelContext, HALLOW, Punch, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { Feel, type FeelContext, HALLOW, Punch, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -499,5 +499,67 @@ describe('Feel', () => {
     ctx.tick = 30;
     feel.handle(turned(ME), ctx);
     expect(flashes).toHaveLength(2);
+  });
+
+  it('snatches the view in a little more for each jump of the player\'s own Skyfork', () => {
+    const fork = (unit: number): SimEvent => ({ type: 'arc', unit, ability: 'skyfork', from: at, to: at });
+    const tightest = (events: SimEvent[]) => {
+      const { feel, ctx } = setup();
+      for (const ev of events) feel.handle(ev, ctx);
+      let low = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        low = Math.min(low, feel.fov);
+      }
+      return low;
+    };
+    const one = tightest([fork(ME)]), two = tightest([fork(ME), fork(ME)]);
+    expect(one).toBeLessThan(-0.4);
+    expect(two).toBeLessThan(one - 0.5);
+    expect(tightest([fork(FOE), fork(FOE)])).toBe(0);
+  });
+
+  it('throws the eye up on a Galeleap, and comes down with weight on its landing only', () => {
+    const { feel, ctx, shaken } = setup();
+    const land: SimEvent = { type: 'land', unit: ME, speed: 14 };
+    // An ordinary landing is the arms' and the camera's own business, not the leap's.
+    feel.handle(land, ctx);
+    expect(shaken()).toBe(0);
+    feel.handle({ type: 'cast', unit: ME, ability: 'galeleap', pos: at, dir: at, target: null }, ctx);
+    let highest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      highest = Math.max(highest, feel.pitch);
+    }
+    expect(highest).toBeGreaterThan(1 * (Math.PI / 180));
+    const before = shaken();
+    feel.handle(land, ctx);
+    let lowest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      lowest = Math.min(lowest, feel.pitch);
+    }
+    expect(lowest).toBeLessThan(-0.8 * (Math.PI / 180));
+    expect(shaken() - before).toBeGreaterThan(0.05);
+    // Once only.
+    const after = shaken();
+    feel.handle(land, ctx);
+    expect(shaken()).toBe(after);
+  });
+
+  it('cracks a Thunderhead coming down over everyone near it, harder close by', () => {
+    const felt = (z: number) => {
+      const flashes: number[] = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => color === STORMLIGHT && flashes.push(amount) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      feel.handle({ type: 'summon', unit: 40, kind: 'thunderheadTotem', owner: FOE, team: 1, pos: { x: 0, y: 0, z }, duration: 8 }, ctx);
+      return { shaken, flash: flashes[0] ?? 0 };
+    };
+    const close = felt(4), far = felt(30), beyond = felt(60);
+    expect(close.shaken).toBeGreaterThan(far.shaken * 2);
+    expect(close.flash).toBeGreaterThan(0.3);
+    expect(beyond.shaken).toBe(0);
+    expect(beyond.flash).toBe(0);
   });
 });

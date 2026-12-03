@@ -409,6 +409,24 @@ describe('the Aegis', () => {
   });
 });
 
+describe('the Skyfork', () => {
+  it('cracks once for each jump of the chain, each a beat after the last and a step higher', () => {
+    const m = new Match();
+    const shaman = m.add('shaman', 0, 0, 20);
+    const mid = m.add('warrior', 1, 0, 6);
+    m.add('warrior', 1, -1.7, 6.6);
+    m.add('warrior', 1, 1.7, 6.6);
+    m.ready();
+    m.look(shaman, mid);
+    const { audio, calls } = listener();
+    stage(m, shaman, new SoundDirector(audio), 0.6, [[shaman, { buttons: BTN.FIRE }]]);
+    const cracks = plays(calls, 'arc.skyfork').map((c) => c.args[2] as { rate: number; delay: number });
+    expect(cracks.length).toBe(2);
+    expect(cracks[1]!.delay).toBeGreaterThan(cracks[0]!.delay);
+    expect(cracks[1]!.rate).toBeGreaterThan(cracks[0]!.rate);
+  });
+});
+
 describe('the Cinder Bolt', () => {
   it('lands with a burst of flame of its own for the player who loosed it, and no bright tick', () => {
     const m = new Match();
