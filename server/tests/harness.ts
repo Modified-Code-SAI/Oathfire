@@ -25,6 +25,8 @@ export interface LinkOptions {
   jitterMs?: number;
   /** The team the player asks to play on. Left out, they go where the people already in the match are. */
   team?: number;
+  /** The key from an earlier welcome to this match, to take back a seat kept after a dropped link. */
+  key?: string;
 }
 
 interface Parcel {
@@ -56,10 +58,11 @@ export class TestNet {
   time = 1000;
   readonly match: Match;
   readonly players: TestPlayer[] = [];
-  private readonly toServer: { player: () => Player | null; parcels: Parcel[] }[] = [];
-  private readonly toClient: { transport: Transport; parcels: Parcel[] }[] = [];
+  private readonly toServer: { player: () => Player | null; parcels: Parcel[]; dead?: boolean }[] = [];
+  private readonly toClient: { transport: Transport; parcels: Parcel[]; dead?: boolean }[] = [];
   private nextTick: number;
   private readonly rng: () => number;
+  private readonly links = new Map<TestPlayer, { dead?: boolean }[]>();
 
   constructor(options: Partial<MatchOptions> = {}, seed = 7) {
     this.rng = seeded(seed);
@@ -100,12 +103,14 @@ export class TestNet {
       close: () => {},
       backlog: 0,
     };
-    this.toClient.push({ transport, parcels: down });
+    const downLink = { transport, parcels: down, dead: false };
+    this.toClient.push(downLink);
 
     // The hello is handled here, the way the lobby would, to seat the player.
     const helloLink = {
       player: () => seated,
       parcels: up,
+      dead: false,
       hello: (text: string): void => {
         const joined = this.match.join(conn, JSON.parse(text));
         if (typeof joined === 'string') throw new Error(`Join refused: ${joined}`);
@@ -116,7 +121,8 @@ export class TestNet {
 
     let client: NetClient | null = null;
     let failure: unknown = null;
-    NetClient.connect({ url: '', name, hero, build, team: link.team, transport, now: () => this.time, timeoutMs: 20000 }).then(
+    const back = link.key ? { room: this.match.code, key: link.key } : {};
+    NetClient.connect({ url: '', name, hero, build, team: link.team, ...back, transport, now: () => this.time, timeoutMs: 20000 }).then(
       (c) => (client = c),
       (e) => (failure = e),
     );
@@ -147,6 +153,7 @@ export class TestNet {
       },
     };
     this.players.push(player);
+    this.links.set(player, [helloLink, downLink]);
     return player;
   }
 
@@ -156,6 +163,7 @@ export class TestNet {
     while (this.time < end) {
       this.time += 1;
       for (const link of this.toServer) {
+        if (link.dead) continue;
         while (link.parcels.length > 0 && link.parcels[0]!.at <= this.time) {
           const { data } = link.parcels.shift()!;
           if (typeof data === 'string') {
@@ -174,6 +182,7 @@ export class TestNet {
         this.nextTick += 1000 / TICK_RATE;
       }
       for (const link of this.toClient) {
+        if (link.dead) continue;
         while (link.parcels.length > 0 && link.parcels[0]!.at <= this.time) {
           link.transport.onMessage(link.parcels.shift()!.data);
         }
@@ -187,6 +196,18 @@ export class TestNet {
         p.onFrame(p.alpha);
       }
     }
+  }
+
+  /**
+   * Cuts a player's link without a word, as a dropped connection does: nothing more gets through either way, their
+   * game stops being drawn, and the server, which notices a moment later, keeps their seat for them.
+   */
+  cut(p: TestPlayer): void {
+    const at = this.players.indexOf(p);
+    if (at < 0) return;
+    this.players.splice(at, 1);
+    for (const link of this.links.get(p) ?? []) link.dead = true;
+    this.match.drop(p.player);
   }
 
   /** Runs for `seconds` of made-up time. */

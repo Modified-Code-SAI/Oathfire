@@ -218,6 +218,7 @@ export class Menu {
   private readonly roomLine: HTMLElement;
   private readonly teamRow: HTMLElement;
   private readonly teamButtons: HTMLButtonElement[];
+  private readonly kindRow: HTMLElement;
   private readonly accountEl: HTMLElement;
   private readonly accountWho: HTMLElement;
   private readonly accountButton: HTMLButtonElement;
@@ -317,6 +318,7 @@ export class Menu {
           <div class="levels">${(Object.keys(LEVELS) as Difficulty[]).map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d]}</button>`).join('')}</div>
         </div>
         <div class="m-sub online hidden">
+          <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Only friends with its code</i></button></div>
           <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
           <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
           <p class="o-line"></p>
@@ -399,6 +401,7 @@ export class Menu {
     this.roomLine = q('.o-line');
     this.teamRow = q('.o-teams');
     this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
+    this.kindRow = q('.o-kind');
     this.accountEl = q('.account');
     this.accountWho = q('.a-who');
     this.accountButton = q('.a-btn');
@@ -410,6 +413,13 @@ export class Menu {
     this.loadingEl = q('.m-loading');
     this.titleTip.textContent = sayKeys(this.tips.next(), this.settings.keys);
 
+    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) {
+      button.addEventListener('click', () => {
+        this.settings.roomKind = button.dataset.kind === 'private' ? 'private' : 'quick';
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
     for (const button of this.teamButtons) {
       button.addEventListener('click', () => {
         if (!this.teamView) return;
@@ -834,7 +844,7 @@ export class Menu {
     const typed = this.room;
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
     if (typed.length === 5) return `Online · Room ${typed}`;
-    return `Online · ${where}`;
+    return `${this.quick ? 'Quick play' : 'Private room'} · ${where}`;
   }
 
   /** Shows the settings again after something other than the menu changed them: the player's account. */
@@ -904,6 +914,11 @@ export class Menu {
     return tidyRoom(this.roomBox.value);
   }
 
+  /** True if Play is to find a room with other people in it (Quick play) rather than open a private one. */
+  get quick(): boolean {
+    return this.settings.roomKind === 'quick' && this.room === '';
+  }
+
   /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
   forgetRoom(): void {
     this.roomBox.value = '';
@@ -958,6 +973,10 @@ export class Menu {
 
   private showRoom(): void {
     const typed = this.room;
+    const quick = this.settings.roomKind === 'quick';
+    // Quick play or a private room is only a choice while no room code is typed.
+    this.kindRow.classList.toggle('hidden', typed !== '');
+    for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
     this.roomLine.textContent = here && typed === this.inRoom
       ? `${here} Give that code to a friend and they can join you.`
@@ -965,9 +984,11 @@ export class Menu {
         ? `Play will take you to room ${typed}, to play whatever it plays.`
         : typed
           ? 'A room code has five letters or numbers.'
-          : here
-            ? `${here} Pick something else above to open a new room, or type a friend’s code.`
-            : 'Pick what to play above and a new room is opened for it, or type a friend’s code to join theirs.';
+          : quick
+            ? 'Quick play seats you in a match with other players, with bots in the empty seats. If nobody is on, it opens one of what you picked above, and the next player joins you.'
+            : here
+              ? `${here} Pick something else above to open a private room, or type a friend’s code.`
+              : 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.';
   }
 
   // ------------------------------------------------------------- the button

@@ -89,6 +89,44 @@ describe('a real server on this machine', () => {
     expect(server.lobby.playerCount).toBe(0);
   });
 
+  it('seats strangers together by Quick play, keeps a dropped seat, and lets a goodbye free it', { timeout: 20000, retry: 2 }, async () => {
+    const still = (c: NetClient) => (): InputCmd => ({ moveX: 0, moveZ: 0, yaw: c.me.yaw, pitch: 0, buttons: 0 });
+    const ann = await NetClient.connect({ url, name: 'Ann', hero: 'templar', quick: true, game: 'stronghold', map: 'bellgarth' });
+    const bob = await NetClient.connect({ url, name: 'Bob', hero: 'rogue', quick: true, game: 'stronghold', map: 'bellgarth' });
+    expect(ann.quick).toBe(true);
+    expect(bob.room).toBe(ann.room);
+    expect(bob.game).toBe('stronghold');
+    const room = server.lobby.rooms.get(ann.room)!;
+    expect(room.seats[bob.seat]!.team).not.toBe(room.seats[ann.seat]!.team);
+    expect(ann.key.length).toBeGreaterThanOrEqual(16);
+    expect(bob.key).not.toBe(ann.key);
+
+    // Bob's connection drops without a word. His seat waits for him under his name.
+    await play(bob, 0.3, still(bob));
+    const seat = bob.seat;
+    const unit = room.seats[seat]!.unit.id;
+    bob.close();
+    for (let i = 0; i < 30 && room.held === 0; i++) await play(ann, 0.1, still(ann));
+    expect(room.held).toBe(1);
+    expect(room.seats[seat]!.name).toBe('Bob');
+
+    const back = await NetClient.connect({ url, name: 'Bob', hero: 'rogue', room: ann.room, key: bob.key });
+    expect(back.seat).toBe(seat);
+    expect(back.me.id).toBe(unit);
+    expect(room.held).toBe(0);
+    await play(back, 0.3, still(back));
+
+    // Leaving on purpose says goodbye: the seat goes to a bot at once.
+    back.leave();
+    for (let i = 0; i < 30 && room.humans > 1; i++) await play(ann, 0.1, still(ann));
+    expect(room.humans).toBe(1);
+    expect(room.held).toBe(0);
+    expect(room.seats[seat]!.name).not.toBe('Bob');
+    ann.leave();
+    for (let i = 0; i < 30 && server.lobby.playerCount > 0; i++) await wait(100);
+    expect(server.lobby.playerCount).toBe(0);
+  });
+
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
   });

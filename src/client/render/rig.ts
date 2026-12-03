@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { heroSurface } from './heroSurface';
 import { movesFor } from './moves';
+import { type Outline, addOutline } from './xray';
 
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
 const ARM_R = /^(clavicle|upperarm|lowerarm|hand)_r\./;
@@ -38,6 +39,9 @@ export class Skin {
   private readonly rimStrength = { value: 0 };
   private readonly flash = { value: 0 };
   private opacity = 1;
+  /** The body's outline through walls (see xray.ts), at full strength; 0 when it has none. */
+  private outlineFull = 0;
+  readonly outline: Outline = { color: { value: new THREE.Color() }, strength: { value: 0 } };
 
   /** Makes a body's own copy of a material, so one hero can fade or flash without the others. */
   wear(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -69,6 +73,14 @@ export class Skin {
     this.rimStrength.value = strength;
   }
 
+  /** Shows the body through walls as an outline in a colour, as strong as asked and faded with the body. */
+  showThroughWalls(root: THREE.Object3D, color: THREE.ColorRepresentation, strength: number): void {
+    this.outline.color.value.set(color);
+    this.outlineFull = strength;
+    this.outline.strength.value = strength * this.opacity;
+    addOutline(root, this.outline);
+  }
+
   setFlash(amount: number): void {
     this.flash.value = amount;
   }
@@ -78,6 +90,7 @@ export class Skin {
     if (opacity === this.opacity) return;
     const wasSolid = this.opacity >= 1, solid = opacity >= 1;
     this.opacity = opacity;
+    this.outline.strength.value = this.outlineFull * opacity;
     for (const mat of this.materials) {
       mat.opacity = opacity;
       if (wasSolid !== solid) {
