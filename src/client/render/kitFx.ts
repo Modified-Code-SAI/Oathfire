@@ -2130,6 +2130,8 @@ export class KitFx {
           const from = tv(ev.from);
           if (mine) from.y += 2.4;
           this.lightning(from, tv(ev.to), STORM, mine ? 0.03 : 0.06);
+          // And it crawls over whoever it strikes, so that a strike reads on the foe and not only in the sky.
+          this.shocked(sim, ev.to);
         } else if (ev.ability === 'skyfork') {
           // The chain: the arc leaps on from whoever it struck to the next, thick and bright, and earths there too.
           const from = tv(ev.from), to = tv(ev.to);

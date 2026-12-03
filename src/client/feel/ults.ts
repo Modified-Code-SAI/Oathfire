@@ -1,13 +1,16 @@
 // What the player's own alternate ultimates did, told under the crosshair once each is done: how many a Riftcleave
 // stunned, how many a Hundred Knives or a Dirge of Dusk struck, how many times an Ember Rain struck, how much life a
-// Pale Acre drained, and how much a Bonetide's thralls dealt before the last of them fell.
+// Pale Acre drained, and how much a Bonetide's thralls dealt before the last of them fell. And the ones that guard and
+// heal: how many allies an Unbroken steadied or a Moonless Hour hid, what the crowned templar dealt under Suncrowned, and
+// how much an Anoint or a Deepwell Totem mended before it was done.
 //
 // It reads only what the rules tell everyone, so it is the same online and off.
 
-import { CLERIC, NECROMANCER, PYROMANCER, ROGUE, WARRIOR } from '../../sim/data';
+import { CLERIC, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 const foes = (n: number): string => `${n} ${n === 1 ? 'foe' : 'foes'}`;
+const allies = (n: number): string => `${n} ${n === 1 ? 'ally' : 'allies'}`;
 const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
 const amount = (n: number): string => Math.round(n).toLocaleString('en-US');
 
@@ -15,6 +18,8 @@ const amount = (n: number): string => Math.round(n).toLocaleString('en-US');
 const STRUCK: Record<string, (hits: number) => string> = {
   hundredKnives: (hits) => `${ROGUE.hundredKnives.name} struck ${foes(hits)}`,
   dirgeOfDusk: (hits) => `${CLERIC.dirgeOfDusk.name} struck ${foes(hits)}`,
+  unbroken: (hits) => `${WARRIOR.unbroken.name} steadied ${allies(hits)}`,
+  moonlessHour: (hits) => `${ROGUE.moonlessHour.name} hid ${allies(hits)}`,
 };
 
 export class UltTally {
@@ -26,6 +31,12 @@ export class UltTally {
   private acre: { zone: number; drained: number } | null = null;
   /** The player's Bonetide: the thralls still up, and what they have dealt. */
   private tide: { thralls: Set<number>; dealt: number } | null = null;
+  /** What the player has dealt while crowned by their own Suncrowned. */
+  private crown: { dealt: number } | null = null;
+  /** The friend (or the player herself) under the player's Anoint, and what it has mended. */
+  private anointed: { unit: number; mended: number } | null = null;
+  /** The player's Deepwell Totem, and what it has mended. */
+  private well: { unit: number; mended: number } | null = null;
 
   /** Hears one thing that happened in the rules. Returns the words to tell, once one of the player's is done. */
   handle(ev: SimEvent, me: number): string | null {
@@ -69,13 +80,43 @@ export class UltTally {
         if (ev.source !== me) break;
         if (ev.ability === 'paleAcre' && this.acre) this.acre.drained += ev.amount;
         else if (ev.ability === 'bonetide' && this.tide) this.tide.dealt += ev.amount;
+        if (this.crown) this.crown.dealt += ev.amount;
+        break;
+      case 'heal':
+        if (ev.source !== me) break;
+        if (ev.ability === 'anoint' && this.anointed?.unit === ev.target) this.anointed.mended += ev.amount;
+        else if (ev.ability === 'deepwellTotem' && this.well) this.well.mended += ev.amount;
+        break;
+      case 'cast':
+        if (ev.unit !== me) break;
+        if (ev.ability === 'suncrowned') this.crown = { dealt: 0 };
+        else if (ev.ability === 'anoint' && ev.target !== null) this.anointed = { unit: ev.target, mended: 0 };
+        break;
+      case 'effectEnd':
+        if (ev.unit === me && ev.kind === 'steady' && ev.ability === 'suncrowned' && this.crown) {
+          const dealt = this.crown.dealt;
+          this.crown = null;
+          return dealt >= 1 ? `${TEMPLAR.suncrowned.name} dealt ${amount(dealt)} damage` : null;
+        }
+        if (ev.kind === 'hot' && ev.ability === 'anoint' && this.anointed?.unit === ev.unit) {
+          const mended = this.anointed.mended;
+          this.anointed = null;
+          return mended >= 1 ? `${CLERIC.anoint.name} mended ${amount(mended)} health` : null;
+        }
         break;
       case 'summon':
-        if (ev.kind !== 'tideThrall' || ev.owner !== me) break;
+        if (ev.owner !== me) break;
+        if (ev.kind === 'deepwellTotem') this.well = { unit: ev.unit, mended: 0 };
+        if (ev.kind !== 'tideThrall') break;
         this.tide ??= { thralls: new Set(), dealt: 0 };
         this.tide.thralls.add(ev.unit);
         break;
       case 'summonEnd': {
+        if (this.well?.unit === ev.unit) {
+          const mended = this.well.mended;
+          this.well = null;
+          return mended >= 1 ? `${SHAMAN.deepwellTotem.name} mended ${amount(mended)} health` : null;
+        }
         if (!this.tide?.thralls.delete(ev.unit) || this.tide.thralls.size > 0) break;
         const dealt = this.tide.dealt;
         this.tide = null;
@@ -97,6 +138,6 @@ export class UltTally {
 
   clear(): void {
     this.rifts.clear();
-    this.rain = this.acre = this.tide = null;
+    this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = null;
   }
 }
