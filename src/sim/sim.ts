@@ -125,7 +125,7 @@ export class Sim {
   /** Who last hurt each unit, and when: a fall to the death is theirs if it follows soon after. */
   private readonly hurtBy = new Map<number, { by: number; tick: number }>();
   private anyRemoved = false;
-  /** Who came to stand on a platform at their last step, by unit. */
+  /** Who stands on a platform, or left it for the air and has not come down yet, by unit: it carries them along. */
   private readonly riders = new Map<number, Platform>();
   /** Everything solid that moves about the map. */
   private readonly platforms: Platform[] = [];
@@ -367,15 +367,32 @@ export class Sim {
       else if (u.grounded) accel = MOVE.airAccel; // Knocked along the ground: a slide, not a stop.
       else if (h.airLock) accel = 0;
       else accel = hasInput ? MOVE.airAccel : 0;
-      let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
-      const dv = Math.hypot(dvx, dvz);
-      const maxDv = accel * DT;
-      if (dv > maxDv && dv > 0) {
-        dvx *= maxDv / dv;
-        dvz *= maxDv / dv;
+      const going = Math.hypot(u.vel.x, u.vel.z);
+      const want = Math.hypot(targetX, targetZ);
+      if (!u.grounded && accel > 0 && want > 1e-6 && going > want) {
+        // Thrown through the air faster than they could run. The keys steer and brake, but pressing the way the
+        // throw goes, or across it, takes nothing off it: only pushing back against it does. A hero who held any
+        // key at all used to be slowed to a run, so a knock threw them a third less far than one who held none.
+        const wx = targetX / want, wz = targetZ / want;
+        const add = clamp(want - (u.vel.x * wx + u.vel.z * wz), 0, accel * DT);
+        u.vel.x += wx * add;
+        u.vel.z += wz * add;
+        const now = Math.hypot(u.vel.x, u.vel.z);
+        if (now > going) {
+          u.vel.x *= going / now;
+          u.vel.z *= going / now;
+        }
+      } else {
+        let dvx = targetX - u.vel.x, dvz = targetZ - u.vel.z;
+        const dv = Math.hypot(dvx, dvz);
+        const maxDv = accel * DT;
+        if (dv > maxDv && dv > 0) {
+          dvx *= maxDv / dv;
+          dvz *= maxDv / dv;
+        }
+        u.vel.x += dvx;
+        u.vel.z += dvz;
       }
-      u.vel.x += dvx;
-      u.vel.z += dvz;
     }
 
     // Jumping, with a little forgiveness on both sides of the landing.
@@ -418,7 +435,10 @@ export class Sim {
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
-    this.rides(u, u.grounded ? result.platform : undefined);
+    // One who leaves a platform for the air, by a jump, a throw or a step off its edge, goes on along with it until
+    // they come down, as a stone thrown from a cart keeps the cart's speed. A jump on the rolling fire cart used to
+    // leave the hero hanging while it rolled on beneath them, to come down a metre behind, off its tail.
+    this.rides(u, u.grounded ? result.platform : this.riders.get(u.id));
 
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
@@ -480,6 +500,7 @@ export class Sim {
     const rise = to.y - u.pos.y;
     h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre)) };
     u.vel = v3();
+    this.rides(u, undefined);
     this.events.push({ type: 'climb', unit: u.id, rise });
   }
 
@@ -1966,6 +1987,7 @@ export class Sim {
     u.vel = v3();
     u.grounded = false;
     if (u.hero) u.hero.climb = null;
+    this.rides(u, undefined);
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
 
@@ -2020,6 +2042,7 @@ export class Sim {
     h.dash = null;
     h.climb = null;
     h.airLock = false;
+    this.rides(u, undefined);
   }
 }
 

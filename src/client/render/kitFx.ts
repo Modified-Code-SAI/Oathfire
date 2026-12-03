@@ -2620,6 +2620,17 @@ export class KitFx {
         this.shell(unit, SUN.paintHot, TEMPLAR.steadfastLight.duration, 0.42);
         this.wave(feet, 2, SUN.paintHot, 0.35, 0.8, true);
         fx.flashLight(chest, SUN.light, 30, 0.3);
+        if (unit === this.host.me()) {
+          // From inside the column the pillar and the shell are not drawn: a ring of light stays on the ground
+          // about her feet for as long as nothing can hurt her, beating softly, and fades as it ends.
+          const life = TEMPLAR.steadfastLight.duration;
+          // Wide enough to be seen at the foot of the view while she looks ahead.
+          const sheet = new GroundSheet(fx.drawnMat(shockMap(), SUN.paintHot, 0.85, true));
+          sheet.drape(feet, 2.8, this.level, 0.07);
+          fx.addTransient([sheet.mesh], life, (t) => {
+            sheet.material.opacity = 0.85 * Math.min(1, ((1 - t) * life) / 0.3) * (0.8 + 0.2 * Math.sin(t * life * 9));
+          });
+        }
         break;
       case 'gildedWake':
         // The rings that reach her friends are drawn as it goes off.

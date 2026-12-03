@@ -340,7 +340,7 @@ class HeroActor {
     }
   }
 
-  update(sim: WorldView, alpha: number, dt: number): void {
+  update(sim: WorldView, alpha: number, dt: number, eye?: THREE.Vector3): void {
     const u = this.seat.unit, h = u.hero!;
     const body = this.body;
     this.flinchWait -= dt;
@@ -396,9 +396,12 @@ class HeroActor {
     const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
     // A pyromancer on a Starfall Ride is not there at all: she is in the sky with her meteor.
     const gone = ghost && sim.hasEffect(u, 'phased', 'starfallRide');
-    const want = this.downFor > 3.4 || gone ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
+    // The eye inside a body, rushing through it as mist or cutting through it on a dash, would see the inside of its
+    // skin across the whole view: a body the eye is in is not drawn, and comes back once the eye is out of it.
+    const inside = eye !== undefined && Math.hypot(eye.x - x, eye.z - z) < u.radius + 0.3 && eye.y > y - 0.2 && eye.y < y + u.height + 0.3;
+    const want = inside || this.downFor > 3.4 || gone ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
     this.opacity += (want - this.opacity) * Math.min(1, dt * (want < this.opacity ? 9 : 5));
-    if (Math.abs(want - this.opacity) < 0.01) this.opacity = want;
+    if (Math.abs(want - this.opacity) < 0.01 || inside) this.opacity = want;
     this.group.visible = this.opacity > 0.02;
     this.flash = Math.max(0, this.flash - dt * 7);
     for (const walker of [body, ...this.beasts.values()]) {
@@ -658,8 +661,9 @@ export class Actors {
     for (const actor of this.summons.values()) actor.handle(ev);
   }
 
-  update(sim: WorldView, alpha: number, dt: number, time: number): void {
-    for (const actor of this.heroes.values()) actor.update(sim, alpha, dt);
+  /** `eye` is where the player's eye is, so that a body it is inside is not drawn. */
+  update(sim: WorldView, alpha: number, dt: number, time: number, eye?: THREE.Vector3): void {
+    for (const actor of this.heroes.values()) actor.update(sim, alpha, dt, eye);
     // Summoned units come and go with the rules.
     for (const unit of sim.units) {
       if (!unit.summon || this.summons.has(unit.id)) continue;
