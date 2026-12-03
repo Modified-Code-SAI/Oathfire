@@ -32,6 +32,11 @@ const HELLO_TIMEOUT_MS = 5000;
 const HELLO_MAX_BYTES = 600 + TOKEN_MAX;
 /** More than this many malformed messages and the connection is dropped. */
 const STRIKES_ALLOWED = 8;
+/** The longest key a player may bring back to their seat. The server's own are 20 letters. */
+const KEY_MAX = 64;
+
+/** True for a seated player's goodbye: they are leaving on purpose, so their seat is not kept for them. */
+const isBye = (text: string): boolean => text.length < 40 && /^\s*\{\s*"t"\s*:\s*"bye"\s*\}\s*$/.test(text);
 
 export const DEFAULT_ORIGINS = [
   'http://localhost:*',
@@ -105,6 +110,9 @@ const parseHello = (text: string): Hello | null => {
       build: parseBuild(raw.build),
       token: parseToken(raw.token),
       team: parseTeam(raw.team),
+      quick: raw.quick === true,
+      leaving: typeof raw.leaving === 'string' ? raw.leaving.slice(0, 12) : null,
+      key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
     };
   } catch {
     return null;
@@ -130,6 +138,8 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         game: m.game,
         map: m.map.id,
         people: m.humans,
+        quick: m.quick,
+        away: m.held,
         minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
         tickCostMs: Math.round(m.tickCostMs * 100) / 100,
       }));
@@ -164,6 +174,8 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     /** True from the hello until the player is seated, while a signed-in player's save is read. */
     let greeted = false;
     let gone = false;
+    /** True once the player has said goodbye: they are leaving on purpose. */
+    let bye = false;
     let strikes = 0;
     /** True while a signed-in player's pick is being checked against their save, and the newest pick sent meanwhile. */
     let checking = false;
@@ -225,7 +237,11 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           ws.close();
           return;
         }
-        if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
+        // Someone coming back to their kept seat takes back the hero as it was: there is nothing to check.
+        if (lobby.holds(hello.room, hello.key)) {
+          delete hello.token;
+          seat(hello);
+        } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
         else {
           // The token is only ever a key to the player's save, so it goes no further than the check.
           delete hello.token;
@@ -234,8 +250,16 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         return;
       }
       if (!isBinary) {
-        // Once seated, the only text a player sends is a pick: another hero, or the other team.
-        const asked = parsePick(data.toString('utf8'));
+        // Once seated, the only texts a player sends are picks (another hero, or the other team) and a goodbye.
+        const text = data.toString('utf8');
+        if (isBye(text)) {
+          // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
+          bye = true;
+          seated.match.leave(seated.player);
+          ws.close();
+          return;
+        }
+        const asked = parsePick(text);
         if (asked) pick(asked);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
@@ -246,8 +270,14 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       clearTimeout(helloTimer);
       gone = true;
       if (!seated) return;
-      seated.match.leave(seated.player);
-      log(`${seated.player.name} left room ${seated.match.code}`);
+      if (bye) {
+        log(`${seated.player.name} left room ${seated.match.code}`);
+        return;
+      }
+      // Gone without a goodbye: most likely the connection dropped. A bot covers, and the seat is kept for them.
+      const was = seated.player.closed;
+      seated.match.drop(seated.player);
+      if (!was) log(`${seated.player.name} dropped from room ${seated.match.code}; their seat is kept for them`);
     });
     ws.on('error', () => ws.close());
   });

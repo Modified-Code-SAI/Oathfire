@@ -21,6 +21,24 @@
   /* One frame for every panel: dark, lit from above, edged in gold. */
   --frame: 0 0 0 1px rgba(217, 180, 90, 0.62), 0 0 0 2px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 230, 163, 0.16), 0 8px 22px rgba(0, 0, 0, 0.45);
   --panel-fill: linear-gradient(180deg, var(--panel-top), var(--panel));
+  /* The enemy's colour, and what belongs to nobody. The player can choose the enemy's (teamColors.ts). */
+  --foe: #ff5a44;
+  --foe-text: #ffb3a4;
+  --foe-top: #ff8d78;
+  --foe-deep: #c9301f;
+  --foe-wash: rgba(240, 110, 90, 0.07);
+  --neutral: #ffd27a;
+  --neutral-panel: var(--gold);
+}
+:root[data-foe='yellow'] {
+  --foe: #ffd42e;
+  --foe-text: #ffeaa0;
+  --foe-top: #ffe46e;
+  --foe-deep: #b88a00;
+  --foe-wash: rgba(240, 200, 60, 0.08);
+  /* Gold would read as the enemy's: what belongs to nobody turns pale. */
+  --neutral: #ece8e0;
+  --neutral-panel: #d8d4cc;
 }
 
 #ui {
@@ -48,11 +66,19 @@
 
 .cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .cross svg { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; overflow: visible; }
-.cross .ring { fill: none; stroke: #fff6e0; stroke-width: 1.6; transition: r 0.12s ease-out; }
+/* Shape, colour and size are the player's (crosshair.ts): data-cross on the page, --cross and --cross-size. */
+.cross svg:first-child { transform: scale(var(--cross-size, 1)); }
+.cross .ring { fill: none; stroke: var(--cross, #fff6e0); stroke-width: 1.6; transition: r 0.12s ease-out; }
 .cross .ring-shadow { fill: none; stroke: rgba(12, 8, 6, 0.6); stroke-width: 3.8; transition: r 0.12s ease-out; }
-.cross .dot { fill: #fff6e0; stroke: rgba(12, 8, 6, 0.75); stroke-width: 1.1; }
+.cross .dot { fill: var(--cross, #fff6e0); stroke: rgba(12, 8, 6, 0.75); stroke-width: 1.1; }
+.cross .lines, .cross .lines-shadow { display: none; fill: none; stroke-linecap: round; transform-origin: 40px 40px; transition: transform 0.12s ease-out; }
+.cross .lines { stroke: var(--cross, #fff6e0); stroke-width: 2; }
+.cross .lines-shadow { stroke: rgba(12, 8, 6, 0.6); stroke-width: 4.4; }
+:root[data-cross='cross'] .cross .lines, :root[data-cross='cross'] .cross .lines-shadow { display: inline; }
+:root[data-cross='cross'] .cross :is(.ring, .ring-shadow), :root[data-cross='dot'] .cross :is(.ring, .ring-shadow) { display: none; }
 .cross.fired .ring, .cross.fired .ring-shadow { r: 12.5px; transition: none; }
-.cross.busy .ring { stroke: rgba(255, 246, 224, 0.45); }
+.cross.fired .lines, .cross.fired .lines-shadow { transform: scale(1.3); transition: none; }
+.cross.busy .ring, .cross.busy .lines { opacity: 0.45; }
 .cross .charge-track { fill: none; stroke: rgba(12, 8, 6, 0.5); stroke-width: 5.5; opacity: 0; }
 .cross .charge { fill: none; stroke: var(--fire); stroke-width: 3.5; stroke-linecap: round; opacity: 0; transform: rotate(-90deg); transform-origin: 40px 40px; }
 .cross.charging .charge, .cross.charging .charge-track { opacity: 1; }
@@ -250,13 +276,13 @@
 .mark > span { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); letter-spacing: 0.05em; color: #fff6e0; }
 .mark.friend > span { color: #bfe6ff; }
 .mark.far > span, .mark.crowded > span { display: none; }
-.mark.foe > span { color: #ffb3a4; }
+.mark.foe > span { color: var(--foe-text); }
 .tag { position: absolute; left: 0; top: 0; width: 74px; height: 7px; margin-left: -37px; border-radius: 1px; background: rgba(12, 8, 6, 0.8); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5), 0 0 0 2px rgba(0, 0, 0, 0.7); overflow: hidden; will-change: transform; }
 .tag i, .tag u, .tag b { position: absolute; inset: 0; transform-origin: left; }
 .tag b { bottom: 55%; background: linear-gradient(#ffffff, #bfe6ff); transform: scaleX(0); }
 .mark.friend .tag i { background: linear-gradient(#a8dcff, #2f86d6); }
 .mark.friend .tag, .mark.foe .tag { width: 86px; margin-left: -43px; }
-.tag i { background: linear-gradient(#ff8d78, #c9301f); }
+.tag i { background: linear-gradient(var(--foe-top), var(--foe-deep)); }
 .tag u { background: #fff6e0; transition: transform 0.45s 0.12s; }
 .tag.tough { width: 96px; margin-left: -48px; }
 .mark.frozen .tag i { background: linear-gradient(#cdf2ff, var(--frost)); }
@@ -277,7 +303,7 @@
 .match .side { display: flex; align-items: center; gap: 14px; padding: 8px 18px; min-width: 150px; }
 .match .side b { font: 700 34px/1 var(--display); letter-spacing: 0.02em; }
 .match .ours { justify-content: flex-end; color: #bfe6ff; box-shadow: inset 0 -3px 0 #2f86d6; }
-.match .theirs { color: #ffb3a4; box-shadow: inset 0 -3px 0 #c9301f; }
+.match .theirs { color: var(--foe-text); box-shadow: inset 0 -3px 0 var(--foe-deep); }
 .match .mid { display: grid; justify-items: center; align-content: center; gap: 2px; padding: 6px 20px; border-left: 1px solid rgba(217, 180, 90, 0.3); border-right: 1px solid rgba(217, 180, 90, 0.3); color: var(--gold); font-size: 11px; }
 .match .mid b { font: 700 22px/1 var(--display); letter-spacing: 0.06em; color: #fff6e0; }
 .match .mid b.late { color: #ff8f7a; }
@@ -290,11 +316,11 @@
 /* What an objective mode asks for, under the score: what to do, how far it has gone, and the round's clock. */
 .objective {
   position: absolute; left: 50%; top: 88px; transform: translateX(-50%); width: 340px; padding: 7px 14px 8px; display: grid; gap: 5px;
-  background: var(--panel-fill); border-radius: 3px; box-shadow: var(--frame); --side: var(--gold);
+  background: var(--panel-fill); border-radius: 3px; box-shadow: var(--frame); --side: var(--neutral-panel);
 }
 .objective.hidden { display: none; }
 .objective.friend { --side: #4aa3ff; }
-.objective.foe { --side: #ff5a44; }
+.objective.foe { --side: var(--foe); }
 .objective .o-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .objective .o-what { font: 700 16px/1.1 var(--display); letter-spacing: 0.1em; color: #fff6e0; text-transform: uppercase; }
 .objective .o-clock { font: 700 16px/1 var(--display); letter-spacing: 0.06em; color: var(--gold-bright); }
@@ -308,7 +334,7 @@
 .objective .o-here.friend { justify-content: flex-end; }
 .objective .o-here i { width: 7px; height: 7px; transform: rotate(45deg); box-shadow: 0 0 0 1.5px rgba(12, 8, 6, 0.9); }
 .objective .o-here.friend i { background: #6db8ff; }
-.objective .o-here.foe i { background: #ff6a55; }
+.objective .o-here.foe i { background: var(--foe); }
 .objective .o-bar { position: relative; height: 9px; border-radius: 1px; background: rgba(12, 8, 6, 0.85); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5), 0 0 0 2px rgba(0, 0, 0, 0.7); overflow: hidden; }
 .objective .o-bar i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: linear-gradient(color-mix(in srgb, var(--side) 60%, #fff), var(--side)); transition: transform 0.12s linear; }
 .objective.contested .o-bar i { background: repeating-linear-gradient(115deg, #ffe6a3 0 8px, #c98a2a 8px 16px); animation: o-pulse 0.9s ease-in-out infinite; }
@@ -322,7 +348,7 @@
 .herald b { font: 700 40px/1.05 var(--display); letter-spacing: 0.12em; color: #fff6e0; text-transform: uppercase; }
 .herald span { font: 700 19px var(--body); color: var(--parchment); letter-spacing: 0.04em; }
 .herald.friend b { color: #bfe6ff; }
-.herald.foe b { color: #ffb3a4; }
+.herald.foe b { color: var(--foe-text); }
 .herald.show { animation: herald 3.4s ease-out; }
 @keyframes herald {
   0% { opacity: 0; transform: translateX(-50%) scale(0.7); }
@@ -333,10 +359,10 @@
 }
 
 /* The mark that points the way to the thing being fought over. */
-.waymark { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; --side: #ffd27a; }
+.waymark { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; --side: var(--neutral); }
 .waymark.show { opacity: 0.92; }
 .waymark.friend { --side: #6db8ff; }
-.waymark.foe { --side: #ff6a55; }
+.waymark.foe { --side: var(--foe); }
 .waymark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; transform: rotate(45deg); background: var(--side); box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }
 .waymark span { position: absolute; left: -40px; top: 15px; width: 80px; text-align: center; font: 800 13px var(--body); color: #fff6e0; letter-spacing: 0.04em; }
 
@@ -346,12 +372,12 @@
 .feed .who { display: inline-flex; align-items: center; gap: 7px; }
 .feed .who img { width: 28px; height: 28px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e; }
 .feed .friend img { box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
-.feed .foe img { box-shadow: 0 0 0 1.5px #ff5a44, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.feed .foe img { box-shadow: 0 0 0 1.5px var(--foe), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
 .feed .how { width: 30px; height: 30px; margin: 0 10px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px rgba(0, 0, 0, 0.8); }
 .feed .line.mine { box-shadow: 0 0 0 1px var(--gold); background: rgba(52, 40, 30, 0.9); }
 .feed em { margin: 0 8px; font: 500 13px var(--body); font-style: normal; color: var(--parchment-dim); }
 .feed .friend { color: #bfe6ff; }
-.feed .foe { color: #ffb3a4; }
+.feed .foe { color: var(--foe-text); }
 
 .fallen { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: none; justify-items: center; gap: 6px; text-align: center; }
 .fallen.show { display: grid; }
@@ -365,9 +391,9 @@
 .fallen .who { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .fallen .who img { width: 26px; height: 26px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e; }
 .fallen .friend { color: #bfe6ff; }
-.fallen .foe { color: #ffb3a4; }
+.fallen .foe { color: var(--foe-text); }
 .fallen .friend img { box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
-.fallen .foe img { box-shadow: 0 0 0 1.5px #ff5a44, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.fallen .foe img { box-shadow: 0 0 0 1.5px var(--foe), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
 .fallen .how { width: 28px; height: 28px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px rgba(0, 0, 0, 0.8); }
 .fallen .recap { display: grid; gap: 5px; justify-items: stretch; min-width: 220px; font: 700 15px var(--body); }
 .fallen .recap > em { text-align: left; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -397,12 +423,12 @@
 .tally .row b { font: 700 15px var(--display); text-align: right; color: #fff6e0; }
 .tally .row b.best { color: var(--gold-bright); text-shadow: 0 0 10px rgba(255, 200, 90, 0.5); }
 .tally .friend .row { background: rgba(110, 170, 240, 0.07); }
-.tally .foe .row { background: rgba(240, 110, 90, 0.07); }
+.tally .foe .row { background: var(--foe-wash); }
 .tally .row.top { margin: 0 0 2px; background: none; font: 800 11px var(--body); letter-spacing: 0.12em; text-transform: uppercase; }
 .tally .row.top span { grid-column: 1 / 3; }
 .tally .row.top b { font: inherit; color: var(--parchment-dim); }
 .tally .friend .row.top span { color: #bfe6ff; }
-.tally .foe .row.top span { color: #ffb3a4; }
+.tally .foe .row.top span { color: var(--foe-text); }
 .tally .row.you { background: rgba(217, 180, 90, 0.16); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.5); }
 .tally .row.down { opacity: 0.45; }
 .tally .teams.ults .row { grid-template-columns: 22px minmax(0, 1fr) 76px repeat(6, 74px); }

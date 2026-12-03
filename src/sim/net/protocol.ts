@@ -11,7 +11,9 @@ import { ByteReader, type ByteWriter } from './wire';
 
 /**
  * Bumped whenever either end would misread the other. 2: rooms play the objective modes. Changing hero or team
- * in a room (`Pick`, `SeatNote`, `Hello.team`) came later without a bump: an end that does not know them leaves them be.
+ * in a room (`Pick`, `SeatNote`, `Hello.team`), and Quick play and getting a seat back after a dropped link
+ * (`Hello.quick`, `Hello.key`, `Welcome.key`, `Bye`), came later without a bump: an end that does not know them
+ * leaves them be.
  */
 export const PROTOCOL_VERSION = 2;
 
@@ -53,6 +55,25 @@ export interface Hello {
    * already in the room are, so that friends who join by code play together.
    */
   team?: number | null;
+  /**
+   * Quick play: with no room code, a seat in an open room where other people are already playing, rather than a
+   * new room of one's own. If no open room will do, a new one is opened, open to the next player who asks the same.
+   * Left out, a room code-less hello opens a private room, which only those given its code can join.
+   */
+  quick?: boolean | null;
+  /** With Quick play: the room the player is leaving to play something else, so they are not put straight back in it. */
+  leaving?: string | null;
+  /**
+   * With a room code: the key the server gave in its welcome to that room, to take back the same seat after the
+   * connection dropped. The hero comes back as it stands, with its tally. A key the room no longer holds is
+   * ignored, and the player is seated as anyone joining by code would be.
+   */
+  key?: string | null;
+}
+
+/** From a seated player who is leaving on purpose: the seat is given to a bot at once rather than kept for them. */
+export interface Bye {
+  t: 'bye';
 }
 
 /**
@@ -72,8 +93,8 @@ export interface Pick {
   token?: string | null;
 }
 
-/** The messages a player's game sends as text: the hello, then any picks. */
-export type ClientText = Hello | Pick;
+/** The messages a player's game sends as text: the hello, then any picks, and a bye on leaving. */
+export type ClientText = Hello | Pick | Bye;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -85,6 +106,8 @@ export interface SeatInfo {
   body: Body;
   name: string;
   bot: boolean;
+  /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
+  away?: boolean;
 }
 
 export interface Welcome {
@@ -101,6 +124,10 @@ export interface Welcome {
   practice: boolean;
   seat: number;
   roster: SeatInfo[];
+  /** The key that takes this seat back if the connection drops (`Hello.key`). Known only to this player. */
+  key?: string;
+  /** True if the room is open to Quick play, false if only those with its code can join. */
+  quick?: boolean;
 }
 
 export interface RosterUpdate {
@@ -149,7 +176,7 @@ export interface SeatNote {
   note?: string;
 }
 
-export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked';
+export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked' | 'replaced';
 
 export interface Refusal {
   t: 'error';
@@ -168,7 +195,14 @@ export const REFUSALS: Record<RefusalCode, string> = {
   'bad-hello': 'The game sent something the server did not understand.',
   'too-slow': 'The connection could not keep up, so the server let go of it.',
   kicked: 'The server closed the connection.',
+  replaced: 'You came back into this match on another connection, so this one was closed.',
 };
+
+/**
+ * How long a seat is kept for a person whose connection dropped, while a bot covers for them. Back within this,
+ * with the key from their welcome, they take the same seat and hero again, as the hero stands, with their tally.
+ */
+export const REJOIN_SECONDS = 90;
 
 /** First byte of every binary message. */
 export const MSG = {

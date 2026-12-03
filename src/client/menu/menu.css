@@ -159,12 +159,12 @@
 .m-sub h3 { margin: 0 0 0.5em; font: 800 0.78em var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
 
 /* Choices: a dark card, lit gold and fire when it is the one chosen. */
-.modes button, .games button, .maps button, .levels button, .heroes button, .bodies button, .p-btn, .r-menu, .online .o-teams button, .r-tabs button {
+.modes button, .games button, .maps button, .levels button, .heroes button, .bodies button, .p-btn, .r-menu, .online .o-teams button, .online .o-kind button, .r-tabs button {
   color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px;
   transition: filter 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.08s;
 }
-.modes button:hover, .games button:hover, .maps button:hover, .levels button:hover, .heroes button:hover, .bodies button:hover, .p-btn:hover, .r-menu:hover, .r-tabs button:hover { filter: brightness(1.22); }
-.modes button.on, .games button.on, .maps button.on, .levels button.on, .online .o-teams button.on {
+.modes button:hover, .games button:hover, .maps button:hover, .levels button:hover, .heroes button:hover, .bodies button:hover, .p-btn:hover, .r-menu:hover, .r-tabs button:hover, .online .o-kind button:hover { filter: brightness(1.22); }
+.modes button.on, .games button.on, .maps button.on, .levels button.on, .online .o-teams button.on, .online .o-kind button.on {
   background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28);
 }
 
@@ -204,12 +204,14 @@
 .online input::placeholder { color: var(--parchment-dim); opacity: 0.7; letter-spacing: 0; text-transform: none; font-weight: 500; }
 .online input:focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 10px rgba(255, 122, 42, 0.25); }
 .online .o-line { grid-column: 1 / -1; margin: 0; color: var(--parchment-dim); font-size: 0.95em; line-height: 1.3; }
+/* Quick play with whoever is online, or a private room for friends with its code. */
+.online .o-kind { grid-column: 1 / -1; display: flex; gap: 0.6em; min-width: 0; }
 .online .o-teams { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6em; min-width: 0; }
 .online .o-teams > span { white-space: nowrap; font: 800 0.78em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
-.online .o-teams button { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left; }
+.online .o-teams button, .online .o-kind button { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left; }
 .online .o-teams button:disabled { cursor: default; opacity: 0.55; }
-.online .o-teams b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
-.online .o-teams i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
+.online .o-teams b, .online .o-kind b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.online .o-teams i, .online .o-kind i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
 
 /* The Heroes page: a row of faces, the one chosen, and what they carry. */
 .heroes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.4em; margin: 0 0 1em; }
@@ -249,8 +251,9 @@
 
 /* The Settings page: a card for each group, two to a row where there is room. */
 .m-page[data-page='settings'] { width: min(52em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
-.settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(22em, 1fr)); gap: 1em; align-items: start; font: 500 1.02em var(--body); }
-.s-group { display: grid; gap: 0.6em; padding: 0.8em 1.1em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); }
+/* Laid in columns rather than rows, so a tall card (the keys) does not leave a gap beside a short one. */
+.settings { columns: 22em 2; column-gap: 1em; font: 500 1.02em var(--body); }
+.s-group { display: grid; gap: 0.6em; margin: 0 0 1em; padding: 0.8em 1.1em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); break-inside: avoid; }
 .s-group h3 { margin: 0 0 0.2em; padding: 0 0 0.45em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); border-bottom: 1px solid var(--line); }
 .settings label { display: grid; grid-template-columns: 8em 1fr 3em; gap: 0.8em; align-items: center; }
 .settings label.check { grid-template-columns: 8em 1fr; }
@@ -268,6 +271,30 @@
 .sound-test:hover { filter: brightness(1.2); }
 .sound-state { grid-column: 1 / -1; margin: 0; min-height: 2.6em; font: 500 0.9em/1.3 var(--body); color: var(--parchment-dim); }
 .sound-state.warn { color: #ff8f7a; font-weight: 700; }
+/* Keys: each action and the keys on it. A click waits for the next key or mouse button (settingsPanel.ts). */
+.s-keys { gap: 0.35em; }
+.k-row { display: grid; grid-template-columns: 1fr 10.5em; gap: 0.8em; align-items: center; }
+.k-bind {
+  min-height: 2em; padding: 0.15em 0.5em; cursor: pointer; text-align: center; font: 600 0.92em var(--body); color: var(--parchment-dim);
+  background: #1d1510; border: 1px solid var(--gold-dim); border-radius: 3px; transition: filter 0.12s, box-shadow 0.12s;
+}
+.k-bind:hover { filter: brightness(1.25); }
+.k-bind kbd { margin: 0 0.08em; }
+.k-bind.waiting { color: var(--fire-hot); border-color: var(--fire); box-shadow: 0 0 0 1px var(--fire), 0 0 14px rgba(255, 122, 42, 0.45); animation: k-wait 1s ease-in-out infinite; }
+@keyframes k-wait { 50% { box-shadow: 0 0 0 1px var(--fire), 0 0 4px rgba(255, 122, 42, 0.2); } }
+.k-note { margin: 0.3em 0 0; min-height: 2.6em; font: 500 0.88em/1.3 var(--body); color: var(--parchment-dim); }
+.k-reset { font: 700 0.9em var(--body); color: var(--parchment); background: var(--card); border: 1px solid var(--gold-dim); border-radius: 3px; padding: 0.3em 0.9em; cursor: pointer; justify-self: start; }
+.k-reset:hover { filter: brightness(1.2); }
+/* The crosshair as it will look, over a corner of the world. */
+.cross-view {
+  position: relative; height: 5.4em; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line);
+  background: linear-gradient(180deg, #a9c4d8 0%, #e8c99a 46%, #8a6a46 47%, #5e4a33 100%);
+}
+.cross-view .cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.s-note { margin: 0; display: flex; align-items: center; gap: 0.4em; font: 500 0.9em var(--body); color: var(--parchment-dim); }
+.s-note .chip { width: 0.9em; height: 0.9em; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.s-note .chip.friend { background: #4aa3ff; }
+.s-note .chip.foe { margin-left: 0.8em; background: var(--foe); }
 
 /* ------------------------------------------------- the dock: who, what, and Play */
 

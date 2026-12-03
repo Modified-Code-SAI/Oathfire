@@ -4,8 +4,21 @@ import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import type { ObjectiveMode } from '../sim/modes/types';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
+import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
+import { FOE_COLORS, type FoeColor } from './teamColors';
 
 export type Quality = 'low' | 'medium' | 'high';
+/** How far to the sides a screen wider than 16:9 sees: all its width allows, or as far as a 21:9 or 16:9 screen would. */
+export type WideView = 'all' | '21:9' | '16:9';
+/** The wide views as the Settings page names them, and the widest shape of screen each shows in full. */
+export const WIDE_VIEWS: ReadonlyArray<{ id: WideView; name: string; widest: number }> = [
+  { id: 'all', name: 'All the screen allows', widest: Infinity },
+  { id: '21:9', name: 'As wide as 21:9', widest: 21 / 9 },
+  { id: '16:9', name: 'As wide as 16:9', widest: 16 / 9 },
+];
+/** The widest shape of screen a wide view shows in full, as width over height. */
+export const widestOf = (view: WideView): number => (WIDE_VIEWS.find((v) => v.id === view) ?? WIDE_VIEWS[0]!).widest;
 /** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
 export type Mode = 'practice' | 'skirmish' | 'online';
 /** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
@@ -13,6 +26,8 @@ export type Game = ObjectiveMode | 'skirmish';
 export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
 /** How well the bots on the other team play. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
+/** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
+export type RoomKind = 'quick' | 'private';
 
 export interface Settings {
   /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */
@@ -23,6 +38,22 @@ export interface Settings {
   volume: number;
   /** How loud the music is, 0 to 1, under the master volume. */
   music: number;
+  /** How loud everything but the music is, 0 to 1, under the master volume. */
+  effects: number;
+  /** The player's heart is heard while their health is low. */
+  heartbeat: boolean;
+  /** Which key or mouse button does what: see keys.ts. */
+  keys: Keys;
+  /** How much the view shakes at a blow or a blast, 0 (not at all) to 1 (as the game comes). */
+  shake: number;
+  /** How strongly the edges of sight light up at a sudden flash, 0 to 1. Tints that last, telling a state, are kept. */
+  flashes: number;
+  /** The mark in the middle of the screen: its shape, colour, and size in percent. */
+  crosshair: Crosshair;
+  crossColor: CrossColor;
+  crossSize: number;
+  /** The colour the enemy is shown in. Friends are always blue. */
+  foeColor: FoeColor;
   quality: Quality;
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
@@ -33,6 +64,8 @@ export interface Settings {
    * to the middle 16:9 or 21:9 of it, or out at the very edges. Kept on this computer only, as it goes with the screen.
    */
   hudWidth: HudWidth;
+  /** How far to the sides a screen wider than 16:9 sees. Kept on this computer only, as it goes with the screen. */
+  wideView: WideView;
   /** What the player last chose to play, and as whom. */
   mode: Mode;
   /** In a match against bots: what is played for, and on which map (by its id) when the game has a choice of them. */
@@ -43,6 +76,8 @@ export interface Settings {
   difficulty: Difficulty;
   /** The name other players see in an online match. Empty until the player types one. */
   name: string;
+  /** Online, with no room code typed: Quick play, or a private room for friends. */
+  roomKind: RoomKind;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,11 +85,21 @@ export const DEFAULT_SETTINGS: Settings = {
   fov: 103,
   volume: 0.7,
   music: 0.6,
+  effects: 1,
+  heartbeat: true,
+  keys: defaultKeys(),
+  shake: 1,
+  flashes: 1,
+  crosshair: 'ring',
+  crossColor: 'cream',
+  crossSize: 100,
+  foeColor: 'red',
   quality: 'high',
   autoQuality: true,
   invertY: false,
   showFps: false,
   hudWidth: '16:9',
+  wideView: 'all',
   mode: 'skirmish',
   game: 'emberRun',
   map: 'vowbridge',
@@ -62,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   body: 'female',
   difficulty: 'normal',
   name: '',
+  roomKind: 'quick',
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -78,7 +124,19 @@ const sound = (settings: Settings): Settings => {
   if (!GAMES.includes(settings.game)) settings.game = DEFAULT_SETTINGS.game;
   if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
-  if (typeof settings.music !== 'number' || !(settings.music >= 0 && settings.music <= 1)) settings.music = DEFAULT_SETTINGS.music;
+  if (settings.roomKind !== 'quick' && settings.roomKind !== 'private') settings.roomKind = DEFAULT_SETTINGS.roomKind;
+  const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
+  if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
+  if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
+  if (!share(settings.shake)) settings.shake = DEFAULT_SETTINGS.shake;
+  if (!share(settings.flashes)) settings.flashes = DEFAULT_SETTINGS.flashes;
+  settings.keys = soundKeys(settings.keys);
+  if (!CROSSHAIRS.includes(settings.crosshair)) settings.crosshair = DEFAULT_SETTINGS.crosshair;
+  if (!CROSS_COLORS.includes(settings.crossColor)) settings.crossColor = DEFAULT_SETTINGS.crossColor;
+  if (typeof settings.crossSize !== 'number' || !(settings.crossSize >= 50 && settings.crossSize <= 150)) settings.crossSize = DEFAULT_SETTINGS.crossSize;
+  if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
+  if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
+  if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
@@ -89,7 +147,8 @@ const sound = (settings: Settings): Settings => {
 /** The settings that follow a signed-in player to any computer, as their account keeps them. */
 export const syncedOf = (settings: Settings): SyncedSettings => {
   const synced: SyncedSettings = {};
-  for (const key of SYNCED_SETTINGS) synced[key] = settings[key];
+  // The keys go as one line of text, as an account keeps only plain values.
+  for (const key of SYNCED_SETTINGS) synced[key] = key === 'keys' ? keysText(settings.keys) : settings[key];
   return synced;
 };
 
@@ -102,14 +161,24 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
   const within = (value: unknown, low: number, high: number): value is number => typeof value === 'number' && value >= low && value <= high;
   for (const key of SYNCED_SETTINGS) {
     const value = synced[key];
+    if (key === 'keys') {
+      if (typeof value !== 'string' || value === keysText(settings.keys)) continue;
+      settings.keys = keysFromText(value);
+      changed.push(key);
+      continue;
+    }
     let ok: boolean;
     switch (key) {
       case 'sensitivity': ok = within(value, 1, 100); break;
       case 'fov': ok = within(value, 80, 110); break;
-      case 'volume': case 'music': ok = within(value, 0, 1); break;
-      case 'invertY': case 'showFps': ok = typeof value === 'boolean'; break;
+      case 'volume': case 'music': case 'effects': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
+      case 'crossSize': ok = within(value, 50, 150); break;
+      case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = value === 'easy' || value === 'normal' || value === 'hard'; break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
+      case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
+      case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
+      case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;
     }
     if (!ok || settings[key] === value) continue;
     (settings as unknown as Record<string, unknown>)[key] = value;
@@ -123,17 +192,17 @@ export const loadSettings = (): Settings => {
     const raw = localStorage.getItem(KEY);
     if (raw) return sound({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
     const old = localStorage.getItem(OLD_KEY);
-    if (!old) return { ...DEFAULT_SETTINGS };
+    if (!old) return sound({ ...DEFAULT_SETTINGS });
     // Keep the turning speed the player had already chosen. Anyone who had pushed the old
     // slider to its end wanted more than it could give, so they start from the new default.
     const parsed = JSON.parse(old) as Partial<Settings>;
-    const settings = { ...DEFAULT_SETTINGS, ...parsed };
+    const settings = sound({ ...DEFAULT_SETTINGS, ...parsed });
     if (typeof parsed.sensitivity === 'number') {
       settings.sensitivity = parsed.sensitivity >= 100 ? DEFAULT_SETTINGS.sensitivity : clampSpeed(parsed.sensitivity * OLD_SPEED_STEP);
     }
     return settings;
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return sound({ ...DEFAULT_SETTINGS });
   }
 };
 
@@ -154,6 +223,13 @@ export const radiansPerCount = (sensitivity: number): number => sensitivity * 0.
 /** Vertical field of view in degrees for the camera, from the 16:9 horizontal setting. */
 export const verticalFov = (horizontalFov: number): number =>
   (2 * Math.atan(Math.tan((horizontalFov * Math.PI) / 360) * (9 / 16)) * 180) / Math.PI;
+
+/**
+ * The vertical field of view in degrees for a screen `aspect` wide (width over height). A wider screen sees more
+ * to the sides at the same height, up to `widest`; past that it sees no more to the sides, and less up and down.
+ */
+export const fittedFov = (vertical: number, aspect: number, widest: number): number =>
+  aspect <= widest ? vertical : (2 * Math.atan(Math.tan((vertical * Math.PI) / 360) * (widest / aspect)) * 180) / Math.PI;
 
 export interface QualityProfile {
   pixelRatioCap: number;

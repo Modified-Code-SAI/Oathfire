@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Unit } from '../../sim/types';
-import { Denials, HARM_FROM, LOW_HEALTH, type Readiness, bearingTo, countAt, declutter, formName, hudInset, lowHealthGlow, paintingFor, recapOf } from './cues';
+import { Denials, FIRST_BEAT, HARM_FROM, LOW_HEALTH, type Readiness, SECOND_BEAT, bearingTo, countAt, declutter, formName, hudInset, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf } from './cues';
 
 describe('where the display sits on a wide screen', () => {
   it('fills a 16:9 screen, or a narrower one, whatever the setting', () => {
@@ -243,5 +243,29 @@ describe('the account of what brought the player down', () => {
     expect(formName('returningAxe')).toBe('Returning Axe');
     expect(formName('cinderBolt').length).toBeGreaterThan(0);
     expect(formName('test')).toBe('');
+  });
+});
+
+describe('the heartbeat at low health', () => {
+  it('beats only while health is low, faster the lower it goes', () => {
+    expect(lowHealthRate(1)).toBe(0);
+    expect(lowHealthRate(LOW_HEALTH)).toBe(0);
+    expect(lowHealthRate(0)).toBe(0);
+    expect(lowHealthRate(LOW_HEALTH * 0.99)).toBeCloseTo(1, 1);
+    expect(lowHealthRate(0.01)).toBeGreaterThan(1.8);
+    expect(lowHealthRate(0.1)).toBeGreaterThan(lowHealthRate(0.3));
+  });
+
+  it('is heard with the red: the first knock as it comes to its height, the second while it is still falling', () => {
+    const at = (phase: number): number => lowHealthAt(0.2, phase);
+    const steps = Array.from({ length: 100 }, (_, i) => i / 100);
+    const top = steps.reduce((a, b) => (at(b) > at(a) ? b : a));
+    expect(Math.abs(top - FIRST_BEAT)).toBeLessThan(0.05);
+    expect(SECOND_BEAT).toBeGreaterThan(top);
+    expect(at(SECOND_BEAT)).toBeGreaterThan(at(0.9));
+  });
+
+  it('glows the same through the clock as through its own place in the beat', () => {
+    for (const t of [0.1, 0.77, 3.3]) expect(lowHealthGlow(0.2, t)).toBeCloseTo(lowHealthAt(0.2, (t * lowHealthRate(0.2)) % 1));
   });
 });

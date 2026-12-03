@@ -1,18 +1,37 @@
 // The list of settings on the menu's Settings page: the controls, in headed groups, and how each is bound to
 // the player's settings. A control names the setting it changes with `data-set`; adding one is a line of
-// markup here, plus its case in `bindSettings` if it is not a plain number, a share or a tick box.
+// markup here, plus its case in `bindSettings` if it is not a plain number, a share, a choice or a tick box.
+// The keys have a group of their own, bound by `bindKeys`.
 //
 // How well the bots play is chosen on the Play page, beside the match it is for.
 
-import type { HudWidth } from '../hud/cues';
-import type { Quality, Settings } from '../settings';
+import { CROSSHAIR_NAMES, CROSS_MARKS, CROSS_TONES } from '../hud/crosshair';
+import { ACTIONS, type Action, bindable, defaultKeys, keyName, keysHtml, keysWords, rebind } from '../keys';
+import { type Settings, WIDE_VIEWS } from '../settings';
+import { FOE_TONES } from '../teamColors';
 
 /** The settings a control on the Settings page can change. */
-export type PanelKey = 'sensitivity' | 'fov' | 'volume' | 'music' | 'quality' | 'hudWidth' | 'invertY' | 'showFps';
+export type PanelKey =
+  | 'sensitivity' | 'fov' | 'invertY' | 'keys'
+  | 'volume' | 'music' | 'effects' | 'heartbeat'
+  | 'quality' | 'hudWidth' | 'wideView' | 'showFps'
+  | 'crosshair' | 'crossColor' | 'crossSize'
+  | 'shake' | 'flashes' | 'foeColor';
 
-const slider = (label: string, key: PanelKey, min: number, max: number): string =>
-  `<label>${label}<input type="range" data-set="${key}" min="${min}" max="${max}" step="1"><output></output></label>`;
-const tick = (label: string, key: PanelKey): string => `<label class="check">${label}<input type="checkbox" data-set="${key}"></label>`;
+/** Settings kept from 0 to 1 and shown from 0 to 100. */
+const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'shake', 'flashes']);
+/** Settings shown as a percentage. */
+const PERCENT: ReadonlySet<PanelKey> = new Set<PanelKey>(['shake', 'flashes', 'crossSize']);
+
+const tip = (title: string): string => (title ? ` title="${title}"` : '');
+const slider = (label: string, key: PanelKey, min: number, max: number, title = ''): string =>
+  `<label${tip(title)}>${label}<input type="range" data-set="${key}" min="${min}" max="${max}" step="1"><output></output></label>`;
+const tick = (label: string, key: PanelKey, title = ''): string => `<label class="check"${tip(title)}>${label}<input type="checkbox" data-set="${key}"></label>`;
+const choice = (label: string, key: PanelKey, options: ReadonlyArray<readonly [string, string]>, title = ''): string =>
+  `<label${tip(title)}>${label}<select data-set="${key}">${options.map(([value, name]) => `<option value="${value}">${name}</option>`).join('')}</select></label>`;
+
+/** The name of each action on the page, for saying where a key went. */
+const ACTION_NAMES = new Map<Action, string>(ACTIONS);
 
 /** The groups of the Settings page, each a headed card. Each group can grow. */
 export const SETTINGS_MARKUP = `
@@ -20,20 +39,44 @@ export const SETTINGS_MARKUP = `
     <section class="s-group" data-group="controls">
       <h3>Controls</h3>
       ${slider('Mouse speed', 'sensitivity', 1, 100)}
-      ${slider('Field of view', 'fov', 80, 110)}
+      ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
       ${tick('Flip up / down', 'invertY')}
+    </section>
+    <section class="s-group s-keys" data-group="keys">
+      <h3>Keys</h3>
+      ${ACTIONS.map(([action, name]) => `<div class="k-row"><span>${name}</span><button type="button" class="k-bind" data-action="${action}"></button></div>`).join('')}
+      <p class="k-note">Click an action, then press the key or mouse button you want for it. Esc always opens the menu.</p>
+      <button type="button" class="k-reset">Put the game's keys back</button>
     </section>
     <section class="s-group" data-group="sound">
       <h3>Sound</h3>
       ${slider('Volume', 'volume', 0, 100)}
       ${slider('Music', 'music', 0, 100)}
+      ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
+      ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>
     <section class="s-group" data-group="picture">
       <h3>Picture</h3>
-      <label>Picture quality<select data-set="quality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (sharpest)</option></select></label>
-      <label title="On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.">Display width<select data-set="hudWidth"><option value="16:9">Middle 16:9</option><option value="21:9">Middle 21:9</option><option value="full">Whole screen</option></select></label>
+      ${choice('Picture quality', 'quality', [['low', 'Low (fastest)'], ['medium', 'Medium'], ['high', 'High (sharpest)']])}
+      ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.')}
+      ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
       ${tick('Show frame rate', 'showFps')}
+    </section>
+    <section class="s-group" data-group="crosshair">
+      <h3>Crosshair</h3>
+      <div class="cross-view" aria-hidden="true"><div class="cross"><svg viewBox="0 0 80 80">${CROSS_MARKS}</svg></div></div>
+      ${choice('Shape', 'crosshair', Object.entries(CROSSHAIR_NAMES))}
+      ${choice('Colour', 'crossColor', Object.entries(CROSS_TONES).map(([id, [name]]) => [id, name] as const))}
+      ${slider('Size', 'crossSize', 50, 150)}
+    </section>
+    <section class="s-group" data-group="ease">
+      <h3>Comfort and colour</h3>
+      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes at blows and blasts.')}
+      ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
+      ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
+      <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>
+      <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>
     </section>
   </div>`;
 
@@ -43,33 +86,131 @@ export const SETTINGS_MARKUP = `
  * @returns one function per control that shows its setting again, after something else changed it.
  */
 export const bindSettings = (root: ParentNode, settings: Settings, changed: (key: PanelKey) => void): Array<() => void> => {
-  const s = settings;
+  const s = settings as unknown as Record<PanelKey, number | boolean | string>;
   const shows: Array<() => void> = [];
   for (const input of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-set]')) {
     const key = input.dataset.set as PanelKey;
     const output = input.parentElement!.querySelector('output');
-    const share = key === 'volume' || key === 'music';
+    const share = SHARES.has(key);
+    const box = input instanceof HTMLInputElement && input.type === 'checkbox';
+    const shown = (): number => (share ? Math.round((s[key] as number) * 100) : (s[key] as number));
     const show = (): void => {
       if (!output) return;
-      output.textContent = share ? `${Math.round((s[key] as number) * 100)}` : key === 'fov' ? `${s.fov}°` : `${s[key]}`;
+      output.textContent = key === 'fov' ? `${s.fov}°` : PERCENT.has(key) ? `${shown()}%` : `${shown()}`;
     };
     const put = (): void => {
-      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = s[key] as boolean;
-      else if (share) input.value = `${Math.round((s[key] as number) * 100)}`;
-      else input.value = `${s[key]}`;
+      if (box) input.checked = s[key] as boolean;
+      else if (input instanceof HTMLSelectElement) input.value = `${s[key]}`;
+      else input.value = `${shown()}`;
       show();
     };
     put();
     shows.push(put);
     input.addEventListener('input', () => {
-      if (input instanceof HTMLInputElement && input.type === 'checkbox') (s[key] as boolean) = input.checked;
-      else if (share) (s[key] as number) = Number(input.value) / 100;
-      else if (key === 'quality') s.quality = input.value as Quality;
-      else if (key === 'hudWidth') s.hudWidth = input.value as HudWidth;
-      else (s[key] as number) = Number(input.value);
+      if (box) s[key] = input.checked;
+      else if (input instanceof HTMLSelectElement) s[key] = input.value;
+      else s[key] = share ? Number(input.value) / 100 : Number(input.value);
       show();
       changed(key);
     });
   }
+  shows.push(bindKeys(root, settings, changed));
   return shows;
+};
+
+/**
+ * Binds the Keys group: a click on an action waits for the next key or mouse button, which is then put on it.
+ * Esc leaves it as it was, and a click anywhere else lets it go. A key taken from another action is swapped,
+ * and the page says so.
+ * @returns a function that shows the keys again, after something else changed them.
+ */
+export const bindKeys = (root: ParentNode, settings: Settings, changed: (key: PanelKey) => void): (() => void) => {
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.k-bind')];
+  const note = root.querySelector<HTMLElement>('.k-note');
+  const reset = root.querySelector<HTMLButtonElement>('.k-reset');
+  const told = note?.textContent ?? '';
+  let waiting: HTMLButtonElement | null = null;
+  /** The box a mouse button was just put on with a press there: the click that ends the press must not start another wait. */
+  let pressedOn: HTMLButtonElement | null = null;
+  /** When a mouse button was last put on an action, for the side buttons below. */
+  let boundAt = -1e9;
+
+  const say = (text: string): void => {
+    if (note) note.textContent = text;
+  };
+  const show = (): void => {
+    for (const button of buttons) {
+      const action = button.dataset.action as Action;
+      button.classList.toggle('waiting', button === waiting);
+      button.innerHTML = button === waiting ? 'Press a key&hellip;' : keysHtml(settings.keys, action);
+    }
+  };
+  const stop = (): void => {
+    waiting = null;
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('mousedown', onMouse, true);
+    show();
+  };
+  const put = (code: string): void => {
+    const action = waiting!.dataset.action as Action;
+    const moved = rebind(settings.keys, action, code).filter((other) => other !== action);
+    say(moved.length
+      ? `${keyName(code)} was taken from ${moved.map((other) => `${ACTION_NAMES.get(other)}, now on ${keysWords(settings.keys, other)}`).join('; ')}.`
+      : `${ACTION_NAMES.get(action)} is on ${keysWords(settings.keys, action)}.`);
+    stop();
+    changed('keys');
+  };
+  // Waiting, every key is for the wait: the menu does not see it, and the browser does nothing with it.
+  const onKey = (event: KeyboardEvent): void => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    if (event.code === 'Escape') {
+      say(told);
+      stop();
+    } else if (bindable(event.code)) put(event.code);
+    else say(`That key can't be used. Try another, or press Esc.`);
+  };
+  const onMouse = (event: MouseEvent): void => {
+    if (!waiting) return;
+    if (!(event.target instanceof Node) || !waiting.contains(event.target)) {
+      say(told);
+      stop();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    boundAt = performance.now();
+    pressedOn = waiting;
+    put(`Mouse${event.button}`);
+  };
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      if (waiting || pressedOn === button) return;
+      waiting = button;
+      say('Press a key, or click this box with the mouse button you want. Esc keeps the one it has.');
+      show();
+      // Listened for from now: this click is over, so it is not taken for the new button, and a key pressed
+      // straight after it is caught even if the page is busy drawing.
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('mousedown', onMouse, true);
+    });
+  }
+  window.addEventListener('mouseup', (event) => {
+    // The side buttons of a mouse would take the browser back a page as they come up.
+    if ((event.button === 3 || event.button === 4) && (waiting || performance.now() - boundAt < 1000)) event.preventDefault();
+    // The click that ends this press, if there is one, comes straight after it.
+    if (pressedOn) setTimeout(() => (pressedOn = null), 0);
+  });
+  reset?.addEventListener('click', () => {
+    if (waiting) stop();
+    settings.keys = defaultKeys();
+    say(`The game's own keys are back.`);
+    show();
+    changed('keys');
+  });
+  show();
+  return () => {
+    if (!waiting) show();
+  };
 };

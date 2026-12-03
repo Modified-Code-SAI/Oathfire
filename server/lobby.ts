@@ -4,10 +4,14 @@
 // told its code. They say what it is played for: an objective mode and its map,
 // or the plain fight. A friend who types that code is seated in the same room,
 // and plays what it plays. A room closes once it has been empty of people for a
-// little while.
+// little while, and nobody is coming back to it.
+//
+// Quick play is the other way in: a seat in an open room where other people are
+// already playing (`QUICK_PLAY`). Rooms opened by Quick play are open to the next
+// player who asks the same; rooms opened otherwise are private, joined only by code.
 
 import { TICK_RATE } from '../src/sim/data';
-import { roomChoice } from '../src/sim/net/arena';
+import { type RoomGame, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -19,6 +23,19 @@ export interface LobbyOptions {
   match?: Omit<MatchOptions, 'code'>;
   rng?: () => number;
 }
+
+/**
+ * How Quick play chooses a room. Only open rooms with someone playing in them and a seat a bot is playing are
+ * looked at; with none, a new open room is opened with what the player picked.
+ */
+export const QUICK_PLAY = {
+  /**
+   * `prefer`: a room playing the mode the player picked, and if no such room has people in it, any open room
+   * that does, so that nobody plays alone with bots while someone else is online. `same`: only rooms playing the
+   * mode picked. `any`: whichever open room has the most people, whatever it plays.
+   */
+  match: 'prefer' as 'prefer' | 'same' | 'any',
+};
 
 /** Letters and digits that are hard to mix up when read aloud or typed. */
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -55,6 +72,34 @@ export class Lobby {
     }
   }
 
+  /** True if room `code` keeps a seat for the player who was given `key`: they come back to their own hero. */
+  holds(code: string | null | undefined, key: string | null | undefined): boolean {
+    if (!code || !key) return false;
+    const match = this.rooms.get(code.trim().toUpperCase());
+    return !!match && match.seats.some((s) => s.away?.key === key || s.player?.key === key);
+  }
+
+  /**
+   * The open room Quick play seats a player in, who asked for `game` on `map`, or null if none will do and a new
+   * one is to be opened. Rooms playing what was asked come first (unless any will do), then rooms with more people,
+   * then the map asked for.
+   */
+  quickRoom(game: RoomGame, map: string | null, leaving: string | null = null): Match | null {
+    let best: Match | null = null;
+    let bestRank = -1;
+    for (const room of this.rooms.values()) {
+      if (!room.quick || room.code === leaving || room.humans === 0 || room.openSeats === 0) continue;
+      const same = room.game === game;
+      if (QUICK_PLAY.match === 'same' && !same) continue;
+      const rank = (QUICK_PLAY.match === 'prefer' && same ? 1000 : 0) + room.humans * 10 + (same ? 2 : 0) + (map && room.map.id === map ? 1 : 0);
+      if (rank > bestRank) {
+        best = room;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
+
   /** Seats a newly connected player. On refusal the reason is sent and the connection closed. */
   enter(conn: Connection, hello: Hello): Seated | null {
     const refuse = (code: RefusalCode): null => {
@@ -64,22 +109,27 @@ export class Lobby {
     };
     if (hello.v !== PROTOCOL_VERSION) return refuse('version');
 
-    let match: Match | undefined;
+    let match: Match | null | undefined;
     if (hello.room) {
       match = this.rooms.get(hello.room.trim().toUpperCase());
       if (!match) return refuse('room-not-found');
     } else {
-      if (this.rooms.size >= this.maxRooms) return refuse('server-full');
       // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
       const { game, map } = roomChoice(hello.game, hello.map);
-      match = new Match({
-        ...this.options.match,
-        code: this.newCode(),
-        rng: this.options.match?.rng ?? this.rng,
-        game,
-        ...(map ? { mapId: map } : {}),
-      });
-      this.rooms.set(match.code, match);
+      const quick = hello.quick === true;
+      if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
+      if (!match) {
+        if (this.rooms.size >= this.maxRooms) return refuse('server-full');
+        match = new Match({
+          ...this.options.match,
+          code: this.newCode(),
+          rng: this.options.match?.rng ?? this.rng,
+          game,
+          quick,
+          ...(map ? { mapId: map } : {}),
+        });
+        this.rooms.set(match.code, match);
+      }
     }
     const player = match.join(conn, hello);
     if (typeof player === 'string') return refuse(player);
@@ -91,7 +141,8 @@ export class Lobby {
   step(): void {
     for (const [code, match] of this.rooms) {
       match.step();
-      if (match.humans > 0) {
+      // A room someone is coming back to stays open for them, with bots covering, until their seat is let go.
+      if (match.humans > 0 || match.held > 0) {
         this.emptySince.delete(code);
         continue;
       }

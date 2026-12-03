@@ -26,6 +26,7 @@ const net = await NetClient.connect({
   hero: 'pyromancer',         // any id from HERO_IDS
   body: 'female',             // optional; the hero's usual one if left out
   room: null,                 // or a friend's room code
+  quick: true,                // with no code: a room with other people in it (Quick play)
 });
 
 const world = net.world;      // draw this instead of the Sim
@@ -45,7 +46,21 @@ function frame(dtSeconds: number) {
 
 `connect` rejects with a message fit to show the player if the server cannot
 be reached, the room code is wrong or the room is full. `net.onClose` is called
-with such a message if the connection is lost later. `net.close()` leaves.
+with such a message if the connection is lost later. `net.leave()` leaves on
+purpose, saying goodbye so the seat goes to a bot at once; `net.close()` just
+hangs up, which the server takes for a dropped link.
+
+### Coming back after a dropped link
+
+The welcome carries a key, `net.key`, known only to this player. If the
+connection drops (`net.dropped` is true once `onClose` has been called for
+that reason, rather than for a refusal), the server keeps the seat for
+`REJOIN_SECONDS`, with a bot covering. `connect({ room: net.room, key: net.key })`
+takes it back: the same seat and the same hero, as it stands. The game does
+this by itself (`comeBack` in `main.ts`), and keeps the key in the tab
+(`rejoin.ts`) so that a reloaded page can offer it. A server that sends nothing
+for six seconds while the game is drawn is taken to have dropped, so a link
+that goes silent without closing (a change of network) is noticed too.
 
 ### The world
 
