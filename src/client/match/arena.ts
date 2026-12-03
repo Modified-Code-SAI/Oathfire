@@ -11,7 +11,7 @@ import { type MapDef, type Piece, box } from '../../sim/map';
 import { withParts } from '../../sim/maps/shapes';
 import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
-import { PROP_PIECES } from './props';
+import { PROP_PIECES, YARD_PROPS } from './props';
 
 const HEIGHT = 3;
 const HALF_THICK = 0.5;
@@ -33,6 +33,7 @@ export const MATCH_YARD: MapDef = {
   ...SKIRMISH_YARD,
   id: 'proving-yard-match',
   pieces: [...SKIRMISH_YARD.pieces, ...MATCH_SCREENS, ...PROP_PIECES],
+  props: YARD_PROPS,
 };
 
 // The match server plays on this yard too. It and the player's game each find a map by its id,
