@@ -61,4 +61,31 @@ describe('UltTally', () => {
     t.clear();
     expect(told(t, [zoneEnd(30, 'paleAcre'), zone(31, 'paleAcre', FOE), hurt(FOE, 'paleAcre', 110), zoneEnd(31, 'paleAcre')])).toEqual([]);
   });
+  it('tells how many allies the player\'s Unbroken steadied and Moonless Hour hid', () => {
+    const t = new UltTally();
+    expect(told(t, [burst(ME, 'unbroken', 3), burst(ME, 'unbroken', 0), burst(FRIEND, 'moonlessHour', 2), burst(ME, 'moonlessHour', 1)]))
+      .toEqual(['Unbroken steadied 3 allies', 'Moonless Hour hid 1 ally']);
+  });
+
+  it('tells what the templar dealt under her own Suncrowned once the crown is gone', () => {
+    const t = new UltTally();
+    const crowned = (unit: number): SimEvent => ({ type: 'cast', unit, ability: 'suncrowned', pos: at, dir: at, target: null });
+    const gone = (unit: number): SimEvent => ({ type: 'effectEnd', unit, kind: 'steady', ability: 'suncrowned' });
+    expect(told(t, [hurt(ME, 'radiantMace', 500), crowned(ME), crowned(FRIEND), hurt(ME, 'radiantMace', 650), hurt(FRIEND, 'radiantMace', 650), hurt(ME, 'sunhammer', 1200), gone(FRIEND)])).toEqual([]);
+    expect(told(t, [gone(ME)])).toEqual(['Suncrowned dealt 1,850 damage']);
+    expect(told(t, [crowned(ME), gone(ME)])).toEqual([]);
+  });
+
+  it('tells what the player\'s Anoint and Deepwell Totem mended once each is done', () => {
+    const t = new UltTally();
+    const mend = (source: number, ability: string, amount: number, target = FRIEND): SimEvent => ({ type: 'heal', target, source, amount, ability });
+    const anoint = (target: number): SimEvent => ({ type: 'cast', unit: ME, ability: 'anoint', pos: at, dir: at, target });
+    const worn = (unit: number): SimEvent => ({ type: 'effectEnd', unit, kind: 'hot', ability: 'anoint' });
+    expect(told(t, [anoint(FRIEND), mend(ME, 'anoint', 120), mend(ME, 'anoint', 120), mend(ME, 'mendingLight', 400), mend(4, 'anoint', 120), worn(5)])).toEqual([]);
+    expect(told(t, [worn(FRIEND)])).toEqual(['Anoint mended 240 health']);
+    const totem = (unit: number, owner = ME): SimEvent => ({ type: 'summon', unit, kind: 'deepwellTotem', owner, team: 0, pos: at, duration: 8 });
+    const gone = (unit: number): SimEvent => ({ type: 'summonEnd', unit, kind: 'deepwellTotem', reason: 'expired' });
+    expect(told(t, [totem(70), totem(71, FRIEND), ...Array.from({ length: 9 }, () => mend(ME, 'deepwellTotem', 240)), mend(FRIEND, 'deepwellTotem', 240), gone(71)])).toEqual([]);
+    expect(told(t, [gone(70)])).toEqual(['Deepwell Totem mended 2,160 health']);
+  });
 });
