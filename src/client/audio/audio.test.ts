@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FULL, GameAudio, MOST, crowded, keeping } from './audio';
+import { BUSY, FULL, GameAudio, MOST, WALLED, crowded, keeping } from './audio';
 import { bank } from './bank';
 
 class Param {
@@ -276,5 +276,44 @@ describe('the rule for leaving sounds out', () => {
       seconds++;
     }
     expect(seconds).toBe(15);
+  });
+});
+
+describe('a sound from behind a wall', () => {
+  /** The pitch the way out of one sound lets through and how loud it lets it be, for a map that is walled as `clear` says. */
+  const heard = (at: V3, clear: ((from: V3, to: V3) => boolean) | null): { cutoff: number; gain: number; asked: V3[] } => {
+    const { audio, chain, fixed } = engine();
+    const asked: V3[] = [];
+    audio.clear = clear && ((from, to) => (asked.push(to), clear(from, to)));
+    expect(audio.play('weight.cinderBolt', at)).toBe(true);
+    const made = chain.made.filter((n) => !fixed.has(n));
+    const dull = made.find((n) => n.kind === 'filter' && n.type === 'lowpass')!;
+    // The way out is: what the layers feed, then the dulling, then the fade with distance, then the side it sits on.
+    const fade = [...dull.to][0]!;
+    return { cutoff: dull.frequency.value, gain: fade.gain.value, asked };
+  };
+  const there: V3 = { x: 0, y: 0, z: 12 };
+
+  it('comes round the wall dull and soft', () => {
+    const open = heard(there, () => true), walled = heard(there, () => false);
+    expect(walled.cutoff).toBeCloseTo(WALLED.cutoff);
+    expect(walled.cutoff).toBeLessThan(open.cutoff / 4);
+    expect(walled.gain).toBeCloseTo(open.gain * WALLED.gain);
+  });
+
+  it('is only half shut away behind cover low enough to see over', () => {
+    const open = heard(there, () => true);
+    const cover = heard(there, (_, to) => to.y > there.y + 1);
+    expect(cover.cutoff).toBeLessThan(open.cutoff);
+    expect(cover.cutoff).toBeGreaterThan(WALLED.cutoff);
+    expect(cover.gain).toBeCloseTo(open.gain * (1 + WALLED.gain) / 2);
+  });
+
+  it('is heard in the open when the map is not known, or the sound is made right beside the ear', () => {
+    const open = heard(there, () => true);
+    expect(heard(there, null).cutoff).toBe(open.cutoff);
+    const beside = heard({ x: 0, y: 0, z: 1 }, () => false);
+    expect(beside.asked).toHaveLength(0);
+    expect(beside.cutoff).toBeGreaterThan(WALLED.cutoff * 4);
   });
 });

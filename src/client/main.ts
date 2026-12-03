@@ -308,6 +308,8 @@ const start = async (): Promise<void> => {
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
+  // Sounds from behind walls and cover come to the ear dull and soft, as the map of the match being played has it.
+  audio.clear = (from, to) => !sim || sim.collision.lineOfSight(from, to);
   let hero!: Unit;
   let heroState!: HeroState;
   let heroId: HeroId = settings.hero;
