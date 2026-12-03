@@ -2130,8 +2130,9 @@ export class KitFx {
           const from = tv(ev.from);
           if (mine) from.y += 2.4;
           this.lightning(from, tv(ev.to), STORM, mine ? 0.03 : 0.06);
-          // And it crawls over whoever it strikes, so that a strike reads on the foe and not only in the sky.
-          this.shocked(sim, ev.to);
+          // And it crawls over whoever it strikes, so that a strike reads on the foe and not only in the sky. Without the
+          // glow round them: it strikes so often that they would stand wrapped in it the whole time.
+          this.shocked(sim, ev.to, false);
         } else if (ev.ability === 'skyfork') {
           // The chain: the arc leaps on from whoever it struck to the next, thick and bright, and earths there too.
           const from = tv(ev.from), to = tv(ev.to);
@@ -3864,9 +3865,10 @@ export class KitFx {
 
   /**
    * Whoever the Skyfork strikes, the bolt or a fork of it, is lit up by it for a moment: a shell of blue-white light
-   * and small arcs crawling over the body from head to foot.
+   * and small arcs crawling over the body from head to foot. A Walking Storm, which strikes again and again, brings
+   * only the arcs (`glow` false).
    */
-  private shocked(sim: WorldView, at: V3): void {
+  private shocked(sim: WorldView, at: V3, glow = true): void {
     let struck: Unit | undefined, best = 1.6;
     for (const u of sim.units) {
       if (!u.alive || u.removed) continue;
@@ -3875,7 +3877,7 @@ export class KitFx {
     }
     // On the player's own body the arcs would cross the whole view: being struck is told to them in other ways.
     if (!struck || struck === this.host.me() || !this.seen(sim, struck)) return;
-    this.shell(struck, STORM.paintMid, 0.3, 0.55);
+    if (glow) this.shell(struck, STORM.paintMid, 0.3, 0.55);
     const { fx } = this;
     const u = struck;
     for (let i = 0; i < 3; i++) {
