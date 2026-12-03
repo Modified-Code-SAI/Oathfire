@@ -6,9 +6,12 @@
 import * as THREE from 'three';
 import { MATCH_MAPS } from '../../sim/maps';
 import { YARD } from '../../sim/maps/yard';
+import { MATCH_ONLY } from '../match/arena';
+import { YARD_PROPS, underProp } from '../match/props';
 import { DEFAULT_MOOD, MOODS } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
+import { YardProps } from '../render/props';
 import { buildWorld } from '../render/world';
 import type { WorldVisuals } from '../render/yard';
 import { QUALITY } from '../settings';
@@ -53,9 +56,16 @@ const show = async (id: string): Promise<void> => {
   if (shown === id) return;
   if (world) gfx.scene.remove(world.group);
   gfx.scene.environment = null;
-  const map = id === 'yard' ? YARD : MATCH_MAPS[id];
+  // `yard` is the Proving Yard as practice is played in it, `yard-match` as a match is: with the walls and cover
+  // that are only stood up for a match.
+  const yard = id === 'yard' || id === 'yard-match';
+  const map = yard ? YARD : MATCH_MAPS[id];
   if (!map) throw new Error(`No map named "${id}"`);
-  world = buildWorld(map, quality.shadowMap, mood, [], undefined, siteFor(map));
+  world = yard ? buildWorld(YARD, quality.shadowMap, mood, MATCH_ONLY, underProp) : buildWorld(map, quality.shadowMap, mood, [], undefined, siteFor(map));
+  if (yard) {
+    world.group.add(new YardProps(YARD_PROPS).group);
+    world.setMatch?.(id === 'yard-match');
+  }
   gfx.scene.add(world.group);
   world.dress?.(gfx.renderer, gfx.scene);
   shown = id;

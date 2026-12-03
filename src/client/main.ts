@@ -54,7 +54,7 @@ import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
-import { MATCH_SCREENS } from './match/arena';
+import { MATCH_ONLY } from './match/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
@@ -269,7 +269,7 @@ const start = async (): Promise<void> => {
     let built = worlds.get(key);
     if (!built) {
       built = key === 'yard'
-        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_SCREENS, underProp)
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_ONLY, underProp)
         : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
       worlds.set(key, built);
     }
