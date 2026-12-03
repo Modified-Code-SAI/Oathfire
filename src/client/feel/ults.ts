@@ -2,7 +2,8 @@
 // stunned, how many a Hundred Knives or a Dirge of Dusk struck, how many times an Ember Rain struck, how much life a
 // Pale Acre drained, and how much a Bonetide's thralls dealt before the last of them fell. And the ones that guard and
 // heal: how many allies an Unbroken steadied or a Moonless Hour hid, what the crowned templar dealt under Suncrowned, and
-// how much an Anoint or a Deepwell Totem mended before it was done.
+// how much an Anoint or a Deepwell Totem mended before it was done. And three of the F button's other forms: how many
+// a Vaulting Rush came down among, a Gilded Wake sped on, or a Scorched Exit's fire caught.
 //
 // It reads only what the rules tell everyone, so it is the same online and off.
 
@@ -20,11 +21,15 @@ const STRUCK: Record<string, (hits: number) => string> = {
   dirgeOfDusk: (hits) => `${CLERIC.dirgeOfDusk.name} struck ${foes(hits)}`,
   unbroken: (hits) => `${WARRIOR.unbroken.name} steadied ${allies(hits)}`,
   moonlessHour: (hits) => `${ROGUE.moonlessHour.name} hid ${allies(hits)}`,
+  vaultingRush: (hits) => `${WARRIOR.vaultingRush.name} slowed ${foes(hits)}`,
+  gildedWake: (hits) => `${TEMPLAR.gildedWake.name} sped on ${allies(hits)}`,
 };
 
 export class UltTally {
   /** The player's Riftcleaves on their way, by strike. */
   private readonly rifts = new Set<number>();
+  /** The player's Scorched Exits still to burst, by strike. */
+  private readonly exits = new Set<number>();
   /** The player's Ember Rain: its circle, still marked or not, the coals still falling, and how many each struck. */
   private rain: { zone: number; open: boolean; falling: Set<number>; hits: number } | null = null;
   /** The player's Pale Acre and the life it has drained. */
@@ -44,11 +49,15 @@ export class UltTally {
       case 'strikeCall':
         if (ev.unit !== me) break;
         if (ev.kind === 'riftcleave') this.rifts.add(ev.strike);
+        else if (ev.kind === 'scorchedExit') this.exits.add(ev.strike);
         else if (ev.kind === 'ember' && this.rain) this.rain.falling.add(ev.strike);
         break;
       case 'strikeLand':
         if (ev.kind === 'riftcleave' && this.rifts.delete(ev.strike)) {
           return ev.hits > 0 ? `${WARRIOR.riftcleave.name} stunned ${foes(ev.hits)}` : null;
+        }
+        if (ev.kind === 'scorchedExit' && this.exits.delete(ev.strike)) {
+          return ev.hits > 0 ? `${PYROMANCER.scorchedExit.name} burned ${foes(ev.hits)}` : null;
         }
         if (ev.kind === 'ember' && this.rain?.falling.delete(ev.strike)) {
           this.rain.hits += ev.hits;
@@ -138,6 +147,7 @@ export class UltTally {
 
   clear(): void {
     this.rifts.clear();
+    this.exits.clear();
     this.rain = this.acre = this.tide = this.crown = this.anointed = this.well = null;
   }
 }
