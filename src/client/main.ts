@@ -1730,7 +1730,8 @@ const start = async (): Promise<void> => {
     if (feel.heat > 0.005) gfx.flash(HEAT, feel.heat);
     else if (feel.drink > 0.005) gfx.flash(DRAIN, feel.drink);
     if (feel.drained > 0.005) gfx.flash(DRAINED, feel.drained);
-    const kick = feel.pitch;
+    // The feel's kick, roll and lens follow the player's screen shake setting, as the shake itself does.
+    const kick = feel.pitch * settings.shake;
 
     // A fallen hero's view sinks to the ground and tips over, and rights itself when they return.
     slump += ((hero.alive ? 0 : 1) - slump) * Math.min(1, dt * (hero.alive ? 30 : 5));
@@ -1754,13 +1755,13 @@ const start = async (): Promise<void> => {
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + feel.roll);
+    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + feel.roll * settings.shake);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov;
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake;
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
