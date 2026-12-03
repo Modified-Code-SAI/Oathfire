@@ -15,9 +15,10 @@ export interface WorldVisuals {
   update(time: number): void;
   /**
    * Sets up anything that belongs to a whole scene rather than to the world's own group, such as the light
-   * of its sky. `lit` is told when that light is ready, so the first-person view can be lit by it too.
+   * of its sky. `lit` is told when that light is ready, so the first-person view can be lit by it too. `again`
+   * is for after the graphics card has been reset: every picture made on it is gone and is made anew.
    */
-  dress?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, lit?: (sky: THREE.Texture, strength: number) => void): void;
+  dress?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, lit?: (sky: THREE.Texture, strength: number) => void, again?: boolean): void;
   /** Draws only a share of the grass, 0 to 1, for computers that struggle with all of it. */
   thin?(share: number): void;
   /** Stands up, or puts away, the pieces that are only there for a match. */

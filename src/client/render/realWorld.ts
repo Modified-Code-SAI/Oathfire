@@ -1413,8 +1413,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         else if (shrineLit <= 0.5 && at >= 0) flamePoints.splice(at, 1);
       }
     },
-    dress(renderer, scene, lit) {
+    dress(renderer, scene, lit, again) {
       showWorldShade(wallShade);
+      // A reset graphics card has lost the river's mirror with everything else made on it.
+      if (again && river?.envMap) {
+        river.envMap.dispose();
+        river.envMap = null;
+      }
       // The river mirrors the sky and the far land, from a picture made once the sky's own has come in.
       if (river && !river.envMap) {
         const water = river, level = site.water!.level;

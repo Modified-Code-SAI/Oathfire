@@ -21,6 +21,7 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import type { Difficulty, Game, Mode, Quality, Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
+import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
 import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
 import { TipDeck } from './tips';
 
@@ -100,16 +101,14 @@ export interface LoadingInfo {
 
 const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
 
-/** The key for each of a hero's five buttons, as the menu names it. */
-const KEYS: Record<AbilitySlot, string> = {
-  primary: '<kbd>Left mouse</kbd>',
-  alt: '<kbd>Right mouse</kbd>',
-  q: '<kbd>Q</kbd>',
-  f: '<kbd>F</kbd> or <kbd>Shift</kbd>',
-  ult: '<kbd>E</kbd>',
-};
+/** The action each of a hero's five buttons is pressed with (keys.ts). */
+const SLOT_ACTION: Record<AbilitySlot, Action> = { primary: 'fire', alt: 'alt', q: 'q', f: 'f', ult: 'ult' };
 
-const MOVES = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Tab</kbd> scores &nbsp; <kbd>Esc</kbd> menu';
+/** How to move, jump, see the scores and open the menu, with the keys as the player has them. */
+const movesHtml = (keys: Keys): string => {
+  const steps = (['forward', 'left', 'back', 'right'] as const).map((action) => `<kbd>${keys[action][0] ? keyName(keys[action][0]!) : 'none'}</kbd>`).join('');
+  return `${steps} move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd>Esc</kbd> menu`;
+};
 
 /** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
 
@@ -335,7 +334,7 @@ export class Menu {
         </div>
         <p class="h-line"></p>
         <div class="controls"></div>
-        <p class="moves">${MOVES}</p>
+        <p class="moves"></p>
       </section>
       <section class="m-page" data-page="settings">
         <h2 class="m-h">Settings</h2>
@@ -356,7 +355,7 @@ export class Menu {
           <button type="button" class="p-btn" data-go="settings">Settings</button>
           <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
-          <p class="moves">${MOVES}</p>
+          <p class="moves"></p>
         </div>
       </section>
       <section class="m-summary"></section>
@@ -409,7 +408,7 @@ export class Menu {
     this.pauseLeave = q('.p-leave');
     this.summaryEl = q('.m-summary');
     this.loadingEl = q('.m-loading');
-    this.titleTip.textContent = this.tips.next();
+    this.titleTip.textContent = sayKeys(this.tips.next(), this.settings.keys);
 
     for (const button of this.teamButtons) {
       button.addEventListener('click', () => {
@@ -444,13 +443,14 @@ export class Menu {
     this.buildScreen = new BuildScreen(this.builds, {
       list: this.controls,
       picture: pictureOf,
-      key: (slot) => KEYS[slot],
+      key: (slot) => keysHtml(this.settings.keys, SLOT_ACTION[slot]),
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
       },
     });
     this.controls.after(this.buildScreen.el);
+    for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = movesHtml(this.settings.keys);
 
     // The menu's small sounds: the pointer coming onto something that can be pressed, and a press.
     let pointedAt: Element | null = null;
@@ -712,7 +712,7 @@ export class Menu {
     this.q('.l-kind').textContent = info.kind;
     this.q('.l-name').textContent = info.name;
     this.q('.l-step').textContent = info.step;
-    this.q('.l-tip').textContent = this.tips.next();
+    this.q('.l-tip').textContent = sayKeys(this.tips.next(), this.settings.keys);
     this.loadingEl.classList.add('on');
     this.setView('loading');
   }
@@ -723,7 +723,7 @@ export class Menu {
     this.tipTimer += dt;
     if (this.tipTimer > 7) {
       this.tipTimer = 0;
-      this.titleTip.textContent = this.tips.next();
+      this.titleTip.textContent = sayKeys(this.tips.next(), this.settings.keys);
     }
   }
 
@@ -842,6 +842,14 @@ export class Menu {
     for (const put of this.settingShows) put();
     if (document.activeElement !== this.nameBox) this.nameBox.value = this.settings.name;
     this.showChoice();
+    this.showKeys();
+  }
+
+  /** Names the keys as the player has them, wherever the menu tells them. */
+  showKeys(): void {
+    const moves = movesHtml(this.settings.keys);
+    for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = moves;
+    this.buildScreen.refresh();
   }
 
   /** Reflects a quality change the game made on its own. */

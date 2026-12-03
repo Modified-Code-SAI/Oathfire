@@ -36,7 +36,8 @@ import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
-import { type Blow, Denials, type DenySlot, countAt, recapOf } from './hud/cues';
+import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
+import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
 import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
@@ -47,7 +48,7 @@ import { Input } from './input';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
-import { FIRST_MAP, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -66,7 +67,8 @@ import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov } from './settings';
+import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
 /** A value that chases zero with a damped spring; kicks make it bounce. */
@@ -134,7 +136,10 @@ const start = async (): Promise<void> => {
   const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
 
   const audio = new GameAudio();
-  audio.setVolume(settings.volume);
+  audio.setVolume(settings.volume * settings.effects);
+  // The crosshair and the enemy's colour as the player has them, before anything is drawn.
+  showCrosshair(settings);
+  setFoeColor(settings.foeColor);
   const director = new SoundDirector(audio);
   const music = new Music();
   music.setVolume(settings.volume, settings.music);
@@ -153,6 +158,13 @@ const start = async (): Promise<void> => {
   let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
+  // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
+  hud.onHeartbeat = (depth, period) => {
+    if (!settings.heartbeat) return;
+    const gain = 0.55 + depth * 0.45;
+    audio.play('heart.lub', null, { gain, delay: FIRST_BEAT * period });
+    audio.play('heart.dub', null, { gain: gain * 0.8, delay: SECOND_BEAT * period });
+  };
   // The guided first match's list sits over the display and under the menu.
   const guideCard = new GuideCard(ui);
   const menu = new Menu(ui, settings, {
@@ -200,7 +212,7 @@ const start = async (): Promise<void> => {
         keeper,
         onSettings: (changed) => {
           // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
-          audio.setVolume(settings.volume);
+          audio.setVolume(settings.volume * settings.effects);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
           menu.showSettings();
@@ -252,6 +264,7 @@ const start = async (): Promise<void> => {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
+  gfx.setWidest(widestOf(settings.wideView));
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
@@ -325,6 +338,16 @@ const start = async (): Promise<void> => {
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   showWorld(firstMap);
   menu.loadStep('Bringing in the heroes', 0.72);
+  // A graphics card that is reset (a driver update, a laptop changing cards, too much asked of it at once) loses
+  // everything made on it. The renderer sends the world up again by itself; the light from the sky and the river's
+  // mirror were pictures made on the card, so they are made again, and the game carries on where it was.
+  gfx.canvas.addEventListener('webglcontextrestored', () => {
+    const before = gfx.scene.environment;
+    world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
+      view.lightFromSky(sky, strength);
+      if (before && before !== sky) before.dispose();
+    }, true);
+  });
 
   // ------------------------------------------------- the sitting of play
   //
@@ -336,6 +359,8 @@ const start = async (): Promise<void> => {
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
+  // Sounds from behind walls and cover come to the ear dull and soft, as the map of the match being played has it.
+  audio.clear = (from, to) => !sim || sim.collision.lineOfSight(from, to);
   let hero!: Unit;
   let heroState!: HeroState;
   let heroId: HeroId = settings.hero;
@@ -389,11 +414,21 @@ const start = async (): Promise<void> => {
   };
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
-    else if (key === 'volume') audio.setVolume(settings.volume);
+    if (key === 'wideView') gfx.setWidest(widestOf(settings.wideView));
+    if (key === 'volume' || key === 'effects') audio.setVolume(settings.volume * settings.effects);
     if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
-    else if (key === 'quality') {
+    if (key === 'quality') {
       settings.autoQuality = false;
       applyQuality(settings.quality);
+    }
+    if (key === 'keys') {
+      hud.showKeys();
+      menu.showKeys();
+    }
+    if (key === 'crosshair' || key === 'crossColor' || key === 'crossSize') showCrosshair(settings);
+    if (key === 'foeColor') {
+      setFoeColor(settings.foeColor);
+      actors?.repaint();
     }
   };
   window.addEventListener('resize', () => gfx.resize());
@@ -465,10 +500,14 @@ const start = async (): Promise<void> => {
   };
 
   const shake = (amount: number): void => {
-    trauma = Math.min(1, trauma + amount);
+    trauma = Math.min(1, trauma + amount * settings.shake);
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
-  const feel = new Feel({ shake, flash: (color, amount) => gfx.flash(color, amount) });
+  /** A sudden flash at the edges of sight, as strong as the player wants flashes. Tints that tell a state go to gfx.flash itself. */
+  const burst = (color: THREE.ColorRepresentation, amount: number): void => {
+    if (settings.flashes > 0) gfx.flash(color, amount * settings.flashes);
+  };
+  const feel = new Feel({ shake, flash: burst });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
@@ -549,19 +588,30 @@ const start = async (): Promise<void> => {
   const choiceChanged = (): boolean => {
     // In a room, another hero or team is changed to in place: no leaving, no joining again.
     if (online && !online.spent && settings.mode === 'online') return otherRoom(online) || changeInRoom(online) !== null;
-    if (session.spent || settings.mode !== session.config.mode || settings.hero !== session.config.hero || settings.body !== session.config.body) return true;
-    // A different form on any button is a different hero to play. Online that means taking the seat again with it.
-    const build = builds.buildFor(settings.hero, settings.mode);
-    if (ABILITY_SLOTS.some((slot) => build[slot] !== heroState.build[slot])) return true;
-    // What is played for, where, and how good the bots are only matter where there are bots.
-    if (settings.mode === 'skirmish') {
-      const playing = session.config.game ?? 'skirmish';
-      if (settings.game !== playing) return true;
-      if (playing !== 'skirmish' && settings.map !== session.map.id) return true;
-      return settings.difficulty !== (session.config.difficulty ?? 'normal');
-    }
-    return false;
+    if (session.spent || settings.mode !== session.config.mode || heroAsked()) return true;
+    return settings.mode === 'skirmish' && !sameMatch();
   };
+  /** What is played for, where, and how good the bots are: true if the menu shows the match under way. Only matters where there are bots. */
+  const sameMatch = (): boolean => {
+    const playing = session.config.game ?? 'skirmish';
+    if (settings.game !== playing) return false;
+    if (playing !== 'skirmish' && settings.map !== session.map.id) return false;
+    return settings.difficulty === (session.config.difficulty ?? 'normal');
+  };
+  /** The hero, version and forms the player plays, or has asked to change to at their gate in a match against bots. */
+  const playingAs = (): HeroAsk => (session instanceof Session && session.wanted) || { hero: session.config.hero, body: session.config.body, build: heroState.build };
+  /** True if the menu shows another hero, version or forms than the player plays, or has asked for. A different form on any button is a different hero to play. */
+  const heroAsked = (): boolean => {
+    const now = playingAs();
+    const build = builds.buildFor(settings.hero, settings.mode);
+    return settings.hero !== now.hero || settings.body !== now.body || ABILITY_SLOTS.some((slot) => build[slot] !== now.build[slot]);
+  };
+  /**
+   * In a match against bots the player has been playing: true if the menu asks only for another hero, version or
+   * forms. That is changed to in the match, at the gate, as in an online room, rather than starting a new match.
+   */
+  const heroToSwitch = (): boolean =>
+    !online && session instanceof Session && session.mode === 'skirmish' && settings.mode === 'skirmish' && entered && !session.spent && sameMatch() && heroAsked();
 
   /** Puts a name and a health bar over every dummy and every hero but the player's own. */
   const tagEveryone = (): void => {
@@ -703,9 +753,45 @@ const start = async (): Promise<void> => {
   /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
   const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
     if (ask.team !== (room.config.team ?? room.team)) return `Move to Team ${(ask.team ?? 0) + 1}`;
-    if (ask.hero !== room.config.hero) return `Switch to ${HERO_DATA[ask.hero as HeroId].archetype}`;
-    if (ask.body !== room.config.body) return `Switch to ${heroName(ask.hero as HeroId, ask.body ?? undefined).split(' ')[0]}`;
+    return switchLabel(room.config, { hero: ask.hero as HeroId, body: ask.body ?? room.config.body });
+  };
+  /** What the menu's button says for a change of hero (another hero, or its other version, or other forms) in the match under way. */
+  const switchLabel = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string => {
+    if (to.hero !== from.hero) return `Switch to ${HERO_DATA[to.hero].archetype}`;
+    if (to.body !== from.body) return `Switch to ${heroName(to.hero, to.body).split(' ')[0]}`;
     return 'Switch to these forms';
+  };
+  /** Who the player becomes at the gate, in words: "the Templar", "Sorcha", or null for new forms on the same hero. */
+  const becomes = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string | null =>
+    to.hero !== from.hero ? `the ${HERO_DATA[to.hero].archetype}` : to.body !== from.body ? heroName(to.hero, to.body).split(' ')[0]! : null;
+
+  /** In a match against bots: asks for the hero the menu shows, which the player becomes at once at their gate, or once they are there. */
+  const switchHero = (): void => {
+    const was = playingAs();
+    const ask: HeroAsk = { hero: settings.hero, body: settings.body, build: builds.buildFor(settings.hero, 'skirmish') };
+    const how = (session as Session).pick(ask);
+    if (how === 'now') heroSwapped();
+    else if (how === 'waiting') {
+      const who = becomes(was, ask);
+      const text = who ? `You become ${who} at your gate, or when you next come back from a defeat.` : 'Your new forms come at your gate, or when you next come back from a defeat.';
+      hud.notice(text, 7);
+      menu.setFoot(text);
+    }
+  };
+  /** The player's hero was changed in a match against bots: the screen is set up for the new one, at the gate. */
+  const heroSwapped = (): void => {
+    hero = session.me.unit;
+    heroState = hero.hero!;
+    sound.me = hero;
+    takeHero();
+    faceSpawn();
+    actors.sync();
+    hud.notice(`You are ${heroName(heroState.heroId, heroState.body)} now.`, 3);
+    // The guide's goals name the hero's own buttons, so it is made again for the new one, keeping what was done.
+    if (guide) {
+      guideBefore = guide;
+      startGuide();
+    }
   };
 
   /**
@@ -856,7 +942,10 @@ const start = async (): Promise<void> => {
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
-    return { title: 'Paused', line: `${matchTitle()}, ${score}`, leave: 'Leave match' };
+    const waiting = session instanceof Session ? session.wanted : null;
+    const who = waiting ? becomes(session.config, waiting) : null;
+    const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
   };
   const setRunning = (on: boolean): void => {
     running = on;
@@ -877,6 +966,7 @@ const start = async (): Promise<void> => {
       const ask = room ? changeInRoom(room) : null;
       menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : 'Open a new room');
     }
+    else if (fresh && heroToSwitch()) menu.setAction(switchLabel(playingAs(), settings));
     else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
   /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
@@ -915,6 +1005,11 @@ const start = async (): Promise<void> => {
     const room = roomToChange();
     if (room) {
       pickInRoom(room);
+      return go();
+    }
+    // Another hero in a match against bots is changed to in the match, at the gate, as online.
+    if (heroToSwitch()) {
+      switchHero();
       return go();
     }
     const config = chosen();
@@ -1014,7 +1109,10 @@ const start = async (): Promise<void> => {
     const cmd = sample();
     const groundedBefore = hero.grounded;
     let jumped = false;
-    for (const ev of (session as Session).step(cmd)) {
+    const events = (session as Session).step(cmd);
+    // A change of hero asked for in the menu was made as the player reached their gate.
+    if (session.me.unit !== hero) heroSwapped();
+    for (const ev of events) {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
@@ -1067,7 +1165,7 @@ const start = async (): Promise<void> => {
   };
   const startGuide = (): void => {
     guideArmed = false;
-    guide = new Guide(session.config.game ?? 'skirmish', guideNames());
+    guide = new Guide(session.config.game ?? 'skirmish', guideNames(), settings.keys);
     if (guideBefore) guide.carry(guideBefore);
     guideBefore = null;
     sight.moved = 0;
@@ -1136,7 +1234,7 @@ const start = async (): Promise<void> => {
       }
       // The first time the ultimate is full, the card says so, in fire.
       const ultGoal = guide.goals.find((g) => g.id === 'ult');
-      if (ultGoal && !ultGoal.done) guideCard.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(guideNames()) : null);
+      if (ultGoal && !ultGoal.done) guideCard.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(guideNames(), settings.keys) : null);
     }
     sight.moved = 0;
     sight.jumped = sight.hit = false;
@@ -1499,7 +1597,7 @@ const start = async (): Promise<void> => {
         break;
       case 'frostRing':
         if (!mine) break;
-        gfx.flash(0x9fe2ff, 0.4);
+        burst(0x9fe2ff, 0.4);
         shake(0.16);
         break;
       case 'shield':
@@ -1509,7 +1607,7 @@ const start = async (): Promise<void> => {
       case 'teleport':
         // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
         if (!mine || feel.steppedBack) break;
-        gfx.flash(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
+        burst(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
       case 'ultReady':
@@ -1531,7 +1629,7 @@ const start = async (): Promise<void> => {
         const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
         const weight = ev.type === 'meteorImpact' ? 1 : vault ? 0.34 : 0.6;
         shake((0.25 + near * 0.75) * weight * (near > 0 ? 1 : 0));
-        if (ev.type === 'meteorImpact') gfx.flash(0xffb45e, 0.2 + near * 0.5);
+        if (ev.type === 'meteorImpact') burst(0xffb45e, 0.2 + near * 0.5);
         break;
       }
       case 'land':
@@ -1544,7 +1642,7 @@ const start = async (): Promise<void> => {
       case 'strikeCall':
         // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
         if (mine && ev.kind === 'starfallRide') {
-          gfx.flash(0xffa256, 0.9);
+          burst(0xffa256, 0.9);
           ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, Math.round(ev.delay * TICK_RATE)) };
         }
         break;
@@ -1555,7 +1653,7 @@ const start = async (): Promise<void> => {
           const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
           const near = Math.max(0, 1 - d / 50);
           if (near > 0) shake((0.25 + near * 0.75) * 0.85);
-          gfx.flash(0xffb45e, 0.2 + near * 0.4);
+          burst(0xffb45e, 0.2 + near * 0.4);
         }
         break;
       case 'stun':
@@ -1716,7 +1814,7 @@ const start = async (): Promise<void> => {
       const [deep, light] = HERO_COLORS[heroId];
       feel.ultimate();
       impactHud.ultimate(abilityText(heroId, 'ult', heroState.build).name, deep, light);
-      gfx.flash(deep, 0.5);
+      burst(deep, 0.5);
     }
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
@@ -1815,7 +1913,7 @@ const start = async (): Promise<void> => {
     } else hud.setObjective(null);
 
     // Holding Tab puts up the scoreboard over the match, the way the player keeps playing.
-    if (session.mode !== 'practice' && running && !resultShown && (input.held('Tab') || debugBoard)) {
+    if (session.mode !== 'practice' && running && !resultShown && (input.active('scores') || debugBoard)) {
       const team = session.me.team;
       const goal = goalOf();
       hud.setBoard({ title: matchTitle(), ours: session.score[team]!, theirs: session.score[1 - team]!, goal: goal > 0 ? `First to ${goal}` : '', rows: tallyRows(false) });
