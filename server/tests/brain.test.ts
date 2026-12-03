@@ -5,7 +5,7 @@ import { PYROMANCER, TEMPLAR, type HeroId } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
 import type { Unit } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
-import { ARENA } from '../../tests/arena';
+import { ARENA, COVER_X } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
 import { Bot, type BotWorld } from '../bots/brain';
 import { NavGrid } from '../bots/nav';
@@ -53,6 +53,37 @@ describe('a bot in the moment', () => {
       expect(m.sim.strikes.includes(strike), hero).toBe(false);
       expect(m.damageTo(me, 'cinderfall'), hero).toBe(0);
       expect(flat(me.pos, at), hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
+    }
+  });
+
+  it('uses its F to get out from under a strike too quick to walk out of: a step, a leap, or a moment of mist', () => {
+    // Most of a meteor's width with under a second to go: on foot there is no getting clear.
+    const quick = 0.9;
+    for (const hero of ['pyromancer', 'shaman', 'necromancer', 'cleric'] as const) {
+      const { m, add, run } = bench(0.5);
+      const caster = add('pyromancer', 0, -6, 14, false);
+      const me = add(hero, 1, 0, 0);
+      m.ready();
+      m.sim.scheduleStrike(caster, 'cinderfall', v3(me.pos.x, 0, me.pos.z), PYROMANCER.cinderfall.radius, quick);
+      run(quick + 0.3);
+      const used = (me.hero!.cooldown as Record<string, number>).f! > 0;
+      // The cleric's F is a shield for a friend, which gets nobody out of anything.
+      expect(used, hero).toBe(hero !== 'cleric');
+      expect(m.damageTo(me, 'cinderfall') === 0, hero).toBe(hero !== 'cleric');
+    }
+  });
+
+  it('gives ground toward a friend when it faces a crowd alone, and holds it when it does not', () => {
+    for (const crowd of [3, 1]) {
+      const { m, add, run } = bench();
+      const me = add('pyromancer', 1, 0, -4);
+      const friend = add('warrior', 1, 0, -22, false);
+      for (let k = 0; k < crowd; k++) add('templar', 0, -4 + k * 4, 12, false);
+      m.ready();
+      const before = flat(me.pos, friend.pos);
+      run(1.5);
+      if (crowd === 3) expect(flat(me.pos, friend.pos)).toBeLessThan(before - 4);
+      else expect(flat(me.pos, friend.pos)).toBeGreaterThan(before - 2);
     }
   });
 
@@ -135,7 +166,8 @@ describe('a bot in the moment', () => {
         const { m, world, add, run } = bench(skill);
         // Holding a place with nobody about, it stands still: only seeing the mark moves it.
         world.objective = { goal: () => ({ pos: v3(0, 0, 0), radius: 4 }), flanks: [[], []], flankChance: () => 0 };
-        const caster = add('pyromancer', 0, 25, 25, false);
+        // The caster is out of sight behind the wall, so nothing but the mark gives the bot a reason to move.
+        const caster = add('pyromancer', 0, COVER_X + 2, 0, false);
         const me = add('pyromancer', 1, 0, 0);
         m.ready();
         run(2);
@@ -143,7 +175,8 @@ describe('a bot in the moment', () => {
         for (let k = 0; k < trial; k++) m.sim.scheduleStrike(caster, 'cinderfall', v3(-25, 0, -25), 1, 0.02);
         run(0.1);
         const at = v3(me.pos.x, 0, me.pos.z);
-        m.sim.scheduleStrike(caster, 'cinderfall', at, PYROMANCER.cinderfall.radius, PYROMANCER.cinderfall.delay);
+        // Narrower than a real one, so that a bot who sees it at once can walk clear without help.
+        m.sim.scheduleStrike(caster, 'cinderfall', at, 4, PYROMANCER.cinderfall.delay);
         run(PYROMANCER.cinderfall.delay + 0.3);
         if (m.damageTo(me, 'cinderfall') === 0) dodged[i]!++;
       }
