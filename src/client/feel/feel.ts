@@ -332,9 +332,11 @@ const DIRGED = { lens: -1.2, dip: 0.45, glow: 0.34 };
  */
 const BONETIDE = { dip: 1.0, lens: -1.3, shake: 0.2, glow: 0.3 };
 const BLIGHT = { dip: 0.6, shake: 0.08, glow: 0.18 };
-const ACRE_GULP = 0.06;
-const ACRE_FULL = 0.3;
-const ACRE_DRAINED = 0.3;
+const ACRE_GULP = 0.12;
+const ACRE_FULL = 0.45;
+/** How fast the glow of the ground's draughts fades: slower than a drain's swallow, so each one is seen. */
+const ACRE_FADES = 3;
+const ACRE_DRAINED = 0.42;
 
 /** How long a chorus takes to reach a friend this many metres away. */
 export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
@@ -398,6 +400,8 @@ export class Feel {
   private drinking = false;
   private thirst = 0;
   private swell = 0;
+  /** The glow of the player's own blighted ground's draughts, coming back to them. */
+  private bloom = 0;
   /** How strongly the player's own drain lights the edges of their sight, 0 to about 0.6. */
   drink = 0;
   /** How dark the edges of sight are from the player's own life being drawn out of them. */
@@ -443,7 +447,7 @@ export class Feel {
     this.pouring = false;
     this.heat = this.warmth = 0;
     this.drinking = false;
-    this.thirst = this.swell = this.drink = this.drained = 0;
+    this.thirst = this.swell = this.bloom = this.drink = this.drained = 0;
     this.through.clear();
     this.cleansedTick = -1;
     this.relief = -1;
@@ -496,7 +500,8 @@ export class Feel {
     // A drain's glow comes up as the grasp takes and swells with each draught; drawn on, the player's own edges darken.
     this.thirst = Math.min(1, Math.max(0, this.thirst + (this.drinking ? dt : -dt) / 0.2));
     this.swell *= Math.exp(-6 * dt);
-    this.drink = this.thirst * DRAIN_HELD + this.swell;
+    this.bloom *= Math.exp(-ACRE_FADES * dt);
+    this.drink = this.thirst * DRAIN_HELD + this.swell + this.bloom;
     this.drained *= Math.exp(-3.5 * dt);
     if (this.drained < 1e-3) this.drained = 0;
     this.pitch = this.lift.step(dt) * DEG;
@@ -894,7 +899,7 @@ export class Feel {
         const finisher = FINISHERS[ev.ability];
         if (ev.ability === 'paleAcre') {
           // A draught of life drawn up out of the blighted ground, on its way back to him.
-          this.swell = Math.min(ACRE_FULL, this.swell + ACRE_GULP);
+          this.bloom = Math.min(ACRE_FULL, this.bloom + ACRE_GULP);
         } else if (GRASPS[ev.ability]) {
           // A draught of a foe's life reaches the hand: a swallow, and the glow swells. Drawn dry, a great one.
           this.swell = Math.min(0.4, this.swell + (ev.killed ? DRAIN_DRY : DRAIN_GULP));

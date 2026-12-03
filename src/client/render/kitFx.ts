@@ -4024,8 +4024,7 @@ export class KitFx {
       this.sparks(at, into, STEEL, 5, 7, 0.11, 9);
     }
     const chest = this.v3.set(face.x, target.pos.y + target.height * 0.55, face.z);
-    this.flash(chest, DUSK.hot, 1.3, 0.18);
-    this.ring(chest, into.negate(), 0.8, DUSK.paintHot, 0.2);
+    this.flash(chest, DUSK.hot, 0.9, 0.14);
     this.fx.flashLight(chest, DUSK.light, 18, 0.2);
   }
 
@@ -4039,7 +4038,7 @@ export class KitFx {
     if (unit === this.host.me()) return;
     this.scraps(feet, UP, [0.42, 0.36, 0.3], 12, 7, 0.16);
     this.sparks(this.v3.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z), UP, EARTH, 10, 6, 0.14, 6);
-    this.shell(unit, EARTH.paintMid, 0.5, 0.3);
+    this.shell(unit, EARTH.mid, 0.45, 0.2);
   }
 
   /**
@@ -4051,14 +4050,14 @@ export class KitFx {
     const me = this.host.me();
     if (!body || body === me || !this.seen(sim, body)) return;
     const { fx } = this;
-    this.motes(body, GRAVE.hot, GRAVE.mid, 3, 0.12);
+    this.motes(body, GRAVE.hot, GRAVE.mid, 5, 0.18);
     if (!hand) return;
     const own = hand === me;
     const to = new THREE.Vector3(hand.pos.x, hand.pos.y + hand.height * (own ? 0.45 : 0.6), hand.pos.z);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 4; i++) {
       const from = this.v2.set(body.pos.x + fx.rand(-0.3, 0.3), body.pos.y + fx.rand(0.6, body.height * 0.9), body.pos.z + fx.rand(-0.3, 0.3));
-      const life = fx.rand(0.5, 0.7);
-      fx.glow.spawn({ pos: from, vel: this.v1.copy(to).sub(from).divideScalar(life), life, size: [own ? 0.1 : 0.16, 0.04], color: GRAVE.hot, colorEnd: GRAVE.mid });
+      const life = fx.rand(0.6, 0.85);
+      fx.glow.spawn({ pos: from, vel: this.v1.copy(to).sub(from).divideScalar(life), life, size: [own ? 0.17 : 0.24, 0.06], color: GRAVE.hot, colorEnd: GRAVE.mid });
     }
   }
 
