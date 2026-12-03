@@ -6,10 +6,10 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
-import { BODY, type Build, TICK_RATE } from '../../src/sim/data';
+import { BODY, type Build, HERO_DATA, type HeroId, TICK_RATE } from '../../src/sim/data';
 import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
-import { BTN, type InputCmd, type Unit } from '../../src/sim/types';
+import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
 import type { NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
@@ -58,6 +58,59 @@ const CAREFUL = 0.35;
  */
 const CIRCLE_TICKS = Math.round(TICK_RATE * 1.5);
 const CIRCLE_STEP = 2.2;
+/**
+ * Whom a bot would rather fight, beside whoever is nearest. Each is a factor on how far off the enemy is,
+ * so under 1 makes them more wanted; a bot's skill decides how much it heeds them.
+ */
+const PICK = {
+  /** An enemy with no health left counts as this much nearer (shared out by how much they have left). */
+  finish: 0.5,
+  /** Someone the team hit this recently is someone the team is fighting: join in. */
+  focusTicks: Math.round(TICK_RATE * 1),
+  focus: 0.8,
+  /** The other team's healer. */
+  healer: 0.85,
+  /** Nothing can hurt them for now. */
+  untouchable: 3,
+  /** A wall of light stands between: shots would only hit the wall. */
+  walled: 1.6,
+} as const;
+/** Ground the other team has set burning, poisoned or strewn with thorns: a bot steps off it. */
+const HARMFUL: ReadonlySet<ZoneKind> = new Set<ZoneKind>([
+  'sunward',
+  'emberRain',
+  'cinderPatch',
+  'emberTrail',
+  'scouringLight',
+  'paleAcre',
+  'hemlockCloud',
+  'caltrops',
+  'briarPatch',
+]);
+/** Getting out from under a strike the other team has marked on the ground (a meteor on its way, roots about to rise). */
+const DODGE = {
+  /** How far past a strike's edge a bot steps before it counts itself clear, in metres. */
+  margin: 1.2,
+  /** Seconds before the sharpest bot notices a mark on the ground, and how much longer the clumsiest takes. */
+  notice: 0.15,
+  noticeSlow: 0.45,
+  /** The share of marks the clumsiest bot notices at all. The sharpest notices every one. */
+  spotted: 0.3,
+  /** How much above or below a strike a bot can be and still be caught by it. */
+  height: 4,
+} as const;
+/**
+ * The longest a bot keeps a full ultimate waiting for the moment it was made for (several enemies close
+ * together, several friends hurt) before it uses it on whatever comes: a clumsy bot's patience, and how much
+ * more the sharpest has.
+ */
+const ULT_PATIENCE = 4;
+const ULT_PATIENCE_SKILLED = 14;
+/** How near to the spot it wants the sharpest bot's crosshair meets the ground before it presses, in metres, and how much further off the clumsiest settles for. */
+const SPOT_NEAR = 1.2;
+const SPOT_NEAR_CLUMSY = 3;
+/** A bot this sharp or sharper aims an ultimate that lands on an area into the middle of the crowd, not at one enemy. */
+const CROWD_AIM_SKILL = 0.3;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -87,6 +140,11 @@ interface Task {
 }
 
 const angleGap = (from: number, to: number): number => blendAngle(from, to, 1) - from;
+
+const roleOf = (unit: Unit): string => HERO_DATA[unit.hero?.heroId as HeroId]?.role ?? '';
+
+/** A number from 0 up to 1 that is always the same for the same two numbers: whether one bot notices one thing. */
+const chanceOf = (a: number, b: number): number => ((Math.imul(a + 1, 2654435761) ^ Math.imul(b + 7, 40503)) >>> 0) / 4294967296;
 
 export class Bot {
   unit: Unit;
@@ -137,6 +195,15 @@ export class Bot {
   /** When to move on round the cart to look for whoever is holding it up out of sight. 0 while nobody is. */
   private circleTick = 0;
 
+  /** Enemy heroes in plain view at the last look. */
+  private seen: Unit[] = [];
+  /** The tick the ultimate filled, or 0 while it is not full. */
+  private ultFullSince = 0;
+  /** How wide the ultimate the bot is using lands, for aiming it into the middle of a crowd. 0 for one that is not. */
+  private ultCrowd = 0;
+  /** Hurt teammates in plain view at the last look, and how far off each is. */
+  private friends: { unit: Unit; d: number }[] = [];
+
   constructor(
     private readonly world: BotWorld,
     unit: Unit,
@@ -166,6 +233,7 @@ export class Bot {
     this.goal = -1;
     this.ultSteady = 0;
     this.stuck = 0;
+    this.seen = [];
   }
 
   /** This tick's input. */
@@ -206,6 +274,8 @@ export class Bot {
     const target = this.target;
     const fighting = target !== null && this.targetSeen && target.alive;
     const reacted = fighting && tick >= this.reactTick;
+    if ((hero.ult ?? 0) < 100) this.ultFullSince = 0;
+    else if (this.ultFullSince === 0) this.ultFullSince = tick;
 
     // ------------------------------------------------------------ where to go
     let wantX = 0, wantZ = 0;
@@ -296,6 +366,17 @@ export class Bot {
       wantZ = steer.z;
     }
 
+    // Out from under a strike about to land, and off burning ground.
+    const harm = this.harm(tick, goal);
+    if (harm) {
+      const way = this.clearWay(harm.x, harm.z);
+      if (way) {
+        const keep = harm.urgent ? 0.2 : 0.5;
+        wantX = way.x + wantX * keep;
+        wantZ = way.z + wantZ * keep;
+      }
+    }
+
     // ------------------------------------------------------- which ability
     const cool = hero.cooldown ?? {};
     let task = this.task;
@@ -311,6 +392,7 @@ export class Bot {
         const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
         if (!use) continue;
         if (use.chance !== undefined && rng() >= use.chance) continue;
+        if (slot === 'ult') this.ultCrowd = use.crowd && use.crowd.around !== 'self' ? use.crowd.radius : 0;
         task = this.task = {
           slot,
           use,
@@ -351,6 +433,12 @@ export class Bot {
         target.pos.y + (feet ? 0 : target.height * 0.55) + Math.max(0, drop),
         target.pos.z + target.vel.z * lead,
       );
+      // An ultimate that lands on an area goes down in the middle of the enemies standing together there.
+      const ultArea = (hero.targeting || task?.slot === 'ult') && feet ? this.ultCrowd : 0;
+      if (ultArea > 0 && skill >= CROWD_AIM_SKILL) {
+        const crowd = this.cluster(target.pos, ultArea, lead);
+        if (crowd.count >= 2) point = v3(crowd.x, target.pos.y, crowd.z);
+      }
       pointIsEnemy = true;
     }
     if (point) {
@@ -390,7 +478,7 @@ export class Bot {
     if (hero.targeting) {
       // The ultimate is waiting for a spot: steady the aim on the ground, then confirm.
       if (this.ultSince === 0) this.ultSince = tick;
-      this.ultSteady = fighting && aimError < sure * 1.5 ? this.ultSteady + 1 : 0;
+      this.ultSteady = fighting && point && this.groundMiss(point, eye) < this.spotTolerance() ? this.ultSteady + 1 : 0;
       const waited = tick - this.ultSince;
       if (this.fireHold > 0) this.fireHold--;
       else if (this.ultSteady > 8 || waited > TICK_RATE * 2.5) {
@@ -404,9 +492,15 @@ export class Bot {
       if (task) {
         const use = task.use;
         // Abilities aimed at an enemy wait for the bot to have noticed them; the rest only need the aim.
+        // A spot on the ground is lined up by where the crosshair meets the ground: looking along the ground from
+        // a little way off, a hair too high puts the spot metres too far.
         const lined =
           aim === 'none' ||
-          (aim === 'enemy' || aim === 'enemyFeet' ? reacted && (use.hold !== undefined || aimError < Math.max(sure, 0.2)) : aimError < POINT_AIM);
+          (aim === 'enemyFeet'
+            ? reacted && point !== null && this.groundMiss(point, eye) < this.spotTolerance()
+            : aim === 'enemy'
+              ? reacted && (use.hold !== undefined || aimError < Math.max(sure, 0.2))
+              : aimError < POINT_AIM);
         if (!task.pressed && lined) task.pressed = true;
         if (task.pressed) {
           busy = true;
@@ -483,7 +577,7 @@ export class Bot {
     const hitLately = tick - u.lastDamagedTick;
     switch (use.when) {
       case 'enemy':
-        return reacted && dist >= near && dist <= far;
+        return reacted && dist >= near && dist <= far && this.crowded(use, tick);
       case 'underFire':
         return reacted && dist >= near && dist <= far && hitLately < UNDER_FIRE_TICKS;
       case 'hurt':
@@ -495,7 +589,7 @@ export class Bot {
         const ally = this.ally;
         if (!ally || !ally.alive || ally.hp >= ally.maxHp * (use.below ?? 0.5)) return false;
         const d = Math.hypot(ally.pos.x - u.pos.x, ally.pos.y - u.pos.y, ally.pos.z - u.pos.z);
-        return d >= near && d <= far;
+        return d >= near && d <= far && this.enoughHurt(use, tick);
       }
     }
   }
@@ -516,25 +610,32 @@ export class Bot {
     let bestScore = Infinity;
     let hurt: Unit | null = null;
     let hurtShare = 1;
+    this.seen = [];
+    this.friends = [];
     for (const other of sim.units) {
       if (other === u || !other.alive || other.removed) continue;
       const d = Math.hypot(other.pos.x - u.pos.x, other.pos.y - u.pos.y, other.pos.z - u.pos.z);
       if (d > SIGHT_RANGE) continue;
       const chest = v3(other.pos.x, other.pos.y + other.height * 0.6, other.pos.z);
       if (other.team === u.team) {
-        // A teammate: remember the one worst hurt, for heroes who can help.
+        // A teammate who is hurt: remember them, and which is worst hurt, for heroes who can help.
         const share = other.hp / other.maxHp;
-        if (other.hero && d <= ALLY_RANGE && share < hurtShare && sim.collision.lineOfSight(eye, chest)) {
-          hurt = other;
-          hurtShare = share;
+        if (other.hero && d <= ALLY_RANGE && share < 0.9 && sim.collision.lineOfSight(eye, chest)) {
+          this.friends.push({ unit: other, d });
+          if (share < hurtShare) {
+            hurt = other;
+            hurtShare = share;
+          }
         }
         continue;
       }
       // Nobody can fight what they cannot see: the hidden and the untouchable are passed over.
       if (!sim.canBeTargeted(other)) continue;
       if (!sim.collision.lineOfSight(eye, chest)) continue;
+      if (other.hero) this.seen.push(other);
       // Heroes first: a skeleton or a totem is only worth it when nobody else is about.
       let score = other.hero || other.dummy ? d : d * 1.6 + 6;
+      if (other.hero) score *= this.appeal(other, eye, chest, tick);
       if (other === this.target) score *= 0.7;
       if (score < bestScore) {
         bestScore = score;
@@ -555,6 +656,140 @@ export class Bot {
       this.targetSeen = false;
       if (this.target && !this.target.alive) this.target = null;
     }
+  }
+
+  /**
+   * How much rather a bot fights this enemy hero than the nearest one, as a factor on how far off they are:
+   * under 1 draws it, over 1 puts it off. A sharp bot finishes the nearly beaten, joins in on whoever its
+   * team is already hitting, goes for the healer, and leaves alone anyone it cannot hurt just now. A clumsy
+   * one mostly fights whoever is nearest.
+   */
+  private appeal(other: Unit, eye: V3, chest: V3, tick: number): number {
+    const { sim, skill } = this.world;
+    let f = 1;
+    const left = Math.min(1, (other.hp + other.shield) / other.maxHp);
+    f *= 1 - PICK.finish * (1 - left);
+    if (tick - other.lastDamagedTick < PICK.focusTicks) f *= PICK.focus;
+    if (roleOf(other) === 'mender') f *= PICK.healer;
+    if (sim.isImmune(other)) f *= PICK.untouchable;
+    else if (sim.barrierBetween(eye, chest, this.unit.team)) f *= PICK.walled;
+    return 1 + (f - 1) * skill;
+  }
+
+  /**
+   * Which way to step to get out of harm, or null where the bot stands clear: from under a strike the other
+   * team has marked on the ground (`urgent`), or off ground they have set burning. Ground is stood on all the
+   * same inside the place an objective asks the bot to hold. A clumsy bot is slow to notice a mark, and misses some.
+   */
+  private harm(tick: number, goal: BotGoal | null): { x: number; z: number; urgent: boolean } | null {
+    const { sim, skill } = this.world;
+    const u = this.unit;
+    const notice = Math.round((DODGE.notice + (1 - skill) * DODGE.noticeSlow) * TICK_RATE);
+    const spotted = DODGE.spotted + (1 - DODGE.spotted) * skill;
+    let best: { x: number; z: number; urgent: boolean } | null = null;
+    let deepest = 0;
+    const consider = (cx: number, cz: number, reach: number, id: number, side: number, urgent: boolean): void => {
+      const dx = u.pos.x - cx, dz = u.pos.z - cz;
+      const d = Math.hypot(dx, dz);
+      const depth = reach - d;
+      if (depth <= deepest || chanceOf(id, this.phase) >= spotted) return;
+      deepest = depth;
+      // Square in the middle: out to one side, each bot its own.
+      const a = this.phase * 0.7 + side;
+      best = d > 0.05 ? { x: dx / d, z: dz / d, urgent } : { x: Math.sin(a), z: Math.cos(a), urgent };
+    };
+    for (const s of sim.strikes) {
+      // A strike sent at one hero follows them wherever they go: there is no stepping out from under it.
+      if (s.team === u.team || s.target || tick >= s.impactTick || tick - s.startTick < notice) continue;
+      if (Math.abs(s.pos.y - u.pos.y) > DODGE.height) continue;
+      let cx = s.pos.x, cz = s.pos.z;
+      if (s.length > 0) {
+        // A line: the nearest point on it, so the step is out to the side.
+        const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+        const t = Math.max(0, Math.min(s.length, (u.pos.x - s.pos.x) * fx + (u.pos.z - s.pos.z) * fz));
+        cx = s.pos.x + fx * t;
+        cz = s.pos.z + fz * t;
+      }
+      consider(cx, cz, s.radius + u.radius + DODGE.margin, s.id, s.yaw + Math.PI / 2, true);
+    }
+    if (best) return best;
+    if (goal && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius) return null;
+    for (const z of sim.zones) {
+      if (z.team === u.team || !HARMFUL.has(z.kind) || tick - z.startTick < notice) continue;
+      if (Math.abs(z.pos.y - u.pos.y) > DODGE.height) continue;
+      consider(z.pos.x, z.pos.z, z.radius + u.radius + 0.4, z.id + 7919, 0, false);
+    }
+    return best;
+  }
+
+  /** The direction nearest to `x, z` with ground to stand on a step ahead, or null if every way is a drop. */
+  private clearWay(x: number, z: number): { x: number; z: number } | null {
+    for (const turn of [0, 0.9, -0.9, 1.6, -1.6]) {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const wx = x * c - z * s, wz = x * s + z * c;
+      if (this.groundAhead(wx, wz)) return { x: wx, z: wz };
+    }
+    return null;
+  }
+
+  /**
+   * Enemy heroes in plain view within `radius` of `at`: how many, and the middle of them, each taken where
+   * they will be `lead` seconds on.
+   */
+  private cluster(at: V3, radius: number, lead = 0): { count: number; x: number; z: number } {
+    let count = 0, x = 0, z = 0;
+    for (const e of this.seen) {
+      if (!e.alive || Math.hypot(e.pos.x - at.x, e.pos.z - at.z) > radius || Math.abs(e.pos.y - at.y) > DODGE.height) continue;
+      count++;
+      x += e.pos.x + e.vel.x * lead;
+      z += e.pos.z + e.vel.z * lead;
+    }
+    return count > 0 ? { count, x: x / count, z: z / count } : { count, x: at.x, z: at.z };
+  }
+
+  /**
+   * How far from `point` the crosshair now meets the ground, in metres. A spot level with the eye or above it
+   * is judged by the angle instead.
+   */
+  private groundMiss(point: V3, eye: V3): number {
+    const dx = point.x - eye.x, dy = point.y - eye.y, dz = point.z - eye.z;
+    const sinPitch = Math.sin(this.pitch);
+    if (dy > -0.3 || sinPitch > -0.01) {
+      const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      return Math.hypot(angleGap(this.yaw, yaw), pitch - this.pitch) * Math.hypot(dx, dy, dz);
+    }
+    const along = (dy / sinPitch) * Math.cos(this.pitch);
+    return Math.hypot(eye.x - Math.sin(this.yaw) * along - point.x, eye.z - Math.cos(this.yaw) * along - point.z);
+  }
+
+  /** How near a spot on the ground the crosshair must meet it before the bot presses: a steadier hand waits for nearer. */
+  private spotTolerance(): number {
+    return SPOT_NEAR + SPOT_NEAR_CLUMSY * (1 - this.world.skill);
+  }
+
+  /** True while the ultimate has been full only a short while, so it is still worth waiting for its moment. */
+  private patient(tick: number): boolean {
+    const wait = (ULT_PATIENCE + ULT_PATIENCE_SKILLED * this.world.skill) * TICK_RATE;
+    return this.ultFullSince > 0 && tick - this.ultFullSince < wait;
+  }
+
+  /** True if an ability made for a crowd would catch one now, or the bot has waited long enough. */
+  private crowded(use: AbilityUse, tick: number): boolean {
+    const crowd = use.crowd;
+    if (!crowd || !this.patient(tick)) return true;
+    const around = crowd.around === 'self' ? this.unit.pos : this.target?.pos;
+    return !!around && this.cluster(around, crowd.radius).count >= crowd.count;
+  }
+
+  /** True if enough teammates are hurt for an ability made to help several at once, or the bot has waited long enough. */
+  private enoughHurt(use: AbilityUse, tick: number): boolean {
+    if (!use.allies || !this.patient(tick)) return true;
+    const below = use.below ?? 0.5;
+    const far = use.far ?? Infinity;
+    const u = this.unit;
+    let count = u.hp < u.maxHp * below ? 1 : 0;
+    for (const f of this.friends) if (f.unit.alive && f.d <= far && f.unit.hp < f.unit.maxHp * below) count++;
+    return count >= use.allies;
   }
 
   /** Setting out from the starting place: choose the main road or a way round, and a place of its own to stand. */
