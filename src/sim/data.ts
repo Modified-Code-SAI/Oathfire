@@ -79,6 +79,24 @@ export const MATCH = {
   fallCredit: 6,
 } as const;
 
+/**
+ * The healing draughts that stand on the match maps' side routes (`MapDef.draughts`). The first hurt hero to
+ * reach one drinks it, and another stands in its place a while later.
+ */
+export const DRAUGHT = {
+  /** The share of a hero's greatest health a draught gives back, at once and in full, under fire or not. */
+  heal: 0.4,
+  /** Seconds before another draught stands where one was drunk. */
+  back: 15,
+  /** How near a hero must come to one, across the ground, to drink it. */
+  reach: 1.1,
+  /** And how far above or below it their feet may be. */
+  rise: 1,
+} as const;
+
+/** What a draught's healing is called among the rules' events, so that it is told apart from a healer's. */
+export const DRAUGHT_ABILITY = 'draught';
+
 /** Rules every fight shares. */
 export const COMBAT = {
   /** Healing is weaker on a hero who was hurt this recently, so fights always end. */

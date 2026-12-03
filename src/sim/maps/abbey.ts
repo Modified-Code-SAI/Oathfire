@@ -172,4 +172,6 @@ export const ABBEY: MapDef = withProps({
     // The stairs at either edge of the hill.
     flanks: bothSides([v3(-17, MID, 23), v3(16.5, MID, 23)]),
   },
+  // A draught at each edge of the middle terrace, between the stair up from the foot and the stair on up to the top.
+  draughts: bothSides([v3(-18, MID, 27.5), v3(18.2, MID, 28)]).flat(),
 }, mirroredProps(southProps));

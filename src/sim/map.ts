@@ -44,6 +44,12 @@ export type PieceStyle =
   | 'arcade'
   | 'belltower'
   | 'tree'
+  // Fanewood's: what is left of a temple and its precinct, and the wood round it.
+  | 'ruin'
+  | 'platform'
+  | 'column'
+  | 'log'
+  | 'rock'
   /**
    * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
    * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.
@@ -140,6 +146,8 @@ export interface MapDef {
    * `pieces`, as pieces of style `part`, so the rules and the server need nothing else from this list.
    */
   props?: PropSpot[];
+  /** Where healing draughts stand, on the ground, on maps that have them: on the side routes, as a reason to take them. */
+  draughts?: V3[];
   spawns: SpawnPoint[];
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */

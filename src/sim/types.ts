@@ -322,6 +322,15 @@ export type ZoneKind =
   | 'briarPatch'
   | 'carriedVigil';
 
+/** A healing draught on a match map's side route: drunk by the first hurt hero to reach it, and back a while later. */
+export interface Draught {
+  id: number;
+  /** Where it stands, on the ground. */
+  pos: V3;
+  /** The tick from which it stands there to be drunk. At or before the match's tick, it is there now. */
+  back: number;
+}
+
 /** A circle on the ground that does something to those inside it, pulse after pulse. */
 export interface Zone {
   id: number;

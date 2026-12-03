@@ -96,4 +96,50 @@ describe('UltTally', () => {
     const burns = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'scorchedExit', pos: at, radius: 2.5, yaw: 0, length: 0, hits });
     expect(told(t, [exit(ME, 9), exit(FRIEND, 10), burns(10, 2), burns(9, 3), exit(ME, 11), burns(11, 0)])).toEqual(['Scorched Exit burned 3 foes']);
   });
+
+  it('tells how many the player\'s Frost Ring or Thrown Ring froze, and her Arresting Light held', () => {
+    const t = new UltTally();
+    const ring = (unit: number, hits: number): SimEvent => ({ type: 'frostRing', unit, pos: at, radius: 4, hits });
+    const thrown = (unit: number, projectile: number): SimEvent => ({ type: 'fire', unit, ability: 'thrownRing', origin: at, dir: at, projectile });
+    expect(told(t, [ring(ME, 2), ring(FRIEND, 3), ring(ME, 0)])).toEqual(['Frost Ring froze 2 foes']);
+    expect(told(t, [thrown(ME, 30), thrown(FRIEND, 31), ring(FRIEND, 2), ring(ME, 1)])).toEqual(['Thrown Ring froze 1 foe']);
+    // The next ring at her feet is a Frost Ring again.
+    expect(told(t, [ring(ME, 1)])).toEqual(['Frost Ring froze 1 foe']);
+    const call = (unit: number, strike: number): SimEvent => ({ type: 'strikeCall', unit, strike, kind: 'arrestingLight', pos: at, radius: 3, delay: 0.6, yaw: 0, length: 0 });
+    const land = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'arrestingLight', pos: at, radius: 3, yaw: 0, length: 0, hits });
+    expect(told(t, [call(ME, 12), call(FRIEND, 13), land(13, 3), land(12, 2), call(ME, 14), land(14, 0)])).toEqual(['Arresting Light held 2 foes']);
+  });
+
+  it('tells how often the player\'s Shudderstone Totem struck once it is gone', () => {
+    const t = new UltTally();
+    const totem = (unit: number, owner = ME): SimEvent => ({ type: 'summon', unit, kind: 'shudderstoneTotem', owner, team: 0, pos: at, duration: 8 });
+    const gone = (unit: number): SimEvent => ({ type: 'summonEnd', unit, kind: 'shudderstoneTotem', reason: 'expired' });
+    expect(told(t, [totem(80), totem(81, FRIEND), burst(80, 'shudderstoneTotem', 2), burst(81, 'shudderstoneTotem', 4), burst(80, 'shudderstoneTotem', 0), burst(80, 'shudderstoneTotem', 1), gone(81)])).toEqual([]);
+    expect(told(t, [gone(80)])).toEqual(['Shudderstone Totem struck 3 times']);
+    expect(told(t, [totem(82), burst(82, 'shudderstoneTotem', 0), gone(82)])).toEqual([]);
+  });
+
+  it('tells what the necromancer\'s raised dead dealt once the last of each raising is gone', () => {
+    const t = new UltTally();
+    const up = (unit: number, kind: 'thrall' | 'rusher' | 'boneThane', owner = ME): SimEvent => ({ type: 'summon', unit, kind, owner, team: 0, pos: at, duration: 10 });
+    const down = (unit: number, kind: 'thrall' | 'rusher' | 'boneThane'): SimEvent => ({ type: 'summonEnd', unit, kind, reason: 'defeated' });
+    expect(told(t, [up(50, 'thrall'), up(51, 'thrall'), up(52, 'thrall', FRIEND), hurt(ME, 'thrall', 60), hurt(ME, 'thrall', 60), hurt(FRIEND, 'thrall', 60), down(50, 'thrall'), down(52, 'thrall')])).toEqual([]);
+    expect(told(t, [down(51, 'thrall')])).toEqual(['Raise Thralls dealt 120 damage']);
+    expect(told(t, [up(53, 'rusher'), up(54, 'rusher'), hurt(ME, 'charnelRush', 180), down(53, 'rusher'), hurt(ME, 'charnelRush', 140), down(54, 'rusher')])).toEqual(['Charnel Rush dealt 320 damage']);
+    expect(told(t, [up(55, 'boneThane'), hurt(ME, 'boneThane', 90), hurt(ME, 'boneThane', 90), down(55, 'boneThane')])).toEqual(['Bone Thane dealt 180 damage']);
+    expect(told(t, [up(56, 'rusher'), down(56, 'rusher')])).toEqual([]);
+  });
+
+  it('tells what the rogue dealt with her blood up and what Slip Away mended, and what the Snaring Roots held', () => {
+    const t = new UltTally();
+    const cast = (ability: string, unit = ME): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+    const ends = (kind: 'haste' | 'hot', ability: string, unit = ME): SimEvent => ({ type: 'effectEnd', unit, kind, ability });
+    expect(told(t, [hurt(ME, 'knife', 50), cast('bloodUp'), cast('bloodUp', FRIEND), hurt(ME, 'knife', 50), hurt(ME, 'venomFan', 75), ends('haste', 'bloodUp', FRIEND)])).toEqual([]);
+    expect(told(t, [ends('haste', 'bloodUp'), hurt(ME, 'knife', 50)])).toEqual(['Blood Up dealt 125 damage']);
+    const mend = (amount: number, target = ME): SimEvent => ({ type: 'heal', target, source: ME, amount, ability: 'slipAway' });
+    expect(told(t, [cast('slipAway'), mend(40), mend(40), mend(40, FRIEND), ends('hot', 'slipAway')])).toEqual(['Slip Away mended 80 health']);
+    const call = (unit: number, strike: number): SimEvent => ({ type: 'strikeCall', unit, strike, kind: 'snaringRoots', pos: at, radius: 1, delay: 0.4, yaw: 0, length: 14 });
+    const land = (strike: number, hits: number): SimEvent => ({ type: 'strikeLand', strike, kind: 'snaringRoots', pos: at, radius: 1, yaw: 0, length: 14, hits });
+    expect(told(t, [call(ME, 20), call(FRIEND, 21), land(21, 2), land(20, 3), call(ME, 22), land(22, 0)])).toEqual(['Snaring Roots held 3 foes']);
+  });
 });

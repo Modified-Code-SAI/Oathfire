@@ -8,6 +8,7 @@ import { MATCH_MAPS } from '../../sim/maps';
 import { YARD } from '../../sim/maps/yard';
 import { MATCH_ONLY } from '../match/arena';
 import { YARD_PROPS, underProp } from '../match/props';
+import { DraughtVisuals } from '../render/draughts';
 import { DEFAULT_MOOD, MOODS } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
@@ -15,6 +16,8 @@ import { YardProps } from '../render/props';
 import { buildWorld } from '../render/world';
 import type { WorldVisuals } from '../render/yard';
 import { QUALITY } from '../settings';
+import type { WorldView } from '../world';
+import { DRAUGHT, TICK_RATE } from '../../sim/data';
 
 export interface MapShot {
   /** Where the eye is, and what it looks at. */
@@ -30,6 +33,11 @@ export interface MapShot {
   haze?: number;
   /** Places in the world to find in the picture, for labels to be put on afterwards. */
   marks?: Array<[number, number, number]>;
+  /**
+   * The healing draughts, standing (left out) or drunk, with this share of the wait for the next one gone.
+   * One number for all of them, or one each in the map's order.
+   */
+  drunk?: number | number[];
 }
 
 const params = new URLSearchParams(location.search);
@@ -40,6 +48,7 @@ const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
 gfx.setMood(mood);
 
 let world: WorldVisuals | null = null;
+let draughts: DraughtVisuals | null = null;
 let shown = '';
 
 /** Counts the pictures still on their way, so a photograph is not taken of bare shapes. */
@@ -55,6 +64,8 @@ const settle = async (): Promise<void> => {
 const show = async (id: string): Promise<void> => {
   if (shown === id) return;
   if (world) gfx.scene.remove(world.group);
+  draughts?.dispose();
+  draughts = null;
   gfx.scene.environment = null;
   // `yard` is the Proving Yard as practice is played in it, `yard-match` as a match is: with the walls and cover
   // that are only stood up for a match.
@@ -67,6 +78,10 @@ const show = async (id: string): Promise<void> => {
     world.setMatch?.(id === 'yard-match');
   }
   gfx.scene.add(world.group);
+  if (map.draughts?.length) {
+    draughts = new DraughtVisuals(map.draughts);
+    gfx.scene.add(draughts.group);
+  }
   world.dress?.(gfx.renderer, gfx.scene);
   shown = id;
   await settle();
@@ -84,6 +99,18 @@ const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; mark
   gfx.camera.lookAt(...shot.look);
   (gfx.scene.fog as THREE.FogExp2).density = mood.fogDensity * (shot.haze ?? 1);
   world!.update(shot.time ?? 3);
+  if (draughts) {
+    // A world of just the draughts, at a tick well into the match, each standing or part way back.
+    const map = shown === 'yard' || shown === 'yard-match' ? YARD : MATCH_MAPS[id]!;
+    const tick = 100_000;
+    const wait = DRAUGHT.back * TICK_RATE;
+    const list = (map.draughts ?? []).map((pos, i) => {
+      const drunk = Array.isArray(shot.drunk) ? shot.drunk[i] : shot.drunk;
+      return { id: i + 1, pos, back: drunk === undefined ? 0 : tick + Math.round((1 - drunk) * wait) };
+    });
+    // Drawn twice, a second apart, so that a new flask has swelled and a burst has faded.
+    for (const t of [(shot.time ?? 3) - 1, shot.time ?? 3]) draughts.update({ tick, draughts: list } as unknown as WorldView, t);
+  }
   // Twice: the first drawing also makes the shadows and compiles whatever is new to the eye.
   gfx.render(0);
   await settle();

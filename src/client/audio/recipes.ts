@@ -61,6 +61,10 @@ const table = {
   'ui.press': { level: 0.7, echo: 0, gap: 0.05, layers: [s('ui_press', 0.45, { lowpass: 6000 }), s('knock', 0.16, { rate: 1.3, length: 0.14 })] },
   /** A hero chosen in the menu: cloth and a weapon taken up. */
   'ui.pick': { level: 0.75, echo: 0.05, gap: 0.1, layers: [s('cloth', 0.45, { length: 0.4 }), s('draw', 0.3, { rate: 1.1, length: 0.5, delay: 0.04 }), s('ui_press', 0.25, { lowpass: 5000 })] },
+  /** A goal of the guided first match ticked off: a click and a small bright chime. */
+  'ui.tick': { level: 0.72, echo: 0.12, gap: 0.12, layers: [s('ui_press', 0.35, { lowpass: 6000 }), s('chime', 0.24, { pick: 0, rate: 1.7, length: 0.55, delay: 0.02 }), t({ wave: 'triangle', freq: [[0, 880], [1, 1320]], attack: 0.01, release: 0.18, gain: 0.04 })] },
+  /** Every goal of the guided first match done: the chime rung lower and fuller, with a bell under it. */
+  'ui.done': { level: 0.8, echo: 0.25, gap: 0.3, layers: [s('chime', 0.32, { pick: 0, rate: 1.25, length: 1.1 }), s('bell', 0.16, { rate: 1.2, length: 0.9, delay: 0.05 }), ...ring([523, 659, 784], 0.9, 0.03)] },
   // ------------------------------------------------------------------ feet
   //
   // Stone is the gritty scuff of a sole with a low knock under it. Timber is a plank's knock
