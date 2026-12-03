@@ -1,10 +1,10 @@
-// The yard's props as they are seen: each model (assets/props) stood where the yard's list puts it.
+// Props as they are seen: each model (assets/props) stood where a map's list puts it.
 //
 // A model is fetched once however many times it stands in the yard, and every copy shares its shape
-// and its picture. Their solid shapes are not here: the rules get those from match/props.ts.
+// and its picture. Their solid shapes are not here: the rules get those from sim/maps/props.ts.
 
 import * as THREE from 'three';
-import type { PropSpot } from '../match/props';
+import type { PropSpot } from '../../sim/map';
 import { loadFile } from './heroModel';
 
 export class YardProps {
@@ -24,7 +24,7 @@ export class YardProps {
       for (const spot of spots) {
         if (spot.kind !== kind) continue;
         const copy = file.scene.clone();
-        copy.position.set(spot.x, 0, spot.z);
+        copy.position.set(spot.x, spot.y ?? 0, spot.z);
         copy.rotation.y = spot.yaw;
         // Nothing here ever moves, so each is worked out once.
         copy.updateMatrixWorld(true);
@@ -33,6 +33,6 @@ export class YardProps {
         });
         this.group.add(copy);
       }
-    })).then(() => undefined).catch((error: unknown) => console.warn("Oathfire: the yard's props did not load.", error));
+    })).then(() => undefined).catch((error: unknown) => console.warn('Oathfire: the props did not load.', error));
   }
 }

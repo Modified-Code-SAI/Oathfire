@@ -9,6 +9,7 @@ import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mo
 import { clearHaze } from './haze';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { paintGlobals, paintMaterial, rng } from './paint';
+import { YardProps } from './props';
 import { buildRealWorld } from './realWorld';
 import { type Site, YARD_SITE } from './site';
 import { Sky } from './sky';
@@ -34,11 +35,17 @@ const YARD_SEED = 20261129;
 /** How many dice Storybook Evolved has thrown by the time its walls and props are built. */
 const DRAWS_BEFORE_SCENERY = 2760;
 
+/** The map's own modelled props, stood in its world. The Proving Yard's are stood by the game itself (`main.ts`). */
+const standProps = (map: MapDef, visuals: WorldVisuals): WorldVisuals => {
+  if (map.props?.length) visuals.group.add(new YardProps(map.props).group);
+  return visuals;
+};
+
 /** `site` is what stands around the map to be looked at (see `site.ts`). Only the looks built from photographs can draw a site other than the yard's. */
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean, site: Site = YARD_SITE): WorldVisuals => {
   clearHaze();
   // A look that starts from the hero models is built from photographed materials instead of paint.
-  if (mood.realm) return buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site);
+  if (mood.realm) return standProps(map, buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site));
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...mood.sunDir).normalize();

@@ -167,6 +167,66 @@ describe('the cart on the move', () => {
     expect(Math.abs(u.pos.z - cart.pose!.pos.z - 1.3)).toBeLessThan(0.15);
   });
 
+  it('takes a hero who jumps on it as it rolls along with it, so they come down where they jumped from', () => {
+    const { m, u, cart } = setUp(0, 10);
+    // On its tail, close by the bowl of fire, which a jump goes up past.
+    m.place(u, 0.3, 10 + 1.1, RIM + 0.3);
+    m.run(0.5);
+    roll(m, cart, 1.35, 0.5, [u]);
+    const side = u.pos.x, behind = u.pos.z - cart.pose!.pos.z;
+    m.hold(u, { buttons: BTN.JUMP });
+    roll(m, cart, 1.35, 1 / TICK_RATE, [u]);
+    m.release(u);
+    expect(u.grounded).toBe(false);
+    let flew = 0;
+    while (!u.grounded && flew < 2 * TICK_RATE) {
+      roll(m, cart, 1.35, 1 / TICK_RATE, [u]);
+      flew++;
+    }
+    expect(flew).toBeGreaterThan(20);
+    // Back on it, on the spot on it they jumped from: not a metre further back, off its tail.
+    expect(u.pos.y).toBeCloseTo(RIM + GAP, 1);
+    expect(Math.abs(u.pos.z - cart.pose!.pos.z - behind)).toBeLessThan(0.05);
+    expect(Math.abs(u.pos.x - side)).toBeLessThan(0.01);
+  });
+
+  it('takes a hero who steps off its side as it rolls along with it until they land', () => {
+    const { m, u, cart } = setUp(0, 10);
+    m.place(u, 0.5, 10 + 1.1, RIM + 0.3);
+    m.run(0.5);
+    roll(m, cart, 1.35, 0.5, [u]);
+    const behind = u.pos.z - cart.pose!.pos.z;
+    // Off to its right, and down onto the road beside it.
+    m.face(u, -Math.PI / 2);
+    m.hold(u, { moveZ: 1 });
+    let left = false;
+    for (let k = 0; k < 2 * TICK_RATE && !(left && u.grounded); k++) {
+      roll(m, cart, 1.35, 1 / TICK_RATE, [u]);
+      if (!u.grounded) left = true;
+    }
+    m.release(u);
+    expect(left).toBe(true);
+    expect(u.pos.y).toBeLessThan(0.1);
+    expect(u.pos.x).toBeGreaterThan(HALF_WIDE + BODY - 0.05);
+    // Level with the spot on it they stepped off from, not left behind by it.
+    expect(Math.abs(u.pos.z - cart.pose!.pos.z - behind)).toBeLessThan(0.05);
+  });
+
+  it('gives nothing to a hero who jumps from it once it has stopped', () => {
+    const { m, u, cart } = setUp(0, 10);
+    m.place(u, 0.5, 10 + 1.1, RIM + 0.3);
+    m.run(0.5);
+    roll(m, cart, 1.35, 0.5, [u]);
+    m.run(0.2);
+    const from = { ...u.pos };
+    m.hold(u, { buttons: BTN.JUMP });
+    m.ticks(1);
+    m.release(u);
+    m.run(1);
+    expect(u.grounded).toBe(true);
+    expect(Math.hypot(u.pos.x - from.x, u.pos.z - from.z)).toBeLessThan(0.01);
+  });
+
   it('pushes along a hero who stands in its way, and never rolls into them', () => {
     const { m, u, cart } = setUp(0, 10);
     m.place(u, 0.3, 10 - HALF_LONG - BODY - 0.05);
