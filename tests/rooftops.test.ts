@@ -8,6 +8,7 @@ import { PRACTICE_YARD } from '../src/client/match/props';
 import type { MapDef } from '../src/sim/map';
 import { MATCH_MAPS } from '../src/sim/maps';
 import { LID } from '../src/sim/maps/kit';
+import { propPieces } from '../src/sim/maps/props';
 import { MERLON_HEIGHT, type PitchedRoof, fireBowlsOf, merlonsOf, partsOf, roofHeightAt, roofOf } from '../src/sim/maps/shapes';
 import { YARD } from '../src/sim/maps/yard';
 import { MapCollision, initPhysics } from '../src/sim/physics';
@@ -290,7 +291,8 @@ describe('what is drawn on top of a piece', () => {
   it('is given to the rules on every map, once', () => {
     for (const map of MAPS) {
       const parts = map.pieces.filter((p) => p.style === 'part');
-      const expected = map.pieces.flatMap(partsOf);
+      // The solid shapes of the modelled props are parts too: their models are drawn in their place.
+      const expected = [...map.pieces.flatMap(partsOf), ...propPieces(map.props ?? [])];
       expect(parts.length, map.id).toBe(expected.length);
     }
   });

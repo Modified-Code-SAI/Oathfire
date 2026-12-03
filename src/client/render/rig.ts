@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { heroSurface } from './heroSurface';
 import { movesFor } from './moves';
 
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
@@ -58,6 +59,7 @@ export class Skin {
         );
     };
     mat.customProgramCacheKey = () => 'oathfire-skin';
+    heroSurface(mat);
     this.materials.push(mat);
     return mat;
   }

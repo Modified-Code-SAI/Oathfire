@@ -18,6 +18,8 @@ export class Input {
   /** Buttons pressed since the last sample, so a quick tap between ticks is never lost. */
   private tapped = 0;
   onLockChange: (locked: boolean) => void = () => {};
+  /** A button of play went down (one of the BTN bits), told the moment it happens. */
+  onPress: (bit: number) => void = () => {};
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -42,6 +44,7 @@ export class Input {
       const bit = e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.ALT : 0;
       this.mouseButtons |= bit;
       this.tapped |= bit;
+      if (bit) this.onPress(bit);
     });
     document.addEventListener('mouseup', (e) => {
       const bit = e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.ALT : 0;
@@ -51,7 +54,11 @@ export class Input {
     document.addEventListener('keydown', (e) => {
       if (!this.locked) return;
       if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      if (!e.repeat) this.tapped |= keyBit(e.code);
+      if (!e.repeat) {
+        const bit = keyBit(e.code);
+        this.tapped |= bit;
+        if (bit) this.onPress(bit);
+      }
       this.keys.add(e.code);
     });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code));

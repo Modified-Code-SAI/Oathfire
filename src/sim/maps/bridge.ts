@@ -8,9 +8,10 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, cylinder } from '../map';
+import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
 import { LID, block, bothSides, bothWays, gatehouse, house, mirrored, slope, spawnRows, unseen } from './kit';
+import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
 /** The river. The banks at either end are at height 0, a little above it. */
@@ -36,6 +37,8 @@ const BASE_END = 64;
 
 const south: Piece[] = [];
 const middle: Piece[] = [];
+/** The modelled statues, written for the south half like the pieces. */
+const southProps: PropSpot[] = [];
 
 // ------------------------------------------------------------------ the bridge itself
 // The street and the square: one slab, with a slot cut in its east side for the lane that drops to the river walk.
@@ -49,6 +52,10 @@ south.push(block(4, 12, UNDER, LOW - 0.4, 20, 23, 'stone', 'slab'));
 // The old wall on the west side, and the walk along its top.
 south.push(block(-16, -12, UNDER, HIGH, 0, ROW_END, 'stone', 'rampart'));
 south.push(block(-16, -15.5, HIGH, HIGH + PARAPET, 0, ROW_END, 'stone', 'parapet'));
+// The knights who swore their vows on the bridge stand along the wall walk, looking down on the street.
+// Each leaves the walk half its width, so that it can no longer be watched from one end to the other.
+southProps.push({ kind: 'statue_knight', x: -14.85, z: 11, yaw: Math.PI / 2, y: HIGH });
+southProps.push({ kind: 'statue_knight', x: -14.85, z: 37, yaw: Math.PI / 2, y: HIGH });
 // The lane up to it, between the west houses.
 south.push(slope(-4, DECK, 21.5, -12, HIGH, 21.5, 3));
 // Where the walk passes the square it has a low kerb with gaps to drop through.
@@ -59,6 +66,16 @@ south.push(slope(-10.9, DECK, 8.4, -10.9, HIGH, 1.2, 2.2));
 
 // The river walk on the east side: boards on brackets, with a rail on the water side.
 south.push(block(12, 16, LOW - 0.5, LOW, 0, ROW_END, 'wood', 'boardwalk'));
+// Goods landed off the river, against the bridge on one stretch and the rail on the next, so the walk is
+// no longer one straight line of sight.
+south.push(block(12.1, 13.3, LOW, LOW + 1.2, 16.4, 17.6, 'wood', 'crate'));
+south.push(block(12.1, 13.3, LOW, LOW + 1.2, 17.8, 19.0, 'wood', 'crate'));
+south.push(block(12.15, 13.25, LOW + 1.2, LOW + 2.3, 17.0, 18.1, 'wood', 'crate'));
+south.push(cylinder(v3(15.0, LOW + 0.6, 26.4), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(15.0, LOW + 0.6, 27.5), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(14.1, LOW + 0.6, 27.0), 0.6, 0.48, 'wood', 'barrel'));
+south.push(block(12.1, 13.3, LOW, LOW + 1.2, 34.2, 35.4, 'wood', 'crate'));
+south.push(block(12.15, 13.25, LOW + 1.2, LOW + 2.3, 34.25, 35.35, 'wood', 'crate'));
 // The rail is broken in one place each side of the middle: a shove there puts someone in the water.
 south.push(block(15.7, 16, LOW, LOW + PARAPET, 0, 30.5, 'wood', 'rail'));
 south.push(block(15.7, 16, LOW, LOW + PARAPET, 33, ROW_END, 'wood', 'rail'));
@@ -91,6 +108,9 @@ south.push(house(-12, 12, 29, 32, 4, DECK + 4.2, 'archroom'));
 // Four old statues' plinths at the corners of the shrine's ring, and a market stall's worth of cover.
 south.push(block(-7.1, -5.9, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
 south.push(block(5.9, 7.1, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
+// A market stall against the east houses, its counter to the shrine: cover from the street behind it, and
+// clear of the way down to the river walk.
+southProps.push({ kind: 'market_stall', x: 9.3, z: 7.85, yaw: Math.PI, y: DECK });
 
 // ------------------------------------------------------------------------ the street
 south.push(block(-3.6, -2.4, DECK, DECK + 1.2, 14.4, 15.6, 'wood', 'crate'));
@@ -129,7 +149,7 @@ middle.push(block(-12, -9.8, DECK, HIGH, -1.2, 1.2, 'stone', 'slab'));
 // A lid over everything.
 middle.push(unseen(-24, 24, LID, LID + 1, -BASE_END - 4, BASE_END + 4));
 
-export const BRIDGE: MapDef = {
+export const BRIDGE: MapDef = withProps({
   id: 'vowbridge',
   name: 'Vowbridge',
   pieces: withParts(mirrored(south, middle)),
@@ -148,4 +168,4 @@ export const BRIDGE: MapDef = {
     // The wall walk, and the river walk.
     flanks: bothSides([v3(-14, HIGH, 14), v3(14, LOW, 24)]),
   },
-};
+}, mirroredProps(southProps));
