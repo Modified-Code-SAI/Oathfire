@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, THROWS, VEIL, WaysBack } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -996,6 +996,41 @@ describe('Feel', () => {
       expect(held.flashes).toEqual([[MORNLIGHT, expect.closeTo(0.26, 2)]]);
       // Another cleric's is not hers to feel.
       expect(run([{ ...call, unit: FOE } as SimEvent, land(2)]).shaken).toBe(0);
+    });
+    it('raises the dead with the eye, sinks the rogue into her shroud, and sets her blood up', () => {
+      const cast = (ability: string, unit = ME): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+      for (const raise of ['raiseThralls', 'charnelRush', 'boneThane']) {
+        const r = run([cast(raise)]);
+        expect(r.shaken, raise).toBeGreaterThan(0.05);
+        expect(r.flashes, raise).toHaveLength(1);
+      }
+      expect(run([cast('boneThane')]).tightest).toBeLessThan(-1);
+      // The one great thane comes up heaviest.
+      expect(run([cast('boneThane')]).shaken).toBeGreaterThan(run([cast('raiseThralls')]).shaken);
+      expect(run([cast('nightshroud')]).lowest).toBeLessThan(-0.2 * deg);
+      expect(run([cast('slipAway')]).tightest).toBe(0);
+      expect(run([cast('bloodUp')]).flashes).toEqual([[0xff5a4a, expect.closeTo(0.3, 2)]]);
+      expect(run([cast('bloodUp', FOE)]).flashes).toHaveLength(0);
+    });
+
+    it('grips with the druid\'s roots by how many they hold, lays his briars, and hauls the one his vine catches', () => {
+      const call = (unit: number): SimEvent => ({ type: 'strikeCall', unit, strike: 9, kind: 'snaringRoots', pos: at, radius: 1, delay: 0.4, yaw: 0, length: 14 });
+      const land = (hits: number): SimEvent => ({ type: 'strikeLand', strike: 9, kind: 'snaringRoots', pos: at, radius: 1, yaw: 0, length: 14, hits });
+      const sent = run([call(ME), land(0)]), held = run([call(ME), land(2)]);
+      expect(sent.lowest).toBeLessThan(-0.2 * deg);
+      expect(sent.flashes).toHaveLength(0);
+      expect(held.tightest).toBeLessThan(-1);
+      expect(held.flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.24, 2)]]);
+      expect(run([call(FOE), land(2)]).shaken).toBe(0);
+      const briars: SimEvent = { type: 'zone', zone: 4, kind: 'briarPatch', owner: ME, team: 0, pos: at, radius: 3, duration: 5 };
+      expect(run([briars]).flashes).toEqual([[LEAFLIGHT, expect.closeTo(0.2, 2)]]);
+      // Pulling, and being pulled.
+      const vine = (unit: number, target: number): SimEvent => ({ type: 'cast', unit, ability: 'reelingVine', pos: at, dir: at, target });
+      expect(run([vine(ME, FOE)]).tightest).toBeLessThan(-1.5);
+      const hauled = run([vine(FOE, ME)]);
+      expect(hauled.shaken).toBeGreaterThan(0.15);
+      expect(hauled.tightest).toBeLessThan(-2);
+      expect(run([vine(FOE, 7)]).shaken).toBe(0);
     });
   });
 });
