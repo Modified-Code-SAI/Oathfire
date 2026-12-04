@@ -16,11 +16,42 @@ import { takeShade } from './worldShade';
 const loader = new THREE.TextureLoader();
 const textures = new Map<string, THREE.Texture>();
 
+/**
+ * Whether pictures can be unpacked away from the page's own thread. A picture loaded the usual way is unpacked
+ * at the moment it is sent to the graphics card, on the thread that runs the game: about half a second, all
+ * told, for the sixty pictures of a world on a fast laptop, with the page standing still meanwhile. Unpacked as
+ * an image bitmap, it is ready before it is needed. Older Safari and Firefox cannot turn the picture as it is
+ * unpacked, and keep the usual way (the same test as three's own model loader).
+ */
+const unpackAside = ((): boolean => {
+  if (typeof createImageBitmap === 'undefined' || typeof navigator === 'undefined') return false;
+  const agent = navigator.userAgent;
+  const safari = /^((?!chrome|android).)*safari/i.test(agent) ? Number(/Version\/(\d+)/.exec(agent)?.[1] ?? -1) : null;
+  const firefox = agent.includes('Firefox') ? Number(/Firefox\/(\d+)\./.exec(agent)?.[1] ?? -1) : null;
+  return !(safari !== null && safari < 17) && !(firefox !== null && firefox < 98);
+})();
+/** Turned up the other way as they are unpacked, as the usual way turns them as they go to the card (`flipY`). */
+const bitmaps = (color: boolean): THREE.ImageBitmapLoader =>
+  new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: color ? 'default' : 'none' });
+const unpackers = unpackAside ? { color: bitmaps(true), data: bitmaps(false) } : null;
+
+/** A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes. */
+const loadPicture = (url: string, color: boolean): THREE.Texture => {
+  if (!unpackers) return loader.load(url);
+  const texture = new THREE.Texture();
+  texture.flipY = false;
+  (color ? unpackers.color : unpackers.data).load(url, (bitmap) => {
+    texture.image = bitmap;
+    texture.needsUpdate = true;
+  });
+  return texture;
+};
+
 /** A picture from assets/world, loaded once. Colour pictures are sRGB; the rest are plain numbers. */
 export const worldTexture = (path: string, color: boolean, repeat = true): THREE.Texture => {
   let texture = textures.get(path);
   if (!texture) {
-    texture = loader.load(`${import.meta.env.BASE_URL}assets/world/${path}`);
+    texture = loadPicture(`${import.meta.env.BASE_URL}assets/world/${path}`, color);
     if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texture.anisotropy = 8;

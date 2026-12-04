@@ -337,12 +337,17 @@ const start = async (): Promise<void> => {
     world.thin?.(QUALITY[settings.quality].grass);
     // The sky lights the world, and the hands in front of the eye with it. The light of the world before is let go.
     const before = gfx.scene.environment;
+    let lit = (): void => {};
+    worldLit = world.dress ? new Promise((resolve) => (lit = resolve)) : Promise.resolve();
     world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
       view.lightFromSky(sky, strength);
       if (before && before !== sky) before.dispose();
+      lit();
     });
     return true;
   };
+  /** Settles once the world shown has the light of its sky, which comes a moment after the world is raised. */
+  let worldLit: Promise<void> = Promise.resolve();
   // The first world takes a moment to raise: the title says so before it starts.
   const firstMap = mapOf(settings.mode, settings.game, settings.map);
   menu.loadStep(`Raising ${MATCH_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
@@ -2117,6 +2122,12 @@ const start = async (): Promise<void> => {
   begin(settings.mode === 'online' ? { ...chosen(), mode: 'practice' } : chosen());
   fx.prewarm();
   kit.prewarm();
+  // Every shader the first pictures need, built side by side before the first of them is drawn (see
+  // GameRenderer.prepare). Shaders are made for the light they are drawn in, so the sky's light is waited for,
+  // though not for long: a shader built later is only built in the old way, one at a time.
+  menu.loadStep('Preparing the picture', 0.9);
+  await Promise.race([worldLit, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
   menu.setReady();
