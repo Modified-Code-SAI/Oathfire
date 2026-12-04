@@ -1,11 +1,12 @@
 // A player's progress as their account keeps it: for each hero, the forms earned, every point earned
-// toward forms, the form chosen for each button, the hero's mastery and the title worn; and the settings
+// toward forms, the form chosen for each button, the hero's mastery, the title worn and their career; and the settings
 // that follow a person from one computer to another. The browser keeps the same things its own way
 // (src/client/builds/store.ts); this is the shape they take on the way to and from the account, and the
 // rule for putting two together.
 //
 // The match server reads it too, to know which forms and titles a signed-in player has really earned.
 
+import { type Career, type RecentMatch, cleanCareer, cleanRecent, mergeCareer, mergeRecent } from './career';
 import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from './data';
 import { titleEarned } from './mastery';
 
@@ -31,6 +32,10 @@ export interface HeroProgress {
   mastery?: number;
   /** The title worn as this hero, by its place in the hero's titles, or -1 for none. Left out if never chosen. */
   title?: number;
+  /** What the hero's matches add up to, and the most done in one (career.ts). Left out before the first match. */
+  career?: Career;
+  /** The hero's last few matches, newest first. Left out before the first match. */
+  recent?: RecentMatch[];
 }
 
 /** The settings an account carries, by name. Only those in SYNCED_SETTINGS are kept. */
@@ -79,6 +84,10 @@ export const cleanProgress = (raw: unknown): Progress => {
     const kept: HeroProgress = { earned, total, chosen, mastery };
     // A title is kept only if the hero's mastery has earned it.
     if (typeof h.title === 'number' && titleEarned(mastery, h.title)) kept.title = h.title;
+    const career = cleanCareer(h.career);
+    if (career) kept.career = career;
+    const recent = cleanRecent(h.recent);
+    if (recent.length) kept.recent = recent;
     progress.heroes[hero] = kept;
   }
   if (isObject(raw.settings)) {
@@ -93,8 +102,9 @@ export const cleanProgress = (raw: unknown): Progress => {
 /**
  * Puts two copies of one player's progress together without losing what either holds: a form earned in
  * either is earned, and the larger count of points stands, but never less than the forms earned are worth,
- * so a form earned on another computer is not taken back. Mastery is the larger too. Where they differ on a
- * choice (the form on a button, the title worn, a setting) `mine` wins.
+ * so a form earned on another computer is not taken back. Mastery is the larger too, and so is every count of
+ * a career; the recent matches of both are kept. Where they differ on a choice (the form on a button, the
+ * title worn, a setting) `mine` wins.
  */
 export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
   const out = emptyProgress();
@@ -107,6 +117,10 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
     const merged: HeroProgress = { earned, total, chosen: { ...b?.chosen, ...a?.chosen }, mastery };
     const title = a?.title ?? b?.title;
     if (title !== undefined && titleEarned(mastery, title)) merged.title = title;
+    const career = mergeCareer(a?.career, b?.career);
+    if (career) merged.career = career;
+    const recent = mergeRecent(a?.recent ?? [], b?.recent ?? []);
+    if (recent.length) merged.recent = recent;
     out.heroes[hero] = merged;
   }
   out.settings = { ...theirs.settings, ...mine.settings };

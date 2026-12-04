@@ -28,6 +28,7 @@ import { BTN, type InputCmd, type SimEvent } from '../../src/sim/types';
 import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profileFor } from '../bots/profiles';
 import { Lobby } from '../lobby';
 import { Bot, type BotWorld } from '../bots/brain';
+import { REPLY_DELAY } from '../bots/orders';
 import { type Connection, HERO_SWITCH, Match, type Player, navFor } from '../match';
 import { seeded } from './harness';
 
@@ -493,6 +494,41 @@ describe('team calls', () => {
     for (let i = 0; i < TICK_RATE * 2; i++) match.step();
     match.call(ann.player, { call: 'back' });
     expect(calls(bob.conn).map((c) => c.call)).toEqual(['thanks', 'group', 'push', 'back']);
+    match.dispose();
+  });
+
+  it('is taken by the bots on the caller\'s team, one of which says a moment later that it is on its way', () => {
+    const match = newMatch(3, false);
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    const cat = seat(match, 'Cat', 'rogue', { team: 1 });
+    for (let i = 0; i < 5; i++) match.step();
+    match.call(ann.player, { call: 'group' });
+    const mates = match.seats.filter((s) => s.team === 0 && s.player === null);
+    const foes = match.seats.filter((s) => s.team === 1 && s.player === null);
+    expect(mates.length).toBe(3);
+    expect(mates.every((s) => s.bot.asked === 'group')).toBe(true);
+    expect(foes.every((s) => s.bot.asked === null)).toBe(true);
+    for (let i = 0; i < Math.round(REPLY_DELAY * TICK_RATE) + 1; i++) match.step();
+    const said = calls(ann.conn);
+    expect(said.length).toBe(1);
+    expect(said[0]!.call).toBe('omw');
+    expect(mates.map((s) => s.index)).toContain(said[0]!.seat);
+    // Bob hears both: Ann's call, and the bot's answer.
+    expect(calls(bob.conn).map((c) => c.call)).toEqual(['group', 'omw']);
+    expect(calls(cat.conn)).toEqual([]);
+    match.dispose();
+  });
+
+  it('gets no answer in a room without bots, where the seats nobody plays stand empty', () => {
+    const match = new Match({ code: 'ROOM1', idleBots: false, bots: false, rng: seeded(3), now: () => 0 });
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    for (let i = 0; i < 5; i++) match.step();
+    match.call(ann.player, { call: 'group' });
+    for (let i = 0; i < Math.round(REPLY_DELAY * TICK_RATE) + 2; i++) match.step();
+    expect(calls(ann.conn)).toEqual([]);
+    expect(calls(bob.conn).map((c) => c.call)).toEqual(['group']);
     match.dispose();
   });
 });

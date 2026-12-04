@@ -7,6 +7,7 @@
 // are earned by playing matches as that hero. Any of them can be tried in the practice yard.
 
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
+import { BEST_STATS, type BestStat, type Career, type RecentMatch, cleanCareer, cleanRecent, emptyCareer, mergeRecent, withMatch } from '../../sim/career';
 import { type MasteryLevel, masteryOf, titleEarned, titlesAt } from '../../sim/mastery';
 import { FORM_COST, type HeroProgress, type Progress } from '../../sim/progress';
 import type { Mode } from '../settings';
@@ -38,6 +39,10 @@ interface Kept {
   mastery: number;
   /** The title worn, by its place in the hero's titles, or -1 for none. */
   title: number;
+  /** What the hero's matches add up to (src/sim/career.ts), or undefined before the first. */
+  career?: Career;
+  /** The hero's last few matches, newest first. */
+  recent: RecentMatch[];
 }
 
 /** Where the builds are kept. The browser's own storage fits; a test can hand in anything shaped like it. */
@@ -62,7 +67,7 @@ const KEY = 'oathfire.builds.v1';
 /** Where this browser keeps its copy of a signed-in player's builds, apart from those played without signing in. */
 export const accountKey = (uid: string): string => `${KEY}@${uid}`;
 
-const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0, mastery: 0, title: -1 });
+const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0, mastery: 0, title: -1, recent: [] });
 
 /** Every point a hero's forms have taken, are waiting on, and have toward the next: the least their mastery can be. */
 const formPoints = (k: Pick<Kept, 'earned' | 'picks' | 'points'>): number => (k.earned.length + k.picks) * FORM_COST + k.points;
@@ -85,6 +90,8 @@ const toProgress = (k: Kept): HeroProgress => ({
   chosen: { ...k.chosen },
   mastery: Math.max(k.mastery, formPoints(k)),
   title: k.title,
+  ...(k.career ? { career: k.career } : {}),
+  ...(k.recent.length ? { recent: [...k.recent] } : {}),
 });
 
 /** One hero's builds from an account. Every FORM_COST of points is a form: earned, or waiting to be chosen. */
@@ -97,6 +104,8 @@ const fromProgress = (h: HeroProgress): Kept => {
     picks: Math.max(0, forms - h.earned.length),
     mastery: Math.max(h.mastery ?? 0, h.total),
     title: h.title ?? -1,
+    career: h.career,
+    recent: [...(h.recent ?? [])],
   };
 };
 
@@ -136,7 +145,7 @@ export class Builds {
     const heroes: Progress['heroes'] = {};
     for (const [hero, k] of this.kept) {
       // A hero only looked at in the menu has nothing worth keeping.
-      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || k.mastery > 0 || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
+      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || k.mastery > 0 || k.career || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
     }
     return heroes;
   }
@@ -175,6 +184,8 @@ export class Builds {
           picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
           mastery: 0,
           title: -1,
+          career: cleanCareer(k.career),
+          recent: cleanRecent(k.recent),
         };
         // Builds kept before mastery have none: what was earned toward forms counts.
         kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.floor(k.mastery) : 0);
@@ -299,6 +310,37 @@ export class Builds {
     k.title = title;
     this.save();
     return true;
+  }
+
+  /** What a hero's matches add up to, or undefined before the first. */
+  career(hero: HeroId): Career | undefined {
+    return this.kept.get(hero)?.career;
+  }
+
+  /** A hero's last few matches, newest first. */
+  recent(hero: HeroId): readonly RecentMatch[] {
+    return this.kept.get(hero)?.recent ?? [];
+  }
+
+  /** The last few matches of every hero together, newest first, each with the hero it was played as. */
+  allRecent(keep = 20): Array<RecentMatch & { hero: HeroId }> {
+    const all = [...this.kept].flatMap(([hero, k]) => k.recent.map((m) => ({ ...m, hero })));
+    return all.sort((a, b) => b.at - a.at).slice(0, keep);
+  }
+
+  /**
+   * Adds a match played to its end to the hero's career. Says which of the hero's own bests it beat, and which
+   * it beat over every hero: none for a first match, which has nothing to beat.
+   */
+  record(hero: HeroId, match: RecentMatch): { hero: BestStat[]; ever: BestStat[] } {
+    const k = this.of(hero);
+    const played = [...this.kept.values()].some((x) => (x.career?.matches ?? 0) > 0);
+    const ever = played ? BEST_STATS.filter((s) => match.stats[s] > 0 && [...this.kept.values()].every((x) => match.stats[s] > (x.career?.best[s] ?? 0))) : [];
+    const { career, beaten } = withMatch(k.career ?? emptyCareer(), match);
+    k.career = career;
+    k.recent = mergeRecent([match], k.recent);
+    this.save();
+    return { hero: beaten, ever };
   }
 
   /**

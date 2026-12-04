@@ -30,7 +30,12 @@ const PARTS: Record<PropKind, Part[]> = {
     { at: [0, 2.09, 0.02], half: [1.46, 0.19, 0.48], surface: 'wood' },
   ],
   hay_cart: [
-    { at: [0, 0.725, 0], half: [1.0, 0.725, 1.0], surface: 'hay' },
+    // The wheels and what is slung between them, the bed over them reaching out further, the hay heaped on it
+    // narrower than the bed, and the wheels' hubs standing out.
+    { at: [0, 0.35, 0.03], half: [0.87, 0.35, 0.65], surface: 'wood' },
+    { at: [0, 0.95, 0], half: [0.87, 0.25, 0.98], surface: 'wood' },
+    { at: [0, 1.325, 0.025], half: [0.68, 0.125, 0.955], surface: 'hay' },
+    { at: [0, 0.6, 0.115], half: [1.1, 0.12, 0.12], surface: 'wood' },
     // The shafts, resting on the ground in front. Low enough to hop onto, too high to wade through.
     { at: [0, 0.25, 1.58], half: [0.5, 0.25, 0.58], surface: 'wood' },
   ],
@@ -38,7 +43,11 @@ const PARTS: Record<PropKind, Part[]> = {
     { at: [-0.13, 0.5, 0], half: [0.92, 0.5, 0.92], round: true, surface: 'stone' },
     { at: [-0.09, 2.0, 0.08], half: [0.7, 0.32, 0.5], surface: 'wood' },
   ],
-  statue_knight: [{ at: [0, 1.45, -0.05], half: [0.6, 1.45, 0.51], surface: 'stone' }],
+  statue_knight: [
+    // The plinth and the knight to the shoulders, then the head, narrower.
+    { at: [0, 1.3, -0.05], half: [0.6, 1.3, 0.51], surface: 'stone' },
+    { at: [0.03, 2.85, -0.045], half: [0.38, 0.25, 0.285], surface: 'stone' },
+  ],
 };
 
 /** How much ground each kind covers, as half a width and half a depth, so that no grass grows through it. */

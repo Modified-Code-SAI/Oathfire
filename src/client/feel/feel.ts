@@ -282,6 +282,36 @@ const BOLT_CALLED = { lift: 0.25 };
 const BOLT_LANDS = { lens: -0.4, more: 0.3, shake: 0.04, glow: 0.14 };
 /** A friend's light, flame or rain given to the player: a glint of it at the edges of sight. */
 const GIVEN = { lift: 0.25, glow: 0.2 };
+/**
+ * Health given back to the player: a breath of the healer's colour at the edges of sight, by how much came back.
+ * A steady mending (a circle stood in, a totem nearby, a draught taken over time) comes in small pulses and is
+ * told as a soft glow at most every `gap` seconds; a great heal at once (a friend's Mending Light) glows clearly
+ * and lifts the eye a little. Below `floor` it waits for more. The pool of health not yet told fades away.
+ * Each glow comes up over `rise` seconds and goes over `fade`, and `longer` more for each unit of brightness, so
+ * that a great heal lingers and a pulse is a breath.
+ */
+export const MEND = {
+  gap: 0.45,
+  floor: 50,
+  glow: 0.12,
+  per: 1 / 2600,
+  most: 0.35,
+  big: 400,
+  lift: 0.3,
+  fades: 1.5,
+  rise: 0.1,
+  fade: 0.35,
+  longer: 1.2,
+};
+/** The colour of health from no hero's hand: a healing draught. */
+export const MENDLIGHT = 0x8dff7a;
+/**
+ * Health given back that is told some other way: drawn from a foe or the ground by the player's own hand, a
+ * friend's rain or chorus (each with a glint of its own), and the player's own mending of themselves, which the
+ * cast that started it already told.
+ */
+const UNTOLD_MENDS = new Set(['witheringGrasp', 'paleAcre', 'suddenRain', 'chorusOfDawn']);
+const SELF_MENDS = new Set(['brambleHide', 'slipAway', 'barrowSleep', 'rootfast']);
 /** A charged lance that finds someone: the view snatched in a little more for each. */
 const LANCE_HITS = { lens: -0.5, glow: 0.16 };
 /** The colour of growing things at the edges of sight. */
@@ -679,6 +709,13 @@ export class Feel {
   private readonly walls = new Map<number, number>();
   /** The tick a blow last glanced off the player, so that a spray of them is one glint. */
   private lastWard = -1;
+  /** Health given back to the player not yet told, the colour of whoever gave most of it, and when the last was told. */
+  private mendPool = 0;
+  private mendColor = MENDLIGHT;
+  private mendAt = -100;
+  /** The glow of the last health told: how bright at its height, and how long since it began to come up. */
+  private mendGlow = 0;
+  private mendFor = 0;
   /** The player's own Skyfork's jumps this tick, so that each jump on is felt a little more. */
   private forkTick = -1;
   private forks = 0;
@@ -732,6 +769,9 @@ export class Feel {
     this.lastStrike = -1;
     this.walls.clear();
     this.lastWard = -1;
+    this.mendPool = 0;
+    this.mendAt = -100;
+    this.mendGlow = this.mendFor = 0;
     this.forkTick = -1;
     this.forks = 0;
     this.leaptAt = -100;
@@ -787,6 +827,17 @@ export class Feel {
     this.bloom *= Math.exp(-ACRE_FADES * dt);
     this.drink = this.thirst * DRAIN_HELD + this.swell + this.bloom;
     this.drained *= Math.exp(-3.5 * dt);
+    // Health given back and not yet told: told when the last glow has had its time, or let fade.
+    if (this.mendPool > 0) {
+      if (this.mendPool < MEND.floor) this.mendPool *= Math.exp(-MEND.fades * dt);
+      else if (this.clock - this.mendAt >= MEND.gap) this.mend();
+    }
+    if (this.mendGlow > 0) {
+      this.mendFor += dt;
+      const level = this.mendLevel();
+      if (level > 0) this.hooks.flash?.(this.mendColor, level);
+      else this.mendGlow = 0;
+    }
     if (this.drained < 1e-3) this.drained = 0;
     // Stunned, the eye hangs and sways from side to side until the stun lets go.
     let sway = 0, sag = 0;
@@ -827,6 +878,27 @@ export class Feel {
     if (form !== 'bear') return;
     this.side = -this.side;
     this.coming = { blow: BEAR_LANDS, side: this.side, in: BEAR_LANDS.at };
+  }
+
+  /** Tells the health given back since the last glow: the healer's colour at the edges, and a lift for a great one. */
+  private mend(): void {
+    const glow = Math.min(MEND.most, MEND.glow + this.mendPool * MEND.per);
+    // A glow on one still going comes up from where that one is, never darker.
+    const now = this.mendLevel();
+    this.mendGlow = Math.max(glow, now);
+    this.mendFor = MEND.rise * Math.asin(Math.min(1, now / this.mendGlow)) * (2 / Math.PI);
+    if (this.mendPool >= MEND.big) this.lift.punch(MEND.lift);
+    this.mendPool = 0;
+    this.mendAt = this.clock;
+  }
+
+  /** How bright the glow of health given back is now: up as a quarter wave, down as a half one. */
+  private mendLevel(): number {
+    if (this.mendGlow <= 0) return 0;
+    const t = this.mendFor;
+    if (t < MEND.rise) return this.mendGlow * Math.sin((t / MEND.rise) * (Math.PI / 2));
+    const x = (t - MEND.rise) / (MEND.fade + this.mendGlow * MEND.longer);
+    return x >= 1 ? 0 : this.mendGlow * (0.5 + 0.5 * Math.cos(x * Math.PI));
   }
 
   /** One pulse of something the player holds on: the eye jostled a little, one side then the other. */
@@ -1366,6 +1438,15 @@ export class Feel {
         this.hooks.flash?.(wall, SHATTER.glow);
         break;
       case 'heal':
+        // Health given back: a breath of the healer's colour.
+        if (ev.target === c.me && ev.amount > 0 && !UNTOLD_MENDS.has(ev.ability) && !(ev.source === c.me && SELF_MENDS.has(ev.ability))) {
+          if (ev.amount >= this.mendPool) {
+            const hero = heroOfAbility(ev.ability);
+            this.mendColor = hero ? HERO_LIGHT[hero] : MENDLIGHT;
+          }
+          this.mendPool += ev.amount;
+          if (this.clock - this.mendAt >= MEND.gap && this.mendPool >= MEND.floor) this.mend();
+        }
         // Caught in a friend's Sudden Rain.
         if (ev.target === c.me && ev.ability === 'suddenRain' && !c.mine(ev.source)) {
           this.lift.punch(GIVEN.lift);

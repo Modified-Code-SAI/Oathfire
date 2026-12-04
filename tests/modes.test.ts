@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MATCH, TICK_RATE } from '../src/sim/data';
 import { BRIDGE } from '../src/sim/maps/bridge';
-import { EMBER_RUN, EmberRun, HOME_RUN, STRONGHOLD, Stronghold, running, startHomeRun, stepHomeRun } from '../src/sim/modes';
+import { EMBER_RUN, EmberRun, HOME_RUN, STRONGHOLD, Stronghold, makeObjective, running, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import type { Objective, ObjectiveEvent } from '../src/sim/modes';
 import { initPhysics } from '../src/sim/physics';
 import type { Unit } from '../src/sim/types';
@@ -195,6 +195,9 @@ describe('Ember Run', () => {
     expect(r.of('cartHome')).toEqual([{ type: 'cartHome', team: 0 }]);
     expect(r.mode.view.score).toEqual([2, 0]);
     expect(r.mode.view.phase).toBe('rest');
+    // The forward camp opened on the way, and is struck now the cart is home.
+    expect(r.of('campOpen')).toHaveLength(1);
+    expect(r.mode.view.camp).toBeNull();
     r.move(a, 0, -40);
     r.move(b, 0, 30);
     r.run(EMBER_RUN.rest + 0.2);
@@ -205,6 +208,70 @@ describe('Ember Run', () => {
     // Home is each hero's own end of the bridge.
     expect(a.pos.z).toBeGreaterThan(55);
     expect(b.pos.z).toBeLessThan(-55);
+  });
+
+  it('gives the pushers a forward camp by the shrine once the cart is halfway, where their fallen come back, and strikes it if the cart rolls back', () => {
+    const r = emberRun();
+    const a = r.hero(0), b = r.hero(1), c = r.hero(0, 4);
+    const gate = { ...a.hero!.spawn.pos };
+    const foeGate = b.hero!.spawn;
+    light(r, a);
+    const cart = r.mode.view.cart!;
+    r.toCart(a);
+    r.toCart(c, -1.5);
+    const speed = EMBER_RUN.cartSpeed[1];
+    // Not yet, a metre short of halfway.
+    r.run((cart.length * EMBER_RUN.campOpens - 1) / speed);
+    expect(r.mode.view.camp).toBeNull();
+    expect(a.hero!.spawn.pos).toEqual(gate);
+    r.run(2 / speed);
+    expect(r.of('campOpen')).toEqual([{ type: 'campOpen', team: 0 }]);
+    const camp = (r.mode as EmberRun).camps[0];
+    expect(r.mode.view.camp!.team).toBe(0);
+    expect(a.hero!.spawn).toBe(camp[0]);
+    expect(c.hero!.spawn).toBe(camp[0]);
+    // The defenders still come back at their own gate.
+    expect(b.hero!.spawn).toBe(foeGate);
+    // By the shrine, well behind the cart.
+    const shrine = BRIDGE.objective!.point.pos;
+    for (const spot of camp) expect(Math.hypot(spot.pos.x - shrine.x, spot.pos.z - shrine.z)).toBeLessThan(9);
+    expect(Math.hypot(camp[0]!.pos.x - cart.pos.x, camp[0]!.pos.z - cart.pos.z)).toBeGreaterThan(cart.length * EMBER_RUN.campOpens - 3);
+
+    // A pusher who falls comes back there, facing down the road after the cart.
+    r.move(a, 0, 30);
+    r.m.sim.damage(a, 99999, b, 'test', a.pos);
+    expect(a.alive).toBe(false);
+    r.run(MATCH.respawnTime + 0.3);
+    expect(a.alive).toBe(true);
+    expect(Math.hypot(a.pos.x - camp[0]!.pos.x, a.pos.z - camp[0]!.pos.z)).toBeLessThan(0.3);
+    expect(a.yaw).toBeCloseTo(camp[0]!.yaw, 5);
+    // So does a hero who joins the team now.
+    const late = r.m.sim.addHero('warrior', 0, 1);
+    expect(late.hero!.spawn).toBe(camp[1]);
+    expect(Math.hypot(late.pos.x - camp[1]!.pos.x, late.pos.z - camp[1]!.pos.z)).toBeLessThan(0.01);
+
+    // Left alone, the cart rolls back, and once it is far enough back the camp is struck.
+    r.move(c, 0, 30);
+    r.move(a, -4, 30);
+    r.m.place(late, 4, 30, FEET);
+    const back = (cart.along - cart.length * EMBER_RUN.campCloses) / EMBER_RUN.rollBackSpeed;
+    r.run(EMBER_RUN.rollBackAfter + back - 0.5);
+    expect(r.mode.view.camp).not.toBeNull();
+    r.run(1);
+    expect(r.of('campClosed')).toEqual([{ type: 'campClosed', team: 0 }]);
+    expect(r.mode.view.camp).toBeNull();
+    expect(a.hero!.spawn.pos).toEqual(gate);
+    expect(late.hero!.spawn.pos).toEqual(r.m.sim.map.spawns.filter((s) => s.team === 0)[1]!.pos);
+    // Pushed on again, it opens again.
+    r.toCart(a);
+    r.toCart(c, -1.5);
+    r.run(((EMBER_RUN.campOpens - EMBER_RUN.campCloses) * cart.length) / speed + 1);
+    expect(r.of('campOpen')).toHaveLength(2);
+    expect(a.hero!.spawn).toBe(camp[0]);
+    // A match begun afresh on the same world starts with no camp.
+    r.mode = makeObjective('emberRun', r.m.sim, BRIDGE, 0, r.mode);
+    expect(a.hero!.spawn.pos).toEqual(gate);
+    expect(r.mode.view.camp).toBeNull();
   });
 
   it('scores for the defenders when the clock runs out with no pusher at the cart', () => {
