@@ -216,7 +216,11 @@ const HAMLET_SITE: Site = {
 
 /** Fanewood: the beech wood all round, close outside the precinct's walls, and nothing built in sight. */
 const TEMPLE_SITE: Site = {
-  paths: [[0, -47, 0, 47, 3.2], [0, 47, 0, 60, 3], [0, -47, 0, -60, 3]],
+  // The old way, from the foot of the procession's ramp: west through the precinct's gate and back.
+  paths: bothEnds<PathSeg>(
+    [[0, 18.5, 0, 19.9, 3.2], [0, 19.9, -3.5, 23.2, 3.2], [-3.5, 23.2, -3.5, 27, 3.2], [-3.5, 27, 0, 34.5, 3.2], [0, 34.5, 0, 47, 3.2], [0, 47, 0, 60, 3]],
+    (p) => [p[0], p[1], p[2], -p[3], p[4]],
+  ),
   banners: bothEnds<BannerSpot>([[-6.2, 47.95, Math.PI, 1, 5], [6.2, 47.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
   houses: [],
   trees: [
