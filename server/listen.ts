@@ -5,6 +5,7 @@ import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { cleanTitle } from '../src/sim/mastery';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
 import { Lobby, type LobbyOptions, type Seated } from './lobby';
@@ -73,6 +74,9 @@ const parseTeam = (raw: unknown): number | null => (raw === 0 || raw === 1 ? raw
 
 const parseToken = (raw: unknown): string | null => (typeof raw === 'string' && raw.length <= TOKEN_MAX ? raw : null);
 
+/** A title by its place in a hero's titles, -1 for none, or null if not said. */
+const parseTitle = (raw: unknown): number | null => (raw === null || raw === undefined ? null : cleanTitle(raw));
+
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
@@ -86,6 +90,7 @@ const parsePick = (text: string): Pick | null => {
       build: parseBuild(raw.build),
       team: parseTeam(raw.team),
       token: parseToken(raw.token),
+      title: parseTitle(raw.title),
     };
   } catch {
     return null;
@@ -113,6 +118,7 @@ const parseHello = (text: string): Hello | null => {
       quick: raw.quick === true,
       leaving: typeof raw.leaving === 'string' ? raw.leaving.slice(0, 12) : null,
       key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
+      title: parseTitle(raw.title),
     };
   } catch {
     return null;

@@ -11,6 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
+import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
@@ -120,6 +121,8 @@ interface Wanted {
   body: Body;
   build: Build;
   team: number;
+  /** The title to wear as the hero, by its place in the hero's titles, or -1 for none. */
+  title: number;
 }
 
 interface WaitingInput {
@@ -200,6 +203,11 @@ export interface Seat extends Tally {
   unit: Unit;
   bot: Bot;
   player: Player | null;
+  /**
+   * The title the person in the seat wears as its hero, by its place in the hero's titles (src/sim/mastery.ts),
+   * or -1 for none. Bots wear none.
+   */
+  title: number;
   /**
    * Kept for a person whose connection dropped, while the bot covers for them under their name: the key they
    * come back with, and the tick it is kept until. Null for a seat that nobody is coming back to.
@@ -329,6 +337,7 @@ export class Match {
           unit,
           bot: new Bot(this.botWorld, unit),
           player: null,
+          title: -1,
           away: null,
           ...emptyTally(),
         };
@@ -388,6 +397,7 @@ export class Match {
       name: s.name,
       bot: s.player === null,
       ...(s.away ? { away: true } : {}),
+      ...(s.title >= 0 ? { title: s.title } : {}),
     }));
   }
 
@@ -431,6 +441,8 @@ export class Match {
     seat.hero = hero;
     seat.body = body;
     seat.name = name;
+    // A title belongs to the hero it was earned with, so one sent with a hero the rules do not know is not worn.
+    seat.title = hero === hello.hero ? cleanTitle(hello.title) : -1;
     seat.player = player;
     this.byUnit.set(seat.unit.id, seat);
     this.players.add(player);
@@ -541,9 +553,16 @@ export class Match {
       note = `Team ${team + 1} is full of players, so you stay where you are.`;
       team = seat.team;
     }
-    const want: Wanted = { hero, body, build, team };
+    // A title left out stays as it is while the hero does. A new hero starts with none unless one is asked for.
+    const title = typeof pick.title === 'number' ? cleanTitle(pick.title) : hero === seat.hero ? seat.title : -1;
+    const want: Wanted = { hero, body, build, team, title };
     if (this.plays(seat, want)) {
       player.wanted = null;
+      // Wearing another title is not a change of hero, so it waits for nothing.
+      if (seat.title !== title) {
+        seat.title = title;
+        this.announceRoster(null);
+      }
       this.tellSeat(player, note);
       return;
     }
@@ -610,6 +629,7 @@ export class Match {
         swapTallies(left, to);
         left.player = null;
         left.name = to.name;
+        left.title = -1;
         left.bot.control(left.unit);
         seat = to;
       }
@@ -619,6 +639,7 @@ export class Match {
     seat.hero = want.hero;
     seat.body = want.body;
     seat.name = player.name;
+    seat.title = want.title;
     seat.player = player;
     player.seat = seat;
     player.changedAt = this.sim.tick;
@@ -662,8 +683,12 @@ export class Match {
     const seat = player.seat;
     if (seat.player !== player) return;
     seat.player = null;
+    // A bot covering for a dropped player does so under their name and title. One taking the seat for good has neither.
     if (keep && this.rejoinTicks > 0) seat.away = { key: player.key, until: this.sim.tick + this.rejoinTicks };
-    else seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
+    else {
+      seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
+      seat.title = -1;
+    }
     seat.bot.control(seat.unit);
     this.announceRoster(null);
   }
@@ -675,6 +700,7 @@ export class Match {
       if (!seat.away || this.sim.tick < seat.away.until) continue;
       seat.away = null;
       seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
+      seat.title = -1;
       changed = true;
     }
     if (changed) this.announceRoster(null);

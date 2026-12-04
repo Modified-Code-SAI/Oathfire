@@ -126,6 +126,11 @@ export class SunRays {
     this.openSky.uniforms.aspect!.value = width / Math.max(1, height);
   }
 
+  /** The rays' own passes, for building their shaders ahead (GameRenderer.prepare). */
+  get materials(): THREE.Material[] {
+    return [this.openSky, this.towardSun];
+  }
+
   /** How strongly the rays show from this view: 0 when the sun is too far off to the side, or there are none. */
   strength(camera: THREE.Camera): number {
     if (settings.strength <= 0 || settings.reach <= 0) return 0;

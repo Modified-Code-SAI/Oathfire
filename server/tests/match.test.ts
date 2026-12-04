@@ -349,6 +349,93 @@ describe('changing hero or team in the room', () => {
   });
 });
 
+describe('titles', () => {
+  /** The title each person's seat shows on the roster a player was last sent, by name. */
+  const titlesSeen = (conn: Wire): Record<string, number | undefined> => {
+    const last = conn.texts.filter((t) => t.t === 'roster' || t.t === 'welcome').at(-1);
+    const roster = last && (last.t === 'roster' || last.t === 'welcome') ? last.roster : [];
+    return Object.fromEntries(roster.filter((s) => !s.bot).map((s) => [s.name, s.title]));
+  };
+
+  it('shows everyone the title each person wears, and none for bots or for anything that is not a title', () => {
+    const match = newMatch();
+    seat(match, 'Ann', 'warrior', { title: 2 });
+    seat(match, 'Bob', 'rogue');
+    seat(match, 'Cat', 'cleric', { title: 9 });
+    seat(match, 'Dan', 'druid', { title: 1.5 });
+    // A title belongs to its hero, so one sent with a hero that does not exist is not worn.
+    seat(match, 'Eve', 'not-a-hero', { title: 1 });
+    const fay = seat(match, 'Fay', 'shaman', { title: 0 });
+    expect(titlesSeen(fay.conn)).toEqual({ Ann: 2, Bob: undefined, Cat: undefined, Dan: undefined, Eve: undefined, Fay: 0 });
+    expect(match.roster().filter((s) => s.bot).every((s) => !('title' in s))).toBe(true);
+    match.dispose();
+  });
+
+  it('puts on another title at once, even out in the field, and tells everyone', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { title: 0 });
+    const bob = seat(match, 'Bob', 'rogue');
+    for (let i = 0; i < 5; i++) match.step();
+    ann.player.seat.unit.pos = { x: 0, y: 0.2, z: 0 };
+    const unitWas = ann.player.seat.unit;
+    const same = { hero: 'warrior', body: ann.player.seat.body, build: unitWas.hero!.build };
+    match.pick(ann.player, { ...same, title: 3 });
+    expect(ann.player.seat.unit).toBe(unitWas);
+    expect(ann.player.wanted).toBeNull();
+    expect(titlesSeen(bob.conn).Ann).toBe(3);
+    // Taking it off.
+    match.pick(ann.player, { ...same, title: -1 });
+    expect(titlesSeen(bob.conn).Ann).toBeUndefined();
+    // A pick that says nothing of titles keeps the one worn.
+    match.pick(ann.player, { ...same, title: 1 });
+    const told = bob.conn.texts.length;
+    match.pick(ann.player, same);
+    expect(ann.player.seat.title).toBe(1);
+    expect(bob.conn.texts.length).toBe(told);
+    match.dispose();
+  });
+
+  it('wears the title picked with a new hero, and none if none was picked', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { title: 2 });
+    for (let i = 0; i < 5; i++) match.step();
+    match.pick(ann.player, { hero: 'templar', body: null, title: 1 });
+    expect(ann.player.seat.hero).toBe('templar');
+    expect(ann.player.seat.title).toBe(1);
+    for (let i = 0; i < TICK_RATE * HERO_SWITCH.gapSeconds + 1; i++) match.step();
+    match.pick(ann.player, { hero: 'cleric', body: null });
+    expect(ann.player.seat.hero).toBe('cleric');
+    expect(ann.player.seat.title).toBe(-1);
+    match.dispose();
+  });
+
+  it('takes a title with its player: off a seat a bot takes over, kept while a dropped link is waited for', () => {
+    const match = new Match({ code: 'ROOM1', idleBots: true, rng: seeded(3), now: () => 0, rejoinSeconds: 1 });
+    const ann = seat(match, 'Ann', 'warrior', { title: 2 });
+    const bob = seat(match, 'Bob', 'rogue', { title: 1 });
+    const cat = seat(match, 'Cat', 'cleric', { title: 0 });
+    for (let i = 0; i < 5; i++) match.step();
+    // Moving team: the bot that takes the seat left behind wears nothing; the player keeps their title.
+    const from = ann.player.seat;
+    match.pick(ann.player, { hero: 'warrior', body: from.body, build: from.unit.hero!.build, team: 1 - from.team });
+    expect(ann.player.seat).not.toBe(from);
+    expect(ann.player.seat.title).toBe(2);
+    expect(from.title).toBe(-1);
+    // Leaving: the bot that takes over wears nothing.
+    const bobSeat = bob.player.seat;
+    match.leave(bob.player);
+    expect(bobSeat.title).toBe(-1);
+    // A dropped link: the bot covering under their name wears their title until the seat is given up.
+    const catSeat = cat.player.seat;
+    match.drop(cat.player);
+    expect(match.roster()[catSeat.index]).toMatchObject({ name: 'Cat', away: true, title: 0 });
+    for (let i = 0; i < TICK_RATE + 2; i++) match.step();
+    expect(catSeat.away).toBeNull();
+    expect(match.roster()[catSeat.index]!.title).toBeUndefined();
+    match.dispose();
+  });
+});
+
 describe('what a player sends', () => {
   it('uses each input on the tick it is meant for and repeats the last one when none comes', () => {
     const match = newMatch();
