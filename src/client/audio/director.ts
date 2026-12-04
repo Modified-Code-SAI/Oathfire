@@ -125,11 +125,12 @@ const BURN_DROP = PYROMANCER.lingeringCinder.burnDamage * 1.5;
 
 /**
  * The player's own blows from the sky are heard as if no farther off than this, in metres, however
- * far away they land. A hammer called down on someone forty metres off would otherwise reach the
+ * far away they land. So is the moment the player's own circle, patch or totem is set down (`placed`), wherever
+ * they put it; what it does after is heard from where it stands. A hammer called down on someone forty metres off would otherwise reach the
  * player as a faint, dull knock, and the player's own meteor as a distant bump: the reward for
  * landing them has to arrive whole. Anyone else's are heard from where they truly fall.
  */
-const OWN_REACH = { sunhammer: 8, cinderfall: 9, fire: 12 } as const;
+const OWN_REACH = { sunhammer: 8, cinderfall: 9, fire: 12, placed: 5 } as const;
 
 /** Seconds within which one landed hammer follows another for the two to count as a run. */
 const RUN = 1.1;
@@ -341,6 +342,11 @@ export class SoundDirector {
     if (u.dummy) return 'straw';
     if (u.hero && GEAR[u.hero.heroId] === 'plate' && (u.hero.stance === '' || u.hero.stance === 'shield')) return 'plate';
     return 'flesh';
+  }
+
+  /** Where something set down is heard from: the player's own brought in close, anyone else's where it is. */
+  private placed(pos: V3, owner: number | null, ctx: SoundContext): V3 {
+    return this.mine(owner, ctx) ? this.near(pos, ctx, OWN_REACH.placed) : pos;
   }
 
   /** A place brought in towards the player along the same line, until it is no farther off than `most` metres. */
@@ -697,7 +703,7 @@ export class SoundDirector {
       }
       case 'zone':
         // The trail of an Emberstep is burning ground, and sounds like it.
-        this.say(`zone.${ev.kind === 'emberTrail' ? 'cinderPatch' : ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
+        this.say(`zone.${ev.kind === 'emberTrail' ? 'cinderPatch' : ev.kind}`, this.placed(ev.pos, ev.owner, ctx), { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;
       case 'barrier':
         this.barriers.set(ev.barrier, { kind: ev.kind, pos: ev.pos, owner: ev.owner });
@@ -720,7 +726,7 @@ export class SoundDirector {
       }
       case 'summon':
         this.summons.set(ev.unit, { kind: ev.kind, owner: ev.owner, pos: ev.pos });
-        this.say(`summon.${ev.kind}`, ev.pos, { gain: this.loud(ev.owner, ctx, ev.kind) });
+        this.say(`summon.${ev.kind}`, this.placed(ev.pos, ev.owner, ctx), { gain: this.loud(ev.owner, ctx, ev.kind) });
         break;
       case 'summonEnd': {
         const at = this.summons.get(ev.unit)?.pos;
