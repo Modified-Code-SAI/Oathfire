@@ -1,0 +1,52 @@
+/* The Career page (view.ts). */
+
+.m-page[data-page='career'] { width: min(54em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
+.cr-h { display: flex; align-items: baseline; gap: 0.7em; margin: 1.2em 0 0.55em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
+.cr-h em { font: 600 0.95em var(--body); font-style: normal; letter-spacing: 0.04em; text-transform: none; color: var(--parchment-dim); }
+
+.cr-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5em; }
+.cr-tiles.cr-bests { grid-template-columns: repeat(5, 1fr); }
+.cr-tile { position: relative; display: grid; align-content: start; gap: 0.1em; padding: 0.6em 0.8em 0.55em; border-radius: 3px; background: rgba(14, 10, 7, 0.7); box-shadow: 0 0 0 1px var(--line); min-width: 0; }
+.cr-tile b { font: 700 1.55em var(--display); color: #fff6e0; white-space: nowrap; }
+.cr-tile span { font: 800 0.68em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
+.cr-tile i { font: 600 0.85em var(--body); font-style: normal; color: var(--gold-bright); }
+.cr-best { padding-top: 0.5em; box-shadow: 0 0 0 1px var(--gold-dim); background: linear-gradient(180deg, rgba(70, 42, 20, 0.55), rgba(14, 10, 7, 0.72)); }
+.cr-best .cr-face { position: absolute; right: 0.5em; top: 0.5em; width: 1.9em; height: 1.9em; }
+.cr-best i { color: var(--parchment-dim); font-size: 0.8em; }
+.cr-face { width: 2.1em; height: 2.1em; border-radius: 2px; object-fit: cover; object-position: 50% 18%; background: #1a130e; box-shadow: 0 0 0 1px var(--gold-dim); }
+
+.cr-table { display: grid; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); }
+.cr-hero { display: grid; grid-template-columns: 1fr 5.5em 4.5em 8em 7em; align-items: center; gap: 0.6em; padding: 0.35em 0.9em; font: 700 0.98em var(--display); color: var(--parchment); }
+.cr-hero + .cr-hero { border-top: 1px solid rgba(255, 220, 160, 0.06); }
+.cr-hero > span:not(.cr-who) { text-align: right; }
+.cr-hero.cr-head { padding: 0.5em 0.9em 0.4em; font: 800 0.66em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
+.cr-who { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
+.cr-who b { font: 700 1em var(--display); letter-spacing: 0.05em; color: #fff6e0; }
+.cr-name { display: grid; min-width: 0; }
+.cr-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-name i { font: 600 0.72em var(--body); font-style: normal; letter-spacing: 0.04em; color: var(--parchment-dim); }
+.menu .cr-who .lv { width: 1.7em; height: 1.7em; font-size: 0.75em; margin-left: -1.4em; margin-top: 1.2em; }
+
+.cr-matches { display: grid; gap: 0.35em; }
+.cr-match {
+  display: grid; grid-template-columns: 2.1em 1fr 9em 8.5em 6.5em; align-items: center; gap: 0.8em; padding: 0.35em 0.9em 0.35em 0.35em;
+  border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: inset 3px 0 0 var(--parchment-dim), 0 0 0 1px var(--line); font: 500 0.92em var(--body); color: var(--parchment-dim);
+}
+.cr-match.won { box-shadow: inset 3px 0 0 #6fb6ff, 0 0 0 1px var(--line); }
+.cr-match.lost { box-shadow: inset 3px 0 0 #ff6a4a, 0 0 0 1px var(--line); }
+.cr-out { display: grid; min-width: 0; }
+.cr-out b { font: 700 1em var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: #fff6e0; }
+.cr-match.won .cr-out b { color: #9fd0ff; }
+.cr-match.lost .cr-out b { color: #ff9a80; }
+.cr-out i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.cr-dafs b { font: 700 1.05em var(--display); color: #fff6e0; }
+.cr-big { font-size: 0.9em; line-height: 1.25; text-align: right; }
+.cr-when { text-align: right; font-size: 0.9em; }
+
+.cr-empty { display: grid; gap: 0.4em; padding: 1em 1.2em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); font: 500 1em/1.4 var(--body); color: var(--parchment-dim); }
+.cr-empty b { font: 700 1.1em var(--display); letter-spacing: 0.05em; color: #fff6e0; }
+
+/* In a match's summary: a count that beat the player's best. */
+.r-stat.pb { box-shadow: 0 0 0 1px #8ff0d0, 0 0 1em rgba(143, 240, 208, 0.28); }
+.r-stat.pb b { color: #b9f5d8; }
+.r-stat.pb i { color: #8ff0d0; }
