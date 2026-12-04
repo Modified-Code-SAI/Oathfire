@@ -769,6 +769,9 @@ export class Hud {
     }
     this.mendAge = 9;
     this.mend.style.opacity = '0';
+    // A notice belongs to the match it was given in: one left over must not greet the next room.
+    this.noticeTimer = 0;
+    this.noticeEl.classList.remove('show');
     for (const line of this.feedLines) line.el.remove();
     this.feedLines.length = 0;
     this.recent.length = 0;
