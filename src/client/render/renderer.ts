@@ -10,6 +10,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
+import { keepShaders } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { SunRays } from './sunRays';
 
@@ -174,6 +175,11 @@ class Glow extends UnrealBloomPass {
     this.quad.render(renderer);
   }
 
+  /** Every material the glow is drawn with. */
+  get materials(): THREE.Material[] {
+    return [this.materialHighPassFilter, ...this.separableBlurMaterials, this.compositeMaterial];
+  }
+
   override dispose(): void {
     super.dispose();
     this.quad.dispose();
@@ -199,6 +205,8 @@ export class GameRenderer {
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
   private mood: Mood = DEFAULT_MOOD;
+  /** Keeps every shader program once built (see keepShaders.ts). */
+  private readonly keep: () => void;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -214,8 +222,41 @@ export class GameRenderer {
     this.camera.rotation.order = 'YXZ';
     this.viewCamera = new THREE.PerspectiveCamera(54, 16 / 9, 0.01, 10);
     this.scene.fog = new THREE.FogExp2(0xc4dcf2, 0.0062);
+    this.keep = keepShaders(this.renderer);
     this.buildPipeline();
     this.resize();
+  }
+
+  /**
+   * Builds the shader of everything in the world, the hands and the after-effects before they are first drawn.
+   *
+   * Drawn without this, the first picture of a world asks for some fifty shaders one after another, and the page
+   * stands still until the graphics card has built each in turn: 0.7 s on a laptop with an RTX 4090, 1.9 s the
+   * first time a version of the game is played, when the card has none of them stored. Here they are all asked for
+   * at once, and built side by side where the browser can (most can), while the page carries on.
+   * What is out of sight is built too, so it must already be in the scene to count.
+   */
+  async prepare(): Promise<void> {
+    const r = this.renderer;
+    const before = r.getRenderTarget();
+    // The after-effects, each on a square of its own as they are drawn.
+    const square = new THREE.PlaneGeometry(2, 2);
+    const passes = new THREE.Scene(), screen = new THREE.Scene();
+    for (const material of [...(this.glow?.materials ?? []), ...(this.rays?.materials ?? [])]) passes.add(new THREE.Mesh(square, material));
+    screen.add(new THREE.Mesh(square, this.finalMaterial));
+    // A shader is made for where it is drawn: the world, the hands and the after-effects into a picture of the
+    // game's own, and only the last pass onto the screen.
+    r.setRenderTarget(this.target);
+    const jobs = [r.compileAsync(this.scene, this.camera), r.compileAsync(this.viewScene, this.viewCamera), r.compileAsync(passes, this.camera)];
+    r.setRenderTarget(null);
+    jobs.push(r.compileAsync(screen, this.camera));
+    r.setRenderTarget(before);
+    this.keep();
+    try {
+      await Promise.all(jobs);
+    } finally {
+      square.dispose();
+    }
   }
 
   private buildPipeline(): void {
@@ -336,6 +377,7 @@ export class GameRenderer {
     r.setRenderTarget(null);
     this.finalQuad.render(r);
     r.autoClear = autoClear;
+    this.keep();
   }
 
   /** Lets the screen-edge tint die away. `render` does this itself; it is for time that passes undrawn. */

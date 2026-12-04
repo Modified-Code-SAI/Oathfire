@@ -56,6 +56,9 @@ const FIGHT_MEMORY_TICKS = TICK_RATE * 5;
 const UNDER_FIRE_TICKS = Math.round(TICK_RATE * 0.6);
 /** How close the aim must be to a spot on the ground or a teammate before pressing, in radians. */
 const POINT_AIM = 0.1;
+/** After being stuck, how long a bot walks its route exactly, and how near a point of it counts as reached then. */
+const PRECISE_TICKS = Math.round(3 * TICK_RATE);
+const PRECISE_REACH = 0.2;
 /** Further than this from where it ought to be, a bot keeps walking there even with an enemy in sight. */
 const GOAL_FAR = 10;
 /** ...unless the enemy is this close, when it turns and fights. */
@@ -256,6 +259,8 @@ export class Bot {
   private jumpTick = -1;
 
   private checkTick = 0;
+  /** Until this tick, the route is walked point by point exactly, not cut across. */
+  private precise = 0;
   private checkPos = v3();
   private stuck = 0;
   /** Up on a roof or the like, or falling from one: going at a careful walk. */
@@ -687,6 +692,8 @@ export class Bot {
         this.jumpTick = tick;
         this.strafe = -this.strafe;
         this.repathTick = 0;
+        // Cutting a corner of the route may be what stuck it, beside a stair say: walk it exactly for a while.
+        this.precise = tick + PRECISE_TICKS;
         if (this.stuck >= 3) {
           this.goal = -1;
           this.path = [];
@@ -1096,12 +1103,16 @@ export class Bot {
       this.goal = goal;
       this.repathTick = tick + TICK_RATE;
       this.path = nav.path(nav.nearest(u.pos), goal) ?? [];
-      this.pathStep = this.path.length > 1 ? 1 : 0;
+      // Walking the route exactly, it starts from its first point, not across to the second: but only from
+      // where it stands, not from a ledge it is dropping off.
+      const first = this.path.length > 1 ? nav.nodes[this.path[0]!]! : null;
+      const fromFirst = first !== null && tick < this.precise && u.grounded && Math.abs(first.y - u.pos.y) < 0.3;
+      this.pathStep = this.path.length > 1 && !fromFirst ? 1 : 0;
     }
     while (this.pathStep < this.path.length) {
       const n = nav.nodes[this.path[this.pathStep]!]!;
       const near = Math.hypot(n.x - u.pos.x, n.z - u.pos.z);
-      if (near < 0.55 && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
+      if (near < (tick < this.precise ? PRECISE_REACH : 0.55) && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
       else {
         return { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
       }

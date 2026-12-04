@@ -111,6 +111,11 @@ export interface Seat extends Tally {
   unit: Unit;
   /** The bot playing the seat here in the browser. Null for the player's own seat, and for every seat online. */
   bot: BotBrain | null;
+  /**
+   * Online, the title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts), as the
+   * server last said; -1 for none. Left out here in the browser, where the only person is the player.
+   */
+  title?: number;
 }
 
 /**

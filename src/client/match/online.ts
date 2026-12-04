@@ -23,6 +23,7 @@ export const tidyRoom = (typed: string): string => typed.toUpperCase().replace(/
 /** A seat whose unit is looked up afresh each time, because the server's picture replaces units as it goes. */
 class OnlineSeat implements Seat {
   readonly bot = null;
+  title = -1;
   defeats = 0;
   assists = 0;
   falls = 0;
@@ -78,6 +79,8 @@ export class OnlineSession implements Sitting {
   nextIn = 0;
   /** Why the connection ended, once it has. */
   lost: string | null = null;
+  /** The title last asked to wear in the room, so that it is sent again only when it changes. */
+  titleSent = -1;
 
   private readonly byUnit = new Map<number, OnlineSeat>();
   private roster: SeatInfo[];
@@ -228,6 +231,7 @@ export class OnlineSession implements Sitting {
         if (had.name !== name || had.person === info.bot) changed = true;
         had.name = name;
         had.person = !info.bot;
+        had.title = info.title ?? -1;
         next.push(had);
         continue;
       }
@@ -237,7 +241,9 @@ export class OnlineSession implements Sitting {
         if (had) next.push(had);
         continue;
       }
-      next.push(new OnlineSeat(world, info.seat, info.team, info.hero, info.body, shown(info.name), info.unit, !info.bot, unit));
+      const seat = new OnlineSeat(world, info.seat, info.team, info.hero, info.body, shown(info.name), info.unit, !info.bot, unit);
+      seat.title = info.title ?? -1;
+      next.push(seat);
       changed = true;
     }
     if (next.length !== this.seats.length) changed = true;
