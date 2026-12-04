@@ -48,6 +48,24 @@ export const CLIMB = {
   carry: 0.5,
 } as const;
 
+/**
+ * Rope lifts up to high ground (`MapDef.lifts`): a hero standing by a lift's rope who jumps takes hold of it and
+ * is hauled up to the top, then steps off onto it. A knock, a stun or a freeze on the way pulls them off.
+ */
+export const LIFT = {
+  /** How near the rope, across the ground, a hero must stand to take hold of it. */
+  reach: 1.1,
+  /** How far above or below the rope's foot the feet may be. */
+  rise: 0.6,
+  /** Seconds a ride takes: this much at the least, and this much more for each metre of rope. */
+  baseTime: 0.3,
+  timePerMetre: 0.12,
+  /** The share of the ride spent going up the rope; the rest is the step off onto the top. */
+  upShare: 0.8,
+  /** The share of the way up by which the hero has been drawn in to hang under the rope. */
+  drawIn: 0.25,
+} as const;
+
 export const BODY = {
   radius: 0.4,
   height: 1.8,

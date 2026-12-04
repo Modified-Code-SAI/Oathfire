@@ -14,6 +14,7 @@ import {
   FALLEN,
   FRIEND_DUMMY,
   HERO_DEFAULT_BODY,
+  LIFT,
   MATCH,
   MOVE,
   TICK_RATE,
@@ -24,6 +25,7 @@ import {
   ticks,
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
+import { liftAt } from './lifts';
 import type { FriendlyDummy, MapDef, SpawnPoint } from './map';
 import { type MapCollision, type Mover, type Platform, type Pose, type RayHit, type SolidPart, into, outOf } from './physics';
 import {
@@ -395,6 +397,8 @@ export class Sim {
     if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
     else if (h.jumpBuffer > 0) h.jumpBuffer--;
     h.lastButtons = cmd.buttons;
+    // A jump by a lift's rope takes hold of it instead of jumping.
+    if (jumpPressed && !h.climb && !pinned && u.grounded && this.tick >= u.knockUntil && this.takeLift(u, h)) h.jumpBuffer = 0;
     if (h.climb) {
       if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
       else {
@@ -563,20 +567,50 @@ export class Sim {
     this.events.push({ type: 'climb', unit: u.id, rise });
   }
 
-  /** One tick of a pull-up: straight up the wall, then in over its top, and standing at the end of it. */
+  /**
+   * Takes hold of the rope of a lift the hero stands by, and starts up it. True if it did. An enemy standing
+   * where the ride ends holds the rope fast, as one standing on a ledge's top stops a pull-up.
+   */
+  private takeLift(u: Unit, h: HeroState): boolean {
+    const i = liftAt(this.map, u.pos);
+    if (i < 0) return false;
+    const { head } = this.map.lifts![i]!;
+    // Someone standing where the ride ends holds the rope fast.
+    if (this.bodyIn(u, head)) return false;
+    const rise = head.y - u.pos.y;
+    h.climb = { from: clone(u.pos), to: clone(head), t: 0, ticks: Math.max(2, ticks(LIFT.baseTime + rise * LIFT.timePerMetre)), lift: i };
+    u.vel = v3();
+    this.rides(u, undefined);
+    this.events.push({ type: 'lift', unit: u.id, lift: i, rise });
+    return true;
+  }
+
+  /**
+   * One tick of a pull-up: straight up the wall, then in over its top, and standing at the end of it. A ride up a
+   * lift's rope goes the same way, drawn in under the rope as it starts up, and stepping off from there.
+   */
   private climbOn(u: Unit, h: HeroState, logic: HeroLogic): void {
     const c = h.climb!;
     c.t++;
     const k = Math.min(1, c.t / c.ticks);
-    let x = c.from.x, y = c.to.y, z = c.from.z;
-    if (k < CLIMB.upShare) {
+    const rope = c.lift === undefined ? undefined : this.map.lifts?.[c.lift]?.foot;
+    const upShare = rope ? LIFT.upShare : CLIMB.upShare;
+    // Where the climb goes straight up from: where they took hold, or for a rope, the rope itself.
+    const startX = rope?.x ?? c.from.x, startZ = rope?.z ?? c.from.z;
+    let x = startX, y = c.to.y, z = startZ;
+    if (k < upShare) {
       // Quick at first, slowing as the top comes level with the hips.
-      const s = k / CLIMB.upShare;
+      const s = k / upShare;
       y = c.from.y + (c.to.y - c.from.y) * (1 - (1 - s) * (1 - s));
+      if (rope) {
+        const pull = Math.min(1, s / LIFT.drawIn);
+        x = c.from.x + (startX - c.from.x) * pull;
+        z = c.from.z + (startZ - c.from.z) * pull;
+      }
     } else {
-      const s = (k - CLIMB.upShare) / (1 - CLIMB.upShare);
-      x = c.from.x + (c.to.x - c.from.x) * s;
-      z = c.from.z + (c.to.z - c.from.z) * s;
+      const s = (k - upShare) / (1 - upShare);
+      x = startX + (c.to.x - startX) * s;
+      z = startZ + (c.to.z - startZ) * s;
     }
     u.vel = v3((x - u.pos.x) / DT, (y - u.pos.y) / DT, (z - u.pos.z) / DT);
     u.pos = v3(x, y, z);
@@ -587,7 +621,7 @@ export class Sim {
     u.grounded = true;
     h.coyote = ticks(MOVE.coyoteTime);
     h.airJumps = 0;
-    const inX = c.to.x - c.from.x, inZ = c.to.z - c.from.z, inLen = Math.hypot(inX, inZ);
+    const inX = c.to.x - startX, inZ = c.to.z - startZ, inLen = Math.hypot(inX, inZ);
     const carry = inLen > 1e-6 ? (logic.numbers.moveSpeed * CLIMB.carry) / inLen : 0;
     u.vel = v3(inX * carry, 0, inZ * carry);
     logic.onLand?.(this, u, 0);
