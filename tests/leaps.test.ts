@@ -2,13 +2,14 @@
 // Their arc used to be the low one that lands there in the leap's time whatever stood in the way, so a parapet,
 // a low wall, a prop or an arch on the way stopped the hero short, by 2.4 to 16 m at the places below. Now a
 // higher arc is used over such things, or a flatter one under an arch, and on open ground the low one as before.
+// The druid's Reeling Vine throws the enemy it catches onto the spot in front of him the same way.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DRUID, WARRIOR } from '../src/sim/data';
 import { MATCH_MAPS } from '../src/sim/maps';
 import { initPhysics } from '../src/sim/physics';
 import { BTN } from '../src/sim/types';
-import { clamp } from '../src/sim/vec';
+import { clamp, v3 } from '../src/sim/vec';
 import { ARENA } from './arena';
 import { Match } from './helpers';
 
@@ -93,5 +94,54 @@ describe('aimed leaps', () => {
       // A tick or two either way for leaving and touching down; the next higher arc is six or more ticks longer.
       expect(Math.abs(air - plain * 60), name).toBeLessThanOrEqual(3);
     }
+  });
+});
+
+/**
+ * A druid at `from` catches an enemy warrior at `at` with Reeling Vine. Returns how far across the ground from
+ * the spot 2 m in front of the druid the enemy first came down.
+ */
+const reel = (map: string, from: [number, number, number], at: [number, number, number]): number => {
+  const m = new Match(MATCH_MAPS[map]!);
+  const d = m.add('druid', 0, from[0], from[2], undefined, { q: 2 });
+  const e = m.add('warrior', 1, at[0], at[2]);
+  m.place(d, from[0], from[2], from[1]);
+  m.place(e, at[0], at[2], at[1]);
+  m.ready();
+  const eye = m.sim.eye(d), c = m.sim.center(e);
+  m.face(d, Math.atan2(eye.x - c.x, eye.z - c.z), Math.atan2(c.y - eye.y, Math.hypot(c.x - eye.x, c.z - eye.z)));
+  m.ticks(2);
+  const flat = Math.hypot(d.pos.x - e.pos.x, d.pos.z - e.pos.z);
+  const share = (flat - DRUID.reelingVine.stopShort) / flat;
+  const spot = v3(e.pos.x + (d.pos.x - e.pos.x) * share, d.pos.y, e.pos.z + (d.pos.z - e.pos.z) * share);
+  m.clear();
+  m.tap(d, BTN.Q);
+  expect(m.events.some((ev) => ev.type === 'knock' && ev.unit === e.id)).toBe(true);
+  let air = 0;
+  for (let k = 0; k < 240; k++) {
+    m.ticks(1);
+    if (!e.grounded) air++;
+    else if (air > 0) break;
+  }
+  expect(air).toBeGreaterThan(0);
+  expect(e.grounded).toBe(true);
+  return Math.hypot(e.pos.x - spot.x, e.pos.z - spot.z);
+};
+
+/** Pulls that stopped short or flew past: map, where the druid stands, where the enemy stands. */
+const PULLS: [string, [number, number, number], [number, number, number], string][] = [
+  ['vowbridge', [-1.38, 8.03, 6.53], [-14.814, 11.03, 4.28], 'down off a ledge 3 m up'],
+  ['bellgarth', [16.284, 3.905, -19.745], [9.807, 9.73, -4.496], 'down off a roof 6 m up'],
+  ['harrowmill', [10.491, 1.23, 34.556], [4.003, 6.788, 28.73], 'down off a roof, not past the druid'],
+  ['vowbridge', [8.119, 8.03, -4.015], [4.244, 13.63, -9.466], 'down off the gatehouse, not past the druid'],
+  ['bellgarth', [-1.977, 6.03, -13.891], [-7.726, 3.03, -14.81], 'up onto a ledge 3 m up'],
+  ['bellgarth', [19.98, 7.13, -8.309], [10.431, 3.03, -22.058], 'up onto a roof 4 m up'],
+  ['harrowmill', [1.268, 0.03, -1.541], [-6.573, 0.03, -8.493], 'over a low wall'],
+  ['bellgarth', [7.612, 0.03, 40.689], [10.233, 0.03, 51.676], 'over a low wall'],
+];
+
+describe('Reeling Vine', () => {
+  it('hauls the enemy all the way in, over walls and edges, and from rooftops', () => {
+    for (const [map, from, at, what] of PULLS) expect(reel(map, from, at), `${map}: ${what}`).toBeLessThan(1);
   });
 });
