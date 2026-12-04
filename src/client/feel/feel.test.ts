@@ -531,8 +531,8 @@ describe('Feel', () => {
       }
       return top;
     };
-    expect(most(ME)).toBeGreaterThan(0.1 * (Math.PI / 180));
-    expect(most(ME)).toBeLessThan(0.4 * (Math.PI / 180));
+    expect(most(ME)).toBeGreaterThan(0.2 * (Math.PI / 180));
+    expect(most(ME)).toBeLessThan(0.6 * (Math.PI / 180));
     expect(most(FOE)).toBe(0);
   });
 

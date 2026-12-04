@@ -77,12 +77,12 @@ export const THROWS: Record<string, Throw> = {
 /**
  * Beams, flames and leashes held on: each pulse jostles the eye a little, one side then the other, so a held
  * flame rumbles in the hands. Small enough never to spoil the aim. A flame or a beam pulses as a ray, a leash of
- * lightning as an arc.
+ * lightning as an arc. The leash holds on to its foe wherever the shaman looks, so each crack can buck harder.
  */
 export const POURS: Record<string, { lift: number; roll: number }> = {
   kilnbreath: { lift: 0.1, roll: 0.14 },
-  stormleash: { lift: 0.1, roll: 0.2 },
-  reproach: { lift: 0.09, roll: 0.15 },
+  stormleash: { lift: 0.22, roll: 0.4 },
+  reproach: { lift: 0.12, roll: 0.18 },
   passingGrace: { lift: 0.03, roll: 0.05 },
 };
 
