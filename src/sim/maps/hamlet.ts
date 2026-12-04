@@ -77,10 +77,10 @@ for (const [x1, x2] of [[4, 5.5], [9.5, 17.4], [19.6, HALF], [-HALF, -19.6], [-1
 }
 
 // -------------------------------------------------------------------------- the lane
-// The farm gate where the lane leaves the floor: two stone posts, and the wall run to the field each side.
+// The farm gate where the lane leaves the floor: two stone posts against the fields' corners, wide enough for
+// the cart and someone either side of it.
 for (const sx of [-1, 1]) {
-  south.push(block(sx * 2.3, sx * 3.1, LANE, LANE + 2.8, 12.1, 12.9, 'stone', 'pillar'));
-  south.push(block(sx * 3.1, sx * 4, LANE, LANE + 1.2, 12.2, 12.8, 'stone', 'drystone'));
+  south.push(block(sx * 3.1, sx * 4, LANE, LANE + 2.8, 12.1, 12.9, 'stone', 'pillar'));
 }
 // The yard at the first bend: ramps up to the meadow and to the barn's field, and the farmhouse's door.
 south.push(slope(-6.5, LANE, 16.2, LANE_WEST, BANK, 16.2, 2.6, 'grass'));
