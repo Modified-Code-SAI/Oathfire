@@ -50,6 +50,10 @@ export type PieceStyle =
   | 'column'
   | 'log'
   | 'rock'
+  /** A great outcrop, flat enough on top to stand on. */
+  | 'crag'
+  /** A column that fell against something and lies leaning on it: a ramp, drawn as the column. */
+  | 'fallen'
   /**
    * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
    * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.
