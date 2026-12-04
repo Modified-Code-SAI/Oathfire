@@ -1,5 +1,5 @@
-// The clips of the heroes' abilities on the Heroes page: one for the standard form of every button, each kept
-// small, and none on disk that the game does not know of.
+// The clips of the heroes' abilities on the Heroes page: one for every form of every button, each kept small,
+// and none on disk that the game does not know of.
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -9,9 +9,9 @@ import { CLIPPED, clipCaption, clipOf } from './preview';
 const DIR = 'public/assets/clips';
 
 describe('the ability clips', () => {
-  it('cover the standard form of every button of every hero', () => {
-    for (const hero of HERO_IDS) for (const slot of ABILITY_SLOTS) expect(CLIPPED.has(formsOf(hero, slot)[0]!), `${hero} ${slot}`).toBe(true);
-    expect(CLIPPED.size).toBe(HERO_IDS.length * ABILITY_SLOTS.length);
+  it('cover every form of every button of every hero', () => {
+    for (const hero of HERO_IDS) for (const slot of ABILITY_SLOTS) for (const form of formsOf(hero, slot)) expect(CLIPPED.has(form), `${hero} ${slot} ${form}`).toBe(true);
+    expect(CLIPPED.size).toBe(HERO_IDS.length * ABILITY_SLOTS.length * 3);
   });
 
   it('name only forms the heroes have', () => {
@@ -32,7 +32,8 @@ describe('the ability clips', () => {
 
   it('are found by form, and a form not filmed has none', () => {
     expect(clipOf('cinderBolt')).toMatch(/assets\/clips\/cinderBolt\.webm$/);
-    expect(clipOf('sparkFan')).toBeNull();
+    expect(clipOf('sparkFan')).toMatch(/assets\/clips\/sparkFan\.webm$/);
+    expect(clipOf('notAForm')).toBeNull();
   });
 
   it('are captioned with the key and the name of the form shown', () => {
