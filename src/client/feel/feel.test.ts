@@ -519,6 +519,52 @@ describe('Feel', () => {
     expect(tightest([fork(FOE), fork(FOE)])).toBe(0);
   });
 
+  it('jolts the eye with each crack of the player\'s own Stormleash, as with a held beam, and never for a foe\'s', () => {
+    const crack = (unit: number): SimEvent => ({ type: 'arc', unit, ability: 'stormleash', from: at, to: at });
+    const most = (unit: number) => {
+      const { feel, ctx } = setup();
+      let top = 0;
+      for (let i = 0; i < 36; i++) {
+        if (i % 12 === 0) feel.handle(crack(unit), ctx);
+        feel.step(1 / 60);
+        top = Math.max(top, Math.abs(feel.pitch), Math.abs(feel.roll));
+      }
+      return top;
+    };
+    expect(most(ME)).toBeGreaterThan(0.1 * (Math.PI / 180));
+    expect(most(ME)).toBeLessThan(0.4 * (Math.PI / 180));
+    expect(most(FOE)).toBe(0);
+  });
+
+  it('draws the view in by a flicker when a light shot of the player\'s lands, a little more for a harder one', () => {
+    const tightest = (events: Array<[SimEvent, number]>) => {
+      const { feel, ctx } = setup();
+      for (const [ev, tick] of events) feel.handle(ev, { ...ctx, tick });
+      let low = 0;
+      for (let i = 0; i < 30; i++) {
+        feel.step(1 / 60);
+        low = Math.min(low, feel.fov);
+      }
+      return low;
+    };
+    const thorn = tightest([[hit(FOE, 95, false, 'thornVolley'), 10]]);
+    const knife = tightest([[hit(FOE, 185, false, 'throwingKnives'), 10]]);
+    const axe = tightest([[hit(FOE, 520), 10]]);
+    expect(thorn).toBeLessThan(-0.2);
+    expect(knife).toBeLessThan(thorn);
+    // Lighter than the catch of breath a heavy one gives.
+    expect(axe).toBeLessThan(knife - 0.2);
+    // A spray landing in one instant is one flicker; the next one a few ticks on is another.
+    expect(tightest([[hit(FOE, 180, false, 'sparkFan'), 10], [hit(FOE, 180, false, 'sparkFan'), 10]])).toBeCloseTo(tightest([[hit(FOE, 180, false, 'sparkFan'), 10]]), 6);
+    expect(tightest([[hit(FOE, 180, false, 'sparkFan'), 10], [hit(FOE, 180, false, 'sparkFan'), 16]])).toBeLessThan(tightest([[hit(FOE, 180, false, 'sparkFan'), 10]]) - 0.05);
+    // The ground left burning is not the bolt landing, and a bleed is not a shot.
+    expect(tightest([[hit(FOE, 60, false, 'lingeringCinder'), 10]])).toBe(0);
+    expect(tightest([[hit(FOE, 340, false, 'lingeringCinder'), 10]])).toBeLessThan(-0.3);
+    expect(tightest([[hit(FOE, 40, false, 'bleed'), 10]])).toBe(0);
+    // Someone else's.
+    expect(tightest([[{ ...hit(FOE, 95, false, 'thornVolley'), source: FOE } as SimEvent, 10]])).toBe(0);
+  });
+
   it('throws the eye up on a Galeleap, and comes down with weight on its landing only', () => {
     const { feel, ctx, shaken } = setup();
     const land: SimEvent = { type: 'land', unit: ME, speed: 14 };

@@ -508,9 +508,9 @@ const table = {
   'cast.redmaw': { level: 1.1, echo: 0.4, layers: [s('bear', 0.9, { rate: 1.12 }), s('bear', 0.5, { rate: 0.95, delay: 0.12 }), s('thump', 0.6, { rate: 0.85 }), s('rustle', 0.44), s('quake', 0.24, { length: 0.7 })] },
 
   // -------------------------------------------- the cleric's other forms
-  /** The beam: it opens with a struck glass, and each pulse is one breath of bright air. */
+  /** The beam: it opens with a struck glass, and each pulse is one breath of bright air, over a warm low hum so it has body. */
   'channel.reproach': { level: 0.64, echo: 0.25, layers: [s('chime', 0.3, { pick: 1, length: 0.6, rate: 1.3 }), s('puff', 0.3, { rate: 1.5, length: 0.3 }), shimmer(1600, 5600, 0.3, 0.5)] },
-  'ray.reproach': { level: 1.04, echo: 0.12, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 1.6, freq: [[0, 4600], [1, 3800]], attack: 0.03, release: 0.14, gain: 0.7 }), t({ wave: 'triangle', freq: [[0, 1175], [1, 1100]], attack: 0.02, release: 0.14, gain: 0.05 }), t({ wave: 'sine', freq: 1760, attack: 0.02, release: 0.12, gain: 0.025 })] },
+  'ray.reproach': { level: 1.04, echo: 0.12, gap: 0.08, layers: [n({ source: 'white', filter: 'bandpass', q: 1.6, freq: [[0, 4600], [1, 3800]], attack: 0.03, release: 0.14, gain: 0.6 }), t({ wave: 'triangle', freq: [[0, 1175], [1, 1100]], attack: 0.02, release: 0.14, gain: 0.05 }), t({ wave: 'sine', freq: 1760, attack: 0.02, release: 0.12, gain: 0.025 }), t({ wave: 'triangle', freq: [[0, 392], [1, 370]], soften: 1400, attack: 0.02, release: 0.16, gain: 0.06 }), t({ wave: 'sine', freq: [[0, 196], [1, 185]], attack: 0.02, release: 0.18, gain: 0.07 })] },
   'channelEnd.reproach': { level: 0.48, echo: 0.2, layers: [s('puff', 0.3, { rate: 1.4 }), shimmer(4800, 1200, 0.3, 0.36)] },
   /** Her bolt, lighter, with a coin's worth of chime in it. */
   'fire.tithe': { level: 1.25, echo: 0.2, layers: [s('whoosh', 0.36, { rate: 1.4, length: 0.3 }), s('puff', 0.26, { rate: 1.5, length: 0.4 }), s('chime', 0.24, { pick: 2, length: 0.5, rate: 1.4 }), t({ wave: 'triangle', freq: [[0, 1320], [1, 990]], release: 0.22, gain: 0.05 })] },
@@ -540,7 +540,7 @@ const table = {
   // His small totems are told by his planting them, as the standard two are.
   /** Lightning that holds on: a crack as it takes, then a buzz for every pulse. */
   'channel.stormleash': { level: 1.09, echo: 0.25, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.16, { length: 0.5, rate: 1.8 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.06, gain: 0.3 })] },
-  'arc.stormleash': { level: 0.6, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
+  'arc.stormleash': { level: 0.8, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
   'channelEnd.stormleash': { level: 0.54, echo: 0.2, layers: [s('zap', 0.3, { rate: 0.8, length: 0.2 }), s('puff', 0.3, { rate: 1.3 })] },
   /** Called: the air tightening over the spot. Landed: the bolt and its thunder. */
   'strikeCall.boltFromTheBlue': { level: 0.56, echo: 0.2, gap: 0.05, layers: [s('rattle', 0.3, { length: 0.3 }), s('wind', 0.3, { length: 0.5, attack: 0.05, rate: 1.4 }), n({ source: 'white', filter: 'bandpass', q: 3, freq: [[0, 900], [1, 5200]], attack: 0.3, swell: true, release: 0.1, gain: 0.5 })] },
