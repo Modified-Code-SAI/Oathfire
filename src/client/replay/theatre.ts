@@ -41,6 +41,8 @@ export const THEATRE = {
   slowAfter: 0.3,
   /** How far, at most, the camera turns from where the hero looks toward the one they bring down. */
   toVictim: 0.65,
+  /** How much farther back and higher the camera rides behind a hero in the bear's great shape. */
+  bear: 1.6,
 } as const;
 
 /** What the replay needs of the game around it. */
@@ -64,7 +66,7 @@ export interface Showing {
   collision: MapCollision;
   /** The unit the camera rides behind. */
   follow: number;
-  /** The player's team: friend and foe are drawn as the player knows them. */
+  /** The team whose eyes the replay is seen through: friend and foe are drawn as they know them. */
   team: number;
   /** The tick around which the picture slows. */
   focus: number;
@@ -108,7 +110,7 @@ export class Theatre {
   /** Where the picture is, in ticks of the clip (with the share of the next), and the frame last shown. */
   private at = 0;
   private frame = -1;
-  /** Stands in for the player in the replay's effects and sound: no unit, on the player's team, where the camera is. */
+  /** Stands in for the player in the replay's effects and sound: no unit, on the side the replay is seen from, where the camera is. */
   private readonly nobody: Unit;
   private readonly ctx: SoundContext;
   /** The camera's place and the way it looks, eased. */
@@ -301,13 +303,14 @@ export class Theatre {
         this.yaw += turnGap(this.yaw, u.yaw) * ease;
         this.pitch += (Math.max(-0.9, Math.min(0.9, u.pitch)) - this.pitch) * ease;
         const ahead = aimDir(this.yaw, this.pitch);
+        const size = u.hero?.stance === 'bear' ? THEATRE.bear : 1;
         // Rising a little as the hero looks down, so the ground does not fill the picture.
-        const lift = THEATRE.up + Math.max(0, -this.pitch) * 0.6;
+        const lift = THEATRE.up * size + Math.max(0, -this.pitch) * 0.6;
         const origin = v1.set(x, y + head, z);
         const want = v2.set(
-          origin.x - ahead.x * THEATRE.back + Math.cos(this.yaw) * THEATRE.right,
-          origin.y - ahead.y * THEATRE.back + lift,
-          origin.z - ahead.z * THEATRE.back - Math.sin(this.yaw) * THEATRE.right,
+          origin.x - ahead.x * THEATRE.back * size + Math.cos(this.yaw) * THEATRE.right * size,
+          origin.y - ahead.y * THEATRE.back * size + lift,
+          origin.z - ahead.z * THEATRE.back * size - Math.sin(this.yaw) * THEATRE.right * size,
         );
         // A wall or a slope behind the hero brings the camera in, short of it.
         const way = v3.copy(want).sub(origin);

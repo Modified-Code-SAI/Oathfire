@@ -230,7 +230,7 @@ export class Replays {
     const clip = cut.clip;
     const follow = clip.cast.has(w.follow) ? w.follow : w.hero;
     if (clip.length === 0 || !clip.cast.has(follow)) return;
-    this.play(clip, follow, w.fell, w.victim, sitting.me.team, 'defeat', () => this.overlay.show({ kind: 'defeat', who: w.who, ability: w.ability, skip: this.skipKey() }));
+    this.play(clip, follow, w.fell, w.victim, 'defeat', () => this.overlay.show({ kind: 'defeat', who: w.who, ability: w.ability, skip: this.skipKey() }));
   }
 
   private showMoment(w: Extract<Wait, { kind: 'highlight' }>): void {
@@ -240,14 +240,16 @@ export class Replays {
     if (!who) return w.done();
     const side: Billed['side'] = m.mine ? 'own' : who.team === sitting.me.team ? 'friend' : 'foe';
     this.play(
-      w.clip, m.unit, m.peak, m.victim, sitting.me.team, 'highlight',
+      w.clip, m.unit, m.peak, m.victim, 'highlight',
       () => this.overlay.show({ kind: 'highlight', who: { name: who.name, hero: who.hero, body: who.body, side }, words: momentWords(m), skip: this.skipKey() }),
       w.done,
     );
   }
 
-  private play(clip: Clip, follow: number, focus: number, victim: number | null, team: number, kind: 'defeat' | 'highlight', bill: () => void, done?: () => void): void {
+  private play(clip: Clip, follow: number, focus: number, victim: number | null, kind: 'defeat' | 'highlight', bill: () => void, done?: () => void): void {
     const sitting = this.sitting!;
+    // Seen through the eyes of the one followed: their side are the friends, and the player's own may be the foe.
+    const team = clip.cast.get(follow)?.team ?? sitting.me.team;
     const shown = this.theatre.load({ kind, clip, map: sitting.map, collision: sitting.world.collision, follow, team, focus, victim });
     // Told once, however it ends: played through, skipped, or cut short by a return to play.
     this.theatre.onEnd = () => {
