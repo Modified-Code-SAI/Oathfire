@@ -3,12 +3,14 @@
 import type { MapDef } from '../map';
 import type { Sim } from '../sim';
 import { EmberRun } from './emberRun';
+import { SignalFires } from './signalFires';
 import { Stronghold } from './stronghold';
 import type { Objective, ObjectiveMode } from './types';
 
 export { AXLE, CART_SOLID, EMBER_RUN, EmberRun } from './emberRun';
 export { HOME_RUN, running, startHomeRun, stepHomeRun } from './homeRun';
 export { Road } from './road';
+export { SIGNAL_FIRES, SignalFires, homeFires } from './signalFires';
 export { STRONGHOLD, Stronghold } from './stronghold';
 export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView, Phase, RingView } from './types';
 
@@ -19,7 +21,7 @@ export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView,
  */
 export const makeObjective = (mode: ObjectiveMode, sim: Sim, map: MapDef, coin = 0, before?: Objective): Objective => {
   if (!map.objective) throw new Error(`The map "${map.name}" has no shrine or cart road, so ${mode} cannot be played on it`);
-  return mode === 'emberRun'
-    ? new EmberRun(sim, map.objective, before instanceof EmberRun ? before.solid : undefined)
-    : new Stronghold(sim, map.objective, coin);
+  if (mode === 'emberRun') return new EmberRun(sim, map.objective, before instanceof EmberRun ? before.solid : undefined);
+  if (mode === 'signalFires') return new SignalFires(sim, map.objective);
+  return new Stronghold(sim, map.objective, coin);
 };

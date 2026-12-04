@@ -10,6 +10,7 @@ import { ABILITY_SLOTS, type AbilitySlot, type Build, type HeroId, STANDARD_BUIL
 import type { SimEvent } from '../../sim/types';
 import { BeastHead, type Form } from './beastHead';
 import { FpArms } from './heldArms';
+import { warmShaders } from './keepShaders';
 import type { Body } from './heroModel';
 import type { Mood } from './mood';
 
@@ -60,6 +61,8 @@ export const glowSprite = (color: THREE.Color, size: number, depthTest = false):
 
 export interface ViewState {
   speed: number;
+  /** How much quicker or slower the hero's stride is than an ordinary one, so the run keeps step with the eye. */
+  pace?: number;
   grounded: boolean;
   velY: number;
   lookDx: number;
@@ -286,6 +289,8 @@ export class ViewModel {
 
     const [arms] = await Promise.all([FpArms.load(heroId, body), heroId === 'druid' ? this.growBeasts() : null]);
     if (turn !== this.wearing) return;
+    await this.warm(arms);
+    if (turn !== this.wearing) return;
     this.arms = arms;
     // The rogue's throw is drawn for the right hand. The left hand is given the same throw in a mirror.
     if (heroId === 'rogue') arms.mirror('primary', LEFT_THROW);
@@ -301,12 +306,35 @@ export class ViewModel {
     this.root.add(arms.scene);
   }
 
+  /**
+   * Builds the shaders of the arms before they are first drawn: solid, and thinned as they are while the hero is
+   * hidden (see `fade`), which would otherwise halt the game the first time the hero went into hiding.
+   */
+  private async warm(arms: FpArms): Promise<void> {
+    await warmShaders(arms.scene, true);
+    const solid: THREE.Material[] = [];
+    arms.scene.traverse((node) => {
+      const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
+      if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial && !mat.transparent && !solid.includes(mat)) solid.push(mat);
+    });
+    const thin = (on: boolean): void => {
+      for (const mat of solid) {
+        mat.transparent = on;
+        mat.needsUpdate = true;
+      }
+    };
+    thin(true);
+    await warmShaders(arms.scene, true);
+    thin(false);
+  }
+
   /** Fetches the druid's body for both beast shapes. A shape whose body cannot be fetched simply shows nothing. */
   private async growBeasts(): Promise<void> {
     await Promise.all((['cat', 'bear'] as const).map(async (form) => {
       if (this.beasts.has(form)) return;
       try {
         const beast = await BeastHead.load(form);
+        await warmShaders(beast.scene, true);
         if (this.beasts.has(form)) return;
         beast.scene.visible = false;
         this.root.add(beast.scene);
@@ -617,7 +645,7 @@ export class ViewModel {
     // The run keeps step with the bob of the eye: one dip of the eye to each footfall, two footfalls to a cycle.
     const walking = s.grounded ? Math.min(1, s.speed / 6.4) : 0;
     this.moving = ease(this.moving, walking, 8);
-    const stride = walking > 0.05 ? (dt * (4.2 + s.speed * 1.05)) / (Math.PI * 2) : 0;
+    const stride = walking > 0.05 ? (dt * (4.2 + s.speed * 1.05) * (s.pace ?? 1)) / (Math.PI * 2) : 0;
 
     const arms = this.arms;
     if (arms) {

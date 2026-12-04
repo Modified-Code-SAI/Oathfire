@@ -15,7 +15,7 @@
 
 import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothSides, bothWays, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -90,8 +90,9 @@ for (const [foot, z] of [[-TEMPLE_X - 5.5, 5], [TEMPLE_X + 5.5, 6]] as const) {
 // The hall's end wall, open in the middle where the procession came in.
 south.push(ruin(-TEMPLE_X, -5.5, TEMPLE_Z - 0.8, TEMPLE_Z, 2.0, PLATFORM));
 south.push(ruin(5.5, TEMPLE_X - 0.8, TEMPLE_Z - 0.8, TEMPLE_Z, 1.2, PLATFORM));
-// The procession's ramp down to the forecourt, which the cart takes.
-south.push(...stair(0, RAMP_FOOT, 0, PLATFORM, TEMPLE_Z, 5));
+// The procession's ramp down to the forecourt, which the cart takes, between low cheek walls like the stairs'.
+const procession = slope(0, GROUND, RAMP_FOOT, 0, PLATFORM, TEMPLE_Z, 5);
+south.push(procession, ...underSlope(procession, GROUND, 'stone', 'slab', FILL), ...cheeks(procession, GROUND, [-1, 1], 'ruin'));
 // Two rows of columns down the hall. Two still stand to their full height; the others are broken off.
 south.push(column(-6.5, 3, PLATFORM, 5));
 south.push(column(6.5, 3, PLATFORM, 2.2));

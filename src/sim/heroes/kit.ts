@@ -63,7 +63,7 @@ export const ultFromDamage = (
   sim.addUlt(u, (amount / numbers.ultDamageToFill) * 100);
 };
 
-/** The usual way an ultimate fills from healing: only healing other heroes counts. */
+/** The usual way an ultimate fills from healing: only healing other heroes counts, and the yard's friendly dummies, as hurting dummies does. */
 export const ultFromHealing = (
   sim: Sim,
   u: Unit,
@@ -73,7 +73,7 @@ export const ultFromHealing = (
   numbers: HeroNumbers,
   ownUlt: readonly string[],
 ): void => {
-  if (!numbers.ultHealToFill || target === u || !target.hero || ownUlt.includes(ability)) return;
+  if (!numbers.ultHealToFill || target === u || !(target.hero || target.dummy?.friendly) || ownUlt.includes(ability)) return;
   sim.addUlt(u, (amount / numbers.ultHealToFill) * 100);
 };
 

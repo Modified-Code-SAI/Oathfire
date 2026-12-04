@@ -23,7 +23,7 @@ export const widestOf = (view: WideView): number => (WIDE_VIEWS.find((v) => v.id
 export type Mode = 'practice' | 'skirmish' | 'online';
 /** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
 export type Game = ObjectiveMode | 'skirmish';
-export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
+export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish'];
 /** How well the bots on the other team play, easiest first. */
 export const DIFFICULTIES = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -45,6 +45,8 @@ export interface Settings {
   voices: number;
   /** The player's heart is heard while their health is low. */
   heartbeat: boolean;
+  /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
+  replays: boolean;
   /** Which key or mouse button does what: see keys.ts. */
   keys: Keys;
   /** How much the view shakes at a blow or a blast, 0 (not at all) to 1 (as the game comes). */
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   effects: 1,
   voices: 1,
   heartbeat: true,
+  replays: true,
   keys: defaultKeys(),
   shake: 1,
   flashes: 1,
@@ -141,6 +144,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.crossSize !== 'number' || !(settings.crossSize >= 50 && settings.crossSize <= 150)) settings.crossSize = DEFAULT_SETTINGS.crossSize;
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
+  if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
