@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { NetClient } from '../../src/client/net/client';
 import { MATCH_MAPS } from '../../src/sim/maps';
-import { EMBER_RUN, type EmberRun, type ObjectiveEvent, type ObjectiveView } from '../../src/sim/modes';
+import { EMBER_RUN, type EmberRun, type ObjectiveEvent, type ObjectiveView, Road } from '../../src/sim/modes';
 import { DEFAULT_MAP, roomChoice } from '../../src/sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../src/sim/net/objective';
 import { type Hello, PROTOCOL_VERSION, type ServerText, type Welcome } from '../../src/sim/net/protocol';
@@ -226,6 +226,33 @@ describe('an Ember Run room', () => {
     expect(Math.hypot(me.pos.x - c.pos.x, me.pos.z - c.pos.z)).toBeGreaterThan(0.9);
     expect(me.pos.y).toBeLessThan(c.pos.y + 0.5);
     expect(ann.client.stats.corrections - corrections).toBeLessThanOrEqual(1);
+  });
+
+  it('rolls past someone standing by a bend in its road without jolting them, here as on the server', async () => {
+    const net = new TestNet({ game: 'emberRun', mapId: 'harrowmill' });
+    const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 20 });
+    const team = net.unitOf(ann).team;
+    lightShrine(net, team);
+    const cart = rulesOf(net.match).view.cart!;
+    // One of her side rides the cart's bed, so that it rolls on down the farm lane.
+    const rider = net.match.seats.find((seat) => seat.team === team && !seat.player)!;
+    put(rider.unit, outOf({ pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch }, { x: 0, y: 1.15, z: 0.3 }));
+    // Ann stands by the lane where it swings west, just where the cart's front corner comes round.
+    const bend = new Road(MATCH_MAPS.harrowmill!.objective!.tracks[team as 0 | 1]).at(10.6);
+    put(net.unitOf(ann), outOf({ pos: bend.pos, yaw: bend.yaw, pitch: 0 }, { x: -1.35, y: 0.05, z: -1.2 }));
+    net.run(1);
+    const corrections = ann.client.stats.corrections;
+    let last = { ...ann.drawn() }, jump = 0;
+    ann.onFrame = () => {
+      const now = ann.drawn();
+      jump = Math.max(jump, Math.hypot(now.x - last.x, now.z - last.z));
+      last = { ...now };
+    };
+    for (let i = 0; i < 25 && cart.along < 14; i++) net.run(1);
+    expect(cart.along).toBeGreaterThan(14);
+    // It brushed her aside a few centimetres at a time, on her screen as on the server.
+    expect(jump).toBeLessThan(0.08);
+    expect(ann.client.stats.corrections - corrections).toBe(0);
   });
 
   it('starts the next match with the same cart, put away until the shrine is lit again', async () => {
