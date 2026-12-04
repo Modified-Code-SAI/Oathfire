@@ -1,7 +1,6 @@
 // What is written over a replay: bands across the top and bottom of the picture, who it is about, and how to skip it.
 
-import type { Body, HeroId } from '../../sim/data';
-import { HERO_DATA } from '../../sim/data';
+import { type Body, HERO_DATA, type HeroId } from '../../sim/data';
 import { formName, paintingFor } from '../hud/cues';
 import { HERO_COLORS, facePicture, pictureOf } from '../hud/icons';
 import './replay.css';

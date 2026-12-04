@@ -327,38 +327,55 @@ export class NavGrid {
     return false;
   }
 
+  /**
+   * What a search works on, kept from one search to the next. Bots ask for routes all through a match, and a
+   * fresh set of lists the size of the map for each one was a tenth of all a match costs the server. A node's
+   * entries count only if it was marked in this search, so nothing has to be wiped in between.
+   */
+  private scratch: { g: Float32Array; came: Int32Array; seen: Uint32Array; closed: Uint32Array; heap: MinHeap; search: number } | null = null;
+
   /** The shortest walk from one node to another, as a list of node ids, or null. A rope held fast at `tick` is left out. */
   path(from: number, to: number, tick = 0): number[] | null {
     if (from < 0 || to < 0) return null;
     if (from === to) return [from];
     const count = this.nodes.length;
-    const g = new Float32Array(count).fill(Infinity);
-    const came = new Int32Array(count).fill(-1);
-    const closed = new Uint8Array(count);
+    let s = this.scratch;
+    if (!s || s.g.length !== count) {
+      s = this.scratch = { g: new Float32Array(count), came: new Int32Array(count), seen: new Uint32Array(count), closed: new Uint32Array(count), heap: new MinHeap(), search: 0 };
+    }
+    if (++s.search > 0xffffffff) {
+      s.seen.fill(0);
+      s.closed.fill(0);
+      s.search = 1;
+    }
+    const { g, came, seen, closed, heap, search } = s;
+    heap.clear();
     const goal = this.nodes[to]!;
-    const heap = new MinHeap();
     g[from] = 0;
+    came[from] = -1;
+    seen[from] = search;
     heap.push(from, 0);
     while (heap.size > 0) {
       const id = heap.pop();
       if (id === to) break;
-      if (closed[id]) continue;
-      closed[id] = 1;
+      if (closed[id] === search) continue;
+      closed[id] = search;
       const n = this.nodes[id]!;
       const ride = this.lifts.get(id);
       for (let i = 0; i < n.links.length; i++) {
         const next = n.links[i]!;
-        if (closed[next]) continue;
+        if (closed[next] === search) continue;
         if (ride && next === ride.head && ride.heldUntil > tick) continue;
         const cost = g[id]! + n.costs[i]!;
-        if (cost >= g[next]!) continue;
+        if (seen[next] === search && cost >= g[next]!) continue;
         g[next] = cost;
         came[next] = id;
+        seen[next] = search;
         const m = this.nodes[next]!;
         heap.push(next, cost + Math.hypot(m.x - goal.x, m.y - goal.y, m.z - goal.z));
       }
     }
-    if (came[to] === -1) return null;
+    if (seen[to] !== search) return null;
     const out: number[] = [];
     for (let id = to; id !== -1; id = came[id]!) out.push(id);
     return out.reverse();
@@ -411,6 +428,11 @@ class MinHeap {
 
   get size(): number {
     return this.ids.length;
+  }
+
+  clear(): void {
+    this.ids.length = 0;
+    this.keys.length = 0;
   }
 
   push(id: number, key: number): void {

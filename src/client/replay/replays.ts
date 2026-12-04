@@ -222,7 +222,6 @@ export class Replays {
   }
 
   private showDefeat(w: Extract<Wait, { kind: 'defeat' }>): void {
-    const sitting = this.sitting!;
     const cut = this.fall;
     this.fall = null;
     if (!cut) return;

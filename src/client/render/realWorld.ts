@@ -1500,15 +1500,24 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`, (picture) => {
         picture.colorSpace = THREE.SRGBColorSpace;
         const around = new THREE.Scene();
-        around.add(new THREE.Mesh(panoramaGeo(60, realm.skySun, 90), new THREE.MeshBasicMaterial({ map: picture, side: THREE.DoubleSide })));
+        const above = new THREE.Mesh(panoramaGeo(60, realm.skySun, 90), new THREE.MeshBasicMaterial({ map: picture, side: THREE.DoubleSide }));
         const below = new THREE.Mesh(new THREE.CircleGeometry(59, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.2, 0.12) }));
         below.position.y = -1.5;
-        around.add(below);
+        around.add(above, below);
         const generator = new THREE.PMREMGenerator(renderer);
-        scene.environment = generator.fromScene(around, 0, 0.1, 200).texture;
+        const light = generator.fromScene(around, 0, 0.1, 200);
+        // The world's light is known by its picture alone, and letting go of that alone frees nothing on the graphics
+        // card: what holds it there is what it was drawn into. So the two go together, when the next world's light comes in.
+        light.texture.addEventListener('dispose', () => light.dispose());
+        scene.environment = light.texture;
         scene.environmentIntensity = realm.skyLight;
         generator.dispose();
         picture.dispose();
+        // What the picture was hung on is done with too: this runs each time the world is put up, and they were never let go.
+        for (const hung of [above, below]) {
+          hung.geometry.dispose();
+          hung.material.dispose();
+        }
         fill.intensity = 0;
         lit?.(scene.environment, realm.skyLight);
       });

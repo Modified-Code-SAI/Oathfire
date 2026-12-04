@@ -213,7 +213,7 @@ export interface SeatNote {
   note?: string;
 }
 
-export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked' | 'replaced';
+export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked' | 'replaced' | 'room-broke';
 
 export interface Refusal {
   t: 'error';
@@ -245,6 +245,7 @@ export const REFUSALS: Record<RefusalCode, string> = {
   'too-slow': 'The connection could not keep up, so the server let go of it.',
   kicked: 'The server closed the connection.',
   replaced: 'You came back into this match on another connection, so this one was closed.',
+  'room-broke': 'Something went wrong in this match on the server, so its room was closed. Play opens a new one.',
 };
 
 /**

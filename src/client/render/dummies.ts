@@ -562,10 +562,19 @@ export class DummyVisuals {
     }
   }
 
-  /** Takes every dummy out of the world. */
+  /**
+   * Takes every dummy out of the world, and lets go of the shapes made for each one alone: its dress, its trolley,
+   * the painted doll (all of them built by a `Batcher`). The modelled sack is one file shared by every dummy, and stays.
+   */
   dispose(): void {
     this.gone = true;
-    for (const v of this.views.values()) this.scene.remove(v.root);
+    for (const v of this.views.values()) {
+      this.scene.remove(v.root);
+      v.root.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (mesh.isMesh && mesh.name.startsWith('batch:')) mesh.geometry.dispose();
+      });
+    }
     this.views.clear();
   }
 

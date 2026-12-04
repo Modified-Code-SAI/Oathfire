@@ -35,7 +35,6 @@ import {
   writePing,
 } from '../../sim/net/protocol';
 import type { IncomingEvent } from '../../sim/net/snapshot';
-import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
 import { MapCollision, type Pose, type RayHit, initPhysics } from '../../sim/physics';
 import type { Barrier, Draught, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
