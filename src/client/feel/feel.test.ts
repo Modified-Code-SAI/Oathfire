@@ -536,6 +536,24 @@ describe('Feel', () => {
     expect(most(FOE)).toBe(0);
   });
 
+  it('braces the druid as bark closes over him, the view drawn in and green at the edges', () => {
+    const flashes: Array<[number, number]> = [];
+    let shaken = 0;
+    const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+    const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+    feel.handle({ type: 'cast', unit: ME, ability: 'brambleHide', pos: at, dir: at, target: null }, ctx);
+    let lowest = 0, tightest = 0;
+    for (let i = 0; i < 30; i++) {
+      feel.step(1 / 60);
+      lowest = Math.min(lowest, feel.pitch);
+      tightest = Math.min(tightest, feel.fov);
+    }
+    expect(lowest).toBeLessThan(-0.3 * (Math.PI / 180));
+    expect(tightest).toBeLessThan(-0.8);
+    expect(shaken).toBeGreaterThan(0);
+    expect(flashes).toHaveLength(1);
+  });
+
   it('draws the view in by a flicker when a light shot of the player\'s lands, a little more for a harder one', () => {
     const tightest = (events: Array<[SimEvent, number]>) => {
       const { feel, ctx } = setup();
@@ -557,6 +575,9 @@ describe('Feel', () => {
     // A spray landing in one instant is one flicker; the next one a few ticks on is another.
     expect(tightest([[hit(FOE, 180, false, 'sparkFan'), 10], [hit(FOE, 180, false, 'sparkFan'), 10]])).toBeCloseTo(tightest([[hit(FOE, 180, false, 'sparkFan'), 10]]), 6);
     expect(tightest([[hit(FOE, 180, false, 'sparkFan'), 10], [hit(FOE, 180, false, 'sparkFan'), 16]])).toBeLessThan(tightest([[hit(FOE, 180, false, 'sparkFan'), 10]]) - 0.05);
+    // The rogue's poisoned throws land the same way; the poison after them does not.
+    expect(tightest([[hit(FOE, 110, false, 'venomFan'), 10]])).toBeLessThan(-0.2);
+    expect(tightest([[hit(FOE, 35, false, 'venom'), 10]])).toBe(0);
     // The ground left burning is not the bolt landing, and a bleed is not a shot.
     expect(tightest([[hit(FOE, 60, false, 'lingeringCinder'), 10]])).toBe(0);
     expect(tightest([[hit(FOE, 340, false, 'lingeringCinder'), 10]])).toBeLessThan(-0.3);
@@ -627,8 +648,14 @@ describe('Feel', () => {
       }
       return { flashes, shaken, lowest, tightest };
     };
+    // Raised: the eye settles a little behind it, without a shake.
+    const up = run([raised(4)]);
+    expect(up.lowest).toBeLessThan(-0.2 * (Math.PI / 180));
+    expect(up.tightest).toBeLessThan(-0.4);
+    expect(up.shaken).toBe(0);
+    expect(run([raised(4, FOE)]).lowest).toBe(0);
     const light = run([raised(4), blow(4, 120)]), heavy = run([raised(4), blow(4, 600)]);
-    expect(light.lowest).toBeLessThan(0);
+    expect(light.lowest).toBeLessThan(up.lowest);
     expect(heavy.lowest).toBeLessThan(light.lowest);
     expect(heavy.shaken).toBeGreaterThan(light.shaken);
     // Someone else's shield, or the player's own once lowered, is not felt.
