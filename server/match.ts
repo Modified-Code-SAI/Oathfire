@@ -625,10 +625,10 @@ export class Match {
     return unit.alive && this.atGate(unit);
   }
 
-  /** True if the hero stands near one of their team's starting places. */
+  /** True if the hero stands near one of their team's starting places, or where they come back (in Ember Run, a camp by the shrine). */
   private atGate(unit: Unit): boolean {
-    const near = HERO_SWITCH.gateRadius;
-    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && Math.hypot(s.pos.x - unit.pos.x, s.pos.z - unit.pos.z) <= near);
+    const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
+    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
   }
 
   /** Makes the changes that have been waiting for their players to reach their gates. Run before each tick. */

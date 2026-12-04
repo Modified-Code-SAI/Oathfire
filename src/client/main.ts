@@ -79,6 +79,7 @@ import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
+import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
@@ -1605,6 +1606,16 @@ const start = async (): Promise<void> => {
         else hud.herald('Time is up', news.scored ? 'The enemy held the cart, and scores' : 'The enemy held the cart', 'foe');
         audio.play(ours ? 'burst.unbroken' : 'marked', null, { gain: 0.6 });
         break;
+      case 'campOpen':
+        if (ours) hud.herald('Forward camp', 'The cart is halfway: your fallen now come back by the shrine', 'friend');
+        else hud.herald('The enemy has a forward camp', 'Their fallen now come back by the shrine', 'foe');
+        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.5, rate: 1.2 });
+        break;
+      case 'campClosed':
+        if (ours) hud.herald('The camp is lost', 'The cart rolled back: you come back at your gate again', 'foe');
+        else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
+        audio.play(ours ? 'marked' : 'zone.aegis', null, { gain: 0.5, rate: 0.95 });
+        break;
       case 'overtime':
         hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
         audio.play('stun', null, { gain: 0.6, rate: 0.8 });
@@ -2311,6 +2322,8 @@ const start = async (): Promise<void> => {
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt);
     actors.update(sim, alpha, worldDt, time, gfx.camera.position);
+    // Grass parts around everyone walking through it and lies trodden behind them (see render/trample.ts).
+    trample(gfx.renderer, sim.units, alpha, gfx.camera.position, worldDt);
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
