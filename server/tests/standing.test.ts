@@ -279,6 +279,28 @@ describe('what the screen is told', () => {
     expect(room.ticksLeft).toBeGreaterThan(7 * 60 * TICK_RATE);
   });
 
+  it('has the title each person wears, and the new one when they put on another', async () => {
+    const net = new TestNet({ target: 5 });
+    const ada = await net.join('Ada', { latencyMs: 80 });
+    const room = new OnlineSession({ mode: 'online', hero: 'pyromancer', body: 'female' }, ada.client);
+    ada.onFrame = () => room.sync();
+    const ben = await net.join('Ben', { latencyMs: 40, title: 3 }, 60, 'warrior');
+    net.run(0.5);
+    const bens = room.seats.find((s) => s.name === 'Ben')!;
+    expect(bens.title).toBe(3);
+    expect(room.me.title).toBe(-1);
+    expect(room.seats.filter((s) => !s.person).every((s) => s.title === -1)).toBe(true);
+    const seat = ben.player.seat;
+    ben.client.pick({ hero: 'warrior', body: seat.body, build: seat.unit.hero!.build, team: seat.team, title: 1 });
+    net.run(0.5);
+    expect(room.seats.find((s) => s.name === 'Ben')).toBe(bens);
+    expect(bens.title).toBe(1);
+    // Ben goes, and the bot that carries on in his seat wears nothing.
+    net.match.leave(ben.player);
+    net.run(0.5);
+    expect(room.seats[bens.index]!.title).toBe(-1);
+  });
+
   it('shows the match decided, then the next one under way with a fresh hero for everyone', async () => {
     const net = new TestNet({ target: 1, restSeconds: 2 });
     const ada = await net.join('Ada', { latencyMs: 80 });
