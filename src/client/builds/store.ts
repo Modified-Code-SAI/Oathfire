@@ -1,5 +1,5 @@
 // What a player has made of each hero: the form chosen for each button, the forms earned so far,
-// and how far along the next one is. Kept in the browser, like the settings, and for a player who
+// how far along the next one is, the hero's mastery and the title worn. Kept in the browser, like the settings, and for a player who
 // has signed in, with their account as well (src/client/account/).
 //
 // Every form of a button is built to the same strength, so earning one gives a player another
@@ -7,6 +7,7 @@
 // are earned by playing matches as that hero. Any of them can be tried in the practice yard.
 
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
+import { type MasteryLevel, masteryOf, titleEarned, titlesAt } from '../../sim/mastery';
 import { FORM_COST, type HeroProgress, type Progress } from '../../sim/progress';
 import type { Mode } from '../settings';
 
@@ -33,6 +34,10 @@ interface Kept {
   points: number;
   /** Forms earned and not yet chosen: each one unlocks any locked form of this hero. */
   picks: number;
+  /** Every point earned as this hero, forms or not (src/sim/mastery.ts). */
+  mastery: number;
+  /** The title worn, by its place in the hero's titles, or -1 for none. */
+  title: number;
 }
 
 /** Where the builds are kept. The browser's own storage fits; a test can hand in anything shaped like it. */
@@ -42,12 +47,14 @@ export interface Keeper {
   removeItem?(key: string): void;
 }
 
-/** What a match was worth toward the next form. */
+/** What a match was worth toward the next form, and to the hero's mastery. */
 export interface Earned {
-  /** Points gained. */
+  /** Points gained toward forms: none once every form is earned. */
   points: number;
   /** New forms the player may now choose. */
   picks: number;
+  /** The hero's mastery points before the match and after it. */
+  mastery: { from: number; to: number };
 }
 
 const KEY = 'oathfire.builds.v1';
@@ -55,7 +62,10 @@ const KEY = 'oathfire.builds.v1';
 /** Where this browser keeps its copy of a signed-in player's builds, apart from those played without signing in. */
 export const accountKey = (uid: string): string => `${KEY}@${uid}`;
 
-const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0 });
+const fresh = (): Kept => ({ chosen: {}, earned: [], points: 0, picks: 0, mastery: 0, title: -1 });
+
+/** Every point a hero's forms have taken, are waiting on, and have toward the next: the least their mastery can be. */
+const formPoints = (k: Pick<Kept, 'earned' | 'picks' | 'points'>): number => (k.earned.length + k.picks) * FORM_COST + k.points;
 
 /**
  * Forms that changed places when the standard abilities were reworked. Two forms that had to be
@@ -71,8 +81,10 @@ const MOVED: Partial<Record<HeroId, { earned: Record<string, string>; chosen: Re
 /** One hero's builds as an account keeps them. */
 const toProgress = (k: Kept): HeroProgress => ({
   earned: [...k.earned],
-  total: (k.earned.length + k.picks) * FORM_COST + k.points,
+  total: formPoints(k),
   chosen: { ...k.chosen },
+  mastery: Math.max(k.mastery, formPoints(k)),
+  title: k.title,
 });
 
 /** One hero's builds from an account. Every FORM_COST of points is a form: earned, or waiting to be chosen. */
@@ -83,6 +95,8 @@ const fromProgress = (h: HeroProgress): Kept => {
     earned: [...h.earned],
     points: h.total - forms * FORM_COST,
     picks: Math.max(0, forms - h.earned.length),
+    mastery: Math.max(h.mastery ?? 0, h.total),
+    title: h.title ?? -1,
   };
 };
 
@@ -122,7 +136,7 @@ export class Builds {
     const heroes: Progress['heroes'] = {};
     for (const [hero, k] of this.kept) {
       // A hero only looked at in the menu has nothing worth keeping.
-      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
+      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || k.mastery > 0 || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
     }
     return heroes;
   }
@@ -154,12 +168,18 @@ export class Builds {
             if (typeof name === 'string' && moved.chosen[name]) chosen[slot] = moved.chosen[name];
           }
         }
-        this.kept.set(hero, {
+        const kept: Kept = {
           chosen,
           earned: [...new Set(earned.map((name) => moved?.earned[name] ?? name))],
           points: typeof k.points === 'number' && k.points > 0 ? k.points : 0,
           picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
-        });
+          mastery: 0,
+          title: -1,
+        };
+        // Builds kept before mastery have none: what was earned toward forms counts.
+        kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.floor(k.mastery) : 0);
+        if (typeof k.title === 'number' && titleEarned(kept.mastery, k.title)) kept.title = k.title;
+        this.kept.set(hero, kept);
       }
     } catch {
       // Nothing readable was kept. Everyone starts with the standard forms.
@@ -252,17 +272,56 @@ export class Builds {
     return true;
   }
 
+  /** Every point earned as a hero: their mastery. */
+  mastery(hero: HeroId): number {
+    return this.of(hero).mastery;
+  }
+
+  /** The level a hero's mastery has reached. */
+  level(hero: HeroId): MasteryLevel {
+    return masteryOf(this.of(hero).mastery);
+  }
+
+  /** How many of a hero's titles their mastery has earned. */
+  titles(hero: HeroId): number {
+    return titlesAt(this.level(hero).level);
+  }
+
+  /** The title worn as a hero, by its place in their titles, or -1 for none. */
+  title(hero: HeroId): number {
+    return this.of(hero).title;
+  }
+
+  /** Wears one of a hero's titles, or none with -1. False if that title is not earned yet. */
+  wear(hero: HeroId, title: number): boolean {
+    const k = this.of(hero);
+    if (!titleEarned(k.mastery, title)) return false;
+    k.title = title;
+    this.save();
+    return true;
+  }
+
   /**
-   * Counts a match played as a hero toward their next form.
+   * Counts a match played as a hero toward their next form and their mastery. A title the match earns is worn
+   * at once, unless the player chose to wear an older one.
    * @param seconds how long the match ran.
    * @param finished true if it was played to its end.
    */
   matchEnded(hero: HeroId, seconds: number, finished: boolean): Earned {
     const k = this.of(hero);
+    const gained = Math.round((Math.max(0, seconds) / 60) * EARNING.perMinute) + (finished ? EARNING.finish : 0);
+    const from = k.mastery;
+    k.mastery += gained;
+    const before = titlesAt(masteryOf(from).level), after = titlesAt(masteryOf(k.mastery).level);
+    if (after > before && k.title === before - 1) k.title = after - 1;
+    const mastery = { from, to: k.mastery };
     // Forms left to earn, beyond those already waiting to be chosen.
     let left = this.open ? 0 : this.locked(hero).length - k.picks;
-    if (left <= 0) return { points: 0, picks: 0 };
-    const points = Math.round((Math.max(0, seconds) / 60) * EARNING.perMinute) + (finished ? EARNING.finish : 0);
+    if (left <= 0) {
+      if (gained > 0) this.save();
+      return { points: 0, picks: 0, mastery };
+    }
+    const points = gained;
     k.points += points;
     let picks = 0;
     while (k.points >= EARNING.cost && left > 0) {
@@ -273,7 +332,7 @@ export class Builds {
     }
     if (left === 0) k.points = 0;
     this.save();
-    return { points, picks };
+    return { points, picks, mastery };
   }
 }
 

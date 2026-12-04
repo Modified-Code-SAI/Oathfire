@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
+import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
@@ -861,6 +862,12 @@ const start = async (): Promise<void> => {
    * Each seat's line on the scoreboard, with what its hero has done. In seat order while the match is played, so
    * that lines stay put; best first once it is over.
    */
+  /** The title the player wears by their name, for their own line on the scoreboard. */
+  const titleOf = (seat: Seat): { title?: string } => {
+    const title = seat === session.me ? titleName(seat.hero, builds.title(seat.hero)) : null;
+    return title ? { title } : {};
+  };
+
   const tallyRows = (ranked: boolean): ResultRow[] => {
     const mine = session.me.team;
     const rows = session.seats.map((seat) => ({
@@ -868,6 +875,7 @@ const start = async (): Promise<void> => {
       role: HERO_DATA[seat.hero].role,
       friend: seat.team === mine,
       you: seat === session.me,
+      ...titleOf(seat),
       down: !ranked && !seat.unit.alive,
       // While playing, a friend's ultimate charge (the player's own too); a foe's is not theirs to know.
       ...(ranked ? {} : { ult: seat.team === mine ? (seat.unit.hero?.ult ?? 0) : null }),
