@@ -5,7 +5,7 @@
 // of view, and how fast the arms play), so it is the same online and off. Every number is in this file, so a
 // hero that feels too light or too heavy is tuned here.
 
-import { HERO_DATA, type HeroId, TICK_RATE } from '../../sim/data';
+import { HERO_DATA, type HeroId, PYROMANCER, TICK_RATE } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 /**
@@ -75,13 +75,14 @@ export const THROWS: Record<string, Throw> = {
 };
 
 /**
- * Beams and flames held on: each pulse jostles the eye a little, one side then the other, so a held flame
- * rumbles in the hands. Small enough never to spoil the aim.
+ * Beams, flames and leashes held on: each pulse jostles the eye a little, one side then the other, so a held
+ * flame rumbles in the hands. Small enough never to spoil the aim. A flame or a beam pulses as a ray, a leash of
+ * lightning as an arc. The leash holds on to its foe wherever the shaman looks, so each crack can buck harder.
  */
 export const POURS: Record<string, { lift: number; roll: number }> = {
   kilnbreath: { lift: 0.1, roll: 0.14 },
-  stormleash: { lift: 0.08, roll: 0.18 },
-  reproach: { lift: 0.06, roll: 0.1 },
+  stormleash: { lift: 0.22, roll: 0.4 },
+  reproach: { lift: 0.12, roll: 0.18 },
   passingGrace: { lift: 0.03, roll: 0.05 },
 };
 
@@ -124,6 +125,22 @@ const RELIEF = { wide: 2.6, lift: 0.6, glow: 0.5 };
  */
 const PIERCING = new Set(['marrowLance']);
 const SKEWER = { lens: 0.9, more: 0.4, dip: 0.3, shake: 0.06 };
+
+/** A shot that lands this hard or harder is felt as a catch of breath of its own; below it, as a light one. */
+const HEAVY_LANDS = 350;
+/**
+ * The main weapons whose every hit is light: knives, thorns, bones, sparks, bolts, beams and leashes. Each one of
+ * them that lands on a foe draws the view in by a flicker, a little more for a harder hit, so a stream of them is
+ * felt landing and not only heard. At most one in `gap` ticks, and never a nudge of the aim. Blows struck in the
+ * hand, and the Skyfork's jumps on from the one it hit, are felt landing in their own way.
+ */
+export const LIGHT_LANDS = new Set([
+  'twinHatchets', 'sparkFan', 'lingeringCinder', 'knucklebones', 'throwingKnives', 'barbedKnives', 'thornVolley', 'rebuke', 'reproach',
+  'tithingLight', 'skyfork', 'stormleash',
+]);
+export const LIGHT_LAND = { lens: 0.2, per: 1 / 800, gap: 5 };
+/** The burning ground a Lingering Cinder leaves is not its bolt landing. */
+const CINDER_BURN = PYROMANCER.lingeringCinder.burnDamage * 1.5;
 
 /**
  * A blow of claws or a weapon that lands: when it meets the target, how long the arms hold still on it, and what
@@ -616,6 +633,8 @@ export class Feel {
   private side = 1;
   private lastThrow = -1;
   private lastRam = -1;
+  /** The tick a light shot of the player's last landed in. */
+  private lastLight = -100;
   private clock = 0;
   private lastKill = -100;
   /** The beast's shape the player wears, if any. */
@@ -802,6 +821,13 @@ export class Feel {
     this.coming = { blow: BEAR_LANDS, side: this.side, in: BEAR_LANDS.at };
   }
 
+  /** One pulse of something the player holds on: the eye jostled a little, one side then the other. */
+  private pulse(pour: { lift: number; roll: number }): void {
+    this.side = -this.side;
+    this.lift.punch(pour.lift);
+    this.tilt.punch(pour.roll * this.side);
+  }
+
   /** Hears one thing that happened in the rules. Returns true if it was a defeat that adds to the player's run. */
   handle(ev: SimEvent, c: FeelContext): boolean {
     if ('ability' in ev && 'unit' in ev && ev.unit === c.me && ev.type !== 'effect' && ev.type !== 'effectEnd') this.hero = heroOfAbility(ev.ability) ?? this.hero;
@@ -825,10 +851,7 @@ export class Feel {
       }
       case 'ray': {
         const pour = ev.unit === c.me ? POURS[ev.ability] : undefined;
-        if (!pour) break;
-        this.side = -this.side;
-        this.lift.punch(pour.lift);
-        this.tilt.punch(pour.roll * this.side);
+        if (pour) this.pulse(pour);
         break;
       }
       case 'impact': {
@@ -874,6 +897,12 @@ export class Feel {
         break;
       }
       case 'arc': {
+        // Each crack of the player's own leash of lightning bucks in the hand like a pulse of a held beam.
+        const pour = ev.unit === c.me ? POURS[ev.ability] : undefined;
+        if (pour) {
+          this.pulse(pour);
+          break;
+        }
         if (ev.ability === 'skyfork' && ev.unit === c.me) {
           this.forks = c.tick === this.forkTick ? this.forks + 1 : 1;
           this.forkTick = c.tick;
@@ -1448,9 +1477,15 @@ export class Feel {
           this.lastRam = c.tick;
           this.land(ram, 0);
           this.lens.punch(-2.2);
-        } else if (!ev.killed && ev.amount >= 350) {
+        } else if (!ev.killed && ev.amount >= HEAVY_LANDS) {
           // A heavy shot landing far off is felt as a small catch of breath, not a shake.
           this.lens.punch(-Math.min(1.1, 0.35 + ev.amount / 900));
+        } else if (!ev.killed && LIGHT_LANDS.has(ev.ability) && c.tick - this.lastLight >= LIGHT_LAND.gap) {
+          // A light one, a flicker.
+          if (ev.ability !== 'lingeringCinder' || ev.amount > CINDER_BURN) {
+            this.lastLight = c.tick;
+            this.lens.punch(-(LIGHT_LAND.lens + ev.amount * LIGHT_LAND.per));
+          }
         }
         if (ev.killed && c.counts(ev.target)) {
           this.streak = this.clock - this.lastKill <= STREAK_GAP ? this.streak + 1 : 1;
