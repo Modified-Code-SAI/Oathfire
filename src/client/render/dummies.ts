@@ -510,7 +510,9 @@ export class DummyVisuals {
   update(sim: WorldView, alpha: number, dt: number): void {
     if (this.warmFrames > 0) this.warmFrames--;
     for (const v of this.views.values()) {
-      const u = v.unit;
+      // Online the match swaps a unit's object for a newer one with each picture, so it is looked up afresh.
+      const u = sim.unit(v.unit.id) ?? v.unit;
+      v.unit = u;
       v.root.position.set(
         u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha,
         u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha,

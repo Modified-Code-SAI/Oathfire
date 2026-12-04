@@ -109,6 +109,53 @@ describe('the tape', () => {
     expect(shots).toBeGreaterThan(0);
   });
 
+  it('records an online match, where the others come without their private workings', () => {
+    // Online the server keeps a hero's cooldowns and other private workings to its owner, and the player's own
+    // hero is drawn over the real one, which it inherits from, rather than being a plain record.
+    const session = new Session({ mode: 'skirmish', hero: 'pyromancer', body: 'female' }, 3);
+    const mine = session.me.unit.id;
+    const PRIVATE = ['cooldown', 'cooldownMax', 'charges', 'chargesMax', 'recharge', 'kit', 'dash'] as const;
+    const asOnline = (u: Unit): Unit => {
+      if (u.id === mine) {
+        const view = Object.create(u) as Unit;
+        view.pos = { ...u.pos };
+        view.prevPos = { ...u.prevPos };
+        return view;
+      }
+      const copy = cloneState(u);
+      if (copy.hero) for (const key of PRIVATE) delete (copy.hero as unknown as Record<string, unknown>)[key];
+      return copy;
+    };
+    const tape = new Tape(2);
+    const kept = new Map<number, Unit[]>();
+    for (let i = 0; i < 4 * TICK_RATE; i++) {
+      const events = session.step(NO_INPUT);
+      const sim = session.sim;
+      const units = sim.units.map(asOnline);
+      const world = new Proxy(sim, {
+        get: (target, key) => {
+          if (key === 'units') return units;
+          const v = (target as unknown as Record<PropertyKey, unknown>)[key];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      }) as unknown as WorldView;
+      tape.take(world, events, session.objective, session);
+      kept.set(sim.tick, units.slice(0, TAPE.units).map((u) => {
+        const whole: Record<string, unknown> = {};
+        for (const key in u) whole[key] = (u as unknown as Record<string, unknown>)[key];
+        return cloneState(whole) as unknown as Unit;
+      }));
+    }
+    const clip = tape.cut(tape.tick - TICK_RATE, tape.tick)!;
+    const reel = new Reel(clip, session.map, session.sim.collision, mine);
+    for (let k = 0; k < clip.length; k++) {
+      reel.show(k);
+      for (const u of kept.get(clip.frames.ticks[k]!)!) expect(drawn(reel.unit(u.id)!)).toEqual(f32(drawn(u)));
+    }
+    // The player's own hero is copied whole, its looks and all.
+    expect(reel.unit(mine)!.hero?.heroId).toBe('pyromancer');
+  });
+
   it('keeps only the last seconds it was made for, and cuts what it has of a stretch partly gone', () => {
     const session = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 9);
     const tape = new Tape(2);

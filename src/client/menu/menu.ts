@@ -18,16 +18,19 @@ import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
+import { Challenges, type ChallengeNews } from '../challenges/store';
+import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
 import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
-import { DIFFICULTIES, type Difficulty, type Game, type Mode, type Quality, type Settings } from '../settings';
+import { DUEL, isObjective } from '../../sim/net/arena';
+import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
 import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
 import { TipDeck } from './tips';
 
-export type MenuPage = 'play' | 'heroes' | 'settings';
+export type MenuPage = 'play' | 'heroes' | 'challenges' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 export interface MenuCallbacks {
@@ -79,6 +82,8 @@ export interface MatchResult {
   again?: string;
   /** What the match was worth toward the hero's next form, if anything. */
   earned?: Earned;
+  /** What the match did toward the day's and the week's challenges. */
+  challenges?: readonly ChallengeNews[];
 }
 
 /** What the pause says about the sitting under way. */
@@ -138,6 +143,8 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
   signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
+  duel: { name: 'Duel', line: `One against one in the Proving Yard, with no bots. First to ${DUEL.target === 10 ? 'ten' : DUEL.target} defeats.` },
+  freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
 };
 
 /** The bot settings, as the menu names and tells them. */
@@ -197,6 +204,8 @@ export class Menu {
   readonly el: HTMLDivElement;
   private view: MenuView = 'title';
   private page: MenuPage = 'play';
+  /** When the challenges were last drawn, so their time left is kept fresh while the menu is open. */
+  private challengesShown = 0;
   /** True while a sitting the player has played in is under way, so the menu can go back to it. */
   private inMatch = false;
   /** The view under a loading screen, to go back to if what was loading does not happen. */
@@ -234,6 +243,7 @@ export class Menu {
   private readonly teamRow: HTMLElement;
   private readonly teamButtons: HTMLButtonElement[];
   private readonly kindRow: HTMLElement;
+  private readonly botsRow: HTMLElement;
   private readonly accountEl: HTMLElement;
   private readonly accountWho: HTMLElement;
   private readonly accountButton: HTMLButtonElement;
@@ -249,7 +259,7 @@ export class Menu {
   private tipTimer = 0;
 
   /** Who is on each team of the room being played in, and the team the player is on or has asked for. */
-  private teamView: { lines: TeamLine[]; asked: number } | null = null;
+  private teamView: { lines: TeamLine[]; asked: number; bots?: boolean } | null = null;
   /** A team clicked in the menu and not yet played on, or null. */
   private pickedTeam: number | null = null;
   /** Puts every setting's control back in step with the settings, after the account changed some. */
@@ -257,6 +267,8 @@ export class Menu {
   /** The room being played in, or '' when not in one, and what it plays, in words. */
   private inRoom = '';
   private roomAbout = '';
+  /** True while the room being played in is free play. */
+  private inFreePlay = false;
   private busy = false;
   private busyLabel = '';
   private ready_ = false;
@@ -270,6 +282,8 @@ export class Menu {
     private readonly callbacks: MenuCallbacks,
     /** The form the player carries on each button of each hero. */
     private readonly builds: Builds = new Builds(null),
+    /** The day's and the week's challenges, and where the player stands on them. */
+    private readonly challenges: Challenges = new Challenges(null),
   ) {
     const heroButton = (id: HeroId): string => {
       const hero = HERO_DATA[id];
@@ -301,6 +315,7 @@ export class Menu {
         <nav class="m-tabs">
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
+          <button type="button" data-page="challenges">Challenges</button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
         <div class="account hidden">
@@ -335,7 +350,8 @@ export class Menu {
           <p class="l-line"></p>
         </div>
         <div class="m-sub online hidden">
-          <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Only friends with its code</i></button></div>
+          <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Host friends: a match, a duel or free play</i></button></div>
+          <div class="o-bots"><span>Bots</span><button type="button" data-bots="on"><b>Fill empty seats</b><i>Bots play every seat nobody does</i></button><button type="button" data-bots="off"><b>No bots</b><i>Only the people in the room</i></button></div>
           <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
           <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
           <p class="o-line"></p>
@@ -355,11 +371,13 @@ export class Menu {
         <div class="controls"></div>
         <p class="moves"></p>
       </section>
+      <section class="m-page" data-page="challenges"></section>
       <section class="m-page" data-page="settings">
         <h2 class="m-h">Settings</h2>
         ${SETTINGS_MARKUP}
       </section>
       <div class="m-dock">
+        <button type="button" class="m-chal" title="Today's challenges and this week's"></button>
         <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
         <p class="m-what"></p>
         <button type="button" class="play" disabled>Loading&hellip;</button>
@@ -421,6 +439,7 @@ export class Menu {
     this.teamRow = q('.o-teams');
     this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
     this.kindRow = q('.o-kind');
+    this.botsRow = q('.o-bots');
     this.accountEl = q('.account');
     this.accountWho = q('.a-who');
     this.accountButton = q('.a-btn');
@@ -435,6 +454,17 @@ export class Menu {
     for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) {
       button.addEventListener('click', () => {
         this.settings.roomKind = button.dataset.kind === 'private' ? 'private' : 'quick';
+        // A duel and free play are only ever a private room: Quick play goes back to a skirmish.
+        if (this.settings.roomKind === 'quick' && HOSTED.includes(this.settings.game)) this.settings.game = 'skirmish';
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
+    for (const button of this.botsRow.querySelectorAll<HTMLButtonElement>('button')) {
+      button.addEventListener('click', () => {
+        const on = button.dataset.bots === 'on';
+        if (this.settings.game === 'freeplay') this.settings.freeBots = on;
+        else this.settings.roomBots = on;
         this.showChoice();
         this.callbacks.onChoice();
       });
@@ -507,6 +537,7 @@ export class Menu {
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
     this.startButton.addEventListener('click', () => this.begin());
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
+    q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
@@ -541,6 +572,11 @@ export class Menu {
         const s = this.settings;
         if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
         if (button.dataset.game) s.game = button.dataset.game as Game;
+        // A duel and free play are hosted for friends in a private room online, and nowhere else.
+        if (HOSTED.includes(s.game)) {
+          if (s.mode === 'online' && button.dataset.game) s.roomKind = 'private';
+          else if (s.mode !== 'online') s.game = 'skirmish';
+        }
         if (button.dataset.map) s.map = button.dataset.map;
         if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
         if (button.dataset.body) s.body = button.dataset.body as Body;
@@ -630,6 +666,7 @@ export class Menu {
   /** Opens a page under the tabs. */
   go(page: MenuPage): void {
     this.page = page;
+    this.showChallenges();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -754,8 +791,9 @@ export class Menu {
     this.setView('loading');
   }
 
-  /** Moves the tip on the title along now and then, while the game loads. */
+  /** Moves the tip on the title along now and then, while the game loads, and keeps the challenges' time left fresh. */
   update(dt: number): void {
+    if (this.view === 'pages' && performance.now() - this.challengesShown > 20_000) this.showChallenges();
     if (this.view !== 'title') return;
     this.tipTimer += dt;
     if (this.tipTimer > 7) {
@@ -791,6 +829,7 @@ export class Menu {
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
+          ${challengesNews(result.challenges ?? [])}
         </div>
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
         <div class="r-buttons">
@@ -854,7 +893,9 @@ export class Menu {
     // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
     const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
     this.gamesRow.classList.toggle('hidden', !choose);
-    this.mapsRow.classList.toggle('hidden', !choose || game === 'skirmish');
+    // A duel and free play are offered online, where a private room can be opened for friends.
+    for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) button.classList.toggle('hidden', mode !== 'online' && HOSTED.includes(button.dataset.game as Game));
+    this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
     this.levelsRow.classList.toggle('hidden', mode !== 'skirmish');
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
@@ -891,20 +932,23 @@ export class Menu {
     show(this.backdrop, tallPicture(hero, body));
     this.dockWhat.textContent = this.whatLine();
     // The five abilities as they would be carried into this kind of play, each with the forms it could take.
-    this.buildScreen.show(hero, shortName(name), mode);
+    // In free play online, as in the practice yard, any form can be carried, earned or not.
+    this.buildScreen.show(hero, shortName(name), this.triesAnything ? 'practice' : mode);
     this.masteryCard.show(hero, shortName(name));
   }
 
   /** What the big button will play, in a few words. */
   private whatLine(): string {
     const { mode, game, map, difficulty } = this.settings;
-    const where = game === 'skirmish' ? GAME_CARDS.skirmish.name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
+    const where = !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
     if (mode === 'practice') return 'Practice yard';
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
     if (typed.length === 5) return `Online · Room ${typed}`;
-    return `${this.quick ? 'Quick play' : 'Private room'} · ${where}`;
+    if (this.quick) return `Quick play · ${where}`;
+    const bots = game === 'duel' ? '' : this.roomBots ? (game === 'freeplay' ? ' · with bots' : '') : game === 'freeplay' ? '' : ' · no bots';
+    return `Private room · ${where}${bots}`;
   }
 
   /** Shows the settings again after something other than the menu changed them: the player's account. */
@@ -926,6 +970,14 @@ export class Menu {
   showQuality(quality: Quality): void {
     const select = this.el.querySelector<HTMLSelectElement>('[data-set="quality"]');
     if (select) select.value = quality;
+  }
+
+  /** Draws the challenges again: on the page, and on the dock. */
+  showChallenges(): void {
+    const board = this.challenges.board();
+    this.q('.m-page[data-page="challenges"]').innerHTML = challengesPage(board);
+    this.q('.m-chal').innerHTML = challengesDock(board);
+    this.challengesShown = performance.now();
   }
 
   /** Draws the builds again after the account changed them. */
@@ -965,7 +1017,7 @@ export class Menu {
     card.disabled = false;
     card.classList.remove('soon');
     card.querySelector('i')?.remove();
-    card.querySelector('span')!.textContent = 'Five against five with real players. Bots fill the empty seats.';
+    card.querySelector('span')!.textContent = 'With real players, bots in the empty seats. Or host friends: a duel, free play, no bots.';
     this.roomBox.value = tidyRoom(room);
     this.showChoice();
   }
@@ -978,6 +1030,23 @@ export class Menu {
   /** True if Play is to find a room with other people in it (Quick play) rather than open a private one. */
   get quick(): boolean {
     return this.settings.roomKind === 'quick' && this.room === '';
+  }
+
+  /** Opening a private room: true for bots in the seats nobody plays, false for people only. A duel never has them. */
+  get roomBots(): boolean {
+    const { game } = this.settings;
+    return game === 'duel' ? false : game === 'freeplay' ? this.settings.freeBots : this.settings.roomBots;
+  }
+
+  /**
+   * True if what Play leads into is free play online, the room being played in or one about to be opened, where any
+   * form of any ability can be carried, earned or not.
+   */
+  get triesAnything(): boolean {
+    if (this.settings.mode !== 'online') return false;
+    const typed = this.room;
+    if (this.inRoom && typed === this.inRoom) return this.inFreePlay;
+    return typed === '' && !this.quick && this.settings.game === 'freeplay';
   }
 
   /** Empties the room code box, so that Play opens a new room: the room the player was in has closed. */
@@ -995,7 +1064,7 @@ export class Menu {
    * Shows who plays on each team of the room being played in, for the player to pick a side; null when not
    * in a room. `asked` is the team the player is on, or has asked to move to.
    */
-  setTeams(view: { lines: TeamLine[]; asked: number } | null): void {
+  setTeams(view: { lines: TeamLine[]; asked: number; bots?: boolean } | null): void {
     this.teamView = view;
     if (!view || this.pickedTeam === view.asked) this.pickedTeam = null;
     this.showTeams();
@@ -1018,16 +1087,17 @@ export class Menu {
       // A team full of people cannot be moved to.
       button.disabled = !mine && !line.open;
       button.classList.toggle('on', team === chosen);
-      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : 'Bots only';
+      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : view.bots === false ? 'Nobody yet' : 'Bots only';
       button.title = button.disabled ? 'Every seat on this team has a player in it.' : '';
     });
   }
 
-  /** Says which room is being played in, and what it plays, in words. '' when not in one. */
-  setRoom(code: string, about = ''): void {
+  /** Says which room is being played in, and what it plays, in words. '' when not in one. `freePlay` for a room of free play. */
+  setRoom(code: string, about = '', freePlay = false): void {
     if (code !== this.inRoom) this.pickedTeam = null;
     this.inRoom = code;
     this.roomAbout = about;
+    this.inFreePlay = code !== '' && freePlay;
     if (code) this.roomBox.value = code;
     this.showChoice();
   }
@@ -1035,9 +1105,14 @@ export class Menu {
   private showRoom(): void {
     const typed = this.room;
     const quick = this.settings.roomKind === 'quick';
+    const { game } = this.settings;
     // Quick play or a private room is only a choice while no room code is typed.
     this.kindRow.classList.toggle('hidden', typed !== '');
     for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);
+    // Whoever opens a private room says whether bots fill its empty seats. A duel is always without them.
+    this.botsRow.classList.toggle('hidden', typed !== '' || quick || game === 'duel');
+    const bots = this.roomBots;
+    for (const button of this.botsRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', (button.dataset.bots === 'on') === bots);
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
     this.roomLine.textContent = here && typed === this.inRoom
       ? `${here} Give that code to a friend and they can join you.`
@@ -1049,7 +1124,20 @@ export class Menu {
             ? 'Quick play seats you in a match with other players, with bots in the empty seats. If nobody is on, it opens one of what you picked above, and the next player joins you.'
             : here
               ? `${here} Pick something else above to open a private room, or type a friend’s code.`
-              : 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.';
+              : this.hostLine();
+  }
+
+  /** What Play does with no code typed and a private room picked: the room it opens, in words. */
+  private hostLine(): string {
+    const { game } = this.settings;
+    const bots = this.roomBots;
+    if (game === 'duel') return 'Opens a duel room for you and one friend, with no bots. Give them its code to join.';
+    if (game === 'freeplay') {
+      return `Opens the practice yard for you and friends${bots ? ', with bots' : ''}: dummies to hit, no score, and any hero or form at once, anywhere. Give friends its code to join. Once in, move to the other team here to fight each other.`;
+    }
+    return bots
+      ? 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.'
+      : 'Opens a room of what you picked above just for you, with no bots: friends who join with its code fill the seats. Newcomers are spread over both teams.';
   }
 
   // ------------------------------------------------------------- the button
