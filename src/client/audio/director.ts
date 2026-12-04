@@ -18,6 +18,7 @@ import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
 import type { CryKind } from './voices';
 import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
+import { treadOf } from '../feel/gait';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
@@ -45,18 +46,6 @@ const GEAR: Record<HeroId, Exclude<Gear, 'bone'>> = {
   druid: 'leather',
   cleric: 'cloth',
   shaman: 'leather',
-};
-
-/** How heavy each hero's tread is. 1 is ordinary. */
-const WEIGHT: Record<HeroId, number> = {
-  warrior: 1.25,
-  templar: 1.2,
-  pyromancer: 1,
-  necromancer: 1,
-  rogue: 0.8,
-  druid: 0.95,
-  cleric: 0.95,
-  shaman: 1,
 };
 
 /** Birdsong: seconds between one song and the next, how far off in metres, and how high up in the trees. */
@@ -227,6 +216,8 @@ const SILENT_STANCES = new Set(['cat', 'bear', 'mist', 'veiled']);
 export class SoundDirector {
   /** How far each walker has gone since their last footfall. */
   private readonly strides = new Map<number, number>();
+  /** True once the eye's stride counts the player's own footfalls. */
+  private eyeSteps = false;
   /** The form each hero is in, to know which one they are leaving. */
   private readonly stances = new Map<number, string>();
   /** Things held: who is holding, what, and the tick of the next sound. */
@@ -332,14 +323,6 @@ export class SoundDirector {
     if (u.hero) return u.hero.stance === 'cat' || u.hero.stance === 'bear' ? undefined : GEAR[u.hero.heroId];
     if (u.summon?.walks) return 'bone';
     return undefined;
-  }
-
-  private weightOf(u: Unit): number {
-    if (u.summon) return u.summon.kind === 'ossuaryGiant' ? 2.2 : u.summon.kind === 'boneThane' ? 1.4 : 0.8;
-    if (!u.hero) return 1;
-    if (u.hero.stance === 'bear') return 1.8;
-    if (u.hero.stance === 'cat') return 0.6;
-    return WEIGHT[u.hero.heroId];
   }
 
   /** What a blow on this unit sounds like. A summoned thing struck down is already gone from the rules, so it is looked up here. */
@@ -757,7 +740,7 @@ export class SoundDirector {
       }
       case 'land': {
         const unit = sim.unit(ev.unit);
-        if (unit) audio.land(ev.speed, this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit), this.weightOf(unit));
+        if (unit) audio.land(ev.speed, this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit), treadOf(unit));
         break;
       }
     }
@@ -818,23 +801,41 @@ export class SoundDirector {
 
   /** Counts off one walker's strides and plays a footstep each time a foot comes down. */
   private walk(u: Unit, ctx: SoundContext): void {
-    const { sim, me } = ctx;
-    const own = u.id === me.id;
     // A hero turned to mist has no feet to hear.
     if (!u.grounded || u.hero?.stance === 'mist') {
       this.strides.set(u.id, STRIDE * 0.65);
       return;
     }
+    // The player's own footfalls are counted by the eye's stride, when it does (see `footfall`).
+    if (this.eyeSteps && u.id === ctx.me.id) return;
     const speed = Math.hypot(u.vel.x, u.vel.z);
-    const weight = this.weightOf(u);
     // Heavy things take longer strides, light things patter.
-    const length = STRIDE * (0.8 + Math.min(1.6, weight) * 0.2);
+    const length = STRIDE * (0.8 + Math.min(1.6, treadOf(u)) * 0.2);
     const gone = (this.strides.get(u.id) ?? 0) + speed * DT;
     if (gone <= length) {
       this.strides.set(u.id, gone);
       return;
     }
     this.strides.set(u.id, 0);
+    this.tread(u, ctx);
+  }
+
+  /**
+   * One of the player's own feet coming down, at the bottom of the eye's dip. Once this is called, the player's own
+   * steps are heard only from here, so that every one of them falls with the eye.
+   */
+  footfall(ctx: SoundContext): void {
+    this.eyeSteps = true;
+    const u = ctx.me;
+    if (!u.grounded || u.hero?.stance === 'mist') return;
+    this.tread(u, ctx);
+  }
+
+  /** A footstep of this walker's, on whatever ground they are on. */
+  private tread(u: Unit, ctx: SoundContext): void {
+    const { sim, me } = ctx;
+    const own = u.id === me.id;
+    const speed = Math.hypot(u.vel.x, u.vel.z);
     const top = u.hero ? HERO_DATA[u.hero.heroId].moveSpeed : 4;
     // Enemies are a little louder than friends, so the player can tell who is coming. Sneaking is nearly silent.
     let gain = own ? 1 : sim.isEnemy(me, u) ? 0.8 : 0.4;
@@ -845,7 +846,7 @@ export class SoundDirector {
       speed: Math.min(1, speed / top),
       at: own ? null : u.pos,
       gear: this.gearOf(u),
-      weight,
+      weight: treadOf(u),
       gain,
     });
   }
