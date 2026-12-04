@@ -131,6 +131,11 @@ export interface Realm {
    */
   gusts?: number;
   /**
+   * Grass and wheat pushed aside and trodden down by everyone who walks through it, lying flat behind them for a
+   * few seconds before springing back: how wide and how long, 0 to 1. Left out, none (see trample.ts).
+   */
+  trample?: number;
+  /**
    * The river: how rough its ripples are near the eye, how far off they have settled to half (metres), and
    * how blurred what it mirrors is. Left out, it is the old painted water (see water.ts).
    */
@@ -442,6 +447,7 @@ const goldenHour: Mood = {
     leaves: 0.5,
     birds: 9,
     gusts: 0.5,
+    trample: 0.5,
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };
