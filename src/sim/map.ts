@@ -95,12 +95,17 @@ export interface SpawnPoint {
   team?: number;
 }
 
+/** The two kinds of friendly dummy: one that is hurt, and one that keeps on being hurt (`FRIEND_DUMMY` in data.ts). */
+export type FriendlyDummy = 'wounded' | 'struck';
+
 export interface DummySpawn {
   pos: V3;
   yaw: number;
   tough?: boolean;
   /** A dummy on a rail slides back and forth between its spawn and `to`. */
   rail?: { to: V3; speed: number };
+  /** A friend to heal and shield rather than a target to hit: it stands on the practising hero's side, and starts hurt. */
+  friendly?: FriendlyDummy;
 }
 
 /** A round patch of ground that a team can stand on to take or hold. */

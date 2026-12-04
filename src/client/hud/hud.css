@@ -261,6 +261,12 @@
 }
 .practice div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.5; }
 .practice b { font: 700 15px var(--display); color: #fff6e0; }
+/* Healing given, shown from the first heal or shield on someone else. */
+.practice .p-mend { display: none; }
+.practice.mending .p-mend { display: flex; }
+.practice.mending .p-mend.first { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(217, 180, 90, 0.3); }
+.practice .p-mend b { color: #9dffaa; }
+.practice .p-mend.ward b { color: #bfe6ff; }
 .fps { position: absolute; left: calc(32px + var(--inset)); top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
 
 /* -------------------------------------------------- numbers and health bars */
@@ -271,6 +277,8 @@
 .dmg.kill { color: #ff6a55; }
 .dmg.heal { color: #7dff8f; }
 .dmg.ward { color: #a8dcff; }
+.dmg.given { color: #bfe6ff; }
+.dmg.given small { margin-left: 0.3em; font-size: 0.6em; letter-spacing: 0.08em; text-transform: uppercase; }
 .dmg.note { color: #c9c0b0; letter-spacing: 0.08em; }
 .mark { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .mark > span { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); letter-spacing: 0.05em; color: #fff6e0; }
@@ -286,6 +294,9 @@
 .tag u { background: #fff6e0; transition: transform 0.45s 0.12s; }
 .tag.tough { width: 96px; margin-left: -48px; }
 .mark.frozen .tag i { background: linear-gradient(#cdf2ff, var(--frost)); }
+/* A friendly dummy's exact health, under its bar. */
+.mark > em { position: absolute; left: 0; top: 11px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); font-style: normal; letter-spacing: 0.04em; color: #fff6e0; }
+.mark.far > em { display: none; }
 
 .notice {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%); padding: 8px 18px; border-radius: 3px;

@@ -63,6 +63,10 @@ export interface TagFrame {
   /** For a hero: their name, and whose side they are on. */
   name?: string;
   side?: 'friend' | 'foe';
+  /** A name shown whole, as a friendly dummy's is ("Wounded"), in place of a hero's first name. */
+  label?: string;
+  /** Exact health under the bar, as a friendly dummy shows it, so a heal can be read to the point. */
+  count?: string;
 }
 
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
@@ -175,11 +179,14 @@ interface Floater {
   pos: THREE.Vector3;
   drift: number;
   killed: boolean;
-  /** True for health given back, shown in green with a plus, apart from the harm done to the same target. */
-  heal: boolean;
-  /** True for a word rather than a number ("Immune"), kept apart from both. */
-  note: boolean;
+  /**
+   * What it tells: harm done; health given back (green, with a plus); a shield given (pale blue, with a plus and
+   * the word); or a word rather than a number ("Immune"). Each kind keeps apart from the others on one target.
+   */
+  kind: FloatKind;
 }
+
+type FloatKind = 'harm' | 'heal' | 'shield' | 'note';
 
 interface Tag {
   el: HTMLDivElement;
@@ -192,6 +199,8 @@ interface Tag {
   named: boolean;
   /** How far it is lifted now, easing toward where it should be so tags glide apart rather than jump. */
   lift: number;
+  /** The exact health written under the bar, for a tag that has one. */
+  count: HTMLElement | null;
 }
 
 /** Where a tag goes this frame, before it is lifted clear of the others. */
@@ -242,6 +251,9 @@ export class Hud {
   private readonly statDps: HTMLElement;
   private readonly statTotal: HTMLElement;
   private readonly statDefeated: HTMLElement;
+  private readonly statHps: HTMLElement;
+  private readonly statHealed: HTMLElement;
+  private readonly statShielded: HTMLElement;
   private readonly match: HTMLElement;
   private readonly scoreOurs: HTMLElement;
   private readonly scoreTheirs: HTMLElement;
@@ -311,6 +323,10 @@ export class Hud {
   private readonly recent: Array<[number, number]> = [];
   private total = 0;
   private defeated = 0;
+  /** Recent healing the player has given others, as [time, amount], and all of it, with the shields they have given. */
+  private readonly recentHealing: Array<[number, number]> = [];
+  private healingTotal = 0;
+  private shieldTotal = 0;
   private clock = 0;
   /** How far through a beat of the low-health warning, from 0 to 1. */
   private beatAt = 1;
@@ -349,6 +365,9 @@ export class Hud {
           <div><span>Damage per second</span><b class="s-dps">0</b></div>
           <div><span>Total damage</span><b class="s-total">0</b></div>
           <div><span>Dummies defeated</span><b class="s-defeated">0</b></div>
+          <div class="p-mend first"><span>Healing per second</span><b class="s-hps">0</b></div>
+          <div class="p-mend"><span>Total healing</span><b class="s-healed">0</b></div>
+          <div class="p-mend ward"><span>Shields given</span><b class="s-shielded">0</b></div>
         </div>
         <div class="match">
           <div class="side ours"><span>Your team</span><b class="s-ours">0</b></div>
@@ -414,6 +433,9 @@ export class Hud {
     this.statDps = q('.s-dps');
     this.statTotal = q('.s-total');
     this.statDefeated = q('.s-defeated');
+    this.statHps = q('.s-hps');
+    this.statHealed = q('.s-healed');
+    this.statShielded = q('.s-shielded');
     this.match = q('.match');
     this.scoreOurs = q('.s-ours');
     this.scoreTheirs = q('.s-theirs');
@@ -455,7 +477,7 @@ export class Hud {
       el.className = 'dmg outlined';
       el.style.opacity = '0';
       this.floaterLayer.appendChild(el);
-      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, heal: false, note: false });
+      this.floaters.push({ el, target: -1, amount: 0, age: 9, life: 1, pos: new THREE.Vector3(), drift: 0, killed: false, kind: 'harm' });
     }
     const hurtDir = q<HTMLElement>('.hurt-dir');
     for (let i = 0; i < 4; i++) {
@@ -697,6 +719,9 @@ export class Hud {
     this.feedLines.length = 0;
     this.recent.length = 0;
     this.total = this.defeated = 0;
+    this.recentHealing.length = 0;
+    this.healingTotal = this.shieldTotal = 0;
+    this.practice.classList.remove('mending');
     this.hurt_ = 0;
     for (const arc of this.hurtArcs) {
       arc.life = 0;
@@ -770,7 +795,7 @@ export class Hud {
   damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean, warded = false): void {
     this.total += amount;
     this.recent.push([this.clock, amount]);
-    const f = this.floater(target, amount, pos, false);
+    const f = this.floater(target, amount, pos, 'harm');
     f.killed = killed;
     f.el.textContent = `${Math.round(f.amount)}`;
     // Harm that a shield soaked up is pale blue: it has not yet reached the body.
@@ -780,15 +805,33 @@ export class Hud {
 
   /** A green number that floats up from someone the player has healed. Quick heals on one target add together. */
   healNumber(target: number, amount: number, pos: THREE.Vector3): void {
-    const f = this.floater(target, amount, pos, true);
+    this.mended(amount, 0);
+    const f = this.floater(target, amount, pos, 'heal');
     f.el.textContent = `+${Math.round(f.amount)}`;
     f.el.className = 'dmg outlined heal';
     f.el.style.fontSize = `${Math.round(22 + Math.min(14, f.amount / 70))}px`;
   }
 
+  /** A pale blue number, with the word, that floats up from someone the player has shielded. */
+  shieldNumber(target: number, amount: number, pos: THREE.Vector3): void {
+    this.mended(0, amount);
+    const f = this.floater(target, amount, pos, 'shield');
+    f.el.innerHTML = `+${Math.round(f.amount)}<small>shield</small>`;
+    f.el.className = 'dmg outlined given';
+    f.el.style.fontSize = `${Math.round(21 + Math.min(12, f.amount / 70))}px`;
+  }
+
+  /** Healing or a shield the player gave someone else, for the practice readout, which shows them from the first. */
+  private mended(healing: number, shield: number): void {
+    if (healing > 0) this.recentHealing.push([this.clock, healing]);
+    this.healingTotal += healing;
+    this.shieldTotal += shield;
+    this.practice.classList.add('mending');
+  }
+
   /** A word over the head of someone the player's blow could not hurt just then. */
   immune(target: number, pos: THREE.Vector3): void {
-    const f = this.floater(target, 0, pos, false, true);
+    const f = this.floater(target, 0, pos, 'note');
     f.el.textContent = 'Immune';
     f.el.className = 'dmg outlined note';
     f.el.style.fontSize = '19px';
@@ -804,8 +847,8 @@ export class Hud {
   }
 
   /** The floating number to write on: the one already rising from this target if it is fresh, else the oldest. */
-  private floater(target: number, amount: number, pos: THREE.Vector3, heal: boolean, note = false): Floater {
-    let f = this.floaters.find((x) => x.target === target && x.heal === heal && x.note === note && x.age < 0.45 && !x.killed);
+  private floater(target: number, amount: number, pos: THREE.Vector3, kind: FloatKind): Floater {
+    let f = this.floaters.find((x) => x.target === target && x.kind === kind && x.age < 0.45 && !x.killed);
     if (f) {
       f.amount += amount;
       f.age = Math.min(f.age, 0.06);
@@ -814,12 +857,13 @@ export class Hud {
       f.target = target;
       f.amount = amount;
       f.age = 0;
-      // Health rises on one side and harm on the other, so the two never sit on top of each other.
-      f.drift = heal ? -28 - Math.random() * 22 : note ? 0 : (Math.random() - 0.5) * 46;
+      // Health rises on one side and harm on the other, so the two never sit on top of each other. A shield
+      // given rises on the far side from health given, and a little lower, so the two can be read at once.
+      f.drift = kind === 'heal' ? -28 - Math.random() * 22 : kind === 'shield' ? 30 + Math.random() * 18 : kind === 'note' ? 0 : (Math.random() - 0.5) * 46;
       f.pos.copy(pos);
+      if (kind === 'shield') f.pos.y -= 0.35;
     }
-    f.heal = heal;
-    f.note = note;
+    f.kind = kind;
     f.killed = false;
     f.life = 0.95;
     return f;
@@ -994,6 +1038,12 @@ export class Hud {
       this.statDps.textContent = `${Math.round(sum / span)}`;
       this.statTotal.textContent = this.total.toLocaleString('en-US');
       this.statDefeated.textContent = `${this.defeated}`;
+      while (this.recentHealing.length && this.recentHealing[0]![0] < this.clock - window) this.recentHealing.shift();
+      const mend = this.recentHealing.reduce((a, r) => a + r[1], 0);
+      const mendSpan = this.recentHealing.length ? Math.max(1, Math.min(window, this.clock - this.recentHealing[0]![0])) : 1;
+      this.statHps.textContent = `${Math.round(mend / mendSpan)}`;
+      this.statHealed.textContent = this.healingTotal.toLocaleString('en-US');
+      this.statShielded.textContent = this.shieldTotal.toLocaleString('en-US');
     }
   }
 
@@ -1076,15 +1126,17 @@ export class Hud {
       let tag = this.tags.get(frame.id);
       if (!tag) {
         const el = document.createElement('div');
-        el.className = `mark${frame.side ? ` ${frame.side}` : ''}`;
-        el.innerHTML = `${frame.name ? `<span class="outlined">${shortName(frame.name)}</span>` : ''}<div class="tag${frame.tough ? ' tough' : ''}"><u></u><i></i><b></b></div>`;
+        el.className = `mark${frame.side ? ` ${frame.side}` : ''}${frame.count !== undefined ? ' counted' : ''}`;
+        const shown = frame.label !== undefined ? esc(frame.label) : frame.name ? shortName(frame.name) : '';
+        el.innerHTML = `${shown ? `<span class="outlined">${shown}</span>` : ''}<div class="tag${frame.tough ? ' tough' : ''}"><u></u><i></i><b></b></div>${frame.count !== undefined ? '<em class="outlined"></em>' : ''}`;
         el.style.display = 'none';
         this.tagLayer.appendChild(el);
-        const bar = el.lastElementChild as HTMLElement;
+        const bar = el.querySelector('.tag') as HTMLElement;
         // A name's width is guessed from its letters, so nothing is measured while drawing.
         const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
-        const half = frame.name ? Math.max(barHalf, shortName(frame.name).length * 4.75) : barHalf;
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!frame.name, lift: 0 };
+        const half = shown ? Math.max(barHalf, (frame.label ?? shortName(frame.name ?? '')).length * 4.75) : barHalf;
+        const count = el.querySelector('em');
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count };
         this.tags.set(frame.id, tag);
       }
       const visible = frame.show && project(frame.pos);
@@ -1103,11 +1155,12 @@ export class Hud {
       if (tag.fill.style.transform !== scale) tag.fill.style.transform = tag.ghost.style.transform = scale;
       const ward = `scaleX(${Math.min(1, Math.max(0, frame.shield ?? 0))})`;
       if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
+      if (tag.count && frame.count !== undefined && tag.count.textContent !== frame.count) tag.count.textContent = frame.count;
       tag.el.classList.toggle('frozen', frame.frozen);
     }
     placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
     const lifts = declutter(
-      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: 9 * p.size })),
+      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size })),
       TAG_LIFT,
     );
     for (let i = 0; i < placing.length; i++) {

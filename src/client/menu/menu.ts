@@ -307,7 +307,7 @@ export class Menu {
         <div class="modes">
           ${modeButton('skirmish', 'Match against bots', 'Five against five, with a bot in every seat but yours.')}
           ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
-          ${modeButton('practice', 'Practice yard', 'Dummies to try a hero on, with no one shooting back.')}
+          ${modeButton('practice', 'Practice yard', 'Dummies to hit and hurt friends to heal, with no one shooting back.')}
         </div>
         <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
         <div class="m-sub games-block">
@@ -331,7 +331,7 @@ export class Menu {
           <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
         </div>
         <div class="m-sub practice-block hidden">
-          <p>Dummies stand about the Proving Yard to be hit, some tougher than others. Every form of every ability can be tried here, earned or not.</p>
+          <p>Dummies stand about the Proving Yard to be hit, some tougher than others, and three hurt friends with blue sashes stand by the start to be healed and shielded. Every form of every ability can be tried here, earned or not.</p>
         </div>
       </section>
       <section class="m-page" data-page="heroes">
