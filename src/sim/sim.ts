@@ -110,6 +110,16 @@ const BLINK_GAP = 0.1;
 const BLINK_STRIDE = 0.5;
 /** A wall that turns a blink's step aside so that less than this share of it goes the way the blink was going stops the blink. A wall met at a slant of less than 60 degrees is slid along. */
 const BLINK_SLANT = 0.25;
+/**
+ * How far the cart tries putting someone it has rolled into out of its way, in metres, nearest first: in fine
+ * steps at first, since most are only brushed by it, then in coarser ones out to beyond its length.
+ */
+const PUT_OUT_STEPS = [0.02, 0.04, 0.07, 0.1, 0.14, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4];
+/** The ways out tried at each of those steps, in the platform's own space (x across it, z along it): off its sides, off its ends and off its corners. */
+const PUT_OUT_WAYS: readonly { x: number; z: number }[] = [
+  { x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 },
+  { x: Math.SQRT1_2, z: Math.SQRT1_2 }, { x: Math.SQRT1_2, z: -Math.SQRT1_2 }, { x: -Math.SQRT1_2, z: Math.SQRT1_2 }, { x: -Math.SQRT1_2, z: -Math.SQRT1_2 },
+];
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
 const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
@@ -1696,7 +1706,10 @@ export class Sim {
   private keepClear(u: Unit, delta: V3): void {
     if (this.isPhased(u)) return;
     const footY = u.pos.y + delta.y;
-    const step = Math.hypot(delta.x, delta.z);
+    // The hero's own move, as it was before any body put it out. A drift away from one team mate changes `delta`,
+    // so the next one's must be measured against this, not against `delta` as it then is.
+    const moveX = delta.x, moveZ = delta.z;
+    const step = Math.hypot(moveX, moveZ);
     const near = this.near;
     let count = 0;
     for (const o of this.units) {
@@ -1728,9 +1741,11 @@ export class Sim {
       const amount = Math.min(b.reach - out.d, BODIES.friendDrift * DT);
       let px = out.nx * amount, pz = out.nz * amount;
       if (step > 1e-6) {
-        const along = (px * delta.x + pz * delta.z) / step;
-        px -= (delta.x / step) * along;
-        pz -= (delta.z / step) * along;
+        // Measured against `delta` as the drifts before this one left it, a hero almost at a stop among two team
+        // mates was thrown metres in one tick: the second drift was taken off a way many times longer than `step`.
+        const along = (px * moveX + pz * moveZ) / step;
+        px -= (moveX / step) * along;
+        pz -= (moveZ / step) * along;
       }
       delta.x += px;
       delta.z += pz;
@@ -1854,26 +1869,30 @@ export class Sim {
   }
 
   /**
-   * Puts someone out of a platform they are in among: pushed along by `push`, the way it rolled, if that frees
-   * them; else aside, to the nearer side of it; else, walled in on both sides, up to come down on top of it.
+   * Puts someone out of a platform they are in among: pushed along by `push`, the way it rolled, and if that
+   * does not free them, out by as little as frees them, off its side, its end or a corner, whichever is nearest;
+   * else, walled in all round, up to come down on top of it. As little as frees them: one brushed by the cart's
+   * end as it turns is moved a few centimetres, not jolted a whole step aside.
    */
   private putOut(u: Unit, mover: Mover, platform: Platform, pose: Pose, push: V3 | null): void {
-    if (push) {
-      const to = this.collision.shift(mover, u.pos, push);
-      if (!this.collision.touches(mover, to, platform)) {
-        u.pos = to;
-        return;
-      }
+    const from = push ? this.collision.shift(mover, u.pos, push) : u.pos;
+    if (push && !this.collision.touches(mover, from, platform)) {
+      u.pos = from;
+      return;
     }
-    const rightX = Math.cos(pose.yaw), rightZ = -Math.sin(pose.yaw);
-    const side = (u.pos.x - pose.pos.x) * rightX + (u.pos.z - pose.pos.z) * rightZ >= 0 ? 1 : -1;
-    for (let k = 1; k <= 24; k++) {
-      // Nearest first: a little to the near side, then as much to the far side, then further out.
-      const way = (k % 2 === 1 ? side : -side) * 0.2 * Math.ceil(k / 2);
-      const to = this.collision.shift(mover, u.pos, v3(rightX * way, 0, rightZ * way));
-      if (!this.collision.touches(mover, to, platform)) {
-        u.pos = to;
-        return;
+    const sy = Math.sin(pose.yaw), cy = Math.cos(pose.yaw);
+    // Where they are in the platform's own space: the ways that lead away from its middle are tried first.
+    const ox = (from.x - pose.pos.x) * cy - (from.z - pose.pos.z) * sy;
+    const oz = (from.x - pose.pos.x) * sy + (from.z - pose.pos.z) * cy;
+    const ways = [...PUT_OUT_WAYS].sort((a, b) => b.x * ox + b.z * oz - (a.x * ox + a.z * oz));
+    for (const step of PUT_OUT_STEPS) {
+      for (const way of ways) {
+        const dx = (way.x * cy + way.z * sy) * step, dz = (-way.x * sy + way.z * cy) * step;
+        const to = this.collision.shift(mover, from, v3(dx, 0, dz));
+        if (!this.collision.touches(mover, to, platform)) {
+          u.pos = to;
+          return;
+        }
       }
     }
     u.pos = v3(u.pos.x, pose.pos.y + platform.height + 0.05, u.pos.z);
