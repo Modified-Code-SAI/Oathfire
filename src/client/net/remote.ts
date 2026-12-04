@@ -31,7 +31,7 @@ const TRACK_LENGTH = 32;
 /** With no newer message to glide towards, carry on in a straight line for at most this many ticks. */
 const MAX_GUESS_TICKS = 6;
 /** Events older than this when they come up for showing are skipped (after the tab was hidden, say). */
-const STALE_EVENT_TICKS = TICK_RATE;
+export const STALE_EVENT_TICKS = TICK_RATE;
 
 class Track {
   private readonly samples: Sample[] = [];
