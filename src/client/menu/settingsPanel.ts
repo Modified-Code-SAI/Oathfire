@@ -14,7 +14,7 @@ import { FOE_TONES } from '../teamColors';
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
   | 'volume' | 'music' | 'effects' | 'voices' | 'heartbeat'
-  | 'quality' | 'hudWidth' | 'wideView' | 'showFps'
+  | 'quality' | 'hudWidth' | 'wideView' | 'showFps' | 'replays'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
@@ -62,6 +62,7 @@ export const SETTINGS_MARKUP = `
       ${choice('Picture quality', 'quality', [['low', 'Low (fastest)'], ['medium', 'Medium'], ['high', 'High (sharpest)']])}
       ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.')}
       ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
+      ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
       ${tick('Show frame rate', 'showFps')}
     </section>
     <section class="s-group" data-group="crosshair">

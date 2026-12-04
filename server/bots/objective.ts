@@ -1,12 +1,12 @@
 // What a bot makes of an objective mode: where it ought to be this moment.
 //
 // A bot fights as it always has. All a mode adds is a place to be while it does: in the shrine's ring,
-// at the cart, across the cart's road. The fighting, the aiming and the abilities are none of this
-// file's business (see `brain.ts`).
+// at the cart, across the cart's road, at one of the signal fires. The fighting, the aiming and the
+// abilities are none of this file's business (see `brain.ts`).
 
-import { HERO_DATA, type HeroId } from '../../src/sim/data';
+import { HERO_DATA, type HeroId, TICK_RATE } from '../../src/sim/data';
 import type { ObjectiveDef } from '../../src/sim/map';
-import { EMBER_RUN, type ObjectiveView, Road } from '../../src/sim/modes';
+import { EMBER_RUN, type ObjectiveView, Road, homeFires } from '../../src/sim/modes';
 import type { Unit } from '../../src/sim/types';
 import type { V3 } from '../../src/sim/vec';
 
@@ -41,14 +41,103 @@ const FLANK_CHANCE: Record<string, number> = { prowler: 0.6, striker: 0.3, mende
 
 const roleOf = (unit: Unit): string => HERO_DATA[unit.hero?.heroId as HeroId]?.role ?? 'striker';
 
-/** The bots' reading of a mode as it is being played. `view` is the mode's own, and is read afresh each time. */
-export const botObjective = (view: ObjectiveView, def: ObjectiveDef): BotObjective => {
+/**
+ * Signal Fires: which order a team's heroes keep the fire they were sent to. The sturdy and the healers stay
+ * where they are; when a team has to send someone elsewhere it sends its prowlers first.
+ */
+const STAYS: Record<string, number> = { bulwark: 0, mender: 1, striker: 2, prowler: 3 };
+/** A fire with an enemy at it is watched over for this long after they have gone, so that nobody runs back and forth. */
+const ALARM_SECONDS = 4;
+
+/**
+ * Sends each hero of both teams to one of the signal fires. Each team keeps one at its own fire while the
+ * other team is at it or it is not theirs, and takes the middle with the rest. Once the middle is theirs it
+ * sends one round to the fire by the other team's gate, and about half once the middle is safe. A hero keeps
+ * their fire for as long as it still wants them, so the plan only changes as the fires do.
+ */
+const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[]): ((unit: Unit) => number) => {
+  const homes = homeFires(def);
+  const sent = new Map<number, number>();
+  /** By team and fire: the match clock until which the fire counts as under attack. */
+  const alarm = [def.holds.map(() => Infinity), def.holds.map(() => Infinity)];
+  let planned = Number.NaN;
+
+  const plan = (team: 0 | 1): void => {
+    const fires = view.fires!;
+    const clock = view.matchClock;
+    const enemy = 1 - team;
+    const home = homes[team], away = homes[enemy], mid = 0;
+    const ours = (i: number): boolean => fires[i]!.owner === team;
+    for (let i = 0; i < fires.length; i++) {
+      const f = fires[i]!;
+      if (f.inside[enemy]! > 0 || (ours(i) && f.progress < 1)) alarm[team]![i] = clock - ALARM_SECONDS * TICK_RATE;
+    }
+    const pressed = (i: number): boolean => clock > alarm[team]![i]!;
+    const heroes = units()
+      .filter((u) => u.hero !== undefined && u.alive && !u.removed && u.team === team)
+      .sort((a, b) => (STAYS[roleOf(a)] ?? 2) - (STAYS[roleOf(b)] ?? 2) || a.id - b.id);
+    const want = fires.map(() => 0);
+    let left = heroes.length;
+    if (!ours(home) || pressed(home)) {
+      want[home] = Math.min(left, Math.max(1, fires[home]!.inside[enemy]!));
+      left -= want[home]!;
+    }
+    if (ours(mid)) {
+      // Safely theirs, about half go on to the far fire; still fought over, one slips round to it if there are enough.
+      want[away] = pressed(mid) ? (left >= 4 ? 1 : 0) : Math.ceil(left / 2);
+      want[mid] = left - want[away]!;
+    } else want[mid] = left;
+
+    const count = fires.map(() => 0);
+    const loose: Unit[] = [];
+    for (const u of heroes) {
+      const was = sent.get(u.id);
+      if (was !== undefined && count[was]! < want[was]!) count[was]!++;
+      else loose.push(u);
+    }
+    for (const u of loose) {
+      let best = mid, short = 0, near = Infinity;
+      for (let i = 0; i < fires.length; i++) {
+        const gap = want[i]! - count[i]!;
+        const d = Math.hypot(fires[i]!.pos.x - u.pos.x, fires[i]!.pos.z - u.pos.z);
+        if (gap > short || (gap === short && gap > 0 && d < near)) {
+          best = i;
+          short = gap;
+          near = d;
+        }
+      }
+      count[best]!++;
+      sent.set(u.id, best);
+    }
+  };
+
+  return (unit) => {
+    if (view.matchClock !== planned) {
+      planned = view.matchClock;
+      plan(0);
+      plan(1);
+    }
+    return sent.get(unit.id) ?? 0;
+  };
+};
+
+/**
+ * The bots' reading of a mode as it is being played. `view` is the mode's own, and is read afresh each time.
+ * `units` are everyone in the match, for a mode in which a team shares itself out between several places.
+ */
+export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[] = () => []): BotObjective => {
   const roads = [new Road(def.tracks[0]), new Road(def.tracks[1])] as const;
+  const fireOf = view.fires ? firePlanner(view, def, units) : null;
   return {
     flanks: def.flanks ?? [[], []],
-    flankChance: (unit) => FLANK_CHANCE[roleOf(unit)] ?? 0.2,
+    // A hero sent to guard their own fire goes straight there.
+    flankChance: (unit) => (fireOf && fireOf(unit) === homeFires(def)[unit.team as 0 | 1] ? 0 : (FLANK_CHANCE[roleOf(unit)] ?? 0.2)),
     goal(unit) {
       if (view.winner !== null) return null;
+      if (fireOf && view.fires) {
+        const fire = view.fires[fireOf(unit)]!;
+        return { pos: fire.pos, radius: Math.max(1.5, fire.radius - 1.2), contested: fire.contested };
+      }
       const cart = view.cart;
       if (cart && view.phase === 'march') {
         const role = roleOf(unit);

@@ -15,6 +15,7 @@ import { glowMap } from './viewmodel';
 import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
+import { warmShaders } from './keepShaders';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 
 // ------------------------------------------------------------- palettes
@@ -567,6 +568,27 @@ const HAMMER_DEEP = [0.56, 0.3, 0.06] as const;
 /** The longest the shaman's arc of lightning stretches behind its head, in metres. */
 const ARC_REACH = 16;
 
+/**
+ * Paints a planted shield with a copy of its own paint, so that it can thin when seen from close by, and its
+ * shaded back is lifted a little. Returns the copies.
+ */
+const plantedPaint = (prop: THREE.Object3D): THREE.MeshStandardMaterial[] => {
+  const paints: THREE.MeshStandardMaterial[] = [];
+  prop.traverse((node) => {
+    const part = node as THREE.Mesh;
+    if (!part.isMesh) return;
+    part.castShadow = true;
+    const paint = (part.material as THREE.MeshStandardMaterial).clone();
+    paint.transparent = true;
+    paint.emissive.set(0xffffff);
+    paint.emissiveMap = paint.map;
+    paint.emissiveIntensity = 0.18;
+    part.material = paint;
+    paints.push(paint);
+  });
+  return paints;
+};
+
 export class KitFx {
   private readonly shots = new Map<number, Shot>();
   private readonly lodged: Lodged[] = [];
@@ -673,6 +695,12 @@ export class KitFx {
       loadFile(file)
         .then((gltf) => {
           this.models[name] = gltf.scene;
+          // A planted shield wears paint of its own, whose shader is built now rather than when the first is planted.
+          if (name === 'shield') {
+            const sample = gltf.scene.clone(true);
+            const paints = plantedPaint(sample);
+            void warmShaders(sample).then(() => paints.forEach((paint) => paint.dispose()));
+          }
         })
         .catch(() => {
           // A thrown weapon that cannot be fetched is drawn as a plain bolt, and a planted shield as its pane alone.
@@ -3782,19 +3810,7 @@ export class KitFx {
       // The model stands on its lower edge, about a man's chest high. Planted, it is the height of the cover it gives.
       prop.scale.setScalar((ev.halfHeight * 2 * 0.86) / 1.35);
       prop.rotation.y = ev.yaw + Math.PI;
-      // Its paint is its own copy, so that it can thin when seen from close by, and its shaded back is lifted a little.
-      prop.traverse((node) => {
-        const part = node as THREE.Mesh;
-        if (!part.isMesh) return;
-        part.castShadow = true;
-        const paint = (part.material as THREE.MeshStandardMaterial).clone();
-        paint.transparent = true;
-        paint.emissive.set(0xffffff);
-        paint.emissiveMap = paint.map;
-        paint.emissiveIntensity = 0.18;
-        part.material = paint;
-        propPaint.push(paint);
-      });
+      propPaint.push(...plantedPaint(prop));
       fx.scene.add(prop);
     }
     if (ev.kind === 'rimewall') prop = this.iceWall(ev.halfWidth, ev.halfHeight, ev.yaw);

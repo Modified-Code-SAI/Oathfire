@@ -57,6 +57,7 @@ const RULES: Record<string, Record<string, Policy>> = {
     // Where a dummy stands and the rail it rides never change, so they cost a few bytes once. The game needs them to
     // stand the dummy's model on its trolley, in free play online.
     'dummy.lastHurtTick': { ownerOnly: true },
+    'dummy.lastMendTick': { ownerOnly: true },
     'summon.nextActTick': { ownerOnly: true },
   },
   projectiles: {

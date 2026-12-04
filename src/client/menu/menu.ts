@@ -137,6 +137,7 @@ export const loadingPicture = (id: string): string => `${import.meta.env.BASE_UR
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
   emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
+  signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
   duel: { name: 'Duel', line: `One against one in the Proving Yard, with no bots. First to ${DUEL.target === 10 ? 'ten' : DUEL.target} defeats.` },
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
@@ -313,7 +314,7 @@ export class Menu {
         <div class="modes">
           ${modeButton('skirmish', 'Match against bots', 'Five against five, with a bot in every seat but yours.')}
           ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
-          ${modeButton('practice', 'Practice yard', 'Dummies to try a hero on, with no one shooting back.')}
+          ${modeButton('practice', 'Practice yard', 'Dummies to hit and hurt friends to heal, with no one shooting back.')}
         </div>
         <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
         <div class="m-sub games-block">
@@ -338,7 +339,7 @@ export class Menu {
           <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
         </div>
         <div class="m-sub practice-block hidden">
-          <p>Dummies stand about the Proving Yard to be hit, some tougher than others. Every form of every ability can be tried here, earned or not.</p>
+          <p>Dummies stand about the Proving Yard to be hit, some tougher than others, and three hurt friends with blue sashes stand by the start to be healed and shielded. Every form of every ability can be tried here, earned or not.</p>
         </div>
       </section>
       <section class="m-page" data-page="heroes">

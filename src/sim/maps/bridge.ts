@@ -204,8 +204,9 @@ const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, 
 south.push(block(-7.1, -5.9, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
 south.push(block(5.9, 7.1, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
 // A market stall against the boatmen's store, its counter to the shrine: cover from the street behind it, and
-// clear of the way down to the river walk.
-southProps.push({ kind: 'market_stall', x: 9.3, z: 7.85, yaw: Math.PI, y: DECK });
+// clear of the way down to the river walk. It stands far enough from the square's parapet to walk round behind:
+// half a metre nearer, the gap was too narrow to pass and bots wedged themselves into it.
+southProps.push({ kind: 'market_stall', x: 8.8, z: 7.85, yaw: Math.PI, y: DECK });
 
 // ------------------------------------------------------------------------ the street
 south.push(block(-3.6, -2.4, DECK, DECK + 1.2, 14.4, 15.6, 'wood', 'crate'));

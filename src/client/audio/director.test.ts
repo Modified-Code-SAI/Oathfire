@@ -546,3 +546,31 @@ describe('things set down', () => {
     expect(theirs).toBeGreaterThan(10);
   });
 });
+
+describe("the player's own footfalls", () => {
+  it('are heard only as the eye comes down onto them, once it counts them; everyone else keeps their own', () => {
+    const session = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 5);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx = { sim: session.sim, me: session.me.unit };
+    // Running on, with the eye putting a foot down every half second.
+    let falls = 0;
+    for (let i = 0; i < TICK_RATE * 6 && !session.over; i++) {
+      const events = session.step({ ...NO_INPUT, moveZ: 1 });
+      director.tick(ctx);
+      for (const ev of events) director.handle(ev, ctx);
+      if (i % (TICK_RATE / 2) === 0 && ctx.me.grounded) {
+        director.footfall(ctx);
+        falls++;
+      }
+    }
+    const steps = calls.filter((c) => c.name === 'step').map((c) => c.args[0] as Tread);
+    const own = steps.filter((t) => !t.at);
+    expect(falls).toBeGreaterThan(8);
+    expect(own.length).toBe(falls);
+    // In plate, and heavy.
+    expect(own[0].gear).toBe('plate');
+    expect(own[0].weight).toBe(1.25);
+    expect(steps.filter((t) => t.at).length).toBeGreaterThan(20);
+  });
+});

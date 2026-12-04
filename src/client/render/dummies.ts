@@ -2,12 +2,16 @@
 // when rooted, bursts into straw when defeated and pops back in on return.
 // Enemies always carry a red outline, as the art rules require.
 //
+// The friendly dummies, there to be healed, carry the friends' blue outline instead, wear a blue sash over
+// the target on their chest and a bandage round their head, and the one under fire has arrows in it.
+//
 // Beside the hero models they are the modelled dummies that came with the world props
 // (assets/props/dummy.glb and dummy_tough.glb): a post that stands still and a body that rocks on it.
 // In the painted looks they are the storybook doll, built here.
 
 import * as THREE from 'three';
 import type { WorldView } from '../world';
+import type { FriendlyDummy } from '../../sim/map';
 import type { Unit } from '../../sim/types';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
 import { loadFile } from './heroModel';
@@ -29,6 +33,13 @@ void main() { gl_FragColor = vec4(tint, 1.0); }
 
 /** Any material that can flash when hit. */
 type Glowing = THREE.MeshToonMaterial | THREE.MeshStandardMaterial;
+
+/** The lines round a dummy: a foe's red, or a friend's blue, each bright enough to glow. */
+const FOE_LINE = new THREE.Color(1.15, 0.1, 0.06);
+const FRIEND_LINE = new THREE.Color(0.22, 0.8, 1.7);
+/** The storybook doll's bolder lines. */
+const FOE_LINE_PAINTED = new THREE.Color(1.9, 0.16, 0.1);
+const FRIEND_LINE_PAINTED = new THREE.Color(0.35, 1.25, 2.6);
 
 const outlineMaterial = (thickness: number, tint: THREE.Color): THREE.ShaderMaterial => new THREE.ShaderMaterial({
   vertexShader: OUTLINE_VERT,
@@ -58,7 +69,129 @@ interface DummyView {
   /** 0 when gone, 1 when fully present. */
   presence: number;
   popTime: number;
+  /** Health and shield last frame, for a friend under fire to flinch as each blow takes some off. */
+  whole: number;
+  /** A soft glow, 1 the moment a heal or a shield reaches a friend, fading. */
+  mend: number;
 }
+
+/** Where a friend's sash, bandage and arrows go: in metres from its feet, the dummy facing down its -Z. */
+interface FriendFit {
+  headY: number;
+  /** The head's height from its middle; across, it is `wide` times that. */
+  headR: number;
+  chestY: number;
+  /** The height of the middle of the target painted on the chest. */
+  markY: number;
+  /** Half the chest's width and half its depth. */
+  chestX: number;
+  chestZ: number;
+  /** How much wider than round the head is, as the modelled dummy is widened. */
+  wide: number;
+}
+
+/**
+ * What a friendly dummy wears, made to sit on it: a sash in the friends' blue from shoulder to hip, a patch of
+ * the same over the target on its chest, a bandage round its head, and for the one under fire three arrows.
+ */
+const dressFriend = (kind: FriendlyDummy, fit: FriendFit, real: boolean): THREE.Group => {
+  const mats: Record<string, Glowing> = real
+    ? {
+      sash: realMaterial({ set: 'hessian_380', size: 0.3, color: 0x3f86d8, objectSpace: true }),
+      linen: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+      wood: realMaterial({ set: 'rough_wood', size: 0.6, color: 0xc49a6c, objectSpace: true }),
+      feather: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+    }
+    : {
+      sash: paintMaterial({ paint: 'cloth', scale: 1.5, objectSpace: true }),
+      linen: paintMaterial({ paint: 'cloth', scale: 1.5, objectSpace: true }),
+      wood: paintMaterial({ paint: 'wood', scale: 1.1, objectSpace: true }),
+      feather: paintMaterial({ paint: 'cloth', scale: 1.5, objectSpace: true }),
+    };
+  const b = new Batcher(9);
+  const BLUE = { tint: real ? 0xffffff : 0x3f86d8 };
+  const WHITE = { tint: 0xf4ecdc };
+  // The sash: a band round the chest from the right shoulder to the left hip, flattened against it.
+  const sash = new THREE.TorusGeometry(1, 0.07, 6, 40).rotateX(Math.PI / 2);
+  b.add('sash', sash, [0, fit.chestY + 0.02, 0], BLUE, [0, 0, 0.62], [fit.chestX * 1.04, 1, fit.chestZ * 1.1]);
+  // A round patch over the target, with a pale cross stitched on it.
+  const front = -fit.chestZ * 1.02 - 0.03;
+  b.add('sash', flat(new THREE.CylinderGeometry(0.17, 0.17, 0.035, 22).rotateX(Math.PI / 2)), [0, fit.markY, front], BLUE);
+  b.add('linen', chunkyBox(0.2, 0.06, 0.03, 0.01), [0, fit.markY, front - 0.022], WHITE);
+  b.add('linen', chunkyBox(0.06, 0.2, 0.03, 0.01), [0, fit.markY, front - 0.022], WHITE);
+  // A bandage round the head, a little askew, with its loose ends hanging at the side.
+  const round = fit.headR * fit.wide * 1.05;
+  const band = new THREE.TorusGeometry(1, 0.1, 6, 36).rotateX(Math.PI / 2);
+  b.add('linen', band, [0, fit.headY + fit.headR * 0.12, 0], WHITE, [0.08, 0, -0.2], [round, 0.32, round]);
+  for (const [dz, r] of [[0.03, 0.3], [-0.03, 0.65]] as const) {
+    b.add('linen', chunkyBox(0.06, 0.18, 0.02, 0.008), [round * 0.97, fit.headY - fit.headR * 0.05 - 0.07, dz], WHITE, [0, 0, r]);
+  }
+  if (kind === 'struck') {
+    // Arrows that have found it, in the chest, the shoulder and the head, each sticking out the way it came.
+    const arrow = (at: [number, number, number], out: [number, number, number]): void => {
+      const way = new THREE.Vector3(...out).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
+      const p = (d: number): [number, number, number] => [at[0] + way.x * d, at[1] + way.y * d, at[2] + way.z * d];
+      b.add('wood', flat(new THREE.CylinderGeometry(0.014, 0.014, 0.52, 6).rotateX(Math.PI / 2)), p(0.2), {}, q);
+      for (const turn of [0, Math.PI / 2]) {
+        const vane = new THREE.PlaneGeometry(0.06, 0.14).rotateX(Math.PI / 2).rotateZ(turn);
+        b.add('feather', vane, p(0.4), { tint: 0xf2ece0 }, q);
+      }
+    };
+    arrow([fit.chestX * 0.35, fit.chestY + 0.1, -fit.chestZ * 0.9], [0.35, 0.15, -1]);
+    arrow([-fit.chestX * 0.75, fit.chestY + 0.2, -fit.chestZ * 0.5], [-0.6, 0.3, -0.8]);
+    arrow([fit.headR * fit.wide * 0.45, fit.headY + fit.headR * 0.3, -fit.headR * fit.wide * 0.8], [0.4, 0.35, -0.85]);
+  }
+  const group = b.build(mats);
+  group.name = 'friend';
+  return group;
+};
+
+/**
+ * Puts a friend's dress on the part of it that rocks, so that it leans with it. It is made in the stand's own
+ * metres and moved across with the transforms between, whatever size the model was made at.
+ */
+const dressOn = (root: THREE.Group, body: THREE.Object3D, dress: THREE.Group): void => {
+  const yaw = root.rotation.y;
+  root.rotation.y = 0;
+  root.position.set(0, 0, 0);
+  root.add(dress);
+  root.updateMatrixWorld(true);
+  body.attach(dress);
+  root.rotation.y = yaw;
+  root.updateMatrixWorld(true);
+};
+
+/** Measures the modelled dummy's rocking part, standing at its feet, to fit a friend's dress to it. */
+const fitOf = (root: THREE.Group, body: THREE.Object3D): FriendFit => {
+  const yaw = root.rotation.y;
+  root.rotation.y = 0;
+  root.position.set(0, 0, 0);
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  body.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && mesh.name !== 'outline') box.expandByObject(mesh, true);
+  });
+  root.rotation.y = yaw;
+  root.updateMatrixWorld(true);
+  const tall = box.max.y - box.min.y;
+  // The sack is a small round head over a round body like a barrel, with arms out to its sides, so its depth
+  // is the barrel's and its width the arms'.
+  const chestZ = (box.max.z - box.min.z) / 2;
+  return {
+    headY: box.max.y - tall * 0.15,
+    headR: tall * 0.15,
+    chestY: box.min.y + tall * 0.38,
+    markY: box.min.y + tall * 0.36,
+    chestX: chestZ * 1.1,
+    chestZ,
+    wide: GIRTH,
+  };
+};
+
+/** The painted doll's measurements (`buildDummy`). */
+const DOLL_FIT: FriendFit = { headY: 1.74, headR: 0.25, chestY: 1.14, markY: 1.16, chestX: 0.38, chestZ: 0.31, wide: 1 };
 
 /** The crystals that close around a rooted dummy's foot: the same crystal the Frost Ring grows. */
 const buildIce = (): THREE.Group => {
@@ -116,7 +249,7 @@ const buildStand = (onRail: boolean, alongX: boolean): { root: THREE.Group; ice:
  * Stands a modelled dummy on its root once its file has arrived, sized to the space the rules give it.
  * Returns the part that rocks and the materials that flash.
  */
-const standModel = (root: THREE.Group, file: THREE.Group, height: number, onRail: boolean): { body: THREE.Object3D; materials: Glowing[] } => {
+const standModel = (root: THREE.Group, file: THREE.Group, height: number, onRail: boolean, line = FOE_LINE): { body: THREE.Object3D; materials: Glowing[] } => {
   const model = file.clone();
   const post = model.getObjectByName('post');
   const body = model.getObjectByName('body');
@@ -125,7 +258,7 @@ const standModel = (root: THREE.Group, file: THREE.Group, height: number, onRail
   const lift = onRail ? TROLLEY : 0;
   // Each dummy flashes on its own, so each has its own copy of the one material. The picture is shared.
   let mat: THREE.MeshStandardMaterial | null = null;
-  const outline = new THREE.Color(1.15, 0.1, 0.06);
+  const outline = line;
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -159,7 +292,7 @@ const standModel = (root: THREE.Group, file: THREE.Group, height: number, onRail
  * The painted storybook doll, or with `real` the same doll in photographed sacking, timber and straw. The
  * modelled dummies have taken the real one's place; it is kept for the day a file fails to arrive.
  */
-const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THREE.Group; body: THREE.Group; ice: THREE.Group; materials: Glowing[] } => {
+const buildDummy = (tough: boolean, onRail: boolean, real: boolean, friend = false): { root: THREE.Group; body: THREE.Group; ice: THREE.Group; materials: Glowing[] } => {
   const mats: Record<string, Glowing> = real
     ? {
       wood: realMaterial({ set: 'rough_wood', size: 0.9, color: 0xa39280, objectSpace: true }),
@@ -251,7 +384,7 @@ const buildDummy = (tough: boolean, onRail: boolean, real: boolean): { root: THR
   const body = b.build(mats);
   // The outline is one shell made of every body part, pushed outward and drawn inside-out.
   // A fine line on the real dummy; the bold storybook line on the painted one.
-  const outlineMat = real ? outlineMaterial(0.006, new THREE.Color(1.15, 0.1, 0.06)) : outlineMaterial(0.026, new THREE.Color(1.9, 0.16, 0.1));
+  const outlineMat = real ? outlineMaterial(0.006, friend ? FRIEND_LINE : FOE_LINE) : outlineMaterial(0.026, friend ? FRIEND_LINE_PAINTED : FOE_LINE_PAINTED);
   for (const mesh of [...body.children] as THREE.Mesh[]) {
     const shell = new THREE.Mesh(mesh.geometry, outlineMat);
     shell.name = 'outline';
@@ -279,15 +412,22 @@ export class DummyVisuals {
       if (!unit.dummy) continue;
       const tough = unit.dummy.tough;
       const rail = unit.dummy.spawn.rail;
+      const friendly = unit.dummy.friendly;
+      const line = friendly ? FRIEND_LINE : FOE_LINE;
       const view = (built: { root: THREE.Group; body: THREE.Object3D; ice: THREE.Group; materials: Glowing[] }, base: number, turn: number): DummyView => {
         built.root.rotation.y = unit.yaw;
         scene.add(built.root);
-        const v: DummyView = { unit, ...built, base, turn, lean: new THREE.Vector2(), leanVel: new THREE.Vector2(), flash: 0, frost: 0, icy: false, presence: 1, popTime: 1 };
+        const v: DummyView = { unit, ...built, base, turn, lean: new THREE.Vector2(), leanVel: new THREE.Vector2(), flash: 0, frost: 0, icy: false, presence: 1, popTime: 1, whole: unit.hp + unit.shield, mend: 0 };
         this.views.set(unit.id, v);
         return v;
       };
+      /** The doll, painted or real, dressed as a friend if it is one. */
+      const doll = (photographed: boolean): void => {
+        const v = view(buildDummy(tough, rail !== undefined, photographed, !!friendly), tough ? 1.22 : 1, 1);
+        if (friendly) dressOn(v.root, v.body, dressFriend(friendly, DOLL_FIT, photographed));
+      };
       if (!real) {
-        view(buildDummy(tough, rail !== undefined, false), tough ? 1.22 : 1, 1);
+        doll(false);
         continue;
       }
       // Which way the rail runs as the dummy sees it: past its shoulders, or out in front of it.
@@ -299,14 +439,15 @@ export class DummyVisuals {
       const v = view({ ...stand, body: new THREE.Group() }, 1, -1);
       arriving.push(loadFile(`props/${tough ? 'dummy_tough' : 'dummy'}.glb`).then((file) => {
         if (this.gone) return;
-        const stood = standModel(v.root, file.scene, unit.height, rail !== undefined);
+        const stood = standModel(v.root, file.scene, unit.height, rail !== undefined, line);
         v.body = stood.body;
         v.materials = [...v.materials, ...stood.materials];
+        if (friendly) dressOn(v.root, v.body, dressFriend(friendly, fitOf(v.root, v.body), true));
       }).catch((error: unknown) => {
         console.warn('Oathfire: a training dummy did not load, so the plain one stands in.', error);
         if (this.gone) return;
         scene.remove(v.root);
-        view(buildDummy(tough, rail !== undefined, true), tough ? 1.22 : 1, 1);
+        doll(true);
       }));
     }
     this.ready = Promise.all(arriving).then(() => undefined);
@@ -325,6 +466,14 @@ export class DummyVisuals {
     v.leanVel.x += lz * kick;
     v.leanVel.y += -lx * kick;
     v.flash = 1;
+  }
+
+  /** A heal or a shield has reached a friendly dummy: it glows a moment and stands up a little straighter. */
+  onMend(unitId: number): void {
+    const v = this.views.get(unitId);
+    if (!v || !v.unit.dummy?.friendly) return;
+    v.mend = 1;
+    v.leanVel.multiplyScalar(0.5);
   }
 
   /** A dummy has been held in place. Only frost puts ice on it: roots, ribs and light are drawn by the spell that sent them. */
@@ -380,6 +529,15 @@ export class DummyVisuals {
       v.root.visible = v.presence > 0.02;
       v.body.scale.setScalar(v.base * Math.max(0.001, v.presence));
 
+      // A friend under fire flinches a little each time a blow it is taking comes off its health or its shield.
+      const whole = u.hp + u.shield;
+      if (whole < v.whole - 0.5 && u.alive && u.dummy?.friendly === 'struck') {
+        const a = Math.random() * Math.PI * 2;
+        v.leanVel.x += Math.cos(a) * 1.1;
+        v.leanVel.y += Math.sin(a) * 1.1;
+      }
+      v.whole = whole;
+
       // A damped spring pulls the lean back to upright.
       const stiffness = 90, damping = 9;
       v.leanVel.x += (-v.lean.x * stiffness - v.leanVel.x * damping) * dt;
@@ -389,14 +547,17 @@ export class DummyVisuals {
       v.body.rotation.set(v.lean.x * v.turn, 0, v.lean.y * v.turn);
 
       v.flash = Math.max(0, v.flash - dt * 7);
+      v.mend = Math.max(0, v.mend - dt * 2.2);
       const frozen = sim.isFrozen(u) && u.alive && v.icy;
       v.frost += ((frozen ? 1 : 0) - v.frost) * Math.min(1, dt * 10);
       // Shown (tiny) for the first few frames so the ice shader is built before it is needed.
       v.ice.visible = v.frost > 0.03 || this.warmFrames > 0;
       v.ice.scale.set(1, Math.max(0.01, v.frost), 1);
       const f = v.flash * v.flash;
+      // A friend just healed glows a soft green.
+      const g = v.mend * v.mend * 0.16;
       for (const m of v.materials) {
-        m.emissive.setRGB(f * 1.1 + v.frost * 0.1, f * 0.95 + v.frost * 0.3, f * 0.8 + v.frost * 0.6);
+        m.emissive.setRGB(f * 1.1 + v.frost * 0.1 + g * 0.3, f * 0.95 + v.frost * 0.3 + g, f * 0.8 + v.frost * 0.6 + g * 0.4);
       }
     }
   }

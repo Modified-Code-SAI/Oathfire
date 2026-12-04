@@ -44,7 +44,7 @@ export const DEFAULT_MAP = SKIRMISH_YARD.id;
  * one, or `freeplay` for the practice yard with friends.
  */
 export type RoomGame = ObjectiveMode | 'skirmish' | 'duel' | 'freeplay';
-export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'skirmish', 'duel', 'freeplay'];
+export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay'];
 /** What only a room of one's own is played for, with friends who are given its code. Quick play never opens one. */
 export const HOSTED_GAMES: readonly RoomGame[] = ['duel', 'freeplay'];
 /** True for an objective mode, played on a map built for it, which whoever opens the room picks. */
