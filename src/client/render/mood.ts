@@ -111,6 +111,11 @@ export interface Realm {
    */
   motes?: number;
   /**
+   * Smoke rising from every chimney, leaning on the breeze and lit by the low sun: how thick it is where it is
+   * thickest, 0 to 1. Left out, none (see smoke.ts).
+   */
+  smoke?: number;
+  /**
    * The river: how rough its ripples are near the eye, how far off they have settled to half (metres), and
    * how blurred what it mirrors is. Left out, it is the old painted water (see water.ts).
    */
@@ -418,6 +423,7 @@ const goldenHour: Mood = {
     water: [0.6, 40, 0.08],
     heroRelief: 0.004,
     motes: 0.6,
+    smoke: 0.6,
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };

@@ -137,6 +137,8 @@ const HEAVY_LANDS = 350;
 export const LIGHT_LANDS = new Set([
   'twinHatchets', 'sparkFan', 'lingeringCinder', 'knucklebones', 'throwingKnives', 'barbedKnives', 'thornVolley', 'rebuke', 'reproach',
   'tithingLight', 'skyfork', 'stormleash',
+  // The rogue's poisoned throws of right mouse land the same way; their poison after is not a landing.
+  'venomFan', 'hemlockFlask',
 ]);
 export const LIGHT_LAND = { lens: 0.2, per: 1 / 800, gap: 5 };
 /** The burning ground a Lingering Cinder leaves is not its bolt landing. */
@@ -258,6 +260,8 @@ export const SHAPES: Record<string, Shape> = {
   brittleHex: { lift: 0, roll: 0.2, wide: 0, lens: -0.9, shake: 0.03, glow: [0xe8f0dc, 0.16] },
   // Thorns thrust outward: a shove felt in the chest.
   bristle: { lift: 0.4, roll: 0, wide: 1.5, lens: 0, shake: 0.12, glow: [0xb8f060, 0.22] },
+  // Bark closing over him: braced, the view drawn in, green at the edges.
+  brambleHide: { lift: -0.45, roll: 0, wide: 0, lens: -1.1, shake: 0.06, glow: [0x9bd86a, 0.24] },
   // Flame left on a friend, rain all about him, two springs set down.
   keptFlame: { lift: 0.2, roll: 0, wide: 0, lens: -0.5, shake: 0.02, glow: [0x8fffe0, 0.14] },
   suddenRain: { lift: 0.4, roll: 0, wide: 1.2, lens: 0, shake: 0.04, glow: [0x9fe6ff, 0.26] },
@@ -418,6 +422,8 @@ const BRACE = { dip: 0.55, roll: 0.35, shake: 0.06 };
 /** A blow this big is felt in full. */
 const BRACE_FULL = 500;
 const SHIELD_BROKEN = { lens: -2, roll: 1.4, dip: 0.8, shake: 0.22, glow: 0.3 };
+/** Raising it: the eye settles a little behind it and the view draws in. */
+const RAISED = { dip: 0.3, lens: -0.6 };
 /** The colour of struck iron at the edges of sight. */
 export const IRONLIGHT = 0xffc58a;
 /**
@@ -1313,7 +1319,11 @@ export class Feel {
         break;
       }
       case 'barrier': {
-        if (ev.owner === c.me && ev.kind === 'towerShield') this.shield = ev.barrier;
+        if (ev.owner === c.me && ev.kind === 'towerShield') {
+          this.shield = ev.barrier;
+          this.lift.punch(-RAISED.dip);
+          this.lens.punch(RAISED.lens);
+        }
         const plant = ev.owner === c.me ? PLANTS[ev.kind] : undefined;
         if (!plant) break;
         this.walls.set(ev.barrier, plant.color ?? HALLOW);

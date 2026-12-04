@@ -517,3 +517,32 @@ describe('the meteor', () => {
     expect(plays(calls, 'confirm.seared')).toEqual([]);
   });
 });
+
+describe('things set down', () => {
+  /** A cleric who sets her Vigil down as far off as it goes, and an enemy cleric who does the same. */
+  const vigils = (): { calls: Call[]; me: Unit; foe: Unit; zones: V3[] } => {
+    const m = new Match();
+    const me = m.add('cleric', 0, 0, 12);
+    const foe = m.add('cleric', 1, 4, -12);
+    m.ready();
+    // Each looks out past the other, low over the ground, so the circle lands at the end of its reach.
+    m.face(me, 0, -0.12);
+    m.face(foe, Math.PI, -0.12);
+    const { audio, calls } = listener();
+    stage(m, me, new SoundDirector(audio), 0.5, [[me, { buttons: BTN.Q }]]);
+    stage(m, me, new SoundDirector(audio), 0.5, [[foe, { buttons: BTN.Q }]]);
+    return { calls, me, foe, zones: m.of('zone').filter((z) => z.kind === 'vigil').map((z) => z.pos) };
+  };
+
+  it('are heard close for the player who set them down, however far off, and from where they are for everyone else', () => {
+    const { calls, me, zones } = vigils();
+    // Both truly land well off.
+    expect(zones.length).toBe(2);
+    for (const at of zones) expect(flat(me.pos, at)).toBeGreaterThan(10);
+    const set = plays(calls, 'zone.vigil');
+    expect(set.length).toBe(2);
+    const [mine, theirs] = set.map((c) => flat(me.pos, c.args[1] as V3));
+    expect(mine).toBeLessThan(5.1);
+    expect(theirs).toBeGreaterThan(10);
+  });
+});

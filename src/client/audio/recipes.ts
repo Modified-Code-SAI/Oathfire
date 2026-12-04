@@ -375,7 +375,7 @@ const table = {
   'impact.rebuke': { level: 0.85, echo: 0.3, layers: [s('thump', 0.44, { rate: 1.2 }), s('bell', 0.24, { rate: 1.5, length: 0.5 }), s('puff', 0.34), shimmer(4800, 1600, 0.3, 0.34)] },
   'flesh.rebuke': { echo: 0.25, layers: [s('puff', 0.3), s('bell', 0.22, { rate: 1.5, length: 0.5 }), shimmer(4800, 1600, 0.25, 0.26)] },
   'cast.mendingLight': { level: 1.16, echo: 0.3, layers: [s('chime', 0.44, { pick: 2 }), s('choir', 0.22, { pick: 1, length: 1.2, attack: 0.1 }), t({ wave: 'triangle', freq: [[0, 660], [1, 990]], attack: 0.05, release: 0.5, gain: 0.06 }), shimmer(1400, 5200, 0.5, 0.34)] },
-  'zone.vigil': { level: 1.20, echo: 0.4, layers: [s('bell', 0.44, { rate: 0.8, pick: 2 }), s('choir', 0.4, { pick: 1, length: 2.4, attack: 0.15 }), s('chime', 0.22, { pick: 0, length: 1.6 }), ...ring([440, 660, 880], 1.2, 0.05)] },
+  'zone.vigil': { level: 1.9, echo: 0.4, layers: [s('bell', 0.44, { rate: 0.8, pick: 2 }), s('choir', 0.4, { pick: 1, length: 2.4, attack: 0.15 }), s('chime', 0.22, { pick: 0, length: 1.6 }), ...ring([440, 660, 880], 1.2, 0.05), t({ wave: 'triangle', freq: 220, soften: 900, attack: 0.15, release: 1.4, gain: 0.06 })] },
   'cast.wingedVow': { level: 1.09, echo: 0.25, layers: [s('wings', 0.8), s('wings', 0.6, { delay: 0.22 }), s('whoosh_big', 0.5), s('cloth', 0.4), s('chime', 0.18, { pick: 1, length: 0.6 })] },
   /** Rung on each friend a Chorus of Dawn reaches, as it arrives. */
   'reach.chorusOfDawn': { level: 0.72, echo: 0.5, layers: [s('chime', 0.6), s('bell', 0.3, { rate: 1.5 }), s('choir', 0.22, { pick: 0, length: 0.6, attack: 0.02 })] },
@@ -562,8 +562,8 @@ const table = {
   'arc.walkingStorm': { level: 1.1, echo: 0.35, gap: 0.05, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.2, { length: 0.5, rate: 1.7 })] },
   'burst.walkingStorm': { level: 0.55, echo: 0.5, gap: 0.15, layers: [s('thunder', 0.7, { rate: 1.2, length: 2 }), s('blast', 0.36, { rate: 1.3, length: 0.5 }), s('zap', 0.5, { rate: 1.1 })] },
   /** His part in planting the great well. The totem's arrival has the water. */
-  'cast.deepwellTotem': { echo: 0.3, layers: [s('rattle', 0.5), s('drum', 0.6, { rate: 0.85 }), s('whoosh_big', 0.44, { rate: 0.85 }), s('splash', 0.3, { length: 0.8 })] },
-  'summon.deepwellTotem': { level: 0.85, echo: 0.6, layers: [s('hit_wood', 0.9, { rate: 0.6 }), s('quake', 0.4, { length: 1.2 }), s('splash', 0.9), s('splash', 0.7, { delay: 0.2, rate: 0.8 }), s('bubble', 0.6, { delay: 0.3, length: 2.4, rate: 0.7 }), s('drum', 0.7, { rate: 0.75 }), s('chime', 0.36, { pick: 0, delay: 0.15 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.2, delay: 0.1 }), thud(76, 34, 1, 0.3)] },
+  'cast.deepwellTotem': { level: 1.2, echo: 0.3, layers: [s('rattle', 0.5), s('drum', 0.6, { rate: 0.85 }), s('whoosh_big', 0.44, { rate: 0.85 }), s('splash', 0.3, { length: 0.8 })] },
+  'summon.deepwellTotem': { level: 1.25, echo: 0.6, layers: [s('hit_wood', 0.9, { rate: 0.6 }), s('quake', 0.4, { length: 1.2 }), s('splash', 0.9), s('splash', 0.7, { delay: 0.2, rate: 0.8 }), s('bubble', 0.6, { delay: 0.3, length: 2.4, rate: 0.7 }), s('drum', 0.7, { rate: 0.75 }), s('chime', 0.36, { pick: 0, delay: 0.15 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.2, delay: 0.1 }), thud(76, 34, 1, 0.3)] },
 } satisfies Record<string, Recipe>;
 
 export type SoundName = keyof typeof table;
