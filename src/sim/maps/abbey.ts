@@ -15,7 +15,7 @@
 
 import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, capped, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothSides, bothWays, capped, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -97,6 +97,9 @@ south.push(causeway, ...underSlope(causeway, MID, 'stone', 'slab', FILL));
 const D = DESCENT;
 const descent = slope(D.x, LOW, D.z2, D.x, MID, D.z1, D.width);
 south.push(descent, ...underSlope(descent, LOW, 'stone', 'slab', FILL));
+// Walled along its sides as it climbs, past its first metre: near its foot it was low enough that bots beside it
+// tried to step onto it from the side, and stood there stuck.
+south.push(...cheeks(descent, LOW));
 south.push(block(D.x - 4.6, D.x - 3.4, MID, MID + 4, 30.4, 31.6, 'stone', 'pillar'));
 south.push(block(D.x + 3.4, D.x + 4.6, MID, MID + 4, 30.4, 31.6, 'stone', 'pillar'));
 south.push(block(D.x - 4.9, D.x + 4.9, MID + 4, MID + 4.9, 30.3, 31.7, 'stone', 'lintel'));
@@ -108,6 +111,8 @@ for (const x of [-17, 16]) {
   const a = slope(x, MID, 22, x, TOP, TOP_END, 3);
   const b = slope(x, LOW, 40, x, MID, MID_END, 3);
   south.push(a, ...underSlope(a, MID, 'stone', 'slab', FILL), b, ...underSlope(b, LOW, 'stone', 'slab', FILL));
+  // Both stand out from the ground with their sides open, and bots beside their feet stood stuck there.
+  south.push(...cheeks(a, MID), ...cheeks(b, LOW));
 }
 
 // ------------------------------------------------------------------------ the cloister
