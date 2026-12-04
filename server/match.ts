@@ -1128,6 +1128,29 @@ export class Match {
     player.conn.send(w.finish());
   }
 
+  /**
+   * Closes a room that broke. Each player is told why and let go, and nothing of the match itself is asked to do
+   * anything more, since that may be what broke.
+   */
+  abandon(): void {
+    const text = JSON.stringify({ t: 'error', code: 'room-broke', message: REFUSALS['room-broke'] } satisfies ServerText);
+    for (const p of this.players) {
+      p.closed = true;
+      try {
+        p.conn.send(text);
+        p.conn.close();
+      } catch {
+        // A connection that has already gone.
+      }
+    }
+    this.players.clear();
+    try {
+      this.collision.dispose();
+    } catch {
+      // Whatever broke the room may have broken this too.
+    }
+  }
+
   /** Lets go of everything the match holds. */
   dispose(): void {
     for (const p of [...this.players]) {
