@@ -588,12 +588,16 @@ const start = async (): Promise<void> => {
     audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06 });
   };
 
-  /** The player makes a call: to their own screen at once, and online to the rest of the team. */
+  /**
+   * The player makes a call: to their own screen at once, and to the rest of the team: online through the server,
+   * here to the bots on the player's team, who take it as asked.
+   */
   const makeCall = (call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void => {
     if (!callable() || !callLimiter.allow(call, performance.now() / 1000)) return;
     const charge = call === 'ult' ? Math.floor(heroState.ult) : null;
     heardCall(session.me, call, { at, unit, charge });
     if (online) online.net.call(call, at, unit);
+    else if (session instanceof Session) session.teamCall(session.me, call, at, unit);
   };
 
   input.canWheel = callable;
@@ -1392,6 +1396,11 @@ const start = async (): Promise<void> => {
     if (chatter && !session.over) {
       const team = session.me.team;
       for (const ev of events) if (ev.type === 'heal' && session.creditTo(ev.source) === session.me) chatter.healed(session.seats, ev.target, ev.amount, team);
+      // A bot answering the player's call says so, and the rest hold their tongues for a moment after.
+      for (const reply of (session as Session).takeReplies()) {
+        heardCall(reply.seat, reply.call);
+        chatter.spoke();
+      }
       const said = chatter.step(DT, session.seats, team);
       const seat = said ? session.seats[said.seat] : undefined;
       if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null });
@@ -2502,6 +2511,10 @@ const start = async (): Promise<void> => {
         drawing = true;
       },
       info() { return gfx.renderer.info.render; },
+      /** The player makes a team call, as from the call wheel or a ping. */
+      call(call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null) {
+        makeCall(call, at, unit);
+      },
       /** Has the seat numbered `index` make a team call, as though it came from them (or the server). */
       teamCall(index: number, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}) {
         const seat = session.seats.find((x) => x.index === index);

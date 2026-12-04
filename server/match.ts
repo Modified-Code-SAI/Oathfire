@@ -47,11 +47,13 @@ import { ByteReader, ByteWriter } from '../src/sim/net/wire';
 import { MapCollision } from '../src/sim/physics';
 import { type Fall, Scorekeeper, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
+import { v3 } from '../src/sim/vec';
 import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
 import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
 import { NavGrid } from './bots/nav';
+import { REPLY_DELAY, callBots } from './bots/orders';
 import { ServerSim } from './netsim';
 
 /** Two seats trade what their heroes have done, when a player moves from one to the other and a bot the other way. */
@@ -271,6 +273,8 @@ export class Match {
   /** True when a tally has changed since players were last told. Damage and healing change all the time, so they are told at most once a second. */
   private talliesMoved = false;
   private toldAt = -Infinity;
+  /** Bots that took a person's call, waiting a moment to say they are on their way. */
+  private replies: Array<{ seat: Seat; at: number }> = [];
   private readonly inputs = new Map<number, InputCmd>();
   private readonly out = new ByteWriter(4096);
   private readonly now: () => number;
@@ -661,7 +665,8 @@ export class Match {
   /**
    * A player calls to their team (src/sim/calls.ts). It is passed on to the other people on their team, unless
    * they are calling too often. A ping names the foe pointed at only if it is a foe's hero, and a call about the
-   * ultimate carries how full it really is.
+   * ultimate carries how full it really is. The bots on the team take it as asked (server/bots/orders.ts), and
+   * one of them says, a moment later, that it is on its way.
    */
   call(player: Player, ask: Omit<CallAsk, 't'>): void {
     if (player.closed || !this.players.has(player)) return;
@@ -670,13 +675,35 @@ export class Match {
     if (!player.calls.allow(ask.call, this.sim.tick / TICK_RATE)) return;
     const seat = player.seat;
     const heard: CallHeard = { t: 'call', seat: seat.index, call: ask.call };
+    let foeUnit: Unit | null = null;
     if (PING_CALLS.has(ask.call) && ask.at) {
       heard.at = ask.at;
       const foe = ask.unit === null || ask.unit === undefined ? undefined : this.byUnit.get(ask.unit);
-      if (ask.call === 'enemy' && foe && foe.team !== seat.team) heard.unit = foe.unit.id;
+      if (ask.call === 'enemy' && foe && foe.team !== seat.team) {
+        heard.unit = foe.unit.id;
+        foeUnit = foe.unit;
+      }
     }
     if (ask.call === 'ult') heard.charge = Math.max(0, Math.min(100, Math.floor(seat.unit.hero?.ult ?? 0)));
     for (const other of this.players) if (other !== player && other.seat.team === seat.team) this.sendText(other, heard);
+    if (this.idleBots) return;
+    const bots = this.seats.filter((s) => s.player === null);
+    const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
+    const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
+    if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+  }
+
+  /** Bots' answers to calls that are due: each is told to the people on its team, as a call of the bot's own. */
+  private sayReplies(tick: number): void {
+    if (!this.replies.length) return;
+    const due = this.replies.filter((r) => r.at <= tick);
+    this.replies = this.replies.filter((r) => r.at > tick);
+    for (const { seat } of due) {
+      // A bot that falls before it answers, or whose seat a person has taken, says nothing.
+      if (seat.player || !seat.unit.alive) continue;
+      const heard: CallHeard = { t: 'call', seat: seat.index, call: 'omw' };
+      for (const other of this.players) if (other.seat.team === seat.team) this.sendText(other, heard);
+    }
   }
 
   /** Tells a player which seat is theirs, what is waiting to change, and anything they should know about it. */
@@ -877,6 +904,7 @@ export class Match {
     sim.step(inputs);
     const events = sim.takeEvents();
     const tick = sim.tick;
+    this.sayReplies(tick);
     if (this.rules) this.playObjective(events, tick);
     else if (this.target > 0) this.keepScore(events, tick);
     // Defeats are told at once. Damage and healing move all the time, so the board is brought up to date once a second.
@@ -991,6 +1019,7 @@ export class Match {
       this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
       this.botWorld.objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units);
     }
+    this.replies = [];
     for (const seat of this.seats) {
       // The hero comes back built as it was: the same form on every button.
       const build = seat.unit.hero?.build;

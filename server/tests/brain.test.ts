@@ -7,8 +7,9 @@ import type { Unit } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
 import { ARENA, COVER_X } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
-import { Bot, type BotWorld } from '../bots/brain';
+import { Bot, type BotWorld, ORDERS } from '../bots/brain';
 import { NavGrid } from '../bots/nav';
+import { HERE_BOTS, callBots } from '../bots/orders';
 import { seeded } from './harness';
 
 beforeAll(async () => {
@@ -35,7 +36,9 @@ const bench = (skill = 1) => {
       m.ticks(1, bots.map((b) => [b.unit, b.think()] as const));
     }
   };
-  return { m, world, add, run };
+  /** The bots playing `units`, as `callBots` hears them. */
+  const hearers = (...units: Unit[]) => units.map((unit) => ({ bot: bots.find((b) => b.unit === unit)!, unit }));
+  return { m, world, add, run, hearers };
 };
 
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -218,5 +221,147 @@ describe('a bot on the easiest settings', () => {
       expect(full, hero).toBeGreaterThan(0);
       expect(eased / full, hero).toBeLessThan(0.55);
     }
+  });
+});
+
+describe("a bot on a team mate's call", () => {
+  it('comes to the one who called "Group up", and stays by them', () => {
+    const { m, add, run, hearers } = bench();
+    const me = add('warrior', 1, -20, -20, false);
+    const a = add('pyromancer', 1, 8, 0);
+    const b = add('cleric', 1, 6, -16);
+    m.ready();
+    run(1);
+    expect(Math.min(flat(a.pos, me.pos), flat(b.pos, me.pos))).toBeGreaterThan(ORDERS.near * 3);
+    expect(callBots(hearers(a, b), me, 'group', null, null)).toBeGreaterThanOrEqual(0);
+    run(7);
+    expect(flat(a.pos, me.pos)).toBeLessThan(ORDERS.near + 1);
+    expect(flat(b.pos, me.pos)).toBeLessThan(ORDERS.near + 1);
+    run(3);
+    expect(flat(a.pos, me.pos)).toBeLessThan(ORDERS.near + 1);
+  });
+
+  it('fights the foe pinged before one nearer', () => {
+    for (const pinged of [false, true]) {
+      const { m, add, run, hearers } = bench();
+      const me = add('warrior', 1, -8, -8, false);
+      const near = add('warrior', 0, -3, 9, false);
+      const far = add('templar', 0, 5, 16, false);
+      const bot = add('pyromancer', 1, 0, 0);
+      m.ready();
+      if (pinged) callBots(hearers(bot), me, 'enemy', v3(far.pos.x, 2, far.pos.z), far);
+      run(1.5);
+      expect(m.damageTo(far) > 0, `pinged ${pinged}`).toBe(pinged);
+      expect(m.damageTo(near) > 0, `pinged ${pinged}`).toBe(!pinged);
+    }
+  });
+
+  it('heals the one who asked, though only lightly hurt, where it would otherwise save its healing', () => {
+    for (const asked of [false, true]) {
+      const { m, add, run, hearers } = bench();
+      const me = add('warrior', 1, -16, 18, false);
+      const cleric = add('cleric', 1, 10, -16);
+      add('pyromancer', 0, 20, 26, false);
+      m.ready();
+      me.hp = me.maxHp * 0.85;
+      if (asked) expect(callBots(hearers(cleric), me, 'heal', null, null)).toBe(0);
+      run(6);
+      const healed = m.of('heal').filter((e) => e.target === me.id).length;
+      expect(healed > 0, `asked ${asked}`).toBe(asked);
+    }
+  });
+
+  it('only a healer takes "Need healing"', () => {
+    const { m, add, hearers } = bench();
+    const me = add('warrior', 1, -16, 18, false);
+    const mage = add('pyromancer', 1, 10, -16);
+    m.ready();
+    expect(callBots(hearers(mage), me, 'heal', null, null)).toBe(-1);
+  });
+
+  it('holds its ground on "Attack", where alone against a crowd it would give ground', () => {
+    for (const pushed of [false, true]) {
+      const { m, add, run, hearers } = bench();
+      const me = add('pyromancer', 1, 0, -4);
+      const friend = add('warrior', 1, 0, -22, false);
+      for (let k = 0; k < 3; k++) add('templar', 0, -4 + k * 4, 12, false);
+      m.ready();
+      if (pushed) callBots(hearers(me), friend, 'push', null, null);
+      const before = flat(me.pos, friend.pos);
+      run(1.5);
+      if (pushed) expect(flat(me.pos, friend.pos)).toBeGreaterThan(before - 2);
+      else expect(flat(me.pos, friend.pos)).toBeLessThan(before - 4);
+    }
+  });
+
+  it('falls back to the one who called "Fall back", leaving a fight it would stay in', () => {
+    for (const called of [false, true]) {
+      const { m, add, run, hearers } = bench();
+      const me = add('warrior', 1, 0, -24, false);
+      const bot = add('pyromancer', 1, 0, 0);
+      add('templar', 0, 0, 14, false);
+      m.ready();
+      if (called) callBots(hearers(bot), me, 'back', null, null);
+      run(5);
+      expect(flat(bot.pos, me.pos) < ORDERS.near + 1, `called ${called}`).toBe(called);
+    }
+  });
+
+  it('holds where "Defend" was called, with no objective to hold, though the caller moves on', () => {
+    const { m, add, run, hearers } = bench();
+    const me = add('warrior', 1, -20, -20, false);
+    const bot = add('pyromancer', 1, 8, 0);
+    m.ready();
+    const spot = v3(me.pos.x, 0, me.pos.z);
+    callBots(hearers(bot), me, 'hold', null, null);
+    m.place(me, 20, -20);
+    run(7);
+    expect(flat(bot.pos, spot)).toBeLessThan(ORDERS.near + 1);
+    run(5);
+    expect(flat(bot.pos, spot)).toBeLessThan(ORDERS.near + 1);
+  });
+
+  it('sends the few nearest to a spot pinged "Over here", and one of them answers', () => {
+    const { m, add, run, hearers } = bench();
+    const me = add('warrior', 1, -20, -20, false);
+    const spot = v3(-18, 0, 18);
+    const near = add('rogue', 1, -12, 12);
+    const next = add('cleric', 1, 0, 14);
+    const far = add('pyromancer', 1, 16, -14);
+    m.ready();
+    const ears = hearers(far, next, near);
+    const answer = callBots(ears, me, 'here', spot, null);
+    expect(HERE_BOTS).toBe(2);
+    expect(answer).toBe(2);
+    expect(ears.map((h) => h.bot.asked)).toEqual([null, 'here', 'here']);
+    run(5);
+    expect(flat(near.pos, spot)).toBeLessThan(ORDERS.near);
+    expect(flat(next.pos, spot)).toBeLessThan(ORDERS.near);
+  });
+
+  it('leaves "Group up" when the one who called it falls', () => {
+    const { m, add, run, hearers } = bench();
+    const me = add('warrior', 1, -20, -20, false);
+    const bot = add('pyromancer', 1, 18, 10);
+    const foe = add('templar', 0, -24, -26, false);
+    m.ready();
+    callBots(hearers(bot), me, 'group', null, null);
+    run(0.5);
+    expect(hearers(bot)[0]!.bot.asked).toBe('group');
+    m.sim.damage(me, me.hp + 1000, foe, 'test', me.pos);
+    expect(me.alive).toBe(false);
+    run(0.2);
+    expect(hearers(bot)[0]!.bot.asked).toBeNull();
+  });
+
+  it('does not take a call from the other team, nor one that asks nothing of it', () => {
+    const { m, add, hearers } = bench();
+    const foe = add('warrior', 0, -20, -20, false);
+    const me = add('warrior', 1, -20, 20, false);
+    const bot = add('pyromancer', 1, 18, 10);
+    m.ready();
+    expect(callBots(hearers(bot), foe, 'group', null, null)).toBe(-1);
+    for (const call of ['thanks', 'hello', 'omw', 'ult'] as const) expect(callBots(hearers(bot), me, call, null, null)).toBe(-1);
+    expect(hearers(bot)[0]!.bot.asked).toBeNull();
   });
 });

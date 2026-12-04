@@ -8,7 +8,9 @@
 import { type Bot as BotBrain, Bot, type BotEase, type BotWorld } from '../../../server/bots/brain';
 import { NavGrid } from '../../../server/bots/nav';
 import { botObjective } from '../../../server/bots/objective';
+import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
 import { botBuild } from '../../../server/bots/profiles';
+import type { CallId } from '../../sim/calls';
 import { type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
@@ -19,6 +21,7 @@ import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { Scorekeeper, type Tally, emptyTally } from '../../sim/tally';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
+import { v3 } from '../../sim/vec';
 import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
@@ -187,6 +190,8 @@ export class Session implements Sitting {
   readonly game: Game | null;
   /** The objective mode's rules, in a match that has one. */
   private readonly rules: Objective | null = null;
+  /** Bots' answers to calls, waiting to be said. See `teamCall`. */
+  private replies: Array<{ seat: Seat; call: CallId; at: number }> = [];
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
   private news: ObjectiveEvent[] = [];
 
@@ -266,6 +271,25 @@ export class Session implements Sitting {
 
   get objective(): ObjectiveView | null {
     return this.rules ? this.rules.view : null;
+  }
+
+  /**
+   * A call made by someone on a team (the player, here): the bots on that team take it as asked (see
+   * server/bots/orders.ts), and one of them says, a moment later, that it is on its way. See `takeReplies`.
+   */
+  teamCall(from: Seat, call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void {
+    const foe = unit === null ? null : (this.sim.unit(unit) ?? null);
+    const bots = this.seats.filter((s): s is Seat & { bot: BotBrain } => s.bot !== null);
+    const answer = callBots(bots, from.unit, call, at ? v3(at.x, at.y, at.z) : null, foe);
+    if (answer >= 0) this.replies.push({ seat: bots[answer]!, call: 'omw', at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+  }
+
+  /** The bots' answers to calls that are due to be said, oldest first. */
+  takeReplies(): Array<{ seat: Seat; call: CallId }> {
+    // A bot that falls before it answers says nothing.
+    const due = this.replies.filter((r) => r.at <= this.sim.tick);
+    this.replies = this.replies.filter((r) => r.at > this.sim.tick);
+    return due.filter((r) => r.seat.unit.alive).map(({ seat, call }) => ({ seat, call }));
   }
 
   /** What the objective mode has announced since this was last asked, oldest first. */
