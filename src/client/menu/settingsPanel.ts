@@ -13,7 +13,7 @@ import { FOE_TONES } from '../teamColors';
 /** The settings a control on the Settings page can change. */
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
-  | 'volume' | 'music' | 'effects' | 'voices' | 'heartbeat'
+  | 'volume' | 'music' | 'effects' | 'voices' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'wideView' | 'showFps' | 'replays'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
@@ -54,6 +54,7 @@ export const SETTINGS_MARKUP = `
       ${slider('Music', 'music', 0, 100)}
       ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
       ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
+      ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes say, written at the bottom of the screen as they say it, with their names in their side\'s colour. Team calls are written in the calls list.')}
       ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>

@@ -54,6 +54,7 @@ import { Input, WHEEL_REACH } from './input';
 import { keyName } from './keys';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
+import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
@@ -471,6 +472,7 @@ const start = async (): Promise<void> => {
       actors?.repaint();
     }
     if (key === 'replays' && !settings.replays) replays.stop();
+    if (key === 'subtitles') subtitles.setSize(settings.subtitles);
   };
   window.addEventListener('resize', () => gfx.resize());
 
@@ -575,6 +577,9 @@ const start = async (): Promise<void> => {
   // list, marked over the caller's head or on the spot pointed at, and said in the caller's voice (calls/team.ts,
   // calls/view.ts). Online the server passes them on to the rest of the team; here the bots make calls of their own.
   const callsView = new CallsView(document.querySelector<HTMLElement>('#ui .hud')!);
+  // What heroes say, written as they say it.
+  const subtitles = new Subtitles(document.querySelector<HTMLElement>('#ui .hud')!, settings.subtitles);
+  audio.onSaid = (line) => subtitles.add(line);
   /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
   let callLimiter = new CallLimiter();
   /** The calls of the bots on the player's team, in a match played here. */
@@ -595,7 +600,7 @@ const start = async (): Promise<void> => {
     }
     if (!own) hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
     audio.callTone(call === 'enemy' ? 'foe' : call === 'here' ? 'spot' : 'word');
-    audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06 });
+    audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06, side: own ? 'own' : 'ally' });
   };
 
   /**
@@ -826,6 +831,7 @@ const start = async (): Promise<void> => {
     ride = null;
     hud.clearWorld();
     callsView.clear();
+    subtitles.clear();
     callLimiter = new CallLimiter();
     denials.clear();
     fellBy.clear();
@@ -2548,7 +2554,7 @@ const start = async (): Promise<void> => {
       get world() { return world; },
       get guide() { return guide; },
       replays,
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, account, THREE, view, props, guideCard,
+      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
