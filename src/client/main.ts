@@ -79,6 +79,7 @@ import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
+import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
@@ -2302,6 +2303,8 @@ const start = async (): Promise<void> => {
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt);
     actors.update(sim, alpha, worldDt, time, gfx.camera.position);
+    // Grass parts around everyone walking through it and lies trodden behind them (see render/trample.ts).
+    trample(gfx.renderer, sim.units, alpha, gfx.camera.position, worldDt);
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);

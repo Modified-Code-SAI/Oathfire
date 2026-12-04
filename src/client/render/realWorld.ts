@@ -1405,6 +1405,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   if (leaves) group.add(leaves.mesh);
   // Gusts of wind rolling over the grass and through the trees (see GUST in real.ts).
   realGlobals.gust.value = realm.gusts ?? 0;
+  // Grass pushed aside by whoever walks through it (see trample.ts).
+  realGlobals.push.value = realm.trample ?? 0;
   // A flock or two of birds wheeling high over the map, above its tallest roof (see birds.ts).
   if (realm.birds) group.add(makeBirds(realm.birds, new THREE.Vector2(sunAim.x, sunAim.z), 38, sun, SUN_DIR, LAND_SKY).mesh);
   // Stands in for the sky's own light until its picture has arrived.

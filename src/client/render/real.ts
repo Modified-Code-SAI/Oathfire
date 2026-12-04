@@ -68,6 +68,11 @@ export const realGlobals = {
   travel: { value: new THREE.Vector2() },
   /** How strong the strongest gusts of wind are, 0 to 1; 0 is the steady breeze alone (see `GUST`). */
   gust: { value: 0 },
+  /** How hard grass is trodden down by whoever walks through it, and how long it lies flat, 0 to 1; 0 is not at all (see trample.ts). */
+  push: { value: 0 },
+  /** The trodden ground around the eye, and where its middle is (x, z) and how many metres across it is (see trample.ts). */
+  trail: { value: null as THREE.Texture | null },
+  trailAt: { value: new THREE.Vector3(0, 0, 1) },
 };
 
 /** The finest joints of a paved floor are about this far apart, in metres: one row of cobbles. */
@@ -504,6 +509,8 @@ export const GUST = {
 };
 /** How much lighter grass is where the strongest gust flattens it. */
 const GUST_SHEEN = 0.3;
+/** How much paler trodden grass is where it lies flattest: blades laid down show their paler sides too. */
+const TROD_SHEEN = 0.15;
 
 const SWAY_ONLY_PARS = /* glsl */ `
 uniform float realTime;
@@ -513,6 +520,12 @@ uniform float realGust;
 // How much harder a gust stirs this surface, and how far it bends it downwind, for each metre it sways.
 uniform vec2 realGustBend;
 varying float vRealGust;
+// How hard this surface is trodden down by feet walking through it (0 for things that are not grass), the trodden
+// ground around the eye, and where it lies (see trample.ts).
+uniform float realPush;
+uniform sampler2D realTrail;
+uniform vec3 realTrailAt;
+varying float vRealTrod;
 float realGustHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float realGustNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -549,6 +562,29 @@ const SWAY_ONLY = /* glsl */ `
     transformed += normalize(vec3(downwind.x, 0.0, downwind.z)) * swayAmount * realGustBend.y * gust;
   }
   vRealGust = gust * smoothstep(0.0, 0.5, swayAmount);
+  // Trodden down by feet that walked through it, lying the way it was pushed and springing back up as the
+  // trodden ground fades. Each tuft looks at the ground under its own root, so it lies down whole; feet well
+  // above or below that root (on a wall walk, or a terrace below) press nothing.
+  vRealTrod = 0.0;
+  if (realPush > 0.0 && position.y > 0.0) {
+    vec4 root = vec4(0.0, 0.0, 0.0, 1.0);
+    #ifdef USE_INSTANCING
+      root = instanceMatrix * root;
+    #endif
+    root = modelMatrix * root;
+    vec2 trailUv = (root.xz - realTrailAt.xy) / realTrailAt.z + 0.5;
+    if (trailUv.x > 0.0 && trailUv.x < 1.0 && trailUv.y > 0.0 && trailUv.y < 1.0) {
+      vec4 trodden = texture2D(realTrail, trailUv);
+      float pressed = trodden.b * (1.0 - smoothstep(0.4, 1.2, abs(trodden.a - root.y)));
+      if (pressed > 0.0) {
+        vec3 lie = inverse(swayFrame) * vec3(trodden.r, 0.0, trodden.g);
+        float bendBy = 0.6 + 0.4 * realPush;
+        transformed.xz += normalize(lie.xz + vec2(1e-6, 0.0)) * position.y * 0.9 * bendBy * pressed;
+        transformed.y -= position.y * 0.5 * bendBy * pressed;
+        vRealTrod = pressed * smoothstep(0.0, 0.3, position.y);
+      }
+    }
+  }
 }
 `;
 
@@ -556,13 +592,16 @@ const SWAY_ONLY = /* glsl */ `
  * Adds wind to a stock material. `bend` is how much harder a gust stirs it and how far it bends it downwind,
  * for each metre it sways (see `GUST`).
  */
-const blow = (mat: THREE.Material, sway: number, pivot: number, key: string, fragment?: (source: string) => string, bend: readonly [number, number] = [0.8, 0.08]): void => {
+const blow = (mat: THREE.Material, sway: number, pivot: number, key: string, fragment?: (source: string) => string, bend: readonly [number, number] = [0.8, 0.08], pushed = false): void => {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.realTime = realGlobals.time;
     shader.uniforms.realSway = { value: sway };
     shader.uniforms.realSwayPivot = { value: pivot };
     shader.uniforms.realGust = realGlobals.gust;
     shader.uniforms.realGustBend = { value: new THREE.Vector2(bend[0], bend[1]) };
+    shader.uniforms.realPush = pushed ? realGlobals.push : { value: 0 };
+    shader.uniforms.realTrail = realGlobals.trail;
+    shader.uniforms.realTrailAt = realGlobals.trailAt;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + SWAY_ONLY_PARS)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY_ONLY);
@@ -649,11 +688,12 @@ export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.
     tall ? 'grass-tall' : 'grass',
     (source) =>
       source
-        .replace('#include <common>', '#include <common>\nvarying float vRealGust;')
+        .replace('#include <common>', '#include <common>\nvarying float vRealGust;\nvarying float vRealTrod;')
         // Blades flattened by a gust show their paler side, so a gust crossing a lawn is seen as a lighter patch.
-        .replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= 1.0 + vRealGust * ${GUST_SHEEN.toFixed(2)};`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= 1.0 + vRealGust * ${GUST_SHEEN.toFixed(2)} + vRealTrod * ${TROD_SHEEN.toFixed(2)};`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'),
     [1.2, 0.16],
+    true,
   );
   const windOnly = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {

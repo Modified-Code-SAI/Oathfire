@@ -13,6 +13,7 @@ import './darkLights';
 import { keepShaders, setWarmer } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { SunRays } from './sunRays';
+import { trailMaterials } from './trample';
 
 const FinalShader = {
   uniforms: {
@@ -243,7 +244,7 @@ export class GameRenderer {
     // The after-effects, each on a square of its own as they are drawn.
     const square = new THREE.PlaneGeometry(2, 2);
     const passes = new THREE.Scene(), screen = new THREE.Scene();
-    for (const material of [...(this.glow?.materials ?? []), ...(this.rays?.materials ?? [])]) passes.add(new THREE.Mesh(square, material));
+    for (const material of [...(this.glow?.materials ?? []), ...(this.rays?.materials ?? []), ...trailMaterials()]) passes.add(new THREE.Mesh(square, material));
     screen.add(new THREE.Mesh(square, this.finalMaterial));
     // A shader is made for where it is drawn: the world, the hands and the after-effects into a picture of the
     // game's own, and only the last pass onto the screen.
