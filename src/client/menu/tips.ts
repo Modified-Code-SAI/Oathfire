@@ -7,6 +7,7 @@ export const TIPS: readonly string[] = [
   'Hold {calls} for the call wheel: point at a call and let go. Your team sees it, and hears it in your hero’s voice.',
   'Press {ping} to mark the spot or the enemy under your crosshair for your team.',
   'Three new challenges come each day, and a bigger one each week. Each pays mastery to the hero you finish it with.',
+  'The Career page keeps every match you finish: totals, your best ever in one match, and your last few matches.',
   'Every ability button has more than one form. All of them are equally strong; they just play differently.',
   'New forms are earned by playing matches as a hero. Any form, earned or not, can be tried in the practice yard.',
   '{f} uses your movement ability. Any key can be changed in Settings.',

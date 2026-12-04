@@ -139,6 +139,23 @@ describe('a match against bots', () => {
   });
 });
 
+describe('calls in a match against bots', () => {
+  it("are taken by the bots on the player's team, and one says a moment later that it is on its way", () => {
+    const s = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 5);
+    const mates = s.seats.filter((x) => x.bot && x.team === s.me.team);
+    for (let i = 0; i < 10; i++) s.step(NO_INPUT);
+    s.teamCall(s.me, 'group');
+    expect(mates.every((x) => x.bot!.asked === 'group')).toBe(true);
+    expect(s.seats.filter((x) => x.bot && x.team !== s.me.team).every((x) => x.bot!.asked === null)).toBe(true);
+    expect(s.takeReplies()).toEqual([]);
+    for (let i = 0; i < TICK_RATE; i++) s.step(NO_INPUT);
+    const replies = s.takeReplies();
+    expect(replies.map((r) => r.call)).toEqual(['omw']);
+    expect(mates).toContain(replies[0]!.seat);
+    expect(s.takeReplies()).toEqual([]);
+  });
+});
+
 describe('changing hero in a match against bots', () => {
   const STANDARD = { primary: 0, alt: 0, q: 0, f: 0, ult: 0 };
   /** Runs the match on with the player standing still. */

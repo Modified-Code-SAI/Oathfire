@@ -20,6 +20,8 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
+import { careerPage } from '../career/view';
+import type { BestStat } from '../../sim/career';
 import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
@@ -30,7 +32,7 @@ import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
 import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
 import { TipDeck } from './tips';
 
-export type MenuPage = 'play' | 'heroes' | 'challenges' | 'settings';
+export type MenuPage = 'play' | 'heroes' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 export interface MenuCallbacks {
@@ -84,6 +86,8 @@ export interface MatchResult {
   earned?: Earned;
   /** What the match did toward the day's and the week's challenges. */
   challenges?: readonly ChallengeNews[];
+  /** The counts that beat the player's best: over every hero, and as this hero only. */
+  bests?: { ever: readonly BestStat[]; hero: readonly BestStat[] };
 }
 
 /** What the pause says about the sitting under way. */
@@ -133,6 +137,9 @@ export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }
   { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
   { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
 ];
+/** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel". */
+export const whereText = (game: Game, map: string): string =>
+  !GAME_CARDS[game] ? GAME_CARDS.skirmish.name : !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
 export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 /** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
 export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
@@ -189,13 +196,17 @@ const STAT_NAMES: Record<keyof Tally, string> = {
  * What the player did in a match, as tiles: defeats, assists, falls and damage always; healing and shielding only
  * when they did some. A tile is marked when no one in the match did more of it.
  */
-export const statTiles = (rows: readonly ResultRow[]): string => {
+export const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests'], name = ''): string => {
   const me = rows.find((r) => r.you);
   if (!me) return '';
   return TALLY_KEYS.filter((key) => key === 'defeats' || key === 'assists' || key === 'falls' || key === 'damage' || me[key] > 0)
     .map((key) => {
       const top = key !== 'falls' && me[key] > 0 && rows.every((r) => r[key] <= me[key]);
-      return `<div class="r-stat${top ? ' top' : ''}"><b>${whole(me[key])}</b><span>${STAT_NAMES[key]}</span>${top ? '<i>Best in the match</i>' : ''}</div>`;
+      // A count that beat the player's own best says so before being the best in the match.
+      const ever = key !== 'falls' && bests?.ever.includes(key);
+      const own = key !== 'falls' && !ever && name && bests?.hero.includes(key);
+      const label = ever ? 'New personal best' : own ? `Best as ${name}` : top ? 'Best in the match' : '';
+      return `<div class="r-stat${top ? ' top' : ''}${ever || own ? ' pb' : ''}"><b>${whole(me[key])}</b><span>${STAT_NAMES[key]}</span>${label ? `<i>${esc(label)}</i>` : ''}</div>`;
     })
     .join('');
 };
@@ -316,6 +327,7 @@ export class Menu {
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="challenges">Challenges</button>
+          <button type="button" data-page="career">Career</button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
         <div class="account hidden">
@@ -372,6 +384,7 @@ export class Menu {
         <p class="moves"></p>
       </section>
       <section class="m-page" data-page="challenges"></section>
+      <section class="m-page" data-page="career"></section>
       <section class="m-page" data-page="settings">
         <h2 class="m-h">Settings</h2>
         ${SETTINGS_MARKUP}
@@ -667,6 +680,7 @@ export class Menu {
   go(page: MenuPage): void {
     this.page = page;
     this.showChallenges();
+    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map));
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -816,6 +830,7 @@ export class Menu {
     const colour = HERO_COLORS[hero][0];
     // Four tiles stand in one row; five or six in two.
     const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
+    const short = shortName(heroName(hero, body));
     this.summaryEl.innerHTML = `
       <div class="r-card ${result.outcome}" style="--hero:${colour}">
         <div class="r-banner">
@@ -826,7 +841,7 @@ export class Menu {
         <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
-          <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
+          <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
@@ -940,7 +955,7 @@ export class Menu {
   /** What the big button will play, in a few words. */
   private whatLine(): string {
     const { mode, game, map, difficulty } = this.settings;
-    const where = !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
+    const where = whereText(game, map);
     if (mode === 'practice') return 'Practice yard';
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
