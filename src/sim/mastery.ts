@@ -91,6 +91,10 @@ export const titlesAt = (level: number): number => TITLE_LEVELS.filter((at) => l
 /** A title's name, or null if there is no such title. */
 export const titleName = (hero: HeroId, index: number): string | null => TITLES[hero]?.[index] ?? null;
 
+/** A title as sent over the wire: its place in a hero's titles if it is one, and otherwise -1, for none. */
+export const cleanTitle = (raw: unknown): number =>
+  typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < TITLE_LEVELS.length ? raw : -1;
+
 /** True if `index` names a title that mastery points have earned for a hero. -1, for none, is always allowed. */
 export const titleEarned = (points: number, index: number): boolean =>
   index === -1 || (Number.isInteger(index) && index >= 0 && index < titlesAt(masteryOf(points).level));
