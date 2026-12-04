@@ -123,8 +123,8 @@ export const CALL_LINES: Record<HeroId, Record<CallLine, string>> = {
     charging: 'My blades are sharpening.', thanks: 'Thanks.', hello: 'Hey.', omw: 'On my way.', enemy: 'Enemy spotted!', here: 'Over here.',
   },
   druid: {
-    heal: 'I need healing!', group: 'Gather, pack!', push: 'Charge!', hold: 'Stand your ground!', back: 'Fall back!',
-    charging: 'The bear is stirring.', thanks: 'Thank you.', hello: 'Peace, friend.', omw: 'Coming!', enemy: 'Enemy here!', here: 'Over here!',
+    heal: 'I need healing!', group: 'Gather, pack!', push: 'Charge them down!', hold: 'Stand your ground!', back: 'Fall back!',
+    charging: 'The bear is stirring.', thanks: 'Thank you.', hello: 'Peace, friend.', omw: 'I\'m on my way!', enemy: 'Enemy here!', here: 'Over here!',
   },
   cleric: {
     heal: 'I need healing!', group: 'Stay close to me!', push: 'Forward, together!', hold: 'Hold here!', back: 'Fall back!',
