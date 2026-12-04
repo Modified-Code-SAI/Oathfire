@@ -7,7 +7,7 @@ import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
-import { setGrassGlow } from './grassLight';
+import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
@@ -328,6 +328,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
   setHaze(SUN_DIR, sunGlow, hazeReach);
   setGrassGlow(...(realm.grassGlow ?? [0, 4]));
+  setGrassShadeLift(realm.shadeGrass ?? 0);
   setLeafGlow(...(realm.leafGlow ?? [0, 4]));
   setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
   const yard = site === YARD_SITE;
@@ -359,7 +360,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
-    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
+    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
