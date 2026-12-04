@@ -13,7 +13,9 @@
 
 import './menu.css';
 import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { masteryOf, titleName, titlesAt } from '../../sim/mastery';
 import type { AccountView } from '../account/account';
+import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { type ResultRow, teamTables } from '../hud/hud';
@@ -200,6 +202,7 @@ export class Menu {
   private readonly titleTip: HTMLElement;
   private readonly backdrop: HTMLImageElement;
   private readonly heroNameEl: HTMLElement;
+  private readonly heroTitle: HTMLElement;
   private readonly heroRole: HTMLElement;
   private readonly heroLine: HTMLElement;
   private readonly controls: HTMLElement;
@@ -229,6 +232,7 @@ export class Menu {
   private readonly summaryEl: HTMLElement;
   private readonly loadingEl: HTMLElement;
   private readonly buildScreen: BuildScreen;
+  private readonly masteryCard: MasteryCard;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
 
@@ -331,7 +335,7 @@ export class Menu {
       <section class="m-page" data-page="heroes">
         <div class="heroes">${HERO_IDS.map(heroButton).join('')}</div>
         <div class="chosen">
-          <div><p class="h-role"></p><h2 class="h-name"></h2></div>
+          <div><p class="h-role"></p><h2 class="h-name"></h2><p class="h-title"></p></div>
           <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
         </div>
         <p class="h-line"></p>
@@ -383,6 +387,7 @@ export class Menu {
     this.titleTip = q('.t-tip');
     this.backdrop = q('.m-backdrop');
     this.heroNameEl = q('.h-name');
+    this.heroTitle = q('.h-title');
     this.heroRole = q('.h-role');
     this.heroLine = q('.h-line');
     this.controls = q('.controls');
@@ -460,6 +465,13 @@ export class Menu {
       },
     });
     this.controls.after(this.buildScreen.el);
+    this.masteryCard = new MasteryCard(this.builds, {
+      onChange: () => {
+        this.showChoice();
+        this.callbacks.onChoice();
+      },
+    });
+    this.buildScreen.el.after(this.masteryCard.el);
     for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = movesHtml(this.settings.keys);
 
     // The menu's small sounds: the pointer coming onto something that can be pressed, and a press.
@@ -760,9 +772,10 @@ export class Menu {
         </div>
         <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
         <div class="r-you">
-          <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}"><div><b>${esc(heroName(hero, body))}</b><span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
+          <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
           ${this.earnedLine(hero, body, result.earned)}
+          ${this.masteryLine(hero, body, result.earned)}
         </div>
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
         <div class="r-buttons">
@@ -784,6 +797,30 @@ export class Menu {
     }
     const plus = earned.points > 0 ? `<em>+${earned.points}</em>` : '';
     return `<div class="r-forms"><span>Toward ${name}’s next form</span><span class="b-bar"><i style="transform:scaleX(${builds.progress(hero).toFixed(3)})"></i></span><span>${builds.points(hero)} / ${EARNING.cost} ${plus}</span></div>`;
+  }
+
+  /**
+   * What the match was worth to the hero's mastery: a bar with what was there before and what the match added,
+   * and any level or title it reached.
+   */
+  private masteryLine(hero: HeroId, body: Body, earned: Earned | undefined): string {
+    if (!earned) return '';
+    const { from, to } = earned.mastery;
+    if (to <= from) return '';
+    const before = masteryOf(from), after = masteryOf(to);
+    const name = shortName(heroName(hero, body));
+    // The part of the bar that was there before the match, and the part the match filled. A new level starts empty.
+    const was = after.level > before.level ? 0 : before.into / after.need;
+    const now = after.into / after.need;
+    const newTitles = titlesAt(after.level) - titlesAt(before.level);
+    const title = newTitles > 0 ? titleName(hero, titlesAt(after.level) - 1) : null;
+    const up = after.level > before.level;
+    const head = up ? `<b>${name} reached mastery level ${after.level}</b>` : `<span>${name}’s mastery &middot; level ${after.level}</span>`;
+    const worn = title && this.builds.title(hero) === titlesAt(after.level) - 1;
+    const earnedTitle = title
+      ? `<p class="r-newtitle">New title: <b>${esc(title)}</b>${worn ? ', worn by your name' : '. Wear it on the Heroes page'}</p>`
+      : '';
+    return `<div class="r-mastery${up ? ' up' : ''}">${levelBadge(after.level)}<div class="r-m-main">${head}<span class="b-bar"><u style="transform:scaleX(${was.toFixed(3)})"></u><i style="transform:scaleX(${now.toFixed(3)})"></i></span>${earnedTitle}</div><span class="r-m-n">${after.into} / ${after.need} <em>+${to - from}</em></span></div>`;
   }
 
   // ------------------------------------------------------------------ choices
@@ -812,6 +849,9 @@ export class Menu {
       const which = button.dataset.hero as HeroId;
       // Every hero's face follows the version picked, so the row shows who you would be playing.
       show(button.querySelector('img')!, facePicture(which, body));
+      // A hero who has been played wears their mastery level at the corner.
+      button.querySelector('.lv')?.remove();
+      if (this.builds.mastery(which) > 0) button.querySelector('b')!.insertAdjacentHTML('beforebegin', levelBadge(this.builds.level(which).level));
     }
     mark('[data-hero]', (b) => b.dataset.hero === hero);
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-body]')) {
@@ -824,15 +864,19 @@ export class Menu {
     this.el.style.setProperty('--hero', HERO_COLORS[hero][0]);
     this.el.style.setProperty('--hero-light', HERO_COLORS[hero][1]);
     this.heroNameEl.textContent = name;
+    this.heroTitle.textContent = wornTitle(this.builds, hero);
     this.heroRole.innerHTML = `${svg(ROLE_MARKS[data.role])}<span>${data.archetype}</span><b>${ROLE_NAMES[data.role]}</b>`;
     this.heroLine.textContent = data.tagline;
     show(this.dockFace, facePicture(hero, body));
+    this.dockFace.parentElement!.querySelector(':scope > .lv')?.remove();
+    if (this.builds.mastery(hero) > 0) this.dockFace.insertAdjacentHTML('afterend', levelBadge(this.builds.level(hero).level));
     this.dockName.textContent = name;
     this.dockRole.textContent = `${data.archetype} · ${ROLE_NAMES[data.role]}`;
     show(this.backdrop, tallPicture(hero, body));
     this.dockWhat.textContent = this.whatLine();
     // The five abilities as they would be carried into this kind of play, each with the forms it could take.
     this.buildScreen.show(hero, shortName(name), mode);
+    this.masteryCard.show(hero, shortName(name));
   }
 
   /** What the big button will play, in a few words. */
@@ -876,6 +920,7 @@ export class Menu {
   /** Says beside the builds what the match just played was worth toward the hero's next form. */
   showEarned(earned: Earned): void {
     this.buildScreen.earned(earned);
+    this.masteryCard.earned(earned);
     this.showChoice();
   }
 

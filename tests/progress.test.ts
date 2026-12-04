@@ -53,10 +53,31 @@ describe('reading progress that came back from an account', () => {
       settings: { sensitivity: 30, quality: 'high', name: 'Bo', invertY: true, fov: { x: 1 } },
       extra: true,
     });
-    expect(read.heroes).toEqual({ pyromancer: { earned: [sparkFan], total: 130, chosen: { primary: sparkFan } } });
+    // A save from before mastery counts the points toward forms as mastery.
+    expect(read.heroes).toEqual({ pyromancer: { earned: [sparkFan], total: 130, chosen: { primary: sparkFan }, mastery: 130 } });
     // Picture quality belongs to each computer and is not carried.
     expect(read.settings).toEqual({ sensitivity: 30, name: 'Bo', invertY: true });
     expect(cleanProgress(null)).toEqual(emptyProgress());
+  });
+});
+
+describe('mastery and titles in an account', () => {
+  it('keeps the larger mastery, never less than the points toward forms, and a title only once it is earned', () => {
+    const here = progress({ heroes: { warrior: { earned: [], total: 60, chosen: {}, mastery: 400, title: 0 } } });
+    const there = progress({ heroes: { warrior: { earned: [returningAxe], total: 300, chosen: {}, mastery: 900, title: 1 } } });
+    const merged = mergeProgress(here, there);
+    expect(merged.heroes.warrior!.mastery).toBe(900);
+    // The title worn here wins, as any choice made here does.
+    expect(merged.heroes.warrior!.title).toBe(0);
+    // A save from before mastery counts what it has toward forms.
+    expect(mergeProgress(progress({ heroes: { warrior: { earned: [], total: 250, chosen: {} } } }), emptyProgress()).heroes.warrior!.mastery).toBe(250);
+    // Taking a title off is a choice too, and is kept.
+    expect(mergeProgress(progress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 900, title: -1 } } }), there).heroes.warrior!.title).toBe(-1);
+    // 400 points is level 4: the first title is earned, the second (level 8) is not, so it is dropped.
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 1 } } }).heroes.warrior).toEqual({ earned: [], total: 0, chosen: {}, mastery: 400 });
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0 } } }).heroes.warrior!.title).toBe(0);
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0.5 } } }).heroes.warrior!.title).toBeUndefined();
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: -3, title: 'x' } } }).heroes.warrior).toEqual({ earned: [], total: 0, chosen: {}, mastery: 0 });
   });
 });
 
@@ -76,7 +97,7 @@ describe('the build a signed-in player may carry', () => {
 describe('a save in Firestore', () => {
   it('goes there and back unchanged', () => {
     const p = progress({
-      heroes: { pyromancer: { earned: [sparkFan], total: 230, chosen: { primary: sparkFan } }, warrior: { earned: [], total: 40, chosen: {} } },
+      heroes: { pyromancer: { earned: [sparkFan], total: 230, chosen: { primary: sparkFan }, mastery: 1240, title: 1 }, warrior: { earned: [], total: 40, chosen: {}, mastery: 40 } },
       settings: { sensitivity: 45, volume: 0.7, invertY: false, name: 'Ann' },
     });
     const fields = saveFields(p, new Date('2026-12-01T00:00:00Z'));
@@ -110,7 +131,7 @@ describe('a save in Firestore', () => {
   it('is read and written with the player\'s own token, and refused to anyone else', async () => {
     const db = firestore('uid-1', 'good');
     expect(await readSave('uid-1', 'good', { fetch: db.fetch })).toBeNull();
-    const p = progress({ heroes: { pyromancer: { earned: [sparkFan], total: 100, chosen: {} } } });
+    const p = progress({ heroes: { pyromancer: { earned: [sparkFan], total: 100, chosen: {}, mastery: 100 } } });
     await writeSave('uid-1', 'good', p, { fetch: db.fetch });
     expect(db.calls.at(-1)).toBe(`PATCH ${saveAddress('uid-1')}`);
     expect(await readSave('uid-1', 'good', { fetch: db.fetch })).toEqual(p);
