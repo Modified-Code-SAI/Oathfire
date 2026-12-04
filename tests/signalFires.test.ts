@@ -141,8 +141,32 @@ describe('Signal Fires', () => {
     f.run(0.4);
     expect(f.fire(0).owner).toBe(-1);
     expect(f.of('fireOut')).toEqual([{ type: 'fireOut', team: 0, index: 0 }]);
-    f.run(SIGNAL_FIRES.lightSeconds[0]);
+    // Its embers catch quickly: a third lit already for the team that put it out.
+    expect(f.fire(0)).toMatchObject({ leader: 1 });
+    expect(f.fire(0).progress).toBeCloseTo(SIGNAL_FIRES.embers, 1);
+    const rest = SIGNAL_FIRES.lightSeconds[0] * (1 - SIGNAL_FIRES.embers);
+    f.run(rest - 0.5);
+    expect(f.fire(0).owner).toBe(-1);
+    f.run(0.6);
     expect(f.fire(0).owner).toBe(1);
+  });
+
+  it('lets a team scatter the embers of its own fire, put out, before lighting it again', () => {
+    const f = new Fires();
+    const a = f.hero(0), b = f.hero(1);
+    f.to(a, 0);
+    f.run(SIGNAL_FIRES.lightSeconds[0] + 0.1);
+    f.away(a);
+    f.to(b, 0);
+    f.run(SIGNAL_FIRES.douseSeconds[0] + 0.1);
+    expect(f.fire(0)).toMatchObject({ owner: -1, leader: 1 });
+    f.away(b);
+    f.to(a, 0);
+    // A third, undone twice as fast as it is made: a third of the time it takes to light one.
+    f.run((SIGNAL_FIRES.lightSeconds[0] * SIGNAL_FIRES.embers) / SIGNAL_FIRES.undo + 0.1);
+    expect(f.fire(0).leader).toBe(0);
+    f.run(SIGNAL_FIRES.lightSeconds[0]);
+    expect(f.fire(0).owner).toBe(0);
   });
 
   it('burns back up when the other team leaves it half put out', () => {
