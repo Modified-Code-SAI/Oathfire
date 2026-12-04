@@ -134,6 +134,7 @@ export const loadingPicture = (id: string): string => `${import.meta.env.BASE_UR
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
   emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
+  signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
 };
 
