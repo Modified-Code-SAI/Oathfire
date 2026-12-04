@@ -159,6 +159,30 @@ describe('the tape', () => {
     tape.take(world(6), [], null, seating);
     expect(tape.cut(6, 6)!.before).toEqual([burning, beast]);
   });
+
+  it('keeps the objective as it stood, the fires of Signal Fires too, though the rules change them in place', () => {
+    const session = new Session({ mode: 'skirmish', game: 'signalFires', map: 'harrowmill', hero: 'warrior', body: 'male' }, 3);
+    const tape = new Tape(20);
+    const kept = new Map<number, unknown>();
+    for (let i = 0; i < 90 * TICK_RATE && !session.over; i++) {
+      tape.take(session.sim, session.step(NO_INPUT), session.objective, session);
+      kept.set(session.sim.tick, cloneState(session.objective));
+    }
+    const clip = tape.cut(tape.tick - 15 * TICK_RATE, tape.tick)!;
+    const reel = new Reel(clip, session.map, session.sim.collision, session.me.unit.id);
+    let changed = 0;
+    let last = '';
+    for (let f = 0; f < clip.length; f++) {
+      const shown = reel.objective(f)!;
+      expect(shown.fires).toHaveLength(3);
+      expect(shown).toEqual(kept.get(clip.frames.ticks[f]!));
+      const fires = JSON.stringify(shown.fires);
+      if (fires !== last) changed++;
+      last = fires;
+    }
+    // The fires burned up or down within the stretch, so there was something to get wrong.
+    expect(changed).toBeGreaterThan(1);
+  });
 });
 
 describe('cutting a stretch a few ticks at a time', () => {

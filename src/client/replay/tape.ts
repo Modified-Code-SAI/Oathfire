@@ -239,13 +239,23 @@ const keepList = <T extends { id: number }>(now: readonly T[], kept: readonly T[
   });
 };
 
-/** The objective as it was last kept, or a copy where anything changed, reusing the ring or the cart if it did not. */
+/**
+ * The objective as it was last kept, or a copy where anything changed, reusing the ring, the cart or a fire if it
+ * did not. The rules change these in place, so what is kept must be a copy.
+ */
 const keepObjective = (now: ObjectiveView | null, kept: ObjectiveView | null): ObjectiveView | null => {
   if (!now) return null;
   if (kept && statesEqual(now, kept)) return kept;
   const ring: RingView | null = kept?.ring && now.ring && statesEqual(now.ring, kept.ring) ? kept.ring : cloneState(now.ring);
   const cart: CartView | null = kept?.cart && now.cart && statesEqual(now.cart, kept.cart) ? kept.cart : cloneState(now.cart);
-  return { ...now, score: [now.score[0], now.score[1]], ring, cart };
+  const view: ObjectiveView = { ...now, score: [now.score[0], now.score[1]], ring, cart };
+  if (now.fires) {
+    view.fires = now.fires.map((fire, i) => {
+      const old = kept?.fires?.[i];
+      return old && statesEqual(fire, old) ? old : cloneState(fire);
+    });
+  }
+  return view;
 };
 
 /** Something that names who did what in a match: the screen's own sitting. */
