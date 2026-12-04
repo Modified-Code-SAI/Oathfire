@@ -9,7 +9,7 @@ import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
 
 const INK = '#140e0a';
 

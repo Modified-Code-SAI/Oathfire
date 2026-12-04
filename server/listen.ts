@@ -9,7 +9,7 @@ import { cleanSpot, isCallId } from '../src/sim/calls';
 import { cleanTitle } from '../src/sim/mastery';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
-import { Lobby, type LobbyOptions, type Seated } from './lobby';
+import { Lobby, type LobbyOptions, type Seated, faultText } from './lobby';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
 
@@ -213,6 +213,15 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     };
     const helloTimer = setTimeout(() => ws.close(), HELLO_TIMEOUT_MS);
 
+    /**
+     * Something failed while handling this player. It is written up and they are let go, and everyone else plays
+     * on: left alone, a fault here would stop the whole server and close every room with it.
+     */
+    const fault = (error: unknown): void => {
+      log(`Something broke handling ${seated ? `${seated.player.name} in room ${seated.match.code}` : 'a newcomer'}: ${faultText(error)}`);
+      ws.close();
+    };
+
     const seat = (hello: Hello): void => {
       if (gone) return;
       seated = lobby.enter(conn, hello);
@@ -245,10 +254,11 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           const waiting = nextPick;
           nextPick = null;
           if (waiting) pick(waiting);
-        });
+        })
+        .catch(fault);
     };
 
-    ws.on('message', (data: Buffer, isBinary: boolean) => {
+    const hear = (data: Buffer, isBinary: boolean): void => {
       if (!seated) {
         // Nothing more is read until the player is seated: their game sends nothing else until welcomed.
         if (greeted) return;
@@ -264,7 +274,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         if (lobby.holds(hello.room, hello.key) || lobby.triesAnything(hello)) {
           delete hello.token;
           seat(hello);
-        } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
+        } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat).catch(fault);
         else {
           // The token is only ever a key to the player's save, so it goes no further than the check.
           delete hello.token;
@@ -293,6 +303,13 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         return;
       }
       if (!seated.match.receive(seated.player, data) && ++strikes > STRIKES_ALLOWED) ws.close();
+    };
+    ws.on('message', (data: Buffer, isBinary: boolean) => {
+      try {
+        hear(data, isBinary);
+      } catch (error) {
+        fault(error);
+      }
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
@@ -304,7 +321,11 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       }
       // Gone without a goodbye: most likely the connection dropped. A bot covers, and the seat is kept for them.
       const was = seated.player.closed;
-      seated.match.drop(seated.player);
+      try {
+        seated.match.drop(seated.player);
+      } catch (error) {
+        fault(error);
+      }
       if (!was) log(`${seated.player.name} dropped from room ${seated.match.code}; their seat is kept for them`);
     });
     ws.on('error', () => ws.close());

@@ -26,7 +26,12 @@ export interface LobbyOptions {
   /** Settings every new room starts with. */
   match?: Omit<MatchOptions, 'code'>;
   rng?: () => number;
+  /** Where a room that broke is written up. */
+  log?: (line: string) => void;
 }
+
+/** What went wrong, for the log: where it happened if that is known. */
+export const faultText = (error: unknown): string => (error instanceof Error ? (error.stack ?? error.message) : String(error));
 
 /**
  * How Quick play chooses a room. Only open rooms with someone playing in them and a seat a bot is playing are
@@ -164,10 +169,21 @@ export class Lobby {
     return { match, player };
   }
 
-  /** Steps every room once and closes the ones left empty. */
+  /**
+   * Steps every room once and closes the ones left empty. A room whose step fails is closed there and then, with
+   * its players told, and the others play on: one room's fault must not stop the clock for every room.
+   */
   step(): void {
     for (const [code, match] of this.rooms) {
-      match.step();
+      try {
+        match.step();
+      } catch (error) {
+        this.options.log?.(`Room ${code} broke and was closed (${match.game} on ${match.map.id}, ${match.humans} playing): ${faultText(error)}`);
+        match.abandon();
+        this.rooms.delete(code);
+        this.emptySince.delete(code);
+        continue;
+      }
       // A room someone is coming back to stays open for them, with bots covering, until their seat is let go.
       if (match.humans > 0 || match.held > 0) {
         this.emptySince.delete(code);

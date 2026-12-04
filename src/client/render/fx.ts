@@ -631,6 +631,11 @@ export class Effects {
     this.flamePoints = points;
   }
 
+  /**
+   * One flat colour, seen from both sides. It is drawn in one go: three would otherwise draw every see-through
+   * two-sided mesh twice a frame, far faces then near, and look its shader up again for each. Where every dot of
+   * a mesh is the one colour, or is added as light, the order its faces are drawn in changes nothing.
+   */
   flatMat(color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
     return new THREE.MeshBasicMaterial({
       color: new THREE.Color(color[0], color[1], color[2]),
@@ -638,6 +643,7 @@ export class Effects {
       opacity,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       toneMapped: false,
       polygonOffset: true,
@@ -646,7 +652,10 @@ export class Effects {
     });
   }
 
-  /** For a picture laid on the ground: a circle of light, a pool of heat, a scorch. */
+  /**
+   * For a picture laid on the ground: a circle of light, a pool of heat, a scorch. A picture that is painted over
+   * what is behind it, on a shape that can be seen through itself, must take back the two goes (see `flatMat`).
+   */
   drawnMat(map: THREE.Texture, color: readonly [number, number, number], opacity: number, additive = true): THREE.MeshBasicMaterial {
     const mat = this.flatMat(color, opacity, additive);
     mat.map = map;

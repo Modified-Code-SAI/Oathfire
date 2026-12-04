@@ -18,11 +18,7 @@ import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
 /** How bright a team mate's outline through walls is, at its edges. */
-export let FRIEND_OUTLINE = 0.9;
-/** Sets how bright team mates' outlines through walls are, for bodies dressed from now on (pictures and tests). */
-export const setFriendOutline = (strength: number): void => {
-  FRIEND_OUTLINE = strength;
-};
+export const FRIEND_OUTLINE = 0.9;
 
 interface Carry {
   right?: string;

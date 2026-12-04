@@ -327,14 +327,21 @@ const start = async (): Promise<void> => {
   const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && isObjective(game) ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
   let world!: WorldVisuals;
   let worldShown = '';
+  /**
+   * Lets go of a world's shadow picture. It is drawn afresh every frame, so nothing is lost, and it is the largest
+   * single thing a world holds on the graphics card: about 128 MB at High. A world that is kept but not shown has no use for one.
+   */
+  const dropShadow = (of: WorldVisuals): void => {
+    of.sun.shadow.map?.dispose();
+    of.sun.shadow.map = null;
+  };
   /** Sets the size of the sun's shadow picture to what the picture quality asks for. */
   const fitShadow = (): void => {
     const size = QUALITY[settings.quality].shadowMap;
     const shadow = world.sun.shadow;
     if (shadow.mapSize.x === size) return;
     shadow.mapSize.set(size, size);
-    shadow.map?.dispose();
-    shadow.map = null;
+    dropShadow(world);
   };
   /** The world a map is played in, built the first time it is asked for. Building takes a moment. */
   const raise = (map: MapDef): WorldVisuals => {
@@ -352,7 +359,10 @@ const start = async (): Promise<void> => {
   const showWorld = (map: MapDef): boolean => {
     const key = worldKey(map);
     if (key === worldShown) return false;
-    if (world) gfx.scene.remove(world.group);
+    if (world) {
+      gfx.scene.remove(world.group);
+      dropShadow(world);
+    }
     const next = raise(map);
     world = next;
     worldShown = key;

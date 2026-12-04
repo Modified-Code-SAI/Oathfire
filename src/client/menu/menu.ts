@@ -12,7 +12,7 @@
 // draw: `staged` says when, and `across` says where.
 
 import './menu.css';
-import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { masteryOf, titleName, titlesAt } from '../../sim/mastery';
 import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';

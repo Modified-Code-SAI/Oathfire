@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
 import { movesFor } from './moves';
 import { type Outline, addOutline } from './xray';
@@ -118,6 +119,7 @@ const stand = (gltf: GLTF, light: boolean, skin: Skin): THREE.Group => {
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
     mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial);
+    castAsBody(mesh);
   });
   return root;
 };

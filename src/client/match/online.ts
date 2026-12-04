@@ -7,9 +7,8 @@
 import type { Body, HeroId } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
-import type { RoomGame } from '../../sim/net/arena';
+import { type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import { TEAM_COUNT } from '../../sim/net/arena';
 import type { CallHeard, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
