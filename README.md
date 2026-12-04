@@ -49,7 +49,7 @@ Every push to `main` is checked, built and published to GitHub Pages by
   server. Every number and every display name lives in `src/sim/data.ts`.
 - `src/client/` is everything you see and hear: the painted world
   (`render/`), the on-screen display (`hud/`), team calls and pings
-  (`calls/`), sound made partly on the spot and partly from free recordings
+  (`calls/`), daily and weekly challenges (`challenges/`), sound made partly on the spot and partly from free recordings
   (`audio/`), and mouse and keyboard handling.
 - `tests/` checks the rules.
 - `firebase/` is signing in with Google and saved progress: the database's

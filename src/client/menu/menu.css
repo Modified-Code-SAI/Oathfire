@@ -159,12 +159,12 @@
 .m-sub h3 { margin: 0 0 0.5em; font: 800 0.78em var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
 
 /* Choices: a dark card, lit gold and fire when it is the one chosen. */
-.modes button, .games button, .maps button, .levels button, .heroes button, .bodies button, .p-btn, .r-menu, .online .o-teams button, .online .o-kind button, .r-tabs button {
+.modes button, .games button, .maps button, .levels button, .heroes button, .bodies button, .p-btn, .r-menu, .online .o-teams button, .online .o-kind button, .online .o-bots button, .r-tabs button {
   color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px;
   transition: filter 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.08s;
 }
-.modes button:hover, .games button:hover, .maps button:hover, .levels button:hover, .heroes button:hover, .bodies button:hover, .p-btn:hover, .r-menu:hover, .r-tabs button:hover, .online .o-kind button:hover { filter: brightness(1.22); }
-.modes button.on, .games button.on, .maps button.on, .levels button.on, .online .o-teams button.on, .online .o-kind button.on {
+.modes button:hover, .games button:hover, .maps button:hover, .levels button:hover, .heroes button:hover, .bodies button:hover, .p-btn:hover, .r-menu:hover, .r-tabs button:hover, .online .o-kind button:hover, .online .o-bots button:hover { filter: brightness(1.22); }
+.modes button.on, .games button.on, .maps button.on, .levels button.on, .online .o-teams button.on, .online .o-kind button.on, .online .o-bots button.on {
   background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28);
 }
 
@@ -208,12 +208,12 @@
 .online .o-line { grid-column: 1 / -1; margin: 0; color: var(--parchment-dim); font-size: 0.95em; line-height: 1.3; }
 /* Quick play with whoever is online, or a private room for friends with its code. */
 .online .o-kind { grid-column: 1 / -1; display: flex; gap: 0.6em; min-width: 0; }
-.online .o-teams { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6em; min-width: 0; }
-.online .o-teams > span { white-space: nowrap; font: 800 0.78em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
-.online .o-teams button, .online .o-kind button { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left; }
+.online .o-teams, .online .o-bots { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6em; min-width: 0; }
+.online .o-teams > span, .online .o-bots > span { white-space: nowrap; font: 800 0.78em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
+.online .o-teams button, .online .o-kind button, .online .o-bots button { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left; }
 .online .o-teams button:disabled { cursor: default; opacity: 0.55; }
-.online .o-teams b, .online .o-kind b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
-.online .o-teams i, .online .o-kind i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
+.online .o-teams b, .online .o-kind b, .online .o-bots b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.online .o-teams i, .online .o-kind i, .online .o-bots i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
 
 /* The Heroes page: a row of faces, the one chosen, and what they carry. */
 .heroes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.4em; margin: 0 0 1em; }

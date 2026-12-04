@@ -1,7 +1,7 @@
 // Player settings, remembered in the browser between visits.
 
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
-import type { ObjectiveMode } from '../sim/modes/types';
+import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_WIDTHS, type HudWidth } from './hud/cues';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
@@ -21,9 +21,14 @@ export const WIDE_VIEWS: ReadonlyArray<{ id: WideView; name: string; widest: num
 export const widestOf = (view: WideView): number => (WIDE_VIEWS.find((v) => v.id === view) ?? WIDE_VIEWS[0]!).widest;
 /** What can be played: the yard of dummies, a match against bots, or a match on a server with other people. */
 export type Mode = 'practice' | 'skirmish' | 'online';
-/** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
-export type Game = ObjectiveMode | 'skirmish';
-export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish'];
+/**
+ * What a match is played for: one of the objective modes, or a plain count of defeats. A private room online can
+ * also be a duel or free play (`HOSTED`), which a match against bots and Quick play are not.
+ */
+export type Game = RoomGame;
+export const GAMES: readonly Game[] = ROOM_GAMES;
+/** What only a private room online is played for. */
+export const HOSTED: readonly Game[] = HOSTED_GAMES;
 /** How well the bots on the other team play, easiest first. */
 export const DIFFICULTIES = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -83,6 +88,10 @@ export interface Settings {
   name: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
   roomKind: RoomKind;
+  /** A private room online: true for bots in the seats nobody plays, false for people only. Free play has its own. */
+  roomBots: boolean;
+  /** Free play online: true to have bots in the seats nobody plays. */
+  freeBots: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -115,6 +124,8 @@ export const DEFAULT_SETTINGS: Settings = {
   difficulty: 'normal',
   name: '',
   roomKind: 'quick',
+  roomBots: true,
+  freeBots: false,
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -132,6 +143,10 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
   if (settings.roomKind !== 'quick' && settings.roomKind !== 'private') settings.roomKind = DEFAULT_SETTINGS.roomKind;
+  // A duel and free play are only ever a private room online.
+  if (HOSTED.includes(settings.game) && (settings.mode !== 'online' || settings.roomKind !== 'private')) settings.game = 'skirmish';
+  if (typeof settings.roomBots !== 'boolean') settings.roomBots = DEFAULT_SETTINGS.roomBots;
+  if (typeof settings.freeBots !== 'boolean') settings.freeBots = DEFAULT_SETTINGS.freeBots;
   const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
