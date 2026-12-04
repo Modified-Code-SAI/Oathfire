@@ -7,7 +7,7 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MOVE } from './data';
-import { type MapDef, filledBeneath, rampFill } from './map';
+import { type MapDef, filledBeneath, rampFill, roundedSolid } from './map';
 import { type V3, v3 } from './vec';
 
 const GROUP_WORLD = 0x0001;
@@ -189,6 +189,15 @@ export class MapCollision {
   constructor(map: MapDef) {
     this.world = new RAPIER.World({ x: 0, y: 0, z: 0 });
     for (const piece of map.pieces) {
+      // A piece drawn rounded is solid as it is drawn.
+      const rounded = roundedSolid(piece);
+      if (rounded) {
+        for (const corners of rounded) {
+          const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(corners.flatMap((c) => [c.x, c.y, c.z])));
+          if (hull) this.world.createCollider(hull.setCollisionGroups(WORLD_GROUPS));
+        }
+        continue;
+      }
       const desc =
         piece.shape === 'box'
           ? RAPIER.ColliderDesc.cuboid(piece.half.x, piece.half.y, piece.half.z).setRotation(piece.rot)
