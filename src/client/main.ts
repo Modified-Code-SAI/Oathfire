@@ -1339,11 +1339,12 @@ const start = async (): Promise<void> => {
     const counts = !online || seconds > 0;
     // The day's and the week's challenges count it too, and what those it finishes pay goes with the match.
     const hero = session.config.hero, me = session.me;
+    const game = online ? online.game : ((session as Session).game ?? 'skirmish');
     const done = counts
       ? challenges.matchEnded({
           hero,
           role: HERO_DATA[hero].role,
-          game: online ? online.game : ((session as Session).game ?? 'skirmish'),
+          game,
           won: outcome === 'won',
           defeats: me.defeats,
           assists: me.assists,
@@ -1351,13 +1352,25 @@ const start = async (): Promise<void> => {
           mended: me.healing + me.shielded,
         })
       : null;
+    // It goes on the hero's career, which says what personal bests it beat.
+    const bests = counts
+      ? builds.record(hero, {
+          at: Date.now(),
+          outcome,
+          game,
+          map: game === 'skirmish' ? '' : session.map.id,
+          online: !!online,
+          seconds: Math.round(seconds),
+          stats: { defeats: me.defeats, assists: me.assists, falls: me.falls, damage: me.damage, healing: me.healing, shielded: me.shielded },
+        })
+      : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, done?.reward ?? 0) : undefined;
     if (earned) menu.showEarned(earned);
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, ...next });
     if (outcome === 'won') stage.cheer();
     toMenu();
   };
