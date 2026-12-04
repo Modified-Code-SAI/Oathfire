@@ -60,6 +60,8 @@ export const glowSprite = (color: THREE.Color, size: number, depthTest = false):
 
 export interface ViewState {
   speed: number;
+  /** How much quicker or slower the hero's stride is than an ordinary one, so the run keeps step with the eye. */
+  pace?: number;
   grounded: boolean;
   velY: number;
   lookDx: number;
@@ -617,7 +619,7 @@ export class ViewModel {
     // The run keeps step with the bob of the eye: one dip of the eye to each footfall, two footfalls to a cycle.
     const walking = s.grounded ? Math.min(1, s.speed / 6.4) : 0;
     this.moving = ease(this.moving, walking, 8);
-    const stride = walking > 0.05 ? (dt * (4.2 + s.speed * 1.05)) / (Math.PI * 2) : 0;
+    const stride = walking > 0.05 ? (dt * (4.2 + s.speed * 1.05) * (s.pace ?? 1)) / (Math.PI * 2) : 0;
 
     const arms = this.arms;
     if (arms) {

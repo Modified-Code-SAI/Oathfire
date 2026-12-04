@@ -34,6 +34,7 @@ import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
@@ -72,24 +73,6 @@ import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
-
-/** A value that chases zero with a damped spring; kicks make it bounce. */
-class Spring {
-  x = 0;
-  v = 0;
-  constructor(
-    private readonly stiffness: number,
-    private readonly damping: number,
-  ) {}
-  step(dt: number): number {
-    const h = dt / 2;
-    for (let i = 0; i < 2; i++) {
-      this.v += (-this.x * this.stiffness - this.v * this.damping) * h;
-      this.x += this.v * h;
-    }
-    return this.x;
-  }
-}
 
 const QUALITY_NAMES: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
@@ -463,7 +446,8 @@ const start = async (): Promise<void> => {
   let time = 0;
 
   // Camera feel.
-  const landDip = new Spring(150, 15);
+  /** The player's own stride and landings in the eye, by the weight of their tread: see feel/gait.ts. */
+  const gait = new Gait();
   let stepOffset = 0;
   let lastFeetY = 0;
   let smoothStep = false;
@@ -475,8 +459,6 @@ const start = async (): Promise<void> => {
   let lens = 0;
   let focus = 0;
   let trauma = 0;
-  let bobPhase = 0;
-  let bobAmount = 0;
   /** 0 standing, 1 lying where the hero fell. */
   let slump = 0;
   /** 0 above ground, 1 sunk into it: the necromancer's Barrow Sleep. */
@@ -1767,7 +1749,11 @@ const start = async (): Promise<void> => {
       }
       case 'land':
         if (!mine) break;
-        landDip.v -= Math.min(2.6, ev.speed * 0.19);
+        {
+          // A heavy tread comes down with a jolt.
+          const thud = gait.land(ev.speed, treadOf(hero));
+          if (thud > 0) shake(thud);
+        }
         break;
       case 'cast':
         if (mine && slotOf.get(ev.ability) === 'f') fovKick = 9;
@@ -1849,10 +1835,9 @@ const start = async (): Promise<void> => {
     if (Math.abs(stepOffset) > 0.8) stepOffset = 0;
 
     const groundSpeed = Math.hypot(hero.vel.x, hero.vel.z);
-    const moving = running && hero.grounded && hero.alive ? Math.min(1, groundSpeed / HERO_DATA[heroId].moveSpeed) : 0;
-    bobAmount += (moving - bobAmount) * Math.min(1, dt * 8);
-    bobPhase += dt * (4.2 + groundSpeed * 1.05) * (moving > 0.05 ? 1 : 0);
-    const bob = -Math.abs(Math.sin(bobPhase)) * 0.016 * bobAmount;
+    // Each footfall is heard as the eye comes down onto it.
+    const tread = treadOf(hero);
+    if (gait.step(dt, groundSpeed, HERO_DATA[heroId].moveSpeed, running && hero.grounded && hero.alive, tread)) director.footfall(sound);
 
     trauma = Math.max(0, trauma - dt * 1.5);
     const rattle = trauma * trauma;
@@ -1875,7 +1860,7 @@ const start = async (): Promise<void> => {
     sunk += ((asleep ? 1 : 0) - sunk) * Math.min(1, dt * (asleep ? 7 : 10));
     const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74) * (1 - sunk * 0.8);
 
-    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
+    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + gait.lift, pz);
     // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
     // up and over, and down onto the spot they chose, free to look about on the way.
     let riding = 0;
@@ -1890,7 +1875,7 @@ const start = async (): Promise<void> => {
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + feel.roll * settings.shake);
+    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + (feel.roll + gait.roll) * settings.shake);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
@@ -1922,6 +1907,7 @@ const start = async (): Promise<void> => {
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
+    viewState.pace = paceOf(tread);
     viewState.grounded = hero.grounded;
     viewState.velY = running ? hero.vel.y : 0;
     viewState.lookDx = input.lookDeltaX * frameScale;
