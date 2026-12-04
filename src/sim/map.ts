@@ -208,3 +208,33 @@ export const ramp = (from: V3, to: V3, width: number, surface: Surface, thicknes
     ramp: { from, to, width },
   };
 };
+
+/**
+ * Whether a ramp is solid all the way down, as it is drawn: stone and grass ramps are drawn as wedges filled in
+ * down to their low end, timber ones as boards on stringers, open beneath. Two stairs on Vowbridge were drawn
+ * solid and were open underneath, and heroes walked in under them, into the stone, and were caught there.
+ */
+export const filledBeneath = (piece: Piece): boolean =>
+  piece.shape === 'box' && piece.style === 'ramp' && piece.ramp !== undefined && (piece.surface === 'stone' || piece.surface === 'grass');
+
+/** How far below a ramp's walking surface what fills it beneath begins, so that the ramp alone is walked on. */
+const FILL_BELOW = 0.01;
+
+/**
+ * The corners of what fills a ramp beneath: its walking surface, and the floor under its high end at the height
+ * of its low end. None for a ramp that does not climb.
+ */
+export const rampFill = (r: { from: V3; to: V3; width: number }): V3[] => {
+  const low = Math.min(r.from.y, r.to.y) - FILL_BELOW;
+  const high = r.to.y > r.from.y ? r.to : r.from;
+  const ax = r.to.x - r.from.x, az = r.to.z - r.from.z, flat = Math.hypot(ax, az);
+  if (high.y - FILL_BELOW - low < 0.05 || flat < 1e-6) return [];
+  const sx = ((az / flat) * r.width) / 2, sz = ((-ax / flat) * r.width) / 2;
+  const out: V3[] = [];
+  for (const side of [1, -1]) {
+    out.push(v3(r.from.x + sx * side, r.from.y - FILL_BELOW, r.from.z + sz * side));
+    out.push(v3(r.to.x + sx * side, r.to.y - FILL_BELOW, r.to.z + sz * side));
+    out.push(v3(high.x + sx * side, low, high.z + sz * side));
+  }
+  return out;
+};

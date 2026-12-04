@@ -160,6 +160,11 @@ export class ObjectiveVisuals {
     this.group.add(this.fires.group);
   }
 
+  /** The cart is next drawn where it is, not eased there: the picture has cut to another moment. */
+  snap(): void {
+    this.cartShown = false;
+  }
+
   /** Draws the mode as it stands. `mine` is the player's team, `dt` the seconds since the last frame, `time` the world's clock. */
   update(view: ObjectiveView, mine: number, dt: number, time: number): void {
     this.showRing(view, mine, time);

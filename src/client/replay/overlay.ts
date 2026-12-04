@@ -1,0 +1,91 @@
+// What is written over a replay: bands across the top and bottom of the picture, who it is about, and how to skip it.
+
+import type { Body, HeroId } from '../../sim/data';
+import { HERO_DATA } from '../../sim/data';
+import { formName, paintingFor } from '../hud/cues';
+import { HERO_COLORS, facePicture, pictureOf } from '../hud/icons';
+import './replay.css';
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Someone shown in a replay's title. */
+export interface Billed {
+  name: string;
+  hero: HeroId;
+  body: Body;
+  /** Friend or foe to the player, or the player themselves. */
+  side: 'friend' | 'foe' | 'own';
+}
+
+export interface Billing {
+  kind: 'defeat' | 'highlight';
+  who: Billed;
+  /** For a defeat: the ability of the last blow. For a highlight: a few words on what was done. */
+  ability?: string | null;
+  words?: string;
+  /** The key that skips it, as the player has it. */
+  skip: string;
+}
+
+export class ReplayOverlay {
+  private readonly el: HTMLElement;
+  private readonly head: HTMLElement;
+  private readonly fill: HTMLElement;
+  private readonly skipEl: HTMLElement;
+  private shown = false;
+
+  constructor(root: HTMLElement) {
+    root.insertAdjacentHTML('beforeend', `
+      <div class="replay-veil" aria-live="polite">
+        <div class="rv-band top"></div>
+        <div class="rv-band bottom"></div>
+        <div class="rv-head"></div>
+        <div class="rv-foot"><div class="rv-track"><i></i></div><span class="rv-skip"></span></div>
+      </div>`);
+    this.el = root.querySelector<HTMLElement>(':scope > .replay-veil')!;
+    this.head = this.el.querySelector<HTMLElement>('.rv-head')!;
+    this.fill = this.el.querySelector<HTMLElement>('.rv-track i')!;
+    this.skipEl = this.el.querySelector<HTMLElement>('.rv-skip')!;
+  }
+
+  show(b: Billing): void {
+    const who = b.who;
+    const [deep, light] = HERO_COLORS[who.hero];
+    const archetype = HERO_DATA[who.hero].archetype;
+    const face = `<img class="rv-face ${who.side}" alt="" draggable="false" src="${facePicture(who.hero, who.body)}">`;
+    const named = `<b class="rv-name ${who.side}">${esc(who.name)}</b><span class="rv-hero">${esc(archetype)}</span>`;
+    let line = '';
+    if (b.kind === 'defeat') {
+      const painting = b.ability ? paintingFor(b.ability) : null;
+      line = painting
+        ? `<div class="rv-line"><em>with</em><img class="rv-art" alt="" draggable="false" src="${pictureOf(painting)}"><span>${esc(formName(painting))}</span></div>`
+        : '';
+    } else if (b.words) line = `<div class="rv-line"><span>${esc(b.words)}</span></div>`;
+    const title = b.kind === 'defeat' ? (who.side === 'own' ? 'Your fall' : 'Defeated by') : 'Moment of the match';
+    this.head.innerHTML = `<span class="rv-kind">${title}</span><div class="rv-who">${face}${named}</div>${line}`;
+    this.el.style.setProperty('--hero-deep', deep);
+    this.el.style.setProperty('--hero-light', light);
+    this.el.classList.toggle('highlight', b.kind === 'highlight');
+    this.skipEl.innerHTML = `<kbd>${esc(b.skip)}</kbd> Skip`;
+    this.fill.style.transform = 'scaleX(0)';
+    this.el.classList.remove('intro');
+    // Restarts the bands' and the title's way in.
+    void this.el.offsetWidth;
+    this.el.classList.add('show', 'intro');
+    this.shown = true;
+  }
+
+  /** How far through the replay is, 0 to 1. Cheap to call every frame. */
+  progress(share: number, shownFor: number): void {
+    if (!this.shown) return;
+    this.fill.style.transform = `scaleX(${share.toFixed(3)})`;
+    // The title comes in large, then makes way for the picture.
+    if (shownFor > 1.8) this.el.classList.remove('intro');
+  }
+
+  hide(): void {
+    if (!this.shown) return;
+    this.shown = false;
+    this.el.classList.remove('show', 'intro');
+  }
+}

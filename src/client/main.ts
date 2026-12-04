@@ -34,6 +34,7 @@ import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
@@ -46,6 +47,7 @@ import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { Input } from './input';
+import { keyName } from './keys';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
@@ -55,6 +57,8 @@ import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
+import { Replays } from './replay/replays';
+import { THEATRE, gateAudio } from './replay/theatre';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
@@ -72,24 +76,6 @@ import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
-
-/** A value that chases zero with a damped spring; kicks make it bounce. */
-class Spring {
-  x = 0;
-  v = 0;
-  constructor(
-    private readonly stiffness: number,
-    private readonly damping: number,
-  ) {}
-  step(dt: number): number {
-    const h = dt / 2;
-    for (let i = 0; i < 2; i++) {
-      this.v += (-this.x * this.stiffness - this.v * this.damping) * h;
-      this.x += this.v * h;
-    }
-    return this.x;
-  }
-}
 
 const QUALITY_NAMES: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
@@ -148,7 +134,9 @@ const start = async (): Promise<void> => {
   // The crosshair and the enemy's colour as the player has them, before anything is drawn.
   showCrosshair(settings);
   setFoeColor(settings.foeColor);
-  const director = new SoundDirector(audio);
+  /** False while a replay is on: the match's own sounds are held back, and the replay's heard instead. */
+  const heard = { match: true };
+  const director = new SoundDirector(gateAudio(audio, () => heard.match));
   const music = new Music();
   music.setVolume(settings.volume, settings.music);
   // The music dips with everything else under the greatest blows.
@@ -421,6 +409,21 @@ const start = async (): Promise<void> => {
     },
     me: () => hero,
   });
+  /** The moments before the player falls, shown again from the shoulder of whoever brought them down, and the moment of the match at its end. */
+  const replays = new Replays(
+    {
+      scene: gfx.scene,
+      liveFx: fx,
+      audio,
+      ground: groundAt,
+      flamePoints: () => world.flamePoints,
+      objective: (view, dt, t) => goalVisuals?.update(view, session.me.team, dt, t),
+      draughts: (w, t) => draughtVisuals?.update(w, t),
+    },
+    document.querySelector<HTMLElement>('#ui')!,
+    () => settings.replays,
+    () => keyName(settings.keys.jump[0] ?? 'Space'),
+  );
 
   // ------------------------------------------------------------ settings
 
@@ -449,6 +452,7 @@ const start = async (): Promise<void> => {
       setFoeColor(settings.foeColor);
       actors?.repaint();
     }
+    if (key === 'replays' && !settings.replays) replays.stop();
   };
   window.addEventListener('resize', () => gfx.resize());
 
@@ -465,7 +469,8 @@ const start = async (): Promise<void> => {
   let time = 0;
 
   // Camera feel.
-  const landDip = new Spring(150, 15);
+  /** The player's own stride and landings in the eye, by the weight of their tread: see feel/gait.ts. */
+  const gait = new Gait();
   let stepOffset = 0;
   let lastFeetY = 0;
   let smoothStep = false;
@@ -477,8 +482,6 @@ const start = async (): Promise<void> => {
   let lens = 0;
   let focus = 0;
   let trauma = 0;
-  let bobPhase = 0;
-  let bobAmount = 0;
   /** 0 standing, 1 lying where the hero fell. */
   let slump = 0;
   /** 0 above ground, 1 sunk into it: the necromancer's Barrow Sleep. */
@@ -535,6 +538,11 @@ const start = async (): Promise<void> => {
   const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
   input.onPress = (bit) => {
     if (!running || !hero) return;
+    // Jump skips a replay, once it has been on long enough not to be skipped by a jump already under way.
+    if ((bit & BTN.JUMP) !== 0 && replays.showing && replays.theatre.shownFor > 0.3) {
+      replays.skip();
+      return;
+    }
     for (const [b, slot] of DENY_BITS) {
       if (!(bit & b)) continue;
       // Online the server answers a press later than the rules here do, so it is given longer.
@@ -696,6 +704,8 @@ const start = async (): Promise<void> => {
     lastFoeDown = '';
     assistsTold = 0;
     pending.length = 0;
+    replays.begin(next);
+    closing = false;
 
     const config = next.config;
     session = next;
@@ -1239,6 +1249,21 @@ const start = async (): Promise<void> => {
     toMenu();
   };
 
+  /** True from the end of a match until its summary is up, while the moment of the match is shown. */
+  let closing = false;
+  /** The match is over: its moment is shown, if it had one worth showing, and then the summary. */
+  const closeMatch = (): void => {
+    if (resultShown || closing) return;
+    closing = true;
+    const mine = session.me.team;
+    const shown = replays.matchOver(() => {
+      closing = false;
+      // Online, the room may have moved on to its next match while the moment was shown.
+      if (!resultShown && (online ? online.over : session.over)) finish();
+    });
+    if (shown) hud.herald(session.winner === -1 ? 'Draw' : session.winner === mine ? 'Victory' : 'Defeat', 'The moment of the match', session.winner === mine ? 'friend' : session.winner === -1 ? 'plain' : 'foe');
+  };
+
   /** The player's input for one tick of the rules. With the menu up, the hero stands still and looks where it was looking. */
   const sample = (): InputCmd => {
     const cmd = { ...input.sample(), ...debugCmd };
@@ -1253,6 +1278,7 @@ const start = async (): Promise<void> => {
     const groundedBefore = hero.grounded;
     let jumped = false;
     const events = (session as Session).step(cmd);
+    replays.record(sim, events, session.objective);
     // A change of hero asked for in the menu was made as the player reached their gate.
     if (session.me.unit !== hero) heroSwapped();
     for (const ev of events) {
@@ -1270,7 +1296,7 @@ const start = async (): Promise<void> => {
     director.tick(sound);
     for (const news of (session as Session).takeNews()) announce(news);
     tellRun();
-    if (session.over) finish();
+    if (session.over) closeMatch();
   };
   /** The run out of the gate is told the first couple of times, so that the speed is no surprise. */
   const tellRun = (): void => {
@@ -1609,6 +1635,8 @@ const start = async (): Promise<void> => {
    * not stop for one player, and a hero left without input would carry on with its last.
    * Returns how far the frame is into the next tick.
    */
+  /** What was shown of the match in one frame online, for the recording. */
+  const seen: SimEvent[] = [];
   const netFrame = (dt: number, room: OnlineSession): number => {
     const net = room.net;
     const was = hero;
@@ -1625,17 +1653,21 @@ const start = async (): Promise<void> => {
     // The player changed hero in the room: the server has given them the new one at their gate.
     if (hero.id !== was.id && heroChanged()) takeHero();
     let jumped = hero.id !== was.id;
+    seen.length = 0;
     // The server's word on what the player did, or had done to them, is shown the moment it arrives...
     for (const ev of net.drainFeedback()) {
       pending.push(ev);
+      seen.push(ev);
       if (ev.type === 'respawn' && ev.unit === hero.id) jumped = true;
     }
     // ...so it is passed over when it comes round again in step with the picture.
     for (const e of net.drainEvents()) {
       if (e.early) continue;
       pending.push(e.ev);
+      seen.push(e.ev);
       if (e.ev.type === 'teleport' && e.ev.unit === hero.id) jumped = true;
     }
+    replays.record(room.world, seen, room.objective);
     smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     if (hero.id !== was.id) faceSpawn();
@@ -1657,9 +1689,10 @@ const start = async (): Promise<void> => {
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
-    if (room.over && !resultShown) finish();
+    if (room.over && !resultShown) closeMatch();
     else if (!room.over && resultShown) {
       // The next match has begun.
+      replays.newMatch();
       resultShown = false;
       playedOnline = 0;
       matchPlayed = 0;
@@ -1815,6 +1848,7 @@ const start = async (): Promise<void> => {
             });
             blowsTaken.length = 0;
             hud.fallenAccount(by && by !== fallen ? named(by) : null, felled ?? null, harm);
+            replays.fallen(ev, felled ?? null);
           }
         }
         break;
@@ -1827,6 +1861,8 @@ const start = async (): Promise<void> => {
         if (ev.unit === hero.id) {
           hud.setFallen(null);
           faceSpawn();
+          // Back in play: the replay of the fall gives way at once.
+          if (!closing) replays.stop();
         }
         break;
       case 'beam':
@@ -1879,7 +1915,11 @@ const start = async (): Promise<void> => {
       }
       case 'land':
         if (!mine) break;
-        landDip.v -= Math.min(2.6, ev.speed * 0.19);
+        {
+          // A heavy tread comes down with a jolt.
+          const thud = gait.land(ev.speed, treadOf(hero));
+          if (thud > 0) shake(thud);
+        }
         break;
       case 'cast':
         if (mine && slotOf.get(ev.ability) === 'f') fovKick = 9;
@@ -1918,9 +1958,13 @@ const start = async (): Promise<void> => {
 
   /** False while the robot play-test runs the game on without drawing it, to get somewhere quickly. */
   let drawing = true;
+  /** True while a replay held the screen in the last frame. */
+  let wasReplaying = false;
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
+    // A replay is only for someone watching the match: the menu put up over it takes it away.
+    if (!running && replays.busy) replays.stop();
 
     let alpha: number;
     if (online) {
@@ -1961,10 +2005,9 @@ const start = async (): Promise<void> => {
     if (Math.abs(stepOffset) > 0.8) stepOffset = 0;
 
     const groundSpeed = Math.hypot(hero.vel.x, hero.vel.z);
-    const moving = running && hero.grounded && hero.alive ? Math.min(1, groundSpeed / HERO_DATA[heroId].moveSpeed) : 0;
-    bobAmount += (moving - bobAmount) * Math.min(1, dt * 8);
-    bobPhase += dt * (4.2 + groundSpeed * 1.05) * (moving > 0.05 ? 1 : 0);
-    const bob = -Math.abs(Math.sin(bobPhase)) * 0.016 * bobAmount;
+    // Each footfall is heard as the eye comes down onto it.
+    const tread = treadOf(hero);
+    if (gait.step(dt, groundSpeed, HERO_DATA[heroId].moveSpeed, running && hero.grounded && hero.alive, tread)) director.footfall(sound);
 
     trauma = Math.max(0, trauma - dt * 1.5);
     const rattle = trauma * trauma;
@@ -1987,7 +2030,7 @@ const start = async (): Promise<void> => {
     sunk += ((asleep ? 1 : 0) - sunk) * Math.min(1, dt * (asleep ? 7 : 10));
     const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74) * (1 - sunk * 0.8);
 
-    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + landDip.step(dt) * 0.11 + bob, pz);
+    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + gait.lift, pz);
     // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
     // up and over, and down onto the spot they chose, free to look about on the way.
     let riding = 0;
@@ -2002,7 +2045,7 @@ const start = async (): Promise<void> => {
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + feel.roll * settings.shake);
+    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + (feel.roll + gait.roll) * settings.shake);
     gfx.camera.updateMatrixWorld();
 
     fovKick *= Math.exp(-dt * 7);
@@ -2034,6 +2077,7 @@ const start = async (): Promise<void> => {
     // ---- hands and weapon
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
+    viewState.pace = paceOf(tread);
     viewState.grounded = hero.grounded;
     viewState.velY = running ? hero.vel.y : 0;
     viewState.lookDx = input.lookDeltaX * frameScale;
@@ -2046,7 +2090,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -2151,10 +2195,11 @@ const start = async (): Promise<void> => {
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
-    draughtVisuals?.update(sim, time);
+    // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
+    if (!replays.showing) draughtVisuals?.update(sim, time);
     const objective = session.objective;
     if (objective) {
-      goalVisuals?.update(objective, session.me.team, worldDt, time);
+      if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
       // In Ember Run the shrine stands cold until a team lights it, and smoulders as they do.
       // In Ember Run the shrine is cold until it is lit. In Signal Fires its bowl holds the middle fire, drawn in its team's colour instead.
       world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : objective.fires ? 0 : 1);
@@ -2194,6 +2239,26 @@ const start = async (): Promise<void> => {
       }
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+
+    // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
+    // which goes on underneath, out of sight, and is heard no more until it is back.
+    const replaying = replays.frame(dt, time, gfx.camera, canvas.height);
+    if (replaying !== wasReplaying) {
+      wasReplaying = replaying;
+      goalVisuals?.snap();
+      hud.setReplaying(replaying);
+      fx.setSparksShown(!replaying);
+      gfx.viewScene.visible = !replaying;
+      heard.match = !replaying;
+    }
+    if (replaying) {
+      crowd.visible = false;
+      fx.scene.visible = false;
+      gfx.fovOffset = THEATRE.fov - verticalFov(settings.fov);
+      gfx.calm();
+      const at = replays.theatre.cameraAt;
+      audio.setEar(at.x, at.y, at.z, replays.theatre.cameraYaw);
+    }
 
     realEyeMoved(gfx.camera.position, dt);
     // The tints at the edges of sight are about the player's own eye, which the camera has left.
@@ -2267,6 +2332,7 @@ const start = async (): Promise<void> => {
       get actors() { return actors; },
       get world() { return world; },
       get guide() { return guide; },
+      replays,
       gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

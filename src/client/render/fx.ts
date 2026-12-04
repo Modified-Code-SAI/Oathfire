@@ -544,6 +544,9 @@ export const ridePath = (from: V3, to: V3, t: number, out: THREE.Vector3): THREE
   return out.set(from.x + (to.x - from.x) * along, from.y + (to.y - from.y) * along + Math.sin(Math.PI * t) * peak, from.z + (to.z - from.z) * along);
 };
 
+/** No lights: what effects whose lights are lent to a replay look after meanwhile. */
+const NO_LIGHTS: readonly { light: THREE.PointLight; life: number; maxLife: number; peak: number; holder: number; hold: number }[] = [];
+
 export class Effects {
   readonly glow = new Particles(2600, true);
   /** Solid scraps: straw, cloth, chips of rock. */
@@ -557,6 +560,19 @@ export class Effects {
   private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
   /** `holder` is 0 for a flash. A light that something holds lit stays level for `hold` seconds before it fades. */
   private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number; holder: number; hold: number }> = [];
+
+  /** Shows or puts away the sparks, flames and smoke, which lie outside `scene` (a replay is on in their place). */
+  setSparksShown(on: boolean): void {
+    for (const p of [this.glow, this.paint, this.licks, this.mist]) p.points.visible = on;
+    // The lights go with them, to the replay that borrows them, put out for it and again when they come back.
+    this.lent = !on;
+    for (const slot of this.lights) {
+      slot.life = slot.holder = 0;
+      slot.light.intensity = 0;
+    }
+  }
+  /** True while a replay has the lights: these effects leave them alone. */
+  private lent = false;
   private readonly target: GroundSheet;
   /** Where the aiming circle was last laid on the ground (x, y, z, radius). */
   private readonly targetAt = new THREE.Vector4(NaN, 0, 0, 0);
@@ -587,13 +603,19 @@ export class Effects {
     private flamePoints: THREE.Vector3[],
     /** Where the ground is, so marks on it can follow steps and slopes. Flat if not given. */
     readonly ground: Ground = (_x, _z, near) => near,
+    /**
+     * Other effects whose lights these use, rather than adding lights of their own: a replay's, drawn while the
+     * match's own are put away. A change in the number of lights in the picture would stall it.
+     */
+    lightsOf?: Effects,
   ) {
     this.scene.name = 'effects';
     world.add(this.scene);
     // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
     // number of lights the picture is drawn with costs a stall, so these stay out of the group.
     world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points);
-    for (let i = 0; i < 2; i++) {
+    if (lightsOf) this.lights = lightsOf.lights;
+    else for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
       world.add(light);
       this.lights.push({ light, life: 0, maxLife: 1, peak: 0, holder: 0, hold: 0 });
@@ -685,6 +707,7 @@ export class Effects {
   }
 
   flashLight(pos: THREE.Vector3, color: THREE.ColorRepresentation, peak: number, life: number): void {
+    if (this.lent) return;
     const slot = this.spareLight();
     slot.light.position.copy(pos);
     slot.light.color.set(color);
@@ -700,6 +723,7 @@ export class Effects {
    * a flame throb ten times a second, which on pale paving was a flicker.
    */
   glowLight(holder: number, pos: THREE.Vector3, color: THREE.ColorRepresentation, level: number, every: number): void {
+    if (this.lent) return;
     let slot = this.lights.find((s) => s.holder === holder);
     if (slot) slot.light.position.lerp(pos, 0.5);
     else {
@@ -1248,7 +1272,7 @@ export class Effects {
       }
     }
 
-    for (const slot of this.lights) {
+    for (const slot of this.lent ? NO_LIGHTS : this.lights) {
       if (slot.holder) {
         // A held light never jumps: it eases to its level, and from it once it is let go.
         slot.hold -= dt;
