@@ -30,6 +30,8 @@ export const THEATRE = {
   right: 0.7,
   /** The nearest the camera comes to the hero when a wall is behind them. */
   nearest: 0.55,
+  /** The least room the camera keeps from a wall at its side, so that no wall fills half the picture. */
+  clear: 0.7,
   /** Vertical field of view in degrees. */
   fov: 58,
   /** How quickly the camera follows the hero's eyes (per second). */
@@ -76,8 +78,9 @@ export interface Showing {
 
 export type TheatreState = 'idle' | 'loading' | 'playing';
 
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const DOWN = { x: 0, y: -1, z: 0 };
+const side = { x: 0, y: 0, z: 0 };
 
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -307,17 +310,27 @@ export class Theatre {
         // Rising a little as the hero looks down, so the ground does not fill the picture.
         const lift = THEATRE.up * size + Math.max(0, -this.pitch) * 0.6;
         const origin = v1.set(x, y + head, z);
-        const want = v2.set(
-          origin.x - ahead.x * THEATRE.back * size + Math.cos(this.yaw) * THEATRE.right * size,
-          origin.y - ahead.y * THEATRE.back * size + lift,
-          origin.z - ahead.z * THEATRE.back * size - Math.sin(this.yaw) * THEATRE.right * size,
-        );
+        // Over the right shoulder, or nearer the middle where a wall stands close at that side.
+        side.x = Math.cos(this.yaw);
+        side.z = -Math.sin(this.yaw);
+        let right = THEATRE.right * size;
+        const atSide = s.collision.raycast(origin, side, right + THEATRE.clear);
+        if (atSide) right = Math.max(0, atSide.distance - THEATRE.clear);
+        const shoulder = v4.set(origin.x + side.x * right, origin.y, origin.z + side.z * right);
+        const want = v2.set(shoulder.x - ahead.x * THEATRE.back * size, shoulder.y - ahead.y * THEATRE.back * size + lift, shoulder.z - ahead.z * THEATRE.back * size);
         // A wall or a slope behind the hero brings the camera in, short of it.
-        const way = v3.copy(want).sub(origin);
+        const way = v3.copy(want).sub(shoulder);
         const reach = way.length();
         way.divideScalar(Math.max(1e-6, reach));
-        const hit = s.collision.raycast(origin, way, reach + 0.3);
-        if (hit) want.copy(origin).addScaledVector(way, Math.max(THEATRE.nearest, hit.distance - 0.3));
+        const hit = s.collision.raycast(shoulder, way, reach + 0.3);
+        if (hit) want.copy(shoulder).addScaledVector(way, Math.max(THEATRE.nearest, hit.distance - 0.3));
+        // And a wall right beside the camera pushes it off, so that the wall does not fill half the picture.
+        for (let sign = 1; sign >= -1; sign -= 2) {
+          side.x = Math.cos(this.yaw) * sign;
+          side.z = -Math.sin(this.yaw) * sign;
+          const near = s.collision.raycast(want, side, THEATRE.clear);
+          if (near) want.addScaledVector(v3.set(side.x, 0, side.z), near.distance - THEATRE.clear);
+        }
         // And never below the ground it stands over.
         const ground = s.collision.raycast({ x: want.x, y: want.y + 2, z: want.z }, DOWN, 4);
         if (ground) want.y = Math.max(want.y, want.y + 2 - ground.distance + 0.35);
