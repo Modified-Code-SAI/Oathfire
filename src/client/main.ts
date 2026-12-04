@@ -75,12 +75,13 @@ import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { MATCH_ONLY } from './match/arena';
+import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
@@ -118,6 +119,11 @@ const start = async (): Promise<void> => {
   const askedGame = params.get('game'), askedMap = params.get('map');
   if (askedMode === 'practice' || askedMode === 'skirmish' || (askedMode === 'online' && server)) settings.mode = askedMode;
   if (GAMES.includes(askedGame as Game)) settings.game = askedGame as Game;
+  // A duel and free play are hosted for friends in a private room online, and nowhere else.
+  if (HOSTED.includes(settings.game)) {
+    if (settings.mode === 'online') settings.roomKind = 'private';
+    else settings.game = 'skirmish';
+  }
   if (askedMap && MATCH_MAPS[askedMap]) settings.map = askedMap;
   if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
@@ -298,7 +304,7 @@ const start = async (): Promise<void> => {
   /** Which world a map is drawn as: its own, or the yard's. */
   const worldKey = (map: MapDef): string => (MATCH_MAPS[map.id] ? map.id : 'yard');
   /** The map a choice in the menu would be played on, so its world can be the first one built. */
-  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && game !== 'skirmish' ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
+  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && isObjective(game) ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
   let world!: WorldVisuals;
   let worldShown = '';
   /** Sets the size of the sun's shadow picture to what the picture quality asks for. */
@@ -658,15 +664,18 @@ const start = async (): Promise<void> => {
   let lastUlt = 0;
   let lastUltOf = -1;
 
+  /** What forms the menu's choice may carry: free play online lets anything be tried, as the practice yard does. */
+  const formsMode = (): Mode => (menu.triesAnything ? 'practice' : settings.mode);
   /** What the menu says to play. */
   const chosen = (): SessionConfig => ({
     mode: settings.mode,
-    game: settings.game,
+    // A duel and free play are only ever played online.
+    game: settings.mode !== 'online' && !isObjective(settings.game) ? 'skirmish' : settings.game,
     map: settings.map,
     hero: settings.hero,
     body: settings.body,
     difficulty: settings.difficulty,
-    build: builds.buildFor(settings.hero, settings.mode),
+    build: builds.buildFor(settings.hero, formsMode()),
     name: settings.name,
     room: menu.room,
     team: menu.team,
@@ -675,7 +684,9 @@ const start = async (): Promise<void> => {
   const otherRoom = (room: OnlineSession): boolean => {
     if (menu.room.length === 5) return menu.room !== room.room;
     if (menu.room.length > 0) return false;
-    return settings.game !== room.game || (settings.game !== 'skirmish' && settings.map !== room.map.id);
+    if (settings.game !== room.game || (isObjective(settings.game) && settings.map !== room.map.id)) return true;
+    // A private room asked for with bots, or without, is another room than one the other way.
+    return !menu.quick && !room.net.quick && settings.game !== 'duel' && menu.roomBots !== room.bots;
   };
 
   /**
@@ -684,7 +695,7 @@ const start = async (): Promise<void> => {
    */
   const changeInRoom = (room: OnlineSession): PickAsk | null => {
     const asked = room.config;
-    const build = builds.buildFor(settings.hero, 'online');
+    const build = builds.buildFor(settings.hero, formsMode());
     const team = menu.team ?? asked.team ?? room.team;
     const same =
       settings.hero === asked.hero &&
@@ -717,7 +728,7 @@ const start = async (): Promise<void> => {
   /** True if the menu shows another hero, version or forms than the player plays, or has asked for. A different form on any button is a different hero to play. */
   const heroAsked = (): boolean => {
     const now = playingAs();
-    const build = builds.buildFor(settings.hero, settings.mode);
+    const build = builds.buildFor(settings.hero, formsMode());
     return settings.hero !== now.hero || settings.body !== now.body || ABILITY_SLOTS.some((slot) => build[slot] !== now.build[slot]);
   };
   /**
@@ -810,12 +821,14 @@ const start = async (): Promise<void> => {
     // The bots on the player's team speak up in a match played here; online, people make their own calls.
     chatter = next instanceof Session && config.mode !== 'practice' ? new BotChatter(next.seats, next.me.team) : null;
 
-    if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
+    // The practice yard's dummies stand in it, here in the browser and in free play online alike.
+    const yard = config.mode === 'practice' || online?.freePlay === true;
+    if (yard) dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(crowd, session, false);
     actorsTeam = session.me.team;
     tagEveryone();
 
-    world.setMatch?.(config.mode !== 'practice');
+    world.setMatch?.(!yard);
     world.setShrine?.(1);
     if (session.objective && session.map.objective) {
       goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
@@ -832,7 +845,7 @@ const start = async (): Promise<void> => {
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoomTag(online ? online.room : '');
-    menu.setRoom(online ? online.room : '', online ? playedFor(online) : '');
+    menu.setRoom(online ? online.room : '', online ? playedFor(online) : '', online?.freePlay ?? false);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -883,7 +896,7 @@ const start = async (): Promise<void> => {
   let actorsTeam = 0;
 
   /** Puts who is on each team of the room in the menu, for the player to pick a side. Nothing outside a room. */
-  const showTeams = (): void => menu.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team } : null);
+  const showTeams = (): void => menu.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team, bots: online.bots } : null);
 
   /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
   const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
@@ -999,6 +1012,8 @@ const start = async (): Promise<void> => {
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
+    if (online?.game === 'duel') return `Duel in ${where}`;
+    if (online?.freePlay) return `Free play in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
   };
 
@@ -1036,8 +1051,12 @@ const start = async (): Promise<void> => {
     return rows.sort((a, b) => Number(b.friend) - Number(a.friend) || (ranked ? b.defeats - a.defeats || b.assists - a.assists || a.falls - b.falls : 0));
   };
 
-  const playedFor = (room: OnlineSession): string =>
-    room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
+  const playedFor = (room: OnlineSession): string => {
+    if (room.game === 'duel') return 'a duel';
+    if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
+    const what = room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
+    return room.bots ? what : `${what}, with no bots`;
+  };
 
   /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
   const begin = (config: SessionConfig): void => enter(new Session(config));
@@ -1078,6 +1097,8 @@ const start = async (): Promise<void> => {
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
+        // A private room of one's own: whether bots play the seats nobody does.
+        bots: menu.roomBots,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
@@ -1118,6 +1139,7 @@ const start = async (): Promise<void> => {
     if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
+    if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
     if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
@@ -1154,8 +1176,8 @@ const start = async (): Promise<void> => {
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     const game = config.game ?? 'skirmish';
-    const map = config.mode !== 'practice' && game !== 'skirmish' ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? 'Online match' : GAME_CARDS[game].name;
+    const map = config.mode !== 'practice' && isObjective(game) ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? 'Online duel' : game === 'freeplay' ? 'Free play online' : 'Online match') : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1201,7 +1223,7 @@ const start = async (): Promise<void> => {
       });
     };
     // A new room on a map not played yet: raise it first, so that the match is not kept waiting while it is.
-    const fresh = !config.room && config.game && config.game !== 'skirmish' ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
+    const fresh = !config.room && config.game && isObjective(config.game) ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
     if (!fresh || worlds.has(worldKey(fresh))) return joinNow();
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
@@ -1224,8 +1246,10 @@ const start = async (): Promise<void> => {
     if (guide || guideArmed) endGuide(keepGuided());
     const was = session.config;
     const map = session.map.id;
-    const game = online ? online.game : (was.game ?? 'skirmish');
-    const mode = was.mode === 'practice' ? 'practice' : 'skirmish';
+    const played = online ? online.game : (was.game ?? 'skirmish');
+    // Behind the menu, a duel's yard becomes a skirmish's, and free play's the practice yard.
+    const game = isObjective(played) ? played : 'skirmish';
+    const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
     resultShown = false;
@@ -1358,7 +1382,7 @@ const start = async (): Promise<void> => {
           at: Date.now(),
           outcome,
           game,
-          map: game === 'skirmish' ? '' : session.map.id,
+          map: isObjective(game) ? session.map.id : '',
           online: !!online,
           seconds: Math.round(seconds),
           stats: { defeats: me.defeats, assists: me.assists, falls: me.falls, damage: me.damage, healing: me.healing, shielded: me.shielded },
@@ -2360,7 +2384,8 @@ const start = async (): Promise<void> => {
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
     for (const { unit: held, tag, seat } of tagged) {
       // A seat is asked for its unit each frame: online the match swaps the object for a newer one.
-      const unit = seat ? seat.unit : held;
+      // A dummy is looked up by its id for the same reason, in free play online.
+      const unit = seat ? seat.unit : (sim.unit(held.id) ?? held);
       tag.frozen = sim.isFrozen(unit);
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;

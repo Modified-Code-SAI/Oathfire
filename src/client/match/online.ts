@@ -55,7 +55,7 @@ class OnlineSeat implements Seat {
 export interface TeamLine {
   /** The people on it, by name, in seat order. */
   people: string[];
-  /** True while a bot still has a seat on it, so that one more person can play there. */
+  /** True while a bot still has a seat on it, or one stands empty, so that one more person can play there. */
   open: boolean;
 }
 
@@ -128,6 +128,16 @@ export class OnlineSession implements Sitting {
     return this.net.game;
   }
 
+  /** False for a room of people only, where seats nobody plays stand empty. */
+  get bots(): boolean {
+    return this.net.bots;
+  }
+
+  /** True for free play: the practice yard with friends, where no score is kept and any form can be tried. */
+  get freePlay(): boolean {
+    return this.net.game === 'freeplay';
+  }
+
   /** What the objective's rules have announced since this was last asked, oldest first, in step with the picture. */
   takeNews(): ObjectiveEvent[] {
     return this.net.drainNews();
@@ -196,7 +206,7 @@ export class OnlineSession implements Sitting {
       if (!line) continue;
       // A seat kept for someone whose connection dropped is theirs, not a bot's to give away.
       if (info.away) line.people.push(`${info.name} (reconnecting)`);
-      else if (info.bot) line.open = true;
+      else if (info.bot || info.empty) line.open = true;
       else line.people.push(info.seat === this.net.seat ? 'You' : info.name);
     }
     return lines;
@@ -238,6 +248,8 @@ export class OnlineSession implements Sitting {
     let waiting = false;
     const next: OnlineSeat[] = [];
     for (const info of this.roster) {
+      // A seat standing empty in a room without bots has no hero in the match to show.
+      if (info.empty) continue;
       const had = this.seats.find((x) => x.index === info.seat);
       if (had && had.unitId === info.unit && had.hero === info.hero && had.body === info.body) {
         // The same hero carries on. Only who is playing it may have changed: a bot takes over where a person left.

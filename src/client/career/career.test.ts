@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { type RecentMatch, RECENT_KEPT, cleanCareer, cleanRecent, emptyCareer, mergeCareer, mergeRecent, withMatch } from '../../sim/career';
+import { ROOM_GAMES } from '../../sim/net/arena';
 import { cleanProgress, emptyProgress, mergeProgress } from '../../sim/progress';
 import { Builds } from '../builds/store';
 import { ago, careerPage, playTime } from './view';
@@ -69,6 +70,8 @@ describe('a career', () => {
     const recent = cleanRecent([match({ at: 2 }), { ...match({ at: 3 }), outcome: 'surrender' }, { ...match({ at: 4 }), game: 'chess' }, null, match({ at: 9, map: 'x'.repeat(40) })]);
     expect(recent.map((m) => m.at)).toEqual([9, 2]);
     expect(recent[0]!.map).toBe('');
+    // Every game a room can be played for is kept.
+    expect(cleanRecent(ROOM_GAMES.map((game, i) => match({ at: i + 1, game }))).length).toBe(ROOM_GAMES.length);
   });
 
   it('travels with the hero\'s progress, and two copies of progress put their careers together', () => {

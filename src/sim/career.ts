@@ -30,9 +30,9 @@ export interface RecentMatch {
   /** When it ended, in milliseconds since 1970: also what tells two matches apart. */
   at: number;
   outcome: 'won' | 'lost' | 'draw';
-  /** What it was played for: 'skirmish', 'emberRun', 'stronghold', 'signalFires'. */
+  /** What it was played for, as a room names it (net/arena.ts): 'emberRun', 'skirmish', 'duel' and so on. */
   game: string;
-  /** The map's id, or '' for the Proving Yard. */
+  /** The map's id for an objective match, or '' for one in the Proving Yard. */
   map: string;
   online: boolean;
   seconds: number;
@@ -104,7 +104,8 @@ export const cleanCareer = (raw: unknown): Career | undefined => {
 };
 
 const OUTCOMES = new Set(['won', 'lost', 'draw']);
-const GAMES = new Set(['skirmish', 'emberRun', 'stronghold', 'signalFires']);
+/** What a match can be played for: the same as ROOM_GAMES in net/arena.ts, which the tests check. */
+const GAMES = new Set(['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay']);
 
 /** The recent matches from a save, each sound one once, newest first. */
 export const cleanRecent = (raw: unknown): RecentMatch[] => {

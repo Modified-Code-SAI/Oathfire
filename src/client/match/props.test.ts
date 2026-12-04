@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { YARD } from '../../sim/maps/yard';
 import { MapCollision, initPhysics } from '../../sim/physics';
-import { MATCH_YARD } from './arena';
+import { Sim } from '../../sim/sim';
+import { FREEPLAY_YARD, MATCH_YARD } from './arena';
 import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS, underProp } from './props';
 import { Session } from './session';
 
@@ -13,7 +14,7 @@ const at = (x: number, y: number, z: number) => ({ x, y, z });
 
 describe('the props that stand about the yard', () => {
   it('leave every place a hero starts clear, with room to turn', () => {
-    for (const map of [PRACTICE_YARD, MATCH_YARD]) {
+    for (const map of [PRACTICE_YARD, MATCH_YARD, FREEPLAY_YARD]) {
       for (const spawn of map.spawns) {
         for (let a = 0; a < 8; a++) {
           const x = spawn.pos.x + Math.cos((a / 8) * Math.PI * 2) * 0.9, z = spawn.pos.z + Math.sin((a / 8) * Math.PI * 2) * 0.9;
@@ -21,6 +22,23 @@ describe('the props that stand about the yard', () => {
         }
       }
     }
+  });
+
+  it('leave both ends of free play online room to start, clear of the dummies and the yard', () => {
+    const sim = new Sim(new MapCollision(FREEPLAY_YARD), FREEPLAY_YARD, { practice: true });
+    const heroes = [0, 1].flatMap((team) => [0, 1, 2, 3, 4].map((slot) => sim.addHero('templar', team, slot)));
+    const started = heroes.map((h) => ({ ...h.pos }));
+    for (const spawn of FREEPLAY_YARD.spawns) {
+      for (const dummy of FREEPLAY_YARD.dummies) {
+        for (const end of [dummy.pos, dummy.rail?.to ?? dummy.pos]) expect(Math.hypot(end.x - spawn.pos.x, end.z - spawn.pos.z)).toBeGreaterThan(2.5);
+      }
+    }
+    for (let i = 0; i < 30; i++) sim.step(new Map());
+    heroes.forEach((h, i) => {
+      // Nothing pushed them aside or let them fall: each stands where it started, on the ground.
+      expect(Math.hypot(h.pos.x - started[i]!.x, h.pos.z - started[i]!.z), `hero ${i}`).toBeLessThan(0.2);
+      expect(Math.abs(h.pos.y)).toBeLessThan(0.05);
+    });
   });
 
   it('stand inside the walls', () => {
