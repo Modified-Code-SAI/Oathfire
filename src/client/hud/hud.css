@@ -296,7 +296,7 @@
 .mark.frozen .tag i { background: linear-gradient(#cdf2ff, var(--frost)); }
 /* A friendly dummy's exact health, under its bar. */
 .mark > em { position: absolute; left: 0; top: 11px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); font-style: normal; letter-spacing: 0.04em; color: #fff6e0; }
-.mark.far > em { display: none; }
+.mark.far > em, .mark.crowded > em { display: none; }
 
 .notice {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%); padding: 8px 18px; border-radius: 3px;

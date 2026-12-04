@@ -16,10 +16,10 @@ const friends = (m: Match): Unit[] => m.sim.units.filter((u) => u.dummy?.friendl
 const wounded = (m: Match): Unit => friends(m).find((u) => u.dummy!.friendly === 'wounded')!;
 const struck = (m: Match): Unit => friends(m).find((u) => u.dummy!.friendly === 'struck')!;
 
-/** The yard as it is practised in, with a hero standing a few metres south of the friends and looking at `at`. */
+/** The yard as it is practised in, with a hero standing a few metres west of the friends and looking at `at`. */
 const yard = (hero: 'cleric' | 'pyromancer', at: (m: Match) => Unit): { m: Match; u: Unit; friend: Unit } => {
   const m = new Match(YARD, true);
-  const u = m.add(hero, 0, 12.5, 23);
+  const u = m.add(hero, 0, 8, 19);
   m.ready();
   const friend = at(m);
   m.look(u, friend);

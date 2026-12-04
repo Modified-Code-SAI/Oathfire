@@ -96,11 +96,14 @@ pieces.push(box(v3(-2.4, 0.4, 12.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 pieces.push(box(v3(6.4, 0.4, 7.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 pieces.push(box(v3(-16.4, 0.4, 1.2), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 
-/** Where the friendly dummies stand, and the spot just ahead of the spawn that they face. */
+/**
+ * Where the friendly dummies stand, and the spot just ahead of the spawn that they face. They stand in a line
+ * across the view from the spawn, so that their names and bars do not cover one another as seen from there.
+ */
 const FRIENDS = [
-  { x: 11, z: 17, friendly: 'wounded' },
-  { x: 14, z: 15.5, friendly: 'wounded' },
-  { x: 14.5, z: 19, friendly: 'struck' },
+  { x: 11.5, z: 15, friendly: 'wounded' },
+  { x: 12.5, z: 18, friendly: 'wounded' },
+  { x: 13.5, z: 21, friendly: 'struck' },
 ] as const;
 const FRIENDS_FACE = { x: 0, z: 16 };
 
