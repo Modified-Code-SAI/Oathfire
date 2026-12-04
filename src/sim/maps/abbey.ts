@@ -182,9 +182,11 @@ south.push(cylinder(v3(-9.9, MID + 0.6, 28.1), 0.6, 0.48, 'wood', 'barrel'));
 // Under the hill north of the press house: the grapes come in by cart, and the abbey's well.
 southProps.push({ kind: 'hay_cart', x: -5, z: 18.2, yaw: 0.35, y: MID });
 southProps.push({ kind: 'well', x: -10.5, z: 18.4, yaw: 0.6, y: MID });
-south.push(cylinder(v3(-13.4, MID + 0.6, 15.1), 0.6, 0.48, 'wood', 'barrel'));
-south.push(cylinder(v3(-12.4, MID + 0.6, 15.3), 0.6, 0.48, 'wood', 'barrel'));
-south.push(cylinder(v3(-12.9, MID + 0.6, 16.2), 0.6, 0.48, 'wood', 'barrel'));
+// Three barrels stood against the foot of the hill, close enough that nobody fits behind them: a gap there just
+// wider than a body held heroes who dropped into it.
+south.push(cylinder(v3(-13.4, MID + 0.6, 14.52), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-12.4, MID + 0.6, 14.52), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-12.9, MID + 0.6, 15.38), 0.6, 0.48, 'wood', 'barrel'));
 // Two rows of vines east of the causeway, running down the hill, with a gap across them halfway. Between the
 // last row and the hill's edge is the east lane, from the stair up from the foot to the stair up to the top.
 for (const x of [8.5, 11.5]) {
