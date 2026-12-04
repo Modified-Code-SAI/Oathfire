@@ -183,7 +183,10 @@ const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, 
   south.push(...walled(H.x1, H.x1 + H.wall, H.z1, H.z2, f, H.top, 'archside', [[32.5, 35, HIGH, HIGH + 2.4]]));
   south.push(...walled(H.x2 - H.wall, H.x2, H.z1, H.z2 - H.wall, f, H.top, 'archside', [[33, 35, f + SILL, f + HEAD], [36.5, 38.5, f, f + DOOR], [40.5, 42.5, f + SILL, f + HEAD]]));
   south.push(...walled(H.x1 + H.wall, H.x2, H.z2 - H.wall, H.z2, f, H.top, 'archside', [[-6.5, -4.5, f, f + DOOR], [-3.5, -2, f + SILL, f + HEAD]]));
-  south.push(block(H.x1, H.x2, H.top, H.top + 0.4, H.z1, H.z2, 'stone', 'roof'));
+  // Its ridge runs east and west, like the arch's beside it, so the arch's roof stands over its eave rather
+  // than against its gable. The quarter metre it reaches out over the wall walk makes it longer that way, which
+  // is what turns the ridge (see `roofOf`).
+  south.push(block(H.x1 - 0.25, H.x2, H.top, H.top + 0.4, H.z1, H.z2, 'stone', 'roof'));
   // The stair up the west wall, walled on the hall's side as it climbs, and the landing at its head.
   const stair = slope(-10, f, 42.5, -10, HIGH, 35.5, 3);
   south.push(stair, ...underSlope(stair, f, 'stone', 'slab', 9));

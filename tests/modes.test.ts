@@ -341,14 +341,15 @@ describe('Stronghold', () => {
 describe('the run out of base', () => {
   it('doubles a hero\'s speed from the start, and ends when an enemy is near', () => {
     const r = emberRun();
-    const a = r.hero(0, 0, 44), b = r.hero(1, 0, -44);
+    // Up the middle of Vowbridge's street beyond the toll arch, which runs 4 m east of the street before it.
+    const a = r.hero(0, 4, 46), b = r.hero(1, 4, -46);
     startHomeRun(r.m.sim);
     expect(running(a)).toBe(true);
     r.m.hold(a, { moveZ: 1 });
     r.m.run(1.5);
     stepHomeRun(r.m.sim, [], null);
     const fast = r.m.speed(a);
-    r.m.place(b, 0, a.pos.z - HOME_RUN.enemyNear + 4, FEET);
+    r.m.place(b, a.pos.x, a.pos.z - HOME_RUN.enemyNear + 4, FEET);
     for (let i = 0; i < 8; i++) {
       r.m.ticks(1);
       stepHomeRun(r.m.sim, [], null);
