@@ -19,6 +19,7 @@ import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, wor
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
 import { makeSmoke } from './smoke';
+import { type LeafTree, makeLeaves } from './leaves';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -500,8 +501,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     wrapped.add('pennant', planar(trianglesGeo([0, 0.45, 0, 0, -0.45, 0, 1.7, 0, 0]), 2), V(x, h + 7.7, z), mood.banners[0], [0, rand(0, 6), 0]);
   };
 
-  // The top of every chimney, for the smoke.
+  // The top of every chimney, for the smoke, and every tree's crown, for the falling leaves.
   const chimneys: THREE.Vector3[] = [];
+  const leafTrees: LeafTree[] = [];
   // A timber-framed house. Those beyond the walls are only looked at; those of a town are also solid pieces.
   const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall', chimney?: { x: number; z: number }): void => {
     const origin = V(x, baseY, z);
@@ -610,6 +612,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       wrapped.add('bark', limb, from.clone().lerp(to, 0.5), 0xffffff, new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()), [0.85, 1]);
     }
     crown(autumn ? 'leavesAutumn' : 'leaves', centre, radii, cards, 2.5 * s);
+    leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
   };
 
   const dressPiece = (piece: Piece): void => {
@@ -1395,6 +1398,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   if (motes) group.add(motes.points);
   // A wisp of smoke from every chimney, leaning on the breeze (see smoke.ts).
   if (realm.smoke && chimneys.length) group.add(makeSmoke(chimneys, sun, SUN_DIR, LAND_SKY, realm.smoke).mesh);
+  // Now and then a leaf comes down from a tree, most of all from those that have turned (see leaves.ts).
+  const leaves = realm.leaves && leafTrees.length ? makeLeaves(leafTrees, sun, SUN_DIR, LAND_SKY, realm.leaves) : null;
+  if (leaves) group.add(leaves.mesh);
   // Stands in for the sky's own light until its picture has arrived.
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
@@ -1440,6 +1446,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       // Wheat is the look of its map, so it is thinned less.
       if (wheat) wheat.mesh.count = Math.round(wheat.placed * (0.5 + 0.5 * k));
       motes?.thin(0.4 + 0.6 * k);
+      leaves?.thin(0.4 + 0.6 * k);
     },
     setMatch(on) {
       matchGroup.visible = on;
