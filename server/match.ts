@@ -11,11 +11,14 @@
 import { randomBytes } from 'node:crypto';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
+import { CallLimiter, PING_CALLS } from '../src/sim/calls';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
+  type CallAsk,
+  type CallHeard,
   GAP_MAX,
   GAP_NEVER,
   type Hello,
@@ -180,6 +183,8 @@ export class Player {
   wanted: Wanted | null = null;
   /** The tick of their last change of hero or team. */
   changedAt = -Infinity;
+  /** Keeps them from calling to their team too often. */
+  readonly calls = new CallLimiter();
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
 
@@ -496,6 +501,7 @@ export class Match {
       roster: this.roster(),
       key: player.key,
       quick: this.quick,
+      calls: true,
     });
     this.sendText(player, this.standing());
   }
@@ -650,6 +656,27 @@ export class Match {
     this.sim.events.push({ type: 'respawn', unit: seat.unit.id });
     this.announceRoster(null);
     this.tellSeat(player, note);
+  }
+
+  /**
+   * A player calls to their team (src/sim/calls.ts). It is passed on to the other people on their team, unless
+   * they are calling too often. A ping names the foe pointed at only if it is a foe's hero, and a call about the
+   * ultimate carries how full it really is.
+   */
+  call(player: Player, ask: Omit<CallAsk, 't'>): void {
+    if (player.closed || !this.players.has(player)) return;
+    // A ping with no spot says nothing.
+    if (PING_CALLS.has(ask.call) && !ask.at) return;
+    if (!player.calls.allow(ask.call, this.sim.tick / TICK_RATE)) return;
+    const seat = player.seat;
+    const heard: CallHeard = { t: 'call', seat: seat.index, call: ask.call };
+    if (PING_CALLS.has(ask.call) && ask.at) {
+      heard.at = ask.at;
+      const foe = ask.unit === null || ask.unit === undefined ? undefined : this.byUnit.get(ask.unit);
+      if (ask.call === 'enemy' && foe && foe.team !== seat.team) heard.unit = foe.unit.id;
+    }
+    if (ask.call === 'ult') heard.charge = Math.max(0, Math.min(100, Math.floor(seat.unit.hero?.ult ?? 0)));
+    for (const other of this.players) if (other !== player && other.seat.team === seat.team) this.sendText(other, heard);
   }
 
   /** Tells a player which seat is theirs, what is waiting to change, and anything they should know about it. */

@@ -118,6 +118,14 @@ Another title is put on at once with a pick, even out in the field, since it
 changes nothing in the match. A bot wears none, except one covering for a player
 whose link dropped, which keeps their name and title until the seat is given up.
 
+A player's team calls (the call wheel and pings, `src/sim/calls.ts`) are passed on
+to the rest of their own team only, never to the other team, and a ping at a foe
+names them only if they are on the other team. Each player may make three calls
+in a burst and one more every 1.6 seconds after, and the same call again only
+after 1.5 seconds; anything more is dropped. A ping's spot must be within 400
+metres of the middle of the map. The ultimate call carries the charge the server
+has for the caller, so nobody can claim a ready ultimate they do not have.
+
 ### Settings
 
 All optional, set as environment variables before the command:

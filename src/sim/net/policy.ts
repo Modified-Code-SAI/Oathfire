@@ -56,6 +56,7 @@ const RULES: Record<string, Record<string, Policy>> = {
     'dummy.railT': { ownerOnly: true },
     'dummy.spawn': { ownerOnly: true },
     'dummy.lastHurtTick': { ownerOnly: true },
+    'dummy.lastMendTick': { ownerOnly: true },
     'summon.nextActTick': { ownerOnly: true },
   },
   projectiles: {

@@ -5,7 +5,7 @@
 import { BTN } from '../sim/types';
 
 /** Everything a key can be put to in a match. */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores' | 'calls' | 'ping';
 
 /** The actions in the order the Settings page lists them, each with its name there. */
 export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
@@ -20,6 +20,8 @@ export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
   ['f', 'Movement ability'],
   ['ult', 'Ultimate'],
   ['scores', 'Scoreboard (hold)'],
+  ['calls', 'Team calls (hold)'],
+  ['ping', 'Ping where you aim'],
 ];
 
 /** Up to two keys for each action: the one the player chose, and a second that came with the game. */
@@ -38,6 +40,8 @@ export const DEFAULT_KEYS: Readonly<Keys> = {
   f: ['KeyF', 'ShiftLeft'],
   ult: ['KeyE'],
   scores: ['Tab'],
+  calls: ['KeyC'],
+  ping: ['Mouse1', 'KeyG'],
 };
 
 /** The button each action presses in the rules, for those that press one. */

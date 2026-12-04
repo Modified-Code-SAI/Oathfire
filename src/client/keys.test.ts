@@ -29,15 +29,25 @@ describe('the keys as the game comes', () => {
     expect(heldButtons(keys, new Set(['Tab', 'KeyW']))).toBe(0);
     expect(actionOf(keys, 'Tab')).toBe('scores');
   });
+
+  it('holds C for the team calls, and pings with the middle mouse button or G', () => {
+    const keys = defaultKeys();
+    expect(actionOf(keys, 'KeyC')).toBe('calls');
+    expect(actionOf(keys, 'Mouse1')).toBe('ping');
+    expect(actionOf(keys, 'KeyG')).toBe('ping');
+    // Keys saved before there were calls get the calls' keys, unless something else already has them.
+    expect(soundKeys({ jump: ['KeyC'] }).calls).toEqual([]);
+    expect(soundKeys({ jump: ['Space'] }).calls).toEqual(['KeyC']);
+  });
 });
 
 describe('putting a key on an action', () => {
   it('moves the key there and frees the one it had', () => {
     const keys = defaultKeys();
-    expect(rebind(keys, 'jump', 'KeyC')).toEqual(['jump']);
-    expect(keys.jump).toEqual(['KeyC']);
+    expect(rebind(keys, 'jump', 'KeyV')).toEqual(['jump']);
+    expect(keys.jump).toEqual(['KeyV']);
     expect(actionOf(keys, 'Space')).toBeNull();
-    expect(heldButtons(keys, new Set(['KeyC']))).toBe(BTN.JUMP);
+    expect(heldButtons(keys, new Set(['KeyV']))).toBe(BTN.JUMP);
   });
 
   it('swaps with an action that had the key, so neither is left with nothing', () => {
@@ -167,8 +177,16 @@ describe('the keys and an account', () => {
 
   it('leave out what is not sound', () => {
     const there = { ...DEFAULT_SETTINGS, keys: defaultKeys() };
-    expect(takeSynced(there, { keys: 5, shake: 3, crosshair: 'star', foeColor: 'green', crossSize: 400 })).toEqual([]);
+    expect(takeSynced(there, { keys: 5, shake: 3, crosshair: 'star', foeColor: 'green', crossSize: 400, difficulty: 'nightmare' })).toEqual([]);
     expect(there.keys).toEqual(defaultKeys());
+  });
+
+  it('carry each of the six bot settings, including the new ones', () => {
+    for (const difficulty of ['superEasy', 'tough', 'extreme', 'easy'] as const) {
+      const there = { ...DEFAULT_SETTINGS, keys: defaultKeys() };
+      expect(takeSynced(there, { difficulty })).toEqual(['difficulty']);
+      expect(there.difficulty).toBe(difficulty);
+    }
   });
 });
 

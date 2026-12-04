@@ -160,6 +160,22 @@ export const DUMMY = {
   mendDelay: 5,
 } as const;
 
+/**
+ * The yard's friendly dummies, to practise heals and shields on. Each stands on the side of whoever practises
+ * there, with about a hero's health, and starts hurt. Left alone it loses health again, so a heal always has
+ * room to land. Healing is never weaker on one, as it is on a hero hurt a moment ago, so its numbers are the
+ * heal's own.
+ */
+export const FRIEND_DUMMY = {
+  maxHp: 2400,
+  /** Wounded: starts at `rest` of its health. Left alone `pause` seconds after a heal or a shield, it sinks back there, `sink` health a second. */
+  wounded: { rest: 0.25, pause: 3, sink: 400, shieldsFirst: false },
+  /** Under fire: loses `sink` health a second all the time, its shields first, down to `rest` of its health. */
+  struck: { rest: 0.1, pause: 0, sink: 160, shieldsFirst: true },
+  /** Health comes off in steps this many seconds apart. */
+  step: 0.25,
+} as const;
+
 // ------------------------------------------------------------------- names
 
 export type Role = 'bulwark' | 'striker' | 'prowler' | 'mender';

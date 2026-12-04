@@ -23,11 +23,30 @@ export interface BotWorld {
   rng: () => number;
   /** 0 (slow and wild) to 1 (quick and steady). */
   skill: number;
+  /** How much more the bot holds back, on the easiest settings. Left out, it holds nothing back. */
+  ease?: BotEase;
   /** What is being fought over, in a match that has an objective. Without one, bots simply hunt each other. */
   objective?: BotObjective;
 }
 
+/**
+ * How a bot plays below its skill, for the easiest settings, where even a skill of 0 is too much for someone
+ * new: a looser aim, slower to react, firing in bursts, and slower to reach for its abilities.
+ */
+export interface BotEase {
+  /** Times as much drift in its aim. */
+  aim?: number;
+  /** Seconds more before it reacts to someone new. */
+  react?: number;
+  /** The share of a fight it keeps the trigger down: it fires a burst, then pauses. */
+  trigger?: number;
+  /** Up to this many seconds' wait, once an ability is ready, before the bot thinks of using it. */
+  abilities?: number;
+}
+
 const DT = 1 / TICK_RATE;
+/** How long a burst lasts, at the least and the most, for a bot that fires in bursts. */
+const BURST = [0.5, 1.1] as const;
 const SIGHT_RANGE = 70;
 const MEMORY_TICKS = TICK_RATE * 4;
 /** How far away a bot notices that a teammate is hurt. */
@@ -231,6 +250,11 @@ export class Bot {
   private ally: Unit | null = null;
   private task: Task | null = null;
   private readonly nextTry: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
+  /** When each ability, once ready, may first be thought of, for a bot slow to reach for them: 0 while not ready. */
+  private readonly readyAt: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
+  /** For a bot that fires in bursts: when the trigger is let go, and when it may go down again. */
+  private burstEnd = 0;
+  private pauseEnd = 0;
   private fireHold = 0;
   /** The tick of the bot's last click of a main attack that goes off once a click. */
   private lastClick = -1e9;
@@ -501,7 +525,15 @@ export class Bot {
       for (const slot of SLOTS) {
         if (tick < this.nextTry[slot]) continue;
         const ready = slot === 'ult' ? (hero.ult ?? 0) >= 100 && !hero.ultLocked : cool[slot] === 0;
-        if (!ready) continue;
+        if (!ready) {
+          this.readyAt[slot] = 0;
+          continue;
+        }
+        const slow = this.world.ease?.abilities ?? 0;
+        if (slow > 0) {
+          if (this.readyAt[slot] === 0) this.readyAt[slot] = tick + Math.round(rng() * slow * TICK_RATE);
+          if (tick < this.readyAt[slot]) continue;
+        }
         const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
         if (!use) continue;
         if (use.chance !== undefined && rng() >= use.chance) continue;
@@ -572,7 +604,7 @@ export class Bot {
       aimError = Math.hypot(angleGap(this.yaw, aimYaw), aimPitch - this.pitch);
       if (!pointIsEnemy) quick = true;
       // A hand never holds perfectly still: the aim point drifts around the target.
-      const spread = 0.012 + (1 - skill) * 0.045;
+      const spread = (0.012 + (1 - skill) * 0.045) * (this.world.ease?.aim ?? 1);
       this.wobbleYaw += -this.wobbleYaw * 2.2 * DT + (rng() - 0.5) * spread * 0.9;
       this.wobblePitch += -this.wobblePitch * 2.2 * DT + (rng() - 0.5) * spread * 0.5;
     } else if (Math.hypot(wantX, wantZ) > 0.1) {
@@ -648,7 +680,7 @@ export class Bot {
 
       if (!busy && reacted) {
         if (this.fireHold > 0) this.fireHold--;
-        else if (dist < profile.range && onEnemy) {
+        else if (dist < profile.range && onEnemy && this.triggerFree(tick)) {
           // A main attack that goes off once a click is clicked at a steady pace, not held down.
           if (!profile.clickEvery) buttons |= BTN.FIRE;
           else if (tick - this.lastClick >= Math.round(profile.clickEvery * TICK_RATE)) {
@@ -725,6 +757,28 @@ export class Bot {
     }
   }
 
+  /**
+   * False while a bot that fires in bursts is between them. Each burst is followed by a pause long enough
+   * that the trigger is down for only the bot's share of the time.
+   */
+  private triggerFree(tick: number): boolean {
+    const share = this.world.ease?.trigger ?? 1;
+    if (share >= 1) return true;
+    if (tick < this.pauseEnd) return false;
+    if (tick < this.burstEnd) return true;
+    if (this.burstEnd > this.pauseEnd) {
+      // The burst is over: pause, in proportion to how long it was.
+      const burst = this.burstEnd - this.pauseEnd;
+      this.pauseEnd = tick + Math.round((burst * (1 - share)) / Math.max(share, 0.05) * (0.7 + this.world.rng() * 0.6));
+      return false;
+    }
+    // The pause is over, or this is the first shot: a new burst.
+    const { rng } = this.world;
+    this.pauseEnd = tick;
+    this.burstEnd = tick + Math.round((BURST[0] + rng() * (BURST[1] - BURST[0])) * TICK_RATE);
+    return true;
+  }
+
   /** Puts a button aside for a while after using it (or after failing to line it up). */
   private rest(task: Task, tick: number, seconds?: number): void {
     const [low, high] = task.use.rest ?? [0.5, 1.5];
@@ -787,7 +841,8 @@ export class Bot {
     if (best) {
       if (best !== this.target || !this.targetSeen) {
         // Noticing someone takes a moment, longer for a clumsier bot.
-        this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + rng() * 0.12) * TICK_RATE);
+        const slow = this.world.ease?.react ?? 0;
+        this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5)) * TICK_RATE);
       }
       this.target = best;
       this.targetSeen = true;
