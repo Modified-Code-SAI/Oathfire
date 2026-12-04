@@ -38,7 +38,7 @@ export const DEFAULT_MAP = SKIRMISH_YARD.id;
 
 /** What a room is played for: an objective mode, or `skirmish` for a plain count of defeats. */
 export type RoomGame = ObjectiveMode | 'skirmish';
-export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'skirmish'];
+export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish'];
 /** The map an objective room is played on when its opener did not say, or named one that is not known. */
 export const FIRST_MATCH_MAP = 'vowbridge';
 

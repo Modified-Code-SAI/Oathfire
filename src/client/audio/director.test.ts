@@ -210,6 +210,15 @@ describe('a match', () => {
       m.hold(warrior, { buttons: BTN.ALT });
       stage(m, warrior, ears, 6, line.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
     }
+    // Nor do bots always beat a light wall down before it fades: whether they do turns on where they walk.
+    const yard = new Match();
+    const keeper = yard.add('templar', 0, 0, 10);
+    const shooters = [-4, -2, 0, 2, 4].map((x) => yard.add('pyromancer', 1, x, 0));
+    yard.ready();
+    yard.face(keeper, 0);
+    for (const foe of shooters) yard.look(foe, keeper);
+    yard.hold(keeper, { buttons: BTN.ALT });
+    stage(yard, keeper, ears, 6, shooters.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
     // A bot seldom stands rooted for long enough to be heard at it.
     const grove = new Match();
     const druid = grove.add('druid', 0, 0, 0, undefined, { alt: 2 });
@@ -225,7 +234,7 @@ describe('a match', () => {
     forge.look(smith, { x: 6, y: 0, z: -6 });
     stage(forge, smith, ears, 0.8, [[smith, { buttons: BTN.FIRE }]]);
     const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
-    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'barrierBreak.lightwall', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
     for (const name of staged) heard.add(name);
     // Between the matches and the bench the kits really were exercised: the whole book was asked for.
     const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
