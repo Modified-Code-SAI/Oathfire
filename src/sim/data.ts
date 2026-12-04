@@ -1617,6 +1617,10 @@ export const DRUID = {
     maxTime: 0.8,
     /** They come down this far in front of him. */
     stopShort: 2,
+    /** Hauled up onto something higher, they are thrown high enough to clear its edge, as an aimed leap is. */
+    climbFrom: 0.4,
+    edgeRoom: 1.2,
+    edgeClearance: 0.3,
   },
 
   /** F, second form. A cat that is not seen, and does not pounce. */
