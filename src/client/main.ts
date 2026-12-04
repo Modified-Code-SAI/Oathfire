@@ -21,7 +21,7 @@ import type { MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
-import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, running as homeRunning } from '../sim/modes';
+import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
@@ -36,12 +36,12 @@ import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type Fee
 import { Bulwark, heldWords } from './feel/guard';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
-import { type FeedHero, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
-import { type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
+import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -199,6 +199,9 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       showAction();
     },
+    onTitle: () => {
+      if (online) tellTitle(online);
+    },
     onUi: (what) => {
       // A press is a click, so sound and music may start from it. Pointing at something is not.
       if (what !== 'hover') {
@@ -339,12 +342,17 @@ const start = async (): Promise<void> => {
     world.thin?.(QUALITY[settings.quality].grass);
     // The sky lights the world, and the hands in front of the eye with it. The light of the world before is let go.
     const before = gfx.scene.environment;
+    let lit = (): void => {};
+    worldLit = world.dress ? new Promise((resolve) => (lit = resolve)) : Promise.resolve();
     world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
       view.lightFromSky(sky, strength);
       if (before && before !== sky) before.dispose();
+      lit();
     });
     return true;
   };
+  /** Settles once the world shown has the light of its sky, which comes a moment after the world is raised. */
+  let worldLit: Promise<void> = Promise.resolve();
   // The first world takes a moment to raise: the title says so before it starts.
   const firstMap = mapOf(settings.mode, settings.game, settings.map);
   menu.loadStep(`Raising ${MATCH_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
@@ -612,7 +620,7 @@ const start = async (): Promise<void> => {
       settings.body === asked.body &&
       team === (asked.team ?? room.team) &&
       ABILITY_SLOTS.every((slot) => build[slot] === (asked.build?.[slot] ?? 0));
-    return same ? null : { hero: settings.hero, body: settings.body, build, team };
+    return same ? null : { hero: settings.hero, body: settings.body, build, team, title: builds.title(settings.hero) };
   };
 
   /** Online, in a room the player is still in, with the menu asking to change something there rather than go elsewhere. */
@@ -839,6 +847,7 @@ const start = async (): Promise<void> => {
     const ask = changeInRoom(room);
     if (!ask) return;
     room.config = { ...room.config, hero: ask.hero as HeroId, body: ask.body ?? room.config.body, build: ask.build ?? null, team: ask.team };
+    room.titleSent = ask.title ?? -1;
     menu.clearTeamPick();
     showTeams();
     showAction();
@@ -847,6 +856,23 @@ const start = async (): Promise<void> => {
       await account?.flush();
       const token = (await account?.matchToken()) ?? null;
       room.pick({ ...ask, ...(token ? { token } : {}) });
+    })();
+  };
+
+  /**
+   * Online, in a room: shows everyone there the title worn as the hero the player plays (or has asked to change to),
+   * once it is not the one last sent. Wearing another title changes nothing else, so it is told at once.
+   */
+  const tellTitle = (room: OnlineSession): void => {
+    const title = builds.title(room.config.hero);
+    if (room.spent || title === room.titleSent) return;
+    room.titleSent = title;
+    const { hero, body, build } = room.config;
+    void (async () => {
+      // A signed-in player's title is checked against their save, so what they have just earned is saved first.
+      await account?.flush();
+      const token = (await account?.matchToken()) ?? null;
+      room.pick({ hero, body, build: build ?? null, team: room.config.team ?? room.team, title, ...(token ? { token } : {}) });
     })();
   };
 
@@ -883,19 +909,22 @@ const start = async (): Promise<void> => {
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
-    return mode ? `${mode === 'emberRun' ? 'Ember Run' : 'Stronghold'} on ${where}` : `Skirmish in ${where}`;
+    return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
+  };
+
+  /**
+   * The title worn by a seat's name on the scoreboard and in the summary: the player's own as they wear it here, and
+   * online, everyone else's as the server says.
+   */
+  const titleOf = (seat: Seat): { title?: string } => {
+    const title = titleName(seat.hero, seat === session.me ? builds.title(seat.hero) : (seat.title ?? -1));
+    return title ? { title } : {};
   };
 
   /**
    * Each seat's line on the scoreboard, with what its hero has done. In seat order while the match is played, so
    * that lines stay put; best first once it is over.
    */
-  /** The title the player wears by their name, for their own line on the scoreboard. */
-  const titleOf = (seat: Seat): { title?: string } => {
-    const title = seat === session.me ? titleName(seat.hero, builds.title(seat.hero)) : null;
-    return title ? { title } : {};
-  };
-
   const tallyRows = (ranked: boolean): ResultRow[] => {
     const mine = session.me.team;
     const rows = session.seats.map((seat) => ({
@@ -918,7 +947,7 @@ const start = async (): Promise<void> => {
   };
 
   const playedFor = (room: OnlineSession): string =>
-    room.game === 'skirmish' ? 'a skirmish' : `${room.game === 'emberRun' ? 'Ember Run' : 'Stronghold'} on ${room.map.name}`;
+    room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
 
   /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
   const begin = (config: SessionConfig): void => enter(new Session(config));
@@ -955,6 +984,7 @@ const start = async (): Promise<void> => {
         build: config.build ?? null,
         room: config.room || null,
         token,
+        title: builds.title(config.hero),
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
@@ -966,7 +996,9 @@ const start = async (): Promise<void> => {
         key,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
-      enter(new OnlineSession(config, net));
+      const room = new OnlineSession(config, net);
+      room.titleSent = builds.title(config.hero);
+      enter(room);
       rememberSeat(server, net.room, net.key);
       return true;
     } catch (error) {
@@ -1033,7 +1065,7 @@ const start = async (): Promise<void> => {
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     const game = config.game ?? 'skirmish';
     const map = config.mode !== 'practice' && game !== 'skirmish' ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? 'Online match' : game === 'emberRun' ? 'Ember Run' : game === 'stronghold' ? 'Stronghold' : 'Skirmish';
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? 'Online match' : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1162,6 +1194,7 @@ const start = async (): Promise<void> => {
           build: lost.config.build ?? null,
           room: lost.room,
           key: lost.net.key,
+          title: lost.titleSent,
           timeoutMs: 8000,
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
@@ -1170,7 +1203,11 @@ const start = async (): Promise<void> => {
           net.close();
           return;
         }
-        enter(new OnlineSession({ ...lost.config, room: lost.room }, net));
+        const room = new OnlineSession({ ...lost.config, room: lost.room }, net);
+        // The seat kept its title. One put on while the link was down is told now.
+        room.titleSent = lost.titleSent;
+        enter(room);
+        tellTitle(room);
         rememberSeat(url, net.room, net.key);
         hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
@@ -1211,6 +1248,8 @@ const start = async (): Promise<void> => {
     const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
     const earned = !online || seconds > 0 ? builds.matchEnded(session.config.hero, seconds, true) : undefined;
     if (earned) menu.showEarned(earned);
+    // A title the match has just earned is worn at once, and the room is shown it.
+    if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero: session.config.hero, body: session.config.body, earned, ...next });
@@ -1355,7 +1394,7 @@ const start = async (): Promise<void> => {
       }
       if (guideSeen.ult >= 99.5 && heroState.ult < guideSeen.ult - 1) sight.used.add('ult');
       const objective = session.objective;
-      sight.inRing = objective?.ring ? standsIn(objective.ring.pos, objective.ring.radius) : false;
+      sight.inRing = objective?.ring ? standsIn(objective.ring.pos, objective.ring.radius) : (objective?.fires ?? []).some((f) => standsIn(f.pos, f.radius));
       const cart = objective?.cart;
       sight.atCart = cart ? cart.team === session.me.team && standsIn(cart.pos, EMBER_RUN.cartReach) : false;
     } else sight.hasty = false;
@@ -1400,6 +1439,7 @@ const start = async (): Promise<void> => {
     switch (news.type) {
       case 'roundStart':
         if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
+        else if (view.mode === 'signalFires') hud.herald('Signal Fires', 'Light the three fires, and keep them burning');
         else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
         audio.play('burst.marchingRoar', null, { gain: 0.5, rate: 1.12 });
         break;
@@ -1428,12 +1468,46 @@ const start = async (): Promise<void> => {
         hud.herald('The ring moves', 'A new ring is being lit');
         audio.play('zone.sunward', null, { gain: 0.6 });
         break;
+      case 'fireLit': {
+        const name = fireName(news.index, mine);
+        if (ours) hud.herald(`${name} is yours`, 'It scores for your team while it burns', 'friend');
+        else hud.herald(`The enemy lit ${name.toLowerCase()}`, 'Stand in its ring to put it out', 'foe');
+        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.6, rate: 1.06 });
+        break;
+      }
+      case 'fireOut':
+        // Your own fire going out is told; putting out theirs is told by the bar, and by the lighting that follows.
+        if (ours) {
+          hud.herald(`${fireName(news.index, mine)} is out`, 'The enemy put it out. Light it again!', 'foe');
+          audio.play('marked', null, { gain: 0.6, rate: 0.9 });
+        }
+        break;
+      case 'blaze':
+        if (ours) hud.herald('Blaze!', 'All three fires are yours: double points', 'friend');
+        else hud.herald('The enemy blazes', 'They hold all three fires. Take one back!', 'foe');
+        audio.play(ours ? 'burst.unbroken' : 'stun', null, { gain: 0.65, rate: ours ? 1 : 0.8 });
+        break;
       default:
         break;
     }
   };
 
-  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null };
+  /** Signal Fires: which fire is by each team's gate, as places in the view's list, for the map being played. */
+  let firesFor: { map: string; homes: [number, number] } | null = null;
+  const fireHomes = (): [number, number] => {
+    const def = session.map.objective;
+    if (!def) return [1, 2];
+    if (firesFor?.map !== session.map.id) firesFor = { map: session.map.id, homes: homeFires(def) };
+    return firesFor.homes;
+  };
+  /** A signal fire's name as the player knows it: by their own gate, in the middle, or by the enemy's. */
+  const fireName = (index: number, mine: number): string => {
+    const homes = fireHomes();
+    return index === homes[mine as 0 | 1] ? 'The near fire' : index === homes[(1 - mine) as 0 | 1] ? 'The far fire' : 'The middle fire';
+  };
+  const fireMarks: FireMark[] = [];
+
+  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null, fires: null };
   const here: [number, number] = [0, 0];
   const hidden = (u: Unit): boolean => sim.isStealthed(u);
   const objectiveAt = { x: 0, y: 0, z: 0 };
@@ -1447,12 +1521,71 @@ const start = async (): Promise<void> => {
     o.seconds = view.clock >= 0 ? view.clock / TICK_RATE : null;
     o.at = null;
     o.here = null;
+    o.fires = null;
     const point = (p: { x: number; y: number; z: number }, lift: number): void => {
       objectiveAt.x = p.x;
       objectiveAt.y = p.y + lift;
       objectiveAt.z = p.z;
       o.at = objectiveAt;
     };
+    if (view.fires) {
+      const fires = view.fires;
+      const homes = fireHomes();
+      const near = homes[mine as 0 | 1], far = homes[(1 - mine) as 0 | 1];
+      // Nearest the player's gate on the left, the middle, the far one on the right.
+      const order = [near, ...fires.map((_, i) => i).filter((i) => i !== near && i !== far), far];
+      fireMarks.length = order.length;
+      let standing = -1, ours = 0, theirs = 0;
+      for (let k = 0; k < order.length; k++) {
+        const i = order[k]!, f = fires[i]!;
+        const you = hero.alive && standing < 0 && standsIn(f.pos, f.radius);
+        if (you) standing = i;
+        if (f.owner === mine) ours++;
+        else if (f.owner >= 0) theirs++;
+        const mark = fireMarks[k] ?? (fireMarks[k] = { owner: 'none', leader: 'none', progress: 0, contested: false, you: false, label: '' });
+        mark.owner = sideOf(f.owner);
+        mark.leader = sideOf(f.owner >= 0 ? f.owner : f.leader);
+        mark.progress = f.progress;
+        mark.contested = f.contested;
+        mark.you = you;
+        mark.label = i === near ? 'Near' : i === far ? 'Far' : 'Middle';
+      }
+      o.fires = fireMarks;
+      if (standing >= 0) {
+        const f = fires[standing]!;
+        o.progress = f.progress;
+        o.side = sideOf(f.owner >= 0 ? f.owner : f.leader);
+        o.contested = f.contested;
+        o.here = countAt(sim.units, f.pos, f.radius, mine, hidden, here);
+        point(f.pos, 4.6);
+        o.what = f.owner === mine ? 'Keep your fire' : f.owner >= 0 ? 'Put out their fire' : 'Light the fire';
+        o.note = f.contested ? 'Both teams are in the ring'
+          : f.owner === mine ? (f.progress < 1 ? 'Burning back up' : 'It burns for your team. Go and take another!')
+          : f.owner >= 0 ? 'Stay in the ring until it goes out'
+          : f.leader === mine || f.progress === 0 ? 'Your team is lighting it' : 'Scattering their kindling first';
+      } else {
+        o.what = 'Hold the fires';
+        o.progress = ours / fires.length;
+        o.side = ours > 0 ? 'friend' : 'none';
+        o.note = ours === fires.length ? 'Blaze! All three are yours: double points'
+          : theirs === fires.length ? 'The enemy holds every fire. Take one back!'
+          : `Your team holds ${ours}, the enemy ${theirs}`;
+        // The way to the fire that most wants the player: one of theirs being taken, else the nearest not theirs.
+        let best = -1, bestScore = Infinity;
+        for (let i = 0; i < fires.length; i++) {
+          const f = fires[i]!;
+          const d = Math.hypot(f.pos.x - hero.pos.x, f.pos.z - hero.pos.z);
+          const threatened = f.owner === mine && (f.progress < 1 || f.inside[(1 - mine) as 0 | 1]! > 0);
+          const score = f.owner === mine ? (threatened ? d * 0.5 : Infinity) : d;
+          if (score < bestScore) {
+            bestScore = score;
+            best = i;
+          }
+        }
+        if (best >= 0) point(fires[best]!.pos, 4.6);
+      }
+      return o;
+    }
     if (view.phase === 'march' && cart) {
       const pushing = cart.team === mine;
       o.progress = cart.along / cart.length;
@@ -2064,7 +2197,8 @@ const start = async (): Promise<void> => {
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
       // In Ember Run the shrine stands cold until a team lights it, and smoulders as they do.
-      world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : 1);
+      // In Ember Run the shrine is cold until it is lit. In Signal Fires its bowl holds the middle fire, drawn in its team's colour instead.
+      world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : objective.fires ? 0 : 1);
       hud.setObjective(describe(objective, session.me.team));
     } else hud.setObjective(null);
 
@@ -2162,6 +2296,12 @@ const start = async (): Promise<void> => {
   begin(settings.mode === 'online' ? { ...chosen(), mode: 'practice' } : chosen());
   fx.prewarm();
   kit.prewarm();
+  // Every shader the first pictures need, built side by side before the first of them is drawn (see
+  // GameRenderer.prepare). Shaders are made for the light they are drawn in, so the sky's light is waited for,
+  // though not for long: a shader built later is only built in the old way, one at a time.
+  menu.loadStep('Preparing the picture', 0.9);
+  await Promise.race([worldLit, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
   menu.setReady();

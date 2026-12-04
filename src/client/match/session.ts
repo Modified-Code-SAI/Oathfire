@@ -98,6 +98,11 @@ export interface Seat extends Tally {
   unit: Unit;
   /** The bot playing the seat here in the browser. Null for the player's own seat, and for every seat online. */
   bot: BotBrain | null;
+  /**
+   * Online, the title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts), as the
+   * server last said; -1 for none. Left out here in the browser, where the only person is the player.
+   */
+  title?: number;
 }
 
 /**
@@ -221,7 +226,7 @@ export class Session implements Sitting {
     const nav = navFor(this.map, collision);
     const { friends, foes } = SKIRMISH.skill[config.difficulty ?? 'normal'];
     if (this.game !== null && this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
-    const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective) : undefined;
+    const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units) : undefined;
     const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill, ...(objective ? { objective } : {}) }));
     this.ticksLeft = this.rules ? this.rules.view.matchClock : SKIRMISH.minutes * 60 * TICK_RATE;
     let me: Seat | null = null;

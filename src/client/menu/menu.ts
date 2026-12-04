@@ -41,6 +41,8 @@ export interface MenuCallbacks {
   onSoundTest(): void;
   /** The player picked a different mode, hero, version, build or bot strength, or typed a room code. The choice is already kept. */
   onChoice(): void;
+  /** The player put on another title, or took one off, on the Heroes page. The choice is already kept. */
+  onTitle?(): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   onUi?(what: 'hover' | 'press' | 'pick'): void;
   /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
@@ -134,6 +136,7 @@ export const loadingPicture = (id: string): string => `${import.meta.env.BASE_UR
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
   emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
+  signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
 };
 
@@ -469,6 +472,7 @@ export class Menu {
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
+        this.callbacks.onTitle?.();
       },
     });
     this.buildScreen.el.after(this.masteryCard.el);

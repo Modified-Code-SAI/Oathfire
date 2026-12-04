@@ -182,6 +182,8 @@
 }
 
 .games, .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; }
+/* Four ways to play an objective (three modes and the plain fight) sit two by two. */
+.games { grid-template-columns: repeat(2, 1fr); }
 .games button, .levels button { padding: 0.55em 0.6em; font: 700 1em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
 .g-line { margin: 0.55em 0 0; min-height: 1.3em; font: 500 0.95em/1.3 var(--body); color: var(--parchment-dim); }
 .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.6em, 1fr)); gap: 0.6em; }
@@ -409,6 +411,9 @@
 .r-all { max-height: 50vh; overflow-y: auto; padding: 0.6em; border-radius: 3px; background: rgba(14, 10, 7, 0.75); box-shadow: 0 0 0 1px var(--line); }
 .r-all .row { grid-template-columns: 1.4em minmax(0, 1fr) repeat(6, 4.2em); gap: 0.4em; font-size: 0.92em; }
 .r-all .row b { font-size: 0.95em; }
+/* The headings' row is as big as the others, so that its columns, sized in its own lettering, line up with theirs. */
+.r-all.tally .row.top { font-size: 0.92em; }
+.r-all.tally .row.top > span, .r-all.tally .row.top > b { font-size: 11px; }
 .r-buttons { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.8em; align-items: stretch; }
 .r-buttons .play { font-size: 1.45em; }
 .r-menu { font: 700 1.05em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff6e0; }

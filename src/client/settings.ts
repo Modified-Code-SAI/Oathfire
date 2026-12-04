@@ -23,7 +23,7 @@ export const widestOf = (view: WideView): number => (WIDE_VIEWS.find((v) => v.id
 export type Mode = 'practice' | 'skirmish' | 'online';
 /** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
 export type Game = ObjectiveMode | 'skirmish';
-export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
+export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish'];
 /** How well the bots on the other team play. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
 /** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
