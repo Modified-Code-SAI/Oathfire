@@ -64,8 +64,7 @@ export class CartTrack {
     const road = this.roads[spot.team as 0 | 1];
     if (!road) return null;
     const along = Math.max(0, Math.min(road.length, spot.along));
-    const at = road.at(along);
-    return { pos: at.pos, yaw: at.yaw, pitch: road.tilt(along, AXLE) };
+    return road.pose(along, AXLE);
   }
 }
 
