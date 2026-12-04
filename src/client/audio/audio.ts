@@ -16,7 +16,7 @@ import type { V3 } from '../../sim/vec';
 import { type SetName, bank } from './bank';
 import type { Ground } from './ground';
 import { type Gear, type SoundName, RECIPES } from './recipes';
-import { type CallLine, type CryKind, type LineKind, VoiceBank } from './voices';
+import { type CallLine, type CryKind, type LineKind, VoiceBank, lineText } from './voices';
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
@@ -213,6 +213,21 @@ export const crowded = (sounding: number, heard: number, own = false, strain = 0
   return sounding > busy && heard < (FAINT * (sounding - busy)) / (full - busy);
 };
 
+/** Whose side a speaker is on, as the player sees it: their own hero, a friend, or an enemy. */
+export type Side = 'own' | 'ally' | 'enemy';
+
+/** A line a hero was heard to say, with its words, for the subtitles (hud/subtitles.ts). */
+export interface SaidLine {
+  hero: HeroId;
+  body: Body;
+  kind: LineKind | CallLine;
+  text: string;
+  side: Side;
+  /** Seconds from now until it starts, and how long it lasts. */
+  delay: number;
+  duration: number;
+}
+
 export class GameAudio {
   private ctx: BaseAudioContext | null = null;
   /** Where every sound is mixed together. */
@@ -261,6 +276,8 @@ export class GameAudio {
   private lastGround: Surface = 'grass';
   /** Counts every named sound and recording played, when a test asks for it. */
   log: Map<string, number> | null = null;
+  /** Told each line a hero is heard to say, as it is started. */
+  onSaid: ((line: SaidLine) => void) | null = null;
   /** Set to play the made-up sounds only, as the game did before it had recordings. */
   synthOnly = false;
 
@@ -535,11 +552,12 @@ export class GameAudio {
   /**
    * A hero says a line. `speaker` is who says it, so one speaker never says two at once; with a place it comes
    * from there, and without it is the player's own. `form` picks an ultimate call that fits the ultimate used.
-   * `hush` pushes the rest of the game down a little while it is said. True if it was said.
+   * `hush` pushes the rest of the game down a little while it is said. `side` is whose side the speaker is on,
+   * for the subtitles: the player's own when not given. True if it was said.
    */
   speak(
     speaker: number, hero: HeroId, body: Body, kind: LineKind | CallLine, at: V3 | null,
-    o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean } = {},
+    o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean; side?: Side } = {},
   ): boolean {
     if (!this.live() || !this.speech) return false;
     const now = this.now();
@@ -562,6 +580,8 @@ export class GameAudio {
     this.talking.set(speaker, end + 0.15);
     this.ending(out, src, [], end);
     this.log?.set(`voice.${kind}`, (this.log.get(`voice.${kind}`) ?? 0) + 1);
+    const text = this.onSaid ? lineText(hero, kind, this.voices.lastTake(hero, body, kind) ?? 0) : null;
+    if (text) this.onSaid!({ hero, body, kind, text, side: o.side ?? 'own', delay: o.delay ?? 0, duration: line.duration });
     if (o.hush) {
       const held = this.offset;
       this.offset += o.delay ?? 0;

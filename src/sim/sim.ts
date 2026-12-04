@@ -322,9 +322,12 @@ export class Sim {
     return logic;
   }
 
-  /** The rules of the hero behind a unit: the hero itself, or the owner of a summon. */
+  /**
+   * The rules of the hero behind a unit: the hero itself, or the owner of a summon. Found by `unit`, so that a
+   * player's own game finds the stand-ins it keeps for everyone else.
+   */
   private logicForUnit(id: number): HeroLogic | null {
-    const u = this.unitsById.get(id);
+    const u = this.unit(id);
     return u?.hero ? this.logicFor(u.hero.heroId) : null;
   }
 
@@ -1780,6 +1783,14 @@ export class Sim {
     out.y = other.pos.y;
     out.z = other.pos.z;
     return true;
+  }
+
+  /**
+   * Where `other` stands as `viewer`'s player sees it, put in `out`: the same picture `viewer` bumps into, so
+   * where it stands here, and on the match server where that player's screen showed it. False if it is not there.
+   */
+  seenBy(viewer: Unit, other: Unit, out: V3): boolean {
+    return this.bodyAt(viewer, other, out);
   }
 
   /**

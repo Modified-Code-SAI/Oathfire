@@ -48,7 +48,7 @@ Every push to `main` is checked, built and published to GitHub Pages by
   the same code can run in the browser, in tests and, later, on the match
   server. Every number and every display name lives in `src/sim/data.ts`.
 - `src/client/` is everything you see and hear: the painted world
-  (`render/`), the on-screen display (`hud/`), team calls and pings
+  (`render/`), the on-screen display (`hud/`, with subtitles for what heroes say), team calls and pings
   (`calls/`), daily and weekly challenges (`challenges/`), the
   Career page of totals, personal bests and recent matches (`career/`), sound made partly on the spot and partly from free recordings
   (`audio/`), and mouse and keyboard handling.

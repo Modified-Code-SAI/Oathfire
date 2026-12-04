@@ -151,6 +151,10 @@ export const linesFor = (hero: HeroId, kind: Utterance, form?: string): number[]
   return fit.length ? fit : lines.map((_, n) => n);
 };
 
+/** The words of the `n`th take of a line, or null for a cry, which has none. Both versions of a hero say the same words. */
+export const lineText = (hero: HeroId, kind: Utterance, n: number): string | null =>
+  isCry(kind) ? null : isCallLine(kind) ? CALL_LINES[hero][kind] : (VOICE_LINES[hero][kind][n]?.text ?? null);
+
 /** The voices that have been fetched, by hero and body, each line a decoded recording or null if it would not load. */
 export class VoiceBank {
   private readonly lines = new Map<string, Array<AudioBuffer | null>>();
@@ -204,5 +208,10 @@ export class VoiceBank {
     const n = pool[Math.floor(Math.random() * pool.length)]!;
     this.last.set(key, n);
     return said[n]!;
+  }
+
+  /** Which take of a line was picked last, for its words. */
+  lastTake(hero: HeroId, body: Body, kind: Utterance): number | undefined {
+    return this.last.get(`${hero}/${body}/${kind}`);
   }
 }

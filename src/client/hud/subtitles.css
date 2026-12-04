@@ -1,0 +1,36 @@
+/* Subtitles (subtitles.ts): low in the middle of the screen, above the ultimate and the words called out there. */
+
+.subs {
+  position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%); width: min(760px, 70vw);
+  display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none;
+  --sub-size: 19px;
+}
+.subs[data-size='small'] { --sub-size: 16px; }
+.subs[data-size='large'] { --sub-size: 24px; }
+.subs[data-size='off'] { display: none; }
+
+.sub {
+  margin: 0; max-width: 100%; padding: 0.22em 0.7em 0.26em; border-radius: 3px;
+  background: rgba(10, 7, 5, 0.66); box-shadow: 0 0 0 1px rgba(255, 220, 160, 0.08);
+  font: 600 var(--sub-size)/1.3 var(--body); color: #fff6e0; text-align: center; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  animation: sub-in 0.18s ease-out;
+}
+.sub b { margin-right: 0.45em; font: 700 0.95em var(--display); letter-spacing: 0.05em; }
+.sub b::after { content: ':'; }
+.sub.own b { color: var(--gold-bright, #ffd98a); }
+.sub.ally b { color: #8ccbff; }
+.sub.enemy b { color: var(--foe-top); }
+.sub.going { opacity: 0; transition: opacity 0.35s; }
+@keyframes sub-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The call wheel takes the middle of the screen while it is up. */
+.hud.calling .subs { opacity: 0.35; }
+
+/* On a short screen three lines would reach the crosshair: the newest two are shown. */
+@media (max-height: 800px) {
+  .subs { gap: 4px; }
+  .subs .sub:nth-last-child(n + 3) { display: none; }
+}

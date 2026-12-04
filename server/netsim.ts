@@ -130,7 +130,12 @@ export class ServerSim extends Sim {
         const actor = this.actorOf(args);
         if (!actor) return fn.apply(logic, args);
         const firstEvent = this.events.length;
-        this.begin(actor);
+        // Ground laid on the map takes everyone where they really stand when it pulses. It is not aimed at
+        // anyone, so there is no one's view to honour; and a hero who steps onto it is caught the moment they
+        // do, as their own game shows them. Judged by where its owner saw them, a hero was slowed or burned a
+        // moment after stepping on and again after stepping off, and their game, which cannot know what the
+        // owner saw, pulled them back each time.
+        this.begin(actor, key !== 'onZonePulse');
         try {
           return fn.apply(logic, args);
         } finally {
@@ -164,7 +169,7 @@ export class ServerSim extends Sim {
     return Math.max(view, newest - this.maxRewindTicks);
   }
 
-  private begin(actor: Unit): void {
+  private begin(actor: Unit, rewind = true): void {
     this.depth++;
     // Whatever these rules make is numbered from the range of the hero behind them.
     const hero = actor.summon ? this.unit(actor.summon.owner) : actor;
@@ -173,7 +178,7 @@ export class ServerSim extends Sim {
       this.idsSaved = nextIdOf(this);
       setNextId(this, ownIdBase(hero.id) + this.ownIds(hero.id));
     }
-    const tick = this.rewindTick(actor);
+    const tick = rewind ? this.rewindTick(actor) : -1;
     if (tick < 0) return;
     for (const u of this.units) {
       if (u === actor || !u.alive) continue;

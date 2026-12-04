@@ -426,6 +426,12 @@ export class Bot {
     return true;
   }
 
+  /** The enemy hero this bot has in plain sight and has noticed, if any: what it would point out to its team. */
+  get sighted(): Unit | null {
+    const t = this.target;
+    return t && this.targetSeen && t.alive && t.hero && this.world.sim.tick >= this.reactTick ? t : null;
+  }
+
   /** What a team mate has asked of this bot, if it still holds: for tests and the game's display. */
   get asked(): OrderCall | null {
     return this.order && this.world.sim.tick < this.order.until ? this.order.call : null;
