@@ -164,7 +164,27 @@ export interface ObjectiveFrame {
   at: { x: number; y: number; z: number } | null;
   /** How many of the player's team and of the enemy stand at it, shown as marks at each end of the bar. Null for none. */
   here?: readonly [number, number] | null;
+  /** Signal Fires: a mark for each fire, nearest the player's gate first. Null in the other modes. */
+  fires?: readonly FireMark[] | null;
 }
+
+/** One of the signal fires as the strip shows it: a flame in the colour of whoever it burns for, filled as high as it burns. */
+export interface FireMark {
+  /** Whose it is. */
+  owner: 'friend' | 'foe' | 'none';
+  /** Whose fire is rising or falling in it: the owner's, or the team lighting it. */
+  leader: 'friend' | 'foe' | 'none';
+  /** How high it burns, 0 to 1. */
+  progress: number;
+  contested: boolean;
+  /** True while the player stands in its ring. */
+  you: boolean;
+  /** What to call it under its mark. */
+  label: string;
+}
+
+/** A flame's outline, in a box 20 wide and 26 high. */
+const FLAME = 'M10 1C12.6 6.4 18.6 9.6 18.2 16.6 17.9 22.2 14.2 25 10 25S2.1 22.2 1.8 16.6C1.5 11.6 5.4 9.8 6.6 5.6 7.9 7.9 8.8 9.6 9 11.6 10.6 8.6 10.9 4.6 10 1Z';
 
 interface Floater {
   el: HTMLDivElement;
@@ -254,6 +274,9 @@ export class Hud {
   private readonly objectiveNote: HTMLElement;
   private readonly hereOurs: HTMLElement;
   private readonly hereTheirs: HTMLElement;
+  private readonly firesEl: HTMLElement;
+  /** Each fire's mark, its fill and its label, made the first time the strip has fires to show. */
+  private fireMarks: { el: HTMLElement; fill: SVGRectElement; label: HTMLElement }[] = [];
   private readonly heraldEl: HTMLElement;
   private readonly waymark: HTMLElement;
   private readonly wayText: HTMLElement;
@@ -357,6 +380,7 @@ export class Hud {
         </div>
         <div class="objective hidden">
           <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
+          <div class="o-fires"></div>
           <div class="o-mid"><span class="o-here friend"></span><div class="o-bar"><i></i></div><span class="o-here foe"></span></div>
           <div class="o-note"></div>
         </div>
@@ -426,6 +450,7 @@ export class Hud {
     this.objectiveNote = q('.o-note');
     this.hereOurs = q('.o-here.friend');
     this.hereTheirs = q('.o-here.foe');
+    this.firesEl = q('.o-fires');
     this.heraldEl = q('.herald');
     this.waymark = q('.waymark');
     this.wayText = q('.waymark span');
@@ -475,6 +500,11 @@ export class Hud {
     this.hud.classList.toggle('hidden', !on);
   }
 
+  /** While a replay is on, the display of the match steps back: see replay/replay.css. */
+  setReplaying(on: boolean): void {
+    this.hud.classList.toggle('replaying', on);
+  }
+
   /** Dresses the display for the hero being played: their name, their colours and the five abilities they carry. */
   setHero(hero: HeroId, body: Body, build: Readonly<Build> = STANDARD_BUILD): void {
     const data = HERO_DATA[hero];
@@ -504,7 +534,8 @@ export class Hud {
     this.wayOn = o !== null && o.at !== null;
     if (o?.at) this.wayAt.set(o.at.x, o.at.y, o.at.z);
     const whole = o && o.seconds !== null ? Math.ceil(o.seconds) : -1;
-    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}|${o.here ? o.here.join() : ''}` : '';
+    const fires = o?.fires ? o.fires.map((f) => `${f.owner}${f.leader}${Math.round(f.progress * 100)}${f.contested ? 'c' : ''}${f.you ? 'y' : ''}${f.label}`).join() : '';
+    const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}|${o.here ? o.here.join() : ''}|${fires}` : '';
     if (text === this.lastObjective) return;
     this.lastObjective = text;
     this.objectiveEl.classList.toggle('hidden', o === null);
@@ -519,8 +550,31 @@ export class Hud {
     const marks = (n: number): string => '<i></i>'.repeat(Math.min(5, n));
     this.hereOurs.innerHTML = o.here ? marks(o.here[0]) : '';
     this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
-    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}`;
+    this.showFires(o.fires ?? null);
+    this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}${o.fires ? ' has-fires' : ''}`;
     this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
+  }
+
+  /** The row of flames for the signal fires: each in the colour of whoever holds it, filled as high as it burns. */
+  private showFires(fires: readonly FireMark[] | null): void {
+    if (!fires) return;
+    if (this.fireMarks.length !== fires.length) {
+      this.firesEl.textContent = '';
+      this.fireMarks = fires.map((_, i) => {
+        const el = document.createElement('div');
+        el.className = 'o-fire';
+        const id = `o-fire-clip-${i}`;
+        el.innerHTML = `<svg viewBox="0 0 20 26"><defs><clipPath id="${id}"><path d="${FLAME}"/></clipPath></defs><path class="shell" d="${FLAME}"/><rect class="fill" x="0" y="26" width="20" height="26" clip-path="url(#${id})"/><path class="rim" d="${FLAME}"/></svg><span></span>`;
+        this.firesEl.appendChild(el);
+        return { el, fill: el.querySelector<SVGRectElement>('rect')!, label: el.querySelector('span')! };
+      });
+    }
+    fires.forEach((f, i) => {
+      const mark = this.fireMarks[i]!;
+      mark.el.className = `o-fire own-${f.owner} lead-${f.leader}${f.contested ? ' contested' : ''}${f.you ? ' you' : ''}${f.owner !== 'none' && f.progress < 1 ? ' fading' : ''}`;
+      mark.fill.setAttribute('y', (26 * (1 - Math.min(1, Math.max(0, f.progress)))).toFixed(2));
+      mark.label.textContent = f.label;
+    });
   }
 
   /** A line across the screen for the turns of a match: the shrine lit, the cart home, a new round. */
