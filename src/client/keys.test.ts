@@ -174,7 +174,7 @@ describe('the keys and an account', () => {
   it('carry each of the six bot settings, including the new ones', () => {
     for (const difficulty of ['superEasy', 'tough', 'extreme', 'easy'] as const) {
       const there = { ...DEFAULT_SETTINGS, keys: defaultKeys() };
-      expect(takeSynced(there, { difficulty })).toEqual(difficulty === there.difficulty ? [] : ['difficulty']);
+      expect(takeSynced(there, { difficulty })).toEqual(['difficulty']);
       expect(there.difficulty).toBe(difficulty);
     }
   });
