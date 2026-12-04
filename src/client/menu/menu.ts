@@ -41,6 +41,8 @@ export interface MenuCallbacks {
   onSoundTest(): void;
   /** The player picked a different mode, hero, version, build or bot strength, or typed a room code. The choice is already kept. */
   onChoice(): void;
+  /** The player put on another title, or took one off, on the Heroes page. The choice is already kept. */
+  onTitle?(): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   onUi?(what: 'hover' | 'press' | 'pick'): void;
   /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
@@ -469,6 +471,7 @@ export class Menu {
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
+        this.callbacks.onTitle?.();
       },
     });
     this.buildScreen.el.after(this.masteryCard.el);

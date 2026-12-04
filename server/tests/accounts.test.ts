@@ -1,15 +1,17 @@
 // Signed-in players: the server checks Google's signature on their token, then seats them only with forms
-// their save says they earned. Players who are not signed in are seated with the forms they bring.
+// and titles their save says they earned. Players who are not signed in are seated with what they bring.
 
 import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket as RawSocket } from 'ws';
 import { formsOf } from '../../src/sim/data';
+import { TITLE_LEVELS, pointsFor } from '../../src/sim/mastery';
 import { type Fetch, saveAddress, saveFields } from '../../src/sim/net/firestore';
 import { type Hello, PROTOCOL_VERSION, SOCKET_PATH } from '../../src/sim/net/protocol';
 import { type Progress, emptyProgress } from '../../src/sim/progress';
 import { type SigningKeys, accounts, verifyIdToken } from '../accounts';
 import { type MatchServer, listen } from '../listen';
+import type { Seat } from '../match';
 
 const PROJECT = 'oathfire-test';
 const NOW_S = 1_800_000_000;
@@ -122,6 +124,31 @@ describe('checking a player\'s forms', () => {
   });
 });
 
+describe('checking a player\'s title', () => {
+  // Enough pyromancer mastery for the first two titles, and an older save that has only ever counted forms.
+  const saves = {
+    'player-1': { ...emptyProgress(), heroes: { pyromancer: { earned: [], total: 0, chosen: {}, mastery: pointsFor(TITLE_LEVELS[1]) } } },
+    'old-player': { ...emptyProgress(), heroes: { pyromancer: { earned: [], total: pointsFor(TITLE_LEVELS[0]), chosen: {} } } },
+  };
+  const check = accounts({ project: PROJECT, keys: async () => KEYS, fetch: firestore(saves), nowMs: () => NOW_S * 1000 });
+
+  it('lets a signed-in player wear a title their mastery of the hero has earned, and no other', async () => {
+    expect((await check.check(hello({ token: token(), title: 1 }))).title).toBe(1);
+    expect((await check.check(hello({ token: token(), title: 2 }))).title).toBe(-1);
+    // Mastery of one hero earns nothing for another.
+    expect((await check.check(hello({ token: token(), hero: 'rogue', title: 0 }))).title).toBe(-1);
+    expect((await check.check(hello({ token: token({ uid: 'old-player' }), title: 0 }))).title).toBe(0);
+    expect((await check.check(hello({ token: token({ uid: 'new-player' }), title: 0 }))).title).toBe(-1);
+    // Wearing none, or not saying, is left as it is.
+    expect((await check.check(hello({ token: token(), title: -1 }))).title).toBe(-1);
+    expect('title' in (await check.check(hello({ token: token() })))).toBe(false);
+  });
+
+  it('takes a guest\'s title as it comes, as their forms are', async () => {
+    expect((await check.check(hello({ title: 3 }))).title).toBe(3);
+  });
+});
+
 describe('a real server checking signed-in players', () => {
   let server: MatchServer;
   let url = '';
@@ -137,8 +164,8 @@ describe('a real server checking signed-in players', () => {
   });
   afterAll(() => server.close());
 
-  /** Joins with a raw socket and resolves with the build the server seated the hero with. */
-  const join = (h: Hello): Promise<unknown> =>
+  /** Joins with a raw socket and resolves with the build the server seated the hero with, or whatever else `out` takes from the seat. */
+  const join = (h: Hello, out: (seat: Seat) => unknown = (seat) => seat.unit.hero?.build): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const ws = new RawSocket(url);
       ws.on('open', () => ws.send(JSON.stringify(h)));
@@ -149,7 +176,7 @@ describe('a real server checking signed-in players', () => {
         for (const match of server.lobby.rooms.values()) {
           const seat = match.seats.find((s) => s.player && s.name === h.name);
           if (seat) {
-            resolve(seat.unit.hero?.build);
+            resolve(out(seat));
             ws.close();
             return;
           }
@@ -162,5 +189,14 @@ describe('a real server checking signed-in players', () => {
   it('seats them with only the forms they earned, and a guest with what they bring', async () => {
     expect(await join(hello({ name: 'Signed', token: token() }))).toMatchObject({ primary: 1, alt: 0 });
     expect(await join(hello({ name: 'Guest' }))).toMatchObject({ primary: 1, alt: 2 });
+  });
+
+  it('seats them wearing only a title they earned, and a guest with the one they bring', async () => {
+    const title = (seat: Seat): number => seat.title;
+    // The save has too little mastery of the pyromancer for any title.
+    expect(await join(hello({ name: 'Signed 2', token: token(), title: 0 }), title)).toBe(-1);
+    expect(await join(hello({ name: 'Guest 2', title: 2 }), title)).toBe(2);
+    // Anything that is not a title is none.
+    expect(await join(hello({ name: 'Guest 3', title: 'the Great' as unknown as number }), title)).toBe(-1);
   });
 });
