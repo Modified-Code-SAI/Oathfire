@@ -36,6 +36,7 @@ import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { Contact } from './feel/contact';
 import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
@@ -536,6 +537,8 @@ const start = async (): Promise<void> => {
   const burst = (color: THREE.ColorRepresentation, amount: number): void => {
     if (settings.flashes > 0) gfx.flash(color, amount * settings.flashes);
   };
+  /** The player's own blows at arm's length, told when they land on screen: see feel/contact.ts. */
+  const contact = new Contact();
   const feel = new Feel({ shake, flash: burst });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
@@ -789,6 +792,7 @@ const start = async (): Promise<void> => {
     lastFoeDown = '';
     assistsTold = 0;
     pending.length = 0;
+    contact.flush();
     replays.begin(next);
     closing = false;
 
@@ -2203,7 +2207,10 @@ const start = async (): Promise<void> => {
     view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
 
     // ---- everything that happened in the rules since the last frame
-    for (const ev of pending) dispatch(ev);
+    // The player's own blows at arm's length are told as they land on screen, not as the swing starts, and the
+    // foe each lands on is held still with the arms: see feel/contact.ts.
+    for (const ev of contact.sort(pending, hero.id, dt)) dispatch(ev);
+    for (const s of contact.stopped) actors.stop(s.unit, s.seconds);
     pending.length = 0;
     // The moment the player's ultimate is spent, it is let go: its name across the screen and the eye thrown wide.
     if (lastUlt >= 99.5 && heroState.ult < 50 && hero.alive && hero.id === lastUltOf) {
