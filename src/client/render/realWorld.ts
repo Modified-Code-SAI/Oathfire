@@ -18,6 +18,7 @@ import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
+import { makeSmoke } from './smoke';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -497,6 +498,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     wrapped.add('pennant', planar(trianglesGeo([0, 0.45, 0, 0, -0.45, 0, 1.7, 0, 0]), 2), V(x, h + 7.7, z), mood.banners[0], [0, rand(0, 6), 0]);
   };
 
+  // The top of every chimney, for the smoke.
+  const chimneys: THREE.Vector3[] = [];
   // A timber-framed house. Those beyond the walls are only looked at; those of a town are also solid pieces.
   const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall', chimney?: { x: number; z: number }): void => {
     const origin = V(x, baseY, z);
@@ -550,6 +553,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const stack = chimney ? V(chimney.x, 0, chimney.z) : at(w * 0.22, 0, d * 0.2);
     scenery.add('wall', box(0.8, roofH * 0.8, 0.8), V(stack.x, baseY + top + roofH * 0.55, stack.z), STONE, rot);
     scenery.add('dressed', box(0.95, 0.12, 0.95), V(stack.x, baseY + top + roofH * 0.95, stack.z), {}, rot);
+    chimneys.push(V(stack.x, baseY + top + roofH * 0.95 + 0.06, stack.z));
   };
 
   // Trees: a trunk and limbs in bark, and a crown of leafy branches on crossed cards.
@@ -1357,6 +1361,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Dust and pollen in the air near the eye, glinting where the sun reaches it (see motes.ts).
   const motes = realm.motes ? makeMotes(sun, SUN_DIR, realm.motes) : null;
   if (motes) group.add(motes.points);
+  // A wisp of smoke from every chimney, leaning on the breeze (see smoke.ts).
+  if (realm.smoke && chimneys.length) group.add(makeSmoke(chimneys, sun, SUN_DIR, LAND_SKY, realm.smoke).mesh);
   // Stands in for the sky's own light until its picture has arrived.
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
