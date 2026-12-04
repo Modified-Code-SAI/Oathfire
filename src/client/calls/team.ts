@@ -224,6 +224,11 @@ export class BotChatter {
     if (this.random() < BOT_CALLS.thanksChance) this.want(i, 'thanks');
   }
 
+  /** A bot on the team has just spoken outside these calls, answering the player: the rest wait their turn. */
+  spoke(): void {
+    this.lastCall = this.time;
+  }
+
   /** Moves on by `dt` seconds. The call to make now, if any. */
   step(dt: number, seats: readonly ChatSeat[], team: number): BotCall | null {
     this.time += dt;
