@@ -9,7 +9,7 @@ import { NO_INPUT } from '../../sim/types';
 import { Session } from '../match/session';
 import type { GameAudio } from './audio';
 import { SoundDirector } from './director';
-import { type LineKind, VOICE_LINES, linePath, linesFor } from './voices';
+import { CRY_TAKES, type CryKind, type LineKind, linePath, linesFor, takesOf } from './voices';
 
 beforeAll(async () => {
   await initPhysics();
@@ -18,17 +18,21 @@ beforeAll(async () => {
 const BODIES: readonly Body[] = ['male', 'female'];
 
 describe('the voices', () => {
-  it('have every line on disk, for both versions of every hero', () => {
+  it('have every line and every cry on disk, for both versions of every hero', () => {
     for (const hero of HERO_IDS) {
       for (const body of BODIES) {
-        for (const kind of Object.keys(VOICE_LINES[hero]) as LineKind[]) {
-          VOICE_LINES[hero][kind].forEach((_, n) => {
+        for (const [kind, takes] of takesOf(hero)) {
+          for (let n = 0; n < takes; n++) {
             const file = `public/assets/${linePath(hero, body, kind, n)}`;
             expect(existsSync(file), file).toBe(true);
-          });
+          }
         }
       }
     }
+  });
+
+  it('may use any take of a cry', () => {
+    for (const kind of Object.keys(CRY_TAKES) as CryKind[]) expect(linesFor('druid', kind)).toEqual([...Array(CRY_TAKES[kind]).keys()]);
   });
 
   it('call out a line that fits whichever form of the ultimate is used', () => {
@@ -45,13 +49,19 @@ describe('the voices', () => {
 describe('in a match', () => {
   it('heroes call out their ultimates, tell the player theirs is ready, and fall with a word', () => {
     const spoken: Array<{ speaker: number; kind: LineKind; at: unknown; form?: string }> = [];
+    const cries: Array<{ speaker: number; kind: CryKind; at: unknown; tick: number; alive: boolean; stance: string }> = [];
+    let session: Session | null = null;
     const audio = new Proxy({}, {
       get: (_, name: string) => (...args: unknown[]) => {
         if (name === 'speak') spoken.push({ speaker: args[0] as number, kind: args[3] as LineKind, at: args[4], form: (args[5] as { form?: string })?.form });
+        if (name === 'cry') {
+          const u = session!.sim.unit(args[0] as number)!;
+          cries.push({ speaker: u.id, kind: args[3] as CryKind, at: args[4], tick: session!.sim.tick, alive: u.alive, stance: u.hero!.stance });
+        }
         return true;
       },
     }) as unknown as GameAudio;
-    const session = new Session({ mode: 'skirmish', hero: 'warrior', body: 'female' }, 3);
+    session = new Session({ mode: 'skirmish', hero: 'warrior', body: 'female' }, 3);
     const director = new SoundDirector(audio);
     const ctx = { sim: session.sim, me: session.me.unit };
     let ultsUsed = 0;
@@ -79,5 +89,16 @@ describe('in a match', () => {
       expect(s.speaker).toBe(session.me.unit.id);
       expect(s.at).toBeNull();
     }
+    // Heroes cry out when hurt and grunt with effort, only in their own shape and in plain sight, and never in a rush of cries.
+    expect(cries.some((c) => c.kind === 'hurt')).toBe(true);
+    expect(cries.some((c) => c.kind === 'effort')).toBe(true);
+    for (const c of cries) {
+      expect(c.alive).toBe(true);
+      expect(['', 'shield']).toContain(c.stance);
+      expect(c.at === null).toBe(c.speaker === session.me.unit.id);
+    }
+    const bySpeaker = new Map<number, number[]>();
+    for (const c of cries) bySpeaker.set(c.speaker, [...(bySpeaker.get(c.speaker) ?? []), c.tick]);
+    for (const ticks of bySpeaker.values()) ticks.slice(1).forEach((t, i) => expect(t - ticks[i]!).toBeGreaterThanOrEqual(0.4 * TICK_RATE - 1));
   });
 });

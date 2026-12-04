@@ -16,6 +16,7 @@ import type { WorldView } from '../world';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
+import type { CryKind } from './voices';
 import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
@@ -171,6 +172,49 @@ export const SPEECH = {
   boastGap: 6,
 };
 
+/**
+ * When heroes cry out. A blow that takes `hurtShare` of the player's health or more draws a cry from them,
+ * and `foeShare` from anyone else near enough to hear. A blow of `sharpShare` or more does so even soon after
+ * the last. Each speaker waits `gap` seconds between cries, and longer for the player's own (`ownGap`) so
+ * their own voice is not in their ear all fight. Burning, poison and the like never do, nor the blow that
+ * fells someone: their last words are said instead.
+ */
+export const CRIES = {
+  hurtShare: 0.07,
+  foeShare: 0.12,
+  sharpShare: 0.25,
+  ownGap: 1.2,
+  gap: 1.6,
+  /** Metres within which another hero's cry of pain is heard, and their grunt of effort. */
+  reach: 28,
+  effortReach: 18,
+  /** Seconds a speaker waits after any cry before a grunt at a swing or a throw, which come often. */
+  routineGap: 4,
+  /** How loud: the player's own, a foe's (louder when the player struck them) and a friend's. */
+  own: 0.75,
+  foe: 0.7,
+  struck: 1,
+  friend: 0.5,
+  /** The chance of a grunt with each swing of a weapon in `SWINGS`, and with each throw in `THROWS`. */
+  swing: 0.35,
+  throw: 0.12,
+  /** The chance of a grunt on a second jump made in the air. Only the player's own. */
+  airJump: 0.5,
+  /** Metres a pull-up must climb before it takes a grunt. */
+  climb: 1,
+};
+
+/** Moves a hero throws their whole body into: charges, leaps, dashes and shoves. A grunt every time. */
+const EFFORTS = new Set([
+  'bullRush', 'breakthrough', 'vaultingRush', 'radiantRebuff', 'gildedWake', 'runThrough', 'partingGift',
+  'galeleap', 'squall', 'wingedVow', 'loneWing',
+]);
+/** Swings of a heavy or quick weapon, and throws of a heavy one: a grunt now and then. */
+const SWINGS = new Set(['tollingMace', 'knifework', 'whipvine']);
+const THROWS = new Set(['hurledAxe', 'returningAxe', 'noonstar']);
+/** Shapes that make no human sound: a beast has its own voice, mist has none, and a hidden hero keeps quiet. */
+const SILENT_STANCES = new Set(['cat', 'bear', 'mist', 'veiled']);
+
 export class SoundDirector {
   /** How far each walker has gone since their last footfall. */
   private readonly strides = new Map<number, number>();
@@ -203,6 +247,8 @@ export class SoundDirector {
   private readonly ults = new Map<number, { hero: HeroId; ult: number }>();
   /** The tick the player last spoke on a defeat. */
   private boasted = -1e9;
+  /** The tick of each speaker's last cry. */
+  private readonly cried = new Map<number, number>();
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -223,6 +269,7 @@ export class SoundDirector {
     this.run.tick = -1;
     this.ults.clear();
     this.boasted = -1e9;
+    this.cried.clear();
     this.audio.chargeStop();
   }
 
@@ -353,6 +400,40 @@ export class SoundDirector {
     if (this.audio.speak(me.id, me.hero.heroId, me.hero.body, 'defeat', null, { delay: 0.45 })) this.boasted = sim.tick;
   }
 
+  /**
+   * A hero cries out, in pain or with effort, if they can: a hero in their own shape and in plain sight
+   * (`SILENT_STANCES`), near enough to hear, and not too soon after their last cry. `sharp` lets a hard enough blow
+   * through sooner, and `routine` holds a grunt at an everyday swing or throw back longer. `gain` is how loud
+   * another hero's is.
+   */
+  private cry(u: Unit | undefined, kind: CryKind, ctx: SoundContext, gain: number, o: { sharp?: boolean; routine?: boolean } = {}): void {
+    const h = u?.hero;
+    if (!u || !h || !u.alive || SILENT_STANCES.has(h.stance)) return;
+    const { sim, me } = ctx;
+    const own = u.id === me.id;
+    const at = this.from(u, ctx);
+    if (at && this.far(at, ctx) > (kind === 'hurt' ? CRIES.reach : CRIES.effortReach)) return;
+    const gap = o.sharp ? 0.4 : o.routine ? CRIES.routineGap : own ? CRIES.ownGap : CRIES.gap;
+    if (sim.tick - (this.cried.get(u.id) ?? -1e9) < gap / DT) return;
+    if (this.audio.cry(u.id, h.heroId, h.body, kind, at, { gain: own ? CRIES.own : gain })) this.cried.set(u.id, sim.tick);
+  }
+
+  /** A hero's cry at a blow that took a good share of their health. */
+  private hurtCry(ev: Extract<SimEvent, { type: 'damage' }>, target: Unit | undefined, drip: boolean, ctx: SoundContext): void {
+    if (drip || ev.killed || !target?.hero) return;
+    const { sim, me } = ctx;
+    const share = (ev.amount - ev.absorbed) / target.maxHp;
+    const own = target.id === me.id;
+    if (share < (own ? CRIES.hurtShare : CRIES.foeShare)) return;
+    const gain = !sim.isEnemy(me, target) ? CRIES.friend : this.mine(ev.source, ctx) ? CRIES.struck : CRIES.foe;
+    this.cry(target, 'hurt', ctx, gain, { sharp: share >= CRIES.sharpShare });
+  }
+
+  /** How loud another hero's grunt of effort is: a foe's as their cry, a friend's softer. */
+  private effortGain(u: Unit | undefined, ctx: SoundContext): number {
+    return u && ctx.sim.isEnemy(ctx.me, u) ? CRIES.foe : CRIES.friend;
+  }
+
   /** True if this unit's deeds count as the player's own: the player, or something the player summoned. */
   private mine(id: number | null, ctx: SoundContext): boolean {
     if (id === null) return false;
@@ -378,6 +459,7 @@ export class SoundDirector {
         this.shots.set(ev.projectile, ev.unit);
         if (ev.ability === 'cinderBolt') audio.bolt(at, this.loud(ev.unit, ctx));
         else this.say(`fire.${SHOT_AS[ev.ability] ?? ev.ability}`, at, { gain: this.loud(ev.unit, ctx) });
+        if (THROWS.has(ev.ability) && Math.random() < CRIES.throw) this.cry(sim.unit(ev.unit), 'effort', ctx, this.effortGain(sim.unit(ev.unit), ctx), { routine: true });
         break;
       }
       case 'impact': {
@@ -417,6 +499,7 @@ export class SoundDirector {
         }
         // A foe drained dry: the last of them is drunk down in one long draught.
         if (ev.killed && ev.ability === 'witheringGrasp') this.say('drink.witheringGrasp', this.from(sim.unit(ev.source), ctx), { gain: this.mine(ev.source, ctx) ? 1 : 0.8 });
+        this.hurtCry(ev, target, drip, ctx);
         break;
       }
       case 'heal': {
@@ -478,6 +561,7 @@ export class SoundDirector {
         if (ev.ability === 'radiantRebuff' && ev.unit === me.id) audio.play('cast.radiantRebuff', this.from(unit, ctx), { great: true, hush: 0.4 });
         else this.say(`cast.${ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx, ev.ability) });
         if (ev.ability === 'killingMark' && ev.target === me.id) audio.play('marked');
+        if (EFFORTS.has(ev.ability)) this.cry(unit, 'effort', ctx, this.effortGain(unit, ctx));
         break;
       }
       case 'burst': {
@@ -487,9 +571,12 @@ export class SoundDirector {
         if (CHORUSES.has(ev.ability)) this.chorus(ev.unit, ev.pos, ctx);
         break;
       }
-      case 'melee':
-        this.say(`melee.${MELEE_AS[ev.ability] ?? ev.ability}`, this.from(sim.unit(ev.unit), ctx), { gain: this.loud(ev.unit, ctx) });
+      case 'melee': {
+        const unit = sim.unit(ev.unit);
+        this.say(`melee.${MELEE_AS[ev.ability] ?? ev.ability}`, this.from(unit, ctx), { gain: this.loud(ev.unit, ctx) });
+        if (SWINGS.has(ev.ability) && Math.random() < CRIES.swing) this.cry(unit, 'effort', ctx, this.effortGain(unit, ctx), { routine: true });
         break;
+      }
       case 'arc': {
         if (ev.ability !== 'skyfork') {
           this.say(`arc.${ev.ability}`, ev.to, { gain: this.loud(ev.unit, ctx) });
@@ -649,6 +736,9 @@ export class SoundDirector {
       case 'climb': {
         const unit = sim.unit(ev.unit);
         if (unit) audio.jump(this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit));
+        // A hard pull-up is hauled with a grunt, and so now and then is the player's own leap off thin air.
+        const air = ev.type === 'jump' && ev.air && ev.unit === me.id && Math.random() < CRIES.airJump;
+        if (air || (ev.type === 'climb' && ev.rise >= CRIES.climb)) this.cry(unit, 'effort', ctx, this.effortGain(unit, ctx));
         break;
       }
       case 'land': {
