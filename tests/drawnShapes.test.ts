@@ -4,6 +4,7 @@
 // still work: up the fallen column, and from a boulder at its foot.
 
 import { beforeAll, describe, expect, it } from 'vitest';
+import { ABBEY as BELLGARTH } from '../src/sim/maps/abbey';
 import { TEMPLE as FANEWOOD } from '../src/sim/maps/temple';
 import { HAMLET as HARROWMILL } from '../src/sim/maps/hamlet';
 import { MILL, type Piece } from '../src/sim/map';
@@ -123,5 +124,44 @@ describe('the windmill', () => {
     expect(m.sim.collision.raycast(v3(mill.pos.x + 10, over, mill.pos.z), v3(-1, 0, 0), 20)).toBeNull();
     // Its cap stops one.
     expect(m.sim.collision.raycast(v3(mill.pos.x + 10, foot + MILL.capAt + 0.5, mill.pos.z), v3(-1, 0, 0), 20)).not.toBeNull();
+  });
+});
+
+describe('the hay carts and the statues', () => {
+  // A cart on Harrowmill's bank, square to the map: its own sideways is the map's X.
+  const cart = HARROWMILL.props!.find((p) => p.kind === 'hay_cart' && p.yaw === 0)!;
+  const ground = cart.y ?? 0;
+  const across = (m: Match, x: number, up: number) => m.sim.collision.raycast(v3(cart.x + x, ground + up, cart.z + 3), v3(0, 0, -1), 6);
+
+  it('let a shot by the hay heaped on a cart where nothing is drawn, and stop one at the hay and the bed', () => {
+    const m = new Match(HARROWMILL);
+    m.ready();
+    // Beside the hay, above the bed's side; and just past the bed's side, lower down. A box round it all stopped both.
+    expect(across(m, 0.8, 1.35)).toBeNull();
+    expect(across(m, 0.93, 1.0)).toBeNull();
+    expect(across(m, 0.5, 1.35)?.distance).toBeCloseTo(3 - 0.98, 1);
+    expect(across(m, 0.8, 1.0)?.distance).toBeCloseTo(3 - 0.98, 1);
+  });
+
+  it('let a hero stand on the hay, and only on the bed a little way out from it', () => {
+    const m = new Match(HARROWMILL);
+    const u = m.add('warrior', 0, HARROWMILL.spawns[0]!.pos.x, HARROWMILL.spawns[0]!.pos.z);
+    m.ready();
+    put(m, u, cart.x, ground + 1.6, cart.z);
+    m.run(1);
+    expect(u.pos.y - ground).toBeGreaterThan(1.4);
+    // Over the bed's side, 0.4 m out from the hay: as a box, a hero stood here at the top of the hay.
+    put(m, u, cart.x + 1.1, ground + 1.6, cart.z);
+    m.run(1);
+    expect(u.pos.y - ground).toBeLessThan(1.3);
+  });
+
+  it('let a shot by the head of a statue, and stop one at its shoulders', () => {
+    const m = new Match(BELLGARTH);
+    m.ready();
+    const statue = BELLGARTH.props!.find((p) => p.kind === 'statue_knight' && p.yaw === 0)!;
+    const by = (up: number) => m.sim.collision.raycast(v3(statue.x + 3, (statue.y ?? 0) + up, statue.z + 0.4), v3(-1, 0, 0), 6);
+    expect(by(2.75)).toBeNull();
+    expect(by(2.4)).not.toBeNull();
   });
 });
