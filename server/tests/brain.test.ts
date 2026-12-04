@@ -354,6 +354,19 @@ describe("a bot on a team mate's call", () => {
     expect(hearers(bot)[0]!.bot.asked).toBeNull();
   });
 
+  it('says which foe it has in plain sight, for the team to be told of: none hidden behind a wall', () => {
+    const { m, add, run, hearers } = bench();
+    const bot = add('pyromancer', 1, 0, 0);
+    const hidden = add('rogue', 0, COVER_X + 3, 0, false);
+    m.ready();
+    run(1);
+    expect(hearers(bot)[0]!.bot.sighted).toBeNull();
+    const open = add('warrior', 0, -4, 14, false);
+    run(1);
+    expect(hearers(bot)[0]!.bot.sighted).toBe(open);
+    expect(hidden.alive).toBe(true);
+  });
+
   it('does not take a call from the other team, nor one that asks nothing of it', () => {
     const { m, add, hearers } = bench();
     const foe = add('warrior', 0, -20, -20, false);

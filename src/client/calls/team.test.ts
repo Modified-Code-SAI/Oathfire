@@ -7,7 +7,7 @@ import { TICK_RATE } from '../../sim/data';
 import { NO_INPUT } from '../../sim/types';
 import { initPhysics } from '../../sim/physics';
 import { Session } from '../match/session';
-import { BOT_CALLS, BotChatter, type ChatSeat, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './team';
+import { BOT_CALLS, BOT_SPOTS, BotChatter, type ChatSeat, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick, worthPointing } from './team';
 import type { ObjectiveView } from '../../sim/modes';
 
 const skirmish = { objective: null, team: 0 };
@@ -117,6 +117,69 @@ describe('the bots on the player\'s team', () => {
     let said = null;
     for (let t = 0; t < 6 && !said; t += 0.1) said = chatter.step(0.1, seats, 0);
     expect(said).toEqual({ seat: 1, call: 'thanks' });
+  });
+
+  describe('pointing out foes the player cannot see', () => {
+    /** The player at the middle, looking north (-z); a wall hides anything east of x = 5. Seat 1's bot sees `foe`. */
+    const sightOf = (foe: { x: number; z: number } | null): PlayerSight => ({
+      eye: { x: 0, y: 1.6, z: 0 },
+      look: { x: 0, y: 0, z: -1 },
+      clear: (to) => to.x < 5,
+      sighted: (i) => (i === 1 && foe ? { id: 9, at: { x: foe.x, y: 1, z: foe.z }, mark: { x: foe.x, y: 3.2, z: foe.z } } : null),
+    });
+    const team = () => [seat(1, 0, false, 'warrior'), seat(2, 0, true, 'warrior'), seat(3, 1, true, 'warrior')];
+    /** The first call in `seconds`, after the greetings are over, with the bot seeing `foe` from then on. */
+    const first = (foe: { x: number; z: number } | null, seconds = 3) => {
+      const seats = team();
+      const chatter = new BotChatter(seats, 0, () => 0.1);
+      for (let t = 0; t < 12; t += 0.1) chatter.step(0.1, seats, 0);
+      for (let t = 0; t < seconds; t += 0.1) {
+        const c = chatter.step(0.1, seats, 0, sightOf(foe));
+        if (c) return c;
+      }
+      return null;
+    };
+
+    it('knows what the player sees: in front and in the open, but not behind, beside, round a corner or far off', () => {
+      const sight = sightOf(null);
+      expect(worthPointing(sight, { x: 0, y: 1, z: -12 })).toBe(false);
+      expect(worthPointing(sight, { x: 0, y: 1, z: 12 })).toBe(true);
+      expect(worthPointing(sight, { x: -15, y: 1, z: 0 })).toBe(true);
+      expect(worthPointing(sight, { x: 8, y: 1, z: -12 })).toBe(true);
+      expect(worthPointing(sight, { x: 0, y: 1, z: BOT_SPOTS.near + 5 })).toBe(false);
+    });
+
+    it('a bot points out a foe behind the player, named and marked over their head', () => {
+      expect(first({ x: 2, z: 10 })).toEqual({ seat: 1, call: 'enemy', unit: 9, at: { x: 2, y: 3.2, z: 10 } });
+    });
+
+    it('but not one the player sees for themselves, nor one far off, nor one it does not see', () => {
+      expect(first({ x: 0, z: -10 })).toBeNull();
+      expect(first({ x: 0, z: 60 })).toBeNull();
+      expect(first(null)).toBeNull();
+    });
+
+    it('nor one the player has just had in view, who has only slipped out of it', () => {
+      const seats = team();
+      const chatter = new BotChatter(seats, 0, () => 0.1);
+      for (let t = 0; t < 12; t += 0.1) chatter.step(0.1, seats, 0);
+      // In front of the player for a moment, then round behind them.
+      for (let t = 0; t < 1; t += 0.1) expect(chatter.step(0.1, seats, 0, sightOf({ x: 0, z: -10 }))).toBeNull();
+      const said: number[] = [];
+      for (let t = 0; t < BOT_SPOTS.known + 1; t += 0.1) if (chatter.step(0.1, seats, 0, sightOf({ x: 2, z: 10 }))) said.push(t);
+      expect(said.length).toBe(1);
+      expect(said[0]!).toBeGreaterThanOrEqual(BOT_SPOTS.known - 1.1);
+    });
+
+    it('nor the same foe over and over: once, then not for a while', () => {
+      const seats = team();
+      const chatter = new BotChatter(seats, 0, () => 0.1);
+      for (let t = 0; t < 12; t += 0.1) chatter.step(0.1, seats, 0);
+      const said: number[] = [];
+      for (let t = 0; t < BOT_SPOTS.again + 2; t += 0.1) if (chatter.step(0.1, seats, 0, sightOf({ x: 2, z: 10 }))?.call === 'enemy') said.push(t);
+      expect(said.length).toBe(2);
+      expect(said[1]! - said[0]!).toBeGreaterThanOrEqual(BOT_SPOTS.again - 0.15);
+    });
   });
 
   it('in a whole match against bots, speak now and then and never over each other', async () => {

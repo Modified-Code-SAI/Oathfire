@@ -173,6 +173,45 @@ export const BOT_CALLS = {
   hello: [1.6, 3.4] as readonly number[],
 } as const;
 
+/** When a bot on the player's team points out a foe the player cannot see for themselves. */
+export const BOT_SPOTS = {
+  /** Metres from the player, along the ground, within which a foe is worth pointing out. */
+  near: 20,
+  /** Degrees either side of where the player looks within which they see a foe for themselves, if nothing hides it. */
+  cone: 65,
+  /** Seconds a foe the player has had in view counts as known to them: no news, so not pointed out. */
+  known: 8,
+  /** Seconds between two foes pointed out by the team. */
+  gap: 10,
+  /** Seconds after any other call before a foe is pointed out, so that it is not lost in it. */
+  after: 1.5,
+  /** Seconds before the same foe is pointed out again. */
+  again: 25,
+  /** Chance a bot that could point a foe out does. */
+  chance: 0.75,
+} as const;
+
+/** What the player sees, for the bots to point out the foes they cannot. */
+export interface PlayerSight {
+  eye: P;
+  /** Which way the player looks, as a unit vector. */
+  look: P;
+  /** True if nothing solid stands between the player's eye and `to`. */
+  clear: (to: P) => boolean;
+  /** The foe the bot in seat `i` has in plain sight, if any: who, the middle of their body, and where a mark over them goes. */
+  sighted: (i: number) => { id: number; at: P; mark: P } | null;
+}
+
+/** True if a foe at `at` is near the player and they would not see them for themselves: out of view, or behind something. */
+export const worthPointing = (sight: PlayerSight, at: P): boolean => {
+  const { eye, look } = sight;
+  const dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+  if (Math.hypot(dx, dz) > BOT_SPOTS.near) return false;
+  const d = Math.hypot(dx, dy, dz) || 1;
+  const facing = (dx * look.x + dy * look.y + dz * look.z) / d;
+  return facing < Math.cos((BOT_SPOTS.cone * Math.PI) / 180) || !sight.clear(at);
+};
+
 /** A seat the bots' calls are worked out for. */
 export interface ChatSeat {
   unit: { id: number; alive: boolean; hp: number; maxHp: number; hero?: { heroId: HeroId; ult: number } | null };
@@ -186,12 +225,16 @@ export interface BotCall {
   seat: number;
   call: CallId;
   charge?: number;
+  /** For a foe pointed out: who, and where the mark over them goes. */
+  unit?: number;
+  at?: P;
 }
 
 /**
  * The calls the bots on the player's team make, as people would: hello at the start, asking for healing when
- * low and there is a healer, saying when their ultimate is ready, and thanks for the player's healing. Never
- * more than one at a time, with a gap between. Seats are by their place in the list given.
+ * low and there is a healer, saying when their ultimate is ready, thanks for the player's healing, and pointing
+ * out a foe the player cannot see. Never more than one at a time, with a gap between. Seats are by their place
+ * in the list given.
  */
 export class BotChatter {
   private time = 0;
@@ -201,6 +244,11 @@ export class BotChatter {
   private readonly ultWas = new Map<number, number>();
   private readonly hellos: Array<{ at: number; seat: number }> = [];
   private readonly queue: BotCall[] = [];
+  private lastSpot = -Infinity;
+  /** When each foe was last pointed out, or passed over, by their unit. */
+  private readonly spotted = new Map<number, number>();
+  /** When each foe a bot sees was last in the player's own view, by their unit. */
+  private readonly known = new Map<number, number>();
 
   constructor(
     seats: readonly ChatSeat[],
@@ -229,9 +277,17 @@ export class BotChatter {
     this.lastCall = this.time;
   }
 
-  /** Moves on by `dt` seconds. The call to make now, if any. */
-  step(dt: number, seats: readonly ChatSeat[], team: number): BotCall | null {
+  /**
+   * Moves on by `dt` seconds. The call to make now, if any. With `sight`, what the player sees, a bot may point out
+   * a foe the player cannot see: that comes first, as it will not wait.
+   */
+  step(dt: number, seats: readonly ChatSeat[], team: number, sight?: PlayerSight): BotCall | null {
     this.time += dt;
+    const spot = sight ? this.spot(seats, team, sight) : null;
+    if (spot) {
+      this.lastCall = this.lastSpot = this.time;
+      return spot;
+    }
     while (this.hellos.length && this.hellos[0]!.at <= this.time) this.want(this.hellos.shift()!.seat, 'hello');
     seats.forEach((s, i) => {
       const { unit } = s;
@@ -263,6 +319,30 @@ export class BotChatter {
       return next.call === 'ult' ? { ...next, charge: 100 } : next;
     }
     return null;
+  }
+
+  /** A foe a bot on the team sees and the player does not, near the player, to be pointed out now. */
+  private spot(seats: readonly ChatSeat[], team: number, sight: PlayerSight): BotCall | null {
+    const ready = this.time - this.lastSpot >= BOT_SPOTS.gap && this.time - this.lastCall >= BOT_SPOTS.after;
+    let pick: BotCall | null = null;
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i]!;
+      if (!s.bot || s.team !== team || !s.unit.alive) continue;
+      const foe = sight.sighted(i);
+      if (!foe) continue;
+      // A foe in the player's own view is one they know of, for a while after.
+      if (!worthPointing(sight, foe.at)) {
+        if (Math.hypot(foe.at.x - sight.eye.x, foe.at.z - sight.eye.z) <= BOT_SPOTS.near) this.known.set(foe.id, this.time);
+        continue;
+      }
+      if (!ready || pick || this.time - (this.known.get(foe.id) ?? -Infinity) < BOT_SPOTS.known) continue;
+      if (this.time - (this.spotted.get(foe.id) ?? -Infinity) < BOT_SPOTS.again) continue;
+      // Passed over or pointed out, the foe is left alone a while either way: a bot that keeps quiet once keeps quiet.
+      this.spotted.set(foe.id, this.time);
+      if (this.random() >= BOT_SPOTS.chance) continue;
+      pick = { seat: i, call: 'enemy', unit: foe.id, at: { ...foe.mark } };
+    }
+    return pick;
   }
 
   private want(seat: number, call: CallId): void {
