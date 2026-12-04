@@ -38,7 +38,7 @@ export interface Progress {
  */
 export const SYNCED_SETTINGS = [
   'sensitivity', 'fov', 'volume', 'music', 'invertY', 'showFps', 'difficulty', 'name',
-  'effects', 'heartbeat', 'keys', 'shake', 'flashes', 'crosshair', 'crossColor', 'crossSize', 'foeColor',
+  'effects', 'voices', 'heartbeat', 'keys', 'shake', 'flashes', 'crosshair', 'crossColor', 'crossSize', 'foeColor',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 

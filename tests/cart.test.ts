@@ -306,17 +306,25 @@ describe('riding the cart home in Ember Run', () => {
       // Up onto its tail, one at each corner. The road runs north for this team, so the tail is to the south.
       riders.forEach((u, i) => m.place(u, cart.pos.x + (i ? 0.5 : -0.5), cart.pos.z + 1.3, cart.pos.y + RIM + 0.3));
       for (let k = 0; k < 30; k++) tick();
+      // Where a rider stands on it, in the cart's own frame: across it, and back from its middle. A road that
+      // turns turns the cart, and its riders with it.
+      const onCart = (u: (typeof riders)[number]) => {
+        const dx = u.pos.x - cart.pos.x, dz = u.pos.z - cart.pos.z;
+        const c = Math.cos(cart.yaw), s = Math.sin(cart.yaw);
+        return { side: dx * c - dz * s, behind: dx * s + dz * c };
+      };
       const stood = riders.map((u) => {
         expect(u.grounded).toBe(true);
-        return { side: u.pos.x - cart.pos.x, behind: u.pos.z - cart.pos.z };
+        return onCart(u);
       });
       let off = 0, ticks = 0;
       while (!news.includes('cartHome') && ticks < 120 * TICK_RATE) {
         tick();
         ticks++;
-        // Their feet keep their place on it, on the level and on the slopes of the hill alike: nothing by the road scrapes them off.
+        // Their feet keep their place on it, on the level, on the slopes of the hill and round the farm lane's bends alike: nothing by the road scrapes them off.
         riders.forEach((u, i) => {
-          if (Math.abs(u.pos.x - cart.pos.x - stood[i]!.side) > 0.15 || Math.abs(u.pos.z - cart.pos.z - stood[i]!.behind) > 0.3 || u.pos.y < cart.pos.y + 0.5) off++;
+          const now = onCart(u);
+          if (Math.abs(now.side - stood[i]!.side) > 0.15 || Math.abs(now.behind - stood[i]!.behind) > 0.3 || u.pos.y < cart.pos.y + 0.5) off++;
         });
       }
       expect(news).toContain('cartHome');

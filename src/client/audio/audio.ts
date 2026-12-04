@@ -16,6 +16,8 @@ import type { V3 } from '../../sim/vec';
 import { type SetName, bank } from './bank';
 import type { Ground } from './ground';
 import { type Gear, type SoundName, RECIPES } from './recipes';
+import { type LineKind, VoiceBank } from './voices';
+import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
 export type Surface = Ground;
@@ -216,6 +218,13 @@ export class GameAudio {
   private bed: GainNode | null = null;
   /** The volume knob, last in line. */
   private level: GainNode | null = null;
+  /** Where the heroes' voices go on their way to the mix, with a knob of their own. */
+  private speech: GainNode | null = null;
+  private voicesLevel = 1;
+  /** The heroes' recorded lines. */
+  readonly voices = new VoiceBank();
+  /** Until when each speaker is still talking, so nobody says two lines over each other. */
+  private readonly talking = new Map<number, number>();
   private echo: AudioNode | null = null;
   private buffers: Record<Source, AudioBuffer> | null = null;
   private grit: Float32Array<ArrayBuffer> | null = null;
@@ -400,6 +409,8 @@ export class GameAudio {
     this.master = null;
     this.bed = null;
     this.level = null;
+    this.speech = null;
+    this.talking.clear();
     this.echo = null;
     this.buffers = null;
     this.tap = null;
@@ -464,6 +475,9 @@ export class GameAudio {
     this.master = ctx.createGain();
     this.bed = ctx.createGain();
     this.bed.connect(this.master);
+    this.speech = ctx.createGain();
+    this.speech.gain.value = this.voicesLevel;
+    this.speech.connect(this.master);
     this.level = ctx.createGain();
     this.level.gain.value = this.volume;
     // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
@@ -494,6 +508,55 @@ export class GameAudio {
   setVolume(volume: number): void {
     this.volume = volume;
     if (this.level && this.ctx) this.level.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.03);
+  }
+
+  /** How loud the heroes' voices are, from 0 to 1, under the volume and effects knobs. */
+  setVoices(level: number): void {
+    this.voicesLevel = level;
+    if (this.speech && this.ctx) this.speech.gain.setTargetAtTime(level, this.ctx.currentTime, 0.03);
+  }
+
+  /** Starts fetching a hero's voice, the first time that hero is seen. */
+  wantVoice(hero: HeroId, body: Body): void {
+    if (this.ctx) this.voices.want(this.ctx, hero, body);
+  }
+
+  /**
+   * A hero says a line. `speaker` is who says it, so one speaker never says two at once; with a place it comes
+   * from there, and without it is the player's own. `form` picks an ultimate call that fits the ultimate used.
+   * `hush` pushes the rest of the game down a little while it is said. True if it was said.
+   */
+  speak(
+    speaker: number, hero: HeroId, body: Body, kind: LineKind, at: V3 | null,
+    o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean } = {},
+  ): boolean {
+    if (!this.live() || !this.speech) return false;
+    const now = this.now();
+    const start = now + (o.delay ?? 0);
+    if ((this.talking.get(speaker) ?? -1) > start) return false;
+    // Two at once is the most anyone can follow; the player's own lines and the great calls still get through.
+    let saying = 0;
+    for (const until of this.talking.values()) if (until > start) saying++;
+    if (saying >= 2 && at && !o.great) return false;
+    const line = this.voices.pick(hero, body, kind, o.form);
+    if (!line) return false;
+    const out = this.voice(at, 0.12, o.gain ?? 1, true, this.speech);
+    if (!out) return false;
+    const src = this.ctx!.createBufferSource();
+    src.buffer = line;
+    src.connect(out);
+    src.start(start);
+    const end = start + line.duration;
+    this.talking.set(speaker, end + 0.15);
+    this.ending(out, src, [], end);
+    this.log?.set(`voice.${kind}`, (this.log.get(`voice.${kind}`) ?? 0) + 1);
+    if (o.hush) {
+      const held = this.offset;
+      this.offset += o.delay ?? 0;
+      this.hush(o.hush, line.duration * 0.8, 0.4);
+      this.offset = held;
+    }
+    return true;
   }
 
   /** Where the player's head is and which way is to their right. */
@@ -635,7 +698,7 @@ export class GameAudio {
    * Null when too much is sounding already and this one is to be left out: the layers take a null
    * and make nothing.
    */
-  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false): GainNode | null {
+  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false, into?: AudioNode): GainNode | null {
     const ctx = this.ctx!;
     const from = this.now();
     this.sweep();
@@ -645,7 +708,7 @@ export class GameAudio {
     const input = ctx.createGain();
     input.gain.value = level;
     // A great blow is not hushed by its own arrival.
-    const mix = great ? this.master! : this.bed!;
+    const mix = into ?? (great ? this.master! : this.bed!);
     let far = 0;
     const nodes: AudioNode[] = [input];
     if (at) {
