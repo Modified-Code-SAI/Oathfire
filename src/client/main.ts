@@ -50,8 +50,10 @@ import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from '.
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
+import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH } from './input';
-import { keyName } from './keys';
+import { firstKey, showPadKeys } from './keys';
+import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
 import { Subtitles } from './hud/subtitles';
@@ -286,7 +288,23 @@ const start = async (): Promise<void> => {
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
-  const input = new Input(canvas, settings);
+  // A game controller, if one is used: it plays as the keys and mouse do, and finds its way round the menus.
+  const pad = new Pad();
+  const input = new Input(canvas, settings, pad);
+  const aimAssist = new AimAssist();
+  /** The enemies the aim assist may help with, as they were drawn last frame. Kept to be filled again each frame. */
+  const aimTargets: AimTarget[] = [];
+  /** How far between two ticks the last frame was drawn, for where everyone stood in it. */
+  let drawnAlpha = 0;
+  /** The rumble owed to the controller this frame, from the shakes of the screen and the player's own hits. */
+  let rumbleOwed = 0;
+  pad.onUse = (inUse) => {
+    // Every hint names the controller's buttons while it is in use, and the keys again once they are.
+    showPadKeys(inUse ? pad.kind : null);
+    hud.showKeys();
+    menu.showKeys();
+    document.body.classList.toggle('pad-play', inUse && running && !input.locked);
+  };
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
 
@@ -441,7 +459,7 @@ const start = async (): Promise<void> => {
     },
     document.querySelector<HTMLElement>('#ui')!,
     () => settings.replays,
-    () => keyName(settings.keys.jump[0] ?? 'Space'),
+    () => firstKey(settings.keys, 'jump') || 'Space',
   );
 
   // ------------------------------------------------------------ settings
@@ -543,6 +561,8 @@ const start = async (): Promise<void> => {
 
   const shake = (amount: number): void => {
     trauma = Math.min(1, trauma + amount * settings.shake);
+    // The controller shakes with the screen, whatever the screen's own setting: it has one of its own.
+    rumbleOwed += amount;
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
   /** A sudden flash at the edges of sight, as strong as the player wants flashes. Tints that tell a state go to gfx.flash itself. */
@@ -1181,6 +1201,9 @@ const start = async (): Promise<void> => {
   };
   const setRunning = (on: boolean): void => {
     running = on;
+    if (on) input.padFresh();
+    // Played with a controller, the mouse is not captured, so its pointer is hidden over the match instead.
+    document.body.classList.toggle('pad-play', on && !input.locked && pad.inUse);
     if (on) everPlayed = true;
     if (on) entered = true;
     if (on && guideArmed) startGuide();
@@ -1201,9 +1224,12 @@ const start = async (): Promise<void> => {
     else if (fresh && heroToSwitch()) menu.setAction(switchLabel(playingAs(), settings));
     else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
-  /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
+  /**
+   * Into the game: the mouse is captured, and the menu goes when the browser says it has been. With a controller
+   * in hand nothing is captured, and play goes on straight away.
+   */
   const go = (): void => {
-    if (debug) setRunning(true);
+    if (debug || pad.inUse) setRunning(true);
     else input.lock();
   };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
@@ -1304,6 +1330,24 @@ const start = async (): Promise<void> => {
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
   };
+
+  // Played with a controller, the mouse is free, so what would have let it go stops play instead: the controller's
+  // menu button, Esc, another window, or the controller unplugged. A click on the match takes the mouse up again.
+  /** True while a match is played with the mouse free: with a controller. */
+  const freePlay = (): boolean => running && !input.locked && !debug;
+  input.onPadMenu = () => toMenu();
+  pad.onLost = () => {
+    if (freePlay()) toMenu();
+  };
+  window.addEventListener('blur', () => {
+    if (freePlay()) toMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.code === 'Escape' && freePlay()) toMenu();
+  });
+  canvas.addEventListener('mousedown', () => {
+    if (freePlay()) input.lock();
+  });
 
   /** The connection has gone for good. Say why, in the menu, where Play will join again. */
   const showLost = (room: OnlineSession): void => {
@@ -2002,6 +2046,8 @@ const start = async (): Promise<void> => {
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
           const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
           hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
+          // A tick in the hands for each blow landed, and a knock for one that fells.
+          rumbleOwed += ev.killed ? 0.3 : 0.04;
           if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
         }
         break;
@@ -2171,11 +2217,47 @@ const start = async (): Promise<void> => {
   let drawing = true;
   /** True while a replay held the screen in the last frame. */
   let wasReplaying = false;
+  /**
+   * The aim assist's help this frame for the controller's right stick (aim.ts), with the enemies where they were
+   * drawn last frame. None for the mouse, with the assist off, or while the call wheel is open.
+   */
+  const padHelp = (dt: number): AimHelp => {
+    if (!pad.inUse || settings.aimAssist === 'off' || !hero.alive || input.wheel) {
+      aimAssist.forget();
+      return NO_HELP;
+    }
+    aimTargets.length = 0;
+    for (const u of sim.units) {
+      if (u.id === hero.id || !u.alive || u.removed || !sim.isEnemy(hero, u) || sim.isPhased(u) || sim.isStealthed(u)) continue;
+      // Heroes and the yard's dummies, not totems or skeletons.
+      if (u.kind !== 'hero' && !(u.kind === 'dummy' && !u.dummy?.friendly)) continue;
+      const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * drawnAlpha;
+      aimTargets.push({
+        id: u.id,
+        x: u.prevPos.x + (u.pos.x - u.prevPos.x) * drawnAlpha,
+        z: u.prevPos.z + (u.pos.z - u.prevPos.z) * drawnAlpha,
+        low: y + 0.25,
+        high: y + u.height - 0.1,
+        radius: u.radius,
+      });
+    }
+    const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
+    // The drift of an enemy is followed only while the player moves or turns: the assist never aims on its own.
+    const steering = Math.hypot(pad.move.x, pad.move.y) > 0.1 || Math.hypot(pad.look.x, pad.look.y) > 0.1;
+    const seen = (t: AimTarget): boolean =>
+      sim.collision.lineOfSight(eye, { x: t.x, y: (t.low + t.high) / 2, z: t.z }) || sim.collision.lineOfSight(eye, { x: t.x, y: t.high, z: t.z });
+    return aimAssist.step(dt, eye, input.yaw, input.pitch, aimTargets, settings.aimAssist, steering, seen);
+  };
+
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
     // A replay is only for someone watching the match: the menu put up over it takes it away.
     if (!running && replays.busy) replays.stop();
+    // The controller: in play it moves, looks and presses; with the menu up, it finds its way round the menu.
+    pad.poll();
+    if (running) input.padFrame(dt, padHelp(dt));
+    else menu.padFrame(dt, pad);
 
     let alpha: number;
     if (online) {
@@ -2204,6 +2286,14 @@ const start = async (): Promise<void> => {
       }
       alpha = acc / DT;
     }
+
+    drawnAlpha = alpha;
+    // The controller shakes with the blows of the frame, if the player wants it to.
+    if (rumbleOwed > 0.02 && settings.rumble && running) {
+      const owed = Math.min(1, rumbleOwed);
+      pad.rumble(owed * 1.4, 0.15 + owed * 2, 60 + owed * 220);
+    }
+    rumbleOwed = 0;
 
     // ---- camera
     const px = hero.prevPos.x + (hero.pos.x - hero.prevPos.x) * alpha;
@@ -2555,7 +2645,7 @@ const start = async (): Promise<void> => {
       get world() { return world; },
       get guide() { return guide; },
       replays,
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

@@ -8,6 +8,7 @@ import { HUD_WIDTHS, type HudWidth } from './hud/cues';
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
 export const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
 export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
+import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
@@ -74,6 +75,12 @@ export interface Settings {
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
   invertY: boolean;
+  /** How fast a controller's right stick turns the view, 1 to 100: see input.ts padTurnRate. Kept on this computer only, with the controller. */
+  padLook: number;
+  /** How much a controller's aim is helped (aim.ts). Kept on this computer only. */
+  aimAssist: AssistLevel;
+  /** The controller shakes at blows, blasts and hits. Kept on this computer only. */
+  rumble: boolean;
   showFps: boolean;
   /**
    * How far across a screen wider than 16:9 the display spreads: health, buttons and the list of defeats kept
@@ -120,6 +127,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
   autoQuality: true,
   invertY: false,
+  padLook: 50,
+  aimAssist: 'gentle',
+  rumble: true,
   showFps: false,
   hudWidth: '16:9',
   wideView: 'all',
@@ -173,6 +183,9 @@ const sound = (settings: Settings): Settings => {
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
+  if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
+  if (!ASSIST_LEVELS.includes(settings.aimAssist)) settings.aimAssist = DEFAULT_SETTINGS.aimAssist;
+  if (typeof settings.rumble !== 'boolean') settings.rumble = DEFAULT_SETTINGS.rumble;
   return settings;
 };
 

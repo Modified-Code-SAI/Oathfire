@@ -448,3 +448,10 @@
   .m-top .account .a-line { display: none; }
   .t-mark h1 { font-size: 4.6em; }
 }
+/* A controller's place in the menus (padNav.ts): a ring of firelight round what the bottom button would press. */
+.menu .pad-at { outline: 2px solid var(--fire-hot); outline-offset: 2px; box-shadow: 0 0 16px rgba(255, 122, 42, 0.6); }
+.menu .b-form.pad-at { outline-offset: 1px; }
+/* The Controller group: what each button does, as the controller in use names them. */
+.s-pad { gap: 0.35em; }
+.pad-layout { display: grid; gap: 0.3em; margin-top: 0.3em; }
+.pad-btn { text-align: center; }
