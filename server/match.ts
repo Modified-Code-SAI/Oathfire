@@ -713,8 +713,9 @@ export class Match {
     }
     if (ask.call === 'ult') heard.charge = Math.max(0, Math.min(100, Math.floor(seat.unit.hero?.ult ?? 0)));
     for (const other of this.players) if (other !== player && other.seat.team === seat.team) this.sendText(other, heard);
-    if (this.idleBots) return;
-    const bots = this.seats.filter((s) => s.player === null);
+    // In a room without bots nobody else is there to hear it.
+    if (this.idleBots || !this.bots) return;
+    const bots = this.seats.filter((s) => s.player === null && !s.empty);
     const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
     const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
     if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
@@ -727,7 +728,7 @@ export class Match {
     this.replies = this.replies.filter((r) => r.at > tick);
     for (const { seat } of due) {
       // A bot that falls before it answers, or whose seat a person has taken, says nothing.
-      if (seat.player || !seat.unit.alive) continue;
+      if (seat.player || seat.empty || !seat.unit.alive) continue;
       const heard: CallHeard = { t: 'call', seat: seat.index, call: 'omw' };
       for (const other of this.players) if (other.seat.team === seat.team) this.sendText(other, heard);
     }

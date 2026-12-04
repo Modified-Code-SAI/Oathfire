@@ -519,6 +519,18 @@ describe('team calls', () => {
     expect(calls(cat.conn)).toEqual([]);
     match.dispose();
   });
+
+  it('gets no answer in a room without bots, where the seats nobody plays stand empty', () => {
+    const match = new Match({ code: 'ROOM1', idleBots: false, bots: false, rng: seeded(3), now: () => 0 });
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    for (let i = 0; i < 5; i++) match.step();
+    match.call(ann.player, { call: 'group' });
+    for (let i = 0; i < Math.round(REPLY_DELAY * TICK_RATE) + 2; i++) match.step();
+    expect(calls(ann.conn)).toEqual([]);
+    expect(calls(bob.conn).map((c) => c.call)).toEqual(['group']);
+    match.dispose();
+  });
 });
 
 describe('what a player sends', () => {
