@@ -5,7 +5,7 @@
 // team 0's side) and `mirrored` adds the north half, so neither team can be given the better ground
 // by a slip of the hand.
 
-import { type BoxPiece, type MapDef, type Piece, type PieceStyle, type SpawnPoint, type Surface, box, cylinder, ramp } from '../map';
+import { type BoxPiece, type Lift, type MapDef, type Piece, type PieceStyle, type SpawnPoint, type Surface, box, cylinder, ramp } from '../map';
 import { type V3, v3 } from '../vec';
 
 /** Nothing may climb past this height. */
@@ -95,6 +95,13 @@ export const eased = (points: V3[], r: number): V3[] => {
 
 /** Spots on the south team's half, and their mirror images for the north team. */
 export const bothSides = (south: V3[]): [V3[], V3[]] => [south, south.map(flip)];
+
+/** Rope lifts given for the south half, with their mirror images on the north half after them. */
+export const bothLifts = (south: Lift[]): Lift[] => [...south, ...south.map((l) => ({ ...l, foot: flip(l.foot), head: flip(l.head), arm: flip(l.arm) }))];
+
+/** The posts that hold up rope lifts' hoists, from the high ground to the arm, for the half they are given for. */
+export const hoistPosts = (lifts: Lift[]): Piece[] =>
+  lifts.filter((l) => l.post).map((l) => cylinder(v3(l.arm.x, (l.head.y + l.arm.y + 0.2) / 2, l.arm.z), (l.arm.y + 0.2 - l.head.y) / 2, 0.2, 'wood', 'post'));
 
 export type { MapDef };
 

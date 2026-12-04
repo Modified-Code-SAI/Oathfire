@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
+import { liftAt } from '../sim/lifts';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
@@ -68,6 +69,7 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
+import { LiftVisuals } from './render/lifts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -407,6 +409,8 @@ const start = async (): Promise<void> => {
   let goalVisuals: ObjectiveVisuals | null = null;
   /** The healing draughts on the map's side routes, on maps that have them. */
   let draughtVisuals: DraughtVisuals | null = null;
+  /** The rope lifts up to the map's high ground, on maps that have them. */
+  let liftVisuals: LiftVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -776,6 +780,8 @@ const start = async (): Promise<void> => {
     goalVisuals = null;
     draughtVisuals?.dispose();
     draughtVisuals = null;
+    liftVisuals?.dispose();
+    liftVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
@@ -818,6 +824,10 @@ const start = async (): Promise<void> => {
     if (session.map.draughts?.length) {
       draughtVisuals = new DraughtVisuals(session.map.draughts);
       gfx.scene.add(draughtVisuals.group);
+    }
+    if (session.map.lifts?.length) {
+      liftVisuals = new LiftVisuals(session.map.lifts);
+      gfx.scene.add(liftVisuals.group);
     }
     takeHero();
     hud.setMode(config.mode, goalOf());
@@ -1846,6 +1856,7 @@ const start = async (): Promise<void> => {
     view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
+    liftVisuals?.handle(ev);
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
@@ -2299,6 +2310,7 @@ const start = async (): Promise<void> => {
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
+    hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -2315,6 +2327,7 @@ const start = async (): Promise<void> => {
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
+    liftVisuals?.update(sim, time, worldDt);
     const objective = session.objective;
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);

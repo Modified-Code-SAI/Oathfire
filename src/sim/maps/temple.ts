@@ -13,9 +13,9 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
+import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothLifts, bothSides, bothWays, cheeks, eased, gatehouse, hoistPosts, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -133,6 +133,9 @@ south.push(ruin(TOWER.x1 + 0.6, -15, TOWER.z1, TOWER.z1 + 0.6, 1.0, LOOKOUT));
 south.push(ruin(TOWER.x2 - 0.6, TOWER.x2, TOWER.z1, TOWER.z1 + 3, 0.9, LOOKOUT));
 // The stair up to it from the house's court, on the far side from the forecourt.
 south.push(...stair(-12.5, TOWER.z2 + 8, -12.5, LOOKOUT, TOWER.z2, 2));
+// A hoist on the lookout's open side, its rope down into the forecourt: the way up from inside the precinct.
+const LIFTS: Lift[] = [{ foot: v3(-13.7, GROUND, 23.6), head: v3(-13.7, LOOKOUT, 26), arm: v3(-15.3, LOOKOUT + 3, 25.6), post: true }];
+south.push(...hoistPosts(LIFTS));
 // The house's walls, fallen to shoulder height, round a court with the old well in it.
 south.push(ruin(-22, -15.5, 42, 42.8, 1.6));
 south.push(ruin(-13, -8, 42, 42.8, 2.0));
@@ -210,4 +213,5 @@ export const TEMPLE: MapDef = withProps({
   },
   // A draught in the way past the tower's stump, and one among the beeches behind the rock.
   draughts: bothSides([v3(-21.8, GROUND, 21.5), v3(19, GROUND, 29.6)]).flat(),
+  lifts: bothLifts(LIFTS),
 }, mirroredProps(southProps));

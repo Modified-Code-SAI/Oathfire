@@ -740,6 +740,14 @@ export class SoundDirector {
         if (air || (ev.type === 'climb' && ev.rise >= CRIES.climb)) this.cry(unit, 'effort', ctx, this.effortGain(unit, ctx));
         break;
       }
+      // Taking hold of a rope lift: the hoist creaks and the rope runs, and the rider is hauled up with a grunt.
+      case 'lift': {
+        const unit = sim.unit(ev.unit);
+        if (!unit) break;
+        audio.play('lift', this.from(unit, ctx));
+        this.cry(unit, 'effort', ctx, this.effortGain(unit, ctx));
+        break;
+      }
       case 'land': {
         const unit = sim.unit(ev.unit);
         if (unit) audio.land(ev.speed, this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit), treadOf(unit));
