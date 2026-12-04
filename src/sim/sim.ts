@@ -1786,6 +1786,14 @@ export class Sim {
   }
 
   /**
+   * Where `other` stands as `viewer`'s player sees it, put in `out`: the same picture `viewer` bumps into, so
+   * where it stands here, and on the match server where that player's screen showed it. False if it is not there.
+   */
+  seenBy(viewer: Unit, other: Unit, out: V3): boolean {
+    return this.bodyAt(viewer, other, out);
+  }
+
+  /**
    * True when hero `u` can meet `o`'s body at all: anyone standing and not phased, but nothing summoned except an
    * enemy's totem, which stands in the way like a post. Skeletons, and a team mate's totems, are walked through.
    */

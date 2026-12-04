@@ -23,9 +23,10 @@
 import { HERO_IDS, type HeroId, SHAMAN, ticks } from '../../sim/data';
 import type { HeroLogic } from '../../sim/heroes';
 import type { MapDef } from '../../sim/map';
-import { CART_SOLID } from '../../sim/modes';
+import { CART_SOLID, arriveHome, giveHomeRun } from '../../sim/modes';
 import { isServerDecided } from '../../sim/net/events';
 import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId, stepOnly } from '../../sim/net/internals';
+import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import { KEPT_ON_RESTORE, matchesSent } from '../../sim/net/policy';
 import { GAP_MAX } from '../../sim/net/protocol';
 import {
@@ -301,6 +302,11 @@ export class Predictor {
   private readonly base: number;
   /** The fire cart, in a match that has one: only the server moves it, and it stands here where the server has it. */
   private cart: { track: CartTrack; solid: Platform } | null = null;
+  /**
+   * The objective, in a match that has one, as the server last told of it: where its ring is (when the cart is
+   * not out) and whether the match is over. The hero's run out of base is given and ended here by it.
+   */
+  private goal: { ring: V3 | null; over: boolean } | null = null;
   /** The last input the server is known to have used. It repeats this one when nothing arrives in time. */
   private applied: InputCmd;
   /** Buttons from this player's inputs that arrived late, which the server adds to the next one it uses. */
@@ -328,6 +334,7 @@ export class Predictor {
     // Anything the hero already has out in the match (after a reconnect, say).
     this.restoreLists({}, word);
     this.standGround(word, true);
+    this.readGoal(word);
     this.applied = { moveX: 0, moveZ: 0, yaw: this.me.yaw, pitch: this.me.pitch, buttons: 0 };
     this.liveLast = this.applied;
     this.remember(false, this.applied, new Map(), new Map());
@@ -363,6 +370,28 @@ export class Predictor {
     if (this.cart) return;
     this.cart = { track, solid: this.sim.addPlatform(CART_SOLID) };
     this.standCart(false);
+  }
+
+  /** Takes in what the server's `word` says of the objective. */
+  private readGoal(word: ServerWord): void {
+    const list = word.lists.get(OBJECTIVE_LIST);
+    const view = list ? readObjective(list.items.values()) : null;
+    this.goal = view ? { ring: view.ring ? { ...view.ring.pos } : null, over: view.winner !== null } : null;
+  }
+
+  /**
+   * The hero's run out of base, in a match that has an objective, as the server runs it after each tick: given
+   * on coming back, and ended on reaching the cart or the ring or with an enemy near, as this player sees them.
+   * Heard of from the server, a round trip late, the end pulled the hero back most of a metre.
+   */
+  private runHome(): void {
+    const { sim, me } = this;
+    const goal = this.goal!;
+    // Between matches the server leaves the run be.
+    if (goal.over) return;
+    for (const ev of sim.events) if (ev.type === 'respawn' && ev.unit === me.id) giveHomeRun(sim, me);
+    const cart = this.cart?.track.poseAt(sim.tick);
+    arriveHome(sim, me, cart ? cart.pos : goal.ring);
   }
 
   /**
@@ -573,6 +602,7 @@ export class Predictor {
     // Others' totems that change speed pulse after the heroes have moved, as on the server, where they were called up later.
     for (const u of sim.units.slice()) if (u.summon && sim.others.get(u.id) === u) sim.pulseTotem(u);
     if (this.cart) this.standCart(true);
+    if (this.goal) this.runHome();
     const events = sim.events;
     sim.events = [];
 
@@ -651,6 +681,7 @@ export class Predictor {
     const { tick, gap } = word;
     const me = this.me as unknown as Plain;
     const late: SimEvent[] = [];
+    this.readGoal(word);
 
     // If the server is ahead of this game (it froze for a moment, say), carry on
     // to the server's tick the way the server did, then compare as usual.
