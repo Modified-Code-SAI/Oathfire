@@ -110,6 +110,8 @@ const BLINK_GAP = 0.1;
 const BLINK_STRIDE = 0.5;
 /** A wall that turns a blink's step aside so that less than this share of it goes the way the blink was going stops the blink. A wall met at a slant of less than 60 degrees is slid along. */
 const BLINK_SLANT = 0.25;
+/** A hero in the air who sinks less than this in a tick while something holds them up is propped where they are. */
+const PROPPED = 1e-4;
 /**
  * How far the cart tries putting someone it has rolled into out of its way, in metres, nearest first: in fine
  * steps at first, since most are only brushed by it, then in coarser ones out to beyond its length.
@@ -511,6 +513,10 @@ export class Sim {
       // Held up by something too steep to stand on, the rim of a wall say: the fall goes no faster than
       // the slide down it, so that no speed is stored up for the moment it lets go.
       u.vel.y = Math.min(0, moved.y / DT);
+      // Held up and not sinking at all: wedged on the edge of a hay bale against the barn wall beside it,
+      // say, where the gap between is no wider than a body. That is footing enough to jump from; a hero
+      // there used to hang in the air, unable to jump, until they found the way out along the gap.
+      if (moved.y > -PROPPED && !h.dash) h.coyote = ticks(MOVE.coyoteTime);
     }
 
     if (h.dash) {

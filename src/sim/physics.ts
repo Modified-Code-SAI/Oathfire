@@ -7,7 +7,7 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { MOVE } from './data';
-import type { MapDef } from './map';
+import { type MapDef, filledBeneath, rampFill } from './map';
 import { type V3, v3 } from './vec';
 
 const GROUP_WORLD = 0x0001;
@@ -66,6 +66,8 @@ const STEP_SQUARE = 0.35;
 const SHED_STEP = 0.04;
 /** How far a body may be in among a platform's parts before it counts as inside: a brush or a corner is not. */
 const INSIDE_SLACK = 0.04;
+/** A surface met whose outward face points down at least this much is overhead: the underside of a stair, say. */
+const OVERHEAD_FACING = 0.05;
 
 let ready: Promise<void> | null = null;
 
@@ -127,6 +129,17 @@ export const into = (pose: Pose, p: V3): V3 => {
 };
 
 /**
+ * A step less any part of it that goes on in under something overhead, whose level way out is `out`: what
+ * is left goes along under it. Null when nothing is left, or the step was going out from under it anyway.
+ */
+const alongside = (delta: V3, out: { x: number; z: number }): V3 | null => {
+  const into = delta.x * out.x + delta.z * out.z;
+  if (into >= 0) return null;
+  const x = delta.x - out.x * into, z = delta.z - out.z * into;
+  return Math.hypot(x, z) > 1e-6 ? v3(x, delta.y, z) : null;
+};
+
+/**
  * Something solid that moves about the map: the fire cart. Unlike the map it can be put somewhere else from
  * one tick to the next, and it can be stood on while it goes.
  */
@@ -158,6 +171,10 @@ export class Mover {
 export class MapCollision {
   private readonly world: RAPIER.World;
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  /** One of the things a walker's move met, read back from the physics engine. */
+  private readonly met = new RAPIER.CharacterCollision();
+  /** Where a body meets one of the map's pieces, read back from the physics engine. */
+  private readonly contact = new RAPIER.ShapeContact(0, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
   /** The platform each of its solid parts belongs to. */
   private readonly platformOf = new Map<number, Platform>();
   /** How many platforms are out on the map. */
@@ -178,6 +195,12 @@ export class MapCollision {
           : RAPIER.ColliderDesc.cylinder(piece.halfHeight, piece.radius);
       desc.setTranslation(piece.pos.x, piece.pos.y, piece.pos.z).setCollisionGroups(WORLD_GROUPS);
       this.world.createCollider(desc);
+      // A ramp drawn solid beneath is solid beneath.
+      if (piece.shape === 'box' && piece.ramp && filledBeneath(piece)) {
+        const corners = rampFill(piece.ramp);
+        const fill = corners.length > 0 ? RAPIER.ColliderDesc.convexHull(new Float32Array(corners.flatMap((c) => [c.x, c.y, c.z]))) : null;
+        if (fill) this.world.createCollider(fill.setCollisionGroups(WORLD_GROUPS));
+      }
     }
     // One step builds the lookup structure that queries use.
     this.world.step();
@@ -345,8 +368,16 @@ export class MapCollision {
     mover.collider.setTranslation({ x: feet.x, y: feet.y + mover.height / 2, z: feet.z });
     mover.controller.computeColliderMovement(mover.collider, delta, undefined, QUERY_WORLD);
     const moved = mover.controller.computedMovement();
-    const pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
+    let pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
     if (delta.y > 0) return { pos, grounded: false }; // Still rising.
+    // In a gap barely wider than the body, between a bank and a barrel say, the physics engine's walker can
+    // jam against both sides at once and go nowhere, even straight down with nothing under it: a hero who
+    // jumped in there hung in the air for as long as they held a key. The body drops on down between them.
+    const refused = moved.y - delta.y;
+    if (refused > -delta.y * 0.5) {
+      const drop = Math.min(refused, this.sweep(mover, pos, DOWN, SKIN + refused) - SKIN);
+      if (drop > 1e-4) pos = v3(pos.x, pos.y - drop, pos.z);
+    }
     // Come down on fire: off it, down its side.
     const shed = this.shedFrom(mover, pos);
     if (shed) return { pos: shed, grounded: false };
@@ -358,14 +389,54 @@ export class MapCollision {
     return { pos, grounded: this.standing(mover, pos) };
   }
 
-  /** A step taken on the ground: level, then seated on whatever is below. */
+  /**
+   * A step taken on the ground. Under something that comes down overhead, the underside of a stair say, the
+   * walker slid forward along it and down, and seating the body back on the floor pressed it up into the
+   * stair. Step by step a hero crept in under it, deeper and deeper, until they were wedged there for good.
+   * Now no step takes a body further in among the map's pieces than it was: what comes down to meet the head
+   * stops a hero as a wall does, and they go along under it, or no further. A body already in among them,
+   * where a throw or a blink left it, walks on as before, and out.
+   */
   private walk(mover: Mover, feet: V3, delta: V3): MoveResult {
+    const step = this.stride(mover, feet, delta);
+    if (!this.inside(mover, step.pos)) return step;
+    const deepest = Math.max(this.depth(mover, feet), INSIDE_SLACK) + 1e-4;
+    if (this.depth(mover, step.pos) <= deepest) return step;
+    const along = step.overhead ? alongside(delta, step.overhead) : null;
+    if (along) {
+      const slid = this.stride(mover, feet, along);
+      if (this.depth(mover, slid.pos) <= deepest) return slid;
+    }
+    return { pos: feet, grounded: true };
+  }
+
+  /** Whether a body standing at `feet` is in among the map's pieces, more than brushing them. */
+  private inside(mover: Mover, feet: V3): boolean {
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    return this.world.intersectionWithShape(centre, IDENTITY_ROT, mover.core, undefined, QUERY_WORLD) !== null;
+  }
+
+  /** How far a body standing at `feet` is in among the map's pieces, at the deepest. */
+  private depth(mover: Mover, feet: V3): number {
+    const centre = { x: feet.x, y: feet.y + mover.height / 2, z: feet.z };
+    let deepest = 0;
+    this.world.intersectionsWithShape(centre, IDENTITY_ROT, mover.shape, (collider) => {
+      const contact = collider.contactShape(mover.shape, centre, IDENTITY_ROT, 0, this.contact);
+      if (contact) deepest = Math.max(deepest, -contact.distance);
+      return true;
+    }, undefined, QUERY_WORLD);
+    return deepest;
+  }
+
+  /** A step taken on the ground: level, then seated on whatever is below. */
+  private stride(mover: Mover, feet: V3, delta: V3): MoveResult & { overhead?: { x: number; z: number } } {
     // Pressing down into the floor every tick, as a plain step with gravity
     // does, makes the physics engine's walker unreliable: it reads the floor as
     // a slope or a wall now and then and swallows the whole step, which showed
     // up as a hitch in walking, worst when moving at an angle to the map.
     let x = feet.x, y = feet.y, z = feet.z;
     let planned: { x: number; z: number } | undefined;
+    let overhead: { x: number; z: number } | null = null;
     if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.z) > 1e-9) {
       // Up a slope the step is taken along it, as long as a step on the level. Pushed level into a slope,
       // the walker would slide up it and lose more of the step the steeper it is: a roof was climbed at
@@ -387,6 +458,7 @@ export class MapCollision {
       x += moved.x;
       y += moved.y;
       z += moved.z;
+      overhead = this.overheadMet(mover);
     }
     const below = this.world.castShape(
       { x, y: y + mover.height / 2, z },
@@ -406,7 +478,7 @@ export class MapCollision {
     const seat = below ? y + GROUND_GAP / Math.max(0.5, Math.abs(below.normal1.y)) - Math.max(0, below.time_of_impact) : -Infinity;
     // With ground no more than a step below the middle of the body, the body's round end rolls down over
     // the edge of a stair or a kerb onto it, which is how stairs are walked down.
-    const plan = planned ? { planned } : {};
+    const plan = { ...(planned ? { planned } : {}), ...(overhead ? { overhead } : {}) };
     if (this.groundUnder(x, y, z)) return below ? { pos: v3(x, seat, z), grounded: true, ...plan } : { pos: v3(x, y, z), grounded: false, ...plan };
     // Otherwise the middle of the body is out over a drop, and to roll is to hang from the edge and sink.
     // Feet still partly on the level hold the hero up; an edge too steep to stand on does not.
@@ -415,6 +487,24 @@ export class MapCollision {
     if (top !== null) rest = Math.max(rest, top + GROUND_GAP);
     if (rest === -Infinity) return { pos: v3(x, y, z), grounded: false, ...plan }; // Walked off an edge.
     return { pos: v3(x, rest, z), grounded: true, ...plan };
+  }
+
+  /**
+   * The level way out from under whatever the walker's last move met overhead: the underside of a stair,
+   * facing down, and out toward where it is higher. Null if it met nothing overhead.
+   */
+  private overheadMet(mover: Mover): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null;
+    let lowest = -OVERHEAD_FACING;
+    for (let i = mover.controller.numComputedCollisions() - 1; i >= 0; i--) {
+      const hit = mover.controller.computedCollision(i, this.met);
+      if (!hit || hit.normal1.y >= lowest) continue;
+      const level = Math.hypot(hit.normal1.x, hit.normal1.z);
+      if (level < 1e-4) continue; // Flat overhead: it comes no lower ahead than behind.
+      lowest = hit.normal1.y;
+      best = { x: hit.normal1.x / level, z: hit.normal1.z / level };
+    }
+    return best;
   }
 
   /** The way a walkable slope straight under the feet faces, or null where the ground there is level, too steep, or not there. */
