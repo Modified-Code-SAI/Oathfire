@@ -47,16 +47,6 @@ export const loadFile = (path: string): Promise<GLTF> => {
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
-/** The painted sheet a hero's body wears. */
-export const loadSheet = async (classId: string, body: Body): Promise<THREE.Texture | null> => {
-  let sheet: THREE.Texture | null = null;
-  (await loadBody(classId, body)).scene.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (mesh.isMesh) sheet ??= (mesh.material as THREE.MeshStandardMaterial).map;
-  });
-  return sheet;
-};
-
 const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
   gltf.scene.traverse((node) => {

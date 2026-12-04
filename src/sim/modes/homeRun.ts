@@ -4,7 +4,6 @@
 // ordinary haste, so it does not stack with a hero's own; it ends the moment an enemy is near, the hero
 // hurts someone or is hurt, or they reach what is being fought over.
 
-import { TICK_RATE } from '../data';
 import type { Sim } from '../sim';
 import type { SimEvent, Unit } from '../types';
 import { type V3, v3 } from '../vec';
@@ -74,5 +73,3 @@ const enemyNear = (sim: Sim, u: Unit): boolean => {
   }
   return false;
 };
-
-export const HOME_RUN_TICKS = HOME_RUN.seconds * TICK_RATE;

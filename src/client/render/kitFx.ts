@@ -1434,7 +1434,6 @@ export class KitFx {
 
   /** A Kilnbreath burned dry: the staff coughs out its last, a spit of sparks and a puff of black smoke. */
   private sputter(sim: WorldView, unitId: number): void {
-    const { fx } = this;
     const mouth = this.muzzle(sim, unitId, new THREE.Vector3());
     const mine = unitId === this.host.me().id;
     const aim = sim.aim(sim.unit(unitId)!);
