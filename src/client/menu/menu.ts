@@ -16,6 +16,7 @@ import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_N
 import { masteryOf, titleName, titlesAt } from '../../sim/mastery';
 import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
+import { AbilityPreview } from '../builds/preview';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
@@ -265,6 +266,8 @@ export class Menu {
   private readonly summaryEl: HTMLElement;
   private readonly loadingEl: HTMLElement;
   private readonly buildScreen: BuildScreen;
+  /** The clip of the ability looked at on the Heroes page. */
+  private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
@@ -512,14 +515,19 @@ export class Menu {
       });
     }
     // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
+    // Beside it, a clip of the ability looked at, in the column above the dock.
+    const key = (slot: AbilitySlot): string => keysHtml(this.settings.keys, SLOT_ACTION[slot]);
+    this.preview = new AbilityPreview({ picture: pictureOf, key });
+    this.q('.m-dock').before(this.preview.el);
     this.buildScreen = new BuildScreen(this.builds, {
       list: this.controls,
       picture: pictureOf,
-      key: (slot) => keysHtml(this.settings.keys, SLOT_ACTION[slot]),
+      key,
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
       },
+      onLook: (slot, form) => this.preview.show(this.settings.hero, slot, form),
     });
     this.controls.after(this.buildScreen.el);
     this.masteryCard = new MasteryCard(this.builds, {
@@ -667,6 +675,7 @@ export class Menu {
     this.el.dataset.view = view;
     this.el.classList.toggle('hidden', view === 'closed');
     this.el.classList.toggle('in-match', this.inMatch);
+    this.preview.setActive(view === 'pages' && this.page === 'heroes');
   }
 
   /** The title gives way to the Play page. */
@@ -979,6 +988,7 @@ export class Menu {
     const moves = movesHtml(this.settings.keys);
     for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = moves;
     this.buildScreen.refresh();
+    this.preview.refresh();
   }
 
   /** Reflects a quality change the game made on its own. */

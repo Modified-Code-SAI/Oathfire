@@ -50,7 +50,8 @@ Every push to `main` is checked, built and published to GitHub Pages by
 - `src/client/` is everything you see and hear: the painted world
   (`render/`), the on-screen display (`hud/`, with subtitles for what heroes say), team calls and pings
   (`calls/`), daily and weekly challenges (`challenges/`), the
-  Career page of totals, personal bests and recent matches (`career/`), sound made partly on the spot and partly from free recordings
+  Career page of totals, personal bests and recent matches (`career/`), the heroes' forms and the clip of
+  each ability on the Heroes page (`builds/`, filmed by `tools/clips/`), sound made partly on the spot and partly from free recordings
   (`audio/`), and mouse and keyboard handling.
 - `tests/` checks the rules.
 - `firebase/` is signing in with Google and saved progress: the database's
