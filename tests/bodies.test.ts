@@ -205,6 +205,55 @@ describe('a team mate', () => {
     m.run(1.5);
     expect(apart(a, b)).toBeGreaterThan(REACH - 0.02);
   });
+
+  it('lets a hero who runs in between two others and stops there stay put, never thrown', () => {
+    // A druid runs into the gap between two team mates standing shoulder to shoulder, and lets go of the keys.
+    const m = new Match(ARENA);
+    const druid = m.add('druid', 0, 0, 6);
+    const left = m.add('templar', 0, -6, 0);
+    const right = m.add('rogue', 0, 6, 0);
+    m.ready();
+    m.place(left, -REACH / 2, 0);
+    m.place(right, REACH / 2, 0);
+    m.place(druid, 0, 4);
+    m.face(druid, 0);
+    m.hold(druid, { moveZ: 1 });
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      if (druid.pos.z < 0.6) m.hold(druid, {});
+      const was = { ...druid.pos };
+      m.ticks(1);
+      most = Math.max(most, Math.hypot(druid.pos.x - was.x, druid.pos.z - was.z));
+    }
+    // No faster than she runs, and she comes to rest between them. Before, she was thrown 10 m or more.
+    expect(most).toBeLessThan(HERO_DATA.druid.moveSpeed * DT + 0.06);
+    expect(Math.abs(druid.pos.x)).toBeLessThan(1);
+    expect(Math.abs(druid.pos.z)).toBeLessThan(1.2);
+  });
+
+  it('drifts gently out from among two others, even all but standing still, never thrown', () => {
+    // A cleric in among two team mates, as on a crowded point, coming to a stop: her own steps are tiny.
+    const m = new Match(ARENA);
+    const a = m.add('cleric', 0, 0, 2);
+    const b = m.add('templar', 0, 0, 6);
+    const c = m.add('rogue', 0, 0, 10);
+    m.ready();
+    m.place(a, 0, 2);
+    m.place(b, 0.35, 2);
+    m.place(c, -0.1, 2.35);
+    m.face(a, 0);
+    m.hold(a, { moveZ: 0.002 });
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      const was = [a, b, c].map((u) => ({ ...u.pos }));
+      m.ticks(1);
+      [a, b, c].forEach((u, k) => (most = Math.max(most, Math.hypot(u.pos.x - was[k]!.x, u.pos.z - was[k]!.z))));
+    }
+    // A drift from each of the two in a tick, and no more. Before, she was thrown up to metres in one tick.
+    expect(most).toBeLessThan(2 * BODIES.friendDrift * DT + 0.005);
+    // And they do come apart.
+    expect(Math.min(apart(a, b), apart(a, c))).toBeGreaterThan(0.6);
+  });
 });
 
 describe("an enemy's totem", () => {

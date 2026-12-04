@@ -57,6 +57,8 @@ export interface ConnectOptions {
   room?: string | null;
   /** The player's sign-in token, if they are signed in, so the server can check their forms against their save. */
   token?: string | null;
+  /** The title worn as the hero, by its place in the hero's titles (src/sim/mastery.ts), shown to everyone in the room. Left out or -1, none. */
+  title?: number | null;
   /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
   game?: RoomGame | null;
   map?: string | null;
@@ -332,6 +334,7 @@ export class NetClient {
         };
         if (options.team === 0 || options.team === 1) hello.team = options.team;
         if (options.token) hello.token = options.token;
+        if (typeof options.title === 'number' && options.title >= 0) hello.title = options.title;
         if (options.quick && !hello.room) {
           hello.quick = true;
           if (options.leaving) hello.leaving = options.leaving;
@@ -464,6 +467,7 @@ export class NetClient {
     if (this.closed || !this.ready) return;
     const text: Pick = { t: 'pick', hero: ask.hero, body: ask.body, build: ask.build ?? null, team: ask.team ?? null };
     if (ask.token) text.token = ask.token;
+    if (typeof ask.title === 'number') text.title = ask.title;
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
     this.transport.send(json);

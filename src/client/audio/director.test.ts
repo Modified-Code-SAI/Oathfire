@@ -210,6 +210,15 @@ describe('a match', () => {
       m.hold(warrior, { buttons: BTN.ALT });
       stage(m, warrior, ears, 6, line.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
     }
+    // Nor do bots always beat a light wall down before it fades: whether they do turns on where they walk.
+    const yard = new Match();
+    const keeper = yard.add('templar', 0, 0, 10);
+    const shooters = [-4, -2, 0, 2, 4].map((x) => yard.add('pyromancer', 1, x, 0));
+    yard.ready();
+    yard.face(keeper, 0);
+    for (const foe of shooters) yard.look(foe, keeper);
+    yard.hold(keeper, { buttons: BTN.ALT });
+    stage(yard, keeper, ears, 6, shooters.map((foe) => [foe, { buttons: BTN.FIRE }] as const));
     // A bot seldom stands rooted for long enough to be heard at it.
     const grove = new Match();
     const druid = grove.add('druid', 0, 0, 0, undefined, { alt: 2 });
@@ -225,7 +234,7 @@ describe('a match', () => {
     forge.look(smith, { x: 6, y: 0, z: -6 });
     stage(forge, smith, ears, 0.8, [[smith, { buttons: BTN.FIRE }]]);
     const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
-    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'barrierBreak.lightwall', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
     for (const name of staged) heard.add(name);
     // Between the matches and the bench the kits really were exercised: the whole book was asked for.
     const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
@@ -506,5 +515,34 @@ describe('the meteor', () => {
     expect(flat(foes[1].pos, blast.args[0] as V3)).toBeLessThan(1);
     expect(plays(calls, 'confirm.cinderfall')).toEqual([]);
     expect(plays(calls, 'confirm.seared')).toEqual([]);
+  });
+});
+
+describe('things set down', () => {
+  /** A cleric who sets her Vigil down as far off as it goes, and an enemy cleric who does the same. */
+  const vigils = (): { calls: Call[]; me: Unit; foe: Unit; zones: V3[] } => {
+    const m = new Match();
+    const me = m.add('cleric', 0, 0, 12);
+    const foe = m.add('cleric', 1, 4, -12);
+    m.ready();
+    // Each looks out past the other, low over the ground, so the circle lands at the end of its reach.
+    m.face(me, 0, -0.12);
+    m.face(foe, Math.PI, -0.12);
+    const { audio, calls } = listener();
+    stage(m, me, new SoundDirector(audio), 0.5, [[me, { buttons: BTN.Q }]]);
+    stage(m, me, new SoundDirector(audio), 0.5, [[foe, { buttons: BTN.Q }]]);
+    return { calls, me, foe, zones: m.of('zone').filter((z) => z.kind === 'vigil').map((z) => z.pos) };
+  };
+
+  it('are heard close for the player who set them down, however far off, and from where they are for everyone else', () => {
+    const { calls, me, zones } = vigils();
+    // Both truly land well off.
+    expect(zones.length).toBe(2);
+    for (const at of zones) expect(flat(me.pos, at)).toBeGreaterThan(10);
+    const set = plays(calls, 'zone.vigil');
+    expect(set.length).toBe(2);
+    const [mine, theirs] = set.map((c) => flat(me.pos, c.args[1] as V3));
+    expect(mine).toBeLessThan(5.1);
+    expect(theirs).toBeGreaterThan(10);
   });
 });

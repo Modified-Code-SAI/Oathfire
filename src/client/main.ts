@@ -194,6 +194,9 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       showAction();
     },
+    onTitle: () => {
+      if (online) tellTitle(online);
+    },
     onUi: (what) => {
       // A press is a click, so sound and music may start from it. Pointing at something is not.
       if (what !== 'hover') {
@@ -334,12 +337,17 @@ const start = async (): Promise<void> => {
     world.thin?.(QUALITY[settings.quality].grass);
     // The sky lights the world, and the hands in front of the eye with it. The light of the world before is let go.
     const before = gfx.scene.environment;
+    let lit = (): void => {};
+    worldLit = world.dress ? new Promise((resolve) => (lit = resolve)) : Promise.resolve();
     world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
       view.lightFromSky(sky, strength);
       if (before && before !== sky) before.dispose();
+      lit();
     });
     return true;
   };
+  /** Settles once the world shown has the light of its sky, which comes a moment after the world is raised. */
+  let worldLit: Promise<void> = Promise.resolve();
   // The first world takes a moment to raise: the title says so before it starts.
   const firstMap = mapOf(settings.mode, settings.game, settings.map);
   menu.loadStep(`Raising ${MATCH_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
@@ -586,7 +594,7 @@ const start = async (): Promise<void> => {
       settings.body === asked.body &&
       team === (asked.team ?? room.team) &&
       ABILITY_SLOTS.every((slot) => build[slot] === (asked.build?.[slot] ?? 0));
-    return same ? null : { hero: settings.hero, body: settings.body, build, team };
+    return same ? null : { hero: settings.hero, body: settings.body, build, team, title: builds.title(settings.hero) };
   };
 
   /** Online, in a room the player is still in, with the menu asking to change something there rather than go elsewhere. */
@@ -811,6 +819,7 @@ const start = async (): Promise<void> => {
     const ask = changeInRoom(room);
     if (!ask) return;
     room.config = { ...room.config, hero: ask.hero as HeroId, body: ask.body ?? room.config.body, build: ask.build ?? null, team: ask.team };
+    room.titleSent = ask.title ?? -1;
     menu.clearTeamPick();
     showTeams();
     showAction();
@@ -819,6 +828,23 @@ const start = async (): Promise<void> => {
       await account?.flush();
       const token = (await account?.matchToken()) ?? null;
       room.pick({ ...ask, ...(token ? { token } : {}) });
+    })();
+  };
+
+  /**
+   * Online, in a room: shows everyone there the title worn as the hero the player plays (or has asked to change to),
+   * once it is not the one last sent. Wearing another title changes nothing else, so it is told at once.
+   */
+  const tellTitle = (room: OnlineSession): void => {
+    const title = builds.title(room.config.hero);
+    if (room.spent || title === room.titleSent) return;
+    room.titleSent = title;
+    const { hero, body, build } = room.config;
+    void (async () => {
+      // A signed-in player's title is checked against their save, so what they have just earned is saved first.
+      await account?.flush();
+      const token = (await account?.matchToken()) ?? null;
+      room.pick({ hero, body, build: build ?? null, team: room.config.team ?? room.team, title, ...(token ? { token } : {}) });
     })();
   };
 
@@ -859,15 +885,18 @@ const start = async (): Promise<void> => {
   };
 
   /**
-   * Each seat's line on the scoreboard, with what its hero has done. In seat order while the match is played, so
-   * that lines stay put; best first once it is over.
+   * The title worn by a seat's name on the scoreboard and in the summary: the player's own as they wear it here, and
+   * online, everyone else's as the server says.
    */
-  /** The title the player wears by their name, for their own line on the scoreboard. */
   const titleOf = (seat: Seat): { title?: string } => {
-    const title = seat === session.me ? titleName(seat.hero, builds.title(seat.hero)) : null;
+    const title = titleName(seat.hero, seat === session.me ? builds.title(seat.hero) : (seat.title ?? -1));
     return title ? { title } : {};
   };
 
+  /**
+   * Each seat's line on the scoreboard, with what its hero has done. In seat order while the match is played, so
+   * that lines stay put; best first once it is over.
+   */
   const tallyRows = (ranked: boolean): ResultRow[] => {
     const mine = session.me.team;
     const rows = session.seats.map((seat) => ({
@@ -927,6 +956,7 @@ const start = async (): Promise<void> => {
         build: config.build ?? null,
         room: config.room || null,
         token,
+        title: builds.title(config.hero),
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
@@ -938,7 +968,9 @@ const start = async (): Promise<void> => {
         key,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
       });
-      enter(new OnlineSession(config, net));
+      const room = new OnlineSession(config, net);
+      room.titleSent = builds.title(config.hero);
+      enter(room);
       rememberSeat(server, net.room, net.key);
       return true;
     } catch (error) {
@@ -1134,6 +1166,7 @@ const start = async (): Promise<void> => {
           build: lost.config.build ?? null,
           room: lost.room,
           key: lost.net.key,
+          title: lost.titleSent,
           timeoutMs: 8000,
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
@@ -1142,7 +1175,11 @@ const start = async (): Promise<void> => {
           net.close();
           return;
         }
-        enter(new OnlineSession({ ...lost.config, room: lost.room }, net));
+        const room = new OnlineSession({ ...lost.config, room: lost.room }, net);
+        // The seat kept its title. One put on while the link was down is told now.
+        room.titleSent = lost.titleSent;
+        enter(room);
+        tellTitle(room);
         rememberSeat(url, net.room, net.key);
         hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
@@ -1183,6 +1220,8 @@ const start = async (): Promise<void> => {
     const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
     const earned = !online || seconds > 0 ? builds.matchEnded(session.config.hero, seconds, true) : undefined;
     if (earned) menu.showEarned(earned);
+    // A title the match has just earned is worn at once, and the room is shown it.
+    if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero: session.config.hero, body: session.config.body, earned, ...next });
@@ -2083,6 +2122,12 @@ const start = async (): Promise<void> => {
   begin(settings.mode === 'online' ? { ...chosen(), mode: 'practice' } : chosen());
   fx.prewarm();
   kit.prewarm();
+  // Every shader the first pictures need, built side by side before the first of them is drawn (see
+  // GameRenderer.prepare). Shaders are made for the light they are drawn in, so the sky's light is waited for,
+  // though not for long: a shader built later is only built in the old way, one at a time.
+  menu.loadStep('Preparing the picture', 0.9);
+  await Promise.race([worldLit, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
   menu.setReady();

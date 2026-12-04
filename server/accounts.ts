@@ -1,16 +1,17 @@
-// Signed-in players: checking who they are, and which forms they have really earned.
+// Signed-in players: checking who they are, and which forms and titles they have really earned.
 //
 // A player who has signed in with Google sends the sign-in token Firebase gave them with their hello.
 // The server checks Google's signature on it, which says which account it belongs to, then reads that
 // account's save with the same token. Each button keeps the form asked for only if it is the standard
-// one or the save says it was earned. A player who has not signed in is not checked: their forms were
-// earned in their own browser, and every form is built to the same strength, so nothing is gained by
-// claiming one.
+// one or the save says it was earned, and the title worn is kept only if the save's mastery of the hero has
+// earned it. A player who has not signed in is not checked: their forms and titles were earned in their own
+// browser, and every form is built to the same strength, so nothing is gained by claiming one.
 
 import { createPublicKey, verify } from 'node:crypto';
 import { HERO_IDS, type HeroId } from '../src/sim/data';
 import { FIREBASE_PROJECT, type Fetch, readSave } from '../src/sim/net/firestore';
 import type { Hello } from '../src/sim/net/protocol';
+import { titleEarned } from '../src/sim/mastery';
 import { earnedBuild, emptyProgress } from '../src/sim/progress';
 
 /** Google's public keys for Firebase sign-in tokens, by key id. */
@@ -105,6 +106,7 @@ export interface Checked {
   hero: string;
   build?: Hello['build'];
   token?: string | null;
+  title?: number | null;
 }
 
 export const accounts = (options: AccountsOptions = {}): Accounts => {
@@ -121,7 +123,12 @@ export const accounts = (options: AccountsOptions = {}): Accounts => {
     if (!who) return hello;
     if (!(HERO_IDS as readonly string[]).includes(hello.hero)) return hello;
     const save = (await readSave(who.uid, token, { project, fetch: doFetch, timeoutMs })) ?? emptyProgress();
-    return { ...hello, build: earnedBuild(save, hello.hero as HeroId, hello.build) };
+    const build = earnedBuild(save, hello.hero as HeroId, hello.build);
+    // A title the save has not earned is not worn. One not asked for is left for the match to keep as it is.
+    const asked = hello.title;
+    if (typeof asked !== 'number') return { ...hello, build };
+    const hero = save.heroes[hello.hero as HeroId];
+    return { ...hello, build, title: titleEarned(hero?.mastery ?? hero?.total ?? 0, asked) ? asked : -1 };
   };
 
   return {
