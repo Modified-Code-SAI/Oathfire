@@ -3,7 +3,8 @@
 // Three fires stand on the map at once, in the places a stronghold can stand: one in the middle and one by
 // each team's gate. A team lights a fire by standing in its ring with nobody of the other team there, and
 // then it is theirs: it scores for them every second it burns, whether or not anyone stays with it. To take
-// an enemy's fire, a team first stands in its ring until it goes out, and then lights it for themselves.
+// an enemy's fire, a team first stands in its ring until it goes out, and then lights it for themselves: the
+// embers of a fire just put out catch quickly, so it is already a third lit for the team that put it out.
 // Holding every fire at once is a blaze, and scores twice as fast.
 //
 // Nothing moves and nothing is sent home: the fight simply flows from fire to fire until a team reaches the
@@ -35,6 +36,12 @@ export const SIGNAL_FIRES = {
   coolSeconds: 10,
   /** The other team's part of a half-lit fire is undone this many times faster than one's own is made. */
   undo: 2,
+  /**
+   * How far lit a fire already is for the team that has just put it out. Without it, a raid on a fire by the
+   * other team's gate had to hold the ring for the whole of putting it out and then lighting it, so close to
+   * where they come back that it was taken under once a match (64 even bot matches); with it, 1.5 times.
+   */
+  embers: 1 / 3,
 } as const;
 
 const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
@@ -150,6 +157,7 @@ export class SignalFires implements Objective {
       out.push({ type: 'fireOut', team: fire.owner, index });
       fire.owner = -1;
       fire.leader = team;
+      fire.progress = SIGNAL_FIRES.embers;
       return;
     }
 
