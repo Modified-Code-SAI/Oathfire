@@ -69,6 +69,11 @@ export interface Hello {
    * ignored, and the player is seated as anyone joining by code would be.
    */
   key?: string | null;
+  /**
+   * The title the player wears as this hero, by its place in the hero's titles (src/sim/mastery.ts), or -1 or
+   * left out for none. A signed-in player's is checked against their save, as their forms are.
+   */
+  title?: number | null;
 }
 
 /** From a seated player who is leaving on purpose: the seat is given to a bot at once rather than kept for them. */
@@ -91,6 +96,8 @@ export interface Pick {
   team?: number | null;
   /** For a player signed in with Google, as in the hello: their forms are checked against their save. */
   token?: string | null;
+  /** The title worn as the hero picked, as in the hello. Left out, the title worn now is kept if the hero is the same. */
+  title?: number | null;
 }
 
 /** The messages a player's game sends as text: the hello, then any picks, and a bye on leaving. */
@@ -108,6 +115,8 @@ export interface SeatInfo {
   bot: boolean;
   /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
   away?: boolean;
+  /** The title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts). Left out for none. */
+  title?: number;
 }
 
 export interface Welcome {

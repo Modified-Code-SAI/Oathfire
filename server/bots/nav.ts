@@ -40,6 +40,42 @@ const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [1, 1], [1, -1], [-1, 1], [-1, -1],
 ];
 
+/**
+ * How far a point on the open edge of something raised is moved in off it. Less than half a cell, so the
+ * point stays in its cell.
+ */
+const EDGE_STEP_IN = 0.45;
+/** How much lower than a point the ground just beside it must be for the point to be on an edge. */
+const EDGE_DROP = 0.4;
+
+/**
+ * A point on the very edge of something raised, a stair's open side say, moved in off the edge.
+ *
+ * Map pieces mostly start and end on whole metres, as the grid's points do, so many points fall exactly on
+ * an edge. The probe walks the line between two of them fine, half on and half off, but a hero who comes
+ * within reach of such a point ends up on the floor beside the stair, not on it, and paces up and down
+ * there. Left where it is if both sides drop away (a beam), or if the spot moved to is not the same ground.
+ */
+const inFromEdge = (collision: MapCollision, probe: Mover, x: number, ground: number, z: number, normalY: number): { x: number; z: number } => {
+  const slope = Math.sqrt(Math.max(0, 1 - normalY * normalY)) / Math.max(normalY, 0.1);
+  const drop = Math.max(EDGE_DROP, EDGE_STEP_IN * slope + 0.15);
+  const top = ground + 0.45;
+  const lowAt = (ox: number, oz: number): boolean => {
+    const hit = collision.raycast(v3(x + ox, top, z + oz), DOWN, top - ground + drop + 0.05);
+    if (hit && hit.distance < 1e-4) return false; // Inside a wall: not a drop.
+    return !hit || top - hit.distance < ground - drop;
+  };
+  const west = lowAt(-EDGE_STEP_IN, 0), east = lowAt(EDGE_STEP_IN, 0);
+  const south = lowAt(0, -EDGE_STEP_IN), north = lowAt(0, EDGE_STEP_IN);
+  const dx = (west && !east ? EDGE_STEP_IN : 0) - (east && !west ? EDGE_STEP_IN : 0);
+  const dz = (south && !north ? EDGE_STEP_IN : 0) - (north && !south ? EDGE_STEP_IN : 0);
+  if (dx === 0 && dz === 0) return { x, z };
+  const hit = collision.raycast(v3(x + dx, top, z + dz), DOWN, 0.9);
+  if (!hit || hit.distance < 1e-4 || Math.abs(top - hit.distance - ground) > 0.25 + slope * EDGE_STEP_IN) return { x, z };
+  if (collision.sweep(probe, v3(x + dx, ground + 0.1, z + dz), UP, 0.05) < 0.05) return { x, z };
+  return { x: x + dx, z: z + dz };
+};
+
 const cellKey = (ix: number, iz: number): number => (ix + 4096) * 8192 + (iz + 4096);
 
 export class NavGrid {
@@ -118,7 +154,8 @@ export class NavGrid {
       const ground = y - hit.distance;
       if (hit.normal.y >= WALKABLE_NORMAL_Y && collision.sweep(probe, v3(x, ground + 0.1, z), UP, 0.05) >= 0.05) {
         layers.push(this.nodes.length);
-        this.nodes.push({ x, y: ground, z, links: [], costs: [], reached: false });
+        const spot = inFromEdge(collision, probe, x, ground, z, hit.normal.y);
+        this.nodes.push({ x: spot.x, y: ground, z: spot.z, links: [], costs: [], reached: false });
       }
       y = ground - 0.05;
     }

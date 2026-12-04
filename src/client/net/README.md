@@ -105,7 +105,8 @@ being drawn, so waiting for the picture would only show it late.)
 
 - `net.room`: the code a friend types to join.
 - `net.roster` and `net.onRoster`: who is in which seat, on which team, with
-  which hero, and whether they are a bot. A seat's unit changes when someone
+  which hero, whether they are a bot, and the title the person wears.
+  `connect({ title })` and `net.pick({ title })` say which title to wear. A seat's unit changes when someone
   joins, and for every seat when a new match starts in the room.
 - `net.standing` and `net.onStanding`: the score, the tick the clock runs out
   at, each seat's tally for the scoreboard (defeats, assists, falls, damage,
