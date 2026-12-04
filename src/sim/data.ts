@@ -48,6 +48,24 @@ export const CLIMB = {
   carry: 0.5,
 } as const;
 
+/**
+ * Rope lifts up to high ground (`MapDef.lifts`): a hero standing by a lift's rope who jumps takes hold of it and
+ * is hauled up to the top, then steps off onto it. A knock, a stun or a freeze on the way pulls them off.
+ */
+export const LIFT = {
+  /** How near the rope, across the ground, a hero must stand to take hold of it. */
+  reach: 1.1,
+  /** How far above or below the rope's foot the feet may be. */
+  rise: 0.6,
+  /** Seconds a ride takes: this much at the least, and this much more for each metre of rope. */
+  baseTime: 0.3,
+  timePerMetre: 0.12,
+  /** The share of the ride spent going up the rope; the rest is the step off onto the top. */
+  upShare: 0.8,
+  /** The share of the way up by which the hero has been drawn in to hang under the rope. */
+  drawIn: 0.25,
+} as const;
+
 export const BODY = {
   radius: 0.4,
   height: 1.8,
@@ -140,6 +158,22 @@ export const DUMMY = {
   respawnTime: 3,
   /** A damaged dummy that is left alone this long is back to full health. */
   mendDelay: 5,
+} as const;
+
+/**
+ * The yard's friendly dummies, to practise heals and shields on. Each stands on the side of whoever practises
+ * there, with about a hero's health, and starts hurt. Left alone it loses health again, so a heal always has
+ * room to land. Healing is never weaker on one, as it is on a hero hurt a moment ago, so its numbers are the
+ * heal's own.
+ */
+export const FRIEND_DUMMY = {
+  maxHp: 2400,
+  /** Wounded: starts at `rest` of its health. Left alone `pause` seconds after a heal or a shield, it sinks back there, `sink` health a second. */
+  wounded: { rest: 0.25, pause: 3, sink: 400, shieldsFirst: false },
+  /** Under fire: loses `sink` health a second all the time, its shields first, down to `rest` of its health. */
+  struck: { rest: 0.1, pause: 0, sink: 160, shieldsFirst: true },
+  /** Health comes off in steps this many seconds apart. */
+  step: 0.25,
 } as const;
 
 // ------------------------------------------------------------------- names

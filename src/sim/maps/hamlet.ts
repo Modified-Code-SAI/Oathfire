@@ -15,9 +15,9 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
+import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, eased, gatehouse, mirrored, slope, spawnRows, unseen } from './kit';
+import { LID, block, bothLifts, bothSides, bothWays, eased, gatehouse, hoistPosts, mirrored, slope, spawnRows, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -196,6 +196,10 @@ south.push(block(-19.5, -17, GALLERY - 0.2, GALLERY, 0, 3.6, 'wood', 'deck'));
 south.push(cylinder(v3(-6.9, (GALLERY - 0.2) / 2, 6), (GALLERY - 0.2) / 2, 0.2, 'wood', 'post'));
 south.push(cylinder(v3(-19.1, (GALLERY - 0.2) / 2, 6), (GALLERY - 0.2) / 2, 0.2, 'wood', 'post'));
 south.push(slope(-18.2, BANK, 13.4, -18.2, GALLERY, 6.4, 2.4, 'wood', 0.3));
+// A hoist on the gallery's corner post, its rope down to the threshing floor: a jump by the rope and the floor's
+// fighters are up on the boards over the shrine in under a second.
+const LIFTS: Lift[] = [{ foot: v3(-5.7, LANE, 4.8), head: v3(-7.8, GALLERY, 4.8), arm: v3(-6.9, GALLERY + 3, 6), post: true }];
+south.push(...hoistPosts(LIFTS));
 // The open hay shed east of the floor: four posts and a roof, with hay under it.
 south.push(cylinder(v3(11, 1.7, 4), 1.7, 0.22, 'wood', 'post'));
 south.push(cylinder(v3(19, 1.7, 4), 1.7, 0.22, 'wood', 'post'));
@@ -247,4 +251,5 @@ export const HAMLET: MapDef = withProps({
   },
   // A draught just inside the barn's door from the alley, and one in the meadow behind its first wall.
   draughts: bothSides([v3(11, BANK, 25.5), v3(-19.6, BANK, 22.5)]).flat(),
+  lifts: bothLifts(LIFTS),
 }, mirroredProps(southProps, middleProps));

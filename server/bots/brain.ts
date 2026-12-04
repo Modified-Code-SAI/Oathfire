@@ -6,12 +6,13 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
-import { BODY, type Build, HERO_DATA, type HeroId, TICK_RATE } from '../../src/sim/data';
+import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE } from '../../src/sim/data';
+import { liftAt } from '../../src/sim/lifts';
 import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
-import type { NavGrid } from './nav';
+import type { LiftLink, NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
 import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor } from './profiles';
 
@@ -22,11 +23,30 @@ export interface BotWorld {
   rng: () => number;
   /** 0 (slow and wild) to 1 (quick and steady). */
   skill: number;
+  /** How much more the bot holds back, on the easiest settings. Left out, it holds nothing back. */
+  ease?: BotEase;
   /** What is being fought over, in a match that has an objective. Without one, bots simply hunt each other. */
   objective?: BotObjective;
 }
 
+/**
+ * How a bot plays below its skill, for the easiest settings, where even a skill of 0 is too much for someone
+ * new: a looser aim, slower to react, firing in bursts, and slower to reach for its abilities.
+ */
+export interface BotEase {
+  /** Times as much drift in its aim. */
+  aim?: number;
+  /** Seconds more before it reacts to someone new. */
+  react?: number;
+  /** The share of a fight it keeps the trigger down: it fires a burst, then pauses. */
+  trigger?: number;
+  /** Up to this many seconds' wait, once an ability is ready, before the bot thinks of using it. */
+  abilities?: number;
+}
+
 const DT = 1 / TICK_RATE;
+/** How long a burst lasts, at the least and the most, for a bot that fires in bursts. */
+const BURST = [0.5, 1.1] as const;
 const SIGHT_RANGE = 70;
 const MEMORY_TICKS = TICK_RATE * 4;
 /** How far away a bot notices that a teammate is hurt. */
@@ -40,6 +60,9 @@ const POINT_AIM = 0.1;
 /** After being stuck, how long a bot walks its route exactly, and how near a point of it counts as reached then. */
 const PRECISE_TICKS = Math.round(3 * TICK_RATE);
 const PRECISE_REACH = 0.2;
+/** How long a bot jumps at a rope that will not take it before it goes another way, and how long it then leaves that rope be. */
+const ROPE_WAIT = Math.round(1.5 * TICK_RATE);
+const ROPE_HELD = Math.round(8 * TICK_RATE);
 /** Further than this from where it ought to be, a bot keeps walking there even with an enemy in sight. */
 const GOAL_FAR = 10;
 /** ...unless the enemy is this close, when it turns and fights. */
@@ -227,12 +250,21 @@ export class Bot {
   private ally: Unit | null = null;
   private task: Task | null = null;
   private readonly nextTry: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
+  /** When each ability, once ready, may first be thought of, for a bot slow to reach for them: 0 while not ready. */
+  private readonly readyAt: Record<BotSlot, number> = { alt: 0, q: 0, f: 0, ult: 0 };
+  /** For a bot that fires in bursts: when the trigger is let go, and when it may go down again. */
+  private burstEnd = 0;
+  private pauseEnd = 0;
   private fireHold = 0;
   /** The tick of the bot's last click of a main attack that goes off once a click. */
   private lastClick = -1e9;
   private ultSteady = 0;
   private ultSince = 0;
   private jumpTick = -1;
+  /** The tick of a jump to take hold of a rope lift's rope, and since when the bot has stood there trying. */
+  private ropeJump = -1;
+  private ropeSince = -1;
+  private ropeLast = -1;
 
   private checkTick = 0;
   /** Until this tick, the route is walked point by point exactly, not cut across. */
@@ -493,7 +525,15 @@ export class Bot {
       for (const slot of SLOTS) {
         if (tick < this.nextTry[slot]) continue;
         const ready = slot === 'ult' ? (hero.ult ?? 0) >= 100 && !hero.ultLocked : cool[slot] === 0;
-        if (!ready) continue;
+        if (!ready) {
+          this.readyAt[slot] = 0;
+          continue;
+        }
+        const slow = this.world.ease?.abilities ?? 0;
+        if (slow > 0) {
+          if (this.readyAt[slot] === 0) this.readyAt[slot] = tick + Math.round(rng() * slow * TICK_RATE);
+          if (tick < this.readyAt[slot]) continue;
+        }
         const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
         if (!use) continue;
         if (use.chance !== undefined && rng() >= use.chance) continue;
@@ -564,7 +604,7 @@ export class Bot {
       aimError = Math.hypot(angleGap(this.yaw, aimYaw), aimPitch - this.pitch);
       if (!pointIsEnemy) quick = true;
       // A hand never holds perfectly still: the aim point drifts around the target.
-      const spread = 0.012 + (1 - skill) * 0.045;
+      const spread = (0.012 + (1 - skill) * 0.045) * (this.world.ease?.aim ?? 1);
       this.wobbleYaw += -this.wobbleYaw * 2.2 * DT + (rng() - 0.5) * spread * 0.9;
       this.wobblePitch += -this.wobblePitch * 2.2 * DT + (rng() - 0.5) * spread * 0.5;
     } else if (Math.hypot(wantX, wantZ) > 0.1) {
@@ -640,7 +680,7 @@ export class Bot {
 
       if (!busy && reacted) {
         if (this.fireHold > 0) this.fireHold--;
-        else if (dist < profile.range && onEnemy) {
+        else if (dist < profile.range && onEnemy && this.triggerFree(tick)) {
           // A main attack that goes off once a click is clicked at a steady pace, not held down.
           if (!profile.clickEvery) buttons |= BTN.FIRE;
           else if (tick - this.lastClick >= Math.round(profile.clickEvery * TICK_RATE)) {
@@ -671,7 +711,7 @@ export class Bot {
       this.checkTick = tick;
       this.checkPos = v3(u.pos.x, u.pos.y, u.pos.z);
     }
-    if (this.jumpTick === tick) buttons |= BTN.JUMP;
+    if (this.jumpTick === tick || this.ropeJump === tick) buttons |= BTN.JUMP;
 
     // Movement keys are relative to the view, so turn the wanted direction into them.
     const len = Math.hypot(wantX, wantZ);
@@ -715,6 +755,28 @@ export class Bot {
         return d >= near && d <= far && this.enoughHurt(use, tick);
       }
     }
+  }
+
+  /**
+   * False while a bot that fires in bursts is between them. Each burst is followed by a pause long enough
+   * that the trigger is down for only the bot's share of the time.
+   */
+  private triggerFree(tick: number): boolean {
+    const share = this.world.ease?.trigger ?? 1;
+    if (share >= 1) return true;
+    if (tick < this.pauseEnd) return false;
+    if (tick < this.burstEnd) return true;
+    if (this.burstEnd > this.pauseEnd) {
+      // The burst is over: pause, in proportion to how long it was.
+      const burst = this.burstEnd - this.pauseEnd;
+      this.pauseEnd = tick + Math.round((burst * (1 - share)) / Math.max(share, 0.05) * (0.7 + this.world.rng() * 0.6));
+      return false;
+    }
+    // The pause is over, or this is the first shot: a new burst.
+    const { rng } = this.world;
+    this.pauseEnd = tick;
+    this.burstEnd = tick + Math.round((BURST[0] + rng() * (BURST[1] - BURST[0])) * TICK_RATE);
+    return true;
   }
 
   /** Puts a button aside for a while after using it (or after failing to line it up). */
@@ -779,7 +841,8 @@ export class Bot {
     if (best) {
       if (best !== this.target || !this.targetSeen) {
         // Noticing someone takes a moment, longer for a clumsier bot.
-        this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + rng() * 0.12) * TICK_RATE);
+        const slow = this.world.ease?.react ?? 0;
+        this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5)) * TICK_RATE);
       }
       this.target = best;
       this.targetSeen = true;
@@ -1039,15 +1102,47 @@ export class Bot {
     return best;
   }
 
+  /** The rope lift the route goes up next: the one whose head is the point it is heading for, from the point before. */
+  private liftStep(): LiftLink | undefined {
+    if (this.pathStep < 1 || this.pathStep >= this.path.length) return undefined;
+    const ride = this.world.nav.lifts.get(this.path[this.pathStep - 1]!);
+    return ride && ride.head === this.path[this.pathStep] ? ride : undefined;
+  }
+
+  /**
+   * On the way up a rope lift: to its rope, and a jump there to take hold. A rope that will not take the bot, held
+   * fast by someone standing at its head, is left out of its routes for a while and the way found again without it.
+   */
+  private toRope(ride: LiftLink, tick: number): { x: number; z: number } {
+    const u = this.unit;
+    const map = this.world.sim.map;
+    const foot = map.lifts![ride.lift]!.foot;
+    const dx = foot.x - u.pos.x, dz = foot.z - u.pos.z, d = Math.hypot(dx, dz);
+    // At the rope, or in the air from a jump at it that it did not take: trying it.
+    if (d < LIFT.reach) {
+      if (tick - this.ropeLast > TICK_RATE) this.ropeSince = tick;
+      this.ropeLast = tick;
+      if (tick - this.ropeSince > ROPE_WAIT) {
+        ride.heldUntil = tick + ROPE_HELD;
+        this.repathTick = 0;
+        this.goal = -1;
+        this.path = [];
+      } else if (u.grounded && liftAt(map, u.pos) === ride.lift && tick % 4 === 0) this.ropeJump = tick;
+    }
+    return d > 0.15 ? { x: dx / d, z: dz / d } : { x: 0, z: 0 };
+  }
+
   /** A unit direction along the route to `to`. */
   private follow(to: V3, tick: number): { x: number; z: number } {
     const { nav } = this.world;
     const u = this.unit;
+    // On a rope lift's rope, there is nothing to steer until the top.
+    if (u.hero?.climb) return { x: 0, z: 0 };
     const goal = nav.nearest(to);
     if (goal !== this.goal || tick >= this.repathTick || this.pathStep >= this.path.length) {
       this.goal = goal;
       this.repathTick = tick + TICK_RATE;
-      this.path = nav.path(nav.nearest(u.pos), goal) ?? [];
+      this.path = nav.path(nav.nearest(u.pos), goal, tick) ?? [];
       // Walking the route exactly, it starts from its first point, not across to the second: but only from
       // where it stands, not from a ledge it is dropping off.
       const first = this.path.length > 1 ? nav.nodes[this.path[0]!]! : null;
@@ -1059,6 +1154,8 @@ export class Bot {
       const near = Math.hypot(n.x - u.pos.x, n.z - u.pos.z);
       if (near < (tick < this.precise ? PRECISE_REACH : 0.55) && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
       else {
+        const ride = this.liftStep();
+        if (ride) return this.toRope(ride, tick);
         return { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
       }
     }
@@ -1072,6 +1169,7 @@ export class Bot {
   private roam(tick: number): { x: number; z: number } {
     const { nav, rng, sim } = this.world;
     const u = this.unit;
+    if (u.hero?.climb) return { x: 0, z: 0 };
     const here = nav.nearest(u.pos);
     const arrived = this.goal >= 0 && this.pathStep >= this.path.length;
     if (this.goal < 0 || arrived || this.path.length === 0) {
@@ -1087,7 +1185,7 @@ export class Bot {
       }
       if (pick < 0 && nav.reachable.length > 0) pick = nav.reachable[Math.floor(rng() * nav.reachable.length)]!;
       this.goal = pick;
-      this.path = nav.path(here, pick) ?? [];
+      this.path = nav.path(here, pick, tick) ?? [];
       this.pathStep = this.path.length > 1 ? 1 : 0;
       this.repathTick = tick + TICK_RATE * 30;
       if (this.path.length === 0) this.goal = -1;
@@ -1096,7 +1194,10 @@ export class Bot {
       const n = nav.nodes[this.path[this.pathStep]!]!;
       const near = Math.hypot(n.x - u.pos.x, n.z - u.pos.z);
       if (near < 0.55 && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
-      else return { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
+      else {
+        const ride = this.liftStep();
+        return ride ? this.toRope(ride, tick) : { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
+      }
     }
     return { x: 0, z: 0 };
   }

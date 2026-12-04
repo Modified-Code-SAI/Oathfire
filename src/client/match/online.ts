@@ -10,7 +10,7 @@ import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import type { RoomGame } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import { TEAM_COUNT } from '../../sim/net/arena';
-import type { SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -87,6 +87,7 @@ export class OnlineSession implements Sitting {
   private stale = true;
   private standing: Standing | null = null;
   private readonly notes: SeatNote[] = [];
+  private readonly heard: CallHeard[] = [];
 
   constructor(
     /** What the player has asked to play: changed in place when they pick another hero or team in the room. */
@@ -106,6 +107,9 @@ export class OnlineSession implements Sitting {
       // The seat may be another one now, on the other team.
       this.stale = true;
       this.notes.push(note);
+    };
+    net.onCall = (call) => {
+      if (this.heard.length < 32) this.heard.push(call);
     };
     this.seat();
     // The team asked for is the one the server gave, until the player asks for another.
@@ -172,6 +176,16 @@ export class OnlineSession implements Sitting {
   /** The server's answers to picks since this was last asked, oldest first. */
   takeSeatNotes(): SeatNote[] {
     return this.notes.splice(0);
+  }
+
+  /** Team mates' calls since this was last asked, oldest first. */
+  takeCalls(): CallHeard[] {
+    return this.heard.splice(0);
+  }
+
+  /** The seat by its number in the room. */
+  seatAt(index: number): Seat | undefined {
+    return this.seats.find((s) => s.index === index);
   }
 
   /** Who is playing on each team, as the server last said. */

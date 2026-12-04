@@ -2,7 +2,7 @@
 // can be copied, sent over the network or compared between two runs.
 
 import type { Body, Build, HeroId } from './data';
-import type { DummySpawn, SpawnPoint } from './map';
+import type { DummySpawn, FriendlyDummy, SpawnPoint } from './map';
 import type { Mover } from './physics';
 import type { V3 } from './vec';
 
@@ -92,6 +92,8 @@ export interface Climb {
   /** Ticks gone, and ticks the whole pull-up takes. */
   t: number;
   ticks: number;
+  /** Which of the map's rope lifts this is a ride up, if it is one rather than a pull-up onto a ledge. */
+  lift?: number;
 }
 
 export interface HeroState {
@@ -151,6 +153,10 @@ export interface DummyState {
   railT: number;
   railDir: 1 | -1;
   lastHurtTick: number;
+  /** The kind of friend it is, or null for a target. */
+  friendly: FriendlyDummy | null;
+  /** When a heal or a shield last reached it. A friendly dummy left alone a while after one loses health again. */
+  lastMendTick: number;
 }
 
 export type SummonKind =
@@ -486,4 +492,5 @@ export type SimEvent =
   // Movement.
   | { type: 'jump'; unit: number; /** True for a second jump made in the air. */ air?: true }
   | { type: 'climb'; unit: number; /** How far up the pull-up goes, in metres. */ rise: number }
+  | { type: 'lift'; unit: number; /** Which of the map's rope lifts. */ lift: number; /** How far up the ride goes, in metres. */ rise: number }
   | { type: 'land'; unit: number; speed: number };

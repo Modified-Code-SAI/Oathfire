@@ -149,7 +149,7 @@ const CINDER_BURN = PYROMANCER.lingeringCinder.burnDamage * 1.5;
  * it does to the eye. The rules count the hit the moment the button is pressed, but the swing on screen takes a
  * few hundredths of a second to arrive, so `at` is the time from the start of the swing to the moment of contact.
  */
-interface Blow {
+export interface Blow {
   at: number;
   hold: number;
   roll: number;
@@ -173,6 +173,8 @@ export const BLOWS: Record<string, Blow> = {
   knifework: { at: 0.06, hold: 0.04, roll: 0.7, dip: 0.25, shake: 0.02 },
 };
 const BLOW: Blow = { at: 0.07, hold: 0.06, roll: 0.9, dip: 0.5, shake: 0.06 };
+/** How a blow of this ability lands: when it reaches its target on screen, and how long it holds there. */
+export const blowOf = (ability: string): Blow => BLOWS[ability] ?? BLOW;
 
 /** Charges and pushes that land on someone: the stop, felt in the whole body. */
 const RAMS: Record<string, Blow> = {
@@ -940,7 +942,7 @@ export class Feel {
       case 'melee': {
         if (ev.unit !== c.me) break;
         this.lastStrike = c.tick;
-        const b = BLOWS[ev.ability] ?? BLOW;
+        const b = blowOf(ev.ability);
         this.side = -this.side;
         if (ev.hits <= 0) {
           // A swing through the air only sways the eye.

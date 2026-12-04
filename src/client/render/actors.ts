@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { HERO_DATA, type HeroId, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
+import { HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
@@ -170,6 +170,8 @@ class HeroActor {
   private downFor = -1;
   private flash = 0;
   private flinchWait = 0;
+  /** Seconds the body is still to be held all but still by a blow of the player's that has just landed on it. */
+  private stopped = 0;
   /** Blows and throws so far, so that each comes from the other hand or the other way from the last. */
   private strokes = 0;
   private opacity = 1;
@@ -301,6 +303,10 @@ class HeroActor {
       case 'meteorCall':
         if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
         break;
+      case 'lift':
+        // Hauled up a rope lift, hanging from it by the weapon hand.
+        if (ev.unit === id) body?.raise(LIFT.baseTime + ev.rise * LIFT.timePerMetre);
+        break;
       case 'strikeCall':
         // The strikes that are called with nothing else to show for it: a hammer or a bolt from the sky, a circle of light.
         if (ev.unit !== id || !body) break;
@@ -375,11 +381,23 @@ class HeroActor {
     }
   }
 
+  /** Holds the body all but still for so many seconds, as a blow of the player's lands on it: the arms that struck it hold as long. */
+  stop(seconds: number): void {
+    this.stopped = Math.max(this.stopped, seconds);
+  }
+
   update(sim: WorldView, alpha: number, dt: number, eye?: THREE.Vector3): void {
     const u = this.seat.unit, h = u.hero!;
     const body = this.body;
     this.flinchWait -= dt;
     if (!body) return;
+    // Its moves go on at a crawl while a blow holds it. Where it is still follows the rules.
+    let moveDt = dt;
+    if (this.stopped > 0) {
+      const held = Math.min(dt, this.stopped);
+      this.stopped -= dt;
+      moveDt = dt - held + held * 0.06;
+    }
 
     if (this.rightItem && this.throwsBack) this.rightItem.visible = !sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === u.id);
 
@@ -481,8 +499,8 @@ class HeroActor {
     this.lastAhead = ahead;
     this.lastAcross = across;
     this.lastYaw = this.yaw;
-    if (beast) beast.update(dt);
-    else body.update(dt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
+    if (beast) beast.update(moveDt);
+    else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
     this.pointUp(dt);
   }
 
@@ -717,6 +735,11 @@ export class Actors {
   handle(ev: SimEvent): void {
     for (const actor of this.heroes.values()) actor.handle(ev);
     for (const actor of this.summons.values()) actor.handle(ev);
+  }
+
+  /** Holds a hero's body all but still for so many seconds: a blow of the player's has just landed on them. */
+  stop(unit: number, seconds: number): void {
+    this.heroes.get(unit)?.stop(seconds);
   }
 
   /** `eye` is where the player's eye is, so that a body it is inside is not drawn. */

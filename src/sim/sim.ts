@@ -12,7 +12,9 @@ import {
   DT,
   DUMMY,
   FALLEN,
+  FRIEND_DUMMY,
   HERO_DEFAULT_BODY,
+  LIFT,
   MATCH,
   MOVE,
   TICK_RATE,
@@ -23,7 +25,8 @@ import {
   ticks,
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
-import type { MapDef, SpawnPoint } from './map';
+import { liftAt } from './lifts';
+import type { FriendlyDummy, MapDef, SpawnPoint } from './map';
 import { type MapCollision, type Mover, type Platform, type Pose, type RayHit, type SolidPart, into, outOf } from './physics';
 import {
   BTN,
@@ -101,6 +104,8 @@ export interface SummonSpec {
 const PRACTICE_ULT_MULTIPLIER = 4;
 /** Practice dummies are on a team of their own, so both sides can hit them. */
 export const TEAM_TARGETS = 2;
+/** The yard's friendly dummies are on the team a hero practising in the yard is on, so they can heal them and not hurt them. */
+export const TEAM_FRIENDS = 0;
 const LONG_AGO = -100000;
 const DOWN = v3(0, -1, 0);
 /** A blink sets out this far off the floor, so that its sweep does not begin in contact with it, and stops this far short of whatever is in its way. */
@@ -125,6 +130,8 @@ const PUT_OUT_WAYS: readonly { x: number; z: number }[] = [
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
 const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
+/** The health a friendly dummy starts with, and sinks back to when left alone. */
+export const friendRest = (u: Unit, kind: FriendlyDummy): number => Math.round(u.maxHp * FRIEND_DUMMY[kind].rest);
 
 export class Sim {
   tick = 0;
@@ -155,19 +162,22 @@ export class Sim {
     (map.draughts ?? []).forEach((pos, i) => this.draughts.push({ id: i + 1, pos: clone(pos), back: 0 }));
     for (const spawn of map.dummies) {
       const tough = spawn.tough === true;
-      this.addUnit(
+      const friendly = spawn.friendly ?? null;
+      const unit = this.addUnit(
         this.newUnit({
           kind: 'dummy',
-          team: TEAM_TARGETS,
+          team: friendly ? TEAM_FRIENDS : TEAM_TARGETS,
           pos: clone(spawn.pos),
           yaw: spawn.yaw,
           radius: tough ? DUMMY.radius * 1.25 : DUMMY.radius,
           height: tough ? DUMMY.height * 1.2 : DUMMY.height,
-          maxHp: tough ? DUMMY.toughHp : DUMMY.standardHp,
+          maxHp: friendly ? FRIEND_DUMMY.maxHp : tough ? DUMMY.toughHp : DUMMY.standardHp,
           grounded: true,
-          dummy: { spawn, tough, railT: 0, railDir: 1, lastHurtTick: LONG_AGO },
+          dummy: { spawn, tough, railT: 0, railDir: 1, lastHurtTick: LONG_AGO, friendly, lastMendTick: LONG_AGO },
         }),
       );
+      // A friend starts hurt, so that there is something to heal from the first moment.
+      if (friendly) unit.hp = friendRest(unit, friendly);
     }
   }
 
@@ -387,6 +397,8 @@ export class Sim {
     if (jumpPressed) h.jumpBuffer = ticks(MOVE.jumpBufferTime);
     else if (h.jumpBuffer > 0) h.jumpBuffer--;
     h.lastButtons = cmd.buttons;
+    // A jump by a lift's rope takes hold of it instead of jumping.
+    if (jumpPressed && !h.climb && !pinned && u.grounded && this.tick >= u.knockUntil && this.takeLift(u, h)) h.jumpBuffer = 0;
     if (h.climb) {
       if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
       else {
@@ -555,20 +567,50 @@ export class Sim {
     this.events.push({ type: 'climb', unit: u.id, rise });
   }
 
-  /** One tick of a pull-up: straight up the wall, then in over its top, and standing at the end of it. */
+  /**
+   * Takes hold of the rope of a lift the hero stands by, and starts up it. True if it did. An enemy standing
+   * where the ride ends holds the rope fast, as one standing on a ledge's top stops a pull-up.
+   */
+  private takeLift(u: Unit, h: HeroState): boolean {
+    const i = liftAt(this.map, u.pos);
+    if (i < 0) return false;
+    const { head } = this.map.lifts![i]!;
+    // Someone standing where the ride ends holds the rope fast.
+    if (this.bodyIn(u, head)) return false;
+    const rise = head.y - u.pos.y;
+    h.climb = { from: clone(u.pos), to: clone(head), t: 0, ticks: Math.max(2, ticks(LIFT.baseTime + rise * LIFT.timePerMetre)), lift: i };
+    u.vel = v3();
+    this.rides(u, undefined);
+    this.events.push({ type: 'lift', unit: u.id, lift: i, rise });
+    return true;
+  }
+
+  /**
+   * One tick of a pull-up: straight up the wall, then in over its top, and standing at the end of it. A ride up a
+   * lift's rope goes the same way, drawn in under the rope as it starts up, and stepping off from there.
+   */
   private climbOn(u: Unit, h: HeroState, logic: HeroLogic): void {
     const c = h.climb!;
     c.t++;
     const k = Math.min(1, c.t / c.ticks);
-    let x = c.from.x, y = c.to.y, z = c.from.z;
-    if (k < CLIMB.upShare) {
+    const rope = c.lift === undefined ? undefined : this.map.lifts?.[c.lift]?.foot;
+    const upShare = rope ? LIFT.upShare : CLIMB.upShare;
+    // Where the climb goes straight up from: where they took hold, or for a rope, the rope itself.
+    const startX = rope?.x ?? c.from.x, startZ = rope?.z ?? c.from.z;
+    let x = startX, y = c.to.y, z = startZ;
+    if (k < upShare) {
       // Quick at first, slowing as the top comes level with the hips.
-      const s = k / CLIMB.upShare;
+      const s = k / upShare;
       y = c.from.y + (c.to.y - c.from.y) * (1 - (1 - s) * (1 - s));
+      if (rope) {
+        const pull = Math.min(1, s / LIFT.drawIn);
+        x = c.from.x + (startX - c.from.x) * pull;
+        z = c.from.z + (startZ - c.from.z) * pull;
+      }
     } else {
-      const s = (k - CLIMB.upShare) / (1 - CLIMB.upShare);
-      x = c.from.x + (c.to.x - c.from.x) * s;
-      z = c.from.z + (c.to.z - c.from.z) * s;
+      const s = (k - upShare) / (1 - upShare);
+      x = startX + (c.to.x - startX) * s;
+      z = startZ + (c.to.z - startZ) * s;
     }
     u.vel = v3((x - u.pos.x) / DT, (y - u.pos.y) / DT, (z - u.pos.z) / DT);
     u.pos = v3(x, y, z);
@@ -579,7 +621,7 @@ export class Sim {
     u.grounded = true;
     h.coyote = ticks(MOVE.coyoteTime);
     h.airJumps = 0;
-    const inX = c.to.x - c.from.x, inZ = c.to.z - c.from.z, inLen = Math.hypot(inX, inZ);
+    const inX = c.to.x - startX, inZ = c.to.z - startZ, inLen = Math.hypot(inX, inZ);
     const carry = inLen > 1e-6 ? (logic.numbers.moveSpeed * CLIMB.carry) / inLen : 0;
     u.vel = v3(inX * carry, 0, inZ * carry);
     logic.onLand?.(this, u, 0);
@@ -654,7 +696,8 @@ export class Sim {
 
   private stepDummy(u: Unit): void {
     const d = u.dummy!;
-    if (u.hp < u.maxHp && this.tick - d.lastHurtTick >= ticks(DUMMY.mendDelay)) {
+    if (d.friendly) this.sinkFriend(u, d.friendly);
+    else if (u.hp < u.maxHp && this.tick - d.lastHurtTick >= ticks(DUMMY.mendDelay)) {
       u.hp = u.maxHp;
       this.events.push({ type: 'mend', unit: u.id });
     }
@@ -675,6 +718,29 @@ export class Sim {
     const next = lerp(d.spawn.pos, rail.to, d.railT);
     u.vel = v3((next.x - u.pos.x) / DT, (next.y - u.pos.y) / DT, (next.z - u.pos.z) / DT);
     u.pos = next;
+  }
+
+  /**
+   * A friendly dummy loses health again, so that a heal always has room to land: a wounded one once it has been
+   * left alone a while, sinking back to where it started; one under fire all the time, its shields first.
+   */
+  private sinkFriend(u: Unit, kind: FriendlyDummy): void {
+    const F = FRIEND_DUMMY[kind];
+    if (this.tick % ticks(FRIEND_DUMMY.step) !== 0 || this.tick - u.dummy!.lastMendTick < ticks(F.pause)) return;
+    let loss = Math.round(F.sink * FRIEND_DUMMY.step);
+    if (F.shieldsFirst && u.shields.length > 0) {
+      // Shields are kept in the order they run out, so the oldest is spent first, as in `damage`.
+      while (loss > 0 && u.shields.length > 0) {
+        const s = u.shields[0]!;
+        const take = Math.min(loss, s.amount);
+        s.amount -= take;
+        loss -= take;
+        if (s.amount <= 0) u.shields.shift();
+      }
+      this.sumShields(u);
+    }
+    const rest = friendRest(u, kind);
+    if (u.hp > rest) u.hp = Math.max(rest, u.hp - loss);
   }
 
   private stepSummon(u: Unit): void {
@@ -863,9 +929,9 @@ export class Sim {
     return a.team !== b.team;
   }
 
-  /** Heroes on the same team, the hero itself included. */
+  /** Heroes on the same team, the hero itself included, and the yard's friendly dummies, which stand in for one. */
   isAllyHero(a: Unit, b: Unit): boolean {
-    return b.hero !== undefined && a.team === b.team;
+    return (b.hero !== undefined || !!b.dummy?.friendly) && a.team === b.team;
   }
 
   hasEffect(u: Unit, kind: EffectKind, ability?: string): boolean {
@@ -1295,6 +1361,7 @@ export class Sim {
     const healed = Math.min(Math.round(scaled), target.maxHp - target.hp);
     if (healed <= 0) return 0;
     target.hp += healed;
+    if (target.dummy) target.dummy.lastMendTick = this.tick;
     this.events.push({ type: 'heal', target: target.id, source: source.id, amount: healed, ability });
     if (source.hero) this.logicFor(source.hero.heroId).onHealDone?.(this, source, healed, ability, target);
     return healed;
@@ -1312,6 +1379,7 @@ export class Sim {
     target.shields.push({ ability, source: source.id, amount: Math.round(amount), until: this.tick + ticks(seconds) });
     target.shields.sort((a, b) => a.until - b.until);
     this.sumShields(target);
+    if (target.dummy) target.dummy.lastMendTick = this.tick;
     this.events.push({
       type: 'shield',
       target: target.id,
@@ -2064,7 +2132,7 @@ export class Sim {
 
   private respawn(u: Unit): void {
     u.alive = true;
-    u.hp = u.maxHp;
+    u.hp = u.dummy?.friendly ? friendRest(u, u.dummy.friendly) : u.maxHp;
     u.respawnTick = -1;
     u.frozenUntil = 0;
     u.stunnedUntil = 0;

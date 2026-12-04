@@ -17,12 +17,14 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
-import type { MapDef } from '../sim/map';
+import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
+import { liftAt } from '../sim/lifts';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
+import { type CallId, CallLimiter } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
@@ -34,6 +36,7 @@ import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { Contact } from './feel/contact';
 import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
@@ -46,8 +49,10 @@ import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from '.
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
-import { Input } from './input';
+import { Input, WHEEL_REACH } from './input';
 import { keyName } from './keys';
+import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
+import { CallsView, callIcon } from './calls/view';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
@@ -63,6 +68,7 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
+import { LiftVisuals } from './render/lifts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -89,6 +95,8 @@ const SOUND_LINES: Record<SoundState, string> = {
 
 /** The flash across the screen when the player's own hero steps through space. */
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
+/** What the yard's friendly dummies are called over their heads. */
+const FRIEND_LABELS: Record<FriendlyDummy, string> = { wounded: 'Wounded', struck: 'Under fire' };
 
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
 const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
@@ -398,6 +406,8 @@ const start = async (): Promise<void> => {
   let goalVisuals: ObjectiveVisuals | null = null;
   /** The healing draughts on the map's side routes, on maps that have them. */
   let draughtVisuals: DraughtVisuals | null = null;
+  /** The rope lifts up to the map's high ground, on maps that have them. */
+  let liftVisuals: LiftVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -527,6 +537,8 @@ const start = async (): Promise<void> => {
   const burst = (color: THREE.ColorRepresentation, amount: number): void => {
     if (settings.flashes > 0) gfx.flash(color, amount * settings.flashes);
   };
+  /** The player's own blows at arm's length, told when they land on screen: see feel/contact.ts. */
+  const contact = new Contact();
   const feel = new Feel({ shake, flash: burst });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
@@ -547,6 +559,80 @@ const start = async (): Promise<void> => {
       denials.press(slot, { alive: hero.alive, cooldown: hudFrame.cooldown, chargesMax: hudFrame.chargesMax, charges: hudFrame.charges, ult: heroState.ult, stance: heroState.stance, timed: !!hudFrame.timed, targeting: heroState.targeting }, online ? 0.3 : undefined);
     }
   };
+  // ------------------------------------------------------------------------------------------------ team calls
+  //
+  // The call wheel (hold C) and pings (middle mouse or G) speak to the player's own team only: shown in the calls
+  // list, marked over the caller's head or on the spot pointed at, and said in the caller's voice (calls/team.ts,
+  // calls/view.ts). Online the server passes them on to the rest of the team; here the bots make calls of their own.
+  const callsView = new CallsView(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
+  let callLimiter = new CallLimiter();
+  /** The calls of the bots on the player's team, in a match played here. */
+  let chatter: BotChatter | null = null;
+  /** True while calls can be made: playing a match, where there is a team to call to. */
+  const callable = (): boolean => running && !resultShown && session.mode !== 'practice';
+  const callScene = () => ({ objective: session.objective, team: session.me.team });
+
+  /** A call made by someone on the player's team, the player included: listed, marked and said. */
+  const heardCall = (seat: Seat, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}): void => {
+    const own = seat === session.me;
+    const foeSeat = o.unit === null || o.unit === undefined ? undefined : session.seatOf(o.unit);
+    const foe = foeSeat && foeSeat.team !== seat.team ? heroName(foeSeat.hero, foeSeat.body).split(' ')[0]! : null;
+    callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe }), own });
+    if (o.at && (call === 'here' || call === 'enemy')) {
+      const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : seat.name.split(' ')[0]!;
+      callsView.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
+    }
+    if (!own) hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
+    audio.callTone(call === 'enemy' ? 'foe' : call === 'here' ? 'spot' : 'word');
+    audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06 });
+  };
+
+  /** The player makes a call: to their own screen at once, and online to the rest of the team. */
+  const makeCall = (call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void => {
+    if (!callable() || !callLimiter.allow(call, performance.now() / 1000)) return;
+    const charge = call === 'ult' ? Math.floor(heroState.ult) : null;
+    heardCall(session.me, call, { at, unit, charge });
+    if (online) online.net.call(call, at, unit);
+  };
+
+  input.canWheel = callable;
+  input.onWheel = (open, at) => {
+    if (!open) {
+      callsView.setWheel(null);
+      const call = at ? wheelPick(at.x, at.y) : null;
+      if (call) makeCall(call);
+      return;
+    }
+    const scene = callScene();
+    callsView.setWheel(Object.fromEntries(WHEEL.map((call) => [call, wheelLabel(call, scene)])) as Record<(typeof WHEEL)[number], string>);
+  };
+  const eyeAt = new THREE.Vector3();
+  const eyeDir = new THREE.Vector3();
+  /** A ping marks the foe under the crosshair, or failing that the spot it rests on. Nothing at the sky. */
+  input.onPing = () => {
+    if (!callable() || !hero.alive) return;
+    gfx.camera.getWorldPosition(eyeAt);
+    gfx.camera.getWorldDirection(eyeDir);
+    const eye = { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, dir = { x: eyeDir.x, y: eyeDir.y, z: eyeDir.z };
+    const foes: PingFoe[] = [];
+    for (const seat of session.seats) {
+      const u = seat.unit;
+      if (seat.team === session.me.team || !u.alive || sim.isStealthed(u)) continue;
+      foes.push({ id: u.id, at: { x: u.pos.x, y: u.pos.y + u.height * 0.55, z: u.pos.z } });
+    }
+    const wall = sim.collision.raycast(eye, dir, PING_REACH);
+    const aim = pingAim(eye, dir, wall ? wall.distance : null, foes);
+    if (!aim) return;
+    if (aim.call === 'here') {
+      makeCall('here', aim.at);
+      return;
+    }
+    // A foe is marked over their head and name, where it hides nothing.
+    const u = session.seatOf(aim.unit)!.unit;
+    makeCall('enemy', { x: u.pos.x, y: u.pos.y + u.height + 1.4, z: u.pos.z }, aim.unit);
+  };
+
   /** The events in which the unit named is the one doing something, rather than having it done to them. */
   const DOINGS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
     'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
@@ -643,7 +729,15 @@ const start = async (): Promise<void> => {
     hud.clearTags();
     tagged = [];
     for (const unit of sim.units) {
-      if (unit.dummy) tagged.push({ unit, seat: null, tag: { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false } });
+      if (!unit.dummy) continue;
+      const friendly = unit.dummy.friendly;
+      tagged.push({
+        unit,
+        seat: null,
+        tag: friendly
+          ? { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, side: 'friend', label: FRIEND_LABELS[friendly], count: '' }
+          : { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false },
+      });
     }
     for (const seat of session.seats) {
       if (seat === session.me) continue;
@@ -683,17 +777,22 @@ const start = async (): Promise<void> => {
     goalVisuals = null;
     draughtVisuals?.dispose();
     draughtVisuals = null;
+    liftVisuals?.dispose();
+    liftVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
     ride = null;
     hud.clearWorld();
+    callsView.clear();
+    callLimiter = new CallLimiter();
     denials.clear();
     fellBy.clear();
     blowsTaken.length = 0;
     lastFoeDown = '';
     assistsTold = 0;
     pending.length = 0;
+    contact.flush();
     replays.begin(next);
     closing = false;
 
@@ -705,6 +804,8 @@ const start = async (): Promise<void> => {
     hero = session.me.unit;
     heroState = hero.hero!;
     sound = { sim, me: hero };
+    // The bots on the player's team speak up in a match played here; online, people make their own calls.
+    chatter = next instanceof Session && config.mode !== 'practice' ? new BotChatter(next.seats, next.me.team) : null;
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(crowd, session, false);
@@ -720,6 +821,10 @@ const start = async (): Promise<void> => {
     if (session.map.draughts?.length) {
       draughtVisuals = new DraughtVisuals(session.map.draughts);
       gfx.scene.add(draughtVisuals.group);
+    }
+    if (session.map.lifts?.length) {
+      liftVisuals = new LiftVisuals(session.map.lifts);
+      gfx.scene.add(liftVisuals.group);
     }
     takeHero();
     hud.setMode(config.mode, goalOf());
@@ -1284,6 +1389,13 @@ const start = async (): Promise<void> => {
     smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     director.tick(sound);
+    if (chatter && !session.over) {
+      const team = session.me.team;
+      for (const ev of events) if (ev.type === 'heal' && session.creditTo(ev.source) === session.me) chatter.healed(session.seats, ev.target, ev.amount, team);
+      const said = chatter.step(DT, session.seats, team);
+      const seat = said ? session.seats[said.seat] : undefined;
+      if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null });
+    }
     for (const news of (session as Session).takeNews()) announce(news);
     tellRun();
     if (session.over) closeMatch();
@@ -1676,6 +1788,11 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    // Team mates' calls, as the server passed them on.
+    for (const c of room.takeCalls()) {
+      const seat = room.seatAt(c.seat);
+      if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
+    }
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -1721,6 +1838,7 @@ const start = async (): Promise<void> => {
     view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
+    liftVisuals?.handle(ev);
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
@@ -1801,6 +1919,7 @@ const start = async (): Promise<void> => {
         // Health given back shows as a green number: beside the player's own health when it is theirs, and over
         // the head of anyone else they (or something of theirs, like a totem) have healed.
         const target = sim.unit(ev.target);
+        if (target?.dummy) dummies?.onMend(ev.target);
         if (ev.target === hero.id) hud.healed(ev.amount);
         else if (byMe(ev.source) && target) {
           hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
@@ -1819,7 +1938,7 @@ const start = async (): Promise<void> => {
           dummies?.onDeath(ev.unit);
           const at = dummies?.center(ev.unit);
           if (at) fx.strawBurst(at);
-          hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
@@ -1863,10 +1982,17 @@ const start = async (): Promise<void> => {
         burst(0x9fe2ff, 0.4);
         shake(0.16);
         break;
-      case 'shield':
+      case 'shield': {
         // A shield of holy light on the player themselves is told by a glow at the edge of their sight while it holds.
         if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + Math.round(ev.duration * TICK_RATE);
+        // A shield the player gave someone else rises over them as a pale blue number, as a heal rises green.
+        const target = sim.unit(ev.target);
+        if (ev.target !== hero.id && byMe(ev.source) && target) {
+          hud.shieldNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+          if (target.dummy) dummies?.onMend(ev.target);
+        }
         break;
+      }
       case 'teleport':
         // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
         if (!mine || feel.steppedBack) break;
@@ -2081,7 +2207,10 @@ const start = async (): Promise<void> => {
     view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
 
     // ---- everything that happened in the rules since the last frame
-    for (const ev of pending) dispatch(ev);
+    // The player's own blows at arm's length are told as they land on screen, not as the swing starts, and the
+    // foe each lands on is held still with the arms: see feel/contact.ts.
+    for (const ev of contact.sort(pending, hero.id, dt)) dispatch(ev);
+    for (const s of contact.stopped) actors.stop(s.unit, s.seconds);
     pending.length = 0;
     // The moment the player's ultimate is spent, it is let go: its name across the screen and the eye thrown wide.
     if (lastUlt >= 99.5 && heroState.ult < 50 && hero.alive && hero.id === lastUltOf) {
@@ -2163,6 +2292,7 @@ const start = async (): Promise<void> => {
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
+    hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -2179,6 +2309,7 @@ const start = async (): Promise<void> => {
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
+    liftVisuals?.update(sim, time, worldDt);
     const objective = session.objective;
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
@@ -2213,12 +2344,16 @@ const start = async (): Promise<void> => {
         // Friends are always marked. A foe is marked only while in plain sight.
         tag.show = tag.side === 'friend' || (!sim.isStealthed(unit) && sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.8, z: tag.pos.z }));
       } else {
-        if (unit.hp >= unit.maxHp && !tag.frozen) continue;
+        // A friendly dummy's bar is always up, with its health to the point under it; a target's only once it is hurt.
+        if (tag.count !== undefined) tag.count = `${Math.ceil(unit.hp)}${unit.shield > 0 ? ` +${Math.ceil(unit.shield)}` : ''} / ${unit.maxHp}`;
+        else if (unit.hp >= unit.maxHp && !tag.frozen) continue;
         dummies?.headPosition(unit.id, alpha, tag.pos);
         tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
       }
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+    if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -2367,6 +2502,12 @@ const start = async (): Promise<void> => {
         drawing = true;
       },
       info() { return gfx.renderer.info.render; },
+      /** Has the seat numbered `index` make a team call, as though it came from them (or the server). */
+      teamCall(index: number, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}) {
+        const seat = session.seats.find((x) => x.index === index);
+        if (seat) heardCall(seat, call, o);
+      },
+      callsView,
     };
     if (!params.has('menu')) play();
   }

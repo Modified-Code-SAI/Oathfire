@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
@@ -735,11 +735,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       }
       case 'crate': {
         solid.add('plank', box(w - 0.07, h - 0.07, d - 0.07), p, { ...TIMBER, tint: 0xe8dccb });
-        const e = 0.13, o = w / 2 - e / 2;
+        // A frame along every edge. Each is set in from the face it runs along by half its own thickness, in
+        // the crate's own size that way: a long low crate, a table, keeps its frame on its edges.
+        const e = 0.13, ox = w / 2 - e / 2, oy = h / 2 - e / 2, oz = d / 2 - e / 2;
         for (const [ax, ay, az] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const) {
           for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
             const size: [number, number, number] = [ax ? w + 0.01 : e, ay ? h + 0.01 : e, az ? d + 0.01 : e];
-            const off = ax ? V(0, s1 * o, s2 * o) : ay ? V(s1 * o, 0, s2 * o) : V(s1 * o, s2 * o, 0);
+            const off = ax ? V(0, s1 * oy, s2 * oz) : ay ? V(s1 * ox, 0, s2 * oz) : V(s1 * ox, s2 * oy, 0);
             solid.add('post', chunkyBox(size[0], size[1], size[2], 0.03), off.add(p), { tint: 0xbfae98, vary: 0.08 });
           }
         }
@@ -942,8 +944,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         // A boulder of the wood, its top gone green with moss.
         // A lumpy stone a little sunk into the ground, filling the piece, with a smaller one leaning on it.
         const seed = Math.round(hash2(p.x, p.z) * 1000);
-        const boulder = blobGeo(0.5, 2, 0.16, seed).scale(w * 1.02, h * 1.24, d * 1.02);
-        solid.add('mossy', boulder, V(p.x, p.y - h * 0.12, p.z), { tint: 0xf2eee6, vary: 0.08, gradient: [0.66, 1.08] });
+        solid.add('mossy', rockGeo(w, h, d, seed), V(p.x, p.y - h * 0.12, p.z), { tint: 0xf2eee6, vary: 0.08, gradient: [0.66, 1.08] });
         const stone = blobGeo(0.5, 1, 0.2, seed + 7).scale(w * 0.42, h * 0.5, d * 0.46);
         solid.add('mossy', stone, V(p.x - w * 0.42, p.y - h * 0.32, p.z + d * 0.38), { tint: 0xe2ddd2, vary: 0.08, gradient: [0.7, 1.05] });
         break;
