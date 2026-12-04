@@ -17,6 +17,7 @@ import type { Mood } from './mood';
 import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
+import { makeMotes } from './motes';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -1353,6 +1354,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 2.5;
   group.add(sun, sun.target);
+  // Dust and pollen in the air near the eye, glinting where the sun reaches it (see motes.ts).
+  const motes = realm.motes ? makeMotes(sun, SUN_DIR, realm.motes) : null;
+  if (motes) group.add(motes.points);
   // Stands in for the sky's own light until its picture has arrived.
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
@@ -1397,6 +1401,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       grass.mesh.count = Math.round(grass.placed * k);
       // Wheat is the look of its map, so it is thinned less.
       if (wheat) wheat.mesh.count = Math.round(wheat.placed * (0.5 + 0.5 * k));
+      motes?.thin(0.4 + 0.6 * k);
     },
     setMatch(on) {
       matchGroup.visible = on;
