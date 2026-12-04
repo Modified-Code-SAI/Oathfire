@@ -306,10 +306,11 @@ export class Builds {
    * at once, unless the player chose to wear an older one.
    * @param seconds how long the match ran.
    * @param finished true if it was played to its end.
+   * @param bonus points the challenges it finished pay (src/client/challenges/), counted like the match's own.
    */
-  matchEnded(hero: HeroId, seconds: number, finished: boolean): Earned {
+  matchEnded(hero: HeroId, seconds: number, finished: boolean, bonus = 0): Earned {
     const k = this.of(hero);
-    const gained = Math.round((Math.max(0, seconds) / 60) * EARNING.perMinute) + (finished ? EARNING.finish : 0);
+    const gained = Math.round((Math.max(0, seconds) / 60) * EARNING.perMinute) + (finished ? EARNING.finish : 0) + Math.max(0, Math.round(bonus));
     const from = k.mastery;
     k.mastery += gained;
     const before = titlesAt(masteryOf(from).level), after = titlesAt(masteryOf(k.mastery).level);
