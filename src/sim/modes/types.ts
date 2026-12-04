@@ -69,6 +69,11 @@ export interface ObjectiveView {
   overtime: boolean;
   /** Ticks left in the whole match. */
   matchClock: number;
+  /**
+   * Ember Run: while the cart is well down its road, its team's forward camp, behind it on the road, where their
+   * fallen come back instead of at their gate. Null while there is none. Left out by the other modes.
+   */
+  camp?: { team: number; pos: V3 } | null;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null;
   /**
@@ -92,6 +97,9 @@ export type ObjectiveEvent =
   /** The clock ran out on the cart. `scored` is false when the defenders stood at match point, which must be won on the attack. */
   | { type: 'cartHeld'; team: number; scored: boolean }
   | { type: 'overtime' }
+  /** Ember Run: the cart is far enough down the road that its team now comes back at a camp behind it, or no longer does. */
+  | { type: 'campOpen'; team: number }
+  | { type: 'campClosed'; team: number }
   /** Stronghold: the ring moved to another of its places. */
   | { type: 'ringMoved'; index: number }
   /** Signal Fires: a team lit a fire, by its place in `fires`. */

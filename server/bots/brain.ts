@@ -6,6 +6,7 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
+import type { CallId } from '../../src/sim/calls';
 import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE } from '../../src/sim/data';
 import { liftAt } from '../../src/sim/lifts';
 import { blendAngle } from '../../src/sim/net/interp';
@@ -220,6 +221,45 @@ const angleGap = (from: number, to: number): number => blendAngle(from, to, 1) -
 
 const roleOf = (unit: Unit): string => HERO_DATA[unit.hero?.heroId as HeroId]?.role ?? '';
 
+/**
+ * How a bot answers a team mate's call (src/sim/calls.ts): what each call asks of it, and for how long, in
+ * seconds. The calls not here (thanks, hello, on my way, the ultimate) ask nothing.
+ */
+export const ORDERS = {
+  /** Come to the caller, and stay by them. */
+  group: 10,
+  /** Go for the objective (or, with none, the other team's side), not giving ground. */
+  push: 15,
+  /** Stay on the objective (or, with none, where the caller stood), not chasing anyone off it. */
+  hold: 20,
+  /** Back to the caller, or home, still shooting, and stay there. */
+  back: 8,
+  /** The spot pinged: the two bots nearest go there. */
+  here: 8,
+  /** A healer goes to the caller and heals them, however lightly hurt. */
+  heal: 8,
+  /** The foe pinged: fought before anyone else in sight, and looked for where they were if out of sight. */
+  enemy: 5,
+  /** As close as counts as by the caller, or on the spot. */
+  near: 6,
+  /** How much nearer a pinged foe seems, as a factor on how far off they are. */
+  focus: 0.3,
+  /** How far off a bot still answers a ping. */
+  reach: 70,
+  /** How hurt (a share of health) the caller may be for a healer still to heal them. */
+  healBelow: 0.97,
+} as const;
+
+type OrderCall = 'group' | 'push' | 'hold' | 'back' | 'here' | 'heal';
+interface Order {
+  call: OrderCall;
+  /** Who called. */
+  from: Unit;
+  /** The spot: pinged, or where the caller stood. */
+  at: V3;
+  until: number;
+}
+
 /** A number from 0 up to 1 that is always the same for the same two numbers: whether one bot notices one thing. */
 const chanceOf = (a: number, b: number): number => ((Math.imul(a + 1, 2654435761) ^ Math.imul(b + 7, 40503)) >>> 0) / 4294967296;
 
@@ -300,6 +340,11 @@ export class Bot {
   private escapeWay: { x: number; z: number; impact: number } | null = null;
   /** Whether this bot is one that gives ground when outnumbered, decided each life. */
   private yields = false;
+  /** What a team mate last asked of this bot, while it holds. */
+  private order: Order | null = null;
+  /** A foe a team mate pinged, fought before others until `focusUntil`. */
+  private focus: Unit | null = null;
+  private focusUntil = 0;
 
   constructor(
     private readonly world: BotWorld,
@@ -334,6 +379,56 @@ export class Bot {
     this.ultSteady = 0;
     this.stuck = 0;
     this.seen = [];
+    // Calls are for the fight at hand: a bot that falls, or takes a new hero, starts afresh.
+    this.order = null;
+    this.focus = null;
+  }
+
+  /**
+   * A team mate calls (src/sim/calls.ts). `at` is the spot pinged, and `foe` the foe pinged. True if the bot
+   * takes it as asked of it; see ORDERS.
+   */
+  hear(call: CallId, from: Unit, at: V3 | null = null, foe: Unit | null = null): boolean {
+    const u = this.unit;
+    if (!u.alive || from === u || from.team !== u.team) return false;
+    const tick = this.world.sim.tick;
+    const ticks = (seconds: number): number => tick + Math.round(seconds * TICK_RATE);
+    const spot = at ?? v3(from.pos.x, from.pos.y, from.pos.z);
+    switch (call) {
+      case 'enemy': {
+        if (!foe || foe.team === u.team || !foe.alive) return false;
+        if (Math.hypot(foe.pos.x - u.pos.x, foe.pos.z - u.pos.z) > ORDERS.reach) return false;
+        this.focus = foe;
+        this.focusUntil = ticks(ORDERS.enemy);
+        // Out of sight: look for them where they were pinged.
+        if (!this.targetSeen) {
+          this.target = foe;
+          this.seenAt = v3(foe.pos.x, foe.pos.y, foe.pos.z);
+          this.seenTick = tick;
+        }
+        return true;
+      }
+      case 'heal':
+        if (roleOf(u) !== 'mender') return false;
+        break;
+      case 'here':
+        if (Math.hypot(spot.x - u.pos.x, spot.z - u.pos.z) > ORDERS.reach) return false;
+        break;
+      case 'group':
+      case 'push':
+      case 'hold':
+      case 'back':
+        break;
+      default:
+        return false;
+    }
+    this.order = { call, from, at: v3(spot.x, spot.y, spot.z), until: ticks(ORDERS[call]) };
+    return true;
+  }
+
+  /** What a team mate has asked of this bot, if it still holds: for tests and the game's display. */
+  get asked(): OrderCall | null {
+    return this.order && this.world.sim.tick < this.order.until ? this.order.call : null;
   }
 
   /** This tick's input. */
@@ -409,7 +504,9 @@ export class Bot {
         wantX = nx * along + -nz * this.strafe * sideways;
         wantZ = nz * along + nx * this.strafe * sideways;
       }
-      if (this.yields && this.outnumbered(goal)) {
+      // Told to attack, it does not give ground.
+      const pushing = this.order?.call === 'push' && tick < this.order.until;
+      if (this.yields && !pushing && this.outnumbered(goal)) {
         // Alone against a crowd: back toward friends, or toward home, sidestepping as it goes.
         const to = this.rally ?? u.hero?.spawn.pos ?? null;
         if (to) {
@@ -477,8 +574,19 @@ export class Bot {
       wantZ = steer.z;
     }
 
+    // What a team mate asked for, over what the bot would do of itself.
+    // Coming to the caller, or healing them, ends with them; the rest go on.
+    const order = this.order && tick < this.order.until && (this.order.from.alive || (this.order.call !== 'group' && this.order.call !== 'heal')) ? this.order : null;
+    if (!order) this.order = null;
+    const asked = order ? this.answer(order, goal, fighting, tick) : null;
+    if (asked) {
+      wantX = asked.x * asked.share + wantX * (1 - asked.share);
+      wantZ = asked.z * asked.share + wantZ * (1 - asked.share);
+    }
+
     // Badly hurt, with a healing draught standing a short run away: go and drink it, still fighting on the way.
-    const draught = this.draughtFor(tick, fighting ? target : null);
+    // Not while pushing, as asked.
+    const draught = order?.call === 'push' ? null : this.draughtFor(tick, fighting ? target : null);
     if (draught) {
       const steer = this.follow(draught, tick);
       wantX = steer.x;
@@ -750,7 +858,9 @@ export class Bot {
         );
       case 'allyHurt': {
         const ally = this.ally;
-        if (!ally || !ally.alive || ally.hp >= ally.maxHp * (use.below ?? 0.5)) return false;
+        const o = this.order;
+        const asked = o?.call === 'heal' && o.from === ally && tick < o.until;
+        if (!ally || !ally.alive || ally.hp >= ally.maxHp * (asked ? Math.max(use.below ?? 0.5, ORDERS.healBelow) : use.below ?? 0.5)) return false;
         const d = Math.hypot(ally.pos.x - u.pos.x, ally.pos.y - u.pos.y, ally.pos.z - u.pos.z);
         return d >= near && d <= far && this.enoughHurt(use, tick);
       }
@@ -832,12 +942,19 @@ export class Bot {
       let score = other.hero || other.dummy ? d : d * 1.6 + 6;
       if (other.hero) score *= this.appeal(other, eye, chest, tick);
       if (other === this.target) score *= 0.7;
+      if (other === this.focus && tick < this.focusUntil) score *= ORDERS.focus;
       if (score < bestScore) {
         bestScore = score;
         best = other;
       }
     }
     this.ally = hurt;
+    // Asked for healing: the one who asked, if they are within reach and in sight.
+    const o = this.order;
+    if (o?.call === 'heal' && tick < o.until && o.from.alive && o.from.hp < o.from.maxHp) {
+      const d = Math.hypot(o.from.pos.x - u.pos.x, o.from.pos.y - u.pos.y, o.from.pos.z - u.pos.z);
+      if (d <= ALLY_RANGE && sim.collision.lineOfSight(eye, v3(o.from.pos.x, o.from.pos.y + o.from.height * 0.6, o.from.pos.z))) this.ally = o.from;
+    }
     if (best) {
       if (best !== this.target || !this.targetSeen) {
         // Noticing someone takes a moment, longer for a clumsier bot.
@@ -1082,6 +1199,59 @@ export class Bot {
     const u = this.unit;
     const enemy = this.world.sim.units.find((o) => o.hero && o.team !== u.team && o.team >= 0);
     return enemy?.hero?.spawn.pos ?? null;
+  }
+
+  /**
+   * Which way a team mate's call sends the bot this tick, and how much it counts against what the bot would do
+   * of itself (`share`, 1 for all of it); null where it asks nothing just now.
+   */
+  private answer(order: Order, goal: BotGoal | null, fighting: boolean, tick: number): { x: number; z: number; share: number } | null {
+    const u = this.unit;
+    const flat = (p: V3): number => Math.hypot(p.x - u.pos.x, p.z - u.pos.z);
+    // Where the bot stops to wait, with nobody to fight: standing still, looking about.
+    const wait = { x: 0, z: 0, share: 1 };
+    switch (order.call) {
+      case 'group': {
+        const to = order.from.pos;
+        if (flat(to) > ORDERS.near) return { ...this.follow(to, tick), share: fighting ? 0.75 : 1 };
+        return fighting ? null : wait;
+      }
+      case 'back': {
+        const to = order.from.alive ? order.from.pos : u.hero?.spawn.pos;
+        if (!to) return null;
+        if (flat(to) > ORDERS.near) return { ...this.follow(to, tick), share: 1 };
+        // There: it stays, fighting from where it stands rather than walking back into it.
+        return { x: 0, z: 0, share: fighting ? 0.7 : 1 };
+      }
+      case 'push': {
+        if (goal) {
+          const away = flat(goal.pos) - goal.radius * 0.8;
+          return away > 0 ? { ...this.toGoal(goal, tick), share: fighting && away < GOAL_FAR ? 0.5 : 1 } : null;
+        }
+        if (fighting) return null;
+        const home = this.enemyHome();
+        return home ? { ...this.follow(home, tick), share: 1 } : null;
+      }
+      case 'hold': {
+        if (goal) {
+          const away = flat(goal.pos) - goal.radius * 0.8;
+          if (away > 0) return { ...this.toGoal(goal, tick), share: 1 };
+          return null;
+        }
+        if (flat(order.at) > ORDERS.near) return { ...this.follow(order.at, tick), share: fighting ? 0.75 : 1 };
+        return fighting ? null : wait;
+      }
+      case 'here': {
+        if (flat(order.at) > ORDERS.near / 2) return { ...this.follow(order.at, tick), share: fighting ? 0.6 : 1 };
+        return fighting ? null : wait;
+      }
+      case 'heal': {
+        const to = order.from.pos;
+        // Near enough to heal them, and in sight: the healing does the rest.
+        if (flat(to) > ALLY_RANGE * 0.4) return { ...this.follow(to, tick), share: fighting ? 0.6 : 1 };
+        return null;
+      }
+    }
   }
 
   /** Where the healing draught is that this bot should go and drink now, if any. */
