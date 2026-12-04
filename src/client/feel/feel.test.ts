@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack, HERO_LIGHT, heroOfAbility } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -1198,6 +1198,73 @@ describe('Feel', () => {
       expect(run([[10, stun(FOE)]], 66).rolled).toBe(0);
       const fallen = run([[10, stun()], [11, { type: 'death', unit: ME, pos: at, killer: FOE }]], 66);
       expect(fallen.rolled).toBeLessThan(0.05 * deg);
+    });
+  });
+
+  describe('a foe felled, and the ultimate coming ready', () => {
+    const run = (events: SimEvent[], frames = 30) => {
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({ shake: (n) => (shaken += n), flash: (color, amount) => flashes.push([color, amount]) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: (u) => u !== THRALL };
+      let defeats = 0;
+      for (const ev of events) if (feel.handle(ev, ctx)) defeats++;
+      let tightest = 0, highest = 0, widest = 0, held = 0;
+      for (let i = 0; i < frames; i++) {
+        if (feel.holding) held += 1 / 60;
+        feel.armsDt(1 / 60);
+        feel.step(1 / 60);
+        tightest = Math.min(tightest, feel.fov);
+        widest = Math.max(widest, feel.fov);
+        highest = Math.max(highest, feel.pitch);
+      }
+      return { flashes, shaken, defeats, tightest, widest, highest, held, feel };
+    };
+    const deg = Math.PI / 180;
+    const cast = (ability: string, unit = ME): SimEvent => ({ type: 'cast', unit, ability, pos: at, dir: at, target: null });
+    const fell = (ability: string, target = FOE): SimEvent => ({ type: 'damage', target, source: ME, amount: 500, absorbed: 0, pos: at, ability, killed: true });
+
+    it('knows whose every ability is', () => {
+      expect(heroOfAbility('avalanche')).toBe('warrior');
+      expect(heroOfAbility('sunhammer')).toBe('templar');
+      expect(heroOfAbility('cinderfall')).toBe('pyromancer');
+      expect(heroOfAbility('marrowLance')).toBe('necromancer');
+      expect(heroOfAbility('killingMark')).toBe('rogue');
+      expect(heroOfAbility('snaringRoots')).toBe('druid');
+      expect(heroOfAbility('dirgeOfDusk')).toBe('cleric');
+      expect(heroOfAbility('skyfork')).toBe('shaman');
+      expect(heroOfAbility('forms')).toBeUndefined();
+    });
+
+    it('lights a foe felled by the player in the hero\'s own colour, and stops the arms on it', () => {
+      const felled = run([fell('flameLance')]);
+      expect(felled.defeats).toBe(1);
+      expect(felled.flashes).toEqual([[HERO_LIGHT.pyromancer, expect.closeTo(0.42, 2)]]);
+      expect(felled.held).toBeGreaterThan(0.05);
+      expect(felled.tightest).toBeLessThan(-1.2);
+      // A blow the book does not name is the hero the player's own casts have shown them to be.
+      expect(run([cast('dirgeOfDusk'), fell('thrall-blow')]).flashes).toEqual([[HERO_LIGHT.cleric, expect.closeTo(0.42, 2)]]);
+      // A summoned thing felled is no defeat, and has no light.
+      expect(run([fell('flameLance', THRALL)]).flashes).toHaveLength(0);
+    });
+
+    it('makes each defeat in a run heavier than the last', () => {
+      const one = run([fell('hurledAxe')]), three = run([fell('hurledAxe', FOE), fell('hurledAxe', 3), fell('hurledAxe', 4)]);
+      expect(three.defeats).toBe(3);
+      expect(three.feel.streak).toBe(3);
+      expect(three.tightest).toBeLessThan(one.tightest);
+      expect(three.held).toBeGreaterThan(one.held);
+      expect(three.flashes.at(-1)![1]).toBeGreaterThan(one.flashes[0]![1]);
+    });
+
+    it('opens the view and lights the hero\'s colour as their ultimate comes ready', () => {
+      const ready = run([cast('skyfork'), { type: 'ultReady', unit: ME }]);
+      expect(ready.highest).toBeGreaterThan(0.15 * deg);
+      expect(ready.widest).toBeGreaterThan(0.5);
+      expect(ready.flashes).toEqual([[HERO_LIGHT.shaman, expect.closeTo(0.4, 2)]]);
+      expect(run([cast('skyfork'), { type: 'ultReady', unit: FOE }]).flashes).toHaveLength(0);
+      // Someone else's casts do not change who the player is.
+      expect(run([cast('skyfork'), cast('avalanche', FOE), { type: 'ultReady', unit: ME }]).flashes).toEqual([[HERO_LIGHT.shaman, expect.closeTo(0.4, 2)]]);
     });
   });
 });

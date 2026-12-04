@@ -5,7 +5,7 @@
 // of view, and how fast the arms play), so it is the same online and off. Every number is in this file, so a
 // hero that feels too light or too heavy is tuned here.
 
-import { TICK_RATE } from '../../sim/data';
+import { HERO_DATA, type HeroId, TICK_RATE } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 /**
@@ -537,6 +537,36 @@ const HELD: Record<string, { lens: number; dip: number; color: number; glow: num
  */
 const DAZE = { lens: -1.2, dip: 0.4, roll: 1.6, sag: 0.5, rate: 5, rise: 0.15, fade: 0.5 };
 
+/**
+ * Each hero's own colour, as the menu and the display draw them: a foe felled by the player lights the edges of
+ * their sight with it, and so does their ultimate coming ready.
+ */
+export const HERO_LIGHT: Record<HeroId, number> = {
+  warrior: 0xe0662a,
+  templar: 0xf2b632,
+  pyromancer: 0xff7a2a,
+  necromancer: 0x58c66a,
+  rogue: 0x9a5ce6,
+  druid: 0x6fb53a,
+  cleric: 0x3fcdb8,
+  shaman: 0x4f8df0,
+};
+/** Which hero each ability belongs to, from the book of numbers, so the feel knows whose blows are the player's. */
+const ABILITY_HERO = new Map<string, HeroId>();
+for (const [hero, data] of Object.entries(HERO_DATA) as Array<[HeroId, Record<string, unknown>]>) {
+  for (const [key, value] of Object.entries(data)) if (value && typeof value === 'object' && !Array.isArray(value)) ABILITY_HERO.set(key, hero);
+  for (const names of Object.values((data.forms ?? {}) as Record<string, readonly string[]>)) for (const name of names) ABILITY_HERO.set(name, hero);
+}
+for (const key of ['names', 'slots', 'forms']) ABILITY_HERO.delete(key);
+export const heroOfAbility = (ability: string): HeroId | undefined => ABILITY_HERO.get(ability);
+/**
+ * A foe felled by the player: the arms stop dead on it for a moment, the view is snatched in, and the edges of
+ * sight light up in the hero's own colour. Each defeat in a run is heavier than the one before, up to the fourth.
+ */
+const FELLED = { lens: -1.5, more: 0.4, hold: 0.07, holdMore: 0.015, glow: 0.42, glowMore: 0.06, most: 3, shake: 0.05 };
+/** The player's ultimate comes ready: a breath in, the view opening a little, and their colour at the edges. */
+const ULT_READY = { lift: 0.35, wide: 1.4, glow: 0.4 };
+
 /** How long a chorus takes to reach a friend this many metres away. */
 export const chorusDelay = (metres: number): number => Math.min(0.4, metres / CHORUS_SPEED);
 
@@ -648,6 +678,8 @@ export class Feel {
   /** Seconds the player stays stunned, and how long they have been, for the sway of it. */
   private dazed = 0;
   private dazedFor = 0;
+  /** The hero the player is, as their own blows and casts tell it. */
+  private hero: HeroId | undefined;
 
   constructor(private readonly hooks: FeelHooks) {}
 
@@ -686,6 +718,7 @@ export class Feel {
     this.bolts.clear();
     this.struckAt.clear();
     this.dazed = this.dazedFor = 0;
+    this.hero = undefined;
   }
 
   /** The time the arms are to move on by this frame: nearly none while a landed blow holds them. */
@@ -771,6 +804,7 @@ export class Feel {
 
   /** Hears one thing that happened in the rules. Returns true if it was a defeat that adds to the player's run. */
   handle(ev: SimEvent, c: FeelContext): boolean {
+    if ('ability' in ev && 'unit' in ev && ev.unit === c.me && ev.type !== 'effect' && ev.type !== 'effectEnd') this.hero = heroOfAbility(ev.ability) ?? this.hero;
     switch (ev.type) {
       case 'fire': {
         if (ev.unit !== c.me) break;
@@ -1421,12 +1455,22 @@ export class Feel {
         if (ev.killed && c.counts(ev.target)) {
           this.streak = this.clock - this.lastKill <= STREAK_GAP ? this.streak + 1 : 1;
           this.lastKill = this.clock;
-          this.lens.punch(-1.5);
-          this.hooks.shake(0.05);
+          const more = Math.min(this.streak - 1, FELLED.most);
+          this.hold = Math.max(this.hold, FELLED.hold + FELLED.holdMore * more);
+          this.lens.punch(FELLED.lens - FELLED.more * more);
+          this.hooks.shake(FELLED.shake);
+          const hero = heroOfAbility(ev.ability) ?? this.hero;
+          if (hero) this.hooks.flash?.(HERO_LIGHT[hero], FELLED.glow + FELLED.glowMore * more);
           return true;
         }
         break;
       }
+      case 'ultReady':
+        if (ev.unit !== c.me) break;
+        this.lift.punch(ULT_READY.lift);
+        this.wide.punch(ULT_READY.wide);
+        if (this.hero) this.hooks.flash?.(HERO_LIGHT[this.hero], ULT_READY.glow);
+        break;
       case 'frozen': {
         // Held fast by a foe: the cold, the roots or the light take hold.
         const held = ev.unit === c.me ? HELD[ev.ability] : undefined;
