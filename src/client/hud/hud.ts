@@ -48,6 +48,8 @@ export interface HudFrame {
   gauge: number;
   /** True while a chosen form is running on that meter with no pose taken: a brace holding, a second step owed. */
   timed?: boolean;
+  /** True while standing by a rope lift's rope, where a jump takes hold of it. */
+  rope?: boolean;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -1021,7 +1023,9 @@ export class Hud {
       ? `${keysHtml(this.settings.keys, 'fire')} call ${this.ultName} &nbsp; ${keysHtml(this.settings.keys, 'alt')} cancel`
       : s.charging && s.charge >= 1
         ? 'Let go to fire'
-        : '';
+        : s.rope
+          ? `${keysHtml(this.settings.keys, 'jump')} ride the rope up`
+          : '';
     if (hint !== this.hintText) {
       this.hintText = hint;
       if (hint) this.hint.innerHTML = hint;

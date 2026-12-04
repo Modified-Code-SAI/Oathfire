@@ -6,12 +6,13 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
-import { BODY, type Build, HERO_DATA, type HeroId, TICK_RATE } from '../../src/sim/data';
+import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE } from '../../src/sim/data';
+import { liftAt } from '../../src/sim/lifts';
 import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
-import type { NavGrid } from './nav';
+import type { LiftLink, NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
 import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor } from './profiles';
 
@@ -40,6 +41,9 @@ const POINT_AIM = 0.1;
 /** After being stuck, how long a bot walks its route exactly, and how near a point of it counts as reached then. */
 const PRECISE_TICKS = Math.round(3 * TICK_RATE);
 const PRECISE_REACH = 0.2;
+/** How long a bot jumps at a rope that will not take it before it goes another way, and how long it then leaves that rope be. */
+const ROPE_WAIT = Math.round(1.5 * TICK_RATE);
+const ROPE_HELD = Math.round(8 * TICK_RATE);
 /** Further than this from where it ought to be, a bot keeps walking there even with an enemy in sight. */
 const GOAL_FAR = 10;
 /** ...unless the enemy is this close, when it turns and fights. */
@@ -233,6 +237,10 @@ export class Bot {
   private ultSteady = 0;
   private ultSince = 0;
   private jumpTick = -1;
+  /** The tick of a jump to take hold of a rope lift's rope, and since when the bot has stood there trying. */
+  private ropeJump = -1;
+  private ropeSince = -1;
+  private ropeLast = -1;
 
   private checkTick = 0;
   /** Until this tick, the route is walked point by point exactly, not cut across. */
@@ -671,7 +679,7 @@ export class Bot {
       this.checkTick = tick;
       this.checkPos = v3(u.pos.x, u.pos.y, u.pos.z);
     }
-    if (this.jumpTick === tick) buttons |= BTN.JUMP;
+    if (this.jumpTick === tick || this.ropeJump === tick) buttons |= BTN.JUMP;
 
     // Movement keys are relative to the view, so turn the wanted direction into them.
     const len = Math.hypot(wantX, wantZ);
@@ -1039,15 +1047,47 @@ export class Bot {
     return best;
   }
 
+  /** The rope lift the route goes up next: the one whose head is the point it is heading for, from the point before. */
+  private liftStep(): LiftLink | undefined {
+    if (this.pathStep < 1 || this.pathStep >= this.path.length) return undefined;
+    const ride = this.world.nav.lifts.get(this.path[this.pathStep - 1]!);
+    return ride && ride.head === this.path[this.pathStep] ? ride : undefined;
+  }
+
+  /**
+   * On the way up a rope lift: to its rope, and a jump there to take hold. A rope that will not take the bot, held
+   * fast by someone standing at its head, is left out of its routes for a while and the way found again without it.
+   */
+  private toRope(ride: LiftLink, tick: number): { x: number; z: number } {
+    const u = this.unit;
+    const map = this.world.sim.map;
+    const foot = map.lifts![ride.lift]!.foot;
+    const dx = foot.x - u.pos.x, dz = foot.z - u.pos.z, d = Math.hypot(dx, dz);
+    // At the rope, or in the air from a jump at it that it did not take: trying it.
+    if (d < LIFT.reach) {
+      if (tick - this.ropeLast > TICK_RATE) this.ropeSince = tick;
+      this.ropeLast = tick;
+      if (tick - this.ropeSince > ROPE_WAIT) {
+        ride.heldUntil = tick + ROPE_HELD;
+        this.repathTick = 0;
+        this.goal = -1;
+        this.path = [];
+      } else if (u.grounded && liftAt(map, u.pos) === ride.lift && tick % 4 === 0) this.ropeJump = tick;
+    }
+    return d > 0.15 ? { x: dx / d, z: dz / d } : { x: 0, z: 0 };
+  }
+
   /** A unit direction along the route to `to`. */
   private follow(to: V3, tick: number): { x: number; z: number } {
     const { nav } = this.world;
     const u = this.unit;
+    // On a rope lift's rope, there is nothing to steer until the top.
+    if (u.hero?.climb) return { x: 0, z: 0 };
     const goal = nav.nearest(to);
     if (goal !== this.goal || tick >= this.repathTick || this.pathStep >= this.path.length) {
       this.goal = goal;
       this.repathTick = tick + TICK_RATE;
-      this.path = nav.path(nav.nearest(u.pos), goal) ?? [];
+      this.path = nav.path(nav.nearest(u.pos), goal, tick) ?? [];
       // Walking the route exactly, it starts from its first point, not across to the second: but only from
       // where it stands, not from a ledge it is dropping off.
       const first = this.path.length > 1 ? nav.nodes[this.path[0]!]! : null;
@@ -1059,6 +1099,8 @@ export class Bot {
       const near = Math.hypot(n.x - u.pos.x, n.z - u.pos.z);
       if (near < (tick < this.precise ? PRECISE_REACH : 0.55) && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
       else {
+        const ride = this.liftStep();
+        if (ride) return this.toRope(ride, tick);
         return { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
       }
     }
@@ -1072,6 +1114,7 @@ export class Bot {
   private roam(tick: number): { x: number; z: number } {
     const { nav, rng, sim } = this.world;
     const u = this.unit;
+    if (u.hero?.climb) return { x: 0, z: 0 };
     const here = nav.nearest(u.pos);
     const arrived = this.goal >= 0 && this.pathStep >= this.path.length;
     if (this.goal < 0 || arrived || this.path.length === 0) {
@@ -1087,7 +1130,7 @@ export class Bot {
       }
       if (pick < 0 && nav.reachable.length > 0) pick = nav.reachable[Math.floor(rng() * nav.reachable.length)]!;
       this.goal = pick;
-      this.path = nav.path(here, pick) ?? [];
+      this.path = nav.path(here, pick, tick) ?? [];
       this.pathStep = this.path.length > 1 ? 1 : 0;
       this.repathTick = tick + TICK_RATE * 30;
       if (this.path.length === 0) this.goal = -1;
@@ -1096,7 +1139,10 @@ export class Bot {
       const n = nav.nodes[this.path[this.pathStep]!]!;
       const near = Math.hypot(n.x - u.pos.x, n.z - u.pos.z);
       if (near < 0.55 && Math.abs(n.y - u.pos.y) < 1.4) this.pathStep++;
-      else return { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
+      else {
+        const ride = this.liftStep();
+        return ride ? this.toRope(ride, tick) : { x: (n.x - u.pos.x) / (near || 1), z: (n.z - u.pos.z) / (near || 1) };
+      }
     }
     return { x: 0, z: 0 };
   }

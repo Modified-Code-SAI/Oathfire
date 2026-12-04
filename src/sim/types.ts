@@ -92,6 +92,8 @@ export interface Climb {
   /** Ticks gone, and ticks the whole pull-up takes. */
   t: number;
   ticks: number;
+  /** Which of the map's rope lifts this is a ride up, if it is one rather than a pull-up onto a ledge. */
+  lift?: number;
 }
 
 export interface HeroState {
@@ -486,4 +488,5 @@ export type SimEvent =
   // Movement.
   | { type: 'jump'; unit: number; /** True for a second jump made in the air. */ air?: true }
   | { type: 'climb'; unit: number; /** How far up the pull-up goes, in metres. */ rise: number }
+  | { type: 'lift'; unit: number; /** Which of the map's rope lifts. */ lift: number; /** How far up the ride goes, in metres. */ rise: number }
   | { type: 'land'; unit: number; speed: number };

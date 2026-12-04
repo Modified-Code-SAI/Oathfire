@@ -48,7 +48,7 @@ const roofsOver = (map: MapDef, x: number, z: number): number[] =>
 describe('the roofs', () => {
   it('are on the maps the heroes play: every town house, the hall, the barn and the hay shed', () => {
     const count = (id: string): number => roofsOf(MATCH_MAPS[id]!).length;
-    expect(count('vowbridge')).toBe(10); // Four houses, the room over each toll arch, and each side's boatmen's store and guildhall.
+    expect(count('vowbridge')).toBe(8); // Four houses, the room over each toll arch, and each side's guildhall. The boatmen's stores have loft decks.
     expect(count('bellgarth')).toBe(4); // The hall, in two halves, and the press house on each terrace.
     expect(count('harrowmill')).toBe(5); // A barn and a farmhouse on each side, and the hay shed in the middle.
   });
