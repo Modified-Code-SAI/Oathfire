@@ -48,6 +48,8 @@ export interface HudFrame {
   gauge: number;
   /** True while a chosen form is running on that meter with no pose taken: a brace holding, a second step owed. */
   timed?: boolean;
+  /** True while standing by a rope lift's rope, where a jump takes hold of it. */
+  rope?: boolean;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -221,6 +223,8 @@ interface Tag {
   lift: number;
   /** The exact health written under the bar, for a tag that has one. */
   count: HTMLElement | null;
+  /** A team call's mark over the name, and seconds left to show it. */
+  said: { el: HTMLElement; life: number } | null;
 }
 
 /** Where a tag goes this frame, before it is lifted clear of the others. */
@@ -512,6 +516,11 @@ export class Hud {
     }
   }
 
+  /** Pixels kept clear at each side of a screen wider than the display's chosen width. */
+  get sideInset(): number {
+    return this.inset;
+  }
+
   /** Says beside the score which room is being played in, or nothing with ''. */
   setRoomTag(code: string): void {
     this.roomTag.textContent = code ? `Room ${code}` : '';
@@ -760,6 +769,21 @@ export class Hud {
     this.tags.clear();
   }
 
+  /**
+   * Shows a team call's mark (`icon`, markup) over a hero's name for `seconds`, in place of any call shown there.
+   * `kind` colours it. Nothing if the hero carries no tag.
+   */
+  tagCall(id: number, icon: string, kind: string, seconds: number): void {
+    const tag = this.tags.get(id);
+    if (!tag) return;
+    tag.said?.el.remove();
+    const el = document.createElement('i');
+    el.className = `said call-${kind}`;
+    el.innerHTML = icon;
+    tag.el.appendChild(el);
+    tag.said = { el, life: seconds };
+  }
+
   /** Clears away everything that belonged to the last sitting of play. */
   clearWorld(): void {
     this.clearTags();
@@ -769,6 +793,9 @@ export class Hud {
     }
     this.mendAge = 9;
     this.mend.style.opacity = '0';
+    // A notice belongs to the match it was given in: one left over must not greet the next room.
+    this.noticeTimer = 0;
+    this.noticeEl.classList.remove('show');
     for (const line of this.feedLines) line.el.remove();
     this.feedLines.length = 0;
     this.recent.length = 0;
@@ -1065,7 +1092,9 @@ export class Hud {
       ? `${keysHtml(this.settings.keys, 'fire')} call ${this.ultName} &nbsp; ${keysHtml(this.settings.keys, 'alt')} cancel`
       : s.charging && s.charge >= 1
         ? 'Let go to fire'
-        : '';
+        : s.rope
+          ? `${keysHtml(this.settings.keys, 'jump')} ride the rope up`
+          : '';
     if (hint !== this.hintText) {
       this.hintText = hint;
       if (hint) this.hint.innerHTML = hint;
@@ -1156,6 +1185,8 @@ export class Hud {
         x *= k;
         y *= k;
         if (behind) y = Math.max(y, 0.5);
+        // On the left it keeps above the team's calls (calls/view.ts).
+        if (x < -0.6) y = Math.min(y, 0.2);
         // Out of sight, it waits at the side of the display rather than the far edge of a wide screen.
         x *= width > 0 ? 1 - (2 * this.inset) / width : 1;
       }
@@ -1190,8 +1221,15 @@ export class Hud {
         const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
         const half = shown ? Math.max(barHalf, (frame.label ?? shortName(frame.name ?? '')).length * 4.75) : barHalf;
         const count = el.querySelector('em');
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count };
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null };
         this.tags.set(frame.id, tag);
+      }
+      if (tag.said) {
+        tag.said.life -= dt;
+        if (tag.said.life <= 0) {
+          tag.said.el.remove();
+          tag.said = null;
+        } else if (tag.said.life < 0.4) tag.said.el.classList.add('going');
       }
       const visible = frame.show && project(frame.pos);
       if (visible !== tag.shown) {

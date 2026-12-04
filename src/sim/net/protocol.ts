@@ -7,6 +7,7 @@
 import { type AbilitySlot, type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
 import type { RoomGame } from './arena';
+import type { CallId } from '../calls';
 import { ByteReader, type ByteWriter } from './wire';
 
 /**
@@ -39,6 +40,11 @@ export interface Hello {
    */
   game?: RoomGame | null;
   map?: string | null;
+  /**
+   * Opening a room of one's own: false for people only, where a seat nobody plays stands empty. Left out, bots
+   * play every seat nobody does. A duel never has bots, and free play has them only if asked for with true.
+   */
+  bots?: boolean | null;
   /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard
@@ -101,7 +107,20 @@ export interface Pick {
 }
 
 /** The messages a player's game sends as text: the hello, then any picks, and a bye on leaving. */
-export type ClientText = Hello | Pick | Bye;
+/**
+ * From a seated player: a call to their team (src/sim/calls.ts). Sent only to a server whose welcome said it
+ * passes calls on (`Welcome.calls`); one that does not would count it as rubbish.
+ */
+export interface CallAsk {
+  t: 'call';
+  call: CallId;
+  /** For a ping, the spot pointed at. */
+  at?: { x: number; y: number; z: number } | null;
+  /** For an `enemy` ping, the foe pointed at, by unit. */
+  unit?: number | null;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -115,6 +134,11 @@ export interface SeatInfo {
   bot: boolean;
   /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
   away?: boolean;
+  /**
+   * True for a seat that stands empty in a room without bots: nobody plays it, its hero is not in the match, and
+   * `unit` names nothing. A newcomer can take it.
+   */
+  empty?: boolean;
   /** The title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts). Left out for none. */
   title?: number;
 }
@@ -137,6 +161,10 @@ export interface Welcome {
   key?: string;
   /** True if the room is open to Quick play, false if only those with its code can join. */
   quick?: boolean;
+  /** False for a room of people only, where seats nobody plays stand empty. Left out, bots play them. */
+  bots?: boolean;
+  /** True if the server passes team calls on (`CallAsk`). Left out by servers from before there were calls. */
+  calls?: boolean;
 }
 
 export interface RosterUpdate {
@@ -194,7 +222,19 @@ export interface Refusal {
   message: string;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal;
+/** A teammate's call, sent to the rest of their team. */
+export interface CallHeard {
+  t: 'call';
+  /** Who called, by seat. */
+  seat: number;
+  call: CallId;
+  at?: { x: number; y: number; z: number };
+  unit?: number;
+  /** For `ult`, how full the caller's ultimate was, 0 to 100, as the server has it. */
+  charge?: number;
+}
+
+export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',

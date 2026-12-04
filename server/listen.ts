@@ -4,7 +4,8 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { type CallAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { cleanSpot, isCallId } from '../src/sim/calls';
 import { cleanTitle } from '../src/sim/mastery';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
@@ -77,6 +78,19 @@ const parseToken = (raw: unknown): string | null => (typeof raw === 'string' && 
 /** A title by its place in a hero's titles, -1 for none, or null if not said. */
 const parseTitle = (raw: unknown): number | null => (raw === null || raw === undefined ? null : cleanTitle(raw));
 
+/** A seated player's call to their team. Null for anything else. */
+const parseCall = (text: string): CallAsk | null => {
+  if (text.length > 300) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'call' || !isCallId(raw.call)) return null;
+    const unit = typeof raw.unit === 'number' && Number.isInteger(raw.unit) && raw.unit >= 0 ? raw.unit : null;
+    return { t: 'call', call: raw.call, at: cleanSpot(raw.at), unit };
+  } catch {
+    return null;
+  }
+};
+
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
@@ -112,6 +126,7 @@ const parseHello = (text: string): Hello | null => {
       // Checked against what is known when a room is opened (`roomChoice`).
       game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
       map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
+      bots: typeof raw.bots === 'boolean' ? raw.bots : null,
       build: parseBuild(raw.build),
       token: parseToken(raw.token),
       team: parseTeam(raw.team),
@@ -145,6 +160,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         map: m.map.id,
         people: m.humans,
         quick: m.quick,
+        bots: m.bots,
         away: m.held,
         minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
         tickCostMs: Math.round(m.tickCostMs * 100) / 100,
@@ -213,7 +229,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       const take = (p: Omit<Pick, 'token'>): void => {
         if (!gone && seated) seated.match.pick(seated.player, p);
       };
-      if (!asked.token || !options.accounts) {
+      if (!asked.token || !options.accounts || seated.match.practice) {
         delete asked.token;
         take(asked);
         return;
@@ -243,8 +259,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           ws.close();
           return;
         }
-        // Someone coming back to their kept seat takes back the hero as it was: there is nothing to check.
-        if (lobby.holds(hello.room, hello.key)) {
+        // Someone coming back to their kept seat takes back the hero as it was: there is nothing to check. In free
+        // play any form can be tried, earned or not, so there is nothing to check either.
+        if (lobby.holds(hello.room, hello.key) || lobby.triesAnything(hello)) {
           delete hello.token;
           seat(hello);
         } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
@@ -256,7 +273,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         return;
       }
       if (!isBinary) {
-        // Once seated, the only texts a player sends are picks (another hero, or the other team) and a goodbye.
+        // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -266,7 +283,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const asked = parsePick(text);
-        if (asked) pick(asked);
+        if (asked) {
+          pick(asked);
+          return;
+        }
+        const call = parseCall(text);
+        if (call) seated.match.call(seated.player, call);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }

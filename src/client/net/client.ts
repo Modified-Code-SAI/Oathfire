@@ -8,7 +8,10 @@ import type { ObjectiveEvent } from '../../sim/modes';
 import { MAPS, type RoomGame } from '../../sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
+import { type CallId, isCallId } from '../../sim/calls';
 import {
+  type CallAsk,
+  type CallHeard,
   DEFAULT_PORT,
   type Bye,
   type Hello,
@@ -62,6 +65,8 @@ export interface ConnectOptions {
   /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
   game?: RoomGame | null;
   map?: string | null;
+  /** Opening a private room: false to leave the seats nobody plays empty rather than give them to bots. */
+  bots?: boolean | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -340,6 +345,7 @@ export class NetClient {
           if (options.leaving) hello.leaving = options.leaving;
         }
         if (options.key && hello.room) hello.key = options.key;
+        if (typeof options.bots === 'boolean' && !hello.room && !hello.quick) hello.bots = options.bots;
         transport.send(JSON.stringify(hello));
       };
     });
@@ -358,6 +364,10 @@ export class NetClient {
   dropped = false;
   /** What the room is played for. */
   game: RoomGame = 'skirmish';
+  /** False for a room of people only, where seats nobody plays stand empty. */
+  bots = true;
+  /** True for a room with practice rules: free play, where no score is kept and any form can be tried. */
+  practice = false;
   roster: SeatInfo[] = [];
   seat = -1;
   /** A change of hero or team this player asked for that the server is holding until they are at their gate. */
@@ -389,6 +399,8 @@ export class NetClient {
   onClose: (reason: string) => void = () => {};
   /** Called when the server answers a pick: the seat may be another, and a change may be waiting. */
   onSeat: (note: SeatNote) => void = () => {};
+  /** Called when a team mate makes a call (src/sim/calls.ts). */
+  onCall: (call: CallHeard) => void = () => {};
 
   private onReady: () => void = () => {};
   private onWelcome: () => void = () => {};
@@ -396,7 +408,6 @@ export class NetClient {
   private ready = false;
   private closed = false;
   private welcome: Welcome | null = null;
-  private practice = false;
 
   private readonly inbox: { data: Uint8Array; at: number }[] = [];
   private remote = new RemoteWorld();
@@ -473,6 +484,22 @@ export class NetClient {
     this.transport.send(json);
   }
 
+  /** True if the server passes team calls on, so that it is worth sending them. */
+  get calls(): boolean {
+    return this.welcome?.calls === true;
+  }
+
+  /** Tells the player's team a call, with the spot pointed at and the foe named for a ping. */
+  call(call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void {
+    if (this.closed || !this.ready || !this.calls) return;
+    const text: CallAsk = { t: 'call', call };
+    if (at) text.at = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100 };
+    if (unit !== null) text.unit = unit;
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.transport.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -523,6 +550,8 @@ export class NetClient {
         this.seat = text.seat;
         this.waiting = text.waiting;
         if (this.ready) this.onSeat(text);
+      } else if (text.t === 'call') {
+        if (this.ready && isCallId(text.call)) this.onCall(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;
@@ -565,6 +594,7 @@ export class NetClient {
     this.key = typeof w.key === 'string' ? w.key : '';
     this.quick = w.quick === true;
     this.game = w.game;
+    this.bots = w.bots !== false;
     this.roster = w.roster;
     this.seat = w.seat;
     this.practice = w.practice;

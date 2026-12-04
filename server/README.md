@@ -40,7 +40,12 @@ There are two ways in without a room code:
   room will do, a new open room is opened with what the player picked, and the
   next player who presses Quick play joins them.
 - **A private room**: a new room just for the player, filled with bots. Quick
-  play never seats strangers in it.
+  play never seats strangers in it. Whoever opens one can leave the bots out
+  (`Hello.bots: false`): a seat nobody plays then stands empty, with no hero in
+  the match, until a friend takes it, and friends who join without asking for
+  a team are spread over both, so that there is someone to fight. A dropped
+  player's hero stands still while their seat is kept, and a seat left for good
+  empties again. Rooms opened by Quick play always have bots.
 
 Either way the player is told the room's code. A friend who types that code is
 seated in the same room, on the same team when there is room, and plays what it
@@ -85,6 +90,19 @@ teams of five. Whoever opens it chooses which:
   end and the props are solid), the first team to defeat fifty wins, and if
   neither has by eight minutes the team ahead does.
 
+A private room for friends can also be (`roomSetup` in `lobby.ts`):
+
+- **A duel**: one against one in the same yard, two seats and no bots. The
+  first to ten defeats wins, or whoever is ahead at ten minutes (`DUEL` in
+  `src/sim/net/arena.ts`). A third person is told the room is full.
+- **Free play**: the practice yard online (`FREEPLAY_YARD` in
+  `src/client/match/arena.ts`), with its dummies and props, and each team given
+  an end to start from. Practice rules: no score and no clock, ultimates fill
+  faster, and a hero, version, form or team is changed at once anywhere. Any
+  form can be carried, earned or not, so a signed-in player's save is not
+  checked. No bots unless the opener asks for them. Friends land on the same
+  team, and move across to fight each other.
+
 A game that asks for nothing, or for something the server does not know, gets
 a skirmish. The server keeps the score, the clock and each seat's defeats and
 falls, and tells every player whenever any of it changes.
@@ -117,6 +135,14 @@ the same way: one their save's mastery of the hero has not earned is not worn.
 Another title is put on at once with a pick, even out in the field, since it
 changes nothing in the match. A bot wears none, except one covering for a player
 whose link dropped, which keeps their name and title until the seat is given up.
+
+A player's team calls (the call wheel and pings, `src/sim/calls.ts`) are passed on
+to the rest of their own team only, never to the other team, and a ping at a foe
+names them only if they are on the other team. Each player may make three calls
+in a burst and one more every 1.6 seconds after, and the same call again only
+after 1.5 seconds; anything more is dropped. A ping's spot must be within 400
+metres of the middle of the map. The ultimate call carries the charge the server
+has for the caller, so nobody can claim a ready ultimate they do not have.
 
 ### Settings
 

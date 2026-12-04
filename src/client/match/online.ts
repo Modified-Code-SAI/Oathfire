@@ -10,7 +10,7 @@ import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import type { RoomGame } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import { TEAM_COUNT } from '../../sim/net/arena';
-import type { SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -55,7 +55,7 @@ class OnlineSeat implements Seat {
 export interface TeamLine {
   /** The people on it, by name, in seat order. */
   people: string[];
-  /** True while a bot still has a seat on it, so that one more person can play there. */
+  /** True while a bot still has a seat on it, or one stands empty, so that one more person can play there. */
   open: boolean;
 }
 
@@ -87,6 +87,7 @@ export class OnlineSession implements Sitting {
   private stale = true;
   private standing: Standing | null = null;
   private readonly notes: SeatNote[] = [];
+  private readonly heard: CallHeard[] = [];
 
   constructor(
     /** What the player has asked to play: changed in place when they pick another hero or team in the room. */
@@ -107,6 +108,9 @@ export class OnlineSession implements Sitting {
       this.stale = true;
       this.notes.push(note);
     };
+    net.onCall = (call) => {
+      if (this.heard.length < 32) this.heard.push(call);
+    };
     this.seat();
     // The team asked for is the one the server gave, until the player asks for another.
     this.config = { ...config, team: this.me.team };
@@ -122,6 +126,16 @@ export class OnlineSession implements Sitting {
   /** What the room is played for. */
   get game(): RoomGame {
     return this.net.game;
+  }
+
+  /** False for a room of people only, where seats nobody plays stand empty. */
+  get bots(): boolean {
+    return this.net.bots;
+  }
+
+  /** True for free play: the practice yard with friends, where no score is kept and any form can be tried. */
+  get freePlay(): boolean {
+    return this.net.game === 'freeplay';
   }
 
   /** What the objective's rules have announced since this was last asked, oldest first, in step with the picture. */
@@ -174,6 +188,16 @@ export class OnlineSession implements Sitting {
     return this.notes.splice(0);
   }
 
+  /** Team mates' calls since this was last asked, oldest first. */
+  takeCalls(): CallHeard[] {
+    return this.heard.splice(0);
+  }
+
+  /** The seat by its number in the room. */
+  seatAt(index: number): Seat | undefined {
+    return this.seats.find((s) => s.index === index);
+  }
+
   /** Who is playing on each team, as the server last said. */
   teams(): TeamLine[] {
     const lines: TeamLine[] = Array.from({ length: TEAM_COUNT }, () => ({ people: [], open: false }));
@@ -182,7 +206,7 @@ export class OnlineSession implements Sitting {
       if (!line) continue;
       // A seat kept for someone whose connection dropped is theirs, not a bot's to give away.
       if (info.away) line.people.push(`${info.name} (reconnecting)`);
-      else if (info.bot) line.open = true;
+      else if (info.bot || info.empty) line.open = true;
       else line.people.push(info.seat === this.net.seat ? 'You' : info.name);
     }
     return lines;
@@ -224,6 +248,8 @@ export class OnlineSession implements Sitting {
     let waiting = false;
     const next: OnlineSeat[] = [];
     for (const info of this.roster) {
+      // A seat standing empty in a room without bots has no hero in the match to show.
+      if (info.empty) continue;
       const had = this.seats.find((x) => x.index === info.seat);
       if (had && had.unitId === info.unit && had.hero === info.hero && had.body === info.body) {
         // The same hero carries on. Only who is playing it may have changed: a bot takes over where a person left.

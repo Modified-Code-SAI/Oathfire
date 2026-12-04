@@ -22,6 +22,9 @@ There is no online play yet. That is the next milestone.
 | Q | Frost Ring: freeze what is near you |
 | F or Shift | Emberstep: blink a short way where you look |
 | E | Cinderfall, once charged: aim the circle, left click to call a meteor |
+| Tab (hold) | The scoreboard, in a match |
+| C (hold) | The team call wheel: point at a call and let go |
+| Middle mouse or G | Ping: mark the enemy or the spot under your crosshair for your team |
 | Esc | Free the mouse and open the menu |
 
 ## Running it yourself
@@ -45,8 +48,9 @@ Every push to `main` is checked, built and published to GitHub Pages by
   the same code can run in the browser, in tests and, later, on the match
   server. Every number and every display name lives in `src/sim/data.ts`.
 - `src/client/` is everything you see and hear: the painted world
-  (`render/`), the on-screen display (`hud/`), sound made partly on the spot
-  and partly from free recordings (`audio/`), and mouse and keyboard handling.
+  (`render/`), the on-screen display (`hud/`), team calls and pings
+  (`calls/`), daily and weekly challenges (`challenges/`), sound made partly on the spot and partly from free recordings
+  (`audio/`), and mouse and keyboard handling.
 - `tests/` checks the rules.
 - `firebase/` is signing in with Google and saved progress: the database's
   rules, and how it all fits together and was set up.

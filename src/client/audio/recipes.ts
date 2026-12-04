@@ -88,6 +88,8 @@ const table = {
   'gear.leather': { echo: 0, reach: 16, minor: true, layers: [s('gear_leather', 0.36)] },
   'gear.plate': { level: 0.90, echo: 0.04, reach: 24, minor: true, layers: [s('gear_plate', 0.34), s('chain', 0.12, { chance: 0.35, length: 0.3 })] },
   'gear.bone': { level: 1.84, echo: 0.03, reach: 22, minor: true, layers: [s('bone', 0.2, { rate: 1.2 }), s('rattle', 0.16, { length: 0.3, chance: 0.5 })] },
+  // A rope lift taking hold: the pulley's creak and the rope running up through it, and the knock of the hoist taking the weight.
+  lift: { level: 0.8, echo: 0.1, reach: 40, layers: [s('creak', 0.55, { rate: 0.85, length: 0.7 }), s('knock', 0.35, { rate: 0.8 }), n({ source: 'white', filter: 'bandpass', q: 3, freq: [[0, 700], [1, 1600]], attack: 0.05, hold: 0.4, release: 0.3, gain: 0.18 }), s('cloth', 0.35, { rate: 1.1, length: 0.3 })] },
   jump: { echo: 0.03, reach: 20, minor: true, layers: [s('cloth', 0.4, { rate: 1.15, length: 0.3 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 520], [1, 1500]], attack: 0.03, release: 0.16, gain: 0.22 })] },
   'land.stone': { echo: 0.1, reach: 36, layers: [s('land', 0.75), s('heel_stone', 0.4, { rate: 0.85 }), thud(120, 48, 0.16, 0.16)] },
   'land.wood': { level: 0.64, echo: 0.1, reach: 36, layers: [s('hollow_wood', 0.7, { rate: 0.8 }), s('step_wood', 0.55, { rate: 0.88 }), s('thump', 0.3, { lowpass: 700 }), s('creak', 0.14, { chance: 0.4, length: 0.4 })] },

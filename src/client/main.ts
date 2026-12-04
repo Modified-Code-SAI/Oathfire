@@ -19,10 +19,12 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
+import { liftAt } from '../sim/lifts';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
+import { type CallId, CallLimiter } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
@@ -32,8 +34,10 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
+import { Challenges } from './challenges/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
+import { Contact } from './feel/contact';
 import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
@@ -46,8 +50,10 @@ import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from '.
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
-import { Input } from './input';
+import { Input, WHEEL_REACH } from './input';
 import { keyName } from './keys';
+import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
+import { CallsView, callIcon } from './calls/view';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
@@ -63,17 +69,19 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
+import { LiftVisuals } from './render/lifts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { MATCH_ONLY } from './match/arena';
+import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
@@ -111,6 +119,11 @@ const start = async (): Promise<void> => {
   const askedGame = params.get('game'), askedMap = params.get('map');
   if (askedMode === 'practice' || askedMode === 'skirmish' || (askedMode === 'online' && server)) settings.mode = askedMode;
   if (GAMES.includes(askedGame as Game)) settings.game = askedGame as Game;
+  // A duel and free play are hosted for friends in a private room online, and nowhere else.
+  if (HOSTED.includes(settings.game)) {
+    if (settings.mode === 'online') settings.roomKind = 'private';
+    else settings.game = 'skirmish';
+  }
   if (askedMap && MATCH_MAPS[askedMap]) settings.map = askedMap;
   if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
@@ -127,6 +140,8 @@ const start = async (): Promise<void> => {
   const keeper = browserKeeper();
   const remembered = FIREBASE_CONFIG ? rememberedAccount(keeper) : null;
   const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
+  // The day's challenges and the week's, and where the player stands on them in this browser.
+  const challenges = new Challenges(keeper);
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
@@ -196,7 +211,7 @@ const start = async (): Promise<void> => {
       audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
-  }, builds);
+  }, builds, challenges);
   menu.loadStep('Loading the game', 0.12);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
@@ -289,7 +304,7 @@ const start = async (): Promise<void> => {
   /** Which world a map is drawn as: its own, or the yard's. */
   const worldKey = (map: MapDef): string => (MATCH_MAPS[map.id] ? map.id : 'yard');
   /** The map a choice in the menu would be played on, so its world can be the first one built. */
-  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && game !== 'skirmish' ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
+  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && isObjective(game) ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
   let world!: WorldVisuals;
   let worldShown = '';
   /** Sets the size of the sun's shadow picture to what the picture quality asks for. */
@@ -400,6 +415,8 @@ const start = async (): Promise<void> => {
   let goalVisuals: ObjectiveVisuals | null = null;
   /** The healing draughts on the map's side routes, on maps that have them. */
   let draughtVisuals: DraughtVisuals | null = null;
+  /** The rope lifts up to the map's high ground, on maps that have them. */
+  let liftVisuals: LiftVisuals | null = null;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -529,6 +546,8 @@ const start = async (): Promise<void> => {
   const burst = (color: THREE.ColorRepresentation, amount: number): void => {
     if (settings.flashes > 0) gfx.flash(color, amount * settings.flashes);
   };
+  /** The player's own blows at arm's length, told when they land on screen: see feel/contact.ts. */
+  const contact = new Contact();
   const feel = new Feel({ shake, flash: burst });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
@@ -549,6 +568,80 @@ const start = async (): Promise<void> => {
       denials.press(slot, { alive: hero.alive, cooldown: hudFrame.cooldown, chargesMax: hudFrame.chargesMax, charges: hudFrame.charges, ult: heroState.ult, stance: heroState.stance, timed: !!hudFrame.timed, targeting: heroState.targeting }, online ? 0.3 : undefined);
     }
   };
+  // ------------------------------------------------------------------------------------------------ team calls
+  //
+  // The call wheel (hold C) and pings (middle mouse or G) speak to the player's own team only: shown in the calls
+  // list, marked over the caller's head or on the spot pointed at, and said in the caller's voice (calls/team.ts,
+  // calls/view.ts). Online the server passes them on to the rest of the team; here the bots make calls of their own.
+  const callsView = new CallsView(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
+  let callLimiter = new CallLimiter();
+  /** The calls of the bots on the player's team, in a match played here. */
+  let chatter: BotChatter | null = null;
+  /** True while calls can be made: playing a match, where there is a team to call to. */
+  const callable = (): boolean => running && !resultShown && session.mode !== 'practice';
+  const callScene = () => ({ objective: session.objective, team: session.me.team });
+
+  /** A call made by someone on the player's team, the player included: listed, marked and said. */
+  const heardCall = (seat: Seat, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}): void => {
+    const own = seat === session.me;
+    const foeSeat = o.unit === null || o.unit === undefined ? undefined : session.seatOf(o.unit);
+    const foe = foeSeat && foeSeat.team !== seat.team ? heroName(foeSeat.hero, foeSeat.body).split(' ')[0]! : null;
+    callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe }), own });
+    if (o.at && (call === 'here' || call === 'enemy')) {
+      const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : seat.name.split(' ')[0]!;
+      callsView.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
+    }
+    if (!own) hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
+    audio.callTone(call === 'enemy' ? 'foe' : call === 'here' ? 'spot' : 'word');
+    audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06 });
+  };
+
+  /** The player makes a call: to their own screen at once, and online to the rest of the team. */
+  const makeCall = (call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void => {
+    if (!callable() || !callLimiter.allow(call, performance.now() / 1000)) return;
+    const charge = call === 'ult' ? Math.floor(heroState.ult) : null;
+    heardCall(session.me, call, { at, unit, charge });
+    if (online) online.net.call(call, at, unit);
+  };
+
+  input.canWheel = callable;
+  input.onWheel = (open, at) => {
+    if (!open) {
+      callsView.setWheel(null);
+      const call = at ? wheelPick(at.x, at.y) : null;
+      if (call) makeCall(call);
+      return;
+    }
+    const scene = callScene();
+    callsView.setWheel(Object.fromEntries(WHEEL.map((call) => [call, wheelLabel(call, scene)])) as Record<(typeof WHEEL)[number], string>);
+  };
+  const eyeAt = new THREE.Vector3();
+  const eyeDir = new THREE.Vector3();
+  /** A ping marks the foe under the crosshair, or failing that the spot it rests on. Nothing at the sky. */
+  input.onPing = () => {
+    if (!callable() || !hero.alive) return;
+    gfx.camera.getWorldPosition(eyeAt);
+    gfx.camera.getWorldDirection(eyeDir);
+    const eye = { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, dir = { x: eyeDir.x, y: eyeDir.y, z: eyeDir.z };
+    const foes: PingFoe[] = [];
+    for (const seat of session.seats) {
+      const u = seat.unit;
+      if (seat.team === session.me.team || !u.alive || sim.isStealthed(u)) continue;
+      foes.push({ id: u.id, at: { x: u.pos.x, y: u.pos.y + u.height * 0.55, z: u.pos.z } });
+    }
+    const wall = sim.collision.raycast(eye, dir, PING_REACH);
+    const aim = pingAim(eye, dir, wall ? wall.distance : null, foes);
+    if (!aim) return;
+    if (aim.call === 'here') {
+      makeCall('here', aim.at);
+      return;
+    }
+    // A foe is marked over their head and name, where it hides nothing.
+    const u = session.seatOf(aim.unit)!.unit;
+    makeCall('enemy', { x: u.pos.x, y: u.pos.y + u.height + 1.4, z: u.pos.z }, aim.unit);
+  };
+
   /** The events in which the unit named is the one doing something, rather than having it done to them. */
   const DOINGS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
     'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
@@ -571,15 +664,18 @@ const start = async (): Promise<void> => {
   let lastUlt = 0;
   let lastUltOf = -1;
 
+  /** What forms the menu's choice may carry: free play online lets anything be tried, as the practice yard does. */
+  const formsMode = (): Mode => (menu.triesAnything ? 'practice' : settings.mode);
   /** What the menu says to play. */
   const chosen = (): SessionConfig => ({
     mode: settings.mode,
-    game: settings.game,
+    // A duel and free play are only ever played online.
+    game: settings.mode !== 'online' && !isObjective(settings.game) ? 'skirmish' : settings.game,
     map: settings.map,
     hero: settings.hero,
     body: settings.body,
     difficulty: settings.difficulty,
-    build: builds.buildFor(settings.hero, settings.mode),
+    build: builds.buildFor(settings.hero, formsMode()),
     name: settings.name,
     room: menu.room,
     team: menu.team,
@@ -588,7 +684,9 @@ const start = async (): Promise<void> => {
   const otherRoom = (room: OnlineSession): boolean => {
     if (menu.room.length === 5) return menu.room !== room.room;
     if (menu.room.length > 0) return false;
-    return settings.game !== room.game || (settings.game !== 'skirmish' && settings.map !== room.map.id);
+    if (settings.game !== room.game || (isObjective(settings.game) && settings.map !== room.map.id)) return true;
+    // A private room asked for with bots, or without, is another room than one the other way.
+    return !menu.quick && !room.net.quick && settings.game !== 'duel' && menu.roomBots !== room.bots;
   };
 
   /**
@@ -597,7 +695,7 @@ const start = async (): Promise<void> => {
    */
   const changeInRoom = (room: OnlineSession): PickAsk | null => {
     const asked = room.config;
-    const build = builds.buildFor(settings.hero, 'online');
+    const build = builds.buildFor(settings.hero, formsMode());
     const team = menu.team ?? asked.team ?? room.team;
     const same =
       settings.hero === asked.hero &&
@@ -630,7 +728,7 @@ const start = async (): Promise<void> => {
   /** True if the menu shows another hero, version or forms than the player plays, or has asked for. A different form on any button is a different hero to play. */
   const heroAsked = (): boolean => {
     const now = playingAs();
-    const build = builds.buildFor(settings.hero, settings.mode);
+    const build = builds.buildFor(settings.hero, formsMode());
     return settings.hero !== now.hero || settings.body !== now.body || ABILITY_SLOTS.some((slot) => build[slot] !== now.build[slot]);
   };
   /**
@@ -693,17 +791,22 @@ const start = async (): Promise<void> => {
     goalVisuals = null;
     draughtVisuals?.dispose();
     draughtVisuals = null;
+    liftVisuals?.dispose();
+    liftVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
     ride = null;
     hud.clearWorld();
+    callsView.clear();
+    callLimiter = new CallLimiter();
     denials.clear();
     fellBy.clear();
     blowsTaken.length = 0;
     lastFoeDown = '';
     assistsTold = 0;
     pending.length = 0;
+    contact.flush();
     replays.begin(next);
     closing = false;
 
@@ -715,13 +818,17 @@ const start = async (): Promise<void> => {
     hero = session.me.unit;
     heroState = hero.hero!;
     sound = { sim, me: hero };
+    // The bots on the player's team speak up in a match played here; online, people make their own calls.
+    chatter = next instanceof Session && config.mode !== 'practice' ? new BotChatter(next.seats, next.me.team) : null;
 
-    if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
+    // The practice yard's dummies stand in it, here in the browser and in free play online alike.
+    const yard = config.mode === 'practice' || online?.freePlay === true;
+    if (yard) dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(crowd, session, false);
     actorsTeam = session.me.team;
     tagEveryone();
 
-    world.setMatch?.(config.mode !== 'practice');
+    world.setMatch?.(!yard);
     world.setShrine?.(1);
     if (session.objective && session.map.objective) {
       goalVisuals = new ObjectiveVisuals(session.map.objective, groundAt, world.flamePoints);
@@ -731,10 +838,14 @@ const start = async (): Promise<void> => {
       draughtVisuals = new DraughtVisuals(session.map.draughts);
       gfx.scene.add(draughtVisuals.group);
     }
+    if (session.map.lifts?.length) {
+      liftVisuals = new LiftVisuals(session.map.lifts);
+      gfx.scene.add(liftVisuals.group);
+    }
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoomTag(online ? online.room : '');
-    menu.setRoom(online ? online.room : '', online ? playedFor(online) : '');
+    menu.setRoom(online ? online.room : '', online ? playedFor(online) : '', online?.freePlay ?? false);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -785,7 +896,7 @@ const start = async (): Promise<void> => {
   let actorsTeam = 0;
 
   /** Puts who is on each team of the room in the menu, for the player to pick a side. Nothing outside a room. */
-  const showTeams = (): void => menu.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team } : null);
+  const showTeams = (): void => menu.setTeams(online && !online.spent ? { lines: online.teams(), asked: online.config.team ?? online.team, bots: online.bots } : null);
 
   /** What the menu's button says it will change in the room: the team, the hero, its version or its forms. */
   const changeLabel = (room: OnlineSession, ask: PickAsk): string => {
@@ -901,6 +1012,8 @@ const start = async (): Promise<void> => {
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
+    if (online?.game === 'duel') return `Duel in ${where}`;
+    if (online?.freePlay) return `Free play in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
   };
 
@@ -938,8 +1051,12 @@ const start = async (): Promise<void> => {
     return rows.sort((a, b) => Number(b.friend) - Number(a.friend) || (ranked ? b.defeats - a.defeats || b.assists - a.assists || a.falls - b.falls : 0));
   };
 
-  const playedFor = (room: OnlineSession): string =>
-    room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
+  const playedFor = (room: OnlineSession): string => {
+    if (room.game === 'duel') return 'a duel';
+    if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
+    const what = room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
+    return room.bots ? what : `${what}, with no bots`;
+  };
 
   /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
   const begin = (config: SessionConfig): void => enter(new Session(config));
@@ -980,6 +1097,8 @@ const start = async (): Promise<void> => {
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
+        // A private room of one's own: whether bots play the seats nobody does.
+        bots: menu.roomBots,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
@@ -1020,6 +1139,7 @@ const start = async (): Promise<void> => {
     if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
+    if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
     if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
@@ -1056,8 +1176,8 @@ const start = async (): Promise<void> => {
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     const game = config.game ?? 'skirmish';
-    const map = config.mode !== 'practice' && game !== 'skirmish' ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? 'Online match' : GAME_CARDS[game].name;
+    const map = config.mode !== 'practice' && isObjective(game) ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? 'Online duel' : game === 'freeplay' ? 'Free play online' : 'Online match') : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1103,7 +1223,7 @@ const start = async (): Promise<void> => {
       });
     };
     // A new room on a map not played yet: raise it first, so that the match is not kept waiting while it is.
-    const fresh = !config.room && config.game && config.game !== 'skirmish' ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
+    const fresh = !config.room && config.game && isObjective(config.game) ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
     if (!fresh || worlds.has(worldKey(fresh))) return joinNow();
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
@@ -1126,8 +1246,10 @@ const start = async (): Promise<void> => {
     if (guide || guideArmed) endGuide(keepGuided());
     const was = session.config;
     const map = session.map.id;
-    const game = online ? online.game : (was.game ?? 'skirmish');
-    const mode = was.mode === 'practice' ? 'practice' : 'skirmish';
+    const played = online ? online.game : (was.game ?? 'skirmish');
+    // Behind the menu, a duel's yard becomes a skirmish's, and free play's the practice yard.
+    const game = isObjective(played) ? played : 'skirmish';
+    const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
     resultShown = false;
@@ -1238,13 +1360,28 @@ const start = async (): Promise<void> => {
     // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
     // match they sat out in the menu counts for nothing.
     const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
-    const earned = !online || seconds > 0 ? builds.matchEnded(session.config.hero, seconds, true) : undefined;
+    const counts = !online || seconds > 0;
+    // The day's and the week's challenges count it too, and what those it finishes pay goes with the match.
+    const hero = session.config.hero, me = session.me;
+    const done = counts
+      ? challenges.matchEnded({
+          hero,
+          role: HERO_DATA[hero].role,
+          game: online ? online.game : ((session as Session).game ?? 'skirmish'),
+          won: outcome === 'won',
+          defeats: me.defeats,
+          assists: me.assists,
+          damage: me.damage,
+          mended: me.healing + me.shielded,
+        })
+      : null;
+    const earned = counts ? builds.matchEnded(hero, seconds, true, done?.reward ?? 0) : undefined;
     if (earned) menu.showEarned(earned);
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero: session.config.hero, body: session.config.body, earned, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, ...next });
     if (outcome === 'won') stage.cheer();
     toMenu();
   };
@@ -1294,6 +1431,13 @@ const start = async (): Promise<void> => {
     smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     director.tick(sound);
+    if (chatter && !session.over) {
+      const team = session.me.team;
+      for (const ev of events) if (ev.type === 'heal' && session.creditTo(ev.source) === session.me) chatter.healed(session.seats, ev.target, ev.amount, team);
+      const said = chatter.step(DT, session.seats, team);
+      const seat = said ? session.seats[said.seat] : undefined;
+      if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null });
+    }
     for (const news of (session as Session).takeNews()) announce(news);
     tellRun();
     if (session.over) closeMatch();
@@ -1686,6 +1830,11 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    // Team mates' calls, as the server passed them on.
+    for (const c of room.takeCalls()) {
+      const seat = room.seatAt(c.seat);
+      if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
+    }
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -1731,6 +1880,7 @@ const start = async (): Promise<void> => {
     view.handle(ev, hero.id);
     kit.handle(ev, sim);
     actors.handle(ev);
+    liftVisuals?.handle(ev);
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
@@ -2099,7 +2249,10 @@ const start = async (): Promise<void> => {
     view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
 
     // ---- everything that happened in the rules since the last frame
-    for (const ev of pending) dispatch(ev);
+    // The player's own blows at arm's length are told as they land on screen, not as the swing starts, and the
+    // foe each lands on is held still with the arms: see feel/contact.ts.
+    for (const ev of contact.sort(pending, hero.id, dt)) dispatch(ev);
+    for (const s of contact.stopped) actors.stop(s.unit, s.seconds);
     pending.length = 0;
     // The moment the player's ultimate is spent, it is let go: its name across the screen and the eye thrown wide.
     if (lastUlt >= 99.5 && heroState.ult < 50 && hero.alive && hero.id === lastUltOf) {
@@ -2181,6 +2334,7 @@ const start = async (): Promise<void> => {
     hudFrame.stance = heroState.stance;
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
+    hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -2197,6 +2351,7 @@ const start = async (): Promise<void> => {
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
+    liftVisuals?.update(sim, time, worldDt);
     const objective = session.objective;
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
@@ -2216,7 +2371,8 @@ const start = async (): Promise<void> => {
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
     for (const { unit: held, tag, seat } of tagged) {
       // A seat is asked for its unit each frame: online the match swaps the object for a newer one.
-      const unit = seat ? seat.unit : held;
+      // A dummy is looked up by its id for the same reason, in free play online.
+      const unit = seat ? seat.unit : (sim.unit(held.id) ?? held);
       tag.frozen = sim.isFrozen(unit);
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;
@@ -2239,6 +2395,8 @@ const start = async (): Promise<void> => {
       }
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+    if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -2333,7 +2491,7 @@ const start = async (): Promise<void> => {
       get world() { return world; },
       get guide() { return guide; },
       replays,
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props, guideCard,
+      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -2387,6 +2545,12 @@ const start = async (): Promise<void> => {
         drawing = true;
       },
       info() { return gfx.renderer.info.render; },
+      /** Has the seat numbered `index` make a team call, as though it came from them (or the server). */
+      teamCall(index: number, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}) {
+        const seat = session.seats.find((x) => x.index === index);
+        if (seat) heardCall(seat, call, o);
+      },
+      callsView,
     };
     if (!params.has('menu')) play();
   }
