@@ -8,7 +8,7 @@ import { Stronghold } from './stronghold';
 import type { Objective, ObjectiveMode } from './types';
 
 export { AXLE, CART_SOLID, EMBER_RUN, EmberRun, campOn } from './emberRun';
-export { HOME_RUN, running, startHomeRun, stepHomeRun } from './homeRun';
+export { HOME_RUN, arriveHome, giveHomeRun, running, startHomeRun, stepHomeRun } from './homeRun';
 export { Road } from './road';
 export { SIGNAL_FIRES, SignalFires, homeFires } from './signalFires';
 export { STRONGHOLD, Stronghold } from './stronghold';
