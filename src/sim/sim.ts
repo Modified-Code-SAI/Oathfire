@@ -1706,7 +1706,10 @@ export class Sim {
   private keepClear(u: Unit, delta: V3): void {
     if (this.isPhased(u)) return;
     const footY = u.pos.y + delta.y;
-    const step = Math.hypot(delta.x, delta.z);
+    // The hero's own move, as it was before any body put it out. A drift away from one team mate changes `delta`,
+    // so the next one's must be measured against this, not against `delta` as it then is.
+    const moveX = delta.x, moveZ = delta.z;
+    const step = Math.hypot(moveX, moveZ);
     const near = this.near;
     let count = 0;
     for (const o of this.units) {
@@ -1738,9 +1741,11 @@ export class Sim {
       const amount = Math.min(b.reach - out.d, BODIES.friendDrift * DT);
       let px = out.nx * amount, pz = out.nz * amount;
       if (step > 1e-6) {
-        const along = (px * delta.x + pz * delta.z) / step;
-        px -= (delta.x / step) * along;
-        pz -= (delta.z / step) * along;
+        // Measured against `delta` as the drifts before this one left it, a hero almost at a stop among two team
+        // mates was thrown metres in one tick: the second drift was taken off a way many times longer than `step`.
+        const along = (px * moveX + pz * moveZ) / step;
+        px -= (moveX / step) * along;
+        pz -= (moveZ / step) * along;
       }
       delta.x += px;
       delta.z += pz;

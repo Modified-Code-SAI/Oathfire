@@ -110,6 +110,14 @@ own browser, and every form is built to the same strength, so nothing is gained 
 claiming one. If Google cannot be reached within four seconds, a signed-in player
 is seated the same way.
 
+A player also brings the title they wear as their hero (`src/sim/mastery.ts`),
+and everyone in the room is told it with the seat, to show by the player's name
+on the scoreboard and in the match summary. A signed-in player's title is checked
+the same way: one their save's mastery of the hero has not earned is not worn.
+Another title is put on at once with a pick, even out in the field, since it
+changes nothing in the match. A bot wears none, except one covering for a player
+whose link dropped, which keeps their name and title until the seat is given up.
+
 ### Settings
 
 All optional, set as environment variables before the command:
@@ -158,7 +166,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | File | What it does |
 | --- | --- |
 | `main.ts` | Starts the server from the command line |
-| `accounts.ts` | Signed-in players: checks their sign-in token and the forms their save says they earned |
+| `accounts.ts` | Signed-in players: checks their sign-in token and the forms and titles their save says they earned |
 | `listen.ts` | The network side: WebSockets and the status page |
 | `lobby.ts` | Rooms, room codes and Quick play |
 | `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |

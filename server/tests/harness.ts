@@ -27,6 +27,8 @@ export interface LinkOptions {
   team?: number;
   /** The key from an earlier welcome to this match, to take back a seat kept after a dropped link. */
   key?: string;
+  /** The title the player wears, by its place in the hero's titles. */
+  title?: number;
 }
 
 interface Parcel {
@@ -122,7 +124,7 @@ export class TestNet {
     let client: NetClient | null = null;
     let failure: unknown = null;
     const back = link.key ? { room: this.match.code, key: link.key } : {};
-    NetClient.connect({ url: '', name, hero, build, team: link.team, ...back, transport, now: () => this.time, timeoutMs: 20000 }).then(
+    NetClient.connect({ url: '', name, hero, build, team: link.team, title: link.title, ...back, transport, now: () => this.time, timeoutMs: 20000 }).then(
       (c) => (client = c),
       (e) => (failure = e),
     );
