@@ -33,12 +33,14 @@ export interface CallScene {
 }
 
 const attack = ({ objective: o, team }: CallScene): string => {
+  if (o?.fires) return 'Take the fires';
   if (o?.phase === 'march' && o.cart) return o.cart.team === team ? 'Push the cart' : 'Stop the cart';
   if (o?.ring && o.phase !== 'rest') return o.mode === 'emberRun' ? 'Take the shrine' : 'Take the ring';
   return 'Attack';
 };
 
 const defend = ({ objective: o }: CallScene): string => {
+  if (o?.fires) return 'Hold the fires';
   if (o?.ring && o.phase !== 'rest') return o.mode === 'emberRun' ? 'Hold the shrine' : 'Hold the ring';
   return o?.phase === 'march' ? 'Hold here' : 'Defend';
 };

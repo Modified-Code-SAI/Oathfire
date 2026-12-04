@@ -2,7 +2,7 @@
 // can be copied, sent over the network or compared between two runs.
 
 import type { Body, Build, HeroId } from './data';
-import type { DummySpawn, SpawnPoint } from './map';
+import type { DummySpawn, FriendlyDummy, SpawnPoint } from './map';
 import type { Mover } from './physics';
 import type { V3 } from './vec';
 
@@ -151,6 +151,10 @@ export interface DummyState {
   railT: number;
   railDir: 1 | -1;
   lastHurtTick: number;
+  /** The kind of friend it is, or null for a target. */
+  friendly: FriendlyDummy | null;
+  /** When a heal or a shield last reached it. A friendly dummy left alone a while after one loses health again. */
+  lastMendTick: number;
 }
 
 export type SummonKind =

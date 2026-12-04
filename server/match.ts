@@ -320,7 +320,7 @@ export class Match {
       nav: navFor(map, this.collision),
       rng: this.rng,
       skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
-      ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective) } : {}),
+      ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective, () => this.sim.units) } : {}),
     };
 
     const taken = new Set<string>();
@@ -989,7 +989,7 @@ export class Match {
   private rematch(): void {
     if (this.rules) {
       this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
-      this.botWorld.objective = botObjective(this.rules.view, this.map.objective!);
+      this.botWorld.objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units);
     }
     for (const seat of this.seats) {
       // The hero comes back built as it was: the same form on every button.

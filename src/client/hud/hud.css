@@ -261,6 +261,12 @@
 }
 .practice div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.5; }
 .practice b { font: 700 15px var(--display); color: #fff6e0; }
+/* Healing given, shown from the first heal or shield on someone else. */
+.practice .p-mend { display: none; }
+.practice.mending .p-mend { display: flex; }
+.practice.mending .p-mend.first { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(217, 180, 90, 0.3); }
+.practice .p-mend b { color: #9dffaa; }
+.practice .p-mend.ward b { color: #bfe6ff; }
 .fps { position: absolute; left: calc(32px + var(--inset)); top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
 
 /* -------------------------------------------------- numbers and health bars */
@@ -271,6 +277,8 @@
 .dmg.kill { color: #ff6a55; }
 .dmg.heal { color: #7dff8f; }
 .dmg.ward { color: #a8dcff; }
+.dmg.given { color: #bfe6ff; }
+.dmg.given small { margin-left: 0.3em; font-size: 0.6em; letter-spacing: 0.08em; text-transform: uppercase; }
 .dmg.note { color: #c9c0b0; letter-spacing: 0.08em; }
 .mark { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .mark > span { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); letter-spacing: 0.05em; color: #fff6e0; }
@@ -286,6 +294,9 @@
 .tag u { background: #fff6e0; transition: transform 0.45s 0.12s; }
 .tag.tough { width: 96px; margin-left: -48px; }
 .mark.frozen .tag i { background: linear-gradient(#cdf2ff, var(--frost)); }
+/* A friendly dummy's exact health, under its bar. */
+.mark > em { position: absolute; left: 0; top: 11px; transform: translateX(-50%); white-space: nowrap; font: 700 13px var(--display); font-style: normal; letter-spacing: 0.04em; color: #fff6e0; }
+.mark.far > em, .mark.crowded > em { display: none; }
 
 .notice {
   position: absolute; left: 50%; top: 28px; transform: translateX(-50%); padding: 8px 18px; border-radius: 3px;
@@ -340,8 +351,28 @@
 .objective.contested .o-bar i { background: repeating-linear-gradient(115deg, #ffe6a3 0 8px, #c98a2a 8px 16px); animation: o-pulse 0.9s ease-in-out infinite; }
 .objective .o-note { font: 700 13px/1.2 var(--body); color: var(--parchment); min-height: 1.2em; text-align: center; }
 @keyframes o-pulse { 50% { opacity: 0.55; } }
+/* Signal Fires: a flame for each fire, nearest your gate on the left. Its outline is whose it is; it is filled as high as it burns. */
+.objective .o-fires { display: none; justify-content: center; gap: 26px; padding: 1px 0 2px; }
+.objective.has-fires .o-fires { display: flex; }
+.objective .o-fire { display: grid; justify-items: center; gap: 2px; width: 54px; }
+.objective .o-fire svg { width: 22px; height: 28px; overflow: visible; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+.objective .o-fire .shell { fill: rgba(12, 8, 6, 0.85); }
+.objective .o-fire .rim { fill: none; stroke: rgba(217, 180, 90, 0.55); stroke-width: 1.6; }
+.objective .o-fire .fill { fill: #e9c98a; }
+.objective .o-fire.lead-friend .fill { fill: #6db8ff; }
+.objective .o-fire.lead-foe .fill { fill: var(--foe); }
+.objective .o-fire.own-friend .rim { stroke: #bfe6ff; stroke-width: 2; }
+.objective .o-fire.own-foe .rim { stroke: var(--foe-top); stroke-width: 2; }
+.objective .o-fire.own-friend svg { filter: drop-shadow(0 0 5px rgba(80, 170, 255, 0.85)); }
+.objective .o-fire.own-foe svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--foe) 85%, transparent)); }
+.objective .o-fire.fading svg, .objective .o-fire.contested svg { animation: o-pulse 0.6s ease-in-out infinite; }
+.objective .o-fire.contested .rim { stroke: #ffe6a3; }
+.objective .o-fire span { font: 800 10px/1 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
+.objective .o-fire.you span { color: #fff6e0; }
+.objective .o-fire.you span::before, .objective .o-fire.you span::after { content: '\25C6'; font-size: 7px; margin: 0 4px; vertical-align: 1px; color: var(--gold-bright); }
 /* Below the herald's line, which is told in the same part of the screen. */
 .hud.has-objective .notice { top: calc(24% + 96px); }
+.hud.has-objective:has(.objective.has-fires) .notice { top: calc(24% + 136px); }
 
 /* The turns of a match, told across the upper part of the screen. */
 .herald { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }

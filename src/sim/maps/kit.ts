@@ -119,6 +119,35 @@ export const underSlope = (piece: BoxPiece, floor: number, surface: Surface, sty
   return out;
 };
 
+/**
+ * Low stone walls along the sides of a ramp given from its foot, stepping up with it to a little above its
+ * surface, with its first metre left open. Where a ramp stands higher than a step but not by much, a bot beside
+ * it tries to step onto it from the side and stands there stuck; with cheeks it walks round to the foot.
+ * `floor` is the ground beside the ramp; `sides` says which side gets one, -1 west (or north) and 1 east (or south).
+ */
+export const cheeks = (piece: BoxPiece, floor: number, sides: readonly number[] = [-1, 1], style: PieceStyle = 'parapet'): Piece[] => {
+  const r = piece.ramp!;
+  const alongZ = Math.abs(r.to.z - r.from.z) > Math.abs(r.to.x - r.from.x);
+  const foot = alongZ ? r.from.z : r.from.x, head = alongZ ? r.to.z : r.to.x;
+  const across = alongZ ? r.from.x : r.from.z;
+  const dir = Math.sign(head - foot), run = Math.abs(head - foot);
+  const at = (s: number): number => r.from.y + ((r.to.y - r.from.y) * Math.abs(s - foot)) / run;
+  // A stretch of wall every 2 m from a metre past the foot, each standing 0.6 m over the ramp at its higher end.
+  const marks: number[] = [];
+  for (let s = foot + dir; dir * (head - s) > 0.5; s += dir * 2) marks.push(s);
+  marks.push(head);
+  const out: Piece[] = [];
+  for (const side of sides) {
+    const [c1, c2] = side < 0 ? [across - r.width / 2 - 0.4, across - r.width / 2] : [across + r.width / 2, across + r.width / 2 + 0.4];
+    for (let i = 0; i + 1 < marks.length; i++) {
+      const [a, b] = [Math.min(marks[i]!, marks[i + 1]!), Math.max(marks[i]!, marks[i + 1]!)];
+      const top = at(marks[i + 1]!) + 0.6;
+      out.push(alongZ ? block(c1, c2, floor, top, a, b, 'stone', style) : block(a, b, floor, top, c1, c2, 'stone', style));
+    }
+  }
+  return out;
+};
+
 export interface GatehouseShape {
   /** The front face of the wall, on the south side of the map. */
   front: number;

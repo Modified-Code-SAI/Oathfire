@@ -14,9 +14,9 @@ import { ByteReader, type ByteWriter } from './wire';
  * Bumped whenever either end would misread the other. 2: rooms play the objective modes. Changing hero or team
  * in a room (`Pick`, `SeatNote`, `Hello.team`), and Quick play and getting a seat back after a dropped link
  * (`Hello.quick`, `Hello.key`, `Welcome.key`, `Bye`), came later without a bump: an end that does not know them
- * leaves them be.
+ * leaves them be. 3: Signal Fires, a mode an older game would be seated in by Quick play and could not show.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const DEFAULT_PORT = 8787;
 export const SOCKET_PATH = '/play';

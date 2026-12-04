@@ -35,6 +35,9 @@ describe('the call wheel', () => {
     expect(wheelLabel('hold', skirmish)).toBe('Defend');
     expect(wheelLabel('push', { objective: cart(0), team: 0 })).toBe('Push the cart');
     expect(wheelLabel('push', { objective: cart(0), team: 1 })).toBe('Stop the cart');
+    const fires = { mode: 'signalFires', phase: 'hold', ring: null, cart: null, fires: [] } as unknown as ObjectiveView;
+    expect(wheelLabel('push', { objective: fires, team: 0 })).toBe('Take the fires');
+    expect(wheelLabel('hold', { objective: fires, team: 1 })).toBe('Hold the fires');
   });
 
   it('puts the ultimate\'s charge and the foe\'s name in the words, and the caller says whether it is ready', () => {
