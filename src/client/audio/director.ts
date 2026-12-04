@@ -25,7 +25,7 @@ import { type Gear, isSound } from './recipes';
 /** The calls the director makes on the sound engine: the engine itself, or something standing in front of it. */
 export type DirectorAudio = Pick<
   GameAudio,
-  | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
+  | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'wantCalls' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
   | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
   | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land'
 >;
@@ -366,12 +366,14 @@ export class SoundDirector {
   }
 
   /**
-   * Fetches a hero's voice the first time they are seen, and has them call out their ultimate as they use it:
-   * a meter that was full and is suddenly far lower has just been spent.
+   * Fetches a hero's voice the first time they are seen (with their calls to the team, for the player's own
+   * team), and has them call out their ultimate as they use it: a meter that was full and is suddenly far lower
+   * has just been spent.
    */
   private voiced(u: Unit, ctx: SoundContext): void {
     const h = u.hero!;
     this.audio.wantVoice(h.heroId, h.body);
+    if (!ctx.sim.isEnemy(ctx.me, u)) this.audio.wantCalls(h.heroId, h.body);
     const before = this.ults.get(u.id);
     this.ults.set(u.id, { hero: h.heroId, ult: h.ult });
     if (!before || before.hero !== h.heroId || before.ult < 99.5 || h.ult > before.ult - 30 || !u.alive) return;

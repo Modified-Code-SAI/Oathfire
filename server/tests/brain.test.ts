@@ -185,3 +185,38 @@ describe('a bot in the moment', () => {
     expect(dodged[1]).toBeLessThan(7);
   });
 });
+
+describe('a bot on the easiest settings', () => {
+  /** Damage a lone bot does in `seconds` to an enemy warrior strafing 10 to 22 m off, healed each moment. */
+  const pressure = (hero: HeroId, ease: BotWorld['ease'], seconds: number): number => {
+    const { m, world, add, run } = bench(0);
+    if (ease) world.ease = ease;
+    const me = add(hero, 1, 0, -8);
+    const foe = add('warrior', 0, 0, 8, false);
+    m.ready();
+    const move = seeded(5);
+    let side = 1, until = 0, i = 0;
+    run(seconds, () => {
+      if (i++ >= until) {
+        side = move() < 0.5 ? -1 : 1;
+        until = i + Math.round((0.4 + move()) * 60);
+      }
+      const d = flat(foe.pos, me.pos);
+      m.look(foe, me);
+      m.hold(foe, { moveX: side, moveZ: d < 10 ? -0.7 : d > 22 ? 0.7 : 0 });
+      foe.hp = foe.maxHp;
+    });
+    return m.damageTo(foe);
+  };
+
+  it('holds back: on Super easy it does well under half the damage of a bot of no skill that holds nothing back', () => {
+    // Even a skill of 0 hits about three quarters as hard as Tough: the easiest settings need more than that.
+    const superEasy = { aim: 2.5, react: 0.5, trigger: 0.45, abilities: 6 };
+    for (const hero of ['pyromancer', 'warrior'] as const) {
+      const full = pressure(hero, undefined, 15);
+      const eased = pressure(hero, superEasy, 15);
+      expect(full, hero).toBeGreaterThan(0);
+      expect(eased / full, hero).toBeLessThan(0.55);
+    }
+  });
+});

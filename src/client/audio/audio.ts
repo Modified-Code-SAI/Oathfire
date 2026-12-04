@@ -16,7 +16,7 @@ import type { V3 } from '../../sim/vec';
 import { type SetName, bank } from './bank';
 import type { Ground } from './ground';
 import { type Gear, type SoundName, RECIPES } from './recipes';
-import { type CryKind, type LineKind, VoiceBank } from './voices';
+import { type CallLine, type CryKind, type LineKind, VoiceBank } from './voices';
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
@@ -527,13 +527,18 @@ export class GameAudio {
     if (this.ctx) this.voices.want(this.ctx, hero, body);
   }
 
+  /** Starts fetching what a hero says to their team, the first time one on the player's team is seen. */
+  wantCalls(hero: HeroId, body: Body): void {
+    if (this.ctx) this.voices.wantCalls(this.ctx, hero, body);
+  }
+
   /**
    * A hero says a line. `speaker` is who says it, so one speaker never says two at once; with a place it comes
    * from there, and without it is the player's own. `form` picks an ultimate call that fits the ultimate used.
    * `hush` pushes the rest of the game down a little while it is said. True if it was said.
    */
   speak(
-    speaker: number, hero: HeroId, body: Body, kind: LineKind, at: V3 | null,
+    speaker: number, hero: HeroId, body: Body, kind: LineKind | CallLine, at: V3 | null,
     o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean } = {},
   ): boolean {
     if (!this.live() || !this.speech) return false;
@@ -1354,6 +1359,23 @@ export class GameAudio {
     });
     this.tone(out, { freq: 261.6, attack: 0.05, release: 1.2, gain: 0.1 });
     this.noise(out, { filter: 'bandpass', q: 1.2, freq: [[0, 500], [1, 2400]], attack: 0.3, swell: true, release: 0.4, gain: 0.6 });
+  }
+
+  /**
+   * The small sound under a team call, heard only by the team: two soft rising notes under a word, a bright
+   * drop for a spot marked, and a sharper falling pair for a foe marked.
+   */
+  callTone(kind: 'word' | 'spot' | 'foe'): void {
+    if (!this.live()) return;
+    const out = this.voice(null, 0.18);
+    if (kind === 'word') {
+      [880, 1174.66].forEach((f, i) => this.tone(out, { wave: 'triangle', freq: f, release: 0.24, gain: 0.06, delay: i * 0.07 }));
+    } else if (kind === 'spot') {
+      this.tone(out, { freq: [[0, 1567.98], [1, 1318.51]], release: 0.38, gain: 0.09 });
+      this.tone(out, { wave: 'triangle', freq: 2637.02, release: 0.1, gain: 0.03 });
+    } else {
+      [1318.51, 987.77].forEach((f, i) => this.tone(out, { wave: 'square', freq: f, release: 0.15, gain: 0.03, soften: 2800, delay: i * 0.09 }));
+    }
   }
 
   /** Cinderfall, choosing where: the staff flares and holds its breath. */

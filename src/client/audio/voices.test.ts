@@ -9,7 +9,7 @@ import { NO_INPUT } from '../../sim/types';
 import { Session } from '../match/session';
 import type { GameAudio } from './audio';
 import { SoundDirector } from './director';
-import { CRY_TAKES, type CryKind, type LineKind, linePath, linesFor, takesOf } from './voices';
+import { CALL_LINES, CRY_TAKES, type CryKind, type LineKind, callTakesOf, linePath, linesFor, takesOf } from './voices';
 
 beforeAll(async () => {
   await initPhysics();
@@ -29,6 +29,19 @@ describe('the voices', () => {
         }
       }
     }
+  });
+
+  it('have every team call on disk, for both versions of every hero, each in the hero\'s own words', () => {
+    for (const hero of HERO_IDS) {
+      expect(callTakesOf(hero).map(([kind]) => kind).sort()).toEqual(Object.keys(CALL_LINES.warrior).sort());
+      for (const body of BODIES) {
+        for (const [kind] of callTakesOf(hero)) {
+          const file = `public/assets/${linePath(hero, body, kind, 0)}`;
+          expect(existsSync(file), file).toBe(true);
+        }
+      }
+    }
+    expect(linesFor('rogue', 'heal')).toEqual([0]);
   });
 
   it('may use any take of a cry', () => {

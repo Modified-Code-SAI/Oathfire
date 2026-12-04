@@ -8,7 +8,10 @@ import type { ObjectiveEvent } from '../../sim/modes';
 import { MAPS, type RoomGame } from '../../sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
+import { type CallId, isCallId } from '../../sim/calls';
 import {
+  type CallAsk,
+  type CallHeard,
   DEFAULT_PORT,
   type Bye,
   type Hello,
@@ -396,6 +399,8 @@ export class NetClient {
   onClose: (reason: string) => void = () => {};
   /** Called when the server answers a pick: the seat may be another, and a change may be waiting. */
   onSeat: (note: SeatNote) => void = () => {};
+  /** Called when a team mate makes a call (src/sim/calls.ts). */
+  onCall: (call: CallHeard) => void = () => {};
 
   private onReady: () => void = () => {};
   private onWelcome: () => void = () => {};
@@ -479,6 +484,22 @@ export class NetClient {
     this.transport.send(json);
   }
 
+  /** True if the server passes team calls on, so that it is worth sending them. */
+  get calls(): boolean {
+    return this.welcome?.calls === true;
+  }
+
+  /** Tells the player's team a call, with the spot pointed at and the foe named for a ping. */
+  call(call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void {
+    if (this.closed || !this.ready || !this.calls) return;
+    const text: CallAsk = { t: 'call', call };
+    if (at) text.at = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, z: Math.round(at.z * 100) / 100 };
+    if (unit !== null) text.unit = unit;
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.transport.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -529,6 +550,8 @@ export class NetClient {
         this.seat = text.seat;
         this.waiting = text.waiting;
         if (this.ready) this.onSeat(text);
+      } else if (text.t === 'call') {
+        if (this.ready && isCallId(text.call)) this.onCall(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;

@@ -22,7 +22,7 @@ import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
 import { DUEL, isObjective } from '../../sim/net/arena';
-import { type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
+import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
 import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
@@ -143,7 +143,15 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
 };
 
-const LEVELS: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+/** The bot settings, as the menu names and tells them. */
+const LEVELS: Readonly<Record<Difficulty, { name: string; line: string }>> = {
+  superEasy: { name: 'Super easy', line: 'Their bots aim loosely, pause between shots and are slow with abilities. For learning a hero.' },
+  easy: { name: 'Easy', line: 'Their bots are slow to react, often miss, and hold their fire now and then.' },
+  normal: { name: 'Normal', line: 'A fair fight for someone who knows their hero.' },
+  tough: { name: 'Tough', line: 'Quick, steady bots that pick their targets and dodge.' },
+  hard: { name: 'Hard', line: 'Sharp bots that finish off the hurt and get out of trouble.' },
+  extreme: { name: 'Extreme', line: 'Their bots at their very best, and your team mates a step behind.' },
+};
 
 /** Marks for the three ways to play: crossed blades, a shield of many, and a practice dummy. */
 const MODE_MARKS: Record<Mode, string> = {
@@ -218,6 +226,7 @@ export class Menu {
   private readonly dockWhat: HTMLElement;
   private readonly gamesRow: HTMLElement;
   private readonly gameLine: HTMLElement;
+  private readonly levelLine: HTMLElement;
   private readonly mapsRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
@@ -328,7 +337,8 @@ export class Menu {
         </div>
         <div class="m-sub levels-block">
           <h3>Bots</h3>
-          <div class="levels">${(Object.keys(LEVELS) as Difficulty[]).map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d]}</button>`).join('')}</div>
+          <div class="levels">${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d].name}</button>`).join('')}</div>
+          <p class="l-line"></p>
         </div>
         <div class="m-sub online hidden">
           <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Host friends: a match, a duel or free play</i></button></div>
@@ -407,6 +417,7 @@ export class Menu {
     this.dockWhat = q('.m-what');
     this.gamesRow = q('.games-block');
     this.gameLine = q('.g-line');
+    this.levelLine = q('.l-line');
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
     this.onlineRow = q('.online');
@@ -874,6 +885,7 @@ export class Menu {
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.gameLine.textContent = GAME_CARDS[game].line;
+    this.levelLine.textContent = LEVELS[difficulty].line;
     this.showRoom();
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
       const which = button.dataset.hero as HeroId;
@@ -915,7 +927,7 @@ export class Menu {
     const { mode, game, map, difficulty } = this.settings;
     const where = !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
     if (mode === 'practice') return 'Practice yard';
-    if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty]} bots`;
+    if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
     if (typed.length === 5) return `Online · Room ${typed}`;
