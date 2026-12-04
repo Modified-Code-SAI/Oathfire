@@ -14,6 +14,7 @@ export const TIPS: readonly string[] = [
   'In Ember Run, light the shrine first, then push its fire along the road to the enemy gate. First to four wins.',
   'In Stronghold the lit ring moves from place to place, so nobody can dig in for long.',
   'In Signal Fires a fire you light keeps scoring with nobody at it. Hold all three for a blaze: twice the points.',
+  'In Signal Fires, put out the enemy\'s fire and its embers are yours: it is already a third lit for your team.',
   'Team mates slip through one another. Enemies are solid: they can block a doorway, and so can you.',
   'Jump at a ledge about as high as your head and keep pushing toward it: your hero pulls themselves up.',
   'Rooftops and the tops of walls can be stood on. High ground sees more.',
