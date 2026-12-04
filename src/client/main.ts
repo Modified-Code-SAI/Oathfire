@@ -34,6 +34,7 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
+import { Challenges } from './challenges/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
 import { Contact } from './feel/contact';
@@ -139,6 +140,8 @@ const start = async (): Promise<void> => {
   const keeper = browserKeeper();
   const remembered = FIREBASE_CONFIG ? rememberedAccount(keeper) : null;
   const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
+  // The day's challenges and the week's, and where the player stands on them in this browser.
+  const challenges = new Challenges(keeper);
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
@@ -208,7 +211,7 @@ const start = async (): Promise<void> => {
       audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
-  }, builds);
+  }, builds, challenges);
   menu.loadStep('Loading the game', 0.12);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
@@ -1357,13 +1360,28 @@ const start = async (): Promise<void> => {
     // goes on whether or not the player is in it, so there only the time they spent playing counts, and a
     // match they sat out in the menu counts for nothing.
     const seconds = online ? playedOnline : (session as Session).ticksPlayed / TICK_RATE;
-    const earned = !online || seconds > 0 ? builds.matchEnded(session.config.hero, seconds, true) : undefined;
+    const counts = !online || seconds > 0;
+    // The day's and the week's challenges count it too, and what those it finishes pay goes with the match.
+    const hero = session.config.hero, me = session.me;
+    const done = counts
+      ? challenges.matchEnded({
+          hero,
+          role: HERO_DATA[hero].role,
+          game: online ? online.game : ((session as Session).game ?? 'skirmish'),
+          won: outcome === 'won',
+          defeats: me.defeats,
+          assists: me.assists,
+          damage: me.damage,
+          mended: me.healing + me.shielded,
+        })
+      : null;
+    const earned = counts ? builds.matchEnded(hero, seconds, true, done?.reward ?? 0) : undefined;
     if (earned) menu.showEarned(earned);
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero: session.config.hero, body: session.config.body, earned, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, ...next });
     if (outcome === 'won') stage.cheer();
     toMenu();
   };
@@ -2473,7 +2491,7 @@ const start = async (): Promise<void> => {
       get world() { return world; },
       get guide() { return guide; },
       replays,
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, account, THREE, view, props, guideCard,
+      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
