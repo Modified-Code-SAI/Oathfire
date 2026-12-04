@@ -48,18 +48,31 @@ const roleOf = (unit: Unit): string => HERO_DATA[unit.hero?.heroId as HeroId]?.r
 const STAYS: Record<string, number> = { bulwark: 0, mender: 1, striker: 2, prowler: 3 };
 /** A fire with an enemy at it is watched over for this long after they have gone, so that nobody runs back and forth. */
 const ALARM_SECONDS = 4;
+/**
+ * A raid on the other team's own fire is seen through for at least this long once it sets out: the run there,
+ * putting the fire out and lighting it again, two together. Turning back half way wins nothing.
+ */
+const RAID_SECONDS = 14;
+/** And for this much longer each moment the raiders are in its ring and the fire is still going their way. */
+const RAID_GOING_SECONDS = 4;
+/** How many go on a raid while the middle is still fought over. One alone is caught before the fire turns. */
+const RAIDERS = 2;
 
 /**
  * Sends each hero of both teams to one of the signal fires. Each team keeps one at its own fire while the
- * other team is at it or it is not theirs, and takes the middle with the rest. Once the middle is theirs it
- * sends one round to the fire by the other team's gate, and about half once the middle is safe. A hero keeps
- * their fire for as long as it still wants them, so the plan only changes as the fires do.
+ * other team is at it or it is not theirs, and takes the middle with the rest. Once the middle is theirs and
+ * safe, about half go on to the fire by the other team's gate. While the middle is still fought over, two go
+ * round to it together when the team has more heroes standing than the other, and a raid that has set out is
+ * seen through. A hero keeps their fire for as long as it still wants them, so the plan only changes as the
+ * fires do.
  */
 const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[]): ((unit: Unit) => number) => {
   const homes = homeFires(def);
   const sent = new Map<number, number>();
   /** By team and fire: the match clock until which the fire counts as under attack. */
   const alarm = [def.holds.map(() => Infinity), def.holds.map(() => Infinity)];
+  /** By team: the match clock until which a raid on the other team's fire is seen through. */
+  const raidUntil = [Infinity, Infinity];
   let planned = Number.NaN;
 
   const plan = (team: 0 | 1): void => {
@@ -73,20 +86,31 @@ const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readon
       if (f.inside[enemy]! > 0 || (ours(i) && f.progress < 1)) alarm[team]![i] = clock - ALARM_SECONDS * TICK_RATE;
     }
     const pressed = (i: number): boolean => clock > alarm[team]![i]!;
-    const heroes = units()
-      .filter((u) => u.hero !== undefined && u.alive && !u.removed && u.team === team)
+    const standing = units().filter((u) => u.hero !== undefined && u.alive && !u.removed);
+    const heroes = standing
+      .filter((u) => u.team === team)
       .sort((a, b) => (STAYS[roleOf(a)] ?? 2) - (STAYS[roleOf(b)] ?? 2) || a.id - b.id);
+    /** How many more of this team are standing than of the other. */
+    const lead = heroes.length - standing.filter((u) => u.team === enemy).length;
+    const target = fires[away]!;
+    // Raiders in the ring, and the fire going their way: going out, or lit by them, a little more each moment.
+    const going = target.inside[team]! > 0 && (target.owner === enemy ? target.progress < 1 : target.owner === -1 && target.leader === team && target.progress > 0);
+    if (going) raidUntil[team] = Math.min(raidUntil[team]!, clock - RAID_GOING_SECONDS * TICK_RATE);
+    const raiding = (): boolean => clock > raidUntil[team]!;
+
     const want = fires.map(() => 0);
     let left = heroes.length;
     if (!ours(home) || pressed(home)) {
       want[home] = Math.min(left, Math.max(1, fires[home]!.inside[enemy]!));
       left -= want[home]!;
     }
-    if (ours(mid)) {
-      // Safely theirs, about half go on to the far fire; still fought over, one slips round to it if there are enough.
-      want[away] = pressed(mid) ? (left >= 4 ? 1 : 0) : Math.ceil(left / 2);
-      want[mid] = left - want[away]!;
-    } else want[mid] = left;
+    // Two set out, or carry on, while at least one stays at the middle.
+    const pair = left > RAIDERS ? RAIDERS : 0;
+    if (ours(mid) && !pressed(mid)) want[away] = Math.ceil(left / 2);
+    else if (ours(mid) && lead > 0) want[away] = pair;
+    else if (raiding() && lead >= 0) want[away] = pair;
+    if (want[away]! >= RAIDERS && target.owner !== team && !raiding()) raidUntil[team] = clock - RAID_SECONDS * TICK_RATE;
+    want[mid] = left - want[away]!;
 
     const count = fires.map(() => 0);
     const loose: Unit[] = [];

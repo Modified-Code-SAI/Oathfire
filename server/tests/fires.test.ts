@@ -83,16 +83,59 @@ describe('what bots make of Signal Fires', () => {
     list[HOME0]!.progress = 1;
     view.matchClock -= 10 * 60;
     expect(shares(objective, units, 0)[0]).toBe(5);
-    // The middle theirs but still fought over: one slips round to the far fire.
+    // The middle theirs but still fought over, five against five: nobody goes off alone to be caught.
     list[0]!.owner = 0;
     list[0]!.progress = 1;
     list[0]!.inside = [2, 1];
     view.matchClock--;
-    expect(shares(objective, units, 0)[HOME1]).toBe(1);
+    expect(shares(objective, units, 0)[HOME1]).toBe(0);
+    // One of the other team falls: two slip round to the far fire together.
+    units.find((u) => u.team === 1)!.alive = false;
+    view.matchClock--;
+    expect(shares(objective, units, 0)[HOME1]).toBe(2);
     // Safe for a while: about half go on.
     list[0]!.inside = [2, 0];
     view.matchClock -= 5 * 60;
     expect(shares(objective, units, 0)[HOME1]).toBe(3);
+  });
+
+  it('sees a raid through once it has set out, and while the fire is going its way', () => {
+    const units = teams();
+    const list = fires();
+    const view = viewOf(list);
+    const objective = botObjective(view, def, () => units);
+    const fallen = units.find((u) => u.team === 1)!;
+    const step = (seconds: number): void => {
+      for (let i = 0; i < seconds * 60; i++) {
+        view.matchClock--;
+        shares(objective, units, 0);
+      }
+    };
+    list[HOME0]!.owner = 0;
+    list[HOME0]!.progress = 1;
+    list[HOME1]!.owner = 1;
+    list[HOME1]!.progress = 1;
+    list[0]!.owner = 0;
+    list[0]!.progress = 1;
+    list[0]!.inside = [2, 1];
+    view.matchClock -= 10 * 60;
+    fallen.alive = false;
+    step(1);
+    expect(shares(objective, units, 0)[HOME1]).toBe(2);
+    // Back on their feet at once: the two carry on all the same.
+    fallen.alive = true;
+    step(10);
+    expect(shares(objective, units, 0)[HOME1]).toBe(2);
+    // In its ring and the fire going out: still on.
+    list[HOME1]!.inside = [2, 0];
+    list[HOME1]!.progress = 0.6;
+    step(6);
+    expect(shares(objective, units, 0)[HOME1]).toBe(2);
+    // Thrown out of it with nothing gained, and the time up: they come back to the middle.
+    list[HOME1]!.inside = [0, 2];
+    list[HOME1]!.progress = 1;
+    step(5);
+    expect(shares(objective, units, 0)[HOME1]).toBe(0);
   });
 
   it('sends a guard home when the enemy is at its own fire, and keeps the sturdy at the middle', () => {
