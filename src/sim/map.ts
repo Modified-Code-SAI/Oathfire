@@ -238,3 +238,67 @@ export const rampFill = (r: { from: V3; to: V3; width: number }): V3[] => {
   }
   return out;
 };
+
+/** Rings and points round a rounded shape's surface: enough that its solid shape keeps within a few centimetres of a true curve. */
+const ROUND_RINGS = 12, ROUND_POINTS = 20, MILL_POINTS = 24;
+/** Points round the surface of a unit ball, top to bottom, each passed through `put`. */
+const roundBall = (put: (x: number, y: number, z: number) => V3): V3[] => {
+  const out: V3[] = [];
+  for (let i = 0; i <= ROUND_RINGS; i++) {
+    const t = (i / ROUND_RINGS) * Math.PI, y = Math.cos(t), r = Math.sin(t);
+    const n = i === 0 || i === ROUND_RINGS ? 1 : ROUND_POINTS;
+    for (let j = 0; j < n; j++) {
+      const a = (j / n) * Math.PI * 2;
+      out.push(put(r * Math.cos(a), y, r * Math.sin(a)));
+    }
+  }
+  return out;
+};
+/** A ring of points round the upright through (`x`, `z`). */
+const ring = (x: number, y: number, z: number, radius: number): V3[] =>
+  Array.from({ length: MILL_POINTS }, (_, j) => v3(x + radius * Math.cos((j / MILL_POINTS) * Math.PI * 2), y, z + radius * Math.sin((j / MILL_POINTS) * Math.PI * 2)));
+/** Pushes a point of a ball out toward the box round it: the smaller `power`, the squarer the shape. */
+export const squarer = (v: number, power: number): number => Math.sign(v) * Math.abs(v) ** power;
+
+/**
+ * How square the rocks of the wood are, drawn and solid alike, as the power `squarer` takes: an outcrop nearly
+ * a block, rounded only at its edges, so that its top is level close to them and a hero who jumps at it from a
+ * boulder at its foot pulls up onto it; a boulder rounder, but still flat enough on top to be pulled up onto.
+ */
+export const ROCK_SHAPE = { crag: 0.2, boulder: 0.6 } as const;
+
+/**
+ * How a windmill is drawn: its round tower narrowing as it rises, and the pointed cap on top. Up to `full` it is
+ * solid to its whole width all the same: its sails sweep down in front of it to about that height, and whoever
+ * stands on the deck beside it is kept out of their way.
+ */
+export const MILL = { tower: 14, narrows: 0.7, full: 5.2, capAt: 14.2, capWidth: 0.86, capRise: 3.4 } as const;
+
+/**
+ * The solid shapes of the pieces that are drawn rounded, each the corners of one convex shape, in place of the
+ * piece's own box or cylinder; null for every other piece. The drawing is in src/client/render (`rockGeo`,
+ * `cragGeo`, the windmill in realWorld.ts), without its small lumps. As a box and a cylinder they had corners
+ * and a shell that nothing drawn filled: a shot past a boulder's side stopped in the air beside it, a hero stood
+ * on nothing at an outcrop's corner, and the windmill stood in a column of air up to the sky, which stopped shots
+ * lobbed over it.
+ */
+export const roundedSolid = (piece: Piece): V3[][] | null => {
+  const p = piece.pos;
+  if (piece.shape === 'cylinder') {
+    if (piece.style !== 'mill') return null;
+    const foot = p.y - piece.halfHeight, r = piece.radius;
+    const tower = [...ring(p.x, foot, p.z, r), ...ring(p.x, foot + MILL.full, p.z, r), ...ring(p.x, foot + MILL.tower, p.z, r * MILL.narrows)];
+    const cap = [...ring(p.x, foot + MILL.capAt, p.z, r * MILL.capWidth), v3(p.x, foot + MILL.capAt + MILL.capRise, p.z)];
+    return [tower, cap];
+  }
+  if (piece.style !== 'rock' && piece.style !== 'crag') return null;
+  const w = piece.half.x * 2, h = piece.half.y * 2, d = piece.half.z * 2;
+  const ball = (cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, power: number): V3[] =>
+    roundBall((x, y, z) => v3(cx + squarer(x, power) * rx, cy + squarer(y, power) * ry, cz + squarer(z, power) * rz));
+  if (piece.style === 'crag') return [ball(p.x, p.y, p.z, w / 2, h / 2, d / 2, ROCK_SHAPE.crag)];
+  // A boulder a little sunk into the ground, filling the piece, and a smaller stone leaning on it.
+  return [
+    ball(p.x, p.y - h * 0.12, p.z, w * 0.51, h * 0.62, d * 0.51, ROCK_SHAPE.boulder),
+    ball(p.x - w * 0.42, p.y - h * 0.32, p.z + d * 0.38, w * 0.21, h * 0.25, d * 0.23, 1),
+  ];
+};

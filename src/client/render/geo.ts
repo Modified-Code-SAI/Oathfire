@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ROCK_SHAPE, squarer } from '../../sim/map';
 import { rng } from './paint';
 
 const hash3 = (x: number, y: number, z: number, seed: number): [number, number, number] => {
@@ -64,18 +65,40 @@ export const coneGeo = (r: number, h: number, radial = 10): THREE.BufferGeometry
   flat(new THREE.ConeGeometry(r, h, radial, 1));
 
 /**
- * A great rock filling a box of `w` by `h` by `d`: a ball pushed out toward the box's corners, lumpy on its
- * sides and nearly flat on top, so a hero standing on it stands where the rock is seen to be.
+ * A great rock filling a box of `w` by `h` by `d`: a ball pushed out toward the box, lumpy on its sides and
+ * nearly flat on top, rounded only at its edges and corners. It is as square as its solid shape in the rules
+ * (`ROCK_SHAPE` in sim/map.ts), so a hero standing on it stands where the rock is seen to be, even at a corner.
  */
 export const cragGeo = (w: number, h: number, d: number, seed = 1): THREE.BufferGeometry => {
   const out = flat(new THREE.IcosahedronGeometry(1, 3));
   const pos = out.getAttribute('position') as THREE.BufferAttribute;
-  const boxy = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.45;
+  const boxy = (v: number): number => squarer(v, ROCK_SHAPE.crag);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const [ox, oy, oz] = hash3(Math.round(x * 500), Math.round(y * 500), Math.round(z * 500), seed);
     const lump = y > 0.6 ? 0.015 : 0.06;
     pos.setXYZ(i, (boxy(x) * (1 + ox * lump) * w) / 2, (boxy(y) * h) / 2 + oy * (y > 0.6 ? 0.03 : 0.12), (boxy(z) * (1 + oz * lump) * d) / 2);
+  }
+  pos.needsUpdate = true;
+  out.computeVertexNormals();
+  return out;
+};
+
+/**
+ * A boulder for a piece of `w` by `h` by `d`: a lumpy ball a little sunk into the ground, filling the piece, its
+ * top flattened as much as its solid shape in the rules is (`ROCK_SHAPE`, `roundedSolid` in sim/map.ts). Centred
+ * where the ball's middle is, a little below the piece's.
+ */
+export const rockGeo = (w: number, h: number, d: number, seed = 1): THREE.BufferGeometry => {
+  const out = blobGeo(1, 2, 0.16, seed);
+  const pos = out.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(
+      i,
+      squarer(pos.getX(i), ROCK_SHAPE.boulder) * w * 0.51,
+      squarer(pos.getY(i), ROCK_SHAPE.boulder) * h * 0.62,
+      squarer(pos.getZ(i), ROCK_SHAPE.boulder) * d * 0.51,
+    );
   }
   pos.needsUpdate = true;
   out.computeVertexNormals();
