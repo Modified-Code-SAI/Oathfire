@@ -2616,10 +2616,39 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /**
+   * Frames in a row that ended in a fault, and when the first of them was. One lost frame is a blink. But the same
+   * fault every frame used to leave the picture stuck for good, with nothing said and nothing to do but reload
+   * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
+   */
+  let faultyFrames = 0, faultySince = 0;
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
-    advance((now - last) / 1000);
+    const dt = (now - last) / 1000;
     last = now;
+    try {
+      advance(dt);
+      faultyFrames = 0;
+    } catch (error) {
+      if (++faultyFrames === 1) {
+        faultySince = now;
+        // Told once for each run of faults, as any uncaught fault is, rather than at every frame.
+        setTimeout(() => {
+          throw error;
+        }, 0);
+      }
+      if (faultySince >= 0 && now - faultySince > 1000) {
+        // Once: if frames still fail in the fresh sitting behind the menu, there is no more to be done from here.
+        faultySince = -1;
+        try {
+          leave();
+          toMenu();
+          menu.setFoot('Something went wrong in that match, so it was closed. Play starts a new one.', true);
+        } catch (worse) {
+          console.error(worse);
+        }
+      }
+    }
   };
 
   // An online match is only joined when Play is pressed. Until then the practice yard stands behind the menu.
