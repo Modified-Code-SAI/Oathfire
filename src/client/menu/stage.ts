@@ -11,6 +11,7 @@ import type { Body, HeroId } from '../../sim/data';
 import { HERO_COLORS } from '../hud/icons';
 import { CARRY } from '../render/actors';
 import { loadClips, loadFile } from '../render/heroModel';
+import { warmShaders } from '../render/keepShaders';
 import { Biped } from '../render/rig';
 
 /** Where a hero stands on a map, and from which side the camera looks at them. */
@@ -153,6 +154,7 @@ export class Stage {
       biped.skin.setRim(HERO_COLORS[hero][1], 0.55);
       const holder = new THREE.Group();
       holder.add(biped.root);
+      await warmShaders(holder);
       return { key: `${hero}:${body}`, biped, holder };
     } catch (error) {
       console.warn('The hero for the menu could not be loaded.', error);
