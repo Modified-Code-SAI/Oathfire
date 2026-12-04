@@ -3,16 +3,16 @@
 // so the clips play smoothly however slow the computer filming them is.
 //
 //   node tools/clips/film.mjs [out]          every clip, into out/frames/<form>/000.jpg ... (out: clips-out)
-//   ONLY=templar,shaman-q PAGES=4 node ...   only these heroes or buttons, over four browser pages at once
+//   ONLY=templar,shaman-q,noonstar PAGES=4   only these heroes, buttons or forms, over four browser pages at once
 //
 // Then `python3 tools/clips/encode.py out` cuts and packs them into public/assets/clips. Run it from the
 // repository with nothing else serving it; it starts its own Vite and needs Playwright's Chromium.
 
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { PLAN } from './plan.mjs';
+import { FORMS, PLAN } from './plan.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const out = path.resolve(process.argv[2] ?? 'clips-out', 'frames');
@@ -35,12 +35,17 @@ for (const until = Date.now() + 40_000; !/Local:/.test(said); await new Promise(
 }
 
 const pick = (process.env.ONLY ?? '').split(',').filter(Boolean);
-const plan = PLAN.filter((c) => !pick.length || pick.includes(c.hero) || pick.includes(`${c.hero}-${c.slot}`));
+// SET=standard or SET=forms films only the standard forms or only the others.
+const set = process.env.SET === 'standard' ? PLAN : process.env.SET === 'forms' ? FORMS : [...PLAN, ...FORMS];
+const plan = set.filter((c) => !pick.length || pick.includes(c.hero) || pick.includes(`${c.hero}-${c.slot}`) || pick.includes(c.form));
 const pages = Number(process.env.PAGES ?? 1);
 const shares = Array.from({ length: pages }, (_, i) => plan.filter((_, j) => j % pages === i));
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+// A browser for each page: pages of one browser share its one drawing process and take turns.
+const browsers = [];
 
 const film = async (share) => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browsers.push(browser);
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.log('page error', e.message));
   await page.goto(`http://localhost:${PORT}/?debug&manual&menu&quality=medium`);
@@ -48,15 +53,22 @@ const film = async (share) => {
   await page.addStyleTag({ content: '#ui { display: none !important; }' });
   await page.evaluate(() => document.querySelector('.t-start')?.click());
   for (const clip of share) {
-    // Each hero in the body they come in, carrying the standard form of every button.
+    // Each hero in the body they come in, carrying the form filmed on its button and the standard form of the rest.
     const form = await page.evaluate(async (clip) => {
       const o = window.__oathfire;
-      const { HERO_DEFAULT_BODY, formsOf } = await import('/src/sim/data.ts');
-      await o.begin({ mode: 'practice', hero: clip.hero, body: HERO_DEFAULT_BODY[clip.hero], game: 'skirmish' });
+      const { ABILITY_SLOTS, HERO_DEFAULT_BODY, formsOf } = await import('/src/sim/data.ts');
+      const forms = formsOf(clip.hero, clip.slot);
+      const build = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, 0]));
+      build[clip.slot] = clip.form ? forms.indexOf(clip.form) : 0;
+      if (build[clip.slot] < 0) throw new Error(`${clip.hero} has no ${clip.form} on ${clip.slot}`);
+      await o.begin({ mode: 'practice', hero: clip.hero, body: HERO_DEFAULT_BODY[clip.hero], game: 'skirmish', build });
       o.play();
-      return formsOf(clip.hero, clip.slot)[0];
+      return forms[build[clip.slot]];
     }, clip);
     const dir = path.join(out, form);
+    const n = Math.round((clip.len ?? 3) * FPS);
+    // A clip filmed in full already is kept, so a stopped filming can be taken up again.
+    if (existsSync(path.join(dir, `${String(n - 1).padStart(3, '0')}.jpg`))) continue;
     mkdirSync(dir, { recursive: true });
     await page.waitForTimeout(1200);
     await page.evaluate((clip) => {
@@ -75,7 +87,6 @@ const film = async (share) => {
       for (const k of Object.keys(h.cooldown)) h.cooldown[k] = 0;
       window.__clip = { aim, aimed: 0 };
     }, clip);
-    const n = Math.round((clip.len ?? 3) * FPS);
     for (let i = 0; i < n; i++) {
       await page.evaluate(({ clip, t, dt }) => {
         const o = window.__oathfire;
@@ -102,6 +113,6 @@ const film = async (share) => {
 try {
   await Promise.all(shares.filter((s) => s.length).map(film));
 } finally {
-  await browser.close();
+  await Promise.all(browsers.map((b) => b.close()));
   stop();
 }
