@@ -4,10 +4,10 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first; the others follow them.
 
-import { type AbilitySlot, type Build, DT, MOVE, WARRIOR as W, formOf, ticks } from '../data';
+import { type AbilitySlot, type Build, DT, WARRIOR as W, formOf, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Barrier, type InputCmd, type Projectile, type Unit } from '../types';
-import { type V3, addScaled, clamp, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
+import { type V3, addScaled, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
 
@@ -301,16 +301,7 @@ const startLeap = (sim: Sim, u: Unit): void => {
     return;
   }
   lowerShield(sim, u);
-  const dx = target.x - u.pos.x, dy = target.y - u.pos.y, dz = target.z - u.pos.z;
-  const flat = Math.hypot(dx, dz);
-  let time = A.leapTimeMin + (A.leapTimeMax - A.leapTimeMin) * clamp(flat / A.range, 0, 1);
-  if (dy > A.climbFrom) {
-    // Landing on something higher: stay in the air long enough to clear its edge.
-    const s = clamp(1 - A.edgeRoom / Math.max(flat, 0.01), 0.25, 0.9);
-    time = Math.max(time, Math.sqrt((2 * (dy * (1 - s) + A.edgeClearance)) / (MOVE.gravity * s * (1 - s))));
-  }
-  // The arc that lands on the target after `time` seconds, as the rules step it.
-  sim.launch(u, v3(dx / time, (dy + 0.5 * MOVE.gravity * time * (time + DT)) / time, dz / time), true);
+  sim.launch(u, sim.leapLaunch(u, target, A), true);
   h.ult = 0;
   kitOf(u).leaping = true;
   sim.events.push({ type: 'cast', unit: u.id, ability: 'avalanche', pos: target, dir: levelDir(u.yaw), target: null });
