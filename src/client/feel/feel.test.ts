@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack, HERO_LIGHT, heroOfAbility } from './feel';
+import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MEND, MENDLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack, HERO_LIGHT, heroOfAbility } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -1339,5 +1339,63 @@ describe('Feel', () => {
       // Someone else's casts do not change who the player is.
       expect(run([cast('skyfork'), cast('avalanche', FOE), { type: 'ultReady', unit: ME }]).flashes).toEqual([[HERO_LIGHT.shaman, expect.closeTo(0.4, 2)]]);
     });
+  });
+});
+
+describe('health given back to the player', () => {
+  const FRIEND = 3;
+  const heal = (amount: number, ability: string, source = FRIEND, target = ME): SimEvent => ({ type: 'heal', target, source, amount, ability });
+  /** Heals at the given seconds, frame by frame for so long, writing down every glow and the highest the eye goes. */
+  const run = (heals: Array<[number, SimEvent]>, seconds = 2) => {
+    const flashes: Array<[number, number, number]> = [];
+    let t = 0;
+    const feel = new Feel({ shake: () => {}, flash: (color, amount) => flashes.push([color, amount, t]) });
+    const ctx: FeelContext = { me: ME, tick: 0, at, mine: (u) => u === ME, counts: () => true };
+    let highest = 0, next = 0;
+    for (; t < seconds; t += 1 / 60) {
+      while (next < heals.length && heals[next][0] <= t + 1e-9) feel.handle(heals[next++][1], ctx);
+      feel.step(1 / 60);
+      highest = Math.max(highest, feel.pitch);
+    }
+    return { flashes, highest };
+  };
+
+  it("glows in the healer's colour: a friend's Mending Light clearly and with a lift, a draught green", () => {
+    const mended = run([[0, heal(620, 'mendingLight')]]);
+    expect(mended.flashes).toEqual([[HERO_LIGHT.cleric, expect.closeTo(Math.min(MEND.most, MEND.glow + 620 * MEND.per), 3), 0]]);
+    expect(mended.highest).toBeGreaterThan(0.1 * (Math.PI / 180));
+    expect(run([[0, heal(140, 'wellspringTotem')]]).flashes[0][0]).toBe(HERO_LIGHT.shaman);
+    expect(run([[0, heal(300, 'draught', ME)]]).flashes[0][0]).toBe(MENDLIGHT);
+    // A small heal glows softly, with no lift.
+    const soft = run([[0, heal(90, 'vigil')]]);
+    expect(soft.flashes[0][1]).toBeLessThan(mended.flashes[0][1]);
+    expect(soft.highest).toBe(0);
+  });
+
+  it('breathes in time with a steady mending, never faster than its gap', () => {
+    // Standing in a friend's Vigil: 90 every half second for two seconds.
+    const pulses: Array<[number, SimEvent]> = [0, 0.5, 1, 1.5].map((s) => [s, heal(90, 'vigil')]);
+    const glows = run(pulses).flashes;
+    expect(glows).toHaveLength(4);
+    for (let i = 1; i < glows.length; i++) expect(glows[i][2] - glows[i - 1][2]).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
+    // A quick run of heals is gathered into one glow, told when the gap is up.
+    const quick = run([[0, heal(90, 'vigil')], [0.1, heal(90, 'wellspringTotem')], [0.2, heal(90, 'vigil')]]).flashes;
+    expect(quick).toHaveLength(2);
+    expect(quick[1][2]).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
+    expect(quick[1][1]).toBeGreaterThan(quick[0][1]);
+  });
+
+  it('waits for enough to tell, and lets a trickle fade', () => {
+    expect(run([[0, heal(20, 'vigil')]]).flashes).toHaveLength(0);
+    expect(run([[0, heal(30, 'vigil')], [0.1, heal(30, 'vigil')]]).flashes).toHaveLength(1);
+    expect(run([[0, heal(30, 'vigil')], [1.9, heal(30, 'vigil')]], 2.5).flashes).toHaveLength(0);
+  });
+
+  it('leaves alone what is told some other way, and heals of anyone else', () => {
+    for (const ability of ['witheringGrasp', 'paleAcre', 'chorusOfDawn']) expect(run([[0, heal(400, ability, ME)]]).flashes, ability).toHaveLength(0);
+    // The Sudden Rain has its own glint, once.
+    expect(run([[0, heal(850, 'suddenRain')]]).flashes).toHaveLength(1);
+    for (const ability of ['brambleHide', 'slipAway', 'barrowSleep', 'rootfast']) expect(run([[0, heal(110, ability, ME)]]).flashes, ability).toHaveLength(0);
+    expect(run([[0, heal(620, 'mendingLight', ME, FRIEND)]]).flashes).toHaveLength(0);
   });
 });
