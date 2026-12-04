@@ -37,7 +37,7 @@ export const STAGES: Readonly<Record<string, StageSpot>> = {
   // On the threshing floor, with a barn, a cart and the hay bales behind.
   harrowmill: { at: [3, 0, 5], from: -0.6 },
   // In the temple's hall, among the columns, with the shrine and the beech wood behind.
-  fanewood: { at: [2.5, 1, 5.5], from: -0.35 },
+  fanewood: { at: [2.5, 2.6, 5.5], from: -0.35 },
 };
 
 /** How the camera frames the hero: how far away it stands, how high its eye is over the hero's feet, and its upright field of view. */

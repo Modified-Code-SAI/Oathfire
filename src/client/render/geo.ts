@@ -52,6 +52,25 @@ export const cylinderGeo = (rTop: number, rBottom: number, h: number, radial = 1
 export const coneGeo = (r: number, h: number, radial = 10): THREE.BufferGeometry =>
   flat(new THREE.ConeGeometry(r, h, radial, 1));
 
+/**
+ * A great rock filling a box of `w` by `h` by `d`: a ball pushed out toward the box's corners, lumpy on its
+ * sides and nearly flat on top, so a hero standing on it stands where the rock is seen to be.
+ */
+export const cragGeo = (w: number, h: number, d: number, seed = 1): THREE.BufferGeometry => {
+  const out = flat(new THREE.IcosahedronGeometry(1, 3));
+  const pos = out.getAttribute('position') as THREE.BufferAttribute;
+  const boxy = (v: number): number => Math.sign(v) * Math.abs(v) ** 0.45;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const [ox, oy, oz] = hash3(Math.round(x * 500), Math.round(y * 500), Math.round(z * 500), seed);
+    const lump = y > 0.6 ? 0.015 : 0.06;
+    pos.setXYZ(i, (boxy(x) * (1 + ox * lump) * w) / 2, (boxy(y) * h) / 2 + oy * (y > 0.6 ? 0.03 : 0.12), (boxy(z) * (1 + oz * lump) * d) / 2);
+  }
+  pos.needsUpdate = true;
+  out.computeVertexNormals();
+  return out;
+};
+
 /** A lumpy ball for foliage, rocks and sacks. */
 export const blobGeo = (radius: number, detail = 1, lump = 0.12, seed = 1): THREE.BufferGeometry => {
   const geo = new THREE.IcosahedronGeometry(radius, detail);
