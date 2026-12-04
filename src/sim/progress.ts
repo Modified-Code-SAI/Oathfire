@@ -1,11 +1,13 @@
 // A player's progress as their account keeps it: for each hero, the forms earned, every point earned
-// toward forms, and the form chosen for each button; and the settings that follow a person from one
-// computer to another. The browser keeps the same things its own way (src/client/builds/store.ts); this
-// is the shape they take on the way to and from the account, and the rule for putting two together.
+// toward forms, the form chosen for each button, the hero's mastery and the title worn; and the settings
+// that follow a person from one computer to another. The browser keeps the same things its own way
+// (src/client/builds/store.ts); this is the shape they take on the way to and from the account, and the
+// rule for putting two together.
 //
-// The match server reads it too, to know which forms a signed-in player has really earned.
+// The match server reads it too, to know which forms and titles a signed-in player has really earned.
 
 import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from './data';
+import { titleEarned } from './mastery';
 
 /** Points that earn one form. The browser's store counts in the same points. */
 export const FORM_COST = 100;
@@ -22,6 +24,13 @@ export interface HeroProgress {
   total: number;
   /** The form chosen for each button, by name. A button left out carries its standard form. */
   chosen: Partial<Record<AbilitySlot, string>>;
+  /**
+   * Every point ever earned as this hero, whether forms were left to earn or not: the hero's mastery
+   * (src/sim/mastery.ts). Never less than `total`. Saves from before mastery leave it out, and count `total`.
+   */
+  mastery?: number;
+  /** The title worn as this hero, by its place in the hero's titles, or -1 for none. Left out if never chosen. */
+  title?: number;
 }
 
 /** The settings an account carries, by name. Only those in SYNCED_SETTINGS are kept. */
@@ -46,6 +55,9 @@ export const emptyProgress = (): Progress => ({ heroes: {}, settings: {} });
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
+/** A count of points as a whole number, 0 for anything that is not one. */
+const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+
 /** Reads whatever an account sent back, keeping only what is understood. */
 export const cleanProgress = (raw: unknown): Progress => {
   const progress = emptyProgress();
@@ -62,8 +74,12 @@ export const cleanProgress = (raw: unknown): Progress => {
       }
     }
     const earned = Array.isArray(h.earned) ? [...new Set(h.earned.filter((x): x is string => typeof x === 'string' && x.length < 64))] : [];
-    const total = typeof h.total === 'number' && Number.isFinite(h.total) && h.total > 0 ? Math.floor(h.total) : 0;
-    progress.heroes[hero] = { earned, total, chosen };
+    const total = whole(h.total);
+    const mastery = Math.max(total, whole(h.mastery));
+    const kept: HeroProgress = { earned, total, chosen, mastery };
+    // A title is kept only if the hero's mastery has earned it.
+    if (typeof h.title === 'number' && titleEarned(mastery, h.title)) kept.title = h.title;
+    progress.heroes[hero] = kept;
   }
   if (isObject(raw.settings)) {
     for (const key of SYNCED_SETTINGS) {
@@ -77,8 +93,8 @@ export const cleanProgress = (raw: unknown): Progress => {
 /**
  * Puts two copies of one player's progress together without losing what either holds: a form earned in
  * either is earned, and the larger count of points stands, but never less than the forms earned are worth,
- * so a form earned on another computer is not taken back. Where they differ on a choice (the form on a
- * button, a setting) `mine` wins.
+ * so a form earned on another computer is not taken back. Mastery is the larger too. Where they differ on a
+ * choice (the form on a button, the title worn, a setting) `mine` wins.
  */
 export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
   const out = emptyProgress();
@@ -87,7 +103,11 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
     if (!a && !b) continue;
     const earned = [...new Set([...(a?.earned ?? []), ...(b?.earned ?? [])])];
     const total = Math.max(a?.total ?? 0, b?.total ?? 0, earned.length * FORM_COST);
-    out.heroes[hero] = { earned, total, chosen: { ...b?.chosen, ...a?.chosen } };
+    const mastery = Math.max(a?.mastery ?? 0, b?.mastery ?? 0, total);
+    const merged: HeroProgress = { earned, total, chosen: { ...b?.chosen, ...a?.chosen }, mastery };
+    const title = a?.title ?? b?.title;
+    if (title !== undefined && titleEarned(mastery, title)) merged.title = title;
+    out.heroes[hero] = merged;
   }
   out.settings = { ...theirs.settings, ...mine.settings };
   return out;

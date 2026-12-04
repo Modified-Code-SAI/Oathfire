@@ -212,6 +212,28 @@ silence trimmed, loudness evened out, rumble below the voice removed, mixed to o
 druid's man's voice was lowered two semitones before Chatterbox heard it. The scripts and the casting are kept with
 the project's files, not in the game.
 
+### Cries
+
+`voice/<hero>/<male|female>/hurt-<n>.mp3` and `effort-<n>.mp3`: three cries of pain and three grunts of effort
+for each of the sixteen heroes. A voice program cannot make these, so they are real people's, cut from
+recordings published under CC0 1.0 Universal (a public domain dedication) on OpenGameArt, and credited here
+with thanks. Some heroes share one person's voice at a different pitch.
+
+| Heroes | Recording | Author | Source |
+|---|---|---|---|
+| Ragnor, Kesh | RPG Male Adventurer voice clip pack | wolfwoot | https://opengameart.org/content/voice-clip-pack-male-adventurer-rpg |
+| Iskren | 15 vocal male strain/hurt/pain/jump sounds | qubodup | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds |
+| Ulvar | Pain sounds, and Playersounds 1 | Emopreben | https://opengameart.org/content/pain-sounds-by-emopreben, https://opengameart.org/content/playersounds-1-by-emopreben |
+| Sorvan, Malrik, Vokar | Male Grunt/Yelling sounds | haeldb | https://opengameart.org/content/male-gruntyelling-sounds |
+| Marek | grunts of male death and pain | thebardofblasphemy | https://opengameart.org/content/grunts-male-death-and-pain |
+| Ragnhild, Ulva, Vokara, Sorcha, Iskra, Kessa | Female RPG Voice Starter Pack (its three voices) | cicifyre | https://opengameart.org/content/female-rpg-voice-starter-pack |
+| Malys, Maren | Female Hurt Grunts & Groans | AuraVoice (nocturnalvanguard) | https://opengameart.org/content/female-hurt-grunts-groans |
+
+Changes made to every cry: single sounds cut out of the recordings, pitched up or down by up to two semitones to
+sit with the hero's speaking voice, silence trimmed, the longest cut short with a fade, loudness evened out,
+rumble below the voice removed, mixed to one channel and saved as MP3. The game plays each a little higher or
+lower every time.
+
 ## Animations
 
 | Files | What | Source | Terms |

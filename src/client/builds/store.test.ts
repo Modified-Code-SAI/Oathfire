@@ -42,7 +42,7 @@ describe('a player\'s builds', () => {
   it('earn the first form in two matches, and count no more than is left to earn', () => {
     const b = new Builds(shelf());
     const first = b.matchEnded('warrior', MATCH, true);
-    expect(first).toEqual({ points: MATCH / 60 * EARNING.perMinute + EARNING.finish, picks: 0 });
+    expect(first).toEqual({ points: MATCH / 60 * EARNING.perMinute + EARNING.finish, picks: 0, mastery: { from: 0, to: 60 } });
     expect(b.picks('warrior')).toBe(0);
     expect(b.progress('warrior')).toBeCloseTo(0.6);
     expect(b.matchEnded('warrior', MATCH, true).picks).toBe(1);
@@ -55,14 +55,14 @@ describe('a player\'s builds', () => {
     for (let i = 0; i < 80; i++) b.matchEnded('warrior', MATCH, true);
     expect(b.picks('warrior')).toBe(TO_EARN);
     expect(b.points('warrior')).toBe(0);
-    expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0 });
+    expect(b.matchEnded('warrior', MATCH, true)).toMatchObject({ points: 0, picks: 0 });
   });
 
   it('give less for a match left early, and nothing to a hero with no forms to earn', () => {
     const b = new Builds(shelf());
-    expect(b.matchEnded('pyromancer', 150, false)).toEqual({ points: 25, picks: 0 });
+    expect(b.matchEnded('pyromancer', 150, false)).toEqual({ points: 25, picks: 0, mastery: { from: 0, to: 25 } });
     const plain = HERO_IDS.find((hero) => !b.hasForms(hero));
-    if (plain) expect(b.matchEnded(plain, MATCH, true)).toEqual({ points: 0, picks: 0 });
+    if (plain) expect(b.matchEnded(plain, MATCH, true)).toMatchObject({ points: 0, picks: 0 });
   });
 
   it('spend a pick on the form the player chooses, and put it on its button', () => {
@@ -140,7 +140,8 @@ describe('a player\'s builds', () => {
     expect(b.locked('warrior')).toEqual([]);
     b.choose('warrior', 'ult', 'riftcleave');
     expect(b.buildFor('warrior', 'skirmish').ult).toBe(1);
-    expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0 });
+    // Mastery still counts.
+    expect(b.matchEnded('warrior', MATCH, true)).toEqual({ points: 0, picks: 0, mastery: { from: 0, to: 60 } });
     // Seen without the switch, the choice is still there and the form is still to be earned.
     const plain = new Builds(kept);
     expect(plain.chosen('warrior', 'ult')).toBe('riftcleave');
@@ -155,7 +156,8 @@ describe('a player\'s builds', () => {
     b.choose('warrior', 'q', 'dreadRoar');
     const sent = b.forAccount();
     // One form earned, one more waiting to be chosen, and 40 toward the next.
-    expect(sent.warrior).toEqual({ earned: ['returningAxe'], total: 240, chosen: { primary: 'returningAxe', q: 'dreadRoar' } });
+    // Four matches are 240 mastery points: level 3, which wears the first title.
+    expect(sent.warrior).toEqual({ earned: ['returningAxe'], total: 240, chosen: { primary: 'returningAxe', q: 'dreadRoar' }, mastery: 240, title: 0 });
     // A hero only looked at is not sent.
     b.progress('cleric');
     expect(Object.keys(sent)).toEqual(['warrior']);
@@ -177,5 +179,50 @@ describe('a player\'s builds', () => {
     expect(told).toBe(1);
     b.switchTo('oathfire.builds.v1');
     expect(b.chosen('warrior', 'q')).toBe('dreadRoar');
+  });
+
+  it('count every match toward mastery, after the last form too, and wear each new title unless an older one was chosen', () => {
+    const kept = shelf();
+    const b = new Builds(kept);
+    expect(b.level('warrior')).toEqual({ level: 1, into: 0, need: 100 });
+    expect(b.title('warrior')).toBe(-1);
+    // A title not earned cannot be worn.
+    expect(b.wear('warrior', 0)).toBe(false);
+    for (let i = 0; i < 4; i++) b.matchEnded('warrior', MATCH, true);
+    // 240 points: 100 to level 2, 110 to level 3, 30 into level 3. Level 3 earns the first title, worn at once.
+    expect(b.level('warrior')).toEqual({ level: 3, into: 30, need: 120 });
+    expect(b.titles('warrior')).toBe(1);
+    expect(b.title('warrior')).toBe(0);
+    // Long after every form is earned, mastery still climbs, and the next title takes the place of the first.
+    for (let i = 0; i < 80; i++) b.matchEnded('warrior', MATCH, true);
+    expect(b.picks('warrior')).toBe(TO_EARN);
+    expect(b.mastery('warrior')).toBe(84 * 60);
+    expect(b.level('warrior').level).toBe(24);
+    expect(b.titles('warrior')).toBe(3);
+    expect(b.title('warrior')).toBe(2);
+    // An older title chosen by hand stays on when a new one is earned.
+    expect(b.wear('warrior', 0)).toBe(true);
+    for (let i = 0; i < 5; i++) b.matchEnded('warrior', MATCH, true);
+    expect(b.titles('warrior')).toBe(4);
+    expect(b.title('warrior')).toBe(0);
+    // So does wearing none.
+    expect(b.wear('warrior', -1)).toBe(true);
+    expect(b.wear('warrior', 4)).toBe(false);
+    expect(new Builds(kept).title('warrior')).toBe(-1);
+    expect(new Builds(kept).mastery('warrior')).toBe(89 * 60);
+  });
+
+  it('count what was earned toward forms before mastery as mastery', () => {
+    const kept = shelf();
+    kept.setItem('oathfire.builds.v1', JSON.stringify({ pyromancer: { chosen: {}, earned: ['sparkFan', 'emberRain'], points: 30, picks: 1 } }));
+    const b = new Builds(kept);
+    expect(b.mastery('pyromancer')).toBe(330);
+    expect(b.level('pyromancer').level).toBe(4);
+    // Nothing is worn until the player wears it or earns the next title.
+    expect(b.title('pyromancer')).toBe(-1);
+    expect(b.wear('pyromancer', 0)).toBe(true);
+    // A title kept that the mastery has not earned is not worn.
+    kept.setItem('oathfire.builds.v1', JSON.stringify({ cleric: { chosen: {}, earned: [], points: 10, picks: 0, mastery: 50, title: 2 } }));
+    expect(new Builds(kept).title('cleric')).toBe(-1);
   });
 });
