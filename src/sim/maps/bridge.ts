@@ -2,15 +2,20 @@
 //
 // The cart road is the street down the middle of the bridge. Houses line it on both sides. Behind
 // the west houses runs the bridge's old defensive wall, with a walk along its top that looks down
-// on the street and the square. Behind the east houses a timber walk hangs low over the river,
+// on the street and the squares. Behind the east houses a timber walk hangs low over the river,
 // out of sight of both. The shrine stands in the square at the middle of the bridge, where it
 // widens over the great pier. Anyone knocked over a parapet goes into the river.
+//
+// From the shrine the street runs between houses to a market square, opens out, and swings east through
+// the toll arch, so the street beyond it is out of line with the street before. Two houses each side are
+// open to fight through: the boatmen's store by the shrine's square, and the guildhall beside the arch,
+// whose stair goes up to the wall walk.
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
 import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, gatehouse, house, mirrored, slope, spawnRows, unseen } from './kit';
+import { LID, block, bothSides, bothWays, eased, gatehouse, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -31,6 +36,12 @@ const BED = -4;
 const PARAPET = 1.4;
 
 const SQUARE = 9; // Half the square's depth.
+/** The market square, where the street opens out before the toll arch (with the lanes either side, from 20). */
+const MARKET = [23, 29] as const;
+/** The toll arch, across the street. */
+const ARCH = [29, 32] as const;
+/** How far east of the street before the arch the street beyond it runs. */
+const JOG = 4;
 const ROW_END = 44; // Where the houses stop and the forecourt begins.
 const FORE_END = 52; // The gatehouse's front.
 const BASE_END = 64;
@@ -56,11 +67,19 @@ south.push(block(-16, -15.5, HIGH, HIGH + PARAPET, 0, ROW_END, 'stone', 'parapet
 // Each leaves the walk half its width, so that it can no longer be watched from one end to the other.
 southProps.push({ kind: 'statue_knight', x: -14.85, z: 11, yaw: Math.PI / 2, y: HIGH });
 southProps.push({ kind: 'statue_knight', x: -14.85, z: 37, yaw: Math.PI / 2, y: HIGH });
-// The lane up to it, between the west houses.
-south.push(slope(-4, DECK, 21.5, -12, HIGH, 21.5, 3));
+// The lane up to it, between the west houses and the market square: filled in under, and walled on the
+// square's side as it climbs, leaving its foot open.
+const westLane = slope(-4, DECK, 21.5, -12, HIGH, 21.5, 3);
+south.push(westLane, ...underSlope(westLane, DECK, 'stone', 'slab', 9));
+for (const [a, b] of [[-5, -7], [-7, -9.5], [-9.5, -12]] as const) {
+  south.push(block(b, a, DECK, DECK + (3 * (-4 - b)) / 8 + 0.6, MARKET[0], MARKET[0] + 0.4, 'stone', 'parapet'));
+}
 // Where the walk passes the square it has a low kerb with gaps to drop through.
 south.push(block(-12.4, -12, HIGH, HIGH + 0.9, 2.5, 5.5, 'stone', 'parapet'));
 south.push(block(-12.4, -12, HIGH, HIGH + 0.9, 7, 9, 'stone', 'parapet'));
+// And where it passes the market square.
+south.push(block(-12.4, -12, HIGH, HIGH + 0.9, MARKET[0], 25.5, 'stone', 'parapet'));
+south.push(block(-12.4, -12, HIGH, HIGH + 0.9, 27, MARKET[1], 'stone', 'parapet'));
 // A stair from the walk down into the square, along the wall's foot.
 south.push(slope(-10.9, DECK, 8.4, -10.9, HIGH, 1.2, 2.2));
 
@@ -81,9 +100,24 @@ south.push(block(15.7, 16, LOW, LOW + PARAPET, 0, 30.5, 'wood', 'rail'));
 south.push(block(15.7, 16, LOW, LOW + PARAPET, 33, ROW_END, 'wood', 'rail'));
 // Up from it into the square: a landing through the square's parapet, then a stair along the bridge's side.
 south.push(block(12, 14, UNDER, DECK, 5, 7.5, 'stone', 'slab'));
-south.push(slope(13, DECK, 7.5, 13, LOW, 14, 2));
+// Both stairs are filled in under, so nobody stands beneath them, and walled on the walk's side as they
+// climb, leaving their foot open.
+/** A stair from the river walk up to the deck along the bridge's side, `foot` and `head` its ends along z. */
+const riverStair = (foot: number, head: number): Piece[] => {
+  const stair = slope(13, LOW, foot, 13, DECK, head, 2);
+  const at = (z: number): number => LOW + ((DECK - LOW) * Math.abs(z - foot)) / Math.abs(head - foot);
+  const dir = Math.sign(head - foot);
+  const out: Piece[] = [stair, ...underSlope(stair, LOW, 'stone', 'slab', 9)];
+  const marks = [foot + dir, foot + dir * 3, foot + dir * 5, head];
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const [a, b] = [marks[i]!, marks[i + 1]!];
+    out.push(block(14, 14.3, LOW, at(b) + 0.6, Math.min(a, b), Math.max(a, b), 'stone', 'parapet'));
+  }
+  return out;
+};
+south.push(...riverStair(14, 7.5));
 // And up from it into the forecourt at the far end.
-south.push(slope(13, LOW, 37.5, 13, DECK, ROW_END, 2));
+south.push(...riverStair(37.5, ROW_END));
 south.push(block(14, 16, LOW - 0.5, LOW + PARAPET, ROW_END - 0.4, ROW_END, 'wood', 'rail'));
 
 // The square's east parapet, open where the landing comes through.
@@ -94,21 +128,79 @@ south.push(block(14, 14.3, DECK, DECK + PARAPET, 5, 7.5, 'stone', 'parapet'));
 // ------------------------------------------------------------------------ the houses
 // Their roofs can be stood on, by anyone who gets up there.
 south.push(house(-12, -4, SQUARE, 20, 6.5, DECK));
-south.push(house(4, 12, SQUARE, 20, 6, DECK));
-south.push(house(-12, -4, 23, 29, 7, DECK));
-south.push(house(4, 12, 23, 29, 6.5, DECK));
-south.push(house(-12, -4, 32, ROW_END, 6, DECK));
-south.push(house(4, 12, 32, ROW_END, 7, DECK));
-// The toll arch: a house built across the street, with the road running under it.
-south.push(house(-12, -2.75, 29, 32, 4.2, DECK, 'archside'));
-south.push(house(2.75, 12, 29, 32, 4.2, DECK, 'archside'));
-south.push(house(-12, 12, 29, 32, 4, DECK + 4.2, 'archroom'));
+south.push(house(JOG + 4, 12, ARCH[1], ROW_END, 7, DECK));
+// The toll arch: a house built across the street, with the road running under it, east of the street's line.
+south.push(house(-12, JOG - 2.75, ARCH[0], ARCH[1], 4.2, DECK, 'archside'));
+south.push(house(JOG + 2.75, 12, ARCH[0], ARCH[1], 4.2, DECK, 'archside'));
+south.push(house(-12, 12, ARCH[0], ARCH[1], 4, DECK + 4.2, 'archroom'));
+
+/**
+ * A wall along x (`alongZ` false) or z, from `a` to `b`, standing from `floor` to `top`, with openings in it:
+ * each from `from` to `to` along the wall, and from `sill` to `head` up it.
+ */
+const walled = (x1: number, x2: number, z1: number, z2: number, floor: number, top: number, style: 'archside' | 'barn', openings: [number, number, number, number][]): Piece[] => {
+  const alongZ = z2 - z1 > x2 - x1;
+  const [a, b] = alongZ ? [z1, z2] : [x1, x2];
+  const surface = style === 'barn' ? 'wood' : 'stone';
+  const span = (lo: number, hi: number, y1: number, y2: number): Piece => (alongZ ? block(x1, x2, y1, y2, lo, hi, surface, style) : block(lo, hi, y1, y2, z1, z2, surface, style));
+  const out: Piece[] = [];
+  let at = a;
+  for (const [from, to, sill, head] of [...openings].sort((p, q) => p[0] - q[0])) {
+    if (from > at) out.push(span(at, from, floor, top));
+    if (sill > floor) out.push(span(from, to, floor, sill));
+    if (head < top) out.push(span(from, to, head, top));
+    at = to;
+  }
+  if (b > at) out.push(span(at, b, floor, top));
+  return out;
+};
+const DOOR = 2.6, SILL = 1.0, HEAD = 2.3;
+
+// The boatmen's store, between the shrine's square and the street, its back over the river walk: a room to
+// fight through, with a door on the square, a door on the street, and windows on the street, the lane and the river.
+const STORE = { x1: 4, x2: 12, z1: SQUARE, z2: 20, top: DECK + 4.6, wall: 0.5 } as const;
+{
+  const S = STORE, f = DECK;
+  south.push(...walled(S.x1, S.x2, S.z1, S.z1 + S.wall, f, S.top, 'barn', [[4.5, 6.5, f, f + DOOR]]));
+  south.push(...walled(S.x1, S.x1 + S.wall, S.z1 + S.wall, S.z2 - S.wall, f, S.top, 'barn', [[11, 12.8, f + SILL, f + HEAD], [15.5, 17.5, f, f + DOOR]]));
+  south.push(...walled(S.x2 - S.wall, S.x2, S.z1 + S.wall, S.z2 - S.wall, f, S.top, 'barn', [[15.5, 17.5, f + SILL, f + HEAD]]));
+  south.push(...walled(S.x1, S.x2, S.z2 - S.wall, S.z2, f, S.top, 'barn', [[7, 9, f + SILL, f + HEAD]]));
+  south.push(block(S.x1, S.x2, S.top, S.top + 0.4, S.z1, S.z2, 'stone', 'roof'));
+  // Goods inside, to fight round.
+  south.push(block(7.4, 8.6, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
+  south.push(block(8.7, 9.9, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
+  south.push(block(7.95, 9.05, f + 1.2, f + 2.3, 12.85, 13.95, 'wood', 'crate'));
+  south.push(cylinder(v3(10.6, f + 0.6, 18.6), 0.6, 0.48, 'wood', 'barrel'));
+  south.push(cylinder(v3(9.6, f + 0.6, 18.8), 0.6, 0.48, 'wood', 'barrel'));
+}
+
+// The guildhall, beside the arch on the street beyond it: a tall hall with a door on the street and one on the
+// forecourt, and a stair inside up to a door onto the wall walk, so the walk can be reached from here and
+// the street behind the arch from the walk. Windows look on the arch's mouth and up the street.
+const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, wall: 0.6 } as const;
+{
+  const H = HALL, f = DECK;
+  south.push(...walled(H.x1, H.x1 + H.wall, H.z1, H.z2, f, H.top, 'archside', [[32.5, 35, HIGH, HIGH + 2.4]]));
+  south.push(...walled(H.x2 - H.wall, H.x2, H.z1, H.z2 - H.wall, f, H.top, 'archside', [[33, 35, f + SILL, f + HEAD], [36.5, 38.5, f, f + DOOR], [40.5, 42.5, f + SILL, f + HEAD]]));
+  south.push(...walled(H.x1 + H.wall, H.x2, H.z2 - H.wall, H.z2, f, H.top, 'archside', [[-6.5, -4.5, f, f + DOOR], [-3.5, -2, f + SILL, f + HEAD]]));
+  south.push(block(H.x1, H.x2, H.top, H.top + 0.4, H.z1, H.z2, 'stone', 'roof'));
+  // The stair up the west wall, walled on the hall's side as it climbs, and the landing at its head.
+  const stair = slope(-10, f, 42.5, -10, HIGH, 35.5, 3);
+  south.push(stair, ...underSlope(stair, f, 'stone', 'slab', 9));
+  const at = (z: number): number => f + ((HIGH - f) * (42.5 - z)) / 7;
+  for (const [a, b] of [[41.5, 39.5], [39.5, 37.5], [37.5, 35.5]] as const) south.push(block(-8.5, -8.1, f, at(b) + 0.6, b, a, 'stone', 'parapet'));
+  south.push(block(-11.5, -8.5, f, HIGH, H.z1, 35.5, 'stone', 'slab'));
+  south.push(block(-8.5, -8.2, HIGH, HIGH + 1, H.z1, 35.5, 'wood', 'rail'));
+  // The guild's long table, and its barrels.
+  south.push(block(-6.2, -3.4, f, f + 0.9, 38.4, 39.6, 'wood', 'crate'));
+  south.push(cylinder(v3(-2.3, f + 0.6, 43), 0.6, 0.48, 'wood', 'barrel'));
+}
 
 // ----------------------------------------------------------------------- the square
 // Four old statues' plinths at the corners of the shrine's ring, and a market stall's worth of cover.
 south.push(block(-7.1, -5.9, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
 south.push(block(5.9, 7.1, DECK, DECK + 2.2, 4.9, 6.1, 'stone', 'plinth'));
-// A market stall against the east houses, its counter to the shrine: cover from the street behind it, and
+// A market stall against the boatmen's store, its counter to the shrine: cover from the street behind it, and
 // clear of the way down to the river walk.
 southProps.push({ kind: 'market_stall', x: 9.3, z: 7.85, yaw: Math.PI, y: DECK });
 
@@ -117,9 +209,37 @@ south.push(block(-3.6, -2.4, DECK, DECK + 1.2, 14.4, 15.6, 'wood', 'crate'));
 south.push(block(-3.7, -2.5, DECK, DECK + 1.2, 15.8, 17, 'wood', 'crate'));
 south.push(cylinder(v3(3.1, DECK + 0.6, 12.2), 0.6, 0.48, 'wood', 'barrel'));
 south.push(cylinder(v3(2.6, DECK + 0.6, 13.2), 0.6, 0.48, 'wood', 'barrel'));
-south.push(block(1.6, 3.6, DECK, DECK + 1.1, 25.2, 26.1, 'stone', 'lowwall'));
-south.push(block(-3.6, -1.6, DECK, DECK + 1.1, 35.2, 36.1, 'stone', 'lowwall'));
-south.push(block(2.2, 3.4, DECK, DECK + 1.2, 39.4, 40.6, 'wood', 'crate'));
+/** Goods stacked two high against a wall, too tall to see over. */
+const stack = (x1: number, x2: number, z1: number, z2: number): Piece[] => {
+  const mid = (x1 + x2) / 2;
+  return [
+    block(x1, mid, DECK, DECK + 1.2, z1, z2, 'wood', 'crate'), block(mid, x2, DECK, DECK + 1.2, z1, z2, 'wood', 'crate'),
+    block(x1 + 0.05, mid, DECK + 1.2, DECK + 2.3, z1 + 0.05, z2 - 0.05, 'wood', 'crate'), block(mid, x2 - 0.05, DECK + 1.2, DECK + 2.3, z1 + 0.05, z2 - 0.05, 'wood', 'crate'),
+  ];
+};
+// The boatmen's goods, outside their door. With the guild's, across the street beyond the arch, they stand
+// on either side of the line the cart takes, so the street can no longer be seen down from end to end.
+south.push(...stack(1.9, 4, 18, 19.2));
+
+// ---------------------------------------------------------------- the market square
+// Where the street opens out before the arch, with the lane up to the wall walk on one side and the lane
+// down to the river walk on the other. The road swings east across it to the arch, round the market cross.
+// A rail along the lane down to the river walk, and a parapet over the walk itself.
+south.push(block(4.5, 12, DECK, DECK + 1, MARKET[0], MARKET[0] + 0.3, 'wood', 'rail'));
+south.push(block(11.6, 12, DECK, DECK + PARAPET, MARKET[0] + 0.3, MARKET[1], 'stone', 'parapet'));
+// The market cross, on a step.
+south.push(block(-2.6, -0.4, DECK, DECK + 0.45, 25.4, 27.6, 'stone', 'lowwall'));
+south.push(block(-2, -1, DECK + 0.45, DECK + 3.6, 26, 27, 'stone', 'pillar'));
+// Stalls against the arch and by the river parapet, and goods waiting for the toll.
+southProps.push({ kind: 'market_stall', x: -7.5, z: 27.6, yaw: Math.PI, y: DECK });
+southProps.push({ kind: 'market_stall', x: 9.4, z: 26.6, yaw: -Math.PI / 2, y: DECK });
+south.push(block(-10.4, -9.2, DECK, DECK + 1.2, 24.4, 25.6, 'wood', 'crate'));
+south.push(cylinder(v3(-6.2, DECK + 0.6, 25.2), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(6.6, DECK + 0.6, 25.2), 0.6, 0.48, 'wood', 'barrel'));
+
+// ------------------------------------------------------------------ the street beyond the arch
+south.push(...stack(JOG - 4, 2.1, 38.9, 40.1));
+south.push(block(6.8, 8, DECK, DECK + 1.2, 34.4, 35.6, 'wood', 'crate'));
 
 // --------------------------------------------------------------------- the forecourt
 south.push(block(-16, -12, UNDER, DECK, ROW_END, FORE_END, 'stone', 'slab'));
@@ -149,6 +269,9 @@ middle.push(block(-12, -9.8, DECK, HIGH, -1.2, 1.2, 'stone', 'slab'));
 // A lid over everything.
 middle.push(unseen(-24, 24, LID, LID + 1, -BASE_END - 4, BASE_END + 4));
 
+/** The cart's road for the team whose gate is in the south: up the street, across the market square to the arch, and on. */
+const ROAD = eased([v3(0, DECK, 3), v3(0, DECK, 20.5), v3(JOG, DECK, 26.5), v3(JOG, DECK, 44), v3(0, DECK, 47.5), v3(0, DECK, 49)], 1.4);
+
 export const BRIDGE: MapDef = withProps({
   id: 'vowbridge',
   name: 'Vowbridge',
@@ -159,11 +282,12 @@ export const BRIDGE: MapDef = withProps({
   deadlyFall: true,
   objective: {
     point: { pos: v3(0, DECK, 0), radius: 6 },
-    tracks: bothWays([v3(0, DECK, -3), v3(0, DECK, -49)]),
+    tracks: bothWays(ROAD.map((p) => v3(p.x, p.y, -p.z))),
     holds: [
       { pos: v3(0, DECK, 0), radius: 6 },
-      { pos: v3(0, DECK, 26), radius: 5 },
-      { pos: v3(0, DECK, -26), radius: 5 },
+      // In the market square.
+      { pos: v3(0, DECK, 25.5), radius: 5 },
+      { pos: v3(0, DECK, -25.5), radius: 5 },
     ],
     // The wall walk, and the river walk.
     flanks: bothSides([v3(-14, HIGH, 14), v3(14, LOW, 24)]),
