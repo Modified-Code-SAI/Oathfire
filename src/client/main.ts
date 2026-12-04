@@ -23,6 +23,7 @@ import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
+import { type CallId, CallLimiter } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
@@ -47,8 +48,10 @@ import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from '.
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
-import { Input } from './input';
+import { Input, WHEEL_REACH } from './input';
 import { keyName } from './keys';
+import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
+import { CallsView, callIcon } from './calls/view';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
@@ -552,6 +555,80 @@ const start = async (): Promise<void> => {
       denials.press(slot, { alive: hero.alive, cooldown: hudFrame.cooldown, chargesMax: hudFrame.chargesMax, charges: hudFrame.charges, ult: heroState.ult, stance: heroState.stance, timed: !!hudFrame.timed, targeting: heroState.targeting }, online ? 0.3 : undefined);
     }
   };
+  // ------------------------------------------------------------------------------------------------ team calls
+  //
+  // The call wheel (hold C) and pings (middle mouse or G) speak to the player's own team only: shown in the calls
+  // list, marked over the caller's head or on the spot pointed at, and said in the caller's voice (calls/team.ts,
+  // calls/view.ts). Online the server passes them on to the rest of the team; here the bots make calls of their own.
+  const callsView = new CallsView(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
+  let callLimiter = new CallLimiter();
+  /** The calls of the bots on the player's team, in a match played here. */
+  let chatter: BotChatter | null = null;
+  /** True while calls can be made: playing a match, where there is a team to call to. */
+  const callable = (): boolean => running && !resultShown && session.mode !== 'practice';
+  const callScene = () => ({ objective: session.objective, team: session.me.team });
+
+  /** A call made by someone on the player's team, the player included: listed, marked and said. */
+  const heardCall = (seat: Seat, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}): void => {
+    const own = seat === session.me;
+    const foeSeat = o.unit === null || o.unit === undefined ? undefined : session.seatOf(o.unit);
+    const foe = foeSeat && foeSeat.team !== seat.team ? heroName(foeSeat.hero, foeSeat.body).split(' ')[0]! : null;
+    callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe }), own });
+    if (o.at && (call === 'here' || call === 'enemy')) {
+      const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : seat.name.split(' ')[0]!;
+      callsView.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
+    }
+    if (!own) hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
+    audio.callTone(call === 'enemy' ? 'foe' : call === 'here' ? 'spot' : 'word');
+    audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06 });
+  };
+
+  /** The player makes a call: to their own screen at once, and online to the rest of the team. */
+  const makeCall = (call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void => {
+    if (!callable() || !callLimiter.allow(call, performance.now() / 1000)) return;
+    const charge = call === 'ult' ? Math.floor(heroState.ult) : null;
+    heardCall(session.me, call, { at, unit, charge });
+    if (online) online.net.call(call, at, unit);
+  };
+
+  input.canWheel = callable;
+  input.onWheel = (open, at) => {
+    if (!open) {
+      callsView.setWheel(null);
+      const call = at ? wheelPick(at.x, at.y) : null;
+      if (call) makeCall(call);
+      return;
+    }
+    const scene = callScene();
+    callsView.setWheel(Object.fromEntries(WHEEL.map((call) => [call, wheelLabel(call, scene)])) as Record<(typeof WHEEL)[number], string>);
+  };
+  const eyeAt = new THREE.Vector3();
+  const eyeDir = new THREE.Vector3();
+  /** A ping marks the foe under the crosshair, or failing that the spot it rests on. Nothing at the sky. */
+  input.onPing = () => {
+    if (!callable() || !hero.alive) return;
+    gfx.camera.getWorldPosition(eyeAt);
+    gfx.camera.getWorldDirection(eyeDir);
+    const eye = { x: eyeAt.x, y: eyeAt.y, z: eyeAt.z }, dir = { x: eyeDir.x, y: eyeDir.y, z: eyeDir.z };
+    const foes: PingFoe[] = [];
+    for (const seat of session.seats) {
+      const u = seat.unit;
+      if (seat.team === session.me.team || !u.alive || sim.isStealthed(u)) continue;
+      foes.push({ id: u.id, at: { x: u.pos.x, y: u.pos.y + u.height * 0.55, z: u.pos.z } });
+    }
+    const wall = sim.collision.raycast(eye, dir, PING_REACH);
+    const aim = pingAim(eye, dir, wall ? wall.distance : null, foes);
+    if (!aim) return;
+    if (aim.call === 'here') {
+      makeCall('here', aim.at);
+      return;
+    }
+    // A foe is marked over their head and name, where it hides nothing.
+    const u = session.seatOf(aim.unit)!.unit;
+    makeCall('enemy', { x: u.pos.x, y: u.pos.y + u.height + 1.4, z: u.pos.z }, aim.unit);
+  };
+
   /** The events in which the unit named is the one doing something, rather than having it done to them. */
   const DOINGS: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
     'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
@@ -701,6 +778,8 @@ const start = async (): Promise<void> => {
     director.reset();
     ride = null;
     hud.clearWorld();
+    callsView.clear();
+    callLimiter = new CallLimiter();
     denials.clear();
     fellBy.clear();
     blowsTaken.length = 0;
@@ -719,6 +798,8 @@ const start = async (): Promise<void> => {
     hero = session.me.unit;
     heroState = hero.hero!;
     sound = { sim, me: hero };
+    // The bots on the player's team speak up in a match played here; online, people make their own calls.
+    chatter = next instanceof Session && config.mode !== 'practice' ? new BotChatter(next.seats, next.me.team) : null;
 
     if (config.mode === 'practice') dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
     actors = new Actors(crowd, session, false);
@@ -1298,6 +1379,13 @@ const start = async (): Promise<void> => {
     smoothStep = hero.grounded && !jumped && (groundedBefore || hero.pos.y > hero.prevPos.y);
     if (jumped) stepOffset = 0;
     director.tick(sound);
+    if (chatter && !session.over) {
+      const team = session.me.team;
+      for (const ev of events) if (ev.type === 'heal' && session.creditTo(ev.source) === session.me) chatter.healed(session.seats, ev.target, ev.amount, team);
+      const said = chatter.step(DT, session.seats, team);
+      const seat = said ? session.seats[said.seat] : undefined;
+      if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null });
+    }
     for (const news of (session as Session).takeNews()) announce(news);
     tellRun();
     if (session.over) closeMatch();
@@ -1690,6 +1778,11 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    // Team mates' calls, as the server passed them on.
+    for (const c of room.takeCalls()) {
+      const seat = room.seatAt(c.seat);
+      if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
+    }
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -2246,6 +2339,8 @@ const start = async (): Promise<void> => {
       }
     }
     hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+    if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -2394,6 +2489,12 @@ const start = async (): Promise<void> => {
         drawing = true;
       },
       info() { return gfx.renderer.info.render; },
+      /** Has the seat numbered `index` make a team call, as though it came from them (or the server). */
+      teamCall(index: number, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}) {
+        const seat = session.seats.find((x) => x.index === index);
+        if (seat) heardCall(seat, call, o);
+      },
+      callsView,
     };
     if (!params.has('menu')) play();
   }

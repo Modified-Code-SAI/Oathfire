@@ -366,7 +366,7 @@ const turnGap = (from: number, to: number): number => {
 };
 
 /** Methods that end a sound already going, which are let through even while the gate is shut. */
-const ENDING = new Set<string | symbol>(['wantVoice', 'chargeStop', 'targetCancel']);
+const ENDING = new Set<string | symbol>(['wantVoice', 'wantCalls', 'chargeStop', 'targetCancel']);
 
 /**
  * The game's sound, as heard through a gate (the match's own sound is held back while a replay plays): while
