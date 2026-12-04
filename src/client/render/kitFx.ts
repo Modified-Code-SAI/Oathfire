@@ -1161,6 +1161,8 @@ export class KitFx {
   private holyMat(heart: boolean, opacity: number): THREE.MeshBasicMaterial {
     const mat = this.fx.drawnMat(holyFireMap(heart), [1, 1, 1], opacity, heart);
     mat.vertexColors = true;
+    // The body is painted over what is behind it, on walls that curve round: far faces first, then near.
+    mat.forceSinglePass = heart;
     return mat;
   }
 

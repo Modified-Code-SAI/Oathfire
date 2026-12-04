@@ -114,7 +114,8 @@ export class DraughtVisuals {
       halo.position.y = FLOAT;
       halo.scale.setScalar(1.1);
       halo.renderOrder = 3;
-      const ringMat = new THREE.MeshBasicMaterial({ color: RING, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      // A flat ring of one colour: drawn in one go, not far faces and then near (see `Effects.flatMat`).
+      const ringMat = new THREE.MeshBasicMaterial({ color: RING, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       // Each its own, since each shows its own share of the way round.
       const ring = ringGeo();
       const band = new THREE.Mesh(ring, ringMat);

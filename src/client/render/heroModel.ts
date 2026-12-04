@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
 
 export type Body = 'male' | 'female';
@@ -89,6 +90,7 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
     mesh.receiveShadow = true;
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
+    castAsBody(mesh);
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (cel) {
       mesh.material = new THREE.MeshToonMaterial({ map: mat.map, gradientMap: celRamp });
