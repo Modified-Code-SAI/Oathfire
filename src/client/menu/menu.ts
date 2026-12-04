@@ -18,6 +18,8 @@ import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
+import { Challenges, type ChallengeNews } from '../challenges/store';
+import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
 import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
@@ -27,7 +29,7 @@ import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
 import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
 import { TipDeck } from './tips';
 
-export type MenuPage = 'play' | 'heroes' | 'settings';
+export type MenuPage = 'play' | 'heroes' | 'challenges' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 export interface MenuCallbacks {
@@ -79,6 +81,8 @@ export interface MatchResult {
   again?: string;
   /** What the match was worth toward the hero's next form, if anything. */
   earned?: Earned;
+  /** What the match did toward the day's and the week's challenges. */
+  challenges?: readonly ChallengeNews[];
 }
 
 /** What the pause says about the sitting under way. */
@@ -197,6 +201,8 @@ export class Menu {
   readonly el: HTMLDivElement;
   private view: MenuView = 'title';
   private page: MenuPage = 'play';
+  /** When the challenges were last drawn, so their time left is kept fresh while the menu is open. */
+  private challengesShown = 0;
   /** True while a sitting the player has played in is under way, so the menu can go back to it. */
   private inMatch = false;
   /** The view under a loading screen, to go back to if what was loading does not happen. */
@@ -270,6 +276,8 @@ export class Menu {
     private readonly callbacks: MenuCallbacks,
     /** The form the player carries on each button of each hero. */
     private readonly builds: Builds = new Builds(null),
+    /** The day's and the week's challenges, and where the player stands on them. */
+    private readonly challenges: Challenges = new Challenges(null),
   ) {
     const heroButton = (id: HeroId): string => {
       const hero = HERO_DATA[id];
@@ -301,6 +309,7 @@ export class Menu {
         <nav class="m-tabs">
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
+          <button type="button" data-page="challenges">Challenges</button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
         <div class="account hidden">
@@ -355,11 +364,13 @@ export class Menu {
         <div class="controls"></div>
         <p class="moves"></p>
       </section>
+      <section class="m-page" data-page="challenges"></section>
       <section class="m-page" data-page="settings">
         <h2 class="m-h">Settings</h2>
         ${SETTINGS_MARKUP}
       </section>
       <div class="m-dock">
+        <button type="button" class="m-chal" title="Today's challenges and this week's"></button>
         <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
         <p class="m-what"></p>
         <button type="button" class="play" disabled>Loading&hellip;</button>
@@ -507,6 +518,7 @@ export class Menu {
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
     this.startButton.addEventListener('click', () => this.begin());
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
+    q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
@@ -630,6 +642,7 @@ export class Menu {
   /** Opens a page under the tabs. */
   go(page: MenuPage): void {
     this.page = page;
+    this.showChallenges();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -754,8 +767,9 @@ export class Menu {
     this.setView('loading');
   }
 
-  /** Moves the tip on the title along now and then, while the game loads. */
+  /** Moves the tip on the title along now and then, while the game loads, and keeps the challenges' time left fresh. */
   update(dt: number): void {
+    if (this.view === 'pages' && performance.now() - this.challengesShown > 20_000) this.showChallenges();
     if (this.view !== 'title') return;
     this.tipTimer += dt;
     if (this.tipTimer > 7) {
@@ -791,6 +805,7 @@ export class Menu {
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows)}</div>
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
+          ${challengesNews(result.challenges ?? [])}
         </div>
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
         <div class="r-buttons">
@@ -926,6 +941,14 @@ export class Menu {
   showQuality(quality: Quality): void {
     const select = this.el.querySelector<HTMLSelectElement>('[data-set="quality"]');
     if (select) select.value = quality;
+  }
+
+  /** Draws the challenges again: on the page, and on the dock. */
+  showChallenges(): void {
+    const board = this.challenges.board();
+    this.q('.m-page[data-page="challenges"]').innerHTML = challengesPage(board);
+    this.q('.m-chal').innerHTML = challengesDock(board);
+    this.challengesShown = performance.now();
   }
 
   /** Draws the builds again after the account changed them. */
