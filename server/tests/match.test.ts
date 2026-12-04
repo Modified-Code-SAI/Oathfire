@@ -6,6 +6,7 @@ import { ABILITY_SLOTS, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, STA
 import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../../src/sim/net/arena';
 import { OWN_ID_SPAN } from '../../src/sim/net/internals';
 import {
+  type CallHeard,
   type Hello,
   INPUT_WINDOW_TICKS,
   type SeatNote,
@@ -432,6 +433,66 @@ describe('titles', () => {
     for (let i = 0; i < TICK_RATE + 2; i++) match.step();
     expect(catSeat.away).toBeNull();
     expect(match.roster()[catSeat.index]!.title).toBeUndefined();
+    match.dispose();
+  });
+});
+
+describe('team calls', () => {
+  const calls = (conn: Wire) => conn.texts.filter((t): t is CallHeard => t.t === 'call');
+
+  it('says in the welcome that calls are passed on', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior');
+    expect(ann.conn.texts[0]).toMatchObject({ t: 'welcome', calls: true });
+    match.dispose();
+  });
+
+  it('passes a call to the rest of the caller\'s team, and to nobody else', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    const cat = seat(match, 'Cat', 'rogue', { team: 1 });
+    match.call(ann.player, { call: 'heal' });
+    expect(calls(bob.conn)).toEqual([{ t: 'call', seat: ann.player.seat.index, call: 'heal' }]);
+    expect(calls(ann.conn)).toEqual([]);
+    expect(calls(cat.conn)).toEqual([]);
+    match.dispose();
+  });
+
+  it('carries the spot of a ping, names a foe only if it is one, and tells how full an ultimate is', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    const foe = match.seats.find((s) => s.team === 1)!;
+    const at = { x: 3, y: 0.5, z: -7 };
+    match.call(ann.player, { call: 'enemy', at, unit: foe.unit.id });
+    // A friend is not an enemy, so the ping keeps its spot and loses the name.
+    match.step();
+    match.call(ann.player, { call: 'here', at, unit: bob.player.seat.unit.id });
+    // A ping with no spot says nothing.
+    match.call(ann.player, { call: 'enemy', at: null });
+    ann.player.seat.unit.hero!.ult = 73.6;
+    match.call(ann.player, { call: 'ult' });
+    expect(calls(bob.conn)).toEqual([
+      { t: 'call', seat: ann.player.seat.index, call: 'enemy', at, unit: foe.unit.id },
+      { t: 'call', seat: ann.player.seat.index, call: 'here', at },
+      { t: 'call', seat: ann.player.seat.index, call: 'ult', charge: 73 },
+    ]);
+    match.dispose();
+  });
+
+  it('keeps a player from flooding their team: a few at once, then one now and then, and a call pressed twice is said once', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    match.call(ann.player, { call: 'thanks' });
+    match.call(ann.player, { call: 'thanks' });
+    expect(calls(bob.conn).length).toBe(1);
+    for (const call of ['group', 'push', 'hold', 'back'] as const) match.call(ann.player, { call });
+    expect(calls(bob.conn).map((c) => c.call)).toEqual(['thanks', 'group', 'push']);
+    for (let i = 0; i < TICK_RATE * 2; i++) match.step();
+    match.call(ann.player, { call: 'back' });
+    expect(calls(bob.conn).map((c) => c.call)).toEqual(['thanks', 'group', 'push', 'back']);
     match.dispose();
   });
 });

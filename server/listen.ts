@@ -4,7 +4,8 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { type CallAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { cleanSpot, isCallId } from '../src/sim/calls';
 import { cleanTitle } from '../src/sim/mastery';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
@@ -76,6 +77,19 @@ const parseToken = (raw: unknown): string | null => (typeof raw === 'string' && 
 
 /** A title by its place in a hero's titles, -1 for none, or null if not said. */
 const parseTitle = (raw: unknown): number | null => (raw === null || raw === undefined ? null : cleanTitle(raw));
+
+/** A seated player's call to their team. Null for anything else. */
+const parseCall = (text: string): CallAsk | null => {
+  if (text.length > 300) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'call' || !isCallId(raw.call)) return null;
+    const unit = typeof raw.unit === 'number' && Number.isInteger(raw.unit) && raw.unit >= 0 ? raw.unit : null;
+    return { t: 'call', call: raw.call, at: cleanSpot(raw.at), unit };
+  } catch {
+    return null;
+  }
+};
 
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null => {
@@ -256,7 +270,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         return;
       }
       if (!isBinary) {
-        // Once seated, the only texts a player sends are picks (another hero, or the other team) and a goodbye.
+        // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -266,7 +280,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const asked = parsePick(text);
-        if (asked) pick(asked);
+        if (asked) {
+          pick(asked);
+          return;
+        }
+        const call = parseCall(text);
+        if (call) seated.match.call(seated.player, call);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }

@@ -1,0 +1,103 @@
+/* Team calls: the call wheel, the calls list over the health plate, and the marks on spots and foes. */
+
+.calls { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---- the wheel, in the middle of the screen while the call key is held */
+.call-wheel {
+  position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; margin: -180px 0 0 -180px;
+  opacity: 0; transform: scale(0.9); transition: opacity 0.1s, transform 0.12s ease-out; visibility: hidden;
+}
+.call-wheel.open { opacity: 1; transform: none; visibility: visible; }
+.hud.calling .notice, .hud.calling .herald, .hud.calling .toast, .hud.calling .callout { visibility: hidden; }
+.call-wheel > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.call-wheel .disc { fill: rgba(10, 7, 5, 0.5); stroke: none; }
+.call-wheel .wedge { fill: rgba(28, 20, 14, 0.92); stroke: rgba(217, 180, 90, 0.42); stroke-width: 1.2; transition: fill 0.08s; }
+.call-wheel .wedge.on { fill: rgba(150, 112, 44, 0.78); stroke: var(--gold-bright); stroke-width: 2; }
+.call-wheel .hub { fill: rgba(20, 14, 10, 0.9); stroke: rgba(217, 180, 90, 0.55); stroke-width: 1.2; }
+.call-wheel .pointer { fill: var(--gold-bright); stroke: rgba(20, 14, 10, 0.9); stroke-width: 1.5; filter: drop-shadow(0 0 4px var(--gold)); }
+.call-wheel .opt {
+  position: absolute; width: 104px; margin-left: -52px; transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  color: var(--parchment); transition: transform 0.08s;
+}
+.call-wheel .opt svg { width: 28px; height: 28px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9)); }
+.call-wheel .opt span { font: 700 14px/1.1 var(--body); letter-spacing: 0.03em; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.8); }
+.call-wheel .opt.on { transform: translateY(-50%) scale(1.1); }
+.call-wheel .opt.on span { color: #fff8e6; }
+.call-wheel .centre { position: absolute; left: 50%; top: 50%; width: 108px; transform: translate(-50%, -50%); display: grid; gap: 2px; text-align: center; }
+.call-wheel .centre b { font: 700 13px/1.15 var(--display); letter-spacing: 0.04em; color: var(--gold-bright); }
+.call-wheel .centre small { font: 600 11px var(--body); color: var(--parchment-dim); }
+
+/* Every call's mark: lines are drawn in the call's colour, solid shapes filled with it. */
+.calls svg path, .calls svg circle, .mark > .said svg path, .mark > .said svg circle { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.calls svg .fill, .mark > .said svg .fill { fill: currentColor; stroke: rgba(20, 14, 10, 0.85); stroke-width: 1.2; }
+.calls svg .cut, .mark > .said svg .cut { stroke: #140e0a; stroke-width: 2.6; fill: none; }
+.call-wheel .opt[data-call='heal'] svg, .call-list .call-heal i, .mark > .said.call-heal { color: #8ee29a; }
+.call-wheel .opt[data-call='ult'] svg, .call-list .call-ult i, .mark > .said.call-ult { color: var(--gold-bright); }
+
+/* ---- the calls list, over the health plate */
+.call-list { position: absolute; left: calc(36px + var(--inset, 0px)); bottom: 168px; display: grid; gap: 5px; justify-items: start; }
+.call-list .line {
+  display: flex; align-items: center; gap: 7px; padding: 3px 11px 3px 3px; border-radius: 3px;
+  background: rgba(20, 14, 10, 0.74); box-shadow: 0 0 0 1px rgba(74, 163, 255, 0.35);
+  font: 600 15px var(--body); color: var(--parchment); white-space: nowrap; animation: call-in 0.22s ease-out;
+}
+.call-list .line img { width: 26px; height: 26px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e; box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.call-list .line i { display: grid; color: var(--parchment); }
+.call-list .line i svg { width: 17px; height: 17px; }
+.call-list .line b { font-weight: 800; color: #bfe6ff; }
+.call-list .line.own { box-shadow: 0 0 0 1px var(--gold); background: rgba(52, 40, 30, 0.9); }
+.call-list .line.own b { color: var(--gold-bright); }
+.call-list .call-enemy i { color: var(--foe); }
+.call-list .call-here i { color: #7cc8ff; }
+
+/* ---- marks on spots and foes pointed at */
+.call-marks { position: absolute; inset: 0; }
+.call-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; color: #7cc8ff; }
+.call-mark.own { color: #a8dcff; }
+.call-mark.call-enemy { color: var(--foe); }
+.call-mark i { position: absolute; display: grid; filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9)); }
+.call-mark i svg { width: 100%; height: 100%; }
+.call-mark.call-here i { left: -18px; top: -38px; width: 36px; height: 38px; }
+.call-mark.call-enemy i { left: -16px; top: -16px; width: 32px; height: 32px; }
+.call-mark b, .call-mark span {
+  position: absolute; left: -70px; width: 140px; text-align: center; white-space: nowrap;
+  text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, 0.9);
+}
+.call-mark b { font: 800 13px var(--body); letter-spacing: 0.03em; color: #e2f2ff; }
+.call-mark.call-here b { top: -58px; }
+/* A foe's own tag names them just below, so their mark shows only how far. */
+.call-mark.call-enemy b { display: none; }
+.call-mark.call-enemy span { top: -36px; }
+.call-mark span { top: 18px; font: 700 12px var(--body); color: #fff6e0; }
+.call-mark.call-here span { top: 4px; }
+.call-mark.edge i { transform: scale(0.8); }
+.call-mark.to-left::before, .call-mark.to-right::before {
+  content: ''; position: absolute; top: -8px; border: 7px solid transparent; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
+}
+.call-mark.to-left::before { left: -32px; border-right: 9px solid currentColor; border-left: 0; }
+.call-mark.to-right::before { left: 23px; border-left: 9px solid currentColor; border-right: 0; }
+.call-mark.call-here.to-left::before, .call-mark.call-here.to-right::before { top: -26px; }
+.call-mark.edge b { display: none; }
+.call-mark.land i { animation: call-pop 0.38s ease-out; }
+.call-mark.land::after {
+  content: ''; position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+  border: 2px solid currentColor; opacity: 0; animation: call-pulse 0.9s ease-out 2;
+}
+.call-mark.call-here.land::after { top: -18px; height: 36px; left: -26px; }
+
+/* ---- a call over the caller's head, above their name */
+.mark > .said {
+  position: absolute; left: -15px; bottom: 26px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(20, 14, 10, 0.88); box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 10px rgba(74, 163, 255, 0.45);
+  color: var(--parchment); animation: call-pop 0.3s ease-out; transition: opacity 0.4s;
+}
+.mark > .said svg { width: 18px; height: 18px; }
+.mark > .said.call-enemy { color: var(--foe); }
+.mark > .said.call-here { color: #7cc8ff; }
+.mark.far > .said, .mark.crowded > .said { bottom: 10px; }
+.mark > .said.going { opacity: 0; }
+
+@keyframes call-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes call-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes call-pulse { 0% { opacity: 0.9; transform: scale(0.4); } 100% { opacity: 0; transform: scale(1.6); } }

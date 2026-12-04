@@ -8,6 +8,9 @@
 // when they fall. They cry out when a hard blow lands on them, and grunt with effort when they throw
 // themselves into a charge, a leap or a heavy swing, or haul themselves up a ledge. The voices are fetched
 // for a hero the first time one is seen, so a match only loads the voices of the heroes in it.
+//
+// They also speak to their own team, for the calls of the call wheel and pings (src/sim/calls.ts). Those
+// lines are fetched only for the player's own team, since nobody else hears them.
 
 import type { Body, HeroId } from '../../sim/data';
 
@@ -17,19 +20,30 @@ export type LineKind = 'ult' | 'ready' | 'defeat' | 'fall';
 /** A sound with no words: a cry of pain, or a grunt of effort. */
 export type CryKind = 'hurt' | 'effort';
 
+/**
+ * What a hero says to their team (src/sim/calls.ts). The ultimate's call is `ready` when it is, and
+ * `charging` while it is not.
+ */
+export type CallLine = 'heal' | 'group' | 'push' | 'hold' | 'back' | 'charging' | 'thanks' | 'hello' | 'omw' | 'enemy' | 'here';
+
 /** Anything a voice says. */
-export type Utterance = LineKind | CryKind;
+export type Utterance = LineKind | CryKind | CallLine;
 
 /** How many takes of each cry every voice has. */
 export const CRY_TAKES: Record<CryKind, number> = { hurt: 3, effort: 3 };
 
 export const isCry = (kind: Utterance): kind is CryKind => kind === 'hurt' || kind === 'effort';
 
-/** Everything one hero's voice says, and how many takes there are of each. */
+/** Everything one hero's voice says to anyone, and how many takes there are of each. */
 export const takesOf = (hero: HeroId): Array<[Utterance, number]> => [
   ...(Object.keys(VOICE_LINES[hero]) as LineKind[]).map((kind): [Utterance, number] => [kind, VOICE_LINES[hero][kind].length]),
   ...(Object.keys(CRY_TAKES) as CryKind[]).map((kind): [Utterance, number] => [kind, CRY_TAKES[kind]]),
 ];
+
+/** Everything one hero's voice says only to their team: one take of each. */
+export const callTakesOf = (hero: HeroId): Array<[Utterance, number]> => (Object.keys(CALL_LINES[hero]) as CallLine[]).map((kind) => [kind, 1]);
+
+export const isCallLine = (kind: Utterance): kind is CallLine => kind in CALL_LINES.warrior;
 
 /**
  * Every line, as said by both versions of each hero. An ultimate call with forms is said only for
@@ -86,6 +100,42 @@ export const VOICE_LINES: Record<HeroId, Record<LineKind, ReadonlyArray<{ text: 
   },
 };
 
+/** What each hero says to their team, in their own words. */
+export const CALL_LINES: Record<HeroId, Record<CallLine, string>> = {
+  warrior: {
+    heal: 'I need healing!', group: 'On me! Form up!', push: 'Forward! Push!', hold: 'Hold this ground!', back: 'Fall back! Regroup!',
+    charging: 'My fury is building.', thanks: 'My thanks.', hello: 'Well met.', omw: 'On my way!', enemy: 'Enemy here!', here: 'Over here!',
+  },
+  templar: {
+    heal: 'I need healing!', group: 'Gather to me!', push: 'Advance, in the light!', hold: 'Hold the line here!', back: 'Fall back!',
+    charging: 'The sun is still rising.', thanks: 'Bless you.', hello: 'Greetings.', omw: "I'm coming!", enemy: 'Enemy sighted!', here: 'Look here!',
+  },
+  pyromancer: {
+    heal: 'Heal me, quickly!', group: 'Stay together!', push: "Let's burn through them!", hold: 'Hold here!', back: 'Back off! Fall back!',
+    charging: 'My fire is building.', thanks: 'Thanks!', hello: 'Hello there.', omw: 'On my way!', enemy: 'Enemy, right there!', here: 'Over here!',
+  },
+  necromancer: {
+    heal: 'I need healing.', group: 'Gather, all of you.', push: 'Advance.', hold: 'We hold here.', back: 'Withdraw. Now.',
+    charging: 'The grave stirs.', thanks: 'Noted.', hello: 'Greetings.', omw: 'I am coming.', enemy: 'An enemy, there.', here: 'Here.',
+  },
+  rogue: {
+    heal: 'Need a heal!', group: 'Group up!', push: 'Go, go, go!', hold: 'Hold here.', back: 'Pull back!',
+    charging: 'My blades are sharpening.', thanks: 'Thanks.', hello: 'Hey.', omw: 'On my way.', enemy: 'Enemy spotted!', here: 'Over here.',
+  },
+  druid: {
+    heal: 'I need healing!', group: 'Gather, pack!', push: 'Charge!', hold: 'Stand your ground!', back: 'Fall back!',
+    charging: 'The bear is stirring.', thanks: 'Thank you.', hello: 'Peace, friend.', omw: 'Coming!', enemy: 'Enemy here!', here: 'Over here!',
+  },
+  cleric: {
+    heal: 'I need healing!', group: 'Stay close to me!', push: 'Forward, together!', hold: 'Hold here!', back: 'Fall back!',
+    charging: 'My prayer is nearly ready.', thanks: 'Thank you!', hello: 'Hello, friend.', omw: "I'm on my way!", enemy: 'Enemy here!', here: 'Over here!',
+  },
+  shaman: {
+    heal: 'I need healing!', group: 'Group up!', push: 'Strike now!', hold: 'Hold this place!', back: 'Fall back!',
+    charging: 'The storm is building.', thanks: 'Thanks, friend.', hello: 'Hail.', omw: 'On my way!', enemy: 'Enemy here!', here: 'Over here!',
+  },
+};
+
 /** Where one line's recording is, under the game's assets. */
 export const linePath = (hero: HeroId, body: Body, kind: Utterance, n: number): string => `voice/${hero}/${body}/${kind}-${n + 1}.mp3`;
 
@@ -95,6 +145,7 @@ export const linePath = (hero: HeroId, body: Body, kind: Utterance, n: number): 
  */
 export const linesFor = (hero: HeroId, kind: Utterance, form?: string): number[] => {
   if (isCry(kind)) return Array.from({ length: CRY_TAKES[kind] }, (_, n) => n);
+  if (isCallLine(kind)) return [0];
   const lines = VOICE_LINES[hero][kind];
   const fit = lines.map((line, n) => (!line.forms || !form || line.forms.includes(form) ? n : -1)).filter((n) => n >= 0);
   return fit.length ? fit : lines.map((_, n) => n);
@@ -112,12 +163,21 @@ export class VoiceBank {
    * not load is left out, and the hero says nothing for it.
    */
   want(ctx: BaseAudioContext, hero: HeroId, body: Body, base = `${import.meta.env.BASE_URL}assets/`): void {
+    this.load(ctx, hero, body, `${hero}/${body}`, takesOf(hero), base);
+  }
+
+  /** Starts fetching what one hero's voice says to their team, if it has not been asked for. Safe to call every tick. */
+  wantCalls(ctx: BaseAudioContext, hero: HeroId, body: Body, base = `${import.meta.env.BASE_URL}assets/`): void {
+    this.load(ctx, hero, body, `${hero}/${body}/calls`, callTakesOf(hero), base);
+  }
+
+  private load(ctx: BaseAudioContext, hero: HeroId, body: Body, ask: string, takes: Array<[Utterance, number]>, base: string): void {
+    if (this.asked.has(ask) || typeof fetch !== 'function') return;
+    this.asked.add(ask);
     const voice = `${hero}/${body}`;
-    if (this.asked.has(voice) || typeof fetch !== 'function') return;
-    this.asked.add(voice);
-    for (const [kind, takes] of takesOf(hero)) {
+    for (const [kind, count] of takes) {
       const key = `${voice}/${kind}`;
-      const said = new Array<AudioBuffer | null>(takes).fill(null);
+      const said = new Array<AudioBuffer | null>(count).fill(null);
       this.lines.set(key, said);
       said.forEach((_, n) => {
         void fetch(base + linePath(hero, body, kind, n))

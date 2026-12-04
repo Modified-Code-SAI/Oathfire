@@ -1,0 +1,138 @@
+// Checks team calls as the game makes them: the wheel points where the mouse goes, each call names what the team
+// is playing for, a ping finds the foe under the crosshair or the spot it rests on, and the bots on the player's
+// team speak up as people would, never in a chorus.
+
+import { describe, expect, it } from 'vitest';
+import { TICK_RATE } from '../../sim/data';
+import { NO_INPUT } from '../../sim/types';
+import { initPhysics } from '../../sim/physics';
+import { Session } from '../match/session';
+import { BOT_CALLS, BotChatter, type ChatSeat, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './team';
+import type { ObjectiveView } from '../../sim/modes';
+
+const skirmish = { objective: null, team: 0 };
+const cart = (team: number): ObjectiveView =>
+  ({ mode: 'emberRun', phase: 'march', score: [0, 0], target: 3, ring: null, cart: { team } as ObjectiveView['cart'], clock: -1, overtime: false, matchClock: 0, winner: null }) as ObjectiveView;
+
+describe('the call wheel', () => {
+  it('points at the call the mouse moves toward, and at nothing near the middle', () => {
+    expect(wheelPick(0, 0)).toBeNull();
+    expect(wheelPick(10, -10)).toBeNull();
+    expect(wheelPick(0, -60)).toBe('heal');
+    expect(wheelPick(60, 0)).toBe('push');
+    expect(wheelPick(0, 60)).toBe('back');
+    expect(wheelPick(-60, 0)).toBe('hold');
+    expect(wheelPick(50, -50)).toBe('ult');
+    expect(wheelPick(-50, -50)).toBe('group');
+    // Every call can be pointed at.
+    const seen = new Set<string>();
+    for (let a = 0; a < 360; a += 5) seen.add(wheelPick(Math.cos((a * Math.PI) / 180) * 80, Math.sin((a * Math.PI) / 180) * 80)!);
+    expect([...seen].sort()).toEqual([...WHEEL].sort());
+  });
+
+  it('names attacking and defending for what the team is playing for', () => {
+    expect(wheelLabel('push', skirmish)).toBe('Attack');
+    expect(wheelLabel('hold', skirmish)).toBe('Defend');
+    expect(wheelLabel('push', { objective: cart(0), team: 0 })).toBe('Push the cart');
+    expect(wheelLabel('push', { objective: cart(0), team: 1 })).toBe('Stop the cart');
+  });
+
+  it('puts the ultimate\'s charge and the foe\'s name in the words, and the caller says whether it is ready', () => {
+    expect(callText('ult', skirmish, { charge: 73.6 })).toBe('Ultimate charging (73%)');
+    expect(callText('ult', skirmish, { charge: 100 })).toBe('Ultimate ready');
+    expect(callText('enemy', skirmish, { foe: 'Brannoc' })).toBe('Enemy here: Brannoc');
+    expect(callLine('ult', 100)).toBe('ready');
+    expect(callLine('ult', 40)).toBe('charging');
+    expect(callLine('heal')).toBe('heal');
+  });
+});
+
+describe('a ping', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const ahead = { x: 0, y: 0, z: -1 };
+  it('names a foe under the crosshair, the nearer of two', () => {
+    const foes = [{ id: 7, at: { x: 0.4, y: 1.4, z: -30 } }, { id: 8, at: { x: -0.2, y: 1.5, z: -12 } }];
+    expect(pingAim(eye, ahead, null, foes)).toEqual({ call: 'enemy', unit: 8, at: foes[1]!.at });
+  });
+
+  it('does not name a foe behind a wall or well off the line, and marks the wall instead', () => {
+    const foes = [{ id: 7, at: { x: 0, y: 1.6, z: -30 } }, { id: 9, at: { x: 4, y: 1.6, z: -10 } }];
+    expect(pingAim(eye, ahead, 20, foes)).toEqual({ call: 'here', at: { x: 0, y: 1.6, z: -20 } });
+  });
+
+  it('marks nothing at the sky', () => {
+    expect(pingAim(eye, { x: 0, y: 1, z: 0 }, null, [])).toBeNull();
+  });
+});
+
+describe('the bots on the player\'s team', () => {
+  const seat = (id: number, team: number, bot: boolean, heroId: 'warrior' | 'cleric', hp = 100, ult = 0): ChatSeat => ({
+    unit: { id, alive: true, hp, maxHp: 100, hero: { heroId, ult } },
+    team,
+    bot: bot ? {} : null,
+  });
+
+  it('greet the team at the start, one at a time', () => {
+    const seats = [seat(1, 0, false, 'warrior'), seat(2, 0, true, 'warrior'), seat(3, 0, true, 'cleric'), seat(4, 1, true, 'warrior')];
+    const chatter = new BotChatter(seats, 0, () => 0.5);
+    const said: Array<{ t: number; seat: number; call: string }> = [];
+    for (let t = 0; t < 12; t += 0.05) {
+      const c = chatter.step(0.05, seats, 0);
+      if (c) said.push({ t, seat: c.seat, call: c.call });
+    }
+    expect(said.map((s) => s.call)).toEqual(['hello', 'hello']);
+    // Two different team mates, never the enemy's bot, a gap apart.
+    expect(new Set(said.map((s) => s.seat)).size).toBe(2);
+    expect(said.every((s) => s.seat === 1 || s.seat === 2)).toBe(true);
+    expect(said[1]!.t - said[0]!.t).toBeGreaterThanOrEqual(BOT_CALLS.gap - 0.1);
+  });
+
+  it('ask for healing when low only where someone else can heal, and say when their ultimate is ready', () => {
+    const noHealer = [seat(1, 0, false, 'warrior'), seat(2, 0, true, 'warrior', 20)];
+    const lonely = new BotChatter(noHealer, 0, () => 0);
+    let calls: string[] = [];
+    for (let t = 0; t < 30; t += 0.1) calls.push(lonely.step(0.1, noHealer, 0)?.call ?? '');
+    expect(calls.filter((c) => c === 'heal')).toEqual([]);
+
+    const seats = [seat(1, 0, false, 'cleric'), seat(2, 0, true, 'warrior', 100, 50)];
+    const chatter = new BotChatter(seats, 0, () => 0);
+    calls = [];
+    for (let t = 0; t < 30; t += 0.1) {
+      if (t > 8) seats[1]!.unit.hp = 20;
+      if (t > 16) seats[1]!.unit.hero!.ult = 100;
+      const c = chatter.step(0.1, seats, 0);
+      if (c) calls.push(c.call);
+    }
+    expect(calls).toEqual(['hello', 'heal', 'ult']);
+  });
+
+  it('thank the player for healing them from low', () => {
+    const seats = [seat(1, 0, false, 'cleric'), seat(2, 0, true, 'warrior', 60)];
+    const chatter = new BotChatter(seats, 0, () => 0);
+    for (let t = 0; t < 10; t += 0.1) chatter.step(0.1, seats, 0);
+    chatter.healed(seats, 2, 40, 0);
+    let said = null;
+    for (let t = 0; t < 6 && !said; t += 0.1) said = chatter.step(0.1, seats, 0);
+    expect(said).toEqual({ seat: 1, call: 'thanks' });
+  });
+
+  it('in a whole match against bots, speak now and then and never over each other', async () => {
+    await initPhysics();
+    const session = new Session({ mode: 'skirmish', hero: 'cleric', body: 'female' }, 5);
+    const chatter = new BotChatter(session.seats, session.me.team);
+    const said: Array<{ tick: number; seat: number; call: string }> = [];
+    for (let i = 0; i < TICK_RATE * 120 && !session.over; i++) {
+      session.step(NO_INPUT);
+      const c = chatter.step(1 / TICK_RATE, session.seats, session.me.team);
+      if (c) said.push({ tick: i, seat: c.seat, call: c.call });
+    }
+    expect(said.length).toBeGreaterThan(1);
+    // Not a chorus: a few calls a minute at most.
+    expect(said.length).toBeLessThanOrEqual(120 / BOT_CALLS.gap);
+    for (const s of said) {
+      expect(session.seats[s.seat]!.team).toBe(session.me.team);
+      expect(session.seats[s.seat]!.bot).not.toBeNull();
+    }
+    said.slice(1).forEach((s, i) => expect(s.tick - said[i]!.tick).toBeGreaterThanOrEqual(BOT_CALLS.gap * TICK_RATE - 1));
+  });
+});
