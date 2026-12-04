@@ -20,6 +20,7 @@ import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
 import { makeSmoke } from './smoke';
 import { type LeafTree, makeLeaves } from './leaves';
+import { makeBirds } from './birds';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -1401,6 +1402,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Now and then a leaf comes down from a tree, most of all from those that have turned (see leaves.ts).
   const leaves = realm.leaves && leafTrees.length ? makeLeaves(leafTrees, sun, SUN_DIR, LAND_SKY, realm.leaves) : null;
   if (leaves) group.add(leaves.mesh);
+  // A flock or two of birds wheeling high over the map, above its tallest roof (see birds.ts).
+  if (realm.birds) group.add(makeBirds(realm.birds, new THREE.Vector2(sunAim.x, sunAim.z), 38, sun, SUN_DIR, LAND_SKY).mesh);
   // Stands in for the sky's own light until its picture has arrived.
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
