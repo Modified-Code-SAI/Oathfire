@@ -70,6 +70,8 @@ export const goalsFor = (game: Game, names: GuideNames, keys: Keys = DEFAULT_KEY
     goals.push(['cart', 'Push the cart', '', 'Once your team lights the shrine, walk beside your fire cart to push it to the enemy gate.']);
   } else if (game === 'stronghold') {
     goals.push(['ring', 'Hold the ring', '', 'Stand in the lit ring with your team to take it and hold it.']);
+  } else if (game === 'signalFires') {
+    goals.push(['ring', 'Light a fire', '', 'Stand in the ring round one of the three fires until it burns in your colour. It keeps scoring after you leave.']);
   }
   goals.push(['ult', names.ult, first(keys, 'ult'), `Your ultimate fills as you fight. When the ring round ${k('ult')} is full, press ${k('ult')}: ${names.ult}.`]);
   return goals.map(([id, label, key, text]) => ({ id, label, key, text, done: false }));
