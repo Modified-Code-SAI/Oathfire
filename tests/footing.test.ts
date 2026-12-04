@@ -3,8 +3,8 @@
 // something ends on top of it. And nothing that cannot be stood on holds a hero up.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HERO_DATA, MOVE } from '../src/sim/data';
-import { type MapDef, type Piece, box, cylinder } from '../src/sim/map';
+import { BODY, HERO_DATA, MOVE } from '../src/sim/data';
+import { type MapDef, type Piece, box, cylinder, ramp } from '../src/sim/map';
 import { YARD } from '../src/sim/maps/yard';
 import { initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
@@ -249,5 +249,117 @@ describe('the ways up and down that worked before still do', () => {
       m.ticks(1);
       expect(u.pos.y).toBeLessThan(0.1);
     }
+  });
+});
+
+// Nooks a hero must never get stuck in, each as it stands somewhere on a match map.
+/** A timber stair up to a wall walk, open underneath from one side, a parapet along the other. */
+const STAIR = { x: -10, foot: -13, head: -20, top: 3, halfWidth: 1.5 };
+/** The same in stone, as at Vowbridge's gates: drawn solid down to the ground, so solid. */
+const STONE_STAIR = { ...STAIR, x: 20 };
+/** A bank three metres high and two barrels at its foot, a little more than a body's width out from it, as on Bellgarth. */
+const BANK = { face: 5, barrelX: -10, barrelZ: 6.3, nextX: -11, nextZ: 6.1 };
+/** A barn wall and hay bales stacked a body's width from it, as on Harrowmill. */
+const BARN = { wall: 9.6, bales: 10.4, z: 12 };
+const NOOKS: MapDef = {
+  ...ARENA,
+  id: 'nooks-test',
+  pieces: [
+    ...ARENA.pieces,
+    ...[[STAIR, 'wood'] as const, [STONE_STAIR, 'stone'] as const].flatMap(([at, surface]) => [
+      ramp(v3(at.x, 0, at.foot), v3(at.x, at.top, at.head), at.halfWidth * 2, surface),
+      box(v3(at.x, at.top / 2, at.head - 1.5), v3(at.halfWidth + 0.5, at.top / 2, 1.5), 'stone', 'rampart'),
+      box(v3(at.x - at.halfWidth - 0.3, 0.7, (at.head + at.foot) / 2 + 0.5), v3(0.2, 0.7, 4), 'stone', 'parapet'),
+    ]),
+    box(v3(-8, 1.5, BANK.face - 2), v3(8, 1.5, 2), 'stone', 'earth'),
+    cylinder(v3(BANK.barrelX, 0.6, BANK.barrelZ), 0.6, 0.48, 'wood', 'barrel'),
+    cylinder(v3(BANK.nextX, 0.6, BANK.nextZ), 0.6, 0.48, 'wood', 'barrel'),
+    box(v3(BARN.wall - 0.3, 2.6, BARN.z), v3(0.3, 2.6, 4.75), 'wood', 'barn'),
+    box(v3(BARN.bales + 0.85, 0.4, BARN.z - 0.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'),
+    box(v3(BARN.bales + 0.85, 0.4, BARN.z + 0.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'),
+    box(v3(BARN.bales + 0.85, 1.2, BARN.z), v3(0.65, 0.4, 0.5), 'hay', 'haybale'),
+  ],
+};
+
+/**
+ * How far the middle of the top of a hero's body is below the underside of the stair, if it is under it at all.
+ * A body clear of the stair is at least its own radius below it.
+ */
+const underStair = (u: Unit): number => {
+  const length = Math.hypot(STAIR.top, STAIR.foot - STAIR.head);
+  const up = { y: (STAIR.foot - STAIR.head) / length, z: STAIR.top / length }; // The stair's top face looks up and toward its foot.
+  const top = { y: u.pos.y + BODY.height - BODY.radius, z: u.pos.z };
+  const over = Math.abs(u.pos.x - STAIR.x) < STAIR.halfWidth && u.pos.z < STAIR.foot && u.pos.z > STAIR.head;
+  return over ? -0.4 - ((top.y - 0) * up.y + (top.z - STAIR.foot) * up.z) : Infinity;
+};
+
+describe('nowhere a hero can get stuck', () => {
+  it('stops a hero at the side of a stone stair, which is solid beneath as it is drawn', () => {
+    const { m, u } = setUp(NOOKS);
+    for (const z of [STONE_STAIR.head + 0.6, STONE_STAIR.head + 2, (STONE_STAIR.head + STONE_STAIR.foot) / 2]) {
+      m.place(u, STONE_STAIR.x + STONE_STAIR.halfWidth + 1.5, z, GAP);
+      m.face(u, Math.PI / 2);
+      m.hold(u, { moveZ: 1 });
+      m.run(1);
+      expect(u.pos.x).toBeGreaterThan(STONE_STAIR.x + STONE_STAIR.halfWidth + BODY.radius - 0.01);
+      standsAt(u, 0);
+    }
+  });
+
+  it('stops a hero who walks in under a timber stair where it comes down to meet their head, as at a wall, and lets them walk out', () => {
+    const { m, u } = setUp(NOOKS);
+    // In under its head, along the wall it runs up to, into the corner against the parapet.
+    m.place(u, STAIR.x + STAIR.halfWidth + 1, STAIR.head + BODY.radius + 0.02, GAP);
+    m.face(u, Math.PI / 2);
+    m.hold(u, { moveZ: 1 });
+    m.run(1.2);
+    expect(u.pos.x).toBeLessThan(STAIR.x - STAIR.halfWidth + BODY.radius);
+    // Then on toward the stair's foot, straight at it, along the parapet or a little out from it. The body
+    // used to creep on in under it, deeper with every step, until it was wedged there for good.
+    let deepest = 0;
+    for (const lean of [-0.3, -0.1, 0, 0.06, 0.15, 0.3]) {
+      const from = { ...u.pos };
+      m.face(u, Math.PI + lean);
+      for (let k = 0; k < 180; k++) {
+        m.ticks(1);
+        deepest = Math.max(deepest, BODY.radius - underStair(u));
+      }
+      m.place(u, from.x, from.z, from.y);
+    }
+    expect(deepest).toBeLessThan(0.06);
+    // And out again, the way they came.
+    m.face(u, -Math.PI / 2);
+    m.run(2);
+    expect(u.pos.x).toBeGreaterThan(STAIR.x + STAIR.halfWidth + 0.5);
+    standsAt(u, 0);
+  });
+
+  it('drops a hero who jumps in between a bank and a barrel just wider apart than a body, never holding them up in the air', () => {
+    for (const lead of [0.2, 0.5, 0.8, 1.1, 1.4, 1.7]) {
+      const { m, u } = setUp(NOOKS);
+      // Along the foot of the bank toward the barrels, leaning into the bank a little, and a jump on the way.
+      m.place(u, BANK.barrelX + 1.4 + lead, BANK.face + BODY.radius + 0.02, GAP);
+      m.face(u, 1.295);
+      m.hold(u, { moveZ: 1 });
+      let held = 0;
+      for (let k = 0; k < 90; k++) {
+        m.ticks(1, k === 3 ? [[u, { buttons: BTN.JUMP }]] : []);
+        if (!u.grounded && Math.abs(u.vel.y) < 0.2) held++;
+      }
+      // At the top of the jump it is still for a tick or two, no more.
+      expect(held).toBeLessThan(4);
+      standsAt(u, 0);
+    }
+  });
+
+  it('lets a hero wedged on the edge of a hay bale against a barn wall jump out', () => {
+    const { m, u } = setUp(NOOKS);
+    dropAt(m, u, (BARN.wall + BARN.bales) / 2 + 0.02, BARN.z + 0.4, 1.5);
+    // Held up in the gap, which is no wider than a body, on the edge of the bale.
+    expect(u.pos.y).toBeGreaterThan(0.3);
+    const before = u.pos.y;
+    m.tap(u, BTN.JUMP);
+    m.run(0.25);
+    expect(u.pos.y).toBeGreaterThan(before + 0.6);
   });
 });
