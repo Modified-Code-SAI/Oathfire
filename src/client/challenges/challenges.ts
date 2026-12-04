@@ -6,6 +6,8 @@
 // toward them is kept in the browser (store.ts); what they pay goes to the hero's mastery, which an account keeps.
 
 import { HERO_IDS, type HeroId, type Role } from '../../sim/data';
+import { isObjective } from '../../sim/net/arena';
+import type { ObjectiveMode } from '../../sim/modes/types';
 import type { Game } from '../settings';
 
 /** What a challenge counts. */
@@ -40,7 +42,7 @@ export interface Challenge {
   /** For a 'role' challenge, the role. */
   role?: Role;
   /** For a 'game' challenge, the objective. */
-  game?: Exclude<Game, 'skirmish'>;
+  game?: ObjectiveMode;
   /** What it asks, as the player reads it. */
   words: string;
   /** Mastery points it pays. */
@@ -61,7 +63,7 @@ const weekly = (id: string, kind: ChallengeKind, goal: number, words: string): C
   ({ id, family: id, kind, goal, words, reward: CHALLENGE_REWARD.weekly });
 
 const ROLE_WORDS: Record<Role, string> = { bulwark: 'a Bulwark', striker: 'a Striker', prowler: 'a Prowler', mender: 'a Mender' };
-const GAME_WORDS: Record<Exclude<Game, 'skirmish'>, string> = { emberRun: 'Ember Run', stronghold: 'Stronghold', signalFires: 'Signal Fires' };
+const GAME_WORDS: Record<ObjectiveMode, string> = { emberRun: 'Ember Run', stronghold: 'Stronghold', signalFires: 'Signal Fires' };
 
 /**
  * The challenges a day may have. The numbers are about one and a half matches against bots of what a hero of an
@@ -206,7 +208,8 @@ const amount = (c: Challenge, m: MatchRecord): number | null => {
 const thing = (c: Challenge, m: MatchRecord): string | null => {
   if (c.kind === 'heroes') return m.hero;
   if (c.kind === 'roles') return m.role;
-  if (c.kind === 'games') return m.game === 'skirmish' ? null : m.game;
+  // A duel or free play with friends is no objective.
+  if (c.kind === 'games') return isObjective(m.game) ? m.game : null;
   return null;
 };
 
