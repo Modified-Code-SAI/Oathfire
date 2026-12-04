@@ -602,6 +602,9 @@ export class NetClient {
     this.pump();
     if (this.closed || !this.predictor) return;
     this.remote.playTo(this.remote.newestTick - UNSEEN_KEPT_TICKS);
+    // Whoever has just come into the drawn world is stood in it, as a frame would stand them: the next frame may
+    // be one in which no tick falls due, and it must still find everyone whole (where they are, and were a step ago).
+    this.remote.pose(Math.max(0, this.clock.tick));
     for (const unshown of [this.events, this.feedback, this.news]) {
       if (unshown.length > UNSHOWN_MAX) unshown.splice(0, unshown.length - UNSHOWN_MAX);
     }

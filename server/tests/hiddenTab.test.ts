@@ -77,6 +77,27 @@ describe('an online match in a hidden tab', () => {
     expect(waiting(ann).messages).toBeLessThan(10);
   });
 
+  it('has everyone who arrived meanwhile ready to be drawn in the first frame back', async () => {
+    // Raising a map holds the page still for some seconds with the match already arriving. Whoever came into it
+    // meanwhile must be whole in the very first frame after, even one in which no time has passed: the replay
+    // recorder reads where each hero is and where they were, and a hero without the second broke that frame.
+    const net = new TestNet({ idleBots: false });
+    const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 10 }, 60, 'warrior');
+    net.run(2);
+    ann.frozenUntil = net.time + 60_000;
+    net.run(0.5);
+    const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 }, 60, 'druid');
+    net.run(3);
+    ann.client.frame(0, () => ann.input);
+    const bobSeen = ann.client.world.unit(net.unitOf(bob).id);
+    expect(bobSeen).toBeDefined();
+    for (const u of ann.client.world.units) {
+      expect(Number.isFinite(u.pos.x + u.pos.y + u.pos.z), `unit ${u.id} has a place`).toBe(true);
+      expect(u.prevPos, `unit ${u.id} has a place a step ago`).toBeDefined();
+      expect(Number.isFinite(u.prevPos.x + u.prevPos.y + u.prevPos.z), `unit ${u.id} has a place a step ago`).toBe(true);
+    }
+  });
+
   it('still shows what happened in the last moment before a short stutter ends', async () => {
     // A freeze of the kind a busy machine has: well short of what counts as being away. Nothing is let go.
     const net = new TestNet({ idleBots: false });
