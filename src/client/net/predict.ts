@@ -20,12 +20,13 @@
 // up (skeletons, totems) are the server's to move: one stands here as a still
 // placeholder from the press of the button until the server's own appears.
 
-import { HERO_IDS, type HeroId } from '../../sim/data';
+import { HERO_IDS, type HeroId, SHAMAN, ticks } from '../../sim/data';
 import type { HeroLogic } from '../../sim/heroes';
 import type { MapDef } from '../../sim/map';
-import { CART_SOLID } from '../../sim/modes';
+import { CART_SOLID, arriveHome, giveHomeRun } from '../../sim/modes';
 import { isServerDecided } from '../../sim/net/events';
 import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId, stepOnly } from '../../sim/net/internals';
+import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import { KEPT_ON_RESTORE, matchesSent } from '../../sim/net/policy';
 import { GAP_MAX } from '../../sim/net/protocol';
 import {
@@ -40,13 +41,34 @@ import {
 } from '../../sim/net/state';
 import type { MapCollision, Platform } from '../../sim/physics';
 import { Sim, type SimOptions } from '../../sim/sim';
-import type { InputCmd, SimEvent, Unit } from '../../sim/types';
+import type { InputCmd, SimEvent, SummonKind, Unit, Zone, ZoneKind } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { type CartTrack, samePose } from './cart';
 
 type Entry = { id: number };
 
 const ownerOf = (e: unknown): unknown => (e as { owner?: unknown }).owner;
+
+/**
+ * Ground other players lay that slows whoever crosses it. It stands in this player's game too, pulsing on the
+ * same ticks as on the server, so that the hero here is slowed the moment it steps on, as the server slows it.
+ * Without it, the server's word of the slow came a moment late, and the hero was pulled back on stepping on
+ * and again, a little, at every pulse while crossing. Only the slow is run here: the harm is still the
+ * server's to tell. `server/tests/ground.test.ts` checks that every ground that slows is listed.
+ */
+export const SLOWING_GROUND: ReadonlySet<ZoneKind> = new Set<ZoneKind>(['caltrops', 'briarPatch', 'paleAcre', 'scouringLight']);
+
+/**
+ * Totems that change how fast heroes near them move, with the ticks between their pulses: the Mire Totem slows
+ * enemies and the Thunderhead speeds up allies. Someone else's stands in this player's game as everyone else
+ * does, and its pulses are run here on the hero alone, as with slowing ground: by an enemy's Mire Totem on a slow
+ * link, the hero was pulled back four times a second, and by a team mate's Thunderhead, jerked forward.
+ * `server/tests/ground.test.ts` checks the list.
+ */
+export const SPEED_TOTEMS: ReadonlyMap<SummonKind, number> = new Map<SummonKind, number>([
+  ['mireTotem', ticks(SHAMAN.mireTotem.interval)],
+  ['thunderheadTotem', ticks(SHAMAN.thunderhead.interval)],
+]);
 
 /**
  * Things other players own that must stand in this player's game, because the
@@ -110,9 +132,16 @@ export class LocalSim extends Sim {
       out[key] = (...args: unknown[]): unknown => {
         // Calls that are not handed the world only read numbers off the hero.
         if (args[0] !== this) return fn.apply(logic, args);
-        // A stand-in's rules never run: it has none of its private state here.
+        // A stand-in's rules never run: it has none of its private state here. Its slowing ground and its totems
+        // that change speed are the one exception, and only for what they do to this player's hero.
         const actor = this.actorOf(args);
-        if (actor !== undefined && actor !== this.own) return undefined;
+        if (actor !== undefined && actor !== this.own) {
+          if (actor === null || !this.own) return undefined;
+          const pace =
+            (key === 'onZonePulse' && SLOWING_GROUND.has((args[1] as Zone).kind)) ||
+            (key === 'tickSummon' && SPEED_TOTEMS.has((args[1] as Unit).summon?.kind as SummonKind));
+          return pace ? this.onOwnAlone(() => fn.apply(logic, args)) : undefined;
+        }
         this.depth++;
         try {
           return fn.apply(logic, args);
@@ -122,6 +151,44 @@ export class LocalSim extends Sim {
       };
     }
     return out as unknown as HeroLogic;
+  }
+
+  /**
+   * Runs a pulse of someone else's slowing ground or totem for this player's hero alone. It may slow the hero or
+   * speed it up; it does not harm or heal anyone, or wear down a barrier, here, since what that comes to is for
+   * the server to say.
+   */
+  private onOwnAlone(pulse: () => unknown): void {
+    const own = this.own!;
+    const list = this.units as Unit[];
+    const everyone = list.slice();
+    list.length = 0;
+    list.push(own);
+    const self = this as unknown as { damage: Sim['damage']; heal: Sim['heal']; damageBarrier: Sim['damageBarrier'] };
+    self.damage = () => 0;
+    self.heal = () => 0;
+    self.damageBarrier = () => undefined;
+    try {
+      pulse();
+    } finally {
+      delete (self as { damage?: unknown }).damage;
+      delete (self as { heal?: unknown }).heal;
+      delete (self as { damageBarrier?: unknown }).damageBarrier;
+      list.length = 0;
+      for (const u of everyone) list.push(u);
+    }
+  }
+
+  /** A pulse of the totem `totem` that changes speed, which stands in for someone else's, if one falls on this tick. */
+  pulseTotem(totem: Unit): void {
+    const s = totem.summon;
+    const every = s ? SPEED_TOTEMS.get(s.kind) : undefined;
+    const owner = s ? this.unit(s.owner) : undefined;
+    if (!s || !every || !owner?.hero || !totem.alive || this.tick >= s.endTick || typeof s.nextActTick !== 'number') return;
+    // Its pulses fall a steady number of ticks apart, counted from any one of them, such as the next the server told of.
+    if ((((this.tick - s.nextActTick) % every) + every) % every !== 0) return;
+    s.nextActTick = this.tick;
+    this.logicFor(owner.hero.heroId).tickSummon?.(this, totem);
   }
 
   /**
@@ -235,6 +302,11 @@ export class Predictor {
   private readonly base: number;
   /** The fire cart, in a match that has one: only the server moves it, and it stands here where the server has it. */
   private cart: { track: CartTrack; solid: Platform } | null = null;
+  /**
+   * The objective, in a match that has one, as the server last told of it: where its ring is (when the cart is
+   * not out) and whether the match is over. The hero's run out of base is given and ended here by it.
+   */
+  private goal: { ring: V3 | null; over: boolean } | null = null;
   /** The last input the server is known to have used. It repeats this one when nothing arrives in time. */
   private applied: InputCmd;
   /** Buttons from this player's inputs that arrived late, which the server adds to the next one it uses. */
@@ -261,6 +333,8 @@ export class Predictor {
     this.confirmed = word.tick;
     // Anything the hero already has out in the match (after a reconnect, say).
     this.restoreLists({}, word);
+    this.standGround(word, true);
+    this.readGoal(word);
     this.applied = { moveX: 0, moveZ: 0, yaw: this.me.yaw, pitch: this.me.pitch, buttons: 0 };
     this.liveLast = this.applied;
     this.remember(false, this.applied, new Map(), new Map());
@@ -274,6 +348,11 @@ export class Predictor {
   /** How many ticks the hero here is ahead of the server's newest answer. */
   get pending(): number {
     return this.sim.tick - this.confirmed;
+  }
+
+  /** True for an id from the hero's own range: something it made. */
+  private ownId(id: number): boolean {
+    return id >= this.base && id < this.base + OWN_ID_SPAN;
   }
 
   /** Frees everything this hero holds in the collision world. */
@@ -291,6 +370,28 @@ export class Predictor {
     if (this.cart) return;
     this.cart = { track, solid: this.sim.addPlatform(CART_SOLID) };
     this.standCart(false);
+  }
+
+  /** Takes in what the server's `word` says of the objective. */
+  private readGoal(word: ServerWord): void {
+    const list = word.lists.get(OBJECTIVE_LIST);
+    const view = list ? readObjective(list.items.values()) : null;
+    this.goal = view ? { ring: view.ring ? { ...view.ring.pos } : null, over: view.winner !== null } : null;
+  }
+
+  /**
+   * The hero's run out of base, in a match that has an objective, as the server runs it after each tick: given
+   * on coming back, and ended on reaching the cart or the ring or with an enemy near, as this player sees them.
+   * Heard of from the server, a round trip late, the end pulled the hero back most of a metre.
+   */
+  private runHome(): void {
+    const { sim, me } = this;
+    const goal = this.goal!;
+    // Between matches the server leaves the run be.
+    if (goal.over) return;
+    for (const ev of sim.events) if (ev.type === 'respawn' && ev.unit === me.id) giveHomeRun(sim, me);
+    const cart = this.cart?.track.poseAt(sim.tick);
+    arriveHome(sim, me, cart ? cart.pos : goal.ring);
   }
 
   /**
@@ -498,7 +599,10 @@ export class Predictor {
     this.inputs.set(this.me.id, cmd);
     if (this.cart) this.standCart(false);
     sim.step(this.inputs);
+    // Others' totems that change speed pulse after the heroes have moved, as on the server, where they were called up later.
+    for (const u of sim.units.slice()) if (u.summon && sim.others.get(u.id) === u) sim.pulseTotem(u);
     if (this.cart) this.standCart(true);
+    if (this.goal) this.runHome();
     const events = sim.events;
     sim.events = [];
 
@@ -517,6 +621,8 @@ export class Predictor {
       if (isServerDecided(ev.type)) continue;
       const about = (ev as { unit?: unknown }).unit;
       if (typeof about === 'number' && about !== this.me.id && sim.others.has(about)) continue;
+      // Someone else's ground standing here ran out: the server tells of that.
+      if (ev.type === 'zoneEnd' && !this.ownId(ev.zone)) continue;
       out.push(ev);
     }
     return out;
@@ -575,6 +681,7 @@ export class Predictor {
     const { tick, gap } = word;
     const me = this.me as unknown as Plain;
     const late: SimEvent[] = [];
+    this.readGoal(word);
 
     // If the server is ahead of this game (it froze for a moment, say), carry on
     // to the server's tick the way the server did, then compare as usual.
@@ -621,6 +728,7 @@ export class Predictor {
 
     const frame = this.frames.get(tick);
     if (frame && !missed && this.agrees(frame, word)) {
+      this.standGround(word, false);
       return late.length > 0 ? { ...NOTHING, late } : NOTHING;
     }
 
@@ -631,6 +739,7 @@ export class Predictor {
     setNextId(this.sim, this.base + word.ids);
     for (const [id, p] of this.placed) if (p.born > tick) this.drop(id);
     this.restoreLists(frame?.lists ?? {}, word);
+    this.standGround(word, true);
     this.remember(frame?.real ?? false, frame?.cmd ?? this.applied, frame?.shown ?? new Map(), frame?.claimed ?? new Map());
 
     // Run again everything after `tick`, the way the server is expected to.
@@ -699,6 +808,42 @@ export class Predictor {
 
   private movedFrom(before: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
     return { x: this.me.pos.x - before.x, y: this.me.pos.y - before.y, z: this.me.pos.z - before.z };
+  }
+
+  /**
+   * Stands other players' slowing ground here as the server has it in `word`. Put back to the server's word
+   * when this world has just gone back to its tick (`rewound`). Otherwise ground already standing here is
+   * kept, since it has pulsed on with the hero; new ground joins at its next pulse after the tick this world
+   * is on, and ground the server no longer has is taken away.
+   */
+  private standGround(word: ServerWord, rewound: boolean): void {
+    const list = this.listOf('zones');
+    if (!list) return;
+    const sent = word.lists.get('zones')?.items;
+    const standing = new Map<number, Entry>();
+    const next: Entry[] = [];
+    for (const e of list) {
+      if (ownerOf(e) === this.me.id) next.push(e);
+      else standing.set(e.id, e);
+    }
+    if (sent) {
+      for (const entry of sent.values()) {
+        if (entry.owner === this.me.id || !SLOWING_GROUND.has(entry.kind as ZoneKind)) continue;
+        const had = standing.get(entry.id as number);
+        if (had && !rewound) {
+          next.push(had);
+          continue;
+        }
+        const copy = cloneState(entry) as unknown as Zone;
+        if (copy.endTick <= this.sim.tick) continue; // Run out here already.
+        while (copy.nextPulse <= this.sim.tick) copy.nextPulse += copy.interval;
+        next.push(copy);
+      }
+    }
+    // In the order the server keeps them, which is the order they were laid in: they pulse in that order.
+    next.sort((a, b) => a.id - b.id);
+    list.length = 0;
+    for (const e of next) list.push(e);
   }
 
   /** Replaces what the hero has in one list, leaving other players' stand-ins in place. */

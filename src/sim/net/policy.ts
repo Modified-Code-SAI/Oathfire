@@ -58,7 +58,8 @@ const RULES: Record<string, Record<string, Policy>> = {
     // stand the dummy's model on its trolley, in free play online.
     'dummy.lastHurtTick': { ownerOnly: true },
     'dummy.lastMendTick': { ownerOnly: true },
-    'summon.nextActTick': { ownerOnly: true },
+    // A summon's next act is sent to everyone: a player's game runs the pulses of others' totems that change speed
+    // on its own hero, on the same ticks as the server (`SPEED_TOTEMS` in src/client/net/predict.ts).
   },
   projectiles: {
     id: { skip: true },
