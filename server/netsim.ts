@@ -221,6 +221,8 @@ export class ServerSim extends Sim {
       const found = this.history.sample(other.id, tick, out);
       if (found === 'seen') return true;
       if (found === 'gone') return false;
+      // A totem planted since the moment the mover's player saw: not on their screen yet, so not in their way.
+      if (other.summon && this.history.remembers(tick)) return false;
     }
     return super.bodyAt(mover, other, out);
   }

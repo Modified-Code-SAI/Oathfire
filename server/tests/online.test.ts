@@ -3,7 +3,7 @@
 // promises online play makes about how the game feels.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ABILITY_SLOTS, BODY, type Build, HERO_IDS, type HeroId, PYROMANCER, cleanBuild, formsOf } from '../../src/sim/data';
+import { ABILITY_SLOTS, BODY, type Build, HERO_IDS, type HeroId, PYROMANCER, SHAMAN, cleanBuild, formsOf } from '../../src/sim/data';
 import { isServerDecided } from '../../src/sim/net/events';
 import { BTN, type SimEvent, type Unit } from '../../src/sim/types';
 import { initPhysics } from '../../src/sim/physics';
@@ -254,6 +254,51 @@ describe('other players', () => {
         // He moves between what she sees and what is true, so a nudge now and then; never a jerk back.
         expect(worst).toBeLessThan(0.15);
       }
+    }
+  });
+
+  it("stop you at an enemy's totem as on your screen, planted long before or just in front of you", async () => {
+    const reach = BODY.radius + SHAMAN.graniteTotem.radius;
+    // Along open, level ground in the yard: Ann runs east along z = 7, at a totem planted at x = 2.
+    const spot = { x: 2, y: 0, z: 7 };
+    for (const late of [false, true]) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 20 }, 60);
+      const bob = await net.join('Bob', { latencyMs: 60, jitterMs: 10, team: 1 }, 60, 'shaman');
+      const a = net.unitOf(ann), b = net.unitOf(bob);
+      place(net, ann, late ? -8 : -4, spot.z);
+      place(net, bob, 8, spot.z);
+      net.run(1);
+      // Bob plants a Granite Totem in Ann's path: before she sets off, or just as she gets to the spot.
+      const look = lookAt({ x: b.pos.x, y: b.pos.y + BODY.eyeHeight, z: b.pos.z }, spot);
+      bob.input = { ...bob.input, yaw: look.yaw, pitch: look.pitch };
+      const plant = (): void => hold(net, bob, BTN.Q, 0.1);
+      if (!late) {
+        plant();
+        hold(net, bob, 0, 0.5);
+      }
+      const before = ann.client.stats.corrections;
+      ann.input = { ...ann.input, moveZ: 1, yaw: -Math.PI / 2 };
+      for (let i = 0; i < 300 && late && b.hero!.cooldown.q === 0; i++) {
+        net.run(1 / 60);
+        if (a.pos.x > spot.x - reach - 0.6) plant();
+      }
+      hold(net, bob, 0, 1.5);
+      const totem = net.match.sim.units.find((u) => u.summon?.kind === 'graniteTotem');
+      expect(totem, late ? 'late' : 'early').toBeTruthy();
+      expect(Math.hypot(totem!.pos.x - spot.x, totem!.pos.z - spot.z)).toBeLessThan(0.1);
+      const gap = Math.hypot(a.pos.x - totem!.pos.x, a.pos.z - totem!.pos.z);
+      const mine = ann.client.me.pos;
+      if (!late) {
+        // Held at the totem, on the near side, where her own game showed her.
+        expect(a.pos.x).toBeLessThan(totem!.pos.x);
+        expect(gap).toBeGreaterThan(reach - 0.02);
+        expect(gap).toBeLessThan(reach + 0.1);
+        expect(Math.hypot(mine.x - a.pos.x, mine.z - a.pos.z)).toBeLessThan(0.05);
+      }
+      // Planted on top of her before she could see it, she walks on out of it, as her own game showed her.
+      else expect(a.pos.x).toBeGreaterThan(totem!.pos.x + reach);
+      expect(ann.client.stats.corrections - before).toBe(0);
     }
   });
 
