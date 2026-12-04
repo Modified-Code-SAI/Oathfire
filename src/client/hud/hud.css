@@ -420,6 +420,7 @@
 .tally .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) repeat(6, 74px); gap: 8px; align-items: center; padding: 2px 8px; font: 500 15px var(--body); border-radius: 2px; }
 .tally .row svg { width: 20px; height: 20px; }
 .tally .row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tally .row .ttl { font: italic 600 0.86em var(--body); color: var(--gold); }
 .tally .row b { font: 700 15px var(--display); text-align: right; color: #fff6e0; }
 .tally .row b.best { color: var(--gold-bright); text-shadow: 0 0 10px rgba(255, 200, 90, 0.5); }
 .tally .friend .row { background: rgba(110, 170, 240, 0.07); }
