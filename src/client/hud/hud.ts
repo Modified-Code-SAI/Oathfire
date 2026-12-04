@@ -475,6 +475,11 @@ export class Hud {
     this.hud.classList.toggle('hidden', !on);
   }
 
+  /** While a replay is on, the display of the match steps back: see replay/replay.css. */
+  setReplaying(on: boolean): void {
+    this.hud.classList.toggle('replaying', on);
+  }
+
   /** Dresses the display for the hero being played: their name, their colours and the five abilities they carry. */
   setHero(hero: HeroId, body: Body, build: Readonly<Build> = STANDARD_BUILD): void {
     const data = HERO_DATA[hero];

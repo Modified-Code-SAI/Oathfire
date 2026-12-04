@@ -1,0 +1,46 @@
+/* Over a replay: bands across the picture, who it is about, a line for how far it has gone, and the key to skip. */
+
+.replay-veil { position: absolute; inset: 0; pointer-events: none; z-index: 6; visibility: hidden; }
+.replay-veil.show { visibility: visible; }
+.replay-veil .rv-band { position: absolute; left: 0; right: 0; height: 8.5vh; background: linear-gradient(180deg, rgba(8, 5, 3, 0.94), rgba(8, 5, 3, 0.86)); transform: scaleY(0); transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.replay-veil .rv-band.top { top: 0; transform-origin: top; box-shadow: 0 1px 0 rgba(217, 180, 90, 0.35); }
+.replay-veil .rv-band.bottom { bottom: 0; transform-origin: bottom; box-shadow: 0 -1px 0 rgba(217, 180, 90, 0.35); }
+.replay-veil.show .rv-band { transform: scaleY(1); }
+
+.replay-veil .rv-head {
+  position: absolute; left: 50%; top: 1.4vh; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px;
+  text-align: center; white-space: nowrap; transition: top 0.45s ease, transform 0.45s ease; transform-origin: top center;
+}
+.replay-veil.intro .rv-head { top: 20vh; transform: translateX(-50%) scale(1.45); }
+.replay-veil .rv-kind { font: 700 13px var(--display); letter-spacing: 0.32em; text-transform: uppercase; color: var(--gold); text-shadow: 0 1px 2px #000; }
+.replay-veil.highlight .rv-kind { color: var(--hero-light, var(--gold-bright)); font-size: 15px; }
+.replay-veil .rv-who { display: flex; align-items: center; gap: 10px; }
+.replay-veil .rv-face { width: 38px; height: 38px; border-radius: 3px; object-fit: cover; object-position: 50% 22%; background: #1a130e; box-shadow: 0 0 0 1.5px var(--gold-dim), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.replay-veil .rv-face.foe { box-shadow: 0 0 0 1.5px var(--foe), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.replay-veil .rv-face.friend { box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.replay-veil .rv-face.own { box-shadow: 0 0 0 1.5px var(--hero-deep, var(--gold)), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.replay-veil .rv-name { font: 700 26px var(--display); letter-spacing: 0.06em; color: var(--parchment); text-shadow: 0 2px 3px #000; }
+.replay-veil .rv-name.foe { color: var(--foe-text); }
+.replay-veil .rv-name.friend { color: #bfe6ff; }
+.replay-veil .rv-name.own { color: var(--hero-light, var(--gold-bright)); }
+.replay-veil .rv-hero { font: 500 15px var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--parchment-dim); }
+.replay-veil .rv-line { display: flex; align-items: center; gap: 7px; font: 700 16px var(--body); color: var(--gold-bright); text-shadow: 0 1px 2px #000; }
+.replay-veil .rv-line em { font: 500 14px var(--body); font-style: normal; color: var(--parchment-dim); }
+.replay-veil .rv-art { width: 26px; height: 26px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 2px rgba(0, 0, 0, 0.8); }
+.replay-veil.highlight .rv-line { font-size: 18px; color: var(--parchment); }
+
+.replay-veil .rv-foot { position: absolute; left: 50%; bottom: 2.6vh; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; opacity: 0; transition: opacity 0.4s ease 0.2s; }
+.replay-veil.show .rv-foot { opacity: 1; }
+.replay-veil .rv-track { width: min(340px, 30vw); height: 3px; background: rgba(255, 230, 163, 0.16); border-radius: 2px; overflow: hidden; }
+.replay-veil .rv-track i { display: block; height: 100%; background: var(--gold); transform-origin: left; transform: scaleX(0); }
+.replay-veil.highlight .rv-track i { background: var(--hero-deep, var(--gold)); }
+.replay-veil .rv-skip { font: 600 14px var(--body); letter-spacing: 0.06em; color: var(--parchment-dim); }
+.replay-veil kbd { display: inline-block; min-width: 18px; margin-right: 6px; padding: 1px 7px; border-radius: 3px; font: 700 12px var(--body); color: var(--ink); background: var(--parchment); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+
+/* While a replay is on, the display of the match the player is in steps back: no crosshair, no health, no buttons, no names over heads. */
+.hud.replaying .cross, .hud.replaying .plate, .hud.replaying .kit, .hud.replaying .ult, .hud.replaying .tags, .hud.replaying .floaters,
+.hud.replaying .hurt, .hud.replaying .low-hp, .hud.replaying .hurt-dir, .hud.replaying .stance, .hud.replaying .hint, .hud.replaying .fallen,
+.hud.replaying .waymark, .hud.replaying .callout, .hud.replaying .toast, .hud.replaying .match, .hud.replaying .objective,
+.hud.replaying .herald, .hud.replaying .board { visibility: hidden; }
+/* The list of defeats goes on, below the band. */
+.hud.replaying .feed { top: calc(8.5vh + 14px); }

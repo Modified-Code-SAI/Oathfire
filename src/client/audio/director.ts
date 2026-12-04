@@ -21,6 +21,14 @@ import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 
+/** The calls the director makes on the sound engine: the engine itself, or something standing in front of it. */
+export type DirectorAudio = Pick<
+  GameAudio,
+  | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
+  | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
+  | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land'
+>;
+
 export interface SoundContext {
   sim: WorldView;
   /** The player's own unit. */
@@ -250,7 +258,7 @@ export class SoundDirector {
   /** The tick of each speaker's last cry. */
   private readonly cried = new Map<number, number>();
 
-  constructor(private readonly audio: GameAudio) {}
+  constructor(private readonly audio: DirectorAudio) {}
 
   /** Forgets everything held from the last sitting of play. */
   reset(): void {
