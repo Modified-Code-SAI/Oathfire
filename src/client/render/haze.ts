@@ -82,3 +82,9 @@ export const setHaze = (toSun: THREE.Vector3, glow: THREE.Color, reach = 110): v
 export const clearHaze = (): void => {
   sunGlow.set([0, 0, 0]);
 };
+
+/** The haze's uniforms, for a material of our own that wears the haze through three's fog lines. */
+export const hazeUniforms = (): { hazeSun: { value: Float32Array }; hazeGlow: { value: Float32Array } } => ({
+  hazeSun: { value: sunWay },
+  hazeGlow: { value: sunGlow },
+});
