@@ -2261,6 +2261,7 @@ const start = async (): Promise<void> => {
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
     viewState.pace = paceOf(tread);
+    viewState.strafe = running ? hero.vel.x * Math.cos(input.yaw) - hero.vel.z * Math.sin(input.yaw) : 0;
     viewState.grounded = hero.grounded;
     viewState.velY = running ? hero.vel.y : 0;
     viewState.lookDx = input.lookDeltaX * frameScale;
