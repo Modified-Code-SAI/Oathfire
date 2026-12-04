@@ -104,7 +104,9 @@ export const campOn = (road: Road, count: number): SpawnPoint[] => {
     const ahead = road.at(along + 0.5).pos;
     const dx = ahead.x - here.pos.x, dz = ahead.z - here.pos.z;
     const flat = Math.hypot(dx, dz) || 1;
-    const off = (side * EMBER_RUN.campAbreast) / 2;
+    // Across the road, the same way round on either team's road, so that the two camps are mirror images as the maps are.
+    const flip = -dz < 0 ? -1 : 1;
+    const off = (flip * side * EMBER_RUN.campAbreast) / 2;
     out.push({ pos: v3(here.pos.x + (-dz / flat) * off, here.pos.y, here.pos.z + (dx / flat) * off), yaw: here.yaw });
   }
   return out;

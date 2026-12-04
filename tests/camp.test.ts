@@ -37,6 +37,14 @@ describe("Ember Run's forward camp", () => {
           expect(Math.hypot(spot.pos.x - cart.x, spot.pos.z - cart.z)).toBeGreaterThan(HALF_CART + 6);
           expect(Math.hypot(spot.pos.x - shrine.x, spot.pos.z - shrine.z)).toBeLessThan(9);
         }
+        // The two teams' camps are mirror images, as the maps are.
+        if (team === 1) {
+          const south = campOn(new Road(def.tracks[0]), count);
+          spots.forEach((spot, i) => {
+            expect(spot.pos.x).toBeCloseTo(south[i]!.pos.x, 5);
+            expect(spot.pos.z).toBeCloseTo(-south[i]!.pos.z, 5);
+          });
+        }
         const heroes = spots.map((spot) => {
           const u = m.add('warrior', team, spot.pos.x, spot.pos.z);
           m.place(u, spot.pos.x, spot.pos.z, spot.pos.y + 0.02);
