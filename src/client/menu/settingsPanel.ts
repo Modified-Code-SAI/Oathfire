@@ -53,7 +53,7 @@ export const SETTINGS_MARKUP = `
       ${slider('Volume', 'volume', 0, 100)}
       ${slider('Music', 'music', 0, 100)}
       ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
-      ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, and their words when they defeat someone or fall. Part of the effects.')}
+      ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
       ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>

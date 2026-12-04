@@ -1,16 +1,35 @@
-// The heroes' voices: a few spoken lines for each hero, as a man and as a woman. They are recordings in
-// `public/assets/voice/<hero>/<body>/<kind>-<n>.mp3`, made with a voice maker that runs on a computer (there
-// are no actors), and credited in `public/assets/ART-CREDITS.md`.
+// The heroes' voices: a few spoken lines for each hero, as a man and as a woman, and their cries. They are
+// recordings in `public/assets/voice/<hero>/<body>/<kind>-<n>.mp3`, credited in `public/assets/ART-CREDITS.md`.
+// The spoken lines were made with a voice maker that runs on a computer (there are no actors). The cries,
+// which a voice maker cannot make, are real people's, from recordings given to the public domain.
 //
 // A hero speaks when they use their ultimate (everyone near hears it: the genre's warning that something
 // big is coming), when their ultimate is ready and when they defeat someone (only they hear those), and
-// when they fall. The lines are fetched for a hero the first time one is seen, so a match only loads the
-// voices of the heroes in it.
+// when they fall. They cry out when a hard blow lands on them, and grunt with effort when they throw
+// themselves into a charge, a leap or a heavy swing, or haul themselves up a ledge. The voices are fetched
+// for a hero the first time one is seen, so a match only loads the voices of the heroes in it.
 
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a line is said for. */
 export type LineKind = 'ult' | 'ready' | 'defeat' | 'fall';
+
+/** A sound with no words: a cry of pain, or a grunt of effort. */
+export type CryKind = 'hurt' | 'effort';
+
+/** Anything a voice says. */
+export type Utterance = LineKind | CryKind;
+
+/** How many takes of each cry every voice has. */
+export const CRY_TAKES: Record<CryKind, number> = { hurt: 3, effort: 3 };
+
+export const isCry = (kind: Utterance): kind is CryKind => kind === 'hurt' || kind === 'effort';
+
+/** Everything one hero's voice says, and how many takes there are of each. */
+export const takesOf = (hero: HeroId): Array<[Utterance, number]> => [
+  ...(Object.keys(VOICE_LINES[hero]) as LineKind[]).map((kind): [Utterance, number] => [kind, VOICE_LINES[hero][kind].length]),
+  ...(Object.keys(CRY_TAKES) as CryKind[]).map((kind): [Utterance, number] => [kind, CRY_TAKES[kind]]),
+];
 
 /**
  * Every line, as said by both versions of each hero. An ultimate call with forms is said only for
@@ -68,10 +87,14 @@ export const VOICE_LINES: Record<HeroId, Record<LineKind, ReadonlyArray<{ text: 
 };
 
 /** Where one line's recording is, under the game's assets. */
-export const linePath = (hero: HeroId, body: Body, kind: LineKind, n: number): string => `voice/${hero}/${body}/${kind}-${n + 1}.mp3`;
+export const linePath = (hero: HeroId, body: Body, kind: Utterance, n: number): string => `voice/${hero}/${body}/${kind}-${n + 1}.mp3`;
 
-/** The lines a hero may say for this, as numbers into `VOICE_LINES`. `form` is the ultimate's form, for an ultimate call. */
-export const linesFor = (hero: HeroId, kind: LineKind, form?: string): number[] => {
+/**
+ * The takes a hero may use for this, as numbers into `VOICE_LINES` for a line. `form` is the ultimate's
+ * form, for an ultimate call. Every take of a cry fits.
+ */
+export const linesFor = (hero: HeroId, kind: Utterance, form?: string): number[] => {
+  if (isCry(kind)) return Array.from({ length: CRY_TAKES[kind] }, (_, n) => n);
   const lines = VOICE_LINES[hero][kind];
   const fit = lines.map((line, n) => (!line.forms || !form || line.forms.includes(form) ? n : -1)).filter((n) => n >= 0);
   return fit.length ? fit : lines.map((_, n) => n);
@@ -92,9 +115,9 @@ export class VoiceBank {
     const voice = `${hero}/${body}`;
     if (this.asked.has(voice) || typeof fetch !== 'function') return;
     this.asked.add(voice);
-    for (const kind of Object.keys(VOICE_LINES[hero]) as LineKind[]) {
+    for (const [kind, takes] of takesOf(hero)) {
       const key = `${voice}/${kind}`;
-      const said = new Array<AudioBuffer | null>(VOICE_LINES[hero][kind].length).fill(null);
+      const said = new Array<AudioBuffer | null>(takes).fill(null);
       this.lines.set(key, said);
       said.forEach((_, n) => {
         void fetch(base + linePath(hero, body, kind, n))
@@ -110,7 +133,7 @@ export class VoiceBank {
   }
 
   /** A line for this, not the one this voice said last time if there is another, or null if none has loaded. */
-  pick(hero: HeroId, body: Body, kind: LineKind, form?: string): AudioBuffer | null {
+  pick(hero: HeroId, body: Body, kind: Utterance, form?: string): AudioBuffer | null {
     const key = `${hero}/${body}/${kind}`;
     const said = this.lines.get(key);
     if (!said) return null;
