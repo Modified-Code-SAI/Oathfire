@@ -18,7 +18,7 @@
 import { BODY, type Body, type HeroId } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { CartView, ObjectiveView, RingView } from '../../sim/modes';
-import { cloneState, statesEqual } from '../../sim/net/state';
+import { cloneState, isPlainObject, statesEqual } from '../../sim/net/state';
 import type { MapCollision } from '../../sim/physics';
 import type { Barrier, Climb, Dash, Draught, Effect, Projectile, Shield, SimEvent, Strike, Unit, Zone } from '../../sim/types';
 import { NetWorld } from '../net/client';
@@ -259,6 +259,17 @@ const keepObjective = (now: ObjectiveView | null, kept: ObjectiveView | null): O
 };
 
 /** Something that names who did what in a match: the screen's own sitting. */
+/**
+ * A plain copy of a unit or a shot. Online the player's own hero is drawn from a record laid over the real one,
+ * which it inherits most of its fields from, so those are gathered up before copying.
+ */
+const copyOf = <T extends object>(v: T): T => {
+  if (isPlainObject(v)) return cloneState(v);
+  const flat: Record<string, unknown> = {};
+  for (const key in v) flat[key] = (v as Record<string, unknown>)[key];
+  return cloneState(flat) as T;
+};
+
 export interface Seating {
   seatOf(unitId: number): { index: number; team: number; name: string; hero: HeroId; body: Body } | undefined;
 }
@@ -396,7 +407,7 @@ export class Tape {
       f[o + S_DIE] = p.dieTick;
       const known = this.shotCast.get(p.id);
       if (known) known.seen = tick;
-      else this.shotCast.set(p.id, { shot: cloneState(p), seen: tick });
+      else this.shotCast.set(p.id, { shot: copyOf(p), seen: tick });
       s++;
     }
     r.shotCount[i] = s;
@@ -432,7 +443,7 @@ export class Tape {
   private keepUnit(u: Unit, tick: number, f: Float32Array, o: number, refs: unknown[], ro: number, seating: Seating): void {
     const known = this.cast.get(u.id);
     if (!known || known.unit.kind !== u.kind || known.unit.team !== u.team || known.unit.hero?.heroId !== u.hero?.heroId) {
-      this.cast.set(u.id, { unit: cloneState(u), seen: tick });
+      this.cast.set(u.id, { unit: copyOf(u), seen: tick });
       if (u.hero) {
         const seat = seating.seatOf(u.id);
         if (seat) this.who.set(u.id, { name: seat.name, hero: seat.hero, body: seat.body, team: seat.team, seat: seat.index });
@@ -469,7 +480,8 @@ export class Tape {
       f[o + U_CHARGE] = h.charge;
       f[o + U_ULT] = h.ult;
       f[o + U_GAUGE] = h.gauge;
-      f[o + U_ALT] = h.cooldown.alt;
+      // Online the server keeps a hero's cooldowns to its owner: only the player's own hero has them.
+      f[o + U_ALT] = h.cooldown?.alt ?? 0;
       if (h.targetPos) {
         flags |= F_TARGET;
         f[o + U_TX] = h.targetPos.x;
@@ -785,7 +797,7 @@ const pose = (u: Unit, f: Float32Array, o: number, refs: readonly unknown[], ro:
     h.charge = f[o + U_CHARGE]!;
     h.ult = f[o + U_ULT]!;
     h.gauge = f[o + U_GAUGE]!;
-    h.cooldown.alt = f[o + U_ALT]!;
+    if (h.cooldown) h.cooldown.alt = f[o + U_ALT]!;
     if ((flags & F_TARGET) !== 0) {
       h.targetPos ??= { x: 0, y: 0, z: 0 };
       h.targetPos.x = f[o + U_TX]!;
