@@ -9,6 +9,7 @@ import { YARD } from '../../sim/maps/yard';
 import { MATCH_ONLY } from '../match/arena';
 import { YARD_PROPS, underProp } from '../match/props';
 import { DraughtVisuals } from '../render/draughts';
+import { LiftVisuals } from '../render/lifts';
 import { DEFAULT_MOOD, MOODS } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
@@ -49,6 +50,7 @@ gfx.setMood(mood);
 
 let world: WorldVisuals | null = null;
 let draughts: DraughtVisuals | null = null;
+let lifts: LiftVisuals | null = null;
 let shown = '';
 
 /** Counts the pictures still on their way, so a photograph is not taken of bare shapes. */
@@ -66,6 +68,8 @@ const show = async (id: string): Promise<void> => {
   if (world) gfx.scene.remove(world.group);
   draughts?.dispose();
   draughts = null;
+  lifts?.dispose();
+  lifts = null;
   gfx.scene.environment = null;
   // `yard` is the Proving Yard as practice is played in it, `yard-match` as a match is: with the walls and cover
   // that are only stood up for a match.
@@ -81,6 +85,10 @@ const show = async (id: string): Promise<void> => {
   if (map.draughts?.length) {
     draughts = new DraughtVisuals(map.draughts);
     gfx.scene.add(draughts.group);
+  }
+  if (map.lifts?.length) {
+    lifts = new LiftVisuals(map.lifts);
+    gfx.scene.add(lifts.group);
   }
   world.dress?.(gfx.renderer, gfx.scene);
   shown = id;
@@ -111,6 +119,8 @@ const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; mark
     // Drawn twice, a second apart, so that a new flask has swelled and a burst has faded.
     for (const t of [(shot.time ?? 3) - 1, shot.time ?? 3]) draughts.update({ tick, draughts: list } as unknown as WorldView, t);
   }
+  // The rope lifts, with nobody on them.
+  lifts?.update({ unit: () => undefined } as unknown as WorldView, shot.time ?? 3, 0);
   // Twice: the first drawing also makes the shadows and compiles whatever is new to the eye.
   gfx.render(0);
   await settle();

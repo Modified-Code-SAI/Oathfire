@@ -146,6 +146,21 @@ export interface PropSpot {
   y?: number;
 }
 
+/** A rope lift: a hero standing at its foot who jumps is hauled up its rope to stand at its head (`LIFT`). */
+export interface Lift {
+  /** Where the rope hangs to, on the ground below the hoist: the place to stand to take hold. */
+  foot: V3;
+  /** Where the rider stands at the end of the ride, on the high ground beside the top of the rope. */
+  head: V3;
+  /**
+   * Where the hoist's arm is fixed, which reaches out from there to the pulley over the rope: the top of a
+   * post of its own, or a point on a wall. Only drawn; the post, if there is one, is a piece of the map.
+   */
+  arm: V3;
+  /** True when the arm stands on a post from the high ground up, rather than reaching out of a wall. */
+  post?: boolean;
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -157,6 +172,8 @@ export interface MapDef {
   props?: PropSpot[];
   /** Where healing draughts stand, on the ground, on maps that have them: on the side routes, as a reason to take them. */
   draughts?: V3[];
+  /** Rope lifts up to high ground, on maps that have them. */
+  lifts?: Lift[];
   spawns: SpawnPoint[];
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */
