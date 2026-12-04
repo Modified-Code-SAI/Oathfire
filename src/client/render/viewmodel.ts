@@ -2,12 +2,14 @@
 //
 // The arms, their weapons and every motion come with the hero art (see heldArms.ts). They live in their own
 // scene with their own lens, so they never clip into a wall. The clips are made by hand; over them the whole
-// pair of arms rides a few springs (a lag behind the mouse, a dip on landing, a kick with each shot), so the
-// view still answers the mouse and the keys at once.
+// pair of arms rides a few springs (a lag behind the mouse, a trail behind a sideways run, a dip on landing, a kick
+// with each shot), weighted by what the hero holds (feel/heft.ts), so the view still answers the mouse and the keys
+// at once.
 
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
+import { Heft, heftOf } from '../feel/heft';
 import { BeastHead, type Form } from './beastHead';
 import { FpArms } from './heldArms';
 import { warmShaders } from './keepShaders';
@@ -63,6 +65,8 @@ export interface ViewState {
   speed: number;
   /** How much quicker or slower the hero's stride is than an ordinary one, so the run keeps step with the eye. */
   pace?: number;
+  /** Metres a second the hero is running to the right across the view (less than nought: to the left). */
+  strafe?: number;
   grounded: boolean;
   velY: number;
   lookDx: number;
@@ -137,8 +141,8 @@ export class ViewModel {
 
   private readonly kickBack = new Spring(260, 18);
   private readonly kickTilt = new Spring(230, 16);
-  private readonly swayX = new Spring(120, 16);
-  private readonly swayY = new Spring(120, 16);
+  /** The weight of what the hero holds: how the arms lag a turn, trail a sideways run and take a landing. */
+  private readonly heft = new Heft();
   private readonly landing = new Spring(170, 13);
   private moving = 0;
   private heat = 1;
@@ -602,7 +606,7 @@ export class ViewModel {
         this.lastFlinch = this.time;
         break;
       case 'land':
-        if (ev.unit === me) this.landing.v -= Math.min(2.2, ev.speed * 0.16);
+        if (ev.unit === me) this.landing.v -= this.heft.land(ev.speed);
         break;
       default:
         break;
@@ -634,9 +638,11 @@ export class ViewModel {
     this.hemi.position.set(0, 1, 0).applyQuaternion(this.tmpQ);
     this.scene.environmentRotation.setFromQuaternion(this.tmpQ);
 
-    // The arms lag a little behind the view, then catch up.
-    const sx = this.swayX.step(dt, THREE.MathUtils.clamp(-s.lookDx * 0.00035, -0.045, 0.045));
-    const sy = this.swayY.step(dt, THREE.MathUtils.clamp(s.lookDy * 0.00035, -0.04, 0.04));
+    // The arms lag a little behind the view, then catch up, and trail a sideways run: each by the weight of what
+    // the hero holds.
+    this.heft.step(dt, heftOf(this.heroId, this.form), s.lookDx, s.lookDy, s.strafe ?? 0);
+    const sx = this.heft.swayX, sy = this.heft.swayY;
+    const slide = this.heft.slide, lean = this.heft.lean;
     const air = THREE.MathUtils.clamp(-s.velY * 0.006, -0.05, 0.05);
     const land = this.landing.step(dt);
     const kb = this.kickBack.step(dt);
@@ -663,8 +669,8 @@ export class ViewModel {
       const shake = s.charging ? s.charge : 0;
       const jitterX = Math.sin(t * 61) * 0.004 * shake, jitterY = Math.cos(t * 53) * 0.004 * shake;
       // `fp_root` is the eye, so a turn of it swings both arms about the eye. Small turns, then.
-      arms.root.position.set(sx + jitterX, sy + air + land * 0.07 + jitterY, kb * 0.045);
-      arms.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
+      arms.root.position.set(sx + slide + jitterX, sy + air + land * 0.07 + jitterY, kb * 0.045);
+      arms.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7 + lean, 'YXZ');
       arms.update(dt, stride, this.moving);
       this.fade(arms, s.veiled === true && held, dt);
       if (this.leaving && !arms.playing(this.leaving)) {
@@ -686,8 +692,8 @@ export class ViewModel {
       }
       if (this.beastIn) {
         // The same springs as the arms: the beast's `root` is the eye too.
-        beast.root.position.set(sx, sy + air + land * 0.07, kb * 0.045);
-        beast.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7, 'YXZ');
+        beast.root.position.set(sx + slide, sy + air + land * 0.07, kb * 0.045);
+        beast.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7 + lean, 'YXZ');
         beast.update(dt, s.grounded ? s.speed : 0);
       }
     }
