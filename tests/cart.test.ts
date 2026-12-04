@@ -7,7 +7,8 @@ import { ABBEY } from '../src/sim/maps/abbey';
 import { BRIDGE } from '../src/sim/maps/bridge';
 import { HAMLET } from '../src/sim/maps/hamlet';
 import type { MapDef } from '../src/sim/map';
-import { CART_SOLID, EMBER_RUN, EmberRun } from '../src/sim/modes/emberRun';
+import { AXLE, CART_SOLID, EMBER_RUN, EmberRun } from '../src/sim/modes/emberRun';
+import { Road } from '../src/sim/modes/road';
 import { type Platform, type Pose, initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -269,14 +270,69 @@ describe('the cart on the move', () => {
       const cart = m.sim.addPlatform(CART_SOLID);
       m.sim.placePlatform(cart, { pos: v3(0, 0, 0), yaw: 0, pitch: 0 });
       expect(m.sim.collision.touches(u.hero!.mover, u.pos, cart)).toBe(false);
-      // To the nearer side of it, and no further than they need to go.
-      expect(Math.sign(u.pos.x)).toBe(x >= 0 ? 1 : -1);
-      expect(Math.abs(u.pos.x)).toBeLessThan(HALF_WIDE + BODY + 0.25);
-      expect(Math.abs(u.pos.z - z)).toBeLessThan(0.01);
+      // Out the nearest way, off its side or its end, and no further than they need to go.
+      const aside = HALF_WIDE + BODY - Math.abs(x), ahead = HALF_LONG + BODY - Math.abs(z);
+      const moved = Math.hypot(u.pos.x - x, u.pos.z - z);
+      expect(moved).toBeLessThan(Math.min(aside, ahead) + 0.25);
+      if (aside < ahead - 0.2) {
+        expect(Math.sign(u.pos.x)).toBe(x >= 0 ? 1 : -1);
+        expect(Math.abs(u.pos.z - z)).toBeLessThan(0.01);
+      }
       m.run(0.5);
       expect(u.grounded).toBe(true);
       expect(u.pos.y).toBeLessThan(0.1);
     }
+  });
+});
+
+describe('the cart round a bend', () => {
+  // The farm lane on Harrowmill swings west and back: the road bends by up to 23 degrees at a corner.
+  const road = new Road(HAMLET.objective!.tracks[0]);
+  const step = EMBER_RUN.cartSpeed[EMBER_RUN.cartSpeed.length - 1]! / TICK_RATE;
+  const turn = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+
+  it('turns a little at a time, not all at once at the corner', () => {
+    let most = 0, all = 0;
+    let was = road.pose(0, AXLE);
+    for (let along = step; along <= road.length; along += step) {
+      const now = road.pose(along, AXLE);
+      most = Math.max(most, turn(was.yaw, now.yaw));
+      all += turn(was.yaw, now.yaw);
+      was = now;
+    }
+    // It does turn, by all the bends add up to, but by under a degree a tick at its fastest.
+    expect(all).toBeGreaterThan(1.5);
+    expect(most).toBeLessThan((1 * Math.PI) / 180);
+  });
+
+  it('moves a hero standing beside it as it turns by a few centimetres a tick, never a jolt', () => {
+    // Into the first bend, with a hero standing against it on each side and at each corner.
+    const from = 8.6;
+    const start = road.pose(from, AXLE);
+    const spots = [[1, 0.9], [-1, 0.9], [1, -0.9], [-1, -0.9]].flatMap(([side, end]) => [
+      [side! * (HALF_WIDE + BODY + 0.02), end!],
+      [side! * 0.6, Math.sign(end!) * (HALF_LONG + BODY + 0.02)],
+    ]);
+    let worst = 0, inside = false;
+    for (const [x, z] of spots) {
+      const m = new Match(HAMLET);
+      const u = m.add('warrior', 1, 0, 30);
+      m.ready();
+      const cart = m.sim.addPlatform(CART_SOLID);
+      m.sim.placePlatform(cart, start);
+      const c = Math.cos(start.yaw), s = Math.sin(start.yaw);
+      m.place(u, start.pos.x + x! * c + z! * s, start.pos.z - x! * s + z! * c, start.pos.y + 0.03);
+      m.ticks(10);
+      for (let along = from + step; along < from + 6; along += step) {
+        m.ticks(1);
+        const at = { ...u.pos };
+        m.sim.placePlatform(cart, road.pose(along, AXLE));
+        worst = Math.max(worst, Math.hypot(u.pos.x - at.x, u.pos.z - at.z));
+        if (m.sim.collision.touches(u.hero!.mover, u.pos, cart)) inside = true;
+      }
+    }
+    expect(inside).toBe(false);
+    expect(worst).toBeLessThan(0.06);
   });
 });
 
