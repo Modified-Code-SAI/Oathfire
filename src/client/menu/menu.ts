@@ -29,8 +29,10 @@ import { type TeamLine, tidyRoom } from '../match/online';
 import { DUEL, isObjective } from '../../sim/net/arena';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
-import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
-import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
+import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
+import type { Pad } from '../pad';
+import { PadNav } from './padNav';
+import { SETTINGS_MARKUP, bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
 
 export type MenuPage = 'play' | 'heroes' | 'challenges' | 'career' | 'settings';
@@ -118,11 +120,16 @@ const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 
 /** The action each of a hero's five buttons is pressed with (keys.ts). */
 const SLOT_ACTION: Record<AbilitySlot, Action> = { primary: 'fire', alt: 'alt', q: 'q', f: 'f', ult: 'ult' };
 
-/** How to move, jump, see the scores and open the menu, with the keys as the player has them. */
+/** How to move, jump, see the scores and open the menu, with the keys as the player has them, or the controller's buttons. */
 const movesHtml = (keys: Keys): string => {
+  const pad = shownPad();
+  if (pad) return `<kbd class="pad">Left stick</kbd> move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd class="pad">${padName(pad, 'menu')}</kbd> menu`;
   const steps = (['forward', 'left', 'back', 'right'] as const).map((action) => `<kbd>${keys[action][0] ? keyName(keys[action][0]!) : 'none'}</kbd>`).join('');
   return `${steps} move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd>Esc</kbd> menu`;
 };
+
+/** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
+const PAGES: readonly MenuPage[] = ['play', 'heroes', 'challenges', 'career', 'settings'];
 
 /** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
 
@@ -224,6 +231,8 @@ export class Menu {
   private underLoading: MenuView = 'pages';
   private openedAt = 0;
   private readonly q = <T extends Element>(sel: string): T => this.el.querySelector(sel) as T;
+  /** The way round the menu with a controller. */
+  private readonly padNav: PadNav;
 
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
@@ -307,6 +316,17 @@ export class Menu {
       `<button type="button" data-mode="${mode}"${soon ? ' class="soon" disabled' : ''}>${MODE_MARKS[mode]}<b>${name}</b><span>${line}</span>${soon ? '<i>Soon</i>' : ''}</button>`;
     this.el = document.createElement('div');
     this.el.className = 'menu';
+    this.padNav = new PadNav(this.el, {
+      back: () => this.padBack(),
+      turn: (step) => {
+        if (this.view !== 'pages') return;
+        this.go(PAGES[(PAGES.indexOf(this.page) + step + PAGES.length) % PAGES.length]!);
+        this.callbacks.onUi?.('press');
+      },
+      main: () => this.padMain(),
+      start: () => this.padStart(),
+      moved: () => this.callbacks.onUi?.('hover'),
+    });
     this.el.dataset.view = 'title';
     this.el.innerHTML = `
       <img class="m-backdrop" alt="" draggable="false">
@@ -671,6 +691,8 @@ export class Menu {
 
   private setView(view: MenuView): void {
     if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    // A controller's ring starts afresh in a new view, where the menu says.
+    if (view !== this.view) this.padNav.reset();
     this.view = view;
     this.el.dataset.view = view;
     this.el.classList.toggle('hidden', view === 'closed');
@@ -687,6 +709,7 @@ export class Menu {
 
   /** Opens a page under the tabs. */
   go(page: MenuPage): void {
+    if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
     if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map));
@@ -743,6 +766,41 @@ export class Menu {
   leftMatch(): void {
     this.inMatch = false;
     this.el.classList.remove('in-match');
+  }
+
+  // ------------------------------------------------------------- a controller
+
+  /** Once a frame while the menu is up and play is not: a controller finds its way round it (padNav.ts). */
+  padFrame(dt: number, pad: Pad): void {
+    if (this.view === 'closed' || this.view === 'loading') return this.padNav.hide();
+    // On the title, the bottom button or the menu button opens the menu, as a click anywhere does.
+    if (this.view === 'title' && (pad.pressed.has('a') || pad.pressed.has('menu'))) return this.begin();
+    this.padNav.frame(dt, pad);
+  }
+
+  /** The controller's right face button: out of where the menu is, as Esc does, and from the pause back into play. */
+  private padBack(): void {
+    if (this.view === 'pause') this.callbacks.onResume();
+    else if (this.view === 'pages' && this.inMatch) this.backToPause();
+    else if (this.view === 'pages' && this.page !== 'play') this.go('play');
+    else return;
+    this.callbacks.onUi?.('press');
+  }
+
+  /** The controller's menu button: the main button of what the menu shows. */
+  private padMain(): void {
+    if (this.view === 'title') return this.begin();
+    const main = this.view === 'pause' ? this.q<HTMLButtonElement>('.p-resume') : this.view === 'summary' ? this.q<HTMLButtonElement>('.r-again') : this.view === 'pages' ? this.playButton : null;
+    if (main && !main.disabled) main.click();
+  }
+
+  /** Where a controller's ring starts in what the menu shows now. */
+  private padStart(): HTMLElement | null {
+    if (this.view === 'title') return this.startButton;
+    if (this.view === 'pause') return this.q('.p-resume');
+    if (this.view === 'summary') return this.el.querySelector('.r-again') ?? this.el.querySelector('.r-menu');
+    if (this.page === 'play' && !this.playButton.disabled) return this.playButton;
+    return this.q(`.m-tabs [data-page="${this.page}"]`);
   }
 
   private key(event: KeyboardEvent): void {
@@ -983,10 +1041,12 @@ export class Menu {
     this.showKeys();
   }
 
-  /** Names the keys as the player has them, wherever the menu tells them. */
+  /** Names the keys as the player has them, wherever the menu tells them, or the controller's buttons while it is in use. */
   showKeys(): void {
     const moves = movesHtml(this.settings.keys);
     for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = moves;
+    this.q('.pad-layout').innerHTML = padLayoutHtml(shownPad() ?? lastPad() ?? 'xbox');
+    if (!shownPad()) this.padNav.hide();
     this.buildScreen.refresh();
     this.preview.refresh();
   }

@@ -6,13 +6,14 @@
 // How well the bots play is chosen on the Play page, beside the match it is for.
 
 import { CROSSHAIR_NAMES, CROSS_MARKS, CROSS_TONES } from '../hud/crosshair';
-import { ACTIONS, type Action, bindable, defaultKeys, keyName, keysHtml, keysWords, rebind } from '../keys';
+import { ACTIONS, type Action, PAD_KEYS, type PadKind, bindable, defaultKeys, keyName, keysHtml, keysWords, padName, rebind } from '../keys';
 import { type Settings, WIDE_VIEWS } from '../settings';
 import { FOE_TONES } from '../teamColors';
 
 /** The settings a control on the Settings page can change. */
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
+  | 'padLook' | 'aimAssist' | 'rumble'
   | 'volume' | 'music' | 'effects' | 'voices' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'wideView' | 'showFps' | 'replays'
   | 'crosshair' | 'crossColor' | 'crossSize'
@@ -33,6 +34,17 @@ const choice = (label: string, key: PanelKey, options: ReadonlyArray<readonly [s
 /** The name of each action on the page, for saying where a key went. */
 const ACTION_NAMES = new Map<Action, string>(ACTIONS);
 
+/** What each button of a controller does, as `kind` of controller names them: the Controller group's list. */
+export const padLayoutHtml = (kind: PadKind): string => {
+  const row = (what: string, button: string): string => `<div class="k-row"><span>${what}</span><span class="pad-btn"><kbd class="pad">${button}</kbd></span></div>`;
+  return [
+    row('Move', 'Left stick'),
+    row('Look', 'Right stick'),
+    ...ACTIONS.filter(([action]) => PAD_KEYS[action]).map(([action, name]) => row(name, padName(kind, PAD_KEYS[action]!))),
+    row('Menu', padName(kind, 'menu')),
+  ].join('');
+};
+
 /** The groups of the Settings page, each a headed card. Each group can grow. */
 export const SETTINGS_MARKUP = `
   <div class="settings">
@@ -41,6 +53,14 @@ export const SETTINGS_MARKUP = `
       ${slider('Mouse speed', 'sensitivity', 1, 100)}
       ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
       ${tick('Flip up / down', 'invertY')}
+    </section>
+    <section class="s-group s-pad" data-group="controller">
+      <h3>Controller</h3>
+      ${slider('Look speed', 'padLook', 1, 100, 'How fast the right stick turns the view. Held all the way to one side, it speeds up to turn you round.')}
+      ${choice('Aim assist', 'aimAssist', [['off', 'Off'], ['gentle', 'Gentle'], ['strong', 'Strong']], 'With the crosshair on or near an enemy in plain sight, the view turns more slowly, and follows a little of their movement while you move or look. Only for a controller.')}
+      ${tick('Vibration', 'rumble', 'The controller shakes at blows, blasts and hits.')}
+      <div class="pad-layout"></div>
+      <p class="k-note">In the menus, move with the D-pad or the left stick, press with the bottom button, go back with the right one, and change page with the bumpers.</p>
     </section>
     <section class="s-group s-keys" data-group="keys">
       <h3>Keys</h3>
@@ -145,7 +165,8 @@ export const bindKeys = (root: ParentNode, settings: Settings, changed: (key: Pa
     for (const button of buttons) {
       const action = button.dataset.action as Action;
       button.classList.toggle('waiting', button === waiting);
-      button.innerHTML = button === waiting ? 'Press a key&hellip;' : keysHtml(settings.keys, action);
+      // The keys themselves, even while a controller is in use: this is where they are chosen.
+      button.innerHTML = button === waiting ? 'Press a key&hellip;' : keysHtml(settings.keys, action, null);
     }
   };
   const stop = (): void => {
@@ -158,8 +179,8 @@ export const bindKeys = (root: ParentNode, settings: Settings, changed: (key: Pa
     const action = waiting!.dataset.action as Action;
     const moved = rebind(settings.keys, action, code).filter((other) => other !== action);
     say(moved.length
-      ? `${keyName(code)} was taken from ${moved.map((other) => `${ACTION_NAMES.get(other)}, now on ${keysWords(settings.keys, other)}`).join('; ')}.`
-      : `${ACTION_NAMES.get(action)} is on ${keysWords(settings.keys, action)}.`);
+      ? `${keyName(code)} was taken from ${moved.map((other) => `${ACTION_NAMES.get(other)}, now on ${keysWords(settings.keys, other, null)}`).join('; ')}.`
+      : `${ACTION_NAMES.get(action)} is on ${keysWords(settings.keys, action, null)}.`);
     stop();
     changed('keys');
   };

@@ -5,7 +5,7 @@ import './hud.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
-import { type Action, keyName, keysHtml } from '../keys';
+import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
@@ -731,12 +731,10 @@ export class Hud {
   showKeys(): void {
     const label: Record<string, Action> = { q: 'q', f: 'f', alt: 'alt', primary: 'fire' };
     for (const [slot, action] of Object.entries(label)) {
-      const code = this.settings.keys[action][0];
       const key = this.hud.querySelector<HTMLElement>(`.tile[data-slot="${slot}"] .key`);
-      if (key) key.textContent = code ? keyName(code, true) : '';
+      if (key) key.textContent = firstKey(this.settings.keys, action, true);
     }
-    const ult = this.settings.keys.ult[0];
-    this.ult.querySelector<HTMLElement>('.key')!.textContent = ult ? keyName(ult, true) : '';
+    this.ult.querySelector<HTMLElement>('.key')!.textContent = firstKey(this.settings.keys, 'ult', true);
     this.hintText = '';
   }
 
