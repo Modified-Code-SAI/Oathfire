@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { HERO_DATA, type HeroId, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
+import { HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
@@ -302,6 +302,10 @@ class HeroActor {
         break;
       case 'meteorCall':
         if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
+        break;
+      case 'lift':
+        // Hauled up a rope lift, hanging from it by the weapon hand.
+        if (ev.unit === id) body?.raise(LIFT.baseTime + ev.rise * LIFT.timePerMetre);
         break;
       case 'strikeCall':
         // The strikes that are called with nothing else to show for it: a hammer or a bolt from the sky, a circle of light.

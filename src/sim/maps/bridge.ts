@@ -13,9 +13,9 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
+import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, eased, gatehouse, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothLifts, bothSides, bothWays, eased, gatehouse, hoistPosts, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -165,7 +165,14 @@ const STORE = { x1: 4, x2: 12, z1: SQUARE, z2: 20, top: DECK + 4.6, wall: 0.5 } 
   south.push(...walled(S.x1, S.x1 + S.wall, S.z1 + S.wall, S.z2 - S.wall, f, S.top, 'barn', [[11, 12.8, f + SILL, f + HEAD], [15.5, 17.5, f, f + DOOR]]));
   south.push(...walled(S.x2 - S.wall, S.x2, S.z1 + S.wall, S.z2 - S.wall, f, S.top, 'barn', [[15.5, 17.5, f + SILL, f + HEAD]]));
   south.push(...walled(S.x1, S.x2, S.z2 - S.wall, S.z2, f, S.top, 'barn', [[7, 9, f + SILL, f + HEAD]]));
-  south.push(block(S.x1, S.x2, S.top, S.top + 0.4, S.z1, S.z2, 'stone', 'roof'));
+  // A loft deck on top, its boards a hand wider than the walls, and a rail round it with two gaps: one on the river
+  // side where the hoist lands its riders, and one over the street to drop down by.
+  const deck = S.top, rail = deck + 1, lip = 0.05;
+  south.push(block(S.x1 - lip, S.x2 + lip, deck - 0.3, deck, S.z1 - lip, S.z2 + lip, 'wood', 'deck'));
+  south.push(block(S.x1 - lip, S.x2 + lip, deck, rail, S.z1 - lip, S.z1 + 0.25, 'wood', 'rail'));
+  south.push(block(S.x1 - lip, S.x2 + lip, deck, rail, S.z2 - 0.25, S.z2 + lip, 'wood', 'rail'));
+  for (const [z1, z2] of [[S.z1 + 0.25, 13], [15, S.z2 - 0.25]] as const) south.push(block(S.x1 - lip, S.x1 + 0.25, deck, rail, z1, z2, 'wood', 'rail'));
+  for (const [z1, z2] of [[S.z1 + 0.25, 14.4], [16.4, S.z2 - 0.25]] as const) south.push(block(S.x2 - 0.25, S.x2 + lip, deck, rail, z1, z2, 'wood', 'rail'));
   // Goods inside, to fight round.
   south.push(block(7.5, 8.7, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
   south.push(block(8.8, 10, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
@@ -173,6 +180,9 @@ const STORE = { x1: 4, x2: 12, z1: SQUARE, z2: 20, top: DECK + 4.6, wall: 0.5 } 
   south.push(cylinder(v3(10.6, f + 0.6, 18.6), 0.6, 0.48, 'wood', 'barrel'));
   south.push(cylinder(v3(9.6, f + 0.6, 18.8), 0.6, 0.48, 'wood', 'barrel'));
 }
+// The store's hoist, its rope down to the river walk: the one way up onto its loft deck, high over the square.
+const LIFTS: Lift[] = [{ foot: v3(13.2, LOW, 15.4), head: v3(10.6, STORE.top, 15.4), arm: v3(11.4, STORE.top + 3, 14), post: true }];
+south.push(...hoistPosts(LIFTS));
 
 // The guildhall, beside the arch on the street beyond it: a tall hall with a door on the street and one on the
 // forecourt, and a stair inside up to a door onto the wall walk, so the walk can be reached from here and
@@ -298,4 +308,5 @@ export const BRIDGE: MapDef = withProps({
   },
   // A draught on the wall walk where the lane comes up to it, and one on the river walk where the lane comes down.
   draughts: bothSides([v3(-14.2, HIGH, 23.8), v3(14.6, LOW, 20.8)]).flat(),
+  lifts: bothLifts(LIFTS),
 }, mirroredProps(southProps));

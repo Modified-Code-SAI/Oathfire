@@ -13,9 +13,9 @@
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
-import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
+import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, capped, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothLifts, bothSides, bothWays, capped, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -222,6 +222,8 @@ middle.push(block(12.2, 13.5, GALLERY - 0.3, GALLERY, -2.25, 2.25, 'wood', 'deck
 middle.push(block(18, HALF - 0.5, GALLERY - 0.3, GALLERY, -2.25, 2.25, 'wood', 'deck'));
 middle.push(block(12.2, 12.4, GALLERY, GALLERY + 1, -2.25, 2.25, 'wood', 'rail'));
 for (const z of [-3.3, 3.3]) middle.push(cylinder(v3(12.45, (TOP + GALLERY - 0.3) / 2, z), (GALLERY - 0.3 - TOP) / 2, 0.2, 'wood', 'post'));
+// A beam out of the tower's face over each side's gallery, its rope down to the hilltop: the quick way up.
+const LIFTS: Lift[] = [{ foot: v3(15, TOP, 4.6), head: v3(15, GALLERY, 2.9), arm: v3(15, GALLERY + 3, 2.25) }];
 
 // --------------------------------------------------------------------- in the middle
 // The shrine in the court, the hall's long west wall, the pillars on the middle line, and the bell tower.
@@ -274,4 +276,5 @@ export const ABBEY: MapDef = withProps({
   },
   // A draught at each edge of the middle terrace, between the stair up from the foot and the stair on up to the top.
   draughts: bothSides([v3(-18, MID, 27.5), v3(18.2, MID, 28)]).flat(),
+  lifts: bothLifts(LIFTS),
 }, mirroredProps(southProps));

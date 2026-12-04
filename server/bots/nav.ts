@@ -5,9 +5,10 @@
 // dais, the watch platform). Two neighbouring points are linked if a hero can
 // actually walk from one to the other, which is checked with the same movement
 // code heroes use, so ramps, stairs and drops off a ledge all come out right.
-// Bots then follow the shortest chain of links.
+// A rope lift adds one more link, from the ground at its foot to the high
+// ground at its head. Bots then follow the shortest chain of links.
 
-import { BODY } from '../../src/sim/data';
+import { BODY, LIFT } from '../../src/sim/data';
 import type { MapDef } from '../../src/sim/map';
 import type { MapCollision, Mover } from '../../src/sim/physics';
 import { type V3, v3 } from '../../src/sim/vec';
@@ -78,10 +79,25 @@ const inFromEdge = (collision: MapCollision, probe: Mover, x: number, ground: nu
 
 const cellKey = (ix: number, iz: number): number => (ix + 4096) * 8192 + (iz + 4096);
 
+/** A rope lift's link: from the node at its foot, where a bot jumps to take hold, to the node at its head. */
+export interface LiftLink {
+  /** Which of the map's lifts. */
+  lift: number;
+  foot: number;
+  head: number;
+  /** Until this tick the rope is taken to be held fast by someone standing at its head, and routes leave it out. */
+  heldUntil: number;
+}
+
+/** What a ride costs, in metres of walking: about what a hero runs in the time, and a little for lining up. */
+const liftCost = (rise: number): number => 2 + 5.5 * (LIFT.baseTime + rise * LIFT.timePerMetre);
+
 export class NavGrid {
   readonly nodes: NavNode[] = [];
   /** Ids of every node a hero can walk to. */
   readonly reachable: number[] = [];
+  /** The rope lifts' links, by the node at the foot of each. */
+  readonly lifts = new Map<number, LiftLink>();
   private readonly cells = new Map<number, number[]>();
 
   private constructor(readonly cell: number) {}
@@ -113,9 +129,25 @@ export class NavGrid {
       }
     }
 
+    // Each rope lift's foot and head, as the nodes nearest them on their own levels.
+    for (const [lift, { foot, head }] of (map.lifts ?? []).entries()) {
+      const from = this.layerNear(collision, probe, foot, floor, LIFT.reach - 0.3);
+      const to = this.layerNear(collision, probe, head, floor, 1.2);
+      if (from >= 0 && to >= 0) this.lifts.set(from, { lift, foot: from, head: to, heldUntil: -1 });
+    }
+
     for (let head = 0; head < queue.length; head++) {
       const id = queue[head]!;
       const a = this.nodes[id]!;
+      const ride = this.lifts.get(id);
+      if (ride) {
+        a.links.push(ride.head);
+        a.costs.push(liftCost(this.nodes[ride.head]!.y - a.y));
+        if (!this.nodes[ride.head]!.reached) {
+          this.nodes[ride.head]!.reached = true;
+          queue.push(ride.head);
+        }
+      }
       const ix = Math.round(a.x / this.cell), iz = Math.round(a.z / this.cell);
       for (const [dx, dz] of NEIGHBOURS) {
         for (const other of this.layersAt(collision, probe, ix + dx, iz + dz, floor)) {
@@ -160,6 +192,26 @@ export class NavGrid {
       y = ground - 0.05;
     }
     return layers;
+  }
+
+  /** The node on the level of `at` in the cells round it that is nearest it across the ground, within `within`; or -1. */
+  private layerNear(collision: MapCollision, probe: Mover, at: V3, floor: number, within: number): number {
+    const ix = Math.round(at.x / this.cell), iz = Math.round(at.z / this.cell);
+    let best = -1, bestGap = within;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const id of this.layersAt(collision, probe, ix + dx, iz + dz, floor)) {
+          const n = this.nodes[id]!;
+          if (Math.abs(n.y - at.y) > 0.4) continue;
+          const gap = Math.hypot(n.x - at.x, n.z - at.z);
+          if (gap < bestGap) {
+            bestGap = gap;
+            best = id;
+          }
+        }
+      }
+    }
+    return best;
   }
 
   private closestLayer(layers: readonly number[], y: number): number {
@@ -275,8 +327,8 @@ export class NavGrid {
     return false;
   }
 
-  /** The shortest walk from one node to another, as a list of node ids, or null. */
-  path(from: number, to: number): number[] | null {
+  /** The shortest walk from one node to another, as a list of node ids, or null. A rope held fast at `tick` is left out. */
+  path(from: number, to: number, tick = 0): number[] | null {
     if (from < 0 || to < 0) return null;
     if (from === to) return [from];
     const count = this.nodes.length;
@@ -293,9 +345,11 @@ export class NavGrid {
       if (closed[id]) continue;
       closed[id] = 1;
       const n = this.nodes[id]!;
+      const ride = this.lifts.get(id);
       for (let i = 0; i < n.links.length; i++) {
         const next = n.links[i]!;
         if (closed[next]) continue;
+        if (ride && next === ride.head && ride.heldUntil > tick) continue;
         const cost = g[id]! + n.costs[i]!;
         if (cost >= g[next]!) continue;
         g[next] = cost;
