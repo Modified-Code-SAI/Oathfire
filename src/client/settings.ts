@@ -4,6 +4,10 @@ import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+
+/** How big subtitles are written (hud/subtitles.ts), or not at all. */
+export const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
+export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
@@ -52,6 +56,8 @@ export interface Settings {
   heartbeat: boolean;
   /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
   replays: boolean;
+  /** What heroes say is written on the screen as they say it, at this size, or not at all: see hud/subtitles.ts. */
+  subtitles: SubtitleSize;
   /** Which key or mouse button does what: see keys.ts. */
   keys: Keys;
   /** How much the view shakes at a blow or a blast, 0 (not at all) to 1 (as the game comes). */
@@ -103,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voices: 1,
   heartbeat: true,
   replays: true,
+  subtitles: 'medium',
   keys: defaultKeys(),
   shake: 1,
   flashes: 1,
@@ -160,6 +167,7 @@ const sound = (settings: Settings): Settings => {
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
+  if (!SUBTITLE_SIZES.includes(settings.subtitles)) settings.subtitles = DEFAULT_SETTINGS.subtitles;
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;

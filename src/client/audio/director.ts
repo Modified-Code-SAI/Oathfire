@@ -381,8 +381,10 @@ export class SoundDirector {
     const own = u.id === me.id;
     const at = this.from(u, ctx);
     if (at && this.far(at, ctx) > SPEECH.callReach) return;
-    const gain = own ? 1 : sim.isEnemy(me, u) ? SPEECH.foeCall : SPEECH.friendCall;
-    this.audio.speak(u.id, h.heroId, h.body, 'ult', at, { form: formOf(h.heroId, 'ult', h.build), gain, great: true, hush: own ? 0.2 : 0.12 });
+    const foe = sim.isEnemy(me, u);
+    const gain = own ? 1 : foe ? SPEECH.foeCall : SPEECH.friendCall;
+    const side = own ? 'own' : foe ? 'enemy' : 'ally';
+    this.audio.speak(u.id, h.heroId, h.body, 'ult', at, { form: formOf(h.heroId, 'ult', h.build), gain, great: true, hush: own ? 0.2 : 0.12, side });
   }
 
   /** A hero's last words as they fall, and the player's word when they defeat an enemy hero. */
@@ -392,7 +394,8 @@ export class SoundDirector {
     const own = ev.unit === me.id;
     const at = this.from(unit, ctx);
     if (own || (at && this.far(at, ctx) <= SPEECH.fallReach)) {
-      this.audio.speak(unit.id, unit.hero.heroId, unit.hero.body, 'fall', at, { gain: own ? 1 : SPEECH.fallGain, delay: 0.15 });
+      const side = own ? 'own' : sim.isEnemy(me, unit) ? 'enemy' : 'ally';
+      this.audio.speak(unit.id, unit.hero.heroId, unit.hero.body, 'fall', at, { gain: own ? 1 : SPEECH.fallGain, delay: 0.15, side });
     }
     if (own || !me.hero || !me.alive || !this.mine(ev.killer, ctx) || !sim.isEnemy(me, unit)) return;
     if (sim.tick - this.boasted < SPEECH.boastGap / DT || Math.random() >= SPEECH.boast) return;
