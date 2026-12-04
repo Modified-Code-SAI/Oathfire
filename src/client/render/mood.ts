@@ -121,6 +121,11 @@ export interface Realm {
    */
   leaves?: number;
   /**
+   * Birds wheeling high over the map in small flocks, now beating their wings and now gliding: how many there
+   * are in all. Left out, none (see birds.ts).
+   */
+  birds?: number;
+  /**
    * The river: how rough its ripples are near the eye, how far off they have settled to half (metres), and
    * how blurred what it mirrors is. Left out, it is the old painted water (see water.ts).
    */
@@ -430,6 +435,7 @@ const goldenHour: Mood = {
     motes: 0.6,
     smoke: 0.6,
     leaves: 0.5,
+    birds: 9,
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
 };

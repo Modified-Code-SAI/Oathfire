@@ -10,7 +10,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
-import { keepShaders } from './keepShaders';
+import { keepShaders, setWarmer } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { SunRays } from './sunRays';
 
@@ -223,6 +223,7 @@ export class GameRenderer {
     this.viewCamera = new THREE.PerspectiveCamera(54, 16 / 9, 0.01, 10);
     this.scene.fog = new THREE.FogExp2(0xc4dcf2, 0.0062);
     this.keep = keepShaders(this.renderer);
+    setWarmer((object, inView) => this.warm(object, inView));
     this.buildPipeline();
     this.resize();
   }
@@ -257,6 +258,21 @@ export class GameRenderer {
     } finally {
       square.dispose();
     }
+  }
+
+  /**
+   * Builds the shaders of something about to be shown, side by side and away from the frame, as `prepare` does for
+   * the first picture: for the hands' own scene if `inView`, otherwise for the world. Settles when they are built,
+   * or after a second and a half at most, so whatever waits on it is never held back for long.
+   */
+  private warm(object: THREE.Object3D, inView: boolean): Promise<void> {
+    const r = this.renderer;
+    const before = r.getRenderTarget();
+    r.setRenderTarget(this.target);
+    const job = inView ? r.compileAsync(object, this.viewCamera, this.viewScene) : r.compileAsync(object, this.camera, this.scene);
+    r.setRenderTarget(before);
+    this.keep();
+    return Promise.race([job.then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
   }
 
   private buildPipeline(): void {
