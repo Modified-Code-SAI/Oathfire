@@ -138,7 +138,8 @@ const BRIDGE_SITE: Site = {
 
 /** Bellgarth: the hill's own grass, and farms and trees round its foot. */
 const ABBEY_SITE: Site = {
-  paths: [[0, 44, 0, 50, 3.4], [0, -44, 0, -50, 3.4], [0, 50, 0, 62, 3], [0, -50, 0, -62, 3]],
+  // The road at the foot of the hill, from the bottom of its slope back east to the gate, and on into the court.
+  paths: bothEnds<PathSeg>([[-3, 41, 0, 44.5, 3], [0, 44.5, 0, 50, 3.4], [0, 50, 0, 62, 3]], (p) => [p[0], p[1], p[2], -p[3], p[4]]),
   banners: bothEnds<BannerSpot>([[-6.2, 49.95, Math.PI, 1, 6], [6.2, 49.95, Math.PI, 1, 6]], (b) => [b[0], b[1], 0, 0, b[4]]),
   houses: [
     [-40, 22, 0.1, 8, 10, 5.6, 5.8, 'roofRed'], [-42, -6, -0.08, 7.5, 9, 6.4, 5.6, 'roofTeal'], [-40, -30, 0.05, 8, 9, 5.4, 6, 'roofRed'],
@@ -160,11 +161,15 @@ const ABBEY_SITE: Site = {
     { x1: -24, x2: 24, z1: 51.5, z2: 63, y: 0, thick: 4 }, { x1: -24, x2: 24, z1: -63, z2: -51.5, y: 0, thick: 4 },
   ],
   bare: [],
-  // The cloister is paved, court and walk alike, and so is the road where it crosses the hilltop and the terrace.
+  // The cloister is paved, court and walk alike, and so are the road across the forecourt onto the head of the
+  // causeway, the press house yard where it crosses the terrace, and the press house's floor.
   paved: [
     { x1: -10, x2: 10, z1: -10, z2: 10, y: 6 },
-    { x1: -3, x2: 3, z1: 10.8, z2: 14, y: 6 }, { x1: -3, x2: 3, z1: -14, z2: -10.8, y: 6 },
-    { x1: -3, x2: 3, z1: 26, z2: 32, y: 3 }, { x1: -3, x2: 3, z1: -32, z2: -26, y: 3 },
+    ...([
+      { x1: -2.5, x2: 5.5, z1: 10.8, z2: 15.6, y: 6 },
+      { x1: -6.5, x2: 5.5, z1: 24.4, z2: 32, y: 3 },
+      { x1: -14.4, x2: -9.1, z1: 23.1, z2: 28.9, y: 3 },
+    ] as NonNullable<Site['paved']>).flatMap((p) => [p, { ...p, z1: -p.z2, z2: -p.z1 }]),
   ],
   earthFace: 'wall',
   // High enough to look over the cloister's wall into its court.

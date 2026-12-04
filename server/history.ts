@@ -54,6 +54,12 @@ export class PoseHistory {
     }
   }
 
+  /** True if what stood where at `tick` (which may fall between two ticks) is still remembered. */
+  remembers(tick: number): boolean {
+    const whole = Math.floor(tick);
+    return whole >= 0 && this.frames[whole % DEPTH]!.tick === whole;
+  }
+
   private at(tick: number, id: number): Pose | undefined {
     if (tick < 0) return undefined;
     const frame = this.frames[tick % DEPTH]!;

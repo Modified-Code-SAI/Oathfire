@@ -67,6 +67,11 @@ export const BODIES = {
   easeOut: 4,
   /** Team mates who overlap drift apart at this speed, in metres a second. Slow enough to walk straight through. */
   friendDrift: 1.5,
+  /**
+   * An enemy's totem is solid too, like a post: a hero stops at it or slides round it, and can hop over it. Off:
+   * walked through, as skeletons and a team mate's totems are.
+   */
+  enemyTotems: true,
 } as const;
 
 /** Rules for a match between two teams. */

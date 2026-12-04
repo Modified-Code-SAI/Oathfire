@@ -1,11 +1,13 @@
 // Heroes' bodies. An enemy cannot be walked through: a hero who runs into one stops at their shoulder or
 // slides round them, so a doorway can be held by standing in it. Team mates slip through one another.
-// Nobody is ever thrown out of another body, and a dash still carries a hero through.
+// Nobody is ever thrown out of another body, and a dash still carries a hero through. An enemy's totem
+// stands in the way like a post; skeletons, and a team mate's totems, are walked through.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BODIES, BODY, DT, HERO_DATA } from '../src/sim/data';
+import { BODIES, BODY, DT, HERO_DATA, NECROMANCER, SHAMAN } from '../src/sim/data';
 import { initPhysics } from '../src/sim/physics';
-import type { Unit } from '../src/sim/types';
+import { BTN, type Unit } from '../src/sim/types';
+import { v3 } from '../src/sim/vec';
 import { ARENA, LEDGE } from './arena';
 import { Match } from './helpers';
 
@@ -202,5 +204,119 @@ describe('a team mate', () => {
     m.ready();
     m.run(1.5);
     expect(apart(a, b)).toBeGreaterThan(REACH - 0.02);
+  });
+});
+
+describe("an enemy's totem", () => {
+  const G = SHAMAN.graniteTotem;
+  const POST = BODY.radius + G.radius;
+
+  /** A shaman on `team` plants a Granite Totem at (0, 2), off to one side of the runner's path. */
+  const plant = (m: Match, team: number): Unit => {
+    const sha = m.add('shaman', team, 8, 2);
+    m.ready();
+    m.look(sha, v3(0, 0, 2));
+    m.tap(sha, BTN.Q);
+    const totem = m.summons('graniteTotem')[0]!;
+    expect(Math.hypot(totem.pos.x, totem.pos.z - 2)).toBeLessThan(0.05);
+    return totem;
+  };
+
+  it('stops a hero who runs straight into it, at its edge, and is not moved', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const totem = plant(m, 1);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, totem, 2);
+    expect(near).toBeGreaterThan(POST - 0.01);
+    expect(apart(runner, totem)).toBeLessThan(POST + 0.05);
+    expect(m.speed(runner)).toBeLessThan(0.5);
+    expect(totem.pos.z).toBeCloseTo(2, 5);
+  });
+
+  it('turns aside a hero who runs at its edge, who goes on past at full speed', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('rogue', 0, 0.3, 8);
+    const totem = plant(m, 1);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, totem, 2.5);
+    expect(near).toBeGreaterThan(POST - 0.01);
+    expect(runner.pos.z).toBeLessThan(totem.pos.z - 4);
+    expect(m.speed(runner)).toBeCloseTo(HERO_DATA.rogue.moveSpeed, 1);
+  });
+
+  it('can be hopped over', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const totem = plant(m, 1);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    while (runner.pos.z - totem.pos.z > POST + 0.9) m.ticks(1);
+    m.tap(runner, BTN.JUMP, { moveZ: 1 });
+    m.hold(runner, { moveZ: 1 });
+    m.run(1.5);
+    expect(runner.pos.z).toBeLessThan(totem.pos.z - 4);
+  });
+
+  it('does not stop a dash', () => {
+    const m = new Match(ARENA);
+    const rogue = m.add('rogue', 0, 0, 6);
+    const totem = plant(m, 1);
+    m.face(rogue, 0);
+    m.sim.startDash(rogue, 'test', { x: 0, y: 0, z: -18 }, 0.5);
+    m.run(0.6);
+    expect(rogue.pos.z).toBeLessThan(totem.pos.z - 2);
+  });
+
+  it('is no longer in the way once it is gone', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const totem = plant(m, 1);
+    m.sim.damage(totem, 99999, runner, 'test', totem.pos);
+    expect(totem.alive).toBe(false);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    m.run(2.5);
+    expect(runner.pos.z).toBeLessThan(-4);
+  });
+
+  it("is a team mate's to walk straight through, at full speed", () => {
+    const m = new Match(ARENA);
+    const runner = m.add('rogue', 0, 0, 8);
+    const totem = plant(m, 0);
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    m.run(0.3);
+    let slowest = Infinity;
+    let near = Infinity;
+    for (let i = 0; i < 90; i++) {
+      m.ticks(1);
+      slowest = Math.min(slowest, m.speed(runner));
+      near = Math.min(near, apart(runner, totem));
+    }
+    expect(near).toBeLessThan(0.1);
+    expect(runner.pos.z).toBeLessThan(-4);
+    expect(slowest).toBeCloseTo(HERO_DATA.rogue.moveSpeed, 2);
+  });
+
+  it('is the only thing called up that is solid: an enemy skeleton is still walked through', () => {
+    const m = new Match(ARENA);
+    const runner = m.add('warrior', 0, 0, 8);
+    const necro = m.add('necromancer', 1, 8, -8);
+    m.ready();
+    const T = NECROMANCER.raiseThralls;
+    const bones = m.sim.addSummon(necro, 'thrall', v3(0, 0.1, 2), 0, {
+      hp: T.hp,
+      radius: T.radius,
+      height: T.height,
+      duration: T.duration,
+      walk: { radius: T.radius, height: T.height },
+    });
+    m.face(runner, 0);
+    m.hold(runner, { moveZ: 1 });
+    const near = closest(m, runner, bones, 0.9);
+    expect(near).toBeLessThan(BODY.radius + T.radius - 0.2);
   });
 });

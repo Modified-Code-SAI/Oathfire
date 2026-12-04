@@ -1,17 +1,21 @@
 // Bellgarth: an abbey on top of a vine hill.
 //
-// The shrine stands in the cloister's open court on the hilltop, with a covered walk all round it.
-// The cart road leaves the cloister by its gate and runs straight down the hill, over two terraces,
-// to a team's gate at the bottom: the cart is pushed downhill, and the defenders climb to meet it.
-// West of the cloister is the abbey's great hall, a way round under a roof. East is an open walk
-// past the bell tower. Stairs at both edges of the hill cut between the terraces, and rows of vines
-// on the east side hide anyone who keeps low.
+// The shrine stands in the cloister's open court on the hilltop, with a covered walk all round it and a
+// walk on the roof above that. The cart road leaves the cloister by its gate and winds down the hill to a
+// team's gate at the bottom, in stages: out through the cloister gate, east across the forecourt and down
+// a causeway onto the middle terrace, west across the press house yard, under an arch and down to the foot,
+// and back east to the gate. The cart is pushed downhill, and the defenders climb to meet it.
+//
+// Three ways lead up the hill on each half. West, the stairs at the hill's edge, the press house and the
+// great hall: close quarters under roofs, and a stair in the hall up to the cloister's roof. In the middle,
+// the road. East, a lane between the vines and the hill's edge, the open walk past the bell tower and a
+// stair up to a gallery round the tower, which looks across at the roof walk.
 //
 // Written for the south half; the north half is its mirror image (see `kit.ts`).
 
 import { type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothSides, bothWays, capped, gatehouse, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { LID, block, bothSides, bothWays, capped, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -29,8 +33,29 @@ const BASE_DEPTH = 13;
 const CLOISTER = 10; // Half the cloister, to the inside of its outer wall.
 const GARTH = 7; // Half the open court.
 const ROOF = TOP + 3.3;
+/** The walk on the cloister's roof: the top of the roof over the covered walk. */
+const WALK = ROOF + 0.4;
 const HALL_TOP = TOP + 8; // The top of the great hall's walls.
 const HALL_END = 12.8; // Where the hall ends, each side of the middle.
+/** The gallery round the bell tower: a little above the roof walk, and out of reach from it. */
+const GALLERY = TOP + 4.6;
+
+/**
+ * The cart road's two slopes: the causeway from the forecourt down to the middle terrace, east of the
+ * middle, and the slope from the terrace down to the foot, west of it. Each is `x` across the middle of its
+ * width and runs from `z1` (its top) to `z2`.
+ */
+const CAUSEWAY = { x: 3, width: 5, z1: 15.6, z2: 24.4 } as const;
+const DESCENT = { x: -3, width: 5, z1: MID_END, z2: 41 } as const;
+/** The press house on the middle terrace, west of the yard where the road crosses. */
+const PRESS = { x1: -15, x2: -8.5, z1: 22.5, z2: 29.5, top: MID + 3.4, wall: 0.6 } as const;
+
+/**
+ * How many steps of solid fill go under each slope and stair. Fine enough that the side of a slope is solid
+ * from the ground up wherever it stands higher than a hero steps without thinking: with fewer, the slab of a
+ * slope stands proud of the fill near its foot, and a bot walking beside it tries to step up onto it there.
+ */
+const FILL = 9;
 
 const south: Piece[] = [];
 const middle: Piece[] = [];
@@ -61,20 +86,28 @@ for (const sx of [-1, 1]) {
 }
 
 // ---------------------------------------------------------------------- the cart road
-const upper = slope(0, MID, 26, 0, TOP, TOP_END, 6);
-const lower = slope(0, LOW, 44, 0, MID, MID_END, 6);
-south.push(upper, ...underSlope(upper, MID, 'stone', 'slab'));
-south.push(lower, ...underSlope(lower, LOW, 'stone', 'slab'));
-// An arch over the road on the middle terrace, where the cart can be held.
-south.push(block(-4.6, -3.4, MID, MID + 4, 27.6, 28.8, 'stone', 'pillar'));
-south.push(block(3.4, 4.6, MID, MID + 4, 27.6, 28.8, 'stone', 'pillar'));
-south.push(block(-4.9, 4.9, MID + 4, MID + 4.9, 27.5, 28.9, 'stone', 'lintel'));
+// Out of the cloister gate the road swings east across the forecourt onto a tongue of the hilltop, the head of
+// the causeway. Narrow, and in full view of the terrace below, it is the first place to hold a cart.
+const C = CAUSEWAY;
+south.push(block(C.x - C.width / 2, C.x + C.width / 2, DEEP, TOP, TOP_END, C.z1, 'grass', 'earth'));
+// Slopes are given from their foot, so the solid fill under them (`underSlope`) steps up with them.
+const causeway = slope(C.x, MID, C.z2, C.x, TOP, C.z1, C.width);
+south.push(causeway, ...underSlope(causeway, MID, 'stone', 'slab', FILL));
+// Across the press house yard and under an arch at the head of the slope down to the foot: the second.
+const D = DESCENT;
+const descent = slope(D.x, LOW, D.z2, D.x, MID, D.z1, D.width);
+south.push(descent, ...underSlope(descent, LOW, 'stone', 'slab', FILL));
+south.push(block(D.x - 4.6, D.x - 3.4, MID, MID + 4, 30.4, 31.6, 'stone', 'pillar'));
+south.push(block(D.x + 3.4, D.x + 4.6, MID, MID + 4, 30.4, 31.6, 'stone', 'pillar'));
+south.push(block(D.x - 4.9, D.x + 4.9, MID + 4, MID + 4.9, 30.3, 31.7, 'stone', 'lintel'));
 
 // ----------------------------------------------------------------- the stairs at the edges
-for (const x of [-17, 16.5]) {
+// Their edges stand halfway between the bots' grid lines (a metre apart), so no line of the grid runs along
+// an edge, where a bot walking it would slip off the side and stand under it.
+for (const x of [-17, 16]) {
   const a = slope(x, MID, 22, x, TOP, TOP_END, 3);
   const b = slope(x, LOW, 40, x, MID, MID_END, 3);
-  south.push(a, ...underSlope(a, MID, 'stone', 'slab'), b, ...underSlope(b, LOW, 'stone', 'slab'));
+  south.push(a, ...underSlope(a, MID, 'stone', 'slab', FILL), b, ...underSlope(b, LOW, 'stone', 'slab', FILL));
 }
 
 // ------------------------------------------------------------------------ the cloister
@@ -90,15 +123,18 @@ south.push(block(CLOISTER, CLOISTER + WALL, TOP, ROOF, 1.6, CLOISTER, 'stone', '
 for (const [x, z] of [[-GARTH, GARTH], [-3.5, GARTH], [3.5, GARTH], [GARTH, GARTH], [GARTH, 3.5], [-GARTH, 3.5]] as const) {
   south.push(block(x - 0.35, x + 0.35, TOP, ROOF, z - 0.35, z + 0.35, 'stone', 'pillar'));
 }
-// Its roof, flat, for anyone who gets up there.
-south.push(block(-CLOISTER - WALL, CLOISTER + WALL, ROOF, ROOF + 0.4, GARTH, CLOISTER + WALL, 'stone', 'arcade'));
-south.push(block(GARTH, CLOISTER + WALL, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
-south.push(block(-CLOISTER - WALL, -GARTH, ROOF, ROOF + 0.4, 0, GARTH, 'stone', 'arcade'));
+// Its roof, flat, and walked: from it the whole court can be seen, over the merlons' heads.
+south.push(block(-CLOISTER - WALL, CLOISTER + WALL, ROOF, WALK, GARTH, CLOISTER + WALL, 'stone', 'arcade'));
+south.push(block(GARTH, CLOISTER + WALL, ROOF, WALK, 0, GARTH, 'stone', 'arcade'));
+south.push(block(-CLOISTER - WALL, -GARTH, ROOF, WALK, 0, GARTH, 'stone', 'arcade'));
+// Up to it from outside, against the east wall: a stair from the forecourt to a landing level with the roof,
+// where a gap between the merlons lets onto it.
+const eastStair = slope(11.7, TOP, 13.4, 11.7, WALK, 7.6, 1.8);
+south.push(eastStair, ...underSlope(eastStair, TOP, 'stone', 'slab', FILL));
+south.push(block(CLOISTER + WALL, 12.6, TOP, WALK, 6.4, 7.6, 'stone', 'slab'));
 // Two stone knights keep the cloister's gate, either side of it, where the road comes up onto the hilltop.
 southProps.push({ kind: 'statue_knight', x: -3.75, z: 11.5, yaw: 0, y: TOP });
 southProps.push({ kind: 'statue_knight', x: 3.75, z: 11.5, yaw: 0, y: TOP });
-// The abbey's well, out on the open walk past the bell tower.
-southProps.push({ kind: 'well', x: 15.6, z: 9.4, yaw: -1.2, y: TOP });
 // Low walls between the pillars to fight from.
 south.push(block(-6.6, -4.2, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
 south.push(block(4.2, 6.6, TOP, TOP + 1.1, GARTH - 0.25, GARTH + 0.25, 'stone', 'lowwall'));
@@ -112,23 +148,49 @@ south.push(block(-CLOISTER - WALL, -CLOISTER, TOP, HALL_TOP, CLOISTER, 12.8, 'st
 // Pillars and benches inside.
 south.push(block(-16.3, -15.5, TOP, HALL_TOP, 7.6, 8.4, 'stone', 'pillar'));
 south.push(block(-15.2, -12.2, TOP, TOP + 0.9, 2.2, 2.8, 'wood', 'lowwall'));
+// A stair up the west wall to a gallery across the hall, which comes out on the cloister's roof over the
+// door between them: the way up to the roof from inside.
+const hallStair = slope(-19.1, TOP, 11.4, -19.1, WALK, 5.6, 1.8);
+south.push(hallStair, ...underSlope(hallStair, TOP, 'stone', 'slab', FILL));
+south.push(block(-HALF, -CLOISTER - WALL, WALK - 0.4, WALK, 3.8, 5.6, 'wood', 'deck'));
+south.push(block(-HALF, -CLOISTER - WALL, WALK, WALK + 1, 3.8, 3.95, 'wood', 'rail'));
+south.push(block(-18.2, -CLOISTER - WALL, WALK, WALK + 1, 5.45, 5.6, 'wood', 'rail'));
 
 // ------------------------------------------------------------------- the middle terrace
-// The press house, west of the road, and a cart of grapes come up to it, out of the way of the stairs.
-south.push(house(-13, -6.5, 17.5, 25, 4.6));
-southProps.push({ kind: 'hay_cart', x: -11.6, z: 28.8, yaw: 1.3, y: MID });
-// Rows of vines east of it. They hide a hero and stop a shot, and there is a gap to step through in each.
-for (const z of [17, 20.5, 24, 27.5]) {
-  south.push(block(5.5, 9.5, MID, MID + 1.5, z - 0.4, z + 0.4, 'grass', 'hedge'));
-  south.push(block(11.5, 14.5, MID, MID + 1.5, z - 0.4, z + 0.4, 'grass', 'hedge'));
+// The press house, west of the yard: a room to fight through, with a door on the yard and a door on the
+// stairs at the hill's edge, and a window over the hill each way.
+const P = PRESS;
+const window = (x1: number, x2: number, z1: number, z2: number, from: number, to: number, alongZ: boolean, sill: number, head: number): Piece[] => {
+  const [a, b] = alongZ ? [z1, z2] : [x1, x2];
+  const span = (lo: number, hi: number, y1: number, y2: number): Piece => (alongZ ? block(x1, x2, y1, y2, lo, hi, 'stone', 'archside') : block(lo, hi, y1, y2, z1, z2, 'stone', 'archside'));
+  return [span(a, from, MID, P.top), span(to, b, MID, P.top), span(from, to, MID, sill), span(from, to, head, P.top)];
+};
+south.push(...window(P.x1, P.x2, P.z1, P.z1 + P.wall, -12.6, -10.9, false, MID + 1.0, MID + 2.3));
+south.push(...window(P.x1, P.x2, P.z2 - P.wall, P.z2, -12.6, -10.9, false, MID + 1.0, MID + 2.3));
+south.push(...window(P.x1, P.x1 + P.wall, P.z1 + P.wall, P.z2 - P.wall, 25.6, 27.6, true, MID, MID + 2.6));
+south.push(...window(P.x2 - P.wall, P.x2, P.z1 + P.wall, P.z2 - P.wall, 24.2, 26.2, true, MID, MID + 2.6));
+south.push(block(P.x1, P.x2, P.top, P.top + 0.4, P.z1, P.z2, 'stone', 'roof'));
+// The wine press in the middle, and its barrels.
+south.push(block(-12.6, -10.9, MID, MID + 1.3, 26.4, 27.9, 'wood', 'crate'));
+south.push(cylinder(v3(-13.7, MID + 0.6, 23.9), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-9.9, MID + 0.6, 28.1), 0.6, 0.48, 'wood', 'barrel'));
+// Under the hill north of the press house: the grapes come in by cart, and the abbey's well.
+southProps.push({ kind: 'hay_cart', x: -5, z: 18.2, yaw: 0.35, y: MID });
+southProps.push({ kind: 'well', x: -10.5, z: 18.4, yaw: 0.6, y: MID });
+south.push(cylinder(v3(-13.4, MID + 0.6, 15.1), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-12.4, MID + 0.6, 15.3), 0.6, 0.48, 'wood', 'barrel'));
+south.push(cylinder(v3(-12.9, MID + 0.6, 16.2), 0.6, 0.48, 'wood', 'barrel'));
+// Two rows of vines east of the causeway, running down the hill, with a gap across them halfway. Between the
+// last row and the hill's edge is the east lane, from the stair up from the foot to the stair up to the top.
+for (const x of [8.5, 11.5]) {
+  for (const [z1, z2] of [[15.4, 21], [23, 30.6]] as const) south.push(block(x - 0.4, x + 0.4, MID, MID + 1.5, z1, z2, 'grass', 'hedge'));
 }
 
 // ---------------------------------------------------------------- the foot of the hill
 south.push(cylinder(v3(-9, LOW + 2.2, 41), 2.2, 0.55, 'wood', 'tree'));
 south.push(cylinder(v3(9.5, LOW + 2.2, 38), 2.2, 0.55, 'wood', 'tree'));
-// The foot was open grass from wall to wall, under the eyes of anyone on the terrace above. A hay cart on
-// the west side, the farm's well on the east, and the abbey's wine barrels waiting by the terrace wall give
-// a team coming out of its gate somewhere to fight from.
+// A hay cart on the west side, the farm's well on the east, and the abbey's wine barrels waiting by the
+// terrace wall give a team coming out of its gate somewhere to fight from.
 southProps.push({ kind: 'hay_cart', x: -14.2, z: 44.2, yaw: 0.5, y: LOW });
 southProps.push({ kind: 'well', x: 15.2, z: 41.6, yaw: -0.4, y: LOW });
 south.push(cylinder(v3(-12.6, LOW + 0.6, 34.6), 0.6, 0.48, 'wood', 'barrel'));
@@ -144,6 +206,18 @@ south.push(block(6, 9, LOW, LOW + 1.1, 44.5, 45.3, 'stone', 'lowwall'));
 south.push(block(-4.2, -3, LOW, LOW + 1.2, 46.4, 47.6, 'wood', 'crate'));
 south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF + 4, floor: LOW, style: 'gatewall' }));
 
+// ------------------------------------------------------------------------ the bell tower
+// A stair up the tower's east side, against the hill's edge, to a gallery of boards round it. From the
+// gallery's west side the roof walk is close enough to shoot across and too high to climb up from.
+const towerStair = slope(18.8, TOP, 11.4, 18.8, GALLERY, 3.55, 1.4);
+south.push(towerStair, ...underSlope(towerStair, TOP, 'stone', 'slab', FILL));
+middle.push(block(12.2, HALF - 0.5, GALLERY - 0.3, GALLERY, 2.25, 3.55, 'wood', 'deck'));
+middle.push(block(12.2, HALF - 0.5, GALLERY - 0.3, GALLERY, -3.55, -2.25, 'wood', 'deck'));
+middle.push(block(12.2, 13.5, GALLERY - 0.3, GALLERY, -2.25, 2.25, 'wood', 'deck'));
+middle.push(block(18, HALF - 0.5, GALLERY - 0.3, GALLERY, -2.25, 2.25, 'wood', 'deck'));
+middle.push(block(12.2, 12.4, GALLERY, GALLERY + 1, -2.25, 2.25, 'wood', 'rail'));
+for (const z of [-3.3, 3.3]) middle.push(cylinder(v3(12.45, (TOP + GALLERY - 0.3) / 2, z), (GALLERY - 0.3 - TOP) / 2, 0.2, 'wood', 'post'));
+
 // --------------------------------------------------------------------- in the middle
 // The shrine in the court, the hall's long west wall, the pillars on the middle line, and the bell tower.
 middle.push(cylinder(v3(0, TOP + 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
@@ -154,6 +228,26 @@ middle.push(block(-GARTH - 0.35, -GARTH + 0.35, TOP, ROOF, -0.35, 0.35, 'stone',
 middle.push(...capped(block(13.5, 18, TOP, TOP + 17, -2.25, 2.25, 'stone', 'belltower')));
 middle.push(unseen(-HALF - 8, HALF + 8, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
+/**
+ * The cart's road for the team whose gate is in the north: out of the cloister gate, east to the causeway and
+ * down it, west across the yard and under the arch, down to the foot, and back east to the gate.
+ */
+const ROAD = eased(
+  [
+    v3(0, TOP, 3.5),
+    v3(0, TOP, 11),
+    v3(C.x, TOP, TOP_END),
+    v3(C.x, TOP, C.z1),
+    v3(C.x, MID, C.z2),
+    v3(D.x, MID, 30),
+    v3(D.x, MID, D.z1),
+    v3(D.x, LOW, D.z2),
+    v3(0, LOW, 44.5),
+    v3(0, LOW, 48),
+  ],
+  1.4,
+).map((p) => v3(p.x, p.y, -p.z));
+
 export const ABBEY: MapDef = withProps({
   id: 'bellgarth',
   name: 'Bellgarth',
@@ -163,14 +257,15 @@ export const ABBEY: MapDef = withProps({
   killY: -20,
   objective: {
     point: { pos: v3(0, TOP, 0), radius: 5.5 },
-    tracks: bothWays([v3(0, TOP, -3.5), v3(0, TOP, -TOP_END), v3(0, MID, -26), v3(0, MID, -MID_END), v3(0, LOW, -44), v3(0, LOW, -48)]),
+    tracks: bothWays(ROAD),
     holds: [
       { pos: v3(0, TOP, 0), radius: 5.5 },
-      { pos: v3(0, MID, 29), radius: 5 },
-      { pos: v3(0, MID, -29), radius: 5 },
+      // In the press house yard, where the road crosses the terrace between the causeway and the arch.
+      { pos: v3(-1.5, MID, 27.5), radius: 4.5 },
+      { pos: v3(-1.5, MID, -27.5), radius: 4.5 },
     ],
-    // The stairs at either edge of the hill.
-    flanks: bothSides([v3(-17, MID, 23), v3(16.5, MID, 23)]),
+    // Through the press house in the west, and up the lane between the vines and the hill's edge in the east.
+    flanks: bothSides([v3(-11.75, MID, 24.6), v3(16, MID, 26)]),
   },
   // A draught at each edge of the middle terrace, between the stair up from the foot and the stair on up to the top.
   draughts: bothSides([v3(-18, MID, 27.5), v3(18.2, MID, 28)]).flat(),

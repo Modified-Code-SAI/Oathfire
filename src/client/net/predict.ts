@@ -212,6 +212,8 @@ const CATCH_UP_MAX = 40;
 const REPLAY_MAX = 180;
 /** Where to look for a shown event the server has now reported: its own tick first, then just either side. */
 const CLAIM_REACH = [0, -1, 1, -2, 2];
+/** Somewhere nothing can reach: where a body that is not there yet is put while ticks are run again. */
+const FAR_BELOW = -1e6;
 
 const bump = (counts: Map<string, number>, type: string, by = 1): number => {
   const n = (counts.get(type) ?? 0) + by;
@@ -426,18 +428,22 @@ export class Predictor {
     this.frames.delete(tick - HISTORY_MAX);
   }
 
-  /** Where each stand-in for a hero stands now. */
+  /** Where each stand-in with a body stands now: heroes, and totems. (Skeletons are walked through.) */
   private bodies(): Map<number, V3> {
     const out = new Map<number, V3>();
-    for (const o of this.sim.others.values()) if (o.alive && o.kind !== 'summon') out.set(o.id, { x: o.pos.x, y: o.pos.y, z: o.pos.z });
+    for (const o of this.sim.others.values()) if (o.alive && !o.summon?.walks) out.set(o.id, { x: o.pos.x, y: o.pos.y, z: o.pos.z });
     return out;
   }
 
-  /** Stands the stand-ins where `bodies` has them. */
+  /**
+   * Stands the stand-ins where `bodies` has them. A totem that was not there then (one planted since) is put far
+   * out of the way, as the server does with what a player had not seen yet.
+   */
   private standAt(bodies: ReadonlyMap<number, V3>): void {
-    for (const [id, at] of bodies) {
-      const o = this.sim.others.get(id);
-      if (o) o.pos = { x: at.x, y: at.y, z: at.z };
+    for (const o of this.sim.others.values()) {
+      const at = bodies.get(o.id);
+      if (at) o.pos = { x: at.x, y: at.y, z: at.z };
+      else if (o.alive && o.summon && !o.summon.walks) o.pos = { x: o.pos.x, y: FAR_BELOW, z: o.pos.z };
     }
   }
 

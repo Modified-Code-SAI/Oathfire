@@ -1586,6 +1586,7 @@ export class Sim {
           owner: owner.id,
           endTick: this.tick + ticks(spec.duration),
           mover: spec.walk ? this.collision.createMover(spec.walk.radius, spec.walk.height) : null,
+          walks: !!spec.walk,
           target: 0,
           nextActTick: this.tick,
         },
@@ -1663,17 +1664,20 @@ export class Sim {
   }
 
   /**
-   * Keeps a hero's move for this tick out of other bodies: `delta` is changed in place. An enemy (or a
-   * practice dummy) stops the hero at its edge, so a hero who walks into one slides round it rather than
-   * through it; one found already inside is eased out a little each tick. Team mates only drift apart.
-   * The velocity that pushed into a body is taken away, the way a wall takes it.
+   * True when hero `u` can meet `o`'s body at all: anyone standing and not phased, but nothing summoned except an
+   * enemy's totem, which stands in the way like a post. Skeletons, and a team mate's totems, are walked through.
    */
+  private meets(u: Unit, o: Unit): boolean {
+    if (o === u || !o.alive || o.removed) return false;
+    if (o.summon) return BODIES.enemyTotems && !o.summon.walks && o.team !== u.team;
+    return !(o.hero && this.isPhased(o));
+  }
+
   /** True when the body of someone who blocks this hero stands where they would stand at `feet`. */
   private bodyIn(u: Unit, feet: V3): boolean {
     if (this.isPhased(u)) return false;
     for (const o of this.units) {
-      if (o === u || !o.alive || o.removed || o.kind === 'summon') continue;
-      if (o.hero && this.isPhased(o)) continue;
+      if (!this.meets(u, o)) continue;
       if (o.team === u.team && o.kind === 'hero' && !BODIES.friendsBlock) continue;
       const at = this.bodyProbe;
       if (!this.bodyAt(u, o, at)) continue;
@@ -1683,6 +1687,12 @@ export class Sim {
     return false;
   }
 
+  /**
+   * Keeps a hero's move for this tick out of other bodies: `delta` is changed in place. An enemy (or an
+   * enemy's totem, or a practice dummy) stops the hero at its edge, so a hero who walks into one slides
+   * round it rather than through it; one found already inside is eased out a little each tick. Team mates
+   * only drift apart. The velocity that pushed into a body is taken away, the way a wall takes it.
+   */
   private keepClear(u: Unit, delta: V3): void {
     if (this.isPhased(u)) return;
     const footY = u.pos.y + delta.y;
@@ -1690,8 +1700,7 @@ export class Sim {
     const near = this.near;
     let count = 0;
     for (const o of this.units) {
-      if (o === u || !o.alive || o.removed || o.kind === 'summon') continue;
-      if (o.hero && this.isPhased(o)) continue;
+      if (!this.meets(u, o)) continue;
       const at = this.bodyProbe;
       if (!this.bodyAt(u, o, at)) continue;
       const shared = Math.min(footY + u.height, at.y + o.height) - Math.max(footY, at.y);

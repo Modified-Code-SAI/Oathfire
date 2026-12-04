@@ -16,7 +16,7 @@ import type { V3 } from '../../sim/vec';
 import { type SetName, bank } from './bank';
 import type { Ground } from './ground';
 import { type Gear, type SoundName, RECIPES } from './recipes';
-import { type LineKind, VoiceBank } from './voices';
+import { type CryKind, type LineKind, VoiceBank } from './voices';
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
@@ -138,6 +138,9 @@ interface ChargeLoop {
 
 const SILENT = 0.001;
 
+/** Cries: how many other heroes may cry out at once, and how far each take's pitch may stray, as a share. */
+export const CRY = { others: 3, wobble: 0.04 } as const;
+
 /**
  * The steps of a rising scale. A run of hits, or a count of enemies caught by one blow, is played
  * up these one note at a time, so that doing well is something the player hears climbing.
@@ -225,6 +228,8 @@ export class GameAudio {
   readonly voices = new VoiceBank();
   /** Until when each speaker is still talking, so nobody says two lines over each other. */
   private readonly talking = new Map<number, number>();
+  /** Each speaker's cry while it lasts, so a line can cut it short and no one cries twice at once. */
+  private readonly crying = new Map<number, { until: number; out: GainNode; src: AudioBufferSourceNode }>();
   private echo: AudioNode | null = null;
   private buffers: Record<Source, AudioBuffer> | null = null;
   private grit: Float32Array<ArrayBuffer> | null = null;
@@ -411,6 +416,7 @@ export class GameAudio {
     this.level = null;
     this.speech = null;
     this.talking.clear();
+    this.crying.clear();
     this.echo = null;
     this.buffers = null;
     this.tap = null;
@@ -540,6 +546,7 @@ export class GameAudio {
     if (saying >= 2 && at && !o.great) return false;
     const line = this.voices.pick(hero, body, kind, o.form);
     if (!line) return false;
+    this.hushCry(speaker, start);
     const out = this.voice(at, 0.12, o.gain ?? 1, true, this.speech);
     if (!out) return false;
     const src = this.ctx!.createBufferSource();
@@ -557,6 +564,46 @@ export class GameAudio {
       this.offset = held;
     }
     return true;
+  }
+
+  /**
+   * A hero cries out with no words: in pain, or with effort. Not while they are saying a line, and not over a
+   * cry of their own; a line they start says over it. At most `CRY.others` other heroes cry at once, so a
+   * brawl does not turn into a choir; the player's own always gets through. Each take is a little higher
+   * or lower each time, so the same few never sound worn. True if it was heard.
+   */
+  cry(speaker: number, hero: HeroId, body: Body, kind: CryKind, at: V3 | null, o: { gain?: number; delay?: number } = {}): boolean {
+    if (!this.live() || !this.speech) return false;
+    const start = this.now() + (o.delay ?? 0);
+    if ((this.talking.get(speaker) ?? -1) > start || (this.crying.get(speaker)?.until ?? -1) > start) return false;
+    if (at) {
+      let others = 0;
+      for (const [who, c] of this.crying) if (c.until > start && who !== speaker) others++;
+      if (others >= CRY.others) return false;
+    }
+    const take = this.voices.pick(hero, body, kind);
+    if (!take) return false;
+    const out = this.voice(at, 0.1, o.gain ?? 1, true, this.speech);
+    if (!out) return false;
+    const src = this.ctx!.createBufferSource();
+    src.buffer = take;
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * CRY.wobble;
+    src.connect(out);
+    src.start(start);
+    const end = start + take.duration / src.playbackRate.value;
+    this.crying.set(speaker, { until: end, out, src });
+    this.ending(out, src, [], end);
+    this.log?.set(`voice.${kind}`, (this.log.get(`voice.${kind}`) ?? 0) + 1);
+    return true;
+  }
+
+  /** Cuts a speaker's cry short, with a quick fade, for a line that starts at `at`. */
+  private hushCry(speaker: number, at: number): void {
+    const c = this.crying.get(speaker);
+    if (!c || c.until <= at) return;
+    c.out.gain.setTargetAtTime(0, Math.max(at - 0.05, this.ctx!.currentTime), 0.015);
+    c.src.stop(Math.max(at + 0.05, this.ctx!.currentTime + 0.06));
+    this.crying.delete(speaker);
   }
 
   /** Where the player's head is and which way is to their right. */

@@ -175,6 +175,11 @@ export interface SummonState {
   endTick: number;
   /** Present on summons that walk. */
   mover: Mover | null;
+  /**
+   * True for summons that walk (skeletons). False for those that stand where they were put (totems), which an
+   * enemy cannot walk through. Kept apart from `mover`, which is never sent: a player's game knows which is which.
+   */
+  walks: boolean;
   /** Unit id it is chasing, or 0. */
   target: number;
   /** The tick of its next attack or pulse. */
