@@ -7,75 +7,16 @@
 import * as THREE from 'three';
 import type { ObjectiveDef } from '../../sim/map';
 import type { CartView, ObjectiveView } from '../../sim/modes/types';
+import { FireVisuals } from './fires';
 import { Batcher, chunkyBox, coneGeo } from './geo';
 import { realMaterial } from './real';
-import { FOE_GLOW } from '../teamColors';
+import { Band, CONTESTED, type GroundAt, LIFT, colourOf, lightColumn } from './rings';
 
-/** Where the ground is under a spot, looking from about `near`. */
-export type GroundAt = (x: number, z: number, near: number) => number;
+export type { GroundAt } from './rings';
 
-const FRIEND = new THREE.Color(0.32, 0.72, 1.6);
-/** The enemy's colour, made again from the setting each time it is asked for (see teamColors.ts). */
-const FOE = new THREE.Color();
-const NOBODY = new THREE.Color(1.5, 1.12, 0.5);
-const CONTESTED = new THREE.Color(1.9, 1.7, 1.25);
-
-const SEGMENTS = 96;
 /** The most studs of light a cart road is marked with, and how far apart the two rows of them run. */
 const STUDS = 160;
 const STUD_GAUGE = 1.25;
-const LIFT = 0.07;
-
-/** A flat band laid on the ground in a circle, following steps and slopes under it. */
-class Band {
-  readonly mesh: THREE.Mesh;
-  readonly material: THREE.MeshBasicMaterial;
-  private readonly position: THREE.BufferAttribute;
-
-  /** `inner` and `outer` are shares of the ring's radius. */
-  constructor(
-    private readonly inner: number,
-    private readonly outer: number,
-    opacity: number,
-  ) {
-    const geo = new THREE.BufferGeometry();
-    this.position = new THREE.BufferAttribute(new Float32Array((SEGMENTS + 1) * 2 * 3), 3);
-    geo.setAttribute('position', this.position);
-    const index: number[] = [];
-    for (let i = 0; i < SEGMENTS; i++) {
-      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      index.push(a, c, b, b, c, d);
-    }
-    geo.setIndex(index);
-    this.material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), transparent: true, opacity, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    this.mesh = new THREE.Mesh(geo, this.material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 2;
-  }
-
-  /** Lays the band round a spot. It starts at the north and runs clockwise as seen from above. */
-  lay(x: number, y: number, z: number, radius: number, ground: GroundAt): void {
-    const p = this.position;
-    for (let i = 0; i <= SEGMENTS; i++) {
-      const a = (i / SEGMENTS) * Math.PI * 2;
-      const sx = Math.sin(a), sz = -Math.cos(a);
-      for (const [k, share] of [[0, this.inner], [1, this.outer]] as const) {
-        const px = x + sx * radius * share, pz = z + sz * radius * share;
-        p.setXYZ(i * 2 + k, px, ground(px, pz, y) + LIFT, pz);
-      }
-    }
-    p.needsUpdate = true;
-    this.mesh.geometry.computeBoundingSphere();
-  }
-
-  /** Shows only the first `share` of the way round. */
-  sweep(share: number): void {
-    this.mesh.geometry.setDrawRange(0, Math.round(Math.min(1, Math.max(0, share)) * SEGMENTS) * 6);
-  }
-}
-
-/** The colour a team is shown in to this player. */
-const colourOf = (team: number, mine: number): THREE.Color => (team < 0 ? NOBODY : team === mine ? FRIEND : FOE.setRGB(...FOE_GLOW));
 
 const WHEEL = 0.46;
 
@@ -186,6 +127,8 @@ export class ObjectiveVisuals {
   private readonly was = new THREE.Vector3();
   private readonly matrix = new THREE.Matrix4();
   private readonly colour = new THREE.Color();
+  /** Signal Fires' three fires, drawn only in that mode. */
+  private readonly fires: FireVisuals;
 
   constructor(
     private readonly def: ObjectiveDef,
@@ -195,18 +138,9 @@ export class ObjectiveVisuals {
   ) {
     this.group.name = 'objective';
     // A soft column of light over the ring, so that it can be found from the far end of the map.
-    const column = new THREE.CylinderGeometry(0.22, 0.34, 26, 16, 1, true);
-    const fade = new Float32Array(column.getAttribute('position').count * 3);
-    const cp = column.getAttribute('position');
-    for (let i = 0; i < cp.count; i++) {
-      const k = Math.pow(1 - (cp.getY(i) + 13) / 26, 1.6);
-      fade.set([k, k, k], i * 3);
-    }
-    column.setAttribute('color', new THREE.BufferAttribute(fade, 3));
-    column.translate(0, 13, 0);
-    this.beamMat = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, fog: false });
-    this.beam = new THREE.Mesh(column, this.beamMat);
-    this.beam.renderOrder = 3;
+    const column = lightColumn();
+    this.beam = column.mesh;
+    this.beamMat = column.material;
     this.group.add(this.edge.mesh, this.inside.mesh, this.taking.mesh, this.beam);
 
     this.cart.root.traverse((node) => {
@@ -222,12 +156,20 @@ export class ObjectiveVisuals {
     this.studs.renderOrder = 2;
     this.studs.visible = false;
     this.group.add(this.cart.root, this.home.mesh, this.studs);
+    this.fires = new FireVisuals(ground, flamePoints);
+    this.group.add(this.fires.group);
+  }
+
+  /** The cart is next drawn where it is, not eased there: the picture has cut to another moment. */
+  snap(): void {
+    this.cartShown = false;
   }
 
   /** Draws the mode as it stands. `mine` is the player's team, `dt` the seconds since the last frame, `time` the world's clock. */
   update(view: ObjectiveView, mine: number, dt: number, time: number): void {
     this.showRing(view, mine, time);
     this.showCart(view.cart, mine, dt, time);
+    this.fires.update(view.fires, mine, dt, time);
   }
 
   private showRing(view: ObjectiveView, mine: number, time: number): void {
@@ -356,6 +298,7 @@ export class ObjectiveVisuals {
 
   dispose(): void {
     this.spark(false);
+    this.fires.dispose();
     this.group.removeFromParent();
     this.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
