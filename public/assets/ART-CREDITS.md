@@ -53,7 +53,7 @@ all the same.
 
 | Files | What | Poly Haven asset | Changes |
 | --- | --- | --- | --- |
-| `world/<name>/color.webp`, `normal.webp`, `arm.webp` | Stone, paving, roofing, timber, plaster, cloth, bark, metal and ground | The texture of the same name (15 of them, the folder name is the asset's id) | Resized to 1024 pixels (512 for `arm`) and saved as WebP. `thatch_roof_angled` was lifted to a straw gold for hay, `rough_linen` was turned neutral grey so that banners can be dyed, and `clay_roof_tiles_02` was made less saturated |
+| `world/<name>/color.webp`, `normal.webp`, `arm.webp` | Stone, paving, roofing, timber, plaster, cloth, bark, metal, ground, and the mossy rock of Fanewood's wood | The texture of the same name (16 of them, the folder name is the asset's id) | Resized to 1024 pixels (512 for `arm`) and saved as WebP. `thatch_roof_angled` was lifted to a straw gold for hay, `rough_linen` was turned neutral grey so that banners can be dyed, and `clay_roof_tiles_02` was made less saturated |
 | `world/sky/<name>.webp`, `<name>-light.webp` | The sky you see, and a small copy that lights the world | The HDRI `kloppenheim_06_puresky` | Tone mapped to ordinary pictures; the large copy keeps only the part above and just below the horizon |
 | `world/leaves/green.webp`, `autumn.webp` | Leafy branches for the trees | Leaves from the texture of the model `island_tree_02` | Single leaves cut out and arranged into four branch clumps by a script written for this game; the autumn sheet is recoloured |
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |

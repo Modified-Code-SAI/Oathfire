@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
@@ -359,6 +359,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
     turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
+    // The wood's own stone: rocks and boulders, grey and gone green.
+    mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
     vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
@@ -937,9 +939,39 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         // A lumpy stone a little sunk into the ground, filling the piece, with a smaller one leaning on it.
         const seed = Math.round(hash2(p.x, p.z) * 1000);
         const boulder = blobGeo(0.5, 2, 0.16, seed).scale(w * 1.02, h * 1.24, d * 1.02);
-        solid.add('rubble', boulder, V(p.x, p.y - h * 0.12, p.z), { tint: 0xd3cbbb, vary: 0.08, gradient: [0.66, 1.08] });
+        solid.add('mossy', boulder, V(p.x, p.y - h * 0.12, p.z), { tint: 0xf2eee6, vary: 0.08, gradient: [0.66, 1.08] });
         const stone = blobGeo(0.5, 1, 0.2, seed + 7).scale(w * 0.42, h * 0.5, d * 0.46);
-        solid.add('rubble', stone, V(p.x - w * 0.42, p.y - h * 0.32, p.z + d * 0.38), { tint: 0xbfc1a0, vary: 0.08, gradient: [0.7, 1.05] });
+        solid.add('mossy', stone, V(p.x - w * 0.42, p.y - h * 0.32, p.z + d * 0.38), { tint: 0xe2ddd2, vary: 0.08, gradient: [0.7, 1.05] });
+        break;
+      }
+      case 'crag': {
+        // A great outcrop of the wood, flat enough on top to stand on, with broken stones heaped at its foot.
+        const seed = Math.round(hash2(p.x, p.z) * 1000);
+        solid.add('mossy', cragGeo(w, h, d, seed), p, { tint: 0xf2eee6, vary: 0.08, gradient: [0.62, 1.06] });
+        for (let i = 0; i < 4; i++) {
+          // Half sunk into the rock's foot, so they stand out no further than a hand's width or two.
+          const a = hash2(seed + i, i * 3.1) * TAU, s = 0.3 + 0.25 * hash2(i, seed);
+          const stone = blobGeo(0.5, 1, 0.2, seed + 11 + i).scale(s * 1.4, s, s * 1.2);
+          solid.add('mossy', stone, V(p.x + Math.cos(a) * (w / 2 - 0.15), p.y - h / 2 + s * 0.3, p.z + Math.sin(a) * (d / 2 - 0.15)), { tint: 0xe2ddd2, vary: 0.08, gradient: [0.7, 1.05] });
+        }
+        break;
+      }
+      case 'fallen': {
+        // A temple column lying where it fell, leaning on what stopped it: drums of stone along the ramp, whose
+        // tops are the way up, and a broken end where it hit the ground.
+        const r = piece.ramp!;
+        const q = quat(piece);
+        const radius = Math.min(w, h) / 2;
+        const length = d + 0.3;
+        const drums = Math.max(2, Math.round(length / 1.6));
+        for (let i = 0; i < drums; i++) {
+          const lz = -length / 2 + ((i + 0.5) * length) / drums;
+          const drum = new THREE.CylinderGeometry(radius * 0.97, radius, length / drums - 0.05, 20).rotateX(Math.PI / 2);
+          solid.add('dressed', drum, local(piece, 0, piece.half.y - radius, lz), { tint: 0xeae2d4, vary: 0.04, gradient: [0.82, 1.03] }, q);
+        }
+        // The capital at the top, caught on the edge.
+        const head = r.to.y > r.from.y ? 1 : -1;
+        solid.add('dressed', box(2 * radius + 0.3, 2 * radius + 0.3, 0.3), local(piece, 0, piece.half.y - radius, head * (length / 2 - 0.15)), { tint: 0xd8d0c2 }, q);
         break;
       }
       case 'log': {
