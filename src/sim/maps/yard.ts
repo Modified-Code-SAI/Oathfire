@@ -3,7 +3,7 @@
 // part of movement: a ramp, stairs, a jump-up ledge, a tall platform and cover.
 
 import { type MapDef, type Piece, box, cylinder, ramp } from '../map';
-import { v3 } from '../vec';
+import { v3, yawOf } from '../vec';
 import { withParts } from './shapes';
 
 const WALL_HEIGHT = 4.6;
@@ -96,6 +96,17 @@ pieces.push(box(v3(-2.4, 0.4, 12.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 pieces.push(box(v3(6.4, 0.4, 7.6), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 pieces.push(box(v3(-16.4, 0.4, 1.2), v3(0.85, 0.4, 0.5), 'hay', 'haybale'));
 
+/**
+ * Where the friendly dummies stand, and the spot just ahead of the spawn that they face. They stand in a line
+ * across the view from the spawn, so that their names and bars do not cover one another as seen from there.
+ */
+const FRIENDS = [
+  { x: 11.5, z: 15, friendly: 'wounded' },
+  { x: 12.5, z: 18, friendly: 'wounded' },
+  { x: 13.5, z: 21, friendly: 'struck' },
+] as const;
+const FRIENDS_FACE = { x: 0, z: 16 };
+
 export const YARD: MapDef = {
   id: 'proving-yard',
   name: 'The Proving Yard',
@@ -121,6 +132,9 @@ export const YARD: MapDef = {
     { pos: v3(19, DECK_TOP, -26), yaw: Math.PI * 1.15 },
     // Seen through the arch.
     { pos: v3(-12, 0, -23), yaw: Math.PI },
+    // Friends to heal and shield, close together on the sunlit side of the spawn so that a heal over an area
+    // reaches all three. Two are wounded; the third is under fire, so a shield on it is seen soaking.
+    ...FRIENDS.map(({ x, z, friendly }) => ({ pos: v3(x, 0, z), yaw: yawOf(FRIENDS_FACE.x - x, FRIENDS_FACE.z - z), friendly })),
   ],
   killY: -20,
 };

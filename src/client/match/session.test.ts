@@ -109,6 +109,27 @@ describe('a match against bots', () => {
     expect(hard).toBeGreaterThan(easy + 0.1);
   }, 90_000);
 
+  it("has six settings, each with the other team as sharp as the one below or sharper, and the player's own team no sharper", () => {
+    const order = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
+    expect(Object.keys(SKIRMISH.levels)).toEqual([...order]);
+    const held = (ease: { aim?: number; react?: number; trigger?: number; abilities?: number } | undefined) => ({
+      aim: ease?.aim ?? 1, react: ease?.react ?? 0, trigger: ease?.trigger ?? 1, abilities: ease?.abilities ?? 0,
+    });
+    for (let i = 1; i < order.length; i++) {
+      const lower = SKIRMISH.levels[order[i - 1]!], upper = SKIRMISH.levels[order[i]!];
+      const a = held('ease' in lower.foes ? lower.foes.ease : undefined), b = held('ease' in upper.foes ? upper.foes.ease : undefined);
+      expect(upper.foes.skill, order[i]).toBeGreaterThanOrEqual(lower.foes.skill);
+      expect(b.aim, order[i]).toBeLessThanOrEqual(a.aim);
+      expect(b.react, order[i]).toBeLessThanOrEqual(a.react);
+      expect(b.trigger, order[i]).toBeGreaterThanOrEqual(a.trigger);
+      expect(b.abilities, order[i]).toBeLessThanOrEqual(a.abilities);
+      expect(upper.friends.skill, order[i]).toBeLessThanOrEqual(lower.friends.skill);
+    }
+    // Tough and Hard are what Normal and Hard were before there were six.
+    expect(SKIRMISH.levels.tough).toEqual({ friends: { skill: 0.45 }, foes: { skill: 0.35 } });
+    expect(SKIRMISH.levels.hard).toEqual({ friends: { skill: 0.4 }, foes: { skill: 0.75 } });
+  });
+
   it('keeps practice as it was: one hero, the yard and its dummies', () => {
     const s = new Session({ mode: 'practice', hero: 'pyromancer', body: 'female' });
     expect(s.seats).toHaveLength(1);
