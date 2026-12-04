@@ -43,8 +43,19 @@ const nudge = (geo: THREE.BufferGeometry, amount: number, seed: number): THREE.B
 /** A box with rounded edges, sized by full width, height and depth. */
 export const chunkyBox = (w: number, h: number, d: number, bevel = 0.08, segments = 1): THREE.BufferGeometry => {
   const r = Math.min(bevel * (0.35 + 0.65 * handMade), w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
-  return flat(new RoundedBoxGeometry(w, h, d, segments, Math.max(r, 0.001)));
+  // A world asks for the same few boxes thousands of times (every window frame, beam and stone of a course), and
+  // working out a rounded box is slow. Each is worked out once while a world is built, and copied after that.
+  const key = `${w} ${h} ${d} ${r} ${segments}`;
+  let box = boxesMade.get(key);
+  if (!box) {
+    if (boxesMade.size === 0) setTimeout(() => boxesMade.clear(), 0);
+    boxesMade.set(key, (box = flat(new RoundedBoxGeometry(w, h, d, segments, Math.max(r, 0.001)))));
+  }
+  // A copy, as the caller may bend it (`wobble`). Plain: a rounded box's own `clone` works out a new rounded box first.
+  return new THREE.BufferGeometry().copy(box);
 };
+/** Rounded boxes already worked out, kept only until the world being built is done (the end of this task). */
+const boxesMade = new Map<string, THREE.BufferGeometry>();
 
 export const cylinderGeo = (rTop: number, rBottom: number, h: number, radial = 10, heightSegments = 1): THREE.BufferGeometry =>
   flat(new THREE.CylinderGeometry(rTop, rBottom, h, radial, heightSegments));
@@ -226,9 +237,11 @@ const tmpHsl = { h: 0, s: 0, l: 0 };
 
 /** Collects triangles for one material. */
 class Batch {
-  private positions: number[] = [];
-  private normals: number[] = [];
-  private colors: number[] = [];
+  // Filled as pieces come, and grown as needed: a world puts some millions of numbers in these.
+  private positions: Float32Array<ArrayBuffer> = new Float32Array(3 * 1024);
+  private normals: Float32Array<ArrayBuffer> = new Float32Array(3 * 1024);
+  private colors: Float32Array<ArrayBuffer> = new Float32Array(3 * 1024);
+  private used = 0;
 
   add(geo: THREE.BufferGeometry, matrix: THREE.Matrix4, shade: Shade, random: () => number): void {
     const source = flat(geo);
@@ -240,7 +253,7 @@ class Batch {
     }
     // A geometry that brings its own vertex colours has them multiplied in.
     const own = source.getAttribute('color') as THREE.BufferAttribute | undefined;
-    const normalMatrix = new THREE.Matrix3().getNormalMatrix(matrix);
+    const normalMatrix = tmpNormalMatrix.getNormalMatrix(matrix);
     tmpColor.set(shade.tint ?? 0xffffff);
     if (shade.vary || shade.hueVary) {
       tmpColor.getHSL(tmpHsl);
@@ -249,40 +262,78 @@ class Batch {
       tmpColor.setHSL((h + 1) % 1, tmpHsl.s, THREE.MathUtils.clamp(l, 0, 1));
     }
     const [g0, g1] = shade.gradient ?? [1, 1];
-    const v = new THREE.Vector3(), n = new THREE.Vector3();
+    const v = tmpV, n = tmpN;
+    const start = this.used;
+    this.room(start + 3 * pos.count);
+    const positions = this.positions, normals = this.normals, colors = this.colors;
+    // Heights are kept as worked out, before they are stored as 32-bit numbers, as the gradient was always made from them.
+    const heights = tmpHeights.length >= pos.count ? tmpHeights : (tmpHeights = new Float64Array(pos.count * 2));
     let minY = Infinity, maxY = -Infinity;
-    const start = this.positions.length;
-    for (let i = 0; i < pos.count; i++) {
+    for (let i = 0, at = start; i < pos.count; i++, at += 3) {
       v.fromBufferAttribute(pos, i).applyMatrix4(matrix);
       n.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix).normalize();
-      this.positions.push(v.x, v.y, v.z);
-      this.normals.push(n.x, n.y, n.z);
+      positions[at] = v.x;
+      positions[at + 1] = v.y;
+      positions[at + 2] = v.z;
+      normals[at] = n.x;
+      normals[at + 1] = n.y;
+      normals[at + 2] = n.z;
+      heights[i] = v.y;
       minY = Math.min(minY, v.y);
       maxY = Math.max(maxY, v.y);
     }
     const span = Math.max(maxY - minY, 1e-4);
-    for (let i = start + 1, v = 0; i < this.positions.length; i += 3, v++) {
-      const t = (this.positions[i]! - minY) / span;
+    for (let i = 0, at = start; i < pos.count; i++, at += 3) {
+      const t = (heights[i]! - minY) / span;
       const k = g0 + (g1 - g0) * t;
-      if (own) this.colors.push(tmpColor.r * k * own.getX(v), tmpColor.g * k * own.getY(v), tmpColor.b * k * own.getZ(v));
-      else this.colors.push(tmpColor.r * k, tmpColor.g * k, tmpColor.b * k);
+      if (own) {
+        colors[at] = tmpColor.r * k * own.getX(i);
+        colors[at + 1] = tmpColor.g * k * own.getY(i);
+        colors[at + 2] = tmpColor.b * k * own.getZ(i);
+      } else {
+        colors[at] = tmpColor.r * k;
+        colors[at + 1] = tmpColor.g * k;
+        colors[at + 2] = tmpColor.b * k;
+      }
     }
+    this.used = start + 3 * pos.count;
+  }
+
+  /** Makes the stores big enough for `size` numbers each, doubling as they fill. */
+  private room(size: number): void {
+    if (size <= this.positions.length) return;
+    let length = this.positions.length;
+    while (length < size) length *= 2;
+    const grow = (from: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> => {
+      const to = new Float32Array(length);
+      to.set(from.subarray(0, this.used));
+      return to;
+    };
+    this.positions = grow(this.positions);
+    this.normals = grow(this.normals);
+    this.colors = grow(this.colors);
   }
 
   build(material: THREE.Material): THREE.Mesh {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    // Copies the size of what is used, so the room left over is let go.
+    geo.setAttribute('position', new THREE.BufferAttribute(this.positions.slice(0, this.used), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(this.normals.slice(0, this.used), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.colors.slice(0, this.used), 3));
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     return new THREE.Mesh(geo, material);
   }
 
   get triangleCount(): number {
-    return this.positions.length / 9;
+    return this.used / 9;
   }
 }
+
+const tmpV = new THREE.Vector3();
+const tmpN = new THREE.Vector3();
+const tmpNormalMatrix = new THREE.Matrix3();
+let tmpHeights = new Float64Array(1024);
 
 const DEFAULT_SHADE: Shade = {};
 

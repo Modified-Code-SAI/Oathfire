@@ -645,6 +645,24 @@ describe('changing hero or team in the room', () => {
     expect(distance(ann.client.me.pos, net.unitOf(ann).pos)).toBeLessThan(1.5);
   });
 
+  it('shows everyone the title a player wears, and another one put on at once out in the field', async () => {
+    const net = new TestNet();
+    const ann = await net.join('Ann', { latencyMs: 120, jitterMs: 15, title: 2 }, 60, 'warrior');
+    const bob = await net.join('Bob', { latencyMs: 80, jitterMs: 10 }, 60, 'rogue');
+    net.run(0.5);
+    const titleOf = (p: TestPlayer, name: string): number | undefined => p.client.roster.find((s) => s.name === name)?.title;
+    expect(titleOf(bob, 'Ann')).toBe(2);
+    expect(titleOf(ann, 'Bob')).toBeUndefined();
+    place(net, ann, 0, 0);
+    const unit = net.unitOf(ann).id;
+    const build = net.unitOf(ann).hero!.build;
+    ann.client.pick({ hero: 'warrior', body: ann.player.seat.body, build, team: ann.player.seat.team, title: 0 });
+    net.run(0.5);
+    expect(titleOf(bob, 'Ann')).toBe(0);
+    expect(net.unitOf(ann).id).toBe(unit);
+    expect(ann.client.waiting).toBeNull();
+  });
+
   it('moves the player to the other team, and their game takes up the new seat', async () => {
     const net = new TestNet();
     const ann = await net.join('Ann', { latencyMs: 80, jitterMs: 10 }, 60, 'warrior');
