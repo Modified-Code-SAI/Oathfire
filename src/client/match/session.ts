@@ -13,7 +13,7 @@ import { type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TIC
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
-import { SEATS_PER_TEAM, TEAM_COUNT } from '../../sim/net/arena';
+import { SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../../sim/net/arena';
 import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
@@ -191,8 +191,9 @@ export class Session implements Sitting {
   constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.config = config;
     this.mode = config.mode;
-    this.game = config.mode === 'practice' ? null : (config.game ?? 'skirmish');
-    const played = this.game !== null && this.game !== 'skirmish' ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
+    // A duel and free play are only played online: asked for here, they are a skirmish.
+    this.game = config.mode === 'practice' ? null : config.game && isObjective(config.game) ? config.game : 'skirmish';
+    const played = this.game !== null && isObjective(this.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
     this.map = config.mode === 'practice' ? PRACTICE_YARD : (played ?? MATCH_YARD);
     const collision = new MapCollision(this.map);
     this.collision = collision;
@@ -225,7 +226,7 @@ export class Session implements Sitting {
 
     const nav = navFor(this.map, collision);
     const { friends, foes } = SKIRMISH.skill[config.difficulty ?? 'normal'];
-    if (this.game !== null && this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
+    if (this.game !== null && isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
     const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective) : undefined;
     const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill, ...(objective ? { objective } : {}) }));
     this.ticksLeft = this.rules ? this.rules.view.matchClock : SKIRMISH.minutes * 60 * TICK_RATE;

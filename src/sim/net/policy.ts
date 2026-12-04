@@ -54,7 +54,8 @@ const RULES: Record<string, Record<string, Policy>> = {
     'hero.ult': { quant: 1 },
     'hero.targetPos': { quant: 64 },
     'dummy.railT': { ownerOnly: true },
-    'dummy.spawn': { ownerOnly: true },
+    // Where a dummy stands and the rail it rides never change, so they cost a few bytes once. The game needs them to
+    // stand the dummy's model on its trolley, in free play online.
     'dummy.lastHurtTick': { ownerOnly: true },
     'summon.nextActTick': { ownerOnly: true },
   },

@@ -9,9 +9,13 @@
 // Quick play is the other way in: a seat in an open room where other people are
 // already playing (`QUICK_PLAY`). Rooms opened by Quick play are open to the next
 // player who asks the same; rooms opened otherwise are private, joined only by code.
+//
+// Someone opening a private room for friends can also leave the bots out, and play
+// a duel or free play there (`roomSetup`).
 
+import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE } from '../src/sim/data';
-import { type RoomGame, roomChoice } from '../src/sim/net/arena';
+import { DUEL, HOSTED_GAMES, type RoomGame, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -35,6 +39,18 @@ export const QUICK_PLAY = {
    * mode picked. `any`: whichever open room has the most people, whatever it plays.
    */
   match: 'prefer' as 'prefer' | 'same' | 'any',
+};
+
+/**
+ * How a new room is set up beyond what every room has, from what its opener asked for. A duel is one against one
+ * with no bots, in the yard with a screen before each end. Free play is the practice yard with its dummies, keeping
+ * no score, where heroes change at once anywhere: it has bots only if asked for. Any other room has bots in every
+ * seat nobody plays, unless its opener asked for none; a room opened by Quick play always has them.
+ */
+export const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean): Partial<MatchOptions> => {
+  if (game === 'duel') return { mapId: MATCH_YARD.id, seatsPerTeam: 1, bots: false, practice: false, target: DUEL.target, minutes: DUEL.minutes };
+  if (game === 'freeplay') return { mapId: FREEPLAY_YARD.id, practice: true, bots: bots === true };
+  return { bots: quick || bots !== false };
 };
 
 /** Letters and digits that are hard to mix up when read aloud or typed. */
@@ -80,6 +96,15 @@ export class Lobby {
   }
 
   /**
+   * True if `hello` leads into a room of free play, where any form of any ability can be tried, earned or not: the
+   * room its code names, or the one it is about to open.
+   */
+  triesAnything(hello: Hello): boolean {
+    if (hello.room) return this.rooms.get(hello.room.trim().toUpperCase())?.practice === true;
+    return roomChoice(hello.game, hello.map).game === 'freeplay';
+  }
+
+  /**
    * The open room Quick play seats a player in, who asked for `game` on `map`, or null if none will do and a new
    * one is to be opened. Rooms playing what was asked come first (unless any will do), then rooms with more people,
    * then the map asked for.
@@ -116,7 +141,8 @@ export class Lobby {
     } else {
       // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
       const { game, map } = roomChoice(hello.game, hello.map);
-      const quick = hello.quick === true;
+      // A duel and free play are only ever played in a room of one's own, by friends given its code.
+      const quick = hello.quick === true && !HOSTED_GAMES.includes(game);
       if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
       if (!match) {
         if (this.rooms.size >= this.maxRooms) return refuse('server-full');
@@ -126,6 +152,7 @@ export class Lobby {
           rng: this.options.match?.rng ?? this.rng,
           game,
           quick,
+          ...roomSetup(game, hello.bots, quick),
           ...(map ? { mapId: map } : {}),
         });
         this.rooms.set(match.code, match);

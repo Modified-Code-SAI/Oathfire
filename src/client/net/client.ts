@@ -62,6 +62,8 @@ export interface ConnectOptions {
   /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
   game?: RoomGame | null;
   map?: string | null;
+  /** Opening a private room: false to leave the seats nobody plays empty rather than give them to bots. */
+  bots?: boolean | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -340,6 +342,7 @@ export class NetClient {
           if (options.leaving) hello.leaving = options.leaving;
         }
         if (options.key && hello.room) hello.key = options.key;
+        if (typeof options.bots === 'boolean' && !hello.room && !hello.quick) hello.bots = options.bots;
         transport.send(JSON.stringify(hello));
       };
     });
@@ -358,6 +361,10 @@ export class NetClient {
   dropped = false;
   /** What the room is played for. */
   game: RoomGame = 'skirmish';
+  /** False for a room of people only, where seats nobody plays stand empty. */
+  bots = true;
+  /** True for a room with practice rules: free play, where no score is kept and any form can be tried. */
+  practice = false;
   roster: SeatInfo[] = [];
   seat = -1;
   /** A change of hero or team this player asked for that the server is holding until they are at their gate. */
@@ -396,7 +403,6 @@ export class NetClient {
   private ready = false;
   private closed = false;
   private welcome: Welcome | null = null;
-  private practice = false;
 
   private readonly inbox: { data: Uint8Array; at: number }[] = [];
   private remote = new RemoteWorld();
@@ -565,6 +571,7 @@ export class NetClient {
     this.key = typeof w.key === 'string' ? w.key : '';
     this.quick = w.quick === true;
     this.game = w.game;
+    this.bots = w.bots !== false;
     this.roster = w.roster;
     this.seat = w.seat;
     this.practice = w.practice;

@@ -40,6 +40,11 @@ export interface Hello {
   game?: RoomGame | null;
   map?: string | null;
   /**
+   * Opening a room of one's own: false for people only, where a seat nobody plays stands empty. Left out, bots
+   * play every seat nobody does. A duel never has bots, and free play has them only if asked for with true.
+   */
+  bots?: boolean | null;
+  /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard
    * kit. The server puts the standard form wherever it does not know a number.
@@ -115,6 +120,11 @@ export interface SeatInfo {
   bot: boolean;
   /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
   away?: boolean;
+  /**
+   * True for a seat that stands empty in a room without bots: nobody plays it, its hero is not in the match, and
+   * `unit` names nothing. A newcomer can take it.
+   */
+  empty?: boolean;
   /** The title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts). Left out for none. */
   title?: number;
 }
@@ -137,6 +147,8 @@ export interface Welcome {
   key?: string;
   /** True if the room is open to Quick play, false if only those with its code can join. */
   quick?: boolean;
+  /** False for a room of people only, where seats nobody plays stand empty. Left out, bots play them. */
+  bots?: boolean;
 }
 
 export interface RosterUpdate {

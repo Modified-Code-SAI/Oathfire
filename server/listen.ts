@@ -112,6 +112,7 @@ const parseHello = (text: string): Hello | null => {
       // Checked against what is known when a room is opened (`roomChoice`).
       game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
       map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
+      bots: typeof raw.bots === 'boolean' ? raw.bots : null,
       build: parseBuild(raw.build),
       token: parseToken(raw.token),
       team: parseTeam(raw.team),
@@ -145,6 +146,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         map: m.map.id,
         people: m.humans,
         quick: m.quick,
+        bots: m.bots,
         away: m.held,
         minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
         tickCostMs: Math.round(m.tickCostMs * 100) / 100,
@@ -213,7 +215,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       const take = (p: Omit<Pick, 'token'>): void => {
         if (!gone && seated) seated.match.pick(seated.player, p);
       };
-      if (!asked.token || !options.accounts) {
+      if (!asked.token || !options.accounts || seated.match.practice) {
         delete asked.token;
         take(asked);
         return;
@@ -243,8 +245,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           ws.close();
           return;
         }
-        // Someone coming back to their kept seat takes back the hero as it was: there is nothing to check.
-        if (lobby.holds(hello.room, hello.key)) {
+        // Someone coming back to their kept seat takes back the hero as it was: there is nothing to check. In free
+        // play any form can be tried, earned or not, so there is nothing to check either.
+        if (lobby.holds(hello.room, hello.key) || lobby.triesAnything(hello)) {
           delete hello.token;
           seat(hello);
         } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
