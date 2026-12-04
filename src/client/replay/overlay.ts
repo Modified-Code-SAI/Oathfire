@@ -80,7 +80,7 @@ export class ReplayOverlay {
     if (!this.shown) return;
     this.fill.style.transform = `scaleX(${share.toFixed(3)})`;
     // The title comes in large, then makes way for the picture.
-    if (shownFor > 2.2) this.el.classList.remove('intro');
+    if (shownFor > 1.8) this.el.classList.remove('intro');
   }
 
   hide(): void {

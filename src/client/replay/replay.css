@@ -12,6 +12,13 @@
   text-align: center; white-space: nowrap; transition: top 0.45s ease, transform 0.45s ease; transform-origin: top center;
 }
 .replay-veil.intro .rv-head { top: 20vh; transform: translateX(-50%) scale(1.45); }
+/* Once the picture has the screen, the title settles into the top band in one row, and fades in there. */
+.replay-veil.show:not(.intro) .rv-head {
+  top: 4.25vh; transform: translate(-50%, -50%); grid-auto-flow: column; align-items: center; gap: 16px;
+  animation: rv-settle 0.5s ease both;
+}
+.replay-veil.show:not(.intro) .rv-kind { font-size: 11px; }
+@keyframes rv-settle { from { opacity: 0; } to { opacity: 1; } }
 .replay-veil .rv-kind { font: 700 13px var(--display); letter-spacing: 0.32em; text-transform: uppercase; color: var(--gold); text-shadow: 0 1px 2px #000; }
 .replay-veil.highlight .rv-kind { color: var(--hero-light, var(--gold-bright)); font-size: 15px; }
 .replay-veil .rv-who { display: flex; align-items: center; gap: 10px; }
