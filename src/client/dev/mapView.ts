@@ -8,6 +8,7 @@ import { MATCH_MAPS } from '../../sim/maps';
 import { YARD } from '../../sim/maps/yard';
 import { MATCH_ONLY } from '../match/arena';
 import { YARD_PROPS, underProp } from '../match/props';
+import { CampVisuals } from '../render/camp';
 import { DraughtVisuals } from '../render/draughts';
 import { LiftVisuals } from '../render/lifts';
 import { DEFAULT_MOOD, MOODS } from '../render/mood';
@@ -19,6 +20,7 @@ import type { WorldVisuals } from '../render/yard';
 import { QUALITY } from '../settings';
 import type { WorldView } from '../world';
 import { DRAUGHT, TICK_RATE } from '../../sim/data';
+import type { ObjectiveView } from '../../sim/modes/types';
 
 export interface MapShot {
   /** Where the eye is, and what it looks at. */
@@ -39,6 +41,8 @@ export interface MapShot {
    * One number for all of them, or one each in the map's order.
    */
   drunk?: number | number[];
+  /** Ember Run's forward camp for this team, standing, as the south team's player sees it. Left out, none. */
+  camp?: number;
 }
 
 const params = new URLSearchParams(location.search);
@@ -51,6 +55,7 @@ gfx.setMood(mood);
 let world: WorldVisuals | null = null;
 let draughts: DraughtVisuals | null = null;
 let lifts: LiftVisuals | null = null;
+let camp: CampVisuals | null = null;
 let shown = '';
 
 /** Counts the pictures still on their way, so a photograph is not taken of bare shapes. */
@@ -70,6 +75,8 @@ const show = async (id: string): Promise<void> => {
   draughts = null;
   lifts?.dispose();
   lifts = null;
+  camp?.dispose();
+  camp = null;
   gfx.scene.environment = null;
   // `yard` is the Proving Yard as practice is played in it, `yard-match` as a match is: with the walls and cover
   // that are only stood up for a match.
@@ -89,6 +96,11 @@ const show = async (id: string): Promise<void> => {
   if (map.lifts?.length) {
     lifts = new LiftVisuals(map.lifts);
     gfx.scene.add(lifts.group);
+  }
+  if (map.objective) {
+    // With no world to ask, the ground under the camp is taken to be the road's own height.
+    camp = new CampVisuals(map.objective, (_x, _z, near) => near);
+    gfx.scene.add(camp.group);
   }
   world.dress?.(gfx.renderer, gfx.scene);
   shown = id;
@@ -121,6 +133,12 @@ const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; mark
   }
   // The rope lifts, with nobody on them.
   lifts?.update({ unit: () => undefined } as unknown as WorldView, shot.time ?? 3, 0);
+  if (camp) {
+    const team = shot.camp ?? -1;
+    const view = { camp: team >= 0 ? { team, pos: { x: 0, y: 0, z: 0 } } : null } as unknown as ObjectiveView;
+    // Drawn twice, a whole second apart, so that the banner has risen, or gone.
+    for (const t of [(shot.time ?? 3) - 1, shot.time ?? 3]) camp.update(view, 0, 1, t);
+  }
   // Twice: the first drawing also makes the shadows and compiles whatever is new to the eye.
   gfx.render(0);
   await settle();

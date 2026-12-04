@@ -334,7 +334,9 @@ export class Session implements Sitting {
     if (this.mode === 'practice' || this.over) return true;
     const unit = this.me.unit;
     if (!unit.alive) return false;
-    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && Math.hypot(s.pos.x - unit.pos.x, s.pos.z - unit.pos.z) <= HERO_SWITCH.gateRadius);
+    const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
+    // Where they come back counts as a gate too: in Ember Run that can be a camp by the shrine.
+    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
   }
 
   /**

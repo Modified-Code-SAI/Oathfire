@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { ObjectiveDef } from '../../sim/map';
 import type { CartView, ObjectiveView } from '../../sim/modes/types';
+import { CampVisuals } from './camp';
 import { FireVisuals } from './fires';
 import { Batcher, chunkyBox, coneGeo } from './geo';
 import { realMaterial } from './real';
@@ -129,6 +130,8 @@ export class ObjectiveVisuals {
   private readonly colour = new THREE.Color();
   /** Signal Fires' three fires, drawn only in that mode. */
   private readonly fires: FireVisuals;
+  /** Ember Run's forward camp, drawn while the pushers have one. */
+  private readonly camp: CampVisuals;
 
   constructor(
     private readonly def: ObjectiveDef,
@@ -158,6 +161,8 @@ export class ObjectiveVisuals {
     this.group.add(this.cart.root, this.home.mesh, this.studs);
     this.fires = new FireVisuals(ground, flamePoints);
     this.group.add(this.fires.group);
+    this.camp = new CampVisuals(def, ground);
+    this.group.add(this.camp.group);
   }
 
   /** The cart is next drawn where it is, not eased there: the picture has cut to another moment. */
@@ -170,6 +175,7 @@ export class ObjectiveVisuals {
     this.showRing(view, mine, time);
     this.showCart(view.cart, mine, dt, time);
     this.fires.update(view.fires, mine, dt, time);
+    this.camp.update(view, mine, dt, time);
   }
 
   private showRing(view: ObjectiveView, mine: number, time: number): void {
@@ -299,6 +305,7 @@ export class ObjectiveVisuals {
   dispose(): void {
     this.spark(false);
     this.fires.dispose();
+    this.camp.dispose();
     this.group.removeFromParent();
     this.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
