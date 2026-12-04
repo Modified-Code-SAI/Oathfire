@@ -157,8 +157,8 @@ export class EmberRun implements Objective {
     this.score(team, out);
     if (this.view.winner !== null) return;
     const road = this.roads[team]!;
-    const start = road.at(0);
-    const cart: CartView = { pos: start.pos, yaw: start.yaw, pitch: road.tilt(0, AXLE), team, along: 0, length: road.length, pushers: 0, blocked: false, rolling: 0 };
+    const start = road.pose(0, AXLE);
+    const cart: CartView = { pos: start.pos, yaw: start.yaw, pitch: start.pitch, team, along: 0, length: road.length, pushers: 0, blocked: false, rolling: 0 };
     this.view.cart = cart;
     // Anyone standing where it rolls out is moved aside.
     this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
@@ -195,10 +195,10 @@ export class EmberRun implements Objective {
       cart.rolling = -1;
     }
     if (cart.rolling !== 0) {
-      const spot = road.at(cart.along);
+      const spot = road.pose(cart.along, AXLE);
       cart.pos = spot.pos;
       cart.yaw = spot.yaw;
-      cart.pitch = road.tilt(cart.along, AXLE);
+      cart.pitch = spot.pitch;
       // Whoever rides it goes with it, and whoever stands in its way is pushed along.
       this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
     }

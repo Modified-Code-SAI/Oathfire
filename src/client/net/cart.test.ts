@@ -11,7 +11,7 @@ import { CartTrack, samePose } from './cart';
 
 const def = MATCH_MAPS.harrowmill!.objective!;
 const road = new Road(def.tracks[1]);
-const at = (along: number) => ({ ...road.at(along), pitch: road.tilt(along, AXLE) });
+const at = (along: number) => road.pose(along, AXLE);
 
 describe('the cart track', () => {
   it('stands the cart exactly where the server said, tick by tick', () => {
