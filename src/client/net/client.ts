@@ -2,7 +2,7 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
-import { BODY, type Body, DT } from '../../sim/data';
+import { BODY, type Body, DT, TICK_RATE } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent } from '../../sim/modes';
 import { MAPS, type RoomGame } from '../../sim/net/arena';
@@ -42,7 +42,7 @@ import { type V3, aimDir, rayUprightRect } from '../../sim/vec';
 import { CartTrack } from './cart';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
 import { Predictor, type ServerWord } from './predict';
-import { RemoteWorld } from './remote';
+import { RemoteWorld, STALE_EVENT_TICKS } from './remote';
 import { type LagOptions, type Transport, openSocket, withLag } from './transport';
 
 export interface ConnectOptions {
@@ -275,6 +275,18 @@ const PING_EVERY_MS = 1000;
 const STALL_AFTER_MS = 1500;
 /** Nothing at all from the server for this long while the game is drawn, and the link is taken to have dropped. */
 const SILENT_AFTER_MS = 6000;
+/**
+ * This many messages waiting for a frame means none is being drawn: about two seconds' worth, where a game that
+ * draws takes them in every frame and leaves a handful at most.
+ */
+const UNSEEN_MESSAGES = TICK_RATE * 2;
+/**
+ * How far behind the newest word the drawn world is brought while no frames are drawn, in ticks: as long as
+ * something that happened is still shown, and the furthest back the view ever sits.
+ */
+const UNSEEN_KEPT_TICKS = STALE_EVENT_TICKS + 16;
+/** The most things waiting to be shown that are kept for a frame that has not come. */
+const UNSHOWN_MAX = 512;
 /** Predicting further ahead than this without an answer is pointless; wait instead. */
 const MAX_PENDING = 150;
 /** The longest gap between frames that is counted in full. Past this the game was away, not stuttering. */
@@ -576,6 +588,26 @@ export class NetClient {
     this.inbox.push({ data, at: this.lastHeard });
     // Until the game loop is running, nobody else will look at the inbox.
     if (!this.ready) this.pump();
+    else if (this.inbox.length > UNSEEN_MESSAGES) this.takeUnseen();
+  }
+
+  /**
+   * Takes in what has arrived while no frames are drawn. A hidden tab draws none, yet is sent the whole match:
+   * left to wait for a frame, ten minutes away were 36,000 messages, all worked through in the first frame back,
+   * which held the screen still for seconds. The drawn world follows on behind the newest word by as long as
+   * anything that happens stays worth showing, so a frame drawn the next moment shows exactly what it would have;
+   * what happened before that is let go unshown, as it would have been.
+   */
+  private takeUnseen(): void {
+    this.pump();
+    if (this.closed || !this.predictor) return;
+    this.remote.playTo(this.remote.newestTick - UNSEEN_KEPT_TICKS);
+    // Whoever has just come into the drawn world is stood in it, as a frame would stand them: the next frame may
+    // be one in which no tick falls due, and it must still find everyone whole (where they are, and were a step ago).
+    this.remote.pose(Math.max(0, this.clock.tick));
+    for (const unshown of [this.events, this.feedback, this.news]) {
+      if (unshown.length > UNSHOWN_MAX) unshown.splice(0, unshown.length - UNSHOWN_MAX);
+    }
   }
 
   private welcomed(w: Welcome): void {

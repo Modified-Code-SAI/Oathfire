@@ -70,7 +70,8 @@ export class CampVisuals {
 
   /** Draws the camp as the view has it. `mine` is the player's team, `dt` the seconds since the last frame. */
   update(view: ObjectiveView, mine: number, dt: number, time: number): void {
-    const camp = view.camp ?? null;
+    // A camp for a team with no road is no camp: nothing to plant a banner on.
+    const camp = view.camp && this.def.tracks[view.camp.team as 0 | 1] ? view.camp : null;
     if (camp && camp.team !== this.team) this.plant(camp.team);
     this.up = camp ? Math.min(1, this.up + dt / RISE) : Math.max(0, this.up - dt / FALL);
     if (this.up <= 0) {

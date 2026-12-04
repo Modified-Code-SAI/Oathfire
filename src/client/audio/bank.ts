@@ -6,6 +6,8 @@
 // row, and it bends the pitch a little each time, so a run across the yard never sounds like
 // one footstep on repeat.
 
+import { fetchBytes } from '../again';
+
 /** Every set, with how many takes it holds. The order is the order they are fetched in. */
 export const SETS = {
   // Underfoot. Two layers for each kind of ground, then what the hero is wearing.
@@ -53,7 +55,8 @@ class Bank {
 
   /**
    * Fetches every recording once. Safe to call again and again: later calls wait on the first.
-   * A recording that will not load is skipped, and the game falls back to a made-up sound for it.
+   * A recording that will not load is asked for twice more; one that still will not is skipped, and the game
+   * falls back to a made-up sound for it.
    */
   load(ctx: BaseAudioContext, base = `${import.meta.env.BASE_URL}assets/audio/`): Promise<void> {
     if (this.loading) return this.loading;
@@ -68,9 +71,7 @@ class Bank {
       while (next < jobs.length) {
         const [set, i] = jobs[next++];
         try {
-          const response = await fetch(`${base}${set}/${i + 1}.mp3`);
-          if (!response.ok) throw new Error(String(response.status));
-          const bytes = await response.arrayBuffer();
+          const bytes = await fetchBytes(`${base}${set}/${i + 1}.mp3`);
           const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
             const result = ctx.decodeAudioData(bytes, resolve, reject);
             if (result && typeof result.then === 'function') result.then(resolve, reject);
