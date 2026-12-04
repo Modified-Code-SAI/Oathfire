@@ -287,8 +287,22 @@ const GIVEN = { lift: 0.25, glow: 0.2 };
  * A steady mending (a circle stood in, a totem nearby, a draught taken over time) comes in small pulses and is
  * told as a soft glow at most every `gap` seconds; a great heal at once (a friend's Mending Light) glows clearly
  * and lifts the eye a little. Below `floor` it waits for more. The pool of health not yet told fades away.
+ * Each glow comes up over `rise` seconds and goes over `fade`, and `longer` more for each unit of brightness, so
+ * that a great heal lingers and a pulse is a breath.
  */
-export const MEND = { gap: 0.45, floor: 50, glow: 0.1, per: 1 / 2600, most: 0.32, big: 400, lift: 0.3, fades: 1.5 };
+export const MEND = {
+  gap: 0.45,
+  floor: 50,
+  glow: 0.12,
+  per: 1 / 2600,
+  most: 0.35,
+  big: 400,
+  lift: 0.3,
+  fades: 1.5,
+  rise: 0.1,
+  fade: 0.35,
+  longer: 1.2,
+};
 /** The colour of health from no hero's hand: a healing draught. */
 export const MENDLIGHT = 0x8dff7a;
 /**
@@ -699,6 +713,9 @@ export class Feel {
   private mendPool = 0;
   private mendColor = MENDLIGHT;
   private mendAt = -100;
+  /** The glow of the last health told: how bright at its height, and how long since it began to come up. */
+  private mendGlow = 0;
+  private mendFor = 0;
   /** The player's own Skyfork's jumps this tick, so that each jump on is felt a little more. */
   private forkTick = -1;
   private forks = 0;
@@ -754,6 +771,7 @@ export class Feel {
     this.lastWard = -1;
     this.mendPool = 0;
     this.mendAt = -100;
+    this.mendGlow = this.mendFor = 0;
     this.forkTick = -1;
     this.forks = 0;
     this.leaptAt = -100;
@@ -814,6 +832,12 @@ export class Feel {
       if (this.mendPool < MEND.floor) this.mendPool *= Math.exp(-MEND.fades * dt);
       else if (this.clock - this.mendAt >= MEND.gap) this.mend();
     }
+    if (this.mendGlow > 0) {
+      this.mendFor += dt;
+      const level = this.mendLevel();
+      if (level > 0) this.hooks.flash?.(this.mendColor, level);
+      else this.mendGlow = 0;
+    }
     if (this.drained < 1e-3) this.drained = 0;
     // Stunned, the eye hangs and sways from side to side until the stun lets go.
     let sway = 0, sag = 0;
@@ -856,15 +880,28 @@ export class Feel {
     this.coming = { blow: BEAR_LANDS, side: this.side, in: BEAR_LANDS.at };
   }
 
-  /** One pulse of something the player holds on: the eye jostled a little, one side then the other. */
   /** Tells the health given back since the last glow: the healer's colour at the edges, and a lift for a great one. */
   private mend(): void {
-    this.hooks.flash?.(this.mendColor, Math.min(MEND.most, MEND.glow + this.mendPool * MEND.per));
+    const glow = Math.min(MEND.most, MEND.glow + this.mendPool * MEND.per);
+    // A glow on one still going comes up from where that one is, never darker.
+    const now = this.mendLevel();
+    this.mendGlow = Math.max(glow, now);
+    this.mendFor = MEND.rise * Math.asin(Math.min(1, now / this.mendGlow)) * (2 / Math.PI);
     if (this.mendPool >= MEND.big) this.lift.punch(MEND.lift);
     this.mendPool = 0;
     this.mendAt = this.clock;
   }
 
+  /** How bright the glow of health given back is now: up as a quarter wave, down as a half one. */
+  private mendLevel(): number {
+    if (this.mendGlow <= 0) return 0;
+    const t = this.mendFor;
+    if (t < MEND.rise) return this.mendGlow * Math.sin((t / MEND.rise) * (Math.PI / 2));
+    const x = (t - MEND.rise) / (MEND.fade + this.mendGlow * MEND.longer);
+    return x >= 1 ? 0 : this.mendGlow * (0.5 + 0.5 * Math.cos(x * Math.PI));
+  }
+
+  /** One pulse of something the player holds on: the eye jostled a little, one side then the other. */
   private pulse(pour: { lift: number; roll: number }): void {
     this.side = -this.side;
     this.lift.punch(pour.lift);

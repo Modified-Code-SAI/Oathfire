@@ -354,11 +354,15 @@ export class GameRenderer {
     (this.finalMaterial.uniforms.texel!.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
   }
 
-  /** Screen-edge tint, 0 to 1. Fades on its own in `render`. */
+  /**
+   * Screen-edge tint, 0 to 1. Fades on its own in `render`. A weaker tint leaves a stronger one still fading as it
+   * is, in its own colour, and shows once that one has faded below it.
+   */
   flash(color: THREE.ColorRepresentation, amount: number): void {
     const u = this.finalMaterial.uniforms;
+    if (amount < (u.flash!.value as number)) return;
     (u.flashColor!.value as THREE.Color).set(color);
-    u.flash!.value = Math.max(u.flash!.value as number, amount);
+    u.flash!.value = amount;
   }
 
   /** Takes the screen-edge tint away at once: the camera has left the eye it was about. */
