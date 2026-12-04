@@ -87,9 +87,9 @@ south.push(slope(-10.9, DECK, 8.4, -10.9, HIGH, 1.2, 2.2));
 south.push(block(12, 16, LOW - 0.5, LOW, 0, ROW_END, 'wood', 'boardwalk'));
 // Goods landed off the river, against the bridge on one stretch and the rail on the next, so the walk is
 // no longer one straight line of sight.
-south.push(block(12.1, 13.3, LOW, LOW + 1.2, 16.4, 17.6, 'wood', 'crate'));
-south.push(block(12.1, 13.3, LOW, LOW + 1.2, 17.8, 19.0, 'wood', 'crate'));
-south.push(block(12.15, 13.25, LOW + 1.2, LOW + 2.3, 17.0, 18.1, 'wood', 'crate'));
+south.push(block(12.1, 13.3, LOW, LOW + 1.2, 16.5, 17.7, 'wood', 'crate'));
+south.push(block(12.1, 13.3, LOW, LOW + 1.2, 17.9, 19.1, 'wood', 'crate'));
+south.push(block(12.15, 13.25, LOW + 1.2, LOW + 2.3, 17.1, 18.2, 'wood', 'crate'));
 south.push(cylinder(v3(15.0, LOW + 0.6, 26.4), 0.6, 0.48, 'wood', 'barrel'));
 south.push(cylinder(v3(15.0, LOW + 0.6, 27.5), 0.6, 0.48, 'wood', 'barrel'));
 south.push(cylinder(v3(14.1, LOW + 0.6, 27.0), 0.6, 0.48, 'wood', 'barrel'));
@@ -167,9 +167,9 @@ const STORE = { x1: 4, x2: 12, z1: SQUARE, z2: 20, top: DECK + 4.6, wall: 0.5 } 
   south.push(...walled(S.x1, S.x2, S.z2 - S.wall, S.z2, f, S.top, 'barn', [[7, 9, f + SILL, f + HEAD]]));
   south.push(block(S.x1, S.x2, S.top, S.top + 0.4, S.z1, S.z2, 'stone', 'roof'));
   // Goods inside, to fight round.
-  south.push(block(7.4, 8.6, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
-  south.push(block(8.7, 9.9, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
-  south.push(block(7.95, 9.05, f + 1.2, f + 2.3, 12.85, 13.95, 'wood', 'crate'));
+  south.push(block(7.5, 8.7, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
+  south.push(block(8.8, 10, f, f + 1.2, 12.8, 14, 'wood', 'crate'));
+  south.push(block(8.05, 9.15, f + 1.2, f + 2.3, 12.85, 13.95, 'wood', 'crate'));
   south.push(cylinder(v3(10.6, f + 0.6, 18.6), 0.6, 0.48, 'wood', 'barrel'));
   south.push(cylinder(v3(9.6, f + 0.6, 18.8), 0.6, 0.48, 'wood', 'barrel'));
 }
@@ -177,7 +177,7 @@ const STORE = { x1: 4, x2: 12, z1: SQUARE, z2: 20, top: DECK + 4.6, wall: 0.5 } 
 // The guildhall, beside the arch on the street beyond it: a tall hall with a door on the street and one on the
 // forecourt, and a stair inside up to a door onto the wall walk, so the walk can be reached from here and
 // the street behind the arch from the walk. Windows look on the arch's mouth and up the street.
-const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, wall: 0.6 } as const;
+const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, wall: 0.5 } as const;
 {
   const H = HALL, f = DECK;
   south.push(...walled(H.x1, H.x1 + H.wall, H.z1, H.z2, f, H.top, 'archside', [[32.5, 35, HIGH, HIGH + 2.4]]));
@@ -192,7 +192,7 @@ const HALL = { x1: -12, x2: JOG - 4, z1: ARCH[1], z2: ROW_END, top: DECK + 6.5, 
   south.push(block(-11.5, -8.5, f, HIGH, H.z1, 35.5, 'stone', 'slab'));
   south.push(block(-8.5, -8.2, HIGH, HIGH + 1, H.z1, 35.5, 'wood', 'rail'));
   // The guild's long table, and its barrels.
-  south.push(block(-6.2, -3.4, f, f + 0.9, 38.4, 39.6, 'wood', 'crate'));
+  south.push(block(-6.1, -3.5, f, f + 0.9, 38.3, 39.5, 'wood', 'crate'));
   south.push(cylinder(v3(-2.3, f + 0.6, 43), 0.6, 0.48, 'wood', 'barrel'));
 }
 
@@ -232,14 +232,14 @@ south.push(block(-2.6, -0.4, DECK, DECK + 0.45, 25.4, 27.6, 'stone', 'lowwall'))
 south.push(block(-2, -1, DECK + 0.45, DECK + 3.6, 26, 27, 'stone', 'pillar'));
 // Stalls against the arch and by the river parapet, and goods waiting for the toll.
 southProps.push({ kind: 'market_stall', x: -7.5, z: 27.6, yaw: Math.PI, y: DECK });
-southProps.push({ kind: 'market_stall', x: 9.4, z: 26.6, yaw: -Math.PI / 2, y: DECK });
+southProps.push({ kind: 'market_stall', x: 9.5, z: 26.6, yaw: -Math.PI / 2, y: DECK });
 south.push(block(-10.4, -9.2, DECK, DECK + 1.2, 24.4, 25.6, 'wood', 'crate'));
 south.push(cylinder(v3(-6.2, DECK + 0.6, 25.2), 0.6, 0.48, 'wood', 'barrel'));
 south.push(cylinder(v3(6.6, DECK + 0.6, 25.2), 0.6, 0.48, 'wood', 'barrel'));
 
 // ------------------------------------------------------------------ the street beyond the arch
 south.push(...stack(JOG - 4, 2.1, 38.9, 40.1));
-south.push(block(6.8, 8, DECK, DECK + 1.2, 34.4, 35.6, 'wood', 'crate'));
+south.push(block(6.8, 8, DECK, DECK + 1.2, 34.5, 35.7, 'wood', 'crate'));
 
 // --------------------------------------------------------------------- the forecourt
 south.push(block(-16, -12, UNDER, DECK, ROW_END, FORE_END, 'stone', 'slab'));
