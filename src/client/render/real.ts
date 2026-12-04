@@ -66,6 +66,8 @@ export const realGlobals = {
   noise: { value: null as THREE.Texture | null },
   /** Along the ground, in metres: the way the eye is going, and how far a paved floor is smeared for it. */
   travel: { value: new THREE.Vector2() },
+  /** How strong the strongest gusts of wind are, 0 to 1; 0 is the steady breeze alone (see `GUST`). */
+  gust: { value: 0 },
 };
 
 /** The finest joints of a paved floor are about this far apart, in metres: one row of cobbles. */
@@ -486,31 +488,81 @@ export interface WrappedOptions {
   swayPivot?: number;
 }
 
+// Gusts of wind. Over the steady breeze, patches of stronger wind roll across the map the way the far clouds
+// drift, a little wider across the wind than along it. Where one passes, grass flattens downwind and shows the
+// paler side of its blades, so a lawn or a field of wheat ripples as it goes by, and leaves and cloth stir
+// harder. It is worked out for each corner from where it is and the clock, from a smooth noise that the wind
+// carries along.
+export const GUST = {
+  /** The way the wind blows over the ground (x, z): the way the far clouds drift. */
+  way: new THREE.Vector2(4.2, 1.6).normalize(),
+  /** How fast a gust crosses the map, in metres a second. */
+  speed: 4.5,
+  /** How big a gust is along the wind and across it, in metres. */
+  along: 9,
+  across: 16,
+};
+/** How much lighter grass is where the strongest gust flattens it. */
+const GUST_SHEEN = 0.3;
+
 const SWAY_ONLY_PARS = /* glsl */ `
 uniform float realTime;
 uniform float realSway;
 uniform float realSwayPivot;
+uniform float realGust;
+// How much harder a gust stirs this surface, and how far it bends it downwind, for each metre it sways.
+uniform vec2 realGustBend;
+varying float vRealGust;
+float realGustHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float realGustNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(realGustHash(i), realGustHash(i + vec2(1.0, 0.0)), f.x), mix(realGustHash(i + vec2(0.0, 1.0)), realGustHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// How strong the wind is here, 0 to 1: patches carried downwind that change shape slowly as they go.
+float realGustAt(vec2 p, float t) {
+  const vec2 way = vec2(${GUST.way.x.toFixed(4)}, ${GUST.way.y.toFixed(4)});
+  vec2 q = vec2(dot(p, way) - t * ${GUST.speed.toFixed(2)}, dot(p, vec2(-way.y, way.x)));
+  float n = 0.65 * realGustNoise(vec2(q.x / ${GUST.along.toFixed(1)}, q.y / ${GUST.across.toFixed(1)} + t * 0.02))
+    + 0.35 * realGustNoise(vec2(q.x / ${(GUST.along * 0.45).toFixed(2)} + 3.1, q.y / ${(GUST.across * 0.45).toFixed(2)} + 1.7 - t * 0.05));
+  return smoothstep(0.5, 0.78, n);
+}
 `;
 
 const SWAY_ONLY = /* glsl */ `
 {
   vec4 swayLocal = vec4(transformed, 1.0);
+  mat3 swayFrame = mat3(modelMatrix);
   #ifdef USE_INSTANCING
     swayLocal = instanceMatrix * swayLocal;
+    swayFrame = swayFrame * mat3(instanceMatrix);
   #endif
   vec4 swayWorld = modelMatrix * swayLocal;
   float swayAmount = realSway * abs(position.y - realSwayPivot);
-  transformed.x += sin(realTime * 1.7 + swayWorld.x * 0.6 + swayWorld.z * 0.4) * swayAmount * 0.06;
-  transformed.z += cos(realTime * 1.3 + swayWorld.x * 0.3 - swayWorld.z * 0.5) * swayAmount * 0.045;
+  float gust = realGust > 0.0 ? realGust * realGustAt(swayWorld.xz, realTime) : 0.0;
+  float stir = 1.0 + realGustBend.x * gust;
+  transformed.x += sin(realTime * 1.7 + swayWorld.x * 0.6 + swayWorld.z * 0.4) * swayAmount * 0.06 * stir;
+  transformed.z += cos(realTime * 1.3 + swayWorld.x * 0.3 - swayWorld.z * 0.5) * swayAmount * 0.045 * stir;
+  // Bent downwind: the way the wind blows, turned into this surface's own frame.
+  if (gust * realGustBend.y > 0.0) {
+    vec3 downwind = inverse(swayFrame) * vec3(${GUST.way.x.toFixed(4)}, 0.0, ${GUST.way.y.toFixed(4)});
+    transformed += normalize(vec3(downwind.x, 0.0, downwind.z)) * swayAmount * realGustBend.y * gust;
+  }
+  vRealGust = gust * smoothstep(0.0, 0.5, swayAmount);
 }
 `;
 
-/** Adds wind to a stock material. */
-const blow = (mat: THREE.Material, sway: number, pivot: number, key: string, fragment?: (source: string) => string): void => {
+/**
+ * Adds wind to a stock material. `bend` is how much harder a gust stirs it and how far it bends it downwind,
+ * for each metre it sways (see `GUST`).
+ */
+const blow = (mat: THREE.Material, sway: number, pivot: number, key: string, fragment?: (source: string) => string, bend: readonly [number, number] = [0.8, 0.08]): void => {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.realTime = realGlobals.time;
     shader.uniforms.realSway = { value: sway };
     shader.uniforms.realSwayPivot = { value: pivot };
+    shader.uniforms.realGust = realGlobals.gust;
+    shader.uniforms.realGustBend = { value: new THREE.Vector2(bend[0], bend[1]) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + SWAY_ONLY_PARS)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY_ONLY);
@@ -563,7 +615,8 @@ export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMat
     roughness: 0.78,
     metalness: 0,
   });
-  blow(mat, sway, 0, 'leaves', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  // A crown stirs harder in a gust but is not bent over by it.
+  blow(mat, sway, 0, 'leaves', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'), [0.5, 0]);
   const windOnly = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
@@ -589,7 +642,19 @@ export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.
     roughness: 0.85,
     metalness: 0,
   });
-  blow(mat, sway, 0, tall ? 'grass-tall' : 'grass', (source) => source.replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'));
+  blow(
+    mat,
+    sway,
+    0,
+    tall ? 'grass-tall' : 'grass',
+    (source) =>
+      source
+        .replace('#include <common>', '#include <common>\nvarying float vRealGust;')
+        // Blades flattened by a gust show their paler side, so a gust crossing a lawn is seen as a lighter patch.
+        .replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= 1.0 + vRealGust * ${GUST_SHEEN.toFixed(2)};`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'),
+    [1.2, 0.16],
+  );
   const windOnly = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
