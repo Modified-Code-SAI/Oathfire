@@ -306,12 +306,13 @@ describe('riding the cart home in Ember Run', () => {
       // Up onto its tail, one at each corner. The road runs north for this team, so the tail is to the south.
       riders.forEach((u, i) => m.place(u, cart.pos.x + (i ? 0.5 : -0.5), cart.pos.z + 1.3, cart.pos.y + RIM + 0.3));
       for (let k = 0; k < 30; k++) tick();
-      // Where a rider stands on it, in the cart's own frame: across it, and back from its middle. A road that
-      // turns turns the cart, and its riders with it.
+      // Where a rider stands on it, in the cart's own frame: across it, and back from its middle along its bed.
+      // A road that turns turns the cart, and a slope tips it, and its riders with it.
       const onCart = (u: (typeof riders)[number]) => {
-        const dx = u.pos.x - cart.pos.x, dz = u.pos.z - cart.pos.z;
+        const dx = u.pos.x - cart.pos.x, dy = u.pos.y - cart.pos.y, dz = u.pos.z - cart.pos.z;
         const c = Math.cos(cart.yaw), s = Math.sin(cart.yaw);
-        return { side: dx * c - dz * s, behind: dx * s + dz * c };
+        const level = dx * s + dz * c;
+        return { side: dx * c - dz * s, behind: level * Math.cos(cart.pitch) - dy * Math.sin(cart.pitch) };
       };
       const stood = riders.map((u) => {
         expect(u.grounded).toBe(true);

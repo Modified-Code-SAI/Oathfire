@@ -67,6 +67,32 @@ export const spawnRows = (z: number, y = 0, xs: readonly number[] = [-10.25, 10.
 /** A road for the cart from the middle to the north gate, and its mirror image to the south gate. */
 export const bothWays = (north: V3[]): [V3[], V3[]] => [north, north.map(flip)];
 
+/**
+ * A road with its corners eased: each turn is taken over `r` metres either side of the corner, in two half
+ * turns, so the cart swings round it rather than snapping from one heading to the next. A point where the
+ * road only changes slope, at the head or foot of a ramp, is kept as it is: the cart tips over it on its
+ * own (see `Road.tilt`), and easing it would cut through the ground at the brow.
+ */
+export const eased = (points: V3[], r: number): V3[] => {
+  const out: V3[] = [points[0]!];
+  for (let i = 1; i + 1 < points.length; i++) {
+    const a = points[i - 1]!, p = points[i]!, b = points[i + 1]!;
+    const turn = (p.x - a.x) * (b.z - p.z) - (p.z - a.z) * (b.x - p.x);
+    if (Math.abs(turn) < 1e-6) {
+      out.push(p);
+      continue;
+    }
+    const toward = (q: V3): V3 => {
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      return v3(p.x + ((q.x - p.x) * r) / d, p.y + ((q.y - p.y) * r) / d, p.z + ((q.z - p.z) * r) / d);
+    };
+    const inA = toward(a), outB = toward(b);
+    out.push(inA, v3((inA.x + 2 * p.x + outB.x) / 4, (inA.y + 2 * p.y + outB.y) / 4, (inA.z + 2 * p.z + outB.z) / 4), outB);
+  }
+  out.push(points[points.length - 1]!);
+  return out;
+};
+
 /** Spots on the south team's half, and their mirror images for the north team. */
 export const bothSides = (south: V3[]): [V3[], V3[]] => [south, south.map(flip)];
 
