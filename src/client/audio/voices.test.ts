@@ -61,12 +61,12 @@ describe('the voices', () => {
 
 describe('in a match', () => {
   it('heroes call out their ultimates, tell the player theirs is ready, and fall with a word', () => {
-    const spoken: Array<{ speaker: number; kind: LineKind; at: unknown; form?: string }> = [];
+    const spoken: Array<{ speaker: number; kind: LineKind; at: unknown; form?: string; side?: string }> = [];
     const cries: Array<{ speaker: number; kind: CryKind; at: unknown; tick: number; alive: boolean; stance: string }> = [];
     let session: Session | null = null;
     const audio = new Proxy({}, {
       get: (_, name: string) => (...args: unknown[]) => {
-        if (name === 'speak') spoken.push({ speaker: args[0] as number, kind: args[3] as LineKind, at: args[4], form: (args[5] as { form?: string })?.form });
+        if (name === 'speak') spoken.push({ speaker: args[0] as number, kind: args[3] as LineKind, at: args[4], form: (args[5] as { form?: string })?.form, side: (args[5] as { side?: string })?.side });
         if (name === 'cry') {
           const u = session!.sim.unit(args[0] as number)!;
           cries.push({ speaker: u.id, kind: args[3] as CryKind, at: args[4], tick: session!.sim.tick, alive: u.alive, stance: u.hero!.stance });
@@ -97,6 +97,12 @@ describe('in a match', () => {
     expect(calls.length).toBeLessThanOrEqual(ultsUsed);
     for (const c of calls) expect(c.form).toBeTruthy();
     expect(spoken.some((s) => s.kind === 'fall')).toBe(true);
+    // Each call and last word says whose side the speaker is on, for the subtitles.
+    for (const s of spoken.filter((s) => s.kind === 'ult' || s.kind === 'fall')) {
+      const u = session.sim.unit(s.speaker)!;
+      expect(s.side).toBe(u.id === session.me.unit.id ? 'own' : session.sim.isEnemy(session.me.unit, u) ? 'enemy' : 'ally');
+    }
+    expect(spoken.some((s) => s.side === 'enemy')).toBe(true);
     // The player's own "ready" is theirs alone, and has no place.
     for (const s of spoken.filter((s) => s.kind === 'ready')) {
       expect(s.speaker).toBe(session.me.unit.id);
