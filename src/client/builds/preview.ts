@@ -2,9 +2,9 @@
 // practice yard, seen through the hero's own eyes, playing over and over without sound. It shows the ability
 // under the pointer, or the last one pointed at, and the first (left mouse) until then.
 //
-// Each clip is `assets/clips/<form>.webm`, named as the book of numbers names the form, so a form filmed later
-// only needs its file and its name in CLIPPED. A form with no clip yet shows its painted picture and a line
-// saying it can be tried in the practice yard. `tools/clips/` films and cuts them.
+// Each clip is `assets/clips/<form>.webm`, named as the book of numbers names the form. Every form of every
+// button has one; a form added later needs its file and its name in CLIPPED, and until then shows its painted
+// picture and a line saying it can be tried in the practice yard. `tools/clips/` films and cuts them.
 //
 // Two players take turns: the next clip loads behind the one showing, and takes its place only once it plays,
 // so moving down the list never flashes an empty frame.
@@ -12,16 +12,56 @@
 import './preview.css';
 import { type AbilitySlot, type HeroId, formText } from '../../sim/data';
 
-/** Every form that has a clip: the standard form of each hero's five buttons. */
+/** Every form that has a clip: all three forms of each hero's five buttons, a line to a button. */
 export const CLIPPED: ReadonlySet<string> = new Set([
-  'hurledAxe', 'raiseShield', 'rallyingRoar', 'bullRush', 'avalanche',
-  'sunhammer', 'lightwall', 'sunward', 'radiantRebuff', 'aegis',
-  'cinderBolt', 'kilnbreath', 'frostRing', 'emberstep', 'cinderfall',
-  'marrowLance', 'witheringGrasp', 'raiseThralls', 'gravewalk', 'ossuaryGiant',
-  'throwingKnives', 'venomFan', 'nightshroud', 'duskstep', 'killingMark',
-  'thornVolley', 'brambleHide', 'snaringRoots', 'direCat', 'elderbear',
-  'rebuke', 'mendingLight', 'vigil', 'shieldingVow', 'chorusOfDawn',
-  'skyfork', 'wellspringTotem', 'graniteTotem', 'galeleap', 'thunderhead',
+  // warrior
+  'hurledAxe', 'returningAxe', 'twinHatchets',
+  'raiseShield', 'plantedShield', 'ironhide',
+  'rallyingRoar', 'dreadRoar', 'marchingRoar',
+  'bullRush', 'breakthrough', 'vaultingRush',
+  'avalanche', 'riftcleave', 'unbroken',
+  // templar
+  'sunhammer', 'noonstar', 'tollingMace',
+  'lightwall', 'daymantle', 'rollingDawn',
+  'sunward', 'pilgrimsHalo', 'scouringLight',
+  'radiantRebuff', 'steadfastLight', 'gildedWake',
+  'aegis', 'suncrowned', 'curtainOfDay',
+  // pyromancer
+  'cinderBolt', 'sparkFan', 'lingeringCinder',
+  'kilnbreath', 'flameLance', 'ricochetLance',
+  'frostRing', 'thrownRing', 'rimewall',
+  'emberstep', 'scorchedExit', 'doubleStep',
+  'cinderfall', 'emberRain', 'starfallRide',
+  // necromancer
+  'marrowLance', 'knucklebones', 'corpseCandle',
+  'witheringGrasp', 'ribcage', 'brittleHex',
+  'raiseThralls', 'charnelRush', 'boneThane',
+  'gravewalk', 'barrowSleep', 'coldPassage',
+  'ossuaryGiant', 'bonetide', 'paleAcre',
+  // rogue
+  'throwingKnives', 'knifework', 'barbedKnives',
+  'venomFan', 'hemlockFlask', 'strewnCaltrops',
+  'nightshroud', 'slipAway', 'bloodUp',
+  'duskstep', 'runThrough', 'partingGift',
+  'killingMark', 'hundredKnives', 'moonlessHour',
+  // druid
+  'thornVolley', 'whipvine', 'longthorn',
+  'brambleHide', 'bristle', 'rootfast',
+  'snaringRoots', 'briarPatch', 'reelingVine',
+  'direCat', 'stalkingCat', 'boundingCat',
+  'elderbear', 'denkeeper', 'redmaw',
+  // cleric
+  'rebuke', 'reproach', 'tithingLight',
+  'mendingLight', 'passingGrace', 'keptFlame',
+  'vigil', 'carriedVigil', 'arrestingLight',
+  'shieldingVow', 'wingedVow', 'loneWing',
+  'chorusOfDawn', 'dirgeOfDusk', 'anoint',
+  // shaman
+  'skyfork', 'stormleash', 'boltFromTheBlue',
+  'wellspringTotem', 'suddenRain', 'twinSprings',
+  'graniteTotem', 'mireTotem', 'shudderstoneTotem',
+  'galeleap', 'squall', 'cloudstride',
+  'thunderhead', 'walkingStorm', 'deepwellTotem',
 ]);
 
 /** Where a form's clip is, or null if it has none. */
