@@ -108,15 +108,28 @@ export const TEAM_TARGETS = 2;
 export const TEAM_FRIENDS = 0;
 const LONG_AGO = -100000;
 const DOWN = v3(0, -1, 0);
-/** An aimed leap's numbers, from the book of numbers (`WARRIOR.avalanche`, `DRUID.boundingCat`). */
-export interface LeapSpec {
-  range: number;
-  leapTimeMin: number;
-  leapTimeMax: number;
+/**
+ * How an arc through the air onto a spot clears the edge of something higher it comes down on: from
+ * `climbFrom` metres up, it stays in the air long enough to pass `edgeClearance` above the edge when
+ * `edgeRoom` metres short of the spot.
+ */
+export interface ArcSpec {
   climbFrom: number;
   edgeRoom: number;
   edgeClearance: number;
 }
+/** An aimed leap's numbers, from the book of numbers (`WARRIOR.avalanche`, `DRUID.boundingCat`). */
+export interface LeapSpec extends ArcSpec {
+  range: number;
+  leapTimeMin: number;
+  leapTimeMax: number;
+}
+/**
+ * A hero thrown onto a spot below them (Reeling Vine from a rooftop) first rises at least this fast, metres a
+ * second. Thrown straight down they stayed on the ground, ran off its edge at the speed of the throw and came
+ * down metres beyond the spot.
+ */
+const ARC_LIFT_OFF = 1;
 /**
  * The time in the air an aimed leap is tried at in turn, as a share of its plain time, to clear what is in its
  * way: higher arcs over a wall or a parapet, then flatter ones under an arch that a higher one would meet.
@@ -2072,34 +2085,54 @@ export class Sim {
    * window), the arc that comes down nearest to it is used.
    */
   leapLaunch(u: Unit, target: V3, spec: LeapSpec): V3 {
+    const flat = Math.hypot(target.x - u.pos.x, target.z - u.pos.z);
+    return this.arcLaunch(u, target, spec.leapTimeMin + (spec.leapTimeMax - spec.leapTimeMin) * clamp(flat / spec.range, 0, 1), spec);
+  }
+
+  /**
+   * As `leapLaunch`, for a hero thrown onto `target` in about `time` seconds (Reeling Vine hauling an enemy in):
+   * the arc that lands there clear of what is in the way. With `liftOff`, the arc first rises, so that a hero
+   * thrown from a rooftop to the ground below is lifted off it rather than run off its edge.
+   */
+  arcLaunch(u: Unit, target: V3, time: number, spec: ArcSpec, liftOff = false): V3 {
     const dx = target.x - u.pos.x, dy = target.y - u.pos.y, dz = target.z - u.pos.z;
     const flat = Math.hypot(dx, dz);
-    let time = spec.leapTimeMin + (spec.leapTimeMax - spec.leapTimeMin) * clamp(flat / spec.range, 0, 1);
     if (dy > spec.climbFrom) {
       // Landing on something higher: stay in the air long enough to clear its edge.
       const s = clamp(1 - spec.edgeRoom / Math.max(flat, 0.01), 0.25, 0.9);
       time = Math.max(time, Math.sqrt((2 * (dy * (1 - s) + spec.edgeClearance)) / (MOVE.gravity * s * (1 - s))));
     }
     const arc = (t: number): V3 => v3(dx / t, (dy + 0.5 * MOVE.gravity * t * (t + DT)) / t, dz / t);
-    let best = arc(time);
+    if (liftOff && arc(time).y < ARC_LIFT_OFF) {
+      // The longer time at which the arc below sets out rising at ARC_LIFT_OFF: g/2 t^2 + (g DT/2 - lift) t + dy = 0.
+      const b = 0.5 * MOVE.gravity * DT - ARC_LIFT_OFF;
+      const room = b * b - 2 * MOVE.gravity * dy;
+      if (room > 0) time = (-b + Math.sqrt(room)) / MOVE.gravity;
+    }
+    const arcs = LEAP_RAISES.map((raise) => arc(time * raise));
+    let best = arcs[0]!;
     let nearest = Infinity;
-    for (const raise of LEAP_RAISES) {
-      const vel = raise === 1 ? best : arc(time * raise);
-      const miss = this.leapMiss(u, vel, target);
+    for (const vel of arcs) {
+      const miss = this.leapMiss(u, vel, target, LEAP_MARGIN);
       if (miss < LEAP_LANDING) return vel;
-      if (miss < nearest) {
+      // Short of clearing, a higher or flatter arc only if it comes down nearer: snagged on a post at the start,
+      // every arc meets it alike, and the low one is kept.
+      if (miss < nearest - 0.01) {
         nearest = miss;
         best = vel;
       }
     }
+    // None clears with room to spare: one that clears at all is still better than one that surely meets a wall.
+    for (const vel of arcs) if (this.leapMiss(u, vel, target, 0) < LEAP_LANDING) return vel;
     return best;
   }
 
   /**
    * How far across the ground from `target` hero `u`, launched at `vel`, first meets the map: about nothing if it
-   * flies clear and comes down there. Infinite if it meets nothing, or meets the map well below the spot.
+   * flies clear and comes down there. Infinite if it meets nothing, or meets the map well below the spot. After
+   * the first ticks, the path is checked `margin` metres below where the feet pass.
    */
-  private leapMiss(u: Unit, vel: V3, target: V3): number {
+  private leapMiss(u: Unit, vel: V3, target: V3, margin: number): number {
     const mover = u.hero!.mover;
     const feet = clone(u.pos);
     const from = v3();
@@ -2113,13 +2146,13 @@ export class Sim {
       dir.y = (step.y * DT) / length;
       dir.z = (step.z * DT) / length;
       from.x = feet.x;
-      from.y = feet.y + (i < LEAP_LIFTED_TICKS ? LEAP_LIFT : -LEAP_MARGIN);
+      from.y = feet.y + (i < LEAP_LIFTED_TICKS ? LEAP_LIFT : -margin);
       from.z = feet.z;
       const free = this.collision.sweep(mover, from, dir, length);
       if (free < length - 1e-4) {
         // Met something: the ground it was meant to come down on, or something in the way.
         const hit = addScaled(from, dir, free);
-        return hit.y > target.y - 0.5 - LEAP_MARGIN ? Math.hypot(hit.x - target.x, hit.z - target.z) : Infinity;
+        return hit.y > target.y - 0.5 - margin ? Math.hypot(hit.x - target.x, hit.z - target.z) : Infinity;
       }
       feet.x += step.x * DT;
       feet.y += step.y * DT;
