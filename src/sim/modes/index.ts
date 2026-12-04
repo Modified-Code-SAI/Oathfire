@@ -7,7 +7,7 @@ import { SignalFires } from './signalFires';
 import { Stronghold } from './stronghold';
 import type { Objective, ObjectiveMode } from './types';
 
-export { AXLE, CART_SOLID, EMBER_RUN, EmberRun } from './emberRun';
+export { AXLE, CART_SOLID, EMBER_RUN, EmberRun, campOn } from './emberRun';
 export { HOME_RUN, running, startHomeRun, stepHomeRun } from './homeRun';
 export { Road } from './road';
 export { SIGNAL_FIRES, SignalFires, homeFires } from './signalFires';
@@ -21,6 +21,9 @@ export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView,
  */
 export const makeObjective = (mode: ObjectiveMode, sim: Sim, map: MapDef, coin = 0, before?: Objective): Objective => {
   if (!map.objective) throw new Error(`The map "${map.name}" has no shrine or cart road, so ${mode} cannot be played on it`);
+  // A forward camp from a match before this one on the same world is struck.
+  sim.setCamp(0, null);
+  sim.setCamp(1, null);
   if (mode === 'emberRun') return new EmberRun(sim, map.objective, before instanceof EmberRun ? before.solid : undefined);
   if (mode === 'signalFires') return new SignalFires(sim, map.objective);
   return new Stronghold(sim, map.objective, coin);

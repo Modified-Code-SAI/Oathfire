@@ -153,6 +153,8 @@ export class Sim {
   private readonly riders = new Map<number, Platform>();
   /** Everything solid that moves about the map. */
   private readonly platforms: Platform[] = [];
+  /** Each team's forward camp, while it has one (`setCamp`). */
+  private readonly camps: Array<readonly SpawnPoint[] | null> = [null, null];
 
   constructor(
     readonly collision: MapCollision,
@@ -239,9 +241,42 @@ export class Sim {
   }
 
   private spawnFor(team: number, index: number): SpawnPoint {
+    const gates = this.gatesOf(team);
+    const i = index % gates.length;
+    return this.camps[team]?.[i] ?? gates[i]!;
+  }
+
+  /** A team's own starting places, at its gate. */
+  private gatesOf(team: number): readonly SpawnPoint[] {
     const own = this.map.spawns.filter((s) => s.team === undefined || s.team === team);
-    const list = own.length > 0 ? own : this.map.spawns;
-    return list[index % list.length]!;
+    return own.length > 0 ? own : this.map.spawns;
+  }
+
+  /**
+   * Gives a team a forward camp, where its fallen come back instead of at their gate, or with `spots` null takes
+   * it away again. `spots` holds one place for each of the team's starting places, in the same order: each hero
+   * comes back at the one that stands for their own. Heroes added to the team while it is open start there too.
+   * It changes only where they come back, so it is told to each hero's own game with their starting place.
+   */
+  setCamp(team: number, spots: readonly SpawnPoint[] | null): void {
+    const before = this.camps[team] ?? null;
+    if (before === spots) return;
+    const gates = this.gatesOf(team);
+    this.camps[team] = spots;
+    const indexIn = (list: readonly SpawnPoint[] | null, at: V3): number =>
+      list ? list.findIndex((s) => Math.abs(s.pos.x - at.x) < 1e-6 && Math.abs(s.pos.y - at.y) < 1e-6 && Math.abs(s.pos.z - at.z) < 1e-6) : -1;
+    for (const u of this.units) {
+      if (!u.hero || u.team !== team) continue;
+      let i = indexIn(before, u.hero.spawn.pos);
+      if (i < 0) i = indexIn(gates, u.hero.spawn.pos);
+      if (i < 0) continue;
+      u.hero.spawn = spots?.[i % spots.length] ?? gates[i % gates.length]!;
+    }
+  }
+
+  /** Where the team's forward camp is, or null while it has none. */
+  campOf(team: number): readonly SpawnPoint[] | null {
+    return this.camps[team] ?? null;
   }
 
   private newUnit(

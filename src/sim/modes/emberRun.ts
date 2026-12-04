@@ -10,7 +10,7 @@
 // point has to be taken, by lighting the shrine or by bringing the cart home.
 
 import { TICK_RATE } from '../data';
-import type { ObjectiveDef } from '../map';
+import type { ObjectiveDef, SpawnPoint } from '../map';
 import type { Platform, SolidPart } from '../physics';
 import type { Sim } from '../sim';
 import { v3 } from '../vec';
@@ -49,6 +49,18 @@ export const EMBER_RUN = {
   overtimeFuse: 2.5,
   /** Seconds between a point and the next round. */
   rest: 5,
+  /**
+   * Once the cart is this share of the way down its road, its team's fallen come back at a forward camp by the
+   * shrine they lit, rather than at their own gate a long run behind. The defenders' gate is near the cart by
+   * then, and without it a push that was going well died out as the pushers fell one by one.
+   */
+  campOpens: 0.5,
+  /** The camp is struck again if the cart rolls back to less than this share of the way. */
+  campCloses: 0.4,
+  /** Where the camp's places are: two abreast on the cart's road, this far apart, from this far down it. */
+  campFrom: 1.5,
+  campRow: 1.4,
+  campAbreast: 1.6,
 } as const;
 
 const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
@@ -71,6 +83,33 @@ export const CART_SOLID: readonly SolidPart[] = [
   { shape: 'cone', at: v3(0, BOWL + 0.625, 0.05), halfHeight: 0.625, radius: 0.68 },
 ];
 
+/** A team's own starting places, as the sim reckons them. */
+const gates = (sim: Sim, team: number): SpawnPoint[] => {
+  const own = sim.map.spawns.filter((s) => s.team === undefined || s.team === team);
+  return own.length > 0 ? own : sim.map.spawns;
+};
+
+/**
+ * `count` places for heroes to come back at on a road, near its start by the shrine: in rows of two either side of
+ * where the cart rolled, facing down the road after it.
+ */
+export const campOn = (road: Road, count: number): SpawnPoint[] => {
+  const out: SpawnPoint[] = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / 2);
+    // A last one on its own stands in the middle of its row.
+    const side = i % 2 === 0 ? (i === count - 1 ? 0 : -1) : 1;
+    const along = EMBER_RUN.campFrom + row * EMBER_RUN.campRow;
+    const here = road.at(along);
+    const ahead = road.at(along + 0.5).pos;
+    const dx = ahead.x - here.pos.x, dz = ahead.z - here.pos.z;
+    const flat = Math.hypot(dx, dz) || 1;
+    const off = (side * EMBER_RUN.campAbreast) / 2;
+    out.push({ pos: v3(here.pos.x + (-dz / flat) * off, here.pos.y, here.pos.z + (dx / flat) * off), yaw: here.yaw });
+  }
+  return out;
+};
+
 export class EmberRun implements Objective {
   readonly view: ObjectiveView;
   private readonly ring: RingView;
@@ -82,6 +121,8 @@ export class EmberRun implements Objective {
   private started = false;
   /** The cart as a solid thing in the world: it can be stood on and ridden, and it is cover. */
   readonly solid: Platform;
+  /** Each team's forward camp: one place for each of the team's starting places, in the same order. */
+  readonly camps: [SpawnPoint[], SpawnPoint[]];
 
   /** `solid` is the cart of a match played before this one on the same world, to be used again. */
   constructor(
@@ -90,6 +131,7 @@ export class EmberRun implements Objective {
     solid?: Platform,
   ) {
     this.roads = [new Road(def.tracks[0]), new Road(def.tracks[1])];
+    this.camps = [campOn(this.roads[0], gates(sim, 0).length), campOn(this.roads[1], gates(sim, 1).length)];
     this.solid = solid ?? sim.addPlatform(CART_SOLID);
     // It stays put away until the shrine is lit.
     if (solid) sim.placePlatform(solid, null);
@@ -105,6 +147,7 @@ export class EmberRun implements Objective {
       overtime: false,
       matchClock: secs(EMBER_RUN.minutes * 60),
       winner: null,
+      camp: null,
     };
   }
 
@@ -203,6 +246,17 @@ export class EmberRun implements Objective {
       this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
     }
 
+    // The pushers' forward camp opens once the cart is well on its way, and is struck if it is pushed back.
+    const share = cart.along / road.length;
+    if (!view.camp && share >= EMBER_RUN.campOpens) {
+      this.sim.setCamp(cart.team, this.camps[cart.team as 0 | 1]);
+      view.camp = { team: cart.team, pos: this.roads[cart.team]!.at(EMBER_RUN.campFrom + EMBER_RUN.campRow).pos };
+      out.push({ type: 'campOpen', team: cart.team });
+    } else if (view.camp && share < EMBER_RUN.campCloses) {
+      this.strikeCamp();
+      out.push({ type: 'campClosed', team: cart.team });
+    }
+
     if (cart.along >= road.length) {
       out.push({ type: 'cartHome', team: cart.team });
       this.score(cart.team, out);
@@ -230,6 +284,8 @@ export class EmberRun implements Objective {
   }
 
   private rest(): void {
+    // The camp is for the push. Once the cart is home or held, the fallen wait at their gates for the next round.
+    this.strikeCamp();
     if (this.view.winner !== null) return;
     this.view.phase = 'rest';
     this.view.clock = secs(EMBER_RUN.rest);
@@ -239,6 +295,7 @@ export class EmberRun implements Objective {
 
   private nextRound(out: ObjectiveEvent[]): void {
     const view = this.view, ring = this.ring;
+    this.strikeCamp();
     view.cart = null;
     this.sim.placePlatform(this.solid, null);
     view.phase = 'kindle';
@@ -250,6 +307,14 @@ export class EmberRun implements Objective {
     ring.inside = [0, 0];
     this.sim.sendHeroesHome();
     out.push({ type: 'roundStart', round: ++this.round });
+  }
+
+  /** Takes the forward camp away, if there is one: its team's fallen come back at their gate again. */
+  private strikeCamp(): void {
+    const camp = this.view.camp;
+    if (!camp) return;
+    this.sim.setCamp(camp.team, null);
+    this.view.camp = null;
   }
 
   private score(team: number, out: ObjectiveEvent[]): void {
