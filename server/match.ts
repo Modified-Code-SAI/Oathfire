@@ -4,7 +4,9 @@
 // A seat is always filled. A bot plays it until a person takes it, and takes it
 // back the moment that person leaves. If their connection drops instead, the
 // bot covers for them under their name and the seat is kept for them a while,
-// so they can come back to the same hero. Nothing here knows about sockets; a
+// so they can come back to the same hero. A room can be opened without bots:
+// then a seat nobody plays stands empty, with no hero in the match, until a
+// person takes it. Nothing here knows about sockets; a
 // player is anything that can be sent bytes, which is what lets the tests run
 // whole matches in memory.
 
@@ -14,7 +16,7 @@ import type { MapDef } from '../src/sim/map';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
-import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT } from '../src/sim/net/arena';
+import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
   type CallAsk,
@@ -81,6 +83,10 @@ export interface MatchOptions {
   practice?: boolean;
   /** 0 to 1. */
   botSkill?: number;
+  /** False for a room of people only: a seat nobody plays stands empty rather than being played by a bot. */
+  bots?: boolean;
+  /** Seats on each team. Five unless set otherwise; one for a duel. */
+  seatsPerTeam?: number;
   /** Bots stand where they spawn and do nothing. For testing and for a quiet room. */
   idleBots?: boolean;
   /** Send a snapshot every this many ticks. 1 is the smoothest. */
@@ -217,9 +223,12 @@ export interface Seat extends Tally {
   title: number;
   /**
    * Kept for a person whose connection dropped, while the bot covers for them under their name: the key they
-   * come back with, and the tick it is kept until. Null for a seat that nobody is coming back to.
+   * come back with, and the tick it is kept until. Null for a seat that nobody is coming back to. In a room
+   * without bots the hero stands where it was until they are back.
    */
   away: { key: string; until: number } | null;
+  /** True for a seat that stands empty in a room without bots: nobody plays it, and its hero is out of the match. */
+  empty: boolean;
 }
 
 const navCache = new Map<string, NavGrid>();
@@ -262,6 +271,8 @@ export class Match {
   bytesOut = 0;
   /** True if the room is open to Quick play. */
   readonly quick: boolean;
+  /** False for a room of people only, where a seat nobody plays stands empty. */
+  readonly bots: boolean;
 
   private readonly collision: MapCollision;
   private readonly botWorld: BotWorld;
@@ -300,13 +311,14 @@ export class Match {
     this.restTicks = Math.max(1, Math.round((options.restSeconds ?? MATCH_RULES.restSeconds) * TICK_RATE));
     this.rejoinTicks = Math.max(0, Math.round((options.rejoinSeconds ?? REJOIN_SECONDS) * TICK_RATE));
     this.quick = options.quick ?? false;
+    this.bots = options.bots ?? true;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
     const map = MAPS[options.mapId ?? DEFAULT_MAP];
     if (!map) throw new Error(`Unknown map: ${options.mapId}`);
     this.map = map;
     this.collision = new MapCollision(map);
     this.sim = new ServerSim(this.collision, map, { practice: this.practice });
-    if (this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, map, this.rng() < 0.5 ? 0 : 1);
+    if (isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, map, this.rng() < 0.5 ? 0 : 1);
     // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
     this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
     this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
@@ -328,9 +340,10 @@ export class Match {
     };
 
     const taken = new Set<string>();
+    const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
     for (let team = 0; team < TEAM_COUNT; team++) {
       const heroes = this.pickTeam();
-      for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
+      for (let slot = 0; slot < seatsPerTeam; slot++) {
         const hero = heroes[slot % heroes.length]!;
         const body: Body = this.rng() < 0.5 ? 'male' : 'female';
         const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng) });
@@ -348,10 +361,13 @@ export class Match {
           player: null,
           title: -1,
           away: null,
+          empty: false,
           ...emptyTally(),
         };
         this.seats.push(seat);
         this.byUnit.set(unit.id, seat);
+        // A room of people only starts with every seat empty.
+        if (!this.bots) this.vacate(seat);
       }
     }
     // Everyone runs out of their gate at the start, as they will each time they come back.
@@ -389,7 +405,7 @@ export class Match {
     return n;
   }
 
-  /** Seats a newcomer could take: a bot plays them and nobody is coming back to them. */
+  /** Seats a newcomer could take: a bot plays them, or they stand empty, and nobody is coming back to them. */
   get openSeats(): number {
     let n = 0;
     for (const s of this.seats) if (!s.player && !s.away) n++;
@@ -406,6 +422,7 @@ export class Match {
       name: s.name,
       bot: s.player === null,
       ...(s.away ? { away: true } : {}),
+      ...(s.empty ? { empty: true } : {}),
       ...(s.title >= 0 ? { title: s.title } : {}),
     }));
   }
@@ -444,6 +461,7 @@ export class Match {
     this.retire(seat.unit);
     // Their build comes with them. Anything in it the rules do not know becomes the standard form.
     seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body, build: hello.build });
+    seat.empty = false;
     const player = new Player(conn, name, seat.unit.yaw);
     player.key = newKey();
     player.seat = seat;
@@ -501,6 +519,7 @@ export class Match {
       tickRate: TICK_RATE,
       snapshotEvery: this.snapshotEvery,
       practice: this.practice,
+      ...(this.bots ? {} : { bots: false }),
       seat: player.seat.index,
       roster: this.roster(),
       key: player.key,
@@ -511,16 +530,20 @@ export class Match {
   }
 
   /**
-   * The seat a newcomer gets: a bot's seat on the team they asked for, if it has one. Otherwise one on the team
-   * with the most people that still has a bot's seat, so that friends who join by code play side by side. With
-   * `spread`, for a stranger seated by Quick play, the team with the fewest people instead.
+   * The seat a newcomer gets: an open seat (a bot's, or an empty one) on the team they asked for, if it has one.
+   * Otherwise one on the team with the most people that still has an open seat, so that friends who join by code
+   * play side by side. With `spread`, for a stranger seated by Quick play, the team with the fewest people instead.
+   * In a fight without bots, a newcomer who has not asked for a team goes where they will have someone to fight.
    */
   private freeSeat(team?: number | null, spread = false): Seat | null {
     if (team === 0 || team === 1) {
-      const asked = this.botSeatOn(team);
+      const asked = this.openSeatOn(team);
       if (asked) return asked;
     }
     const people = this.peopleOn();
+    // In a fight without bots, newcomers are spread over the teams so that there is someone to fight. In free play
+    // they go in beside their friends, as in any room, and can move across if they want to fight one another.
+    if (!this.bots && !this.practice) spread = true;
     let best: Seat | null = null;
     for (const s of this.seats) {
       if (s.player || s.away) continue;
@@ -530,8 +553,8 @@ export class Match {
     return best;
   }
 
-  /** A seat on `team` that a bot is playing and nobody is coming back to, or null if there is none. */
-  private botSeatOn(team: number): Seat | null {
+  /** A seat on `team` that a bot plays, or that stands empty, and nobody is coming back to, or null if there is none. */
+  private openSeatOn(team: number): Seat | null {
     return this.seats.find((s) => s.team === team && !s.player && !s.away) ?? null;
   }
 
@@ -559,7 +582,7 @@ export class Match {
     const build = cleanBuild(hero, known ? pick.build : seat.unit.hero?.build);
     let team = pick.team === 0 || pick.team === 1 ? pick.team : seat.team;
     let note: string | undefined;
-    if (team !== seat.team && !this.botSeatOn(team)) {
+    if (team !== seat.team && !this.openSeatOn(team)) {
       note = `Team ${team + 1} is full of players, so you stay where you are.`;
       team = seat.team;
     }
@@ -625,7 +648,7 @@ export class Match {
     let seat = player.seat;
     let note: string | undefined;
     if (want.team !== seat.team) {
-      const to = this.botSeatOn(want.team);
+      const to = this.openSeatOn(want.team);
       if (!to) {
         // Someone took the last seat there while this waited. The rest of the change still goes ahead.
         note = `Team ${want.team + 1} filled up, so you stay where you are.`;
@@ -635,17 +658,21 @@ export class Match {
         }
       } else {
         // The bot that had the seat takes over the one the player leaves, under its own name, with its own tally.
+        // In a room without bots the seat left stands empty.
         const left = seat;
         swapTallies(left, to);
         left.player = null;
-        left.name = to.name;
-        left.title = -1;
-        left.bot.control(left.unit);
+        if (this.bots) {
+          left.name = to.name;
+          left.title = -1;
+          left.bot.control(left.unit);
+        } else this.vacate(left);
         seat = to;
       }
     }
     this.retire(seat.unit);
     seat.unit = this.sim.addHero(want.hero, seat.team, seat.slot, { body: want.body, build: want.build });
+    seat.empty = false;
     seat.hero = want.hero;
     seat.body = want.body;
     seat.name = player.name;
@@ -738,13 +765,24 @@ export class Match {
     if (seat.player !== player) return;
     seat.player = null;
     // A bot covering for a dropped player does so under their name and title. One taking the seat for good has neither.
+    // In a room without bots, the dropped player's hero stands where it is until they are back, and a seat left for good stands empty.
     if (keep && this.rejoinTicks > 0) seat.away = { key: player.key, until: this.sim.tick + this.rejoinTicks };
+    else if (!this.bots) this.vacate(seat);
     else {
       seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
       seat.title = -1;
     }
-    seat.bot.control(seat.unit);
+    if (!seat.empty) seat.bot.control(seat.unit);
     this.announceRoster(null);
+  }
+
+  /** Takes a seat's hero out of the match, in a room without bots, so that the seat stands empty until a person takes it. */
+  private vacate(seat: Seat): void {
+    this.retire(seat.unit);
+    seat.empty = true;
+    seat.name = '';
+    seat.title = -1;
+    clearTally(seat);
   }
 
   /** Gives the seats nobody came back to in time to their bots for good, under bots' names. */
@@ -753,8 +791,11 @@ export class Match {
     for (const seat of this.seats) {
       if (!seat.away || this.sim.tick < seat.away.until) continue;
       seat.away = null;
-      seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
-      seat.title = -1;
+      if (!this.bots) this.vacate(seat);
+      else {
+        seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
+        seat.title = -1;
+      }
       changed = true;
     }
     if (changed) this.announceRoster(null);
@@ -766,6 +807,8 @@ export class Match {
    */
   private retire(unit: Unit): void {
     const { sim } = this;
+    // Already out: the hero of a seat that stands empty.
+    if (unit.team === -1 && !sim.units.includes(unit)) return;
     this.byUnit.delete(unit.id);
     for (const other of [...sim.units]) if (other.summon?.owner === unit.id) sim.removeSummon(other, 'expired');
     for (const barrier of [...sim.barriers]) if (barrier.owner === unit.id) sim.removeBarrier(barrier, 'dropped');
@@ -897,8 +940,10 @@ export class Match {
     inputs.clear();
     const next = sim.tick + 1;
     for (const seat of this.seats) {
+      if (seat.empty) continue;
       if (seat.player) inputs.set(seat.unit.id, this.inputFor(seat.player, next, started));
-      else if (!this.idleBots) inputs.set(seat.unit.id, seat.bot.think());
+      else if (this.bots && !this.idleBots) inputs.set(seat.unit.id, seat.bot.think());
+      // A bot that does nothing, or in a room without bots the hero of someone whose connection dropped: it stands still.
       else inputs.set(seat.unit.id, { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 });
     }
     sim.step(inputs);
@@ -1021,13 +1066,14 @@ export class Match {
     }
     this.replies = [];
     for (const seat of this.seats) {
+      clearTally(seat);
+      if (seat.empty) continue;
       // The hero comes back built as it was: the same form on every button.
       const build = seat.unit.hero?.build;
       this.retire(seat.unit);
       seat.unit = this.sim.addHero(seat.hero, seat.team, seat.slot, { body: seat.body, build });
       this.byUnit.set(seat.unit.id, seat);
       seat.bot.control(seat.unit);
-      clearTally(seat);
       const player = seat.player;
       if (player) {
         player.lastCmd = { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 };

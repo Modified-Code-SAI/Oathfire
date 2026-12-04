@@ -12,11 +12,11 @@
 //
 // The yard's props stand in a match as they do in practice, with their solid shapes.
 
-import { type MapDef, type Piece, box, cylinder } from '../../sim/map';
+import { type MapDef, type Piece, type SpawnPoint, box, cylinder } from '../../sim/map';
 import { withParts } from '../../sim/maps/shapes';
 import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
-import { PROP_PIECES, YARD_PROPS } from './props';
+import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS } from './props';
 
 const HEIGHT = 3;
 const HALF_THICK = 0.5;
@@ -56,6 +56,22 @@ export const MATCH_YARD: MapDef = {
   props: YARD_PROPS,
 };
 
-// The match server plays on this yard too. It and the player's game each find a map by its id,
-// so the yard is put where both look.
+/** A team's row of five starting places across the yard at `z`, every one looking along `yaw`. */
+const row = (team: number, z: number, yaw: number): SpawnPoint[] => [0, -4, 4, -8, 8].map((x) => ({ pos: v3(x, 0, z), yaw, team }));
+
+/**
+ * Free play with friends online: the practice yard as it is played here, with its dummies and props, and each
+ * team given an end to start from. Team 1 starts at the south end, where practice starts; team 2 at the north,
+ * clear of the hay cart, the arch and the long-range dummies, looking back down the yard. Nothing is stood up
+ * that the practice yard does not have.
+ */
+export const FREEPLAY_YARD: MapDef = {
+  ...PRACTICE_YARD,
+  id: 'proving-yard-free',
+  spawns: [...row(0, 20, 0), ...row(1, -24, Math.PI)],
+};
+
+// The match server plays on these yards too. It and the player's game each find a map by its id,
+// so the yards are put where both look.
 MAPS[MATCH_YARD.id] = MATCH_YARD;
+MAPS[FREEPLAY_YARD.id] = FREEPLAY_YARD;

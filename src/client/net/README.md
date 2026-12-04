@@ -27,6 +27,8 @@ const net = await NetClient.connect({
   body: 'female',             // optional; the hero's usual one if left out
   room: null,                 // or a friend's room code
   quick: true,                // with no code: a room with other people in it (Quick play)
+  // Or a private room of one's own (quick left out): game 'duel' or 'freeplay' to host friends,
+  // and bots: false for people only.
 });
 
 const world = net.world;      // draw this instead of the Sim
