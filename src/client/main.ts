@@ -2558,9 +2558,11 @@ const start = async (): Promise<void> => {
         tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
       }
     }
-    hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+    // The size read at the top of the frame is used again here: asking the canvas for it after the display has been
+    // written to has the browser lay the whole page out there and then, twice more a frame.
+    hud.updateWorld(worldDt, gfx.camera, width, height, tagged);
     if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
-    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
+    callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
