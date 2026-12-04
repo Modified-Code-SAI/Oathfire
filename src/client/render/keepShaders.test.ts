@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { keepShaders } from './keepShaders';
+import * as THREE from 'three';
+import { keepShaders, setWarmer, warmShaders } from './keepShaders';
 
 const fakeRenderer = () => {
   const programs: Array<{ usedTimes: number; id: number }> = [];
@@ -37,5 +38,22 @@ describe('keepShaders', () => {
     // If three changes how it decides to let a program go, keepShaders.ts must change with it.
     const source = readFileSync(new URL('../../../node_modules/three/src/renderers/webgl/WebGLPrograms.js', import.meta.url), 'utf8');
     expect(source).toMatch(/if\s*\(\s*--\s*program\.usedTimes\s*===\s*0\s*\)/);
+  });
+
+  it('builds ahead with whatever the renderer gives it, and never fails', async () => {
+    const thing = new THREE.Group();
+    // Before the renderer is made: settles at once.
+    setWarmer(null);
+    await expect(warmShaders(thing)).resolves.toBeUndefined();
+    const asked: Array<[THREE.Object3D, boolean]> = [];
+    setWarmer(async (object, inView) => {
+      asked.push([object, inView]);
+    });
+    await warmShaders(thing, true);
+    expect(asked).toEqual([[thing, true]]);
+    // A build that goes wrong only means the shader is built when first drawn, as before.
+    setWarmer(() => Promise.reject(new Error('lost the graphics card')));
+    await expect(warmShaders(thing)).resolves.toBeUndefined();
+    setWarmer(null);
   });
 });

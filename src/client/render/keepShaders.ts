@@ -10,6 +10,10 @@
 // A program is let go when its count of users comes down to nothing. Counting one more user for each, the
 // first time it is seen, keeps every program the game has ever drawn with. There are about eighty of them, a
 // little memory on the graphics card each; the kinds of material are few, however many materials are made.
+//
+// Kept is not yet built: whatever arrives after loading (a hero's body, what they carry, the hands, a beast's
+// shape) has its shaders built ahead with `warmShaders` before it is put in the world, side by side and away from
+// the frame, instead of by the first frame that draws it.
 
 import type * as THREE from 'three';
 
@@ -37,3 +41,19 @@ export const keepShaders = (renderer: Pick<THREE.WebGLRenderer, 'info'>): (() =>
     last = programs[programs.length - 1];
   };
 };
+
+let warmer: ((object: THREE.Object3D, inView: boolean) => Promise<void>) | null = null;
+
+/** Called by the game's renderer, which is what builds shaders ahead (`GameRenderer.warm`). */
+export const setWarmer = (warm: typeof warmer): void => {
+  warmer = warm;
+};
+
+/**
+ * Builds the shaders of something before it is first drawn, so the frame it first shows in is not held up while
+ * the graphics card builds them one at a time: a hero's body, what they carry, the hands in front of the eye
+ * (`inView`). Await it before putting the thing in the world. Settles at once where there is nothing to build it
+ * with, and never fails.
+ */
+export const warmShaders = (object: THREE.Object3D, inView = false): Promise<void> =>
+  warmer ? warmer(object, inView).catch(() => undefined) : Promise.resolve();

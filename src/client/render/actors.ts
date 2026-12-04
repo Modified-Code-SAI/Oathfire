@@ -11,6 +11,7 @@ import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
 import { loadClips, loadFile } from './heroModel';
+import { warmShaders } from './keepShaders';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { TEAM_COLORS } from '../teamColors';
@@ -123,6 +124,7 @@ const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1): Pr
     mat.metalness = 0;
     mat.roughness = 0.7;
   });
+  await warmShaders(weapon);
   hand.add(weapon);
   return weapon.getObjectByName('tip') ?? weapon;
 };
@@ -193,6 +195,11 @@ class HeroActor {
     if (this.gone) return;
     const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft });
     this.dress(biped);
+    await this.warm(biped);
+    if (this.gone) {
+      biped.dispose();
+      return;
+    }
     this.group.add(biped.root);
     this.body = biped;
     if (carry.right) {
@@ -218,6 +225,12 @@ class HeroActor {
         const beast = new Beast(file, light);
         this.dress(beast);
         beast.root.visible = false;
+        // Built now, though out of sight: otherwise the first change of shape halts the game while it is built.
+        await this.warm(beast);
+        if (this.gone) {
+          beast.dispose();
+          return;
+        }
         this.group.add(beast.root);
         this.beasts.set(form, beast);
       }
@@ -226,6 +239,17 @@ class HeroActor {
     // Hands filled: what they hold is drawn after the outlines too.
     orderHero(this.group);
     if (!this.seat.unit.alive) this.fall();
+  }
+
+  /**
+   * Builds the shaders of a body before it is first drawn: solid, and see-through as it is drawn while hidden or
+   * fading away when defeated, which would otherwise halt the game the first time any body faded.
+   */
+  private async warm(walker: Walker): Promise<void> {
+    await warmShaders(walker.root);
+    walker.skin.setOpacity(0.5);
+    await warmShaders(walker.root);
+    walker.skin.setOpacity(1);
   }
 
   private dress(walker: Walker): void {
@@ -545,9 +569,11 @@ class SummonActor {
       if (this.gone) return;
       const biped = new Biped(file, clips, { light: true, holdRight: false, holdLeft: false });
       biped.root.scale.multiplyScalar(size);
-      this.group.add(biped.root);
       this.body = biped;
       this.repaint();
+      await warmShaders(biped.root);
+      if (this.gone) return;
+      this.group.add(biped.root);
       if (kind === 'rusher') {
         // A skeleton that is going to burst carries the light of it in its chest, so it can be told from one that only bites.
         this.glow = glowSprite(new THREE.Color(0.5, 1.5, 0.55), 0.9, true);
@@ -571,6 +597,8 @@ class SummonActor {
         this.repaint();
       }
     });
+    await warmShaders(totem);
+    if (this.gone) return;
     this.group.add(totem);
     const crown = totem.getObjectByName('crown');
     const tone = TOTEM_GLOW[kind] ?? [1, 1, 1];
