@@ -676,7 +676,8 @@ export class Actors {
   constructor(
     /** Where the bodies are put: the scene, or a group in it. */
     private readonly scene: THREE.Object3D,
-    private readonly session: Sitting,
+    /** The seats to draw, all but `me`, whose team decides friend and foe. A replay passes seats of its own. */
+    private readonly session: Pick<Sitting, 'seats' | 'me'>,
     /** Draw the lighter meshes. */
     private readonly light: boolean,
   ) {

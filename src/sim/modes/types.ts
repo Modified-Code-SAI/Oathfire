@@ -9,7 +9,7 @@
 
 import type { V3 } from '../vec';
 
-export type ObjectiveMode = 'emberRun' | 'stronghold';
+export type ObjectiveMode = 'emberRun' | 'stronghold' | 'signalFires';
 
 /** A ring that is being fought over. */
 export interface RingView {
@@ -52,7 +52,7 @@ export type Phase =
   | 'march'
   /** A short breath after a point, before the next round. */
   | 'rest'
-  /** Stronghold: a ring is lit. */
+  /** Stronghold: a ring is lit. Signal Fires: the whole match. */
   | 'hold';
 
 export interface ObjectiveView {
@@ -71,6 +71,13 @@ export interface ObjectiveView {
   matchClock: number;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null;
+  /**
+   * Signal Fires: every fire on the map, in the order of the map's places for a ring (the middle one first).
+   * A fire's `owner` is the team it burns for. Its `progress` is how high it burns, toward its `leader`: for a
+   * fire that is someone's, 1 is full and less is being put out; for one that is nobody's, how far a team has
+   * gone in lighting it. Left out by the other modes.
+   */
+  fires?: RingView[];
 }
 
 /** Things a mode tells the screen about as they happen. */
@@ -87,6 +94,12 @@ export type ObjectiveEvent =
   | { type: 'overtime' }
   /** Stronghold: the ring moved to another of its places. */
   | { type: 'ringMoved'; index: number }
+  /** Signal Fires: a team lit a fire, by its place in `fires`. */
+  | { type: 'fireLit'; team: number; index: number }
+  /** Signal Fires: a team's fire was put out by the other team. */
+  | { type: 'fireOut'; team: number; index: number }
+  /** Signal Fires: a team holds every fire at once, and scores faster until it loses one. */
+  | { type: 'blaze'; team: number }
   | { type: 'point'; team: number; score: [number, number] }
   | { type: 'matchOver'; winner: number };
 
