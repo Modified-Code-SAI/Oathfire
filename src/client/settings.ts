@@ -24,8 +24,9 @@ export type Mode = 'practice' | 'skirmish' | 'online';
 /** What a match against bots is played for: one of the objective modes, or a plain count of defeats. */
 export type Game = ObjectiveMode | 'skirmish';
 export const GAMES: readonly Game[] = ['emberRun', 'stronghold', 'skirmish'];
-/** How well the bots on the other team play. */
-export type Difficulty = 'easy' | 'normal' | 'hard';
+/** How well the bots on the other team play, easiest first. */
+export const DIFFICULTIES = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
 /** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
 export type RoomKind = 'quick' | 'private';
 
@@ -143,7 +144,7 @@ const sound = (settings: Settings): Settings => {
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
-  if (!['easy', 'normal', 'hard'].includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
+  if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   return settings;
 };
@@ -178,7 +179,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'volume': case 'music': case 'effects': case 'voices': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
-      case 'difficulty': ok = value === 'easy' || value === 'normal' || value === 'hard'; break;
+      case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;

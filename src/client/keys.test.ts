@@ -167,8 +167,16 @@ describe('the keys and an account', () => {
 
   it('leave out what is not sound', () => {
     const there = { ...DEFAULT_SETTINGS, keys: defaultKeys() };
-    expect(takeSynced(there, { keys: 5, shake: 3, crosshair: 'star', foeColor: 'green', crossSize: 400 })).toEqual([]);
+    expect(takeSynced(there, { keys: 5, shake: 3, crosshair: 'star', foeColor: 'green', crossSize: 400, difficulty: 'nightmare' })).toEqual([]);
     expect(there.keys).toEqual(defaultKeys());
+  });
+
+  it('carry each of the six bot settings, including the new ones', () => {
+    for (const difficulty of ['superEasy', 'tough', 'extreme', 'easy'] as const) {
+      const there = { ...DEFAULT_SETTINGS, keys: defaultKeys() };
+      expect(takeSynced(there, { difficulty })).toEqual(difficulty === there.difficulty ? [] : ['difficulty']);
+      expect(there.difficulty).toBe(difficulty);
+    }
   });
 });
 

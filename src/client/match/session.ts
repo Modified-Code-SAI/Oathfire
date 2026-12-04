@@ -5,7 +5,7 @@
 // Bots are the server's own (`server/bots`): each tick they produce the same
 // input a keyboard and mouse would, so nothing here is special to them.
 
-import { type Bot as BotBrain, Bot, type BotWorld } from '../../../server/bots/brain';
+import { type Bot as BotBrain, Bot, type BotEase, type BotWorld } from '../../../server/bots/brain';
 import { NavGrid } from '../../../server/bots/nav';
 import { botObjective } from '../../../server/bots/objective';
 import { botBuild } from '../../../server/bots/profiles';
@@ -52,17 +52,30 @@ export const SKIRMISH = {
   /** If neither gets there, the team ahead when the time runs out wins. */
   minutes: 8,
   /**
-   * How well the bots play, 0 (slow and wild) to 1 (quick and steady), for the player's own team and for
-   * the other. At the usual setting the player's team is a little the steadier, so that a first match is
-   * an even fight for someone still learning a hero. Easy gives them sharper friends and duller foes; hard
-   * the other way about.
+   * How well the bots play at each setting, for the player's own team and for the other: a skill from 0
+   * (slow and wild) to 1 (quick and steady), and below Tough the other team also holds back (see BotEase),
+   * since even a skill of 0 hits about three quarters as hard as Tough. The player's own team plays the
+   * same up to Tough, and less sharply above it: sharper team mates on the easy settings only took the
+   * player's defeats, and the matches were no longer. Against a stand-in for the player, strafing 10 to
+   * 22 m off, a lone bot of the other team does about this much damage a second, over the eight heroes:
+   * Super easy 120, Easy 180, Normal 280, Tough 385, Hard 475, Extreme 550. Tough and Hard are what
+   * Normal and Hard were until 2026-12-04.
    */
-  skill: {
-    easy: { friends: 0.6, foes: 0.1 },
-    normal: { friends: 0.45, foes: 0.35 },
-    hard: { friends: 0.4, foes: 0.75 },
-  },
+  levels: {
+    superEasy: { friends: { skill: 0.45 }, foes: { skill: 0, ease: { aim: 2.5, react: 0.5, trigger: 0.45, abilities: 6 } } },
+    easy: { friends: { skill: 0.45 }, foes: { skill: 0.05, ease: { aim: 1.7, react: 0.25, trigger: 0.65, abilities: 3 } } },
+    normal: { friends: { skill: 0.45 }, foes: { skill: 0.15, ease: { aim: 1.3, react: 0.1, trigger: 0.85, abilities: 1.5 } } },
+    tough: { friends: { skill: 0.45 }, foes: { skill: 0.35 } },
+    hard: { friends: { skill: 0.4 }, foes: { skill: 0.75 } },
+    extreme: { friends: { skill: 0.35 }, foes: { skill: 1 } },
+  } satisfies Record<Difficulty, { friends: BotLevel; foes: BotLevel }>,
 } as const;
+
+/** How well one team's bots play: see SKIRMISH.levels. */
+export interface BotLevel {
+  skill: number;
+  ease?: BotEase;
+}
 
 export interface SessionConfig {
   mode: Mode;
@@ -219,10 +232,12 @@ export class Session implements Sitting {
     }
 
     const nav = navFor(this.map, collision);
-    const { friends, foes } = SKIRMISH.skill[config.difficulty ?? 'normal'];
+    const levels: { friends: BotLevel; foes: BotLevel } = SKIRMISH.levels[config.difficulty ?? 'normal'];
     if (this.game !== null && this.game !== 'skirmish') this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
     const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective) : undefined;
-    const worlds: BotWorld[] = [friends, foes].map((skill) => ({ sim: this.sim, nav, rng, skill, ...(objective ? { objective } : {}) }));
+    const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
+      sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
+    }));
     this.ticksLeft = this.rules ? this.rules.view.matchClock : SKIRMISH.minutes * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
