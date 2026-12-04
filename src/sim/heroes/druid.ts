@@ -76,15 +76,7 @@ const boundTo = (sim: Sim, u: Unit): boolean => {
   const B = D.boundingCat;
   const target = sim.aimLandingPoint(u, B.range, B.climb, B.ledgeInset);
   if (!target) return false;
-  const dx = target.x - u.pos.x, dy = target.y - u.pos.y, dz = target.z - u.pos.z;
-  const flat = Math.hypot(dx, dz);
-  let time = B.leapTimeMin + (B.leapTimeMax - B.leapTimeMin) * clamp(flat / B.range, 0, 1);
-  if (dy > B.climbFrom) {
-    // Landing on something higher: stay in the air long enough to clear its edge.
-    const s = clamp(1 - B.edgeRoom / Math.max(flat, 0.01), 0.25, 0.9);
-    time = Math.max(time, Math.sqrt((2 * (dy * (1 - s) + B.edgeClearance)) / (MOVE.gravity * s * (1 - s))));
-  }
-  sim.launch(u, v3(dx / time, (dy + 0.5 * MOVE.gravity * time * (time + DT)) / time, dz / time), true);
+  sim.launch(u, sim.leapLaunch(u, target, B), true);
   return true;
 };
 
