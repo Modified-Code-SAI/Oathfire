@@ -17,7 +17,7 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
-import type { MapDef } from '../sim/map';
+import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
@@ -89,6 +89,8 @@ const SOUND_LINES: Record<SoundState, string> = {
 
 /** The flash across the screen when the player's own hero steps through space. */
 const STEP_FLASH: Partial<Record<HeroId, number>> = { pyromancer: 0xffa256, rogue: 0xb47dff };
+/** What the yard's friendly dummies are called over their heads. */
+const FRIEND_LABELS: Record<FriendlyDummy, string> = { wounded: 'Wounded', struck: 'Under fire' };
 
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
 const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
@@ -643,7 +645,15 @@ const start = async (): Promise<void> => {
     hud.clearTags();
     tagged = [];
     for (const unit of sim.units) {
-      if (unit.dummy) tagged.push({ unit, seat: null, tag: { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false } });
+      if (!unit.dummy) continue;
+      const friendly = unit.dummy.friendly;
+      tagged.push({
+        unit,
+        seat: null,
+        tag: friendly
+          ? { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: false, frozen: false, side: 'friend', label: FRIEND_LABELS[friendly], count: '' }
+          : { id: unit.id, pos: new THREE.Vector3(), fraction: 1, show: false, tough: unit.dummy.tough, frozen: false },
+      });
     }
     for (const seat of session.seats) {
       if (seat === session.me) continue;
@@ -1801,6 +1811,7 @@ const start = async (): Promise<void> => {
         // Health given back shows as a green number: beside the player's own health when it is theirs, and over
         // the head of anyone else they (or something of theirs, like a totem) have healed.
         const target = sim.unit(ev.target);
+        if (target?.dummy) dummies?.onMend(ev.target);
         if (ev.target === hero.id) hud.healed(ev.amount);
         else if (byMe(ev.source) && target) {
           hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
@@ -1819,7 +1830,7 @@ const start = async (): Promise<void> => {
           dummies?.onDeath(ev.unit);
           const at = dummies?.center(ev.unit);
           if (at) fx.strawBurst(at);
-          hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
@@ -1863,10 +1874,17 @@ const start = async (): Promise<void> => {
         burst(0x9fe2ff, 0.4);
         shake(0.16);
         break;
-      case 'shield':
+      case 'shield': {
         // A shield of holy light on the player themselves is told by a glow at the edge of their sight while it holds.
         if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + Math.round(ev.duration * TICK_RATE);
+        // A shield the player gave someone else rises over them as a pale blue number, as a heal rises green.
+        const target = sim.unit(ev.target);
+        if (ev.target !== hero.id && byMe(ev.source) && target) {
+          hud.shieldNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
+          if (target.dummy) dummies?.onMend(ev.target);
+        }
         break;
+      }
       case 'teleport':
         // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
         if (!mine || feel.steppedBack) break;
@@ -2213,7 +2231,9 @@ const start = async (): Promise<void> => {
         // Friends are always marked. A foe is marked only while in plain sight.
         tag.show = tag.side === 'friend' || (!sim.isStealthed(unit) && sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.8, z: tag.pos.z }));
       } else {
-        if (unit.hp >= unit.maxHp && !tag.frozen) continue;
+        // A friendly dummy's bar is always up, with its health to the point under it; a target's only once it is hurt.
+        if (tag.count !== undefined) tag.count = `${Math.ceil(unit.hp)}${unit.shield > 0 ? ` +${Math.ceil(unit.shield)}` : ''} / ${unit.maxHp}`;
+        else if (unit.hp >= unit.maxHp && !tag.frozen) continue;
         dummies?.headPosition(unit.id, alpha, tag.pos);
         tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
       }
