@@ -56,7 +56,7 @@ const buildCresset = (): THREE.Group => {
 /** One fire: its ring on the ground, its column of light, and its cresset. */
 class Fire {
   readonly group = new THREE.Group();
-  private readonly edge = new Band(0.955, 1, 0.9);
+  private readonly edge = new Band(0.94, 1, 0.9);
   private readonly inside = new Band(0, 0.955, 0.1);
   private readonly burn = new Band(0.86, 0.93, 0.95);
   private readonly column = lightColumn();

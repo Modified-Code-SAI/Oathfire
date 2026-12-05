@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { lightColumn } from './rings';
+import { Band, lightColumn } from './rings';
 
 /** Builds a material's shader the way the renderer would, without a graphics card. */
 const built = (mat: THREE.Material, lib: 'basic') => {
@@ -49,5 +49,33 @@ describe('the column of light over an objective', () => {
     for (const source of [shader.vertexShader, shader.fragmentShader]) {
       for (const [, name] of source.matchAll(/#include <(\w+)>/g)) expect(chunks[name!], name).toBeTypeOf('string');
     }
+  });
+});
+
+describe('the rings on the ground', () => {
+  it('draws a ring as a line of light, soft at both edges and brightest down its middle', () => {
+    const band = new Band(0.94, 1, 0.9);
+    const at = band.mesh.geometry.getAttribute('bandAt');
+    expect(at.count).toBe(band.mesh.geometry.getAttribute('position').count);
+    expect([at.getX(0), at.getX(1), at.getY(0), at.getY(at.count - 1)]).toEqual([0, 1, 0, 1]);
+    const shader = built(band.material, 'basic');
+    expect(shader.vertexShader).toContain('vBandAt = bandAt;');
+    expect(shader.fragmentShader).toContain('smoothstep( 0.0, 0.45, bandMiddle )');
+    expect(band.material.customProgramCacheKey()).toBe('band-line');
+    // Its colour and strength are still set on the material, as the modes do.
+    expect(band.material.opacity).toBe(0.9);
+  });
+
+  it('draws the wash inside a ring as light gathering toward the rim', () => {
+    const wash = new Band(0, 0.955, 0.1);
+    const shader = built(wash.material, 'basic');
+    expect(shader.fragmentShader).toContain('pow( vBandAt.x, 6.0 )');
+    expect(wash.material.customProgramCacheKey()).toBe('band-wash');
+  });
+
+  it('moves the rings and the columns by one clock', () => {
+    const band = built(new Band(0.86, 0.93, 0.95).material, 'basic');
+    const column = built(lightColumn().material, 'basic');
+    expect(band.uniforms.ringTime).toBe(column.uniforms.columnTime);
   });
 });

@@ -17,13 +17,50 @@ export const CONTESTED = new THREE.Color(1.9, 1.7, 1.25);
 const SEGMENTS = 96;
 export const LIFT = 0.07;
 
+/** Shared by every ring and column: the time their light moves by. */
+const ringTime = { value: 0 };
+const tick = (): void => {
+  ringTime.value = (performance.now() / 1000) % 1000;
+};
+
+/**
+ * Draws a band as light on the ground rather than a strip of paint: a line brightest down its middle, soft at
+ * its edges, with a faint shimmer running round it; or, for the wash inside a ring, light that gathers toward
+ * the rim. As bright as before where it is brightest, so a ring is as plain to see.
+ */
+const glowing = (material: THREE.MeshBasicMaterial, wash: boolean): void => {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.ringTime = ringTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 bandAt;\nvarying vec2 vBandAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBandAt = bandAt;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float ringTime;\nvarying vec2 vBandAt;')
+      .replace(
+        '#include <color_fragment>',
+        wash
+          ? /* glsl */ `#include <color_fragment>
+	diffuseColor.a *= 0.6 + 0.9 * pow( vBandAt.x, 6.0 );`
+          : /* glsl */ `#include <color_fragment>
+	float bandMiddle = 1.0 - abs( 2.0 * vBandAt.x - 1.0 );
+	float bandShimmer = 0.92 + 0.08 * sin( vBandAt.y * 6.2831853 * 36.0 - ringTime * 2.5 );
+	diffuseColor.a *= smoothstep( 0.0, 0.45, bandMiddle ) * bandShimmer;
+	diffuseColor.rgb *= 1.0 + 0.35 * smoothstep( 0.55, 1.0, bandMiddle );`,
+      );
+  };
+  material.customProgramCacheKey = () => (wash ? 'band-wash' : 'band-line');
+};
+
 /** A flat band laid on the ground in a circle, following steps and slopes under it. */
 export class Band {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.MeshBasicMaterial;
   private readonly position: THREE.BufferAttribute;
 
-  /** `inner` and `outer` are shares of the ring's radius. */
+  /**
+   * `inner` and `outer` are shares of the ring's radius. A band out from the middle is a wash of light that
+   * brightens toward its rim; any other band is a line of light, brightest down its middle and soft at both edges.
+   */
   constructor(
     private readonly inner: number,
     private readonly outer: number,
@@ -32,6 +69,10 @@ export class Band {
     const geo = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array((SEGMENTS + 1) * 2 * 3), 3);
     geo.setAttribute('position', this.position);
+    // How far across the band each corner is (0 inside, 1 out), and how far round (0 to 1).
+    const at = new Float32Array((SEGMENTS + 1) * 2 * 2);
+    for (let i = 0; i <= SEGMENTS; i++) at.set([0, i / SEGMENTS, 1, i / SEGMENTS], i * 4);
+    geo.setAttribute('bandAt', new THREE.BufferAttribute(at, 2));
     const index: number[] = [];
     for (let i = 0; i < SEGMENTS; i++) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
@@ -40,9 +81,11 @@ export class Band {
     geo.setIndex(index);
     // One colour lying on the ground: drawn in one go, not far faces and then near (see `Effects.flatMat`).
     this.material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), transparent: true, opacity, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    glowing(this.material, inner === 0);
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
+    this.mesh.onBeforeRender = tick;
   }
 
   /** Lays the band round a spot. It starts at the north and runs clockwise as seen from above. */
@@ -70,9 +113,6 @@ export class Band {
 
 /** The colour a team is shown in to this player. */
 export const colourOf = (team: number, mine: number): THREE.Color => (team < 0 ? NOBODY : team === mine ? FRIEND : FOE.setRGB(...FOE_GLOW));
-
-/** Shared by every column: the time its light rises by. */
-const columnTime = { value: 0 };
 
 const COLUMN_VERTEX_HEAD = /* glsl */ `
 varying vec3 vColumnNormal;
@@ -109,7 +149,7 @@ export const lightColumn = (): { mesh: THREE.Mesh; material: THREE.MeshBasicMate
   // Added as light, so the order its faces are drawn in changes nothing: one go (see `Effects.flatMat`).
   const material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.columnTime = columnTime;
+    shader.uniforms.columnTime = ringTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${COLUMN_VERTEX_HEAD}`)
       .replace(
@@ -137,8 +177,6 @@ export const lightColumn = (): { mesh: THREE.Mesh; material: THREE.MeshBasicMate
   material.customProgramCacheKey = () => 'light-column';
   const mesh = new THREE.Mesh(column, material);
   mesh.renderOrder = 3;
-  mesh.onBeforeRender = () => {
-    columnTime.value = (performance.now() / 1000) % 1000;
-  };
+  mesh.onBeforeRender = tick;
   return { mesh, material };
 };

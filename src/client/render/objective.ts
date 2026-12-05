@@ -99,7 +99,7 @@ export class ObjectiveVisuals {
   private readonly sparks = new THREE.Vector3();
   private sparking = false;
 
-  private readonly edge = new Band(0.955, 1, 0.9);
+  private readonly edge = new Band(0.94, 1, 0.9);
   private readonly inside = new Band(0, 0.955, 0.1);
   private readonly taking = new Band(0.86, 0.93, 0.95);
   private readonly beam: THREE.Mesh;
