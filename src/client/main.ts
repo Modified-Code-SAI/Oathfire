@@ -97,6 +97,9 @@ import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
+import { type Burner, OathFlames } from './oath/flames';
+import { OathMedal } from './oath/medal';
+import { type OathNews, Oaths, presence } from './oath/oath';
 import { MATCH_ONLY } from './match/arena';
 import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
@@ -645,6 +648,14 @@ const start = async (): Promise<void> => {
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  // Each hero's oath (oath/): a meter that fills as they play well and sets them alight at the top. The player's
+  // own rings their portrait beside their health; whoever's burns is wreathed in flame in the world.
+  const oaths = new Oaths();
+  const medal = new OathMedal(document.querySelector<HTMLElement>('#ui .hud')!);
+  const oathFlames = new OathFlames(fx);
+  /** How strongly each burning hero's flames show, by unit: they flare up as an oath catches and die down as it goes out. */
+  const oathHeat = new Map<number, number>();
+  const burners: Burner[] = [];
   /** Buttons pressed before they were ready, told by a shake of their picture: see hud/cues.ts. */
   const denials = new Denials();
   const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
@@ -1038,10 +1049,14 @@ const start = async (): Promise<void> => {
     closing = false;
     announcer.reset();
     matchWatch = new MatchWatch();
+    oaths.reset();
+    oathHeat.clear();
+    medal.clear();
 
     const config = next.config;
     session = next;
     online = next instanceof OnlineSession ? next : null;
+    medal.setCounting(announced());
     if (showWorld(next.map)) fx.setFlamePoints(world.flamePoints);
     sim = session.world;
     hero = session.me.unit;
@@ -1129,6 +1144,7 @@ const start = async (): Promise<void> => {
     slotOf.set('thrall', 'q');
     armsReady = view.setHero(heroId, heroState.body, build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, heroState.body, build);
+    medal.setHero(heroId, heroState.body);
     took = { id: heroId, body: heroState.body, build: { ...build } };
     ride = null;
     feel.reset();
@@ -1289,6 +1305,8 @@ const start = async (): Promise<void> => {
       you: seat === session.me,
       ...titleOf(seat),
       down: !ranked && !seat.unit.alive,
+      // While playing, a flame by every hero whose oath burns.
+      ...(ranked ? {} : { burning: oaths.lit(seat.index) }),
       // While playing, a friend's ultimate charge (the player's own too); a foe's is not theirs to know.
       ...(ranked ? {} : { ult: seat.team === mine ? (seat.unit.hero?.ult ?? 0) : null }),
       defeats: seat.defeats,
@@ -1720,7 +1738,8 @@ const start = async (): Promise<void> => {
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, ...next });
+    const oath = oaths.of(session.me.index);
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
@@ -2104,6 +2123,91 @@ const start = async (): Promise<void> => {
     }
     announcer.update(announcedAt);
   };
+  /** Something happened to a hero's oath (oath/oath.ts): told with flame, sound and the announcer. */
+  const oathNews = (news: OathNews): void => {
+    const seat = session.seats.find((s) => s.index === news.seat);
+    if (!seat) return;
+    const mine = seat === session.me;
+    if (news.type === 'lit') {
+      const u = seat.unit;
+      if (mine) {
+        medal.ignite();
+        say(news.again ? 'oath.again' : 'oath.mine');
+        audio.play('oath.lit', null, { great: true });
+        burst(HERO_COLORS[seat.hero][0], 0.3);
+      } else {
+        if (seat.team !== session.me.team) say('oath.foe');
+        if (actors.shown(u.id) && !sim.isStealthed(u)) {
+          oathFlames.ignite({ id: u.id, hero: seat.hero, x: u.pos.x, y: u.pos.y, z: u.pos.z, height: u.height, radius: u.radius, heat: 1 });
+          audio.play('oath.near', u.pos);
+        }
+      }
+    } else if (mine) {
+      if (news.fell) medal.douse();
+      else audio.play('oath.out', null);
+    }
+  };
+  /** A hero falls: their oath goes out. A burning foe put down by the player is an oath broken, and is called. */
+  const oathFell = (unit: number, killer: number | null): void => {
+    const seat = session.seatOf(unit);
+    if (!seat || !announced()) return;
+    const news = oaths.fell(seat);
+    if (!news) return;
+    oathNews(news);
+    if (seat.team !== session.me.team && byMe(killer)) {
+      say('oath.broken');
+      impactHud.tally('Oath broken');
+      audio.play('oath.broken', null, { great: true, delay: 0.12 });
+    }
+  };
+  /** Where a hero stands, for the oaths: at the thing fought over, or not. */
+  const oathAt = (seat: Seat): 0 | 1 | 2 => presence(session.objective, seat.unit);
+  /**
+   * Each frame: every oath moved on and what caught fire or went out told; the player's portrait; and the flames on
+   * every burning hero in the world, eased in and out, with the player's own embers drifting up past their eyes.
+   */
+  const watchOaths = (dt: number, alpha: number): void => {
+    const kept = announced();
+    if (kept) {
+      const playing = entered && !intro.active && !session.over && dt > 0;
+      for (const news of oaths.step(dt, session.seats, oathAt, playing)) oathNews(news);
+    }
+    medal.update(dt, oaths.of(session.me.index));
+    if (dt <= 0) return;
+    // The player sees their own fire from their eyes, unless the eye stands back to watch them emote.
+    const eyes = hero.alive && !ride && !replays.showing && standBack < 0.03 && !intro.active && watched === null;
+    burners.length = 0;
+    for (const seat of session.seats) {
+      const u = seat.unit;
+      const want = kept && u.alive && oaths.lit(seat.index) ? 1 : 0;
+      let heat = oathHeat.get(u.id) ?? 0;
+      heat += (want - heat) * Math.min(1, dt * (want ? 4 : 2.5));
+      if (want === 0 && heat < 0.02) {
+        oathHeat.delete(u.id);
+        continue;
+      }
+      oathHeat.set(u.id, heat);
+      if (seat === session.me) {
+        if (eyes) {
+          oathFlames.own(dt, seat.hero, heat, gfx.camera.position, input.yaw);
+          continue;
+        }
+      } else if (!actors.shown(u.id) || sim.isStealthed(u) || sim.isPhased(u)) continue;
+      // A hero lying down or sunk away carries no flame.
+      if (!u.alive) continue;
+      burners.push({
+        id: u.id,
+        hero: seat.hero,
+        x: u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha,
+        y: u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha,
+        z: u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha,
+        height: u.height,
+        radius: u.radius,
+        heat,
+      });
+    }
+    oathFlames.update(dt, burners, gfx.camera.position);
+  };
   /** A skirmish against bots begins: its line across the screen, and the announcer's. */
   const skirmishBegins = (): void => {
     hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
@@ -2431,6 +2535,9 @@ const start = async (): Promise<void> => {
     else if (!room.over && resultShown) {
       // The next match has begun.
       replays.newMatch();
+      oaths.reset();
+      oathHeat.clear();
+      medal.clear();
       resultShown = false;
       playedOnline = 0;
       matchPlayed = 0;
@@ -2478,6 +2585,7 @@ const start = async (): Promise<void> => {
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
+    if (ev.type === 'death') oathFell(ev.unit, ev.killer);
     const held = bulwark.handle(ev, hero.id, (target) => {
       const unit = sim.unit(target);
       return unit !== undefined && unit.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === hero.id);
@@ -3059,6 +3167,7 @@ const start = async (): Promise<void> => {
     assistsTold = session.me.assists;
     for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
+    watchOaths(worldDt, alpha);
     impactHud.update(worldDt);
     watchGuide(worldDt);
     watchTrial(worldDt);
@@ -3099,6 +3208,7 @@ const start = async (): Promise<void> => {
       // A dummy is looked up by its id for the same reason, in free play online.
       const unit = seat ? seat.unit : (sim.unit(held.id) ?? held);
       tag.frozen = sim.isFrozen(unit);
+      tag.burning = seat !== null && oaths.lit(seat.index);
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;
       tag.show = false;
@@ -3255,6 +3365,7 @@ const start = async (): Promise<void> => {
       intro,
       replays,
       gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

@@ -63,6 +63,11 @@ export const ANNOUNCER_LINES = {
   streak3: { text: 'Triple defeat!', how: 'call' },
   streak4: { text: 'Fourfold defeat!', how: 'call' },
   streak5: { text: 'A rout!', how: 'call' },
+  // Oaths alight (oath/oath.ts): the player's own catching fire, an enemy's, and the player putting one out.
+  'oath.mine': { text: 'Your oath burns!', how: 'call' },
+  'oath.again': { text: 'Your oath burns again!', how: 'call' },
+  'oath.foe': { text: "An enemy's oath burns. Bring them down!", how: 'call' },
+  'oath.broken': { text: 'Oath broken!', how: 'call' },
   // The result.
   victory: { text: 'Victory!', how: 'call' },
   defeat: { text: 'Defeat.', how: 'tell' },
@@ -77,22 +82,27 @@ export const ANNOUNCER_IDS = Object.keys(ANNOUNCER_LINES) as AnnouncerLine[];
 export const announcerPath = (line: AnnouncerLine): string => `voice/announcer/${line}.mp3`;
 
 /** How much each kind of line matters: a more important one takes the place of a less important one waiting. */
-const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, state: 2 } as const;
+const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, oath: 3, state: 2 } as const;
 
 /** What kind each line is, for its weight. */
 const kindOf = (line: AnnouncerLine): keyof typeof WEIGHT => {
   if (line === 'victory' || line === 'defeat' || line === 'draw') return 'result';
   if (line.startsWith('open.') || line === 'round') return 'open';
   if (line.startsWith('streak')) return 'streak';
+  if (line.startsWith('oath.')) return 'oath';
   if (line.startsWith('lead.') || line.startsWith('close.') || line === 'oneMinute') return 'state';
   return 'turn';
 };
 
 export const ANNOUNCER = {
   /** Seconds a waiting line may wait before it is dropped: a run of defeats goes stale first. */
-  stale: { result: 8, open: 4, turn: 4, streak: 1.6, state: 5 },
-  /** Seconds after a line before it may be said again, for those that can come often. */
-  rest: { ring: 12, lead: 25, fire: 6 } as Record<string, number>,
+  stale: { result: 8, open: 4, turn: 4, streak: 1.6, oath: 2.5, state: 5 },
+  /**
+   * Seconds after a line before it may be said again, for those that can come often: by the family a line is in
+   * (the word before its first dot), or by the line itself. An enemy's oath catches fire often enough among ten
+   * heroes that it is called at most once a minute.
+   */
+  rest: { ring: 12, lead: 25, fire: 6, 'oath.foe': 60 } as Record<string, number>,
   /** Seconds of quiet left after each line, so that two do not run into one another. */
   gap: 0.35,
   /** How many points short of the target a team is "close to victory": a tenth of the target, and at least one. */
@@ -101,8 +111,9 @@ export const ANNOUNCER = {
   leadFrom: 0.06,
 } as const;
 
-/** The rest a line has after it is said, by the family it is in, or 0. */
+/** The rest a line has after it is said, its own or its family's, and what it is kept under; or 0. */
 const restOf = (line: AnnouncerLine): [string, number] => {
+  if (ANNOUNCER.rest[line] !== undefined) return [line, ANNOUNCER.rest[line]!];
   const family = line.split('.')[0]!;
   const rest = ANNOUNCER.rest[family] ?? 0;
   return [family, rest];
