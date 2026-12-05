@@ -28,6 +28,8 @@ export interface BotWorld {
   ease?: BotEase;
   /** What is being fought over, in a match that has an objective. Without one, bots simply hunt each other. */
   objective?: BotObjective;
+  /** Things the bot leaves alone though they are of another side: the practice yard's dummies, for the player's sparring partner. */
+  ignores?: (unit: Unit) => boolean;
 }
 
 /**
@@ -917,7 +919,7 @@ export class Bot {
     this.rally = null;
     let rallyD = Infinity;
     for (const other of sim.units) {
-      if (other === u || !other.alive || other.removed) continue;
+      if (other === u || !other.alive || other.removed || this.world.ignores?.(other)) continue;
       const d = Math.hypot(other.pos.x - u.pos.x, other.pos.y - u.pos.y, other.pos.z - u.pos.z);
       if (d > SIGHT_RANGE) continue;
       const chest = v3(other.pos.x, other.pos.y + other.height * 0.6, other.pos.z);

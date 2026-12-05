@@ -4,6 +4,7 @@ import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
 export const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
@@ -60,6 +61,8 @@ export interface Settings {
   replays: boolean;
   /** A match against bots opens with a sweep over the map and both teams lined up: see intro/intro.ts. */
   intro: boolean;
+  /** The practice yard's controls, as the player last left them: see practice/yard.ts. */
+  yard: YardRules;
   /** What heroes say is written on the screen as they say it, at this size, or not at all: see hud/subtitles.ts. */
   subtitles: SubtitleSize;
   /** Which key or mouse button does what: see keys.ts. */
@@ -120,6 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   heartbeat: true,
   replays: true,
   intro: true,
+  yard: { ...NO_YARD_RULES },
   subtitles: 'medium',
   keys: defaultKeys(),
   shake: 1,
@@ -191,6 +195,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
   if (typeof settings.intro !== 'boolean') settings.intro = DEFAULT_SETTINGS.intro;
+  settings.yard = cleanYard(settings.yard);
   if (!SUBTITLE_SIZES.includes(settings.subtitles)) settings.subtitles = DEFAULT_SETTINGS.subtitles;
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
