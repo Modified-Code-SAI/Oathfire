@@ -1,6 +1,6 @@
 // The menu: everything on screen that is not the match itself.
 //
-//   the title     the name of the game over the chosen hero, while the game loads, then "Click to begin"
+//   the title     the name of the game over the chosen hero, while the game loads, then "Click or press any key"
 //   the pages     Play (how to play, and where), Heroes (who, and the forms they carry) and Settings, under a
 //                 bar of tabs, with the hero standing to the right and the big button at the bottom corner
 //   the pause     a short list over the match as it stood when Esc was pressed: back in, a hero, settings, out
@@ -109,7 +109,15 @@ export interface PauseInfo {
   line: string;
   /** What leaving is called: "Leave match", "Leave room", "Leave the yard". */
   leave: string;
+  /**
+   * What leaving costs, where it costs something, such as "The match ends here, and nothing from it counts.":
+   * then the first press says so and only a second press leaves. Without it one press leaves.
+   */
+  cost?: string;
 }
+
+/** Milliseconds a first press on Leave waits for the second before standing down. */
+export const LEAVE_WAIT = 4000;
 
 /** What a loading screen shows while a map is raised or a server answers. */
 export interface LoadingInfo {
@@ -280,6 +288,11 @@ export class Menu {
   private readonly pauseTitle: HTMLElement;
   private readonly pauseLine: HTMLElement;
   private readonly pauseLeave: HTMLButtonElement;
+  private readonly pauseCost: HTMLElement;
+  /** The pause as last shown, and when Leave was first pressed while it costs something (0 when it was not). */
+  private about: PauseInfo | null = null;
+  private leaveAsked = 0;
+  private leaveTimer = 0;
   private readonly summaryEl: HTMLElement;
   /** The top plays of a match just ended (plays.ts), shown before its summary, and what ends them on their own. */
   private readonly playsEl: HTMLElement;
@@ -446,6 +459,7 @@ export class Menu {
           <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
           <button type="button" class="p-btn p-trial hidden">Start the trial again</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
+          <p class="p-cost" aria-live="polite"></p>
           <p class="moves"></p>
         </div>
       </section>
@@ -502,6 +516,7 @@ export class Menu {
     this.pauseTitle = q('.p-title');
     this.pauseLine = q('.p-line');
     this.pauseLeave = q('.p-leave');
+    this.pauseCost = q('.p-cost');
     this.summaryEl = q('.m-summary');
     this.playsEl = q('.m-plays');
     this.playsEl.addEventListener('click', () => this.endPlays(true));
@@ -603,7 +618,7 @@ export class Menu {
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
-    this.pauseLeave.addEventListener('click', () => this.callbacks.onLeave());
+    this.pauseLeave.addEventListener('click', () => this.leavePressed());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
     const playGuided = (): void => {
@@ -769,6 +784,8 @@ export class Menu {
 
   private setView(view: MenuView): void {
     if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    // A first press on Leave is forgotten once the pause is put away.
+    if (view !== 'pause' && this.leaveAsked) this.standDown();
     if (view !== 'summary') this.endPlays();
     // A controller's ring starts afresh in a new view, where the menu says.
     if (view !== this.view) this.padNav.reset();
@@ -816,8 +833,37 @@ export class Menu {
     this.inMatch = true;
     this.pauseTitle.textContent = about.title;
     this.pauseLine.textContent = about.line;
-    this.pauseLeave.textContent = about.leave;
+    this.about = about;
+    this.standDown();
     this.setView('pause');
+  }
+
+  /**
+   * Leave, from the pause: at once where nothing is lost, else the first press says what leaving costs and asks
+   * for a second, which must come within a few seconds.
+   */
+  private leavePressed(): void {
+    if (!this.about?.cost || (this.leaveAsked && performance.now() - this.leaveAsked < LEAVE_WAIT)) {
+      this.standDown();
+      this.callbacks.onLeave();
+      return;
+    }
+    this.leaveAsked = performance.now();
+    this.pauseLeave.textContent = 'Press again to leave';
+    this.pauseLeave.classList.add('asking');
+    this.pauseCost.textContent = this.about.cost;
+    this.pauseCost.classList.add('on');
+    window.clearTimeout(this.leaveTimer);
+    this.leaveTimer = window.setTimeout(() => this.standDown(), LEAVE_WAIT);
+  }
+
+  /** Leave goes back to a single button, as it is when the pause opens. */
+  private standDown(): void {
+    window.clearTimeout(this.leaveTimer);
+    this.leaveAsked = 0;
+    this.pauseLeave.textContent = this.about?.leave ?? 'Leave match';
+    this.pauseLeave.classList.remove('asking');
+    this.pauseCost.classList.remove('on');
   }
 
   private backToPause(): void {
@@ -919,6 +965,15 @@ export class Menu {
     // Any key moves on from the top plays to the summary, but not one held down from the fight.
     if (this.playing) {
       if (!event.repeat) this.endPlays(true);
+      return;
+    }
+    // The title begins with a key as well as a click. A key press, like a click, lets the browser start the sound.
+    if (this.view === 'title') {
+      const begins = event.key === 'Enter' || event.key === ' ' || event.key.length === 1;
+      if (begins && this.ready_ && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        this.begin();
+      }
       return;
     }
     if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
@@ -1382,7 +1437,7 @@ export class Menu {
   setReady(): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = 'Click to begin';
+    this.startButton.textContent = 'Click or press any key';
     this.el.classList.add('ready');
     this.loadStep('', 1);
     this.showAction();

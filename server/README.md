@@ -245,12 +245,18 @@ runs after each push to `main`, once the tests have passed. The service carries
 a `commit` label naming the commit it was built from, and the job puts it up
 again only if what the server is built from (`server/`, `src/sim/`,
 `src/client/match/`, the package files, `tsconfig.json`, `Dockerfile`,
-`.gcloudignore`) has changed since that commit. Putting it up again
-ends the matches being played on it; players are told and Play joins again.
+`.gcloudignore`) has changed since that commit. Putting it up again ends the
+matches being played on it within minutes, and meanwhile nobody can join them
+or get back in after a dropped link: a new connection reaches the new copy,
+which does not know the room. So the job first waits until nobody is playing
+online (`.github/scripts/wait-for-quiet.sh` reads `people` on the status page),
+for at most 90 minutes from when the server first fell behind, and the site is
+published only once the server is up, so that a newly loaded game never plays
+its new rules against an older server.
 GitHub signs in to Google through workload identity federation as the service
 account `github-deploy`, which may only build and deploy Cloud Run services,
 and only for builds of `main` in this repository. No key is stored anywhere.
-Running the workflow by hand ("Run workflow" on GitHub) always deploys.
+Running the workflow by hand ("Run workflow" on GitHub) always deploys, at once.
 
 To do it by hand instead, from the top folder of the project, signed in to
 `gcloud` as the project's owner:
@@ -259,8 +265,12 @@ To do it by hand instead, from the top folder of the project, signed in to
 gcloud run deploy oathfire-match --source . --region us-east1 --project oathfire-516402 --allow-unauthenticated --max-instances=1 --min-instances=0 --timeout=3600 --concurrency=100 --cpu=1 --memory=1Gi --set-env-vars=MAX_ROOMS=6
 ```
 
-Cloud Run ends a connection after an hour; the game then says it lost the
-server, and Play joins again.
+Cloud Run ends every connection after an hour. Ten minutes before that the
+game opens a fresh one to its seat and moves over to it: the server hands the
+seat over with the inputs already sent, and nobody sees a thing. An update to
+the server leaves the matches on it playing on the old copy, but a fresh
+connection reaches the new copy, which does not know the room: the game then
+stays on the old connection for as long as it lasts.
 
 ## Not done yet
 

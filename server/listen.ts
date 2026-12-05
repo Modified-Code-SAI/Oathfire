@@ -280,8 +280,10 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
 
     const seat = (hello: Hello): void => {
       if (gone) return;
+      // Back by their key: after a dropped link, or moving to a fresh connection before the host cuts the old one.
+      const back = lobby.holds(hello.room, hello.key);
       seated = lobby.enter(conn, hello);
-      if (seated) log(`${seated.player.name} joined room ${seated.match.code} (${seated.match.humans} in the room)`);
+      if (seated) log(`${seated.player.name} ${back ? 'is back in' : 'joined'} room ${seated.match.code} (${seated.match.humans} in the room)`);
     };
 
     /** Hands a pick to the match, checking a signed-in player's forms first. One check at a time: only the newest pick waits. */

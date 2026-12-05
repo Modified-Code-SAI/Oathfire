@@ -24,6 +24,51 @@ export const hudInset = (width: number, height: number, fit: HudWidth): number =
   return Math.max(0, Math.floor((width - height * aspect) / 2));
 };
 
+/** How big the display in a match is drawn, chosen in the settings. */
+export type HudSize = 'small' | 'medium' | 'large' | 'larger';
+export const HUD_SIZES: readonly HudSize[] = ['small', 'medium', 'large', 'larger'];
+export const HUD_SIZE_SCALE: Record<HudSize, number> = { small: 0.85, medium: 1, large: 1.15, larger: 1.3 };
+/** Across, at its drawn size: health, the ultimate and the buttons along the bottom, the score beside the list of defeats along the top. */
+export const HUD_WIDE = 1120;
+/**
+ * Down from the crosshair, the words in the middle of the screen (the defeat, its run, two lines of subtitles
+ * and the ultimate's call) at their drawn size, then the ultimate itself with its room under it at the
+ * display's. As the screen gets shorter, these meet first.
+ */
+export const HUD_MIDDLE = { words: 304, ultimate: 156 };
+/** A third line of subtitles at its drawn size. */
+const THIRD_LINE = 38;
+/** Never drawn smaller than this, however small the screen. */
+export const HUD_SMALLEST = 0.75;
+
+export interface HudScale {
+  /** How many times its drawn size the display is shown at: health, the buttons, the score, the list of defeats. */
+  size: number;
+  /** And the words in the middle of the screen, kept clear of where the player aims whatever size is chosen. */
+  words: number;
+  /** How many lines of subtitles fit above the ultimate. */
+  lines: 2 | 3;
+}
+
+/**
+ * How big the display in a match is shown. It is drawn for a screen 1080 pixels high and grows with a taller
+ * one, so it takes the same share of a large monitor; on a short one it shrinks until the words in the middle
+ * fit. The size chosen scales the rest as far as the screen has room: across, within the display's width, and
+ * up from the bottom, below the words in the middle.
+ */
+export const hudScale = (width: number, height: number, size: HudSize, fit: HudWidth): HudScale => {
+  if (width <= 0 || height <= 0) return { size: 1, words: 1, lines: 3 };
+  const half = height / 2;
+  const grown = Math.min(2, Math.max(1, height / 1080));
+  const words = Math.max(HUD_SMALLEST, Math.min(grown, half / (HUD_MIDDLE.words + HUD_MIDDLE.ultimate)));
+  const frame = width - 2 * hudInset(width, height, fit);
+  const room = Math.min(frame / HUD_WIDE, (half - HUD_MIDDLE.words * words) / HUD_MIDDLE.ultimate);
+  const scale = Math.max(HUD_SMALLEST, Math.min((HUD_SIZE_SCALE[size] ?? 1) * grown, room));
+  const spare = half - HUD_MIDDLE.words * words - HUD_MIDDLE.ultimate * scale;
+  const round = (x: number): number => Math.round(x * 100) / 100;
+  return { size: round(scale), words: round(words), lines: spare >= THIRD_LINE * words ? 3 : 2 };
+};
+
 /**
  * Where something at (x, z) lies from a player at (fromX, fromZ) facing `yaw`, as a turn from straight ahead:
  * 0 ahead, a quarter turn to the right is half pi, behind is pi either way. The game's yaw turns to the left
@@ -210,6 +255,23 @@ export const declutter = (tags: readonly TagBox[], most: number, gap = 2): numbe
     placed.push({ x: t.x, half: t.half, top: t.y - lift - t.up, bottom: t.y - lift + t.down });
     return lift;
   });
+};
+
+/** How near the middle of the screen the objective's mark gives way to the aim, as a share of the screen's shorter side. */
+export const WAY_AIM = 0.09;
+/** The objective's mark as drawn around its point, in pixels: the diamond above it, the distance written under it (hud.css .waymark). */
+export const WAY_BOX = { half: 26, up: 12, down: 32 };
+
+/**
+ * Whether the objective's mark, on the screen at `at`, should step back and be drawn faint, because it would
+ * cover the fight: it sits by the crosshair, or over a hero's name and health. `tags` are where the tags were put,
+ * already lifted clear of one another.
+ */
+export const wayGives = (at: { x: number; y: number }, width: number, height: number, tags: readonly TagBox[]): boolean => {
+  if (Math.hypot(at.x - width / 2, at.y - height / 2) < Math.min(width, height) * WAY_AIM) return true;
+  return tags.some(
+    (t) => Math.abs(t.x - at.x) < t.half + WAY_BOX.half && at.y + WAY_BOX.down > t.y - t.up && at.y - WAY_BOX.up < t.y + t.down,
+  );
 };
 
 /** One blow the player took, for the account of what brought them down. `by` is whoever dealt it. */

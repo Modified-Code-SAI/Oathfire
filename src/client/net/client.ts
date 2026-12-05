@@ -84,6 +84,10 @@ export interface ConnectOptions {
   leaving?: string | null;
   /** With a room code: the key from an earlier welcome to it (`NetClient.key`), to take back the same seat. */
   key?: string | null;
+  /** For tests, with `transport`: opens another connection to the same server, for moving to a fresh link. */
+  reopen?: () => Transport;
+  /** How long a connection is kept before the game moves to a fresh one. Left out, `RENEW_AFTER_MS`. */
+  renewAfterMs?: number;
 }
 
 /** Why the server would not seat the player, in words that can be shown, with the server's code for it when it gave one. */
@@ -138,6 +142,8 @@ export interface NetStats {
   kilobytesOutPerSecond: number;
   /** No word from the server for a while. */
   stalled: boolean;
+  /** Moves to a fresh connection made without a break, before the host cut the old one. */
+  renewals: number;
 }
 
 /**
@@ -268,6 +274,49 @@ export class NetWorld {
   }
 }
 
+/**
+ * How long a connection to the match server is kept before the game moves to a fresh one. The host the server runs
+ * on ends every connection after an hour (Cloud Run's longest request), so a while before that the game opens a new
+ * one to the same seat, carries on over it and lets the old one go, and nobody playing sees a thing.
+ */
+export const RENEW_AFTER_MS = 50 * 60_000;
+/** A move to a fresh connection that did not work out is tried again this much later, while the old one lasts. */
+const RENEW_RETRY_MS = 60_000;
+/** A fresh connection that has not been welcomed in this long is given up on. */
+const RENEW_WAIT_MS = 8000;
+/**
+ * Once the fresh connection is welcomed, the old one has only a moment's worth left to say. If it has not finished
+ * this long after, whatever it still holds is let go, and the fresh connection's word taken in.
+ */
+const OLD_WAIT_MS = 1500;
+
+/** A move to a fresh connection, under way. */
+interface Renewal {
+  /** The fresh connection. */
+  link: Transport;
+  /** The connection being let go of, which goes on being listened to until it has said all it has to say. */
+  old: Transport;
+  /** True once the hello has gone out over the fresh connection. */
+  greeted: boolean;
+  /** True once the server has welcomed the fresh connection to the seat: inputs go over it from then on. */
+  welcomed: boolean;
+  welcomedAt: number;
+  /** True once the old connection has finished: the server has said it was taken over from, or it has closed. */
+  oldDone: boolean;
+  /** Why the old connection closed, if it closed on its own. */
+  reason: string;
+  /** Snapshots that came over the fresh connection before the old one had finished. */
+  held: { data: Uint8Array; at: number }[];
+  startedAt: number;
+}
+
+/** Stops listening to a connection and closes it. */
+const letGo = (link: Transport): void => {
+  link.onMessage = () => {};
+  link.onClose = () => {};
+  link.close();
+};
+
 /** The most inputs made in one drawn frame. More time than that has gone by only after a stutter. */
 const MAX_TICKS_PER_FRAME = 8;
 /** Before the timing is known, make inputs for this many ticks past the newest snapshot, on top of the round trip. */
@@ -312,11 +361,17 @@ export class NetClient {
   static async connect(options: ConnectOptions): Promise<NetClient> {
     await initPhysics();
     const now = options.now ?? (() => performance.now());
-    let transport = options.transport ?? openSocket(options.url);
-    if (options.simulate && (options.simulate.latencyMs > 0 || (options.simulate.jitterMs ?? 0) > 0)) {
-      transport = withLag(transport, options.simulate);
-    }
+    const lag = options.simulate && (options.simulate.latencyMs > 0 || (options.simulate.jitterMs ?? 0) > 0) ? options.simulate : null;
+    const open = (made?: Transport): Transport => {
+      const link = made ?? openSocket(options.url);
+      return lag ? withLag(link, lag) : link;
+    };
+    const transport = open(options.transport);
     const client = new NetClient(transport, now);
+    // A fresh connection to the same server, for moving to before the host cuts this one.
+    const reopen = options.reopen;
+    client.reopen = reopen ? () => open(reopen()) : options.transport ? null : () => open();
+    client.renewAfterMs = options.renewAfterMs ?? RENEW_AFTER_MS;
     return new Promise<NetClient>((resolve, reject) => {
       const waitMs = options.timeoutMs ?? 8000;
       const giveUp = (): void => {
@@ -360,6 +415,7 @@ export class NetClient {
         }
         if (options.key && hello.room) hello.key = options.key;
         if (typeof options.bots === 'boolean' && !hello.room && !hello.quick) hello.bots = options.bots;
+        client.hello = hello;
         transport.send(JSON.stringify(hello));
       };
     });
@@ -402,6 +458,7 @@ export class NetClient {
     kilobytesInPerSecond: 0,
     kilobytesOutPerSecond: 0,
     stalled: false,
+    renewals: 0,
   };
   /** The score, the clock and each seat's tally, once the server has sent them. */
   standing: Standing | null = null;
@@ -425,7 +482,7 @@ export class NetClient {
   private closed = false;
   private welcome: Welcome | null = null;
 
-  private readonly inbox: { data: Uint8Array; at: number }[] = [];
+  private readonly inbox: { data: Uint8Array; at: number; fresh: boolean }[] = [];
   private remote = new RemoteWorld();
   private clock = new ViewClock(1);
   private readonly pacer = new Pacer();
@@ -471,12 +528,24 @@ export class NetClient {
   private bytesOut = 0;
   private rateSince = 0;
 
+  /** The hello this game was seated with, said again over a fresh connection along with the seat's key. */
+  private hello: Hello | null = null;
+  /** Opens another connection to the same server, or null where this game cannot. */
+  private reopen: (() => Transport) | null = null;
+  private renewAfterMs = RENEW_AFTER_MS;
+  /** When the game next moves to a fresh connection. */
+  private renewAt = Infinity;
+  private renewal: Renewal | null = null;
+  /** True until the first snapshot over a fresh connection is taken in: it starts the stream again from nothing. */
+  private restartStream = false;
+
   private constructor(
-    private readonly transport: Transport,
+    /** The connection inputs and requests go out over. */
+    private link: Transport,
     private readonly now: () => number,
   ) {
-    transport.onMessage = (data) => this.incoming(data);
-    transport.onClose = (reason) => this.ended(reason);
+    link.onMessage = (data) => this.heard(link, data);
+    link.onClose = (reason) => this.lost(link, reason);
     this.lastHeard = now();
     this.rateSince = now();
   }
@@ -497,7 +566,7 @@ export class NetClient {
     if (typeof ask.title === 'number') text.title = ask.title;
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
-    this.transport.send(json);
+    this.link.send(json);
   }
 
   /** True if the server passes team calls on, so that it is worth sending them. */
@@ -513,7 +582,7 @@ export class NetClient {
     if (unit !== null) text.unit = unit;
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
-    this.transport.send(json);
+    this.link.send(json);
   }
 
   /** True if the server passes emotes on, so that it is worth sending them. */
@@ -527,13 +596,13 @@ export class NetClient {
     const text: EmoteAsk = { t: 'emote', emote };
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
-    this.transport.send(json);
+    this.link.send(json);
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.transport.close();
+    this.closeLinks();
     this.predictor?.dispose();
   }
 
@@ -541,15 +610,35 @@ export class NetClient {
   leave(): void {
     if (this.closed) return;
     if (this.ready) {
-      const bye: Bye = { t: 'bye' };
-      this.transport.send(JSON.stringify(bye));
+      const bye = JSON.stringify({ t: 'bye' } satisfies Bye);
+      this.link.send(bye);
+      // Moving to a fresh connection, whose hello may reach the server first: it hears the goodbye there too.
+      const renewal = this.renewal;
+      if (renewal?.greeted && renewal.link !== this.link) renewal.link.send(bye);
     }
     this.close();
+  }
+
+  /** Closes the connection, and any other this game has open to the server. */
+  private closeLinks(): void {
+    const renewal = this.renewal;
+    this.renewal = null;
+    if (renewal) {
+      letGo(renewal.link);
+      letGo(renewal.old);
+    }
+    this.link.close();
   }
 
   private ended(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    const renewal = this.renewal;
+    this.renewal = null;
+    if (renewal) {
+      letGo(renewal.link);
+      letGo(renewal.old);
+    }
     this.predictor?.dispose();
     this.dropped = this.ready;
     if (!this.ready) this.onRefused(reason, null);
@@ -586,10 +675,15 @@ export class NetClient {
         if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
+        // The connection being moved from has been taken over from by the fresh one: it has said all it will.
+        if (text.code === 'replaced' && this.renewal) {
+          this.oldDone(this.renewal, '');
+          return;
+        }
         this.closed = true;
         // A connection that could not keep up gets its seat kept, as a dropped one does.
         this.dropped = this.ready && text.code === 'too-slow';
-        this.transport.close();
+        this.closeLinks();
         this.predictor?.dispose();
         if (!this.ready) this.onRefused(message, text.code ?? null);
         else this.onClose(message);
@@ -606,10 +700,150 @@ export class NetClient {
       return;
     }
     if (data[0] !== MSG.SNAPSHOT) return;
-    this.inbox.push({ data, at: this.lastHeard });
+    this.queue(data, this.lastHeard);
+    this.keepLinked();
+  }
+
+  /** Files a snapshot to be taken in. The first over a fresh connection starts the stream again. */
+  private queue(data: Uint8Array, at: number): void {
+    this.inbox.push({ data, at, fresh: this.restartStream });
+    this.restartStream = false;
     // Until the game loop is running, nobody else will look at the inbox.
     if (!this.ready) this.pump();
     else if (this.inbox.length > UNSEEN_MESSAGES) this.takeUnseen();
+  }
+
+  // ------------------------------------------------------- keeping the link
+
+  /** A message over one of this game's connections. One that has been let go of is not listened to. */
+  private heard(link: Transport, data: Uint8Array | string): void {
+    const renewal = this.renewal;
+    if (renewal) {
+      if (link === renewal.link) this.heardFresh(renewal, data);
+      else if (link === renewal.old) this.incoming(data);
+    } else if (link === this.link) this.incoming(data);
+  }
+
+  /** One of this game's connections has closed. */
+  private lost(link: Transport, reason: string): void {
+    const renewal = this.renewal;
+    if (renewal) {
+      if (link === renewal.link) this.renewFailed(renewal, reason, null);
+      else if (link === renewal.old) this.oldDone(renewal, reason);
+    } else if (link === this.link) this.ended(reason);
+  }
+
+  /** Moves to a fresh connection when it is time to, and gives up on one that the server has not answered. */
+  private keepLinked(): void {
+    if (this.closed || !this.ready) return;
+    const now = this.now();
+    const renewal = this.renewal;
+    if (renewal) {
+      if (!renewal.welcomed && now - renewal.startedAt > RENEW_WAIT_MS) this.renewFailed(renewal, '', null);
+      else if (renewal.welcomed && now - renewal.welcomedAt > OLD_WAIT_MS) this.oldDone(renewal, '');
+    } else if (now >= this.renewAt) this.renew();
+  }
+
+  /**
+   * Opens a fresh connection to the same seat. The server hands the seat over to it and tells the old one it was
+   * taken over from; inputs go over the fresh one from its welcome, and what it sends is taken in once the old one
+   * has finished, so that nothing arrives out of turn.
+   */
+  private renew(): void {
+    this.renewAt = Infinity;
+    const hello = this.hello;
+    if (!this.reopen || !hello || !this.key) return;
+    let link: Transport;
+    try {
+      link = this.reopen();
+    } catch {
+      this.renewAt = this.now() + RENEW_RETRY_MS;
+      return;
+    }
+    const renewal: Renewal = { link, old: this.link, greeted: false, welcomed: false, welcomedAt: 0, oldDone: false, reason: '', held: [], startedAt: this.now() };
+    this.renewal = renewal;
+    link.onOpen = () => {
+      if (this.renewal !== renewal) return;
+      // Back to the seat by its key, as after a dropped link, with nothing in it that would seat anyone else.
+      const again: Hello = { t: 'hello', v: hello.v, name: hello.name, hero: hello.hero, body: hello.body, build: hello.build, room: this.room, game: null, map: null, key: this.key };
+      link.send(JSON.stringify(again));
+      renewal.greeted = true;
+    };
+    link.onMessage = (data) => this.heard(link, data);
+    link.onClose = (reason) => this.lost(link, reason);
+  }
+
+  /** A message over the fresh connection. */
+  private heardFresh(renewal: Renewal, data: Uint8Array | string): void {
+    if (this.closed) return;
+    this.lastHeard = this.now();
+    if (!renewal.welcomed) {
+      // The server's first word is a welcome to the seat or a refusal.
+      if (typeof data !== 'string') return;
+      let text: ServerText;
+      try {
+        text = JSON.parse(data) as ServerText;
+      } catch {
+        return;
+      }
+      if (text.t === 'error') this.renewFailed(renewal, text.message ?? '', text.code ?? null);
+      else if (text.t === 'welcome') {
+        if (text.v !== PROTOCOL_VERSION || text.room !== this.room || text.seat !== this.seat || text.map !== this.map.id) {
+          this.renewFailed(renewal, '', null);
+          return;
+        }
+        renewal.welcomed = true;
+        renewal.welcomedAt = this.now();
+        this.link = renewal.link;
+        if (typeof text.key === 'string') this.key = text.key;
+        this.roster = text.roster;
+        this.onRoster(this.roster);
+        if (renewal.oldDone) this.renewed(renewal);
+      }
+      return;
+    }
+    if (!renewal.oldDone && typeof data !== 'string' && data.length > 0 && data[0] === MSG.SNAPSHOT) {
+      renewal.held.push({ data, at: this.lastHeard });
+      return;
+    }
+    this.incoming(data);
+  }
+
+  /** The connection being moved from has finished: told it was taken over from, or closed. */
+  private oldDone(renewal: Renewal, reason: string): void {
+    if (renewal.oldDone) return;
+    renewal.oldDone = true;
+    renewal.reason = reason;
+    letGo(renewal.old);
+    // Otherwise the fresh one is still on its way. If it does not come, the link has dropped.
+    if (renewal.welcomed) this.renewed(renewal);
+  }
+
+  /** The move is made: the fresh connection is the only one, and what came over it is taken in. */
+  private renewed(renewal: Renewal): void {
+    this.renewal = null;
+    this.stats.renewals++;
+    this.renewAt = this.now() + this.renewAfterMs;
+    this.restartStream = true;
+    for (const { data, at } of renewal.held) this.queue(data, at);
+  }
+
+  /** The fresh connection did not work out. The old one carries on if it can, and the move is tried again later. */
+  private renewFailed(renewal: Renewal, reason: string, code: RefusalCode | null): void {
+    if (this.renewal !== renewal) return;
+    this.renewal = null;
+    letGo(renewal.link);
+    // Once welcomed, the seat went to the fresh connection and the old one was let go: the link has dropped, and the
+    // seat is kept to be taken back, as after any dropped link. So too if the old one has closed meanwhile.
+    if (renewal.welcomed || renewal.oldDone) {
+      letGo(renewal.old);
+      this.ended(renewal.reason || reason || 'The connection to the match server was lost.');
+      return;
+    }
+    this.link = renewal.old;
+    // A server that does not know the room is not the one this match is played on: it has been updated since, and
+    // fresh connections reach the new one. The old one is kept for as long as it lasts.
+    this.renewAt = code === 'room-not-found' ? Infinity : this.now() + RENEW_RETRY_MS;
   }
 
   /**
@@ -637,7 +871,7 @@ export class NetClient {
     const map = MAPS[w.map];
     if (w.v !== PROTOCOL_VERSION || !map) {
       this.closed = true;
-      this.transport.close();
+      this.closeLinks();
       this.onRefused(REFUSALS.version, 'version');
       return;
     }
@@ -654,20 +888,21 @@ export class NetClient {
     this.clock = new ViewClock(w.snapshotEvery);
     this.world = new NetWorld(map, new MapCollision(map));
     this.cart = w.game === 'emberRun' && map.objective ? new CartTrack(map.objective) : null;
+    this.renewAt = this.now() + this.renewAfterMs;
     this.onWelcome();
   }
 
   /** Takes in every message that has arrived since the last call. */
   private pump(): void {
     if (!this.welcome) return;
-    for (const { data, at } of this.inbox) {
+    for (const { data, at, fresh } of this.inbox) {
       try {
-        this.snapshot(data, at);
+        this.snapshot(data, at, fresh);
       } catch (err) {
         // A message this game cannot read means the two ends disagree. Nothing after it can be trusted.
         console.error(err);
         this.closed = true;
-        this.transport.close();
+        this.closeLinks();
         const reason = 'The game and the server fell out of step. Refresh the page to rejoin.';
         if (!this.ready) this.onRefused(reason, null);
         else this.onClose(reason);
@@ -677,11 +912,11 @@ export class NetClient {
     this.inbox.length = 0;
   }
 
-  private snapshot(data: Uint8Array, at: number): void {
+  private snapshot(data: Uint8Array, at: number, fresh: boolean): void {
     const r = new ByteReader(data);
     r.u8();
     const header = readSnapshotHeader(r);
-    const events = this.remote.receive(header.tick, data, r.offset);
+    const events = this.remote.receive(header.tick, data, r.offset, fresh);
     this.cart?.record(header.tick, cartOnRoad(this.remote.latest.items(OBJECTIVE_LIST).values()));
     this.clock.arrived(header.tick, at);
     this.stats.serverTick = header.tick;
@@ -826,11 +1061,12 @@ export class NetClient {
     if (!this.ready || this.closed || !this.predictor) return 0;
     const now = this.now();
     this.pump();
+    this.keepLinked();
     if (this.closed) return 0;
     if (now - this.lastHeard > SILENT_AFTER_MS) {
       // The server sends something every tick. This long without a word, the link has dropped, even if the
       // browser has not noticed yet (as after a change of network): end it, so that the seat can be taken back.
-      this.transport.close();
+      this.closeLinks();
       this.ended('The connection to the match server was lost.');
       return 0;
     }
@@ -1030,7 +1266,7 @@ export class NetClient {
 
   private send(data: Uint8Array): void {
     this.bytesOut += data.length;
-    this.transport.send(data);
+    this.link.send(data);
   }
 
   private measure(now: number): void {

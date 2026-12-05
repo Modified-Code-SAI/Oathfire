@@ -3,7 +3,7 @@
 // their keys, the one under way saying in full what to do and how far it has got, and the medals still in reach
 // at the bottom. Before the first move it says that the clock waits for one.
 
-import { hudInset, type HudWidth } from '../hud/cues';
+import { type HudSize, type HudWidth, hudInset, hudScale } from '../hud/cues';
 import type { Keys } from '../keys';
 import '../guide/guide.css';
 import './trials.css';
@@ -135,12 +135,17 @@ export class TrialCard {
     this.show();
   }
 
-  /** Keeps the card within the middle of a very wide screen, as the rest of the display is kept. Cheap each frame. */
-  fit(width: number, height: number, hudWidth: HudWidth): void {
-    const key = `${width}x${height}:${hudWidth}`;
+  /**
+   * Keeps the card within the middle of a very wide screen, and draws it at the display's size, as the rest of the
+   * display is kept (hud.ts fit). Cheap each frame.
+   */
+  fit(width: number, height: number, hudWidth: HudWidth, hudSize: HudSize): void {
+    const key = `${width}x${height}:${hudWidth}:${hudSize}`;
     if (key === this.fitFor) return;
     this.fitFor = key;
-    this.el.style.setProperty('--inset', `${hudInset(width, height, hudWidth)}px`);
+    const { size } = hudScale(width, height, hudSize, hudWidth);
+    this.el.style.zoom = `${size}`;
+    this.el.style.setProperty('--inset', `${(hudInset(width, height, hudWidth) / size).toFixed(2)}px`);
   }
 
   /** Counts down a finished card. True on the frame it has gone. */
