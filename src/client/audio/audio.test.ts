@@ -5,16 +5,21 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FULL, GameAudio, MOST, WALLED, crowded, keeping } from './audio';
+import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 
 class Param {
   value = 0;
   automationRate = 'a-rate';
+  /** Every level it was told to move toward, and when. */
+  readonly aims: [number, number][] = [];
   setValueAtTime(): this { return this; }
   linearRampToValueAtTime(): this { return this; }
   exponentialRampToValueAtTime(): this { return this; }
-  setTargetAtTime(): this { return this; }
+  setTargetAtTime(value: number, when: number): this {
+    this.aims.push([value, when]);
+    return this;
+  }
   cancelScheduledValues(): this { return this; }
 }
 
@@ -99,8 +104,9 @@ class Chain {
 interface Inside {
   attach(ctx: unknown): void;
   offline: boolean;
-  open: Set<unknown>;
+  open: Set<{ kind?: string; heard?: number; input?: Node }>;
   strain: number;
+  fight: Node;
 }
 
 /** A sound engine on the stand-in, and the nodes that belong to it for good. */
@@ -230,6 +236,92 @@ describe('a crowd of sounds', () => {
     // A sound that was left out is not written down as played, so the next one is not held back by it.
     const { audio: quiet } = engine();
     expect(quiet.play('strikeLand.sunhammer', far, { gain: 0.3 })).toBe(true);
+  });
+});
+
+describe('the fight around the player', () => {
+  /** The sounds of the fight now sounding that are of `kind`. */
+  const sounding = (audio: GameAudio, kind: string): { heard?: number; input?: Node }[] =>
+    [...(audio as unknown as Inside).open].filter((v) => v.kind === kind);
+  const at = (away: number): V3 => ({ x: away, y: 0, z: 0 });
+
+  it('tells sounds apart by kind: blows landing, feet, shots loosed, and the rest by name', () => {
+    expect(kindOf('flesh.knife')).toBe('blow');
+    expect(kindOf('struck.stone')).toBe('blow');
+    expect(kindOf('ground.earth')).toBe('blow');
+    expect(kindOf('step.grass')).toBe('feet');
+    expect(kindOf('land.heavy')).toBe('feet');
+    expect(kindOf('fire.cinderBolt')).toBe('shot');
+    expect(kindOf('cast.meteor')).toBe('cast');
+    expect(kindOf('teleport')).toBe('teleport');
+  });
+
+  it('keeps only a few of one kind at once, the nearest and loudest, and lets the faintest go', () => {
+    const { audio, chain } = engine();
+    const limit = FOCUS.limits.other;
+    for (let i = 0; i < limit; i++) expect(audio.play('strikeLand.sunhammer', at(20 + i * 5))).toBe(true);
+    expect(sounding(audio, 'strikeLand')).toHaveLength(limit);
+    // Fainter than all of them: left out.
+    expect(audio.play('strikeLand.sunhammer', at(60))).toBe(false);
+    // Nearer than all of them: it plays, and the faintest fades out and stops soon after.
+    const was = sounding(audio, 'strikeLand');
+    const faintest = was.reduce((a, b) => (a.heard! <= b.heard! ? a : b));
+    expect(audio.play('strikeLand.sunhammer', at(3))).toBe(true);
+    const now = sounding(audio, 'strikeLand');
+    expect(now).toHaveLength(limit);
+    expect(now).not.toContain(faintest);
+    expect(faintest.input!.gain.aims.at(-1)![0]).toBe(0);
+    // Another kind has its own room.
+    expect(audio.play('weight.cinderBolt', at(40))).toBe(true);
+    chain.pass(1);
+  });
+
+  it('never holds back the player\'s own sounds, anything heard as their own, or the greatest blows', () => {
+    const { audio } = engine();
+    for (let i = 0; i < FOCUS.limits.other; i++) audio.play('strikeLand.sunhammer', at(3));
+    expect(audio.play('strikeLand.sunhammer', at(50), { own: true })).toBe(true);
+    expect(audio.play('strikeLand.sunhammer', at(50), { great: true })).toBe(true);
+    expect(audio.play('strikeLand.sunhammer', null)).toBe(true);
+    expect(sounding(audio, 'strikeLand')).toHaveLength(FOCUS.limits.other);
+  });
+
+  it('brings each new sound of a crowd in softer, so a crowd adds up to about as loud as a few', () => {
+    expect(roomFor(0)).toBe(1);
+    expect(roomFor(FOCUS.room - 1)).toBe(1);
+    expect(roomFor(FOCUS.room)).toBeLessThan(1);
+    expect(roomFor(4 * FOCUS.room)).toBeCloseTo(Math.sqrt(FOCUS.room / (4 * FOCUS.room + 1)));
+    // Summed as unrelated sounds add, by power: a crowd of any size comes out near what `room` of them would make.
+    const power = (n: number): number => { let p = 0; for (let c = 0; c < n; c++) p += roomFor(c) ** 2; return p; };
+    expect(power(60) / power(FOCUS.room)).toBeLessThan(3);
+  });
+
+  it('dips the rest of the fight under a hit of the player\'s own that lands, deeper for a defeat, and brings it back', () => {
+    const { audio, chain } = engine();
+    const fight = (audio as unknown as Inside).fight.gain;
+    audio.confirm(false, 300);
+    expect(fight.aims[0]).toEqual([1 - FOCUS.duck.hit, chain.currentTime]);
+    expect(fight.aims[1][0]).toBe(1);
+    chain.pass(1);
+    audio.confirm(true, 300);
+    expect(fight.aims[2][0]).toBeCloseTo(1 - FOCUS.duck.defeat);
+    // A lighter hit while the deeper dip still holds does not lift it.
+    chain.pass(0.05);
+    expect(0.05).toBeLessThan(FOCUS.duck.hold);
+    expect(audio.confirm(false, 300)).toBe(true);
+    expect(fight.aims[4][0]).toBeCloseTo(1 - FOCUS.duck.defeat);
+  });
+
+  it('ends with a gentle squeeze and a ceiling, as `MASTER` sets them, ahead of the volume', () => {
+    const chain = new Chain();
+    const audio = new GameAudio();
+    (audio as unknown as Inside).offline = true;
+    (audio as unknown as Inside).attach(chain);
+    const [glue, ceiling] = chain.made.filter((n) => n.kind === 'compressor');
+    expect([glue.threshold.value, glue.knee.value, glue.ratio.value, glue.attack.value, glue.release.value]).toEqual([...MASTER.glue]);
+    expect([ceiling.threshold.value, ceiling.knee.value, ceiling.ratio.value]).toEqual(MASTER.ceiling.slice(0, 3));
+    expect(glue.to.has(ceiling)).toBe(true);
+    const trim = [...ceiling.to][0]!;
+    expect(trim.gain.value).toBeCloseTo(10 ** (MASTER.trim / 20));
   });
 });
 
