@@ -526,6 +526,10 @@
 }
 /* A controller's place in the menus (padNav.ts): a ring of firelight round what the bottom button would press. */
 .menu .pad-at { outline: 2px solid var(--fire-hot); outline-offset: 2px; box-shadow: 0 0 16px rgba(255, 122, 42, 0.6); }
+/* Moving through the menus with the keyboard shows the controller's ring, not the browser's thin one. */
+.menu :focus-visible { outline: 2px solid var(--fire-hot); outline-offset: 2px; }
+/* The tabs touch the top of the screen, so their ring is drawn inside them. */
+.menu .m-tabs :focus-visible, .menu .m-tabs .pad-at { outline-offset: -3px; }
 .menu .b-form.pad-at { outline-offset: 1px; }
 /* The Controller group: what each button does, as the controller in use names them. */
 .s-pad { gap: 0.35em; }

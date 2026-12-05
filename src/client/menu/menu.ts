@@ -1,6 +1,6 @@
 // The menu: everything on screen that is not the match itself.
 //
-//   the title     the name of the game over the chosen hero, while the game loads, then "Click to begin"
+//   the title     the name of the game over the chosen hero, while the game loads, then "Click or press any key"
 //   the pages     Play (how to play, and where), Heroes (who, and the forms they carry) and Settings, under a
 //                 bar of tabs, with the hero standing to the right and the big button at the bottom corner
 //   the pause     a short list over the match as it stood when Esc was pressed: back in, a hero, settings, out
@@ -921,6 +921,15 @@ export class Menu {
       if (!event.repeat) this.endPlays(true);
       return;
     }
+    // The title begins with a key as well as a click. A key press, like a click, lets the browser start the sound.
+    if (this.view === 'title') {
+      const begins = event.key === 'Enter' || event.key === ' ' || event.key.length === 1;
+      if (begins && this.ready_ && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        this.begin();
+      }
+      return;
+    }
     if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
     // The press of Esc that freed the mouse can arrive here too: it opened the menu, and must not also close a part of it.
     if (performance.now() - this.openedAt < 350) return;
@@ -1382,7 +1391,7 @@ export class Menu {
   setReady(): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = 'Click to begin';
+    this.startButton.textContent = 'Click or press any key';
     this.el.classList.add('ready');
     this.loadStep('', 1);
     this.showAction();
