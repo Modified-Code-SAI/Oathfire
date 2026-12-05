@@ -16,6 +16,7 @@ import {
   GATE_WARD,
   HERO_DEFAULT_BODY,
   LIFT,
+  LIP,
   MATCH,
   MOVE,
   TICK_RATE,
@@ -158,6 +159,23 @@ const BLINK_STRIDE = 0.5;
 const BLINK_SLANT = 0.25;
 /** A hero in the air who sinks less than this in a tick while something holds them up is propped where they are. */
 const PROPPED = 1e-4;
+/** Metres a second over what the keys could have brought a hero back up to, before their speed is called someone else's doing. */
+const LIP_SLACK = 0.25;
+/** The least a walk must rise in a tick, in metres, to be a step up over an edge rather than along the level. */
+const UP_AND_ON_RISE = 0.004;
+/** How nearly a walk must keep to its heading, going up over an edge, for the rise to be what took its speed: about 18 degrees. */
+const UP_AND_ON_SQUARE = 0.95;
+
+/**
+ * True when a step taken on the ground went up and on, the way it was headed, and fell short only by the rise: up
+ * over a kerb's edge or onto the foot of a slope. A step turned aside went along a wall, and the wall has its say.
+ */
+const upAndOn = (moved: V3, delta: V3): boolean => {
+  if (moved.y < UP_AND_ON_RISE) return false;
+  const went = Math.hypot(moved.x, moved.z), meant = Math.hypot(delta.x, delta.z);
+  if (went < 1e-6 || meant < 1e-6) return false;
+  return (moved.x * delta.x + moved.z * delta.z) / (went * meant) >= UP_AND_ON_SQUARE;
+};
 /**
  * How far the cart tries putting someone it has rolled into out of its way, in metres, nearest first: in fine
  * steps at first, since most are only brushed by it, then in coarser ones out to beyond its length.
@@ -267,6 +285,7 @@ export class Sim {
       gauge: 0,
       dash: null,
       climb: null,
+      lip: null,
       airLock: false,
       kit: logic.createKit ? logic.createKit() : {},
       mover: this.collision.createMover(BODY.radius, BODY.height),
@@ -512,6 +531,7 @@ export class Sim {
     if (h.climb) {
       if (pinned || this.tick < u.knockUntil) h.climb = null; // Pulled off the wall.
       else {
+        h.lip = null; // A pull-up has its own pace on over the top.
         this.climbOn(u, h, logic);
         return;
       }
@@ -612,7 +632,12 @@ export class Sim {
     // Walls take away the speed that pushed into them. A step up onto a ledge is a change of place and
     // not of speed: the hero keeps the speed they came with.
     // Going up a slope, less of the step is level by design: only what falls short of the plan is a wall's.
-    if (!result.stepped) {
+    // Walking up over a kerb's edge, or onto the foot of a slope, the step goes partly up instead of on, and
+    // that is not a wall's either: the hero keeps their pace and is over it in a stride, where they used to
+    // drop to half a run for a tenth of a second and pick up again from there, a catch in the stride at every
+    // kerb and at the foot of every slope.
+    const ran = { x: u.vel.x, z: u.vel.z };
+    if (!result.stepped && !(wasGrounded && u.grounded && !result.planned && upAndOn(moved, delta))) {
       const before = Math.hypot(u.vel.x, u.vel.z);
       const goal = result.planned ?? delta;
       if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = moved.x / DT;
@@ -624,6 +649,9 @@ export class Sim {
         u.vel.z *= before / after;
       }
     }
+    // A face met in the air keeps the run it took, for when the hero clears its top.
+    const free = !pinned && !h.dash && !h.airLock && this.tick >= u.knockUntil;
+    this.keepLip(u, h, ran, result.stepped === true, free, targetX, targetZ);
     if (u.grounded) {
       if (!wasGrounded && fallSpeed > 2) this.events.push({ type: 'land', unit: u.id, speed: fallSpeed });
       u.vel.y = 0;
@@ -662,6 +690,51 @@ export class Sim {
       if (this.map.deadlyFall) this.defeat(u, this.pusherOf(u));
       else this.placeAtSpawn(u);
     }
+  }
+
+  /**
+   * The run a face takes from a hero in the air, kept a moment and handed back as they clear its top (`LIP`).
+   * `ran` is the level velocity they had before walls had their say this tick, `stepped` is true when they were
+   * just stepped up onto a ledge, `free` that nothing else has hold of how they move (a throw, a dash, a leap,
+   * a stun), and (`wishX`, `wishZ`) is where the keys steer them.
+   */
+  private keepLip(u: Unit, h: HeroState, ran: { x: number; z: number }, stepped: boolean, free: boolean, wishX: number, wishZ: number): void {
+    const wish = Math.hypot(wishX, wishZ);
+    const lip = h.lip;
+    if (lip) {
+      lip.t++;
+      const run = Math.hypot(lip.x, lip.z);
+      const speed = Math.hypot(u.vel.x, u.vel.z);
+      const square = wish > 1e-6 ? (wishX * lip.x + wishZ * lip.z) / (wish * run) : -1;
+      // More speed than the keys could have brought back since: something else set them going, so it is not theirs to have.
+      const others = speed > lip.left + MOVE.airAccel * DT * lip.t + LIP_SLACK;
+      if (!free || others || lip.t > lip.ticks || square < LIP.square || (u.grounded && !stepped)) {
+        h.lip = null;
+      } else if (stepped || (u.pos.y >= lip.y + LIP.rise && this.collision.sweep(h.mover, u.pos, v3(lip.x / run, 0, lip.z / run), LIP.room) >= LIP.room - 1e-3)) {
+        // Up over the top, or stepped up onto it: on at the pace they came at.
+        if (run > speed) {
+          u.vel.x = lip.x;
+          u.vel.z = lip.z;
+        }
+        h.lip = null;
+        return;
+      }
+    }
+    if (u.grounded || stepped || !free || wish < 1e-6) return;
+    const had = Math.hypot(ran.x, ran.z);
+    const left = Math.hypot(u.vel.x, u.vel.z);
+    if (had < LIP.least || left > had * (1 - LIP.loss)) return;
+    if ((wishX * ran.x + wishZ * ran.z) / (wish * had) < LIP.square) return;
+    // Met over two ticks, the first taking a little and the next the rest: the run kept is the one they came with.
+    if (h.lip) {
+      if (Math.hypot(h.lip.x, h.lip.z) < had) {
+        h.lip.x = ran.x;
+        h.lip.z = ran.z;
+      }
+      h.lip.left = Math.min(h.lip.left, left);
+      return;
+    }
+    h.lip = { x: ran.x, z: ran.z, y: u.pos.y, left, ticks: ticks(LIP.keep), t: 0 };
   }
 
   /** Starts a pull-up onto the wall a hero is pushing at, along (`wishX`, `wishZ`), if its top is in reach. */
@@ -2333,7 +2406,10 @@ export class Sim {
     u.prevPos = clone(to);
     u.vel = v3();
     u.grounded = false;
-    if (u.hero) u.hero.climb = null;
+    if (u.hero) {
+      u.hero.climb = null;
+      u.hero.lip = null;
+    }
     this.rides(u, undefined);
     this.events.push({ type: 'teleport', unit: u.id, from, to: clone(to) });
   }
@@ -2388,6 +2464,7 @@ export class Sim {
     u.grounded = false;
     h.dash = null;
     h.climb = null;
+    h.lip = null;
     h.airLock = false;
     this.rides(u, undefined);
   }
