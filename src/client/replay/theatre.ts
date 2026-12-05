@@ -7,12 +7,11 @@
 // group leaves the scene when nothing is being shown, so outside a replay none of this costs a thing.
 
 import * as THREE from 'three';
-import { BODY, TICK_RATE } from '../../sim/data';
+import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes';
 import type { MapCollision } from '../../sim/physics';
 import { emptyTally } from '../../sim/tally';
 import type { SimEvent, Unit } from '../../sim/types';
-import { aimDir } from '../../sim/vec';
 import type { MapDef } from '../../sim/map';
 import { type DirectorAudio, type SoundContext, SoundDirector } from '../audio/director';
 import type { Seat, Sitting } from '../match/session';
@@ -20,30 +19,20 @@ import { Actors } from '../render/actors';
 import { Effects, type Ground } from '../render/fx';
 import { KitFx } from '../render/kitFx';
 import type { WorldView } from '../world';
+import { Shoulder, SHOULDER } from './shoulder';
 import { type Clip, Reel, nobody } from './tape';
 
 export const THEATRE = {
-  /** The camera behind the hero it follows: how far back, how far up and how far to the right, in metres. */
-  back: 3.1,
-  up: 0.5,
-  right: 0.7,
-  /** The nearest the camera comes to the hero when a wall is behind them. */
-  nearest: 0.55,
-  /** The least room the camera keeps from a wall at its side, so that no wall fills half the picture. */
-  clear: 0.7,
+  /** The camera behind the hero it follows: see shoulder.ts. */
+  ...SHOULDER,
   /** Vertical field of view in degrees. */
   fov: 58,
-  /** How quickly the camera follows the hero's eyes (per second). */
-  follow: 9,
-  turn: 10,
   /** Around the moment that matters the picture slows to this share of its speed, for this many seconds before and after. */
   slow: 0.4,
   slowBefore: 0.32,
   slowAfter: 0.3,
   /** How far, at most, the camera turns from where the hero looks toward the one they bring down. */
   toVictim: 0.65,
-  /** How much farther back and higher the camera rides behind a hero in the bear's great shape. */
-  bear: 1.6,
 } as const;
 
 /** What the replay needs of the game around it. */
@@ -77,9 +66,7 @@ export interface Showing {
 
 export type TheatreState = 'idle' | 'loading' | 'playing';
 
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
-const DOWN = { x: 0, y: -1, z: 0 };
-const side = { x: 0, y: 0, z: 0 };
+const v1 = new THREE.Vector3();
 
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -116,11 +103,7 @@ export class Theatre {
   private readonly nobody: Unit;
   private readonly ctx: SoundContext;
   /** The camera's place and the way it looks, eased. */
-  private readonly eye = new THREE.Vector3();
-  private readonly look = new THREE.Vector3();
-  private yaw = 0;
-  private pitch = 0;
-  private fresh = true;
+  private readonly shoulder = new Shoulder();
   /** Seconds the replay has been on screen. */
   shownFor = 0;
   onEnd: (() => void) | null = null;
@@ -154,11 +137,11 @@ export class Theatre {
 
   /** The camera, as the replay places it. */
   get cameraAt(): THREE.Vector3 {
-    return this.eye;
+    return this.shoulder.eye;
   }
 
   get cameraYaw(): number {
-    return this.yaw;
+    return this.shoulder.yaw;
   }
 
   /**
@@ -197,7 +180,7 @@ export class Theatre {
     this.host.scene.add(this.group);
     this.at = s.clip.first;
     this.frame = -1;
-    this.fresh = true;
+    this.shoulder.fresh = true;
     this.shownFor = 0;
     reel.show(0);
     // What was already going as the stretch begins: told to the effects and the bodies, not heard.
@@ -275,9 +258,10 @@ export class Theatre {
     const worldDt = dt * speed;
 
     this.place(camera, dt, alpha);
-    this.nobody.pos.x = this.eye.x;
-    this.nobody.pos.y = this.eye.y;
-    this.nobody.pos.z = this.eye.z;
+    const eye = this.shoulder.eye;
+    this.nobody.pos.x = eye.x;
+    this.nobody.pos.y = eye.y;
+    this.nobody.pos.z = eye.z;
 
     actors.update(world, alpha, worldDt, time, camera.position);
     fx.setViewport(viewportHeight, camera.fov);
@@ -292,52 +276,9 @@ export class Theatre {
 
   /** Puts the camera over the shoulder of the hero followed, looking where they look. */
   private place(camera: THREE.PerspectiveCamera, dt: number, alpha: number): void {
-    const s = this.showing!, reel = this.reel!;
+    const s = this.showing!, reel = this.reel!, shoulder = this.shoulder;
     const u = reel.unit(s.follow);
-    if (u) {
-      const x = u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha;
-      const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha;
-      const z = u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha;
-      const head = u.hero ? BODY.eyeHeight : u.height * 0.85;
-      // Down, the camera stays where it was: it does not sink into the ground with the body.
-      if (u.alive || this.fresh) {
-        const ease = this.fresh ? 1 : 1 - Math.exp(-dt * THEATRE.turn);
-        this.yaw += turnGap(this.yaw, u.yaw) * ease;
-        this.pitch += (Math.max(-0.9, Math.min(0.9, u.pitch)) - this.pitch) * ease;
-        const ahead = aimDir(this.yaw, this.pitch);
-        const size = u.hero?.stance === 'bear' ? THEATRE.bear : 1;
-        // Rising a little as the hero looks down, so the ground does not fill the picture.
-        const lift = THEATRE.up * size + Math.max(0, -this.pitch) * 0.6;
-        const origin = v1.set(x, y + head, z);
-        // Over the right shoulder, or nearer the middle where a wall stands close at that side.
-        side.x = Math.cos(this.yaw);
-        side.z = -Math.sin(this.yaw);
-        let right = THEATRE.right * size;
-        const atSide = s.collision.raycast(origin, side, right + THEATRE.clear);
-        if (atSide) right = Math.max(0, atSide.distance - THEATRE.clear);
-        const shoulder = v4.set(origin.x + side.x * right, origin.y, origin.z + side.z * right);
-        const want = v2.set(shoulder.x - ahead.x * THEATRE.back * size, shoulder.y - ahead.y * THEATRE.back * size + lift, shoulder.z - ahead.z * THEATRE.back * size);
-        // A wall or a slope behind the hero brings the camera in, short of it.
-        const way = v3.copy(want).sub(shoulder);
-        const reach = way.length();
-        way.divideScalar(Math.max(1e-6, reach));
-        const hit = s.collision.raycast(shoulder, way, reach + 0.3);
-        if (hit) want.copy(shoulder).addScaledVector(way, Math.max(THEATRE.nearest, hit.distance - 0.3));
-        // And a wall right beside the camera pushes it off, so that the wall does not fill half the picture.
-        for (let sign = 1; sign >= -1; sign -= 2) {
-          side.x = Math.cos(this.yaw) * sign;
-          side.z = -Math.sin(this.yaw) * sign;
-          const near = s.collision.raycast(want, side, THEATRE.clear);
-          if (near) want.addScaledVector(v3.set(side.x, 0, side.z), near.distance - THEATRE.clear);
-        }
-        // And never below the ground it stands over.
-        const ground = s.collision.raycast({ x: want.x, y: want.y + 2, z: want.z }, DOWN, 4);
-        if (ground) want.y = Math.max(want.y, want.y + 2 - ground.distance + 0.35);
-        if (this.fresh) this.eye.copy(want);
-        else this.eye.lerp(want, 1 - Math.exp(-dt * THEATRE.follow));
-        this.look.set(origin.x + ahead.x * 30, origin.y + ahead.y * 30, origin.z + ahead.z * 30);
-      }
-    }
+    if (u) shoulder.follow(u, s.collision, alpha, dt);
     // Around the moment that matters, the camera turns toward whoever is brought down, and stays on them as they fall.
     const victim = s.victim !== null ? reel.unit(s.victim) : undefined;
     if (victim) {
@@ -346,23 +287,12 @@ export class Theatre {
         const vx = victim.prevPos.x + (victim.pos.x - victim.prevPos.x) * alpha;
         const vy = victim.prevPos.y + (victim.pos.y - victim.prevPos.y) * alpha + victim.height * 0.5;
         const vz = victim.prevPos.z + (victim.pos.z - victim.prevPos.z) * alpha;
-        this.look.lerp(v1.set(vx, vy, vz), toward);
+        shoulder.look.lerp(v1.set(vx, vy, vz), toward);
       }
     }
-    this.fresh = false;
-    camera.position.copy(this.eye);
-    camera.lookAt(this.look);
-    camera.updateMatrixWorld();
+    shoulder.aim(camera);
   }
 }
-
-/** How far to turn from one heading to another, the short way round. */
-const turnGap = (from: number, to: number): number => {
-  let d = (to - from) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-};
 
 /** Methods that end a sound already going, which are let through even while the gate is shut. */
 const ENDING = new Set<string | symbol>(['wantVoice', 'wantCalls', 'chargeStop', 'targetCancel']);
