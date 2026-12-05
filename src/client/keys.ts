@@ -8,7 +8,7 @@
 import { BTN } from '../sim/types';
 
 /** Everything a key can be put to in a match. */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores' | 'calls' | 'ping';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores' | 'calls' | 'ping' | 'emotes';
 
 /** The actions in the order the Settings page lists them, each with its name there. */
 export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
@@ -25,6 +25,7 @@ export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
   ['scores', 'Scoreboard (hold)'],
   ['calls', 'Team calls (hold)'],
   ['ping', 'Ping where you aim'],
+  ['emotes', 'Emotes (hold)'],
 ];
 
 /** Up to two keys for each action: the one the player chose, and a second that came with the game. */
@@ -45,6 +46,7 @@ export const DEFAULT_KEYS: Readonly<Keys> = {
   scores: ['Tab'],
   calls: ['KeyC'],
   ping: ['Mouse1', 'KeyG'],
+  emotes: ['KeyB'],
 };
 
 /** The button each action presses in the rules, for those that press one. */
@@ -214,6 +216,7 @@ export const PAD_KEYS: Readonly<Partial<Record<Action, PadButton>>> = {
   ult: 'y',
   ping: 'x',
   calls: 'up',
+  emotes: 'down',
   scores: 'view',
 };
 

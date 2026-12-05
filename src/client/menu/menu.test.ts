@@ -9,7 +9,7 @@ import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { MapCollision, initPhysics } from '../../sim/physics';
 import { v3 } from '../../sim/vec';
-import { FRAMING, STAGES, type Shot, frameHero } from './stage';
+import { FRAMING, LINE, STAGES, type Shot, frameHero } from './stage';
 import { TIPS, TipDeck, tipFor } from './tips';
 
 beforeAll(async () => {
@@ -147,6 +147,38 @@ describe('where the hero stands behind the menu', () => {
         // The camera itself stands in the open, not inside a wall.
         expect(groundUnder(collision, s.eye.x, s.eye.z, ground!), `${map.id}: the camera stands over no ground`).not.toBeNull();
         expect(collision.lineOfSight(v3(s.eye.x, ground! + 3.5, s.eye.z), eye), `${map.id}: something is over the camera`).toBe(true);
+      }
+    });
+  }
+
+  // The winning team lines up there at the end of a match, which is never played in the practice yard.
+  for (const [id, maps] of worlds) {
+    it(`on ${id}, has room for the line-up of five, all of them in sight of the camera drawn back`, () => {
+      const spot = STAGES[id]!;
+      const line = spot.line ?? spot;
+      const [px, near, pz] = line.at;
+      const map = maps.at(-1)!;
+      const collision = new MapCollision(map);
+      const ground = groundUnder(collision, px, pz, near);
+      expect(ground, `${map.id}: no ground under the line-up`).not.toBeNull();
+      const rx = Math.cos(line.from), rz = -Math.sin(line.from), bx = -Math.sin(line.from), bz = -Math.cos(line.from);
+      const feet = LINE.slice(0, 5).map(([right, back]) => {
+        const x = px + rx * right + bx * back, z = pz + rz * right + bz * back;
+        const y = groundUnder(collision, x, z, ground!);
+        expect(y, `${map.id}: no ground under a hero of the line-up`).not.toBeNull();
+        expect(Math.abs(y! - ground!), `${map.id}: the line-up stands on uneven ground`).toBeLessThan(0.45);
+        return v3(x, y!, z);
+      });
+      const middle = v3(feet.reduce((a, f) => a + f.x, 0) / 5, feet.reduce((a, f) => a + f.y, 0) / 5, feet.reduce((a, f) => a + f.z, 0) / 5);
+      // As near as the camera comes on a wide screen, and as far as it goes on an ordinary one.
+      for (const distance of [5.2, 9.5]) {
+        const eye = v3(middle.x + Math.sin(line.from) * distance, middle.y + 1.5, middle.z + Math.cos(line.from) * distance);
+        expect(groundUnder(collision, eye.x, eye.z, middle.y), `${map.id}: the camera stands over no ground at ${distance} m`).not.toBeNull();
+        for (const f of feet) {
+          for (const h of [0.25, 1.0, 1.9]) {
+            expect(collision.lineOfSight(eye, v3(f.x, f.y + h, f.z)), `${map.id}: the camera at ${distance} m cannot see a hero at ${h} m`).toBe(true);
+          }
+        }
       }
     });
   }

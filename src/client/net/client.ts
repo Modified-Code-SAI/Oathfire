@@ -9,9 +9,12 @@ import { MAPS, type RoomGame } from '../../sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
+import { type EmoteId, isEmoteId } from '../../sim/emotes';
 import {
   type CallAsk,
   type CallHeard,
+  type EmoteAsk,
+  type EmoteSeen,
   DEFAULT_PORT,
   type Bye,
   type Hello,
@@ -400,6 +403,8 @@ export class NetClient {
   onSeat: (note: SeatNote) => void = () => {};
   /** Called when a team mate makes a call (src/sim/calls.ts). */
   onCall: (call: CallHeard) => void = () => {};
+  /** Called when someone else in the match makes an emote (src/sim/emotes.ts). */
+  onEmote: (emote: EmoteSeen) => void = () => {};
 
   private onReady: () => void = () => {};
   private onWelcome: () => void = () => {};
@@ -499,6 +504,20 @@ export class NetClient {
     this.transport.send(json);
   }
 
+  /** True if the server passes emotes on, so that it is worth sending them. */
+  get emotes(): boolean {
+    return this.welcome?.emotes === true;
+  }
+
+  /** Shows everyone else in the match the player's emote. */
+  emote(emote: EmoteId): void {
+    if (this.closed || !this.ready || !this.emotes) return;
+    const text: EmoteAsk = { t: 'emote', emote };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.transport.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -551,6 +570,8 @@ export class NetClient {
         if (this.ready) this.onSeat(text);
       } else if (text.t === 'call') {
         if (this.ready && isCallId(text.call)) this.onCall(text);
+      } else if (text.t === 'emote') {
+        if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;

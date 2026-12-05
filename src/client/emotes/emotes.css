@@ -1,0 +1,11 @@
+/* The emote wheel: the call wheel's look (calls.css), with the hero's own face for their own gesture. */
+.emote-wheel .opt svg { color: var(--parchment); }
+.emote-wheel .opt.on svg { color: var(--gold-bright); }
+.emote-wheel .opt img {
+  width: 34px; height: 34px; border-radius: 50%; object-fit: cover;
+  border: 1.5px solid rgba(217, 180, 90, 0.7); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+.emote-wheel .opt.on img { border-color: var(--gold-bright); }
+
+/* While the eye stands back to watch the player's own emote, the crosshair is put away. */
+body.stood-back .cross { opacity: 0; }
