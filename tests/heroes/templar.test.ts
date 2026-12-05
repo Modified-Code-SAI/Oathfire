@@ -44,16 +44,27 @@ describe('Sunhammer', () => {
     expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage * 3);
   });
 
-  it('keeps two clicks at least a tenth of a second apart, holding a click made too soon until the hammer is ready', () => {
-    expect(H.interval).toBe(0.1);
+  it('keeps two clicks a sixth of a second apart, holding a click made too soon until the hammer is ready', () => {
+    expect(H.interval).toBe(0.17);
     const { m, tem } = duel(10);
     m.tap(tem, BTN.FIRE);
     m.run(0.03);
     m.tap(tem, BTN.FIRE);
     m.run(0.03);
     expect(calls(m).length).toBe(1);
-    m.run(0.1);
+    m.run(0.13);
     expect(calls(m).length).toBe(2);
+  });
+
+  it('calls no more than six hammers a second, however fast the clicks come', () => {
+    const { m, tem } = duel(10);
+    // Thirty clicks a second for three seconds: each click is held one tick and let go for one.
+    for (let i = 0; i < 90; i++) {
+      m.tap(tem, BTN.FIRE);
+      m.run(1 / 60);
+    }
+    expect(calls(m).length).toBeGreaterThanOrEqual(17);
+    expect(calls(m).length).toBeLessThanOrEqual(19);
   });
 
   it('lands a moment after the click, not at once', () => {

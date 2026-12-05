@@ -20,6 +20,7 @@ import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_I
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
+import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
@@ -90,6 +91,7 @@ import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
 import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
+import { WardVisuals } from './render/wards';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -490,6 +492,8 @@ const start = async (): Promise<void> => {
   let draughtVisuals: DraughtVisuals | null = null;
   /** The rope lifts up to the map's high ground, on maps that have them. */
   let liftVisuals: LiftVisuals | null = null;
+  /** The glowing gateways of each team's gatehouse, home ground, on maps that have them. */
+  let wardVisuals: WardVisuals | null = null;
   /** The pots, crates and kegs about the map that burst when struck, only for show; and where each map's stand. */
   let breakVisuals: Breakables | null = null;
   const breakSpots = new Map<string, BreakSpot[]>();
@@ -1005,6 +1009,8 @@ const start = async (): Promise<void> => {
     draughtVisuals = null;
     liftVisuals?.dispose();
     liftVisuals = null;
+    wardVisuals?.dispose();
+    wardVisuals = null;
     breakVisuals?.dispose();
     breakVisuals = null;
     kit.reset();
@@ -1061,6 +1067,10 @@ const start = async (): Promise<void> => {
     if (session.map.lifts?.length) {
       liftVisuals = new LiftVisuals(session.map.lifts);
       gfx.scene.add(liftVisuals.group);
+    }
+    if (session.map.wards?.length) {
+      wardVisuals = new WardVisuals(session.map.wards);
+      gfx.scene.add(wardVisuals.group);
     }
     // Where they stand is worked out once a map, from its solid shape: level floor by its crates, hay and stalls.
     let spots = breakSpots.get(session.map.id);
@@ -3030,6 +3040,8 @@ const start = async (): Promise<void> => {
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
     hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
+    const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
+    hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -3052,6 +3064,7 @@ const start = async (): Promise<void> => {
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
+    wardVisuals?.update(session.me.team, time);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {

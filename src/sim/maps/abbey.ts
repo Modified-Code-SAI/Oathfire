@@ -15,7 +15,7 @@
 
 import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothLifts, bothSides, bothWays, capped, cheeks, eased, gatehouse, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, capped, cheeks, eased, gateDressing, gatehouse, gateWards, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -211,7 +211,13 @@ south.push(block(12, 15, LOW, LOW + 1.5, 34.6, 35.4, 'grass', 'hedge'));
 south.push(block(-8.6, -5.6, LOW, LOW + 1.1, 45.5, 46.3, 'stone', 'lowwall'));
 south.push(block(6, 9, LOW, LOW + 1.1, 44.5, 45.3, 'stone', 'lowwall'));
 south.push(block(-4.2, -3, LOW, LOW + 1.2, 46.4, 47.6, 'wood', 'crate'));
-south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF + 4, floor: LOW, style: 'gatewall' }));
+/** The team's gatehouse at this end, and (mirrored) the other team's. */
+const GATE: GatehouseShape = { front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF + 4, floor: LOW, style: 'gatewall' };
+south.push(...gatehouse(GATE));
+// Racks and goods in the court, where the team starts and comes back to mend.
+const dressing = gateDressing(GATE);
+south.push(...dressing.pieces);
+southProps.push(...dressing.props);
 
 // ------------------------------------------------------------------------ the bell tower
 // A stair up the tower's east side, against the hill's edge, to a gallery of boards round it. From the
@@ -261,6 +267,7 @@ export const ABBEY: MapDef = withProps({
   id: 'bellgarth',
   name: 'Bellgarth',
   pieces: withParts(mirrored(south, middle)),
+  wards: gateWards(GATE),
   spawns: spawnRows(BASE_FRONT + 8.5),
   dummies: [],
   killY: -20,

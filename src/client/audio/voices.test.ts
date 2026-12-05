@@ -84,7 +84,9 @@ describe('in a match', () => {
       for (const u of session.sim.units) {
         if (!u.hero) continue;
         const before = meters.get(u.id) ?? 0;
-        if (before >= 100 && u.hero.ult < 1 && u.alive) ultsUsed++;
+        // A full meter emptied at once is an ultimate used. Not always to nothing: one that strikes on the tick it
+        // is used (Starfall Ride) wins a little back from its own blow at once.
+        if (before >= 100 && u.hero.ult < 50 && u.alive) ultsUsed++;
         meters.set(u.id, u.hero.ult);
       }
       director.tick(ctx);

@@ -5,7 +5,7 @@
 // team 0's side) and `mirrored` adds the north half, so neither team can be given the better ground
 // by a slip of the hand.
 
-import { type BoxPiece, type Lift, type MapDef, type Piece, type PieceStyle, type SpawnPoint, type Surface, box, cylinder, ramp } from '../map';
+import { type BoxPiece, type Lift, type MapDef, type Piece, type PieceStyle, type PropSpot, type SpawnPoint, type Surface, type Ward, box, cylinder, ramp } from '../map';
 import { type V3, v3 } from '../vec';
 
 /** Nothing may climb past this height. */
@@ -199,4 +199,66 @@ export const gatehouse = (g: GatehouseShape): Piece[] => {
   out.push(...capped(block(w, w + thick, floor, wallTop, front + thick, back, 'stone', style)));
   out.push(block(-gate - 0.5, gate + 0.5, floor, floor + 3, front + 4.5, front + 5.3, 'stone', 'wall'));
   return out;
+};
+
+/**
+ * Both teams' gatehouses as home ground (`Ward`): team 0's behind the south gate wall that `gatehouse(g)` builds,
+ * team 1's behind its mirror image in the north. Each covers the court from the gate wall's outer face, so that
+ * nobody can stand in a gateway and fire in, to the back wall, and from the floor to well over the walls.
+ */
+export const gateWards = (g: GatehouseShape): Ward[] => {
+  const { front, depth, halfWidth: w, floor } = g;
+  const gate = g.gate ?? 3, [doorIn, doorOut] = g.door ?? [9, 11.5];
+  const gateTop = g.gateTop ?? 4.5, doorTop = g.doorTop ?? 3.2;
+  const top = floor + (g.wallTop ?? 7.5) + 3;
+  const openings = [
+    { x1: -doorOut, x2: -doorIn, top: floor + doorTop },
+    { x1: -gate, x2: gate, top: floor + gateTop },
+    { x1: doorIn, x2: doorOut, top: floor + doorTop },
+  ];
+  const south: Ward = {
+    team: 0,
+    min: v3(-w, floor - 1, front),
+    max: v3(w, top, front + depth),
+    door: v3(0, floor, front - 2),
+    face: front,
+    out: -1,
+    openings,
+    floor,
+  };
+  const north: Ward = {
+    ...south,
+    team: 1,
+    min: v3(-w, floor - 1, -front - depth),
+    max: v3(w, top, -front),
+    door: v3(0, floor, -front + 2),
+    face: -front,
+    out: 1,
+  };
+  return [south, north];
+};
+
+/**
+ * What stands in a team's court behind the gate wall that `gatehouse(g)` builds, for the south half: weapon racks
+ * against the back of the screen inside the gate and against each side wall, and goods stacked in the back corners. All of it stands flush
+ * against the walls, with no gap behind for anyone to wedge into, and well clear of the starting places.
+ */
+export const gateDressing = (g: GatehouseShape): { pieces: Piece[]; props: PropSpot[] } => {
+  const { front, depth, halfWidth: w, floor } = g;
+  const back = front + depth;
+  const pieces: Piece[] = [];
+  for (const side of [-1, 1]) {
+    // Two crates and one on top in the back corner, a keg beside them along the back wall.
+    const x1 = side < 0 ? -w : w - 1.2, x2 = side < 0 ? -w + 1.2 : w;
+    pieces.push(block(x1, x2, floor, floor + 1.2, back - 1.2, back, 'wood', 'crate'));
+    pieces.push(block(x1, x2, floor, floor + 1.2, back - 2.5, back - 1.3, 'wood', 'crate'));
+    pieces.push(block(x1 + 0.05, x2 - 0.05, floor + 1.2, floor + 2.3, back - 1.9, back - 0.8, 'wood', 'crate'));
+    pieces.push(cylinder(v3(side * (w - 1.75), floor + 0.6, back - 0.5), 0.6, 0.48, 'wood', 'barrel'));
+  }
+  // Its ground stands within the court, a hand's breadth from the wall: too narrow a gap for anyone.
+  const props: PropSpot[] = [-1, 1].map((side) => ({ kind: 'weapon_rack', x: side * (w - 0.31), z: front + 7, yaw: (-side * Math.PI) / 2, y: floor }));
+  // And two more against the back of the screen inside the gate, facing where the team starts: the first thing seen.
+  const screenBack = front + 5.3;
+  for (const x of [-1.1, 1.1]) props.push({ kind: 'weapon_rack', x, z: screenBack + 0.31, yaw: 0, y: floor });
+  return { pieces, props };
 };

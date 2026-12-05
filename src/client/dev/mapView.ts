@@ -11,6 +11,7 @@ import { YARD_PROPS, underProp } from '../match/props';
 import { CampVisuals } from '../render/camp';
 import { DraughtVisuals } from '../render/draughts';
 import { LiftVisuals } from '../render/lifts';
+import { WardVisuals } from '../render/wards';
 import { DEFAULT_MOOD, MOODS } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
@@ -43,6 +44,8 @@ export interface MapShot {
   drunk?: number | number[];
   /** Ember Run's forward camp for this team, standing, as the south team's player sees it. Left out, none. */
   camp?: number;
+  /** The team whose player the gatehouses' veils are coloured for: 0 (the south, as left out) or 1. -1 leaves them out. */
+  wardsFor?: number;
 }
 
 const params = new URLSearchParams(location.search);
@@ -56,6 +59,7 @@ let world: WorldVisuals | null = null;
 let draughts: DraughtVisuals | null = null;
 let lifts: LiftVisuals | null = null;
 let camp: CampVisuals | null = null;
+let wards: WardVisuals | null = null;
 let shown = '';
 
 /** Counts the pictures still on their way, so a photograph is not taken of bare shapes. */
@@ -77,6 +81,8 @@ const show = async (id: string): Promise<void> => {
   lifts = null;
   camp?.dispose();
   camp = null;
+  wards?.dispose();
+  wards = null;
   gfx.scene.environment = null;
   // `yard` is the Proving Yard as practice is played in it, `yard-match` as a match is: with the walls and cover
   // that are only stood up for a match.
@@ -96,6 +102,10 @@ const show = async (id: string): Promise<void> => {
   if (map.lifts?.length) {
     lifts = new LiftVisuals(map.lifts);
     gfx.scene.add(lifts.group);
+  }
+  if (map.wards?.length) {
+    wards = new WardVisuals(map.wards);
+    gfx.scene.add(wards.group);
   }
   if (map.objective) {
     // With no world to ask, the ground under the camp is taken to be the road's own height.
@@ -130,6 +140,10 @@ const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; mark
     });
     // Drawn twice, a second apart, so that a new flask has swelled and a burst has faded.
     for (const t of [(shot.time ?? 3) - 1, shot.time ?? 3]) draughts.update({ tick, draughts: list } as unknown as WorldView, t);
+  }
+  if (wards) {
+    wards.group.visible = (shot.wardsFor ?? 0) >= 0;
+    wards.update(shot.wardsFor ?? 0, shot.time ?? 3);
   }
   // The rope lifts, with nobody on them.
   lifts?.update({ unit: () => undefined } as unknown as WorldView, shot.time ?? 3, 0);
