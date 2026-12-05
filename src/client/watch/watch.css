@@ -1,0 +1,57 @@
+/* Watching a team mate while down: a tag where the player's own health is, low on the left, with who it is, their
+   health and their ultimate, and the keys: clear of the team mate, who stands in the middle of the picture. The
+   player's own buttons, health and crosshair step back while it is up. */
+
+.watch-tag {
+  position: absolute; left: calc(36px + var(--inset)); bottom: 34px; transform: translateY(10px); width: min(400px, 86vw);
+  display: grid; gap: 7px; padding: 10px 16px 11px; border-radius: 4px; background: var(--panel-fill); box-shadow: var(--frame);
+  opacity: 0; visibility: hidden; transition: opacity 0.25s ease, transform 0.25s ease, visibility 0s 0.25s;
+}
+.watch-tag.show { opacity: 1; visibility: visible; transform: translateY(0); transition: opacity 0.25s ease, transform 0.25s ease; }
+.watch-tag .wt-top { display: flex; justify-content: space-between; align-items: baseline; }
+.watch-tag .wt-kind { font: 700 12px var(--display); letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); }
+.watch-tag .wt-back { font: 700 15px var(--display); letter-spacing: 0.08em; color: var(--gold-bright); }
+.watch-tag .wt-who { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.watch-tag .wt-face {
+  width: 36px; height: 36px; border-radius: 3px; object-fit: cover; object-position: 50% 22%; background: #1a130e;
+  box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8);
+}
+.watch-tag .wt-name { font: 700 22px/1.1 var(--display); letter-spacing: 0.05em; color: #bfe6ff; text-shadow: 0 2px 3px #000; }
+.watch-tag .wt-hero { font: 500 13px var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--hero-light, var(--parchment-dim)); }
+.watch-tag .wt-fell { margin-left: auto; font: 700 13px var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: #ff8f7a; }
+.watch-tag.down .wt-face { filter: grayscale(1) brightness(0.6); }
+.watch-tag .wt-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+.watch-tag .wt-bar {
+  position: relative; height: 10px; border-radius: 2px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(8, 5, 4, 0.9), rgba(30, 22, 16, 0.88)); box-shadow: 0 0 0 1px rgba(74, 163, 255, 0.55), 0 0 0 2px rgba(0, 0, 0, 0.7);
+}
+.watch-tag .wt-fill, .watch-tag .wt-ward { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); transition: transform 0.12s; }
+.watch-tag .wt-fill { background: linear-gradient(180deg, #a8eeab, var(--hp) 45%, #2f8f4e); }
+.watch-tag.low .wt-fill { background: linear-gradient(180deg, #ffa58c, var(--hp-low) 45%, #b02a1c); }
+.watch-tag .wt-ward { inset: 0 0 55% 0; background: linear-gradient(#ffffff, #bfe6ff); }
+.watch-tag.fresh .wt-fill, .watch-tag.fresh .wt-ward { transition: none; }
+.watch-tag .wt-ult { font: 700 13px var(--body); letter-spacing: 0.08em; color: var(--parchment-dim); white-space: nowrap; }
+.watch-tag .wt-ult.ready { color: var(--gold-bright); }
+.watch-tag .wt-keys { display: flex; gap: 16px; font: 600 13px var(--body); letter-spacing: 0.04em; color: var(--parchment-dim); }
+.watch-tag kbd, .watch-offer kbd {
+  display: inline-block; min-width: 16px; margin-right: 5px; padding: 1px 6px; border-radius: 3px; font: 700 11px var(--body); text-align: center;
+  color: var(--ink); background: var(--parchment); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* Gone back to their own view: the key that goes out to a team mate again, under the countdown. */
+.watch-offer {
+  position: absolute; left: 50%; bottom: 160px; transform: translateX(-50%); padding: 5px 12px; border-radius: 4px; background: var(--panel);
+  font: 600 14px var(--body); letter-spacing: 0.04em; color: var(--parchment-dim); white-space: nowrap; display: none;
+}
+.watch-offer.show { display: block; }
+
+/* While watching: the player's own crosshair, buttons and health step back, and so does the red of their fall.
+   The countdown is in the tag, so the words over the middle of the screen go. */
+.hud.watching .cross, .hud.watching .plate, .hud.watching .kit, .hud.watching .ult, .hud.watching .fallen,
+.hud.watching .hurt, .hud.watching .low-hp, .hud.watching .hurt-dir, .hud.watching .stance, .hud.watching .waymark { visibility: hidden; }
+.hud.replaying .watch-tag, .hud.replaying .watch-offer { visibility: hidden; }
+
+@media (max-height: 560px) {
+  .watch-tag { left: 12px; bottom: 12px; padding: 7px 12px 8px; gap: 5px; }
+  .watch-tag .wt-name { font-size: 18px; }
+}

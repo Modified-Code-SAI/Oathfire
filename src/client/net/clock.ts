@@ -3,7 +3,9 @@
 // The view clock decides which moment of the server's past other players are
 // drawn at. Messages never arrive perfectly evenly, so it stays a little behind
 // the newest one: just far enough that there is always a "next" position to
-// glide towards.
+// glide towards. When the word from the server stops for a moment anyway (a
+// message lost on the way holds up all behind it, or Wi-Fi pauses), it eases
+// off rather than run on past it.
 //
 // The pacer nudges how fast this player's own game runs, by a few percent, so
 // that each input reaches the server just before the tick it is meant for. Too
@@ -17,9 +19,26 @@ const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > 
 
 const TICKS_PER_MS = TICK_RATE / 1000;
 
+/**
+ * Within this many ticks of the newest message, the view eases off: at the newest it moves at `EASE_LEAST` of its
+ * pace, and on past it (where others can only be guessed at) no faster. Running on at full pace, it ran out of
+ * word on every hiccup, guessed for a few ticks and then stood everyone still, and when the held-up messages
+ * came all at once, everyone jumped to where they really were: on a link that loses one message in fifty, every
+ * other hero jumped half a metre or more four or five times a minute. Eased, they slow for a moment instead, and
+ * pick up again as the messages come; the view runs a little more behind for a moment, then catches back up.
+ */
+const EASE_WITHIN = 1;
+const EASE_LEAST = 0.5;
+/** The most the view speeds up or slows down by to hold its place behind the newest message. */
+const NUDGE_MOST = 0.1;
+/** Further than this from its place, in ticks, and the view jumps there rather than glide. */
+const JUMP_PAST = 12;
+
 export class ViewClock {
   /** The server tick, with a fraction, that other players are drawn at. -1 before the first message. */
   tick = -1;
+  /** The newest tick a message has arrived for, -1 before the first. */
+  newest = -1;
   /** How far behind the newest message the view sits, in ticks. */
   delay: number;
   private offset = 0;
@@ -44,24 +63,30 @@ export class ViewClock {
       this.wobble += (Math.abs(miss) - this.wobble) * 0.05;
     }
     this.samples++;
+    if (tick > this.newest) this.newest = tick;
   }
 
   /**
    * Moves the view forward by `ticks` of real time, ending at clock time
    * `atMs`. It speeds up or slows down by a few percent to hold its place
-   * behind the newest message, and jumps only if it is badly out.
+   * behind the newest message, slows by up to half when it is about to run
+   * out of messages, and jumps only if it is badly out.
    */
   advance(ticks: number, atMs: number): void {
     if (this.samples === 0) return;
     const wanted = clamp(this.floor + this.wobble * 2.5, this.floor, 14);
     this.delay += (wanted - this.delay) * 0.02;
     const target = atMs * TICKS_PER_MS + this.offset - this.delay;
-    if (this.tick < 0 || Math.abs(target - this.tick) > 12) {
+    if (this.tick < 0 || Math.abs(target - this.tick) > JUMP_PAST) {
       this.tick = Math.max(0, target);
       return;
     }
     const miss = target - (this.tick + ticks);
-    this.tick += ticks * (1 + clamp(miss * 0.06, -0.1, 0.1));
+    let pace = 1 + clamp(miss * 0.06, -NUDGE_MOST, NUDGE_MOST);
+    // Running out of word from the server: ease off, rather than run on past it and have to jump when it comes.
+    const room = this.newest - this.tick;
+    if (room < EASE_WITHIN) pace = Math.min(pace, EASE_LEAST + (1 - EASE_LEAST) * clamp(room / EASE_WITHIN, 0, 1));
+    this.tick += ticks * pace;
   }
 }
 
