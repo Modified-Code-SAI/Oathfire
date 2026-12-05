@@ -175,10 +175,13 @@ For example: `BOT_SKILL=0.2 npm run server`.
   replays the inputs since.
 - **You hit what you see.** Everyone else is drawn a moment in the past. When
   the server judges your shot, it puts the other players back to where they
-  were on your screen. This is capped at a fifth of a second.
+  were on your screen. This is capped at three tenths of a second.
 - **Other players glide.** Their positions arrive 60 times a second, never
   perfectly evenly, and are drawn just far enough behind to always have a next
-  position to glide towards.
+  position to glide towards. When the word stops for a moment anyway (a message
+  lost on the way holds up all behind it, or Wi-Fi pauses), they slow for that
+  moment rather than stop dead and jump when it comes, and any guess about
+  where they had got to is eased away rather than jumped across.
 - **Inputs arrive just in time.** A player's game runs a little ahead of the
   server and trims its own speed by a percent or two, so each input reaches
   the server just before the tick it is for.
