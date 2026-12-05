@@ -9,7 +9,7 @@
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
 import { BEST_STATS, type BestStat, type Career, type RecentMatch, cleanCareer, cleanRecent, emptyCareer, mergeRecent, withMatch } from '../../sim/career';
 import { type MasteryLevel, masteryOf, titleEarned, titlesAt } from '../../sim/mastery';
-import { FORM_COST, type HeroProgress, type Progress } from '../../sim/progress';
+import { FORM_COST, type HeroProgress, MOST_POINTS, type Progress } from '../../sim/progress';
 import type { Mode } from '../settings';
 
 /**
@@ -169,7 +169,14 @@ export class Builds {
         const k = read[hero];
         if (!k || typeof k !== 'object') continue;
         const moved = MOVED[hero];
-        const chosen: Kept['chosen'] = k.chosen && typeof k.chosen === 'object' ? { ...k.chosen } : {};
+        // Only a name, and only for a button there is: anything else kept there would be handed on to the account.
+        const chosen: Kept['chosen'] = {};
+        if (k.chosen && typeof k.chosen === 'object') {
+          for (const slot of ABILITY_SLOTS) {
+            const name: unknown = (k.chosen as Record<string, unknown>)[slot];
+            if (typeof name === 'string') chosen[slot] = name;
+          }
+        }
         const earned = Array.isArray(k.earned) ? k.earned.filter((x) => typeof x === 'string') : [];
         if (moved) {
           for (const slot of ABILITY_SLOTS) {
@@ -180,15 +187,15 @@ export class Builds {
         const kept: Kept = {
           chosen,
           earned: [...new Set(earned.map((name) => moved?.earned[name] ?? name))],
-          points: typeof k.points === 'number' && k.points > 0 ? k.points : 0,
-          picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
+          points: typeof k.points === 'number' && Number.isFinite(k.points) && k.points > 0 ? Math.min(k.points, MOST_POINTS) : 0,
+          picks: typeof k.picks === 'number' && Number.isFinite(k.picks) && k.picks > 0 ? Math.min(Math.floor(k.picks), MOST_POINTS) : 0,
           mastery: 0,
           title: -1,
           career: cleanCareer(k.career),
           recent: cleanRecent(k.recent),
         };
         // Builds kept before mastery have none: what was earned toward forms counts.
-        kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.floor(k.mastery) : 0);
+        kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.min(Math.floor(k.mastery), MOST_POINTS) : 0);
         if (typeof k.title === 'number' && titleEarned(kept.mastery, k.title)) kept.title = k.title;
         this.kept.set(hero, kept);
       }

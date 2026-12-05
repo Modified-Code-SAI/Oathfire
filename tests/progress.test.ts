@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { formsOf } from '../src/sim/data';
 import { type Fetch, SaveError, fromValue, progressOf, readSave, saveAddress, saveFields, toValue, writeSave } from '../src/sim/net/firestore';
-import { FORM_COST, type Progress, cleanProgress, earnedBuild, emptyProgress, mergeProgress, sameProgress } from '../src/sim/progress';
+import { FORM_COST, MOST_POINTS, type Progress, cleanProgress, earnedBuild, emptyProgress, mergeProgress, sameProgress } from '../src/sim/progress';
 
 const [cinderBolt, sparkFan, lingeringCinder] = formsOf('pyromancer', 'primary') as [string, string, string];
 const [, returningAxe] = formsOf('warrior', 'primary') as [string, string];
@@ -78,6 +78,8 @@ describe('mastery and titles in an account', () => {
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0 } } }).heroes.warrior!.title).toBe(0);
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0.5 } } }).heroes.warrior!.title).toBeUndefined();
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: -3, title: 'x' } } }).heroes.warrior).toEqual({ earned: [], total: 0, chosen: {}, mastery: 0 });
+    // A save that claims points beyond all sense is read at once, as the most a save may hold.
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 1e300, chosen: {}, mastery: Number.MAX_VALUE, title: 3 } } }).heroes.warrior).toEqual({ earned: [], total: MOST_POINTS, chosen: {}, mastery: MOST_POINTS, title: 3 });
   });
 });
 

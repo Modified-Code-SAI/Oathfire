@@ -144,6 +144,18 @@ describe('checking a player\'s title', () => {
     expect('title' in (await check.check(hello({ token: token() })))).toBe(false);
   });
 
+  it('is not kept busy for ever by a save that claims mastery beyond all sense', async () => {
+    // A signed-in player can write anything into their own save. A count of points far past what a level costs
+    // used to keep the server counting levels for ever, with every room on it stopped.
+    const absurd = { ...emptyProgress(), heroes: { pyromancer: { earned: [], total: 1e18, chosen: {}, mastery: 1e300, title: 3 } } };
+    const claimed = accounts({ project: PROJECT, keys: async () => KEYS, fetch: firestore({ 'player-1': absurd }), nowMs: () => NOW_S * 1000 });
+    const started = Date.now();
+    const seated = await claimed.check(hello({ token: token(), title: 3 }));
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(seated.title).toBe(3);
+    expect(seated.build).toEqual({ primary: 0, alt: 0, q: 0 });
+  });
+
   it('takes a guest\'s title as it comes, as their forms are', async () => {
     expect((await check.check(hello({ title: 3 }))).title).toBe(3);
   });

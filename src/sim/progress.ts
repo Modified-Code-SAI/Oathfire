@@ -60,8 +60,15 @@ export const emptyProgress = (): Progress => ({ heroes: {}, settings: {} });
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
+/**
+ * The most points a save is taken to hold: far more than anyone could play for, and small enough that sums of
+ * such counts stay numbers. A save can claim anything, and one that claimed more than a number can hold came out
+ * as a count without end.
+ */
+export const MOST_POINTS = 1e12;
+
 /** A count of points as a whole number, 0 for anything that is not one. */
-const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), MOST_POINTS) : 0);
 
 /** Reads whatever an account sent back, keeping only what is understood. */
 export const cleanProgress = (raw: unknown): Progress => {

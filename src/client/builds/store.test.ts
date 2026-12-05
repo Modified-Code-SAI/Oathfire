@@ -225,4 +225,24 @@ describe('a player\'s builds', () => {
     kept.setItem('oathfire.builds.v1', JSON.stringify({ cleric: { chosen: {}, earned: [], points: 10, picks: 0, mastery: 50, title: 2 } }));
     expect(new Builds(kept).title('cleric')).toBe(-1);
   });
+
+  it('make sense of a save that claims numbers beyond all sense, at once', () => {
+    // Text kept in the browser can say anything. Points past what a number can hold came out as a count without
+    // end, and mastery far past what a level costs kept the game counting levels for ever.
+    const kept = shelf();
+    kept.setItem('oathfire.builds.v1', '{"warrior":{"chosen":{"primary":1e999,"alt":null,"q":{"a":1},"f":["x"],"ult":"standingOath","extra":7},"earned":["x",5,null],"points":1e308,"picks":1e308,"mastery":1e300,"title":3},"druid":{"points":1e999,"picks":1e999,"mastery":1e999}}');
+    const started = Date.now();
+    const b = new Builds(kept);
+    for (const hero of ['warrior', 'druid'] as const) {
+      for (const n of [b.mastery(hero), b.points(hero), b.picks(hero), b.progress(hero), b.level(hero).level, b.level(hero).into, b.titles(hero)]) expect(Number.isFinite(n)).toBe(true);
+      expect(b.buildFor(hero, 'skirmish')).toEqual(STANDARD_BUILD);
+      b.matchEnded(hero, MATCH, true);
+      expect(Number.isFinite(b.mastery(hero))).toBe(true);
+    }
+    // What goes on to the account is names and numbers, and only for the buttons there are.
+    const sent = b.forAccount().warrior!;
+    expect(Object.keys(sent.chosen)).toEqual(['ult']);
+    expect(JSON.parse(JSON.stringify(sent))).toEqual(sent);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
 });
