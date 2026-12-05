@@ -122,6 +122,14 @@ const table = {
   'confirm.kill': { level: 0.71, echo: 0.12, layers: [s('hit_heavy', 0.62), s('thump', 0.5, { rate: 0.85 }), s('bell', 0.16, { rate: 1.5, pick: 0, length: 0.7 }), thud(140, 46, 0.3, 0.22)] },
   /** A run of defeats, each within a few seconds of the last: a war drum and a bell under the defeat's own chime, a step higher for each. */
   'confirm.streak': { level: 0.78, echo: 0.2, layers: [s('drum', 0.6, { rate: 0.92 }), s('bell_big', 0.16, { rate: 1.25, length: 0.9 }), s('horn', 0.1, { length: 0.55 }), thud(120, 42, 0.32, 0.24)] },
+  /** The player's oath catches fire (oath/oath.ts): a roar of flame going up round them, a deep swell and a bell. */
+  'oath.lit': { level: 0.82, echo: 0.35, layers: [s('whoosh_big', 0.7, { rate: 0.7, length: 1.2 }), s('fire', 0.7, { length: 1.8, attack: 0.06 }), s('blast', 0.3, { rate: 0.75, length: 0.7, lowpass: 2200 }), s('bell_big', 0.14, { rate: 0.94, length: 1.4, delay: 0.08 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, drive: 3, attack: 0.08, hold: 0.5, release: 0.9, gain: 0.3 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 300], [1, 1800]], attack: 0.25, swell: true, release: 0.3, gain: 0.9 }), thud(110, 38, 0.5, 0.3)] },
+  /** The player's own oath cooling until it goes out: the fire sighs down to nothing. */
+  'oath.out': { level: 0.5, echo: 0.2, layers: [s('puff', 0.4, { rate: 0.8, length: 0.4 }), s('fire', 0.3, { rate: 0.7, length: 0.6, attack: 0.02, lowpass: 1400 }), n({ filter: 'lowpass', freq: [[0, 1600], [1, 160]], attack: 0.02, release: 0.8, gain: 0.5 })] },
+  /** The player puts down a foe whose oath burned: a blow, and their fire snuffed out with a hiss, under the defeat's own chime. */
+  'oath.broken': { level: 0.78, echo: 0.25, layers: [s('hit_heavy', 0.5, { rate: 0.8 }), s('puff', 0.6, { rate: 0.7, length: 0.5, delay: 0.05 }), s('bell_big', 0.18, { rate: 0.8, length: 1.1 }), n({ source: 'white', filter: 'bandpass', q: 1.4, freq: [[0, 5200], [1, 900]], attack: 0.01, release: 0.7, gain: 0.7, delay: 0.06 }), thud(130, 40, 0.4, 0.3)] },
+  /** Someone else's oath catches fire nearby: a gust of flame where they stand. */
+  'oath.near': { level: 0.6, echo: 0.3, reach: 45, layers: [s('whoosh', 0.5, { rate: 0.75 }), s('fire', 0.55, { length: 1, attack: 0.05 }), n({ source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.05, hold: 0.3, release: 0.5, gain: 0.24 })] },
   /**
    * The player's own Sunhammer finding its mark, heard close however far off it fell. It is two
    * sounds so that a run of hits can pull them apart: a deep blow that is played lower with each

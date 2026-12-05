@@ -236,10 +236,10 @@ lower every time.
 
 ### The match announcer
 
-`voice/announcer/<line>.mp3`: the forty-two lines of the voice over the whole match, which calls its big moments
+`voice/announcer/<line>.mp3`: the forty-six lines of the voice over the whole match, which calls its big moments
 (the start of each mode and round, the turns of the objective, a change of lead, a team close to victory, the
-last minute, runs of defeats and the result). Like the heroes' lines there is no actor: the words were written
-for this game and the lines made with the same two free voice programs.
+last minute, runs of defeats, an oath catching fire or broken, and the result). Like the heroes' lines there is
+no actor: the words were written for this game and the lines made with the same two free voice programs.
 
 | What | Made with | Licence |
 |---|---|---|
@@ -248,6 +248,8 @@ for this game and the lines made with the same two free voice programs.
 
 Changes made to every line: as for the heroes' lines (several takes, the clearest kept by Whisper, silence
 trimmed, loudness evened out, rumble removed, one channel, MP3).
+The four oath lines (`oath.*.mp3`) were made later, with five of the announcer's own finished lines as the voice
+to copy, and of each line's takes the one whose voice was nearest to the first forty-two lines was kept.
 
 ## Animations
 
