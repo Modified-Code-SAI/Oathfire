@@ -24,7 +24,7 @@ type Toggle = 'noCooldowns' | 'ultReady' | 'strafe';
 const TOGGLES: ReadonlyArray<{ key: Toggle; name: string; off: string; on: string; tip: string }> = [
   { key: 'noCooldowns', name: 'Cooldowns', off: 'Normal', on: 'None', tip: 'With none, every ability is ready again the moment it is used.' },
   { key: 'ultReady', name: 'Ultimate', off: 'Fills faster', on: 'Always ready', tip: 'Always ready: full again whenever it is not running.' },
-  { key: 'strafe', name: 'Target dummies', off: 'Stand still', on: 'Walk side to side', tip: 'Walking dummies to practise hitting a target on the move.' },
+  { key: 'strafe', name: 'Dummies', off: 'Stand still', on: 'Walk side to side', tip: 'Walking dummies to practise hitting a target on the move.' },
 ];
 
 export interface YardPanelCalls {
