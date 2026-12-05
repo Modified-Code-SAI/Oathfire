@@ -132,20 +132,52 @@ interface Lined {
 }
 
 /**
- * How far back the camera stands to fit a line-up reaching `halfSpan` metres either side of its middle into
- * `room` of the screen's width either side of where it is drawn, on a screen `aspect` times as wide as it is tall.
+ * The angles, to the right of the middle of the view, of the left and right edges of `room` of the screen's width
+ * either side of `across`, on a screen `aspect` times as wide as it is tall with an upright view of `fov` degrees.
  */
-export const lineDistance = (halfSpan: number, room: number, aspect: number, fov: number = FRAMING.fov): number => {
-  const half = Math.tan(((fov / 2) * Math.PI) / 180);
-  const fits = halfSpan / Math.max(0.05, room * 2 * half * aspect);
-  return Math.min(LINE_FRAMING.far, Math.max(LINE_FRAMING.near, fits));
+const roomAngles = (across: number, room: number, aspect: number, fov: number): [number, number] => {
+  const half = Math.tan(((fov / 2) * Math.PI) / 180) * aspect;
+  return [Math.atan((2 * (across - room) - 1) * half), Math.atan((2 * (across + room) - 1) * half)];
 };
 
-/** The upright field of view, in degrees, that fits the same line-up into the same room from `distance` metres. */
-export const lineFov = (halfSpan: number, room: number, aspect: number, distance: number): number => {
-  const half = halfSpan / Math.max(0.05, distance * room * 2 * aspect);
-  const fov = (2 * Math.atan(half) * 180) / Math.PI;
-  return Math.min(LINE_FRAMING.widest, Math.max(FRAMING.fov, fov));
+/** How the camera frames a line-up: how far back it stands, how wide it sees, and where over the screen the line-up's middle is drawn. */
+export interface LineFit {
+  distance: number;
+  fov: number;
+  across: number;
+}
+
+/**
+ * How far back the camera stands to fit a line-up reaching `halfSpan` metres either side of its middle into `room`
+ * of the screen's width either side of `across`, on a screen `aspect` times as wide as it is tall, and where its
+ * middle is then drawn. Worked out by the angles the room takes up, not by its share of the screen: a line-up drawn
+ * well off the middle of a wide view is stretched towards the edge, and would run off it.
+ */
+export const lineFit = (halfSpan: number, across: number, room: number, aspect: number, fov: number = FRAMING.fov): LineFit => {
+  const [left, right] = roomAngles(across, room, aspect, fov);
+  const spread = Math.max(0.02, (right - left) / 2);
+  const distance = Math.min(LINE_FRAMING.far, Math.max(LINE_FRAMING.near, halfSpan / Math.tan(spread)));
+  const half = Math.tan(((fov / 2) * Math.PI) / 180) * aspect;
+  return { distance, fov, across: (Math.tan((left + right) / 2) / half + 1) / 2 };
+};
+
+/** How wide the camera's upright view opens, in degrees, to fit the same line-up into the same room from `distance` metres, and where its middle is then drawn. */
+export const lineFitNear = (halfSpan: number, across: number, room: number, aspect: number, distance: number): LineFit => {
+  const need = Math.atan(halfSpan / Math.max(0.05, distance));
+  let low: number = FRAMING.fov, high: number = LINE_FRAMING.widest;
+  const spread = (fov: number): number => {
+    const [left, right] = roomAngles(across, room, aspect, fov);
+    return (right - left) / 2;
+  };
+  if (spread(low) < need) {
+    for (let i = 0; i < 24; i++) {
+      const mid = (low + high) / 2;
+      if (spread(mid) < need) low = mid;
+      else high = mid;
+    }
+    low = high;
+  }
+  return { ...lineFit(halfSpan, across, room, aspect, low), distance };
 };
 
 export class Stage {
@@ -176,6 +208,8 @@ export class Stage {
   /** Where the camera stands from the line-up and how wide it sees, as last worked out while it stood. */
   private lineFar: number = FRAMING.distance;
   private lineFov: number = FRAMING.fov;
+  /** Where over the screen the line-up's middle is drawn, a little in from where the menu asks, as the edges of a wide view stretch. */
+  private lineAcross = 0.6;
   /** Where the line-up's V has its point on the world shown, and the side the camera looks at it from. */
   private readonly linePoint = new THREE.Vector3();
   private lineFrom = 0;
@@ -390,17 +424,16 @@ export class Stage {
       for (let i = 0; i < lined.posers.length; i++) reach = Math.max(reach, Math.abs(LINE[i]![0]));
       const halfSpan = reach + 0.75;
       const room = Math.max(0.12, 1 - this.across) * 0.92;
-      this.lineFar = lineDistance(halfSpan, room, aspect);
-      this.lineFov = FRAMING.fov;
+      let fit = lineFit(halfSpan, this.across, room, aspect);
       const free = this.sight?.(
         { x: this.middle.x, y: this.middle.y + LINE_FRAMING.eye, z: this.middle.z },
         { x: Math.sin(this.lineFrom), y: 0, z: Math.cos(this.lineFrom) },
-        this.lineFar + 0.6,
+        fit.distance + 0.6,
       );
-      if (free != null) {
-        this.lineFar = Math.max(LINE_FRAMING.closest, Math.min(this.lineFar, free - 0.6));
-        this.lineFov = lineFov(halfSpan, room, aspect, this.lineFar);
-      }
+      if (free != null && free - 0.6 < fit.distance) fit = lineFitNear(halfSpan, this.across, room, aspect, Math.max(LINE_FRAMING.closest, free - 0.6));
+      this.lineFar = fit.distance;
+      this.lineFov = fit.fov;
+      this.lineAcross = fit.across;
     }
     const w = this.wide * this.wide * (3 - 2 * this.wide);
     framing.distance = FRAMING.distance + (this.lineFar - FRAMING.distance) * w;
@@ -409,7 +442,7 @@ export class Stage {
     framing.fov = FRAMING.fov + (this.lineFov - FRAMING.fov) * w;
     if (w > 0) target = this.lerped.lerpVectors(this.feet, this.middle, w);
     const from = spot.from + (this.lineFrom - spot.from) * w;
-    frameHero(target, from + sway, aspect, this.across, this.shot, framing);
+    frameHero(target, from + sway, aspect, this.across + (this.lineAcross - this.across) * w, this.shot, framing);
     camera.position.copy(this.shot.eye);
     camera.position.y += Math.sin(this.time * 0.29 + 1.3) * 0.025;
     this.euler.set(this.shot.pitch, this.shot.yaw, 0);
