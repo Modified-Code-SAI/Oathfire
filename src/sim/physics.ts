@@ -48,6 +48,13 @@ const FOOT_LIFT = 0.04;
 const LEVEL_NORMAL_Y = 0.985;
 /** A slope the body can stand on: no steeper than the steepest it can climb. */
 const WALKABLE_NORMAL_Y = Math.cos(((MOVE.maxSlopeDegrees + 0.5) * Math.PI) / 180);
+/**
+ * How steep a slope is before the walker slides a body down it. On the ground there is a margin over what can be
+ * stood on: the round end of a body riding up over the edge of a kerb or the side of a ramp meets its corner at
+ * every angle, and slid off there it caught. In the air there is none.
+ */
+const WALK_SLIDE = ((MOVE.maxSlopeDegrees + 5) * Math.PI) / 180;
+const AIR_SLIDE = ((MOVE.maxSlopeDegrees + 0.5) * Math.PI) / 180;
 /** How far under the soles to look for the slope a hero stands on: on the steepest that can be climbed, the body's round end hangs about this far over it. */
 const SLOPE_SEARCH = 0.3;
 /** Just after a landing the body hangs this far above what stopped it, at most. */
@@ -294,7 +301,7 @@ export class MapCollision {
     controller.setSlideEnabled(true);
     controller.enableAutostep(MOVE.stepHeight, 0.15, false);
     controller.setMaxSlopeClimbAngle((MOVE.maxSlopeDegrees * Math.PI) / 180);
-    controller.setMinSlopeSlideAngle(((MOVE.maxSlopeDegrees + 5) * Math.PI) / 180);
+    controller.setMinSlopeSlideAngle(WALK_SLIDE);
     controller.setApplyImpulsesToDynamicBodies(false);
     return new Mover(collider, controller, new RAPIER.Capsule(halfSegment, radius), radius, height);
   }
@@ -441,9 +448,13 @@ export class MapCollision {
       }
     }
 
-    // In the air: the whole step, pull of gravity included.
+    // In the air: the whole step, pull of gravity included. Anything too steep to stand on is slid down: with the
+    // walker's margin, a body that met a face a little steeper than that (a rock's side, at 51 to 55 degrees) and
+    // pushed on into it was held there, up in the air, for as long as the key was held.
     mover.collider.setTranslation({ x: feet.x, y: feet.y + mover.height / 2, z: feet.z });
+    mover.controller.setMinSlopeSlideAngle(AIR_SLIDE);
     mover.controller.computeColliderMovement(mover.collider, delta, undefined, QUERY_WORLD);
+    mover.controller.setMinSlopeSlideAngle(WALK_SLIDE);
     const moved = mover.controller.computedMovement();
     let pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
     if (delta.y > 0) return { pos, grounded: false }; // Still rising.
