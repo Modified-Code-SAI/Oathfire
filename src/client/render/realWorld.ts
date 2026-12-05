@@ -23,6 +23,7 @@ import { makeMotes } from './motes';
 import { makeSmoke } from './smoke';
 import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
+import { windowMaterial, windowPane } from './windows';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -356,7 +357,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     deck: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2, turn: true }),
     post: realMaterial({ set: 'rough_wood', size: 1.5, color: 0xcbb9a2, relief: 1.2 }),
     beam: realMaterial({ set: 'rough_wood', size: 1.5, color: 0x7d6b5c, relief: 1.2 }),
-    plaster: realMaterial({ set: 'plastered_wall', size: 3.2, color: tint('plaster'), blotch: 0.3 }),
+    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15 }),
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
@@ -372,10 +373,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
     vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
-    glass: new THREE.MeshStandardMaterial({
-      color: 0x10151b, roughness: 0.12, metalness: 0, vertexColors: true,
-      emissive: new THREE.Color(1.0, 0.56, 0.2), emissiveIntensity: realm.windowGlow,
-    }),
+    // Glass with a lit room behind it.
+    glass: windowMaterial(realm.windowGlow),
   };
   const wraps: Record<string, THREE.Material> = {
     towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3 }),
@@ -392,6 +391,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   let solid = new Batcher(11);
   const scenery = new Batcher(23);
+  // Each window looks into a room of its own.
+  let rooms = 0;
+  const room = (): number => (rooms++ * 0.618034) % 1;
   const wrapped = new Wrapped();
   const flamePoints: THREE.Vector3[] = [];
   /** The fire in each fire bowl, and in each shrine's great bowl. */
@@ -528,7 +530,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const window = (lx: number, lz: number, facing: number): void => {
       const y = 1.1 + wallH * 0.32;
       const turn: [number, number, number] = [0, yaw + facing, 0];
-      scenery.add('glass', new THREE.PlaneGeometry(0.8, 1.05), at(lx, y, lz), {}, turn);
+      scenery.add('glass', windowPane(0.8, 1.05, room()), at(lx, y, lz), {}, turn);
       const outward = V(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(0.03);
       const frame = (fw: number, fh: number, ox: number, oy: number): void => {
         const across = V(Math.cos(facing), 0, -Math.sin(facing)).multiplyScalar(ox);
@@ -662,7 +664,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         scenery.add('brass', new THREE.SphereGeometry(0.16, 12, 8), V(p.x, foot + tall + 3.75, p.z), {});
         // A door, and a window above it.
         scenery.add('beam', box(0.2, 2.3, 1.3), V(p.x + r * 0.99, foot + 1.15, p.z), {});
-        scenery.add('glass', new THREE.PlaneGeometry(0.7, 1.0), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
+        scenery.add('glass', windowPane(0.7, 1.0, room()), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
       } else if (piece.style === 'column') {
         // A temple's column on its base. A whole one carries its capital; a broken one ends in a slanted break.
         const r = piece.radius, foot = p.y - h / 2;
@@ -1101,7 +1103,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('brass', new THREE.SphereGeometry(radius * 0.07, 12, 8), V(x, height + roofH + 0.7, z), {});
     for (let i = 0; i < 5; i++) {
       const a = -1.2 + i * 0.6;
-      scenery.add('glass', new THREE.PlaneGeometry(0.6, 1.7), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
+      scenery.add('glass', windowPane(0.6, 1.7, room()), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
     }
   };
   if (site.keep) {
