@@ -95,5 +95,7 @@ describe('whether the guide has been seen', () => {
     expect(guideState(null)).toBe('new');
     expect(() => keepGuideState('done', { setItem: () => { throw new Error('full'); } })).not.toThrow();
     expect(guideState({ getItem: () => 'nonsense' })).toBe('new');
+    // Some browsers hand storage over and then refuse every read of it. The game must still start.
+    expect(guideState({ getItem: () => { throw new Error('The operation is insecure.'); } })).toBe('new');
   });
 });
