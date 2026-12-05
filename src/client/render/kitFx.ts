@@ -250,6 +250,37 @@ const crackMap = (): THREE.Texture =>
     }
   }));
 
+/**
+ * How much of the Aegis shows where its shell faces the eye straight on. A dome is seen by its edge, where the eye
+ * looks along the shell, and only faintly across its face, so a fight seen through it, or from close beside it, is
+ * not washed out in gold.
+ */
+const DOME_FACE = 0.22;
+/** How far out from the Aegis, in metres, the eye must be to see it at its full strength. */
+const DOME_NEAR = 5;
+
+/** The Aegis's material: its picture, brightest where its shell is seen edge on. */
+const domeMat = (fx: Effects, color: RGB): THREE.MeshBasicMaterial => edgeLit(fx.drawnMat(domeMap(), color, 0.24, true));
+
+/** Makes a see-through shell show most where it is seen edge on, and only `DOME_FACE` of itself where it faces the eye. */
+export const edgeLit = (mat: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial => {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDomeNormal;\nvarying vec3 vDomeView;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vDomeNormal = normalize(normalMatrix * normal);\n  vDomeView = -mvPosition.xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDomeNormal;\nvarying vec3 vDomeView;')
+      .replace(
+        '#include <alphamap_fragment>',
+        `#include <alphamap_fragment>
+  float domeFacing = abs(dot(normalize(vDomeNormal), normalize(vDomeView)));
+  diffuseColor.a *= mix(${DOME_FACE.toFixed(2)}, 1.0, pow(1.0 - domeFacing, 2.0));`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'aegis-edge';
+  return mat;
+};
+
 let domeTexture: THREE.Texture | null = null;
 /**
  * The Aegis over a hemisphere, from its crown (the top of the picture) to where it meets the ground (the bottom): a
@@ -3629,7 +3660,7 @@ export class KitFx {
     sigil.mesh.renderOrder = 1;
     let dome: THREE.Mesh | null = null;
     if (ev.kind === 'aegis') {
-      dome = new THREE.Mesh(this.domeGeo, fx.drawnMat(domeMap(), palette.paintMid, 0.24, true));
+      dome = new THREE.Mesh(this.domeGeo, domeMat(fx, palette.paintMid));
       dome.position.copy(pos);
       dome.scale.setScalar(ev.radius);
       dome.renderOrder = 2;
@@ -4286,6 +4317,8 @@ export class KitFx {
         flame.side = THREE.DoubleSide;
         samples.push(new THREE.Mesh(burning, flame));
       }
+      // The Aegis, brightest at its edge.
+      samples.push(new THREE.Mesh(this.domeGeo, domeMat(this.fx, SUN.paintMid)));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -4410,7 +4443,8 @@ export class KitFx {
       zone.sigil.picture(1 - Math.pow(1 - grow, 3), zone.age * 0.35);
       zone.fill.picture(1 - Math.pow(1 - grow, 3));
       // Whoever stands inside a circle sees it by its edge and its sign, not as a glow over everything.
-      const inside = Math.hypot(me.pos.x - zone.pos.x, me.pos.z - zone.pos.z) < zone.radius + 0.5 ? 0.4 : 1;
+      const away = Math.hypot(me.pos.x - zone.pos.x, me.pos.z - zone.pos.z);
+      const inside = away < zone.radius + 0.5 ? 0.4 : 1;
       zone.sigil.material.opacity = 0.9 * fade * beat;
       zone.fill.material.opacity = 0.34 * fade * inside;
       if (zone.dome) {
@@ -4420,7 +4454,10 @@ export class KitFx {
         const close = Math.min(1, zone.age / 0.3);
         const settle = 1 + Math.sin(close * Math.PI) * 0.06 * (1 - close);
         zone.dome.scale.setScalar(zone.radius * (0.2 + 0.8 * (1 - Math.pow(1 - close, 3))) * settle);
-        (zone.dome.material as THREE.MeshBasicMaterial).opacity = (0.24 * (0.8 + beat * 0.3) * grow + zone.flare * 0.36) * fade * inside;
+        // Close beside the dome, its shell fills the view, all of it seen near edge on: it is drawn fainter the
+        // nearer the eye is to it, so whoever stands at its edge, friend or foe, still sees the fight through it.
+        const near = inside < 1 ? inside : 0.45 + 0.55 * Math.min(1, (away - zone.radius) / DOME_NEAR);
+        (zone.dome.material as THREE.MeshBasicMaterial).opacity = (0.24 * (0.8 + beat * 0.3) * grow + zone.flare * 0.36) * fade * near;
       }
     }
 
