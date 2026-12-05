@@ -21,7 +21,20 @@ export interface FarLandLight {
   clear: number;
   /** How much of the sun a cloud's shadow takes away, 0 to 1, and how much of the sky is cloud, 0 to 1. Left out, no clouds. */
   clouds?: [number, number];
+  /** The mountains' bare rock and snow, in linear light. Left out, each dot keeps the colour of the sheet's corners. */
+  rock?: THREE.Color;
+  snow?: THREE.Color;
 }
+
+/**
+ * Where the land turns to bare rock, and where snow lies on it, by `height + slope + patch` (see `landGeo` in
+ * realWorld.ts, which colours the sheet's corners by the same rules, and the far land's dots below). Snow
+ * starts low enough to cap the tallest peaks, and keeps off faces too steep to hold it.
+ */
+export const ROCK_FROM = 62;
+export const ROCK_BY = 118;
+export const SNOW_FROM = 116;
+export const SNOW_BY = 142;
 
 /** Heights the haze starts to thin at and is thinnest by, in metres. */
 export const CLEAR_FROM = 10;
@@ -73,6 +86,9 @@ uniform vec3 landSunLight;
 uniform vec3 landSky;
 uniform vec2 landShape;
 uniform vec4 landClouds;
+uniform vec3 landRock;
+uniform vec3 landSnow;
+uniform float landRecolour;
 varying vec3 vLandAt;
 varying vec3 vLandNormal;
 varying vec4 vLandHaze;
@@ -133,6 +149,18 @@ const FRAGMENT = /* glsl */ `
 		n = normalize( n - vec3( slope.x, 0.0, slope.y ) * ( ${ROUGH.toFixed(1)} * detail ) );
 		// The sky's light comes from above, so steep faces and the bottoms of gullies get less of it.
 		sky = mix( 1.0, ( 0.7 + 0.45 * n.y ) * vLandHollow, min( detail, 1.0 ) );
+		if ( landRecolour > 0.0 ) {
+			// Rock and snow worked out again for this dot, on its own roughened slope, by the rules the corners
+			// were coloured by: crags and screes break up each face, the rock is laid in strata, and snow
+			// settles on the tallest peaks in drifts, only where the slope lets it.
+			float landPatch = landNoise( vLandAt.xz / 50.0 + 4.3 ).x * 0.5 + 0.5;
+			float rockShare = smoothstep( ${ROCK_FROM.toFixed(1)}, ${ROCK_BY.toFixed(1)}, vLandAt.y + ( 1.0 - n.y ) * 110.0 + landPatch * 30.0 );
+			float strata = 1.0 + 0.16 * sin( vLandAt.y * 0.6 + landNoise( vLandAt.xz / 70.0 + 1.3 ).x * 5.0 );
+			float keep = min( detail, 1.0 ) * landRecolour;
+			diffuseColor.rgb = mix( diffuseColor.rgb, landRock * strata, rockShare * 0.6 * keep );
+			float snowShare = smoothstep( ${SNOW_FROM.toFixed(1)}, ${SNOW_BY.toFixed(1)}, vLandAt.y + landPatch * 24.0 + landNoise( vLandAt.xz / 17.0 + 8.2 ).x * 10.0 - ( 1.0 - n.y ) * 95.0 );
+			diffuseColor.rgb = mix( diffuseColor.rgb, landSnow, snowShare * keep );
+		}
 	}
 	float sunlit = max( dot( n, landSun ), 0.0 );
 	if ( landClouds.w > 0.0 ) sunlit *= 1.0 - landClouds.w * landCloud( vLandAt ) * smoothstep( ${SHADE_FROM.toFixed(1)}, ${SHADE_BY.toFixed(1)}, length( vLandAt.xz ) );
@@ -151,6 +179,9 @@ export const farLandMaterial = (light: FarLandLight): THREE.MeshBasicMaterial =>
     landSky: { value: light.sky.clone() },
     landShape: { value: new THREE.Vector2(light.detail, light.clear) },
     landClouds: { value: new THREE.Vector4(0, 0, cloudLevel(light.clouds?.[1] ?? 0), light.clouds?.[0] ?? 0) },
+    landRock: { value: (light.rock ?? new THREE.Color(0, 0, 0)).clone() },
+    landSnow: { value: (light.snow ?? new THREE.Color(0, 0, 0)).clone() },
+    landRecolour: { value: light.rock && light.snow ? 1 : 0 },
   };
   mat.onBeforeCompile = (shader) => {
     for (const part of ['#include <common>', '#include <begin_vertex>']) {

@@ -10,7 +10,7 @@ import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, set
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
-import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
+import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
@@ -256,8 +256,8 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
     const patch = layered(x * 0.02 + 40, z * 0.02 - 12, 3);
     // Woods in patches on the lower slopes, bare rock where it is high or steep, snow on the tops.
     c.copy(meadow).lerp(wood, Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40)));
-    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, 62, 118));
-    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, 150, 176));
+    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, ROCK_FROM, ROCK_BY));
+    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, SNOW_FROM, SNOW_BY));
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -1122,7 +1122,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [landDetail, landClear] = realm.farLand ?? [0, 0];
   const land = new THREE.Mesh(
     landGeo(new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
-    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear, ...(realm.clouds ? { clouds: realm.clouds } : {}) }),
+    farLandMaterial({
+      toSun: SUN_DIR,
+      sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI),
+      sky: LAND_SKY,
+      detail: landDetail,
+      clear: landClear,
+      ...(realm.clouds ? { clouds: realm.clouds } : {}),
+      rock: new THREE.Color(mood.mountains.rock),
+      snow: new THREE.Color(mood.mountains.snow),
+    }),
   );
   land.name = 'land';
   group.add(land);
