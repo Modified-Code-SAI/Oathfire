@@ -28,6 +28,7 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { DUEL, isObjective } from '../../sim/net/arena';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
+import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
 import type { Pad } from '../pad';
@@ -678,6 +679,8 @@ export class Menu {
     });
     document.addEventListener('keydown', (event) => this.key(event));
     this.dragToSpin();
+    // Fitted at once, so the title is in its place while the game loads; the game fits it again each frame after.
+    this.fit(window.innerWidth, window.innerHeight);
     this.showChoice();
     if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
   }
@@ -709,21 +712,27 @@ export class Menu {
 
   /** How far over the screen the hero should stand, from 0 at the left edge to 1 at the right, for a screen `width` pixels wide. */
   across(width: number): number {
-    if (this.view === 'title') return 0.67;
+    // Two thirds of the way over the menu's frame: the screen itself unless it is wider than the Display width.
+    if (this.view === 'title') {
+      const whole = Math.max(1, this.el.clientWidth);
+      return (this.inset + 0.67 * (whole - 2 * this.inset)) / whole;
+    }
     // A closed menu is not laid out, so there is nothing to measure.
     if (this.view === 'closed') return 0.6;
     // The summary leaves the screen free right of it, where the winning team lines up: halfway along that.
     if (this.view === 'summary') {
-      const size = `${window.innerWidth}x${window.innerHeight}`;
+      const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
       if (size !== this.summaryFor) {
         this.summaryFor = size;
         this.summaryEnds = (this.summaryEl.offsetLeft + this.summaryEl.offsetWidth) / Math.max(1, this.el.clientWidth);
       }
-      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
+      // Halfway between the summary and the right of the menu's frame, which is the screen's own edge unless the screen is wider.
+      const right = 1 - this.inset / Math.max(1, this.el.clientWidth);
+      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + right) / 2));
     }
     // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
     // out by the window's size, so it is measured again only when that changes.
-    const size = `${window.innerWidth}x${window.innerHeight}`;
+    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
     if (size !== this.edgesFor) {
       this.edgesFor = size;
       const page = this.el.querySelector<HTMLElement>('.m-page')!;
@@ -734,6 +743,23 @@ export class Menu {
     const scale = width / Math.max(1, this.el.clientWidth);
     const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
     return Math.min(0.75, Math.max(0.5, middle / width));
+  }
+
+  /** How far in from each side of the screen the menu keeps, in pixels, and the screen and setting that was worked out for. */
+  private inset = 0;
+  private fitFor = '';
+
+  /**
+   * Keeps the menu within the middle of a screen wider than the Display width setting, as the display in play is
+   * (hud.ts fit): on a 32:9 screen kept to 16:9 the panel, the dock and the title sit a quarter of the screen in from
+   * each side, and the world fills the rest. Cheap to call every frame: it only touches the page when something changed.
+   */
+  fit(width: number, height: number): void {
+    const key = `${width}x${height}:${this.settings.hudWidth}`;
+    if (key === this.fitFor) return;
+    this.fitFor = key;
+    this.inset = hudInset(width, height, this.settings.hudWidth);
+    this.el.style.setProperty('--inset', `${this.inset}px`);
   }
 
   /** True while the hero behind the menu is being dragged round. */
