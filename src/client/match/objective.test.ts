@@ -73,7 +73,10 @@ describe('a match with an objective', () => {
 
   for (const map of MAPS) {
     it(`Ember Run on ${map}: the bots light the shrine and march the cart`, () => {
-      const { s, news, walkedOff, farthest } = play('emberRun', map, 150);
+      // The fight for the shrine can run on: both teams keep coming, and it is lit only once one side holds it alone.
+      // In about one bot match in twenty that takes past 100 s, and which match it is changes with anything that
+      // changes how heroes move, so the round is given four minutes.
+      const { s, news, walkedOff, farthest } = play('emberRun', map, 240);
       expect(news.some((n) => n.type === 'ringTaken')).toBe(true);
       expect(news.some((n) => n.type === 'cartOut')).toBe(true);
       // Somebody pushed it a fair way, whoever won the round.
