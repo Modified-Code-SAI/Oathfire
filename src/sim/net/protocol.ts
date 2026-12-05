@@ -77,6 +77,12 @@ export interface Hello {
    */
   key?: string | null;
   /**
+   * With a room code and a key: if the server does not have the room (it was restarted or updated, and the room
+   * went with it), open it again under the same code, played for `game` on `map`, with `bots` and `quick` as it
+   * was, rather than refusing. The match in it starts afresh. Whoever comes back to it next joins it by its code.
+   */
+  reopen?: boolean | null;
+  /**
    * The title the player wears as this hero, by its place in the hero's titles (src/sim/mastery.ts), or -1 or
    * left out for none. A signed-in player's is checked against their save, as their forms are.
    */

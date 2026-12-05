@@ -65,6 +65,13 @@ to a minute, and a page reloaded mid-match offers it from the menu. If their old
 connection has not yet been seen to close, the new one takes over from it. A
 room someone is coming back to stays open until their seat is let go.
 
+Rooms live in memory, so an update or a restart takes them all with it. A
+player coming back with their key to a room the server no longer has can ask
+for it to be opened again (`Hello.reopen`): it is, under the same code, played
+for what they say it was played for, and they are seated on the side they ask
+for. Whoever comes back to it next joins it by its code. The match starts
+afresh; nobody without a key to the room can open one under a chosen code.
+
 ### Away from the game
 
 A game sends an input every frame it draws, even while its hero stands still

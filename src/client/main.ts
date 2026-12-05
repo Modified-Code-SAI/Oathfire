@@ -1625,6 +1625,8 @@ const start = async (): Promise<void> => {
   const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
+    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
+    let reopen = false;
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
       hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
       try {
@@ -1639,6 +1641,8 @@ const start = async (): Promise<void> => {
           title: lost.titleSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
+          // What the room was played for, with the side the player was on, should it have to be opened again.
+          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team } : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1652,12 +1656,19 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
         // The server answered and said no: most likely the room closed because the server was updated.
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
+          // The room went with the server's last run. It is opened again under its code, once, and everyone else
+          // coming back to it joins it there: the match starts afresh, among the same people, on the same sides.
+          if (error.code === 'room-not-found' && !reopen) {
+            reopen = true;
+            continue;
+          }
           forgetSeat();
           if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'

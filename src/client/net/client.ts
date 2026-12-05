@@ -84,6 +84,11 @@ export interface ConnectOptions {
   leaving?: string | null;
   /** With a room code: the key from an earlier welcome to it (`NetClient.key`), to take back the same seat. */
   key?: string | null;
+  /**
+   * With a room code and its key: if the server no longer has the room (it was updated since), open it again under
+   * the same code, played for `game` on `map` with `bots` and `quick` as it was. The match in it starts afresh.
+   */
+  reopenRoom?: boolean;
   /** For tests, with `transport`: opens another connection to the same server, for moving to a fresh link. */
   reopen?: () => Transport;
   /** How long a connection is kept before the game moves to a fresh one. Left out, `RENEW_AFTER_MS`. */
@@ -424,6 +429,12 @@ export class NetClient {
         }
         if (options.key && hello.room) hello.key = options.key;
         if (typeof options.bots === 'boolean' && !hello.room && !hello.quick) hello.bots = options.bots;
+        if (options.reopenRoom && hello.key) {
+          // What the room was, should it have to be opened again.
+          hello.reopen = true;
+          if (options.quick) hello.quick = true;
+          if (typeof options.bots === 'boolean') hello.bots = options.bots;
+        }
         client.hello = hello;
         transport.send(JSON.stringify(hello));
       };

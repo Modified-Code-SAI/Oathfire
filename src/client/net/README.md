@@ -64,6 +64,13 @@ this by itself (`comeBack` in `main.ts`), and keeps the key in the tab
 for six seconds while the game is drawn is taken to have dropped, so a link
 that goes silent without closing (a change of network) is noticed too.
 
+Rooms live in the server's memory, so an update or a restart takes them with
+it. If the server says it has no such room, the game asks once more with
+`reopenRoom: true` and what the room was played for (`game`, `map`, `bots`,
+`quick`) and the side it was on (`team`): the server opens the room again under
+the same code, and everyone else coming back to it joins it there. The match
+starts afresh, among the same people, and the game says why.
+
 ### Keeping the link
 
 The host the server runs on ends every connection after an hour. Some time
