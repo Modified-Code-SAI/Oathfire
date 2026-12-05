@@ -7,13 +7,16 @@
 
 import * as THREE from 'three';
 import { HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
+import { EMOTES, type EmoteId } from '../../sim/emotes';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
+import { emoteMove } from '../emotes/emotes';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
 import { loadClips, loadFile } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
+import { HERO_COLORS } from '../hud/icons';
 import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
@@ -97,6 +100,12 @@ const turnToward = (from: number, to: number, share: number): number => from + t
  * How far the upper body may turn from where the feet point before they step round after it, in radians, and how
  * fast they step round, in radians a second.
  */
+/** What a hero does, or has done to them, that ends an emote they are making. */
+const ENDS_EMOTE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
+  'fire', 'cast', 'burst', 'melee', 'ray', 'arc', 'beam', 'frostRing', 'channelStart', 'chargeStart', 'stance', 'teleport',
+  'ultTargetStart', 'meteorCall', 'summon', 'jump', 'climb', 'lift', 'knock', 'stun', 'frozen', 'death',
+]);
+
 export const FEET_LAG = 0.95;
 export const FEET_TURN = 7;
 /** Most a body leans into a turn or a start, in radians. */
@@ -175,12 +184,16 @@ class HeroActor {
   private buried = 0;
   private channelling = false;
   private gone = false;
+  /** Seconds the emote playing has gone on. */
+  private emoteAge = 0;
   readonly ready: Promise<void>;
 
   constructor(
     readonly seat: Seat,
     private readonly friend: boolean,
     light: boolean,
+    /** The player's own hero, seen only from outside while they emote: lit at the edge in their hero's colour, as on the menu's stage. */
+    private readonly own = false,
   ) {
     this.yaw = this.feetYaw = seat.unit.yaw;
     this.ready = this.load(light).catch((error: unknown) => console.warn(`Oathfire: ${seat.name} did not load.`, error));
@@ -191,7 +204,7 @@ class HeroActor {
     const carry = CARRY[hero];
     const [file, clips] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips()]);
     if (this.gone) return;
-    const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft });
+    const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero });
     this.dress(biped);
     await this.warm(biped);
     if (this.gone) {
@@ -251,6 +264,10 @@ class HeroActor {
   }
 
   private dress(walker: Walker): void {
+    if (this.own) {
+      walker.skin.setRim(HERO_COLORS[this.seat.hero][1], 0.45);
+      return;
+    }
     walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.4 : 1.1);
     // Team mates are seen through walls as an outline in the team's colour (see xray.ts).
     if (this.friend) walker.skin.showThroughWalls(walker.root, TEAM_COLORS.friend, FRIEND_OUTLINE);
@@ -277,9 +294,37 @@ class HeroActor {
     this.beast?.shot('death');
   }
 
+  /**
+   * Plays an emote on this hero's body. False if it cannot just now: not yet arrived, down, in a beast's shape or
+   * on the move. It stops by itself as the hero moves or acts (`update`, `handle`).
+   */
+  emote(id: EmoteId): boolean {
+    const body = this.body, u = this.seat.unit;
+    if (!body || this.form || this.downFor >= 0 || !u.alive || !u.grounded || Math.hypot(u.vel.x, u.vel.z) > 0.6) return false;
+    const [name, how] = emoteMove(this.seat.hero, id);
+    if (!body.emote(name, how)) return false;
+    this.emoteAge = 0;
+    // The feet face where the hero looks, so the emote is made to the front.
+    this.feetYaw = this.yaw;
+    this.stepping = false;
+    return true;
+  }
+
+  /** Lets go of the emote playing, if any. */
+  endEmote(fade = 0.3): void {
+    this.body?.endEmote(fade);
+  }
+
+  /** True while an emote plays. */
+  get emoting(): boolean {
+    return this.body?.emoting ?? false;
+  }
+
   handle(ev: SimEvent): void {
     const id = this.seat.unit.id;
     const body = this.body, beast = this.beast;
+    // Anything the hero does, or has done to them that moves them, ends an emote.
+    if ('unit' in ev && ev.unit === id && ENDS_EMOTE.has(ev.type)) body?.endEmote(0.15);
     switch (ev.type) {
       case 'fire': {
         if (ev.unit !== id || !body) break;
@@ -423,6 +468,12 @@ class HeroActor {
     const speed = Math.hypot(ahead, across);
     // The feet keep their place while the hero only looks about, and step round once the turn grows too far
     // for the waist. On the move, in the air, in a beast's shape or down, the whole body turns together.
+    if (body.emoting) {
+      this.emoteAge += dt;
+      const held = sim.isStunned(u) || sim.isFrozen(u);
+      if (speed > 0.6 || !u.grounded || held || !u.alive || this.form || this.emoteAge > EMOTES.longest) body.endEmote(0.25);
+      else this.feetYaw = this.yaw;
+    }
     const planted = this.downFor < 0 && u.grounded && speed < 0.6 && !this.beast;
     if (!planted) {
       this.feetYaw = turnToward(this.feetYaw, this.yaw, Math.min(1, dt * 14));
@@ -496,6 +547,7 @@ class HeroActor {
     this.lastAcross = across;
     this.lastYaw = this.yaw;
     if (beast) beast.update(moveDt);
+    else if (body.emoting) body.update(moveDt);
     else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
     this.pointUp(dt);
   }
@@ -684,6 +736,9 @@ class SummonActor {
 export class Actors {
   private readonly heroes = new Map<number, HeroActor>();
   private readonly summons = new Map<number, SummonActor>();
+  /** The player's own hero, drawn only while the eye stands back to watch them emote. */
+  private own: HeroActor | null = null;
+  private ownShown = false;
   /** Done when every hero's body has arrived, or failed to. */
   ready: Promise<void> = Promise.resolve();
 
@@ -708,6 +763,15 @@ export class Actors {
     const mine = session.me;
     const kept = new Set<HeroActor>();
     const made: Promise<void>[] = [];
+    if (this.own && this.own.seat !== mine) {
+      this.own.dispose();
+      this.own = null;
+    }
+    if (!this.own && session.seats.includes(mine)) {
+      this.own = new HeroActor(mine, true, this.light, true);
+      this.own.group.visible = false;
+      scene.add(this.own.group);
+    }
     for (const seat of session.seats) {
       if (seat === mine) continue;
       let actor = [...this.heroes.values()].find((a) => a.seat === seat);
@@ -731,6 +795,30 @@ export class Actors {
   handle(ev: SimEvent): void {
     for (const actor of this.heroes.values()) actor.handle(ev);
     for (const actor of this.summons.values()) actor.handle(ev);
+    this.own?.handle(ev);
+  }
+
+  /** A hero makes an emote, the player's own among them. False if their body cannot just now. */
+  emote(unit: number, id: EmoteId): boolean {
+    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
+    return actor?.emote(id) ?? false;
+  }
+
+  /** Lets go of a hero's emote. */
+  endEmote(unit: number): void {
+    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
+    actor?.endEmote();
+  }
+
+  /** True while a hero, the player's own among them, is making an emote. */
+  emoting(unit: number): boolean {
+    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
+    return actor?.emoting ?? false;
+  }
+
+  /** Draws the player's own hero, or stops: the eye stands back to watch them emote, or comes back. */
+  showOwn(on: boolean): void {
+    this.ownShown = on;
   }
 
   /** Holds a hero's body all but still for so many seconds: a blow of the player's has just landed on them. */
@@ -741,6 +829,12 @@ export class Actors {
   /** `eye` is where the player's eye is, so that a body it is inside is not drawn. */
   update(sim: WorldView, alpha: number, dt: number, time: number, eye?: THREE.Vector3): void {
     for (const actor of this.heroes.values()) actor.update(sim, alpha, dt, eye);
+    // The player's own body moves on while it emotes, seen or not, so it is ready the moment the eye stands back.
+    const own = this.own;
+    if (own && (this.ownShown || own.emoting)) {
+      own.update(sim, alpha, dt, eye);
+      if (!this.ownShown) own.group.visible = false;
+    } else if (own) own.group.visible = false;
     // Summoned units come and go with the rules.
     for (const unit of sim.units) {
       if (!unit.summon || this.summons.has(unit.id)) continue;
@@ -776,11 +870,14 @@ export class Actors {
   repaint(): void {
     for (const actor of this.heroes.values()) actor.repaint();
     for (const actor of this.summons.values()) actor.repaint();
+    this.own?.repaint();
   }
 
   dispose(): void {
     for (const actor of this.heroes.values()) actor.dispose();
     for (const actor of this.summons.values()) actor.dispose();
+    this.own?.dispose();
+    this.own = null;
     this.heroes.clear();
     this.summons.clear();
   }

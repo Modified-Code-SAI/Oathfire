@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
+import { EmoteLimiter } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../src/sim/net/arena';
@@ -21,6 +22,8 @@ import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/si
 import {
   type CallAsk,
   type CallHeard,
+  type EmoteAsk,
+  type EmoteSeen,
   GAP_MAX,
   GAP_NEVER,
   type Hello,
@@ -193,6 +196,8 @@ export class Player {
   changedAt = -Infinity;
   /** Keeps them from calling to their team too often. */
   readonly calls = new CallLimiter();
+  /** Keeps them from emoting too often. */
+  readonly emotes = new EmoteLimiter();
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
 
@@ -525,6 +530,7 @@ export class Match {
       key: player.key,
       quick: this.quick,
       calls: true,
+      emotes: true,
     });
     this.sendText(player, this.standing());
   }
@@ -719,6 +725,19 @@ export class Match {
     const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
     const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
     if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+  }
+
+  /**
+   * A player emotes (src/sim/emotes.ts). Everyone else in the match is told, friend and foe, unless they are
+   * emoting too often or their hero is down: the emote is drawn on the hero's body, which each game stops as
+   * the hero moves or acts.
+   */
+  emote(player: Player, ask: Omit<EmoteAsk, 't'>): void {
+    if (player.closed || !this.players.has(player)) return;
+    const seat = player.seat;
+    if (!seat.unit.alive || !player.emotes.allow(this.sim.tick / TICK_RATE)) return;
+    const seen: EmoteSeen = { t: 'emote', seat: seat.index, emote: ask.emote };
+    for (const other of this.players) if (other !== player) this.sendText(other, seen);
   }
 
   /** Bots' answers to calls that are due: each is told to the people on its team, as a call of the bot's own. */

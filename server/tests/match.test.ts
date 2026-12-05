@@ -7,6 +7,7 @@ import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../../src/sim/net
 import { OWN_ID_SPAN } from '../../src/sim/net/internals';
 import {
   type CallHeard,
+  type EmoteSeen,
   type Hello,
   INPUT_WINDOW_TICKS,
   type SeatNote,
@@ -434,6 +435,40 @@ describe('titles', () => {
     for (let i = 0; i < TICK_RATE + 2; i++) match.step();
     expect(catSeat.away).toBeNull();
     expect(match.roster()[catSeat.index]!.title).toBeUndefined();
+    match.dispose();
+  });
+});
+
+describe('emotes', () => {
+  const emotes = (conn: Wire) => conn.texts.filter((t): t is EmoteSeen => t.t === 'emote');
+
+  it('says in the welcome that emotes are passed on, and passes one to everyone else in the match, friend and foe', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 0 });
+    const cat = seat(match, 'Cat', 'rogue', { team: 1 });
+    expect(ann.conn.texts[0]).toMatchObject({ t: 'welcome', emotes: true });
+    match.emote(ann.player, { emote: 'wave' });
+    const seen = { t: 'emote', seat: ann.player.seat.index, emote: 'wave' };
+    expect(emotes(bob.conn)).toEqual([seen]);
+    expect(emotes(cat.conn)).toEqual([seen]);
+    expect(emotes(ann.conn)).toEqual([]);
+    match.dispose();
+  });
+
+  it('keeps a player from flooding the match, and says nothing for a hero who is down', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { team: 0 });
+    const bob = seat(match, 'Bob', 'cleric', { team: 1 });
+    for (const emote of ['wave', 'bow', 'dance', 'cheer'] as const) match.emote(ann.player, { emote });
+    expect(emotes(bob.conn).map((e) => e.emote)).toEqual(['wave', 'bow']);
+    for (let i = 0; i < TICK_RATE * 2; i++) match.step();
+    match.emote(ann.player, { emote: 'sit' });
+    expect(emotes(bob.conn).map((e) => e.emote)).toEqual(['wave', 'bow', 'sit']);
+    for (let i = 0; i < TICK_RATE * 4; i++) match.step();
+    ann.player.seat.unit.alive = false;
+    match.emote(ann.player, { emote: 'own' });
+    expect(emotes(bob.conn).length).toBe(3);
     match.dispose();
   });
 });

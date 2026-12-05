@@ -56,6 +56,9 @@ import { firstKey, showPadKeys } from './keys';
 import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
+import { EmoteWheel, emotePick } from './emotes/wheel';
+import { EMOTE_VIEW } from './emotes/view';
+import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
@@ -440,6 +443,8 @@ const start = async (): Promise<void> => {
     const hit = sim.collision.raycast({ x, y: near + 2.5, z }, DOWN, 9);
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
+  // The camera drawn back for the line-up at the end of a match stops short of walls.
+  stage.sight = (from, dir, max) => sim.collision.raycast(from, dir, max)?.distance ?? null;
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
@@ -534,6 +539,9 @@ const start = async (): Promise<void> => {
   let slump = 0;
   /** 0 above ground, 1 sunk into it: the necromancer's Barrow Sleep. */
   let sunk = 0;
+  /** 0 at the eye, 1 stood back in front of the hero to watch them emote; and where round them it stands. */
+  let standBack = 0;
+  let orbitYaw = 0, orbitPitch = 0;
   /** True if one of the player's chosen forms runs on the meter under the crosshair. */
   let onAClock = false;
   /** The forms on the two mouse buttons, for what the hands carry. */
@@ -656,6 +664,62 @@ const start = async (): Promise<void> => {
     const scene = callScene();
     callsView.setWheel(Object.fromEntries(WHEEL.map((call) => [call, wheelLabel(call, scene)])) as Record<(typeof WHEEL)[number], string>);
   };
+  // ------------------------------------------------------------------------------------------------ emotes
+  //
+  // The emote wheel (hold B) plays an emote on the player's own hero, and the eye stands back in front of them to
+  // watch until they move or act (emotes/, render/emoteMoves.ts). Everyone else sees it on the hero's body: online,
+  // the server passes it on.
+  const emoteWheel = new EmoteWheel(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Keeps the player's own emotes within what the server allows, so none is seen here that nobody else sees. */
+  let emoteLimiter = new EmoteLimiter();
+  /** True while the hero can emote: playing, standing up, in their own shape. */
+  const canEmote = (): boolean =>
+    running && !resultShown && hero.alive && !replays.showing && !ride && heroState.stance !== 'cat' && heroState.stance !== 'bear' && heroState.stance !== 'barrow';
+  const makeEmote = (id: EmoteId): void => {
+    if (!canEmote()) return;
+    if (!hero.grounded || Math.hypot(hero.vel.x, hero.vel.z) > 0.6) {
+      hud.notice('Stand still to emote.', 1.6);
+      return;
+    }
+    if (!emoteLimiter.allow(performance.now() / 1000) || !actors.emote(hero.id, id)) return;
+    // The eye stands in front of the hero, a little to one side, looking back at them.
+    input.orbit = { yaw: input.yaw + Math.PI + EMOTE_VIEW.aside, pitch: EMOTE_VIEW.above };
+    if (online) online.net.emote(id);
+  };
+  input.canEmote = canEmote;
+  input.onEmoteWheel = (open, at) => {
+    if (!open) {
+      emoteWheel.open(null);
+      const id = at ? emotePick(at.x, at.y) : null;
+      if (id) makeEmote(id);
+      return;
+    }
+    emoteWheel.open({ hero: session.me.hero, body: session.me.body });
+  };
+  const standBackAt = new THREE.Vector3();
+  const standBackTurn = new THREE.Quaternion();
+  const standBackEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  /**
+   * Stands the eye back from the hero whose feet are at (x, y, z), `standBack` of the way from where it is now:
+   * round them as far as the player has turned it, nearer where a wall would come between.
+   */
+  const placeStoodBack = (x: number, y: number, z: number): void => {
+    const share = standBack * standBack * (3 - 2 * standBack);
+    const centre = { x, y: y + EMOTE_VIEW.aim, z };
+    const flat = Math.cos(orbitPitch);
+    // From the hero toward the eye, which looks back the way of `orbitYaw`.
+    const dir = { x: Math.sin(orbitYaw) * flat, y: Math.sin(orbitPitch), z: Math.cos(orbitYaw) * flat };
+    let far: number = EMOTE_VIEW.distance;
+    const wall = sim.collision.raycast(centre, dir, far + 0.3);
+    if (wall) far = Math.max(0.9, wall.distance - 0.3);
+    standBackAt.set(centre.x + dir.x * far, centre.y + dir.y * far, centre.z + dir.z * far);
+    standBackEuler.set(-orbitPitch, orbitYaw, 0);
+    standBackTurn.setFromEuler(standBackEuler);
+    gfx.camera.position.lerp(standBackAt, share);
+    gfx.camera.quaternion.slerp(standBackTurn, share);
+    gfx.camera.updateMatrixWorld();
+  };
+
   const eyeAt = new THREE.Vector3();
   const eyeDir = new THREE.Vector3();
   /** What the player sees, for the bots on their team to point out the foes they cannot. Nothing while they are down. */
@@ -863,6 +927,9 @@ const start = async (): Promise<void> => {
     callsView.clear();
     subtitles.clear();
     callLimiter = new CallLimiter();
+    emoteLimiter = new EmoteLimiter();
+    input.orbit = null;
+    standBack = 0;
     denials.clear();
     fellBy.clear();
     blowsTaken.length = 0;
@@ -1483,6 +1550,12 @@ const start = async (): Promise<void> => {
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, ...next });
     if (outcome === 'won') stage.cheer();
+    // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
+    const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
+    const lined = session.seats
+      .filter((s) => s.team === winners)
+      .sort((a, b) => Number(b === me) - Number(a === me) || b.defeats - a.defeats || b.damage + b.healing + b.shielded - (a.damage + a.healing + a.shielded));
+    stage.lineUp(lined.map((s) => ({ hero: s.hero, body: s.body })));
     toMenu();
   };
 
@@ -1950,6 +2023,11 @@ const start = async (): Promise<void> => {
       const seat = room.seatAt(c.seat);
       if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
     }
+    // Everyone else's emotes, as the server passed them on.
+    for (const e of room.takeEmotes()) {
+      const seat = room.seatAt(e.seat);
+      if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
+    }
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -2358,6 +2436,20 @@ const start = async (): Promise<void> => {
     }
     gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + (feel.roll + gait.roll) * settings.shake);
     gfx.camera.updateMatrixWorld();
+    // Watching the player's own emote: the eye stands back, and comes back the moment the hero moves or acts.
+    if (input.orbit && (!actors.emoting(hero.id) || input.moving() || !hero.alive || !running || ride)) {
+      actors.endEmote(hero.id);
+      input.orbit = null;
+    }
+    if (input.orbit) {
+      orbitYaw = input.orbit.yaw;
+      orbitPitch = input.orbit.pitch;
+    }
+    standBack += ((input.orbit ? 1 : 0) - standBack) * Math.min(1, dt * (input.orbit ? 3.5 : 8));
+    if (standBack < 0.003) standBack = 0;
+    actors.showOwn(standBack > 0.03);
+    document.body.classList.toggle('stood-back', standBack > 0.3);
+    if (standBack > 0) placeStoodBack(px, feetY, pz);
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
@@ -2374,6 +2466,8 @@ const start = async (): Promise<void> => {
       stage.show(settings.hero, settings.body);
       stage.place(worldShown, groundAt);
     }
+    // The line-up of the match's winners stands only while its summary is up.
+    if (menu.current !== 'summary') stage.lineUp(null);
     const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
@@ -2402,7 +2496,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -2561,7 +2655,8 @@ const start = async (): Promise<void> => {
     // The size read at the top of the frame is used again here: asking the canvas for it after the display has been
     // written to has the browser lay the whole page out there and then, twice more a frame.
     hud.updateWorld(worldDt, gfx.camera, width, height, tagged);
-    if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    if (input.wheel && input.wheelKind === 'calls') callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
@@ -2750,6 +2845,9 @@ const start = async (): Promise<void> => {
         if (seat) heardCall(seat, call, o);
       },
       callsView,
+      /** Makes an emote, as the emote wheel would. */
+      emote(id: EmoteId) { makeEmote(id); },
+      get standBack() { return standBack; },
     };
     if (!params.has('menu')) play();
   }

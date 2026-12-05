@@ -9,7 +9,7 @@ import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import { type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import type { CallHeard, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, EmoteSeen, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -87,6 +87,7 @@ export class OnlineSession implements Sitting {
   private standing: Standing | null = null;
   private readonly notes: SeatNote[] = [];
   private readonly heard: CallHeard[] = [];
+  private readonly seen: EmoteSeen[] = [];
 
   constructor(
     /** What the player has asked to play: changed in place when they pick another hero or team in the room. */
@@ -109,6 +110,9 @@ export class OnlineSession implements Sitting {
     };
     net.onCall = (call) => {
       if (this.heard.length < 32) this.heard.push(call);
+    };
+    net.onEmote = (emote) => {
+      if (this.seen.length < 32) this.seen.push(emote);
     };
     this.seat();
     // The team asked for is the one the server gave, until the player asks for another.
@@ -190,6 +194,11 @@ export class OnlineSession implements Sitting {
   /** Team mates' calls since this was last asked, oldest first. */
   takeCalls(): CallHeard[] {
     return this.heard.splice(0);
+  }
+
+  /** Everyone else's emotes since this was last asked, oldest first. */
+  takeEmotes(): EmoteSeen[] {
+    return this.seen.splice(0);
   }
 
   /** The seat by its number in the room. */

@@ -6,6 +6,7 @@ export const TIPS: readonly string[] = [
   'Hold {scores} in a match to see the scoreboard: defeats, assists, damage, healing and shielding for every hero.',
   'Hold {calls} for the call wheel: point at a call and let go. Your team sees it, and hears it in your hero’s voice.',
   'Press {ping} to mark the spot or the enemy under your crosshair for your team.',
+  'Hold {emotes} for the emote wheel: wave, cheer, dance, sit down, or make your hero’s own gesture. Everyone nearby sees it.',
   'Three new challenges come each day, and a bigger one each week. Each pays mastery to the hero you finish it with.',
   'The Career page keeps every match you finish: totals, your best ever in one match, and your last few matches.',
   'What heroes say is written at the bottom of the screen, with enemies’ names in their colour. Settings sizes it or turns it off.',

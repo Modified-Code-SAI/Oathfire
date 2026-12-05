@@ -660,6 +660,10 @@ export class Menu {
     return this.view === 'title' || this.view === 'pages' || this.view === 'summary';
   }
 
+  /** Where the summary on the left ends, as a share of the menu's width, and the window size it was measured at. */
+  private summaryEnds = 0;
+  private summaryFor = '';
+
   /** Where the panel on the left ends and the dock on the right starts, in pixels, and the window size they were measured at. */
   private edges = { panel: 0, dock: 0 };
   private edgesFor = '';
@@ -669,6 +673,15 @@ export class Menu {
     if (this.view === 'title') return 0.67;
     // A closed menu is not laid out, so there is nothing to measure.
     if (this.view === 'closed') return 0.6;
+    // The summary leaves the screen free right of it, where the winning team lines up: halfway along that.
+    if (this.view === 'summary') {
+      const size = `${window.innerWidth}x${window.innerHeight}`;
+      if (size !== this.summaryFor) {
+        this.summaryFor = size;
+        this.summaryEnds = (this.summaryEl.offsetLeft + this.summaryEl.offsetWidth) / Math.max(1, this.el.clientWidth);
+      }
+      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
+    }
     // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
     // out by the window's size, so it is measured again only when that changes.
     const size = `${window.innerWidth}x${window.innerHeight}`;

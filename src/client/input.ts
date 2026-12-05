@@ -4,7 +4,9 @@
 // `Mouse0`, and read through the settings. A controller's buttons do what PAD_KEYS puts them to.
 //
 // While the team call key is held, the mouse (or the right stick) points at a call on the wheel instead of
-// turning the view, and letting the key go (or pressing the main attack) makes that call.
+// turning the view, and letting the key go (or pressing the main attack) makes that call. The emote key opens a
+// wheel of emotes the same way. While the eye stands back to watch the player's own hero emote, looking about
+// turns the eye round the hero (`orbit`) and leaves the hero facing as they were.
 
 import type { InputCmd } from '../sim/types';
 import { type AimHelp, NO_HELP } from './aim';
@@ -56,6 +58,17 @@ export class Input {
   onPing: () => void = () => {};
   /** Asked as the call key goes down: false where there is no team to call to, and the key does nothing. */
   canWheel: () => boolean = () => true;
+  /** Which wheel is open: the team calls or the emotes. */
+  wheelKind: 'calls' | 'emotes' = 'calls';
+  /** The emote wheel opened, or shut; as `onWheel` for the calls. */
+  onEmoteWheel: (open: boolean, at: { x: number; y: number } | null) => void = () => {};
+  /** Asked as the emote key goes down: false where the hero cannot emote, and the key does nothing. */
+  canEmote: () => boolean = () => true;
+  /**
+   * While the eye stands back to watch the player's hero emote: how far round the hero it has been turned, and up
+   * or down, in radians. Looking about turns these instead of the view. Null the rest of the time.
+   */
+  orbit: { yaw: number; pitch: number } | null = null;
   /** The controller's menu button was pressed in play. */
   onPadMenu: () => void = () => {};
   /** Buttons already held as play began, which do nothing until let go: the press that started play is not a jump. */
@@ -86,6 +99,11 @@ export class Input {
         return;
       }
       const k = radiansPerCount(this.settings.sensitivity);
+      if (this.orbit) {
+        this.orbit.yaw -= e.movementX * k;
+        this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch + e.movementY * k * (this.settings.invertY ? -1 : 1)));
+        return;
+      }
       this.yaw -= e.movementX * k;
       this.pitch -= e.movementY * k * (this.settings.invertY ? -1 : 1);
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
@@ -171,18 +189,14 @@ export class Input {
         this.shutWheel(true);
         continue;
       }
-      if (action === 'calls') {
-        if (!this.wheel && this.canWheel()) {
-          this.wheel = { x: 0, y: 0 };
-          this.padWheel = true;
-          this.onWheel(true, null);
-        }
+      if (action === 'calls' || action === 'emotes') {
+        if (!this.wheel) this.openWheel(action, true);
       } else if (action === 'ping') this.onPing();
       const bit = ACTION_BUTTON[action] ?? 0;
       this.tapped |= bit;
       if (bit) this.onPress(bit);
     }
-    if (this.padWheel && pad.released.has(PAD_KEYS.calls!)) {
+    if (this.padWheel && pad.released.has(PAD_KEYS[this.wheelKind]!)) {
       this.padWheel = false;
       this.shutWheel(true);
     }
@@ -197,6 +211,11 @@ export class Input {
     }
     this.boost = Math.abs(look.x) > 0.9 ? Math.min(1, this.boost + dt / PAD_BOOST_TIME) : 0;
     const turn = stickTurn(look, this.settings.padLook, this.boost);
+    if (this.orbit) {
+      this.orbit.yaw += turn.yaw * dt;
+      this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch - turn.pitch * (this.settings.invertY ? -1 : 1) * dt));
+      return;
+    }
     const yaw = (turn.yaw * help.slow + help.yaw) * dt;
     const pitch = (turn.pitch * help.slow * (this.settings.invertY ? -1 : 1) + help.pitch) * dt;
     if (yaw === 0 && pitch === 0) return;
@@ -218,28 +237,43 @@ export class Input {
     }
     this.down.add(code);
     if (repeat) return;
-    if (action === 'calls') {
-      if (this.canWheel()) {
-        this.wheel = { x: 0, y: 0 };
-        this.onWheel(true, null);
-      }
+    if (action === 'calls' || action === 'emotes') {
+      if (!this.wheel) this.openWheel(action, false);
     } else if (action === 'ping') this.onPing();
     const bit = this.bitOf(code);
     this.tapped |= bit;
     if (bit) this.onPress(bit);
   }
 
-  /** A key or button came up. Letting go of the call key makes the call pointed at. */
+  /** A key or button came up. Letting go of the call key makes the call pointed at; of the emote key, the emote. */
   private release(code: string): void {
     this.down.delete(code);
-    if (this.wheel && actionOf(this.settings.keys, code) === 'calls') this.shutWheel(true);
+    if (this.wheel && actionOf(this.settings.keys, code) === this.wheelKind) this.shutWheel(true);
+  }
+
+  /** Opens the call wheel or the emote wheel, if it may open just now. */
+  private openWheel(kind: 'calls' | 'emotes', pad: boolean): void {
+    if (!(kind === 'calls' ? this.canWheel() : this.canEmote())) return;
+    this.wheel = { x: 0, y: 0 };
+    this.wheelKind = kind;
+    this.padWheel = pad;
+    if (kind === 'calls') this.onWheel(true, null);
+    else this.onEmoteWheel(true, null);
   }
 
   private shutWheel(choose: boolean): void {
     const at = this.wheel;
     if (!at) return;
     this.wheel = null;
-    this.onWheel(false, choose ? at : null);
+    if (this.wheelKind === 'calls') this.onWheel(false, choose ? at : null);
+    else this.onEmoteWheel(false, choose ? at : null);
+  }
+
+  /** True while the player walks: a key held to move, or the left stick leant over. */
+  moving(): boolean {
+    const move = heldMove(this.settings.keys, this.down);
+    const stick = this.pad?.move ?? { x: 0, y: 0 };
+    return move.x !== 0 || move.z !== 0 || Math.hypot(stick.x, stick.y) > 0.2;
   }
 
   /** The button of play a key presses in the rules, as the player has the keys, or 0. */
