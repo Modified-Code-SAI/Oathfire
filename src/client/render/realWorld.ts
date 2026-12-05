@@ -5,10 +5,11 @@
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { againByCallback } from '../again';
-import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
+import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { hazeAir, hazeShine, setHaze } from './haze';
-import { setGrassGlow } from './grassLight';
+import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
@@ -25,6 +26,9 @@ import { makeBirds } from './birds';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/** The fire in a fire bowl: its coals on top of the bowl, a little in from its rim, and a flame of the size given. */
+const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
 
@@ -329,6 +333,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
   setHaze(SUN_DIR, sunGlow, hazeReach);
   setGrassGlow(...(realm.grassGlow ?? [0, 4]));
+  setGrassShadeLift(realm.shadeGrass ?? 0);
   setLeafGlow(...(realm.leafGlow ?? [0, 4]));
   setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
   const yard = site === YARD_SITE;
@@ -360,7 +365,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
-    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
+    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
@@ -389,6 +394,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const scenery = new Batcher(23);
   const wrapped = new Wrapped();
   const flamePoints: THREE.Vector3[] = [];
+  /** The fire in each fire bowl, and in each shrine's great bowl. */
+  const bowlFires: FlameSpot[] = [];
+  const shrineFires: FlameSpot[] = [];
   /** Where a shrine's fire burns, and where a windmill stands. */
   const shrinePoints: THREE.Vector3[] = [];
   const mills: THREE.Vector3[] = [];
@@ -635,6 +643,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 20), V(b.x, b.y + b.height / 2, b.z), {});
           scenery.add('brass', new THREE.TorusGeometry(b.rim, 0.05, 8, 28).rotateX(Math.PI / 2), V(b.x, b.y + b.height, b.z), {});
           shrinePoints.push(V(b.x, b.y + 0.75, b.z));
+          shrineFires.push(bowlFire(b, 1.5, 2.5));
         }
       } else if (piece.style === 'plinth') {
         // A round stone kerb: a well, or the foot of a statue.
@@ -766,6 +775,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (const b of fireBowlsOf(piece)) {
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
           flamePoints.push(V(b.x, b.y + 0.5, b.z));
+          bowlFires.push(bowlFire(b, 0.82, 1.2));
         }
         break;
       }
@@ -831,6 +841,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (const b of fireBowlsOf(piece)) {
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
           flamePoints.push(V(b.x, b.y + 0.46, b.z));
+          bowlFires.push(bowlFire(b, 0.78, 1.15));
         }
         break;
       case 'gatewall':
@@ -1259,30 +1270,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   matchGroup.visible = false;
   group.add(matchGroup);
 
-  // Fire in the bowls.
-  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.25), toneMapped: false });
-  const flameCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), toneMapped: false });
-  const flames: THREE.Mesh[] = [];
-  for (const at of flamePoints) {
-    const outer = new THREE.Mesh(coneGeo(0.3, 0.9, 9), flameMat);
-    const inner = new THREE.Mesh(coneGeo(0.17, 0.56, 8), flameCoreMat);
-    outer.position.copy(at).y += 0.3;
-    inner.position.copy(at).y += 0.18;
-    flames.push(outer, inner);
-    group.add(outer, inner);
-  }
+  // Fire in the bowls, every one drawn in one go.
+  const bowlFlames = new Flames(bowlFires, FIRE_COLOURS, 3);
+  group.add(bowlFlames.mesh);
 
   // The shrine's fire is the biggest on the map. A mode can put it out and light it again (see `setShrine`).
-  const shrineFlames: THREE.Mesh[] = [];
+  const shrineFlames = new Flames(shrineFires, FIRE_COLOURS, 5);
+  group.add(shrineFlames.mesh);
   const shrineSparks: THREE.Vector3[] = [];
   let shrineLit = 1;
   for (const at of shrinePoints) {
-    const outer = new THREE.Mesh(coneGeo(0.62, 1.9, 11), flameMat);
-    const inner = new THREE.Mesh(coneGeo(0.36, 1.2, 9), flameCoreMat);
-    outer.position.copy(at).y += 0.6;
-    inner.position.copy(at).y += 0.38;
-    shrineFlames.push(outer, inner);
-    group.add(outer, inner);
     const sparks = at.clone().setY(at.y + 0.3);
     shrineSparks.push(sparks);
     flamePoints.push(sparks);
@@ -1429,21 +1426,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     update(time) {
       realGlobals.time.value = time;
       paintGlobals.time.value = time;
-      for (let i = 0; i < flames.length; i++) {
-        const f = flames[i]!;
-        const k = 1 + Math.sin(time * 11 + i * 2.1) * 0.12 + Math.sin(time * 23 + i) * 0.07;
-        f.scale.set(1 + Math.sin(time * 7 + i) * 0.08, k, 1 + Math.cos(time * 9 + i) * 0.08);
-        f.rotation.y = time * 1.3 + i;
-      }
-      for (let i = 0; i < shrineFlames.length; i++) {
-        const f = shrineFlames[i]!;
-        f.visible = shrineLit > 0.02;
-        if (!f.visible) continue;
-        const k = (1 + Math.sin(time * 10 + i * 2.1) * 0.12 + Math.sin(time * 21 + i) * 0.07) * shrineLit;
-        const wide = 0.45 + 0.55 * shrineLit;
-        f.scale.set(wide * (1 + Math.sin(time * 7 + i) * 0.08), k, wide * (1 + Math.cos(time * 9 + i) * 0.08));
-        f.rotation.y = time * 1.3 + i;
-      }
+      // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
+      shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
+      shrineFlames.size(0.45 + 0.55 * shrineLit, shrineLit);
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
       driftClouds(land.material, time);
       if (river) driftWater(river, time);

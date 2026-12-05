@@ -14,6 +14,17 @@ const chunks = THREE.ShaderChunk as Record<string, string>;
 
 const changed = (): Error => new Error('three has changed how lights are drawn; see grassLight.ts');
 
+// The ground under the grass has to know whether the sun reaches it, to take the same light through the blades
+// (see `liftLawn`). The shared lines keep how much of the sun the first sun's shadow lets through, which they
+// already work out, in a name of their own; every other material leaves it unread.
+const SUN_SHADOW = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+{
+  const shared = chunks.lights_fragment_begin!;
+  if (!shared.includes(SUN_SHADOW)) throw changed();
+  chunks.lights_fragment_begin =
+    'float realSunLit = 1.0;\n' + shared.replace(SUN_SHADOW, () => SUN_SHADOW.replace('directLight.color *=', 'realSunLit =') + '\n\t\tdirectLight.color *= realSunLit;');
+}
+
 /** Puts `put` in place of `old`, which must be there. */
 const swap = (source: string, old: string, put: string): string => {
   const at = source.indexOf(old);
@@ -57,8 +68,15 @@ const SUN_HERE = /* glsl */ `
 
 `;
 
+// Thin blades let the sky's light through as well as giving it back, so out of the sun a lawn is a cool green
+// and not the near black that its own dark colour would make it. In the sun this is lost in the sun's light,
+// so it is only added where the sun's shadow falls, which leaves sunlit grass as it was.
 const SKY_HERE = /* glsl */ `
-reflectedLight.indirectDiffuse += material.diffuseContribution * vGrassSkyDiffuse;
+float grassShaded = 0.0;
+#if ( NUM_DIR_LIGHTS > 0 )
+	grassShaded = 1.0 - grassSunShade;
+#endif
+reflectedLight.indirectDiffuse += material.diffuseContribution * vGrassSkyDiffuse * ( 1.0 + grassShadeLift * grassShaded );
 reflectedLight.indirectSpecular += vGrassSkySpecular;
 `;
 
@@ -165,6 +183,30 @@ export const setGrassGlow = (strength: number, focus: number): void => {
   glow.value.set(strength, focus);
 };
 
+/** How much more of the sky's light a lawn in the sun's shadow gets for the light through its blades: 0 is
+ * none, 1 is twice the sky light. Every grass material and the ground under it read this one setting. */
+const lift = { value: 0 };
+
+export const setGrassShadeLift = (more: number): void => {
+  lift.value = more;
+};
+
+/**
+ * Gives a stock standard material that is the ground of a lawn the same light through the blades as the grass
+ * on it, where the sun's shadow falls: `share` is a line of shader that says how much of the surface is lawn
+ * there, 0 to 1.
+ */
+export const liftLawn = (shader: THREE.WebGLProgramParametersWithUniforms, share: string): void => {
+  if (!shader.fragmentShader.includes('#include <lights_fragment_end>')) throw changed();
+  shader.uniforms.grassShadeLift = lift;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', () => '#include <common>\nuniform float grassShadeLift;')
+    .replace(
+      '#include <lights_fragment_end>',
+      () => `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.0 + grassShadeLift * ( 1.0 - realSunLit ) * ( ${share} );`,
+    );
+};
+
 type Program = THREE.WebGLProgramParametersWithUniforms & {
   numDirLights: number;
   numDirLightShadows: number;
@@ -186,6 +228,7 @@ export const lightAtCorners = (shader: THREE.WebGLProgramParametersWithUniforms)
   // The sky picture's settings, which three only gives the second half of the shader.
   const sky = p.envMap ? `#define ENVMAP_TYPE_PMREM\n#define ENVMAP_MAX_LOD ${p.envMapMaxLod}.0\n` : '';
   shader.uniforms.grassGlow = glow;
+  shader.uniforms.grassShadeLift = lift;
   shadeUniforms(shader);
   shader.vertexShader = shader.vertexShader
     .replace(
@@ -199,7 +242,7 @@ export const lightAtCorners = (shader: THREE.WebGLProgramParametersWithUniforms)
     )
     .replace('#include <fog_vertex>', () => AT_CORNERS + '#include <fog_vertex>');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', () => '#include <common>\n' + VARYINGS)
+    .replace('#include <common>', () => '#include <common>\nuniform float grassShadeLift;\n' + VARYINGS)
     .replace('#include <lights_fragment_begin>', () => begin)
     .replace('#include <lights_fragment_maps>', '')
     .replace('#include <lights_fragment_end>', () => SKY_HERE);

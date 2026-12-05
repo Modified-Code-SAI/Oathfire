@@ -78,6 +78,11 @@ export interface Realm {
    * and how narrowly around the sun it does: higher is narrower. Left out, grass does not glow.
    */
   grassGlow?: [number, number];
+  /**
+   * Light from the sky through the blades of short grass in the sun's shadow, so shaded lawns are a cool green
+   * and not near black: how much more sky light they get, where 1 is twice as much. Left out, none.
+   */
+  shadeGrass?: number;
   /** The same for the leaves of trees and vines. Left out, leaves do not glow. */
   leafGlow?: [number, number];
   /**
@@ -435,6 +440,7 @@ const goldenHour: Mood = {
     windowGlow: 1.6,
     sunHaze: [0xffb46a, 0.9, 90],
     grassGlow: [1.4, 3],
+    shadeGrass: 1,
     leafGlow: [1.4, 3],
     sunRays: [0.35, 0.9],
     shade: 1,
