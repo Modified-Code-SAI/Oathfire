@@ -58,12 +58,13 @@
 }
 
 /* Each part of the menu is shown only in its own view. */
-.m-title, .m-top, .m-page, .m-dock, .m-pause, .m-summary, .m-loading {
+.m-title, .m-top, .m-page, .m-dock, .m-pause, .m-summary, .m-plays, .m-loading {
   position: absolute; opacity: 0; visibility: hidden; transition: opacity 0.24s, transform 0.24s, visibility 0s 0.24s;
 }
 .menu[data-view='title'] .m-title,
 .menu[data-view='pages'] .m-top, .menu[data-view='pages'] .m-dock, .menu[data-view='pages'] .m-page.on,
 .menu[data-view='summary'] .m-summary,
+.menu[data-view='summary'][data-plays='on'] .m-plays,
 .menu[data-view='pause'] .m-pause,
 .menu[data-view='loading'] .m-loading.on {
   opacity: 1; visibility: visible; transition: opacity 0.24s, transform 0.24s, visibility 0s;
@@ -418,6 +419,66 @@
 .r-buttons .play { font-size: 1.45em; }
 .r-menu { font: 700 1.05em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff6e0; }
 .r-note { margin: 0; font: 500 0.95em var(--body); color: var(--parchment-dim); }
+
+/* ------------------------------------------------------- the top plays (plays.ts) */
+
+/* Before the summary, the match's top plays stand across the screen; the summary waits behind them. */
+.menu[data-view='summary'][data-plays='on'] .m-summary { opacity: 0; visibility: hidden; transform: translateX(-1.5em); }
+.menu[data-view='summary'][data-plays='on'] .m-veil { background: radial-gradient(ellipse 80% 70% at 50% 52%, rgba(10, 7, 5, 0.55), rgba(6, 4, 3, 0.9)); }
+.m-plays { inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.6em; padding: 2em var(--pad); cursor: pointer; }
+.tp-head {
+  margin: 0; font: 700 3.2em/1 var(--display); letter-spacing: 0.16em; text-transform: uppercase;
+  background: linear-gradient(180deg, #fff4cf 10%, #f2c160 50%, #c0742a); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0.05em 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 0.3em rgba(255, 150, 60, 0.4));
+  animation: t-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.tp-cards { display: flex; gap: 1.4em; justify-content: center; }
+.tp-card {
+  --side: #8ccbff;
+  position: relative; width: 13.5em; height: 21em; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; border-radius: 4px;
+  background: radial-gradient(ellipse 90% 60% at 50% 38%, color-mix(in srgb, var(--hero) 55%, #2a2019), #120d09 88%);
+  box-shadow: 0 0 0 1px var(--side), 0 0 1.6em -0.3em var(--side), 0 1.2em 2em -1em #000;
+  animation: tp-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1.15) both; animation-delay: var(--d, 0s);
+}
+.tp-card.foe { --side: var(--foe-top, #ff6a55); }
+.tp-card.you { --side: var(--gold-bright, #ffd98a); }
+.tp-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 35%, rgba(255, 240, 200, 0.22) 50%, transparent 65%) no-repeat; background-size: 250% 100%; background-position: 120% 0; animation: tp-shine 1.2s ease-out both; animation-delay: calc(var(--d, 0s) + 0.35s); }
+.tp-what { z-index: 1; margin: 0; padding: 0.7em 0.6em 0.5em; text-align: center; font: 700 0.95em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff6e0; background: linear-gradient(180deg, rgba(8, 5, 3, 0.85), transparent); }
+.tp-pic { position: absolute; left: 50%; top: 2.1em; height: 15.5em; transform: translateX(-50%); object-fit: contain; object-position: 50% 0; pointer-events: none; -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent); mask-image: linear-gradient(180deg, #000 72%, transparent); }
+.tp-foot { z-index: 1; grid-row: 3; display: grid; align-content: start; justify-items: center; gap: 0.15em; padding: 1.6em 0.6em 0.75em; background: linear-gradient(0deg, rgba(8, 5, 3, 0.95) 55%, transparent); }
+.tp-n { margin: 0; display: grid; justify-items: center; line-height: 1; }
+.tp-n b { font: 700 2.5em var(--display); color: #fff6e0; text-shadow: 0 0 0.4em color-mix(in srgb, var(--side) 60%, transparent); }
+.tp-n span { margin-top: 0.25em; font: 800 0.66em var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--parchment-dim); }
+/* Room for a name on two lines, so the counts stand level across the cards whatever the names. */
+.tp-who { margin: 0.35em 0 0; min-height: 2.75em; display: grid; align-content: start; justify-items: center; text-align: center; }
+.tp-who b { font: 700 1.1em/1.25 var(--display); letter-spacing: 0.05em; color: var(--side); }
+.tp-who em { font: italic 600 0.78em var(--body); color: var(--gold); }
+.tp-side { margin: 0.1em 0 0; font: 800 0.6em var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--parchment-dim); }
+.tp-on { margin: 0; font: 600 0.9em var(--body); color: var(--parchment-dim); animation: t-rise 0.6s 1.6s both; }
+@keyframes tp-in {
+  from { opacity: 0; transform: translateY(2.2em) rotateY(-70deg) scale(0.92); }
+  60% { opacity: 1; }
+}
+@keyframes tp-shine { to { background-position: -120% 0; } }
+.tp-cards { perspective: 60em; }
+
+/* The top plays again, small, under their own tab in the summary. */
+.r-plays { display: grid; gap: 0.5em; }
+.tp-line {
+  --side: #8ccbff;
+  display: grid; grid-template-columns: 3.4em 1fr auto; align-items: center; gap: 0.8em; padding: 0.35em 0.9em 0.35em 0.4em; border-radius: 3px;
+  background: rgba(14, 10, 7, 0.7); box-shadow: 0 0 0 1px var(--line); animation: t-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.tp-line.foe { --side: var(--foe-top, #ff6a55); }
+.tp-line.you { --side: var(--gold-bright, #ffd98a); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 1em rgba(255, 190, 90, 0.2); }
+.tp-line img { width: 3.4em; height: 3.4em; border-radius: 3px; object-fit: cover; object-position: 50% 12%; background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--hero) 62%, #2a2019), #1a130e 82%); box-shadow: 0 0 0 1px var(--side); }
+.tp-line div { display: grid; }
+.tp-line div span { font: 800 0.7em var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
+.tp-line div b { font: 700 1.15em var(--display); letter-spacing: 0.04em; color: var(--side); }
+.tp-line p { margin: 0; display: grid; justify-items: end; line-height: 1.05; }
+.tp-line p b { font: 700 1.6em var(--display); color: #fff6e0; }
+.tp-line p span { font: 800 0.62em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--parchment-dim); }
+.tp-none { margin: 0; font: 500 0.95em var(--body); color: var(--parchment-dim); }
 
 /* -------------------------------------------------------------- the loading */
 

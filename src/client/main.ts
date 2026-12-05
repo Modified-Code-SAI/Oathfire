@@ -1221,6 +1221,8 @@ const start = async (): Promise<void> => {
     const mine = session.me.team;
     const rows = session.seats.map((seat) => ({
       name: seat.name,
+      hero: seat.hero,
+      body: seat.body,
       role: HERO_DATA[seat.hero].role,
       friend: seat.team === mine,
       you: seat === session.me,
