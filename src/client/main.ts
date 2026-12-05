@@ -1388,11 +1388,11 @@ const start = async (): Promise<void> => {
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
-    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
+    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room', cost: 'Your team plays on without you, and the match does not count for you.' };
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
-    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
   const yardHere = (): Session | null =>

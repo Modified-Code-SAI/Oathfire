@@ -378,6 +378,10 @@
 .p-line { margin: 0 0 0.6em; font: 500 1em/1.35 var(--body); color: var(--parchment-dim); }
 .p-btn { padding: 0.55em 0; font: 700 1.1em var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: #fff6e0; }
 .p-leave { margin-top: 0.4em; color: #ffb3a4; border-color: rgba(200, 90, 70, 0.6); }
+/* A first press on Leave where leaving costs something: the button lights, and what is lost is said under it. */
+.p-leave.asking { color: #fff1ea; background: linear-gradient(180deg, rgba(150, 52, 36, 0.92), rgba(92, 28, 18, 0.95)); border-color: #ff8a6a; box-shadow: 0 0 1.2em rgba(255, 106, 64, 0.45); }
+.p-cost { margin: -0.1em 0 0; max-height: 0; overflow: hidden; opacity: 0; font: 600 0.92em/1.35 var(--body); color: #ffc7b8; transition: max-height 0.2s, opacity 0.2s; }
+.p-cost.on { max-height: 3em; opacity: 1; }
 .p-card .moves { margin-top: 0.6em; font-size: 0.82em; }
 
 /* ---------------------------------------------------------------- the summary */
