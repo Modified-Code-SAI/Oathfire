@@ -15,7 +15,8 @@
 
 import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE } from '../src/sim/data';
-import { DUEL, HOSTED_GAMES, type RoomGame, roomChoice } from '../src/sim/net/arena';
+import type { MapDef } from '../src/sim/map';
+import { DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -83,6 +84,16 @@ export class Lobby {
     let n = 0;
     for (const room of this.rooms.values()) n += room.humans;
     return n;
+  }
+
+  /**
+   * Every map a room here can be played on with bots, the likeliest first: the plain fight's, the maps built for
+   * the objective modes, and the practice yard. Their route maps are worth building ahead (`navAhead`).
+   */
+  get botMaps(): MapDef[] {
+    const objective = Object.values(MAPS).filter((m) => m.objective !== undefined).map((m) => m.id);
+    const ids = new Set([this.options.match?.mapId ?? DEFAULT_MAP, FIRST_MATCH_MAP, ...objective, FREEPLAY_YARD.id]);
+    return [...ids].map((id) => MAPS[id]).filter((m): m is MapDef => m !== undefined);
   }
 
   private newCode(): string {

@@ -75,15 +75,14 @@ const flatten = (table: PathTable, obj: Plain, parent: number, out: Flat, depth:
         out.ids.push(id);
         out.vals.push(v);
       } else if (isPlainObject(v)) {
-        let empty = true;
-        for (const _ in v) {
-          empty = false;
-          break;
-        }
-        if (empty) {
+        // An object with nothing in it to send, empty or holding only what is never sent, goes as an empty one:
+        // it is there, and must be there on the other side.
+        const before = out.ids.length;
+        flatten(table, v, id, out, depth + 1);
+        if (out.ids.length === before) {
           out.ids.push(id);
           out.vals.push(v);
-        } else flatten(table, v, id, out, depth + 1);
+        }
       }
       // Anything else is opaque and is not sent.
     } else {
@@ -121,6 +120,15 @@ export class SnapshotTables {
     }
     return f;
   }
+}
+
+/**
+ * A rounded number as last sent. Kept apart from an exact one, which is a bare number: a unit a player owned and
+ * was sent exactly may carry on as someone else's, as the hero left behind on a change of team does, and its first
+ * rounded word must then be sent whole, as the other side expects, not as a step from the exact one.
+ */
+class QNum {
+  constructor(public q: number) {}
 }
 
 /** A rounded vector as last sent. */
@@ -273,10 +281,16 @@ export class SnapshotEncoder {
       if (typeof v === 'number') {
         if (quant > 0 && canRound(v, quant)) {
           const q = Math.round(v * quant);
-          if (prev === q) continue;
-          leaves.varint(id * 4 + FORM_QUANT);
-          leaves.zigzag(q - (typeof prev === 'number' ? prev : 0));
-          entry.set(id, q);
+          if (prev instanceof QNum) {
+            if (prev.q === q) continue;
+            leaves.varint(id * 4 + FORM_QUANT);
+            leaves.zigzag(q - prev.q);
+            prev.q = q;
+          } else {
+            leaves.varint(id * 4 + FORM_QUANT);
+            leaves.zigzag(q);
+            entry.set(id, new QNum(q));
+          }
         } else if (quant > 0) {
           if (prev instanceof Raw && Object.is(prev.v, v)) continue;
           leaves.varint(id * 4 + FORM_TAGGED);
@@ -457,9 +471,7 @@ export class SnapshotDecoder {
       const v = this.values.value(r);
       acc.delete(id);
       if (v === ABSENT) {
-        let cur: unknown = entry;
-        for (let i = 0; i < last && isPlainObject(cur); i++) cur = cur[keys[i]!];
-        if (isPlainObject(cur)) delete cur[keys[last]!];
+        takeAway(entry, keys, 0);
         return;
       }
       parentOf(entry, keys)[keys[last]!] = v;
@@ -509,6 +521,26 @@ export class SnapshotDecoder {
     return out;
   }
 }
+
+/**
+ * Takes the value at a path away, and with it every object on the way that held nothing else: an object gone
+ * from the server's world is told only as each of its values gone, and must not be left behind empty, where it
+ * would pass for something still there. (One that is still there, empty, is sent as a value of its own, and is
+ * put back after this.) True if anything was taken.
+ */
+const takeAway = (holder: Plain, keys: readonly string[], at: number): boolean => {
+  const key = keys[at]!;
+  if (at === keys.length - 1) {
+    if (!(key in holder)) return false;
+    delete holder[key];
+    return true;
+  }
+  const next = holder[key];
+  if (!isPlainObject(next) || !takeAway(next, keys, at + 1)) return false;
+  for (const _ in next) return true;
+  delete holder[key];
+  return true;
+};
 
 /** The object that holds the last key of a path, creating objects on the way down. */
 const parentOf = (entry: Plain, keys: readonly string[]): Plain => {

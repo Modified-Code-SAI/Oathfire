@@ -115,6 +115,72 @@ describe('a controller read each frame', () => {
   });
 });
 
+describe('a controller the browser does not know the layout of', () => {
+  const strange = (index: number) => {
+    // A joystick: its third axis is a throttle, resting hard over.
+    const pad = fakePad(index, 'Generic USB Joystick (Vendor: 0079 Product: 0006)');
+    (pad as unknown as { mapping: string }).mapping = '';
+    pad.axes[2] = -1;
+    return pad;
+  };
+
+  it('is not read: an axis at rest hard over turns nothing and presses nothing', () => {
+    const stick = strange(0);
+    const pad = new Pad(() => [stick], null);
+    for (let i = 0; i < 5; i++) pad.poll();
+    expect(pad.present).toBe(false);
+    expect(pad.inUse).toBe(false);
+    expect(pad.look).toEqual({ x: 0, y: 0 });
+  });
+
+  it('is told of once, when a button on it is pressed', () => {
+    const stick = strange(0);
+    const pad = new Pad(() => [stick], null);
+    let told = 0;
+    pad.onStrange = () => told++;
+    pad.poll();
+    expect(told).toBe(0);
+    press(stick, 3);
+    pad.poll();
+    pad.poll();
+    expect(told).toBe(1);
+    expect(pad.held.size).toBe(0);
+  });
+
+  it('does not take a known controller\'s buttons away from it, frame after frame', () => {
+    const stick = strange(0);
+    const good = fakePad(1);
+    const pad = new Pad(() => [stick, good], null);
+    press(good, 0);
+    good.axes[1] = -1;
+    pad.poll();
+    expect([...pad.pressed]).toEqual(['a']);
+    for (let i = 0; i < 6; i++) {
+      pad.poll();
+      expect(pad.held.has('a')).toBe(true);
+      expect(pad.pressed.size + pad.released.size).toBe(0);
+      expect(pad.move.y).toBeCloseTo(1);
+    }
+  });
+});
+
+describe('a stick that reads as no number at all', () => {
+  it('is a stick at rest', () => {
+    expect(leanOf(NaN, 0)).toEqual({ x: 0, y: 0 });
+    expect(leanOf(0, NaN)).toEqual({ x: 0, y: 0 });
+    expect(leanOf(Infinity, 1)).toEqual({ x: 0, y: 0 });
+    const one = fakePad();
+    one.axes[0] = NaN;
+    one.axes[3] = -Infinity;
+    press(one, 0);
+    const pad = new Pad(() => [one], null);
+    pad.poll();
+    expect(pad.move).toEqual({ x: 0, y: 0 });
+    expect(pad.look).toEqual({ x: 0, y: 0 });
+    expect(pad.held.has('a')).toBe(true);
+  });
+});
+
 describe('a direction held in the menus', () => {
   it('moves once, then again after a wait, then steadily', () => {
     const repeat = new Repeat(0.4, 0.1);

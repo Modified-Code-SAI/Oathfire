@@ -1433,6 +1433,11 @@ const start = async (): Promise<void> => {
   pad.onLost = () => {
     if (freePlay()) toMenu();
   };
+  pad.onStrange = () => {
+    const words = 'This browser does not know that controller\'s buttons, so it cannot be used here. The ones it knows, such as Xbox and PlayStation controllers, work.';
+    if (running) hud.notice(words, 7);
+    else menu.setFoot(words, true);
+  };
   window.addEventListener('blur', () => {
     if (freePlay()) toMenu();
   });
