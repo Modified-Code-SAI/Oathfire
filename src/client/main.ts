@@ -2175,6 +2175,10 @@ const start = async (): Promise<void> => {
         hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
         audio.play('stun', null, { gain: 0.6, rate: 0.8 });
         break;
+      case 'suddenDeath':
+        hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
+        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        break;
       case 'ringMoved':
         hud.herald('The ring moves', 'A new ring is being lit');
         audio.play('zone.sunward', null, { gain: 0.6 });
@@ -2331,13 +2335,14 @@ const start = async (): Promise<void> => {
       o.here = countAt(sim.units, ring.pos, ring.radius, mine, hidden, here);
       point(ring.pos, view.mode === 'emberRun' ? 5 : 3.6);
       if (view.mode === 'emberRun') {
-        o.what = 'Light the shrine';
+        // Level on time, whoever lights it wins.
+        o.what = view.sudden ? 'Sudden death' : 'Light the shrine';
         o.progress = ring.progress;
         o.side = sideOf(ring.leader);
         o.note = ring.contested ? 'Both teams are in the ring'
           : inside > 0 ? (ring.leader === mine || ring.progress === 0 ? 'Your team is lighting it' : 'Putting out their fire')
           : others > 0 ? 'The enemy is lighting it. Get in the ring!'
-          : 'Stand in the ring to light it';
+          : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';
       } else {
         o.what = 'Hold the ring';
         o.progress = ring.owner >= 0 ? 1 : 0;
