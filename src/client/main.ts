@@ -62,6 +62,7 @@ import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH } from './input';
 import { firstKey, padName, showPadKeys } from './keys';
 import { YardPanel, YardTag } from './practice/panel';
+import { Announcer, type AnnouncerLine, type FirePlace, MatchWatch, newsLine, streakLine } from './audio/announcer';
 import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
@@ -162,6 +163,7 @@ const start = async (): Promise<void> => {
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
   audio.setVoices(settings.voices);
+  audio.setAnnouncer(settings.announcer);
   // The crosshair and the enemy's colour as the player has them, before anything is drawn.
   showCrosshair(settings);
   setFoeColor(settings.foeColor);
@@ -265,6 +267,7 @@ const start = async (): Promise<void> => {
           // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
           audio.setVolume(settings.volume * settings.effects);
           audio.setVoices(settings.voices);
+          audio.setAnnouncer(settings.announcer);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
           menu.showSettings();
@@ -520,6 +523,7 @@ const start = async (): Promise<void> => {
     if (key === 'wideView') gfx.setWidest(widestOf(settings.wideView));
     if (key === 'volume' || key === 'effects') audio.setVolume(settings.volume * settings.effects);
     if (key === 'voices') audio.setVoices(settings.voices);
+    if (key === 'announcer') audio.setAnnouncer(settings.announcer);
     if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
     if (key === 'quality') {
       settings.autoQuality = false;
@@ -653,6 +657,17 @@ const start = async (): Promise<void> => {
   // What heroes say, written as they say it.
   const subtitles = new Subtitles(document.querySelector<HTMLElement>('#ui .hud')!, settings.subtitles);
   audio.onSaid = (line) => subtitles.add(line);
+  audio.onAnnounced = (text, duration) => subtitles.announce(text, duration);
+  // The match announcer (audio/announcer.ts), on the game's own clock, and what it watches of the match under way.
+  const announcer = new Announcer((line) => audio.announce(line));
+  let announcedAt = 0;
+  let matchWatch = new MatchWatch();
+  /** True while the sitting is a match the announcer calls: not the practice yard, nor free play online. */
+  const announced = (): boolean => session.mode !== 'practice' && !online?.freePlay;
+  /** The announcer says a line, in a match. */
+  const say = (line: AnnouncerLine | null): void => {
+    if (line && announced()) announcer.ask(line, announcedAt);
+  };
   /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
   let callLimiter = new CallLimiter();
   /** The calls of the bots on the player's team, in a match played here. */
@@ -979,6 +994,8 @@ const start = async (): Promise<void> => {
     contact.flush();
     replays.begin(next);
     closing = false;
+    announcer.reset();
+    matchWatch = new MatchWatch();
 
     const config = next.config;
     session = next;
@@ -1365,6 +1382,8 @@ const start = async (): Promise<void> => {
     // over the opening ends it, and the match is waiting at its start when the player comes back.
     if (fresh && wantsIntro()) startIntro();
     else if (!on && intro.active) endIntro(false);
+    // With the opening turned off, a skirmish against bots is told as play begins instead.
+    else if (fresh && online === null && session instanceof Session && session.mode === 'skirmish' && !session.objective && session.ticksPlayed === 0) skirmishBegins();
     hud.setShown(on && !intro.active);
     guideCard.setShown(on && !intro.active);
     trialCard.setShown(on);
@@ -1653,6 +1672,7 @@ const start = async (): Promise<void> => {
   const closeMatch = (): void => {
     if (resultShown || closing) return;
     closing = true;
+    say(session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'victory' : 'defeat');
     const mine = session.me.team;
     const shown = replays.matchOver(() => {
       closing = false;
@@ -1995,7 +2015,34 @@ const start = async (): Promise<void> => {
     hud.setShown(true);
     guideCard.setShown(true);
     // The objective modes herald the start of their first round; a skirmish has none, so it is told here.
-    if (!session.objective) hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
+    if (!session.objective) skirmishBegins();
+  };
+  /**
+   * Each frame: the announcer's lines fetched once there is sound to play them, the lines the state of the match
+   * calls for (a change of lead, a team close to victory, the last minute), and a waiting line said in its turn.
+   */
+  const watchAnnouncer = (dt: number): void => {
+    announcedAt += dt;
+    // Fetched from the menu on, as soon as there is sound, so the opening of the first match is heard.
+    audio.wantAnnouncer();
+    if (!announced()) return;
+    if (running && entered && !intro.active && !resultShown && !closing && !session.over) {
+      const state = {
+        mine: session.me.team,
+        score: session.score,
+        target: goalOf(),
+        left: Math.max(0, session.ticksLeft / TICK_RATE),
+        // Ember Run's points are called as they are scored, by the turns that score them.
+        leads: session.objective?.mode !== 'emberRun',
+      };
+      for (const line of matchWatch.step(state)) say(line);
+    }
+    announcer.update(announcedAt);
+  };
+  /** A skirmish against bots begins: its line across the screen, and the announcer's. */
+  const skirmishBegins = (): void => {
+    hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
+    say('open.skirmish');
   };
 
   intro.onBeat = (beat) => {
@@ -2090,6 +2137,7 @@ const start = async (): Promise<void> => {
       default:
         break;
     }
+    say(newsLine(news, view, mine, (index) => firePlace(index, mine)));
   };
 
   /** Signal Fires: which fire is by each team's gate, as places in the view's list, for the map being played. */
@@ -2100,11 +2148,13 @@ const start = async (): Promise<void> => {
     if (firesFor?.map !== session.map.id) firesFor = { map: session.map.id, homes: homeFires(def) };
     return firesFor.homes;
   };
-  /** A signal fire's name as the player knows it: by their own gate, in the middle, or by the enemy's. */
-  const fireName = (index: number, mine: number): string => {
+  /** Where a signal fire stands as the player knows it: by their own gate, in the middle, or by the enemy's. */
+  const firePlace = (index: number, mine: number): FirePlace => {
     const homes = fireHomes();
-    return index === homes[mine as 0 | 1] ? 'The near fire' : index === homes[(1 - mine) as 0 | 1] ? 'The far fire' : 'The middle fire';
+    return index === homes[mine as 0 | 1] ? 'near' : index === homes[(1 - mine) as 0 | 1] ? 'far' : 'middle';
   };
+  /** A signal fire's name as the player knows it. */
+  const fireName = (index: number, mine: number): string => `The ${firePlace(index, mine)} fire`;
   const fireMarks: FireMark[] = [];
 
   const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null, fires: null };
@@ -2353,6 +2403,7 @@ const start = async (): Promise<void> => {
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
+      say(streakLine(feel.streak));
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
@@ -2895,6 +2946,8 @@ const start = async (): Promise<void> => {
     impactHud.update(worldDt);
     watchGuide(worldDt);
     watchTrial(worldDt);
+    // On the frame's own clock, so that the result is still said with the menu up after the match.
+    watchAnnouncer(dt);
     const yardNow = yardHere();
     yardTag.show(running && !intro.active && !replays.showing && yardNow !== null, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
     if (session.mode !== 'practice') {

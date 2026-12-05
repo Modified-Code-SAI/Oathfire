@@ -55,6 +55,8 @@ export interface Settings {
   effects: number;
   /** How loud the heroes' voices are, 0 to 1, under the effects. */
   voices: number;
+  /** How loud the match announcer is, 0 (off) to 1, under the effects. */
+  announcer: number;
   /** The player's heart is heard while their health is low. */
   heartbeat: boolean;
   /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
   music: 0.6,
   effects: 1,
   voices: 1,
+  announcer: 1,
   heartbeat: true,
   replays: true,
   intro: true,
@@ -185,6 +188,7 @@ const sound = (settings: Settings): Settings => {
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
   if (!share(settings.voices)) settings.voices = DEFAULT_SETTINGS.voices;
+  if (!share(settings.announcer)) settings.announcer = DEFAULT_SETTINGS.announcer;
   if (!share(settings.shake)) settings.shake = DEFAULT_SETTINGS.shake;
   if (!share(settings.flashes)) settings.flashes = DEFAULT_SETTINGS.flashes;
   settings.keys = soundKeys(settings.keys);
@@ -235,7 +239,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
     switch (key) {
       case 'sensitivity': ok = within(value, 1, 100); break;
       case 'fov': ok = within(value, 80, 110); break;
-      case 'volume': case 'music': case 'effects': case 'voices': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
+      case 'volume': case 'music': case 'effects': case 'voices': case 'announcer': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
