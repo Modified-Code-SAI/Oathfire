@@ -120,6 +120,11 @@ export interface WorldEvent {
 export interface NetStats {
   /** Round trip to the server in milliseconds. */
   pingMs: number;
+  /**
+   * The shortest of the last few round trips, in milliseconds: how far away the server is, leaving out pings held
+   * up behind a hiccup, which lengthen `pingMs` for a while.
+   */
+  pingLowMs: number;
   /** How far in the past other players are drawn, in milliseconds. */
   viewDelayMs: number;
   /** The least time any recent input waited at the server before use. Negative means some were late. */
@@ -142,6 +147,8 @@ export interface NetStats {
   kilobytesOutPerSecond: number;
   /** No word from the server for a while. */
   stalled: boolean;
+  /** Milliseconds since the server last said anything. */
+  quietMs: number;
   /** Moves to a fresh connection made without a break, before the host cut the old one. */
   renewals: number;
 }
@@ -324,6 +331,8 @@ const START_LEAD = 2;
 /** Inputs arriving this much earlier than needed are held back rather than gently slowed. */
 const HOLD_ABOVE_MS = 150;
 const PING_EVERY_MS = 1000;
+/** Round trips kept for `NetStats.pingLowMs`: a few seconds' worth. */
+const PINGS_KEPT = 5;
 const STALL_AFTER_MS = 1500;
 /** Nothing at all from the server for this long while the game is drawn, and the link is taken to have dropped. */
 const SILENT_AFTER_MS = 6000;
@@ -446,6 +455,7 @@ export class NetClient {
   world!: NetWorld;
   readonly stats: NetStats = {
     pingMs: 0,
+    pingLowMs: 0,
     viewDelayMs: 0,
     inputMarginMs: 0,
     pendingInputs: 0,
@@ -458,6 +468,7 @@ export class NetClient {
     kilobytesInPerSecond: 0,
     kilobytesOutPerSecond: 0,
     stalled: false,
+    quietMs: 0,
     renewals: 0,
   };
   /** The score, the clock and each seat's tally, once the server has sent them. */
@@ -509,6 +520,8 @@ export class NetClient {
   private lateWorst = 0;
   private lateSeenAt = -1000;
   private rebase = false;
+  /** The last few round trips, newest last. */
+  private readonly pings: number[] = [];
   /** The newest count of ids the server has sent for this player's hero. */
   private lastIds = 0;
 
@@ -696,6 +709,9 @@ export class NetClient {
       if (data.length >= 9) {
         const rtt = this.now() - new ByteReader(data.subarray(1)).f64();
         this.stats.pingMs = this.stats.pingMs === 0 ? rtt : this.stats.pingMs + (rtt - this.stats.pingMs) * 0.2;
+        this.pings.push(rtt);
+        if (this.pings.length > PINGS_KEPT) this.pings.shift();
+        this.stats.pingLowMs = Math.min(...this.pings);
       }
       return;
     }
@@ -1275,7 +1291,8 @@ export class NetClient {
     s.inputMarginMs = this.pacer.margin;
     s.tickSpeed = this.pacer.speed;
     s.pendingInputs = this.predictor?.pending ?? 0;
-    s.stalled = now - this.lastHeard > STALL_AFTER_MS;
+    s.quietMs = Math.max(0, now - this.lastHeard);
+    s.stalled = s.quietMs > STALL_AFTER_MS;
     const span = now - this.rateSince;
     if (span >= 1000) {
       s.kilobytesInPerSecond = this.bytesIn / span;

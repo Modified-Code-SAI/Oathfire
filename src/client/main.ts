@@ -76,6 +76,7 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { LinkWatch } from './net/linkWatch';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -452,6 +453,9 @@ const start = async (): Promise<void> => {
   let session!: Sitting;
   /** The sitting once more, while it is one played on a server. */
   let online: OnlineSession | null = null;
+  /** Watches the connection of the online match being played, for the warning in the corner. */
+  let linkWatch = new LinkWatch();
+  let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
@@ -2776,6 +2780,12 @@ const start = async (): Promise<void> => {
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      // A warning in the corner while the connection is the trouble: each match's link is watched afresh.
+      if (linkWatched !== online) {
+        linkWatched = online;
+        linkWatch = new LinkWatch();
+      }
+      hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
@@ -2787,6 +2797,7 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
+      hud.setLink(null);
       // The rules wait while a match opens: nobody moves and its clock does not run.
       if (running && !intro.active) {
         acc += dt;
@@ -3151,7 +3162,7 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
-      hud.setFps(settings.showFps ? fps : null);
+      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
         if (grace > 0) grace -= fpsTime;
         else {

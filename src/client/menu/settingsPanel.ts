@@ -94,7 +94,7 @@ export const SETTINGS_MARKUP = `
         ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
         ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
         ${tick('Match openings', 'intro', 'Before a match against bots, the camera sweeps over the map and both teams line up at their gates. Any key skips it.')}
-        ${tick('Show frame rate', 'showFps')}
+        ${tick('Show frame rate and ping', 'showFps')}
       </section>
       <section class="s-group" data-group="crosshair">
         <h3>Crosshair</h3>

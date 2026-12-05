@@ -57,14 +57,13 @@ export interface LagOptions {
 export const withLag = (inner: Transport, lag: LagOptions, rng: () => number = Math.random): Transport => {
   const half = Math.max(0, lag.latencyMs) / 2;
   const jitter = Math.max(0, lag.jitterMs ?? 0);
-  let lastUp = 0, lastDown = 0;
+  const up = inTurn(), down = inTurn();
   const due = (last: number): number => Math.max(last, performance.now() + half + rng() * jitter);
 
   const outer: Transport = {
     send(data) {
       const copy = typeof data === 'string' ? data : data.slice();
-      lastUp = due(lastUp);
-      setTimeout(() => inner.send(copy), lastUp - performance.now());
+      up.add(due(up.last), () => inner.send(copy));
     },
     close() {
       inner.close();
@@ -76,8 +75,31 @@ export const withLag = (inner: Transport, lag: LagOptions, rng: () => number = M
   inner.onOpen = () => outer.onOpen();
   inner.onClose = (reason) => outer.onClose(reason);
   inner.onMessage = (data) => {
-    lastDown = due(lastDown);
-    setTimeout(() => outer.onMessage(data), lastDown - performance.now());
+    down.add(due(down.last), () => outer.onMessage(data));
   };
   return outer;
+};
+
+/**
+ * Runs things at the times given, strictly in the order given. A timer each would not do: a browser busy for a
+ * moment runs a timer already overdue when set ahead of one set earlier for a time just past, and a snapshot taken
+ * in ahead of the one before it cannot be read.
+ */
+const inTurn = (): { last: number; add(at: number, run: () => void): void } => {
+  const waiting: { at: number; run: () => void }[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const drain = (): void => {
+    timer = null;
+    const now = performance.now();
+    while (waiting.length > 0 && waiting[0]!.at <= now) waiting.shift()!.run();
+    if (waiting.length > 0) timer = setTimeout(drain, waiting[0]!.at - now);
+  };
+  return {
+    last: 0,
+    add(at, run) {
+      this.last = at;
+      waiting.push({ at, run });
+      if (timer === null) timer = setTimeout(drain, at - performance.now());
+    },
+  };
 };
