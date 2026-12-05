@@ -100,6 +100,7 @@ import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
@@ -3091,8 +3092,11 @@ const start = async (): Promise<void> => {
    * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
    */
   let faultyFrames = 0, faultySince = 0;
+  /** With a menu over the game, some of the screen's refreshes go undrawn (see pace.ts). */
+  const pacer = new MenuPacer();
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
+    if (!pacer.due(now, !running)) return;
     const dt = (now - last) / 1000;
     last = now;
     try {
