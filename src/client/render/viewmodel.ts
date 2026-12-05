@@ -108,6 +108,19 @@ const SKY_CALL_AGAIN = 0.035;
 const VEIL_SHOWS = 0.3;
 const VEIL_TINT = new THREE.Color(0.5, 0.36, 0.85);
 const VEIL_GLOW = new THREE.Color(0.2, 0.08, 0.45);
+/**
+ * The warrior's tower shield, held up: the held pose keeps it low, all but its spikes out of sight. Raised, the
+ * whole left arm lifts this far (in the eye's space, metres) so the rim and the top of its face stand up into the
+ * bottom of the view, and the shield thins to this much so the fight behind it still shows.
+ */
+const SHIELD_UP = new THREE.Vector3(0.03, 0.14, 0);
+const SHIELD_SHOWS = 0.8;
+/** Seconds the shield takes to come up into view, and to go back down. */
+const SHIELD_RISE = 0.12;
+const SHIELD_FALL = 0.2;
+/** A blow on the raised shield makes it solid for a moment and lights it warm, and how long that takes to die away, in seconds. */
+const SHIELD_FLASH = new THREE.Color(0.22, 0.12, 0.05);
+const SHIELD_FLASH_TIME = 0.22;
 /** How long the light in a palm lasts after a cast, in seconds. */
 const PALM_TIME = 0.42;
 /** How long that light takes to swell to full, in seconds. */
@@ -162,6 +175,10 @@ export class ViewModel {
   /** How far the hands have faded for a hero in hiding, 0 to 1, and what their materials were before. */
   private veil = 0;
   private veiledMats: Array<{ mat: THREE.MeshStandardMaterial; color: THREE.Color; emissive: THREE.Color; glow: number }> = [];
+  /** How far the warrior's shield is up in view, 0 to 1, how bright the last blow on it left it, and its materials as they were. */
+  private guardUp = 0;
+  private shieldFlash = 0;
+  private shieldMats: Array<{ mat: THREE.MeshStandardMaterial; emissive: THREE.Color; transparent: boolean }> = [];
   private readonly tmpColor = new THREE.Color();
   /** The clip in which the druid's hands drop away as the beast takes over, while it plays. */
   private leaving = '';
@@ -246,6 +263,48 @@ export class ViewModel {
     if (veil === 0) this.unveil();
   }
 
+  /**
+   * Brings the warrior's tower shield up into sight while he holds it raised: the whole left arm lifts over its
+   * held pose, and the shield thins so the fight behind it still shows. A blow on it lights it for a moment.
+   * It leaves the shield's materials alone while the hero is hidden, as `fade` thins them then.
+   */
+  private guardView(arms: FpArms, up: boolean, hidden: boolean, dt: number): void {
+    this.guardUp = up ? Math.min(1, this.guardUp + dt / SHIELD_RISE) : Math.max(0, this.guardUp - dt / SHIELD_FALL);
+    this.shieldFlash = Math.max(0, this.shieldFlash - dt / SHIELD_FLASH_TIME);
+    const k = this.guardUp * this.guardUp * (3 - 2 * this.guardUp);
+    arms.raise('l', SHIELD_UP.x * k, SHIELD_UP.y * k, SHIELD_UP.z * k);
+    const shield = arms.weapon('l');
+    if (!shield || k === 0 || hidden || this.veil > 0) {
+      this.unguard();
+      return;
+    }
+    if (!this.shieldMats.length) {
+      shield.traverse((node) => {
+        const mat = (node as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!mat?.isMeshStandardMaterial || this.shieldMats.some((kept) => kept.mat === mat)) return;
+        this.shieldMats.push({ mat, emissive: mat.emissive.clone(), transparent: mat.transparent });
+        mat.transparent = true;
+        mat.needsUpdate = true;
+      });
+    }
+    const flash = this.shieldFlash * this.shieldFlash;
+    for (const kept of this.shieldMats) {
+      kept.mat.opacity = 1 - (1 - SHIELD_SHOWS) * k * (1 - flash);
+      kept.mat.emissive.copy(kept.emissive).add(this.tmpColor.copy(SHIELD_FLASH).multiplyScalar(flash));
+    }
+  }
+
+  /** Hands the shield's materials back as they were. */
+  private unguard(): void {
+    for (const kept of this.shieldMats) {
+      kept.mat.opacity = 1;
+      kept.mat.transparent = kept.transparent;
+      kept.mat.emissive.copy(kept.emissive);
+      kept.mat.needsUpdate = true;
+    }
+    this.shieldMats = [];
+  }
+
   /** Hands every faded material back as it was. */
   private unveil(): void {
     for (const kept of this.veiledMats) {
@@ -264,6 +323,8 @@ export class ViewModel {
   private strip(): void {
     if (!this.arms) return;
     this.unveil();
+    this.unguard();
+    this.guardUp = this.shieldFlash = 0;
     this.root.remove(this.arms.scene);
     this.arms.dispose();
     this.arms = null;
@@ -586,6 +647,7 @@ export class ViewModel {
         if (ev.barrier !== this.shield) break;
         const weight = Math.min(1, 0.35 + ev.amount / 500);
         this.kick(ev.broken ? 3.4 : 1 + 1.6 * weight, ev.broken ? 9 : 3 + 4 * weight);
+        this.shieldFlash = Math.max(this.shieldFlash, ev.broken ? 1 : weight);
         break;
       }
       case 'barrierEnd':
@@ -672,7 +734,9 @@ export class ViewModel {
       arms.root.position.set(sx + slide + jitterX, sy + air + land * 0.07 + jitterY, kb * 0.045);
       arms.root.rotation.set(kt * 0.012 + sy * 0.5 + land * 0.05, -sx * 0.5, sx * 0.7 + lean, 'YXZ');
       arms.update(dt, stride, this.moving);
-      this.fade(arms, s.veiled === true && held, dt);
+      const hidden = s.veiled === true && held;
+      this.guardView(arms, held && s.guard === true, hidden, dt);
+      this.fade(arms, hidden, dt);
       if (this.leaving && !arms.playing(this.leaving)) {
         // The hands have dropped out of the picture; the beast has it from here.
         this.leaving = '';

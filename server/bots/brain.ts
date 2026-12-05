@@ -13,6 +13,7 @@ import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/types';
 import { type V3, v3 } from '../../src/sim/vec';
+import { foeWardAt, wardAt } from '../../src/sim/wards';
 import type { LiftLink, NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
 import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor } from './profiles';
@@ -95,6 +96,18 @@ const THIRSTY = 0.5;
 const DRAUGHT_NEAR = 28;
 /** Higher or lower than the bot by more than this, a draught is on some other level: not worth the climb. */
 const DRAUGHT_RISE = 6;
+/** How far into its own gatehouse, from the gate wall's face, a bot goes to mend; and how whole it gets before leaving. */
+const HOME_REST = 8;
+const MENDED = 0.95;
+/** A bot does not walk where it would be this far into the other team's gatehouse, in metres. */
+const WARD_LOOK = 1.2;
+/**
+ * A foe mending in their own gatehouse is this much less worth fighting than one as far off in the open: they come
+ * back whole, and going after them burns. A bot still shoots back at one who shoots from there.
+ */
+const WARD_SHUN = 3;
+/** How far past the foe it is aimed at a rush or leap may carry a bot, in metres. */
+const OVERSHOOT = 4;
 /** A bot finishing off a foe this close to falling stays on them instead. */
 const FINISH_SHARE = 0.25;
 /**
@@ -807,6 +820,21 @@ export class Bot {
       }
     }
 
+    // Never into the other team's gatehouse, which burns (`GATE_WARD`): a bot stops at its gateway, and one knocked
+    // or carried inside makes for the way out.
+    const wards = this.world.sim.wards;
+    if (wards.length > 0) {
+      const inside = foeWardAt(wards, u.pos, u.team);
+      if (inside) {
+        const out = this.follow(inside.door, tick);
+        wantX = out.x;
+        wantZ = out.z;
+      } else if ((wantX !== 0 || wantZ !== 0) && foeWardAt(wards, v3(u.pos.x + wantX * WARD_LOOK, u.pos.y, u.pos.z + wantZ * WARD_LOOK), u.team)) {
+        wantX = 0;
+        wantZ = 0;
+      }
+    }
+
     // ------------------------------------------------------------- unsticking
     const wantsToMove = Math.hypot(wantX, wantZ) > 0.3;
     if (tick - this.checkTick >= TICK_RATE / 2) {
@@ -856,7 +884,8 @@ export class Bot {
     const hitLately = tick - u.lastDamagedTick;
     switch (use.when) {
       case 'enemy':
-        return reacted && dist >= near && dist <= far && this.crowded(use, tick);
+        // Nothing is spent on a foe in their own gatehouse: they mend, and a rush or leap after them ends in the fire.
+        return reacted && dist >= near && dist <= far && this.crowded(use, tick) && !this.intoWard(this.target);
       case 'underFire':
         return reacted && dist >= near && dist <= far && hitLately < UNDER_FIRE_TICKS;
       case 'hurt':
@@ -949,6 +978,7 @@ export class Bot {
       // Heroes first: a skeleton or a totem is only worth it when nobody else is about.
       let score = other.hero || other.dummy ? d : d * 1.6 + 6;
       if (other.hero) score *= this.appeal(other, eye, chest, tick);
+      if (other.hero && this.sheltered(other)) score *= WARD_SHUN;
       if (other === this.target) score *= 0.7;
       if (other === this.focus && tick < this.focusUntil) score *= ORDERS.focus;
       if (score < bestScore) {
@@ -1042,6 +1072,24 @@ export class Bot {
       consider(z.pos.x, z.pos.z, z.radius + u.radius + 0.4, z.id + 7919, 0, 0);
     }
     return best;
+  }
+
+  /** True if `foe` stands in their own team's gatehouse, where they mend and where this bot would burn. */
+  private sheltered(foe: Unit | null): boolean {
+    return foe !== null && foeWardAt(this.world.sim.wards, foe.pos, this.unit.team) !== null;
+  }
+
+  /**
+   * True if going at `foe` could carry this bot into the fire: they stand in their own gatehouse, or so near its
+   * gate that a rush or leap at them goes on in.
+   */
+  private intoWard(foe: Unit | null): boolean {
+    const wards = this.world.sim.wards;
+    if (!foe || wards.length === 0) return false;
+    const u = this.unit;
+    const dx = foe.pos.x - u.pos.x, dz = foe.pos.z - u.pos.z, d = Math.hypot(dx, dz) || 1;
+    const past = v3(foe.pos.x + (dx / d) * OVERSHOOT, foe.pos.y, foe.pos.z + (dz / d) * OVERSHOOT);
+    return this.sheltered(foe) || foeWardAt(wards, past, u.team) !== null;
   }
 
   /** True if a step, leap or dash of a few metres that way comes down on ground the walk reaches, not over a drop. */
@@ -1262,13 +1310,27 @@ export class Bot {
     }
   }
 
-  /** Where the healing draught is that this bot should go and drink now, if any. */
+  /**
+   * Where the healing draught is that this bot should go and drink now, if any: or its own team's gatehouse, where
+   * heroes mend (`GATE_WARD`), if that is nearer. Once in the gatehouse it stays until it is nearly whole.
+   */
   private draughtFor(tick: number, foe: Unit | null): V3 | null {
     const u = this.unit;
-    if (u.hp >= u.maxHp * THIRSTY || this.careful) return null;
+    if (this.careful) return null;
     if (foe && foe.hp < foe.maxHp * FINISH_SHARE) return null;
+    const home = this.world.sim.wards.find((w) => w.team === u.team);
+    const rest = home ? v3(home.door.x, home.floor, home.face - home.out * HOME_REST) : null;
+    if (rest && u.hp < u.maxHp * MENDED && wardAt(this.world.sim.wards, u.pos) === home) return rest;
+    if (u.hp >= u.maxHp * THIRSTY) return null;
     let best: V3 | null = null;
     let nearest = DRAUGHT_NEAR;
+    if (home && rest && Math.abs(home.floor - u.pos.y) <= DRAUGHT_RISE) {
+      const far = Math.hypot(home.door.x - u.pos.x, home.door.z - u.pos.z);
+      if (far < nearest) {
+        best = rest;
+        nearest = far;
+      }
+    }
     for (const d of this.world.sim.draughts) {
       if (d.back > tick || Math.abs(d.pos.y - u.pos.y) > DRAUGHT_RISE) continue;
       const far = Math.hypot(d.pos.x - u.pos.x, d.pos.z - u.pos.z);
@@ -1357,7 +1419,9 @@ export class Bot {
         const home = enemy?.hero?.spawn.pos;
         if (home) {
           const spot = v3(home.x + (rng() - 0.5) * 24, home.y, home.z + (rng() - 0.5) * 24);
-          pick = nav.nearest(spot);
+          // Not inside their gatehouse, which burns: at its gate instead.
+          const ward = foeWardAt(sim.wards, spot, u.team);
+          pick = nav.nearest(ward ? ward.door : spot);
           if (pick >= 0 && !nav.nodes[pick]!.reached) pick = -1;
         }
       }

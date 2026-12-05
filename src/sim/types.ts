@@ -96,6 +96,21 @@ export interface Climb {
   lift?: number;
 }
 
+/** Speed a face took from a hero in the air, kept for when they clear its top (`HeroState.lip`). */
+export interface Lip {
+  /** The level velocity they had before they met it. */
+  x: number;
+  z: number;
+  /** The height of their soles when they met it: they must rise above it, or step up onto its top, to have it back. */
+  y: number;
+  /** The level speed the face left them with. */
+  left: number;
+  /** Ticks it is kept for. */
+  ticks: number;
+  /** Ticks gone since it was taken. */
+  t: number;
+}
+
 export interface HeroState {
   heroId: HeroId;
   /** Which version of the hero is shown. It changes nothing about how they play. */
@@ -138,6 +153,11 @@ export interface HeroState {
   dash: Dash | null;
   /** A pull-up onto a ledge, while one is under way. */
   climb: Climb | null;
+  /**
+   * The run a ledge's face took from a hero in the air, kept a moment in case they clear its top: then they have it
+   * back and go on over at the pace they came at. Null when none is kept.
+   */
+  lip: Lip | null;
   /** True during a leap: there is no steering until the hero lands. */
   airLock: boolean;
   /** State that belongs to this hero's own kit. Plain data. */

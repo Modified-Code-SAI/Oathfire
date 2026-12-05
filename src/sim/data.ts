@@ -29,6 +29,28 @@ export const MOVE = {
 } as const;
 
 /**
+ * Running at a crate, a wall top or a ledge and jumping a touch early or late, the body meets its face before the
+ * feet clear its top. The face takes the run, and the hero used to rise against it standing still, then drift
+ * over the top at a crawl and walk on from there: a stop dead at the lip of everything jumped onto. Now the run
+ * the face took is kept a moment, and handed back as the hero clears the top or steps up onto it, so they go on
+ * over it at the pace they came at.
+ */
+export const LIP = {
+  /** Seconds the run is kept for: about as long as the rise from a jump's start to near its top. */
+  keep: 0.35,
+  /** Only a run that lost at least this share of its speed in a tick is kept: a brush along a wall is not. */
+  loss: 0.15,
+  /** Only a run of at least this many metres a second is worth keeping. */
+  least: 1.5,
+  /** How squarely the keys must still point the way the run went: 1 is straight on, 0.7 is about 45 degrees off. */
+  square: 0.7,
+  /** The soles must have risen this far above where they met the face before the top counts as cleared. */
+  rise: 0.05,
+  /** And there must be this much clear room ahead, the way the run went. */
+  room: 0.15,
+} as const;
+
+/**
  * Climbing up onto a ledge a jump does not clear: a hero in the air who keeps pushing at a wall, near the
  * top of their jump or on the way down, pulls themselves up onto it if its top is within reach.
  */
@@ -100,6 +122,25 @@ export const MATCH = {
   spawnProtection: 1.5,
   /** Where a fall is deadly, whoever hurt the hero within this many seconds before it has the defeat. */
   fallCredit: 6,
+} as const;
+
+/**
+ * Each team's gatehouse on the match maps is home ground (`MapDef.wards`), as is usual in games of this kind: a
+ * team's own heroes mend there quickly, so a hurt hero can fall back and be whole again, and the other team cannot
+ * stay in it, so nobody can wait at a gate for heroes to come back and cut them down as they do.
+ */
+export const GATE_WARD = {
+  /** The share of a hero's greatest health given back each second to the team's own heroes inside, under fire or not. */
+  mend: 0.4,
+  /** The share of a hero's greatest health taken each second from the other team's heroes inside. */
+  burn: 0.6,
+  /**
+   * Seconds one of the other team's heroes may be inside before it starts to burn: time to step back out for one
+   * thrown in by a blow or who strayed in, not to stay. A hero who stays falls in under two and a half seconds.
+   */
+  grace: 0.5,
+  /** How many times a second each of these is done. */
+  pulses: 4,
 } as const;
 
 /**
@@ -543,8 +584,12 @@ export const TEMPLAR = {
   sunhammer: {
     name: 'Sunhammer',
     blurb: 'Call a hammer of light down from the sky. If your crosshair is on an enemy when you click, it cannot miss them.',
-    /** One hammer for each click, never more for holding the button down, and at least this many seconds between two. */
-    interval: 0.1,
+    /**
+     * One hammer for each click, never more for holding the button down, and at least this many seconds between two:
+     * at most six a second, about the pace a quick hand keeps up in a fight, so that clicking faster than that, or a
+     * key that clicks for the player, calls no more hammers. At a tenth of a second it was nearly twice her damage.
+     */
+    interval: 0.17,
     /** How long a click made before the hammer is ready again is kept for it, in seconds. */
     clickKept: 0.15,
     /** How far off the crosshair can pick someone out, in metres. */

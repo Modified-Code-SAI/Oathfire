@@ -15,7 +15,7 @@
 
 import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothLifts, bothSides, bothWays, eased, gatehouse, hoistPosts, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, eased, gateDressing, gatehouse, gateWards, hoistPosts, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -269,7 +269,13 @@ south.push(block(5.5, 7.5, DECK, DECK + 1.1, 46.6, 47.5, 'stone', 'lowwall'));
 // The front wall with its great gate and a door either side, and the court behind where a team starts.
 // It stands on a bastion that rises from the bank.
 south.push(block(-17.5, 17.5, BED, DECK, FORE_END, BASE_END + 1.5, 'stone', 'slab'));
-south.push(...gatehouse({ front: FORE_END, depth: BASE_END - FORE_END, halfWidth: 16, floor: DECK, style: 'gatewall' }));
+/** The team's gatehouse at this end, and (mirrored) the other team's. */
+const GATE: GatehouseShape = { front: FORE_END, depth: BASE_END - FORE_END, halfWidth: 16, floor: DECK, style: 'gatewall' };
+south.push(...gatehouse(GATE));
+// Racks and goods in the court, where the team starts and comes back to mend.
+const dressing = gateDressing(GATE);
+south.push(...dressing.pieces);
+southProps.push(...dressing.props);
 
 // --------------------------------------------------------------------------- piers
 // What the bridge stands on. Nothing here is ever walked on; it is what is seen from the banks.
@@ -290,6 +296,7 @@ export const BRIDGE: MapDef = withProps({
   id: 'vowbridge',
   name: 'Vowbridge',
   pieces: withParts(mirrored(south, middle)),
+  wards: gateWards(GATE),
   spawns: spawnRows(60.5, DECK),
   dummies: [],
   killY: BRIDGE_WATER + 0.6,

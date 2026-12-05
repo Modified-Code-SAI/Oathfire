@@ -20,6 +20,7 @@ import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_I
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
+import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
@@ -80,13 +81,17 @@ import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
+import { Shoulder } from './replay/shoulder';
 import { THEATRE, gateAudio } from './replay/theatre';
+import { WatchTag } from './watch/tag';
+import { type Mate, WATCH, Watch } from './watch/watch';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
 import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
+import { WardVisuals } from './render/wards';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -486,6 +491,8 @@ const start = async (): Promise<void> => {
   let draughtVisuals: DraughtVisuals | null = null;
   /** The rope lifts up to the map's high ground, on maps that have them. */
   let liftVisuals: LiftVisuals | null = null;
+  /** The glowing gateways of each team's gatehouse, home ground, on maps that have them. */
+  let wardVisuals: WardVisuals | null = null;
   /** The pots, crates and kegs about the map that burst when struck, only for show; and where each map's stand. */
   let breakVisuals: Breakables | null = null;
   const breakSpots = new Map<string, BreakSpot[]>();
@@ -513,6 +520,8 @@ const start = async (): Promise<void> => {
     document.querySelector<HTMLElement>('#ui')!,
     () => settings.replays,
     () => firstKey(settings.keys, 'jump') || 'Space',
+    // Down in a match with a team mate standing, skipping the replay of the fall goes on to watching them.
+    () => (mates.some((m) => m.alive) ? 'Watch team mate' : 'Skip'),
   );
 
   // ------------------------------------------------------------ settings
@@ -647,6 +656,14 @@ const start = async (): Promise<void> => {
       replays.skip();
       return;
     }
+    // Down and watching a team mate: the main attack goes on to the next, the second ability back, and jump to
+    // the player's own view; from there, jump goes out to a team mate again.
+    if (!hero.alive && (watched !== null || watch.ownByChoice)) {
+      if ((bit & BTN.FIRE) !== 0 && watched !== null) watch.step(1);
+      else if ((bit & BTN.ALT) !== 0 && watched !== null) watch.step(-1);
+      else if ((bit & BTN.JUMP) !== 0) watch.toggle();
+      return;
+    }
     for (const [b, slot] of DENY_BITS) {
       if (!(bit & b)) continue;
       // Online the server answers a press later than the rules here do, so it is given longer.
@@ -662,6 +679,18 @@ const start = async (): Promise<void> => {
   // What heroes say, written as they say it.
   const subtitles = new Subtitles(document.querySelector<HTMLElement>('#ui .hud')!, settings.subtitles);
   audio.onSaid = (line) => subtitles.add(line);
+  // ------------------------------------------------------------------------------------------ watching while down
+  //
+  // Once the player's hero has fallen and the replay of it is over, the camera rides over the shoulder of a team
+  // mate until the hero is back (watch/watch.ts); the main attack and the second ability change whom, and jump
+  // goes back to the player's own view.
+  const watch = new Watch();
+  const watchCam = new Shoulder();
+  const watchTag = new WatchTag(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** The player's team mates as the watching sees them, kept from frame to frame. */
+  const mates: Mate[] = [];
+  /** The unit watched this frame, or null while the camera is the player's own. */
+  let watched: number | null = null;
   audio.onAnnounced = (text, duration) => subtitles.announce(text, duration);
   // The match announcer (audio/announcer.ts), on the game's own clock, and what it watches of the match under way.
   const announcer = new Announcer((line) => audio.announce(line));
@@ -979,6 +1008,8 @@ const start = async (): Promise<void> => {
     draughtVisuals = null;
     liftVisuals?.dispose();
     liftVisuals = null;
+    wardVisuals?.dispose();
+    wardVisuals = null;
     breakVisuals?.dispose();
     breakVisuals = null;
     kit.reset();
@@ -1035,6 +1066,10 @@ const start = async (): Promise<void> => {
     if (session.map.lifts?.length) {
       liftVisuals = new LiftVisuals(session.map.lifts);
       gfx.scene.add(liftVisuals.group);
+    }
+    if (session.map.wards?.length) {
+      wardVisuals = new WardVisuals(session.map.wards);
+      gfx.scene.add(wardVisuals.group);
     }
     // Where they stand is worked out once a map, from its solid shape: level floor by its crates, hay and stalls.
     let spots = breakSpots.get(session.map.id);
@@ -2689,6 +2724,38 @@ const start = async (): Promise<void> => {
     return aimAssist.step(dt, eye, input.yaw, input.pitch, aimTargets, settings.aimAssist, steering, seen);
   };
 
+  /**
+   * Moves the watching on by `dt` seconds and writes its tag. Returns the seat of the team mate the camera rides
+   * behind this frame, or null while the camera is the player's own.
+   */
+  const watchFrame = (dt: number): Seat | null => {
+    const team = session.me.team;
+    // Only in a match, where there are team mates and a hero comes back: not the yard, a trial or free play.
+    const fight = session.mode !== 'practice' && !online?.freePlay && !session.over && !resultShown && !closing;
+    mates.length = 0;
+    if (fight) {
+      for (const seat of session.seats) {
+        if (seat === session.me || seat.team !== team) continue;
+        const u = seat.unit;
+        mates.push({ id: u.id, alive: u.alive, x: u.pos.x, z: u.pos.z });
+      }
+    }
+    const down = fight && !hero.alive && hero.respawnTick >= 0;
+    const back = down ? backIn() : 0;
+    watched = watch.update(dt, { down, replay: replays.busy, backIn: back, mates, fell: hero.pos });
+    const seat = watched === null ? null : (session.seats.find((s) => s.unit.id === watched) ?? null);
+    const keys = {
+      prev: firstKey(settings.keys, 'alt', true) || 'RMB',
+      next: firstKey(settings.keys, 'fire', true) || 'LMB',
+      own: firstKey(settings.keys, 'jump', true) || 'Space',
+    };
+    if (seat) {
+      const u = seat.unit;
+      watchTag.show({ name: seat.name, hero: seat.hero, body: seat.body, hp: u.hp / u.maxHp, shield: u.shield / u.maxHp, ult: u.hero?.ult ?? 0, alive: u.alive }, back, keys, false);
+    } else watchTag.show(null, back, keys, down && watch.ownByChoice && !replays.busy && back >= WATCH.least && mates.some((m) => m.alive));
+    return seat;
+  };
+
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
@@ -2809,6 +2876,15 @@ const start = async (): Promise<void> => {
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake;
+    // Down in a match, the camera goes over the shoulder of a team mate once the replay of the fall is over. With
+    // the menu up the watching waits where it is.
+    const watchedSeat = watchFrame(running ? dt : 0);
+    if (watchedSeat) {
+      if (watch.cut) watchCam.fresh = true;
+      watchCam.follow(watchedSeat.unit, sim.collision, alpha, dt);
+      watchCam.aim(gfx.camera);
+      gfx.fovOffset = THEATRE.fov - verticalFov(settings.fov);
+    }
     // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
     if (intro.active && running) {
       input.setView(introLook.yaw, introLook.pitch);
@@ -2837,6 +2913,7 @@ const start = async (): Promise<void> => {
     // The line-up of the match's winners stands only while its summary is up.
     if (menu.current !== 'summary') stage.lineUp(null);
     const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
+    menu.fit(width, height);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
     if (debugEye) {
@@ -2918,7 +2995,8 @@ const start = async (): Promise<void> => {
     else if (hero.alive && sim.hasEffect(hero, 'guard', 'ironhide')) gfx.flash(0xd6e4ff, 0.16);
     else if (hero.alive && sim.hasEffect(hero, 'steady', 'rootfast')) gfx.flash(0xb8f060, 0.16);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
-    audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
+    if (watchedSeat) audio.setEar(watchCam.eye.x, watchCam.eye.y, watchCam.eye.z, watchCam.yaw);
+    else audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
 
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
@@ -2961,6 +3039,8 @@ const start = async (): Promise<void> => {
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
     hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
+    const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
+    hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -2983,6 +3063,7 @@ const start = async (): Promise<void> => {
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
+    wardVisuals?.update(session.me.team, time);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {
@@ -3016,8 +3097,8 @@ const start = async (): Promise<void> => {
           unit.prevPos.y + (unit.pos.y - unit.prevPos.y) * alpha + unit.height + 0.34,
           unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha,
         );
-        // Friends are always marked. A foe is marked only while in plain sight.
-        tag.show = tag.side === 'friend' || (!sim.isStealthed(unit) && sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.8, z: tag.pos.z }));
+        // Friends are always marked, but for the one being watched, who is named below. A foe is marked only while in plain sight.
+        tag.show = tag.side === 'friend' ? unit.id !== watched : !sim.isStealthed(unit) && sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.8, z: tag.pos.z });
       } else {
         // A friendly dummy's bar is always up, with its health to the point under it; a target's only once it is hurt.
         if (tag.count !== undefined) tag.count = `${Math.ceil(unit.hp)}${unit.shield > 0 ? ` +${Math.ceil(unit.shield)}` : ''} / ${unit.maxHp}`;
@@ -3055,7 +3136,7 @@ const start = async (): Promise<void> => {
 
     realEyeMoved(gfx.camera.position, dt);
     // The tints at the edges of sight are about the player's own eye, which the camera has left.
-    if (staged || intro.active) gfx.calm();
+    if (staged || intro.active || watchedSeat) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
@@ -3155,6 +3236,8 @@ const start = async (): Promise<void> => {
       get world() { return world; },
       get guide() { return guide; },
       get breakables() { return breakVisuals; },
+      watch,
+      get watched() { return watched; },
       get trial() { return trial; },
       trialCard,
       intro,

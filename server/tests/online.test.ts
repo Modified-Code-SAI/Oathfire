@@ -220,6 +220,47 @@ describe('other players', () => {
     }
   });
 
+  it('glide on through hiccups in the link: when the word from the server stops for a moment, they slow, never stop dead and jump', async () => {
+    // Wi-Fi that pauses now and then, a link that loses messages (the connection sends a lost one again, and all
+    // behind it wait), and a poor phone link with both: each holds up everything from the server for a tenth of a
+    // second or more, now and then.
+    const links = [
+      { latencyMs: 60, jitterMs: 8, stalls: { everyMs: 1500, ms: 220 } },
+      { latencyMs: 80, jitterMs: 10, loss: 0.03 },
+      { latencyMs: 120, jitterMs: 30, loss: 0.01, stalls: { everyMs: 3000, ms: 300 } },
+    ];
+    for (const link of links) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', link);
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 });
+      const bobId = net.unitOf(bob).id;
+      net.run(1);
+      // Bob runs back and forth along a line, about a tenth of a metre a frame.
+      let frames = 0, stops = 0, biggest = 0;
+      let last: { x: number; z: number } | null = null;
+      ann.onFrame = () => {
+        const now = ann.drawnUnit(bobId)!;
+        if (last) {
+          const moved = Math.hypot(now.x - last.x, now.z - last.z);
+          frames++;
+          biggest = Math.max(biggest, moved);
+          if (moved < 0.005 && Math.hypot(net.unitOf(bob).vel.x, net.unitOf(bob).vel.z) > 3) stops++;
+        }
+        last = now;
+      };
+      for (let leg = 0; leg < 8; leg++) {
+        bob.input = { ...bob.input, moveX: leg % 2 === 0 ? 1 : -1 };
+        net.run(1.2);
+      }
+      const what = JSON.stringify(link);
+      expect(frames, what).toBeGreaterThan(500);
+      // Before, he stopped dead while the word was held up, and jumped half a metre or more when it came. Now no
+      // frame moves him much more than his run does.
+      expect(biggest, what).toBeLessThan(0.25);
+      expect(stops, what).toBeLessThan(frames * 0.03);
+    }
+  });
+
   it('are solid where you saw them: you are stopped by the body on your screen, and not pulled back', async () => {
     for (const strafing of [false, true]) {
       const net = new TestNet();
