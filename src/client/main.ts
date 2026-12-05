@@ -42,6 +42,7 @@ import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { rosterFaces } from './hud/roster';
 import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
@@ -3046,6 +3047,7 @@ const start = async (): Promise<void> => {
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
+      hud.setRoster(rosterFaces(session.seats, session.me, (unit) => (online ? online.world.tickOf(unit) : sim.tick)));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.

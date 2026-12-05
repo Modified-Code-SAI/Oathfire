@@ -320,6 +320,48 @@
 .match .mid b.late { color: #ff8f7a; }
 .match .s-room { letter-spacing: 0.14em; color: var(--parchment-dim); }
 .match .s-room:empty, .match .s-goal:empty { display: none; }
+/* Both teams' faces beside the score (roster.ts), in place of the teams' names: a team mate's with their health
+   under it and a gold glow while their ultimate is ready, the player's own edged in gold, anyone down greyed with
+   the seconds until they are back. */
+.match .roster { display: none; gap: 5px; align-items: flex-start; }
+.match.has-roster .roster { display: flex; }
+.match.has-roster .side > span { display: none; }
+.match.has-roster .side { gap: 12px; padding: 7px 14px 6px; min-width: 0; }
+.roster .rf { position: relative; display: grid; gap: 2px; width: 32px; font-style: normal; }
+.roster .rf img {
+  display: block; width: 32px; height: 32px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e;
+  box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); transition: filter 0.2s;
+}
+.roster .rf.rf-foe img { box-shadow: 0 0 0 1.5px var(--foe), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.roster .rf.rf-you img { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 3px rgba(0, 0, 0, 0.8); }
+/* Health, under a team mate's face only; a foe's row keeps the same height with nothing there. */
+.roster .rf u { position: relative; display: block; height: 3px; border-radius: 1px; overflow: hidden; background: rgba(8, 5, 4, 0.85); }
+.roster .rf s { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#a8eeab, var(--hp)); transition: transform 0.15s; }
+.roster .rf.rf-hurt s { background: linear-gradient(#ffa58c, var(--hp-low)); }
+.roster .rf.rf-foe u { visibility: hidden; }
+.roster .rf.rf-down img { filter: grayscale(1) brightness(0.42); }
+.roster .rf.rf-down u { visibility: hidden; }
+.roster .rf b {
+  position: absolute; left: 0; top: 0; width: 32px; height: 32px; display: grid; place-items: center;
+  font: 700 17px/1 var(--display); letter-spacing: 0; color: #fff6e0;
+  text-shadow: -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 1px 1px 0 var(--ink), 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.roster .rf.rf-foe.rf-down b { color: var(--foe-text); }
+/* A team mate's ultimate is ready: their face glows gold, with a small gold diamond at its corner. */
+.roster .rf.rf-ult img { box-shadow: 0 0 0 1.5px var(--gold-bright), 0 0 0 2.5px rgba(0, 0, 0, 0.8), 0 0 9px 2px rgba(255, 196, 80, 0.85); animation: rf-glow 1.4s ease-in-out infinite; }
+.roster .rf.rf-ult::after {
+  content: ''; position: absolute; right: -4px; top: -4px; width: 8px; height: 8px; transform: rotate(45deg);
+  background: linear-gradient(135deg, #fff3c4, var(--gold-bright) 45%, #d9902a); box-shadow: 0 0 0 1.5px rgba(12, 8, 6, 0.9), 0 0 6px rgba(255, 200, 90, 0.9);
+}
+@keyframes rf-glow { 50% { box-shadow: 0 0 0 1.5px var(--gold-bright), 0 0 0 2.5px rgba(0, 0, 0, 0.8), 0 0 14px 4px rgba(255, 196, 80, 0.55); } }
+/* On a narrow window the faces shrink, so the score keeps clear of the list of defeats at the right. */
+@media (max-width: 1360px) {
+  .match.has-roster .side { gap: 9px; padding: 6px 10px 5px; }
+  .roster { gap: 4px; }
+  .roster .rf, .roster .rf img, .roster .rf b { width: 26px; }
+  .roster .rf img, .roster .rf b { height: 26px; }
+  .roster .rf b { font-size: 15px; }
+}
 /* A room that keeps no score shows only which room it is. */
 .match.no-score .side, .match.no-score .s-clock { display: none; }
 .match.no-score .mid { border: none; }

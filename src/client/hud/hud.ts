@@ -10,6 +10,7 @@ import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
 import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type RosterFace, RosterRow } from './roster';
 
 const INK = '#140e0a';
 
@@ -334,6 +335,10 @@ export class Hud {
   private readonly boardEl: HTMLElement;
   private boardHtml = '';
   private readonly roomTag: HTMLElement;
+  /** Both teams' faces beside the score (roster.ts). */
+  private readonly rosterOurs: RosterRow;
+  private readonly rosterTheirs: RosterRow;
+  private rosterOn = false;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
@@ -400,9 +405,9 @@ export class Hud {
           <div class="p-mend ward"><span>Shields given</span><b class="s-shielded">0</b></div>
         </div>
         <div class="match">
-          <div class="side ours"><span>Your team</span><b class="s-ours">0</b></div>
+          <div class="side ours"><span>Your team</span><div class="roster"></div><b class="s-ours">0</b></div>
           <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span><span class="s-room"></span></div>
-          <div class="side theirs"><b class="s-theirs">0</b><span>Enemy</span></div>
+          <div class="side theirs"><b class="s-theirs">0</b><div class="roster"></div><span>Enemy</span></div>
         </div>
         <div class="objective hidden">
           <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
@@ -497,6 +502,8 @@ export class Hud {
     this.tagLayer = q('.tags');
     this.boardEl = q('.board');
     this.roomTag = q('.s-room');
+    this.rosterOurs = new RosterRow(q('.side.ours .roster'));
+    this.rosterTheirs = new RosterRow(q('.side.theirs .roster'));
     const tile = (slot: string): Hud['tiles']['alt'] => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, count: el.querySelector('.count') as HTMLElement, cooling: false, turning: false, held: -1 };
@@ -638,6 +645,21 @@ export class Hud {
     this.scoreTheirs.textContent = `${theirs}`;
     this.clockEl.textContent = `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}`;
     this.clockEl.classList.toggle('late', whole <= 30);
+  }
+
+  /**
+   * Both teams' faces beside the score: who is up, who is down and for how long, and the player's team mates'
+   * health and ready ultimates. Null, or no faces, leaves the score as it was, with the teams' names. Cheap to
+   * call every frame.
+   */
+  setRoster(faces: readonly RosterFace[] | null): void {
+    const on = faces !== null && faces.length > 0;
+    if (on !== this.rosterOn) {
+      this.rosterOn = on;
+      this.match.classList.toggle('has-roster', on);
+    }
+    this.rosterOurs.show(on ? faces.filter((f) => f.friend) : []);
+    this.rosterTheirs.show(on ? faces.filter((f) => !f.friend) : []);
   }
 
   /**
