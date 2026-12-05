@@ -5,7 +5,10 @@
 //
 // Team calls are left out: the calls list (calls/view.ts) already writes each one with the caller's name.
 //
-// The lines come from the game's sound (audio.ts `onSaid`), so only what the player actually hears is written.
+// The match announcer's lines are written too, under the name "Announcer" in plain parchment.
+//
+// The lines come from the game's sound (audio.ts `onSaid` and `onAnnounced`), so only what the player actually
+// hears is written.
 
 import './subtitles.css';
 import { heroName } from '../../sim/data';
@@ -30,6 +33,9 @@ const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.cha
 export const subtitleHtml = (line: Pick<SaidLine, 'hero' | 'body' | 'text' | 'side'>): string =>
   `<p class="sub ${line.side}"><b>${esc(heroName(line.hero, line.body).split(' ')[0]!)}</b><span>${esc(line.text)}</span></p>`;
 
+/** The announcer's line as it is written. */
+export const announcerHtml = (text: string): string => `<p class="sub announcer"><b>Announcer</b><span>${esc(text)}</span></p>`;
+
 /** Whether a line is written at all: calls are written elsewhere, and nothing is with subtitles off. */
 export const subtitled = (line: Pick<SaidLine, 'kind'>, size: SubtitleSize): boolean => size !== 'off' && !isCallLine(line.kind);
 
@@ -53,6 +59,16 @@ export class Subtitles {
   /** Writes a line heard just now, from the moment it starts. */
   add(line: SaidLine): void {
     if (!subtitled(line, this.size)) return;
+    this.show(subtitleHtml(line), line.delay, line.duration);
+  }
+
+  /** Writes a line the announcer says, from now. */
+  announce(text: string, duration: number): void {
+    if (this.size === 'off') return;
+    this.show(announcerHtml(text), 0, duration);
+  }
+
+  private show(html: string, delay: number, duration: number): void {
     const after = (seconds: number, fn: () => void): void => {
       const t = setTimeout(() => {
         this.timers.delete(t);
@@ -60,12 +76,12 @@ export class Subtitles {
       }, Math.max(0, seconds * 1000));
       this.timers.add(t);
     };
-    after(line.delay, () => {
-      this.root.insertAdjacentHTML('beforeend', subtitleHtml(line));
+    after(delay, () => {
+      this.root.insertAdjacentHTML('beforeend', html);
       const el = this.root.lastElementChild as HTMLElement;
       this.shown.push(el);
       while (this.shown.length > SUBTITLE.lines) this.shown.shift()!.remove();
-      after(Math.max(SUBTITLE.least, line.duration + SUBTITLE.linger), () => {
+      after(Math.max(SUBTITLE.least, duration + SUBTITLE.linger), () => {
         el.classList.add('going');
         after(SUBTITLE.fade, () => {
           el.remove();

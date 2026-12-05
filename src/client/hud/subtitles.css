@@ -20,6 +20,7 @@
 .sub.own b { color: var(--gold-bright, #ffd98a); }
 .sub.ally b { color: #8ccbff; }
 .sub.enemy b { color: var(--foe-top); }
+.sub.announcer b { color: var(--parchment, #eadfc6); }
 .sub.going { opacity: 0; transition: opacity 0.35s; }
 @keyframes sub-in {
   from { opacity: 0; transform: translateY(6px); }
