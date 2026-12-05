@@ -36,6 +36,8 @@ export interface HeroProgress {
   career?: Career;
   /** The hero's last few matches, newest first. Left out before the first match. */
   recent?: RecentMatch[];
+  /** The hero's best time in their trial (src/client/trials/), in seconds to a tenth. Left out before one is finished. */
+  trial?: number;
 }
 
 /** The settings an account carries, by name. Only those in SYNCED_SETTINGS are kept. */
@@ -70,6 +72,14 @@ export const MOST_POINTS = 1e12;
 /** A count of points as a whole number, 0 for anything that is not one. */
 const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), MOST_POINTS) : 0);
 
+/** A trial's time as it is kept: seconds to a tenth, or undefined for anything that is not a time a trial could take. */
+export const cleanTrialTime = (x: unknown): number | undefined =>
+  typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 3600 ? Math.max(0.1, Math.round(x * 10) / 10) : undefined;
+
+/** The better of two best times, either of which may not be there yet. */
+export const betterTime = (a: number | undefined, b: number | undefined): number | undefined =>
+  a === undefined ? b : b === undefined ? a : Math.min(a, b);
+
 /** Reads whatever an account sent back, keeping only what is understood. */
 export const cleanProgress = (raw: unknown): Progress => {
   const progress = emptyProgress();
@@ -95,6 +105,8 @@ export const cleanProgress = (raw: unknown): Progress => {
     if (career) kept.career = career;
     const recent = cleanRecent(h.recent);
     if (recent.length) kept.recent = recent;
+    const trial = cleanTrialTime(h.trial);
+    if (trial !== undefined) kept.trial = trial;
     progress.heroes[hero] = kept;
   }
   if (isObject(raw.settings)) {
@@ -110,7 +122,7 @@ export const cleanProgress = (raw: unknown): Progress => {
  * Puts two copies of one player's progress together without losing what either holds: a form earned in
  * either is earned, and the larger count of points stands, but never less than the forms earned are worth,
  * so a form earned on another computer is not taken back. Mastery is the larger too, and so is every count of
- * a career; the recent matches of both are kept. Where they differ on a choice (the form on a button, the
+ * a career; the recent matches of both are kept, and the better trial time. Where they differ on a choice (the form on a button, the
  * title worn, a setting) `mine` wins.
  */
 export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
@@ -128,6 +140,8 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
     if (career) merged.career = career;
     const recent = mergeRecent(a?.recent ?? [], b?.recent ?? []);
     if (recent.length) merged.recent = recent;
+    const trial = betterTime(a?.trial, b?.trial);
+    if (trial !== undefined) merged.trial = trial;
     out.heroes[hero] = merged;
   }
   out.settings = { ...theirs.settings, ...mine.settings };

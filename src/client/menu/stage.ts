@@ -221,6 +221,12 @@ export class Stage {
     this.standing?.biped.shot('victory', true, 1);
   }
 
+  /** The chosen hero, standing alone, strikes their own victory pose once, as they would in a line-up. */
+  pose(): void {
+    const s = this.standing;
+    if (s) s.biped.emote(victoryPose(s.hero), 'once', 0.3);
+  }
+
   /**
    * Puts these heroes on the stage in the chosen hero's place, the first at the point of the V, each striking
    * their victory pose in turn; or takes them away with null, and the chosen hero stands there again.

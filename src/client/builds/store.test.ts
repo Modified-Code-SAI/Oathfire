@@ -245,4 +245,23 @@ describe('a player\'s builds', () => {
     expect(JSON.parse(JSON.stringify(sent))).toEqual(sent);
     expect(Date.now() - started).toBeLessThan(1000);
   });
+
+  it('keep the best time in each hero\'s trial, between visits and through an account', () => {
+    const kept = shelf();
+    const b = new Builds(kept);
+    expect(b.trialBest('rogue')).toBeUndefined();
+    expect(b.trialDone('rogue', 31.26)).toEqual({ before: undefined, best: true });
+    expect(b.trialDone('rogue', 40)).toEqual({ before: 31.3, best: false });
+    expect(b.trialDone('rogue', 22.04)).toEqual({ before: 31.3, best: true });
+    expect(b.trialBest('rogue')).toBe(22);
+    // A time no trial could take is not kept.
+    expect(b.trialDone('rogue', Number.NaN).best).toBe(false);
+    expect(new Builds(kept).trialBest('rogue')).toBe(22);
+    expect(new Builds(kept).trialBest('cleric')).toBeUndefined();
+    // A hero with nothing but a trial time still goes to the account, and comes back with it.
+    const there = new Builds(shelf());
+    there.fromAccount(b.forAccount());
+    expect(there.trialBest('rogue')).toBe(22);
+    expect(b.forAccount().rogue?.trial).toBe(22);
+  });
 });

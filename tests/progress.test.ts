@@ -13,6 +13,16 @@ const thirdQ = formsOf('pyromancer', 'q')[2]!;
 const progress = (p: Partial<Progress> = {}): Progress => ({ ...emptyProgress(), ...p });
 
 describe('putting two copies of progress together', () => {
+  it('keeps the better trial time of the two, and drops one that is not a time', () => {
+    const here = progress({ heroes: { druid: { earned: [], total: 0, chosen: {}, trial: 31.4 }, cleric: { earned: [], total: 0, chosen: {}, trial: 18 } } });
+    const there = progress({ heroes: { druid: { earned: [], total: 0, chosen: {}, trial: 27.9 }, rogue: { earned: [], total: 0, chosen: {}, trial: 24.2 } } });
+    const merged = mergeProgress(here, there);
+    expect([merged.heroes.druid!.trial, merged.heroes.cleric!.trial, merged.heroes.rogue!.trial]).toEqual([27.9, 18, 24.2]);
+    expect(mergeProgress(progress({ heroes: { druid: { earned: [], total: 0, chosen: {} } } }), progress()).heroes.druid!.trial).toBeUndefined();
+    const read = cleanProgress({ heroes: { druid: { trial: 'fast' }, rogue: { trial: -3 }, cleric: { trial: 21.26 } } });
+    expect([read.heroes.druid!.trial, read.heroes.rogue!.trial, read.heroes.cleric!.trial]).toEqual([undefined, undefined, 21.3]);
+  });
+
   it('keeps every form earned in either, and the larger count of points', () => {
     const here = progress({ heroes: { pyromancer: { earned: [sparkFan], total: 150, chosen: { primary: sparkFan } } } });
     const there = progress({ heroes: { pyromancer: { earned: [thirdQ], total: 120, chosen: { q: thirdQ } }, warrior: { earned: [returningAxe], total: 100, chosen: {} } } });
