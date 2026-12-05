@@ -24,6 +24,8 @@ export interface Billing {
   words?: string;
   /** The key that skips it, as the player has it. */
   skip: string;
+  /** What the key is said to do: Skip, unless skipping goes on to something. */
+  skipWord?: string;
 }
 
 export class ReplayOverlay {
@@ -65,7 +67,7 @@ export class ReplayOverlay {
     this.el.style.setProperty('--hero-deep', deep);
     this.el.style.setProperty('--hero-light', light);
     this.el.classList.toggle('highlight', b.kind === 'highlight');
-    this.skipEl.innerHTML = `<kbd>${esc(b.skip)}</kbd> Skip`;
+    this.skipEl.innerHTML = `<kbd>${esc(b.skip)}</kbd> ${esc(b.skipWord ?? 'Skip')}`;
     this.fill.style.transform = 'scaleX(0)';
     this.el.classList.remove('intro');
     // Restarts the bands' and the title's way in.
