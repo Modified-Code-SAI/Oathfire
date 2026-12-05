@@ -15,7 +15,7 @@
 
 import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothLifts, bothSides, bothWays, cheeks, eased, gatehouse, hoistPosts, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
+import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, cheeks, eased, gateDressing, gatehouse, gateWards, hoistPosts, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -167,7 +167,13 @@ south.push(ruin(-3.8, -1.6, 40.6, 41.4, 1.1));
 // --------------------------------------------------------------------- a team's gate
 south.push(ruin(-8.6, -5.6, 45.5, 46.3, 1.1));
 south.push(ruin(6, 9, 44.5, 45.3, 1.1));
-south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF, floor: GROUND, style: 'gatewall', wallTop: 5.5 }));
+/** The team's gatehouse at this end, and (mirrored) the other team's. */
+const GATE: GatehouseShape = { front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF, floor: GROUND, style: 'gatewall', wallTop: 5.5 };
+south.push(...gatehouse(GATE));
+// Racks and goods in the court, where the team starts and comes back to mend.
+const dressing = gateDressing(GATE);
+south.push(...dressing.pieces);
+southProps.push(...dressing.props);
 
 // --------------------------------------------------------------------- in the middle
 middle.push(block(-TEMPLE_X, TEMPLE_X, GROUND, PLATFORM, -TEMPLE_Z, TEMPLE_Z, 'stone', 'platform'));
@@ -196,6 +202,7 @@ export const TEMPLE: MapDef = withProps({
   id: 'fanewood',
   name: 'Fanewood',
   pieces: withParts(mirrored(south, middle)),
+  wards: gateWards(GATE),
   spawns: spawnRows(BASE_FRONT + 8.5),
   dummies: [],
   killY: -20,

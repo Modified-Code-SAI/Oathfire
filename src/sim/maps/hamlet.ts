@@ -17,7 +17,7 @@
 
 import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../map';
 import { v3 } from '../vec';
-import { LID, block, bothLifts, bothSides, bothWays, eased, gatehouse, hoistPosts, mirrored, slope, spawnRows, unseen } from './kit';
+import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, eased, gateDressing, gatehouse, gateWards, hoistPosts, mirrored, slope, spawnRows, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
 import { withParts } from './shapes';
 
@@ -214,7 +214,13 @@ south.push(block(-4.75, -3.35, LANE + 0.8, LANE + 1.6, 2.7, 3.5, 'hay', 'haybale
 // --------------------------------------------------------------------- a team's yard
 south.push(block(-9.5, -6.5, LANE, LANE + 1.1, 43.6, 44.4, 'stone', 'drystone'));
 south.push(block(6.5, 9.5, LANE, LANE + 1.1, 43.6, 44.4, 'stone', 'drystone'));
-south.push(...gatehouse({ front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF, floor: LANE, style: 'gatewall', wallTop: 5.5 }));
+/** The team's gatehouse at this end, and (mirrored) the other team's. */
+const GATE: GatehouseShape = { front: BASE_FRONT, depth: BASE_DEPTH, halfWidth: HALF, floor: LANE, style: 'gatewall', wallTop: 5.5 };
+south.push(...gatehouse(GATE));
+// Racks and goods in the court, where the team starts and comes back to mend.
+const dressing = gateDressing(GATE);
+south.push(...dressing.pieces);
+southProps.push(...dressing.props);
 
 // --------------------------------------------------------------------- in the middle
 middle.push(cylinder(v3(0, 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
@@ -234,6 +240,7 @@ export const HAMLET: MapDef = withProps({
   id: 'harrowmill',
   name: 'Harrowmill',
   pieces: withParts(mirrored(south, middle)),
+  wards: gateWards(GATE),
   spawns: spawnRows(BASE_FRONT + 8.5),
   dummies: [],
   killY: -20,

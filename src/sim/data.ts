@@ -125,6 +125,25 @@ export const MATCH = {
 } as const;
 
 /**
+ * Each team's gatehouse on the match maps is home ground (`MapDef.wards`), as is usual in games of this kind: a
+ * team's own heroes mend there quickly, so a hurt hero can fall back and be whole again, and the other team cannot
+ * stay in it, so nobody can wait at a gate for heroes to come back and cut them down as they do.
+ */
+export const GATE_WARD = {
+  /** The share of a hero's greatest health given back each second to the team's own heroes inside, under fire or not. */
+  mend: 0.4,
+  /** The share of a hero's greatest health taken each second from the other team's heroes inside. */
+  burn: 0.6,
+  /**
+   * Seconds one of the other team's heroes may be inside before it starts to burn: time to step back out for one
+   * thrown in by a blow or who strayed in, not to stay. A hero who stays falls in under two and a half seconds.
+   */
+  grace: 0.5,
+  /** How many times a second each of these is done. */
+  pulses: 4,
+} as const;
+
+/**
  * The healing draughts that stand on the match maps' side routes (`MapDef.draughts`). The first hurt hero to
  * reach one drinks it, and another stands in its place a while later.
  */
