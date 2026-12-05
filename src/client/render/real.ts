@@ -161,6 +161,11 @@ export interface RealOptions {
   turn?: boolean;
   /** Wraps the picture by the shape's own space, not the world's, so it stays put on a thing that moves. */
   objectSpace?: boolean;
+  /**
+   * Drawn as many copies of one shape (a `THREE.InstancedMesh`), each turned its own way. With `objectSpace`,
+   * the relief of the picture is turned with each copy, so the sun lights every copy from the right side.
+   */
+  instanced?: boolean;
   /** A floor of fine, even stones that is run over: its level faces are smeared along the eye's travel. See `realEyeMoved`. */
   walked?: boolean;
 }
@@ -179,6 +184,9 @@ export interface GroundOptions {
 }
 
 const VERT_PARS = /* glsl */ `
+#ifdef REAL_INSTANCED
+varying mat3 vRealInstance;
+#endif
 varying vec3 vRealPos;
 varying vec3 vRealNormal;
 uniform float realTime;
@@ -189,6 +197,9 @@ uniform float realSwayPivot;
 const VERT_NORMAL = /* glsl */ `
 #ifdef REAL_OBJECT
   vRealNormal = objectNormal;
+  #ifdef REAL_INSTANCED
+    vRealInstance = mat3(instanceMatrix);
+  #endif
 #else
   vRealNormal = normalize(mat3(modelMatrix) * objectNormal);
 #endif
@@ -214,6 +225,9 @@ const VERT_POSITION = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 #ifdef REAL_OBJECT
   uniform mat4 modelMatrix;
+#endif
+#ifdef REAL_INSTANCED
+varying mat3 vRealInstance;
 #endif
 varying vec3 vRealPos;
 varying vec3 vRealNormal;
@@ -393,6 +407,9 @@ const FRAG_NORMAL = /* glsl */ `
     vec3 worldN = normalize(tX.zyx * gRealWeights.x + tY.xzy * gRealWeights.y + tZ.xyz * gRealWeights.z);
   #endif
   #ifdef REAL_OBJECT
+    #ifdef REAL_INSTANCED
+      worldN = vRealInstance * worldN;
+    #endif
     normal = normalize((viewMatrix * modelMatrix * vec4(worldN, 0.0)).xyz);
   #else
     normal = normalize((viewMatrix * vec4(worldN, 0.0)).xyz);
@@ -464,8 +481,9 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   uniforms.realSwayPivot = { value: opts.swayPivot ?? 0 };
   const walked = !!opts.walked && !opts.objectSpace;
   if (walked) drawnOut(uniforms.realColor as { value: THREE.Texture }, uniforms.realNormal as { value: THREE.Texture }, uniforms.realArm as { value: THREE.Texture });
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}`);
+  const instanced = !!opts.instanced && !!opts.objectSpace;
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };

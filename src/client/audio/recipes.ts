@@ -147,6 +147,11 @@ const table = {
   'respawn.me': { level: 0.86, echo: 0.25, layers: [s('chime', 0.4, { pick: 1, length: 1.4 }), s('whoosh', 0.4, { rate: 0.8 }), s('cloth', 0.36, { delay: 0.1 }), shimmer(700, 3600, 0.6, 0.5)] },
   respawn: { level: 0.86, echo: 0.2, reach: 30, minor: true, layers: [s('puff', 0.34, { rate: 1.2 }), s('cloth', 0.3)] },
   'break.dummy': { level: 1.21, echo: 0.25, layers: [s('break_wood', 0.8), s('hit_wood', 0.6, { rate: 0.85 }), s('rustle', 0.6, { delay: 0.04 }), s('debris', 0.22, { rate: 1.3, delay: 0.2, length: 0.7 })] },
+  // The pots, crates and kegs about the maps bursting (render/breakables.ts): clay that cracks and rattles down,
+  // boards that split and clatter, a keg that bangs hollow with its hoops ringing as they fall.
+  'break.pot': { level: 1.05, echo: 0.2, reach: 40, minor: true, gap: 0.04, layers: [s('break_rock', 0.55, { rate: 1.75, length: 0.45 }), s('hit_stone', 0.45, { rate: 1.6, length: 0.3 }), s('glass', 0.14, { rate: 0.75, length: 0.3, delay: 0.01 }), s('debris', 0.42, { rate: 1.7, delay: 0.07, length: 0.6 }), s('debris', 0.22, { rate: 2, delay: 0.3, length: 0.4, chance: 0.7 })] },
+  'break.crate': { level: 1.05, echo: 0.22, reach: 40, minor: true, gap: 0.04, layers: [s('break_wood', 0.8, { rate: 1.15 }), s('hit_wood', 0.5, { rate: 1.1 }), s('hollow_wood', 0.35, { delay: 0.02, rate: 1.1 }), s('debris', 0.2, { rate: 1.3, delay: 0.16, length: 0.6 })] },
+  'break.keg': { level: 1.05, echo: 0.25, reach: 40, minor: true, gap: 0.04, layers: [s('break_wood', 0.8, { rate: 0.92 }), s('hollow_wood', 0.55, { rate: 0.82 }), s('clang', 0.14, { rate: 1.35, delay: 0.14, length: 0.4 }), s('clang', 0.08, { rate: 1.6, delay: 0.32, length: 0.3, chance: 0.6 }), s('debris', 0.2, { delay: 0.18, length: 0.6 })] },
   'return.dummy': { level: 1.25, echo: 0.15, layers: [s('creak', 0.4, { length: 0.5 }), s('knock', 0.5, { delay: 0.1 }), s('rustle', 0.3, { length: 0.3 })] },
 
   // ---------------------------------------------------- things done to a hero

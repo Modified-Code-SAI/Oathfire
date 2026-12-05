@@ -85,6 +85,7 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
+import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
@@ -485,6 +486,10 @@ const start = async (): Promise<void> => {
   let draughtVisuals: DraughtVisuals | null = null;
   /** The rope lifts up to the map's high ground, on maps that have them. */
   let liftVisuals: LiftVisuals | null = null;
+  /** The pots, crates and kegs about the map that burst when struck, only for show; and where each map's stand. */
+  let breakVisuals: Breakables | null = null;
+  const breakSpots = new Map<string, BreakSpot[]>();
+  const BREAK_SOUND = { pot: 'break.pot', urn: 'break.pot', crate: 'break.crate', keg: 'break.keg' } as const satisfies Record<BreakKind, string>;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -974,6 +979,8 @@ const start = async (): Promise<void> => {
     draughtVisuals = null;
     liftVisuals?.dispose();
     liftVisuals = null;
+    breakVisuals?.dispose();
+    breakVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
@@ -1029,6 +1036,21 @@ const start = async (): Promise<void> => {
       liftVisuals = new LiftVisuals(session.map.lifts);
       gfx.scene.add(liftVisuals.group);
     }
+    // Where they stand is worked out once a map, from its solid shape: level floor by its crates, hay and stalls.
+    let spots = breakSpots.get(session.map.id);
+    if (!spots) {
+      spots = placeBreakables(session.map, (x, z, near) => {
+        const hit = sim.collision.raycast({ x, y: near + 0.5, z }, DOWN, 1.2);
+        return hit && hit.distance > 0.01 ? near + 0.5 - hit.distance : null;
+      }, openBy((from, dir, max) => sim.collision.raycast(from, dir, max)));
+      breakSpots.set(session.map.id, spots);
+    }
+    breakVisuals = new Breakables(spots, {
+      ray: (from, dir, max) => sim.collision.raycast(from, dir, max),
+      sound: (kind, at, gain) => audio.play(BREAK_SOUND[kind], at, { gain, rate: kind === 'urn' ? 0.88 : 1 }),
+      dust: (at, color, power) => fx.breakDust(at, color, power),
+    });
+    gfx.scene.add(breakVisuals.group);
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoomTag(online ? online.room : '');
@@ -2402,6 +2424,7 @@ const start = async (): Promise<void> => {
     kit.handle(ev, sim);
     actors.handle(ev);
     liftVisuals?.handle(ev);
+    breakVisuals?.handle(ev, sim, hero.id);
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
@@ -2960,6 +2983,7 @@ const start = async (): Promise<void> => {
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
+    if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
@@ -3130,6 +3154,7 @@ const start = async (): Promise<void> => {
       get actors() { return actors; },
       get world() { return world; },
       get guide() { return guide; },
+      get breakables() { return breakVisuals; },
       get trial() { return trial; },
       trialCard,
       intro,
