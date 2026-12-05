@@ -9,7 +9,8 @@ import type { ObjectiveDef } from '../../sim/map';
 import type { CartView, ObjectiveView } from '../../sim/modes/types';
 import { CampVisuals } from './camp';
 import { FireVisuals } from './fires';
-import { Batcher, chunkyBox, coneGeo } from './geo';
+import { Flames } from './flame';
+import { Batcher, chunkyBox } from './geo';
 import { realMaterial } from './real';
 import { Band, CONTESTED, type GroundAt, LIFT, colourOf, lightColumn } from './rings';
 
@@ -22,7 +23,7 @@ const STUD_GAUGE = 1.25;
 const WHEEL = 0.46;
 
 /** The Emberforge: an iron-bound cart with the shrine's fire in a bowl on its bed. Made facing -z, feet at the origin. */
-const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: THREE.Mesh[]; pennant: THREE.Mesh; fire: THREE.Vector3 } => {
+const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: Flames; pennant: THREE.Mesh; fire: THREE.Vector3 } => {
   const mats = {
     wood: realMaterial({ set: 'weathered_brown_planks', size: 1.1, color: 0xb59a7c, relief: 1.2, objectSpace: true }),
     beam: realMaterial({ set: 'rough_wood', size: 1, color: 0x8a7663, relief: 1.2, objectSpace: true }),
@@ -76,13 +77,9 @@ const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: THR
     wheels.push(wheel);
   }
 
-  // The fire.
-  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.25), toneMapped: false });
-  const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), toneMapped: false });
-  const flames = [new THREE.Mesh(coneGeo(0.5, 1.5, 11), flameMat), new THREE.Mesh(coneGeo(0.29, 0.95, 9), coreMat)];
-  flames[0]!.position.set(0, bowl + 0.75, 0.05);
-  flames[1]!.position.set(0, bowl + 0.55, 0.05);
-  root.add(...flames);
+  // The fire: flames licking up out of its coals, which ride with the cart.
+  const flames = new Flames([{ x: 0, y: bowl + 0.25, z: 0.05, width: 1.15, height: 1.75, bed: 0.58 }], undefined, 13);
+  root.add(flames.mesh);
 
   // The pennant: a long triangle of cloth in the pushing team's colour.
   const cloth = new THREE.BufferGeometry();
@@ -210,7 +207,7 @@ export class ObjectiveVisuals {
   }
 
   private showCart(cart: CartView | null, mine: number, dt: number, time: number): void {
-    const { root, wheels, flames, pennant, fire } = this.cart;
+    const { root, wheels, pennant, fire } = this.cart;
     root.visible = this.home.mesh.visible = this.studs.visible = cart !== null;
     if (!cart) {
       this.cartShown = false;
@@ -237,12 +234,6 @@ export class ObjectiveVisuals {
     root.rotation.set(this.pitch, cart.yaw, 0);
     for (const wheel of wheels) wheel.rotation.x = -this.rolled;
 
-    for (let i = 0; i < flames.length; i++) {
-      const f = flames[i]!;
-      const k = 1 + Math.sin(time * 11 + i * 2.1) * 0.12 + Math.sin(time * 23 + i) * 0.07;
-      f.scale.set(1 + Math.sin(time * 7 + i) * 0.08, k, 1 + Math.cos(time * 9 + i) * 0.08);
-      f.rotation.y = time * 1.3 + i;
-    }
     (pennant.material as THREE.MeshStandardMaterial).color.copy(colour).multiplyScalar(0.55);
     pennant.rotation.y = Math.sin(time * 3.1) * 0.25 + (cart.rolling > 0 ? 0 : 0.2);
     this.sparks.copy(fire).applyMatrix4(this.matrix.compose(root.position, root.quaternion, root.scale));
@@ -304,6 +295,7 @@ export class ObjectiveVisuals {
 
   dispose(): void {
     this.spark(false);
+    this.cart.flames.material.dispose();
     this.fires.dispose();
     this.camp.dispose();
     this.group.removeFromParent();

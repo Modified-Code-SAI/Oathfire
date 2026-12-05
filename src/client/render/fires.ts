@@ -7,7 +7,8 @@
 
 import * as THREE from 'three';
 import type { RingView } from '../../sim/modes/types';
-import { Batcher, chunkyBox, coneGeo } from './geo';
+import { Flames } from './flame';
+import { Batcher, chunkyBox } from './geo';
 import { Band, CONTESTED, type GroundAt, colourOf, lightColumn } from './rings';
 import { realMaterial } from './real';
 
@@ -65,8 +66,11 @@ class Fire {
   private readonly haloMat: THREE.MeshBasicMaterial;
   /** True where the fire burns in something that stands in its ring, not in a cresset. */
   private inBowl = false;
-  private readonly flames: THREE.Mesh[];
-  private readonly flameMats: THREE.MeshBasicMaterial[];
+  /** Its fire, drawn about its own origin: moved and scaled to where it burns each frame. */
+  private readonly flames: Flames;
+  private readonly tip = new THREE.Color();
+  private readonly body = new THREE.Color();
+  private readonly heart = new THREE.Color();
   /** Where its embers rise from, while it is lit. */
   readonly sparks = new THREE.Vector3();
   private readonly colour = new THREE.Color();
@@ -76,13 +80,8 @@ class Fire {
   private hover = 0;
 
   constructor(private readonly phase: number) {
-    this.flameMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: SMOULDER.clone(), toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false }));
-    this.flames = [
-      new THREE.Mesh(coneGeo(0.46, 1.7, 12), this.flameMats[0]),
-      new THREE.Mesh(coneGeo(0.32, 1.05, 10), this.flameMats[1]),
-      new THREE.Mesh(coneGeo(0.24, 0.9, 8), this.flameMats[2]),
-    ];
-    for (const f of this.flames) f.renderOrder = 4;
+    this.flames = new Flames([{ x: 0, y: 0, z: 0, width: 1.1, height: 1.9, bed: 0.6 }], undefined, 17 + Math.round(phase * 10));
+    this.flames.mesh.renderOrder = 4;
     this.haloMat = new THREE.MeshBasicMaterial({ color: SMOULDER.clone(), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 6, 48).rotateX(Math.PI / 2), this.haloMat);
     this.halo.renderOrder = 4;
@@ -90,7 +89,7 @@ class Fire {
       const mesh = node as THREE.Mesh;
       if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = true;
     });
-    this.group.add(this.edge.mesh, this.inside.mesh, this.burn.mesh, this.column.mesh, this.cresset, this.halo, ...this.flames);
+    this.group.add(this.edge.mesh, this.inside.mesh, this.burn.mesh, this.column.mesh, this.cresset, this.halo, this.flames.mesh);
   }
 
   /** Puts the fire where the mode has it. Only does any work when it has moved, which is never once it is laid. */
@@ -133,13 +132,14 @@ class Fire {
     // A fire being lit is already in its team's colour, dimmer while it is low.
     const share = owned ? 1 : lead >= 0 ? fire.progress : 0;
     if (lead >= 0) {
-      this.flameMats[0]!.color.copy(colourOf(lead, mine)).multiplyScalar(0.8 + 0.65 * share);
-      this.flameMats[1]!.color.copy(colourOf(lead, mine)).lerp(HEART, 0.35 + 0.4 * share);
+      this.body.copy(colourOf(lead, mine)).multiplyScalar(0.8 + 0.65 * share);
+      this.heart.copy(colourOf(lead, mine)).lerp(HEART, 0.35 + 0.4 * share);
     } else {
-      this.flameMats[0]!.color.copy(SMOULDER);
-      this.flameMats[1]!.color.copy(SMOULDER_CORE);
+      this.body.copy(SMOULDER);
+      this.heart.copy(SMOULDER_CORE);
     }
-    this.flameMats[2]!.color.copy(this.flameMats[0]!.color).lerp(HEART, 0.25);
+    this.tip.copy(this.body).multiplyScalar(0.4);
+    this.flames.colours(this.tip, this.body, this.heart);
 
     const x = this.at.x, z = this.at.z;
     let base = this.hover;
@@ -153,22 +153,15 @@ class Fire {
       this.halo.position.set(x, base - 0.28, z);
       this.halo.rotation.y = -time * 0.6;
       this.halo.scale.setScalar(1 + 0.05 * pulse);
-      this.haloMat.color.copy(this.flameMats[0]!.color);
+      this.haloMat.color.copy(this.body);
       this.haloMat.opacity = 0.25 + 0.35 * share;
     }
+    // Its coals lie on the top of the cresset's bowl, or of the shrine's; its flame stands as high as the fire burns.
     const s = this.shown;
-    for (let i = 0; i < this.flames.length; i++) {
-      const f = this.flames[i]!;
-      const flicker = 1 + Math.sin(time * 11 + i * 2.1 + this.phase) * 0.12 + Math.sin(time * 23 + i) * 0.07;
-      const tall = [1.7, 1.05, 0.9][i]!;
-      const k = s * flicker * size;
-      const wide = (0.55 + 0.45 * s) * size;
-      f.scale.set(wide + Math.sin(time * 7 + i) * 0.06, k, wide + Math.cos(time * 9 + i) * 0.06);
-      // A cone's middle is half its height up: each stands on the bowl's bed.
-      const off = (i === 2 ? 0.22 : 0) * size;
-      f.position.set(x + Math.sin(time * 2 + i) * off, base + 0.28 * size + (tall * k) / 2, z + Math.cos(time * 2 + i) * off);
-      f.rotation.y = time * 1.3 + i;
-    }
+    this.flames.mesh.position.set(x, base + (this.inBowl ? 0.16 : 0.42 * CRESSET_SIZE), z);
+    this.flames.mesh.scale.setScalar(size);
+    // Even a smoulder shows a low flame over the rim.
+    this.flames.size(0.6 + 0.4 * s, 0.25 + 0.75 * s);
     this.sparks.set(x, base + (0.6 + s * 0.6) * size, z);
   }
 
@@ -178,7 +171,8 @@ class Fire {
       const mesh = node as THREE.Mesh;
       if (mesh.isMesh) mesh.geometry.dispose();
     });
-    for (const m of [...this.flameMats, this.haloMat, this.edge.material, this.inside.material, this.burn.material, this.column.material]) m.dispose();
+    this.flames.material.dispose();
+    for (const m of [this.haloMat, this.edge.material, this.inside.material, this.burn.material, this.column.material]) m.dispose();
   }
 }
 
