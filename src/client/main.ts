@@ -43,6 +43,7 @@ import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { rosterFaces } from './hud/roster';
 import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
@@ -1401,11 +1402,11 @@ const start = async (): Promise<void> => {
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
-    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
+    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room', cost: 'Your team plays on without you, and the match does not count for you.' };
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
-    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
   const yardHere = (): Session | null =>
@@ -1903,7 +1904,7 @@ const start = async (): Promise<void> => {
     sight.moved = 0;
     sight.jumped = sight.hit = false;
     sight.used.clear();
-    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     if (guideCard.update(dt)) {
       guide = null;
       menu.setGuideOn(false);
@@ -2000,7 +2001,7 @@ const start = async (): Promise<void> => {
   /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
   const watchTrial = (dt: number): void => {
     if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
-    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     trialCard.update(dt);
     if (!trialOwed) return;
     if (trialOwed.sitting !== session) {
@@ -3068,6 +3069,7 @@ const start = async (): Promise<void> => {
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
+      hud.setRoster(rosterFaces(session.seats, session.me, (unit) => (online ? online.world.tickOf(unit) : sim.tick)));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.

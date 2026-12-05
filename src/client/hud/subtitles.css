@@ -1,7 +1,8 @@
 /* Subtitles (subtitles.ts): low in the middle of the screen, above the ultimate and the words called out there. */
 
 .subs {
-  position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%); width: min(760px, 70vw);
+  /* Above the ultimate's call, which sits on the ultimate (hud.css). */
+  position: absolute; left: 50%; bottom: calc(156px * var(--hud-size, 1) / var(--hud-words, 1) + 42px); transform: translateX(-50%); width: min(760px, 70vw);
   display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none;
   --sub-size: 19px;
 }
@@ -30,8 +31,7 @@
 /* The call wheel takes the middle of the screen while it is up. */
 .hud.calling .subs { opacity: 0.35; }
 
-/* On a short screen three lines would reach the crosshair: the newest two are shown. */
-@media (max-height: 800px) {
-  .subs { gap: 4px; }
-  .subs .sub:nth-last-child(n + 3) { display: none; }
-}
+/* On a short screen, or with the display drawn large, three lines would reach the words of a defeat under the
+   crosshair: the newest two are shown (cues.ts hudScale). */
+.hud.short .subs { gap: 4px; }
+.hud.short .subs .sub:nth-last-child(n + 3) { display: none; }
