@@ -30,7 +30,8 @@ import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profile
 import { Lobby } from '../lobby';
 import { Bot, type BotWorld } from '../bots/brain';
 import { REPLY_DELAY } from '../bots/orders';
-import { type Connection, HERO_SWITCH, Match, type Player, navFor } from '../match';
+import { navFor } from '../bots/nav';
+import { type Connection, HERO_SWITCH, Match, type Player } from '../match';
 import { seeded } from './harness';
 
 beforeAll(async () => {

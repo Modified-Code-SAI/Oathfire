@@ -10,7 +10,7 @@
 
 import { BODY, LIFT } from '../../src/sim/data';
 import type { MapDef } from '../../src/sim/map';
-import type { MapCollision, Mover } from '../../src/sim/physics';
+import { MapCollision, type Mover } from '../../src/sim/physics';
 import { type V3, v3 } from '../../src/sim/vec';
 
 export interface NavNode {
@@ -104,17 +104,30 @@ export class NavGrid {
 
   /** Samples `map` and works out every walkable link. Takes about a second for a small arena. */
   static build(collision: MapCollision, map: MapDef, cell = 1): NavGrid {
+    const steps = NavGrid.steps(collision, map, cell);
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /**
+   * The same work as `build`, a little at a time: each `next()` works out the links of one more point, and the
+   * last one gives the finished grid. For building ahead of need without holding everything else up for a second
+   * (`navAhead`). The grid comes out the same either way.
+   */
+  static *steps(collision: MapCollision, map: MapDef, cell = 1): Generator<void, NavGrid, void> {
     const grid = new NavGrid(cell);
     const probe = collision.createMover(BODY.radius, BODY.height);
     try {
-      grid.fill(collision, map, probe);
+      yield* grid.fill(collision, map, probe);
     } finally {
       collision.removeMover(probe);
     }
     return grid;
   }
 
-  private fill(collision: MapCollision, map: MapDef, probe: Mover): void {
+  private *fill(collision: MapCollision, map: MapDef, probe: Mover): Generator<void, void, void> {
     let floor = Infinity;
     for (const s of map.spawns) floor = Math.min(floor, s.pos.y);
     floor = Math.max(map.killY, floor - 12);
@@ -163,6 +176,7 @@ export class NavGrid {
           }
         }
       }
+      yield;
     }
     for (let i = 0; i < this.nodes.length; i++) if (this.nodes[i]!.reached) this.reachable.push(i);
   }
@@ -474,3 +488,67 @@ class MinHeap {
     return top;
   }
 }
+
+const built = new Map<string, NavGrid>();
+/** The route map being built ahead of need (`navAhead`), on a solid world of its own. */
+let ahead: { map: MapDef; collision: MapCollision; steps: Generator<void, NavGrid, void> } | null = null;
+
+const keep = (map: MapDef, nav: NavGrid): NavGrid => {
+  built.set(map.id, nav);
+  if (ahead?.map.id === map.id) {
+    ahead.collision.dispose();
+    ahead = null;
+  }
+  return nav;
+};
+
+/**
+ * The route map bots use on `map`, built the first time it is asked for and kept: every match on that map uses
+ * the one. One that is being built ahead is finished there and then rather than begun again.
+ */
+export const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
+  const known = built.get(map.id);
+  if (known) return known;
+  if (ahead?.map.id !== map.id) return keep(map, NavGrid.build(collision, map));
+  for (;;) {
+    const step = ahead.steps.next();
+    if (step.done) return keep(map, step.value);
+  }
+};
+
+/** True once the route map of `map` is built and kept. */
+export const navBuilt = (map: MapDef): boolean => built.has(map.id);
+
+/**
+ * Builds the route maps of `maps` ahead of the first match that needs them, in order, working for `ms`
+ * milliseconds and then leaving off until it is called again. Built in one go a route map takes about a second,
+ * in which a match server moves no room's clock; built like this between ticks, nobody waits. True once every
+ * one of them is built.
+ */
+export const navAhead = (maps: readonly MapDef[], ms: number, now: () => number = () => performance.now()): boolean => {
+  const until = now() + ms;
+  for (;;) {
+    if (!ahead) {
+      const map = maps.find((m) => !built.has(m.id));
+      if (!map) return true;
+      const collision = new MapCollision(map);
+      ahead = { map, collision, steps: NavGrid.steps(collision, map) };
+    }
+    const working = ahead;
+    try {
+      for (;;) {
+        if (now() >= until) return false;
+        const step = working.steps.next();
+        if (step.done) {
+          keep(working.map, step.value);
+          break;
+        }
+      }
+    } catch (error) {
+      // Left as if never begun: whoever asks for this map's routes builds them afresh, and meets the fault there.
+      working.collision.dispose();
+      if (ahead === working) ahead = null;
+      throw error;
+    }
+  }
+};

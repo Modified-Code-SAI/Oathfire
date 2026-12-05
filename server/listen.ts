@@ -8,11 +8,13 @@ import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
+import type { MapDef } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
 import { Lobby, type LobbyOptions, type Seated, faultText } from './lobby';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
+import { navAhead } from './bots/nav';
 
 export interface ListenOptions extends LobbyOptions {
   port: number;
@@ -22,6 +24,12 @@ export interface ListenOptions extends LobbyOptions {
   log?: (line: string) => void;
   /** Checks signed-in players' forms against their saves. Left out, every build is taken as sent. */
   accounts?: Accounts;
+  /**
+   * True to build every map's route map for the bots ahead, a little between ticks (`ROUTES_AHEAD`), so that the
+   * first room opened on a map does not hold up the rooms already playing. Left out, each is built when a bot
+   * first needs it, which takes about a second.
+   */
+  routesAhead?: boolean;
 }
 
 export interface MatchServer {
@@ -37,6 +45,38 @@ const HELLO_MAX_BYTES = 600 + TOKEN_MAX;
 const STRIKES_ALLOWED = 8;
 /** The longest key a player may bring back to their seat. The server's own are 20 letters. */
 const KEY_MAX = 64;
+
+/**
+ * How much one connection may send. A game sends its inputs once a frame, 60 messages a second at most, and a ping
+ * each second, so twice that is let through for good, with enough saved up for ten seconds held back by a poor
+ * link and let go at once. Its texts are a hero picked in the menu, a call or an emote, a few a second at the very
+ * most. Anything more is not read and counts against the connection as rubbish does: nothing a game sends comes
+ * near it, and without it one player could have the server tell a room its roster thousands of times a second.
+ */
+export const ALLOWANCE = {
+  messages: { saved: 600, perSecond: 120 },
+  texts: { saved: 20, perSecond: 4 },
+} as const;
+
+/** Counts what is sent against an allowance: true while there is some left. */
+const allowance = ({ saved, perSecond }: { saved: number; perSecond: number }, now: () => number): (() => boolean) => {
+  let left: number = saved;
+  let at = now();
+  return () => {
+    const t = now();
+    left = Math.min(saved, left + ((t - at) / 1000) * perSecond);
+    at = t;
+    if (left < 1) return false;
+    left -= 1;
+    return true;
+  };
+};
+
+/**
+ * Building route maps ahead (`ListenOptions.routesAhead`): the milliseconds of each tick it may take when the
+ * rooms leave that much of `within`, and the least it takes however busy they are, so that it always ends.
+ */
+const ROUTES_AHEAD = { most: 4, least: 0.5, within: 10 } as const;
 
 /** True for a seated player's goodbye: they are leaving on purpose, so their seat is not kept for them. */
 const isBye = (text: string): boolean => text.length < 40 && /^\s*\{\s*"t"\s*:\s*"bye"\s*\}\s*$/.test(text);
@@ -212,6 +252,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     /** True once the player has said goodbye: they are leaving on purpose. */
     let bye = false;
     let strikes = 0;
+    const clock = (): number => performance.now();
+    const maySend = allowance(ALLOWANCE.messages, clock);
+    const maySay = allowance(ALLOWANCE.texts, clock);
     /** True while a signed-in player's pick is being checked against their save, and the newest pick sent meanwhile. */
     let checking = false;
     let nextPick: Pick | null = null;
@@ -272,6 +315,11 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     };
 
     const hear = (data: Buffer, isBinary: boolean): void => {
+      // Past its allowance a connection is not listened to, and one that keeps on is let go of.
+      if (!maySend() || (!isBinary && seated && !maySay())) {
+        if (++strikes > STRIKES_ALLOWED) ws.close();
+        return;
+      }
       if (!seated) {
         // Nothing more is read until the player is seated: their game sends nothing else until welcomed.
         if (greeted) return;
@@ -350,7 +398,26 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     ws.on('error', () => ws.close());
   });
 
-  let loop: Loop | null = runLoop(TICK_RATE, () => lobby.step());
+  let ahead: MapDef[] | null = options.routesAhead ? lobby.botMaps : null;
+  let loop: Loop | null = runLoop(TICK_RATE, () => {
+    if (!ahead) {
+      lobby.step();
+      return;
+    }
+    const started = performance.now();
+    lobby.step();
+    try {
+      const spare = ROUTES_AHEAD.within - (performance.now() - started);
+      if (navAhead(ahead, Math.max(ROUTES_AHEAD.least, Math.min(ROUTES_AHEAD.most, spare)))) {
+        log(`Route maps are built for ${ahead.map((m) => m.id).join(', ')}.`);
+        ahead = null;
+      }
+    } catch (error) {
+      // Each will be built when a room first needs it, as without this.
+      ahead = null;
+      log(`Building route maps ahead broke, and was left off: ${faultText(error)}`);
+    }
+  });
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
