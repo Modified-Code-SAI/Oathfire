@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { MATCH, TICK_RATE } from '../../sim/data';
 import { cloneState } from '../../sim/net/state';
 import { initPhysics } from '../../sim/physics';
+import type { ObjectiveView } from '../../sim/modes/types';
 import { NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import { Session } from '../match/session';
 import type { WorldView } from '../world';
@@ -229,6 +230,36 @@ describe('the tape', () => {
     }
     // The fires burned up or down within the stretch, so there was something to get wrong.
     expect(changed).toBeGreaterThan(1);
+  });
+});
+
+describe("Ember Run's forward camp on the tape", () => {
+  it('is kept as it stood, though an online game empties its record in place when the camp is struck', () => {
+    const tape = new Tape(20);
+    const nobody = { seatOf: () => undefined };
+    const world = (tick: number) => ({ tick, units: [], projectiles: [], strikes: [], zones: [], barriers: [], draughts: [] }) as unknown as WorldView;
+    // The view as an online game holds it: one record, written into by each word from the server.
+    const camp = { team: 1, pos: { x: 4, y: 0.5, z: -12 } } as { team?: number; pos?: { x: number; y: number; z: number } };
+    const view = {
+      mode: 'emberRun', phase: 'march', score: [0, 0], target: 3, ring: null, cart: null, clock: 600, overtime: false, matchClock: 9000, winner: null,
+      camp: camp as { team: number; pos: { x: number; y: number; z: number } } | null,
+    };
+    const shown = (): ObjectiveView => ({ ...view }) as unknown as ObjectiveView;
+    for (let tick = 1; tick <= 30; tick++) tape.take(world(tick), [], shown(), nobody);
+    // The camp is struck: the server's word takes its fields away one by one, then the camp itself.
+    delete camp.team;
+    delete camp.pos;
+    view.camp = null;
+    for (let tick = 31; tick <= 40; tick++) tape.take(world(tick), [], shown(), nobody);
+    const clip = tape.cut(1, 40)!;
+    for (let f = 0; f < clip.length; f++) {
+      const tick = clip.frames.ticks[f]!;
+      const was = clip.frames.objective[f]!;
+      if (tick <= 30) expect(was.camp, `tick ${tick}`).toEqual({ team: 1, pos: { x: 4, y: 0.5, z: -12 } });
+      else expect(was.camp, `tick ${tick}`).toBeNull();
+    }
+    // While nothing changes, the frames share one copy rather than each holding their own.
+    expect(clip.frames.objective[3]!.camp).toBe(clip.frames.objective[20]!.camp);
   });
 });
 

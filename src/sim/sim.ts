@@ -2110,6 +2110,10 @@ export class Sim {
       if (room > 0) time = (-b + Math.sqrt(room)) / MOVE.gravity;
     }
     const arcs = LEAP_RAISES.map((raise) => arc(time * raise));
+    // In a player's own game everyone else is a stand-in with no body of its own to try the way with, and only
+    // the server throws them: the plain arc does until its word comes. (Trying an arc for one broke the game of
+    // a druid whose Reeling Vine caught someone online.)
+    if (!(u.hero as { mover?: Mover } | undefined)?.mover) return arcs[0]!;
     let best = arcs[0]!;
     let nearest = Infinity;
     for (const vel of arcs) {

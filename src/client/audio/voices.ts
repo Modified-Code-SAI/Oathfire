@@ -13,6 +13,7 @@
 // lines are fetched only for the player's own team, since nobody else hears them.
 
 import type { Body, HeroId } from '../../sim/data';
+import { fetchBytes } from '../again';
 
 /** What a line is said for. */
 export type LineKind = 'ult' | 'ready' | 'defeat' | 'fall';
@@ -184,8 +185,7 @@ export class VoiceBank {
       const said = new Array<AudioBuffer | null>(count).fill(null);
       this.lines.set(key, said);
       said.forEach((_, n) => {
-        void fetch(base + linePath(hero, body, kind, n))
-          .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
+        void fetchBytes(base + linePath(hero, body, kind, n))
           .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
             const result = ctx.decodeAudioData(bytes, resolve, reject);
             if (result && typeof result.then === 'function') result.then(resolve, reject);

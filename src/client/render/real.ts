@@ -9,11 +9,12 @@
 // and metal (arm).
 
 import * as THREE from 'three';
+import { againByCallback } from '../again';
 import { lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
 import { takeShade } from './worldShade';
 
-const loader = new THREE.TextureLoader();
+const loader = new THREE.ImageLoader();
 const textures = new Map<string, THREE.Texture>();
 
 /**
@@ -35,15 +36,25 @@ const bitmaps = (color: boolean): THREE.ImageBitmapLoader =>
   new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: color ? 'default' : 'none' });
 const unpackers = unpackAside ? { color: bitmaps(true), data: bitmaps(false) } : null;
 
-/** A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes. */
+/**
+ * A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes.
+ * One that fails to come is asked for again (see again.ts): left at one try, a surface stayed bare until the
+ * page was reloaded.
+ */
 const loadPicture = (url: string, color: boolean): THREE.Texture => {
-  if (!unpackers) return loader.load(url);
   const texture = new THREE.Texture();
-  texture.flipY = false;
-  (color ? unpackers.color : unpackers.data).load(url, (bitmap) => {
-    texture.image = bitmap;
+  const fill = (image: ImageBitmap | HTMLImageElement): void => {
+    texture.image = image;
     texture.needsUpdate = true;
-  });
+  };
+  const lost = (): void => console.warn(`Oathfire could not load the picture ${url}.`);
+  if (!unpackers) {
+    againByCallback((failed) => loader.load(url, fill, undefined, failed), lost);
+    return texture;
+  }
+  texture.flipY = false;
+  const unpacker = color ? unpackers.color : unpackers.data;
+  againByCallback((failed) => unpacker.load(url, fill, undefined, failed), lost);
   return texture;
 };
 

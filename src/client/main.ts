@@ -2652,10 +2652,12 @@ const start = async (): Promise<void> => {
         tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
       }
     }
-    hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
+    // The size read at the top of the frame is used again here: asking the canvas for it after the display has been
+    // written to has the browser lay the whole page out there and then, twice more a frame.
+    hud.updateWorld(worldDt, gfx.camera, width, height, tagged);
     if (input.wheel && input.wheelKind === 'calls') callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
-    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
+    callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -2709,10 +2711,39 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /**
+   * Frames in a row that ended in a fault, and when the first of them was. One lost frame is a blink. But the same
+   * fault every frame used to leave the picture stuck for good, with nothing said and nothing to do but reload
+   * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
+   */
+  let faultyFrames = 0, faultySince = 0;
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
-    advance((now - last) / 1000);
+    const dt = (now - last) / 1000;
     last = now;
+    try {
+      advance(dt);
+      faultyFrames = 0;
+    } catch (error) {
+      if (++faultyFrames === 1) {
+        faultySince = now;
+        // Told once for each run of faults, as any uncaught fault is, rather than at every frame.
+        setTimeout(() => {
+          throw error;
+        }, 0);
+      }
+      if (faultySince >= 0 && now - faultySince > 1000) {
+        // Once: if frames still fail in the fresh sitting behind the menu, there is no more to be done from here.
+        faultySince = -1;
+        try {
+          leave();
+          toMenu();
+          menu.setFoot('Something went wrong in that match, so it was closed. Play starts a new one.', true);
+        } catch (worse) {
+          console.error(worse);
+        }
+      }
+    }
   };
 
   // An online match is only joined when Play is pressed. Until then the practice yard stands behind the menu.

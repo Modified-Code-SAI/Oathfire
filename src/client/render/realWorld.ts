@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
+import { againByCallback } from '../again';
 import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { hazeAir, hazeShine, setHaze } from './haze';
@@ -1497,7 +1498,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       }
       // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light
       // that fills every shadow and shows in every polished surface.
-      new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`, (picture) => {
+      // Asked for again if it fails to come: without it the world keeps only its fill light until the page is reloaded.
+      const lightFrom = (picture: THREE.Texture): void => {
         picture.colorSpace = THREE.SRGBColorSpace;
         const around = new THREE.Scene();
         const above = new THREE.Mesh(panoramaGeo(60, realm.skySun, 90), new THREE.MeshBasicMaterial({ map: picture, side: THREE.DoubleSide }));
@@ -1520,7 +1522,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         }
         fill.intensity = 0;
         lit?.(scene.environment, realm.skyLight);
-      });
+      };
+      const skyLight = `${import.meta.env.BASE_URL}assets/world/sky/${realm.sky}-light.webp`;
+      againByCallback((failed) => new THREE.TextureLoader().load(skyLight, lightFrom, undefined, failed), () => console.warn(`Oathfire could not load the sky's light ${skyLight}.`));
     },
   };
 };
