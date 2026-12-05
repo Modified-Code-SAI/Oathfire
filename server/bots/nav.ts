@@ -386,7 +386,10 @@ export class NavGrid {
         came[next] = id;
         seen[next] = search;
         const m = this.nodes[next]!;
-        heap.push(next, cost + Math.hypot(m.x - goal.x, m.y - goal.y, m.z - goal.z));
+        // The straight line left to walk. Worked out by hand: Math.hypot makes a little list of its numbers on
+        // every call, and this line is run several hundred times a tick in a match full of bots.
+        const dx = m.x - goal.x, dy = m.y - goal.y, dz = m.z - goal.z;
+        heap.push(next, cost + Math.sqrt(dx * dx + dy * dy + dz * dz));
       }
     }
     if (seen[to] !== search) return null;
