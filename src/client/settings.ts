@@ -58,6 +58,8 @@ export interface Settings {
   heartbeat: boolean;
   /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
   replays: boolean;
+  /** A match against bots opens with a sweep over the map and both teams lined up: see intro/intro.ts. */
+  intro: boolean;
   /** What heroes say is written on the screen as they say it, at this size, or not at all: see hud/subtitles.ts. */
   subtitles: SubtitleSize;
   /** Which key or mouse button does what: see keys.ts. */
@@ -117,6 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voices: 1,
   heartbeat: true,
   replays: true,
+  intro: true,
   subtitles: 'medium',
   keys: defaultKeys(),
   shake: 1,
@@ -187,6 +190,7 @@ const sound = (settings: Settings): Settings => {
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
+  if (typeof settings.intro !== 'boolean') settings.intro = DEFAULT_SETTINGS.intro;
   if (!SUBTITLE_SIZES.includes(settings.subtitles)) settings.subtitles = DEFAULT_SETTINGS.subtitles;
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;

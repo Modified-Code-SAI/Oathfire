@@ -47,6 +47,10 @@ import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
 import { TrialCard } from './trials/card';
+import { MatchIntro } from './intro/intro';
+import type { IntroHero } from './intro/overlay';
+import { planFor } from './intro/shots';
+import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
@@ -192,6 +196,8 @@ const start = async (): Promise<void> => {
   const guideCard = new GuideCard(ui);
   // So does a hero trial's.
   const trialCard = new TrialCard(ui);
+  // The opening of a match against bots: the sweep over the map, both teams, and the dive into the eye.
+  const intro = new MatchIntro(ui);
   const menu = new Menu(ui, settings, {
     onPlay: () => play(),
     onGuide: (what) => guideAsked(what),
@@ -606,6 +612,11 @@ const start = async (): Promise<void> => {
   const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
   input.onPress = (bit) => {
     if (!running || !hero) return;
+    // Any button skips the opening of a match.
+    if (intro.active) {
+      intro.skip();
+      return;
+    }
     // Jump skips a replay, once it has been on long enough not to be skipped by a jump already under way.
     if ((bit & BTN.JUMP) !== 0 && replays.showing && replays.theatre.shownFor > 0.3) {
       replays.skip();
@@ -908,6 +919,7 @@ const start = async (): Promise<void> => {
   let matchPlayed = 0;
   /** Takes up a new sitting of play, and lets go of the one before it. */
   const enter = (next: Sitting): void => {
+    if (intro.active) endIntro(false);
     entered = false;
     matchPlayed = 0;
     // A guided match given up for another hero, or another match against bots, takes its guide along.
@@ -1293,6 +1305,7 @@ const start = async (): Promise<void> => {
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
   };
   const setRunning = (on: boolean): void => {
+    const fresh = on && !entered;
     running = on;
     if (on) input.padFresh();
     // Played with a controller, the mouse is not captured, so its pointer is hidden over the match instead.
@@ -1300,8 +1313,12 @@ const start = async (): Promise<void> => {
     if (on) everPlayed = true;
     if (on) entered = true;
     if (on && guideArmed) startGuide();
-    hud.setShown(on);
-    guideCard.setShown(on);
+    // A match against bots opens with its sweep over the map and its teams before play begins. The menu put up
+    // over the opening ends it, and the match is waiting at its start when the player comes back.
+    if (fresh && wantsIntro()) startIntro();
+    else if (!on && intro.active) endIntro(false);
+    hud.setShown(on && !intro.active);
+    guideCard.setShown(on && !intro.active);
     trialCard.setShown(on);
     if (on) menu.close();
     else menu.open(underWay(), underWay() ? pauseInfo() : null);
@@ -1875,6 +1892,82 @@ const start = async (): Promise<void> => {
     if (what === 'stay') return resume();
     menu.go('trials');
   };
+
+  // ------------------------------------------------------- the opening of a match
+  //
+  // A few seconds between pressing Play on a match against bots and taking control: the camera sweeps over the
+  // map, comes down in front of the player's team at their gate while both teams are named, and dives into the
+  // player's eye (intro/). The rules wait meanwhile. Online the match runs on the server and waits for nobody,
+  // so there is none there.
+
+  /** Which way the eye looks when the opening began, which it looks again when play begins. */
+  let introLook = { yaw: 0, pitch: 0 };
+  /** Each hero of the player's team strikes their own gesture in turn as the teams are named. */
+  let gestures: Array<{ unit: number; at: number; done: boolean }> = [];
+
+  /** True if the sitting about to be played in opens with a sweep: a match against bots, not yet begun. */
+  const wantsIntro = (): boolean =>
+    settings.intro && online === null && session instanceof Session && session.mode === 'skirmish' && session.ticksPlayed === 0 && !(trial && trial.sitting === session);
+
+  const startIntro = (): void => {
+    const me = session.me, team = me.team;
+    const ours = session.seats.filter((s) => s.team === team);
+    const plan = planFor(
+      worldShown,
+      team,
+      ours.map((s) => ({ pos: s.unit.pos, yaw: s.unit.yaw })),
+      { pos: me.unit.pos, yaw: me.unit.yaw },
+      // As wide as the picture shows: past the widest the Wide view setting allows, it shows less up and down instead.
+      Math.min(canvas.clientWidth / Math.max(1, canvas.clientHeight), widestOf(settings.wideView)),
+      seenSight(session.map.pieces),
+    );
+    // Heroes stand on the ground at their gates from the start, though the rules only say so after their first step.
+    for (const s of session.seats) if (s.unit.alive) s.unit.grounded = true;
+    const heroOf = (s: Seat): IntroHero => ({ hero: s.hero, body: s.body, name: s.name, you: s === me, ...titleOf(s) });
+    const card = GAME_CARDS[(session as Session).game ?? 'skirmish'];
+    intro.start(plan, {
+      kind: card.name,
+      map: session.map.name,
+      line: card.line,
+      ours: ours.map(heroOf),
+      theirs: session.seats.filter((s) => s.team !== team).map(heroOf),
+    });
+    introLook = { yaw: input.yaw, pitch: input.pitch };
+    gestures = [];
+  };
+
+  /** The opening is over: played to its end, or cut short by the menu or a new sitting. */
+  const endIntro = (finished: boolean): void => {
+    if (intro.active) intro.stop();
+    for (const s of session.seats) if (s.team === session.me.team) actors.endEmote(s.unit.id);
+    gestures = [];
+    input.setView(introLook.yaw, introLook.pitch);
+    if (!finished || !running) return;
+    hud.setShown(true);
+    guideCard.setShown(true);
+    // The objective modes herald the start of their first round; a skirmish has none, so it is told here.
+    if (!session.objective) hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
+  };
+
+  intro.onBeat = (beat) => {
+    if (beat === 'sweep') audio.play('intro.sweep', null);
+    if (beat !== 'versus') return;
+    audio.play('intro.versus', null);
+    // The player's team strike their gestures in turn along the row, the player last, as the camera closes in on them.
+    const me = session.me.unit.pos;
+    const row = session.seats
+      .filter((s) => s.team === session.me.team)
+      .sort((a, b) => Math.hypot(a.unit.pos.x - me.x, a.unit.pos.z - me.z) - Math.hypot(b.unit.pos.x - me.x, b.unit.pos.z - me.z));
+    gestures = row.reverse().map((s, i) => ({ unit: s.unit.id, at: intro.elapsed + 0.1 + i * 0.22, done: false }));
+  };
+
+  // Any key or click skips the opening; Esc opens the menu over it instead, which ends it.
+  document.addEventListener('keydown', (event) => {
+    if (running && intro.active && event.code !== 'Escape') intro.skip();
+  });
+  document.addEventListener('mousedown', () => {
+    if (running && intro.active) intro.skip();
+  });
 
   // ------------------------------------------------------- objective modes
 
@@ -2496,7 +2589,8 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
-      if (running) {
+      // The rules wait while a match opens: nobody moves and its clock does not run.
+      if (running && !intro.active) {
         acc += dt;
         let steps = 0;
         while (acc >= DT && steps < 8 && running) {
@@ -2581,7 +2675,8 @@ const start = async (): Promise<void> => {
     }
     standBack += ((input.orbit ? 1 : 0) - standBack) * Math.min(1, dt * (input.orbit ? 3.5 : 8));
     if (standBack < 0.003) standBack = 0;
-    actors.showOwn(standBack > 0.03);
+    // The opening of a match shows the player's own hero among their team, until the camera comes into their eye.
+    actors.showOwn(standBack > 0.03 || (intro.active && intro.dive < 0.55));
     document.body.classList.toggle('stood-back', standBack > 0.3);
     if (standBack > 0) placeStoodBack(px, feetY, pz);
 
@@ -2589,6 +2684,20 @@ const start = async (): Promise<void> => {
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake;
+    // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
+    if (intro.active && running) {
+      input.setView(introLook.yaw, introLook.pitch);
+      intro.overlay.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+      const eyeFov = verticalFov(settings.fov);
+      const opening = intro.update(dt, gfx.camera, { x: px, y: feetY + eyeHeight, z: pz, yaw: introLook.yaw, pitch: introLook.pitch, fov: eyeFov });
+      if (opening !== null) gfx.fovOffset = opening - eyeFov;
+      else endIntro(true);
+      for (const g of gestures) {
+        if (g.done || intro.elapsed < g.at) continue;
+        g.done = true;
+        actors.emote(g.unit, 'own');
+      }
+    }
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
@@ -2630,7 +2739,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03 && !intro.active, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -2816,7 +2925,7 @@ const start = async (): Promise<void> => {
 
     realEyeMoved(gfx.camera.position, dt);
     // The tints at the edges of sight are about the player's own eye, which the camera has left.
-    if (staged) gfx.calm();
+    if (staged || intro.active) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
@@ -2917,6 +3026,7 @@ const start = async (): Promise<void> => {
       get guide() { return guide; },
       get trial() { return trial; },
       trialCard,
+      intro,
       replays,
       gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },

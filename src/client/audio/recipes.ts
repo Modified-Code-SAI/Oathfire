@@ -65,6 +65,9 @@ const table = {
   'ui.tick': { level: 0.72, echo: 0.12, gap: 0.12, layers: [s('ui_press', 0.35, { lowpass: 6000 }), s('chime', 0.24, { pick: 0, rate: 1.7, length: 0.55, delay: 0.02 }), t({ wave: 'triangle', freq: [[0, 880], [1, 1320]], attack: 0.01, release: 0.18, gain: 0.04 })] },
   /** Every goal of the guided first match done: the chime rung lower and fuller, with a bell under it. */
   'ui.done': { level: 0.8, echo: 0.25, gap: 0.3, layers: [s('chime', 0.32, { pick: 0, rate: 1.25, length: 1.1 }), s('bell', 0.16, { rate: 1.2, length: 0.9, delay: 0.05 }), ...ring([523, 659, 784], 0.9, 0.03)] },
+  // The opening of a match: the camera's long sweep over the map, then both teams named with a beat of drums.
+  'intro.sweep': { level: 0.62, echo: 0.45, layers: [s('whoosh_big', 0.6, { rate: 0.5, length: 2.4, attack: 0.5 }), s('wind', 0.55, { length: 3.6, attack: 0.9 })] },
+  'intro.versus': { level: 0.82, echo: 0.5, layers: [s('drum', 0.9, { rate: 0.82 }), s('drum', 0.7, { delay: 0.2, rate: 0.74 }), s('horn', 0.32, { pick: 0, length: 1.3 }), s('gear_plate', 0.36), thud(96, 40, 0.4, 0.3)] },
   // ------------------------------------------------------------- the player's own body
   /**
    * The player's own heart at low health, under the red beat at the edges of sight: a soft knock felt more than
