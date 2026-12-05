@@ -13,6 +13,7 @@ import {
   DUMMY,
   FALLEN,
   FRIEND_DUMMY,
+  GATE_WARD,
   HERO_DEFAULT_BODY,
   LIFT,
   MATCH,
@@ -26,7 +27,8 @@ import {
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
 import { liftAt } from './lifts';
-import type { FriendlyDummy, MapDef, SpawnPoint } from './map';
+import { wardAt } from './wards';
+import type { FriendlyDummy, MapDef, SpawnPoint, Ward } from './map';
 import { type MapCollision, type Mover, type Platform, type Pose, type RayHit, type SolidPart, into, outOf } from './physics';
 import {
   BTN,
@@ -181,6 +183,10 @@ export class Sim {
   readonly barriers: Barrier[] = [];
   /** The healing draughts on the map's side routes, if it has any (`MapDef.draughts`). */
   readonly draughts: Draught[] = [];
+  /** Each team's gatehouse as home ground, if the map has them (`MapDef.wards`, `GATE_WARD`). */
+  readonly wards: Ward[] = [];
+  /** For each of the other team's heroes standing in a team's gatehouse, the tick they were first found there. */
+  private readonly wardSince = new Map<number, number>();
   /** Filled during a step. The caller reads it, then clears it. */
   events: SimEvent[] = [];
   private nextId = 1;
@@ -201,6 +207,7 @@ export class Sim {
     readonly options: SimOptions = { practice: false },
   ) {
     (map.draughts ?? []).forEach((pos, i) => this.draughts.push({ id: i + 1, pos: clone(pos), back: 0 }));
+    this.wards.push(...(map.wards ?? []));
     for (const spawn of map.dummies) {
       const tough = spawn.tough === true;
       const friendly = spawn.friendly ?? null;
@@ -400,6 +407,7 @@ export class Sim {
     }
     this.clearPlatforms();
     this.stepDraughts();
+    this.stepWards();
     this.stepBarriers();
     this.stepZones();
     this.stepProjectiles();
@@ -429,6 +437,31 @@ export class Sim {
       drinker.hp += healed;
       d.back = this.tick + ticks(DRAUGHT.back);
       this.events.push({ type: 'heal', target: drinker.id, source: drinker.id, amount: healed, ability: DRAUGHT_ABILITY });
+    }
+  }
+
+  /**
+   * A few times a second, each hero standing in a team's gatehouse (`wards`) is mended if it is their own team's,
+   * or burned if it is the other team's, once they have been in it a moment (`GATE_WARD.grace`): nobody can stay
+   * in the other team's gatehouse to wait for heroes to come back. A hero who cannot be hurt just now is not burned. Done quietly, with no heal or harm for the screen to
+   * show or the scoreboard to count; the screen sees where a hero stands. A burn that fells a hero is a defeat for
+   * whoever hurt them last, as a deadly fall is.
+   */
+  private stepWards(): void {
+    if (this.wards.length === 0 || this.tick % Math.round(TICK_RATE / GATE_WARD.pulses) !== 0) return;
+    for (const u of this.units) {
+      const w = u.hero && u.alive && !u.removed ? wardAt(this.wards, u.pos) : null;
+      if (!w || w.team === u.team) this.wardSince.delete(u.id);
+      if (!w) continue;
+      if (w.team === u.team) {
+        if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + Math.round((u.maxHp * GATE_WARD.mend) / GATE_WARD.pulses));
+        continue;
+      }
+      const since = this.wardSince.get(u.id);
+      if (since === undefined) this.wardSince.set(u.id, this.tick);
+      if (since === undefined || this.tick - since < ticks(GATE_WARD.grace) || this.isImmune(u)) continue;
+      u.hp = Math.max(0, u.hp - Math.round((u.maxHp * GATE_WARD.burn) / GATE_WARD.pulses));
+      if (u.hp <= 0) this.defeat(u, this.pusherOf(u));
     }
   }
 

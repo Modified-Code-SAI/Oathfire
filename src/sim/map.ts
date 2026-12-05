@@ -161,6 +161,25 @@ export interface Lift {
   post?: boolean;
 }
 
+/**
+ * A team's gatehouse, as home ground (`GATE_WARD`): the court behind its gate wall, from the wall's outer face to the
+ * back wall, where the team's own heroes mend quickly and the other team's cannot stay.
+ */
+export interface Ward {
+  team: number;
+  /** The box it covers: west, bottom, north corner and east, top, south corner. */
+  min: V3;
+  max: V3;
+  /** On the ground just outside the middle of its gate: the way out for anyone who should not be in it. */
+  door: V3;
+  /** The gate wall's outer face, and the way out of the ward through it along Z: -1 north, 1 south. */
+  face: number;
+  out: number;
+  /** The ways through the gate wall, each from west to east and from the floor up: the great gate and a door either side. */
+  openings: { x1: number; x2: number; top: number }[];
+  floor: number;
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -174,6 +193,8 @@ export interface MapDef {
   draughts?: V3[];
   /** Rope lifts up to high ground, on maps that have them. */
   lifts?: Lift[];
+  /** Each team's gatehouse as home ground, on maps that have them (`GATE_WARD`). */
+  wards?: Ward[];
   spawns: SpawnPoint[];
   dummies: DummySpawn[];
   /** Anything that falls below this height is put back at its spawn. */
