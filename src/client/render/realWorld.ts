@@ -338,13 +338,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [roofSet, roofSize] = realm.roof;
   const [slateSet, slateSize] = realm.towerRoof;
   const mats: Record<string, THREE.Material> = {
-    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3 }),
-    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed') }),
+    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3, weather: 1 }),
+    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed'), weather: 1 }),
     plank: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2 }),
     deck: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2, turn: true }),
     post: realMaterial({ set: 'rough_wood', size: 1.5, color: 0xcbb9a2, relief: 1.2 }),
     beam: realMaterial({ set: 'rough_wood', size: 1.5, color: 0x7d6b5c, relief: 1.2 }),
-    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15 }),
+    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15, weather: 0.7 }),
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
@@ -354,7 +354,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
     turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
-    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
+    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6, weather: 1 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
@@ -364,7 +364,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     glass: windowMaterial(realm.windowGlow),
   };
   const wraps: Record<string, THREE.Material> = {
-    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3 }),
+    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3, weather: 1 }),
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
     slate: wrappedMaterial({ set: slateSet, color: tint('slate'), side: THREE.DoubleSide }),
     bark: wrappedMaterial({ set: 'bark_brown_02', color: 0xb8ada0 }),
