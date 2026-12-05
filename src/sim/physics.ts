@@ -90,6 +90,15 @@ const STEP_UP_LOOK = 0.12;
  * the body rests on: there is no level top for the feet there, and the slope under a wide foot rises out of reach.
  */
 const STEP_UP_PAST = 0.05;
+/**
+ * A body stopped by a wall is not tried up it a step's height: that costs as much as the step itself, every tick
+ * that a hero runs along a wall. A wall is felt for this far over a step's height above the soles, straight the
+ * way the keys steer, as anything facing level and no further from the middle of the body than its side and this.
+ */
+const WALL_FEEL_ABOVE = 0.02;
+const WALL_FEEL_NEAR = 0.1;
+/** Facing less up than this, a surface is a wall to feel for: a ramp's top faces up more. */
+const WALL_FEEL_FACING = 0.5;
 
 let ready: Promise<void> | null = null;
 
@@ -495,7 +504,7 @@ export class MapCollision {
       const steer = wish ? Math.hypot(wish.x, wish.z) : 0;
       const wx = steer > 1e-6 ? (wish!.x / steer) * meant : step.x, wz = steer > 1e-6 ? (wish!.z / steer) * meant : step.z;
       const went = (mx * wx + mz * wz) / meant;
-      if (!slope && went < meant * STEP_UP_SHORT && my < STEP_UP_RODE) {
+      if (!slope && went < meant * STEP_UP_SHORT && my < STEP_UP_RODE && !this.wallAhead(mover, x, y, z, wx, wz)) {
         const up = this.stepUp(mover, x, y, z, wx, wz);
         if (up && ((up.x - x) * wx + (up.z - z) * wz) / meant >= Math.min(went + meant * STEP_UP_GAIN, meant * STEP_UP_FULL)) {
           mx = up.x - x;
@@ -591,6 +600,25 @@ export class MapCollision {
       if (floor === null || top - floor > MOVE.stepHeight + STEP_UP_LEAST) return null;
     }
     return v3(ax, rest, az);
+  }
+
+  /**
+   * True when a wall higher than a step stands against the body at (`x`, `y`, `z`), the way (`dx`, `dz`): it is not
+   * to be stepped up. The way the keys steer meets any wall that stops a step squarely enough to be tried within
+   * 60 degrees, so the feeler reaches as far as the body's side is from the middle at that slant.
+   */
+  private wallAhead(mover: Mover, x: number, y: number, z: number, dx: number, dz: number): boolean {
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-9) return false;
+    const ux = dx / len, uz = dz / len;
+    const near = mover.radius + WALL_FEEL_NEAR;
+    this.ray.origin = { x, y: y + MOVE.stepHeight + GROUND_GAP + WALL_FEEL_ABOVE, z };
+    this.ray.dir = { x: ux, y: 0, z: uz };
+    const hit = this.world.castRayAndGetNormal(this.ray, near * 2, true, undefined, QUERY_WORLD);
+    if (!hit || Math.abs(hit.normal.y) >= WALL_FEEL_FACING) return false;
+    // How far the wall is from the middle of the body, square to it: a stair's next riser, a run further on, is not.
+    const level = Math.hypot(hit.normal.x, hit.normal.z);
+    return hit.timeOfImpact * (-(hit.normal.x * ux + hit.normal.z * uz) / level) <= near;
   }
 
   /**
