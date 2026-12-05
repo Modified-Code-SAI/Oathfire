@@ -130,6 +130,9 @@ const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
+  // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
+  const renewSeconds = Number(params.get('renew'));
+  const renewAfter = debug && renewSeconds > 0 ? renewSeconds * 1000 : undefined;
   const forced = params.get('quality');
   if (forced === 'low' || forced === 'medium' || forced === 'high') {
     settings.quality = forced;
@@ -1359,6 +1362,7 @@ const start = async (): Promise<void> => {
         leaving: quick && was ? was.room : null,
         key,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
+        renewAfterMs: renewAfter,
       });
       const room = new OnlineSession(config, net);
       room.titleSent = builds.title(config.hero);
@@ -1630,6 +1634,7 @@ const start = async (): Promise<void> => {
           key: lost.net.key,
           title: lost.titleSent,
           timeoutMs: 8000,
+          renewAfterMs: renewAfter,
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
