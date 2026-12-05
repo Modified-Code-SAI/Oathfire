@@ -584,8 +584,12 @@ export const TEMPLAR = {
   sunhammer: {
     name: 'Sunhammer',
     blurb: 'Call a hammer of light down from the sky. If your crosshair is on an enemy when you click, it cannot miss them.',
-    /** One hammer for each click, never more for holding the button down, and at least this many seconds between two. */
-    interval: 0.1,
+    /**
+     * One hammer for each click, never more for holding the button down, and at least this many seconds between two:
+     * at most six a second, about the pace a quick hand keeps up in a fight, so that clicking faster than that, or a
+     * key that clicks for the player, calls no more hammers. At a tenth of a second it was nearly twice her damage.
+     */
+    interval: 0.17,
     /** How long a click made before the hammer is ready again is kept for it, in seconds. */
     clickKept: 0.15,
     /** How far off the crosshair can pick someone out, in metres. */

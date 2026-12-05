@@ -271,6 +271,8 @@ export class FpArms {
   private moveTime = 0;
   /** The clips as the art gave them, each still keying both arms, kept so that one can be mirrored later. */
   private readonly sources = new Map<string, THREE.AnimationClip>();
+  /** A node over each arm's top bone that `raise` moves, made the first time that arm is raised. */
+  private readonly raisers: Partial<Record<Side, THREE.Object3D>> = {};
 
   private constructor(scene: THREE.Group, clips: THREE.AnimationClip[], weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group }>) {
     const root = scene.getObjectByName('fp_root');
@@ -596,6 +598,30 @@ export class FpArms {
     if (!weapon || !seat) return;
     weapon.scale.setScalar(size);
     weapon.position.copy(seat).multiplyScalar(size);
+  }
+
+  /** What one hand holds, if anything. */
+  weapon(side: Side): THREE.Object3D | undefined {
+    return this.weapons[side];
+  }
+
+  /**
+   * Lifts the whole of one arm by (x, y, z) in the eye's space above where its clips hold it: a shield brought
+   * up into sight. The clips never see the lift, so a move begun meanwhile eases from where they hold the arm.
+   */
+  raise(side: Side, x: number, y: number, z: number): void {
+    let raiser = this.raisers[side];
+    if (!raiser) {
+      if (x === 0 && y === 0 && z === 0) return;
+      const top = this.root.children.find((node) => (node as THREE.Bone).isBone && node.name.endsWith(`_${side}`));
+      if (!top) return;
+      raiser = new THREE.Object3D();
+      raiser.name = `raise_${side}`;
+      this.root.add(raiser);
+      raiser.add(top);
+      this.raisers[side] = raiser;
+    }
+    raiser.position.set(x, y, z);
   }
 
   /** Drops whatever the arms were doing and stands them still, weapons in hand. */
