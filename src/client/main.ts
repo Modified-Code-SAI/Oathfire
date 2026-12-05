@@ -16,7 +16,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, STANDARD_BUILD, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
@@ -46,6 +46,10 @@ import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, re
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
+import { TrialCard } from './trials/card';
+import { TRIALS } from './trials/heroTrials';
+import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
+import type { TrialResult } from './trials/view';
 import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
@@ -174,6 +178,7 @@ const start = async (): Promise<void> => {
   let leave: () => void = () => {};
   let spin: (by: number) => void = () => {};
   let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
+  let trialAsked: (what: 'start' | 'again' | 'stay' | 'list', hero: HeroId) => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
   // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
@@ -185,9 +190,12 @@ const start = async (): Promise<void> => {
   };
   // The guided first match's list sits over the display and under the menu.
   const guideCard = new GuideCard(ui);
+  // So does a hero trial's.
+  const trialCard = new TrialCard(ui);
   const menu = new Menu(ui, settings, {
     onPlay: () => play(),
     onGuide: (what) => guideAsked(what),
+    onTrial: (what, id) => trialAsked(what, id),
     onResume: () => resume(),
     onLeave: () => leave(),
     onSpin: (by) => spin(by),
@@ -839,6 +847,8 @@ const start = async (): Promise<void> => {
   const choiceChanged = (): boolean => {
     // In a room, another hero or team is changed to in place: no leaving, no joining again.
     if (online && !online.spent && settings.mode === 'online') return otherRoom(online) || changeInRoom(online) !== null;
+    // A trial under way is what the menu shows while its hero is the one chosen, whatever forms they carry in matches.
+    if (trial && trial.sitting === session && !session.spent && settings.mode === 'practice' && settings.hero === trial.hero) return false;
     if (session.spent || settings.mode !== session.config.mode || heroAsked()) return true;
     return settings.mode === 'skirmish' && !sameMatch();
   };
@@ -909,6 +919,8 @@ const start = async (): Promise<void> => {
       menu.setGuideOn(false);
     }
     if (next.config.mode !== 'skirmish') guideArmed = false;
+    // A trial goes with the sitting it was played in.
+    if (trial && trial.sitting !== next) dropTrial();
     if (online && online !== next) online.leave();
     dummies?.dispose();
     dummies = null;
@@ -1266,6 +1278,10 @@ const start = async (): Promise<void> => {
   const underWay = (): boolean => entered && !resultShown && (online ? !online.spent : !session.spent);
   /** What the pause says about the sitting under way. */
   const pauseInfo = (): PauseInfo => {
+    if (trial && trial.sitting === session) {
+      const line = trial.started ? `${showTime(trial.run.time)} so far. The clock waits while this is open.` : 'The clock starts when you move.';
+      return { title: TRIALS[trial.hero].name, line, leave: 'Leave the yard' };
+    }
     if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
@@ -1286,6 +1302,7 @@ const start = async (): Promise<void> => {
     if (on && guideArmed) startGuide();
     hud.setShown(on);
     guideCard.setShown(on);
+    trialCard.setShown(on);
     if (on) menu.close();
     else menu.open(underWay(), underWay() ? pauseInfo() : null);
     showAction();
@@ -1595,6 +1612,7 @@ const start = async (): Promise<void> => {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
+    if (trial && trial.sitting === session) seeTrial(cmd, events);
     if (guide && hero.alive) {
       if (hero.grounded && !jumped) sight.moved += Math.hypot(hero.pos.x - hero.prevPos.x, hero.pos.z - hero.prevPos.z);
       if ((cmd.buttons & BTN.JUMP) !== 0 && groundedBefore && !hero.grounded) sight.jumped = true;
@@ -1741,6 +1759,117 @@ const start = async (): Promise<void> => {
   /** True while the player's hero stands within `radius` of a spot, on its level. */
   const standsIn = (pos: { x: number; y: number; z: number }, radius: number): boolean =>
     hero.pos.y - pos.y < 3.2 && pos.y - hero.pos.y < 1.6 && Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z) <= radius;
+
+  // ------------------------------------------------------- hero trials
+  //
+  // A hero's trial in the practice yard (trials/): four tasks against the clock, played with the hero's standard
+  // abilities. The run is handed every event of the rules and where the hero stands; the frame code fills the
+  // ultimate for a task that asks for it, and shows the card during play and the result at the end.
+
+  /** Seconds after an ultimate is spent on a task it did not finish before it is filled again, so a miss is not the end. */
+  const ULT_AGAIN = 5;
+  /** Seconds from the last task done to the result coming up. */
+  const RESULT_AFTER = 1.8;
+  /** The trial under way: its run, its hero, the sitting it is played in, and whether its clock has started. */
+  let trial: { run: TrialRun; hero: HeroId; sitting: Sitting; started: boolean; ultSpent: number | null } | null = null;
+  /** A finished trial's result, waiting to come up, and the seconds left until it does. */
+  let trialOwed: { result: TrialResult; sitting: Sitting; in: number } | null = null;
+
+  /** Starts a hero's trial: a fresh practice yard, the hero with their standard abilities, and the card up. */
+  const startTrial = (id: HeroId): void => {
+    audio.start();
+    music.start();
+    settings.mode = 'practice';
+    settings.hero = id;
+    saveSettings(settings);
+    menu.showBuilds();
+    const config: SessionConfig = { ...chosen(), mode: 'practice', hero: id, build: { ...STANDARD_BUILD }, room: '', team: null };
+    beginThen(config, () => {
+      const groups = new Map<number, Group[]>();
+      for (const u of sim.units) if (u.dummy) groups.set(u.id, groupsOf(u.dummy.spawn));
+      const run = new TrialRun(TRIALS[id], { groupsOf: (unit) => groups.get(unit) ?? null }, hero.id);
+      trial = { run, hero: id, sitting: session, started: false, ultSpent: null };
+      if (run.current?.ult) heroState.ult = 100;
+      trialCard.start(TRIALS[id], settings.keys);
+      trialCard.draw(run, true);
+      menu.setTrialOn(id);
+      showAction();
+      go();
+    });
+  };
+  /** Puts away the trial under way, its card and any result still to come. */
+  const dropTrial = (): void => {
+    trial = null;
+    trialOwed = null;
+    trialCard.stop();
+    menu.setTrialOn(null);
+  };
+  /** Each tick of the rules: what the player did toward the task under way. The clock starts at their first move. */
+  const seeTrial = (cmd: InputCmd, events: readonly SimEvent[]): void => {
+    const t = trial!;
+    if (!running || t.run.done) return;
+    if (!t.started && (cmd.moveX !== 0 || cmd.moveZ !== 0 || cmd.buttons !== 0)) t.started = true;
+    if (!t.started) return;
+    const step = t.run.step;
+    t.run.tick(DT);
+    for (const ev of events) t.run.see(ev);
+    t.run.stand({ x: hero.pos.x, y: hero.pos.y, z: hero.pos.z, grounded: hero.grounded });
+    if (t.run.step !== step) {
+      if (t.run.done) return finishTrial(t);
+      audio.play('ui.tick');
+      if (t.run.current?.ult) heroState.ult = 100;
+      t.ultSpent = null;
+    }
+    // An ultimate spent without finishing its task comes back a few seconds later.
+    if (t.run.current?.ult && hero.alive && heroState.ult < 100) {
+      t.ultSpent ??= t.run.time;
+      if (t.run.time - t.ultSpent > ULT_AGAIN) {
+        heroState.ult = 100;
+        t.ultSpent = null;
+      }
+    } else t.ultSpent = null;
+  };
+  /** The last task is done: the time is kept if it is the best, the card says what it earned, and the result follows. */
+  const finishTrial = (t: NonNullable<typeof trial>): void => {
+    const seconds = t.run.time;
+    const medal = t.run.medal ?? 'bronze';
+    const { before, best } = builds.trialDone(t.hero, seconds);
+    audio.play('ui.done');
+    trialCard.draw(t.run, false);
+    trialCard.finish(medal, seconds, best && before !== undefined);
+    hud.herald(MEDAL_NAMES[medal], `${TRIALS[t.hero].name} in ${showTime(seconds)}`, 'friend');
+    menu.setTrialOn(null);
+    trial = null;
+    trialOwed = { result: { hero: t.hero, body: session.config.body, seconds, splits: [...t.run.splits], before, best }, sitting: t.sitting, in: RESULT_AFTER };
+  };
+  /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
+  const watchTrial = (dt: number): void => {
+    if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
+    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    trialCard.update(dt);
+    if (!trialOwed) return;
+    if (trialOwed.sitting !== session) {
+      trialOwed = null;
+      return;
+    }
+    if (!running) return;
+    trialOwed.in -= dt;
+    if (trialOwed.in > 0) return;
+    const { result } = trialOwed;
+    trialOwed = null;
+    menu.trialResult(result);
+    // The hero stands behind the result: for a gold, striking their victory pose, and for a silver, cheering.
+    const medal = medalFor(TRIALS[result.hero], result.seconds);
+    stage.lineUp(null);
+    if (medal === 'gold') stage.pose();
+    else if (medal === 'silver') stage.cheer();
+    toMenu();
+  };
+  trialAsked = (what, id) => {
+    if (what === 'start' || what === 'again') return startTrial(id);
+    if (what === 'stay') return resume();
+    menu.go('trials');
+  };
 
   // ------------------------------------------------------- objective modes
 
@@ -2602,6 +2731,7 @@ const start = async (): Promise<void> => {
     hud.update(worldDt, hudFrame);
     impactHud.update(worldDt);
     watchGuide(worldDt);
+    watchTrial(worldDt);
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
@@ -2780,6 +2910,8 @@ const start = async (): Promise<void> => {
       get actors() { return actors; },
       get world() { return world; },
       get guide() { return guide; },
+      get trial() { return trial; },
+      trialCard,
       replays,
       gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },

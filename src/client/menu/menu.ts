@@ -34,8 +34,9 @@ import type { Pad } from '../pad';
 import { PadNav } from './padNav';
 import { SETTINGS_MARKUP, bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
+import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 
-export type MenuPage = 'play' | 'heroes' | 'challenges' | 'career' | 'settings';
+export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 export interface MenuCallbacks {
@@ -62,6 +63,11 @@ export interface MenuCallbacks {
    * 'hide' the guide in the match under way.
    */
   onGuide?(what: 'play' | 'skip' | 'hide'): void;
+  /**
+   * A hero's trial (src/client/trials/): 'start' it from the Trials page or 'again' from its result or the pause,
+   * 'stay' in the practice yard once it is done, or see 'list' of every trial.
+   */
+  onTrial?(what: 'start' | 'again' | 'stay' | 'list', hero: HeroId): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */
@@ -129,7 +135,7 @@ const movesHtml = (keys: Keys): string => {
 };
 
 /** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
-const PAGES: readonly MenuPage[] = ['play', 'heroes', 'challenges', 'career', 'settings'];
+const PAGES: readonly MenuPage[] = ['play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
 
 /** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
 
@@ -298,6 +304,8 @@ export class Menu {
   private action = 'Play';
   /** True while the hero behind the menu is being dragged round. */
   private dragging_ = false;
+  /** The hero whose trial is under way, or whose result is shown, for the pause and the result's buttons. */
+  private trialHero: HeroId | null = null;
 
   constructor(
     root: HTMLElement,
@@ -349,6 +357,7 @@ export class Menu {
         <nav class="m-tabs">
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
+          <button type="button" data-page="trials">Trials</button>
           <button type="button" data-page="challenges">Challenges</button>
           <button type="button" data-page="career">Career</button>
           <button type="button" data-page="settings">Settings</button>
@@ -394,6 +403,7 @@ export class Menu {
         </div>
         <div class="m-sub practice-block hidden">
           <p>Dummies stand about the Proving Yard to be hit, some tougher than others, and three hurt friends with blue sashes stand by the start to be healed and shielded. Every form of every ability can be tried here, earned or not.</p>
+          <button type="button" class="p-trials">Each hero has a trial here too: four tasks against the clock &rsaquo;</button>
         </div>
       </section>
       <section class="m-page" data-page="heroes">
@@ -406,6 +416,7 @@ export class Menu {
         <div class="controls"></div>
         <p class="moves"></p>
       </section>
+      <section class="m-page" data-page="trials"></section>
       <section class="m-page" data-page="challenges"></section>
       <section class="m-page" data-page="career"></section>
       <section class="m-page" data-page="settings">
@@ -427,6 +438,7 @@ export class Menu {
           <button type="button" class="p-btn" data-go="heroes">Change hero</button>
           <button type="button" class="p-btn" data-go="settings">Settings</button>
           <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
+          <button type="button" class="p-btn p-trial hidden">Start the trial again</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
           <p class="moves"></p>
         </div>
@@ -596,8 +608,28 @@ export class Menu {
     q<HTMLButtonElement>('.mg-again').addEventListener('click', playGuided);
     q<HTMLButtonElement>('.mg-no').addEventListener('click', () => this.callbacks.onGuide?.('skip'));
     q<HTMLButtonElement>('.p-guide').addEventListener('click', () => this.callbacks.onGuide?.('hide'));
+    q<HTMLButtonElement>('.p-trials').addEventListener('click', () => this.go('trials'));
+    q<HTMLButtonElement>('.p-trial').addEventListener('click', () => {
+      if (this.trialHero) this.callbacks.onTrial?.('again', this.trialHero);
+    });
+    // The Trials page: a hero's card shows their trial in full, and its button starts it.
+    q('.m-page[data-page="trials"]').addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const go = target.closest<HTMLElement>('[data-trial-go]');
+      if (go) return this.callbacks.onTrial?.('start', go.dataset.trialGo as HeroId);
+      // Picking a hero's trial picks the hero, as their button on the Heroes page does.
+      const pick = target.closest<HTMLElement>('[data-trial-pick]');
+      if (pick && pick.dataset.trialPick !== this.settings.hero) {
+        this.settings.hero = pick.dataset.trialPick as HeroId;
+        this.showChoice();
+        this.showTrials();
+        this.callbacks.onChoice();
+      }
+    });
     this.summaryEl.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
+      const trial = target.closest<HTMLElement>('[data-trial-do]');
+      if (trial && this.trialHero) return this.callbacks.onTrial?.(trial.dataset.trialDo as 'again' | 'stay' | 'list', this.trialHero);
       if (target.closest('.r-again')) this.callbacks.onPlay();
       else if (target.closest('.r-menu')) this.callbacks.onLeave();
       else if (target.closest('.r-forms')) this.go('heroes');
@@ -726,6 +758,7 @@ export class Menu {
     this.page = page;
     this.showChallenges();
     if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map));
+    if (page === 'trials') this.showTrials();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -762,6 +795,27 @@ export class Menu {
   offerGuide(offer: GuideOffer): void {
     this.q('.m-guide').classList.toggle('hidden', offer !== 'banner');
     this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
+  }
+
+  /** Draws the Trials page again, with the chosen hero's trial in full. */
+  private showTrials(): void {
+    const page = this.q<HTMLElement>('.m-page[data-page="trials"]');
+    const scroll = page.scrollTop;
+    page.innerHTML = trialsPage(this.builds, this.settings.body, this.settings.hero, this.settings.keys);
+    page.scrollTop = scroll;
+  }
+
+  /** Puts "Start the trial again" in the pause while a hero's trial is under way, or takes it out with null. */
+  setTrialOn(hero: HeroId | null): void {
+    if (hero) this.trialHero = hero;
+    this.q('.p-trial').classList.toggle('hidden', !hero);
+  }
+
+  /** Shows how a trial went, in the summary's place. */
+  trialResult(result: TrialResult): void {
+    this.trialHero = result.hero;
+    this.summaryEl.innerHTML = trialResultHtml(result);
+    this.setView('summary');
   }
 
   /** Puts "Hide the guide" in the pause while the guide is up in the match under way. */
@@ -1081,6 +1135,7 @@ export class Menu {
   /** Draws the builds again after the account changed them. */
   showBuilds(): void {
     this.showChoice();
+    if (this.page === 'trials') this.showTrials();
   }
 
   /** Says beside the builds what the match just played was worth toward the hero's next form. */
