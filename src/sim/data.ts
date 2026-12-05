@@ -29,6 +29,28 @@ export const MOVE = {
 } as const;
 
 /**
+ * Running at a crate, a wall top or a ledge and jumping a touch early or late, the body meets its face before the
+ * feet clear its top. The face takes the run, and the hero used to rise against it standing still, then drift
+ * over the top at a crawl and walk on from there: a stop dead at the lip of everything jumped onto. Now the run
+ * the face took is kept a moment, and handed back as the hero clears the top or steps up onto it, so they go on
+ * over it at the pace they came at.
+ */
+export const LIP = {
+  /** Seconds the run is kept for: about as long as the rise from a jump's start to near its top. */
+  keep: 0.35,
+  /** Only a run that lost at least this share of its speed in a tick is kept: a brush along a wall is not. */
+  loss: 0.15,
+  /** Only a run of at least this many metres a second is worth keeping. */
+  least: 1.5,
+  /** How squarely the keys must still point the way the run went: 1 is straight on, 0.7 is about 45 degrees off. */
+  square: 0.7,
+  /** The soles must have risen this far above where they met the face before the top counts as cleared. */
+  rise: 0.05,
+  /** And there must be this much clear room ahead, the way the run went. */
+  room: 0.15,
+} as const;
+
+/**
  * Climbing up onto a ledge a jump does not clear: a hero in the air who keeps pushing at a wall, near the
  * top of their jump or on the way down, pulls themselves up onto it if its top is within reach.
  */
