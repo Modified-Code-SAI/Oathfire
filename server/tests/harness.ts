@@ -29,6 +29,81 @@ export interface LinkOptions {
   key?: string;
   /** The title the player wears, by its place in the hero's titles. */
   title?: number;
+  /**
+   * Share of messages lost on the way (0 to 1), as on a poor Wi-Fi or phone link. The connection is TCP, which
+   * sends a lost message again once it hears of the loss: it arrives a round trip and a little late, and everything
+   * sent after it waits behind it. Now and then the loss is only noticed by a timeout, which takes longer.
+   */
+  loss?: number;
+  /**
+   * Moments when the link stops altogether and then lets everything through at once, as Wi-Fi does while it
+   * looks for other networks, or a phone while its cell is busy: one every `everyMs` on average (both ways at
+   * once), each lasting between half of `ms` and `ms`.
+   */
+  stalls?: { everyMs: number; ms: number };
+  /** Added to the round trip, given the milliseconds since joining: a link that slows while someone else downloads. */
+  swell?: (ms: number) => number;
+}
+
+/** Milliseconds by which a lost message is late, beyond the round trip, when the loss is noticed quickly. */
+const RESEND_EXTRA_MS = 30;
+/** The share of losses noticed only by a timeout, and how long the shortest timeout is. */
+const TIMEOUT_SHARE = 0.15;
+const TIMEOUT_MS = 200;
+
+/** When messages sent now arrive, on a link with the given delays, losses and stalls. */
+class Link {
+  private lastUp = 0;
+  private lastDown = 0;
+  private stallFrom = Infinity;
+  private stallTo = -Infinity;
+  private readonly since: number;
+
+  constructor(
+    private readonly net: { time: number },
+    private readonly options: LinkOptions,
+    private readonly rng: () => number,
+  ) {
+    this.since = net.time;
+    if (options.stalls) this.nextStall(net.time);
+  }
+
+  up(): number {
+    this.lastUp = this.arrival(this.lastUp);
+    return this.lastUp;
+  }
+
+  down(): number {
+    this.lastDown = this.arrival(this.lastDown);
+    return this.lastDown;
+  }
+
+  private roundTrip(): number {
+    const { latencyMs = 0, swell } = this.options;
+    return Math.max(0, latencyMs + (swell ? swell(this.net.time - this.since) : 0));
+  }
+
+  private nextStall(after: number): void {
+    const { everyMs, ms } = this.options.stalls!;
+    this.stallFrom = after + -Math.log(1 - this.rng()) * everyMs;
+    this.stallTo = this.stallFrom + ms * (0.5 + 0.5 * this.rng());
+  }
+
+  private arrival(last: number): number {
+    const now = this.net.time;
+    const rtt = this.roundTrip();
+    let at = now + rtt / 2 + this.rng() * (this.options.jitterMs ?? 0);
+    const loss = this.options.loss ?? 0;
+    if (loss > 0 && this.rng() < loss) {
+      at += this.rng() < TIMEOUT_SHARE ? Math.max(TIMEOUT_MS, rtt * 2) + this.rng() * 100 : rtt + RESEND_EXTRA_MS + this.rng() * 40;
+    }
+    if (this.options.stalls) {
+      while (this.stallTo < now) this.nextStall(this.stallTo);
+      // Anything that would have got through while the link was stopped gets through as it starts again.
+      if (at >= this.stallFrom && at < this.stallTo) at = this.stallTo;
+    }
+    return Math.max(last, at);
+  }
 }
 
 interface Parcel {
@@ -80,17 +155,14 @@ export class TestNet {
 
   /** Connects a new player over a link with the given delay, and waits until their game is ready. */
   async join(name: string, link: LinkOptions = {}, fps = 60, hero = 'pyromancer', build?: Hello['build']): Promise<TestPlayer> {
-    const half = (link.latencyMs ?? 0) / 2;
-    const jitter = link.jitterMs ?? 0;
+    const wire = new Link(this, link, this.rng);
     const up: Parcel[] = [];
     const down: Parcel[] = [];
-    let lastUp = 0, lastDown = 0;
     let seated: Player | null = null;
 
     const transport: Transport = {
       send: (data) => {
-        lastUp = Math.max(lastUp, this.time + half + this.rng() * jitter);
-        up.push({ at: lastUp, data: typeof data === 'string' ? data : data.slice() });
+        up.push({ at: wire.up(), data: typeof data === 'string' ? data : data.slice() });
       },
       close: () => {},
       onOpen: () => {},
@@ -99,8 +171,7 @@ export class TestNet {
     };
     const conn: Connection = {
       send: (data) => {
-        lastDown = Math.max(lastDown, this.time + half + this.rng() * jitter);
-        down.push({ at: lastDown, data: typeof data === 'string' ? data : data.slice() });
+        down.push({ at: wire.down(), data: typeof data === 'string' ? data : data.slice() });
       },
       close: () => {},
       backlog: 0,
