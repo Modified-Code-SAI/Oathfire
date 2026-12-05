@@ -1,13 +1,14 @@
 // Emotes: which there are, how often a player may make one, what each plays on a hero's body, how the wheel
 // picks one, and how far back the camera stands for the line-up at the end of a match.
 
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { HERO_IDS } from '../src/sim/data';
 import { EMOTES, EMOTE_IDS, EmoteLimiter, isEmoteId } from '../src/sim/emotes';
 import { emoteMove, emoteName, victoryPose } from '../src/client/emotes/emotes';
 import { emotePick } from '../src/client/emotes/wheel';
 import { EMOTE_MOVES, HELD_MOVES, LOOPED_MOVES, SIGNATURES } from '../src/client/render/emoteMoves';
-import { LINE, lineDistance } from '../src/client/menu/stage';
+import { FRAMING, LINE, frameHero, lineFit, lineFitNear } from '../src/client/menu/stage';
 
 describe('emoting', () => {
   it('lets a couple through at once, then one each time the wait comes round', () => {
@@ -73,13 +74,42 @@ describe('the line-up at the end of a match', () => {
 
   it('stands the camera back far enough to fit the line-up, and no nearer or further than it should', () => {
     const fov = 38, aspect = 16 / 9, room = 0.3, halfSpan = 3;
-    const d = lineDistance(halfSpan, room, aspect, fov);
-    // Seen from there, the line-up reaches no further than the room it has.
-    const across = halfSpan / d / (2 * Math.tan(((fov / 2) * Math.PI) / 180) * aspect);
-    expect(across).toBeLessThanOrEqual(room + 1e-9);
+    const d = lineFit(halfSpan, 0.65, room, aspect, fov).distance;
     // A wider screen lets it stand nearer, but never so near that the heroes' heads are cut off.
-    expect(lineDistance(halfSpan, room, 32 / 9, fov)).toBeLessThan(d);
-    expect(lineDistance(0.5, 0.5, 5, fov)).toBeGreaterThan(5);
-    expect(lineDistance(10, 0.05, 1, fov)).toBeLessThanOrEqual(11);
+    expect(lineFit(halfSpan, 0.65, room, 32 / 9, fov).distance).toBeLessThan(d);
+    expect(lineFit(0.5, 0.5, 0.5, 5, fov).distance).toBeGreaterThan(5);
+    expect(lineFit(10, 0.5, 0.05, 1, fov).distance).toBeLessThanOrEqual(11);
+  });
+
+  /** Where a point in the world is drawn over the screen, from 0 at the left to 1 at the right, seen as `shot` is. */
+  const drawnAt = (shot: { eye: THREE.Vector3; yaw: number; pitch: number }, fov: number, aspect: number, point: THREE.Vector3): number => {
+    const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
+    camera.position.copy(shot.eye);
+    camera.quaternion.setFromEuler(new THREE.Euler(shot.pitch, shot.yaw, 0, 'YXZ'));
+    camera.updateMatrixWorld();
+    return (point.clone().project(camera).x + 1) / 2;
+  };
+
+  it('keeps both ends of the line-up within the room right of the summary, on any shape of screen', () => {
+    const halfSpan = 3.05;
+    for (const aspect of [16 / 9, 21 / 9, 32 / 9]) {
+      for (const across of [0.6, 0.7, 0.73]) {
+        const room = (1 - across) * 0.92;
+        // And where a wall behind the camera holds it a fifth nearer, with its view opened wider instead.
+        const far = lineFit(halfSpan, across, room, aspect);
+        const near = lineFitNear(halfSpan, across, room, aspect, far.distance * 0.8);
+        expect(near.fov).toBeGreaterThanOrEqual(far.fov);
+        for (const fit of [far, near]) {
+          // Seen from the side `from`, as the stage stands it: the line-up runs along the camera's right.
+          const middle = new THREE.Vector3(0, 0, 0);
+          const shot = frameHero(middle, 0, aspect, fit.across, { eye: new THREE.Vector3(), yaw: 0, pitch: 0 }, { distance: fit.distance, eye: 1.5, aim: 0.95, fov: fit.fov });
+          const left = drawnAt(shot, fit.fov, aspect, new THREE.Vector3(-halfSpan, 0.95, 0));
+          const right = drawnAt(shot, fit.fov, aspect, new THREE.Vector3(halfSpan, 0.95, 0));
+          expect(left, `${aspect} ${across} ${fit.distance}`).toBeGreaterThanOrEqual(across - room - 0.01);
+          expect(right, `${aspect} ${across} ${fit.distance}`).toBeLessThanOrEqual(across + room + 0.01);
+          expect(fit.fov).toBeGreaterThanOrEqual(FRAMING.fov);
+        }
+      }
+    }
   });
 });

@@ -49,7 +49,7 @@
 
 /* ------------------------------------------------------------ the Trials page */
 
-.m-page[data-page='trials'] { width: min(46em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
+.m-page[data-page='trials'] { width: min(46em, calc(var(--frame, 100vw) - 2 * var(--pad) - var(--dock) - 2em)); }
 .tl-intro { margin: -0.4em 0 1em; font: 500 1em/1.45 var(--body); color: var(--parchment-dim); }
 .tl-heroes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5em; }
 .tl-hero {
