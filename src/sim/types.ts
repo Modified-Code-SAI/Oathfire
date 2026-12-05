@@ -152,6 +152,11 @@ export interface DummyState {
   /** 0 to 1 along the rail. */
   railT: number;
   railDir: 1 | -1;
+  /**
+   * A way to walk back and forth along in place of the spawn's rail, from `from` to `to` at `speed` metres a
+   * second, as the practice yard's controls give its standing dummies. Its place along it is `railT`.
+   */
+  sway?: { from: V3; to: V3; speed: number } | null;
   lastHurtTick: number;
   /** The kind of friend it is, or null for a target. */
   friendly: FriendlyDummy | null;

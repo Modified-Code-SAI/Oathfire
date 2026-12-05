@@ -60,7 +60,8 @@ import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH } from './input';
-import { firstKey, showPadKeys } from './keys';
+import { firstKey, padName, showPadKeys } from './keys';
+import { YardPanel, YardTag } from './practice/panel';
 import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
@@ -180,6 +181,8 @@ const start = async (): Promise<void> => {
   let showAction: () => void = () => {};
   let resume: () => void = () => {};
   let leave: () => void = () => {};
+  let setYard: () => void = () => {};
+  let resetYard: () => void = () => {};
   let spin: (by: number) => void = () => {};
   let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
   let trialAsked: (what: 'start' | 'again' | 'stay' | 'list', hero: HeroId) => void = () => {};
@@ -210,7 +213,10 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       account?.settingsChanged(key);
       if (key === 'volume') showSound();
-      if (key === 'difficulty') showAction();
+      if (key === 'difficulty') {
+        showAction();
+        setYard();
+      }
     },
     onSoundTest: () => {
       audio.start();
@@ -234,6 +240,16 @@ const start = async (): Promise<void> => {
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds, challenges);
   menu.loadStep('Loading the game', 0.12);
+  // The practice yard's controls, beside the pause, and the line that says which are on while playing.
+  const yardPanel = new YardPanel(menu.pauseRoom, {
+    onChange: (rules) => {
+      settings.yard = rules;
+      saveSettings(settings);
+      setYard();
+    },
+    onReset: () => resetYard(),
+  });
+  const yardTag = new YardTag(ui);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
   const config = FIREBASE_CONFIG;
@@ -1212,8 +1228,15 @@ const start = async (): Promise<void> => {
     return room.bots ? what : `${what}, with no bots`;
   };
 
-  /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
-  const begin = (config: SessionConfig): void => enter(new Session(config));
+  /**
+   * Starts a new sitting here in the browser: the practice yard, or a match against bots. The yard comes with the
+   * player's controls on (practice/yard.ts), unless `plain`, as a hero's trial is played.
+   */
+  const begin = (config: SessionConfig, plain = false): void => {
+    const next = new Session(config);
+    if (!plain) next.setYard(settings.yard, settings.difficulty);
+    enter(next);
+  };
   /** True if starting this would mean building a world first, which takes a moment. */
   const unbuilt = (config: SessionConfig): boolean => !worlds.has(worldKey(mapOf(config.mode, config.game ?? 'skirmish', config.map ?? FIRST_MAP)));
 
@@ -1304,6 +1327,31 @@ const start = async (): Promise<void> => {
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
   };
+  /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
+  const yardHere = (): Session | null =>
+    !online && session instanceof Session && session.mode === 'practice' && !(trial && trial.sitting === session) ? session : null;
+  /** The yard's controls beside the pause while it is up over the yard, or put away. */
+  const showYard = (): void => {
+    const here = yardHere();
+    yardPanel.show(!running && underWay() && here !== null, here?.yard ?? settings.yard, settings.difficulty);
+  };
+  /** The yard played as the controls now are, and the bots' strength the sparring partner plays at. */
+  setYard = () => {
+    const here = yardHere();
+    if (here?.setYard(settings.yard, settings.difficulty)) {
+      actors.sync();
+      tagEveryone();
+    }
+    showYard();
+  };
+  /** The yard set up afresh with the controls as they are: everyone whole and back where they start. */
+  resetYard = () => {
+    const here = yardHere();
+    if (!here) return;
+    audio.start();
+    music.start();
+    beginThen({ ...here.config }, go);
+  };
   const setRunning = (on: boolean): void => {
     const fresh = on && !entered;
     running = on;
@@ -1322,6 +1370,7 @@ const start = async (): Promise<void> => {
     trialCard.setShown(on);
     if (on) menu.close();
     else menu.open(underWay(), underWay() ? pauseInfo() : null);
+    showYard();
     showAction();
     if (on) menu.setFoot('');
   };
@@ -1352,16 +1401,16 @@ const start = async (): Promise<void> => {
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
   /** Starts `config` here in the browser, raising its map first behind a loading screen if it has not been built yet. */
-  const beginThen = (config: SessionConfig, then: () => void): void => {
+  const beginThen = (config: SessionConfig, then: () => void, plain = false): void => {
     if (!unbuilt(config)) {
-      begin(config);
+      begin(config, plain);
       return then();
     }
     // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
     requestAnimationFrame(() => setTimeout(() => {
-      begin(config);
+      begin(config, plain);
       menu.setBusy(null);
       then();
     }, 0));
@@ -1817,7 +1866,7 @@ const start = async (): Promise<void> => {
       menu.setTrialOn(id);
       showAction();
       go();
-    });
+    }, true);
   };
   /** Puts away the trial under way, its card and any result still to come. */
   const dropTrial = (): void => {
@@ -2402,7 +2451,7 @@ const start = async (): Promise<void> => {
           dummies?.onDeath(ev.unit);
           const at = dummies?.center(ev.unit);
           if (at) fx.strawBurst(at);
-          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy', true);
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
@@ -2846,6 +2895,8 @@ const start = async (): Promise<void> => {
     impactHud.update(worldDt);
     watchGuide(worldDt);
     watchTrial(worldDt);
+    const yardNow = yardHere();
+    yardTag.show(running && !intro.active && !replays.showing && yardNow !== null, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));

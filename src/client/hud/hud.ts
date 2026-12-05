@@ -837,8 +837,9 @@ export class Hud {
     this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
   }
 
-  kill(what: string): void {
-    this.defeated++;
+  /** The player defeated `what`. Only a dummy counts toward the practice yard's "Dummies defeated". */
+  kill(what: string, dummy = false): void {
+    if (dummy) this.defeated++;
     this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
     this.replay(this.toast, 'show');
   }

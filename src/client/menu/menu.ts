@@ -818,6 +818,11 @@ export class Menu {
     this.setView('summary');
   }
 
+  /** The pause's own room, where something shown beside its card goes: the practice yard's controls. */
+  get pauseRoom(): HTMLElement {
+    return this.q('.m-pause');
+  }
+
   /** Puts "Hide the guide" in the pause while the guide is up in the match under way. */
   setGuideOn(on: boolean): void {
     this.q('.p-guide').classList.toggle('hidden', !on);

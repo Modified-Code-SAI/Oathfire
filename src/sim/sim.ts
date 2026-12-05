@@ -778,12 +778,12 @@ export class Sim {
       u.hp = u.maxHp;
       this.events.push({ type: 'mend', unit: u.id });
     }
-    const rail = d.spawn.rail;
+    const rail = d.sway ?? (d.spawn.rail ? { from: d.spawn.pos, ...d.spawn.rail } : null);
     if (!rail || this.isFrozen(u) || this.isStunned(u)) {
       u.vel = v3();
       return;
     }
-    const length = Math.hypot(rail.to.x - d.spawn.pos.x, rail.to.y - d.spawn.pos.y, rail.to.z - d.spawn.pos.z);
+    const length = Math.max(1e-6, Math.hypot(rail.to.x - rail.from.x, rail.to.y - rail.from.y, rail.to.z - rail.from.z));
     d.railT += (d.railDir * rail.speed * this.speedFactor(u) * DT) / length;
     if (d.railT >= 1) {
       d.railT = 1;
@@ -792,7 +792,7 @@ export class Sim {
       d.railT = 0;
       d.railDir = 1;
     }
-    const next = lerp(d.spawn.pos, rail.to, d.railT);
+    const next = lerp(rail.from, rail.to, d.railT);
     u.vel = v3((next.x - u.pos.x) / DT, (next.y - u.pos.y) / DT, (next.z - u.pos.z) / DT);
     u.pos = next;
   }
