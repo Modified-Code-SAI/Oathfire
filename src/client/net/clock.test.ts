@@ -47,6 +47,39 @@ describe('the view clock', () => {
     expect(rough.delay).toBeLessThanOrEqual(14);
   });
 
+  it('eases off when the messages stop for a moment, and catches up gently once they come', () => {
+    const clock = new ViewClock(1);
+    const { tick: newest } = run(clock, 5, 2);
+    const steady = newest - clock.tick;
+    // Nothing for fifteen ticks (a quarter of a second): a lost message holding up all behind it.
+    let at = newest * TICK_MS;
+    let furthestPast = 0;
+    for (let i = 1; i <= 15; i++) {
+      at += TICK_MS;
+      const before = clock.tick;
+      clock.advance(1, at + TICK_MS);
+      expect(clock.tick - before).toBeGreaterThan(0.45);
+      furthestPast = Math.max(furthestPast, clock.tick - newest);
+    }
+    // It went on, at half its pace at the most once it had no more to glide towards, rather than run far past the
+    // newest word and have to jump back into line when the rest came.
+    expect(furthestPast).toBeLessThan(8);
+    // The held-up messages arrive together, and then on as before.
+    for (let t = newest + 1; t <= newest + 15; t++) clock.arrived(t, at + 1);
+    const steps: number[] = [];
+    let last = clock.tick;
+    for (let t = newest + 16; t < newest + 16 + 180; t++) {
+      at = t * TICK_MS;
+      clock.arrived(t, at + 1);
+      clock.advance(1, at + TICK_MS);
+      steps.push(clock.tick - last);
+      last = clock.tick;
+    }
+    // Never a jump: a few percent quicker than usual until it is back in its place.
+    for (const step of steps) expect(step).toBeLessThan(1.11);
+    expect(newest + 16 + 179 - clock.tick).toBeLessThan(steady + 1.5);
+  });
+
   it('never runs backwards, and jumps only when badly out', () => {
     const clock = new ViewClock(1);
     const first = run(clock, 3, 20);
