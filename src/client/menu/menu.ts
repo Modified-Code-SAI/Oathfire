@@ -726,9 +726,9 @@ export class Menu {
         this.summaryFor = size;
         this.summaryEnds = (this.summaryEl.offsetLeft + this.summaryEl.offsetWidth) / Math.max(1, this.el.clientWidth);
       }
-      // Halfway between the summary and the right of the menu's frame, which is the screen's own edge unless the screen is wider.
-      const right = 1 - this.inset / Math.max(1, this.el.clientWidth);
-      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + right) / 2));
+      // Out to the screen's own edge even where the menu keeps to the middle of a wide screen: the line-up is the
+      // world, not the menu, and the stage fits it into the room between here and the right edge (stage.ts update).
+      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
     }
     // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
     // out by the window's size, so it is measured again only when that changes.

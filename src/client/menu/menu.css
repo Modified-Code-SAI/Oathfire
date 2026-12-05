@@ -54,7 +54,7 @@
 .menu[data-view='pages'] .m-veil, .menu[data-view='summary'] .m-veil {
   background:
     linear-gradient(180deg, rgba(8, 5, 3, 0.72), rgba(8, 5, 3, 0) calc(var(--top) + 2em)),
-    linear-gradient(90deg, rgba(10, 7, 5, 0.9) 0, rgba(10, 7, 5, 0.82) calc(var(--edge) + var(--panel) - 6em), rgba(10, 7, 5, 0.25) calc(var(--edge) + var(--panel) + 8em), transparent calc(var(--edge) + var(--panel) + 18em)),
+    linear-gradient(90deg, rgba(10, 7, 5, 0.6) 0, rgba(10, 7, 5, 0.9) var(--inset), rgba(10, 7, 5, 0.82) calc(var(--edge) + var(--panel) - 6em), rgba(10, 7, 5, 0.25) calc(var(--edge) + var(--panel) + 8em), transparent calc(var(--edge) + var(--panel) + 18em)),
     radial-gradient(ellipse 34em 18em at calc(100% - var(--inset)) 100%, rgba(8, 5, 3, 0.7), transparent);
 }
 .menu[data-page='settings'][data-view='pages'] .m-veil { background-color: rgba(8, 5, 3, 0.35); }
