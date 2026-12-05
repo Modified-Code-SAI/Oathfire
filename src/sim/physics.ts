@@ -64,10 +64,32 @@ const CLIMB_IN = [0.5, 0.12];
 const STEP_SQUARE = 0.35;
 /** How far a tick slides a body off something that nobody can stand on. */
 const SHED_STEP = 0.04;
+/** Put down this far or more by the search for the ground, a body is first checked for landing inside something. */
+const SEAT_CHECK = 0.05;
 /** How far a body may be in among a platform's parts before it counts as inside: a brush or a corner is not. */
 const INSIDE_SLACK = 0.04;
 /** A surface met whose outward face points down at least this much is overhead: the underside of a stair, say. */
 const OVERHEAD_FACING = 0.05;
+// Walking up a low edge. The physics engine's walker steps up a kerb, a stair or a crate's edge, or slides up it on
+// the body's round end, or stops dead against it, by where in a tick the edge was met: from 30 cm on, a hero ran
+// up onto an edge one time and was stopped by it the next, and stood there shaking against it while they pushed.
+/** A step that got less than this share of the way it meant to go was stopped or turned aside: try stepping up over what did it. */
+const STEP_UP_SHORT = 0.85;
+/** A step that already rose this far on the body's round end is going up the edge by itself. */
+const STEP_UP_RODE = 0.05;
+/** Stepping up over it must get this much more of the way, as a share of the step, to be worth taking, */
+const STEP_UP_GAIN = 0.2;
+/** or else get nearly all of the way: an edge met late in the tick stops only the end of the step. */
+const STEP_UP_FULL = 0.97;
+/** Nor is it a step up unless the body ends at least this much higher. */
+const STEP_UP_LEAST = 0.02;
+/** Resting on an edge's corner, the level top the feet are going onto is looked for this much further on. */
+const STEP_UP_LOOK = 0.12;
+/**
+ * The top of an edge that slopes, the side of a ramp or the foot of a stair, is looked for this far past the corner
+ * the body rests on: there is no level top for the feet there, and the slope under a wide foot rises out of reach.
+ */
+const STEP_UP_PAST = 0.05;
 
 let ready: Promise<void> | null = null;
 
@@ -362,14 +384,14 @@ export class MapCollision {
   }
 
   private moveOnMap(mover: Mover, feet: V3, delta: V3, snapToGround: boolean, wish?: V3): MoveResult {
-    if (snapToGround) return this.walk(mover, feet, delta);
+    if (snapToGround) return this.walk(mover, feet, delta, wish);
 
     // Coming down: if the soles reach something level this tick, that is a landing, however little of
     // them is over it. The rest of the step is walked along it.
     if (delta.y < 0) {
       const top = this.footing(mover, feet.x, feet.y, feet.z, GROUND_GAP - delta.y);
       if (top !== null && this.clearBelow(mover, feet, feet.y - top - GROUND_GAP)) {
-        return this.walk(mover, v3(feet.x, top + GROUND_GAP, feet.z), delta);
+        return this.walk(mover, v3(feet.x, top + GROUND_GAP, feet.z), delta, wish);
       }
     }
 
@@ -406,8 +428,8 @@ export class MapCollision {
    * stops a hero as a wall does, and they go along under it, or no further. A body already in among them,
    * where a throw or a blink left it, walks on as before, and out.
    */
-  private walk(mover: Mover, feet: V3, delta: V3): MoveResult {
-    const step = this.stride(mover, feet, delta);
+  private walk(mover: Mover, feet: V3, delta: V3, wish?: V3): MoveResult {
+    const step = this.stride(mover, feet, delta, wish);
     if (!this.inside(mover, step.pos)) return step;
     const deepest = Math.max(this.depth(mover, feet), INSIDE_SLACK) + 1e-4;
     if (this.depth(mover, step.pos) <= deepest) return step;
@@ -438,7 +460,7 @@ export class MapCollision {
   }
 
   /** A step taken on the ground: level, then seated on whatever is below. */
-  private stride(mover: Mover, feet: V3, delta: V3): MoveResult & { overhead?: { x: number; z: number } } {
+  private stride(mover: Mover, feet: V3, delta: V3, wish?: V3): MoveResult & { overhead?: { x: number; z: number } } {
     // Pressing down into the floor every tick, as a plain step with gravity
     // does, makes the physics engine's walker unreliable: it reads the floor as
     // a slope or a wall now and then and swallows the whole step, which showed
@@ -464,10 +486,27 @@ export class MapCollision {
       mover.collider.setTranslation({ x, y: y + mover.height / 2, z });
       mover.controller.computeColliderMovement(mover.collider, step, undefined, QUERY_WORLD);
       const moved = mover.controller.computedMovement();
-      x += moved.x;
-      y += moved.y;
-      z += moved.z;
+      let mx = moved.x, my = moved.y, mz = moved.z;
       overhead = this.overheadMet(mover);
+      // Stopped short by a low edge: up over it, as every time.
+      // How far it got the way it was meant to go: the way the keys steer, if they do, as the speed is bent along
+      // an edge met at a slant and no longer points at it. A step turned aside along a kerb got less of the way too.
+      const meant = Math.hypot(step.x, step.z);
+      const steer = wish ? Math.hypot(wish.x, wish.z) : 0;
+      const wx = steer > 1e-6 ? (wish!.x / steer) * meant : step.x, wz = steer > 1e-6 ? (wish!.z / steer) * meant : step.z;
+      const went = (mx * wx + mz * wz) / meant;
+      if (!slope && went < meant * STEP_UP_SHORT && my < STEP_UP_RODE) {
+        const up = this.stepUp(mover, x, y, z, wx, wz);
+        if (up && ((up.x - x) * wx + (up.z - z) * wz) / meant >= Math.min(went + meant * STEP_UP_GAIN, meant * STEP_UP_FULL)) {
+          mx = up.x - x;
+          my = up.y - y;
+          mz = up.z - z;
+          overhead = null;
+        }
+      }
+      x += mx;
+      y += my;
+      z += mz;
     }
     const below = this.world.castShape(
       { x, y: y + mover.height / 2, z },
@@ -484,7 +523,11 @@ export class MapCollision {
       this.ground,
     );
     // Where the body comes to rest: a little above the surface, clear of the walker's own margin.
-    const seat = below ? y + GROUND_GAP / Math.max(0.5, Math.abs(below.normal1.y)) - Math.max(0, below.time_of_impact) : -Infinity;
+    let seat = below ? y + GROUND_GAP / Math.max(0.5, Math.abs(below.normal1.y)) - Math.max(0, below.time_of_impact) : -Infinity;
+    // A body come up onto a step with the middle of its round end right over the step's edge can be passed down by
+    // the search for the ground, which finds the floor at the foot of the step: put down there, it would be in the
+    // step, and the walk would be refused and stop dead for a tick. It stays where the walker left it instead.
+    if (below && seat < y - SEAT_CHECK && this.inside(mover, v3(x, seat, z)) && !this.inside(mover, v3(x, y, z))) seat = y;
     // With ground no more than a step below the middle of the body, the body's round end rolls down over
     // the edge of a stair or a kerb onto it, which is how stairs are walked down.
     const plan = { ...(planned ? { planned } : {}), ...(overhead ? { overhead } : {}) };
@@ -496,6 +539,58 @@ export class MapCollision {
     if (top !== null) rest = Math.max(rest, top + GROUND_GAP);
     if (rest === -Infinity) return { pos: v3(x, y, z), grounded: false, ...plan }; // Walked off an edge.
     return { pos: v3(x, rest, z), grounded: true, ...plan };
+  }
+
+  /**
+   * A step on the ground (`dx`, `dz`) from feet at (`x`, `y`, `z`), taken a step's height up: up as high as there
+   * is room for, across, and down onto what is there. Where the body comes to rest, or null if it does not rest on
+   * anything that can be stood on, no higher than a step and higher than it was.
+   */
+  private stepUp(mover: Mover, x: number, y: number, z: number, dx: number, dz: number): V3 | null {
+    const centre = { x, y: y + mover.height / 2, z };
+    const lift = MOVE.stepHeight + GROUND_GAP;
+    const roof = this.world.castShape(centre, IDENTITY_ROT, UP, mover.shape, 0, lift, PASS_TOUCHING, undefined, QUERY_WORLD);
+    const rise = roof ? Math.max(0, roof.time_of_impact - SKIN) : lift;
+    if (rise < STEP_UP_LEAST) return null;
+    mover.collider.setTranslation({ x, y: centre.y + rise, z });
+    mover.controller.computeColliderMovement(mover.collider, { x: dx, y: 0, z: dz }, undefined, QUERY_WORLD);
+    const across = mover.controller.computedMovement();
+    const ax = x + across.x, ay = y + rise + across.y, az = z + across.z;
+    const below = this.world.castShape(
+      { x: ax, y: ay + mover.height / 2, z: az },
+      IDENTITY_ROT,
+      DOWN,
+      mover.shape,
+      0,
+      rise + GROUND_GAP,
+      PASS_TOUCHING,
+      undefined,
+      QUERY_WORLD,
+      undefined,
+      undefined,
+      this.ground,
+    );
+    if (!below) return null; // Over a drop: not a step up.
+    const rest = ay - Math.max(0, below.time_of_impact) + GROUND_GAP;
+    if (rest - y < STEP_UP_LEAST || rest - y > lift) return null;
+    // Resting on something that can be stood on, or on the corner of an edge whose top the feet are going onto,
+    // level or a slope that can be walked (the side of a ramp): the body's round end rolls on up onto it from there,
+    // as it does up a stair. Not on a slope too steep to walk, which a hero is not to climb a step at a time.
+    if (below.normal1.y < WALKABLE_NORMAL_Y) {
+      const step = Math.hypot(dx, dz);
+      const k = step > 1e-6 ? STEP_UP_LOOK / step : 0;
+      const past = step > 1e-6 ? STEP_UP_PAST / step : 0;
+      const corner = below.witness1;
+      const top =
+        this.footing(mover, ax + dx * k, ay, az + dz * k, rise + GROUND_GAP) ??
+        this.floorUnder(corner.x + dx * past, ay, corner.z + dz * past, rise + GROUND_GAP);
+      if (top === null || top < y + STEP_UP_LEAST) return null;
+      // No more than a step above the ground under the body: a body already resting on an edge's corner is not to
+      // step from there up a second time, and so up an edge too high to walk up.
+      const floor = this.floorUnder(x, y, z);
+      if (floor === null || top - floor > MOVE.stepHeight + STEP_UP_LEAST) return null;
+    }
+    return v3(ax, rest, az);
   }
 
   /**
@@ -524,6 +619,14 @@ export class MapCollision {
     const hit = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + GROUND_GAP + SLOPE_SEARCH, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
     if (!hit || hit.normal.y >= LEVEL_NORMAL_Y || hit.normal.y < WALKABLE_NORMAL_Y) return null;
     return v3(hit.normal.x, hit.normal.y, hit.normal.z);
+  }
+
+  /** The height of the ground to stand on straight below a point, no further down than `reach` (a step), or null. */
+  private floorUnder(x: number, y: number, z: number, reach = GROUND_GAP + MOVE.stepHeight): number | null {
+    this.ray.origin = { x, y: y + FOOT_LIFT, z };
+    this.ray.dir = DOWN;
+    const hit = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + reach, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
+    return hit !== null && hit.normal.y >= WALKABLE_NORMAL_Y ? y + FOOT_LIFT - hit.timeOfImpact : null;
   }
 
   /** True when there is ground to stand on straight below a point, no further down than a step. */
