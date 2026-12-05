@@ -62,6 +62,8 @@ export class Replays {
     private readonly wanted: () => boolean,
     /** The key that skips a replay, as the player has it. */
     private readonly skipKey: () => string,
+    /** What skipping the replay of a fall goes on to: a team mate to watch, or just the player's own view. */
+    private readonly skipWord: () => string = () => 'Skip',
   ) {
     this.theatre = new Theatre(host);
     this.overlay = new ReplayOverlay(ui);
@@ -229,7 +231,7 @@ export class Replays {
     const clip = cut.clip;
     const follow = clip.cast.has(w.follow) ? w.follow : w.hero;
     if (clip.length === 0 || !clip.cast.has(follow)) return;
-    this.play(clip, follow, w.fell, w.victim, 'defeat', () => this.overlay.show({ kind: 'defeat', who: w.who, ability: w.ability, skip: this.skipKey() }));
+    this.play(clip, follow, w.fell, w.victim, 'defeat', () => this.overlay.show({ kind: 'defeat', who: w.who, ability: w.ability, skip: this.skipKey(), skipWord: this.skipWord() }));
   }
 
   private showMoment(w: Extract<Wait, { kind: 'highlight' }>): void {
