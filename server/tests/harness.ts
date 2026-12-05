@@ -6,7 +6,7 @@
 import { TICK_RATE } from '../../src/sim/data';
 import type { InputCmd, Unit } from '../../src/sim/types';
 import { NetClient } from '../../src/client/net/client';
-import type { Hello } from '../../src/sim/net/protocol';
+import { type Hello, REFUSALS } from '../../src/sim/net/protocol';
 import type { Transport } from '../../src/client/net/transport';
 import { type Connection, Match, type MatchOptions, type Player } from '../match';
 
@@ -43,6 +43,8 @@ export interface LinkOptions {
   stalls?: { everyMs: number; ms: number };
   /** Added to the round trip, given the milliseconds since joining: a link that slows while someone else downloads. */
   swell?: (ms: number) => number;
+  /** How long the player's game keeps a connection before moving to a fresh one. Left out, as in the game. */
+  renewAfterMs?: number;
 }
 
 /** Milliseconds by which a lost message is late, beyond the round trip, when the loss is noticed quickly. */
@@ -113,7 +115,10 @@ interface Parcel {
 
 export interface TestPlayer {
   client: NetClient;
+  /** The player as the server has them, on their newest connection. */
   player: Player;
+  /** Every connection the player's game has opened, the first one first. */
+  connections: number;
   /** Frames drawn per second. */
   fps: number;
   /** What the player is pressing. Change it at any time. */
@@ -140,6 +145,8 @@ export class TestNet {
   private nextTick: number;
   private readonly rng: () => number;
   private readonly links = new Map<TestPlayer, { dead?: boolean }[]>();
+  /** Connections being opened, and when each opens. */
+  private readonly opening: { at: number; transport: Transport }[] = [];
 
   constructor(options: Partial<MatchOptions> = {}, seed = 7) {
     this.rng = seeded(seed);
@@ -153,12 +160,15 @@ export class TestNet {
     this.nextTick = this.time + 1000 / TICK_RATE;
   }
 
-  /** Connects a new player over a link with the given delay, and waits until their game is ready. */
-  async join(name: string, link: LinkOptions = {}, fps = 60, hero = 'pyromancer', build?: Hello['build']): Promise<TestPlayer> {
+  /**
+   * Opens a pretend connection over a link like `link`: the hello it carries is handled the way the lobby would,
+   * a refusal sent back as the lobby sends it, and whoever it seats is handed to `seated`.
+   */
+  private connect(link: LinkOptions, seated: (player: Player) => void): { transport: Transport; lines: { dead?: boolean }[] } {
     const wire = new Link(this, link, this.rng);
     const up: Parcel[] = [];
     const down: Parcel[] = [];
-    let seated: Player | null = null;
+    let player: Player | null = null;
 
     const transport: Transport = {
       send: (data) => {
@@ -179,29 +189,72 @@ export class TestNet {
     const downLink = { transport, parcels: down, dead: false };
     this.toClient.push(downLink);
 
-    // The hello is handled here, the way the lobby would, to seat the player.
     const helloLink = {
-      player: () => seated,
+      player: () => player,
       parcels: up,
       dead: false,
       hello: (text: string): void => {
         const joined = this.match.join(conn, JSON.parse(text));
-        if (typeof joined === 'string') throw new Error(`Join refused: ${joined}`);
-        seated = joined;
+        if (typeof joined === 'string') {
+          conn.send(JSON.stringify({ t: 'error', code: joined, message: REFUSALS[joined] }));
+          return;
+        }
+        player = joined;
+        seated(joined);
       },
     };
     this.toServer.push(helloLink);
+    return { transport, lines: [helloLink, downLink] };
+  }
+
+  /** Connects a new player over a link with the given delay, and waits until their game is ready. */
+  async join(name: string, link: LinkOptions = {}, fps = 60, hero = 'pyromancer', build?: Hello['build']): Promise<TestPlayer> {
+    let seated: Player | null = null;
+    let player: TestPlayer | null = null;
+    const lines: { dead?: boolean }[] = [];
+    let connections = 0;
+    /** A connection for this player, the first or a fresh one their game moves to. */
+    const open = (): Transport => {
+      connections++;
+      const made = this.connect(link, (p) => {
+        seated = p;
+        if (player) player.player = p;
+      });
+      lines.push(...made.lines);
+      if (player) player.connections = connections;
+      return made.transport;
+    };
+    const first = open();
+    // A fresh connection opens half a round trip later, as a real one takes a moment to set up.
+    const reopen = (): Transport => {
+      const transport = open();
+      this.opening.push({ at: this.time + Math.max(1, (link.latencyMs ?? 0) / 2), transport });
+      return transport;
+    };
 
     let client: NetClient | null = null;
     let failure: unknown = null;
     const back = link.key ? { room: this.match.code, key: link.key } : {};
-    NetClient.connect({ url: '', name, hero, build, team: link.team, title: link.title, ...back, transport, now: () => this.time, timeoutMs: 20000 }).then(
+    NetClient.connect({
+      url: '',
+      name,
+      hero,
+      build,
+      team: link.team,
+      title: link.title,
+      ...back,
+      transport: first,
+      reopen,
+      renewAfterMs: link.renewAfterMs,
+      now: () => this.time,
+      timeoutMs: 20000,
+    }).then(
       (c) => (client = c),
       (e) => (failure = e),
     );
     await Promise.resolve();
     await Promise.resolve();
-    transport.onOpen();
+    first.onOpen();
     for (let i = 0; i < 5000 && !client && !failure; i++) {
       this.advance(1);
       await Promise.resolve();
@@ -209,9 +262,10 @@ export class TestNet {
     if (failure || !client || !seated) throw failure ?? new Error('The test player never became ready.');
 
     const ready: NetClient = client;
-    const player: TestPlayer = {
+    const made: TestPlayer = {
       client: ready,
       player: seated,
+      connections,
       fps,
       input: { moveX: 0, moveZ: 0, yaw: ready.me.yaw, pitch: 0, buttons: 0 },
       onFrame: () => {},
@@ -219,15 +273,16 @@ export class TestNet {
       nextFrame: this.time,
       lastFrame: this.time,
       frozenUntil: 0,
-      drawn: () => glide(ready.me, player.alpha),
+      drawn: () => glide(ready.me, made.alpha),
       drawnUnit: (id) => {
         const u = ready.world.unit(id);
-        return u ? glide(u, player.alpha) : null;
+        return u ? glide(u, made.alpha) : null;
       },
     };
-    this.players.push(player);
-    this.links.set(player, [helloLink, downLink]);
-    return player;
+    player = made;
+    this.players.push(made);
+    this.links.set(made, lines);
+    return made;
   }
 
   /** Moves the clock on by `ms`, one millisecond at a time. */
@@ -235,6 +290,11 @@ export class TestNet {
     const end = this.time + ms;
     while (this.time < end) {
       this.time += 1;
+      for (let i = 0; i < this.opening.length; i++) {
+        if (this.opening[i]!.at > this.time) continue;
+        const [{ transport }] = this.opening.splice(i--, 1) as [{ at: number; transport: Transport }];
+        transport.onOpen();
+      }
       for (const link of this.toServer) {
         if (link.dead) continue;
         while (link.parcels.length > 0 && link.parcels[0]!.at <= this.time) {

@@ -401,7 +401,23 @@ export interface DecodeHooks {
 /** Rebuilds entries from what a `SnapshotEncoder` wrote. */
 export class SnapshotDecoder {
   readonly lists = new Map<string, DecodedList>();
-  private readonly values = new ValueReader();
+  private values = new ValueReader();
+  /** True from `restart` until the next message has been read. */
+  private restarting = false;
+
+  /**
+   * Starts reading a stream that begins again from nothing: what a new connection to the same match is sent, by an
+   * encoder of its own. Its first message says everything there is. The entries already known stay the same
+   * objects, filled afresh, so that whatever is kept with them carries on; any it leaves out are gone.
+   */
+  restart(): void {
+    this.values = new ValueReader();
+    for (const [name, l] of this.lists) {
+      l.table = new PathTable(name);
+      l.rounded.clear();
+    }
+    this.restarting = true;
+  }
 
   items(list: string): Map<number, Plain> {
     return this.list(list).items;
@@ -417,11 +433,16 @@ export class SnapshotDecoder {
   }
 
   readLists(r: ByteReader, hooks?: DecodeHooks): void {
+    const restarting = this.restarting;
+    this.restarting = false;
+    const seen = restarting ? new Map<string, Set<number>>() : null;
     const listCount = r.varint();
     for (let li = 0; li < listCount; li++) {
       const name = this.values.string(r);
       const l = this.list(name);
       const { table, items, rounded } = l;
+      const these = new Set<number>();
+      seen?.set(name, these);
 
       const newPaths = r.varint();
       for (let i = 0; i < newPaths; i++) {
@@ -446,6 +467,16 @@ export class SnapshotDecoder {
         const n = Math.floor(header / 2);
         let entry = items.get(id);
         let acc = rounded.get(id);
+        if (seen && entry) {
+          // Known before the stream began again: the same thing, filled afresh. What is kept with it besides
+          // (where it was drawn a moment ago) stays.
+          these.add(id);
+          for (const key of Object.keys(entry)) if (key !== 'id' && key !== 'prevPos') delete entry[key];
+          acc = new Map();
+          rounded.set(id, acc);
+          for (let k = 0; k < n; k++) this.readLeaf(r, table, entry, acc);
+          continue;
+        }
         const fresh = isNew || !entry;
         if (fresh || !entry || !acc) {
           entry = { id };
@@ -453,8 +484,20 @@ export class SnapshotDecoder {
           items.set(id, entry);
           rounded.set(id, acc);
         }
+        these.add(id);
         for (let k = 0; k < n; k++) this.readLeaf(r, table, entry, acc);
         if (fresh) hooks?.added?.(name, entry);
+      }
+    }
+    if (!seen) return;
+    // Whatever the first message of the new stream leaves out is no longer there.
+    for (const [name, l] of this.lists) {
+      const these = seen.get(name);
+      for (const [id, entry] of l.items) {
+        if (these?.has(id)) continue;
+        l.items.delete(id);
+        l.rounded.delete(id);
+        hooks?.removed?.(name, entry);
       }
     }
   }
