@@ -483,6 +483,8 @@
 @media (max-width: 760px) { .tally .teams.ults .row { grid-template-columns: 18px minmax(0, 1fr) 44px repeat(6, 46px); } }
 
 .board {
+  /* Over everything else in play: the calls list and the guide sit after it on the page and would show through. */
+  z-index: 2;
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100vw - 40px));
   padding: 16px 22px 18px; border-radius: 4px; color: var(--parchment); background: rgba(14, 10, 7, 0.93); pointer-events: none;
   box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 3px rgba(6, 4, 3, 0.8), 0 20px 60px rgba(0, 0, 0, 0.5);

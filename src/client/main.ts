@@ -2913,6 +2913,7 @@ const start = async (): Promise<void> => {
     // The line-up of the match's winners stands only while its summary is up.
     if (menu.current !== 'summary') stage.lineUp(null);
     const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
+    menu.fit(width, height);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
     if (debugEye) {

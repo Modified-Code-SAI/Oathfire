@@ -1,6 +1,6 @@
 /* The Career page (view.ts). */
 
-.m-page[data-page='career'] { width: min(54em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
+.m-page[data-page='career'] { width: min(54em, calc(var(--frame, 100vw) - 2 * var(--pad) - var(--dock) - 2em)); }
 .cr-h { display: flex; align-items: baseline; gap: 0.7em; margin: 1.2em 0 0.55em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
 .cr-h em { font: 600 0.95em var(--body); font-style: normal; letter-spacing: 0.04em; text-transform: none; color: var(--parchment-dim); }
 
