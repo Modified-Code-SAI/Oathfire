@@ -32,6 +32,7 @@ import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
 import type { Pad } from '../pad';
 import { PadNav } from './padNav';
+import { PLAYS, playsHtml, playsList, topPlays } from './plays';
 import { SETTINGS_MARKUP, bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
 import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
@@ -279,6 +280,10 @@ export class Menu {
   private readonly pauseLine: HTMLElement;
   private readonly pauseLeave: HTMLButtonElement;
   private readonly summaryEl: HTMLElement;
+  /** The top plays of a match just ended (plays.ts), shown before its summary, and what ends them on their own. */
+  private readonly playsEl: HTMLElement;
+  private readonly playsTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private playsAt = 0;
   private readonly loadingEl: HTMLElement;
   private readonly buildScreen: BuildScreen;
   /** The clip of the ability looked at on the Heroes page. */
@@ -444,6 +449,7 @@ export class Menu {
         </div>
       </section>
       <section class="m-summary"></section>
+      <section class="m-plays"></section>
       <section class="m-loading">
         <img class="l-pic" alt="" draggable="false">
         <div class="l-text">
@@ -496,6 +502,8 @@ export class Menu {
     this.pauseLine = q('.p-line');
     this.pauseLeave = q('.p-leave');
     this.summaryEl = q('.m-summary');
+    this.playsEl = q('.m-plays');
+    this.playsEl.addEventListener('click', () => this.endPlays(true));
     this.loadingEl = q('.m-loading');
     this.titleTip.textContent = sayKeys(this.tips.next(), this.settings.keys);
 
@@ -636,8 +644,7 @@ export class Menu {
       const tab = target.closest<HTMLElement>('[data-r]');
       if (tab) {
         for (const t of this.summaryEl.querySelectorAll<HTMLElement>('[data-r]')) t.classList.toggle('on', t === tab);
-        this.summaryEl.querySelector('.r-you')?.classList.toggle('hidden', tab.dataset.r !== 'you');
-        this.summaryEl.querySelector('.r-all')?.classList.toggle('hidden', tab.dataset.r !== 'all');
+        for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
       }
     });
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
@@ -736,6 +743,7 @@ export class Menu {
 
   private setView(view: MenuView): void {
     if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    if (view !== 'summary') this.endPlays();
     // A controller's ring starts afresh in a new view, where the menu says.
     if (view !== this.view) this.padNav.reset();
     this.view = view;
@@ -814,6 +822,7 @@ export class Menu {
   /** Shows how a trial went, in the summary's place. */
   trialResult(result: TrialResult): void {
     this.trialHero = result.hero;
+    this.endPlays();
     this.summaryEl.innerHTML = trialResultHtml(result);
     this.setView('summary');
   }
@@ -847,6 +856,11 @@ export class Menu {
     if (this.view === 'closed' || this.view === 'loading') return this.padNav.hide();
     // On the title, the bottom button or the menu button opens the menu, as a click anywhere does.
     if (this.view === 'title' && (pad.pressed.has('a') || pad.pressed.has('menu'))) return this.begin();
+    // While the top plays are up, the face and menu buttons move on to the summary, and nothing else is chosen.
+    if (this.playing) {
+      if (pad.pressed.has('a') || pad.pressed.has('b') || pad.pressed.has('menu')) this.endPlays(true);
+      return this.padNav.hide();
+    }
     this.padNav.frame(dt, pad);
   }
 
@@ -876,6 +890,11 @@ export class Menu {
   }
 
   private key(event: KeyboardEvent): void {
+    // Any key moves on from the top plays to the summary, but not one held down from the fight.
+    if (this.playing) {
+      if (!event.repeat) this.endPlays(true);
+      return;
+    }
     if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
     // The press of Esc that freed the mouse can arrive here too: it opened the menu, and must not also close a part of it.
     if (performance.now() - this.openedAt < 350) return;
@@ -960,6 +979,7 @@ export class Menu {
   /** Shows how a match went, or clears it away with null. */
   summary(result: MatchResult | null): void {
     if (!result) {
+      this.endPlays();
       this.summaryEl.innerHTML = '';
       if (this.view === 'summary') this.go(this.page);
       return;
@@ -970,6 +990,7 @@ export class Menu {
     // Four tiles stand in one row; five or six in two.
     const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
     const short = shortName(heroName(hero, body));
+    const plays = topPlays(result.rows);
     this.summaryEl.innerHTML = `
       <div class="r-card ${result.outcome}" style="--hero:${colour}">
         <div class="r-banner">
@@ -977,7 +998,7 @@ export class Menu {
           <p class="r-score"><b>${result.ours}</b><span>to</span><b>${result.theirs}</b></p>
           <p class="r-what">${esc(result.title)}</p>
         </div>
-        <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
+        <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button>${plays.length > 0 ? '<button type="button" data-r="plays">Top plays</button>' : ''}<button type="button" data-r="all">Both teams</button></div>
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
@@ -985,6 +1006,7 @@ export class Menu {
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
         </div>
+        ${plays.length > 0 ? `<div class="r-plays hidden">${playsList(plays)}</div>` : ''}
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
         <div class="r-buttons">
           <button type="button" class="play r-again">${esc(result.again ?? 'Play again')}</button>
@@ -993,6 +1015,36 @@ export class Menu {
         ${result.note ? `<p class="r-note">${esc(result.note)}</p>` : ''}
       </div>`;
     this.setView('summary');
+    this.showPlays(plays);
+  }
+
+  /** True while a match's top plays are up, before its summary. */
+  get playing(): boolean {
+    return this.el.dataset.plays === 'on' && this.view === 'summary';
+  }
+
+  /** Puts a match's top plays up ahead of its summary, each card with a soft tick as it lands, for a few seconds. */
+  private showPlays(plays: ReturnType<typeof topPlays>): void {
+    this.endPlays();
+    if (plays.length === 0) return;
+    this.playsEl.innerHTML = playsHtml(plays);
+    this.el.dataset.plays = 'on';
+    this.playsAt = performance.now();
+    plays.forEach((_, i) => this.playsTimers.push(setTimeout(() => this.callbacks.onUi?.('hover'), (0.25 + i * PLAYS.stagger + 0.2) * 1000)));
+    this.playsTimers.push(setTimeout(() => this.endPlays(), (PLAYS.seconds + plays.length * PLAYS.stagger) * 1000));
+  }
+
+  /**
+   * The top plays give way to the summary: on their own, or `asked` by a click or a press, which counts only once
+   * they have been up a moment, so a click or key still going from the fight does not pass them by unseen.
+   */
+  private endPlays(asked = false): void {
+    if (this.el.dataset.plays !== 'on') return;
+    if (asked && performance.now() - this.playsAt < PLAYS.guard * 1000) return;
+    for (const t of this.playsTimers) clearTimeout(t);
+    this.playsTimers.length = 0;
+    delete this.el.dataset.plays;
+    if (asked) this.callbacks.onUi?.('press');
   }
 
   /** What the match was worth toward the hero's next form, as a bar, or that a new form is waiting. */

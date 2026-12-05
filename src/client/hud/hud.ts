@@ -74,6 +74,9 @@ export interface TagFrame {
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
 export interface ResultRow extends Tally {
   name: string;
+  /** The hero played, and as whom, for the pictures of the top plays when a match ends. */
+  hero?: HeroId;
+  body?: Body;
   role: Role;
   friend: boolean;
   you: boolean;
