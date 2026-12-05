@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Unit } from '../../sim/types';
-import { Denials, FIRST_BEAT, HARM_FROM, HUD_MIDDLE, HUD_SIZES, HUD_SMALLEST, HUD_WIDE, type HudSize, type HudWidth, LOW_HEALTH, type Readiness, SECOND_BEAT, bearingTo, countAt, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf } from './cues';
+import { Denials, FIRST_BEAT, HARM_FROM, HUD_MIDDLE, HUD_SIZES, HUD_SMALLEST, HUD_WIDE, type HudSize, type HudWidth, LOW_HEALTH, type Readiness, SECOND_BEAT, WAY_AIM, WAY_BOX, bearingTo, countAt, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf, wayGives } from './cues';
 
 describe('how big the display is drawn', () => {
   const size = (width: number, height: number, chosen: HudSize, fit: HudWidth = '16:9'): number => hudScale(width, height, chosen, fit).size;
@@ -266,6 +266,28 @@ describe('names over heads in a crowd', () => {
 
   it('gives up on a tag that would have to climb too far, so it can drop its name instead', () => {
     expect(declutter([box(500, 300), box(505, 300), box(495, 300)], 40)).toEqual([0, 32, -1]);
+  });
+});
+
+describe('the objective\'s mark stepping out of the fight\'s way', () => {
+  const tag = (x: number, y: number) => ({ x, y, half: 45, up: 22, down: 8 });
+
+  it('stays bright away from the crosshair with no tag under it', () => {
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(1200, 600)])).toBe(false);
+  });
+
+  it('steps back by the crosshair, however wide the screen', () => {
+    expect(wayGives({ x: 960 + 1080 * WAY_AIM - 2, y: 540 }, 1920, 1080, [])).toBe(true);
+    expect(wayGives({ x: 960 + 1080 * WAY_AIM + 2, y: 540 }, 1920, 1080, [])).toBe(false);
+    expect(wayGives({ x: 2048, y: 576 + 1152 * WAY_AIM - 2 }, 4096, 1152, [])).toBe(true);
+  });
+
+  it('steps back over a hero\'s name and health, and its distance under it counts too', () => {
+    // The tag sits just under the diamond, where the distance is written.
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(410, 300 + WAY_BOX.down + 10)])).toBe(true);
+    // Just past the tag's side, or well below the distance, it is clear.
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(400 + 45 + WAY_BOX.half + 1, 300)])).toBe(false);
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(400, 300 + WAY_BOX.down + 22 + 1)])).toBe(false);
   });
 });
 

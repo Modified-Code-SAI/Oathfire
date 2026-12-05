@@ -9,7 +9,7 @@ import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, wayGives } from './cues';
 import { type RosterFace, RosterRow } from './roster';
 
 const INK = '#140e0a';
@@ -304,6 +304,9 @@ export class Hud {
   private readonly wayAt = new THREE.Vector3();
   private wayOn = false;
   private wayShown = false;
+  /** Whether the objective's mark is drawn faint, out of the fight's way, and where it was last put on the screen. */
+  private wayDim = false;
+  private readonly wayPoint = { x: 0, y: 0, edge: true };
   private lastObjective = '';
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
@@ -593,7 +596,7 @@ export class Hud {
     this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
     this.showFires(o.fires ?? null);
     this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}${o.fires ? ' has-fires' : ''}`;
-    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
+    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}${this.wayDim ? ' dim' : ''}`;
   }
 
   /** The row of flames for the signal fires: each in the colour of whoever holds it, filled as high as it burns. */
@@ -1224,7 +1227,11 @@ export class Hud {
       // Close by, the thing itself is mark enough.
       wayShown = away > 11;
       if (wayShown) {
-        this.waymark.style.transform = `translate(${((x * 0.5 + 0.5) * width).toFixed(1)}px, ${((y * 0.5 + 0.5) * height).toFixed(1)}px)`;
+        const point = this.wayPoint;
+        point.x = (x * 0.5 + 0.5) * width;
+        point.y = (y * 0.5 + 0.5) * height;
+        point.edge = off;
+        this.waymark.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px)`;
         const metres = `${Math.round(away)} m`;
         if (this.wayText.textContent !== metres) this.wayText.textContent = metres;
       }
@@ -1282,10 +1289,8 @@ export class Hud {
       tag.el.classList.toggle('frozen', frame.frozen);
     }
     placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
-    const lifts = declutter(
-      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size })),
-      TAG_LIFT,
-    );
+    const boxes = placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size }));
+    const lifts = declutter(boxes, TAG_LIFT);
     for (let i = 0; i < placing.length; i++) {
       const p = placing[i]!;
       const want = Math.max(0, lifts[i]!);
@@ -1295,6 +1300,18 @@ export class Hud {
       p.tag.el.classList.toggle('far', p.far);
       // A tag with no room left above the crowd keeps its bar but lets its name go.
       p.tag.el.classList.toggle('crowded', lifts[i] === -1);
+    }
+
+    // The objective's mark steps back where it would cover the fight: by the crosshair, or over a hero's tag.
+    // At the edge of the screen it is in nobody's way.
+    let dim = false;
+    if (this.wayShown && !this.wayPoint.edge) {
+      for (let i = 0; i < boxes.length; i++) boxes[i]!.y -= placing[i]!.tag.lift;
+      dim = wayGives(this.wayPoint, width, height, boxes);
+    }
+    if (dim !== this.wayDim) {
+      this.wayDim = dim;
+      this.waymark.classList.toggle('dim', dim);
     }
   }
 }

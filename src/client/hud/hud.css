@@ -451,6 +451,8 @@
 /* The mark that points the way to the thing being fought over. */
 .waymark { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; --side: var(--neutral); }
 .waymark.show { opacity: 0.92; }
+/* By the crosshair or over a hero's tag it steps back, so it never hides what is being fought (hud.ts). */
+.waymark.show.dim { opacity: 0.38; }
 .waymark.friend { --side: #6db8ff; }
 .waymark.foe { --side: var(--foe); }
 .waymark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; transform: rotate(45deg); background: var(--side); box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }

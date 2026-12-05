@@ -257,6 +257,23 @@ export const declutter = (tags: readonly TagBox[], most: number, gap = 2): numbe
   });
 };
 
+/** How near the middle of the screen the objective's mark gives way to the aim, as a share of the screen's shorter side. */
+export const WAY_AIM = 0.09;
+/** The objective's mark as drawn around its point, in pixels: the diamond above it, the distance written under it (hud.css .waymark). */
+export const WAY_BOX = { half: 26, up: 12, down: 32 };
+
+/**
+ * Whether the objective's mark, on the screen at `at`, should step back and be drawn faint, because it would
+ * cover the fight: it sits by the crosshair, or over a hero's name and health. `tags` are where the tags were put,
+ * already lifted clear of one another.
+ */
+export const wayGives = (at: { x: number; y: number }, width: number, height: number, tags: readonly TagBox[]): boolean => {
+  if (Math.hypot(at.x - width / 2, at.y - height / 2) < Math.min(width, height) * WAY_AIM) return true;
+  return tags.some(
+    (t) => Math.abs(t.x - at.x) < t.half + WAY_BOX.half && at.y + WAY_BOX.down > t.y - t.up && at.y - WAY_BOX.up < t.y + t.down,
+  );
+};
+
 /** One blow the player took, for the account of what brought them down. `by` is whoever dealt it. */
 export interface Blow {
   by: number;
