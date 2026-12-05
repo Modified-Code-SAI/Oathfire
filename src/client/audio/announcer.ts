@@ -195,6 +195,7 @@ export const newsLine = (news: ObjectiveEvent, view: Pick<ObjectiveView, 'mode'>
     case 'campClosed':
       return `campLost.${side}`;
     case 'overtime':
+    case 'suddenDeath':
       return 'overtime';
     case 'ringMoved':
       return 'ringMoved';

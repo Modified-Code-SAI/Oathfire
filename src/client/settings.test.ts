@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASSIST_LEVELS } from './aim';
 import { CROSS_COLORS, CROSSHAIRS } from './hud/crosshair';
-import { HUD_WIDTHS } from './hud/cues';
+import { HUD_SIZES, HUD_WIDTHS } from './hud/cues';
 import { DEFAULT_SETTINGS, type Settings, loadSettings } from './settings';
 import { FOE_COLORS } from './teamColors';
 
@@ -31,7 +31,7 @@ describe('settings read back from the browser', () => {
       shake: 0.5, flashes: 0, crossSize: 140, quality: 'low', autoQuality: false, invertY: true, padLook: 80, rumble: false, showFps: true,
       crosshair: other(CROSSHAIRS, DEFAULT_SETTINGS.crosshair), crossColor: other(CROSS_COLORS, DEFAULT_SETTINGS.crossColor),
       foeColor: other(FOE_COLORS, DEFAULT_SETTINGS.foeColor), aimAssist: other(ASSIST_LEVELS, DEFAULT_SETTINGS.aimAssist),
-      hudWidth: other(HUD_WIDTHS, DEFAULT_SETTINGS.hudWidth), wideView: '21:9', mode: 'practice',
+      hudWidth: other(HUD_WIDTHS, DEFAULT_SETTINGS.hudWidth), hudSize: other(HUD_SIZES, DEFAULT_SETTINGS.hudSize), wideView: '21:9', mode: 'practice',
       game: 'stronghold', map: 'bellgarth', hero: 'druid', body: 'male', difficulty: 'extreme', name: 'Check', roomKind: 'private', roomBots: false, freeBots: true,
     };
     expect(withKept(chosen)).toEqual(chosen);
