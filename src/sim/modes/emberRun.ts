@@ -7,7 +7,8 @@
 // the pushers; held off, it scores for the defenders. Then everyone goes home and the shrine is cold again.
 //
 // The first team to the target wins. A team one point short cannot win by holding the cart off: the last
-// point has to be taken, by lighting the shrine or by bringing the cart home.
+// point has to be taken, by lighting the shrine or by bringing the cart home. When the clock runs out the team
+// ahead wins; level, it is sudden death: the shrine is lit once more, and whoever lights it wins.
 
 import { TICK_RATE } from '../data';
 import type { ObjectiveDef, SpawnPoint } from '../map';
@@ -21,8 +22,17 @@ import type { CartView, Objective, ObjectiveEvent, ObjectiveView, RingView } fro
 export const EMBER_RUN = {
   /** Points to win. */
   target: 4,
-  /** If nobody gets there, the team ahead when the time runs out wins. */
+  /**
+   * If nobody gets there, the team ahead when the time runs out wins. Level, the match goes on to sudden death:
+   * the next point wins it, and since the clock is only ever looked at between marches, that is whoever lights
+   * the shrine. In bot matches about one in sixteen were level on time, and ended in a draw before this.
+   */
   minutes: 12,
+  /**
+   * Seconds sudden death may last. A shrine fought over all that while goes to the team that had lit more of it
+   * before the fight came to it, or if neither had begun, the match is a draw.
+   */
+  suddenSeconds: 120,
   /** Seconds one hero alone takes to light the shrine. More heroes are quicker, up to three. */
   kindleSeconds: [15, 11, 9],
   /** Seconds for a part-lit shrine to go cold again with nobody at it. */
@@ -120,6 +130,8 @@ export class EmberRun implements Objective {
   /** Ticks since anyone of the pushing team was at the cart. */
   private alone = 0;
   private fuse = 0;
+  /** Ticks of sudden death played. */
+  private suddenTicks = 0;
   private started = false;
   /** The cart as a solid thing in the world: it can be stood on and ridden, and it is cover. */
   readonly solid: Platform;
@@ -150,6 +162,7 @@ export class EmberRun implements Objective {
       matchClock: secs(EMBER_RUN.minutes * 60),
       winner: null,
       camp: null,
+      sudden: false,
     };
   }
 
@@ -162,15 +175,27 @@ export class EmberRun implements Objective {
       out.push({ type: 'roundStart', round: ++this.round });
     }
     if (view.matchClock > 0) view.matchClock--;
+    if (view.sudden && ++this.suddenTicks >= secs(EMBER_RUN.suddenSeconds)) {
+      // The shrine goes to whoever had lit more of it, as if they had lit it: a point, and the match.
+      const ring = this.ring;
+      if (ring.progress > 0 && ring.leader >= 0) this.score(ring.leader, out);
+      else this.finish(-1, out);
+      return out;
+    }
 
     if (view.phase === 'kindle') this.kindle(out);
     else if (view.phase === 'march') this.march(out);
     else if (--view.clock <= 0) this.nextRound(out);
 
     // The match clock ends the match between rounds; a cart on the road is always seen home or held first.
-    if (view.winner === null && view.matchClock <= 0 && view.phase !== 'march') {
+    // Level then, the next point wins.
+    if (view.winner === null && view.matchClock <= 0 && view.phase !== 'march' && !view.sudden) {
       const [a, b] = view.score;
-      this.finish(a === b ? -1 : a > b ? 0 : 1, out);
+      if (a !== b) this.finish(a > b ? 0 : 1, out);
+      else {
+        view.sudden = true;
+        out.push({ type: 'suddenDeath' });
+      }
     }
     return out;
   }
@@ -323,7 +348,7 @@ export class EmberRun implements Objective {
     const view = this.view;
     view.score[team as 0 | 1]++;
     out.push({ type: 'point', team, score: [view.score[0], view.score[1]] });
-    if (view.score[team as 0 | 1] >= view.target) this.finish(team, out);
+    if (view.score[team as 0 | 1] >= view.target || view.sudden) this.finish(team, out);
   }
 
   private finish(winner: number, out: ObjectiveEvent[]): void {
