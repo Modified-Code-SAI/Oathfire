@@ -21,6 +21,35 @@ describe('mastery levels', () => {
     }
   });
 
+  it('are the same as counting them up one at a time', () => {
+    const counted = (points: number): { level: number; into: number; need: number } => {
+      let level = 1, left = points;
+      while (left >= levelCost(level)) {
+        left -= levelCost(level);
+        level++;
+      }
+      return { level, into: left, need: levelCost(level) };
+    };
+    // Every count through the levels that cost more each time and well past them, then some far beyond.
+    for (let points = 0; points <= 30000; points++) expect(masteryOf(points)).toEqual(counted(points));
+    for (const points of [123456, 1e6 + 1, 2999999, 3e6, 12345678]) expect(masteryOf(points)).toEqual(counted(points));
+  });
+
+  it('answer at once for a count of points beyond all sense', () => {
+    // A save can claim anything. Counted a level at a time these took for ever, or as good as.
+    const started = Date.now();
+    for (const points of [1e12, 1e15, 2 ** 53, 1e18, 1e300, Number.MAX_VALUE]) {
+      const at = masteryOf(points);
+      expect(Number.isFinite(at.level)).toBe(true);
+      expect(at.level).toBeGreaterThan(1e9);
+      expect(at.into).toBeGreaterThanOrEqual(0);
+      expect(at.into).toBeLessThan(MASTERY.most);
+      expect(titleEarned(points, TITLE_LEVELS.length - 1)).toBe(true);
+    }
+    expect(masteryOf(Infinity).level).toBe(1);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('take a few matches to the first title and many to the last', () => {
     // A match against bots is worth about 60.
     const matches = (level: number): number => Math.ceil(pointsFor(level) / 60);

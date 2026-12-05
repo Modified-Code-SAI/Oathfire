@@ -6,7 +6,7 @@
 // input a keyboard and mouse would, so nothing here is special to them.
 
 import { type Bot as BotBrain, Bot, type BotEase, type BotWorld } from '../../../server/bots/brain';
-import { NavGrid } from '../../../server/bots/nav';
+import { navFor } from '../../../server/bots/nav';
 import { botObjective } from '../../../server/bots/objective';
 import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
 import { botBuild } from '../../../server/bots/profiles';
@@ -162,13 +162,6 @@ const mulberry = (seed: number): (() => number) => {
   };
 };
 
-const navs = new Map<string, NavGrid>();
-/** The route map bots use, built the first time a map is played. It takes about a second. */
-const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
-  let nav = navs.get(map.id);
-  if (!nav) navs.set(map.id, (nav = NavGrid.build(collision, map)));
-  return nav;
-};
 
 export class Session implements Sitting {
   /** What was asked for. The hero, version and forms follow the player's changes of hero during the match. */

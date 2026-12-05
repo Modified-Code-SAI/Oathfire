@@ -150,8 +150,13 @@ export type GuideState = 'new' | 'done' | 'skipped';
 const KEY = 'oathfire.guide.v1';
 
 export const guideState = (store: Pick<Storage, 'getItem'> | null = safeStorage()): GuideState => {
-  const kept = store?.getItem(KEY);
-  return kept === 'done' || kept === 'skipped' ? kept : 'new';
+  try {
+    const kept = store?.getItem(KEY);
+    return kept === 'done' || kept === 'skipped' ? kept : 'new';
+  } catch {
+    // A browser that will not let its storage be read (some do, with cookies blocked) is a browser new to the guide.
+    return 'new';
+  }
 };
 
 export const keepGuideState = (state: Exclude<GuideState, 'new'>, store: Pick<Storage, 'setItem'> | null = safeStorage()): void => {

@@ -36,9 +36,17 @@ export interface MasteryLevel {
 export const masteryOf = (points: number): MasteryLevel => {
   let level = 1;
   let left = Number.isFinite(points) ? Math.max(0, Math.floor(points)) : 0;
-  while (left >= levelCost(level)) {
+  // The first levels each cost more than the last, and are climbed one at a time.
+  while (levelCost(level) < MASTERY.most && left >= levelCost(level)) {
     left -= levelCost(level);
     level++;
+  }
+  // From there every level costs the same, so the rest is one division. Counted a level at a time, a save that
+  // claimed a count of points beyond all sense kept whoever read it counting for ever: the player's own game,
+  // and the match server, which reads a signed-in player's save to see which title they may wear.
+  if (levelCost(level) >= MASTERY.most && left >= MASTERY.most) {
+    level += Math.floor(left / MASTERY.most);
+    left %= MASTERY.most;
   }
   return { level, into: left, need: levelCost(level) };
 };

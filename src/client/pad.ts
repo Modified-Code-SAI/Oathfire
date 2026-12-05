@@ -34,7 +34,8 @@ export interface Lean {
  */
 export const leanOf = (x: number, y: number, dead = DEAD, full = FULL): Lean => {
   const far = Math.hypot(x, y);
-  if (far <= dead) return { x: 0, y: 0 };
+  // A reading that is not a number, or has no end, is a stick at rest too.
+  if (!(far > dead) || far === Infinity) return { x: 0, y: 0 };
   const k = Math.min(1, (far - dead) / (full - dead)) / far;
   return { x: x * k, y: y * k };
 };
@@ -53,9 +54,17 @@ export type PadSource = () => ReadonlyArray<Gamepad | null>;
 
 const browserPads: PadSource = () => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []);
 
+/**
+ * True for a controller the browser knows the layout of. Only those are read. On any other (a flight stick, a
+ * wheel and pedals, a pad the browser has never heard of) the sticks and buttons are not where this code looks
+ * for them, and an axis that rests hard over, as a throttle, a pedal or a trigger read as an axis does, would be
+ * taken for the right stick held to one side: the view would turn for ever, with the mouse or without.
+ */
+const laidOut = (pad: Gamepad): boolean => pad.mapping === 'standard';
+
 /** True if a controller has a button down or a stick well over: it is being used, not just plugged in. */
 const touched = (pad: Gamepad): boolean =>
-  pad.buttons.some((b, i) => (i === INDEX.lt || i === INDEX.rt ? b.value > SQUEEZE : b.pressed)) || pad.axes.some((a) => Math.abs(a) > 0.5);
+  pad.buttons.some((b, i) => (i === INDEX.lt || i === INDEX.rt ? b?.value > SQUEEZE : b?.pressed)) || pad.axes.some((a) => Math.abs(a) > 0.5);
 
 export class Pad {
   /** The kind of the controller in use, or of the last one used; null until one is. */
@@ -75,6 +84,9 @@ export class Pad {
   onUse: (inUse: boolean) => void = () => {};
   /** The controller in use was unplugged, or its batteries gave out. */
   onLost: () => void = () => {};
+  /** A button was pressed on a controller the browser does not know the layout of, which is not read. Told once. */
+  onStrange: () => void = () => {};
+  private strangeTold = false;
   /** The browser's number for the controller in use, or -1. */
   private index = -1;
 
@@ -109,10 +121,18 @@ export class Pad {
     this.released.clear();
     const pads = this.source();
     let pad = this.index >= 0 ? (pads[this.index] ?? null) : null;
-    if (pad && !pad.connected) pad = null;
+    if (pad && (!pad.connected || !laidOut(pad))) pad = null;
     // Another controller picked up and used takes over.
     for (const other of pads) {
-      if (!other || !other.connected || other === pad || !touched(other)) continue;
+      if (!other || !other.connected || other === pad) continue;
+      if (!laidOut(other)) {
+        if (!this.strangeTold && other.buttons.some((b) => b?.pressed)) {
+          this.strangeTold = true;
+          this.onStrange();
+        }
+        continue;
+      }
+      if (!touched(other)) continue;
       pad = other;
       this.letGo();
       break;

@@ -57,7 +57,7 @@ import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
 import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
-import { NavGrid } from './bots/nav';
+import { type NavGrid, navFor } from './bots/nav';
 import { REPLY_DELAY, callBots } from './bots/orders';
 import { ServerSim } from './netsim';
 
@@ -236,18 +236,6 @@ export interface Seat extends Tally {
   empty: boolean;
 }
 
-const navCache = new Map<string, NavGrid>();
-
-/** The route map bots use on `map`, built the first time it is needed. */
-export const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
-  let nav = navCache.get(map.id);
-  if (!nav) {
-    nav = NavGrid.build(collision, map);
-    navCache.set(map.id, nav);
-  }
-  return nav;
-};
-
 export class Match {
   readonly code: string;
   readonly map: MapDef;
@@ -336,9 +324,14 @@ export class Match {
         },
       };
     }
+    const { collision } = this;
+    let nav: NavGrid | null = null;
     this.botWorld = {
       sim: this.sim,
-      nav: navFor(map, this.collision),
+      // Built when a bot first looks for its way. A room of people only, a duel say, never asks.
+      get nav() {
+        return (nav ??= navFor(map, collision));
+      },
       rng: this.rng,
       skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
       ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective, () => this.sim.units) } : {}),
