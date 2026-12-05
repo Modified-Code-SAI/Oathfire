@@ -2,7 +2,7 @@
    so the hero standing in the middle stays in sight. A dark frame edged in the menu's gold hairline. */
 
 .h-clip {
-  position: absolute; right: var(--pad); top: calc(var(--top) + 1em); width: var(--dock); margin: 0;
+  position: absolute; right: var(--edge, var(--pad)); top: calc(var(--top) + 1em); width: var(--dock); margin: 0;
   opacity: 0; visibility: hidden; transform: translateY(-0.4em);
   transition: opacity 0.24s, transform 0.24s, visibility 0s 0.24s; pointer-events: none;
 }

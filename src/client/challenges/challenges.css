@@ -1,6 +1,6 @@
 /* The Challenges page, the dock's line that leads there, and the card in a match's summary (view.ts). */
 
-.m-page[data-page='challenges'] { width: min(38em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
+.m-page[data-page='challenges'] { width: min(38em, calc(var(--frame, 100vw) - 2 * var(--pad) - var(--dock) - 2em)); }
 .ch-group { display: grid; gap: 0.45em; margin: 0 0 1.1em; padding: 0.8em 1em 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); }
 .ch-group.week { box-shadow: 0 0 0 1px var(--gold-dim); background: linear-gradient(180deg, rgba(70, 42, 20, 0.6), rgba(14, 10, 7, 0.7)); }
 .ch-group h3 {
