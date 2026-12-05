@@ -234,6 +234,21 @@ sit with the hero's speaking voice, silence trimmed, the longest cut short with 
 rumble below the voice removed, mixed to one channel and saved as MP3. The game plays each a little higher or
 lower every time.
 
+### The match announcer
+
+`voice/announcer/<line>.mp3`: the forty-two lines of the voice over the whole match, which calls its big moments
+(the start of each mode and round, the turns of the objective, a change of lead, a team close to victory, the
+last minute, runs of defeats and the result). Like the heroes' lines there is no actor: the words were written
+for this game and the lines made with the same two free voice programs.
+
+| What | Made with | Licence |
+|---|---|---|
+| The announcer's voice | Kokoro 82M (hexgrad), its stock voice bm_daniel (a British man), reading a plain sentence | Apache 2.0 |
+| Every line, in that voice | Chatterbox (Resemble AI), as for the heroes; lines called out over the fight are read livelier than those told plainly | MIT, with the same unheard watermark |
+
+Changes made to every line: as for the heroes' lines (several takes, the clearest kept by Whisper, silence
+trimmed, loudness evened out, rumble removed, one channel, MP3).
+
 ## Animations
 
 | Files | What | Source | Terms |

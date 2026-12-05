@@ -14,13 +14,13 @@ import { FOE_TONES } from '../teamColors';
 export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
   | 'padLook' | 'aimAssist' | 'rumble'
-  | 'volume' | 'music' | 'effects' | 'voices' | 'subtitles' | 'heartbeat'
+  | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'wideView' | 'showFps' | 'replays' | 'intro'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
 /** Settings kept from 0 to 1 and shown from 0 to 100. */
-const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'shake', 'flashes']);
+const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'announcer', 'shake', 'flashes']);
 /** Settings shown as a percentage. */
 const PERCENT: ReadonlySet<PanelKey> = new Set<PanelKey>(['shake', 'flashes', 'crossSize']);
 
@@ -74,7 +74,8 @@ export const SETTINGS_MARKUP = `
       ${slider('Music', 'music', 0, 100)}
       ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
       ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
-      ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes say, written at the bottom of the screen as they say it, with their names in their side\'s colour. Team calls are written in the calls list.')}
+      ${slider('Announcer', 'announcer', 0, 100, 'The voice over the match that calls its big moments: the start, the objective changing hands, the lead, the last minute, your runs of defeats and the result. Part of the effects. All the way down turns it off.')}
+      ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes and the announcer say, written at the bottom of the screen as they say it, with heroes\' names in their side\'s colour. Team calls are written in the calls list.')}
       ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
       <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
     </section>
