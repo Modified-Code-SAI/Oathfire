@@ -145,6 +145,11 @@ export interface SeatInfo {
   /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
   away?: boolean;
   /**
+   * True while a bot plays for a person still in the room who has sent nothing for a while: their tab put away, or
+   * their machine asleep. They have the hero back the moment their game sends again.
+   */
+  absent?: boolean;
+  /**
    * True for a seat that stands empty in a room without bots: nobody plays it, its hero is not in the match, and
    * `unit` names nothing. A newcomer can take it.
    */

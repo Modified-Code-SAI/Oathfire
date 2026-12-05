@@ -2408,6 +2408,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
       const seat = room.seatAt(c.seat);

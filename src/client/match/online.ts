@@ -80,6 +80,10 @@ export class OnlineSession implements Sitting {
   lost: string | null = null;
   /** The title last asked to wear in the room, so that it is sent again only when it changes. */
   titleSent = -1;
+  /** True while the server says a bot is playing this player's hero for them, as they have sent nothing for a while. */
+  private stoodIn = false;
+  /** True once the hero has come back to the player from the bot that stood in, until that is told. */
+  private handedBack = false;
 
   private readonly byUnit = new Map<number, OnlineSeat>();
   private roster: SeatInfo[];
@@ -100,6 +104,13 @@ export class OnlineSession implements Sitting {
     net.onRoster = (roster) => {
       this.roster = roster;
       this.stale = true;
+      // Heard even with the tab put away, when nothing is drawn: the list that hands the hero back comes later.
+      const mine = roster.find((s) => s.seat === this.net.seat);
+      if (mine?.absent) this.stoodIn = true;
+      else if (this.stoodIn && mine) {
+        this.stoodIn = false;
+        this.handedBack = true;
+      }
     };
     net.onStanding = (standing) => this.stand(standing);
     net.onClose = (reason) => (this.lost = reason);
@@ -206,6 +217,13 @@ export class OnlineSession implements Sitting {
     return this.seats.find((s) => s.index === index);
   }
 
+  /** True once, when the player has their hero back from the bot that played it while they were away. */
+  takeHandedBack(): boolean {
+    const back = this.handedBack;
+    this.handedBack = false;
+    return back;
+  }
+
   /** Who is playing on each team, as the server last said. */
   teams(): TeamLine[] {
     const lines: TeamLine[] = Array.from({ length: TEAM_COUNT }, () => ({ people: [], open: false }));
@@ -215,7 +233,7 @@ export class OnlineSession implements Sitting {
       // A seat kept for someone whose connection dropped is theirs, not a bot's to give away.
       if (info.away) line.people.push(`${info.name} (reconnecting)`);
       else if (info.bot || info.empty) line.open = true;
-      else line.people.push(info.seat === this.net.seat ? 'You' : info.name);
+      else line.people.push(info.seat === this.net.seat ? 'You' : info.absent ? `${info.name} (away)` : info.name);
     }
     return lines;
   }
