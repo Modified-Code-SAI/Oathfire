@@ -71,20 +71,74 @@ export class Band {
 /** The colour a team is shown in to this player. */
 export const colourOf = (team: number, mine: number): THREE.Color => (team < 0 ? NOBODY : team === mine ? FRIEND : FOE.setRGB(...FOE_GLOW));
 
-/** A soft column of light over a ring, so that it can be found from the far end of the map. It stands on its own origin. */
+/** Shared by every column: the time its light rises by. */
+const columnTime = { value: 0 };
+
+const COLUMN_VERTEX_HEAD = /* glsl */ `
+varying vec3 vColumnNormal;
+varying vec3 vColumnView;
+varying float vColumnUp;
+varying float vColumnAround;
+`;
+
+const COLUMN_FRAGMENT_HEAD = /* glsl */ `
+uniform float columnTime;
+varying vec3 vColumnNormal;
+varying vec3 vColumnView;
+varying float vColumnUp;
+varying float vColumnAround;
+`;
+
+/**
+ * A soft column of light over a ring, so that it can be found from the far end of the map. It stands on its own
+ * origin. It is drawn as light passing through haze: brightest down its middle, where the eye looks through
+ * the most of it, and fading to nothing at its sides, with brighter swirls of it drifting slowly upward.
+ */
 export const lightColumn = (): { mesh: THREE.Mesh; material: THREE.MeshBasicMaterial } => {
-  const column = new THREE.CylinderGeometry(0.22, 0.34, 26, 16, 1, true);
+  const column = new THREE.CylinderGeometry(0.3, 0.44, 26, 16, 26, true);
   const fade = new Float32Array(column.getAttribute('position').count * 3);
   const cp = column.getAttribute('position');
   for (let i = 0; i < cp.count; i++) {
-    const k = Math.pow(1 - (cp.getY(i) + 13) / 26, 1.6);
+    const up = (cp.getY(i) + 13) / 26;
+    // Gathering out of the air above everyone's heads over its first few metres, and fading as it rises.
+    const k = Math.pow(1 - up, 1.6) * THREE.MathUtils.smootherstep(up, 0, 0.12);
     fade.set([k, k, k], i * 3);
   }
   column.setAttribute('color', new THREE.BufferAttribute(fade, 3));
   column.translate(0, 13, 0);
   // Added as light, so the order its faces are drawn in changes nothing: one go (see `Effects.flatMat`).
   const material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.columnTime = columnTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${COLUMN_VERTEX_HEAD}`)
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+	vColumnNormal = normalize( normalMatrix * normal );
+	vColumnView = - mvPosition.xyz;
+	vColumnUp = position.y;
+	vColumnAround = atan( position.z, position.x );`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${COLUMN_FRAGMENT_HEAD}`)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+	// Seen side on, a face of the column is looked through edgewise at its middle and glancingly at its sides.
+	float columnFacing = abs( dot( normalize( vColumnNormal ), normalize( vColumnView ) ) );
+	float columnDrift = 0.8 + 0.2 * sin( vColumnUp * 0.8 - columnTime * 1.6 + 1.8 * sin( vColumnAround * 2.0 + vColumnUp * 0.11 ) )
+		* ( 0.75 + 0.25 * sin( vColumnUp * 2.3 - columnTime * 2.9 + vColumnAround * 3.0 ) );
+	// From far off it is only a few dots wide: kept nearly solid there, so that it can still be found.
+	float columnFar = smoothstep( 18.0, 60.0, length( vColumnView ) );
+	diffuseColor.rgb *= mix( 2.3, 1.4, columnFar ) * pow( columnFacing, mix( 1.6, 0.4, columnFar ) ) * columnDrift;`,
+      );
+  };
+  material.customProgramCacheKey = () => 'light-column';
   const mesh = new THREE.Mesh(column, material);
   mesh.renderOrder = 3;
+  mesh.onBeforeRender = () => {
+    columnTime.value = (performance.now() / 1000) % 1000;
+  };
   return { mesh, material };
 };

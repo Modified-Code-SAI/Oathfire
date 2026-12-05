@@ -1,0 +1,53 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { lightColumn } from './rings';
+
+/** Builds a material's shader the way the renderer would, without a graphics card. */
+const built = (mat: THREE.Material, lib: 'basic') => {
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib[lib].vertexShader,
+    fragmentShader: THREE.ShaderLib[lib].fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms;
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+};
+
+describe('the column of light over an objective', () => {
+  it('gathers out of the air over its first metres and fades as it rises', () => {
+    const { mesh } = lightColumn();
+    const pos = mesh.geometry.getAttribute('position'), col = mesh.geometry.getAttribute('color');
+    const at = (y: number): number => {
+      for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - y) < 1e-4) return col.getX(i);
+      throw new Error(`no ring of corners at ${y}`);
+    };
+    expect(at(0)).toBe(0);
+    expect(at(3)).toBeGreaterThan(0.6);
+    expect(at(3)).toBeGreaterThan(at(1));
+    expect(at(3)).toBeGreaterThan(at(13));
+    expect(at(26)).toBe(0);
+  });
+
+  it('is brightest down its middle and soft at its sides, with light drifting up it', () => {
+    const { mesh, material } = lightColumn();
+    const shader = built(material, 'basic');
+    expect(shader.vertexShader).toContain('vColumnNormal = normalize( normalMatrix * normal );');
+    expect(shader.fragmentShader).toContain('pow( columnFacing, mix( 1.6, 0.4, columnFar ) )');
+    // Every column rises by the same clock, set as one is drawn.
+    const other = built(lightColumn().material, 'basic');
+    expect(other.uniforms.columnTime).toBe(shader.uniforms.columnTime);
+    mesh.onBeforeRender({} as THREE.WebGLRenderer, new THREE.Scene(), new THREE.Camera(), mesh.geometry, material, null as unknown as THREE.Group);
+    expect(shader.uniforms.columnTime!.value).toBeGreaterThan(0);
+    // The team colour and its strength are still set on the material, as before.
+    expect(material.opacity).toBe(0.16);
+    expect(material.blending).toBe(THREE.AdditiveBlending);
+  });
+
+  it('only uses pieces of shader three has', () => {
+    const shader = built(lightColumn().material, 'basic');
+    const chunks = THREE.ShaderChunk as Record<string, string>;
+    for (const source of [shader.vertexShader, shader.fragmentShader]) {
+      for (const [, name] of source.matchAll(/#include <(\w+)>/g)) expect(chunks[name!], name).toBeTypeOf('string');
+    }
+  });
+});
