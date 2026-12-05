@@ -259,8 +259,12 @@ To do it by hand instead, from the top folder of the project, signed in to
 gcloud run deploy oathfire-match --source . --region us-east1 --project oathfire-516402 --allow-unauthenticated --max-instances=1 --min-instances=0 --timeout=3600 --concurrency=100 --cpu=1 --memory=1Gi --set-env-vars=MAX_ROOMS=6
 ```
 
-Cloud Run ends a connection after an hour; the game then says it lost the
-server, and Play joins again.
+Cloud Run ends every connection after an hour. Ten minutes before that the
+game opens a fresh one to its seat and moves over to it: the server hands the
+seat over with the inputs already sent, and nobody sees a thing. An update to
+the server leaves the matches on it playing on the old copy, but a fresh
+connection reaches the new copy, which does not know the room: the game then
+stays on the old connection for as long as it lasts.
 
 ## Not done yet
 

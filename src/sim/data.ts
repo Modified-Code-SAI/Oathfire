@@ -125,6 +125,25 @@ export const MATCH = {
 } as const;
 
 /**
+ * Each team's gatehouse on the match maps is home ground (`MapDef.wards`), as is usual in games of this kind: a
+ * team's own heroes mend there quickly, so a hurt hero can fall back and be whole again, and the other team cannot
+ * stay in it, so nobody can wait at a gate for heroes to come back and cut them down as they do.
+ */
+export const GATE_WARD = {
+  /** The share of a hero's greatest health given back each second to the team's own heroes inside, under fire or not. */
+  mend: 0.4,
+  /** The share of a hero's greatest health taken each second from the other team's heroes inside. */
+  burn: 0.6,
+  /**
+   * Seconds one of the other team's heroes may be inside before it starts to burn: time to step back out for one
+   * thrown in by a blow or who strayed in, not to stay. A hero who stays falls in under two and a half seconds.
+   */
+  grace: 0.5,
+  /** How many times a second each of these is done. */
+  pulses: 4,
+} as const;
+
+/**
  * The healing draughts that stand on the match maps' side routes (`MapDef.draughts`). The first hurt hero to
  * reach one drinks it, and another stands in its place a while later.
  */
@@ -565,8 +584,12 @@ export const TEMPLAR = {
   sunhammer: {
     name: 'Sunhammer',
     blurb: 'Call a hammer of light down from the sky. If your crosshair is on an enemy when you click, it cannot miss them.',
-    /** One hammer for each click, never more for holding the button down, and at least this many seconds between two. */
-    interval: 0.1,
+    /**
+     * One hammer for each click, never more for holding the button down, and at least this many seconds between two:
+     * at most six a second, about the pace a quick hand keeps up in a fight, so that clicking faster than that, or a
+     * key that clicks for the player, calls no more hammers. At a tenth of a second it was nearly twice her damage.
+     */
+    interval: 0.17,
     /** How long a click made before the hammer is ready again is kept for it, in seconds. */
     clickKept: 0.15,
     /** How far off the crosshair can pick someone out, in metres. */

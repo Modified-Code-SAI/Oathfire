@@ -20,6 +20,7 @@ import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_I
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
+import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
@@ -90,6 +91,7 @@ import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
 import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
+import { WardVisuals } from './render/wards';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
@@ -128,6 +130,9 @@ const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
+  // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
+  const renewSeconds = Number(params.get('renew'));
+  const renewAfter = debug && renewSeconds > 0 ? renewSeconds * 1000 : undefined;
   const forced = params.get('quality');
   if (forced === 'low' || forced === 'medium' || forced === 'high') {
     settings.quality = forced;
@@ -489,6 +494,8 @@ const start = async (): Promise<void> => {
   let draughtVisuals: DraughtVisuals | null = null;
   /** The rope lifts up to the map's high ground, on maps that have them. */
   let liftVisuals: LiftVisuals | null = null;
+  /** The glowing gateways of each team's gatehouse, home ground, on maps that have them. */
+  let wardVisuals: WardVisuals | null = null;
   /** The pots, crates and kegs about the map that burst when struck, only for show; and where each map's stand. */
   let breakVisuals: Breakables | null = null;
   const breakSpots = new Map<string, BreakSpot[]>();
@@ -1004,6 +1011,8 @@ const start = async (): Promise<void> => {
     draughtVisuals = null;
     liftVisuals?.dispose();
     liftVisuals = null;
+    wardVisuals?.dispose();
+    wardVisuals = null;
     breakVisuals?.dispose();
     breakVisuals = null;
     kit.reset();
@@ -1060,6 +1069,10 @@ const start = async (): Promise<void> => {
     if (session.map.lifts?.length) {
       liftVisuals = new LiftVisuals(session.map.lifts);
       gfx.scene.add(liftVisuals.group);
+    }
+    if (session.map.wards?.length) {
+      wardVisuals = new WardVisuals(session.map.wards);
+      gfx.scene.add(wardVisuals.group);
     }
     // Where they stand is worked out once a map, from its solid shape: level floor by its crates, hay and stalls.
     let spots = breakSpots.get(session.map.id);
@@ -1349,6 +1362,7 @@ const start = async (): Promise<void> => {
         leaving: quick && was ? was.room : null,
         key,
         simulate: debug && lag > 0 ? { latencyMs: lag, jitterMs: lag / 6 } : undefined,
+        renewAfterMs: renewAfter,
       });
       const room = new OnlineSession(config, net);
       room.titleSent = builds.title(config.hero);
@@ -1620,6 +1634,7 @@ const start = async (): Promise<void> => {
           key: lost.net.key,
           title: lost.titleSent,
           timeoutMs: 8000,
+          renewAfterMs: renewAfter,
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -3029,6 +3044,8 @@ const start = async (): Promise<void> => {
     hudFrame.gauge = heroState.gauge;
     hudFrame.timed = onAClock && heroState.gauge > 0;
     hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
+    const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
+    hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
     // count can come a moment after the defeat, so this watches the count rather than the defeat.
@@ -3051,6 +3068,7 @@ const start = async (): Promise<void> => {
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
+    wardVisuals?.update(session.me.team, time);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {

@@ -200,6 +200,8 @@ export class Player {
   readonly emotes = new EmoteLimiter();
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
+  /** The same player on the connection that took over from this one, once one has. */
+  next: Player | null = null;
 
   constructor(
     readonly conn: Connection,
@@ -207,6 +209,38 @@ export class Player {
     facing: number,
   ) {
     this.lastCmd = { moveX: 0, moveZ: 0, yaw: facing, pitch: 0, buttons: 0 };
+  }
+
+  /**
+   * Carries on from `old`, this same player on the connection this one takes over from, as when their game opens
+   * a new link before the host cuts the old one: the inputs already sent for ticks still to come, the timing as it
+   * stood, a change of hero waiting for the gate, and whatever has happened that they have not yet been told of.
+   * Anything that still comes in over the old connection is passed on to this one. The new connection is sent the
+   * match afresh, as to a newcomer, since what was sent over the old one counts for nothing on it.
+   */
+  carryOn(old: Player): void {
+    for (const [tick, input] of old.waiting) this.waiting.set(tick, input);
+    this.lastCmd = old.lastCmd;
+    this.appliedTick = old.appliedTick;
+    this.carryButtons = old.carryButtons;
+    this.viewTick = old.viewTick;
+    this.inputAge = old.inputAge;
+    this.quietTicks = old.quietTicks;
+    this.starvedTicks = old.starvedTicks;
+    this.lateInputs = old.lateInputs;
+    this.wanted = old.wanted;
+    this.changedAt = old.changedAt;
+    this.held.push(...old.held);
+    old.held.length = 0;
+    old.waiting.clear();
+    old.next = this;
+  }
+
+  /** This player as they are connected now: themselves, or whoever took over from them on a newer connection. */
+  get current(): Player {
+    let player: Player = this;
+    while (player.closed && player.next) player = player.next;
+    return player;
   }
 }
 
@@ -484,19 +518,21 @@ export class Match {
   /**
    * Gives a player back their seat after a dropped link. The bot that covered for them steps out, and they take
    * the hero as it stands, where it stands, with what it has charged and their tally. If their old connection has
-   * not yet been seen to close, as a dropped link can take a while to show, the new one takes over from it.
+   * not yet been seen to close, as a dropped link can take a while to show, or is still open because their game
+   * is moving to a new one before the host cuts it, the new one takes over from it and carries straight on.
    */
   private rejoin(seat: Seat, conn: Connection): Player {
     const old = seat.player;
     const key = seat.away?.key ?? old!.key;
+    const player = new Player(conn, seat.name, seat.unit.yaw);
     if (old) {
       this.sendText(old, { t: 'error', code: 'replaced', message: REFUSALS.replaced });
       this.players.delete(old);
       old.closed = true;
       old.conn.close();
+      player.carryOn(old);
     }
     seat.away = null;
-    const player = new Player(conn, seat.name, seat.unit.yaw);
     player.key = key;
     player.seat = seat;
     seat.player = player;
@@ -572,6 +608,7 @@ export class Match {
    * they already play calls off anything waiting. The player is told how it stands either way.
    */
   pick(player: Player, pick: Omit<Pick, 't' | 'token'>): void {
+    player = player.current;
     if (player.closed || !this.players.has(player)) return;
     const seat = player.seat;
     const known = (HERO_IDS as readonly string[]).includes(pick.hero);
@@ -695,6 +732,7 @@ export class Match {
    * one of them says, a moment later, that it is on its way.
    */
   call(player: Player, ask: Omit<CallAsk, 't'>): void {
+    player = player.current;
     if (player.closed || !this.players.has(player)) return;
     // A ping with no spot says nothing.
     if (PING_CALLS.has(ask.call) && !ask.at) return;
@@ -726,6 +764,7 @@ export class Match {
    * the hero moves or acts.
    */
   emote(player: Player, ask: Omit<EmoteAsk, 't'>): void {
+    player = player.current;
     if (player.closed || !this.players.has(player)) return;
     const seat = player.seat;
     if (!seat.unit.alive || !player.emotes.allow(this.sim.tick / TICK_RATE)) return;
@@ -874,6 +913,8 @@ export class Match {
   /** Handles one binary message from a player. Returns false if it was malformed. */
   receive(player: Player, data: Uint8Array): boolean {
     if (data.length === 0 || data.length > MAX_CLIENT_MESSAGE_BYTES) return false;
+    // Still on its way over a connection that a newer one has taken over from: it belongs to the newer one.
+    player = player.current;
     try {
       const r = new ByteReader(data);
       const type = r.u8();

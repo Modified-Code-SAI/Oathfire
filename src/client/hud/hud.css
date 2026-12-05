@@ -102,6 +102,11 @@
   background: var(--panel-fill); padding: 7px 16px; border-radius: 3px; box-shadow: var(--frame);
 }
 .hint.show { opacity: 1; }
+/* In the other team's gatehouse, which burns: the warning in the enemy's colour, pulsing. */
+.hint.warn { color: var(--foe-text); box-shadow: var(--frame), 0 0 0 2px var(--foe-deep), 0 0 22px var(--foe-deep); animation: hint-warn 0.6s ease-in-out infinite alternate; }
+@keyframes hint-warn { from { filter: brightness(0.85); } to { filter: brightness(1.25); } }
+/* Mending in one's own gatehouse: the green every heal in the game is shown in. */
+.hint.mend { color: #b8f5a0; }
 .hint kbd {
   display: inline-block; min-width: 1.5em; padding: 1px 7px; margin: 0 2px; text-align: center;
   font: 700 0.82em var(--display); letter-spacing: 0.04em; color: var(--gold-bright);
