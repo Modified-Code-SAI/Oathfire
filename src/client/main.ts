@@ -2451,7 +2451,7 @@ const start = async (): Promise<void> => {
           dummies?.onDeath(ev.unit);
           const at = dummies?.center(ev.unit);
           if (at) fx.strawBurst(at);
-          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy', true);
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
