@@ -14,6 +14,7 @@ import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './key
 import { FOE_COLORS, type FoeColor } from './teamColors';
 
 export type Quality = 'low' | 'medium' | 'high';
+const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
 /** How far to the sides a screen wider than 16:9 sees: all its width allows, or as far as a 21:9 or 16:9 screen would. */
 export type WideView = 'all' | '21:9' | '16:9';
 /** The wide views as the Settings page names them, and the widest shape of screen each shows in full. */
@@ -165,6 +166,15 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.roomBots !== 'boolean') settings.roomBots = DEFAULT_SETTINGS.roomBots;
   if (typeof settings.freeBots !== 'boolean') settings.freeBots = DEFAULT_SETTINGS.freeBots;
   const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
+  // The oldest settings of all. A volume that is not a number stops the sound from starting and the music from
+  // playing a frame; a mouse speed or field of view that is not one leaves nothing to look at.
+  if (typeof settings.sensitivity !== 'number' || !(settings.sensitivity >= 1 && settings.sensitivity <= 100)) settings.sensitivity = DEFAULT_SETTINGS.sensitivity;
+  if (typeof settings.fov !== 'number' || !(settings.fov >= 80 && settings.fov <= 110)) settings.fov = DEFAULT_SETTINGS.fov;
+  if (!share(settings.volume)) settings.volume = DEFAULT_SETTINGS.volume;
+  if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
+  if (typeof settings.autoQuality !== 'boolean') settings.autoQuality = DEFAULT_SETTINGS.autoQuality;
+  if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
+  if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
   if (!share(settings.voices)) settings.voices = DEFAULT_SETTINGS.voices;
@@ -232,15 +242,21 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
   return changed;
 };
 
+/** What was kept, if it is settings at all: text that reads as a list or a word is not, and none of it is taken. */
+const kept = (text: string): Partial<Settings> => {
+  const read: unknown = JSON.parse(text);
+  return typeof read === 'object' && read !== null && !Array.isArray(read) ? (read as Partial<Settings>) : {};
+};
+
 export const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return sound({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
+    if (raw) return sound({ ...DEFAULT_SETTINGS, ...kept(raw) });
     const old = localStorage.getItem(OLD_KEY);
     if (!old) return sound({ ...DEFAULT_SETTINGS });
     // Keep the turning speed the player had already chosen. Anyone who had pushed the old
     // slider to its end wanted more than it could give, so they start from the new default.
-    const parsed = JSON.parse(old) as Partial<Settings>;
+    const parsed = kept(old);
     const settings = sound({ ...DEFAULT_SETTINGS, ...parsed });
     if (typeof parsed.sensitivity === 'number') {
       settings.sensitivity = parsed.sensitivity >= 100 ? DEFAULT_SETTINGS.sensitivity : clampSpeed(parsed.sensitivity * OLD_SPEED_STEP);
