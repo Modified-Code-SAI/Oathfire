@@ -1128,6 +1128,28 @@ export class Effects {
     this.mist.spawn({ pos, vel: this.scratch.set(0, 1, 0), life: 0.6, size: [0.8, 2.2], color: [0.9, 0.82, 0.62], alpha: 0.4 });
   }
 
+  /** A pot, crate or keg bursting (breakables.ts): a spray of grit in its own colour and a puff of its dust. The
+   * scraps are drawn unlit, so they are kept dark and few, or in shade they shine like embers; the lit pieces
+   * themselves carry the burst. */
+  breakDust(pos: THREE.Vector3, color: THREE.Color, power = 1): void {
+    const n = Math.round(6 + 5 * Math.min(power, 1.5));
+    for (let i = 0; i < n; i++) {
+      const k = this.rand(0.32, 0.48);
+      this.paint.spawn({
+        pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch).multiplyScalar(0.2)),
+        vel: this.randomDir(this.scratch).multiplyScalar(this.rand(1.5, 4) * power).setY(this.rand(1.5, 4)),
+        life: this.rand(0.35, 0.7),
+        size: [this.rand(0.03, 0.06), 0.025],
+        color: [color.r * k, color.g * k, color.b * k],
+        gravity: 15,
+        drag: 1,
+      });
+    }
+    const dust: [number, number, number] = [0.4 + color.r * 0.16, 0.37 + color.g * 0.16, 0.33 + color.b * 0.16];
+    this.mist.spawn({ pos, vel: this.scratch.set(0, 0.5, 0), life: 0.9, size: [0.5, 1.5], color: dust, alpha: 0.2 });
+    this.mist.spawn({ pos: this.scratch2.copy(pos).setY(pos.y - 0.15), vel: this.randomDir(this.scratch).setY(0.2).multiplyScalar(0.8), life: 1.2, size: [0.4, 1.2], color: dust, alpha: 0.14 });
+  }
+
   /** A small puff of sparks where a spell touches a body. */
   hitSpark(pos: V3, frost = false): void {
     const palette = frost ? FROST : FIRE;
