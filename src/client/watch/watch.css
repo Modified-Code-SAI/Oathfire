@@ -1,9 +1,10 @@
-/* Watching a team mate while down: a tag where the player's own health is, low on the left, with who it is, their
-   health and their ultimate, and the keys: clear of the team mate, who stands in the middle of the picture. The
-   player's own buttons, health and crosshair step back while it is up. */
+/* Watching a team mate while down: a tag where the player's own buttons are, low on the right, with who it is,
+   their health and their ultimate, and the keys. The camera rides over the team mate's right shoulder, so they stand
+   left of the middle, and further left and lower when a wall brings the camera in close: the lower right is the one
+   corner they never stand in. The player's own buttons, health and crosshair step back while it is up. */
 
 .watch-tag {
-  position: absolute; left: calc(36px + var(--inset)); bottom: 34px; transform: translateY(10px); width: min(400px, 86vw);
+  position: absolute; right: calc(36px + var(--inset)); bottom: 34px; transform: translateY(10px); width: min(400px, 86vw);
   display: grid; gap: 7px; padding: 10px 16px 11px; border-radius: 4px; background: var(--panel-fill); box-shadow: var(--frame);
   opacity: 0; visibility: hidden; transition: opacity 0.25s ease, transform 0.25s ease, visibility 0s 0.25s;
 }
@@ -52,6 +53,6 @@
 .hud.replaying .watch-tag, .hud.replaying .watch-offer { visibility: hidden; }
 
 @media (max-height: 560px) {
-  .watch-tag { left: 12px; bottom: 12px; padding: 7px 12px 8px; gap: 5px; }
+  .watch-tag { right: 12px; bottom: 12px; padding: 7px 12px 8px; gap: 5px; }
   .watch-tag .wt-name { font-size: 18px; }
 }
