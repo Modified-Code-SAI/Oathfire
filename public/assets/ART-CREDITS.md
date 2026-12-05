@@ -179,6 +179,21 @@ Each is at `https://freesound.org/s/<number>/`.
 
 Darkened sets: `heel_stone` and `hollow_wood`, so that they sit under the brighter layer of a footstep.
 
+### The places
+
+The loops each map keeps sounding are in `ambience/`; two more sets are in `audio/` with the rest. Each was cut to
+loop without a seam (or to one take), filtered of rumble below about 100 Hz and set to an even loudness. All are
+CC0 or in the public domain.
+
+| File or set | Recording | By | Source | Terms |
+| --- | --- | --- | --- | --- |
+| `ambience/air.mp3` | Park ambiences: "park_ambience_wind" (an open field in a park, 160 s to 184 s) | Thimras | https://opengameart.org/content/park-ambiences | CC0 |
+| `ambience/river.mp3` | Shallow small river with stony riverbed | stephan (from PDSounds) | https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg | Public domain |
+| `ambience/fire.mp3` | Fireplace Sound loop | PagDev | https://opengameart.org/content/fireplace-sound-loop | CC0 |
+| `ambience/crickets.mp3` | Crickets Ambient Noise - loopable | Wolfgang_ | https://opengameart.org/content/crickets-ambient-noise-loopable | CC0 |
+| `timber` | Tree Creaking | Department64, cleaned up by AntumDeluge | https://opengameart.org/content/tree-creaking | CC0 |
+| `peal` | SevenumBells (the last 16 s, as the ringing dies away) | Geke | https://commons.wikimedia.org/wiki/File:SevenumBells.ogg | Public domain |
+
 ## Music
 
 The pieces are in `music/`. Each was published on OpenGameArt under CC0 1.0 Universal (a public domain

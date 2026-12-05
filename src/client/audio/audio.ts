@@ -19,6 +19,7 @@ import { type Gear, type SoundName, RECIPES } from './recipes';
 import { type CallLine, type CryKind, type LineKind, VoiceBank, lineText } from './voices';
 import { ANNOUNCER_IDS, ANNOUNCER_LINES, type AnnouncerLine, announcerPath } from './announcer';
 import { fetchBytes } from '../again';
+import { type LoopName, type Room, type Spot, PLACES } from './ambience';
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
@@ -224,6 +225,28 @@ export const crowded = (sounding: number, heard: number, own = false, strain = 0
   return sounding > busy && heard < (FAINT * (sounding - busy)) / (full - busy);
 };
 
+/** A loop kept sounding by `surround`. */
+interface Kept {
+  loop: LoopName;
+  src: AudioBufferSourceNode;
+  dull: BiquadFilterNode;
+  out: GainNode;
+  pan: StereoPannerNode;
+  /** How shut away it was found to be, and when it was last looked at. */
+  shut: number;
+  looked: number;
+  /** When it was last moved to where it is heard from. */
+  placed: number;
+  wanted: boolean;
+  fresh: boolean;
+}
+
+/**
+ * Kept loops: seconds to fade in and out, to follow the player as they move, between moves, and between looks for
+ * walls in the way.
+ */
+export const KEEP = { rise: 1.5, fall: 1.5, ease: 0.12, every: 0.05, look: 0.35 } as const;
+
 /**
  * Clear fights. Around the player a five-a-side fight starts a dozen sounds a second, and heard all at once and all at
  * full they run together into one roar in which nothing the player does stands out. So the sounds of the fight around
@@ -329,7 +352,16 @@ export class GameAudio {
   private readonly talking = new Map<number, number>();
   /** Each speaker's cry while it lasts, so a line can cut it short and no one cries twice at once. */
   private readonly crying = new Map<number, { until: number; out: GainNode; src: AudioBufferSourceNode }>();
-  private echo: AudioNode | null = null;
+  private echo: ConvolverNode | null = null;
+  /** Where the echo comes back through, so another place's echo can be put in its stead. */
+  private echoBack: { thin: BiquadFilterNode; back: GainNode } | null = null;
+  /** The place whose echo is in, so it is built only once. */
+  private roomOf: Room | null = null;
+  /** The loops kept sounding (see `surround`), by name. */
+  private readonly kept = new Map<string, Kept>();
+  /** The loops' recordings, fetched when first wanted: the buffer, or the fetch under way, or null if it failed. */
+  private readonly loopsFor = new Map<LoopName, AudioBuffer | Promise<void> | null>();
+  private loopsCtx: BaseAudioContext | null = null;
   private buffers: Record<Source, AudioBuffer> | null = null;
   private grit: Float32Array<ArrayBuffer> | null = null;
   private volume = 0.7;
@@ -406,7 +438,6 @@ export class GameAudio {
           if (ctx === this.ctx) this.tell();
         });
         this.attach(ctx);
-        this.startWind();
         void bank.load(ctx);
       } catch (err) {
         console.warn('Oathfire could not start its sound.', err);
@@ -522,6 +553,9 @@ export class GameAudio {
     this.talking.clear();
     this.crying.clear();
     this.echo = null;
+    this.echoBack = null;
+    this.roomOf = null;
+    this.kept.clear();
     this.buffers = null;
     this.tap = null;
     this.charge = null;
@@ -594,16 +628,14 @@ export class GameAudio {
 
     this.buffers = { white: this.makeWhite(ctx), pink: this.makePink(ctx), brown: this.makeBrown(ctx), crackle: this.makeCrackle(ctx) };
 
-    const room = ctx.createConvolver();
-    room.buffer = this.makeYardEcho(ctx);
     // Open air throws back little bass, and a boomy echo would smear every thump.
     const thin = ctx.createBiquadFilter();
     thin.type = 'highpass';
     thin.frequency.value = 260;
     const back = ctx.createGain();
-    back.gain.value = 0.5;
-    room.connect(thin).connect(back).connect(this.master);
-    this.echo = room;
+    thin.connect(back).connect(this.master);
+    this.echoBack = { thin, back };
+    this.room(PLACES['proving-yard']!.room);
 
     // A soft-clipping curve shared by every layer that asks for grit.
     const grit = new Float32Array(1024);
@@ -842,9 +874,13 @@ export class GameAudio {
   }
 
   /** How a stone-walled yard answers a sound: a few slaps off the walls, then a short tail that darkens. */
-  private makeYardEcho(ctx: BaseAudioContext): AudioBuffer {
+  /**
+   * A place's echo, as the sound a single clap would make there: a short gap, the first walls' reflections, and a
+   * tail of hiss that dies away, mellowing as it goes (and from the start, in a dark place).
+   */
+  private makeEcho(ctx: BaseAudioContext, room: Room): AudioBuffer {
     const rate = ctx.sampleRate;
-    const length = Math.floor(rate * 1.7);
+    const length = Math.floor(rate * room.length);
     const lead = Math.floor(rate * 0.014);
     const buffer = ctx.createBuffer(2, length, rate);
     for (let c = 0; c < 2; c++) {
@@ -852,16 +888,143 @@ export class GameAudio {
       let low = 0;
       for (let i = lead; i < length; i++) {
         const t = (i - lead) / (length - lead);
-        const keep = 0.2 + 0.55 * t;
+        const keep = Math.min(0.95, 0.2 + 0.55 * t + room.dark * 0.5);
         low = low * keep + (Math.random() * 2 - 1) * (1 - keep);
-        data[i] = (low / Math.sqrt((1 - keep) / (1 + keep))) * Math.exp(-6.2 * t) * (1 - t) * 0.5;
+        data[i] = (low / Math.sqrt((1 - keep) / (1 + keep))) * Math.exp(-room.decay * t) * (1 - t) * 0.5;
       }
-      for (const [time, level] of [[0.033, 0.7], [0.049, -0.55], [0.074, 0.4], [0.101, -0.25]] as const) {
+      for (const [time, level] of room.early) {
         const at = Math.floor(rate * (time + c * 0.004));
-        for (let j = 0; j < 40; j++) data[at + j] += level * (Math.random() * 2 - 1) * Math.exp(-j / 9);
+        for (let j = 0; j < 40 && at + j < length; j++) data[at + j] += level * (Math.random() * 2 - 1) * Math.exp(-j / 9);
       }
     }
     return buffer;
+  }
+
+  /** Puts in the echo of the place being played: its stone, timber or trees. */
+  room(room: Room): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.echoBack || this.roomOf === room) return;
+    const next = ctx.createConvolver();
+    next.buffer = this.makeEcho(ctx, room);
+    next.connect(this.echoBack.thin);
+    // Sounds already ringing in the old place's echo are cut short; this happens only as a map is entered.
+    this.echo?.disconnect();
+    this.echo = next;
+    this.echoBack.back.gain.value = room.wet;
+    this.roomOf = room;
+  }
+
+  /**
+   * Keeps the loops of the place sounding: the air all round, a river, the fire bowls near by. Called every frame with
+   * the ones that should be heard now; one not asked for again fades out and is let go, and a new one fades in from a
+   * point of its recording picked at random, so two fire bowls never sound in step. Each is heard as any sound from
+   * its place would be: quieter and duller further off, to one side, and dull and soft from behind a wall.
+   */
+  surround(spots: readonly Spot[]): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bed || !this.live()) return;
+    const now = this.now();
+    for (const k of this.kept.values()) k.wanted = false;
+    for (const spot of spots) {
+      let k = this.kept.get(spot.id);
+      if (k && k.loop !== spot.loop) {
+        this.letGo(spot.id, k, now);
+        k = undefined;
+      }
+      if (!k) {
+        const buffer = this.loopBuffer(spot.loop);
+        if (!buffer) continue;
+        k = this.keep(ctx, spot, buffer, now);
+      }
+      k.wanted = true;
+      this.place(k, spot, now);
+    }
+    for (const [id, k] of this.kept) if (!k.wanted) this.letGo(id, k, now);
+  }
+
+  /** Fetches every loop now rather than when first wanted, for rendering to memory. */
+  async loopsReady(names: readonly LoopName[]): Promise<void> {
+    for (const name of names) this.loopBuffer(name);
+    await Promise.all([...this.loopsFor.values()].filter((v): v is Promise<void> => v instanceof Promise));
+  }
+
+  private loopBuffer(name: LoopName): AudioBuffer | null {
+    const ctx = this.ctx!;
+    if (this.loopsCtx !== ctx) {
+      this.loopsFor.clear();
+      this.loopsCtx = ctx;
+    }
+    const got = this.loopsFor.get(name);
+    if (got instanceof Promise || got === null) return null;
+    if (got) return got;
+    const base = typeof import.meta.env?.BASE_URL === 'string' ? import.meta.env.BASE_URL : '/';
+    const fetching = fetchBytes(`${base}assets/ambience/${name}.mp3`)
+      .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
+        const result = ctx.decodeAudioData(bytes, resolve, reject);
+        if (result && typeof result.then === 'function') result.then(resolve, reject);
+      }))
+      .then((buffer) => {
+        if (this.loopsCtx === ctx) this.loopsFor.set(name, buffer);
+      })
+      .catch(() => {
+        if (this.loopsCtx === ctx) this.loopsFor.set(name, null);
+      });
+    this.loopsFor.set(name, fetching);
+    return null;
+  }
+
+  private keep(ctx: BaseAudioContext, spot: Spot, buffer: AudioBuffer, now: number): Kept {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 17000;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    const pan = ctx.createStereoPanner();
+    src.connect(dull).connect(out).connect(pan).connect(this.bed!);
+    src.start(now, Math.random() * buffer.duration);
+    const k: Kept = { loop: spot.loop, src, dull, out, pan, shut: 0, looked: -1, placed: -1, wanted: true, fresh: true };
+    this.kept.set(spot.id, k);
+    return k;
+  }
+
+  private place(k: Kept, spot: Spot, now: number): void {
+    // Moved on a few times a second, not every frame, so the browser is not handed a new aim each frame for each loop.
+    if (!k.fresh && now - k.placed < KEEP.every && now >= k.placed) return;
+    k.placed = now;
+    let gain = spot.gain, bright = 17000, side = 0;
+    if (spot.at) {
+      const dx = spot.at.x - this.ear.x, dy = spot.at.y - this.ear.y, dz = spot.at.z - this.ear.z;
+      const far = Math.hypot(dx, dy, dz);
+      // Looking for walls between is the costly part, so it is done a few times a second, not every frame.
+      if (now - k.looked > KEEP.look || now < k.looked) {
+        k.shut = this.walled(spot.at, far);
+        k.looked = now;
+      }
+      gain *= (1 / (1 + far / spot.reach)) * (1 - (1 - WALLED.gain) * k.shut);
+      bright = 17000 / (1 + far / (spot.reach * 2.5));
+      bright += (Math.min(bright, WALLED.cutoff) - bright) * k.shut;
+      // Close up a broad thing like a river is all round more than to one side.
+      side = far > 0.5 ? ((dx * this.ear.rightX + dz * this.ear.rightZ) / far) * Math.min(1, far / (spot.reach * 0.6)) : 0;
+    }
+    const ease = k.fresh ? KEEP.rise / 3 : KEEP.ease;
+    k.fresh = false;
+    k.out.gain.setTargetAtTime(gain, now, ease);
+    k.dull.frequency.setTargetAtTime(bright, now, KEEP.ease);
+    k.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, side)) * 0.75, now, KEEP.ease);
+  }
+
+  private letGo(id: string, k: Kept, now: number): void {
+    this.kept.delete(id);
+    k.out.gain.cancelScheduledValues(now);
+    k.out.gain.setTargetAtTime(0, now, KEEP.fall / 3);
+    const end = now + KEEP.fall;
+    k.src.onended = () => {
+      for (const n of [k.src, k.dull, k.out, k.pan]) n.disconnect();
+    };
+    k.src.stop(end);
   }
 
   // ----------------------------------------------------------- building blocks
@@ -1285,28 +1448,6 @@ export class GameAudio {
     src.loop = true;
     src.playbackRate.value = rate;
     return src;
-  }
-
-  private startWind(): void {
-    const ctx = this.ctx!;
-    const src = this.loop('white');
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 380;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.05;
-    // A slow swell so the air is never perfectly still.
-    const swell = ctx.createOscillator();
-    swell.frequency.value = 0.09;
-    const depth = ctx.createGain();
-    depth.gain.value = 0.025;
-    swell.connect(depth).connect(gain.gain);
-    const sweep = ctx.createGain();
-    sweep.gain.value = 140;
-    swell.connect(sweep).connect(filter.frequency);
-    src.connect(filter).connect(gain).connect(this.master!);
-    src.start();
-    swell.start();
   }
 
   // ------------------------------------------------------------------ spells

@@ -55,6 +55,13 @@ const table = {
   // -------------------------------------------------------- the world and the menu
   /** Birdsong in the trees round about, now and then, from somewhere near. Being far and faint, it is the first thing left out when a great many sounds are playing. */
   'ambience.birds': { level: 0.42, echo: 0.05, layers: [s('birds', 1, { vary: 0.02 })] },
+  // A windmill's sail sweeping down past the bottom of its round: a long, low push of air, and the cloth and timber
+  // giving to it.
+  'ambience.sail': { level: 0.5, echo: 0.1, minor: true, layers: [n({ source: 'pink', filter: 'bandpass', q: 0.9, freq: [[0, 180], [0.5, 360], [1, 170]], attack: 0.7, release: 1.0, gain: 1.1 }), s('timber', 0.18, { rate: 0.7, lowpass: 2200, delay: 0.5 })] },
+  // Timber giving under its own weight: a tree trunk in the wind, or the mill's frame.
+  'ambience.creak': { level: 0.42, echo: 0.2, minor: true, layers: [s('timber', 1, { vary: 0.08 }), s('creak', 0.25, { rate: 0.7, lowpass: 2600 })] },
+  // The abbey's bells rung in the tower, heard across the hilltop.
+  'ambience.toll': { level: 0.55, echo: 0.35, layers: [s('peal', 1, { vary: 0.01 })] },
   /** The pointer passing over something in the menu that can be pressed. */
   'ui.hover': { level: 0.5, echo: 0, gap: 0.05, layers: [s('ui_hover', 0.4, { lowpass: 5200 })] },
   /** A button pressed in the menu: a small click with a knock of wood under it. */

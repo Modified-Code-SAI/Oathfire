@@ -3084,7 +3084,7 @@ const start = async (): Promise<void> => {
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
 
-    director.frame(sound, dt, running);
+    director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
     const fight = session.mode !== 'practice';
     if (fight && entered && !session.over && (running || (online !== null && !online.spent))) matchPlayed += dt;
@@ -3116,6 +3116,8 @@ const start = async (): Promise<void> => {
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     if (watchedSeat) audio.setEar(watchCam.eye.x, watchCam.eye.y, watchCam.eye.z, watchCam.yaw);
     else audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
+    // The place's own sound is heard from there too (a replay's is held back while it plays).
+    sound.ear = watchedSeat ? watchCam.eye : null;
 
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
