@@ -1889,7 +1889,7 @@ const start = async (): Promise<void> => {
     sight.moved = 0;
     sight.jumped = sight.hit = false;
     sight.used.clear();
-    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     if (guideCard.update(dt)) {
       guide = null;
       menu.setGuideOn(false);
@@ -1986,7 +1986,7 @@ const start = async (): Promise<void> => {
   /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
   const watchTrial = (dt: number): void => {
     if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
-    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     trialCard.update(dt);
     if (!trialOwed) return;
     if (trialOwed.sitting !== session) {
