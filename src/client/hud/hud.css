@@ -488,3 +488,5 @@
 .board .b-score { font: 500 16px var(--body); color: var(--parchment-dim); }
 .board .b-score b { font: 700 24px var(--display); color: #fff6e0; }
 .board .b-goal { justify-self: end; font: 700 12px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
+/* Played with a controller and no captured mouse, the pointer is kept out of sight over the match. */
+body.pad-play, body.pad-play * { cursor: none !important; }

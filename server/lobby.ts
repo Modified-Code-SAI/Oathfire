@@ -15,7 +15,8 @@
 
 import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE } from '../src/sim/data';
-import { DUEL, HOSTED_GAMES, type RoomGame, roomChoice } from '../src/sim/net/arena';
+import type { MapDef } from '../src/sim/map';
+import { DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -26,7 +27,12 @@ export interface LobbyOptions {
   /** Settings every new room starts with. */
   match?: Omit<MatchOptions, 'code'>;
   rng?: () => number;
+  /** Where a room that broke is written up. */
+  log?: (line: string) => void;
 }
+
+/** What went wrong, for the log: where it happened if that is known. */
+export const faultText = (error: unknown): string => (error instanceof Error ? (error.stack ?? error.message) : String(error));
 
 /**
  * How Quick play chooses a room. Only open rooms with someone playing in them and a seat a bot is playing are
@@ -78,6 +84,16 @@ export class Lobby {
     let n = 0;
     for (const room of this.rooms.values()) n += room.humans;
     return n;
+  }
+
+  /**
+   * Every map a room here can be played on with bots, the likeliest first: the plain fight's, the maps built for
+   * the objective modes, and the practice yard. Their route maps are worth building ahead (`navAhead`).
+   */
+  get botMaps(): MapDef[] {
+    const objective = Object.values(MAPS).filter((m) => m.objective !== undefined).map((m) => m.id);
+    const ids = new Set([this.options.match?.mapId ?? DEFAULT_MAP, FIRST_MATCH_MAP, ...objective, FREEPLAY_YARD.id]);
+    return [...ids].map((id) => MAPS[id]).filter((m): m is MapDef => m !== undefined);
   }
 
   private newCode(): string {
@@ -164,10 +180,21 @@ export class Lobby {
     return { match, player };
   }
 
-  /** Steps every room once and closes the ones left empty. */
+  /**
+   * Steps every room once and closes the ones left empty. A room whose step fails is closed there and then, with
+   * its players told, and the others play on: one room's fault must not stop the clock for every room.
+   */
   step(): void {
     for (const [code, match] of this.rooms) {
-      match.step();
+      try {
+        match.step();
+      } catch (error) {
+        this.options.log?.(`Room ${code} broke and was closed (${match.game} on ${match.map.id}, ${match.humans} playing): ${faultText(error)}`);
+        match.abandon();
+        this.rooms.delete(code);
+        this.emptySince.delete(code);
+        continue;
+      }
       // A room someone is coming back to stays open for them, with bots covering, until their seat is let go.
       if (match.humans > 0 || match.held > 0) {
         this.emptySince.delete(code);

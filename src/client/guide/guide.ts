@@ -5,7 +5,7 @@
 // The goals can be done in any order. The one the card points to is the first not yet done, so a player who
 // does nothing is led down the list, and one who does everything at once sees it all ticked.
 
-import { DEFAULT_KEYS, type Keys, keyName, keysHtml } from '../keys';
+import { DEFAULT_KEYS, type Keys, firstKey, keysHtml, shownPad } from '../keys';
 import type { Game } from '../settings';
 
 export type GoalId = 'move' | 'jump' | 'leave' | 'hit' | 'alt' | 'q' | 'f' | 'ring' | 'cart' | 'ult';
@@ -47,15 +47,17 @@ export type GuideNames = Readonly<Record<'primary' | GuideSlot, string>>;
 /** How far a player walks before moving counts as learnt. */
 export const WALK = 8;
 
-/** The first key of an action, by name, for the end of a goal's line. */
-const first = (keys: Keys, action: keyof Keys): string => (keys[action][0] ? keyName(keys[action][0]!) : '');
+/** The first key of an action, by name, for the end of a goal's line, or its controller button while one is in use. */
+const first = (keys: Keys, action: keyof Keys): string => firstKey(keys, action);
 
 /** The goals for a match of `game`, naming the player's own abilities and the keys they have put them on. */
 export const goalsFor = (game: Game, names: GuideNames, keys: Keys = DEFAULT_KEYS): Goal[] => {
   const k = (action: keyof Keys): string => keysHtml(keys, action);
   const moves = (['forward', 'left', 'back', 'right'] as const).map((action) => first(keys, action));
   const goals: Array<[GoalId, string, string, string]> = [
-    ['move', 'Move and look', moves.join(''), `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look round with the mouse.`],
+    shownPad()
+      ? ['move', 'Move and look', '', 'Move with the left stick and look round with the right stick.']
+      : ['move', 'Move and look', moves.join(''), `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look round with the mouse.`],
     ['jump', 'Jump', first(keys, 'jump'), `Jump with ${k('jump')}.`],
   ];
   if (game !== 'skirmish') goals.push(['leave', 'Leave your gate', '', 'Head out toward the fight. You run at double speed until you are near it.']);
@@ -148,8 +150,13 @@ export type GuideState = 'new' | 'done' | 'skipped';
 const KEY = 'oathfire.guide.v1';
 
 export const guideState = (store: Pick<Storage, 'getItem'> | null = safeStorage()): GuideState => {
-  const kept = store?.getItem(KEY);
-  return kept === 'done' || kept === 'skipped' ? kept : 'new';
+  try {
+    const kept = store?.getItem(KEY);
+    return kept === 'done' || kept === 'skipped' ? kept : 'new';
+  } catch {
+    // A browser that will not let its storage be read (some do, with cookies blocked) is a browser new to the guide.
+    return 'new';
+  }
 };
 
 export const keepGuideState = (state: Exclude<GuideState, 'new'>, store: Pick<Storage, 'setItem'> | null = safeStorage()): void => {

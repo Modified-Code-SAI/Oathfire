@@ -9,7 +9,7 @@
 import { ABILITY_SLOTS, type AbilitySlot, type Build, HERO_IDS, type HeroId, STANDARD_BUILD, formsOf } from '../../sim/data';
 import { BEST_STATS, type BestStat, type Career, type RecentMatch, cleanCareer, cleanRecent, emptyCareer, mergeRecent, withMatch } from '../../sim/career';
 import { type MasteryLevel, masteryOf, titleEarned, titlesAt } from '../../sim/mastery';
-import { FORM_COST, type HeroProgress, type Progress } from '../../sim/progress';
+import { FORM_COST, type HeroProgress, MOST_POINTS, type Progress, betterTime, cleanTrialTime } from '../../sim/progress';
 import type { Mode } from '../settings';
 
 /**
@@ -43,6 +43,8 @@ interface Kept {
   career?: Career;
   /** The hero's last few matches, newest first. */
   recent: RecentMatch[];
+  /** The best time in the hero's trial, in seconds, or undefined before one is finished. */
+  trial?: number;
 }
 
 /** Where the builds are kept. The browser's own storage fits; a test can hand in anything shaped like it. */
@@ -92,6 +94,7 @@ const toProgress = (k: Kept): HeroProgress => ({
   title: k.title,
   ...(k.career ? { career: k.career } : {}),
   ...(k.recent.length ? { recent: [...k.recent] } : {}),
+  ...(k.trial !== undefined ? { trial: k.trial } : {}),
 });
 
 /** One hero's builds from an account. Every FORM_COST of points is a form: earned, or waiting to be chosen. */
@@ -106,6 +109,7 @@ const fromProgress = (h: HeroProgress): Kept => {
     title: h.title ?? -1,
     career: h.career,
     recent: [...(h.recent ?? [])],
+    trial: h.trial,
   };
 };
 
@@ -145,7 +149,7 @@ export class Builds {
     const heroes: Progress['heroes'] = {};
     for (const [hero, k] of this.kept) {
       // A hero only looked at in the menu has nothing worth keeping.
-      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || k.mastery > 0 || k.career || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
+      if (k.earned.length > 0 || k.points > 0 || k.picks > 0 || k.mastery > 0 || k.career || k.trial !== undefined || Object.keys(k.chosen).length > 0) heroes[hero] = toProgress(k);
     }
     return heroes;
   }
@@ -169,7 +173,14 @@ export class Builds {
         const k = read[hero];
         if (!k || typeof k !== 'object') continue;
         const moved = MOVED[hero];
-        const chosen: Kept['chosen'] = k.chosen && typeof k.chosen === 'object' ? { ...k.chosen } : {};
+        // Only a name, and only for a button there is: anything else kept there would be handed on to the account.
+        const chosen: Kept['chosen'] = {};
+        if (k.chosen && typeof k.chosen === 'object') {
+          for (const slot of ABILITY_SLOTS) {
+            const name: unknown = (k.chosen as Record<string, unknown>)[slot];
+            if (typeof name === 'string') chosen[slot] = name;
+          }
+        }
         const earned = Array.isArray(k.earned) ? k.earned.filter((x) => typeof x === 'string') : [];
         if (moved) {
           for (const slot of ABILITY_SLOTS) {
@@ -180,15 +191,16 @@ export class Builds {
         const kept: Kept = {
           chosen,
           earned: [...new Set(earned.map((name) => moved?.earned[name] ?? name))],
-          points: typeof k.points === 'number' && k.points > 0 ? k.points : 0,
-          picks: typeof k.picks === 'number' && k.picks > 0 ? Math.floor(k.picks) : 0,
+          points: typeof k.points === 'number' && Number.isFinite(k.points) && k.points > 0 ? Math.min(k.points, MOST_POINTS) : 0,
+          picks: typeof k.picks === 'number' && Number.isFinite(k.picks) && k.picks > 0 ? Math.min(Math.floor(k.picks), MOST_POINTS) : 0,
           mastery: 0,
           title: -1,
           career: cleanCareer(k.career),
           recent: cleanRecent(k.recent),
+          trial: cleanTrialTime(k.trial),
         };
         // Builds kept before mastery have none: what was earned toward forms counts.
-        kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.floor(k.mastery) : 0);
+        kept.mastery = Math.max(formPoints(kept), typeof k.mastery === 'number' && Number.isFinite(k.mastery) ? Math.min(Math.floor(k.mastery), MOST_POINTS) : 0);
         if (typeof k.title === 'number' && titleEarned(kept.mastery, k.title)) kept.title = k.title;
         this.kept.set(hero, kept);
       }
@@ -341,6 +353,25 @@ export class Builds {
     k.recent = mergeRecent([match], k.recent);
     this.save();
     return { hero: beaten, ever };
+  }
+
+  /** The best time in a hero's trial, in seconds, or undefined before one is finished. */
+  trialBest(hero: HeroId): number | undefined {
+    return this.kept.get(hero)?.trial;
+  }
+
+  /** Keeps a finished trial's time if it beats the best. Says what the best was before. */
+  trialDone(hero: HeroId, seconds: number): { before: number | undefined; best: boolean } {
+    const time = cleanTrialTime(seconds);
+    const k = this.of(hero);
+    const before = k.trial;
+    if (time === undefined) return { before, best: false };
+    const best = before === undefined || time < before;
+    if (best) {
+      k.trial = betterTime(before, time);
+      this.save();
+    }
+    return { before, best };
   }
 
   /**

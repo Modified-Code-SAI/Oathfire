@@ -2,10 +2,9 @@
 // ultimate fills, and a few ways of reading where a hero is pointing.
 
 import { type HeroNumbers, MOVE, ticks } from '../data';
-import type { Sim } from '../sim';
+import type { ProjectileSpec, Sim } from '../sim';
 import { BTN, type CooldownSlot, type InputCmd, type ProjectileKind, type Unit } from '../types';
 import { type V3, levelDir, normalize, v3 } from '../vec';
-import type { ProjectileSpec } from '../sim';
 
 /**
  * Starts a cooldown at its full length, or at `seconds` if given. On a button that holds several charges it

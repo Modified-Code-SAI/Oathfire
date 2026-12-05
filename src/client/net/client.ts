@@ -2,16 +2,19 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
-import { BODY, type Body, DT } from '../../sim/data';
+import { BODY, type Body, DT, TICK_RATE } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent } from '../../sim/modes';
 import { MAPS, type RoomGame } from '../../sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
+import { type EmoteId, isEmoteId } from '../../sim/emotes';
 import {
   type CallAsk,
   type CallHeard,
+  type EmoteAsk,
+  type EmoteSeen,
   DEFAULT_PORT,
   type Bye,
   type Hello,
@@ -35,7 +38,6 @@ import {
   writePing,
 } from '../../sim/net/protocol';
 import type { IncomingEvent } from '../../sim/net/snapshot';
-import type { Plain } from '../../sim/net/state';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
 import { MapCollision, type Pose, type RayHit, initPhysics } from '../../sim/physics';
 import type { Barrier, Draught, EffectKind, InputCmd, Projectile, SimEvent, Strike, Unit, Zone } from '../../sim/types';
@@ -43,7 +45,7 @@ import { type V3, aimDir, rayUprightRect } from '../../sim/vec';
 import { CartTrack } from './cart';
 import { Pacer, SAFE_MARGIN_MS, ViewClock } from './clock';
 import { Predictor, type ServerWord } from './predict';
-import { RemoteWorld } from './remote';
+import { RemoteWorld, STALE_EVENT_TICKS } from './remote';
 import { type LagOptions, type Transport, openSocket, withLag } from './transport';
 
 export interface ConnectOptions {
@@ -276,6 +278,18 @@ const PING_EVERY_MS = 1000;
 const STALL_AFTER_MS = 1500;
 /** Nothing at all from the server for this long while the game is drawn, and the link is taken to have dropped. */
 const SILENT_AFTER_MS = 6000;
+/**
+ * This many messages waiting for a frame means none is being drawn: about two seconds' worth, where a game that
+ * draws takes them in every frame and leaves a handful at most.
+ */
+const UNSEEN_MESSAGES = TICK_RATE * 2;
+/**
+ * How far behind the newest word the drawn world is brought while no frames are drawn, in ticks: as long as
+ * something that happened is still shown, and the furthest back the view ever sits.
+ */
+const UNSEEN_KEPT_TICKS = STALE_EVENT_TICKS + 16;
+/** The most things waiting to be shown that are kept for a frame that has not come. */
+const UNSHOWN_MAX = 512;
 /** Predicting further ahead than this without an answer is pointless; wait instead. */
 const MAX_PENDING = 150;
 /** The longest gap between frames that is counted in full. Past this the game was away, not stuttering. */
@@ -401,6 +415,8 @@ export class NetClient {
   onSeat: (note: SeatNote) => void = () => {};
   /** Called when a team mate makes a call (src/sim/calls.ts). */
   onCall: (call: CallHeard) => void = () => {};
+  /** Called when someone else in the match makes an emote (src/sim/emotes.ts). */
+  onEmote: (emote: EmoteSeen) => void = () => {};
 
   private onReady: () => void = () => {};
   private onWelcome: () => void = () => {};
@@ -500,6 +516,20 @@ export class NetClient {
     this.transport.send(json);
   }
 
+  /** True if the server passes emotes on, so that it is worth sending them. */
+  get emotes(): boolean {
+    return this.welcome?.emotes === true;
+  }
+
+  /** Shows everyone else in the match the player's emote. */
+  emote(emote: EmoteId): void {
+    if (this.closed || !this.ready || !this.emotes) return;
+    const text: EmoteAsk = { t: 'emote', emote };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.transport.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -552,6 +582,8 @@ export class NetClient {
         if (this.ready) this.onSeat(text);
       } else if (text.t === 'call') {
         if (this.ready && isCallId(text.call)) this.onCall(text);
+      } else if (text.t === 'emote') {
+        if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         this.closed = true;
@@ -577,6 +609,26 @@ export class NetClient {
     this.inbox.push({ data, at: this.lastHeard });
     // Until the game loop is running, nobody else will look at the inbox.
     if (!this.ready) this.pump();
+    else if (this.inbox.length > UNSEEN_MESSAGES) this.takeUnseen();
+  }
+
+  /**
+   * Takes in what has arrived while no frames are drawn. A hidden tab draws none, yet is sent the whole match:
+   * left to wait for a frame, ten minutes away were 36,000 messages, all worked through in the first frame back,
+   * which held the screen still for seconds. The drawn world follows on behind the newest word by as long as
+   * anything that happens stays worth showing, so a frame drawn the next moment shows exactly what it would have;
+   * what happened before that is let go unshown, as it would have been.
+   */
+  private takeUnseen(): void {
+    this.pump();
+    if (this.closed || !this.predictor) return;
+    this.remote.playTo(this.remote.newestTick - UNSEEN_KEPT_TICKS);
+    // Whoever has just come into the drawn world is stood in it, as a frame would stand them: the next frame may
+    // be one in which no tick falls due, and it must still find everyone whole (where they are, and were a step ago).
+    this.remote.pose(Math.max(0, this.clock.tick));
+    for (const unshown of [this.events, this.feedback, this.news]) {
+      if (unshown.length > UNSHOWN_MAX) unshown.splice(0, unshown.length - UNSHOWN_MAX);
+    }
   }
 
   private welcomed(w: Welcome): void {

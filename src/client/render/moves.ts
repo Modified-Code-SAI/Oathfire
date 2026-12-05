@@ -1,15 +1,21 @@
 // Moves made for the heroes in code, on the shared skeleton: a thrown axe, a knife flicked from either hand,
-// a weapon swung down across the body and back again.
+// a weapon swung down across the body and back again, and the emotes (emoteMoves.ts), which move the legs too.
 //
 // Each move is a handful of poses. A pose says where things point, in the body's own space (+x to its left,
-// +y up, +z ahead): which way the spine turns and bends, where each upper arm and forearm points, and where
-// the weapon in the hand points. Anything a pose leaves out stays as the hero stands at rest with weapon in
-// hand. The poses are laid on a copy of the hero's skeleton, read back as bone turns, and eased between at
-// thirty frames a second into an ordinary clip, which the body plays over its chest and arms like any other.
+// +y up, +z ahead): which way the spine turns and bends, where each upper arm and forearm points, where the
+// weapon in the hand points, and for a move of the whole body where each thigh and shin points and how the hips
+// are moved. Anything a pose leaves out stays as the hero stands at rest with weapon in hand. The poses are laid
+// on a copy of the hero's skeleton, read back as bone turns, and eased between at thirty frames a second into an
+// ordinary clip, which the body plays over its chest and arms like any other, or over the whole of it.
+//
+// A pose that bends the knees keeps the feet flat and the lower foot on the ground: the hips come down by as
+// much as the bent legs drew the feet up.
 
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { HERO_IDS, type HeroId } from '../../sim/data';
+import { EMOTE_MOVES } from './emoteMoves';
 
 /** A direction in the body's own space: x to its left, y up, z ahead. It need not be of length one. */
 export type Dir = readonly [number, number, number];
@@ -28,6 +34,11 @@ export interface Pose {
   gripR?: Dir;
   /** The head turned left (positive) and nodded down (positive), in radians, on top of the spine. */
   look?: readonly [number, number];
+  /** Where the right thigh points (hip to knee), and the shin (knee to ankle). The foot stays flat. A move of the whole body only. */
+  legR?: readonly [Dir, Dir];
+  legL?: readonly [Dir, Dir];
+  /** The hips moved by so much, in metres (x to the left, y up, z ahead), after they come down to keep the feet on the ground. */
+  hips?: Dir;
 }
 
 /** How a stretch between two poses is timed: speeding up into the next pose, slowing into it, or both. */
@@ -44,6 +55,8 @@ export interface Key {
 export interface Move {
   /** Keys in order of time. The first is at 0 and the last is the move's length; both are usually the rest pose. */
   keys: readonly Key[];
+  /** True for a move of the whole body, legs and hips too, played over everything the body was doing: an emote. */
+  whole?: boolean;
 }
 
 const AHEAD: Dir = [0, 0, 1];
@@ -128,6 +141,8 @@ export const MOVES: Readonly<Record<string, Move>> = {
 
 /** The bones a move turns, waist up. The legs carry on with whatever they were doing. */
 const UPPER = ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r'];
+/** The bones a move of the whole body turns besides: the hips and the legs, which carry the body's weight. */
+const LOWER = ['pelvis', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'];
 /** How the spine's turn, bend and lean are shared between its three bones. */
 const SPINE: ReadonlyArray<readonly [string, number]> = [['spine_01', 0.3], ['spine_02', 0.35], ['spine_03', 0.35]];
 
@@ -170,8 +185,14 @@ const sample = (scene: THREE.Object3D, clip: THREE.AnimationClip, time: number):
   }
 };
 
-/** Lays a pose on the skeleton, which stands at rest when this is called. */
-const lay = (scene: THREE.Object3D, pose: Pose, haft: THREE.Vector3 | null, shield: boolean): void => {
+/** How the feet stand at rest: each foot's turn in the world (right, then left), and how high the lower ankle is. */
+interface Ground {
+  flat: THREE.Quaternion[];
+  low: number;
+}
+
+/** Lays a pose on the skeleton, which stands at rest when this is called. `ground` is given for a move of the whole body. */
+const lay = (scene: THREE.Object3D, pose: Pose, haft: THREE.Vector3 | null, shield: boolean, ground: Ground | null): void => {
   const bone = (name: string): THREE.Object3D | undefined => scene.getObjectByName(name);
   scene.updateMatrixWorld(true);
   for (const [name, share] of SPINE) {
@@ -200,13 +221,49 @@ const lay = (scene: THREE.Object3D, pose: Pose, haft: THREE.Vector3 | null, shie
     if (pose.look[0]) turnBone(neck, q3.setFromAxisAngle(Y, pose.look[0]));
     if (pose.look[1]) turnBone(neck, q3.setFromAxisAngle(X, pose.look[1]));
   }
+  if (!ground || (!pose.legR && !pose.legL && !pose.hips)) return;
+  for (const [leg, side] of [[pose.legR, 'r'], [pose.legL, 'l']] as const) {
+    if (!leg) continue;
+    const thigh = bone(`thigh_${side}`), calf = bone(`calf_${side}`), foot = bone(`foot_${side}`);
+    if (!thigh || !calf || !foot) continue;
+    point(thigh, calf, leg[0]);
+    point(calf, foot, leg[1]);
+    // The foot stays as flat as it stood, whatever the knee did.
+    foot.parent!.getWorldQuaternion(q1);
+    foot.quaternion.copy(q1.invert().multiply(ground.flat[side === 'r' ? 0 : 1]!));
+    foot.updateMatrixWorld(true);
+  }
+  // The hips come down until the lower foot is back on the ground, then move as the pose says.
+  const pelvis = bone('pelvis');
+  if (!pelvis?.parent) return;
+  let low = Infinity;
+  for (const name of ['foot_l', 'foot_r']) {
+    const foot = bone(name);
+    if (foot) low = Math.min(low, foot.getWorldPosition(v1).y);
+  }
+  const at = pelvis.getWorldPosition(v2);
+  if (low < Infinity) at.y -= low - ground.low;
+  if (pose.hips) at.add(v3.set(pose.hips[0], pose.hips[1], pose.hips[2]));
+  pelvis.position.copy(pelvis.parent.worldToLocal(at));
+  pelvis.updateMatrixWorld(true);
 };
 
-/**
- * Makes a move into a clip for one body. `rest` names the clips that make the rest pose, later ones laid over
- * earlier ones: the standing pose, then the hold of the weapon in the hand and of a shield on the arm.
- */
-export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, rest: readonly string[]): THREE.AnimationClip => {
+/** A copy of a body's skeleton standing at rest, to lay poses on, and how it stands. */
+interface Rig {
+  scene: THREE.Object3D;
+  /** The line along the haft of a weapon in the right hand, in the hand's own space. */
+  haft: THREE.Vector3 | null;
+  shield: boolean;
+  ground: Ground;
+  /** Each bone a move may turn, with its turn at rest. */
+  rest: Array<[THREE.Object3D, THREE.Quaternion]>;
+  pelvis: THREE.Object3D | undefined;
+  /** Where the hips are at rest, in their parent's space. */
+  hips: THREE.Vector3;
+}
+
+/** Stands a copy of the body at rest: `rest` names the clips that make the rest pose, later ones laid over earlier ones. */
+const rigOf = (body: GLTF, clips: GLTF, rest: readonly string[]): Rig => {
   const scene = cloneSkinned(body.scene);
   scene.position.set(0, 0, 0);
   scene.quaternion.identity();
@@ -215,8 +272,6 @@ export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, res
     if (clip) sample(scene, clip, 0);
   }
   scene.updateMatrixWorld(true);
-  const bones = UPPER.map((n) => scene.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
-  const restTurns = bones.map((b) => b.quaternion.clone());
   // The weapon hangs from a place in the palm, with its haft along that place's own up.
   const attach = scene.getObjectByName('hand_r_attach'), hand = scene.getObjectByName('hand_r');
   let haft: THREE.Vector3 | null = null;
@@ -224,14 +279,50 @@ export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, res
     const along = new THREE.Vector3(0, 1, 0).applyQuaternion(attach.getWorldQuaternion(new THREE.Quaternion()));
     haft = along.applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
   }
+  const ground: Ground = { flat: [], low: Infinity };
+  for (const name of ['foot_r', 'foot_l']) {
+    const foot = scene.getObjectByName(name);
+    ground.flat.push(foot ? foot.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion());
+    if (foot) ground.low = Math.min(ground.low, foot.getWorldPosition(v1).y);
+  }
+  const turned = [...UPPER, ...LOWER].map((n) => scene.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+  const pelvis = scene.getObjectByName('pelvis');
+  return {
+    scene,
+    haft,
+    shield: rest.includes('hold_shield'),
+    ground,
+    rest: turned.map((b) => [b, b.quaternion.clone()]),
+    pelvis,
+    hips: pelvis ? pelvis.position.clone() : new THREE.Vector3(),
+  };
+};
 
-  const shield = rest.includes('hold_shield');
-  // Each key's pose, read back as each bone's own turn.
+/** Puts the copy back as it stands at rest. */
+const stand = (rig: Rig): void => {
+  for (const [bone, turn] of rig.rest) bone.quaternion.copy(turn);
+  rig.pelvis?.position.copy(rig.hips);
+  rig.scene.updateMatrixWorld(true);
+};
+
+/**
+ * Makes a move into a clip for one body. `rest` names the clips that make the rest pose, later ones laid over
+ * earlier ones: the standing pose, then the hold of the weapon in the hand and of a shield on the arm. `stride`
+ * is how much longer this body's legs are than those the shared clips were made for: the body scales the hips'
+ * travel in every clip by it, so the hips' travel in a move made for this very body is given back divided by it.
+ */
+export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, rest: readonly string[], stride = 1, rig = rigOf(body, clips, rest)): THREE.AnimationClip => {
+  const names = move.whole ? [...UPPER, ...LOWER] : UPPER;
+  const bones = names.map((n) => rig.scene.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+  const pelvis = move.whole ? rig.pelvis : undefined;
+
+  // Each key's pose, read back as each bone's own turn, and where the hips are.
   const keyed = move.keys.map((key) => {
-    bones.forEach((b, i) => b.quaternion.copy(restTurns[i]!));
-    lay(scene, key.pose, haft, shield);
-    return bones.map((b) => b.quaternion.clone());
+    stand(rig);
+    lay(rig.scene, key.pose, rig.haft, rig.shield, move.whole ? rig.ground : null);
+    return { turns: bones.map((b) => b.quaternion.clone()), hips: pelvis ? pelvis.position.clone() : null };
   });
+  stand(rig);
 
   // Thirty frames a second, and a frame at every key as well, so that each pose is reached exactly.
   const last = move.keys.at(-1)!.at;
@@ -240,7 +331,8 @@ export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, res
   const times = Float32Array.from([...steps].sort((a, b) => a - b).filter((t, i, all) => i === 0 || t - all[i - 1]! > 1e-4));
   const frames = times.length;
   const values = bones.map(() => new Float32Array(frames * 4));
-  const q = new THREE.Quaternion();
+  const hips = pelvis ? new Float32Array(frames * 3) : null;
+  const q = new THREE.Quaternion(), p = new THREE.Vector3();
   for (let f = 0; f < frames; f++) {
     const t = times[f]!;
     let k = 1;
@@ -249,23 +341,43 @@ export const buildMove = (name: string, move: Move, body: GLTF, clips: GLTF, res
     const span = Math.max(1e-6, b.at - a.at);
     const share = easeOf(b.ease ?? 'inOut', Math.max(0, Math.min(1, (t - a.at) / span)));
     bones.forEach((_, i) => {
-      q.copy(keyed[k - 1]![i]!).slerp(keyed[k]![i]!, share);
+      q.copy(keyed[k - 1]!.turns[i]!).slerp(keyed[k]!.turns[i]!, share);
       q.toArray(values[i]!, f * 4);
     });
+    if (hips) {
+      p.copy(keyed[k - 1]!.hips!).lerp(keyed[k]!.hips!, share).sub(rig.hips).divideScalar(stride).add(rig.hips);
+      p.toArray(hips, f * 3);
+    }
   }
-  const tracks = bones.map((b, i) => new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, values[i]!));
+  const tracks: THREE.KeyframeTrack[] = bones.map((b, i) => new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, values[i]!));
+  if (hips && pelvis) tracks.push(new THREE.VectorKeyframeTrack(`${pelvis.name}.position`, times, hips));
   return new THREE.AnimationClip(name, last, tracks);
 };
 
 /** Clips already made, for each body and each way of standing, so a body seen twice is not made twice. */
 const made = new WeakMap<GLTF, Map<string, THREE.AnimationClip[]>>();
 
-/** Every move as a clip for this body, standing at rest as `rest` says. */
-export const movesFor = (body: GLTF, clips: GLTF, rest: readonly string[]): THREE.AnimationClip[] => {
+/**
+ * Every move as a clip for this body, standing at rest as `rest` says. A hero's body (`hero` given) has the
+ * emotes too: those every hero has, and that hero's own gesture and victory pose; a raised skeleton has none.
+ */
+export const movesFor = (body: GLTF, clips: GLTF, rest: readonly string[], stride = 1, hero?: HeroId): THREE.AnimationClip[] => {
   let byRest = made.get(body);
   if (!byRest) made.set(body, (byRest = new Map()));
-  const key = rest.join('+');
+  const key = `${rest.join('+')}:${hero ?? ''}`;
   let list = byRest.get(key);
-  if (!list) byRest.set(key, (list = Object.entries(MOVES).map(([name, move]) => buildMove(name, move, body, clips, rest))));
+  if (!list) {
+    const rig = rigOf(body, clips, rest);
+    const wanted = Object.entries(MOVES);
+    if (hero) for (const [name, move] of Object.entries(EMOTE_MOVES)) if (emoteOf(name, hero)) wanted.push([name, move]);
+    list = wanted.map(([name, move]) => buildMove(name, move, body, clips, rest, stride, rig));
+    byRest.set(key, list);
+  }
   return list;
+};
+
+/** True for an emote move this hero has: one every hero has, or their own. */
+const emoteOf = (name: string, hero: HeroId): boolean => {
+  const owner = /^(?:emote|pose)_(\w+)$/.exec(name)?.[1];
+  return !owner || !(HERO_IDS as readonly string[]).includes(owner) || owner === hero;
 };

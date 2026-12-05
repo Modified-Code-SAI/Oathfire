@@ -1,0 +1,52 @@
+/* The practice yard's controls (practice/panel.ts): a panel beside the pause, in the pause card's dress, and a line
+   at the top of the screen while playing that says which controls are on. */
+
+/* Beside the pause card, the two side by side in the middle of the screen. */
+.m-pause:has(.yard-panel:not(.hidden)) { grid-auto-flow: column; justify-content: center; align-items: center; gap: 1.4em; }
+.yard-panel {
+  width: 26em; display: grid; gap: 0.7em; padding: 1.5em 1.6em 1.3em; border-radius: 4px; text-align: left;
+  background: linear-gradient(180deg, rgba(51, 39, 30, 0.94), rgba(21, 15, 11, 0.95));
+  box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 3px #060403, inset 0 1px 0 rgba(255, 230, 163, 0.2), 0 2em 5em rgba(0, 0, 0, 0.6);
+  transform: translateY(0.6em) scale(0.98); transition: transform 0.24s;
+}
+.menu[data-view='pause'] .yard-panel { transform: none; }
+.yard-panel.hidden { display: none; }
+.yard-panel .y-title { margin: 0 0 0.2em; font: 700 1.35em var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold-bright); text-align: center; }
+.yard-panel .y-row { display: grid; grid-template-columns: 8.2em 1fr; align-items: center; gap: 0.8em; }
+.yard-panel .y-name { font: 700 0.82em var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--parchment); }
+
+/* A pair of choices, one lit. */
+.yard-panel .y-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35em; }
+.yard-panel .y-pick button, .yard-panel .y-face {
+  color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px;
+  transition: filter 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.yard-panel .y-pick button { padding: 0.5em 0.3em; font: 600 0.9em var(--body); }
+.yard-panel .y-pick button:hover, .yard-panel .y-face:hover { filter: brightness(1.22); }
+.yard-panel .y-pick button.on, .yard-panel .y-face.on {
+  color: #fff6e0; background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28);
+}
+
+/* The sparring partner, picked by face. */
+.yard-panel .y-partner { display: grid; gap: 0.45em; margin-top: 0.3em; padding-top: 0.8em; border-top: 1px solid rgba(143, 115, 53, 0.35); }
+.yard-panel .y-note { margin: 0; font: 500 0.82em/1.35 var(--body); color: var(--parchment-dim); }
+.yard-panel .y-note b { color: var(--parchment); font-weight: 700; }
+.yard-panel .y-faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.35em; }
+.yard-panel .y-face { position: relative; display: grid; justify-items: center; gap: 0.15em; padding: 0.3em 0.15em 0.25em; overflow: hidden; }
+.yard-panel .y-face img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 2px; filter: saturate(0.8) brightness(0.9); background: color-mix(in srgb, var(--hero) 30%, #140e0a); }
+.yard-panel .y-face.on img, .yard-panel .y-face:hover img { filter: none; }
+.yard-panel .y-face span { font: 600 0.72em var(--body); letter-spacing: 0.02em; white-space: nowrap; }
+.yard-panel .y-none i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font: 400 1.9em/1 var(--body); font-style: normal; color: var(--parchment-dim); }
+.yard-panel .y-reset { margin-top: 0.4em; padding: 0.5em 0; font-size: 0.95em; }
+
+/* While playing: which controls are on, at the top of the screen. */
+.yard-tag {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); margin: 0; display: flex; align-items: center; gap: 0.55em;
+  padding: 5px 12px; border-radius: 3px; background: rgba(12, 8, 6, 0.62); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.45);
+  font: 700 12px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold-bright); white-space: nowrap; pointer-events: none;
+  transition: opacity 0.3s;
+}
+.yard-tag.hidden { opacity: 0; }
+.yard-tag i { font-style: normal; color: var(--parchment-dim); }
+.yard-tag em { margin-left: 0.6em; font: 600 11px var(--body); font-style: normal; letter-spacing: 0.04em; text-transform: none; color: var(--parchment-dim); }
+.yard-tag kbd { padding: 0 5px; border-radius: 2px; font: 700 10px var(--body); color: var(--ink); background: var(--parchment); }

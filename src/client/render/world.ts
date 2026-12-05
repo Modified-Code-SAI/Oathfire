@@ -20,14 +20,6 @@ export { SUN_DIR };
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
-/** What the player's feet are on, for footstep sounds. */
-export const surfaceUnderfoot = (x: number, y: number, z: number): 'grass' | 'stone' | 'wood' => {
-  if (y > 2.6) return 'wood';
-  if (y > 0.15 && Math.abs(x - 17) < 2.2 && z < -6 && z > -19.5) return 'wood';
-  if (y > 0.15) return 'stone';
-  return pathDistance(x, z) < 0.2 ? 'stone' : 'grass';
-};
-
 const STONE: Shade = { vary: 0.09, hueVary: 0.015, gradient: [0.84, 1.06] };
 const WOOD: Shade = { vary: 0.1, hueVary: 0.012, gradient: [0.85, 1.05] };
 const WOOD_DARK: Shade = { tint: 0x8f7f7a, vary: 0.08, gradient: [0.85, 1.05] };

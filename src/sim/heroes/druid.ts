@@ -7,7 +7,7 @@
 // "Form" here means a build's choice for a button; the body he is in at the
 // moment (two legs, cat or bear) is his "shape".
 
-import { type AbilitySlot, BODY, type Build, DRUID as D, DT, MOVE, formOf, ticks } from '../data';
+import { type AbilitySlot, BODY, type Build, DRUID as D, formOf, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type CooldownSlot, type InputCmd, type Unit } from '../types';
 import { clamp, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
@@ -76,15 +76,7 @@ const boundTo = (sim: Sim, u: Unit): boolean => {
   const B = D.boundingCat;
   const target = sim.aimLandingPoint(u, B.range, B.climb, B.ledgeInset);
   if (!target) return false;
-  const dx = target.x - u.pos.x, dy = target.y - u.pos.y, dz = target.z - u.pos.z;
-  const flat = Math.hypot(dx, dz);
-  let time = B.leapTimeMin + (B.leapTimeMax - B.leapTimeMin) * clamp(flat / B.range, 0, 1);
-  if (dy > B.climbFrom) {
-    // Landing on something higher: stay in the air long enough to clear its edge.
-    const s = clamp(1 - B.edgeRoom / Math.max(flat, 0.01), 0.25, 0.9);
-    time = Math.max(time, Math.sqrt((2 * (dy * (1 - s) + B.edgeClearance)) / (MOVE.gravity * s * (1 - s))));
-  }
-  sim.launch(u, v3(dx / time, (dy + 0.5 * MOVE.gravity * time * (time + DT)) / time, dz / time), true);
+  sim.launch(u, sim.leapLaunch(u, target, B), true);
   return true;
 };
 
@@ -245,14 +237,14 @@ const reelIn = (sim: Sim, u: Unit): void => {
   }
   sim.events.push({ type: 'cast', unit: u.id, ability: 'reelingVine', pos: sim.center(target), dir: sim.aim(u), target: target.id });
   sim.damage(target, V.damage, u, 'reelingVine', sim.center(target));
-  const dx = u.pos.x - target.pos.x, dy = u.pos.y - target.pos.y, dz = u.pos.z - target.pos.z;
+  const dx = u.pos.x - target.pos.x, dz = u.pos.z - target.pos.z;
   const flat = Math.hypot(dx, dz);
   const travel = flat - V.stopShort;
-  if (target.alive && travel > 0.5) {
-    const time = clamp(travel / V.pullSpeed, V.minTime, V.maxTime);
+  if (target.alive && target.hero && travel > 0.5) {
     const share = travel / flat;
-    // The arc that sets them down there after `time` seconds, as the rules step it. Only heroes can be thrown.
-    sim.knock(target, v3((dx * share) / time, (dy + 0.5 * MOVE.gravity * time * (time + DT)) / time, (dz * share) / time));
+    const spot = v3(target.pos.x + dx * share, u.pos.y, target.pos.z + dz * share);
+    // The arc that sets them down there, over or under what is in the way. Only heroes can be thrown.
+    sim.knock(target, sim.arcLaunch(target, spot, clamp(travel / V.pullSpeed, V.minTime, V.maxTime), V, true));
   }
   startCooldown(u, 'q');
 };

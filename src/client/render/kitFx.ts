@@ -1161,6 +1161,8 @@ export class KitFx {
   private holyMat(heart: boolean, opacity: number): THREE.MeshBasicMaterial {
     const mat = this.fx.drawnMat(holyFireMap(heart), [1, 1, 1], opacity, heart);
     mat.vertexColors = true;
+    // The body is painted over what is behind it, on walls that curve round: far faces first, then near.
+    mat.forceSinglePass = heart;
     return mat;
   }
 
@@ -1432,7 +1434,6 @@ export class KitFx {
 
   /** A Kilnbreath burned dry: the staff coughs out its last, a spit of sparks and a puff of black smoke. */
   private sputter(sim: WorldView, unitId: number): void {
-    const { fx } = this;
     const mouth = this.muzzle(sim, unitId, new THREE.Vector3());
     const mine = unitId === this.host.me().id;
     const aim = sim.aim(sim.unit(unitId)!);

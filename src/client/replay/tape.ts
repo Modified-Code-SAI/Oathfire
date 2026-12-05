@@ -249,6 +249,11 @@ const keepObjective = (now: ObjectiveView | null, kept: ObjectiveView | null): O
   const ring: RingView | null = kept?.ring && now.ring && statesEqual(now.ring, kept.ring) ? kept.ring : cloneState(now.ring);
   const cart: CartView | null = kept?.cart && now.cart && statesEqual(now.cart, kept.cart) ? kept.cart : cloneState(now.cart);
   const view: ObjectiveView = { ...now, score: [now.score[0], now.score[1]], ring, cart };
+  // Ember Run's forward camp too. Online it is the very record the server's word is written into, and when the
+  // camp is struck that record is emptied in place: kept as it was handed over, every frame of the tape that had
+  // a camp was left with an empty one, and a replay reaching back to it broke its first frame planting a banner
+  // for no team.
+  if (now.camp) view.camp = kept?.camp && statesEqual(now.camp, kept.camp) ? kept.camp : cloneState(now.camp);
   if (now.fires) {
     view.fires = now.fires.map((fire, i) => {
       const old = kept?.fires?.[i];

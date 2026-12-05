@@ -95,8 +95,6 @@ export const WEEKLY: readonly Challenge[] = [
   weekly('heroes5', 'heroes', 5, 'Finish matches as 5 different heroes'),
 ];
 
-const BY_ID = new Map([...DAILY, ...WEEKLY].map((c) => [c.id, c]));
-export const challengeById = (id: string): Challenge | undefined => BY_ID.get(id);
 
 // ------------------------------------------------------------------------------------------------------ dates
 

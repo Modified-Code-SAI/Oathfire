@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { again, shared } from '../again';
+import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
 
 export type Body = 'male' | 'female';
@@ -24,37 +26,25 @@ export interface HeroModel {
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
-let sharedClips: Promise<GLTF> | null = null;
-/** Body files already fetched, so every copy of a hero and their first-person arms share one download. */
+/**
+ * Body files already fetched, so every copy of a hero and their first-person arms share one download. One that
+ * will not come is asked for again, and is not kept as a failure: the next match asks afresh (see again.ts).
+ */
 const bodies = new Map<string, Promise<GLTF>>();
 
-const base = (): string => `${import.meta.env.BASE_URL}assets/heroes/`;
-
-/** The clips every hero shares, loaded once. */
-export const loadClips = (): Promise<GLTF> => (sharedClips ??= loader.loadAsync(`${base()}shared/anims.glb`));
-
 /** Loads any packed model from the assets folder: a weapon, a prop, a pair of arms. */
-export const loadModel = async (path: string): Promise<THREE.Group> => (await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`)).scene;
+export const loadModel = async (path: string): Promise<THREE.Group> => (await again(() => loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`))).scene;
 
 /** Fetches a packed model once, however many copies of it are wanted. `path` is inside the assets folder. */
 export const loadFile = (path: string): Promise<GLTF> => {
   const url = `${import.meta.env.BASE_URL}assets/${path}`;
-  let file = bodies.get(url);
-  if (!file) bodies.set(url, (file = loader.loadAsync(url)));
-  return file;
+  return shared(bodies, url, () => loader.loadAsync(url));
 };
+
+/** The clips every hero shares, loaded once. */
+export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb');
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
-
-/** The painted sheet a hero's body wears. */
-export const loadSheet = async (classId: string, body: Body): Promise<THREE.Texture | null> => {
-  let sheet: THREE.Texture | null = null;
-  (await loadBody(classId, body)).scene.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (mesh.isMesh) sheet ??= (mesh.material as THREE.MeshStandardMaterial).map;
-  });
-  return sheet;
-};
 
 const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
@@ -89,6 +79,7 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
     mesh.receiveShadow = true;
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
+    castAsBody(mesh);
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (cel) {
       mesh.material = new THREE.MeshToonMaterial({ map: mat.map, gradientMap: celRamp });

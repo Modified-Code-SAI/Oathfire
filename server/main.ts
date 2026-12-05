@@ -50,6 +50,7 @@ const server = await listen({
     restSeconds: number(env.REST_SECONDS, MATCH_RULES.restSeconds),
   },
   log,
+  routesAhead: true,
   accounts: env.ACCOUNTS === 'off' ? undefined : accounts({ project: env.FIREBASE_PROJECT || undefined, log }),
 });
 

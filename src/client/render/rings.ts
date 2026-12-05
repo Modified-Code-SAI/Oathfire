@@ -38,7 +38,8 @@ export class Band {
       index.push(a, c, b, b, c, d);
     }
     geo.setIndex(index);
-    this.material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), transparent: true, opacity, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // One colour lying on the ground: drawn in one go, not far faces and then near (see `Effects.flatMat`).
+    this.material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), transparent: true, opacity, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
@@ -81,7 +82,8 @@ export const lightColumn = (): { mesh: THREE.Mesh; material: THREE.MeshBasicMate
   }
   column.setAttribute('color', new THREE.BufferAttribute(fade, 3));
   column.translate(0, 13, 0);
-  const material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, fog: false });
+  // Added as light, so the order its faces are drawn in changes nothing: one go (see `Effects.flatMat`).
+  const material = new THREE.MeshBasicMaterial({ color: NOBODY.clone(), vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   const mesh = new THREE.Mesh(column, material);
   mesh.renderOrder = 3;
   return { mesh, material };

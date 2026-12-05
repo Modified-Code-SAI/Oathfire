@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { formsOf } from '../src/sim/data';
 import { type Fetch, SaveError, fromValue, progressOf, readSave, saveAddress, saveFields, toValue, writeSave } from '../src/sim/net/firestore';
-import { FORM_COST, type Progress, cleanProgress, earnedBuild, emptyProgress, mergeProgress, sameProgress } from '../src/sim/progress';
+import { FORM_COST, MOST_POINTS, type Progress, cleanProgress, earnedBuild, emptyProgress, mergeProgress, sameProgress } from '../src/sim/progress';
 
 const [cinderBolt, sparkFan, lingeringCinder] = formsOf('pyromancer', 'primary') as [string, string, string];
 const [, returningAxe] = formsOf('warrior', 'primary') as [string, string];
@@ -13,6 +13,16 @@ const thirdQ = formsOf('pyromancer', 'q')[2]!;
 const progress = (p: Partial<Progress> = {}): Progress => ({ ...emptyProgress(), ...p });
 
 describe('putting two copies of progress together', () => {
+  it('keeps the better trial time of the two, and drops one that is not a time', () => {
+    const here = progress({ heroes: { druid: { earned: [], total: 0, chosen: {}, trial: 31.4 }, cleric: { earned: [], total: 0, chosen: {}, trial: 18 } } });
+    const there = progress({ heroes: { druid: { earned: [], total: 0, chosen: {}, trial: 27.9 }, rogue: { earned: [], total: 0, chosen: {}, trial: 24.2 } } });
+    const merged = mergeProgress(here, there);
+    expect([merged.heroes.druid!.trial, merged.heroes.cleric!.trial, merged.heroes.rogue!.trial]).toEqual([27.9, 18, 24.2]);
+    expect(mergeProgress(progress({ heroes: { druid: { earned: [], total: 0, chosen: {} } } }), progress()).heroes.druid!.trial).toBeUndefined();
+    const read = cleanProgress({ heroes: { druid: { trial: 'fast' }, rogue: { trial: -3 }, cleric: { trial: 21.26 } } });
+    expect([read.heroes.druid!.trial, read.heroes.rogue!.trial, read.heroes.cleric!.trial]).toEqual([undefined, undefined, 21.3]);
+  });
+
   it('keeps every form earned in either, and the larger count of points', () => {
     const here = progress({ heroes: { pyromancer: { earned: [sparkFan], total: 150, chosen: { primary: sparkFan } } } });
     const there = progress({ heroes: { pyromancer: { earned: [thirdQ], total: 120, chosen: { q: thirdQ } }, warrior: { earned: [returningAxe], total: 100, chosen: {} } } });
@@ -78,6 +88,8 @@ describe('mastery and titles in an account', () => {
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0 } } }).heroes.warrior!.title).toBe(0);
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: 400, title: 0.5 } } }).heroes.warrior!.title).toBeUndefined();
     expect(cleanProgress({ heroes: { warrior: { earned: [], total: 0, chosen: {}, mastery: -3, title: 'x' } } }).heroes.warrior).toEqual({ earned: [], total: 0, chosen: {}, mastery: 0 });
+    // A save that claims points beyond all sense is read at once, as the most a save may hold.
+    expect(cleanProgress({ heroes: { warrior: { earned: [], total: 1e300, chosen: {}, mastery: Number.MAX_VALUE, title: 3 } } }).heroes.warrior).toEqual({ earned: [], total: MOST_POINTS, chosen: {}, mastery: MOST_POINTS, title: 3 });
   });
 });
 

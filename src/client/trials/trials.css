@@ -1,0 +1,108 @@
+/* Hero trials: the card in play (card.ts), the Trials page and a trial's result (view.ts), and the medals. */
+
+/* ------------------------------------------------------------------ a medal */
+
+.medal { position: relative; display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; flex: none; border-radius: 50%; }
+.medal svg { width: 64%; height: 64%; fill: rgba(48, 28, 8, 0.55); }
+.medal.gold { background: radial-gradient(circle at 34% 28%, #fff7d6, #f2c160 42%, #b8701f); box-shadow: 0 0 0 1.5px #6a4614, 0 0 0.7em rgba(255, 190, 90, 0.5); }
+.medal.silver { background: radial-gradient(circle at 34% 28%, #ffffff, #cdd6e0 42%, #7a8594); box-shadow: 0 0 0 1.5px #464e58, 0 0 0.6em rgba(210, 225, 240, 0.3); }
+.medal.silver svg { fill: rgba(30, 36, 44, 0.5); }
+.medal.bronze { background: radial-gradient(circle at 34% 28%, #ffe2c8, #d28a55 42%, #86461f); box-shadow: 0 0 0 1.5px #552a10, 0 0 0.6em rgba(230, 140, 80, 0.3); }
+.medal.none { background: rgba(0, 0, 0, 0.3); box-shadow: inset 0 0 0 1.5px rgba(217, 180, 90, 0.35); }
+.medal.none svg { fill: rgba(217, 180, 90, 0.22); }
+
+/* ------------------------------------------------------- the card in play */
+
+.trial .g-head b { font-size: 13px; letter-spacing: 0.12em; }
+.trial .tr-clock { font: 700 18px var(--display); letter-spacing: 0.04em; color: #fff6e0; font-variant-numeric: tabular-nums; }
+.trial.waiting .tr-clock { color: var(--parchment-dim); }
+.tr-wait { display: none; margin: 8px 2px 0; font: 700 13px/1.3 var(--body); color: var(--fire-hot); }
+.trial.waiting .tr-wait { display: block; animation: tr-blink 1.8s ease-in-out infinite; }
+
+/* How far the task under way has got. */
+.tr-bar { display: none; position: relative; grid-column: 2 / 4; height: 16px; margin: 1px 0 4px; overflow: hidden; border-radius: 2px; background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px rgba(217, 180, 90, 0.3); }
+.g-list li.now.counted .tr-bar { display: block; }
+.tr-bar i { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, rgba(255, 122, 42, 0.6), rgba(255, 196, 96, 0.8)); transition: transform 0.2s ease-out; }
+.tr-bar span { position: relative; display: block; text-align: center; font: 800 11px/16px var(--body); letter-spacing: 0.08em; color: #fff6e0; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+
+/* The medals: the one still in reach lit, those gone by dimmed. */
+.tr-medals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid rgba(217, 180, 90, 0.32); }
+.tr-m { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; padding: 4px 5px; border-radius: 2px; opacity: 0.7; transition: opacity 0.4s, filter 0.4s; }
+.tr-m .medal { grid-row: 1 / 3; width: 20px; height: 20px; }
+.tr-m b { font: 700 11px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--parchment); }
+.tr-m em { font: 700 12px var(--body); font-style: normal; color: var(--parchment-dim); font-variant-numeric: tabular-nums; }
+.tr-m.lit { opacity: 1; background: rgba(255, 210, 120, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 210, 120, 0.32); }
+.tr-m.lit em { color: #fff6e0; }
+.tr-m.gone { opacity: 0.32; filter: grayscale(1); }
+.tr-m.gone em { text-decoration: line-through; }
+
+/* Finished: what it earned, in its metal. */
+.trial.finished .tr-medals, .trial.finished .tr-wait { display: none; }
+.trial .tr-end { display: none; align-items: center; justify-content: center; gap: 10px; }
+.trial.finished .tr-end { display: flex; }
+.tr-end .medal { width: 30px; height: 30px; animation: tr-medal 0.8s cubic-bezier(0.2, 0.7, 0.2, 1.4) both; }
+.trial.silver .tr-end { color: #eef3f8; text-shadow: 0 0 12px rgba(200, 220, 240, 0.5); }
+.trial.bronze .tr-end { color: #ffd2ad; text-shadow: 0 0 12px rgba(230, 140, 80, 0.5); }
+
+@keyframes tr-blink { 50% { opacity: 0.55; } }
+@keyframes tr-medal { 0% { transform: scale(0.2) rotate(-40deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+/* ------------------------------------------------------------ the Trials page */
+
+.m-page[data-page='trials'] { width: min(46em, calc(100vw - 2 * var(--pad) - var(--dock) - 2em)); }
+.tl-intro { margin: -0.4em 0 1em; font: 500 1em/1.45 var(--body); color: var(--parchment-dim); }
+.tl-heroes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5em; }
+.tl-hero {
+  position: relative; display: grid; grid-template-columns: 2.5em 1fr; grid-template-rows: auto auto; column-gap: 0.6em; align-items: center; padding: 0.45em 0.55em; text-align: left; min-width: 0;
+  color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px; transition: filter 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.tl-hero:hover { filter: brightness(1.22); }
+.tl-hero.on { background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28); }
+.tl-hero img { grid-row: 1 / 3; width: 2.5em; height: 2.5em; border-radius: 2px; object-fit: cover; object-position: 50% 18%; background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--hero) 55%, #2a2019), #1a130e 82%); box-shadow: 0 0 0 1px var(--hero); }
+.tl-hero b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 1em var(--display); letter-spacing: 0.04em; color: #fff6e0; }
+.tl-hero span { font: 700 0.85em var(--body); color: var(--parchment-dim); font-variant-numeric: tabular-nums; }
+.tl-hero .medal { position: absolute; right: 0.45em; top: 0.45em; width: 1.35em; height: 1.35em; }
+
+.tl-chosen { display: grid; gap: 0.9em; margin-top: 1em; padding: 1em 1.1em 1.1em; border-radius: 3px; background: rgba(14, 10, 7, 0.7); box-shadow: 0 0 0 1px var(--line); }
+.tl-head { display: grid; grid-template-columns: 1fr auto; gap: 1em; align-items: start; }
+.tl-who { margin: 0; font: 800 0.75em var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--hero); }
+.tl-head h3 { margin: 0.1em 0 0.15em; font: 700 1.6em var(--display); letter-spacing: 0.06em; color: #fff6e0; }
+.tl-line { margin: 0; font: 500 1em/1.35 var(--body); color: var(--parchment-dim); }
+.tl-head .medal { width: 3.2em; height: 3.2em; }
+.tl-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35em; counter-reset: tl; }
+.tl-steps li { display: grid; grid-template-columns: 1.6em 1fr auto; gap: 0.6em; align-items: center; font: 700 1em var(--body); color: var(--parchment); counter-increment: tl; }
+.tl-steps li::before { content: counter(tl); display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; font: 700 0.8em var(--display); color: var(--gold-bright); box-shadow: inset 0 0 0 1.5px var(--gold-dim); }
+.tl-ult { margin-left: 0.6em; padding: 0.05em 0.45em; border-radius: 2px; font: 800 0.65em var(--body); font-style: normal; letter-spacing: 0.16em; text-transform: uppercase; vertical-align: 0.15em; color: var(--fire-hot); box-shadow: inset 0 0 0 1px rgba(255, 122, 42, 0.55); }
+.tl-times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5em; }
+.tl-time { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 0.55em; align-items: center; padding: 0.45em 0.6em; border-radius: 3px; background: rgba(0, 0, 0, 0.28); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.18); }
+.tl-time .medal { grid-row: 1 / 3; width: 1.7em; height: 1.7em; }
+.tl-time span { font: 800 0.66em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
+.tl-time b { font: 700 1.1em var(--display); color: #fff6e0; font-variant-numeric: tabular-nums; }
+.tl-time.best { box-shadow: 0 0 0 1px var(--gold-dim); background: linear-gradient(180deg, rgba(70, 42, 20, 0.5), rgba(14, 10, 7, 0.6)); }
+.tl-time.best b { color: var(--gold-bright); }
+.tl-note { margin: -0.2em 0 0; font: 500 0.9em/1.35 var(--body); color: var(--parchment-dim); }
+.menu .tl-go { font-size: 1.35em; }
+
+/* ------------------------------------------------------------ a trial's result */
+
+.tr-result .r-banner { display: grid; grid-template-columns: auto 1fr; column-gap: 0.4em; align-items: center; }
+.tr-result .r-banner .r-what { grid-column: 1 / 3; margin: 0 0 0.2em; }
+.tr-result .r-banner .medal { width: 4.4em; height: 4.4em; animation: tr-medal 0.9s 0.15s cubic-bezier(0.2, 0.7, 0.2, 1.4) both; }
+.tr-result .r-banner h2 { font-size: 4.4em; }
+.tr-result.silver .r-banner h2 { background: linear-gradient(180deg, #ffffff 10%, #cdd6e0 50%, #6f7a88); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0.05em 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 0.3em rgba(200, 220, 240, 0.35)); }
+.tr-result.bronze .r-banner h2 { background: linear-gradient(180deg, #ffe2c8 10%, #d28a55 50%, #7a3e1a); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0.05em 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 0.3em rgba(230, 140, 80, 0.35)); }
+.tr-time-big { display: flex; align-items: baseline; gap: 0.8em; flex-wrap: wrap; }
+.tr-time-big b { font: 700 2.6em var(--display); color: #fff6e0; font-variant-numeric: tabular-nums; }
+.tr-time-big span { font: 800 0.85em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--parchment-dim); }
+.tr-time-big span.new { color: #8ff0d0; text-shadow: 0 0 0.8em rgba(143, 240, 208, 0.5); animation: b-glow 1.6s ease-in-out infinite; }
+.tr-splits { display: grid; gap: 0.3em; padding: 0.6em 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.7); box-shadow: 0 0 0 1px var(--line); }
+.tr-split { display: grid; grid-template-columns: 1fr auto auto; gap: 1em; align-items: baseline; font: 600 0.98em var(--body); color: var(--parchment); }
+.tr-split em { font: 600 0.9em var(--body); font-style: normal; color: var(--parchment-dim); font-variant-numeric: tabular-nums; }
+.tr-split b { min-width: 4.2em; text-align: right; font: 700 1em var(--display); color: #fff6e0; font-variant-numeric: tabular-nums; }
+.tr-next { margin: 0; font: 500 0.95em/1.35 var(--body); color: var(--parchment-dim); }
+.tr-next b { color: #fff6e0; }
+.tr-result .r-buttons { grid-template-columns: 1.4fr 1fr 1fr; }
+
+/* On the Play page, under the practice yard: the way to the trials. */
+.menu .p-trials { margin: 0.7em 0 0; padding: 0; border: none; background: none; cursor: pointer; text-align: left; font: 700 1em var(--body); color: var(--gold-bright); }
+.menu .p-trials:hover { color: #fff6e0; text-decoration: underline; }

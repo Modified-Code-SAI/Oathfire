@@ -1,17 +1,40 @@
-// Mouse and keyboard. Looking around is applied the instant the mouse moves;
-// everything else is sampled once per rules tick. Which key does what is the player's choice (keys.ts):
-// keys and mouse buttons are both held here by their codes, `KeyW` or `Mouse0`, and read through the settings.
+// Mouse and keyboard, and a game controller. Looking around with the mouse is applied the instant it moves, and
+// with the right stick once a frame (`padFrame`); everything else is sampled once per rules tick. Which key does
+// what is the player's choice (keys.ts): keys and mouse buttons are both held here by their codes, `KeyW` or
+// `Mouse0`, and read through the settings. A controller's buttons do what PAD_KEYS puts them to.
 //
-// While the team call key is held, the mouse points at a call on the wheel instead of turning the view, and
-// letting the key go (or clicking the main attack) makes that call.
+// While the team call key is held, the mouse (or the right stick) points at a call on the wheel instead of
+// turning the view, and letting the key go (or pressing the main attack) makes that call. The emote key opens a
+// wheel of emotes the same way. While the eye stands back to watch the player's own hero emote, looking about
+// turns the eye round the hero (`orbit`) and leaves the hero facing as they were.
 
 import type { InputCmd } from '../sim/types';
-import { ACTION_BUTTON, type Action, actionOf, heldButtons, heldMove, isHeld } from './keys';
+import { type AimHelp, NO_HELP } from './aim';
+import { ACTION_BUTTON, type Action, PAD_KEYS, type PadButton, actionOf, heldButtons, heldMove, isHeld } from './keys';
+import type { Pad } from './pad';
 import { type Settings, radiansPerCount } from './settings';
 
 const MAX_PITCH = 1.55;
 /** How far the pointer on the call wheel can go from the middle, in mouse counts. */
 export const WHEEL_REACH = 120;
+
+/** Degrees a second the view turns at a full lean of the right stick, for a look speed of 1 to 100. */
+export const padTurnRate = (speed: number): number => 70 * Math.pow(480 / 70, (Math.max(1, Math.min(100, speed)) - 1) / 99);
+/** Looking up and down is slower than round, as the view has less far to go that way. */
+const PAD_UPRIGHT = 0.6;
+/** Held all the way to one side, the stick turns faster after a moment, up to this much more, for turning round. */
+const PAD_BOOST = 0.8;
+const PAD_BOOST_TIME = 0.4;
+
+/**
+ * How fast the right stick turns the view, in radians a second, round and up. The turn grows with the square of
+ * the lean, so a small lean aims finely; `boost` (0 to 1) is how far into a held full turn it is.
+ */
+export const stickTurn = (look: { x: number; y: number }, speed: number, boost: number): { yaw: number; pitch: number } => {
+  const lean = Math.hypot(look.x, look.y);
+  const rate = (padTurnRate(speed) * Math.PI) / 180;
+  return { yaw: -look.x * lean * rate * (1 + PAD_BOOST * boost * boost), pitch: look.y * lean * rate * PAD_UPRIGHT };
+};
 
 export class Input {
   yaw = 0;
@@ -35,10 +58,30 @@ export class Input {
   onPing: () => void = () => {};
   /** Asked as the call key goes down: false where there is no team to call to, and the key does nothing. */
   canWheel: () => boolean = () => true;
+  /** Which wheel is open: the team calls or the emotes. */
+  wheelKind: 'calls' | 'emotes' = 'calls';
+  /** The emote wheel opened, or shut; as `onWheel` for the calls. */
+  onEmoteWheel: (open: boolean, at: { x: number; y: number } | null) => void = () => {};
+  /** Asked as the emote key goes down: false where the hero cannot emote, and the key does nothing. */
+  canEmote: () => boolean = () => true;
+  /**
+   * While the eye stands back to watch the player's hero emote: how far round the hero it has been turned, and up
+   * or down, in radians. Looking about turns these instead of the view. Null the rest of the time.
+   */
+  orbit: { yaw: number; pitch: number } | null = null;
+  /** The controller's menu button was pressed in play. */
+  onPadMenu: () => void = () => {};
+  /** Buttons already held as play began, which do nothing until let go: the press that started play is not a jump. */
+  private readonly padSpent = new Set<PadButton>();
+  /** How far into a held full turn of the right stick, 0 to 1. */
+  private boost = 0;
+  /** True while the call wheel was opened from the controller, so its pointer follows the right stick. */
+  private padWheel = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly settings: Settings,
+    private readonly pad: Pad | null = null,
   ) {
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
@@ -56,6 +99,11 @@ export class Input {
         return;
       }
       const k = radiansPerCount(this.settings.sensitivity);
+      if (this.orbit) {
+        this.orbit.yaw -= e.movementX * k;
+        this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch + e.movementY * k * (this.settings.invertY ? -1 : 1)));
+        return;
+      }
       this.yaw -= e.movementX * k;
       this.pitch -= e.movementY * k * (this.settings.invertY ? -1 : 1);
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
@@ -101,9 +149,82 @@ export class Input {
     }
   }
 
-  /** True while any key put to `action` is held down in play. */
+  /** True while any key put to `action`, or its controller button, is held down in play. */
   active(action: Action): boolean {
-    return isHeld(this.settings.keys, action, this.down);
+    return isHeld(this.settings.keys, action, this.down) || this.padHeld(action);
+  }
+
+  /** True while the controller button `action` is on is held, and was not already held as play began. */
+  private padHeld(action: Action): boolean {
+    const button = PAD_KEYS[action];
+    return !!button && !!this.pad?.held.has(button) && !this.padSpent.has(button);
+  }
+
+  /** Play begins: the controller's buttons held now are left alone until they are let go. */
+  padFresh(): void {
+    this.padSpent.clear();
+    if (this.pad) for (const button of this.pad.held) this.padSpent.add(button);
+    this.boost = 0;
+  }
+
+  /**
+   * The controller in play, once a frame: its presses, and the right stick turning the view, slowed and helped by
+   * the aim assist (aim.ts), or pointing on the call wheel while it is open.
+   */
+  padFrame(dt: number, help: AimHelp = NO_HELP): void {
+    const pad = this.pad;
+    if (!pad) return;
+    for (const button of pad.released) this.padSpent.delete(button);
+    for (const button of pad.pressed) {
+      if (this.padSpent.has(button)) continue;
+      if (button === 'menu') {
+        this.onPadMenu();
+        return;
+      }
+      const action = (Object.keys(PAD_KEYS) as Action[]).find((a) => PAD_KEYS[a] === button);
+      if (!action) continue;
+      if (this.wheel && action === 'fire') {
+        // The pull that makes the call does not attack as well once the wheel is shut.
+        this.padSpent.add(button);
+        this.shutWheel(true);
+        continue;
+      }
+      if (action === 'calls' || action === 'emotes') {
+        if (!this.wheel) this.openWheel(action, true);
+      } else if (action === 'ping') this.onPing();
+      const bit = ACTION_BUTTON[action] ?? 0;
+      this.tapped |= bit;
+      if (bit) this.onPress(bit);
+    }
+    if (this.padWheel && pad.released.has(PAD_KEYS[this.wheelKind]!)) {
+      this.padWheel = false;
+      this.shutWheel(true);
+    }
+    const look = pad.look;
+    if (this.wheel) {
+      // A stick let back to the middle leaves the pointer where it was, so the call is made as the button is let go.
+      if (this.padWheel && Math.hypot(look.x, look.y) > 0.5) {
+        this.wheel.x = look.x * WHEEL_REACH;
+        this.wheel.y = -look.y * WHEEL_REACH;
+      }
+      return;
+    }
+    this.boost = Math.abs(look.x) > 0.9 ? Math.min(1, this.boost + dt / PAD_BOOST_TIME) : 0;
+    const turn = stickTurn(look, this.settings.padLook, this.boost);
+    if (this.orbit) {
+      this.orbit.yaw += turn.yaw * dt;
+      this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch - turn.pitch * (this.settings.invertY ? -1 : 1) * dt));
+      return;
+    }
+    const yaw = (turn.yaw * help.slow + help.yaw) * dt;
+    const pitch = (turn.pitch * help.slow * (this.settings.invertY ? -1 : 1) + help.pitch) * dt;
+    if (yaw === 0 && pitch === 0) return;
+    this.yaw += yaw;
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch + pitch));
+    // Told as mouse travel would be, for the sway of the hands: a mouse count is about this much turn.
+    const perCount = radiansPerCount(this.settings.sensitivity);
+    this.lookDeltaX -= yaw / perCount;
+    this.lookDeltaY -= pitch / perCount;
   }
 
   /** A key or button went down: held, and told at once if it is a button of play. A key held long enough to repeat is not pressed again. */
@@ -116,28 +237,43 @@ export class Input {
     }
     this.down.add(code);
     if (repeat) return;
-    if (action === 'calls') {
-      if (this.canWheel()) {
-        this.wheel = { x: 0, y: 0 };
-        this.onWheel(true, null);
-      }
+    if (action === 'calls' || action === 'emotes') {
+      if (!this.wheel) this.openWheel(action, false);
     } else if (action === 'ping') this.onPing();
     const bit = this.bitOf(code);
     this.tapped |= bit;
     if (bit) this.onPress(bit);
   }
 
-  /** A key or button came up. Letting go of the call key makes the call pointed at. */
+  /** A key or button came up. Letting go of the call key makes the call pointed at; of the emote key, the emote. */
   private release(code: string): void {
     this.down.delete(code);
-    if (this.wheel && actionOf(this.settings.keys, code) === 'calls') this.shutWheel(true);
+    if (this.wheel && actionOf(this.settings.keys, code) === this.wheelKind) this.shutWheel(true);
+  }
+
+  /** Opens the call wheel or the emote wheel, if it may open just now. */
+  private openWheel(kind: 'calls' | 'emotes', pad: boolean): void {
+    if (!(kind === 'calls' ? this.canWheel() : this.canEmote())) return;
+    this.wheel = { x: 0, y: 0 };
+    this.wheelKind = kind;
+    this.padWheel = pad;
+    if (kind === 'calls') this.onWheel(true, null);
+    else this.onEmoteWheel(true, null);
   }
 
   private shutWheel(choose: boolean): void {
     const at = this.wheel;
     if (!at) return;
     this.wheel = null;
-    this.onWheel(false, choose ? at : null);
+    if (this.wheelKind === 'calls') this.onWheel(false, choose ? at : null);
+    else this.onEmoteWheel(false, choose ? at : null);
+  }
+
+  /** True while the player walks: a key held to move, or the left stick leant over. */
+  moving(): boolean {
+    const move = heldMove(this.settings.keys, this.down);
+    const stick = this.pad?.move ?? { x: 0, y: 0 };
+    return move.x !== 0 || move.z !== 0 || Math.hypot(stick.x, stick.y) > 0.2;
   }
 
   /** The button of play a key presses in the rules, as the player has the keys, or 0. */
@@ -154,17 +290,30 @@ export class Input {
   private releaseAll(): void {
     this.down.clear();
     this.tapped = 0;
+    this.padWheel = false;
     this.shutWheel(false);
+  }
+
+  /** The buttons of play held on the controller, as BTN bits. With the call wheel open, the main attack makes the call instead. */
+  private padButtons(): number {
+    let bits = 0;
+    for (const [action, bit] of Object.entries(ACTION_BUTTON) as Array<[Action, number]>) {
+      if (this.wheel && action === 'fire') continue;
+      if (this.padHeld(action)) bits |= bit;
+    }
+    return bits;
   }
 
   /** Builds this tick's input command. */
   sample(): InputCmd {
-    const buttons = this.tapped | heldButtons(this.settings.keys, this.down);
+    const buttons = this.tapped | heldButtons(this.settings.keys, this.down) | this.padButtons();
     this.tapped = 0;
     const move = heldMove(this.settings.keys, this.down);
+    // The left stick walks as far as it leans, on top of any keys held.
+    const stick = this.pad?.move ?? { x: 0, y: 0 };
     return {
-      moveX: move.x,
-      moveZ: move.z,
+      moveX: Math.max(-1, Math.min(1, move.x + stick.x)),
+      moveZ: Math.max(-1, Math.min(1, move.z + stick.y)),
       yaw: this.yaw,
       pitch: this.pitch,
       buttons,

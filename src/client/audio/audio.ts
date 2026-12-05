@@ -17,6 +17,8 @@ import { type SetName, bank } from './bank';
 import type { Ground } from './ground';
 import { type Gear, type SoundName, RECIPES } from './recipes';
 import { type CallLine, type CryKind, type LineKind, VoiceBank, lineText } from './voices';
+import { ANNOUNCER_IDS, ANNOUNCER_LINES, type AnnouncerLine, announcerPath } from './announcer';
+import { fetchBytes } from '../again';
 import type { Body, HeroId } from '../../sim/data';
 
 /** What a foot can come down on. */
@@ -213,6 +215,9 @@ export const crowded = (sounding: number, heard: number, own = false, strain = 0
   return sounding > busy && heard < (FAINT * (sounding - busy)) / (full - busy);
 };
 
+/** How far the rest of the game steps back while the announcer speaks: a little, so the fight goes on under it. */
+const ANNOUNCE_HUSH = 0.3;
+
 /** Whose side a speaker is on, as the player sees it: their own hero, a friend, or an enemy. */
 export type Side = 'own' | 'ally' | 'enemy';
 
@@ -239,6 +244,11 @@ export class GameAudio {
   /** Where the heroes' voices go on their way to the mix, with a knob of their own. */
   private speech: GainNode | null = null;
   private voicesLevel = 1;
+  /** The match announcer's own way out (announcer.ts), with its own volume, and its recordings once fetched. */
+  private announcerBus: GainNode | null = null;
+  private announcerLevel = 1;
+  private readonly announcerLines = new Map<AnnouncerLine, AudioBuffer>();
+  private announcerFor: BaseAudioContext | null = null;
   /** The heroes' recorded lines. */
   readonly voices = new VoiceBank();
   /** Until when each speaker is still talking, so nobody says two lines over each other. */
@@ -432,6 +442,7 @@ export class GameAudio {
     this.bed = null;
     this.level = null;
     this.speech = null;
+    this.announcerBus = null;
     this.talking.clear();
     this.crying.clear();
     this.echo = null;
@@ -501,6 +512,9 @@ export class GameAudio {
     this.speech = ctx.createGain();
     this.speech.gain.value = this.voicesLevel;
     this.speech.connect(this.master);
+    this.announcerBus = ctx.createGain();
+    this.announcerBus.gain.value = this.announcerLevel;
+    this.announcerBus.connect(this.master);
     this.level = ctx.createGain();
     this.level.gain.value = this.volume;
     // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
@@ -538,6 +552,57 @@ export class GameAudio {
     this.voicesLevel = level;
     if (this.speech && this.ctx) this.speech.gain.setTargetAtTime(level, this.ctx.currentTime, 0.03);
   }
+
+  /** How loud the match announcer is, from 0 (not heard at all) to 1, under the volume and effects knobs. */
+  setAnnouncer(level: number): void {
+    this.announcerLevel = level;
+    if (this.announcerBus && this.ctx) this.announcerBus.gain.setTargetAtTime(level, this.ctx.currentTime, 0.03);
+  }
+
+  /** Starts fetching the announcer's lines, once for each sound system. Safe to call every frame. */
+  wantAnnouncer(base = `${import.meta.env.BASE_URL}assets/`): void {
+    const ctx = this.ctx;
+    if (!ctx || this.announcerFor === ctx || typeof fetch !== 'function') return;
+    this.announcerFor = ctx;
+    this.announcerLines.clear();
+    for (const line of ANNOUNCER_IDS) {
+      void fetchBytes(base + announcerPath(line))
+        .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
+          const result = ctx.decodeAudioData(bytes, resolve, reject);
+          if (result && typeof result.then === 'function') result.then(resolve, reject);
+        }))
+        .then((buffer) => {
+          if (this.announcerFor === ctx) this.announcerLines.set(line, buffer);
+        })
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * The announcer says a line, over everything and from nowhere in the world, and the rest of the game steps
+   * back a little while it does. Returns how many seconds it lasts; 0 with the announcer turned off, so the line
+   * is let go; or -1 while it cannot be said yet (the sound still starting, or its recording on its way), so it waits.
+   */
+  announce(line: AnnouncerLine): number {
+    if (this.announcerLevel <= 0) return 0;
+    const bus = this.announcerBus;
+    const buffer = this.announcerLines.get(line);
+    if (!this.live() || !bus || !buffer) return -1;
+    const ctx = this.ctx!;
+    const start = this.now();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(bus);
+    src.start(start);
+    src.onended = () => src.disconnect();
+    this.hush(ANNOUNCE_HUSH, buffer.duration * 0.85, 0.5);
+    this.log?.set(`announcer.${line}`, (this.log.get(`announcer.${line}`) ?? 0) + 1);
+    this.onAnnounced?.(ANNOUNCER_LINES[line].text, buffer.duration);
+    return buffer.duration;
+  }
+
+  /** Told each line the announcer says, as it starts, for the subtitles. */
+  onAnnounced: ((text: string, duration: number) => void) | null = null;
 
   /** Starts fetching a hero's voice, the first time that hero is seen. */
   wantVoice(hero: HeroId, body: Body): void {

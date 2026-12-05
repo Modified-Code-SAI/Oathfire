@@ -23,6 +23,8 @@ export interface BuildScreenHost {
   key(slot: AbilitySlot): string;
   /** The player changed what a hero carries, or earned something. */
   onChange(): void;
+  /** The ability the player is looking at changed: the one under the pointer, in the form pointed at or carried. */
+  onLook?(slot: AbilitySlot, form: string): void;
 }
 
 export class BuildScreen {
@@ -36,6 +38,8 @@ export class BuildScreen {
   private looking = '';
   /** What the last match was worth, shown beside the bar until the hero changes. */
   private gained = 0;
+  /** The button whose ability was pointed at last, and the form pointed at on it, if any. */
+  private row: { slot: AbilitySlot; form: string } = { slot: 'primary', form: '' };
 
   constructor(
     private readonly builds: Builds,
@@ -65,6 +69,8 @@ export class BuildScreen {
     const look = (event: Event): void => {
       const tile = formAt(event);
       if (tile) this.note(tile.dataset.form!);
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-row]');
+      if (row) this.lookAt(row.dataset.row as AbilitySlot, tile?.dataset.form ?? '');
     };
     this.list.addEventListener('pointerover', look);
     this.list.addEventListener('focusin', look);
@@ -90,6 +96,7 @@ export class BuildScreen {
     if (hero !== this.hero) {
       this.looking = '';
       this.gained = 0;
+      this.row = { slot: 'primary', form: '' };
     }
     this.hero = hero;
     this.name = name;
@@ -127,14 +134,28 @@ export class BuildScreen {
         })
         .join('');
       const text = formText(hero, carried);
-      return `<div class="b-forms">${tiles}</div><span class="k">${this.host.key(slot)}</span><span><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
+      const shown = slot === this.row.slot ? ' clip' : '';
+      return `<div class="b-forms" data-row="${slot}">${tiles}</div><span class="k${shown}" data-row="${slot}">${this.host.key(slot)}</span><span data-row="${slot}"><b>${text.name}</b> <span class="d">${text.blurb}</span></span>`;
     }).join('');
+    this.lookAt(this.row.slot, this.row.form);
     if (!many) {
       this.el.innerHTML = `<p class="b-none">Other forms for ${this.name}'s abilities are still being made.</p>`;
       return;
     }
     this.el.innerHTML = `<div class="b-head"><h3>Make ${this.name} yours</h3><div class="b-earn">${this.earnLine()}</div></div><p class="b-note"></p>`;
     this.note(this.looking);
+  }
+
+  /**
+   * Marks the button whose ability is being looked at, and tells whoever shows its clip. A form pointed at is the
+   * one shown; pointing at the rest of the row shows the form carried.
+   */
+  private lookAt(slot: AbilitySlot, form: string): void {
+    if (slot !== this.row.slot) {
+      for (const key of this.list.querySelectorAll<HTMLElement>('.k[data-row]')) key.classList.toggle('clip', key.dataset.row === slot);
+    }
+    this.row = { slot, form };
+    this.host.onLook?.(slot, form || this.builds.carried(this.hero, slot, this.mode));
   }
 
   /** How near the next form is, or that one is waiting to be chosen. */

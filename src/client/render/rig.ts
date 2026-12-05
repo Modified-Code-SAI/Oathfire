@@ -11,7 +11,9 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
+import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
 import { type Outline, addOutline } from './xray';
 
@@ -118,6 +120,7 @@ const stand = (gltf: GLTF, light: boolean, skin: Skin): THREE.Group => {
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
     mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial);
+    castAsBody(mesh);
   });
   return root;
 };
@@ -129,6 +132,8 @@ export interface BipedOptions {
   holdRight: boolean;
   /** The left arm carries a shield. */
   holdLeft: boolean;
+  /** Whose body this is, for a hero's: it has the emotes, that hero's own among them. A raised skeleton has none. */
+  hero?: HeroId;
 }
 
 /**
@@ -243,6 +248,8 @@ export class Biped {
   private leftNow: THREE.AnimationAction | null = null;
   private down = false;
   private up = false;
+  /** The emote playing over the whole body, and how long it has left (forever, for one held or going round). */
+  private emoteNow: { legs: THREE.AnimationAction; chest: THREE.AnimationAction; left: number } | null = null;
 
   private readonly sway = new Sway();
   private readonly baseTurn: THREE.Quaternion;
@@ -299,9 +306,11 @@ export class Biped {
     // The moves made in code (a hurled axe, a flicked knife, a swing and a backhand) start and end in this body's
     // own way of standing, weapon in hand, so they lay over it without a jolt.
     const rest = ['idle', ...(options.holdRight ? ['hold_staff'] : []), ...(options.holdLeft ? ['hold_shield'] : [])];
-    for (const move of movesFor(body, clips, rest)) {
-      this.chest.set(move.name, part(move, (t) => !held(t), 'chest'));
-      this.chestAll.set(move.name, part(move, () => true, 'all'));
+    for (const move of movesFor(body, clips, rest, stride, options.hero)) {
+      this.chest.set(move.name, part(move, (t) => !LEGS.test(t) && !held(t), 'chest'));
+      this.chestAll.set(move.name, part(move, (t) => !LEGS.test(t), 'all'));
+      // An emote moves the legs and the hips too.
+      if (move.tracks.some((t) => LEGS.test(t.name))) this.legs.set(move.name, part(move, (t) => LEGS.test(t), 'legs'));
     }
     if (options.holdRight) this.rightNow = this.begin(this.arm.get('hold_staff'), 0);
     if (options.holdLeft) this.leftNow = this.begin(this.arm.get('hold_shield'), 0);
@@ -358,6 +367,7 @@ export class Biped {
     if (this.down) return;
     const action = (arms ? this.chestAll : this.chest).get(name);
     if (!action) return;
+    this.endEmote(fade);
     if (this.shotNow && this.shotNow !== action) this.shotNow.fadeOut(fade);
     if (this.shotTookArms && !arms) this.holds(true, fade);
     this.up = false;
@@ -395,6 +405,7 @@ export class Biped {
   raise(hold: number): void {
     const up = this.chestAll.get('victory');
     if (this.down || !up) return;
+    this.endEmote(0.1);
     const again = this.shotNow === up;
     if (this.shotNow && !again) this.shotNow.fadeOut(0.1);
     if (!again) {
@@ -408,6 +419,41 @@ export class Biped {
     this.shotTookArms = true;
     this.up = true;
     this.holds(false, 0.1);
+  }
+
+  /**
+   * Plays an emote over the whole body, legs and all: a clip from the shared file (`victory`, `dance`) or a move
+   * made in code (emoteMoves.ts). `once` plays it and lets go; `hold` keeps its last pose and `loop` goes round
+   * until `endEmote`. Returns how long it is, in seconds, or 0 if this body has no such emote or is down.
+   */
+  emote(name: string, how: 'once' | 'hold' | 'loop' = 'once', fade = 0.25): number {
+    const legs = this.legs.get(name), chest = this.chestAll.get(name);
+    if (this.down || !legs || !chest) return 0;
+    this.endShot(fade);
+    this.endEmote(fade);
+    this.overlays.length = 0;
+    for (const action of [legs, chest]) this.begin(action, fade, how !== 'loop');
+    this.legShots.add(legs);
+    this.chestShots.add(chest);
+    this.holds(false, fade);
+    const length = legs.getClip().duration;
+    this.emoteNow = { legs, chest, left: how === 'once' ? length : Infinity };
+    return length;
+  }
+
+  /** Lets go of the emote playing, if any, and the body goes back to what it was doing over `fade` seconds. */
+  endEmote(fade = 0.3): void {
+    const now = this.emoteNow;
+    if (!now) return;
+    this.emoteNow = null;
+    now.legs.fadeOut(fade);
+    now.chest.fadeOut(fade);
+    if (!this.down) this.holds(true, fade);
+  }
+
+  /** True while an emote plays. */
+  get emoting(): boolean {
+    return this.emoteNow !== null;
   }
 
   /** True while the weapon arm is held up to the sky. The clip raises the arm; whoever hung a weapon in the hand turns it to point up. */
@@ -487,6 +533,7 @@ export class Biped {
   fall(): void {
     if (this.down) return;
     this.endShot(0.1);
+    this.endEmote(0.1);
     this.down = true;
     this.overlays.length = 0;
     this.setBase({ kind: 'one', name: '', speed: 1 }, 0.12);
@@ -503,6 +550,7 @@ export class Biped {
     this.legShots.clear();
     this.chestShots.clear();
     this.shotNow = null;
+    this.emoteNow = null;
     this.holds(true, 0);
     this.weights.clear();
     this.setBase({ kind: 'one', name: 'idle', speed: 1 }, 0);
@@ -619,6 +667,10 @@ export class Biped {
    * left (positive) of where the hips face, for a body whose feet have not yet turned to where it looks.
    */
   update(dt: number, pitch = 0, twist = 0): void {
+    if (this.emoteNow) {
+      this.emoteNow.left -= dt;
+      if (this.emoteNow.left <= 0) this.endEmote(0.3);
+    }
     if (this.shotNow) {
       this.shotLeft -= dt;
       if (this.shotLeft <= 0) this.endShot(this.shotFade);

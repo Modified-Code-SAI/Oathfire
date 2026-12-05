@@ -16,7 +16,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, STANDARD_BUILD, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
@@ -46,14 +46,29 @@ import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, re
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
+import { TrialCard } from './trials/card';
+import { MatchIntro } from './intro/intro';
+import type { IntroHero } from './intro/overlay';
+import { planFor } from './intro/shots';
+import { seenSight } from './intro/sight';
+import { TRIALS } from './trials/heroTrials';
+import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
+import type { TrialResult } from './trials/view';
 import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
+import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH } from './input';
-import { keyName } from './keys';
+import { firstKey, padName, showPadKeys } from './keys';
+import { YardPanel, YardTag } from './practice/panel';
+import { Announcer, type AnnouncerLine, type FirePlace, MatchWatch, newsLine, streakLine } from './audio/announcer';
+import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
+import { EmoteWheel, emotePick } from './emotes/wheel';
+import { EMOTE_VIEW } from './emotes/view';
+import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
@@ -70,6 +85,7 @@ import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
 import { DEFAULT_MOOD, MOODS } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
+import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
@@ -148,6 +164,7 @@ const start = async (): Promise<void> => {
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
   audio.setVoices(settings.voices);
+  audio.setAnnouncer(settings.announcer);
   // The crosshair and the enemy's colour as the player has them, before anything is drawn.
   showCrosshair(settings);
   setFoeColor(settings.foeColor);
@@ -167,8 +184,11 @@ const start = async (): Promise<void> => {
   let showAction: () => void = () => {};
   let resume: () => void = () => {};
   let leave: () => void = () => {};
+  let setYard: () => void = () => {};
+  let resetYard: () => void = () => {};
   let spin: (by: number) => void = () => {};
   let guideAsked: (what: 'play' | 'skip' | 'hide') => void = () => {};
+  let trialAsked: (what: 'start' | 'again' | 'stay' | 'list', hero: HeroId) => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
   // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
@@ -180,9 +200,14 @@ const start = async (): Promise<void> => {
   };
   // The guided first match's list sits over the display and under the menu.
   const guideCard = new GuideCard(ui);
+  // So does a hero trial's.
+  const trialCard = new TrialCard(ui);
+  // The opening of a match against bots: the sweep over the map, both teams, and the dive into the eye.
+  const intro = new MatchIntro(ui);
   const menu = new Menu(ui, settings, {
     onPlay: () => play(),
     onGuide: (what) => guideAsked(what),
+    onTrial: (what, id) => trialAsked(what, id),
     onResume: () => resume(),
     onLeave: () => leave(),
     onSpin: (by) => spin(by),
@@ -191,7 +216,10 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       account?.settingsChanged(key);
       if (key === 'volume') showSound();
-      if (key === 'difficulty') showAction();
+      if (key === 'difficulty') {
+        showAction();
+        setYard();
+      }
     },
     onSoundTest: () => {
       audio.start();
@@ -215,6 +243,16 @@ const start = async (): Promise<void> => {
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds, challenges);
   menu.loadStep('Loading the game', 0.12);
+  // The practice yard's controls, beside the pause, and the line that says which are on while playing.
+  const yardPanel = new YardPanel(menu.pauseRoom, {
+    onChange: (rules) => {
+      settings.yard = rules;
+      saveSettings(settings);
+      setYard();
+    },
+    onReset: () => resetYard(),
+  });
+  const yardTag = new YardTag(ui);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
   const config = FIREBASE_CONFIG;
@@ -230,6 +268,7 @@ const start = async (): Promise<void> => {
           // The sound is set straight away, as the account can answer before the world (and applySetting) is ready.
           audio.setVolume(settings.volume * settings.effects);
           audio.setVoices(settings.voices);
+          audio.setAnnouncer(settings.announcer);
           music.setVolume(settings.volume, settings.music);
           for (const key of changed) applySetting(key);
           menu.showSettings();
@@ -286,7 +325,23 @@ const start = async (): Promise<void> => {
   // The look of the world. A different one can be tried with ?mood= while the choice is open.
   const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
   gfx.setMood(mood);
-  const input = new Input(canvas, settings);
+  // A game controller, if one is used: it plays as the keys and mouse do, and finds its way round the menus.
+  const pad = new Pad();
+  const input = new Input(canvas, settings, pad);
+  const aimAssist = new AimAssist();
+  /** The enemies the aim assist may help with, as they were drawn last frame. Kept to be filled again each frame. */
+  const aimTargets: AimTarget[] = [];
+  /** How far between two ticks the last frame was drawn, for where everyone stood in it. */
+  let drawnAlpha = 0;
+  /** The rumble owed to the controller this frame, from the shakes of the screen and the player's own hits. */
+  let rumbleOwed = 0;
+  pad.onUse = (inUse) => {
+    // Every hint names the controller's buttons while it is in use, and the keys again once they are.
+    showPadKeys(inUse ? pad.kind : null);
+    hud.showKeys();
+    menu.showKeys();
+    document.body.classList.toggle('pad-play', inUse && running && !input.locked);
+  };
   const view = new ViewModel(gfx.viewScene);
   view.setMood(mood);
 
@@ -309,14 +364,21 @@ const start = async (): Promise<void> => {
   const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && isObjective(game) ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
   let world!: WorldVisuals;
   let worldShown = '';
+  /**
+   * Lets go of a world's shadow picture. It is drawn afresh every frame, so nothing is lost, and it is the largest
+   * single thing a world holds on the graphics card: about 128 MB at High. A world that is kept but not shown has no use for one.
+   */
+  const dropShadow = (of: WorldVisuals): void => {
+    of.sun.shadow.map?.dispose();
+    of.sun.shadow.map = null;
+  };
   /** Sets the size of the sun's shadow picture to what the picture quality asks for. */
   const fitShadow = (): void => {
     const size = QUALITY[settings.quality].shadowMap;
     const shadow = world.sun.shadow;
     if (shadow.mapSize.x === size) return;
     shadow.mapSize.set(size, size);
-    shadow.map?.dispose();
-    shadow.map = null;
+    dropShadow(world);
   };
   /** The world a map is played in, built the first time it is asked for. Building takes a moment. */
   const raise = (map: MapDef): WorldVisuals => {
@@ -334,7 +396,10 @@ const start = async (): Promise<void> => {
   const showWorld = (map: MapDef): boolean => {
     const key = worldKey(map);
     if (key === worldShown) return false;
-    if (world) gfx.scene.remove(world.group);
+    if (world) {
+      gfx.scene.remove(world.group);
+      dropShadow(world);
+    }
     const next = raise(map);
     world = next;
     worldShown = key;
@@ -412,6 +477,8 @@ const start = async (): Promise<void> => {
     const hit = sim.collision.raycast({ x, y: near + 2.5, z }, DOWN, 9);
     return hit && hit.distance > 0.01 ? near + 2.5 - hit.distance : near;
   };
+  // The camera drawn back for the line-up at the end of a match stops short of walls.
+  stage.sight = (from, dir, max) => sim.collision.raycast(from, dir, max)?.distance ?? null;
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
@@ -419,6 +486,10 @@ const start = async (): Promise<void> => {
   let draughtVisuals: DraughtVisuals | null = null;
   /** The rope lifts up to the map's high ground, on maps that have them. */
   let liftVisuals: LiftVisuals | null = null;
+  /** The pots, crates and kegs about the map that burst when struck, only for show; and where each map's stand. */
+  let breakVisuals: Breakables | null = null;
+  const breakSpots = new Map<string, BreakSpot[]>();
+  const BREAK_SOUND = { pot: 'break.pot', urn: 'break.pot', crate: 'break.crate', keg: 'break.keg' } as const satisfies Record<BreakKind, string>;
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       if (unit !== hero.id) return actors.muzzle(unit, out);
@@ -441,7 +512,7 @@ const start = async (): Promise<void> => {
     },
     document.querySelector<HTMLElement>('#ui')!,
     () => settings.replays,
-    () => keyName(settings.keys.jump[0] ?? 'Space'),
+    () => firstKey(settings.keys, 'jump') || 'Space',
   );
 
   // ------------------------------------------------------------ settings
@@ -457,6 +528,7 @@ const start = async (): Promise<void> => {
     if (key === 'wideView') gfx.setWidest(widestOf(settings.wideView));
     if (key === 'volume' || key === 'effects') audio.setVolume(settings.volume * settings.effects);
     if (key === 'voices') audio.setVoices(settings.voices);
+    if (key === 'announcer') audio.setAnnouncer(settings.announcer);
     if (key === 'volume' || key === 'music') music.setVolume(settings.volume, settings.music);
     if (key === 'quality') {
       settings.autoQuality = false;
@@ -506,6 +578,9 @@ const start = async (): Promise<void> => {
   let slump = 0;
   /** 0 above ground, 1 sunk into it: the necromancer's Barrow Sleep. */
   let sunk = 0;
+  /** 0 at the eye, 1 stood back in front of the hero to watch them emote; and where round them it stands. */
+  let standBack = 0;
+  let orbitYaw = 0, orbitPitch = 0;
   /** True if one of the player's chosen forms runs on the meter under the crosshair. */
   let onAClock = false;
   /** The forms on the two mouse buttons, for what the hands carry. */
@@ -543,6 +618,8 @@ const start = async (): Promise<void> => {
 
   const shake = (amount: number): void => {
     trauma = Math.min(1, trauma + amount * settings.shake);
+    // The controller shakes with the screen, whatever the screen's own setting: it has one of its own.
+    rumbleOwed += amount;
   };
   /** The weight of the player's own blows, defeats and ultimate: see feel/feel.ts. */
   /** A sudden flash at the edges of sight, as strong as the player wants flashes. Tints that tell a state go to gfx.flash itself. */
@@ -560,6 +637,11 @@ const start = async (): Promise<void> => {
   const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
   input.onPress = (bit) => {
     if (!running || !hero) return;
+    // Any button skips the opening of a match.
+    if (intro.active) {
+      intro.skip();
+      return;
+    }
     // Jump skips a replay, once it has been on long enough not to be skipped by a jump already under way.
     if ((bit & BTN.JUMP) !== 0 && replays.showing && replays.theatre.shownFor > 0.3) {
       replays.skip();
@@ -580,6 +662,17 @@ const start = async (): Promise<void> => {
   // What heroes say, written as they say it.
   const subtitles = new Subtitles(document.querySelector<HTMLElement>('#ui .hud')!, settings.subtitles);
   audio.onSaid = (line) => subtitles.add(line);
+  audio.onAnnounced = (text, duration) => subtitles.announce(text, duration);
+  // The match announcer (audio/announcer.ts), on the game's own clock, and what it watches of the match under way.
+  const announcer = new Announcer((line) => audio.announce(line));
+  let announcedAt = 0;
+  let matchWatch = new MatchWatch();
+  /** True while the sitting is a match the announcer calls: not the practice yard, nor free play online. */
+  const announced = (): boolean => session.mode !== 'practice' && !online?.freePlay;
+  /** The announcer says a line, in a match. */
+  const say = (line: AnnouncerLine | null): void => {
+    if (line && announced()) announcer.ask(line, announcedAt);
+  };
   /** Keeps the player's own calls within what the server allows, so none is shown that the team never gets. */
   let callLimiter = new CallLimiter();
   /** The calls of the bots on the player's team, in a match played here. */
@@ -626,6 +719,62 @@ const start = async (): Promise<void> => {
     const scene = callScene();
     callsView.setWheel(Object.fromEntries(WHEEL.map((call) => [call, wheelLabel(call, scene)])) as Record<(typeof WHEEL)[number], string>);
   };
+  // ------------------------------------------------------------------------------------------------ emotes
+  //
+  // The emote wheel (hold B) plays an emote on the player's own hero, and the eye stands back in front of them to
+  // watch until they move or act (emotes/, render/emoteMoves.ts). Everyone else sees it on the hero's body: online,
+  // the server passes it on.
+  const emoteWheel = new EmoteWheel(document.querySelector<HTMLElement>('#ui .hud')!);
+  /** Keeps the player's own emotes within what the server allows, so none is seen here that nobody else sees. */
+  let emoteLimiter = new EmoteLimiter();
+  /** True while the hero can emote: playing, standing up, in their own shape. */
+  const canEmote = (): boolean =>
+    running && !resultShown && hero.alive && !replays.showing && !ride && heroState.stance !== 'cat' && heroState.stance !== 'bear' && heroState.stance !== 'barrow';
+  const makeEmote = (id: EmoteId): void => {
+    if (!canEmote()) return;
+    if (!hero.grounded || Math.hypot(hero.vel.x, hero.vel.z) > 0.6) {
+      hud.notice('Stand still to emote.', 1.6);
+      return;
+    }
+    if (!emoteLimiter.allow(performance.now() / 1000) || !actors.emote(hero.id, id)) return;
+    // The eye stands in front of the hero, a little to one side, looking back at them.
+    input.orbit = { yaw: input.yaw + Math.PI + EMOTE_VIEW.aside, pitch: EMOTE_VIEW.above };
+    if (online) online.net.emote(id);
+  };
+  input.canEmote = canEmote;
+  input.onEmoteWheel = (open, at) => {
+    if (!open) {
+      emoteWheel.open(null);
+      const id = at ? emotePick(at.x, at.y) : null;
+      if (id) makeEmote(id);
+      return;
+    }
+    emoteWheel.open({ hero: session.me.hero, body: session.me.body });
+  };
+  const standBackAt = new THREE.Vector3();
+  const standBackTurn = new THREE.Quaternion();
+  const standBackEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  /**
+   * Stands the eye back from the hero whose feet are at (x, y, z), `standBack` of the way from where it is now:
+   * round them as far as the player has turned it, nearer where a wall would come between.
+   */
+  const placeStoodBack = (x: number, y: number, z: number): void => {
+    const share = standBack * standBack * (3 - 2 * standBack);
+    const centre = { x, y: y + EMOTE_VIEW.aim, z };
+    const flat = Math.cos(orbitPitch);
+    // From the hero toward the eye, which looks back the way of `orbitYaw`.
+    const dir = { x: Math.sin(orbitYaw) * flat, y: Math.sin(orbitPitch), z: Math.cos(orbitYaw) * flat };
+    let far: number = EMOTE_VIEW.distance;
+    const wall = sim.collision.raycast(centre, dir, far + 0.3);
+    if (wall) far = Math.max(0.9, wall.distance - 0.3);
+    standBackAt.set(centre.x + dir.x * far, centre.y + dir.y * far, centre.z + dir.z * far);
+    standBackEuler.set(-orbitPitch, orbitYaw, 0);
+    standBackTurn.setFromEuler(standBackEuler);
+    gfx.camera.position.lerp(standBackAt, share);
+    gfx.camera.quaternion.slerp(standBackTurn, share);
+    gfx.camera.updateMatrixWorld();
+  };
+
   const eyeAt = new THREE.Vector3();
   const eyeDir = new THREE.Vector3();
   /** What the player sees, for the bots on their team to point out the foes they cannot. Nothing while they are down. */
@@ -745,6 +894,8 @@ const start = async (): Promise<void> => {
   const choiceChanged = (): boolean => {
     // In a room, another hero or team is changed to in place: no leaving, no joining again.
     if (online && !online.spent && settings.mode === 'online') return otherRoom(online) || changeInRoom(online) !== null;
+    // A trial under way is what the menu shows while its hero is the one chosen, whatever forms they carry in matches.
+    if (trial && trial.sitting === session && !session.spent && settings.mode === 'practice' && settings.hero === trial.hero) return false;
     if (session.spent || settings.mode !== session.config.mode || heroAsked()) return true;
     return settings.mode === 'skirmish' && !sameMatch();
   };
@@ -804,6 +955,7 @@ const start = async (): Promise<void> => {
   let matchPlayed = 0;
   /** Takes up a new sitting of play, and lets go of the one before it. */
   const enter = (next: Sitting): void => {
+    if (intro.active) endIntro(false);
     entered = false;
     matchPlayed = 0;
     // A guided match given up for another hero, or another match against bots, takes its guide along.
@@ -815,6 +967,8 @@ const start = async (): Promise<void> => {
       menu.setGuideOn(false);
     }
     if (next.config.mode !== 'skirmish') guideArmed = false;
+    // A trial goes with the sitting it was played in.
+    if (trial && trial.sitting !== next) dropTrial();
     if (online && online !== next) online.leave();
     dummies?.dispose();
     dummies = null;
@@ -825,6 +979,8 @@ const start = async (): Promise<void> => {
     draughtVisuals = null;
     liftVisuals?.dispose();
     liftVisuals = null;
+    breakVisuals?.dispose();
+    breakVisuals = null;
     kit.reset();
     fx.reset();
     director.reset();
@@ -833,6 +989,9 @@ const start = async (): Promise<void> => {
     callsView.clear();
     subtitles.clear();
     callLimiter = new CallLimiter();
+    emoteLimiter = new EmoteLimiter();
+    input.orbit = null;
+    standBack = 0;
     denials.clear();
     fellBy.clear();
     blowsTaken.length = 0;
@@ -842,6 +1001,8 @@ const start = async (): Promise<void> => {
     contact.flush();
     replays.begin(next);
     closing = false;
+    announcer.reset();
+    matchWatch = new MatchWatch();
 
     const config = next.config;
     session = next;
@@ -875,6 +1036,21 @@ const start = async (): Promise<void> => {
       liftVisuals = new LiftVisuals(session.map.lifts);
       gfx.scene.add(liftVisuals.group);
     }
+    // Where they stand is worked out once a map, from its solid shape: level floor by its crates, hay and stalls.
+    let spots = breakSpots.get(session.map.id);
+    if (!spots) {
+      spots = placeBreakables(session.map, (x, z, near) => {
+        const hit = sim.collision.raycast({ x, y: near + 0.5, z }, DOWN, 1.2);
+        return hit && hit.distance > 0.01 ? near + 0.5 - hit.distance : null;
+      }, openBy((from, dir, max) => sim.collision.raycast(from, dir, max)));
+      breakSpots.set(session.map.id, spots);
+    }
+    breakVisuals = new Breakables(spots, {
+      ray: (from, dir, max) => sim.collision.raycast(from, dir, max),
+      sound: (kind, at, gain) => audio.play(BREAK_SOUND[kind], at, { gain, rate: kind === 'urn' ? 0.88 : 1 }),
+      dust: (at, color, power) => fx.breakDust(at, color, power),
+    });
+    gfx.scene.add(breakVisuals.group);
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoomTag(online ? online.room : '');
@@ -1067,6 +1243,8 @@ const start = async (): Promise<void> => {
     const mine = session.me.team;
     const rows = session.seats.map((seat) => ({
       name: seat.name,
+      hero: seat.hero,
+      body: seat.body,
       role: HERO_DATA[seat.hero].role,
       friend: seat.team === mine,
       you: seat === session.me,
@@ -1091,8 +1269,15 @@ const start = async (): Promise<void> => {
     return room.bots ? what : `${what}, with no bots`;
   };
 
-  /** Starts a new sitting here in the browser: the practice yard, or a match against bots. */
-  const begin = (config: SessionConfig): void => enter(new Session(config));
+  /**
+   * Starts a new sitting here in the browser: the practice yard, or a match against bots. The yard comes with the
+   * player's controls on (practice/yard.ts), unless `plain`, as a hero's trial is played.
+   */
+  const begin = (config: SessionConfig, plain = false): void => {
+    const next = new Session(config);
+    if (!plain) next.setYard(settings.yard, settings.difficulty);
+    enter(next);
+  };
   /** True if starting this would mean building a world first, which takes a moment. */
   const unbuilt = (config: SessionConfig): boolean => !worlds.has(worldKey(mapOf(config.mode, config.game ?? 'skirmish', config.map ?? FIRST_MAP)));
 
@@ -1169,6 +1354,10 @@ const start = async (): Promise<void> => {
   const underWay = (): boolean => entered && !resultShown && (online ? !online.spent : !session.spent);
   /** What the pause says about the sitting under way. */
   const pauseInfo = (): PauseInfo => {
+    if (trial && trial.sitting === session) {
+      const line = trial.started ? `${showTime(trial.run.time)} so far. The clock waits while this is open.` : 'The clock starts when you move.';
+      return { title: TRIALS[trial.hero].name, line, leave: 'Leave the yard' };
+    }
     if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
@@ -1179,15 +1368,52 @@ const start = async (): Promise<void> => {
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
   };
+  /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
+  const yardHere = (): Session | null =>
+    !online && session instanceof Session && session.mode === 'practice' && !(trial && trial.sitting === session) ? session : null;
+  /** The yard's controls beside the pause while it is up over the yard, or put away. */
+  const showYard = (): void => {
+    const here = yardHere();
+    yardPanel.show(!running && underWay() && here !== null, here?.yard ?? settings.yard, settings.difficulty);
+  };
+  /** The yard played as the controls now are, and the bots' strength the sparring partner plays at. */
+  setYard = () => {
+    const here = yardHere();
+    if (here?.setYard(settings.yard, settings.difficulty)) {
+      actors.sync();
+      tagEveryone();
+    }
+    showYard();
+  };
+  /** The yard set up afresh with the controls as they are: everyone whole and back where they start. */
+  resetYard = () => {
+    const here = yardHere();
+    if (!here) return;
+    audio.start();
+    music.start();
+    beginThen({ ...here.config }, go);
+  };
   const setRunning = (on: boolean): void => {
+    const fresh = on && !entered;
     running = on;
+    if (on) input.padFresh();
+    // Played with a controller, the mouse is not captured, so its pointer is hidden over the match instead.
+    document.body.classList.toggle('pad-play', on && !input.locked && pad.inUse);
     if (on) everPlayed = true;
     if (on) entered = true;
     if (on && guideArmed) startGuide();
-    hud.setShown(on);
-    guideCard.setShown(on);
+    // A match against bots opens with its sweep over the map and its teams before play begins. The menu put up
+    // over the opening ends it, and the match is waiting at its start when the player comes back.
+    if (fresh && wantsIntro()) startIntro();
+    else if (!on && intro.active) endIntro(false);
+    // With the opening turned off, a skirmish against bots is told as play begins instead.
+    else if (fresh && online === null && session instanceof Session && session.mode === 'skirmish' && !session.objective && session.ticksPlayed === 0) skirmishBegins();
+    hud.setShown(on && !intro.active);
+    guideCard.setShown(on && !intro.active);
+    trialCard.setShown(on);
     if (on) menu.close();
     else menu.open(underWay(), underWay() ? pauseInfo() : null);
+    showYard();
     showAction();
     if (on) menu.setFoot('');
   };
@@ -1201,9 +1427,12 @@ const start = async (): Promise<void> => {
     else if (fresh && heroToSwitch()) menu.setAction(switchLabel(playingAs(), settings));
     else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
-  /** Into the game: the mouse is captured, and the menu goes when the browser says it has been. */
+  /**
+   * Into the game: the mouse is captured, and the menu goes when the browser says it has been. With a controller
+   * in hand nothing is captured, and play goes on straight away.
+   */
   const go = (): void => {
-    if (debug) setRunning(true);
+    if (debug || pad.inUse) setRunning(true);
     else input.lock();
   };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
@@ -1215,16 +1444,16 @@ const start = async (): Promise<void> => {
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
   /** Starts `config` here in the browser, raising its map first behind a loading screen if it has not been built yet. */
-  const beginThen = (config: SessionConfig, then: () => void): void => {
+  const beginThen = (config: SessionConfig, then: () => void, plain = false): void => {
     if (!unbuilt(config)) {
-      begin(config);
+      begin(config, plain);
       return then();
     }
     // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
     requestAnimationFrame(() => setTimeout(() => {
-      begin(config);
+      begin(config, plain);
       menu.setBusy(null);
       then();
     }, 0));
@@ -1304,6 +1533,29 @@ const start = async (): Promise<void> => {
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
   };
+
+  // Played with a controller, the mouse is free, so what would have let it go stops play instead: the controller's
+  // menu button, Esc, another window, or the controller unplugged. A click on the match takes the mouse up again.
+  /** True while a match is played with the mouse free: with a controller. */
+  const freePlay = (): boolean => running && !input.locked && !debug;
+  input.onPadMenu = () => toMenu();
+  pad.onLost = () => {
+    if (freePlay()) toMenu();
+  };
+  pad.onStrange = () => {
+    const words = 'This browser does not know that controller\'s buttons, so it cannot be used here. The ones it knows, such as Xbox and PlayStation controllers, work.';
+    if (running) hud.notice(words, 7);
+    else menu.setFoot(words, true);
+  };
+  window.addEventListener('blur', () => {
+    if (freePlay()) toMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.code === 'Escape' && freePlay()) toMenu();
+  });
+  canvas.addEventListener('mousedown', () => {
+    if (freePlay()) input.lock();
+  });
 
   /** The connection has gone for good. Say why, in the menu, where Play will join again. */
   const showLost = (room: OnlineSession): void => {
@@ -1429,6 +1681,12 @@ const start = async (): Promise<void> => {
     const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
     menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, ...next });
     if (outcome === 'won') stage.cheer();
+    // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
+    const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
+    const lined = session.seats
+      .filter((s) => s.team === winners)
+      .sort((a, b) => Number(b === me) - Number(a === me) || b.defeats - a.defeats || b.damage + b.healing + b.shielded - (a.damage + a.healing + a.shielded));
+    stage.lineUp(lined.map((s) => ({ hero: s.hero, body: s.body })));
     toMenu();
   };
 
@@ -1438,6 +1696,7 @@ const start = async (): Promise<void> => {
   const closeMatch = (): void => {
     if (resultShown || closing) return;
     closing = true;
+    say(session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'victory' : 'defeat');
     const mine = session.me.team;
     const shown = replays.matchOver(() => {
       closing = false;
@@ -1468,6 +1727,7 @@ const start = async (): Promise<void> => {
       pending.push(ev);
       if ((ev.type === 'teleport' || ev.type === 'respawn') && ev.unit === hero.id) jumped = true;
     }
+    if (trial && trial.sitting === session) seeTrial(cmd, events);
     if (guide && hero.alive) {
       if (hero.grounded && !jumped) sight.moved += Math.hypot(hero.pos.x - hero.prevPos.x, hero.pos.z - hero.prevPos.z);
       if ((cmd.buttons & BTN.JUMP) !== 0 && groundedBefore && !hero.grounded) sight.jumped = true;
@@ -1615,6 +1875,220 @@ const start = async (): Promise<void> => {
   const standsIn = (pos: { x: number; y: number; z: number }, radius: number): boolean =>
     hero.pos.y - pos.y < 3.2 && pos.y - hero.pos.y < 1.6 && Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z) <= radius;
 
+  // ------------------------------------------------------- hero trials
+  //
+  // A hero's trial in the practice yard (trials/): four tasks against the clock, played with the hero's standard
+  // abilities. The run is handed every event of the rules and where the hero stands; the frame code fills the
+  // ultimate for a task that asks for it, and shows the card during play and the result at the end.
+
+  /** Seconds after an ultimate is spent on a task it did not finish before it is filled again, so a miss is not the end. */
+  const ULT_AGAIN = 5;
+  /** Seconds from the last task done to the result coming up. */
+  const RESULT_AFTER = 1.8;
+  /** The trial under way: its run, its hero, the sitting it is played in, and whether its clock has started. */
+  let trial: { run: TrialRun; hero: HeroId; sitting: Sitting; started: boolean; ultSpent: number | null } | null = null;
+  /** A finished trial's result, waiting to come up, and the seconds left until it does. */
+  let trialOwed: { result: TrialResult; sitting: Sitting; in: number } | null = null;
+
+  /** Starts a hero's trial: a fresh practice yard, the hero with their standard abilities, and the card up. */
+  const startTrial = (id: HeroId): void => {
+    audio.start();
+    music.start();
+    settings.mode = 'practice';
+    settings.hero = id;
+    saveSettings(settings);
+    menu.showBuilds();
+    const config: SessionConfig = { ...chosen(), mode: 'practice', hero: id, build: { ...STANDARD_BUILD }, room: '', team: null };
+    beginThen(config, () => {
+      const groups = new Map<number, Group[]>();
+      for (const u of sim.units) if (u.dummy) groups.set(u.id, groupsOf(u.dummy.spawn));
+      const run = new TrialRun(TRIALS[id], { groupsOf: (unit) => groups.get(unit) ?? null }, hero.id);
+      trial = { run, hero: id, sitting: session, started: false, ultSpent: null };
+      if (run.current?.ult) heroState.ult = 100;
+      trialCard.start(TRIALS[id], settings.keys);
+      trialCard.draw(run, true);
+      menu.setTrialOn(id);
+      showAction();
+      go();
+    }, true);
+  };
+  /** Puts away the trial under way, its card and any result still to come. */
+  const dropTrial = (): void => {
+    trial = null;
+    trialOwed = null;
+    trialCard.stop();
+    menu.setTrialOn(null);
+  };
+  /** Each tick of the rules: what the player did toward the task under way. The clock starts at their first move. */
+  const seeTrial = (cmd: InputCmd, events: readonly SimEvent[]): void => {
+    const t = trial!;
+    if (!running || t.run.done) return;
+    if (!t.started && (cmd.moveX !== 0 || cmd.moveZ !== 0 || cmd.buttons !== 0)) t.started = true;
+    if (!t.started) return;
+    const step = t.run.step;
+    t.run.tick(DT);
+    for (const ev of events) t.run.see(ev);
+    t.run.stand({ x: hero.pos.x, y: hero.pos.y, z: hero.pos.z, grounded: hero.grounded });
+    if (t.run.step !== step) {
+      if (t.run.done) return finishTrial(t);
+      audio.play('ui.tick');
+      if (t.run.current?.ult) heroState.ult = 100;
+      t.ultSpent = null;
+    }
+    // An ultimate spent without finishing its task comes back a few seconds later.
+    if (t.run.current?.ult && hero.alive && heroState.ult < 100) {
+      t.ultSpent ??= t.run.time;
+      if (t.run.time - t.ultSpent > ULT_AGAIN) {
+        heroState.ult = 100;
+        t.ultSpent = null;
+      }
+    } else t.ultSpent = null;
+  };
+  /** The last task is done: the time is kept if it is the best, the card says what it earned, and the result follows. */
+  const finishTrial = (t: NonNullable<typeof trial>): void => {
+    const seconds = t.run.time;
+    const medal = t.run.medal ?? 'bronze';
+    const { before, best } = builds.trialDone(t.hero, seconds);
+    audio.play('ui.done');
+    trialCard.draw(t.run, false);
+    trialCard.finish(medal, seconds, best && before !== undefined);
+    hud.herald(MEDAL_NAMES[medal], `${TRIALS[t.hero].name} in ${showTime(seconds)}`, 'friend');
+    menu.setTrialOn(null);
+    trial = null;
+    trialOwed = { result: { hero: t.hero, body: session.config.body, seconds, splits: [...t.run.splits], before, best }, sitting: t.sitting, in: RESULT_AFTER };
+  };
+  /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
+  const watchTrial = (dt: number): void => {
+    if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
+    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    trialCard.update(dt);
+    if (!trialOwed) return;
+    if (trialOwed.sitting !== session) {
+      trialOwed = null;
+      return;
+    }
+    if (!running) return;
+    trialOwed.in -= dt;
+    if (trialOwed.in > 0) return;
+    const { result } = trialOwed;
+    trialOwed = null;
+    menu.trialResult(result);
+    // The hero stands behind the result: for a gold, striking their victory pose, and for a silver, cheering.
+    const medal = medalFor(TRIALS[result.hero], result.seconds);
+    stage.lineUp(null);
+    if (medal === 'gold') stage.pose();
+    else if (medal === 'silver') stage.cheer();
+    toMenu();
+  };
+  trialAsked = (what, id) => {
+    if (what === 'start' || what === 'again') return startTrial(id);
+    if (what === 'stay') return resume();
+    menu.go('trials');
+  };
+
+  // ------------------------------------------------------- the opening of a match
+  //
+  // A few seconds between pressing Play on a match against bots and taking control: the camera sweeps over the
+  // map, comes down in front of the player's team at their gate while both teams are named, and dives into the
+  // player's eye (intro/). The rules wait meanwhile. Online the match runs on the server and waits for nobody,
+  // so there is none there.
+
+  /** Which way the eye looks when the opening began, which it looks again when play begins. */
+  let introLook = { yaw: 0, pitch: 0 };
+  /** Each hero of the player's team strikes their own gesture in turn as the teams are named. */
+  let gestures: Array<{ unit: number; at: number; done: boolean }> = [];
+
+  /** True if the sitting about to be played in opens with a sweep: a match against bots, not yet begun. */
+  const wantsIntro = (): boolean =>
+    settings.intro && online === null && session instanceof Session && session.mode === 'skirmish' && session.ticksPlayed === 0 && !(trial && trial.sitting === session);
+
+  const startIntro = (): void => {
+    const me = session.me, team = me.team;
+    const ours = session.seats.filter((s) => s.team === team);
+    const plan = planFor(
+      worldShown,
+      team,
+      ours.map((s) => ({ pos: s.unit.pos, yaw: s.unit.yaw })),
+      { pos: me.unit.pos, yaw: me.unit.yaw },
+      // As wide as the picture shows: past the widest the Wide view setting allows, it shows less up and down instead.
+      Math.min(canvas.clientWidth / Math.max(1, canvas.clientHeight), widestOf(settings.wideView)),
+      seenSight(session.map.pieces),
+    );
+    // Heroes stand on the ground at their gates from the start, though the rules only say so after their first step.
+    for (const s of session.seats) if (s.unit.alive) s.unit.grounded = true;
+    const heroOf = (s: Seat): IntroHero => ({ hero: s.hero, body: s.body, name: s.name, you: s === me, ...titleOf(s) });
+    const card = GAME_CARDS[(session as Session).game ?? 'skirmish'];
+    intro.start(plan, {
+      kind: card.name,
+      map: session.map.name,
+      line: card.line,
+      ours: ours.map(heroOf),
+      theirs: session.seats.filter((s) => s.team !== team).map(heroOf),
+    });
+    introLook = { yaw: input.yaw, pitch: input.pitch };
+    gestures = [];
+  };
+
+  /** The opening is over: played to its end, or cut short by the menu or a new sitting. */
+  const endIntro = (finished: boolean): void => {
+    if (intro.active) intro.stop();
+    for (const s of session.seats) if (s.team === session.me.team) actors.endEmote(s.unit.id);
+    gestures = [];
+    input.setView(introLook.yaw, introLook.pitch);
+    if (!finished || !running) return;
+    hud.setShown(true);
+    guideCard.setShown(true);
+    // The objective modes herald the start of their first round; a skirmish has none, so it is told here.
+    if (!session.objective) skirmishBegins();
+  };
+  /**
+   * Each frame: the announcer's lines fetched once there is sound to play them, the lines the state of the match
+   * calls for (a change of lead, a team close to victory, the last minute), and a waiting line said in its turn.
+   */
+  const watchAnnouncer = (dt: number): void => {
+    announcedAt += dt;
+    // Fetched from the menu on, as soon as there is sound, so the opening of the first match is heard.
+    audio.wantAnnouncer();
+    if (!announced()) return;
+    if (running && entered && !intro.active && !resultShown && !closing && !session.over) {
+      const state = {
+        mine: session.me.team,
+        score: session.score,
+        target: goalOf(),
+        left: Math.max(0, session.ticksLeft / TICK_RATE),
+        // Ember Run's points are called as they are scored, by the turns that score them.
+        leads: session.objective?.mode !== 'emberRun',
+      };
+      for (const line of matchWatch.step(state)) say(line);
+    }
+    announcer.update(announcedAt);
+  };
+  /** A skirmish against bots begins: its line across the screen, and the announcer's. */
+  const skirmishBegins = (): void => {
+    hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
+    say('open.skirmish');
+  };
+
+  intro.onBeat = (beat) => {
+    if (beat === 'sweep') audio.play('intro.sweep', null);
+    if (beat !== 'versus') return;
+    audio.play('intro.versus', null);
+    // The player's team strike their gestures in turn along the row, the player last, as the camera closes in on them.
+    const me = session.me.unit.pos;
+    const row = session.seats
+      .filter((s) => s.team === session.me.team)
+      .sort((a, b) => Math.hypot(a.unit.pos.x - me.x, a.unit.pos.z - me.z) - Math.hypot(b.unit.pos.x - me.x, b.unit.pos.z - me.z));
+    gestures = row.reverse().map((s, i) => ({ unit: s.unit.id, at: intro.elapsed + 0.1 + i * 0.22, done: false }));
+  };
+
+  // Any key or click skips the opening; Esc opens the menu over it instead, which ends it.
+  document.addEventListener('keydown', (event) => {
+    if (running && intro.active && event.code !== 'Escape') intro.skip();
+  });
+  document.addEventListener('mousedown', () => {
+    if (running && intro.active) intro.skip();
+  });
+
   // ------------------------------------------------------- objective modes
 
   /** Tells the player of a turn in an objective match: a line across the screen, and a sound to go with it. */
@@ -1687,6 +2161,7 @@ const start = async (): Promise<void> => {
       default:
         break;
     }
+    say(newsLine(news, view, mine, (index) => firePlace(index, mine)));
   };
 
   /** Signal Fires: which fire is by each team's gate, as places in the view's list, for the map being played. */
@@ -1697,11 +2172,13 @@ const start = async (): Promise<void> => {
     if (firesFor?.map !== session.map.id) firesFor = { map: session.map.id, homes: homeFires(def) };
     return firesFor.homes;
   };
-  /** A signal fire's name as the player knows it: by their own gate, in the middle, or by the enemy's. */
-  const fireName = (index: number, mine: number): string => {
+  /** Where a signal fire stands as the player knows it: by their own gate, in the middle, or by the enemy's. */
+  const firePlace = (index: number, mine: number): FirePlace => {
     const homes = fireHomes();
-    return index === homes[mine as 0 | 1] ? 'The near fire' : index === homes[(1 - mine) as 0 | 1] ? 'The far fire' : 'The middle fire';
+    return index === homes[mine as 0 | 1] ? 'near' : index === homes[(1 - mine) as 0 | 1] ? 'far' : 'middle';
   };
+  /** A signal fire's name as the player knows it. */
+  const fireName = (index: number, mine: number): string => `The ${firePlace(index, mine)} fire`;
   const fireMarks: FireMark[] = [];
 
   const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null, fires: null };
@@ -1896,6 +2373,11 @@ const start = async (): Promise<void> => {
       const seat = room.seatAt(c.seat);
       if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
     }
+    // Everyone else's emotes, as the server passed them on.
+    for (const e of room.takeEmotes()) {
+      const seat = room.seatAt(e.seat);
+      if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
+    }
     for (const news of room.takeNews()) announce(news);
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -1942,9 +2424,11 @@ const start = async (): Promise<void> => {
     kit.handle(ev, sim);
     actors.handle(ev);
     liftVisuals?.handle(ev);
+    breakVisuals?.handle(ev, sim, hero.id);
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
+      say(streakLine(feel.streak));
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
@@ -2002,6 +2486,8 @@ const start = async (): Promise<void> => {
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
           const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
           hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
+          // A tick in the hands for each blow landed, and a knock for one that fells.
+          rumbleOwed += ev.killed ? 0.3 : 0.04;
           if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
         }
         break;
@@ -2041,7 +2527,7 @@ const start = async (): Promise<void> => {
           dummies?.onDeath(ev.unit);
           const at = dummies?.center(ev.unit);
           if (at) fx.strawBurst(at);
-          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy');
+          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy', true);
         } else if (fallen) {
           const by = session.creditTo(ev.killer);
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
@@ -2171,11 +2657,47 @@ const start = async (): Promise<void> => {
   let drawing = true;
   /** True while a replay held the screen in the last frame. */
   let wasReplaying = false;
+  /**
+   * The aim assist's help this frame for the controller's right stick (aim.ts), with the enemies where they were
+   * drawn last frame. None for the mouse, with the assist off, or while the call wheel is open.
+   */
+  const padHelp = (dt: number): AimHelp => {
+    if (!pad.inUse || settings.aimAssist === 'off' || !hero.alive || input.wheel) {
+      aimAssist.forget();
+      return NO_HELP;
+    }
+    aimTargets.length = 0;
+    for (const u of sim.units) {
+      if (u.id === hero.id || !u.alive || u.removed || !sim.isEnemy(hero, u) || sim.isPhased(u) || sim.isStealthed(u)) continue;
+      // Heroes and the yard's dummies, not totems or skeletons.
+      if (u.kind !== 'hero' && !(u.kind === 'dummy' && !u.dummy?.friendly)) continue;
+      const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * drawnAlpha;
+      aimTargets.push({
+        id: u.id,
+        x: u.prevPos.x + (u.pos.x - u.prevPos.x) * drawnAlpha,
+        z: u.prevPos.z + (u.pos.z - u.prevPos.z) * drawnAlpha,
+        low: y + 0.25,
+        high: y + u.height - 0.1,
+        radius: u.radius,
+      });
+    }
+    const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };
+    // The drift of an enemy is followed only while the player moves or turns: the assist never aims on its own.
+    const steering = Math.hypot(pad.move.x, pad.move.y) > 0.1 || Math.hypot(pad.look.x, pad.look.y) > 0.1;
+    const seen = (t: AimTarget): boolean =>
+      sim.collision.lineOfSight(eye, { x: t.x, y: (t.low + t.high) / 2, z: t.z }) || sim.collision.lineOfSight(eye, { x: t.x, y: t.high, z: t.z });
+    return aimAssist.step(dt, eye, input.yaw, input.pitch, aimTargets, settings.aimAssist, steering, seen);
+  };
+
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
     // A replay is only for someone watching the match: the menu put up over it takes it away.
     if (!running && replays.busy) replays.stop();
+    // The controller: in play it moves, looks and presses; with the menu up, it finds its way round the menu.
+    pad.poll();
+    if (running) input.padFrame(dt, padHelp(dt));
+    else menu.padFrame(dt, pad);
 
     let alpha: number;
     if (online) {
@@ -2192,7 +2714,8 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
-      if (running) {
+      // The rules wait while a match opens: nobody moves and its clock does not run.
+      if (running && !intro.active) {
         acc += dt;
         let steps = 0;
         while (acc >= DT && steps < 8 && running) {
@@ -2204,6 +2727,14 @@ const start = async (): Promise<void> => {
       }
       alpha = acc / DT;
     }
+
+    drawnAlpha = alpha;
+    // The controller shakes with the blows of the frame, if the player wants it to.
+    if (rumbleOwed > 0.02 && settings.rumble && running) {
+      const owed = Math.min(1, rumbleOwed);
+      pad.rumble(owed * 1.4, 0.15 + owed * 2, 60 + owed * 220);
+    }
+    rumbleOwed = 0;
 
     // ---- camera
     const px = hero.prevPos.x + (hero.pos.x - hero.prevPos.x) * alpha;
@@ -2258,11 +2789,40 @@ const start = async (): Promise<void> => {
     }
     gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + (feel.roll + gait.roll) * settings.shake);
     gfx.camera.updateMatrixWorld();
+    // Watching the player's own emote: the eye stands back, and comes back the moment the hero moves or acts.
+    if (input.orbit && (!actors.emoting(hero.id) || input.moving() || !hero.alive || !running || ride)) {
+      actors.endEmote(hero.id);
+      input.orbit = null;
+    }
+    if (input.orbit) {
+      orbitYaw = input.orbit.yaw;
+      orbitPitch = input.orbit.pitch;
+    }
+    standBack += ((input.orbit ? 1 : 0) - standBack) * Math.min(1, dt * (input.orbit ? 3.5 : 8));
+    if (standBack < 0.003) standBack = 0;
+    // The opening of a match shows the player's own hero among their team, until the camera comes into their eye.
+    actors.showOwn(standBack > 0.03 || (intro.active && intro.dive < 0.55));
+    document.body.classList.toggle('stood-back', standBack > 0.3);
+    if (standBack > 0) placeStoodBack(px, feetY, pz);
 
     fovKick *= Math.exp(-dt * 7);
     const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
     focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
     gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake;
+    // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
+    if (intro.active && running) {
+      input.setView(introLook.yaw, introLook.pitch);
+      intro.overlay.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+      const eyeFov = verticalFov(settings.fov);
+      const opening = intro.update(dt, gfx.camera, { x: px, y: feetY + eyeHeight, z: pz, yaw: introLook.yaw, pitch: introLook.pitch, fov: eyeFov });
+      if (opening !== null) gfx.fovOffset = opening - eyeFov;
+      else endIntro(true);
+      for (const g of gestures) {
+        if (g.done || intro.elapsed < g.at) continue;
+        g.done = true;
+        actors.emote(g.unit, 'own');
+      }
+    }
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
@@ -2274,6 +2834,8 @@ const start = async (): Promise<void> => {
       stage.show(settings.hero, settings.body);
       stage.place(worldShown, groundAt);
     }
+    // The line-up of the match's winners stands only while its summary is up.
+    if (menu.current !== 'summary') stage.lineUp(null);
     const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
@@ -2302,7 +2864,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03 && !intro.active, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -2408,6 +2970,11 @@ const start = async (): Promise<void> => {
     hud.update(worldDt, hudFrame);
     impactHud.update(worldDt);
     watchGuide(worldDt);
+    watchTrial(worldDt);
+    // On the frame's own clock, so that the result is still said with the menu up after the match.
+    watchAnnouncer(dt);
+    const yardNow = yardHere();
+    yardTag.show(running && !intro.active && !replays.showing && yardNow !== null, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
@@ -2416,6 +2983,7 @@ const start = async (): Promise<void> => {
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
+    if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {
       if (!replays.showing) goalVisuals?.update(objective, session.me.team, worldDt, time);
@@ -2458,9 +3026,12 @@ const start = async (): Promise<void> => {
         tag.show = sim.collision.lineOfSight(eye, { x: tag.pos.x, y: tag.pos.y - 0.5, z: tag.pos.z });
       }
     }
-    hud.updateWorld(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, tagged);
-    if (input.wheel) callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
-    callsView.update(worldDt, gfx.camera, canvas.clientWidth, canvas.clientHeight, hud.sideInset);
+    // The size read at the top of the frame is used again here: asking the canvas for it after the display has been
+    // written to has the browser lay the whole page out there and then, twice more a frame.
+    hud.updateWorld(worldDt, gfx.camera, width, height, tagged);
+    if (input.wheel && input.wheelKind === 'calls') callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
+    callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -2484,7 +3055,7 @@ const start = async (): Promise<void> => {
 
     realEyeMoved(gfx.camera.position, dt);
     // The tints at the edges of sight are about the player's own eye, which the camera has left.
-    if (staged) gfx.calm();
+    if (staged || intro.active) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
 
@@ -2514,10 +3085,39 @@ const start = async (): Promise<void> => {
     }
   };
 
+  /**
+   * Frames in a row that ended in a fault, and when the first of them was. One lost frame is a blink. But the same
+   * fault every frame used to leave the picture stuck for good, with nothing said and nothing to do but reload
+   * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
+   */
+  let faultyFrames = 0, faultySince = 0;
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
-    advance((now - last) / 1000);
+    const dt = (now - last) / 1000;
     last = now;
+    try {
+      advance(dt);
+      faultyFrames = 0;
+    } catch (error) {
+      if (++faultyFrames === 1) {
+        faultySince = now;
+        // Told once for each run of faults, as any uncaught fault is, rather than at every frame.
+        setTimeout(() => {
+          throw error;
+        }, 0);
+      }
+      if (faultySince >= 0 && now - faultySince > 1000) {
+        // Once: if frames still fail in the fresh sitting behind the menu, there is no more to be done from here.
+        faultySince = -1;
+        try {
+          leave();
+          toMenu();
+          menu.setFoot('Something went wrong in that match, so it was closed. Play starts a new one.', true);
+        } catch (worse) {
+          console.error(worse);
+        }
+      }
+    }
   };
 
   // An online match is only joined when Play is pressed. Until then the practice yard stands behind the menu.
@@ -2554,8 +3154,12 @@ const start = async (): Promise<void> => {
       get actors() { return actors; },
       get world() { return world; },
       get guide() { return guide; },
+      get breakables() { return breakVisuals; },
+      get trial() { return trial; },
+      trialCard,
+      intro,
       replays,
-      gfx, input, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
@@ -2619,6 +3223,9 @@ const start = async (): Promise<void> => {
         if (seat) heardCall(seat, call, o);
       },
       callsView,
+      /** Makes an emote, as the emote wheel would. */
+      emote(id: EmoteId) { makeEmote(id); },
+      get standBack() { return standBack; },
     };
     if (!params.has('menu')) play();
   }

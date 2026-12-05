@@ -5,11 +5,11 @@ import './hud.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
-import { type Action, keyName, keysHtml } from '../keys';
+import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, type HudWidth, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
 
 const INK = '#140e0a';
 
@@ -74,6 +74,9 @@ export interface TagFrame {
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
 export interface ResultRow extends Tally {
   name: string;
+  /** The hero played, and as whom, for the pictures of the top plays when a match ends. */
+  hero?: HeroId;
+  body?: Body;
   role: Role;
   friend: boolean;
   you: boolean;
@@ -731,12 +734,10 @@ export class Hud {
   showKeys(): void {
     const label: Record<string, Action> = { q: 'q', f: 'f', alt: 'alt', primary: 'fire' };
     for (const [slot, action] of Object.entries(label)) {
-      const code = this.settings.keys[action][0];
       const key = this.hud.querySelector<HTMLElement>(`.tile[data-slot="${slot}"] .key`);
-      if (key) key.textContent = code ? keyName(code, true) : '';
+      if (key) key.textContent = firstKey(this.settings.keys, action, true);
     }
-    const ult = this.settings.keys.ult[0];
-    this.ult.querySelector<HTMLElement>('.key')!.textContent = ult ? keyName(ult, true) : '';
+    this.ult.querySelector<HTMLElement>('.key')!.textContent = firstKey(this.settings.keys, 'ult', true);
     this.hintText = '';
   }
 
@@ -839,8 +840,9 @@ export class Hud {
     this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
   }
 
-  kill(what: string): void {
-    this.defeated++;
+  /** The player defeated `what`. Only a dummy counts toward the practice yard's "Dummies defeated". */
+  kill(what: string, dummy = false): void {
+    if (dummy) this.defeated++;
     this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
     this.replay(this.toast, 'show');
   }

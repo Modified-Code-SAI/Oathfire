@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
+import { EmoteLimiter } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
 import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../src/sim/net/arena';
@@ -21,6 +22,8 @@ import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/si
 import {
   type CallAsk,
   type CallHeard,
+  type EmoteAsk,
+  type EmoteSeen,
   GAP_MAX,
   GAP_NEVER,
   type Hello,
@@ -54,7 +57,7 @@ import { Bot, type BotWorld } from './bots/brain';
 import { botName } from './bots/names';
 import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
-import { NavGrid } from './bots/nav';
+import { type NavGrid, navFor } from './bots/nav';
 import { REPLY_DELAY, callBots } from './bots/orders';
 import { ServerSim } from './netsim';
 
@@ -193,6 +196,8 @@ export class Player {
   changedAt = -Infinity;
   /** Keeps them from calling to their team too often. */
   readonly calls = new CallLimiter();
+  /** Keeps them from emoting too often. */
+  readonly emotes = new EmoteLimiter();
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
 
@@ -230,18 +235,6 @@ export interface Seat extends Tally {
   /** True for a seat that stands empty in a room without bots: nobody plays it, and its hero is out of the match. */
   empty: boolean;
 }
-
-const navCache = new Map<string, NavGrid>();
-
-/** The route map bots use on `map`, built the first time it is needed. */
-export const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
-  let nav = navCache.get(map.id);
-  if (!nav) {
-    nav = NavGrid.build(collision, map);
-    navCache.set(map.id, nav);
-  }
-  return nav;
-};
 
 export class Match {
   readonly code: string;
@@ -331,9 +324,14 @@ export class Match {
         },
       };
     }
+    const { collision } = this;
+    let nav: NavGrid | null = null;
     this.botWorld = {
       sim: this.sim,
-      nav: navFor(map, this.collision),
+      // Built when a bot first looks for its way. A room of people only, a duel say, never asks.
+      get nav() {
+        return (nav ??= navFor(map, collision));
+      },
       rng: this.rng,
       skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
       ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective, () => this.sim.units) } : {}),
@@ -525,6 +523,7 @@ export class Match {
       key: player.key,
       quick: this.quick,
       calls: true,
+      emotes: true,
     });
     this.sendText(player, this.standing());
   }
@@ -719,6 +718,19 @@ export class Match {
     const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
     const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
     if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+  }
+
+  /**
+   * A player emotes (src/sim/emotes.ts). Everyone else in the match is told, friend and foe, unless they are
+   * emoting too often or their hero is down: the emote is drawn on the hero's body, which each game stops as
+   * the hero moves or acts.
+   */
+  emote(player: Player, ask: Omit<EmoteAsk, 't'>): void {
+    if (player.closed || !this.players.has(player)) return;
+    const seat = player.seat;
+    if (!seat.unit.alive || !player.emotes.allow(this.sim.tick / TICK_RATE)) return;
+    const seen: EmoteSeen = { t: 'emote', seat: seat.index, emote: ask.emote };
+    for (const other of this.players) if (other !== player) this.sendText(other, seen);
   }
 
   /** Bots' answers to calls that are due: each is told to the people on its team, as a call of the bot's own. */
@@ -1126,6 +1138,29 @@ export class Match {
     player.encoder.writeEvents(w, outgoing);
     this.bytesOut += w.length;
     player.conn.send(w.finish());
+  }
+
+  /**
+   * Closes a room that broke. Each player is told why and let go, and nothing of the match itself is asked to do
+   * anything more, since that may be what broke.
+   */
+  abandon(): void {
+    const text = JSON.stringify({ t: 'error', code: 'room-broke', message: REFUSALS['room-broke'] } satisfies ServerText);
+    for (const p of this.players) {
+      p.closed = true;
+      try {
+        p.conn.send(text);
+        p.conn.close();
+      } catch {
+        // A connection that has already gone.
+      }
+    }
+    this.players.clear();
+    try {
+      this.collision.dispose();
+    } catch {
+      // Whatever broke the room may have broken this too.
+    }
   }
 
   /** Lets go of everything the match holds. */

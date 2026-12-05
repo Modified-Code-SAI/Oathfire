@@ -4,15 +4,18 @@ import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
 export const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
 export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
+import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
 
 export type Quality = 'low' | 'medium' | 'high';
+const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
 /** How far to the sides a screen wider than 16:9 sees: all its width allows, or as far as a 21:9 or 16:9 screen would. */
 export type WideView = 'all' | '21:9' | '16:9';
 /** The wide views as the Settings page names them, and the widest shape of screen each shows in full. */
@@ -52,10 +55,16 @@ export interface Settings {
   effects: number;
   /** How loud the heroes' voices are, 0 to 1, under the effects. */
   voices: number;
+  /** How loud the match announcer is, 0 (off) to 1, under the effects. */
+  announcer: number;
   /** The player's heart is heard while their health is low. */
   heartbeat: boolean;
   /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
   replays: boolean;
+  /** A match against bots opens with a sweep over the map and both teams lined up: see intro/intro.ts. */
+  intro: boolean;
+  /** The practice yard's controls, as the player last left them: see practice/yard.ts. */
+  yard: YardRules;
   /** What heroes say is written on the screen as they say it, at this size, or not at all: see hud/subtitles.ts. */
   subtitles: SubtitleSize;
   /** Which key or mouse button does what: see keys.ts. */
@@ -74,6 +83,12 @@ export interface Settings {
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
   invertY: boolean;
+  /** How fast a controller's right stick turns the view, 1 to 100: see input.ts padTurnRate. Kept on this computer only, with the controller. */
+  padLook: number;
+  /** How much a controller's aim is helped (aim.ts). Kept on this computer only. */
+  aimAssist: AssistLevel;
+  /** The controller shakes at blows, blasts and hits. Kept on this computer only. */
+  rumble: boolean;
   showFps: boolean;
   /**
    * How far across a screen wider than 16:9 the display spreads: health, buttons and the list of defeats kept
@@ -107,8 +122,11 @@ export const DEFAULT_SETTINGS: Settings = {
   music: 0.6,
   effects: 1,
   voices: 1,
+  announcer: 1,
   heartbeat: true,
   replays: true,
+  intro: true,
+  yard: { ...NO_YARD_RULES },
   subtitles: 'medium',
   keys: defaultKeys(),
   shake: 1,
@@ -120,6 +138,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
   autoQuality: true,
   invertY: false,
+  padLook: 50,
+  aimAssist: 'gentle',
+  rumble: true,
   showFps: false,
   hudWidth: '16:9',
   wideView: 'all',
@@ -155,9 +176,19 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.roomBots !== 'boolean') settings.roomBots = DEFAULT_SETTINGS.roomBots;
   if (typeof settings.freeBots !== 'boolean') settings.freeBots = DEFAULT_SETTINGS.freeBots;
   const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
+  // The oldest settings of all. A volume that is not a number stops the sound from starting and the music from
+  // playing a frame; a mouse speed or field of view that is not one leaves nothing to look at.
+  if (typeof settings.sensitivity !== 'number' || !(settings.sensitivity >= 1 && settings.sensitivity <= 100)) settings.sensitivity = DEFAULT_SETTINGS.sensitivity;
+  if (typeof settings.fov !== 'number' || !(settings.fov >= 80 && settings.fov <= 110)) settings.fov = DEFAULT_SETTINGS.fov;
+  if (!share(settings.volume)) settings.volume = DEFAULT_SETTINGS.volume;
+  if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
+  if (typeof settings.autoQuality !== 'boolean') settings.autoQuality = DEFAULT_SETTINGS.autoQuality;
+  if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
+  if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
   if (!share(settings.voices)) settings.voices = DEFAULT_SETTINGS.voices;
+  if (!share(settings.announcer)) settings.announcer = DEFAULT_SETTINGS.announcer;
   if (!share(settings.shake)) settings.shake = DEFAULT_SETTINGS.shake;
   if (!share(settings.flashes)) settings.flashes = DEFAULT_SETTINGS.flashes;
   settings.keys = soundKeys(settings.keys);
@@ -167,12 +198,17 @@ const sound = (settings: Settings): Settings => {
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
+  if (typeof settings.intro !== 'boolean') settings.intro = DEFAULT_SETTINGS.intro;
+  settings.yard = cleanYard(settings.yard);
   if (!SUBTITLE_SIZES.includes(settings.subtitles)) settings.subtitles = DEFAULT_SETTINGS.subtitles;
   if (!WIDE_VIEWS.some((view) => view.id === settings.wideView)) settings.wideView = DEFAULT_SETTINGS.wideView;
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
+  if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
+  if (!ASSIST_LEVELS.includes(settings.aimAssist)) settings.aimAssist = DEFAULT_SETTINGS.aimAssist;
+  if (typeof settings.rumble !== 'boolean') settings.rumble = DEFAULT_SETTINGS.rumble;
   return settings;
 };
 
@@ -203,7 +239,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
     switch (key) {
       case 'sensitivity': ok = within(value, 1, 100); break;
       case 'fov': ok = within(value, 80, 110); break;
-      case 'volume': case 'music': case 'effects': case 'voices': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
+      case 'volume': case 'music': case 'effects': case 'voices': case 'announcer': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
@@ -219,15 +255,21 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
   return changed;
 };
 
+/** What was kept, if it is settings at all: text that reads as a list or a word is not, and none of it is taken. */
+const kept = (text: string): Partial<Settings> => {
+  const read: unknown = JSON.parse(text);
+  return typeof read === 'object' && read !== null && !Array.isArray(read) ? (read as Partial<Settings>) : {};
+};
+
 export const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return sound({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
+    if (raw) return sound({ ...DEFAULT_SETTINGS, ...kept(raw) });
     const old = localStorage.getItem(OLD_KEY);
     if (!old) return sound({ ...DEFAULT_SETTINGS });
     // Keep the turning speed the player had already chosen. Anyone who had pushed the old
     // slider to its end wanted more than it could give, so they start from the new default.
-    const parsed = JSON.parse(old) as Partial<Settings>;
+    const parsed = kept(old);
     const settings = sound({ ...DEFAULT_SETTINGS, ...parsed });
     if (typeof parsed.sensitivity === 'number') {
       settings.sensitivity = parsed.sensitivity >= 100 ? DEFAULT_SETTINGS.sensitivity : clampSpeed(parsed.sensitivity * OLD_SPEED_STEP);

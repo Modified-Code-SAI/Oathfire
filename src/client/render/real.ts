@@ -9,11 +9,12 @@
 // and metal (arm).
 
 import * as THREE from 'three';
+import { againByCallback } from '../again';
 import { liftLawn, lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
 import { takeShade } from './worldShade';
 
-const loader = new THREE.TextureLoader();
+const loader = new THREE.ImageLoader();
 const textures = new Map<string, THREE.Texture>();
 
 /**
@@ -35,15 +36,25 @@ const bitmaps = (color: boolean): THREE.ImageBitmapLoader =>
   new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: color ? 'default' : 'none' });
 const unpackers = unpackAside ? { color: bitmaps(true), data: bitmaps(false) } : null;
 
-/** A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes. */
+/**
+ * A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes.
+ * One that fails to come is asked for again (see again.ts): left at one try, a surface stayed bare until the
+ * page was reloaded.
+ */
 const loadPicture = (url: string, color: boolean): THREE.Texture => {
-  if (!unpackers) return loader.load(url);
   const texture = new THREE.Texture();
-  texture.flipY = false;
-  (color ? unpackers.color : unpackers.data).load(url, (bitmap) => {
-    texture.image = bitmap;
+  const fill = (image: ImageBitmap | HTMLImageElement): void => {
+    texture.image = image;
     texture.needsUpdate = true;
-  });
+  };
+  const lost = (): void => console.warn(`Oathfire could not load the picture ${url}.`);
+  if (!unpackers) {
+    againByCallback((failed) => loader.load(url, fill, undefined, failed), lost);
+    return texture;
+  }
+  texture.flipY = false;
+  const unpacker = color ? unpackers.color : unpackers.data;
+  againByCallback((failed) => unpacker.load(url, fill, undefined, failed), lost);
   return texture;
 };
 
@@ -150,6 +161,11 @@ export interface RealOptions {
   turn?: boolean;
   /** Wraps the picture by the shape's own space, not the world's, so it stays put on a thing that moves. */
   objectSpace?: boolean;
+  /**
+   * Drawn as many copies of one shape (a `THREE.InstancedMesh`), each turned its own way. With `objectSpace`,
+   * the relief of the picture is turned with each copy, so the sun lights every copy from the right side.
+   */
+  instanced?: boolean;
   /** A floor of fine, even stones that is run over: its level faces are smeared along the eye's travel. See `realEyeMoved`. */
   walked?: boolean;
   /** Turf: in shade it takes the light through the grass the way the open ground does. See `liftLawn`. */
@@ -170,6 +186,9 @@ export interface GroundOptions {
 }
 
 const VERT_PARS = /* glsl */ `
+#ifdef REAL_INSTANCED
+varying mat3 vRealInstance;
+#endif
 varying vec3 vRealPos;
 varying vec3 vRealNormal;
 uniform float realTime;
@@ -180,6 +199,9 @@ uniform float realSwayPivot;
 const VERT_NORMAL = /* glsl */ `
 #ifdef REAL_OBJECT
   vRealNormal = objectNormal;
+  #ifdef REAL_INSTANCED
+    vRealInstance = mat3(instanceMatrix);
+  #endif
 #else
   vRealNormal = normalize(mat3(modelMatrix) * objectNormal);
 #endif
@@ -205,6 +227,9 @@ const VERT_POSITION = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 #ifdef REAL_OBJECT
   uniform mat4 modelMatrix;
+#endif
+#ifdef REAL_INSTANCED
+varying mat3 vRealInstance;
 #endif
 varying vec3 vRealPos;
 varying vec3 vRealNormal;
@@ -384,6 +409,9 @@ const FRAG_NORMAL = /* glsl */ `
     vec3 worldN = normalize(tX.zyx * gRealWeights.x + tY.xzy * gRealWeights.y + tZ.xyz * gRealWeights.z);
   #endif
   #ifdef REAL_OBJECT
+    #ifdef REAL_INSTANCED
+      worldN = vRealInstance * worldN;
+    #endif
     normal = normalize((viewMatrix * modelMatrix * vec4(worldN, 0.0)).xyz);
   #else
     normal = normalize((viewMatrix * vec4(worldN, 0.0)).xyz);
@@ -458,8 +486,9 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   uniforms.realSwayPivot = { value: opts.swayPivot ?? 0 };
   const walked = !!opts.walked && !opts.objectSpace;
   if (walked) drawnOut(uniforms.realColor as { value: THREE.Texture }, uniforms.realNormal as { value: THREE.Texture }, uniforms.realArm as { value: THREE.Texture });
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${opts.lawn ? 'l' : ''}`);
+  const instanced = !!opts.instanced && !!opts.objectSpace;
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };

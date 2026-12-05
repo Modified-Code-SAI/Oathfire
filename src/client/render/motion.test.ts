@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
+import { HERO_IDS } from '../../sim/data';
+import { EMOTE_MOVES, HELD_MOVES, LOOPED_MOVES, SIGNATURES, VICTORY_POSES } from './emoteMoves';
 import { MOVES, buildMove, movesFor } from './moves';
 import { runShares } from './rig';
 import { turnGap } from './actors';
 
-/** A bare skeleton with the shared bone names, arms out to the sides, facing +z. */
+/** A bare skeleton with the shared bone names, arms out to the sides, legs straight down, facing +z. */
 const skeleton = (): GLTF => {
   const scene = new THREE.Group();
   const bone = (name: string, parent: THREE.Object3D, x: number, y: number, z = 0): THREE.Bone => {
@@ -22,6 +24,10 @@ const skeleton = (): GLTF => {
   const neck = bone('neck_01', s3, 0, 0.2);
   bone('Head', neck, 0, 0.1);
   for (const [side, sign] of [['r', -1], ['l', 1]] as const) {
+    const thigh = bone(`thigh_${side}`, pelvis, 0.1 * sign, -0.05);
+    const calf = bone(`calf_${side}`, thigh, 0, -0.45);
+    const foot = bone(`foot_${side}`, calf, 0, -0.42);
+    bone(`ball_${side}`, foot, 0, -0.06, 0.12);
     const clavicle = bone(`clavicle_${side}`, s3, 0.05 * sign, 0.15);
     const upper = bone(`upperarm_${side}`, clavicle, 0.15 * sign, 0);
     const lower = bone(`lowerarm_${side}`, upper, 0.28 * sign, 0);
@@ -131,5 +137,73 @@ describe('moves made in code', () => {
     expect(movesFor(body, shared, ['idle'])).toBe(once);
     expect(movesFor(body, shared, ['idle', 'hold_shield'])).not.toBe(once);
     expect(once.map((c) => c.name).sort()).toEqual(Object.keys(MOVES).sort());
+  });
+});
+
+describe('emotes and victory poses', () => {
+  const lowestFoot = (scene: THREE.Object3D): number =>
+    Math.min(...['foot_l', 'foot_r'].map((n) => scene.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()).y));
+
+  it('start at rest with keys in order; those played once end at rest, and the dance ends where it began', () => {
+    for (const [name, move] of Object.entries(EMOTE_MOVES)) {
+      expect(move.whole, name).toBe(true);
+      expect(move.keys[0]!.at).toBe(0);
+      for (let i = 1; i < move.keys.length; i++) expect(move.keys[i]!.at).toBeGreaterThan(move.keys[i - 1]!.at);
+      if (LOOPED_MOVES.has(name)) expect(move.keys.at(-1)!.pose, name).toEqual(move.keys[0]!.pose);
+      else expect(move.keys[0]!.pose, name).toEqual({});
+      if (!HELD_MOVES.has(name) && !LOOPED_MOVES.has(name)) expect(move.keys.at(-1)!.pose, name).toEqual({});
+    }
+    // Every hero has a gesture of their own and a victory pose, and each pose is held.
+    for (const hero of HERO_IDS) {
+      expect(EMOTE_MOVES[`emote_${hero}`], hero).toBe(SIGNATURES[hero].move);
+      expect(EMOTE_MOVES[`pose_${hero}`]!.keys.at(-1)!.pose).toBe(VICTORY_POSES[hero]);
+      expect(HELD_MOVES.has(`pose_${hero}`)).toBe(true);
+    }
+  });
+
+  it('gives a hero the shared emotes, their own gesture and their own pose, and nobody else\'s', () => {
+    const body = skeleton(), shared = clips();
+    const names = movesFor(body, shared, ['idle'], 1, 'cleric').map((c) => c.name);
+    for (const name of ['emote_wave', 'emote_bow', 'emote_dance', 'emote_sit', 'emote_cleric', 'pose_cleric']) expect(names).toContain(name);
+    expect(names).not.toContain('emote_warrior');
+    expect(names).not.toContain('pose_rogue');
+    // A body made for no hero in particular, as in the studio's old use, has none of them.
+    expect(movesFor(body, shared, ['idle']).some((c) => c.name.startsWith('emote_'))).toBe(false);
+  });
+
+  it('turns the legs and moves the hips in a move of the whole body, and leaves them alone in the others', () => {
+    const body = skeleton(), shared = clips();
+    const sit = buildMove('emote_sit', EMOTE_MOVES.emote_sit!, body, shared, ['idle']);
+    for (const name of ['thigh_l.quaternion', 'calf_r.quaternion', 'foot_l.quaternion', 'pelvis.position']) expect(sit.tracks.map((t) => t.name)).toContain(name);
+    const throwOver = buildMove('throw_over', MOVES.throw_over!, body, shared, ['idle']);
+    expect(throwOver.tracks.some((t) => /^(thigh|calf|foot|pelvis)/.test(t.name))).toBe(false);
+  });
+
+  it('bends the knees with the feet kept flat and on the ground', () => {
+    const body = skeleton(), shared = clips();
+    const rest = posed(body, buildMove('pose_druid', EMOTE_MOVES.pose_druid!, body, shared, ['idle']), 0);
+    const clip = buildMove('pose_druid', EMOTE_MOVES.pose_druid!, body, shared, ['idle']);
+    // Just short of the end, which a clip played round would take for its start.
+    const crouched = posed(body, clip, clip.duration - 1e-3);
+    // The hips came down, and the lower foot is still on the ground.
+    const hips = (scene: THREE.Object3D) => scene.getObjectByName('pelvis')!.getWorldPosition(new THREE.Vector3()).y;
+    expect(hips(crouched)).toBeLessThan(hips(rest) - 0.1);
+    expect(Math.abs(lowestFoot(crouched) - lowestFoot(rest))).toBeLessThan(0.01);
+    for (const name of ['foot_l', 'foot_r']) {
+      const flat = rest.getObjectByName(name)!.getWorldQuaternion(new THREE.Quaternion());
+      expect(crouched.getObjectByName(name)!.getWorldQuaternion(new THREE.Quaternion()).angleTo(flat)).toBeLessThan(0.02);
+    }
+  });
+
+  it('gives back the hips\' travel divided by the stride, which the body multiplies it by again', () => {
+    const body = skeleton(), shared = clips();
+    const at = (clip: THREE.AnimationClip) => {
+      const track = clip.tracks.find((t) => t.name === 'pelvis.position')!;
+      return track.values.slice(-3);
+    };
+    const one = at(buildMove('pose_druid', EMOTE_MOVES.pose_druid!, body, shared, ['idle'], 1));
+    const two = at(buildMove('pose_druid', EMOTE_MOVES.pose_druid!, body, shared, ['idle'], 2));
+    const restY = 1;
+    expect(two[1]! - restY).toBeCloseTo((one[1]! - restY) / 2, 4);
   });
 });

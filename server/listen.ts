@@ -4,14 +4,17 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
+import { isEmoteId } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
+import type { MapDef } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
-import { Lobby, type LobbyOptions, type Seated } from './lobby';
+import { Lobby, type LobbyOptions, type Seated, faultText } from './lobby';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
+import { navAhead } from './bots/nav';
 
 export interface ListenOptions extends LobbyOptions {
   port: number;
@@ -21,6 +24,12 @@ export interface ListenOptions extends LobbyOptions {
   log?: (line: string) => void;
   /** Checks signed-in players' forms against their saves. Left out, every build is taken as sent. */
   accounts?: Accounts;
+  /**
+   * True to build every map's route map for the bots ahead, a little between ticks (`ROUTES_AHEAD`), so that the
+   * first room opened on a map does not hold up the rooms already playing. Left out, each is built when a bot
+   * first needs it, which takes about a second.
+   */
+  routesAhead?: boolean;
 }
 
 export interface MatchServer {
@@ -36,6 +45,38 @@ const HELLO_MAX_BYTES = 600 + TOKEN_MAX;
 const STRIKES_ALLOWED = 8;
 /** The longest key a player may bring back to their seat. The server's own are 20 letters. */
 const KEY_MAX = 64;
+
+/**
+ * How much one connection may send. A game sends its inputs once a frame, 60 messages a second at most, and a ping
+ * each second, so twice that is let through for good, with enough saved up for ten seconds held back by a poor
+ * link and let go at once. Its texts are a hero picked in the menu, a call or an emote, a few a second at the very
+ * most. Anything more is not read and counts against the connection as rubbish does: nothing a game sends comes
+ * near it, and without it one player could have the server tell a room its roster thousands of times a second.
+ */
+export const ALLOWANCE = {
+  messages: { saved: 600, perSecond: 120 },
+  texts: { saved: 20, perSecond: 4 },
+} as const;
+
+/** Counts what is sent against an allowance: true while there is some left. */
+const allowance = ({ saved, perSecond }: { saved: number; perSecond: number }, now: () => number): (() => boolean) => {
+  let left: number = saved;
+  let at = now();
+  return () => {
+    const t = now();
+    left = Math.min(saved, left + ((t - at) / 1000) * perSecond);
+    at = t;
+    if (left < 1) return false;
+    left -= 1;
+    return true;
+  };
+};
+
+/**
+ * Building route maps ahead (`ListenOptions.routesAhead`): the milliseconds of each tick it may take when the
+ * rooms leave that much of `within`, and the least it takes however busy they are, so that it always ends.
+ */
+const ROUTES_AHEAD = { most: 4, least: 0.5, within: 10 } as const;
 
 /** True for a seated player's goodbye: they are leaving on purpose, so their seat is not kept for them. */
 const isBye = (text: string): boolean => text.length < 40 && /^\s*\{\s*"t"\s*:\s*"bye"\s*\}\s*$/.test(text);
@@ -86,6 +127,18 @@ const parseCall = (text: string): CallAsk | null => {
     if (raw === null || typeof raw !== 'object' || raw.t !== 'call' || !isCallId(raw.call)) return null;
     const unit = typeof raw.unit === 'number' && Number.isInteger(raw.unit) && raw.unit >= 0 ? raw.unit : null;
     return { t: 'call', call: raw.call, at: cleanSpot(raw.at), unit };
+  } catch {
+    return null;
+  }
+};
+
+/** A seated player's emote. Null for anything else. */
+const parseEmote = (text: string): EmoteAsk | null => {
+  if (text.length > 100) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'emote' || !isEmoteId(raw.emote)) return null;
+    return { t: 'emote', emote: raw.emote };
   } catch {
     return null;
   }
@@ -199,6 +252,9 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     /** True once the player has said goodbye: they are leaving on purpose. */
     let bye = false;
     let strikes = 0;
+    const clock = (): number => performance.now();
+    const maySend = allowance(ALLOWANCE.messages, clock);
+    const maySay = allowance(ALLOWANCE.texts, clock);
     /** True while a signed-in player's pick is being checked against their save, and the newest pick sent meanwhile. */
     let checking = false;
     let nextPick: Pick | null = null;
@@ -212,6 +268,15 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       },
     };
     const helloTimer = setTimeout(() => ws.close(), HELLO_TIMEOUT_MS);
+
+    /**
+     * Something failed while handling this player. It is written up and they are let go, and everyone else plays
+     * on: left alone, a fault here would stop the whole server and close every room with it.
+     */
+    const fault = (error: unknown): void => {
+      log(`Something broke handling ${seated ? `${seated.player.name} in room ${seated.match.code}` : 'a newcomer'}: ${faultText(error)}`);
+      ws.close();
+    };
 
     const seat = (hello: Hello): void => {
       if (gone) return;
@@ -245,10 +310,16 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           const waiting = nextPick;
           nextPick = null;
           if (waiting) pick(waiting);
-        });
+        })
+        .catch(fault);
     };
 
-    ws.on('message', (data: Buffer, isBinary: boolean) => {
+    const hear = (data: Buffer, isBinary: boolean): void => {
+      // Past its allowance a connection is not listened to, and one that keeps on is let go of.
+      if (!maySend() || (!isBinary && seated && !maySay())) {
+        if (++strikes > STRIKES_ALLOWED) ws.close();
+        return;
+      }
       if (!seated) {
         // Nothing more is read until the player is seated: their game sends nothing else until welcomed.
         if (greeted) return;
@@ -264,7 +335,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         if (lobby.holds(hello.room, hello.key) || lobby.triesAnything(hello)) {
           delete hello.token;
           seat(hello);
-        } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat);
+        } else if (hello.token && options.accounts) void options.accounts.check(hello).then(seat).catch(fault);
         else {
           // The token is only ever a key to the player's save, so it goes no further than the check.
           delete hello.token;
@@ -273,7 +344,8 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
         return;
       }
       if (!isBinary) {
-        // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team and a goodbye.
+        // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team,
+        // emotes and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -288,11 +360,23 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const call = parseCall(text);
-        if (call) seated.match.call(seated.player, call);
+        if (call) {
+          seated.match.call(seated.player, call);
+          return;
+        }
+        const emote = parseEmote(text);
+        if (emote) seated.match.emote(seated.player, emote);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }
       if (!seated.match.receive(seated.player, data) && ++strikes > STRIKES_ALLOWED) ws.close();
+    };
+    ws.on('message', (data: Buffer, isBinary: boolean) => {
+      try {
+        hear(data, isBinary);
+      } catch (error) {
+        fault(error);
+      }
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
@@ -304,13 +388,36 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       }
       // Gone without a goodbye: most likely the connection dropped. A bot covers, and the seat is kept for them.
       const was = seated.player.closed;
-      seated.match.drop(seated.player);
+      try {
+        seated.match.drop(seated.player);
+      } catch (error) {
+        fault(error);
+      }
       if (!was) log(`${seated.player.name} dropped from room ${seated.match.code}; their seat is kept for them`);
     });
     ws.on('error', () => ws.close());
   });
 
-  let loop: Loop | null = runLoop(TICK_RATE, () => lobby.step());
+  let ahead: MapDef[] | null = options.routesAhead ? lobby.botMaps : null;
+  let loop: Loop | null = runLoop(TICK_RATE, () => {
+    if (!ahead) {
+      lobby.step();
+      return;
+    }
+    const started = performance.now();
+    lobby.step();
+    try {
+      const spare = ROUTES_AHEAD.within - (performance.now() - started);
+      if (navAhead(ahead, Math.max(ROUTES_AHEAD.least, Math.min(ROUTES_AHEAD.most, spare)))) {
+        log(`Route maps are built for ${ahead.map((m) => m.id).join(', ')}.`);
+        ahead = null;
+      }
+    } catch (error) {
+      // Each will be built when a room first needs it, as without this.
+      ahead = null;
+      log(`Building route maps ahead broke, and was left off: ${faultText(error)}`);
+    }
+  });
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);

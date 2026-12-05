@@ -8,6 +8,7 @@ import { type AbilitySlot, type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
 import type { RoomGame } from './arena';
 import type { CallId } from '../calls';
+import type { EmoteId } from '../emotes';
 import { ByteReader, type ByteWriter } from './wire';
 
 /**
@@ -120,7 +121,16 @@ export interface CallAsk {
   unit?: number | null;
 }
 
-export type ClientText = Hello | Pick | Bye | CallAsk;
+/**
+ * From a seated player: an emote (src/sim/emotes.ts), for everyone else in the match to see. Sent only to a server
+ * whose welcome said it passes emotes on (`Welcome.emotes`).
+ */
+export interface EmoteAsk {
+  t: 'emote';
+  emote: EmoteId;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -165,6 +175,8 @@ export interface Welcome {
   bots?: boolean;
   /** True if the server passes team calls on (`CallAsk`). Left out by servers from before there were calls. */
   calls?: boolean;
+  /** True if the server passes emotes on (`EmoteAsk`). Left out by servers from before there were emotes. */
+  emotes?: boolean;
 }
 
 export interface RosterUpdate {
@@ -213,7 +225,7 @@ export interface SeatNote {
   note?: string;
 }
 
-export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked' | 'replaced';
+export type RefusalCode = 'version' | 'room-not-found' | 'room-full' | 'server-full' | 'bad-hello' | 'too-slow' | 'kicked' | 'replaced' | 'room-broke';
 
 export interface Refusal {
   t: 'error';
@@ -234,7 +246,15 @@ export interface CallHeard {
   charge?: number;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard;
+/** Someone else's emote, sent to everyone else in the match. */
+export interface EmoteSeen {
+  t: 'emote';
+  /** Who made it, by seat. */
+  seat: number;
+  emote: EmoteId;
+}
+
+export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',
@@ -245,6 +265,7 @@ export const REFUSALS: Record<RefusalCode, string> = {
   'too-slow': 'The connection could not keep up, so the server let go of it.',
   kicked: 'The server closed the connection.',
   replaced: 'You came back into this match on another connection, so this one was closed.',
+  'room-broke': 'Something went wrong in this match on the server, so its room was closed. Play opens a new one.',
 };
 
 /**

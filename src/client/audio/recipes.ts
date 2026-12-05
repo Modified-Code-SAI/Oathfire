@@ -65,6 +65,9 @@ const table = {
   'ui.tick': { level: 0.72, echo: 0.12, gap: 0.12, layers: [s('ui_press', 0.35, { lowpass: 6000 }), s('chime', 0.24, { pick: 0, rate: 1.7, length: 0.55, delay: 0.02 }), t({ wave: 'triangle', freq: [[0, 880], [1, 1320]], attack: 0.01, release: 0.18, gain: 0.04 })] },
   /** Every goal of the guided first match done: the chime rung lower and fuller, with a bell under it. */
   'ui.done': { level: 0.8, echo: 0.25, gap: 0.3, layers: [s('chime', 0.32, { pick: 0, rate: 1.25, length: 1.1 }), s('bell', 0.16, { rate: 1.2, length: 0.9, delay: 0.05 }), ...ring([523, 659, 784], 0.9, 0.03)] },
+  // The opening of a match: the camera's long sweep over the map, then both teams named with a beat of drums.
+  'intro.sweep': { level: 0.62, echo: 0.45, layers: [s('whoosh_big', 0.6, { rate: 0.5, length: 2.4, attack: 0.5 }), s('wind', 0.55, { length: 3.6, attack: 0.9 })] },
+  'intro.versus': { level: 0.82, echo: 0.5, layers: [s('drum', 0.9, { rate: 0.82 }), s('drum', 0.7, { delay: 0.2, rate: 0.74 }), s('horn', 0.32, { pick: 0, length: 1.3 }), s('gear_plate', 0.36), thud(96, 40, 0.4, 0.3)] },
   // ------------------------------------------------------------- the player's own body
   /**
    * The player's own heart at low health, under the red beat at the edges of sight: a soft knock felt more than
@@ -144,6 +147,11 @@ const table = {
   'respawn.me': { level: 0.86, echo: 0.25, layers: [s('chime', 0.4, { pick: 1, length: 1.4 }), s('whoosh', 0.4, { rate: 0.8 }), s('cloth', 0.36, { delay: 0.1 }), shimmer(700, 3600, 0.6, 0.5)] },
   respawn: { level: 0.86, echo: 0.2, reach: 30, minor: true, layers: [s('puff', 0.34, { rate: 1.2 }), s('cloth', 0.3)] },
   'break.dummy': { level: 1.21, echo: 0.25, layers: [s('break_wood', 0.8), s('hit_wood', 0.6, { rate: 0.85 }), s('rustle', 0.6, { delay: 0.04 }), s('debris', 0.22, { rate: 1.3, delay: 0.2, length: 0.7 })] },
+  // The pots, crates and kegs about the maps bursting (render/breakables.ts): clay that cracks and rattles down,
+  // boards that split and clatter, a keg that bangs hollow with its hoops ringing as they fall.
+  'break.pot': { level: 1.05, echo: 0.2, reach: 40, minor: true, gap: 0.04, layers: [s('break_rock', 0.55, { rate: 1.75, length: 0.45 }), s('hit_stone', 0.45, { rate: 1.6, length: 0.3 }), s('glass', 0.14, { rate: 0.75, length: 0.3, delay: 0.01 }), s('debris', 0.42, { rate: 1.7, delay: 0.07, length: 0.6 }), s('debris', 0.22, { rate: 2, delay: 0.3, length: 0.4, chance: 0.7 })] },
+  'break.crate': { level: 1.05, echo: 0.22, reach: 40, minor: true, gap: 0.04, layers: [s('break_wood', 0.8, { rate: 1.15 }), s('hit_wood', 0.5, { rate: 1.1 }), s('hollow_wood', 0.35, { delay: 0.02, rate: 1.1 }), s('debris', 0.2, { rate: 1.3, delay: 0.16, length: 0.6 })] },
+  'break.keg': { level: 1.05, echo: 0.25, reach: 40, minor: true, gap: 0.04, layers: [s('break_wood', 0.8, { rate: 0.92 }), s('hollow_wood', 0.55, { rate: 0.82 }), s('clang', 0.14, { rate: 1.35, delay: 0.14, length: 0.4 }), s('clang', 0.08, { rate: 1.6, delay: 0.32, length: 0.3, chance: 0.6 }), s('debris', 0.2, { delay: 0.18, length: 0.6 })] },
   'return.dummy': { level: 1.25, echo: 0.15, layers: [s('creak', 0.4, { length: 0.5 }), s('knock', 0.5, { delay: 0.1 }), s('rustle', 0.3, { length: 0.3 })] },
 
   // ---------------------------------------------------- things done to a hero

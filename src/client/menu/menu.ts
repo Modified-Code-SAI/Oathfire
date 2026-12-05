@@ -12,10 +12,11 @@
 // draw: `staged` says when, and `across` says where.
 
 import './menu.css';
-import { ABILITY_SLOTS, type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { masteryOf, titleName, titlesAt } from '../../sim/mastery';
 import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
+import { AbilityPreview } from '../builds/preview';
 import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
@@ -28,11 +29,15 @@ import { type TeamLine, tidyRoom } from '../match/online';
 import { DUEL, isObjective } from '../../sim/net/arena';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
-import { type Action, type Keys, keyName, keysHtml, sayKeys } from '../keys';
-import { SETTINGS_MARKUP, bindSettings } from './settingsPanel';
+import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
+import type { Pad } from '../pad';
+import { PadNav } from './padNav';
+import { PLAYS, playsHtml, playsList, topPlays } from './plays';
+import { SETTINGS_MARKUP, bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
+import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 
-export type MenuPage = 'play' | 'heroes' | 'challenges' | 'career' | 'settings';
+export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 export interface MenuCallbacks {
@@ -59,6 +64,11 @@ export interface MenuCallbacks {
    * 'hide' the guide in the match under way.
    */
   onGuide?(what: 'play' | 'skip' | 'hide'): void;
+  /**
+   * A hero's trial (src/client/trials/): 'start' it from the Trials page or 'again' from its result or the pause,
+   * 'stay' in the practice yard once it is done, or see 'list' of every trial.
+   */
+  onTrial?(what: 'start' | 'again' | 'stay' | 'list', hero: HeroId): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */
@@ -117,11 +127,16 @@ const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 
 /** The action each of a hero's five buttons is pressed with (keys.ts). */
 const SLOT_ACTION: Record<AbilitySlot, Action> = { primary: 'fire', alt: 'alt', q: 'q', f: 'f', ult: 'ult' };
 
-/** How to move, jump, see the scores and open the menu, with the keys as the player has them. */
+/** How to move, jump, see the scores and open the menu, with the keys as the player has them, or the controller's buttons. */
 const movesHtml = (keys: Keys): string => {
+  const pad = shownPad();
+  if (pad) return `<kbd class="pad">Left stick</kbd> move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd class="pad">${padName(pad, 'menu')}</kbd> menu`;
   const steps = (['forward', 'left', 'back', 'right'] as const).map((action) => `<kbd>${keys[action][0] ? keyName(keys[action][0]!) : 'none'}</kbd>`).join('');
   return `${steps} move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd>Esc</kbd> menu`;
 };
+
+/** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
+const PAGES: readonly MenuPage[] = ['play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
 
 /** The heroes' pictures, taken from their own models by `tools/portraits`. A face for each button, and a tall one while the game loads. */
 
@@ -223,6 +238,8 @@ export class Menu {
   private underLoading: MenuView = 'pages';
   private openedAt = 0;
   private readonly q = <T extends Element>(sel: string): T => this.el.querySelector(sel) as T;
+  /** The way round the menu with a controller. */
+  private readonly padNav: PadNav;
 
   private readonly playButton: HTMLButtonElement;
   private readonly foot: HTMLElement;
@@ -263,8 +280,14 @@ export class Menu {
   private readonly pauseLine: HTMLElement;
   private readonly pauseLeave: HTMLButtonElement;
   private readonly summaryEl: HTMLElement;
+  /** The top plays of a match just ended (plays.ts), shown before its summary, and what ends them on their own. */
+  private readonly playsEl: HTMLElement;
+  private readonly playsTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private playsAt = 0;
   private readonly loadingEl: HTMLElement;
   private readonly buildScreen: BuildScreen;
+  /** The clip of the ability looked at on the Heroes page. */
+  private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
@@ -286,6 +309,8 @@ export class Menu {
   private action = 'Play';
   /** True while the hero behind the menu is being dragged round. */
   private dragging_ = false;
+  /** The hero whose trial is under way, or whose result is shown, for the pause and the result's buttons. */
+  private trialHero: HeroId | null = null;
 
   constructor(
     root: HTMLElement,
@@ -304,6 +329,17 @@ export class Menu {
       `<button type="button" data-mode="${mode}"${soon ? ' class="soon" disabled' : ''}>${MODE_MARKS[mode]}<b>${name}</b><span>${line}</span>${soon ? '<i>Soon</i>' : ''}</button>`;
     this.el = document.createElement('div');
     this.el.className = 'menu';
+    this.padNav = new PadNav(this.el, {
+      back: () => this.padBack(),
+      turn: (step) => {
+        if (this.view !== 'pages') return;
+        this.go(PAGES[(PAGES.indexOf(this.page) + step + PAGES.length) % PAGES.length]!);
+        this.callbacks.onUi?.('press');
+      },
+      main: () => this.padMain(),
+      start: () => this.padStart(),
+      moved: () => this.callbacks.onUi?.('hover'),
+    });
     this.el.dataset.view = 'title';
     this.el.innerHTML = `
       <img class="m-backdrop" alt="" draggable="false">
@@ -326,6 +362,7 @@ export class Menu {
         <nav class="m-tabs">
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
+          <button type="button" data-page="trials">Trials</button>
           <button type="button" data-page="challenges">Challenges</button>
           <button type="button" data-page="career">Career</button>
           <button type="button" data-page="settings">Settings</button>
@@ -371,6 +408,7 @@ export class Menu {
         </div>
         <div class="m-sub practice-block hidden">
           <p>Dummies stand about the Proving Yard to be hit, some tougher than others, and three hurt friends with blue sashes stand by the start to be healed and shielded. Every form of every ability can be tried here, earned or not.</p>
+          <button type="button" class="p-trials">Each hero has a trial here too: four tasks against the clock &rsaquo;</button>
         </div>
       </section>
       <section class="m-page" data-page="heroes">
@@ -383,6 +421,7 @@ export class Menu {
         <div class="controls"></div>
         <p class="moves"></p>
       </section>
+      <section class="m-page" data-page="trials"></section>
       <section class="m-page" data-page="challenges"></section>
       <section class="m-page" data-page="career"></section>
       <section class="m-page" data-page="settings">
@@ -404,11 +443,13 @@ export class Menu {
           <button type="button" class="p-btn" data-go="heroes">Change hero</button>
           <button type="button" class="p-btn" data-go="settings">Settings</button>
           <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
+          <button type="button" class="p-btn p-trial hidden">Start the trial again</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
           <p class="moves"></p>
         </div>
       </section>
       <section class="m-summary"></section>
+      <section class="m-plays"></section>
       <section class="m-loading">
         <img class="l-pic" alt="" draggable="false">
         <div class="l-text">
@@ -461,6 +502,8 @@ export class Menu {
     this.pauseLine = q('.p-line');
     this.pauseLeave = q('.p-leave');
     this.summaryEl = q('.m-summary');
+    this.playsEl = q('.m-plays');
+    this.playsEl.addEventListener('click', () => this.endPlays(true));
     this.loadingEl = q('.m-loading');
     this.titleTip.textContent = sayKeys(this.tips.next(), this.settings.keys);
 
@@ -512,14 +555,19 @@ export class Menu {
       });
     }
     // The list of the hero's abilities, where the player also picks the form of each button. It draws and keeps itself; the menu shows it and listens.
+    // Beside it, a clip of the ability looked at, in the column above the dock.
+    const key = (slot: AbilitySlot): string => keysHtml(this.settings.keys, SLOT_ACTION[slot]);
+    this.preview = new AbilityPreview({ picture: pictureOf, key });
+    this.q('.m-dock').before(this.preview.el);
     this.buildScreen = new BuildScreen(this.builds, {
       list: this.controls,
       picture: pictureOf,
-      key: (slot) => keysHtml(this.settings.keys, SLOT_ACTION[slot]),
+      key,
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
       },
+      onLook: (slot, form) => this.preview.show(this.settings.hero, slot, form),
     });
     this.controls.after(this.buildScreen.el);
     this.masteryCard = new MasteryCard(this.builds, {
@@ -568,16 +616,35 @@ export class Menu {
     q<HTMLButtonElement>('.mg-again').addEventListener('click', playGuided);
     q<HTMLButtonElement>('.mg-no').addEventListener('click', () => this.callbacks.onGuide?.('skip'));
     q<HTMLButtonElement>('.p-guide').addEventListener('click', () => this.callbacks.onGuide?.('hide'));
+    q<HTMLButtonElement>('.p-trials').addEventListener('click', () => this.go('trials'));
+    q<HTMLButtonElement>('.p-trial').addEventListener('click', () => {
+      if (this.trialHero) this.callbacks.onTrial?.('again', this.trialHero);
+    });
+    // The Trials page: a hero's card shows their trial in full, and its button starts it.
+    q('.m-page[data-page="trials"]').addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const go = target.closest<HTMLElement>('[data-trial-go]');
+      if (go) return this.callbacks.onTrial?.('start', go.dataset.trialGo as HeroId);
+      // Picking a hero's trial picks the hero, as their button on the Heroes page does.
+      const pick = target.closest<HTMLElement>('[data-trial-pick]');
+      if (pick && pick.dataset.trialPick !== this.settings.hero) {
+        this.settings.hero = pick.dataset.trialPick as HeroId;
+        this.showChoice();
+        this.showTrials();
+        this.callbacks.onChoice();
+      }
+    });
     this.summaryEl.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
+      const trial = target.closest<HTMLElement>('[data-trial-do]');
+      if (trial && this.trialHero) return this.callbacks.onTrial?.(trial.dataset.trialDo as 'again' | 'stay' | 'list', this.trialHero);
       if (target.closest('.r-again')) this.callbacks.onPlay();
       else if (target.closest('.r-menu')) this.callbacks.onLeave();
       else if (target.closest('.r-forms')) this.go('heroes');
       const tab = target.closest<HTMLElement>('[data-r]');
       if (tab) {
         for (const t of this.summaryEl.querySelectorAll<HTMLElement>('[data-r]')) t.classList.toggle('on', t === tab);
-        this.summaryEl.querySelector('.r-you')?.classList.toggle('hidden', tab.dataset.r !== 'you');
-        this.summaryEl.querySelector('.r-all')?.classList.toggle('hidden', tab.dataset.r !== 'all');
+        for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
       }
     });
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
@@ -632,6 +699,10 @@ export class Menu {
     return this.view === 'title' || this.view === 'pages' || this.view === 'summary';
   }
 
+  /** Where the summary on the left ends, as a share of the menu's width, and the window size it was measured at. */
+  private summaryEnds = 0;
+  private summaryFor = '';
+
   /** Where the panel on the left ends and the dock on the right starts, in pixels, and the window size they were measured at. */
   private edges = { panel: 0, dock: 0 };
   private edgesFor = '';
@@ -641,6 +712,15 @@ export class Menu {
     if (this.view === 'title') return 0.67;
     // A closed menu is not laid out, so there is nothing to measure.
     if (this.view === 'closed') return 0.6;
+    // The summary leaves the screen free right of it, where the winning team lines up: halfway along that.
+    if (this.view === 'summary') {
+      const size = `${window.innerWidth}x${window.innerHeight}`;
+      if (size !== this.summaryFor) {
+        this.summaryFor = size;
+        this.summaryEnds = (this.summaryEl.offsetLeft + this.summaryEl.offsetWidth) / Math.max(1, this.el.clientWidth);
+      }
+      if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
+    }
     // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
     // out by the window's size, so it is measured again only when that changes.
     const size = `${window.innerWidth}x${window.innerHeight}`;
@@ -663,10 +743,14 @@ export class Menu {
 
   private setView(view: MenuView): void {
     if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    if (view !== 'summary') this.endPlays();
+    // A controller's ring starts afresh in a new view, where the menu says.
+    if (view !== this.view) this.padNav.reset();
     this.view = view;
     this.el.dataset.view = view;
     this.el.classList.toggle('hidden', view === 'closed');
     this.el.classList.toggle('in-match', this.inMatch);
+    this.preview.setActive(view === 'pages' && this.page === 'heroes');
   }
 
   /** The title gives way to the Play page. */
@@ -678,9 +762,11 @@ export class Menu {
 
   /** Opens a page under the tabs. */
   go(page: MenuPage): void {
+    if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
     if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map));
+    if (page === 'trials') this.showTrials();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -719,6 +805,33 @@ export class Menu {
     this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
   }
 
+  /** Draws the Trials page again, with the chosen hero's trial in full. */
+  private showTrials(): void {
+    const page = this.q<HTMLElement>('.m-page[data-page="trials"]');
+    const scroll = page.scrollTop;
+    page.innerHTML = trialsPage(this.builds, this.settings.body, this.settings.hero, this.settings.keys);
+    page.scrollTop = scroll;
+  }
+
+  /** Puts "Start the trial again" in the pause while a hero's trial is under way, or takes it out with null. */
+  setTrialOn(hero: HeroId | null): void {
+    if (hero) this.trialHero = hero;
+    this.q('.p-trial').classList.toggle('hidden', !hero);
+  }
+
+  /** Shows how a trial went, in the summary's place. */
+  trialResult(result: TrialResult): void {
+    this.trialHero = result.hero;
+    this.endPlays();
+    this.summaryEl.innerHTML = trialResultHtml(result);
+    this.setView('summary');
+  }
+
+  /** The pause's own room, where something shown beside its card goes: the practice yard's controls. */
+  get pauseRoom(): HTMLElement {
+    return this.q('.m-pause');
+  }
+
   /** Puts "Hide the guide" in the pause while the guide is up in the match under way. */
   setGuideOn(on: boolean): void {
     this.q('.p-guide').classList.toggle('hidden', !on);
@@ -736,7 +849,52 @@ export class Menu {
     this.el.classList.remove('in-match');
   }
 
+  // ------------------------------------------------------------- a controller
+
+  /** Once a frame while the menu is up and play is not: a controller finds its way round it (padNav.ts). */
+  padFrame(dt: number, pad: Pad): void {
+    if (this.view === 'closed' || this.view === 'loading') return this.padNav.hide();
+    // On the title, the bottom button or the menu button opens the menu, as a click anywhere does.
+    if (this.view === 'title' && (pad.pressed.has('a') || pad.pressed.has('menu'))) return this.begin();
+    // While the top plays are up, the face and menu buttons move on to the summary, and nothing else is chosen.
+    if (this.playing) {
+      if (pad.pressed.has('a') || pad.pressed.has('b') || pad.pressed.has('menu')) this.endPlays(true);
+      return this.padNav.hide();
+    }
+    this.padNav.frame(dt, pad);
+  }
+
+  /** The controller's right face button: out of where the menu is, as Esc does, and from the pause back into play. */
+  private padBack(): void {
+    if (this.view === 'pause') this.callbacks.onResume();
+    else if (this.view === 'pages' && this.inMatch) this.backToPause();
+    else if (this.view === 'pages' && this.page !== 'play') this.go('play');
+    else return;
+    this.callbacks.onUi?.('press');
+  }
+
+  /** The controller's menu button: the main button of what the menu shows. */
+  private padMain(): void {
+    if (this.view === 'title') return this.begin();
+    const main = this.view === 'pause' ? this.q<HTMLButtonElement>('.p-resume') : this.view === 'summary' ? this.q<HTMLButtonElement>('.r-again') : this.view === 'pages' ? this.playButton : null;
+    if (main && !main.disabled) main.click();
+  }
+
+  /** Where a controller's ring starts in what the menu shows now. */
+  private padStart(): HTMLElement | null {
+    if (this.view === 'title') return this.startButton;
+    if (this.view === 'pause') return this.q('.p-resume');
+    if (this.view === 'summary') return this.el.querySelector('.r-again') ?? this.el.querySelector('.r-menu');
+    if (this.page === 'play' && !this.playButton.disabled) return this.playButton;
+    return this.q(`.m-tabs [data-page="${this.page}"]`);
+  }
+
   private key(event: KeyboardEvent): void {
+    // Any key moves on from the top plays to the summary, but not one held down from the fight.
+    if (this.playing) {
+      if (!event.repeat) this.endPlays(true);
+      return;
+    }
     if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
     // The press of Esc that freed the mouse can arrive here too: it opened the menu, and must not also close a part of it.
     if (performance.now() - this.openedAt < 350) return;
@@ -821,6 +979,7 @@ export class Menu {
   /** Shows how a match went, or clears it away with null. */
   summary(result: MatchResult | null): void {
     if (!result) {
+      this.endPlays();
       this.summaryEl.innerHTML = '';
       if (this.view === 'summary') this.go(this.page);
       return;
@@ -831,6 +990,7 @@ export class Menu {
     // Four tiles stand in one row; five or six in two.
     const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
     const short = shortName(heroName(hero, body));
+    const plays = topPlays(result.rows);
     this.summaryEl.innerHTML = `
       <div class="r-card ${result.outcome}" style="--hero:${colour}">
         <div class="r-banner">
@@ -838,7 +998,7 @@ export class Menu {
           <p class="r-score"><b>${result.ours}</b><span>to</span><b>${result.theirs}</b></p>
           <p class="r-what">${esc(result.title)}</p>
         </div>
-        <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button><button type="button" data-r="all">Both teams</button></div>
+        <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button>${plays.length > 0 ? '<button type="button" data-r="plays">Top plays</button>' : ''}<button type="button" data-r="all">Both teams</button></div>
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
@@ -846,6 +1006,7 @@ export class Menu {
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
         </div>
+        ${plays.length > 0 ? `<div class="r-plays hidden">${playsList(plays)}</div>` : ''}
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
         <div class="r-buttons">
           <button type="button" class="play r-again">${esc(result.again ?? 'Play again')}</button>
@@ -854,6 +1015,36 @@ export class Menu {
         ${result.note ? `<p class="r-note">${esc(result.note)}</p>` : ''}
       </div>`;
     this.setView('summary');
+    this.showPlays(plays);
+  }
+
+  /** True while a match's top plays are up, before its summary. */
+  get playing(): boolean {
+    return this.el.dataset.plays === 'on' && this.view === 'summary';
+  }
+
+  /** Puts a match's top plays up ahead of its summary, each card with a soft tick as it lands, for a few seconds. */
+  private showPlays(plays: ReturnType<typeof topPlays>): void {
+    this.endPlays();
+    if (plays.length === 0) return;
+    this.playsEl.innerHTML = playsHtml(plays);
+    this.el.dataset.plays = 'on';
+    this.playsAt = performance.now();
+    plays.forEach((_, i) => this.playsTimers.push(setTimeout(() => this.callbacks.onUi?.('hover'), (0.25 + i * PLAYS.stagger + 0.2) * 1000)));
+    this.playsTimers.push(setTimeout(() => this.endPlays(), (PLAYS.seconds + plays.length * PLAYS.stagger) * 1000));
+  }
+
+  /**
+   * The top plays give way to the summary: on their own, or `asked` by a click or a press, which counts only once
+   * they have been up a moment, so a click or key still going from the fight does not pass them by unseen.
+   */
+  private endPlays(asked = false): void {
+    if (this.el.dataset.plays !== 'on') return;
+    if (asked && performance.now() - this.playsAt < PLAYS.guard * 1000) return;
+    for (const t of this.playsTimers) clearTimeout(t);
+    this.playsTimers.length = 0;
+    delete this.el.dataset.plays;
+    if (asked) this.callbacks.onUi?.('press');
   }
 
   /** What the match was worth toward the hero's next form, as a bar, or that a new form is waiting. */
@@ -974,11 +1165,14 @@ export class Menu {
     this.showKeys();
   }
 
-  /** Names the keys as the player has them, wherever the menu tells them. */
+  /** Names the keys as the player has them, wherever the menu tells them, or the controller's buttons while it is in use. */
   showKeys(): void {
     const moves = movesHtml(this.settings.keys);
     for (const line of this.el.querySelectorAll('.moves')) line.innerHTML = moves;
+    this.q('.pad-layout').innerHTML = padLayoutHtml(shownPad() ?? lastPad() ?? 'xbox');
+    if (!shownPad()) this.padNav.hide();
     this.buildScreen.refresh();
+    this.preview.refresh();
   }
 
   /** Reflects a quality change the game made on its own. */
@@ -998,6 +1192,7 @@ export class Menu {
   /** Draws the builds again after the account changed them. */
   showBuilds(): void {
     this.showChoice();
+    if (this.page === 'trials') this.showTrials();
   }
 
   /** Says beside the builds what the match just played was worth toward the hero's next form. */

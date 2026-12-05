@@ -6,12 +6,12 @@
 // input a keyboard and mouse would, so nothing here is special to them.
 
 import { type Bot as BotBrain, Bot, type BotEase, type BotWorld } from '../../../server/bots/brain';
-import { NavGrid } from '../../../server/bots/nav';
+import { navFor } from '../../../server/bots/nav';
 import { botObjective } from '../../../server/bots/objective';
 import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
 import { botBuild } from '../../../server/bots/profiles';
 import type { CallId } from '../../sim/calls';
-import { type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
+import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
@@ -22,6 +22,7 @@ import { Sim } from '../../sim/sim';
 import { Scorekeeper, type Tally, emptyTally } from '../../sim/tally';
 import { type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
 import { v3 } from '../../sim/vec';
+import { NO_YARD_RULES, PARTNER_SPOT, type YardRules, huntFor, keepReady, startAlong, strafeFor } from '../practice/yard';
 import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
@@ -162,13 +163,6 @@ const mulberry = (seed: number): (() => number) => {
   };
 };
 
-const navs = new Map<string, NavGrid>();
-/** The route map bots use, built the first time a map is played. It takes about a second. */
-const navFor = (map: MapDef, collision: MapCollision): NavGrid => {
-  let nav = navs.get(map.id);
-  if (!nav) navs.set(map.id, (nav = NavGrid.build(collision, map)));
-  return nav;
-};
 
 export class Session implements Sitting {
   /** What was asked for. The hero, version and forms follow the player's changes of hero during the match. */
@@ -201,6 +195,12 @@ export class Session implements Sitting {
   /** The lists of things in the rules world, as `entityLists` finds them. */
   private readonly listNames = new Set<string>();
 
+  /** The practice yard's controls, as the yard is played now: see practice/yard.ts. Unchanged in a match. */
+  yard: YardRules = NO_YARD_RULES;
+  /** The practice yard's sparring partner, while there is one. */
+  partner: Seat | null = null;
+  /** Random numbers for the sparring partner: their forms, and the bot's own. */
+  private readonly sparring: () => number;
   private readonly inputs = new Map<number, InputCmd>();
   private readonly byUnit = new Map<number, Seat>();
   /** Counts each seat's defeats, assists, falls, damage, healing and shielding from the rules' events. */
@@ -219,6 +219,7 @@ export class Session implements Sitting {
     const rng = mulberry(seed);
     // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
     const forms = mulberry(seed ^ 0x5f0f3a17);
+    this.sparring = mulberry(seed ^ 0x2545f491);
 
     const seat = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => {
       const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms) : config.build });
@@ -408,6 +409,69 @@ export class Session implements Sitting {
     for (let i = sim.units.length - 1; i >= 0; i--) if (sim.units[i]!.removed) (sim.units as Unit[]).splice(i, 1);
   }
 
+  /**
+   * Sets the practice yard's controls (practice/yard.ts): the dummies set walking or stood back where they stand,
+   * and a sparring partner brought in, changed or sent away, at the bots' strength `level`. Returns true if the
+   * seats changed, so that the screen makes or lets go of a body. Does nothing in a match.
+   */
+  setYard(rules: YardRules, level: Difficulty = 'normal'): boolean {
+    if (this.mode !== 'practice') return false;
+    const before = this.yard;
+    this.yard = { ...rules };
+    if (rules.strafe !== before.strafe) {
+      for (const u of this.sim.units) {
+        const d = u.dummy;
+        if (!d) continue;
+        const way = rules.strafe ? strafeFor(d.spawn, this.map.pieces) : null;
+        if (!way && !d.sway) continue;
+        d.sway = way;
+        if (way) {
+          d.railT = startAlong(way, u.pos);
+          d.railDir = 1;
+        } else {
+          // Back where it stands, and its rail, if it has one, from the start.
+          d.railT = 0;
+          d.railDir = 1;
+          u.pos = { ...d.spawn.pos };
+          u.prevPos = { ...d.spawn.pos };
+          u.vel = v3();
+        }
+      }
+    }
+    const want = rules.partner;
+    const has = this.partner;
+    if (has && (!want || has.hero !== want || this.partnerLevel !== level)) {
+      this.retire(has.unit);
+      this.seats.splice(this.seats.indexOf(has), 1);
+      this.partner = null;
+    }
+    if (!want || this.partner) return has !== this.partner;
+    // A hero of the other side, on the far side of the yard, who comes back there when defeated.
+    // As the panel shows them, unless that is the player's own hero and version: then the other version.
+    const shown = HERO_DEFAULT_BODY[want];
+    const body: Body = want === this.me.hero && shown === this.me.body ? (shown === 'male' ? 'female' : 'male') : shown;
+    const unit = this.sim.addHero(want, 1, 0, { body, build: botBuild(want, this.sparring) });
+    unit.hero!.spawn = { pos: { ...PARTNER_SPOT.pos }, yaw: PARTNER_SPOT.yaw, team: 1 };
+    unit.pos = { ...PARTNER_SPOT.pos };
+    unit.prevPos = { ...PARTNER_SPOT.pos };
+    unit.yaw = PARTNER_SPOT.yaw;
+    const { skill, ease } = SKIRMISH.levels[level].foes as BotLevel;
+    this.nav ??= navFor(this.map, this.collision);
+    const world: BotWorld = { sim: this.sim, nav: this.nav, rng: this.sparring, skill, ...(ease ? { ease } : {}), objective: huntFor(this.sim, () => this.me.unit), ignores: (u) => !!u.dummy };
+    const seat: Seat = { index: this.seats.length, team: 1, hero: want, body: unit.hero!.body, name: heroName(want, unit.hero!.body), unit, bot: new Bot(world, unit), ...emptyTally() };
+    this.partnerLevel = level;
+    this.seats.push(seat);
+    this.byUnit.set(unit.id, seat);
+    this.partner = seat;
+    this.sim.events.push({ type: 'respawn', unit: unit.id });
+    return true;
+  }
+
+  /** The way round the practice yard for the sparring partner's bot, made when first needed. */
+  private nav: ReturnType<typeof navFor> | null = null;
+  /** The bots' strength the sparring partner plays at. */
+  private partnerLevel: Difficulty | null = null;
+
   /** Runs one tick of the rules with the player's input and each bot's. Returns what happened. */
   step(cmd: InputCmd): SimEvent[] {
     if (this.over) return [];
@@ -417,7 +481,10 @@ export class Session implements Sitting {
     this.sim.step(this.inputs);
     const events = this.sim.events;
     this.sim.events = [];
-    if (this.mode !== 'skirmish') return events;
+    if (this.mode !== 'skirmish') {
+      if (this.me.unit.hero) keepReady(this.me.unit.hero, this.yard);
+      return events;
+    }
 
     const rules = this.rules;
     /** The team of each hero who fell this tick. */
