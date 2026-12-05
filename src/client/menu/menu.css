@@ -270,6 +270,8 @@
   .s-col { display: contents; }
 }
 .s-group { display: grid; gap: 0.6em; margin: 0 0 1em; padding: 0.8em 1.1em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line); break-inside: avoid; }
+/* Nothing under the last group in a column: the page then fits a 1080 screen without scrolling. */
+.s-col > .s-group:last-child { margin-bottom: 0; }
 .s-group h3 { margin: 0 0 0.2em; padding: 0 0 0.45em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); border-bottom: 1px solid var(--line); }
 .settings label { display: grid; grid-template-columns: 8em 1fr 3em; gap: 0.8em; align-items: center; }
 .settings label.check { grid-template-columns: 8em 1fr; }

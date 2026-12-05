@@ -9,7 +9,7 @@ import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor } from './cues';
 import { type RosterFace, RosterRow } from './roster';
 
 const INK = '#140e0a';
@@ -764,15 +764,22 @@ export class Hud {
   }
 
   /**
-   * Keeps the display's corners within the middle of a screen wider than the width chosen in the settings.
-   * Cheap to call every frame: it only touches the page when the screen or the setting changes.
+   * Keeps the display's corners within the middle of a screen wider than the width chosen in the settings,
+   * and draws it at the size chosen there (cues.ts hudScale). The whole display is zoomed by that much, so the
+   * inset is given in its zoomed pixels; what sits on the world or round the crosshair is zoomed back, and the
+   * words in the middle of the screen zoomed to their own size (hud.css).
+   * Cheap to call every frame: it only touches the page when the screen or a setting changes.
    */
   fit(width: number, height: number): void {
-    const key = `${width}x${height}:${this.settings.hudWidth}`;
+    const key = `${width}x${height}:${this.settings.hudWidth}:${this.settings.hudSize}`;
     if (key === this.fitFor) return;
     this.fitFor = key;
     this.inset = hudInset(width, height, this.settings.hudWidth);
-    this.hud.style.setProperty('--inset', `${this.inset}px`);
+    const scale = hudScale(width, height, this.settings.hudSize, this.settings.hudWidth);
+    this.hud.style.setProperty('--hud-size', `${scale.size}`);
+    this.hud.style.setProperty('--hud-words', `${scale.words}`);
+    this.hud.classList.toggle('short', scale.lines < 3);
+    this.hud.style.setProperty('--inset', `${(this.inset / scale.size).toFixed(2)}px`);
   }
 
   /** Shows the scoreboard over the match, or takes it down with null. Cheap to call every frame. */
