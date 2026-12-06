@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TICK_RATE, heroName } from '../../sim/data';
+import { HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
+import { DUEL } from '../../sim/net/arena';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
 import { MATCH_YARD } from './arena';
@@ -223,5 +224,57 @@ describe('changing hero in a match against bots', () => {
     run(s, 60);
     expect(s.me.hero).toBe('cleric');
     expect(s.me.unit.alive).toBe(true);
+  });
+});
+
+describe('a duel against bots', () => {
+  it('is the player against one bot in the yard, played to its own count and clock', () => {
+    const s = new Session({ mode: 'skirmish', game: 'duel', hero: 'rogue', body: 'male' }, 4);
+    expect(s.game).toBe('duel');
+    expect(s.map.id).toBe(MATCH_YARD.id);
+    expect(s.seats).toHaveLength(2);
+    expect(s.me.hero).toBe('rogue');
+    expect(s.seats[1]!.team).toBe(1);
+    expect(s.seats[1]!.bot).not.toBeNull();
+    expect(s.target).toBe(DUEL.target[1]);
+    expect(s.ticksLeft).toBe(DUEL.minutes * 60 * TICK_RATE);
+  });
+
+  it('is two against two when asked, the player with a bot beside them, to a larger count', () => {
+    const s = new Session({ mode: 'skirmish', game: 'duel', duelSize: 2, hero: 'cleric', body: 'female' }, 4);
+    expect(s.seats).toHaveLength(4);
+    expect(s.seats.filter((x) => x.team === s.me.team)).toHaveLength(2);
+    expect(s.seats.filter((x) => x.bot).length).toBe(3);
+    expect(s.target).toBe(DUEL.target[2]);
+  });
+
+  it('never puts two Menders on one side, and its bots are any heroes', () => {
+    const lone = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = new Session({ mode: 'skirmish', game: 'duel', duelSize: 2, hero: 'cleric', body: 'female' }, seed);
+      for (const team of [0, 1]) {
+        const roles = s.seats.filter((x) => x.team === team).map((x) => HERO_DATA[x.hero].role);
+        expect(roles.filter((r) => r === 'mender').length).toBeLessThan(2);
+      }
+      lone.add(new Session({ mode: 'skirmish', game: 'duel', hero: 'warrior', body: 'male' }, seed).seats[1]!.hero);
+    }
+    expect(lone.size).toBeGreaterThan(4);
+  });
+
+  it('is won by the first side to its count', () => {
+    const s = new Session({ mode: 'skirmish', game: 'duel', hero: 'pyromancer', body: 'female' }, 2);
+    const foe = s.seats[1]!;
+    foe.bot = null;
+    for (let i = 0; i < DUEL.target[1] && s.winner === null; i++) {
+      for (let n = 0; n < TICK_RATE * 12 && (!foe.unit.alive || s.sim.isImmune(foe.unit)); n++) s.step(NO_INPUT);
+      s.sim.damage(foe.unit, 1e6, s.me.unit, 'cinderBolt', foe.unit.pos);
+      s.step(NO_INPUT);
+    }
+    expect(s.score[s.me.team]).toBe(DUEL.target[1]);
+    expect(s.winner).toBe(s.me.team);
+  });
+
+  it('is a skirmish when free play is asked for, which is only played online', () => {
+    expect(new Session({ mode: 'skirmish', game: 'freeplay', hero: 'rogue', body: 'male' }, 1).game).toBe('skirmish');
   });
 });

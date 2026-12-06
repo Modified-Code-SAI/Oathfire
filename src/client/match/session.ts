@@ -15,7 +15,7 @@ import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type Her
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
-import { SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../../sim/net/arena';
+import { DUEL, type DuelSize, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
 import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
@@ -104,6 +104,8 @@ export interface SessionConfig {
   team?: number | null;
   /** Against bots: true for a match on the ranked ladder (ladder/ladder.ts), which counts toward the player's rank. */
   ranked?: boolean;
+  /** A duel: how many heroes on each side, one against one if left out. Online, only for a new room. */
+  duelSize?: DuelSize;
 }
 
 /** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */
@@ -184,6 +186,8 @@ export class Session implements Sitting {
   winner: number | null = null;
   /** What the match is played for. Null in the practice yard. */
   readonly game: Game | null;
+  /** In a match decided by defeats, how many win it: a skirmish's fifty, or a duel's own. */
+  readonly target: number = SKIRMISH.target;
   /** The objective mode's rules, in a match that has one. */
   private readonly rules: Objective | null = null;
   /** Bots' answers to calls, waiting to be said. See `teamCall`. */
@@ -211,8 +215,8 @@ export class Session implements Sitting {
   constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.config = config;
     this.mode = config.mode;
-    // A duel and free play are only played online: asked for here, they are a skirmish.
-    this.game = config.mode === 'practice' ? null : config.game && isObjective(config.game) ? config.game : 'skirmish';
+    // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
+    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel') ? config.game : 'skirmish';
     const played = this.game !== null && isObjective(this.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
     this.map = config.mode === 'practice' ? PRACTICE_YARD : (played ?? MATCH_YARD);
     const collision = new MapCollision(this.map);
@@ -252,11 +256,15 @@ export class Session implements Sitting {
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
     }));
-    this.ticksLeft = this.rules ? this.rules.view.matchClock : SKIRMISH.minutes * 60 * TICK_RATE;
+    // A duel is one against one, or two against two, to its own count and on its own clock.
+    const duel = this.game === 'duel';
+    const size = duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
+    if (duel) this.target = DUEL.target[size as DuelSize];
+    this.ticksLeft = this.rules ? this.rules.view.matchClock : (duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
-      const heroes = pickTeam(rng, team === 0 ? config.hero : null);
-      for (let slot = 0; slot < SEATS_PER_TEAM; slot++) {
+      const heroes = duel ? pickSide(rng, team === 0 ? config.hero : null) : pickTeam(rng, team === 0 ? config.hero : null);
+      for (let slot = 0; slot < size; slot++) {
         const hero = heroes[slot % heroes.length]!;
         if (team === 0 && slot === 0) {
           me = seat(team, slot, config.hero, config.body, false, null);
@@ -514,12 +522,31 @@ export class Session implements Sitting {
     }
     this.ticksLeft--;
     const [ours, theirs] = this.score;
-    if (ours >= SKIRMISH.target || theirs >= SKIRMISH.target || this.ticksLeft <= 0) {
+    if (ours >= this.target || theirs >= this.target || this.ticksLeft <= 0) {
       this.winner = ours === theirs ? -1 : ours > theirs ? 0 : 1;
     }
     return events;
   }
 }
+
+/**
+ * Heroes for one side of a duel: any of them, with the player's own choice first, but never two Menders together,
+ * who would only heal each other through a two against two.
+ */
+const pickSide = (rng: () => number, first: HeroId | null): HeroId[] => {
+  const left = HERO_IDS.filter((h) => h !== first);
+  for (let i = left.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [left[i], left[j]] = [left[j]!, left[i]!];
+  }
+  const side = first ? [first, ...left] : left;
+  const mends = (h: HeroId): boolean => HERO_DATA[h].role === 'mender';
+  if (mends(side[0]!) && mends(side[1]!)) {
+    const other = side.findIndex((h, i) => i > 1 && !mends(h));
+    [side[1], side[other]] = [side[other]!, side[1]!];
+  }
+  return side;
+};
 
 /** Heroes for one team: one of each role, then whoever is left, with the player's own choice first. */
 const pickTeam = (rng: () => number, first: HeroId | null): HeroId[] => {

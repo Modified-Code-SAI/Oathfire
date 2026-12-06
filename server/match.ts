@@ -394,7 +394,7 @@ export class Match {
     const taken = new Set<string>();
     const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
     for (let team = 0; team < TEAM_COUNT; team++) {
-      const heroes = this.pickTeam();
+      const heroes = this.pickTeam(seatsPerTeam);
       for (let slot = 0; slot < seatsPerTeam; slot++) {
         const hero = heroes[slot % heroes.length]!;
         const body: Body = this.rng() < 0.5 ? 'male' : 'female';
@@ -426,8 +426,11 @@ export class Match {
     if (this.rules) startHomeRun(this.sim);
   }
 
-  /** Heroes for one team of bots: one of each role, then whoever is left, in a shuffled order. */
-  private pickTeam(): HeroId[] {
+  /**
+   * Heroes for one team of bots: one of each role, then whoever is left. A side of fewer seats than that, in a duel,
+   * takes any of them, so a lone bot is not always a Bulwark.
+   */
+  private pickTeam(seats: number): HeroId[] {
     const left = [...HERO_IDS];
     const take = (from: HeroId[]): HeroId => {
       const hero = from[Math.floor(this.rng() * from.length)]!;
@@ -439,11 +442,22 @@ export class Match {
       team.push(take(left.filter((h) => HERO_DATA[h].role === role)));
     }
     while (team.length < SEATS_PER_TEAM && left.length > 0) team.push(take(left));
+    if (seats < 4) {
+      for (let i = team.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [team[i], team[j]] = [team[j]!, team[i]!];
+      }
+    }
     return team;
   }
 
   get tick(): number {
     return this.sim.tick;
+  }
+
+  /** Heroes on each side: five, or in a duel one or two. */
+  get perSide(): number {
+    return this.seats.length / TEAM_COUNT;
   }
 
   get humans(): number {
@@ -526,9 +540,34 @@ export class Match {
     seat.player = player;
     this.byUnit.set(seat.unit.id, seat);
     this.players.add(player);
+    this.spareMates(seat);
     this.welcome(player);
     this.announceRoster(player);
     return player;
+  }
+
+  /**
+   * In a duel a bot on the newcomer's side that plays the same hero takes another, so that two a side are two
+   * heroes. Only while it still stands alive at its gate, as when the room has just opened: a bot out fighting
+   * carries on as it is.
+   */
+  private spareMates(seat: Seat): void {
+    if (this.perSide >= SEATS_PER_TEAM) return;
+    for (const mate of this.seats) {
+      if (mate === seat || mate.team !== seat.team || mate.hero !== seat.hero || mate.player || mate.away || mate.empty) continue;
+      if (!mate.unit.alive || !this.atGate(mate.unit)) continue;
+      const taken = new Set(this.seats.filter((s) => s.team === seat.team).map((s) => s.hero));
+      const free = HERO_IDS.filter((h) => !taken.has(h));
+      const hero = free[Math.floor(this.rng() * free.length)]!;
+      const body: Body = this.rng() < 0.5 ? 'male' : 'female';
+      this.retire(mate.unit);
+      mate.unit = this.sim.addHero(hero, mate.team, mate.slot, { body, build: botBuild(hero, this.rng) });
+      mate.hero = hero;
+      mate.body = body;
+      mate.bot.control(mate.unit);
+      this.byUnit.set(mate.unit.id, mate);
+      this.sim.events.push({ type: 'respawn', unit: mate.unit.id });
+    }
   }
 
   /** The seat kept for, or still held by, the player whose welcome carried `key`. */
