@@ -708,7 +708,13 @@ export class MapCollision {
     if (!hit || Math.abs(hit.normal.y) >= WALL_FEEL_FACING) return false;
     // How far the wall is from the middle of the body, square to it: a stair's next riser, a run further on, is not.
     const level = Math.hypot(hit.normal.x, hit.normal.z);
-    return hit.timeOfImpact * (-(hit.normal.x * ux + hit.normal.z * uz) / level) <= near;
+    const nx = hit.normal.x / level, nz = hit.normal.z / level;
+    if (hit.timeOfImpact * -(nx * ux + nz * uz) > near) return false;
+    // And it is that high beside the body, where the body meets it, felt for square to it. A ramp's side met at a
+    // slant near its foot is lower than a step there and higher further on, where the feeler met it: the hero ran
+    // along it at three quarters of a run, and never up onto the ramp the keys steered for.
+    this.ray.dir = { x: -nx, y: 0, z: -nz };
+    return this.world.castRay(this.ray, near, true, undefined, QUERY_WORLD) !== null;
   }
 
   /**

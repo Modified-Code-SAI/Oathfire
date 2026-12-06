@@ -31,10 +31,32 @@ describe('the painted relief on the heroes', () => {
     const skin = new Skin();
     const mat = skin.wear(painted());
     const shader = compile(mat);
-    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += rimColor * rimStrength * rimEdge');
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge');
     expect(shader.fragmentShader).toContain('normal = normalize( abs( det ) * normal');
-    expect(Object.keys(shader.uniforms)).toEqual(expect.arrayContaining(['rimColor', 'rimStrength', 'hitFlash', 'heroRelief']));
+    expect(Object.keys(shader.uniforms)).toEqual(expect.arrayContaining(['rimColor', 'rimStrength', 'rimNear', 'rimPower', 'hitFlash', 'heroRelief']));
     expect(mat.map!.anisotropy).toBe(16);
+  });
+
+  it("lights the outline from the body's own shape, before the relief tips it, so engraved lines stay unlit", () => {
+    const fragment = compile(new Skin().wear(painted())).fragmentShader;
+    const shape = fragment.indexOf('vec3 rimNormal = normal;');
+    expect(shape).toBeGreaterThan(fragment.indexOf('#include <normal_fragment_begin>'));
+    expect(shape).toBeLessThan(fragment.indexOf('#include <normal_fragment_maps>'));
+    expect(shape).toBeLessThan(fragment.indexOf('normal = normalize( abs( det ) * normal'));
+    expect(fragment).toContain('dot(normalize(rimNormal), normalize(vViewPosition))');
+  });
+
+  it('keeps a share of the edge light near the eye, as asked, and all of it far off', () => {
+    const skin = new Skin();
+    const shader = compile(skin.wear(painted()));
+    const near = shader.uniforms.rimNear!.value as THREE.Vector3;
+    // A body on the menu's stage keeps it all; a match body keeps the share it is given.
+    skin.setRim(0xff0000, 1.1);
+    expect(near.x).toBe(1);
+    skin.setRim(0xff0000, 1.1, 0.35);
+    expect(near.x).toBe(0.35);
+    expect(near.y).toBeLessThan(near.z);
+    expect(shader.uniforms.rimStrength!.value).toBe(1.1);
   });
 
   it('dresses a shared material once, however many copies of a hero are stood up', () => {

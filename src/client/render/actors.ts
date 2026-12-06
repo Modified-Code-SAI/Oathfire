@@ -24,6 +24,15 @@ import { orderHero } from './xray';
 /** How bright a team mate's outline through walls is, at its edges. */
 export const FRIEND_OUTLINE = 0.9;
 
+/**
+ * The light on the edge of a friend's body and a foe's, at full strength, and the share of it kept on a body
+ * near the eye (see `Skin.setRim`): far off a hero is small and the light is what tells friend from foe, but up
+ * close the body is plain to see, and the light at full strength would drown its armour in the team's colour.
+ */
+export const FRIEND_RIM = 0.4;
+export const FOE_RIM = 1.1;
+export const RIM_KEPT_NEAR = 0.4;
+
 interface Carry {
   right?: string;
   left?: string;
@@ -273,7 +282,7 @@ class HeroActor {
       walker.skin.setRim(HERO_COLORS[this.seat.hero][1], 0.45);
       return;
     }
-    walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? 0.4 : 1.1);
+    walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? FRIEND_RIM : FOE_RIM, RIM_KEPT_NEAR);
     // Team mates are seen through walls as an outline in the team's colour (see xray.ts).
     if (this.friend) walker.skin.showThroughWalls(walker.root, TEAM_COLORS.friend, FRIEND_OUTLINE);
   }
@@ -692,7 +701,7 @@ class SummonActor {
   /** Puts the team colour on again: the enemy's colour was changed in the settings. */
   repaint(): void {
     const color = this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe;
-    this.body?.skin.setRim(color, this.friend ? 0.6 : 1.2);
+    this.body?.skin.setRim(color, this.friend ? FRIEND_RIM : FOE_RIM, RIM_KEPT_NEAR);
     this.band?.color.setHex(color);
     this.band?.emissive.setHex(color);
   }
