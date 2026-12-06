@@ -19,6 +19,7 @@ import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { DUEL, type DuelSize, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
+import { LAST_STAND, LastStand, type LastStandEvent, type Wave, waveOf } from '../../sim/laststand';
 import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
@@ -203,6 +204,15 @@ export class Session implements Sitting {
   private replies: Array<{ seat: Seat; call: CallId; at: number }> = [];
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
   private news: ObjectiveEvent[] = [];
+  /** Last Stand (sim/laststand.ts): the count of the run's waves. Null in any other match. */
+  readonly stand: LastStand | null = null;
+  /** What Last Stand has said and the screen has not yet been told. See `takeStandNews`. */
+  private standNews: LastStandEvent[] = [];
+  /** True once seats have come or gone since the screen last asked: a wave of Last Stand came in, or was cleared away. */
+  private reseated = false;
+  /** Random numbers for the bots' heroes and forms, kept for the waves of Last Stand that come later. */
+  private readonly rng: () => number;
+  private readonly forms: () => number;
 
   /** A change of hero the player has asked for, waiting for them to reach their gate. */
   private wanted_: HeroAsk | null = null;
@@ -224,33 +234,19 @@ export class Session implements Sitting {
   constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.config = config;
     this.mode = config.mode;
-    // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
-    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel') ? config.game : 'skirmish';
+    // Free play is only played online: asked for here, it is a skirmish. A duel and Last Stand are played here against bots.
+    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel' || config.game === 'lastStand') ? config.game : 'skirmish';
     this.map = placeOf(config);
     const collision = new MapCollision(this.map);
     this.collision = collision;
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
     const rng = mulberry(seed);
+    this.rng = rng;
     // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
     const forms = mulberry(seed ^ 0x5f0f3a17);
+    this.forms = forms;
     this.sparring = mulberry(seed ^ 0x2545f491);
-
-    const seat = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => {
-      const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms) : config.build });
-      const made: Seat = {
-        index: this.seats.length,
-        team,
-        hero,
-        body,
-        name: heroName(hero, body),
-        unit,
-        bot: bot && world ? new Bot(world, unit) : null,
-        ...emptyTally(),
-      };
-      this.seats.push(made);
-      this.byUnit.set(unit.id, made);
-      return made;
-    };
+    const seat = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => this.seat(team, slot, hero, body, bot ? world : null);
 
     if (config.mode === 'practice') {
       this.me = seat(0, 0, config.hero, config.body, false, null);
@@ -258,10 +254,16 @@ export class Session implements Sitting {
     }
 
     const nav = navFor(this.map, collision);
+    // Last Stand's foes come wave by wave, each sharper than the last, against team mates who play as well all run.
+    const stand = this.game === 'lastStand';
+    if (stand) this.stand = new LastStand();
     // Bots that match the player start where their last matches left them, and move as this one goes.
-    const matched = config.matched !== undefined && Number.isFinite(config.matched) ? config.matched : null;
+    const matched = !stand && config.matched !== undefined && Number.isFinite(config.matched) ? config.matched : null;
     if (matched !== null) this.matcher = new Matcher(matched);
-    const levels: { friends: BotLevel; foes: BotLevel } = matched !== null ? levelsAt(matched) : SKIRMISH.levels[config.difficulty ?? 'normal'];
+    const levels: { friends: BotLevel; foes: BotLevel } = stand
+      ? { friends: { skill: LAST_STAND.mates }, foes: levelsAt(waveOf(1).level).foes }
+      : matched !== null ? levelsAt(matched) : SKIRMISH.levels[config.difficulty ?? 'normal'];
+
     if (this.game !== null && isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
     const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
@@ -274,9 +276,11 @@ export class Session implements Sitting {
     const bout = duel ? (config.gauntlet ?? null) : null;
     const size = bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
     if (duel) this.target = bout ? GAUNTLET.target : DUEL.target[size as DuelSize];
-    this.ticksLeft = this.rules ? this.rules.view.matchClock : (bout ? GAUNTLET.minutes : duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
+    this.ticksLeft = this.stand ? this.stand.view.clock : this.rules ? this.rules.view.matchClock : (bout ? GAUNTLET.minutes : duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
+      // Last Stand's foes come with its first wave, a moment after the start.
+      if (stand && team === 1) continue;
       const heroes = bout && team === 1 ? [bout.foe] : duel ? pickSide(rng, team === 0 ? config.hero : null) : pickTeam(rng, team === 0 ? config.hero : null);
       for (let slot = 0; slot < size; slot++) {
         const hero = heroes[slot % heroes.length]!;
@@ -295,8 +299,43 @@ export class Session implements Sitting {
     if (this.rules) startHomeRun(this.sim);
   }
 
+  /**
+   * Puts a hero in the match in a seat of its own: the player's, or a bot's playing with what `world` knows and as well
+   * as it says. A seat's place is its team's and its slot's, as online, so that a seat filled again keeps its place.
+   */
+  private seat(team: number, slot: number, hero: HeroId, body: Body, world: BotWorld | null): Seat {
+    const unit = this.sim.addHero(hero, team, slot, { body, build: world ? botBuild(hero, this.forms) : this.config.build });
+    const made: Seat = {
+      index: this.stand ? team * SEATS_PER_TEAM + slot : this.seats.length,
+      team,
+      hero,
+      body,
+      name: heroName(hero, body),
+      unit,
+      bot: world ? new Bot(world, unit) : null,
+      ...emptyTally(),
+    };
+    this.seats.push(made);
+    this.byUnit.set(unit.id, made);
+    return made;
+  }
+
   get objective(): ObjectiveView | null {
     return this.rules ? this.rules.view : null;
+  }
+
+  /** What Last Stand has said since this was last asked, oldest first: waves begun and held, the last one standing, the end. */
+  takeStandNews(): LastStandEvent[] {
+    const out = this.standNews;
+    if (out.length > 0) this.standNews = [];
+    return out;
+  }
+
+  /** True once, after seats have come or gone: a wave of Last Stand came in, or was cleared away. The screen makes or lets go of bodies. */
+  takeReseated(): boolean {
+    const was = this.reseated;
+    this.reseated = false;
+    return was;
   }
 
   /**
@@ -383,6 +422,8 @@ export class Session implements Sitting {
     if (this.mode === 'practice' || this.over) return true;
     const unit = this.me.unit;
     if (!unit.alive) return false;
+    // In Last Stand a fresh hero would be a second life: a change is made between waves, at the gate, or before the first.
+    if (this.stand?.fighting) return false;
     const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
     // Where they come back counts as a gate too: in Ember Run that can be a camp by the shrine.
     return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
@@ -515,10 +556,14 @@ export class Session implements Sitting {
     const lost: number[] = [];
     for (const { fallen, by } of this.scorekeeper.take(events, this.sim.tick)) {
       lost.push(fallen.team);
-      if (!rules) this.score[fallen.team === 0 ? 1 : 0]++;
+      if (!rules && !this.stand) this.score[fallen.team === 0 ? 1 : 0]++;
       this.matcher?.fell(this.sim.tick, fallen.team === this.me.team, fallen === this.me, by === this.me);
     }
     this.ticksPlayed++;
+    if (this.stand) {
+      this.standStep(this.stand, events);
+      return events;
+    }
     if (rules) {
       const news = rules.step(lost);
       if (news.length > 0) this.news.push(...news);
@@ -543,6 +588,65 @@ export class Session implements Sitting {
     }
     this.match(this.target);
     return events;
+  }
+
+  /**
+   * One tick of Last Stand, after the rules': the fallen kept down, the standing counted, and a wave brought in, or
+   * cleared away once held. What it says is kept for the screen (`takeStandNews`).
+   */
+  private standStep(stand: LastStand, events: SimEvent[]): void {
+    // Nobody comes back during a wave: the fallen stay down until it is held, or the run is over.
+    for (const s of this.seats) if (!s.unit.alive && s.unit.respawnTick >= 0) s.unit.respawnTick = -1;
+    const standing = (team: number): number => this.seats.reduce((n, s) => n + (s.team === team && s.unit.alive ? 1 : 0), 0);
+    for (const news of stand.step(standing(0), standing(1))) {
+      this.standNews.push(news);
+      if (news.type === 'waveStart') this.bringWave(news.wave);
+      else if (news.type === 'waveHeld') this.clearWave(events);
+    }
+    const view = stand.view;
+    this.score[0] = view.held;
+    this.score[1] = view.standing[1];
+    this.ticksLeft = view.clock;
+    // A run ends with the whole side down. Held long enough, it counts as won.
+    if (view.phase === 'over') this.winner = view.held >= LAST_STAND.win ? 0 : 1;
+  }
+
+  /** A wave of Last Stand comes from the far gate: so many heroes, of every role, playing as well as the wave says. */
+  private bringWave(wave: Wave): void {
+    const world = this.worlds[1]!;
+    const { skill, ease } = levelsAt(wave.level).foes;
+    world.skill = skill;
+    if (ease) world.ease = ease;
+    else delete world.ease;
+    // One of each role first, as any team, then shuffled, so a small wave is not always the same three roles.
+    const heroes = pickTeam(this.rng, null);
+    for (let i = heroes.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [heroes[i], heroes[j]] = [heroes[j]!, heroes[i]!];
+    }
+    for (let slot = 0; slot < wave.foes; slot++) {
+      const hero = heroes[slot % heroes.length]!;
+      const twin = this.seats.find((x) => x.team === 0 && x.hero === hero);
+      const body: Body = twin ? (twin.body === 'male' ? 'female' : 'male') : this.rng() < 0.5 ? 'male' : 'female';
+      this.seat(1, slot, hero, body, world);
+    }
+    this.reseated = true;
+  }
+
+  /**
+   * A wave of Last Stand is held: whatever is left of it goes, and the player's side goes home whole, the fallen with
+   * them, for a breath before the next. The heroes coming back are told among `events`.
+   */
+  private clearWave(events: SimEvent[]): void {
+    for (const seat of this.seats.filter((s) => s.team === 1)) {
+      this.retire(seat.unit);
+      this.seats.splice(this.seats.indexOf(seat), 1);
+    }
+    this.replies = this.replies.filter((r) => this.seats.includes(r.seat));
+    this.sim.sendHeroesHome();
+    events.push(...this.sim.events);
+    this.sim.events = [];
+    this.reseated = true;
   }
 
   /**

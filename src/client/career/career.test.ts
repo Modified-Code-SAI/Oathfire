@@ -70,8 +70,9 @@ describe('a career', () => {
     const recent = cleanRecent([match({ at: 2 }), { ...match({ at: 3 }), outcome: 'surrender' }, { ...match({ at: 4 }), game: 'chess' }, null, match({ at: 9, map: 'x'.repeat(40) })]);
     expect(recent.map((m) => m.at)).toEqual([9, 2]);
     expect(recent[0]!.map).toBe('');
-    // Every game a room can be played for is kept.
-    expect(cleanRecent(ROOM_GAMES.map((game, i) => match({ at: i + 1, game }))).length).toBe(ROOM_GAMES.length);
+    // Every game a room can be played for is kept, and Last Stand, played only against bots.
+    const games = [...ROOM_GAMES, 'lastStand'];
+    expect(cleanRecent(games.map((game, i) => match({ at: i + 1, game }))).length).toBe(games.length);
   });
 
   it('travels with the hero\'s progress, and two copies of progress put their careers together', () => {

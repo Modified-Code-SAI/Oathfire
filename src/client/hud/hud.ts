@@ -655,14 +655,22 @@ export class Hud {
     this.replay(this.heraldEl, 'show');
   }
 
-  /** Shows the practice readout, or the score and clock of a match. `target` is how many defeats or points win it, or 0 if no score is kept. */
-  setMode(mode: Mode, target: number): void {
+  /**
+   * Shows the practice readout, or the score and clock of a match. `target` is how many defeats or points win it, or 0
+   * if no score is kept. `goal`, said under the clock in place of what wins, keeps the score shown without one.
+   */
+  setMode(mode: Mode, target: number, goal?: string): void {
     this.hud.classList.toggle('in-match', mode !== 'practice');
     this.practice.style.display = mode === 'practice' ? '' : 'none';
     this.match.style.display = mode === 'practice' ? 'none' : '';
-    this.match.classList.toggle('no-score', target <= 0);
-    this.goal.textContent = target > 0 ? `First to ${target}` : '';
+    this.match.classList.toggle('no-score', target <= 0 && goal === undefined);
+    this.goal.textContent = goal ?? (target > 0 ? `First to ${target}` : '');
     this.lastScore = '';
+  }
+
+  /** Says something else under the clock: Last Stand's wave. Cheap to call every frame. */
+  setGoal(text: string): void {
+    if (this.goal.textContent !== text) this.goal.textContent = text;
   }
 
   setScore(ours: number, theirs: number, secondsLeft: number): void {
@@ -709,7 +717,7 @@ export class Hud {
     while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
   }
 
-  /** Shows that the player's hero is down and when they return, or clears it with null. */
+  /** Shows that the player's hero is down and when they return (-1: once the wave is held, in Last Stand), or clears it with null. */
   setFallen(seconds: number | null): void {
     this.fallen.classList.toggle('show', seconds !== null);
     this.hud.classList.toggle('down', seconds !== null);
@@ -718,10 +726,10 @@ export class Hud {
       this.fallenBy.innerHTML = this.fallenRecap.innerHTML = '';
       return;
     }
-    const whole = Math.ceil(seconds);
+    const whole = seconds < 0 ? -2 : Math.ceil(seconds);
     if (whole !== this.lastBack) {
       this.lastBack = whole;
-      this.fallenBack.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
+      this.fallenBack.textContent = whole < 0 ? 'Out until the wave is held' : whole > 0 ? `Back in ${whole}` : 'Returning';
     }
   }
 

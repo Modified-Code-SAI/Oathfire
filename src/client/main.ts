@@ -114,6 +114,8 @@ import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gaunt
 import { boutTitle } from './gauntlet/view';
 import { type MatchedChange, matchedAfter, matchedStart, nearestSetting } from './match/matched';
 import { levelWords } from './matched/view';
+import { LAST_STAND, type LastStandEvent, type LastStandView, lastStandFrom, lastStandText, recordRun } from '../sim/laststand';
+import { type StandRun, standHeroText, waveWords } from './laststand/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
 import { duelSize, isObjective } from '../sim/net/arena';
@@ -123,7 +125,7 @@ import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, isRoomGame, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
 import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
@@ -263,7 +265,7 @@ const start = async (): Promise<void> => {
       if (online) tellTitle(online);
     },
     onNext: (game, map) => {
-      if (online && !online.spent && online.lost === null) online.askNext(game, map);
+      if (online && !online.spent && online.lost === null && isRoomGame(game)) online.askNext(game, map);
     },
     onUi: (what) => {
       // A press is a click, so sound and music may start from it. Pointing at something is not.
@@ -975,7 +977,7 @@ const start = async (): Promise<void> => {
     ...(rankedChosen() ? rankedMatch() : gauntletChosen() ? gauntletMatch() : matchedChosen() ? matchedMatch() : {}),
   });
   /** True if the menu asks for a casual match against bots that match the player. */
-  const matchedChosen = (): boolean => settings.mode === 'skirmish' && settings.matchBots && !settings.ranked && !settings.gauntletOn;
+  const matchedChosen = (): boolean => settings.mode === 'skirmish' && settings.matchBots && !settings.ranked && !settings.gauntletOn && settings.game !== 'lastStand';
   /** Bots that match the player: where they start, as the last matches left them, and the setting nearest that. */
   const matchedMatch = (): Pick<SessionConfig, 'matched' | 'difficulty'> => {
     const start = matchedStart(settings);
@@ -1008,6 +1010,34 @@ const start = async (): Promise<void> => {
       return;
     }
     matchedDone('left');
+  };
+  /** A run of Last Stand, from its start until it is on the record, or left. */
+  let standOpen: Session | null = null;
+  /**
+   * Puts a run of Last Stand on the record, with the settings and the account: the waves it held, and whether that is
+   * the best yet. A run left early counts the waves it had held.
+   */
+  const standDone = (left: boolean): StandRun | undefined => {
+    const played = standOpen;
+    standOpen = null;
+    if (!played?.stand) return undefined;
+    const save = lastStandFrom(settings.lastStand) ?? { best: 0, hero: '', runs: 0 };
+    const held = played.stand.view.held;
+    const { after, best } = recordRun(save, held, standHeroText(played.config.hero, played.config.body));
+    settings.lastStand = lastStandText(after);
+    saveSettings(settings);
+    account?.settingsChanged('lastStand');
+    menu.showSettings();
+    return { held, before: save.best, after, best, left };
+  };
+  /** A run of Last Stand left before its summary: once its first wave has come, it goes on the record as far as it got. */
+  const standLeft = (): void => {
+    if (!standOpen || standOpen !== session || resultShown) return;
+    if (standOpen.stand?.view.phase === 'ready') {
+      standOpen = null;
+      return;
+    }
+    standDone(true);
   };
   /** The next match on the ranked ladder: what is played, where, and against which bots. */
   const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
@@ -1144,6 +1174,8 @@ const start = async (): Promise<void> => {
     if (gauntletChosen() || session.config.gauntlet) return gauntletChosen() === !!session.config.gauntlet;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
+    // Last Stand chooses its own foes, wave by wave, whatever the bot settings say.
+    if (playing === 'lastStand') return true;
     if (isObjective(playing) && settings.map !== session.map.id) return false;
     if (playing === 'duel' && settings.duelSize !== duelSize(session.config.duelSize)) return false;
     // Bots that match the player are the bots the menu shows for as long as they are chosen, wherever they stand.
@@ -1307,7 +1339,8 @@ const start = async (): Promise<void> => {
     });
     gfx.scene.add(breakVisuals.group);
     takeHero();
-    hud.setMode(config.mode, goalOf());
+    // Last Stand keeps no score to reach: who stands on each side is shown instead, with the wave under the clock.
+    hud.setMode(config.mode, goalOf(), standing() ? 'Wave 1 next' : undefined);
     hud.setRoomTag(online ? online.room : '');
     // In a room of friends the menu's mode and map pick what it plays next, so they start on what it plays now.
     if (online?.picksNext) {
@@ -1483,7 +1516,9 @@ const start = async (): Promise<void> => {
 
   /** What an online room plays, in words: "Ember Run on Vowbridge". */
   /** How many defeats or points win the match being played, or 0 if no score is kept. */
-  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : session instanceof Session ? session.target : SKIRMISH.target);
+  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : session instanceof Session ? (session.stand ? 0 : session.target) : SKIRMISH.target);
+  /** Last Stand's count of the run, in a run of it played here. */
+  const standing = (): LastStandView | null => (!online && session instanceof Session && session.stand ? session.stand.view : null);
 
   /** What the match being played is, for the top of the scoreboard: "Ember Run on Vowbridge". */
   const matchTitle = (): string => {
@@ -1492,6 +1527,7 @@ const start = async (): Promise<void> => {
     if (online?.game === 'duel') return `${duelName(online.perSide)} in ${where}`;
     if (!online && session.config.gauntlet) return boutTitle(session.config.gauntlet);
     if (!online && session.config.game === 'duel') return `${duelName(duelSize(session.config.duelSize))} in ${where}`;
+    if (!online && session.config.game === 'lastStand') return `Last Stand in ${where}`;
     if (online?.freePlay) return `Free play in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
   };
@@ -1596,10 +1632,12 @@ const start = async (): Promise<void> => {
     rankedLeft();
     gauntletLeft();
     matchedLeft();
+    standLeft();
     const next = new Session(config);
     if (config.ranked) rankedOpen = next;
     if (config.gauntlet) gauntletOpen = next;
     if (next.matcher) matchedOpen = next;
+    if (next.stand) standOpen = next;
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -1639,7 +1677,7 @@ const start = async (): Promise<void> => {
         title: builds.title(config.hero),
         card: cardInfo(myCard({ settings, builds })),
         // What a new room is played for. A friend's room plays what it plays.
-        game: config.game ?? 'skirmish',
+        game: config.game && isRoomGame(config.game) ? config.game : 'skirmish',
         map: config.map ?? null,
         // A private room of one's own: whether bots play the seats nobody does.
         bots: menu.roomBots,
@@ -1700,6 +1738,13 @@ const start = async (): Promise<void> => {
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
     if (session.config.ranked) return { title: 'Paused', line: `Ranked: ${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'Leaving a ranked match counts as a loss on the ladder.' };
     if (session.config.gauntlet) return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave bout', cost: 'Leaving a bout ends your Gauntlet run.' };
+    const run = standing();
+    if (run) {
+      const where = run.phase === 'ready' ? 'the first wave is coming' : `wave ${run.wave.number}, ${run.held} held`;
+      // A change of hero waits for the breath between waves, at the gate: a fresh hero mid-wave would be a second life.
+      const change = waiting ? (who ? ` You become ${who} between waves.` : ' Your new forms come between waves.') : '';
+      return { title: 'Paused', line: `Last Stand: ${where}.${change}`, leave: 'Leave run', ...(run.phase === 'ready' ? {} : { cost: 'Leaving ends the run. The waves you have held still count toward your best.' }) };
+    }
     // Bots that match the player: where they stand now, as the match has moved them.
     const matched = session instanceof Session && session.matcher ? ` Bots matched to you: ${levelWords(session.matcher.level)} now.` : '';
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}${matched}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
@@ -1856,8 +1901,9 @@ const start = async (): Promise<void> => {
     const was = session.config;
     const map = session.map.id;
     const played = online ? online.game : (was.game ?? 'skirmish');
-    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel against bots stays one.
-    const game = isObjective(played) || (!online && played === 'duel') ? played : 'skirmish';
+    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel or Last
+    // Stand against bots stays one.
+    const game = isObjective(played) || (!online && (played === 'duel' || played === 'lastStand')) ? played : 'skirmish';
     const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
@@ -2098,6 +2144,8 @@ const start = async (): Promise<void> => {
     const bout = !online && counts && gauntletOpen === session ? boutDone(outcome, false) : undefined;
     // Bots that match the player start the next match where this one left them.
     const matched = !online && counts && matchedOpen === session ? matchedDone(outcome) : undefined;
+    // A run of Last Stand goes on the record: the waves it held, and whether that is the best yet.
+    const stand = !online && counts && standOpen === session ? standDone(false) : undefined;
     // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
     const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
@@ -2114,12 +2162,13 @@ const start = async (): Promise<void> => {
           again: 'Stay for the next',
         }
       : bout && gauntletChosen() ? { again: bout.ended ? 'Start a new run' : bout.outcome === 'draw' ? 'Fight the bout again' : 'Next bout' }
-      : session.config.ranked && rankedChosen() ? { again: 'Next ranked match' } : {};
+      : session.config.ranked && rankedChosen() ? { again: 'Next ranked match' }
+      : stand ? { again: 'Start a new run' } : {};
     const oath = oaths.of(session.me.index);
     // A ranked match goes on the ladder.
     const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
     if (ranked) menu.showSettings();
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, matched, season, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, matched, ...(stand ? { stand } : {}), season, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
@@ -2136,14 +2185,17 @@ const start = async (): Promise<void> => {
   const closeMatch = (): void => {
     if (resultShown || closing) return;
     closing = true;
-    say(session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'victory' : 'defeat');
+    const run = standing();
+    // A run of Last Stand always ends overrun, held long or not.
+    say(run ? 'stand.over' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'victory' : 'defeat');
     const mine = session.me.team;
     const shown = replays.matchOver(() => {
       closing = false;
       // Online, the room may have moved on to its next match while the moment was shown.
       if (!resultShown && (online ? online.over : session.over)) finish();
     });
-    if (shown) hud.herald(session.winner === -1 ? 'Draw' : session.winner === mine ? 'Victory' : 'Defeat', 'The moment of the match', session.winner === mine ? 'friend' : session.winner === -1 ? 'plain' : 'foe');
+    if (shown && run) hud.herald('Overrun', `${run.held} ${run.held === 1 ? 'wave' : 'waves'} held \u00b7 the moment of the run`, 'foe');
+    else if (shown) hud.herald(session.winner === -1 ? 'Draw' : session.winner === mine ? 'Victory' : 'Defeat', 'The moment of the match', session.winner === mine ? 'friend' : session.winner === -1 ? 'plain' : 'foe');
   };
 
   /** The player's input for one tick of the rules. With the menu up, the hero stands still and looks where it was looking. */
@@ -2190,6 +2242,12 @@ const start = async (): Promise<void> => {
       if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null, at: said.at ?? null, unit: said.unit ?? null });
     }
     for (const news of (session as Session).takeNews()) announce(news);
+    for (const news of (session as Session).takeStandNews()) announceStand(news);
+    // A wave of Last Stand came in or was cleared away: bodies and name tags for the seats as they are now.
+    if ((session as Session).takeReseated()) {
+      actors.sync();
+      tagEveryone();
+    }
     soundNews();
     tellRun();
     if (session.over) closeMatch();
@@ -2442,8 +2500,9 @@ const start = async (): Promise<void> => {
   /** True if the sitting about to be played in opens with a sweep: a match against bots, not yet begun. */
   const wantsIntro = (): boolean =>
     settings.intro && online === null && session instanceof Session && session.mode === 'skirmish' && session.ticksPlayed === 0 && !(trial && trial.sitting === session) &&
-    // In the Gauntlet only a run's first bout opens with the sweep: the herald names each foe after it.
-    (session.config.gauntlet?.bout ?? 1) === 1;
+    // In the Gauntlet only a run's first bout opens with the sweep: the herald names each foe after it. Last Stand's
+    // foes come wave by wave, so there is no line-up of both teams to show.
+    (session.config.gauntlet?.bout ?? 1) === 1 && !session.stand;
 
   const startIntro = (): void => {
     const me = session.me, team = me.team;
@@ -2494,7 +2553,8 @@ const start = async (): Promise<void> => {
     // Fetched from the menu on, as soon as there is sound, so the opening of the first match is heard.
     audio.wantAnnouncer();
     if (!announced()) return;
-    if (running && entered && !intro.active && !resultShown && !closing && !session.over) {
+    // Last Stand has no lead to change, no target to be close to and no last minute: its waves are called as they come.
+    if (running && entered && !intro.active && !resultShown && !closing && !session.over && !standing()) {
       const state = {
         mine: session.me.team,
         score: session.score,
@@ -2605,6 +2665,12 @@ const start = async (): Promise<void> => {
       say('open.duel');
       return;
     }
+    if (standing()) {
+      const best = lastStandFrom(settings.lastStand)?.best ?? 0;
+      hud.herald('Last Stand', best > 0 ? `One life a wave \u00b7 your best is ${best} ${best === 1 ? 'wave' : 'waves'}` : 'Hold the yard against wave after wave \u00b7 one life a wave');
+      say('open.lastStand');
+      return;
+    }
     hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
     say('open.skirmish');
   };
@@ -2644,6 +2710,37 @@ const start = async (): Promise<void> => {
   const soundNews = (): void => {
     if (heardNews) audio.play(heardNews.name, null, { gain: heardNews.gain });
     heardNews = null;
+  };
+  /** Something happened in a run of Last Stand: a wave comes, or is held, or the player's side is down to its last. */
+  const announceStand = (news: LastStandEvent): void => {
+    if (!standing()) return;
+    switch (news.type) {
+      case 'waveStart': {
+        const n = news.wave.number;
+        hud.herald(`Wave ${n}`, `${waveWords(n)} \u00b7 one life each`);
+        newsSound('objective.round');
+        if (n > 1) say('wave.coming');
+        break;
+      }
+      case 'waveHeld': {
+        // The run passing the best before it is called, once. A first run has no best to pass.
+        const before = lastStandFrom(settings.lastStand)?.best ?? 0;
+        const best = before > 0 && news.held === before + 1;
+        const told = `${news.held} ${news.held === 1 ? 'wave' : 'waves'} held`;
+        hud.herald(news.byTime ? 'Wave held on time' : 'Wave held', best ? `${told} \u00b7 a new best!` : `${told} \u00b7 back to your gate, whole`, 'friend');
+        newsSound('objective.won');
+        say(best ? 'wave.best' : 'wave.held');
+        break;
+      }
+      case 'lastStanding':
+        if (hero.alive) hud.herald('Last one standing', 'Hold on, or the run is over', 'foe');
+        else hud.herald('One of yours left', 'Your team is down to its last hero', 'foe');
+        newsSound('objective.lost', 0.8);
+        say(hero.alive ? 'last.you' : 'last.ours');
+        break;
+      default:
+        break;
+    }
   };
   const announce = (news: ObjectiveEvent): void => {
     const view = session.objective;
@@ -2754,6 +2851,47 @@ const start = async (): Promise<void> => {
   const hidden = (u: Unit): boolean => sim.isStealthed(u);
   const objectiveAt = { x: 0, y: 0, z: 0 };
   /** Puts an objective mode into the few words and the one bar at the top of the screen. */
+  /**
+   * Last Stand's run at the top of the screen: the wave, a mark for each hero standing on either side, and the bar
+   * filled as the wave falls. Between waves, the wave to come, with the bar filling red as it nears.
+   */
+  const describeStand = (view: LastStandView): ObjectiveFrame => {
+    const o = objectiveFrame;
+    o.contested = false;
+    o.overtime = false;
+    o.seconds = null;
+    o.at = null;
+    o.fires = null;
+    const [ours, theirs] = view.standing;
+    const { number: n, foes } = view.wave;
+    if (view.phase === 'fight') {
+      here[0] = ours;
+      here[1] = theirs;
+      o.here = here;
+      o.what = `Wave ${n}`;
+      o.progress = (foes - theirs) / foes;
+      o.side = 'friend';
+      o.note = !hero.alive ? 'You are out until the wave is held. Watch your team'
+        : theirs === 1 ? 'One foe left!'
+        : ours === 1 ? 'You are the last one standing'
+        : `${theirs} of ${foes} foes standing \u00b7 ${view.held} held`;
+      return o;
+    }
+    o.here = null;
+    if (view.phase === 'over') {
+      o.what = 'Overrun';
+      o.note = `${view.held} ${view.held === 1 ? 'wave' : 'waves'} held`;
+      o.progress = 1;
+      o.side = 'foe';
+      return o;
+    }
+    const breath = (view.phase === 'ready' ? LAST_STAND.first : LAST_STAND.rest) * TICK_RATE;
+    o.what = `Wave ${n} coming`;
+    o.note = view.phase === 'ready' ? `${waveWords(n)} \u00b7 from the far gate` : `${waveWords(n)} \u00b7 ${view.held} held`;
+    o.progress = 1 - view.clock / breath;
+    o.side = 'foe';
+    return o;
+  };
   const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
     const o = objectiveFrame;
     const sideOf = (team: number): 'friend' | 'foe' | 'none' => (team < 0 ? 'none' : team === mine ? 'friend' : 'foe');
@@ -2986,6 +3124,8 @@ const start = async (): Promise<void> => {
   /** True once the player has been told that the connection to the server is gone. */
   let lostShown = false;
 
+  /** True while the player's fallen hero is out until the wave is held: in Last Stand, which brings nobody back mid-wave. */
+  const outThisWave = (): boolean => !hero.alive && hero.respawnTick < 0 && standing() !== null && !session.over;
   /** Seconds until the player's fallen hero is back. Online the hero keeps its own time, a little ahead of everyone else's. */
   const backIn = (): number => Math.max(0, (hero.respawnTick - (online ? online.world.tickOf(hero) : sim.tick)) / TICK_RATE);
 
@@ -3127,7 +3267,7 @@ const start = async (): Promise<void> => {
           hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
           if (fallen === session.me) {
-            hud.setFallen(backIn());
+            hud.setFallen(standing() ? -1 : backIn());
             const harm = recapOf(blowsTaken, sim.tick / TICK_RATE).flatMap((r) => {
               const seat = session.seats.find((x) => x.index === r.by);
               return seat ? [{ who: named(seat), total: r.total, ability: r.ability }] : [];
@@ -3294,8 +3434,10 @@ const start = async (): Promise<void> => {
         mates.push({ id: u.id, alive: u.alive, x: u.pos.x, z: u.pos.z });
       }
     }
-    const down = fight && !hero.alive && hero.respawnTick >= 0;
-    const back = down ? backIn() : 0;
+    // In Last Stand the fallen are out until the wave is held, with no time to tell.
+    const out = outThisWave();
+    const down = fight && !hero.alive && (hero.respawnTick >= 0 || out);
+    const back = !down ? 0 : out ? -1 : backIn();
     watched = watch.update(dt, { down, replay: replays.busy, backIn: back, mates, fell: hero.pos });
     const seat = watched === null ? null : (session.seats.find((s) => s.unit.id === watched) ?? null);
     const keys = {
@@ -3626,11 +3768,17 @@ const start = async (): Promise<void> => {
     watchAnnouncer(dt);
     const yardNow = yardHere();
     yardTag.show(running && !intro.active && !replays.showing && yardNow !== null, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
+    const run = standing();
     if (session.mode !== 'practice') {
       const team = session.me.team;
-      hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
+      // Last Stand's score is who stands on each side, on the clock of the wave or of the breath before the next.
+      if (run) {
+        hud.setScore(run.standing[0], run.standing[1], Math.max(0, session.ticksLeft / TICK_RATE));
+        hud.setGoal(run.phase === 'fight' ? `Wave ${run.wave.number}` : run.phase === 'over' ? 'Overrun' : `Wave ${run.wave.number} next`);
+      } else hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       hud.setRoster(rosterFaces(session.seats, session.me, (unit) => (online ? online.world.tickOf(unit) : sim.tick)));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
+      else if (outThisWave()) hud.setFallen(-1);
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);
@@ -3646,13 +3794,15 @@ const start = async (): Promise<void> => {
       // In Ember Run the shrine is cold until it is lit. In Signal Fires its bowl holds the middle fire, drawn in its team's colour instead.
       world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : objective.fires ? 0 : 1);
       hud.setObjective(describe(objective, session.me.team));
-    } else hud.setObjective(null);
+    } else hud.setObjective(run ? describeStand(run) : null);
 
     // Holding Tab puts up the scoreboard over the match, the way the player keeps playing.
     if (session.mode !== 'practice' && running && !resultShown && (input.active('scores') || debugBoard)) {
       const team = session.me.team;
       const goal = goalOf();
-      hud.setBoard({ title: matchTitle(), ours: session.score[team]!, theirs: session.score[1 - team]!, goal: goal > 0 ? `First to ${goal}` : '', rows: tallyRows(false) });
+      hud.setBoard(run
+        ? { title: matchTitle(), ours: run.standing[0], theirs: run.standing[1], goal: `Wave ${run.wave.number} \u00b7 ${run.held} held`, rows: tallyRows(false) }
+        : { title: matchTitle(), ours: session.score[team]!, theirs: session.score[1 - team]!, goal: goal > 0 ? `First to ${goal}` : '', rows: tallyRows(false) });
     } else hud.setBoard(null);
 
     const eye = { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z };

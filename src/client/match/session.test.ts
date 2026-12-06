@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
+import { HERO_DATA, MATCH, TICK_RATE, heroName } from '../../sim/data';
 import { DUEL } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
-import { NO_INPUT } from '../../sim/types';
+import { NO_INPUT, type Unit } from '../../sim/types';
+import { LAST_STAND, waveOf } from '../../sim/laststand';
+import { Bot, type BotWorld } from '../../../server/bots/brain';
 import { navAhead, navBuilt, navFor } from '../../../server/bots/nav';
 import { MATCH_MAPS } from '../../sim/maps';
 import { MATCH_YARD } from './arena';
@@ -330,4 +332,93 @@ describe("the bots' routes worked out in the menu (main.ts routesAhead)", () => 
     expect(brains).toHaveLength(9);
     for (const nav of brains) expect(nav).toBe(ahead);
   });
+});
+
+describe('Last Stand against bots', () => {
+  type Felling = { defeat(target: Unit, killer: Unit | null): void };
+  const fell = (s: Session, target: Unit, killer: Unit | null): void => (s.sim as unknown as Felling).defeat(target, killer);
+  const steps = (s: Session, ticks: number): void => {
+    for (let t = 0; t < ticks && !s.over; t++) s.step(NO_INPUT);
+  };
+
+  it('starts with the player and four team mates in the Proving Yard, and the first wave a moment later', () => {
+    const s = new Session({ mode: 'skirmish', game: 'lastStand', hero: 'warrior', body: 'male', matched: 2, difficulty: 'extreme' }, 11);
+    expect(s.game).toBe('lastStand');
+    expect(s.map).toBe(MATCH_YARD);
+    expect(s.stand?.view.phase).toBe('ready');
+    // Last Stand's foes are its own: bots that match the player and the bot settings play no part.
+    expect(s.matcher).toBeNull();
+    expect(s.seats.filter((x) => x.team === 0)).toHaveLength(5);
+    expect(s.seats.filter((x) => x.team === 1)).toHaveLength(0);
+    steps(s, LAST_STAND.first * TICK_RATE);
+    expect(s.takeStandNews()).toEqual([{ type: 'waveStart', wave: waveOf(1) }]);
+    expect(s.takeReseated()).toBe(true);
+    expect(s.takeReseated()).toBe(false);
+    const foes = s.seats.filter((x) => x.team === 1);
+    expect(foes).toHaveLength(waveOf(1).foes);
+    expect(foes.every((x) => x.bot !== null && x.unit.alive)).toBe(true);
+    // Each foe sits in its own place on its side, as online, and no two heroes in the yard share a name.
+    expect(foes.map((x) => x.index)).toEqual([5, 6, 7]);
+    expect(new Set(s.seats.map((x) => x.name)).size).toBe(s.seats.length);
+    // The first wave plays at Super easy.
+    expect((foes[0]!.bot as unknown as { world: { skill: number } }).world.skill).toBe(0);
+  });
+
+  it('keeps the fallen down until the wave is held, then sends everyone home whole for the next', () => {
+    const s = new Session({ mode: 'skirmish', game: 'lastStand', hero: 'cleric', body: 'female' }, 12);
+    steps(s, LAST_STAND.first * TICK_RATE);
+    const foes = s.seats.filter((x) => x.team === 1);
+    const mate = s.seats.find((x) => x.team === 0 && x !== s.me)!;
+    fell(s, mate.unit, foes[0]!.unit);
+    steps(s, 1);
+    expect(mate.unit.alive).toBe(false);
+    expect(mate.unit.respawnTick).toBe(-1);
+    // After anyone would be back in a match, they are still down, while the wave is fought.
+    steps(s, (MATCH.respawnTime + 1) * TICK_RATE);
+    expect(s.stand?.view.phase).toBe('fight');
+    expect(mate.unit.alive).toBe(false);
+    // A change of hero waits for the breath between waves: a fresh hero mid-wave would be a second life.
+    expect(s.pick({ hero: 'rogue', body: 'male', build: {} as never })).toBe('waiting');
+    expect(s.me.hero).toBe('cleric');
+    s.takeStandNews();
+    for (const foe of s.seats.filter((x) => x.team === 1 && x.unit.alive)) fell(s, foe.unit, s.me.unit);
+    steps(s, 1);
+    const news = s.takeStandNews();
+    expect(news[0]).toMatchObject({ type: 'waveHeld', held: 1, byTime: false });
+    expect(s.stand?.view.phase).toBe('rest');
+    // The wave is cleared away, and the fallen mate is back, whole, at the gate.
+    expect(s.seats.filter((x) => x.team === 1)).toHaveLength(0);
+    expect(mate.unit.alive).toBe(true);
+    expect(mate.unit.hp).toBe(mate.unit.maxHp);
+    expect(s.score[0]).toBe(1);
+    // The change of hero is made at the gate in the breath.
+    steps(s, 1);
+    expect(s.me.hero).toBe('rogue');
+    steps(s, LAST_STAND.rest * TICK_RATE);
+    expect(s.seats.filter((x) => x.team === 1)).toHaveLength(waveOf(2).foes);
+    expect(s.takeStandNews().some((n) => n.type === 'waveStart' && n.wave.number === 2)).toBe(true);
+  });
+
+  it('ends the run when the whole side is down at once, as won only once enough waves were held', () => {
+    const s = new Session({ mode: 'skirmish', game: 'lastStand', hero: 'shaman', body: 'male' }, 13);
+    steps(s, LAST_STAND.first * TICK_RATE);
+    const foe = s.seats.find((x) => x.team === 1)!;
+    for (const seat of s.seats.filter((x) => x.team === 0)) fell(s, seat.unit, foe.unit);
+    steps(s, 1);
+    expect(s.over).toBe(true);
+    expect(s.stand?.view.phase).toBe('over');
+    expect(s.winner).toBe(1);
+    expect(s.score[0]).toBe(0);
+    expect(s.takeStandNews().map((n) => n.type)).toContain('runOver');
+    expect(LAST_STAND.win).toBeGreaterThan(1);
+  });
+
+  it('is held by a stand-in player and their team mates for a few waves at least', () => {
+    // A bot in the player's seat, playing about as well as the team mates do.
+    const s = new Session({ mode: 'skirmish', game: 'lastStand', hero: 'warrior', body: 'female' }, 21);
+    const world = (s.seats[1]!.bot as unknown as { world: BotWorld }).world;
+    s.me.bot = new Bot(world, s.me.unit);
+    steps(s, 12 * 60 * TICK_RATE);
+    expect(s.stand!.view.held).toBeGreaterThanOrEqual(2);
+  }, 120000);
 });

@@ -104,8 +104,11 @@ export const cleanCareer = (raw: unknown): Career | undefined => {
 };
 
 const OUTCOMES = new Set(['won', 'lost', 'draw']);
-/** What a match can be played for: the same as ROOM_GAMES in net/arena.ts, which the tests check. */
-const GAMES = new Set(['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay']);
+/**
+ * What a match can be played for: the same as ROOM_GAMES in net/arena.ts, and Last Stand (laststand.ts), played only
+ * against bots. The tests check.
+ */
+const GAMES = new Set(['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay', 'lastStand']);
 
 /** The recent matches from a save, each sound one once, newest first. */
 export const cleanRecent = (raw: unknown): RecentMatch[] => {

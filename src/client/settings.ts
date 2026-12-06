@@ -16,6 +16,7 @@ import { FOE_COLORS, type FoeColor } from './teamColors';
 import { choiceFrom } from './card/choice';
 import { seasonFrom } from '../sim/season';
 import { gauntletFrom } from '../sim/gauntlet';
+import { lastStandFrom } from '../sim/laststand';
 import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
 
@@ -37,16 +38,24 @@ export type Mode = 'practice' | 'skirmish' | 'online';
  * What a match is played for: one of the objective modes, or a plain count of defeats. A private room online can
  * also be a duel or free play (`HOSTED`), which Quick play is not. A duel is also played against bots; free play is not.
  */
-export type Game = RoomGame;
-export const GAMES: readonly Game[] = ROOM_GAMES;
+export type Game = RoomGame | 'lastStand';
+export const GAMES: readonly Game[] = [...ROOM_GAMES, 'lastStand'];
 /** What only a private room is played for online: Quick play never opens one. */
 export const HOSTED: readonly Game[] = HOSTED_GAMES;
 /** What is only ever played online, in a private room: free play with friends. */
 export const ONLINE_ONLY: readonly Game[] = ['freeplay'];
-/** True if `game` can be played the way `settings` would play it: free play only in a private room, a duel not by Quick play. */
+/** What is only ever played against bots, in the browser: Last Stand. */
+export const BOTS_ONLY: readonly Game[] = ['lastStand'];
+/** True for something a room on the match server can be opened for. */
+export const isRoomGame = (game: Game): game is RoomGame => !BOTS_ONLY.includes(game);
+/**
+ * True if `game` can be played the way `settings` would play it: free play only in a private room, a duel not by
+ * Quick play, Last Stand only against bots.
+ */
 export const playable = (game: Game, settings: Pick<Settings, 'mode' | 'roomKind'>): boolean => {
   const privateRoom = settings.mode === 'online' && settings.roomKind === 'private';
   if (ONLINE_ONLY.includes(game)) return privateRoom;
+  if (BOTS_ONLY.includes(game)) return settings.mode === 'skirmish';
   if (HOSTED.includes(game)) return privateRoom || settings.mode === 'skirmish';
   return true;
 };
@@ -145,6 +154,8 @@ export interface Settings {
   gauntletOn: boolean;
   /** What the player has done in the Gauntlet (sim/gauntlet.ts), as a line of text. Empty before it is first chosen. */
   gauntlet: string;
+  /** What the player has done in Last Stand (sim/laststand.ts): the most waves held, as a line of text. Empty before the first run. */
+  lastStand: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
   roomKind: RoomKind;
   /** A private room online: true for bots in the seats nobody plays, false for people only. Free play has its own. */
@@ -202,6 +213,7 @@ export const DEFAULT_SETTINGS: Settings = {
   season: '',
   gauntletOn: false,
   gauntlet: '',
+  lastStand: '',
   roomKind: 'quick',
   roomBots: true,
   freeBots: false,
@@ -268,6 +280,7 @@ const sound = (settings: Settings): Settings => {
   if (seasonFrom(settings.season) === null) settings.season = DEFAULT_SETTINGS.season;
   if (typeof settings.gauntletOn !== 'boolean') settings.gauntletOn = DEFAULT_SETTINGS.gauntletOn;
   if (typeof settings.gauntlet !== 'string' || (settings.gauntlet !== '' && gauntletFrom(settings.gauntlet) === null)) settings.gauntlet = DEFAULT_SETTINGS.gauntlet;
+  if (lastStandFrom(settings.lastStand) === null) settings.lastStand = DEFAULT_SETTINGS.lastStand;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
@@ -313,6 +326,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'card': ok = choiceFrom(value) !== null; break;
       case 'season': ok = seasonFrom(value) !== null; break;
       case 'gauntlet': ok = typeof value === 'string' && gauntletFrom(value) !== null; break;
+      case 'lastStand': ok = lastStandFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;

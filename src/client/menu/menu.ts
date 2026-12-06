@@ -31,9 +31,9 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
-import { DUEL, type DuelSize, NEXT_GAMES, isObjective } from '../../sim/net/arena';
+import { DUEL, type DuelSize, NEXT_GAMES, type RoomGame, isObjective } from '../../sim/net/arena';
 import type { NextPlace } from '../../sim/net/protocol';
-import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, playable } from '../settings';
+import { BOTS_ONLY, DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, isRoomGame, playable } from '../settings';
 import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
@@ -47,6 +47,8 @@ import { type LadderChange, ladderFrom, newLadder } from '../ladder/ladder';
 import { ladderCareer, ladderNews, ladderPanel, ladderWhat } from '../ladder/view';
 import { type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, giveUpRun, newGauntlet } from '../../sim/gauntlet';
 import { bindGauntlet, gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { lastStandFrom } from '../../sim/laststand';
+import { type StandRun, standBest, standCareer, standNews, standWhat } from '../laststand/view';
 import { type MatchedChange, matchedFrom, matchedStart, nearestSetting } from '../match/matched';
 import { matchedLine, matchedNews, matchedWhat } from '../matched/view';
 
@@ -122,6 +124,8 @@ export interface MatchResult {
   gauntlet?: GauntletChange;
   /** Where a match left bots that match the player, and where the next starts them. */
   matched?: MatchedChange;
+  /** What a run of Last Stand did: the waves held, and the best run. Its summary leads with the waves held. */
+  stand?: StandRun;
   /** What the match did on the season's track. */
   season?: SeasonChange;
 }
@@ -201,8 +205,12 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
   duel: { name: 'Duel', line: `One against one, or two against two, in the Proving Yard. First to ${DUEL.target[1]} defeats, or ${DUEL.target[2]} two against two.` },
+  lastStand: { name: 'Last Stand', line: 'You and four bot team mates hold the Proving Yard against wave after wave of foes, each sharper than the last. One life a wave. How many waves can you hold?' },
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
 };
+
+/** True for what a room of friends can move on to for its next match (`NEXT_GAMES`). */
+const nextable = (game: Game): game is RoomGame => isRoomGame(game) && NEXT_GAMES.includes(game);
 
 /** A duel by its size, as the menu names it: "1v1 Duel", "2v2 Duel". */
 export const duelName = (size: number): string => `${size}v${size} Duel`;
@@ -962,7 +970,7 @@ export class Menu {
     if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
-    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)));
+    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)) + standCareer(lastStandFrom(this.settings.lastStand)));
     if (page === 'trials') this.showTrials();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
@@ -1241,7 +1249,13 @@ export class Menu {
       if (this.view === 'summary') this.go(this.page);
       return;
     }
-    const title = result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
+    const stand = result.stand;
+    // A run of Last Stand always ends overrun: its summary says how far it got, and whether that is the best yet.
+    const title = stand ? (stand.best && stand.held > 0 ? 'A new best' : stand.left ? 'Run left' : 'Overrun')
+      : result.outcome === 'won' ? 'Victory' : result.outcome === 'lost' ? 'Defeat' : 'A draw';
+    const score = stand
+      ? `<b>${stand.held}</b><span>${stand.held === 1 ? 'wave held' : 'waves held'}</span>`
+      : `<b>${result.ours}</b><span>to</span><b>${result.theirs}</b>`;
     const { hero, body } = result;
     const colour = HERO_COLORS[hero][0];
     // Four tiles stand in one row; five or six in two.
@@ -1252,7 +1266,7 @@ export class Menu {
       <div class="r-card ${result.outcome}" style="--hero:${colour}">
         <div class="r-banner">
           <h2>${title}</h2>
-          <p class="r-score"><b>${result.ours}</b><span>to</span><b>${result.theirs}</b></p>
+          <p class="r-score">${score}</p>
           <p class="r-what">${esc(result.title)}</p>
         </div>
         <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button>${plays.length > 0 ? '<button type="button" data-r="plays">Top plays</button>' : ''}<button type="button" data-r="all">Both teams</button></div>
@@ -1262,6 +1276,7 @@ export class Menu {
           ${result.ladder ? ladderNews(result.ladder) : ''}
           ${result.gauntlet ? gauntletNews(result.gauntlet, { hero: this.settings.hero, body: this.settings.body }) : ''}
           ${result.matched ? matchedNews(result.matched) : ''}
+          ${stand ? standNews(stand) : ''}
           ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
@@ -1394,6 +1409,8 @@ export class Menu {
     // The Gauntlet and the ranked ladder each choose what is played, where, and against which bots.
     const gauntlet = mode === 'skirmish' && this.settings.gauntletOn;
     const ranked = mode === 'skirmish' && this.settings.ranked && !gauntlet;
+    // Last Stand chooses its own foes, wave by wave, and plays in the Proving Yard.
+    const stand = mode === 'skirmish' && !ranked && !gauntlet && game === 'lastStand';
     const mark = (sel: string, on: (b: HTMLElement) => boolean): void => {
       for (const button of this.el.querySelectorAll<HTMLElement>(sel)) button.classList.toggle('on', on(button));
     };
@@ -1421,7 +1438,8 @@ export class Menu {
     // Free play is offered online, where a private room can be opened for friends. A duel is offered everywhere.
     let shown = 0;
     for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) {
-      const hide = (mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game)) || (picking && !NEXT_GAMES.includes(button.dataset.game as Game));
+      const shows = button.dataset.game as Game;
+      const hide = (mode !== 'online' && ONLINE_ONLY.includes(shows)) || (mode === 'online' && BOTS_ONLY.includes(shows)) || (picking && !nextable(shows));
       button.classList.toggle('hidden', hide);
       if (!hide) shown++;
     }
@@ -1433,7 +1451,7 @@ export class Menu {
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
     // Online, the bot settings are for a room about to be opened with bots (Quick play's too), and in a room of friends.
     const opening = mode === 'online' && this.room === '' && (this.quick || this.roomBots);
-    this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked && !gauntlet) || opening || roomLevel !== null));
+    this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked && !gauntlet && !stand) || opening || roomLevel !== null));
     this.levelsRow.querySelector('.l-head')!.textContent = mode === 'online' ? 'Bot skill' : 'Bots';
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
     mark('[data-ranked]', (b) => b.dataset.ranked === (gauntlet ? 'gauntlet' : ranked ? 'on' : 'off'));
@@ -1444,7 +1462,7 @@ export class Menu {
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.showGuide();
-    this.gameLine.textContent = GAME_CARDS[game].line;
+    this.gameLine.textContent = GAME_CARDS[game].line + (game === 'lastStand' ? standBest(lastStandFrom(this.settings.lastStand)) : '');
     this.levelLine.textContent = mode === 'online'
       ? `${LEVELS[level].line} ${ONLINE_LEVELS}`
       : matching ? matchedLine(start, matchedFrom(this.settings.matched) === null) : LEVELS[level].line;
@@ -1524,7 +1542,7 @@ export class Menu {
   /** True if a casual match against bots is chosen, with bots that match the player. */
   private get matching(): boolean {
     const s = this.settings;
-    return s.mode === 'skirmish' && s.matchBots && !s.ranked && !s.gauntletOn;
+    return s.mode === 'skirmish' && s.matchBots && !s.ranked && !s.gauntletOn && s.game !== 'lastStand';
   }
 
   /** Where the player stands on the ranked ladder, as the settings keep it. */
@@ -1539,6 +1557,7 @@ export class Menu {
     if (mode === 'practice') return 'Practice yard';
     if (mode === 'skirmish' && this.settings.gauntletOn) return gauntletWhat(this.gauntlet);
     if (mode === 'skirmish' && this.settings.ranked) return ladderWhat(this.ladder);
+    if (mode === 'skirmish' && game === 'lastStand') return standWhat(lastStandFrom(this.settings.lastStand));
     if (mode === 'skirmish' && this.matching) return `${where} · ${matchedWhat(matchedStart(this.settings))}`;
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
@@ -1730,7 +1749,7 @@ export class Menu {
     const place = this.roomPlace;
     if (!place?.picks) return null;
     const { game, map } = this.settings;
-    if (!NEXT_GAMES.includes(game)) return null;
+    if (!nextable(game)) return null;
     const ask: NextPlace = { game, map: isObjective(game) ? map : null };
     const same = (p: NextPlace | null): boolean => p !== null && p.game === ask.game && (p.map ?? null) === ask.map;
     // Asking for what it plays now calls off another pick, so that is offered only while there is one.
