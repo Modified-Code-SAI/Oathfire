@@ -1,0 +1,61 @@
+/* The Gauntlet in the menu (view.ts): the Play page's panel, the summary's account of a bout, the Career card. */
+
+.gt-panel { display: grid; gap: 0.6em; padding: 0.7em 0.9em 0.75em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.6); }
+
+/* The bout to come: the foe's face, the bout, their name, role and the bots' level. */
+.gt-foe { display: flex; align-items: center; gap: 0.9em; }
+.gt-foe img { flex: none; width: 4.2em; height: 4.2em; object-fit: cover; border-radius: 3px; box-shadow: 0 0 0 2px var(--hero), 0 0 1.1em color-mix(in srgb, var(--hero) 45%, transparent); }
+.gt-foe > div { min-width: 0; display: grid; gap: 0.15em; }
+.gt-foe p { margin: 0; }
+.gt-bout { font: 700 1.35em var(--display); letter-spacing: 0.08em; color: #fff0c8; text-shadow: 0 0 0.6em rgba(255, 140, 50, 0.4); }
+.gt-bout small { margin-left: 0.45em; font: 600 0.58em var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--parchment-dim); text-shadow: none; }
+.gt-who { font: 600 1.02em var(--body); color: var(--parchment); }
+.gt-who b { color: #fff6e0; }
+.gt-lvl { font: 500 0.9em var(--body); color: var(--parchment-dim); }
+
+/* The run's eight bouts, a face each: beaten crossed out, the next lit, the rest waiting in grey. */
+.gt-track { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.35em; }
+.gt-tile { position: relative; min-width: 0; display: grid; justify-items: center; gap: 0.12em; padding: 0.28em 0.1em 0.3em; border-radius: 3px; background: rgba(0, 0, 0, 0.38); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.4); }
+.gt-tile img { width: 100%; max-width: 3.1em; aspect-ratio: 1; object-fit: cover; border-radius: 2px; }
+.gt-tile b { font: 700 0.85em var(--display); line-height: 1; color: #fff0c8; }
+.gt-tile small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.66em var(--body); color: var(--parchment-dim); }
+.gt-tile.later img { filter: grayscale(0.85) brightness(0.5); }
+.gt-tile.later b { color: var(--parchment-dim); }
+.gt-tile.won { box-shadow: 0 0 0 1px rgba(255, 205, 120, 0.65); }
+.gt-tile.won img { filter: grayscale(0.55) brightness(0.55); }
+.gt-mark { position: absolute; top: 0.28em; left: 50%; width: min(3.1em, 100%); aspect-ratio: 1; transform: translateX(-50%); display: grid; place-items: center; }
+.gt-mark svg { width: 70%; height: 70%; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
+.gt-tile.next { background: var(--card-on); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 1em rgba(255, 122, 42, 0.4); }
+.gt-tile.next img { box-shadow: 0 0 0 1px var(--hero); }
+.gt-tile.lost { background: rgba(70, 14, 8, 0.55); box-shadow: 0 0 0 1px #d0492f, 0 0 0.9em rgba(208, 73, 47, 0.35); }
+.gt-tile.lost img { filter: grayscale(1) brightness(0.45); }
+
+.gt-rec { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3em 0.8em; margin: 0; font: 500 0.92em var(--body); color: var(--parchment-dim); }
+.gt-rec b { color: var(--gold-bright); }
+.gt-restart { margin-left: auto; padding: 0.2em 0.75em; font: 600 0.86em var(--body); color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px; }
+.gt-restart:hover { filter: brightness(1.22); }
+.gt-how { margin: 0; font: 500 0.88em/1.35 var(--body); color: var(--parchment-dim); }
+
+/* In the summary: a bout won and the next foe, or the run ended, or the bout to fight again. */
+.r-gauntlet { display: grid; gap: 0.4em; padding: 0.55em 0.9em 0.6em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.5); }
+.r-gauntlet.won, .r-gauntlet.cleared { box-shadow: 0 0 0 1px rgba(255, 205, 120, 0.65), 0 0 1.2em rgba(255, 150, 60, 0.18); }
+.r-gauntlet.ended { box-shadow: 0 0 0 1px rgba(208, 73, 47, 0.7); }
+.r-gauntlet p { margin: 0; }
+.rg-head { font: 700 1em var(--display); letter-spacing: 0.06em; color: #fff0c8; }
+.r-gauntlet.cleared .rg-head { color: var(--gold-bright); text-shadow: 0 0 0.7em rgba(255, 170, 60, 0.6); }
+.rg-line { font: 500 0.9em var(--body); color: var(--parchment-dim); }
+.rg-line b { color: var(--gold-bright); }
+.r-gauntlet .gt-track { gap: 0.25em; }
+.r-gauntlet .gt-tile { padding: 0.2em 0.1em 0.22em; }
+.r-gauntlet .gt-tile img, .r-gauntlet .gt-mark { max-width: 2.3em; width: min(2.3em, 100%); }
+.r-gauntlet .gt-tile small { display: none; }
+
+/* On the Career page: the longest run, with the face of the hero who ran it. */
+.c-gauntlet { display: grid; gap: 0.6em; margin: 0 0 1.2em; }
+.c-gauntlet h3 { margin: 0; font: 800 0.78em var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
+.cg-best { display: flex; align-items: center; gap: 0.9em; padding: 0.55em 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.55); }
+.cg-best img { width: 3.4em; height: 3.4em; object-fit: cover; border-radius: 3px; }
+.cg-best > div { display: flex; align-items: baseline; gap: 0.5em; }
+.cg-best b { font: 700 2em var(--display); color: var(--gold-bright); line-height: 1; }
+.cg-best span { font: 500 0.95em var(--body); color: var(--parchment); }
+.cg-best p { margin: 0 0 0 auto; font: 500 0.9em var(--body); color: var(--parchment-dim); text-align: right; }

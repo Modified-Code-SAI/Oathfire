@@ -157,7 +157,7 @@ export const seasonSection = (save: SeasonSave | null, now: Date): string => {
       </div>
       <div class="sn-track">${track.map((r, i) => tile(r, i + 1, step, s.owned)).join('')}</div>
       <div class="sn-nextrow">${next}<button type="button" class="sn-howto" aria-expanded="${howOpen}">${howOpen ? 'Hide how' : 'How to earn points'}</button></div>
-      <p class="sn-how"${howOpen ? '' : ' hidden'}>Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win. Each daily challenge gives ${SEASON.daily} and the weekly ${num(SEASON.weekly)}. Every ${num(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
+      <p class="sn-how"${howOpen ? '' : ' hidden'}>Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win (${SEASON.boutWin} for a bout of the Gauntlet). Each daily challenge gives ${SEASON.daily} and the weekly ${num(SEASON.weekly)}. Every ${num(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
     </section>`;
 };
 
