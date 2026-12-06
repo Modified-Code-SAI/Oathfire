@@ -89,6 +89,45 @@ describe('a slope', () => {
   });
 });
 
+describe('a jump up a slope', () => {
+  // From a run, jumped at its foot from before it, at it, or a way up it, at places all through a tick.
+  const jumps = (i: number, check: (m: Match, u: ReturnType<Match['add']>, at: string) => void): void => {
+    for (const before of [1.8, 1, 0.3, -1, -2.5]) {
+      for (let k = 0; k < 4; k++) {
+        const m = new Match(HILLS);
+        const u = m.add('warrior', 0, xOf(i), 16 + k * 0.025);
+        m.ready();
+        m.face(u, 0);
+        m.hold(u, { moveZ: 1 });
+        while (u.pos.z > 10 + before) m.ticks(1);
+        m.tap(u, BTN.JUMP);
+        check(m, u, `jumped ${before} m before its foot, phase ${k}`);
+      }
+    }
+  };
+
+  for (const [i, deg] of PITCHES.entries()) {
+    if (deg > MOVE.maxSlopeDegrees) continue;
+    it(`of ${deg} degrees comes down on it and runs on up at the pace it came at`, () => {
+      const run = HERO_DATA.warrior.moveSpeed;
+      jumps(i, (m, u, at) => {
+        let slowest = Infinity;
+        let landed = -1;
+        for (let t = 0; t < 70 && (landed < 0 || t <= landed + 3); t++) {
+          m.ticks(1);
+          if (landed < 0 && u.grounded) landed = t;
+          if (landed >= 0) slowest = Math.min(slowest, m.speed(u));
+        }
+        expect(landed, at).toBeGreaterThan(0);
+        // It used to take half the run or more off a hero touching down on a slope of 30 degrees or more.
+        expect(slowest, at).toBeGreaterThan(run * 0.95);
+        // And from 40 degrees on, the hero took hold of the slope in the air and pulled up it at a standstill.
+        expect(m.count('climb'), at).toBe(0);
+      });
+    });
+  }
+});
+
 // Slopes a little too steep to stand on, between the steepest that can be walked (50.5 degrees) and 55: the physics
 // engine's walker would not let a body slide down one of these, so a hero who jumped at one and kept pushing into
 // it was held up in the air against it, for as long as they pushed, unable to stand or fall.
