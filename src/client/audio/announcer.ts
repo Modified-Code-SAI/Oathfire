@@ -20,6 +20,8 @@ export type Delivery = 'call' | 'tell';
 export const ANNOUNCER_LINES = {
   // The opening of each mode, and of each round after the first.
   'open.skirmish': { text: 'The skirmish begins. Fight!', how: 'call' },
+  // The last word of the skirmish's opening, cut from the same recording.
+  'open.duel': { text: 'Fight!', how: 'call' },
   'open.emberRun': { text: 'Ember Run. Light the shrine!', how: 'call' },
   'open.stronghold': { text: 'Stronghold. Take the ring, and hold it!', how: 'call' },
   'open.signalFires': { text: 'Signal Fires. Light all three!', how: 'call' },
