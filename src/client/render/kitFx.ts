@@ -15,6 +15,9 @@ import { glowMap } from './viewmodel';
 import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
+import { jetMaterial, keptJetMaterial } from './billow';
+import { WallLight, keptWallLight } from './lightwall';
+import { shaftMaterial, shellMaterial, tickLight } from './lightShapes';
 import { warmShaders } from './keepShaders';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 
@@ -182,29 +185,6 @@ const paneMap = (): THREE.Texture =>
       g.lineWidth = 2;
       g.strokeRect(1 + i * 2, 1 + i * 2, 254 - i * 4, 254 - i * 4);
     }
-  }));
-
-let wallTexture: THREE.Texture | null = null;
-/** A wall of light: upright rays that are brightest at the foot, under a bright top edge. */
-const wallMap = (): THREE.Texture =>
-  (wallTexture ??= canvasMap(256, (g) => {
-    const rise = g.createLinearGradient(0, 256, 0, 0);
-    rise.addColorStop(0, 'rgba(255,255,255,0.75)');
-    rise.addColorStop(0.55, 'rgba(255,255,255,0.3)');
-    rise.addColorStop(1, 'rgba(255,255,255,0.42)');
-    g.fillStyle = rise;
-    g.fillRect(0, 0, 256, 256);
-    for (let x = 0; x < 256; x += 8) {
-      const ray = g.createLinearGradient(0, 256, 0, 20 + ((x * 37) % 120));
-      ray.addColorStop(0, `rgba(255,255,255,${0.25 + ((x * 13) % 30) / 100})`);
-      ray.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = ray;
-      g.fillRect(x, 0, 3 + ((x * 7) % 4), 256);
-    }
-    g.fillStyle = 'rgba(255,255,255,0.95)';
-    g.fillRect(0, 0, 256, 5);
-    g.fillRect(0, 0, 4, 256);
-    g.fillRect(252, 0, 4, 256);
   }));
 
 let crackTexture: THREE.Texture | null = null;
@@ -490,6 +470,8 @@ interface BarrierView {
   propPaint: THREE.MeshStandardMaterial[];
   /** The cracks of a wall of light worn near to breaking, drawn over it, if it is one. */
   cracks: THREE.Mesh | null;
+  /** The light a wall of light is drawn in, if it is one. */
+  light: WallLight | null;
 }
 
 interface SummonView {
@@ -1044,8 +1026,10 @@ export class KitFx {
     if (unit === me) return;
     // A friend's at their elbow fills half the view and hides what is behind it: the nearer, the fainter.
     strength *= Math.min(1, Math.max(0.3, (Math.hypot(unit.pos.x - me.pos.x, unit.pos.z - me.pos.z) - 1) / 4));
-    const mat = this.fx.flatMat(color, strength, true);
+    // A bubble of light: all but clear where it faces the eye, bright at its edges.
+    const mat = shellMaterial(color, strength);
     const mesh = new THREE.Mesh(this.fx.ballGeo, mat);
+    mesh.onBeforeRender = tickLight;
     this.fx.addTransient([mesh], life, (t) => {
       const swell = 1 + t * 0.25;
       mesh.position.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z);
@@ -1054,16 +1038,21 @@ export class KitFx {
     });
   }
 
-  /** A column of light standing on the ground. */
-  private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6, strength = 0.5): void {
+  /**
+   * A column of light standing on the ground: a soft shaft, brightest down its middle and at its foot, with streaks
+   * running up it, or down it where the light `falls`.
+   */
+  private pillar(pos: THREE.Vector3, radius: number, height: number, color: RGB, life = 0.6, strength = 0.5, falls = false): void {
     const me = this.host.me();
     if (Math.hypot(pos.x - me.pos.x, pos.z - me.pos.z) < radius + 0.4) return;
-    const mat = this.fx.flatMat(color, strength, true);
+    const { material: mat, height: tall } = shaftMaterial(color, strength, falls);
     const mesh = new THREE.Mesh(this.pillarGeo, mat);
     mesh.position.copy(pos);
+    mesh.onBeforeRender = tickLight;
     this.fx.addTransient([mesh], life, (t) => {
       const w = radius * (1 - t * 0.6);
-      mesh.scale.set(w, height * (0.4 + 0.6 * Math.min(1, t * 5)), w);
+      tall.value = height * (0.4 + 0.6 * Math.min(1, t * 5));
+      mesh.scale.set(w, tall.value, w);
       mat.opacity = strength * (1 - t);
     });
   }
@@ -1242,9 +1231,11 @@ export class KitFx {
     });
     group.add(new THREE.Mesh(this.hammerHeadGeo, pale), ...bands, new THREE.Mesh(this.hammerHaftGeo, gold), new THREE.Mesh(this.hammerCapGeo, deep), halo);
     // The light it comes down: a thin pillar on the spot from the moment it is called, so the eye knows where to look.
-    const beam = fx.flatMat(SUN.paintMid, 0.3, true);
+    const { material: beam, height: beamHeight } = shaftMaterial(SUN.paintMid, 0.3);
     const shaft = new THREE.Mesh(this.pillarGeo, beam);
     shaft.scale.set(HAMMER_SHAFT, 60, HAMMER_SHAFT);
+    beamHeight.value = 60;
+    shaft.onBeforeRender = tickLight;
     const target = ev.target ?? sim.strikes.find((s) => s.id === ev.strike)?.target ?? 0;
     const unit = target ? sim.unit(target) : undefined;
     // On the player themselves it would come down through their own eye: they see the blow, not the hammer.
@@ -1398,12 +1389,13 @@ export class KitFx {
     const { fx } = this;
     const mine = unit === this.host.me();
     this.motes(unit, DAWN.hot, DAWN.mid, 8);
-    const mat = mine ? fx.drawnMat(sigilMap(), DAWN.paintHot, 0.8, true) : fx.flatMat(DAWN.paintMid, 0.3, true);
+    // Round a friend, a bubble of light, bright at its edges; under her own feet, a sigil on the ground.
+    const mat = mine ? fx.drawnMat(sigilMap(), DAWN.paintHot, 0.8, true) : shellMaterial(DAWN.paintMid, 0.4, DAWN.paintCool);
     const mesh = new THREE.Mesh(mine ? fx.planeGeo : this.shellGeo, mat);
-    const rim = mine ? null : new THREE.Mesh(this.shellGeo, fx.flatMat(DAWN.paintCool, 0.16, true));
     if (mine) mesh.rotation.x = -Math.PI / 2;
+    else mesh.onBeforeRender = tickLight;
     let gone = -1;
-    fx.addTransient(rim ? [mesh, rim] : [mesh], duration + 0.3, (t, dt) => {
+    fx.addTransient([mesh], duration + 0.3, (t, dt) => {
       const age = t * (duration + 0.3);
       // Spent, broken or its wearer down: it goes out at once.
       if (gone < 0 && (age >= duration || unit.shield <= 0 || !unit.alive)) gone = 0;
@@ -1418,10 +1410,7 @@ export class KitFx {
       } else {
         mesh.position.set(unit.pos.x, unit.pos.y + unit.height * 0.5, unit.pos.z);
         mesh.scale.set(unit.radius * 2.3 * breath, unit.height * 0.66 * breath, unit.radius * 2.3 * breath);
-        mat.opacity = (0.2 + Math.sin(age * 5) * 0.05) * show;
-        rim!.position.copy(mesh.position);
-        rim!.scale.copy(mesh.scale).multiplyScalar(1.12);
-        (rim!.material as THREE.MeshBasicMaterial).opacity = 0.16 * show;
+        mat.opacity = (0.4 + Math.sin(age * 5) * 0.06) * show;
       }
     });
   }
@@ -1438,7 +1427,7 @@ export class KitFx {
     const out = own ? 1.4 : unit.radius * 0.75;
     for (let i = 0; i < (own ? 2 : 4); i++) {
       const a = fx.rand(0, Math.PI * 2), r = out * fx.rand(0.7, 1.1);
-      fx.paint.spawn({
+      fx.fire.spawn({
         pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.2, unit.height * 0.75), unit.pos.z + Math.sin(a) * r),
         vel: this.v1.set(Math.cos(a) * 0.4, fx.rand(1.6, 3), Math.sin(a) * 0.4),
         life: fx.rand(0.22, 0.4),
@@ -1567,7 +1556,7 @@ export class KitFx {
 
   private startFlame(unitId: number): void {
     this.endFlame(unitId);
-    const core = new THREE.Mesh(this.fx.beamGeo, this.fx.flatMat(FIRE.paintMid, 0.2, true));
+    const core = new THREE.Mesh(this.fx.beamGeo, jetMaterial(FIRE.hot, FIRE.cool));
     this.fx.scene.add(core);
     this.flames.set(unitId, { core, age: 0, owed: 0 });
   }
@@ -2376,10 +2365,13 @@ export class KitFx {
         } else if (view) {
           view.struck = 1;
           const normal = this.v3.set(Math.sin(view.mesh.rotation.y), 0, Math.cos(view.mesh.rotation.y));
-          if (WALLS.has(view.kind)) {
-            // A wall of light shows the weight of every blow: a heavy one rings out wide and throws more light.
+          if (view.light) {
+            // A wall of light shows the weight of every blow: a ring of light runs out over it from where it landed,
+            // wider from a heavy one, which throws more light.
             const weight = Math.min(1, ev.amount / 450);
-            this.ring(p, normal, 0.6 + 1.2 * weight, view.color, 0.3);
+            const mesh = view.mesh;
+            const along = (p.x - mesh.position.x) * Math.cos(mesh.rotation.y) - (p.z - mesh.position.z) * Math.sin(mesh.rotation.y);
+            view.light.struck(along + view.halfWidth, p.y - (mesh.position.y - mesh.scale.y), weight);
             this.ring(p, normal, 0.3 + 0.4 * weight, [1.5, 1.4, 1.1], 0.16);
             this.sparks(p, null, { ...STEEL, hot: view.color, cool: view.color }, 4 + Math.round(8 * weight), 5, 0.12, 3);
             this.flash(p, view.color, 0.6 + 0.8 * weight, 0.14);
@@ -3037,12 +3029,12 @@ export class KitFx {
         break;
       case 'dirgeOfDusk': {
         // The mirror of the Chorus: the same tall light, the colour of the day's end, and it falls in place of rising.
-        this.pillar(p, 0.45, 16, GLOAM.paintMid, 1.1);
+        this.pillar(p, 0.45, 16, GLOAM.paintMid, 1.1, 0.5, true);
         // The shafts that fall round her are not drawn in her own eyes: a stride off, each stood as a white bar
         // through the middle of her view for a second. She sees the dusk fall on those it strikes instead.
         for (let i = 0; i < 8 && unit !== this.host.me(); i++) {
           const a = (i / 8) * Math.PI * 2 + fx.rand(-0.3, 0.3), r = fx.rand(1.3, 3.4);
-          this.pillar(this.v2.set(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r), fx.rand(0.08, 0.18), fx.rand(9, 15), GLOAM.paintHot, fx.rand(0.8, 1.2));
+          this.pillar(this.v2.set(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r), fx.rand(0.08, 0.18), fx.rand(9, 15), GLOAM.paintHot, fx.rand(0.8, 1.2), 0.5, true);
         }
         this.wave(p, 12, GLOAM.paintHot, 0.9, 0.9, true);
         this.wave(p, 7, GLOAM.paintCool, 0.7, 0.8, true);
@@ -3298,10 +3290,12 @@ export class KitFx {
     const ringMat = fx.drawnMat(shockMap(), DUSK.paintMid, 0.75, true);
     const sheet = new GroundSheet(ringMat);
     sheet.drape(feet, 0.95, this.level, 0.05);
-    const columnMat = fx.flatMat(DUSK.paintMid, 0.22, true);
+    const { material: columnMat, height: columnHeight } = shaftMaterial(DUSK.paintMid, 0.22);
     const column = new THREE.Mesh(this.pillarGeo, columnMat);
     column.position.copy(feet);
     column.scale.set(0.34, 1.9, 0.34);
+    columnHeight.value = 1.9;
+    column.onBeforeRender = tickLight;
     let age = 0, drift = 0;
     fx.addTransient([sheet.mesh, column], life, (t, dt) => {
       age += dt;
@@ -3828,7 +3822,8 @@ export class KitFx {
     const friend = this.friendly(ev.team);
     const wall = WALLS.has(ev.kind);
     const color: RGB = friend ? (wall ? SUN.paintMid : [0.62, 0.8, 1.0]) : wall ? [1.0, 0.42, 0.16] : FOE_RIM;
-    const mesh = new THREE.Mesh(fx.planeGeo, fx.drawnMat(wall ? wallMap() : paneMap(), color, 0, true));
+    const light = wall ? new WallLight(color) : null;
+    const mesh = new THREE.Mesh(fx.planeGeo, light ? light.material : fx.drawnMat(paneMap(), color, 0, true));
     mesh.position.set(ev.pos.x, ev.pos.y, ev.pos.z);
     mesh.rotation.y = ev.yaw;
     mesh.scale.set(ev.halfWidth, ev.halfHeight, 1);
@@ -3855,7 +3850,7 @@ export class KitFx {
       fx.scene.add(cracks);
     }
     // A wall of light flares as it rises.
-    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: wall ? 1 : 0, ending: -1, prop, propPaint, cracks });
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: wall ? 1 : 0, ending: -1, prop, propPaint, cracks, light });
     if (wall) this.wallPlanted(mesh.position, ev.yaw, ev.halfWidth, ev.halfHeight, ev.kind === 'curtainOfDay');
   }
 
@@ -3869,8 +3864,8 @@ export class KitFx {
     const across = this.a1.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
     const facing = this.a2.set(Math.sin(mesh.rotation.y), 0, Math.cos(mesh.rotation.y));
     // The last of it, a ghost in white swelling out as it goes.
-    const ghostMat = fx.drawnMat(wallMap(), [1.6, 1.45, 1.1], 0.9, true);
-    const ghost = new THREE.Mesh(fx.planeGeo, ghostMat);
+    const ghostLight = new WallLight([1.6, 1.45, 1.1]);
+    const ghost = new THREE.Mesh(fx.planeGeo, ghostLight.material);
     ghost.position.copy(mesh.position);
     ghost.rotation.y = mesh.rotation.y;
     ghost.renderOrder = 3;
@@ -3878,7 +3873,7 @@ export class KitFx {
     const seen = 0.35 + 0.65 * Math.min(1, Math.max(0, (Math.hypot(mesh.position.x - eye.x, mesh.position.z - eye.z) - 2.5) / 9));
     fx.addTransient([ghost], 0.22, (t) => {
       ghost.scale.set(view.halfWidth * (1 + t * 0.1), view.halfHeight * (1 + t * 0.12), 1);
-      ghostMat.opacity = 0.9 * (1 - t) * (1 - t) * seen;
+      ghostLight.frame(ghost.scale.x * 2, ghost.scale.y * 2, 0.9 * (1 - t) * (1 - t) * seen, t);
     });
     // Slivers of the wall itself, flung out both ways, tumbling as they fall and fade.
     const shardMat = fx.flatMat([view.color[0] * 1.3, view.color[1] * 1.3, view.color[2] * 1.3], 0.85, true);
@@ -4319,6 +4314,13 @@ export class KitFx {
       }
       // The Aegis, brightest at its edge.
       samples.push(new THREE.Mesh(this.domeGeo, domeMat(this.fx, SUN.paintMid)));
+      // The glow inside a Kilnbreath.
+      // Both are kept for good once drawn, so their code is never let go between one cast and the next.
+      samples.push(new THREE.Mesh(this.fx.beamGeo, keptJetMaterial()));
+      // A wall of light.
+      samples.push(new THREE.Mesh(this.fx.planeGeo, keptWallLight()));
+      // A shaft and a shell of light: three's own material with lines added, so built once for every cast after.
+      samples.push(new THREE.Mesh(this.pillarGeo, shaftMaterial(SUN.paintMid, 0).material), new THREE.Mesh(this.fx.ballGeo, shellMaterial(SUN.paintMid, 0)));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -4468,12 +4470,14 @@ export class KitFx {
       let fade = 1;
       if (view.ending >= 0) {
         view.ending += dt;
-        fade = 1 - view.ending / 0.25;
+        // A wall of light takes a moment longer to go, as it breaks up into light from its crest down.
+        fade = 1 - view.ending / (view.light ? 0.45 : 0.25);
         if (fade <= 0) {
           this.dropBarrier(id);
           continue;
         }
       }
+      view.light?.age(dt);
       const barrier = sim.barriers.find((b) => b.id === id);
       const health = barrier ? barrier.hp / barrier.maxHp : 1;
       const wall = WALLS.has(view.kind);
@@ -4488,6 +4492,11 @@ export class KitFx {
         // A wall on the move throws light off its foot as it goes.
         const across = fx.rand(-1, 1) * view.halfWidth;
         fx.glow.spawn({ pos: this.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.v1.set(fx.rand(-0.5, 0.5), fx.rand(1, 3), fx.rand(-0.5, 0.5)), life: fx.rand(0.3, 0.6), size: [0.16, 0.02], color: SUN.hot, colorEnd: SUN.cool, drag: 1 });
+      }
+      if (view.kind === 'lightwall' && barrier && view.ending < 0 && Math.random() < dt * 10) {
+        // Motes of its light drift up off its foot, so it is plainly alive.
+        const across = fx.rand(-0.9, 0.9) * view.halfWidth;
+        fx.glow.spawn({ pos: this.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.v1.set(fx.rand(-0.15, 0.15), fx.rand(0.6, 1.4), fx.rand(-0.15, 0.15)), life: fx.rand(0.8, 1.4), size: [0.1, 0.02], color: view.color, colorEnd: view.color, drag: 0.3 });
       }
       if (view.kind === 'curtainOfDay' && barrier && view.ending < 0 && Math.random() < dt * 30) {
         // Light climbs off the foot of the Curtain all along it, so its line is plain even from right behind it.
@@ -4523,7 +4532,13 @@ export class KitFx {
       // A wall of light worn past half shows it: cracks of light spread over it, it stutters, and it sheds its light.
       const worn = wall ? Math.min(1, Math.max(0, (0.6 - health) / 0.5)) : 0;
       const stutter = 1 - worn * 0.3 * Math.max(0, Math.sin(time * 29 + id * 3) * Math.sin(time * 17.3 + id));
-      (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * stutter * (0.92 + Math.sin(time * 6 + id) * 0.08));
+      const flicker = stutter * (0.92 + Math.sin(time * 6 + id) * 0.08);
+      if (view.light) {
+        // Its blows show as rings running over it, so the whole of it only brightens a little with each.
+        view.light.frame(view.halfWidth * 2, view.mesh.scale.y * 2, Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.25) * flicker), time + id * 7, fade, 1 - Math.min(1, Math.max(0, (away - 3) / 4)));
+      } else {
+        (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * flicker);
+      }
       if (view.cracks) {
         view.cracks.position.copy(view.mesh.position);
         view.cracks.rotation.y = view.mesh.rotation.y;
@@ -4613,7 +4628,9 @@ export class KitFx {
       flame.core.position.copy(from);
       flame.core.lookAt(to);
       flame.core.scale.set(wide * open, wide * open, length * open);
-      (flame.core.material as THREE.MeshBasicMaterial).opacity = (mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04;
+      const sheath = (flame.core.material as THREE.ShaderMaterial).uniforms;
+      sheath.jetTime!.value = time;
+      sheath.jetStrength!.value = ((mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04) * 2.4;
       // Flames, at an even rate however long the frame was. They are painted, not only lit, so that the jet
       // keeps its shape and its colour against a bright day: pale at the mouth, orange in the body, dark red
       // where it gives out. They leave fast and slow as they go, so the stream bends when the hand turns.
@@ -4626,7 +4643,7 @@ export class KitFx {
         const whole = -Math.log(Math.max(0.05, 1 - (length * DRAG) / speed)) / DRAG;
         const off = fx.randomDir(this.v3).multiplyScalar(K.spread * fx.rand(0, 1) * speed);
         const end = (0.3 + length * 0.1) * fx.rand(0.75, 1.2) * (mine ? 0.85 : 1);
-        fx.paint.spawn({
+        fx.fire.spawn({
           pos: this.v2.copy(from).addScaledVector(fx.randomDir(this.v1), K.startRadius * 0.2),
           vel: this.v1.copy(way).multiplyScalar(speed).add(off),
           life: whole * open * fx.rand(0.8, 1.08),
@@ -4656,7 +4673,7 @@ export class KitFx {
       }
       // Where it meets something solid it splashes and curls back.
       if (reach < K.range - 0.3 && Math.random() < dt * 60) {
-        fx.paint.spawn({ pos: to, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
+        fx.fire.spawn({ pos: to, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
       }
     }
 
