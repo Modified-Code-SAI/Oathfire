@@ -100,7 +100,7 @@ describe('the next match', () => {
     let l = newLadder();
     const seen = new Set<string>();
     let last = nextMatch(l);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 15; i++) {
       const m = nextMatch(l);
       seen.add(`${m.game} ${m.map}`);
       if (i > 0) {
@@ -110,7 +110,7 @@ describe('the next match', () => {
       last = m;
       l = recordMatch(l, 'draw').after;
     }
-    expect(seen.size).toBe(12);
+    expect(seen.size).toBe(15);
   });
 
   it('is played against the bots of the player\'s rank', () => {

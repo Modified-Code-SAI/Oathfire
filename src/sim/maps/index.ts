@@ -4,6 +4,7 @@ import type { MapDef } from '../map';
 import { ABBEY } from './abbey';
 import { BRIDGE } from './bridge';
 import { HAMLET } from './hamlet';
+import { QUARRY } from './quarry';
 import { TEMPLE } from './temple';
 
 export const MATCH_MAPS: Record<string, MapDef> = {
@@ -11,4 +12,5 @@ export const MATCH_MAPS: Record<string, MapDef> = {
   [ABBEY.id]: ABBEY,
   [HAMLET.id]: HAMLET,
   [TEMPLE.id]: TEMPLE,
+  [QUARRY.id]: QUARRY,
 };
