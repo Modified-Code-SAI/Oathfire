@@ -169,14 +169,24 @@ describe('checking a player\'s card', () => {
     'player-1': { heroes: { pyromancer: { earned: [], total: 0, chosen: {}, mastery: pointsFor(TITLE_LEVELS[1]) } }, settings: { ladder } },
   };
   const check = accounts({ project: PROJECT, keys: async () => KEYS, fetch: firestore(saves), nowMs: () => NOW_S * 1000 });
-  const card: CardInfo = { hero: 'pyromancer', body: 'female', backdrop: 'oathfire', titleHero: 'pyromancer', title: 3, rank: CHAMPION_RANK, level: 99 };
+  const card: CardInfo = { hero: 'pyromancer', body: 'female', backdrop: 'oathfire', titleHero: 'pyromancer', title: 3, seasonTitle: 'frostbound', crest: 7, rank: CHAMPION_RANK, level: 99 };
 
   it('brings a signed-in player\'s card down to what their save has earned', async () => {
     const seated = await check.check(hello({ token: token(), card }));
-    expect(seated.card).toEqual({ ...card, backdrop: 'bellgarth', title: -1, rank: 7, level: TITLE_LEVELS[1] });
+    expect(seated.card).toEqual({ ...card, backdrop: 'bellgarth', title: -1, seasonTitle: '', crest: -1, rank: 7, level: TITLE_LEVELS[1] });
     // What the save has earned is kept as it is asked for.
-    const fair: CardInfo = { ...card, backdrop: 'gilded', title: 1, rank: 5, level: 3 };
+    const fair: CardInfo = { ...card, backdrop: 'gilded', title: 1, seasonTitle: '', crest: -1, rank: 5, level: 3 };
     expect((await check.check(hello({ token: token(), card: fair }))).card).toEqual(fair);
+  });
+
+  it('keeps what a signed-in player\'s season tracks have given, and nothing more', async () => {
+    // Season 1's track: the Ashfall backdrop, the title Emberheart and its gold crest (6); not its ember crest (7).
+    const season = JSON.stringify({ s: 1, p: 18000, o: ['ashfall', 'emberheart'], k: { 1: 2 } });
+    const seasoned = accounts({ project: PROJECT, keys: async () => KEYS, fetch: firestore({ 'player-1': { heroes: {}, settings: { season } } }), nowMs: () => NOW_S * 1000 });
+    const asked: CardInfo = { ...card, backdrop: 'ashfall', seasonTitle: 'emberheart', crest: 6, rank: -1, title: -1, level: 1 };
+    expect((await seasoned.check(hello({ token: token(), card: asked }))).card).toEqual(asked);
+    const more: CardInfo = { ...asked, backdrop: 'forge', seasonTitle: 'coalkeeper', crest: 7 };
+    expect((await seasoned.check(hello({ token: token(), card: more }))).card).toEqual({ ...asked, backdrop: 'bellgarth', seasonTitle: '', crest: -1 });
   });
 
   it('gives a signed-in player who has never played ranked no rank', async () => {

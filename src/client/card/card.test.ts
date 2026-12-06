@@ -6,6 +6,7 @@ import { TIERS, rankName, rankOf } from '../ladder/ladder';
 import { cardHtml, cardRank, rankChip } from './card';
 import { type CardChoice, type CardSources, DEFAULT_CHOICE, cardInfo, cardOf, choiceFrom, choiceText, mostPlayed, myCard } from './choice';
 import { choiceAfter } from './editor';
+import { crestCode } from '../../sim/season';
 
 const sources = (o: Partial<CardSources> = {}): CardSources => ({
   name: 'Austin',
@@ -16,6 +17,7 @@ const sources = (o: Partial<CardSources> = {}): CardSources => ({
   titles: () => 0,
   worn: () => -1,
   ladder: { rating: 0, peak: 0, played: 0 },
+  season: null,
   ...o,
 });
 
@@ -39,12 +41,14 @@ describe('a card from anyone', () => {
     expect(cleanCard('card')).toBeNull();
     expect(cleanCard({ hero: 'dragon' })).toBeNull();
     expect(cleanCard({ hero: 'rogue', body: 'robot', backdrop: 'moon', titleHero: 'x', title: 9, rank: 99, level: -4 })).toEqual({
-      hero: 'rogue', body: 'female', backdrop: 'bellgarth', titleHero: 'rogue', title: -1, rank: -1, level: 1,
+      hero: 'rogue', body: 'female', backdrop: 'bellgarth', titleHero: 'rogue', title: -1, seasonTitle: '', crest: -1, rank: -1, level: 1,
     });
-    const card: CardInfo = { hero: 'cleric', body: 'male', backdrop: 'starlit', titleHero: 'warrior', title: 2, rank: 11, level: 30 };
+    const card: CardInfo = { hero: 'cleric', body: 'male', backdrop: 'starlit', titleHero: 'warrior', title: 2, seasonTitle: 'frostbound', crest: 6, rank: 11, level: 30 };
     expect(cleanCard(JSON.parse(JSON.stringify(card)))).toEqual(card);
     expect(sameCard(card, { ...card })).toBe(true);
     expect(sameCard(card, { ...card, level: 31 })).toBe(false);
+    expect(sameCard(card, { ...card, crest: 7 })).toBe(false);
+    expect(cleanCard({ ...card, seasonTitle: 'Lord of All', crest: 1e9 })).toMatchObject({ seasonTitle: '', crest: -1 });
   });
 
   it('opens the painted backdrops by climbing the ladder', () => {
@@ -60,7 +64,8 @@ describe('a card from anyone', () => {
 
 describe('the player\'s choices for their card', () => {
   it('are kept as a line of text, and junk is refused', () => {
-    const choice: CardChoice = { hero: 'shaman', body: 'male', backdrop: 'fanewood', title: { hero: 'rogue', index: 2 } };
+    const choice: CardChoice = { hero: 'shaman', body: 'male', backdrop: 'fanewood', title: { hero: 'rogue', index: 2 }, crest: 'none' };
+    expect(choiceFrom(choiceText({ ...choice, title: { season: 'ashborn' }, crest: 7 }))).toEqual({ ...choice, title: { season: 'ashborn' }, crest: 7 });
     expect(choiceFrom(choiceText(choice))).toEqual(choice);
     expect(choiceFrom(choiceText(DEFAULT_CHOICE))).toEqual(DEFAULT_CHOICE);
     expect(choiceFrom('')).toEqual(DEFAULT_CHOICE);
@@ -76,7 +81,13 @@ describe('the player\'s choices for their card', () => {
     choice = choiceAfter(choice, 'hero', 'warrior:male');
     choice = choiceAfter(choice, 'title', 'templar:1');
     choice = choiceAfter(choice, 'backdrop', 'harrowmill');
-    expect(choice).toEqual({ hero: 'warrior', body: 'male', backdrop: 'harrowmill', title: { hero: 'templar', index: 1 } });
+    expect(choice).toEqual({ hero: 'warrior', body: 'male', backdrop: 'harrowmill', title: { hero: 'templar', index: 1 }, crest: 'auto' });
+    expect(choiceAfter(choice, 'title', 'season:rime').title).toEqual(choice.title);
+    expect(choiceAfter(choice, 'title', 'season:frostbound').title).toEqual({ season: 'frostbound' });
+    expect(choiceAfter(choice, 'crest', '6').crest).toBe(6);
+    expect(choiceAfter(choice, 'crest', 'none').crest).toBe('none');
+    expect(choiceAfter(choice, 'crest', 'gold')).toBe(choice);
+    expect(choiceAfter(choice, 'backdrop', 'ashfall').backdrop).toBe('ashfall');
     expect(choiceAfter(choice, 'hero', 'dragon:male')).toBe(choice);
     expect(choiceAfter(choice, 'backdrop', 'moon')).toBe(choice);
     expect(choiceAfter(choice, 'title', 'none').title).toBe('none');
@@ -122,17 +133,44 @@ describe('the card the choices make', () => {
       titles: (h: HeroId) => (h === 'druid' ? 3 : 0),
       title: (h: HeroId) => (h === 'druid' ? 2 : -1),
     } as unknown as Parameters<typeof myCard>[0]['builds'];
-    const settings = { card: '', name: 'Austin', hero: 'pyromancer' as HeroId, body: 'male' as const, ladder: JSON.stringify({ r: 1520, p: 1600, n: 50 }) };
+    const settings = { card: '', name: 'Austin', hero: 'pyromancer' as HeroId, body: 'male' as const, ladder: JSON.stringify({ r: 1520, p: 1600, n: 50 }), season: '' };
     const card = myCard({ settings, builds });
-    expect(card).toEqual({ name: 'Austin', hero: 'druid', body: 'male', backdrop: 'bellgarth', titleHero: 'druid', title: 2, rank: CHAMPION_RANK, level: 16 });
+    expect(card).toEqual({ name: 'Austin', hero: 'druid', body: 'male', backdrop: 'bellgarth', titleHero: 'druid', title: 2, seasonTitle: '', crest: -1, rank: CHAMPION_RANK, level: 16 });
     expect('name' in cardInfo(card)).toBe(false);
     expect(pointsFor(16)).toBeGreaterThan(0);
   });
 });
 
+describe('a card\'s season rewards', () => {
+  const season = { season: 2, points: 4000, owned: ['ashfall', 'emberheart', 'unthawed'], crests: { 1: 3, 2: 1 } };
+  it('show what the season tracks have given, and fall back from what they have not', () => {
+    const src = sources({ season });
+    const worn = cardOf({ ...DEFAULT_CHOICE, title: { season: 'emberheart' }, backdrop: 'ashfall' }, src);
+    expect(worn).toMatchObject({ seasonTitle: 'emberheart', title: -1, backdrop: 'ashfall', crest: crestCode(2, 1) });
+    // Not earned: no title, the first backdrop; a crest asked for and not held gives the newest.
+    expect(cardOf({ ...DEFAULT_CHOICE, title: { season: 'frostbound' }, backdrop: 'rime', crest: crestCode(2, 3) }, src)).toMatchObject({ seasonTitle: '', backdrop: 'bellgarth', crest: crestCode(2, 1) });
+    expect(cardOf({ ...DEFAULT_CHOICE, crest: crestCode(1, 3) }, src).crest).toBe(crestCode(1, 3));
+    expect(cardOf({ ...DEFAULT_CHOICE, crest: 'none' }, src).crest).toBe(-1);
+    expect(cardOf(DEFAULT_CHOICE, sources()).crest).toBe(-1);
+    expect(backdropEarned('ashfall', 0, season)).toBe(true);
+    expect(backdropEarned('forge', 1600, season)).toBe(false);
+  });
+
+  it('are drawn: the crest by the name, and the season\'s title in place of the hero\'s', () => {
+    const card: CardInfo = { hero: 'rogue', body: 'female', backdrop: 'ashfall', titleHero: 'rogue', title: 2, seasonTitle: 'emberheart', crest: crestCode(1, 3), rank: -1, level: 4 };
+    const html = cardHtml(card, { name: 'Ann' });
+    expect(html).toContain('Emberheart');
+    expect(html).not.toContain('the Unseen Knife');
+    expect(html).toContain('sn-crest t-ember');
+    expect(html).toContain('Ember crest of Season 1');
+    expect(html).toContain('bd-ashfall');
+    expect(cardHtml({ ...card, crest: -1, seasonTitle: '' }, { name: 'Ann' })).not.toContain('sn-crest');
+  });
+});
+
 describe('a card drawn', () => {
   it('shows the name, title, hero, rank and frame, and keeps markup out of the name', () => {
-    const card: CardInfo = { hero: 'templar', body: 'female', backdrop: 'vowbridge', titleHero: 'templar', title: 3, rank: 13, level: 26 };
+    const card: CardInfo = { hero: 'templar', body: 'female', backdrop: 'vowbridge', titleHero: 'templar', title: 3, seasonTitle: '', crest: -1, rank: 13, level: 26 };
     const html = cardHtml(card, { name: '<b>Ann</b>', over: 'You' });
     expect(html).toContain('&#60;b&#62;Ann');
     expect(html).toContain('the Unfading Sun');
@@ -148,7 +186,7 @@ describe('a card drawn', () => {
 
   it('draws every hero in both versions', () => {
     for (const hero of HERO_IDS) for (const body of ['male', 'female'] as const) {
-      expect(cardHtml({ hero, body, backdrop: 'colours', titleHero: hero, title: 0, rank: 0, level: 1 }, { name: 'A' })).toContain(`${hero}_${body}.webp`);
+      expect(cardHtml({ hero, body, backdrop: 'colours', titleHero: hero, title: 0, seasonTitle: '', crest: -1, rank: 0, level: 1 }, { name: 'A' })).toContain(`${hero}_${body}.webp`);
     }
   });
 });

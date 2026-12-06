@@ -68,14 +68,17 @@ export const challengesPage = (board: ChallengeBoard): string => {
       <h3><span>This week</span><i>${timeLeft(board.weekLeft)} left</i></h3>
       ${row(board.weekly)}
     </div>
-    <p class="ch-how">Each challenge pays mastery to the hero you finish it with. Matches against bots and online matches count when you play them to the end. Everyone has the same challenges each day.</p>`;
+    <p class="ch-how">Each challenge pays mastery to the hero you finish it with, and season points. Matches against bots and online matches count when you play them to the end. Everyone has the same challenges each day.</p>`;
 };
 
-/** The dock's line: how today's challenges stand, leading to the page. */
-export const challengesDock = (board: ChallengeBoard): string => {
+/** The dock's line: the season's step, if given, and how today's challenges stand, leading to the page. */
+export const challengesDock = (board: ChallengeBoard, season?: string): string => {
   const pips = board.daily.map((d) => `<i class="${d.done ? 'on' : ''}"></i>`).join('');
   const done = board.daily.every((d) => d.done);
-  return `<b>Challenges</b><span class="ch-pips">${pips}</span><span>${done ? 'All done today' : `${board.daily.filter((d) => d.done).length} of ${board.daily.length} today`}</span><em>&rsaquo;</em>`;
+  const today = done ? 'All done today' : `${board.daily.filter((d) => d.done).length} of ${board.daily.length} today`;
+  return season
+    ? `<b>Season</b><span class="ch-step">${season}</span><span class="ch-pips">${pips}</span><span>${today}</span><em>&rsaquo;</em>`
+    : `<b>Challenges</b><span class="ch-pips">${pips}</span><span>${today}</span><em>&rsaquo;</em>`;
 };
 
 /** The summary's card: what the match did toward each challenge, and what the finished ones paid. */

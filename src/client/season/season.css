@@ -1,0 +1,142 @@
+/* The seasons: the crest beside a name, the backdrops a season's track gives, the Season page's track, and the
+   summary's line on what a match did toward it. */
+
+/* A crest, inline beside a name: its size is its height. */
+.sn-crest { display: inline-block; height: 1em; width: 0.89em; vertical-align: -0.12em; margin-right: 0.28em; font-style: normal; line-height: 0; }
+.sn-crest svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.8)); }
+.sn-crest.t-ember svg { animation: sn-ember 1.6s ease-in-out infinite alternate; }
+@keyframes sn-ember {
+  from { filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.8)) drop-shadow(0 0 0.05em rgba(255, 140, 50, 0.5)); }
+  to { filter: drop-shadow(0 0.04em 0.08em rgba(0, 0, 0, 0.8)) drop-shadow(0 0 0.22em rgba(255, 150, 60, 0.95)); }
+}
+
+/* The backdrops of the seasons' tracks, painted. */
+.bd-ashfall .pc-back {
+  background:
+    radial-gradient(0.16em 0.16em at 40% 20%, #c9b6a8, transparent), radial-gradient(0.13em 0.13em at 52% 58%, #ff9b4a, transparent),
+    radial-gradient(0.18em 0.18em at 63% 32%, #d8c8ba, transparent), radial-gradient(0.11em 0.11em at 71% 76%, #ffb36a, transparent),
+    radial-gradient(0.14em 0.14em at 80% 14%, #bfae9f, transparent), radial-gradient(0.13em 0.13em at 88% 50%, #ff8a3a, transparent),
+    radial-gradient(0.16em 0.16em at 95% 82%, #cbb8aa, transparent), radial-gradient(0.11em 0.11em at 34% 70%, #ffa45a, transparent),
+    radial-gradient(0.14em 0.14em at 57% 88%, #c2b0a2, transparent), radial-gradient(0.13em 0.13em at 76% 44%, #d9c7b9, transparent),
+    radial-gradient(0.09em 0.09em at 46% 40%, #ffc58a, transparent), radial-gradient(0.14em 0.14em at 92% 26%, #cdbcae, transparent),
+    radial-gradient(120% 70% at 50% 135%, rgba(255, 110, 40, 0.75) 0%, rgba(160, 40, 14, 0.5) 40%, transparent 70%),
+    linear-gradient(175deg, #2a1d1b 0%, #3b2320 45%, #5a2416 100%);
+}
+.bd-forge .pc-back {
+  background:
+    repeating-linear-gradient(118deg, transparent 0 1.6em, rgba(255, 196, 90, 0.18) 1.6em 1.66em, transparent 1.66em 3.1em),
+    radial-gradient(0.09em 0.09em at 46% 30%, #ffe08a, transparent), radial-gradient(0.08em 0.08em at 60% 18%, #ffd060, transparent),
+    radial-gradient(0.1em 0.1em at 69% 42%, #fff0b0, transparent), radial-gradient(0.07em 0.07em at 82% 22%, #ffc050, transparent),
+    radial-gradient(0.08em 0.08em at 90% 58%, #ffe08a, transparent),
+    radial-gradient(70% 120% at 18% 90%, #fff1b8 0%, #ffb23c 18%, #e2540f 40%, rgba(110, 22, 6, 0.6) 68%, transparent 90%),
+    linear-gradient(100deg, #3a1406 0%, #24100a 55%, #120806 100%);
+}
+.bd-rime .pc-back {
+  background:
+    repeating-conic-gradient(from 15deg at 72% 40%, rgba(255, 255, 255, 0.14) 0deg 2deg, transparent 2deg 22deg),
+    repeating-conic-gradient(from 0deg at 30% 70%, rgba(220, 245, 255, 0.1) 0deg 1.5deg, transparent 1.5deg 17deg),
+    radial-gradient(80% 140% at 24% 40%, rgba(235, 250, 255, 0.85) 0%, rgba(150, 210, 240, 0.45) 35%, transparent 65%),
+    linear-gradient(120deg, #6fb2d6 0%, #2f6d96 50%, #12314d 100%);
+}
+.bd-frostfall .pc-back {
+  background:
+    radial-gradient(0.29em 0.29em at 38% 24%, #fff, transparent), radial-gradient(0.18em 0.18em at 46% 62%, #f2fbff, transparent),
+    radial-gradient(0.36em 0.36em at 55% 36%, #fff, transparent), radial-gradient(0.22em 0.22em at 63% 80%, #fff, transparent),
+    radial-gradient(0.31em 0.31em at 70% 16%, #eef8ff, transparent), radial-gradient(0.18em 0.18em at 77% 54%, #fff, transparent),
+    radial-gradient(0.40em 0.40em at 85% 30%, #fff, transparent), radial-gradient(0.22em 0.22em at 92% 70%, #fff, transparent),
+    radial-gradient(0.25em 0.25em at 30% 86%, #fff, transparent), radial-gradient(0.18em 0.18em at 51% 10%, #fff, transparent),
+    radial-gradient(0.27em 0.27em at 66% 46%, #f2fbff, transparent), radial-gradient(0.18em 0.18em at 97% 12%, #fff, transparent),
+    radial-gradient(0.22em 0.22em at 81% 88%, #fff, transparent), radial-gradient(0.32em 0.32em at 43% 46%, #fff, transparent),
+    linear-gradient(180deg, transparent 72%, rgba(220, 240, 255, 0.4) 86%, rgba(240, 250, 255, 0.7) 100%),
+    radial-gradient(100% 150% at 22% 30%, #3d6fb0 0%, #1c3b6e 45%, #0a1630 100%);
+}
+.bd-stormfront .pc-back {
+  background:
+    linear-gradient(104deg, transparent 63%, rgba(230, 220, 255, 0.95) 63.4%, transparent 64.2%),
+    linear-gradient(62deg, transparent 58%, rgba(230, 220, 255, 0.9) 58.5%, transparent 59.4%),
+    radial-gradient(18% 50% at 64% 52%, rgba(210, 190, 255, 0.55), transparent 70%),
+    radial-gradient(40% 50% at 40% 18%, #4b4466 0%, transparent 70%), radial-gradient(45% 55% at 78% 12%, #403a5c 0%, transparent 70%),
+    radial-gradient(40% 45% at 92% 40%, #362f50 0%, transparent 70%),
+    linear-gradient(180deg, #272240 0%, #1b1730 55%, #0f0c1c 100%);
+}
+.bd-tempest .pc-back {
+  background:
+    repeating-linear-gradient(104deg, transparent 0 0.7em, rgba(190, 200, 255, 0.16) 0.7em 0.76em),
+    repeating-linear-gradient(98deg, transparent 0 1.3em, rgba(170, 180, 240, 0.12) 1.3em 1.35em),
+    radial-gradient(50% 90% at 84% 20%, rgba(220, 210, 255, 0.55) 0%, rgba(140, 120, 230, 0.2) 40%, transparent 70%),
+    linear-gradient(160deg, #3c3577 0%, #222049 50%, #0d0c22 100%);
+}
+.bd-petalfall .pc-back {
+  background:
+    radial-gradient(0.26em 0.14em at 40% 22%, #ffd1e6, transparent), radial-gradient(0.2em 0.12em at 49% 66%, #ffb8d6, transparent),
+    radial-gradient(0.24em 0.14em at 58% 34%, #fff0f7, transparent), radial-gradient(0.2em 0.11em at 66% 80%, #ffc6df, transparent),
+    radial-gradient(0.25em 0.14em at 74% 18%, #ffd9ea, transparent), radial-gradient(0.18em 0.1em at 81% 56%, #ffb0d0, transparent),
+    radial-gradient(0.24em 0.13em at 89% 32%, #ffe2ef, transparent), radial-gradient(0.2em 0.11em at 95% 74%, #ffc0dc, transparent),
+    radial-gradient(0.18em 0.1em at 33% 76%, #ffd1e6, transparent), radial-gradient(0.2em 0.12em at 62% 52%, #ffe8f2, transparent),
+    radial-gradient(90% 140% at 24% 40%, rgba(255, 220, 236, 0.75) 0%, rgba(230, 120, 170, 0.4) 40%, transparent 70%),
+    linear-gradient(120deg, #b75a8a 0%, #7a2f5c 50%, #3a1430 100%);
+}
+.bd-meadow .pc-back {
+  background:
+    radial-gradient(1.3em 1.3em at 82% 58%, rgba(255, 246, 200, 0.95) 40%, rgba(255, 210, 120, 0.35) 55%, transparent 75%),
+    repeating-linear-gradient(84deg, transparent 0 0.3em, rgba(60, 120, 50, 0.35) 0.3em 0.36em),
+    linear-gradient(180deg, transparent 0 62%, #3f7a35 62%, #23461f 100%),
+    linear-gradient(180deg, #ffc89a 0%, #f8a88a 30%, #b57aa8 62%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sn-crest.t-ember svg { animation: none; }
+}
+
+/* The Season page: where the player stands on the season's track. */
+.sn-page { display: grid; gap: 0.8em; padding: 1em 1.1em 1.1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14)); --theme: #ff8a3a; }
+.sn-head { display: flex; align-items: center; gap: 0.9em; }
+.sn-head .sn-mark { width: 3.1em; height: 3.1em; flex: none; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--theme) 40%, transparent), transparent 70%); }
+.sn-head .sn-mark svg { width: 2.2em; height: 2.2em; fill: var(--theme); stroke: var(--theme); filter: drop-shadow(0 0 0.4em color-mix(in srgb, var(--theme) 60%, transparent)); }
+.sn-head h3 { margin: 0; font: 700 1.45em/1.1 var(--display); letter-spacing: 0.06em; color: #fff4dc; }
+.sn-head h3 small { display: block; font: 800 0.5em var(--body); letter-spacing: 0.22em; text-transform: uppercase; color: var(--theme); margin-bottom: 0.15em; }
+.sn-head .sn-left { margin-left: auto; text-align: right; font: 600 0.9em var(--body); color: rgba(239, 227, 200, 0.75); }
+.sn-head .sn-left b { display: block; font: 700 1.5em var(--display); color: #fff4dc; }
+.sn-progress { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.8em; font: 700 0.9em var(--body); color: rgba(239, 227, 200, 0.85); }
+.sn-progress .sn-step { font: 700 1.25em var(--display); color: #fff4dc; white-space: nowrap; }
+.sn-bar { position: relative; height: 0.55em; border-radius: 1em; background: rgba(255, 255, 255, 0.08); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.sn-bar i, .sn-bar u { position: absolute; inset: 0; transform-origin: 0 50%; border-radius: inherit; }
+.sn-bar u { background: color-mix(in srgb, var(--theme) 45%, #000); text-decoration: none; }
+.sn-bar i { background: linear-gradient(90deg, color-mix(in srgb, var(--theme) 70%, #fff 0%), color-mix(in srgb, var(--theme) 60%, #fff)); box-shadow: 0 0 0.6em var(--theme); }
+.sn-track { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.35em; }
+.sn-tile {
+  position: relative; display: flex; align-items: center; gap: 0.45em; min-width: 0; min-height: 3.1em;
+  padding: 0.3em 0.45em 0.3em 0.55em; border-radius: 3px; background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  font: 700 0.8em var(--body); color: rgba(239, 227, 200, 0.6);
+}
+.sn-tile > b { position: absolute; top: 0.2em; left: 0.35em; font: 800 0.68em var(--body); color: rgba(239, 227, 200, 0.42); }
+.sn-tile .sn-icon { flex: none; width: 2.1em; height: 2.3em; display: grid; place-items: center; }
+.sn-tile .sn-icon svg { width: 1.8em; height: 1.8em; }
+.sn-tile .sn-icon .sn-crest { margin: 0; }
+.sn-tile .sn-icon .sn-crest svg { width: 100%; height: 100%; }
+.sn-tile .sn-swatch { flex: none; position: relative; width: 2.3em; height: 1.5em; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.sn-tile .sn-swatch .pc-back { position: absolute; inset: 0; font-size: 5px; }
+.sn-what { display: grid; min-width: 0; line-height: 1.15; }
+.sn-what, .sn-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-what small { font: 800 0.72em var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(239, 227, 200, 0.45); }
+.sn-tile.got { background: color-mix(in srgb, var(--theme) 13%, rgba(255, 255, 255, 0.035)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme) 45%, transparent); color: #fff4dc; }
+.sn-tile.got > b, .sn-tile.got .sn-what small { color: var(--theme); }
+.sn-tile.got::after { content: '\2713'; position: absolute; top: 0.15em; right: 0.35em; font-size: 0.75em; color: var(--theme); }
+.sn-tile.next { box-shadow: inset 0 0 0 2px var(--theme), 0 0 0.9em color-mix(in srgb, var(--theme) 45%, transparent); color: #fff4dc; }
+.sn-tile.big:not(.got) { background: linear-gradient(180deg, color-mix(in srgb, var(--theme) 9%, transparent), rgba(255, 255, 255, 0.03)); }
+.sn-tile:not(.got):not(.next) .sn-icon, .sn-tile:not(.got):not(.next) .sn-swatch { opacity: 0.6; }
+.sn-next { margin: 0; font: 600 0.95em var(--body); color: rgba(239, 227, 200, 0.85); }
+.sn-next b { color: var(--theme); font-weight: 800; }
+.sn-how { margin: 0; font: 500 0.82em/1.45 var(--body); color: rgba(239, 227, 200, 0.6); }
+
+/* The summary's line on the season. */
+.r-season { display: grid; gap: 0.4em; padding: 0.6em 0.8em; border-radius: 3px; background: rgba(14, 10, 7, 0.55); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme) 30%, transparent); --theme: #ff8a3a; }
+.r-season .sn-progress { font-size: 0.85em; }
+.r-season .sn-gained { font: 800 1.05em var(--body); color: var(--theme); white-space: nowrap; }
+.r-season .sn-new { display: flex; flex-wrap: wrap; gap: 0.35em 0.9em; font: 600 0.85em var(--body); color: #fff4dc; }
+.r-season .sn-new em { font-style: normal; color: var(--theme); font-weight: 800; }
+.r-season .sn-new > span { display: inline-flex; align-items: center; gap: 0.45em; }
+.r-season .sn-new .sn-icon { width: 1.6em; height: 1.6em; display: grid; place-items: center; }
+.r-season .sn-new .sn-icon svg { width: 1.3em; height: 1.3em; }
+.r-season .sn-new .sn-icon .sn-crest { font-size: 1.5em; margin: 0; }
+.r-season .sn-new .sn-swatch { position: relative; width: 2.2em; height: 1.3em; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.r-season .sn-new .sn-swatch .pc-back { position: absolute; inset: 0; font-size: 5px; }

@@ -81,3 +81,20 @@ export const roomChoice = (game: unknown, map: unknown): { game: RoomGame; map: 
   const known = typeof map === 'string' && Object.hasOwn(MATCH_MAPS, map) && MATCH_MAPS[map]!.objective !== undefined;
   return { game: chosen, map: known ? map : FIRST_MATCH_MAP };
 };
+
+/**
+ * What a room of friends can move on to for its next match: anything a room of five a side is played for. A duel is
+ * not among them, having seats for only one or two a side; a duel room can move on to any of these.
+ */
+export const NEXT_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'freeplay'];
+
+/** The objective maps in the order Quick play takes them in turn. */
+const MAP_TURN: readonly string[] = Object.values(MATCH_MAPS)
+  .filter((m) => m.objective !== undefined)
+  .map((m) => m.id);
+
+/** The map a Quick play room played for an objective mode moves on to after a match on `map`: the next one in turn. */
+export const nextInTurn = (map: string): string => {
+  const at = MAP_TURN.indexOf(map);
+  return MAP_TURN[(at + 1) % MAP_TURN.length] ?? FIRST_MATCH_MAP;
+};
