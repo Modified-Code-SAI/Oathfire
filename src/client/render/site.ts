@@ -10,8 +10,11 @@ import { BANNER_SPOTS, HOUSES, PATHS, TREE_SPOTS } from './yard';
 
 /** A paved path as x1, z1, x2, z2 and a half-width. A zero-length one is a round pad. */
 export type PathSeg = [number, number, number, number, number];
-/** A banner as x, z, the way it faces, which of the mood's two colours it flies, and the height of its rod. */
-export type BannerSpot = [number, number, number, 0 | 1, number?];
+/**
+ * A banner as x, z, the way it faces, which of the mood's two colours it flies, the height of its rod, and the team
+ * whose gate it hangs on, if it does: such a banner flies that team's colour as whoever is watching sees it.
+ */
+export type BannerSpot = [number, number, number, 0 | 1, number?, (0 | 1)?];
 /** A house as x, z, turn, width, depth, wall height, roof height, roof colour and the height it stands at. */
 export type HouseSpot = [number, number, number, number, number, number, number, 'roofRed' | 'roofTeal', number?];
 /** A tree as x, z, the height of the ground under it, and its size. */
@@ -84,6 +87,21 @@ const bothEnds = <T extends [number, number, ...unknown[]]>(south: T[], turn?: (
   }),
 ];
 
+/**
+ * The banners over both gates, from those over the south gate (x, z and the height of the rod): team 0's, facing
+ * south, and their mirror image over the north gate, team 1's.
+ */
+const gateBanners = (south: Array<[number, number, number]>, court: Array<[number, number, number]> = []): BannerSpot[] => [
+  ...south.map(([x, z, rod]): BannerSpot => [x, z, Math.PI, 1, rod, 0]),
+  ...south.map(([x, z, rod]): BannerSpot => [x, -z, 0, 0, rod, 1]),
+  // Inside, on the court side of the gate wall, facing where the team starts: the first colour a player sees.
+  ...court.map(([x, z, rod]): BannerSpot => [x, z, 0, 1, rod, 0]),
+  ...court.map(([x, z, rod]): BannerSpot => [x, -z, Math.PI, 0, rod, 1]),
+];
+/** Banners on the court side of a gate wall whose outer face is at `front`, by the great gate and out in each wing. */
+const courtBanners = (front: number, rod: number, wing: number): Array<[number, number, number]> =>
+  [-wing, -6.2, 6.2, wing].map((x): [number, number, number] => [x, front + 1.55, rod]);
+
 /** Rows of town houses on a bank, facing the water. */
 const town = (seed: number, z0: number, baseY = 0): HouseSpot[] => {
   const random = rng(seed);
@@ -116,7 +134,7 @@ const scatter = (seed: number, count: number, x1: number, x2: number, z1: number
 /** Vowbridge: the river, the two banks and the towns on them. */
 const BRIDGE_SITE: Site = {
   paths: [[0, 67, 0, 130, 3.6], [0, -67, 0, -130, 3.6]],
-  banners: bothEnds<BannerSpot>([[-6.2, 51.95, Math.PI, 1, 14], [6.2, 51.95, Math.PI, 1, 14], [-14.2, 51.95, Math.PI, 1, 13.4], [14.2, 51.95, Math.PI, 1, 13.4]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  banners: gateBanners([[-6.2, 51.95, 14], [6.2, 51.95, 14], [-14.2, 51.95, 13.4], [14.2, 51.95, 13.4]], courtBanners(52, 14, 14.5)),
   houses: [...town(11, 78), ...town(12, 78).map((h): HouseSpot => [h[0], -h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]])],
   trees: [...scatter(21, 26, -95, 95, 68.5, 73), ...scatter(22, 26, -95, 95, -73, -68.5)].filter(([x]) => Math.abs(x) > 20),
   keep: false,
@@ -140,7 +158,7 @@ const BRIDGE_SITE: Site = {
 const ABBEY_SITE: Site = {
   // The road at the foot of the hill, from the bottom of its slope back east to the gate, and on into the court.
   paths: bothEnds<PathSeg>([[-3, 41, 0, 44.5, 3], [0, 44.5, 0, 50, 3.4], [0, 50, 0, 62, 3]], (p) => [p[0], p[1], p[2], -p[3], p[4]]),
-  banners: bothEnds<BannerSpot>([[-6.2, 49.95, Math.PI, 1, 6], [6.2, 49.95, Math.PI, 1, 6]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  banners: gateBanners([[-6.2, 49.95, 6], [6.2, 49.95, 6]], courtBanners(50, 6, 18)),
   houses: [
     [-40, 22, 0.1, 8, 10, 5.6, 5.8, 'roofRed'], [-42, -6, -0.08, 7.5, 9, 6.4, 5.6, 'roofTeal'], [-40, -30, 0.05, 8, 9, 5.4, 6, 'roofRed'],
     [40, 26, -0.1, 8, 9, 6, 5.6, 'roofRed'], [42, -2, 0.07, 7.5, 9.5, 5.6, 5.8, 'roofRed'], [40, -28, -0.06, 8, 9, 6.2, 5.6, 'roofTeal'],
@@ -184,7 +202,7 @@ const HAMLET_SITE: Site = {
     ...bothEnds<PathSeg>([[0, 0, 0, 14.5, 3], [0, 14.5, -8, 22.5, 3], [-8, 22.5, -8, 30, 3], [-8, 30, 0, 38, 3], [0, 38, 0, 46, 3], [0, 46, 0, 58, 3]], (p) => [p[0], p[1], p[2], -p[3], p[4]]),
     [0, 0, 0, 0, 7.6],
   ],
-  banners: bothEnds<BannerSpot>([[-6.2, 45.95, Math.PI, 1, 5], [6.2, 45.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  banners: gateBanners([[-6.2, 45.95, 5], [6.2, 45.95, 5]], courtBanners(46, 5, 18)),
   houses: [
     [-44, 30, 0.1, 8, 10, 5.2, 5.8, 'roofRed'], [-48, -24, -0.08, 8, 9, 5.6, 5.6, 'roofRed'],
     [46, 36, -0.1, 8, 9, 5.4, 5.6, 'roofRed'], [48, -30, 0.07, 8, 10, 5.2, 5.8, 'roofTeal'],
@@ -221,7 +239,7 @@ const TEMPLE_SITE: Site = {
     [[0, 18.5, 0, 19.9, 3.2], [0, 19.9, -3.5, 23.2, 3.2], [-3.5, 23.2, -3.5, 27, 3.2], [-3.5, 27, 0, 34.5, 3.2], [0, 34.5, 0, 47, 3.2], [0, 47, 0, 60, 3]],
     (p) => [p[0], p[1], p[2], -p[3], p[4]],
   ),
-  banners: bothEnds<BannerSpot>([[-6.2, 47.95, Math.PI, 1, 5], [6.2, 47.95, Math.PI, 1, 5]], (b) => [b[0], b[1], 0, 0, b[4]]),
+  banners: gateBanners([[-6.2, 47.95, 5], [6.2, 47.95, 5]], courtBanners(48, 5, 18)),
   houses: [],
   trees: [
     ...scatter(51, 26, -40, -27, -64, 64), ...scatter(52, 26, 27, 40, -64, 64),
