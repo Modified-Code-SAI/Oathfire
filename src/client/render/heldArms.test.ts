@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { type ClipFacts, FpArms } from './heldArms';
+import { existsSync } from 'node:fs';
+import { ARMS_WORN, type ClipFacts, FpArms } from './heldArms';
 
 /** A pair of bare arms in the shape of the art's files: `fp_root`, and a chain of three bones on each side. */
 const armsOf = (): FpArms => {
@@ -63,5 +64,16 @@ describe('first-person arms', () => {
     arms.raise('r', 0, 0, 0);
     expect(arms.scene.getObjectByName('raise_r')).toBeUndefined();
     expect(arms.scene.getObjectByName('upperarm_r')!.parent!.name).toBe('fp_root');
+  });
+});
+
+describe('arms worn in place of a body\'s own', () => {
+  it('names only heroes and arms files that exist', () => {
+    for (const [hero, bodies] of Object.entries(ARMS_WORN)) {
+      for (const [body, worn] of Object.entries(bodies)) {
+        expect(existsSync(`public/assets/heroes/${hero}/fp_${body}.glb`), `${hero} ${body}`).toBe(true);
+        expect(existsSync(`public/assets/heroes/${hero}/fp_${worn}.glb`), `${hero} wears ${worn}`).toBe(true);
+      }
+    }
   });
 });
