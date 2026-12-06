@@ -9,3 +9,4 @@
   - bellgarth: eye `[-1.5, 1.7, 47.5]`, looking at `[-3, 5.5, 22]` (the road up the hill to the arch, the press house and the bell tower)
   - harrowmill: eye `[6, 2.2, 16]`, looking at `[-13, 8, 0]` (the windmill)
   - fanewood: eye `[-4.5, 1.7, 34]`, looking at `[0, 4, 2]` (the old way through the precinct gate, up to the temple)
+  - hewnhollow: eye `[13, 2.2, 34]`, looking at `[3, -1.5, 4]` (across the east pit from the haul road's head: the crane, the timber stair and the court)
