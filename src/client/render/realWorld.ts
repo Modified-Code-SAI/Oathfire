@@ -100,6 +100,7 @@ class Wrapped {
     }
   }
 
+  /** One mesh per material. Hands over what was gathered, as `Batcher.build` does: the piles are let go. */
   build(materials: Record<string, THREE.Material>): THREE.Group {
     const group = new THREE.Group();
     for (const [key, pile] of this.piles) {
@@ -116,6 +117,7 @@ class Wrapped {
       mesh.name = `wrapped:${key}`;
       group.add(mesh);
     }
+    this.piles.clear();
     return group;
   }
 }
