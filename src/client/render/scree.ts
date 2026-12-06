@@ -27,6 +27,15 @@ export interface Stone {
 export const STONE_SHAPES = 6;
 /** The least height a face must stand above its floor to have shed anything. */
 export const SHED_FROM = 1;
+/** How far out from a face a hero's body reaches when brushing against it, in metres. */
+export const REACH = 0.85;
+/**
+ * The most a stone within a hero's reach of a face shows above its floor, in metres. The stones are drawn only, so a
+ * hero walking along a face walks through them: kept to ankle height, the stones never stand up through a leg.
+ */
+export const ANKLE = 0.15;
+/** How high a stone's top stands over its middle, as a share of its height: the top is pressed flat (see `broken`). */
+const TOP = 0.45;
 
 const hash = (x: number, y: number): number => {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -60,17 +69,25 @@ const solidAt = (pieces: readonly Piece[], x: number, y: number, z: number): boo
  */
 export const screeOf = (pieces: readonly Piece[]): Stone[] => {
   const stones: Stone[] = [];
-  const add = (x: number, floor: number, z: number, across: number, k: number, k2: number, lift = 0): void => {
+  const add = (x: number, floor: number, z: number, across: number, k: number, k2: number, lift = 0, near = false): void => {
     // A little longer than it is wide, and lower than both: it lies flat, as a split stone does.
     const size: [number, number, number] = [across * (0.85 + 0.4 * k), across * (0.6 + 0.35 * k2), across * (0.75 + 0.3 * k2)];
+    // Bedded a little into the floor, or lying on the stones under it.
+    let y = floor + size[1] * 0.12 + lift;
+    let tip = 0.5;
+    if (near && y + size[1] * TOP > floor + ANKLE) {
+      // Within a hero's reach of the face: a flake split off it, lying flat and sunk in the floor to the ankle.
+      size[1] = Math.min(size[1], across * 0.42);
+      y = floor + ANKLE - size[1] * TOP;
+      tip = 0.15;
+    }
     stones.push({
       x,
-      // Bedded a little into the floor, or lying on the stones under it.
-      y: floor + size[1] * 0.12 + lift,
+      y,
       z,
       size,
       yaw: k * 6.2832 * 7,
-      lean: [(k2 - 0.5) * 0.5, (k - 0.5) * 0.5],
+      lean: [(k2 - 0.5) * tip, (k - 0.5) * tip],
       shape: Math.floor(hash(k * 91, k2 * 37) * STONE_SHAPES),
       tint: TINTS[Math.floor(hash(k2 * 53, k * 11) * TINTS.length)]!,
     });
@@ -104,7 +121,7 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
           const oz = p.pos.z + n.z * (out + dist) + along.z * (tt + (k3 - 0.5) * 0.6);
           // Nothing else on the floor where it falls: no ramp run down onto it, no other stone standing there.
           if (solidAt(pieces, ox, bottom + 0.05, oz) || solidAt(pieces, ox, bottom + across * 0.7, oz)) return;
-          add(ox, bottom, oz, across, k3, k4, lift);
+          add(ox, bottom, oz, across, k3, k4, lift, dist - across * 0.6 < REACH);
         };
         // Spalls split off the face, piled in against it: the bigger the heap, the more and the bigger they are,
         // the last of a big heap lying on the ones under it.
