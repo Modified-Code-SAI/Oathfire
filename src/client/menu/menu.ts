@@ -308,6 +308,10 @@ export class Menu {
   private rankTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ladderRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
+  /** Watches the summary's card for when it is too tall for the screen and scrolls. */
+  private summaryFit: ResizeObserver | undefined;
+  /** How the guided first match is offered on the Play page, once main.ts has said. */
+  private guide: GuideOffer | null = null;
   private readonly practiceRow: HTMLElement;
   private readonly nameBox: HTMLInputElement;
   private readonly roomBox: HTMLInputElement;
@@ -939,8 +943,18 @@ export class Menu {
 
   /** Offers the guided first match on the Play page: a banner to someone new, a small link to anyone else. */
   offerGuide(offer: GuideOffer): void {
-    this.q('.m-guide').classList.toggle('hidden', offer !== 'banner');
-    this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
+    this.guide = offer;
+    this.showGuide();
+  }
+
+  /**
+   * The banner offers a match against bots, so it stands at the top while that is chosen. Once someone new turns to
+   * Online or the Practice yard it steps down to the small link, and the boxes for what they chose fit on the page.
+   */
+  private showGuide(): void {
+    const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
+    this.q('.m-guide').classList.toggle('hidden', !banner);
+    this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner);
   }
 
   /** Draws the Trials page again, with the chosen hero's trial in full. */
@@ -1165,8 +1179,26 @@ export class Menu {
         ${result.note ? `<p class="r-note">${esc(result.note)}</p>` : ''}
       </div>`;
     this.setView('summary');
+    this.watchSummary();
     this.showPlays(plays);
     if (plays.length === 0) this.cueRank();
+  }
+
+  /**
+   * On a short screen the summary's card scrolls, its buttons held at its foot (menu.css). While it does, the card is
+   * marked so a shade falls behind the buttons and what scrolls under them does not show between them.
+   */
+  private watchSummary(): void {
+    const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
+    if (!card || typeof ResizeObserver === 'undefined') return;
+    // The card and each part of it are watched, so a tab shown or the screen resized marks it afresh.
+    this.summaryFit ??= new ResizeObserver(() => {
+      const now = this.summaryEl.querySelector<HTMLElement>('.r-card');
+      now?.classList.toggle('scrolls', now.scrollHeight > now.clientHeight + 1);
+    });
+    this.summaryFit.disconnect();
+    this.summaryFit.observe(card);
+    for (const part of card.children) this.summaryFit.observe(part);
   }
 
   /** True while a match's top plays are up, before its summary. */
@@ -1282,6 +1314,7 @@ export class Menu {
     if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
+    this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
     this.levelLine.textContent = LEVELS[difficulty].line;
     this.showRoom();

@@ -108,6 +108,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform float flameTime;
 uniform float flameStrength;
+uniform float flameBed;
 uniform vec3 flameTip;
 uniform vec3 flameBody;
 uniform vec3 flameHeart;
@@ -171,7 +172,7 @@ void main() {
 		gl_FragColor = vec4( colour, 1.0 );
 		#include <fog_fragment>
 		// Lying under the flame, the bed is drawn whole toward its middle: it is coals, not light.
-		cover = smoothstep( 1.0, 0.8, r );
+		cover = smoothstep( 1.0, 0.8, r ) * flameBed;
 		gl_FragColor = vec4( gl_FragColor.rgb * cover, cover );
 		return;
 	}
@@ -247,6 +248,7 @@ export class Flames {
         ...hazeUniforms(),
         flameSize: { value: new THREE.Vector2(1, 1) },
         flameStrength: { value: 1 },
+        flameBed: { value: 1 },
         flameTip: { value: colours.tip.clone() },
         flameBody: { value: colours.body.clone() },
         flameHeart: { value: colours.heart.clone() },
@@ -279,6 +281,11 @@ export class Flames {
   /** How wide and how tall the flames burn, as a share of their own size: a fire dying down, or being lit. */
   size(wide: number, tall: number): void {
     (this.material.uniforms.flameSize!.value as THREE.Vector2).set(wide, tall);
+  }
+
+  /** How much of the bed of coals shows, 0 to 1: a fire being kindled shows its fuel before its coals. */
+  bed(level: number): void {
+    this.material.uniforms.flameBed!.value = level;
   }
 
   /** The colours the flames burn in. */

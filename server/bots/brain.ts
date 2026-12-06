@@ -237,6 +237,26 @@ const FALL_BACK = {
   chance: 0.3,
   chanceSkilled: 1,
 } as const;
+/**
+ * What a bot notices, as a player would: what is before its eyes, what it hears, and, once hit, whoever is about.
+ * Someone quiet behind it and a little way off goes unnoticed until they shoot, run up close, or land a blow.
+ */
+const NOTICE = {
+  /** Half the width of its view, in radians: about the width of a screen. */
+  view: 1.0,
+  /** Anyone this close is heard, whatever they do. */
+  near: 7,
+  /** A hero running is heard this far off. */
+  steps: 13,
+  /** How fast counts as running, in metres a second. */
+  running: 4,
+  /** A hero shooting or using an ability is heard this far off. */
+  shots: 40,
+  /** For this long after a blow lands on it, it looks all round for whoever is there. */
+  hitTicks: Math.round(TICK_RATE * 0.8),
+} as const;
+/** The buttons that make a noise: shooting, and every ability. */
+const LOUD = BTN.FIRE | BTN.ALT | BTN.Q | BTN.F | BTN.ULT;
 const SLOTS: readonly BotSlot[] = ['ult', 'alt', 'q', 'f'];
 const BUTTON: Record<BotSlot, number> = { alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
@@ -1071,6 +1091,7 @@ export class Bot {
       }
       // Nobody can fight what they cannot see: the hidden and the untouchable are passed over.
       if (!sim.canBeTargeted(other)) continue;
+      if (!this.noticed(other, d, tick)) continue;
       if (!sim.collision.lineOfSight(eye, chest)) continue;
       if (other.hero) this.seen.push(other);
       // Heroes first: a skeleton or a totem is only worth it when nobody else is about.
@@ -1188,6 +1209,19 @@ export class Bot {
     const dx = foe.pos.x - u.pos.x, dz = foe.pos.z - u.pos.z, d = Math.hypot(dx, dz) || 1;
     const past = v3(foe.pos.x + (dx / d) * OVERSHOOT, foe.pos.y, foe.pos.z + (dz / d) * OVERSHOOT);
     return this.sheltered(foe) || foeWardAt(wards, past, u.team) !== null;
+  }
+
+  /**
+   * True if the bot would notice this enemy, were nothing in the way: before its eyes, close enough to hear, heard
+   * running or shooting, or anyone at all just after a blow lands on it. One it is already fighting it keeps in view.
+   */
+  private noticed(other: Unit, d: number, tick: number): boolean {
+    const u = this.unit;
+    if ((other === this.target && this.targetSeen) || d <= NOTICE.near || tick - u.lastDamagedTick < NOTICE.hitTicks) return true;
+    const yaw = Math.atan2(-(other.pos.x - u.pos.x), -(other.pos.z - u.pos.z));
+    if (Math.abs(angleGap(this.yaw, yaw)) <= NOTICE.view) return true;
+    if (d <= NOTICE.steps && Math.hypot(other.vel.x, other.vel.z) >= NOTICE.running) return true;
+    return d <= NOTICE.shots && ((other.hero?.lastButtons ?? 0) & LOUD) !== 0;
   }
 
   /** True if a step, leap or dash of a few metres that way comes down on ground the walk reaches, not over a drop. */
