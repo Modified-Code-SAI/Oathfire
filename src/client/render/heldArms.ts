@@ -457,7 +457,7 @@ export class FpArms {
 
   /** Loads a hero's arms and puts their weapons in their fists. The same pair is handed back if asked for again. */
   static load(classId: string, body: Body): Promise<FpArms> {
-    return FpArms.open(`heroes/${classId}/fp_${body}.glb`);
+    return FpArms.open(`heroes/${classId}/fp_${ARMS_WORN[classId]?.[body] ?? body}.glb`);
   }
 
   /**
@@ -686,3 +686,14 @@ export class FpArms {
 }
 
 const loaded = new Map<string, Promise<FpArms>>();
+
+/**
+ * The arms a body wears in its own view, where they are not its own file's. The templar's and necromancer's
+ * women's arms are a pale sleeve and a bare hand, while in the world both wear armour to the wrist: the
+ * templar gold vambraces, the necromancer dark purple. The men's arms are those armoured forearms in a
+ * gauntlet, which hides the hand, so they suit either body.
+ */
+export const ARMS_WORN: Readonly<Record<string, Partial<Record<Body, Body>>>> = {
+  templar: { female: 'male' },
+  necromancer: { female: 'male' },
+};
