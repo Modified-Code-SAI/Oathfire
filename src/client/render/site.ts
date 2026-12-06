@@ -227,6 +227,8 @@ const HAMLET_SITE: Site = {
       { x1: 4.3, x2: 23.8, z1: 10.6, z2: 39.7, y: 1.2 }, { x1: -23.8, x2: -10.8, z1: 10.6, z2: 39.7, y: 1.2 },
       { x1: -10.2, x2: -4.3, z1: 10.6, z2: 14.2, y: 1.2 },
       { x1: -23.8, x2: 23.8, z1: 43, z2: 45.8, y: 0, thick: 6 },
+      // Each team's court behind its gate, where it starts and comes back to.
+      { x1: -23.8, x2: 23.8, z1: 47.5, z2: 59, y: 0, thick: 5 },
     ] as Lawn[]).flatMap((l) => [l, { ...l, z1: -l.z2, z2: -l.z1 }]),
     { x1: -23.8, x2: 23.8, z1: -10, z2: 10, y: 0 },
     { x1: 25.2, x2: 82, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 }, { x1: -82, x2: -25.2, z1: -66, z2: 66, y: 0, kind: 'wheat', thick: 2.6 },
@@ -256,6 +258,8 @@ const TEMPLE_SITE: Site = {
   woodRing: { from: 44, to: 120, count: 150 },
   lawns: [
     { x1: -23.8, x2: 23.8, z1: -47.8, z2: 47.8, y: 0 },
+    // Each team's court behind its gate, where it starts and comes back to.
+    { x1: -23.8, x2: 23.8, z1: 49.5, z2: 61, y: 0, thick: 5 }, { x1: -23.8, x2: 23.8, z1: -61, z2: -49.5, y: 0, thick: 5 },
     { x1: 25.2, x2: 44, z1: -64, z2: 64, y: 0, thick: 4 }, { x1: -44, x2: -25.2, z1: -64, z2: 64, y: 0, thick: 4 },
   ],
   bare: [],
@@ -285,8 +289,9 @@ const QUARRY_SITE: Site = {
   wood: (x, z) => Math.abs(x) > 48 || Math.abs(z) > 80,
   woodRing: { from: 50, to: 120, count: 150 },
   lawns: [
-    // The land before each gate, and the turf left on the ridge either side of its road.
+    // The land before each gate, each team's court behind it, and the turf left on the ridge either side of its road.
     { x1: -23.8, x2: 23.8, z1: 34, z2: 47.8, y: 0 }, { x1: -23.8, x2: 23.8, z1: -47.8, z2: -34, y: 0 },
+    { x1: -23.8, x2: 23.8, z1: 49.5, z2: 61, y: 0, thick: 5 }, { x1: -23.8, x2: 23.8, z1: -61, z2: -49.5, y: 0, thick: 5 },
     ...([
       { x1: -4.9, x2: -2, z1: 11.1, z2: 33.9, y: 0, thick: 9 }, { x1: 2, x2: 4.9, z1: 11.1, z2: 33.9, y: 0, thick: 9 },
       // Grass taking hold on the pits' floors, along the feet of the faces where nobody walks.

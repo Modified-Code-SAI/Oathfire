@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CLEAR_BY, CLEAR_FROM, CROWN, SHADE_BY, SHADE_FROM, SNOW_BY, SNOW_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
-import { landGeo, landHeight } from './realWorld';
+import { BEND_FROM, landGeo, landHeight, riverBend } from './realWorld';
 
 const basic = THREE.ShaderLib.basic;
 
@@ -167,7 +167,7 @@ describe('the woods on the far hills', () => {
       const w = wood.getX(i);
       expect(w).toBeGreaterThanOrEqual(0);
       expect(w).toBeLessThanOrEqual(1);
-      if (Math.abs(position.getZ(i)) < bank) expect(w, 'under the river').toBe(0);
+      if (Math.abs(position.getZ(i) - riverBend(position.getX(i))) < bank) expect(w, 'under the river').toBe(0);
       if (w > 0.5) wooded++;
     }
     expect(wooded).toBeGreaterThan(position.count * 0.1);
@@ -176,14 +176,29 @@ describe('the woods on the far hills', () => {
   it('lays a river valley\'s floor past the map just above the map\'s ground, falling into the river at its banks', () => {
     const bank = 65.5;
     for (const x of [-300, -170, 170, 240]) {
-      // On the floor, a little way back from the bank.
-      expect(landHeight(x, bank + 8, bank)).toBeGreaterThan(0.8);
-      expect(landHeight(x, -(bank + 8), bank)).toBeGreaterThan(0.8);
+      // On the floor, a little way back from the bank, wherever the river has wound to.
+      const mid = riverBend(x);
+      expect(landHeight(x, mid + bank + 8, bank)).toBeGreaterThan(0.8);
+      expect(landHeight(x, mid - (bank + 8), bank)).toBeGreaterThan(0.8);
       // In the river, under the water (at 1.2 m below the ground).
-      expect(landHeight(x, bank - 2, bank)).toBeLessThan(-1.2);
-      expect(landHeight(x, 0, bank)).toBeLessThan(-1.2);
+      expect(landHeight(x, mid + bank - 2, bank)).toBeLessThan(-1.2);
+      expect(landHeight(x, mid, bank)).toBeLessThan(-1.2);
     }
     // Where the far land begins, by the map, it stays under the map's own ground.
     expect(landHeight(100, bank + 8, bank)).toBeLessThan(0);
+  });
+
+  it('runs a river straight past the towns, and beyond them winds it away out of sight, one way down and the other up', () => {
+    const bank = 65.5;
+    for (const x of [-BEND_FROM, -120, 0, 90, BEND_FROM]) expect(Math.abs(riverBend(x))).toBe(0);
+    // Smoothly: never more than a gentle turn from one metre to the next.
+    for (let x = -700; x < 700; x += 1) expect(Math.abs(riverBend(x + 1) - riverBend(x))).toBeLessThan(0.9);
+    expect(Math.sign(riverBend(500))).toBe(-Math.sign(riverBend(-500)));
+    // Looking down the middle of the river from the bridge, land closes the view each way before the far land ends.
+    for (const way of [-1, 1]) {
+      let closed = false;
+      for (let x = BEND_FROM; x < 560; x += 5) if (landHeight(way * x, 0, bank) > 4) closed = true;
+      expect(closed, way > 0 ? 'downstream' : 'upstream').toBe(true);
+    }
   });
 });
