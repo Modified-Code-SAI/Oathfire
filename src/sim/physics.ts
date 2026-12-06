@@ -41,6 +41,11 @@ const GROUND_GAP = SKIN + 0.01;
 // hero stands on it: a crate's edge, a barrel, a rail, the top of a wall.
 /** The disc's width as a share of the body's. A little narrower, so that it never reaches a wall the body stands against. */
 const FOOT_SHARE = 0.9;
+/**
+ * The middle of the soles, as a share of the body's width: narrow enough not to reach back to the edge a body rolls
+ * off, which the whole disc still stands on until it has nearly left it.
+ */
+const SOLE_SHARE = 0.5;
 const FOOT_HALF_THICK = 0.02;
 /** The search for footing starts this far above the soles, so that it does not start inside what they rest on. */
 const FOOT_LIFT = 0.04;
@@ -90,6 +95,8 @@ const STEP_UP_GAIN = 0.2;
 const STEP_UP_FULL = 0.97;
 /** Nor is it a step up unless the body ends at least this much higher. */
 const STEP_UP_LEAST = 0.02;
+/** The least a stair is lower than the one behind it, going down a flight. */
+const STAIR_LEAST = 0.05;
 /** Resting on an edge's corner, the level top the feet are going onto is looked for this much further on. */
 const STEP_UP_LOOK = 0.12;
 /**
@@ -240,6 +247,8 @@ export class Mover {
     readonly height: number,
     /** The soles of the feet: a flat disc, for finding what there is to stand on. */
     readonly foot: RAPIER.Cylinder = new RAPIER.Cylinder(FOOT_HALF_THICK, radius * FOOT_SHARE),
+    /** The middle of the soles, for finding the stair under a body still hung on the edge of the one behind it. */
+    readonly sole: RAPIER.Cylinder = new RAPIER.Cylinder(FOOT_HALF_THICK, radius * SOLE_SHARE),
     /** The body less a little all round, for telling a body that is inside something from one that brushes it. */
     readonly core: RAPIER.Capsule = new RAPIER.Capsule(shape.halfHeight, radius - INSIDE_SLACK),
   ) {}
@@ -627,6 +636,11 @@ export class MapCollision {
     if (this.groundUnder(x, y, z)) return below ? { pos: v3(x, seat, z), grounded: true, ...plan } : { pos: v3(x, y, z), grounded: false, ...plan };
     // Otherwise the middle of the body is out over a drop, and to roll is to hang from the edge and sink.
     // Feet still partly on the level hold the hero up; an edge too steep to stand on does not.
+    // Going down stairs steeper than the body is round, the round end still hangs on the edge of the stair behind
+    // when the middle of the body is already out over the next one, or the one after: the soles ride high above the
+    // stair under them, and measured from there it was more than a step down. The body rolls on down instead, and the
+    // feet on the stair behind do not hold it up level with it, or it falls further behind the stairs with each one.
+    if (below && seat < y && this.stairBelow(mover, below, x, seat, z)) return { pos: v3(x, seat, z), grounded: true, ...plan };
     let rest = below && below.normal1.y >= WALKABLE_NORMAL_Y ? seat : -Infinity;
     const top = this.footing(mover, x, y, z, MOVE.snapToGround);
     if (top !== null) rest = Math.max(rest, top + GROUND_GAP);
@@ -669,6 +683,33 @@ export class MapCollision {
     if (flat < 1e-6) return w.y;
     const along = ((x - w.x) * ex + (z - w.z) * ez) / flat;
     return Math.min(w.y, w.y + ey * along);
+  }
+
+  /**
+   * Whether a body resting with its soles at (`x`, `y`, `z`) on the edge `hit` behind it goes on down a flight of stairs:
+   * under the middle of the soles lies a stair, or other ground it can stand on, no more than a step below that edge.
+   * Off the edge of anything higher than a step, a ledge, a wall's top, the body falls as before.
+   */
+  private stairBelow(mover: Mover, hit: RAPIER.ShapeCastHit, x: number, y: number, z: number): boolean {
+    const found = this.world.castShape(
+      { x, y: y + FOOT_LIFT + FOOT_HALF_THICK, z },
+      IDENTITY_ROT,
+      DOWN,
+      mover.sole,
+      0,
+      FOOT_LIFT + MOVE.stepHeight + GROUND_GAP,
+      true,
+      undefined,
+      QUERY_WORLD,
+      undefined,
+      undefined,
+      this.ground,
+    );
+    if (!found || found.time_of_impact < FOOT_LIFT * 0.25 || found.normal1.y < WALKABLE_NORMAL_Y) return false;
+    // Lower than that edge: not the top of the edge itself, which a body come down on its rim, short of the middle,
+    // stands up level with as before.
+    const down = hit.witness1.y - (y + FOOT_LIFT - found.time_of_impact);
+    return down >= STAIR_LEAST && down <= MOVE.stepHeight + STEP_UP_LEAST;
   }
 
   /** What a body standing at (`x`, `y`, `z`) would come down on, within `reach`, if anything. */
