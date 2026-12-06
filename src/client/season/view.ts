@@ -56,6 +56,34 @@ const rewardIcon = (r: SeasonReward): string => {
   }
 };
 
+/** Whether the words on how points are earned are open: kept while the game is open, closed at first. */
+let howOpen = false;
+
+/**
+ * Makes the Season page answer the pointer: over a step of the track, the line under it names that step's reward in
+ * full (long names are cut short on the tiles), and the button beside that line opens how points are earned.
+ */
+export const bindSeason = (page: HTMLElement): void => {
+  const show = (at: EventTarget | null): void => {
+    const line = page.querySelector<HTMLElement>('.sn-next');
+    if (!line) return;
+    line.dataset.home ??= line.innerHTML;
+    const tile = at instanceof Element ? at.closest<HTMLElement>('.sn-tile') : null;
+    const html = tile ? `<b>Step ${esc(tile.dataset.step ?? '')}</b>: ${esc(tile.dataset.words ?? '')}` : line.dataset.home;
+    if (line.innerHTML !== html) line.innerHTML = html;
+  };
+  page.addEventListener('pointerover', (e) => show(e.target));
+  page.addEventListener('pointerleave', () => show(null));
+  page.addEventListener('click', (e) => {
+    const button = (e.target as Element).closest<HTMLButtonElement>('.sn-howto');
+    if (!button) return;
+    howOpen = !howOpen;
+    page.querySelector<HTMLElement>('.sn-how')?.toggleAttribute('hidden', !howOpen);
+    button.setAttribute('aria-expanded', String(howOpen));
+    button.textContent = howOpen ? 'Hide how' : 'How to earn points';
+  });
+};
+
 /** A reward's tile on the track: its step, its mark, what it is and its name. */
 const tile = (r: SeasonReward, step: number, reached: number, owned: readonly string[]): string => {
   const got = step <= reached;
@@ -82,9 +110,9 @@ const tile = (r: SeasonReward, step: number, reached: number, owned: readonly st
       name = `+${r.points}`;
       break;
   }
-  const tip = `Step ${step}: ${rewardWords(r)}${had ? ` (already yours: ${SEASON.again} mastery instead)` : ''}`;
+  const words = `${rewardWords(r)}${got ? ', yours' : had ? ` (already yours: ${SEASON.again} mastery instead)` : ''}`;
   const big = r.kind !== 'mastery';
-  return `<div class="sn-tile${got ? ' got' : ''}${next ? ' next' : ''}${big ? ' big' : ''}" title="${esc(tip)}"><b>${step}</b>${icon}<span class="sn-what"><small>${had ? 'Yours already' : kind}</small>${esc(name)}</span></div>`;
+  return `<div class="sn-tile${got ? ' got' : ''}${next ? ' next' : ''}${big ? ' big' : ''}" data-step="${step}" data-words="${esc(words)}"><b>${step}</b>${icon}<span class="sn-what"><small>${had ? 'Yours already' : kind}</small><span class="sn-name">${esc(name)}</span></span></div>`;
 };
 
 /** Days, or hours on the last day, until a time. */
@@ -128,8 +156,8 @@ export const seasonSection = (save: SeasonSave | null, now: Date): string => {
         <span>${step >= SEASON.steps ? 'Complete' : `${num(into)} / ${num(need)}`}</span>
       </div>
       <div class="sn-track">${track.map((r, i) => tile(r, i + 1, step, s.owned)).join('')}</div>
-      ${next}
-      <p class="sn-how">Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win (${SEASON.boutWin} for a bout of the Gauntlet). Each daily challenge gives ${SEASON.daily} and the weekly ${num(SEASON.weekly)}. Every ${num(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
+      <div class="sn-nextrow">${next}<button type="button" class="sn-howto" aria-expanded="${howOpen}">${howOpen ? 'Hide how' : 'How to earn points'}</button></div>
+      <p class="sn-how"${howOpen ? '' : ' hidden'}>Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win (${SEASON.boutWin} for a bout of the Gauntlet). Each daily challenge gives ${SEASON.daily} and the weekly ${num(SEASON.weekly)}. Every ${num(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
     </section>`;
 };
 
