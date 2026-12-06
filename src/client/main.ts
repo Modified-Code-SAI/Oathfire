@@ -37,7 +37,9 @@ import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { Challenges } from './challenges/store';
+import { Challenges, type ChallengeNews } from './challenges/store';
+import { WEEKLY } from './challenges/challenges';
+import { SEASON, type SeasonChange, addPoints, matchPoints, newSeasonSave, seasonAt, seasonFrom, seasonText } from '../sim/season';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
 import { Contact } from './feel/contact';
@@ -952,6 +954,19 @@ const start = async (): Promise<void> => {
   const ladder = () => ladderFrom(settings.ladder) ?? newLadder();
   /** The ranked match under way, from its start until its result is on the ladder, or it is left. */
   let rankedOpen: Sitting | null = null;
+  /**
+   * Puts a match played to its end on the season's track: points for the minutes played and a win, and for each
+   * challenge it finished. Keeps the track with the settings and the account.
+   */
+  const playSeason = (seconds: number, won: boolean, news: readonly ChallengeNews[]): SeasonChange => {
+    const finished = news.filter((n) => n.finished);
+    const points = matchPoints(seconds, won) + finished.reduce((sum, n) => sum + (WEEKLY.some((w) => w.id === n.challenge.id) ? SEASON.weekly : SEASON.daily), 0);
+    const change = addPoints(seasonFrom(settings.season) ?? newSeasonSave(0), seasonAt(new Date()), points);
+    settings.season = seasonText(change.after);
+    saveSettings(settings);
+    account?.settingsChanged('season');
+    return change;
+  };
   /** Puts a ranked match on the ladder, and keeps the ladder with the settings and the account. */
   const rankMatch = (outcome: LadderOutcome, left: boolean): LadderChange => {
     const change = recordMatch(ladder(), outcome, left);
@@ -1936,7 +1951,9 @@ const start = async (): Promise<void> => {
           stats: { defeats: me.defeats, assists: me.assists, falls: me.falls, damage: me.damage, healing: me.healing, shielded: me.shielded },
         })
       : undefined;
-    const earned = counts ? builds.matchEnded(hero, seconds, true, done?.reward ?? 0) : undefined;
+    // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
+    const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? []) : undefined;
+    const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
     if (earned) menu.showEarned(earned);
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
@@ -1954,7 +1971,7 @@ const start = async (): Promise<void> => {
     // A ranked match goes on the ladder.
     const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
     if (ranked) menu.showSettings();
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, season, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
