@@ -13,10 +13,11 @@
 // has been in it for a moment, and the ring stays where it is while it does. Level on time, it is sudden death:
 // the next point wins.
 
-import { TICK_RATE } from '../data';
+import { TICK_RATE, ticks } from '../data';
 import type { ObjectiveDef } from '../map';
 import type { Sim } from '../sim';
 import { headcount } from './heroes';
+import { Tally } from './tally';
 import type { Objective, ObjectiveEvent, ObjectiveView, RingView } from './types';
 
 export const STRONGHOLD = {
@@ -43,7 +44,6 @@ export const STRONGHOLD = {
   overtimeWithin: 20,
 } as const;
 
-const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
 
 export class Stronghold implements Objective {
   readonly view: ObjectiveView;
@@ -52,13 +52,8 @@ export class Stronghold implements Objective {
   private turn = 0;
   /** Ticks until the ring is lit, while it is going from one place to the next. */
   private lighting = 0;
-  /** Parts of a point that a team has earned but that have not yet made a whole one. */
-  private readonly part: [number, number] = [0, 0];
+  private readonly tally: Tally;
   private started = false;
-  /** Ticks played since the match clock ran out. */
-  private late = 0;
-  /** Ticks left before overtime ends, once nobody of the team behind is in the ring. */
-  private fuse = 0;
 
   /** `sideFirst` says which team's side the ring visits first, 0 or 1, so that a match can be made fair by the toss of a coin. */
   constructor(
@@ -79,13 +74,14 @@ export class Stronghold implements Objective {
       target: STRONGHOLD.target,
       ring: this.ring,
       cart: null,
-      clock: secs(STRONGHOLD.ringSeconds),
+      clock: ticks(STRONGHOLD.ringSeconds),
       overtime: false,
-      matchClock: secs(STRONGHOLD.minutes * 60),
+      matchClock: ticks(STRONGHOLD.minutes * 60),
       sudden: false,
       next: null,
       winner: null,
     };
+    this.tally = new Tally(this.view, STRONGHOLD);
   }
 
   step(defeats: readonly number[]): ObjectiveEvent[] {
@@ -96,14 +92,14 @@ export class Stronghold implements Objective {
       this.started = true;
       out.push({ type: 'roundStart', round: 1 });
     }
-    for (const lost of defeats) this.earn(1 - lost, STRONGHOLD.perDefeat, out);
+    for (const lost of defeats) this.tally.earn(1 - lost, STRONGHOLD.perDefeat, out);
     if (view.winner !== null) return out;
 
     if (view.phase === 'rest') {
       // The ring is on its way to its next place.
       if (--this.lighting <= 0) {
         view.phase = 'hold';
-        view.clock = secs(STRONGHOLD.ringSeconds);
+        view.clock = ticks(STRONGHOLD.ringSeconds);
       }
     } else {
       const inside = headcount(this.sim, ring.pos, ring.radius);
@@ -116,47 +112,19 @@ export class Stronghold implements Objective {
       else if (ring.contested) ring.owner = -1;
       ring.leader = ring.owner;
       ring.progress = holder >= 0 ? 1 : 0;
-      if (holder >= 0) this.earn(holder, STRONGHOLD.perSecond / TICK_RATE, out);
+      if (holder >= 0) this.tally.earn(holder, STRONGHOLD.perSecond / TICK_RATE, out);
       // In overtime the ring stays put: the match is being decided in it.
       if (view.winner === null && !view.overtime) {
         if (--view.clock <= 0) this.move(out);
-        else if (view.clock === secs(STRONGHOLD.warnSeconds) && view.matchClock > view.clock) this.warn(out);
+        else if (view.clock === ticks(STRONGHOLD.warnSeconds) && view.matchClock > view.clock) this.warn(out);
       }
     }
 
     if (view.matchClock > 0) view.matchClock--;
-    if (view.winner === null && view.matchClock <= 0) this.lateOn(out);
+    // After the match clock: overtime while the team behind is in the ring, sudden death while level. Either way the
+    // ring stays where it is from then on, so the place it was about to go to is no longer shown.
+    if (view.winner === null && view.matchClock <= 0 && this.tally.lateOn(out, (behind) => view.phase === 'hold' && ring.inside[behind]! > 0)) view.next = null;
     return out;
-  }
-
-  /** After the match clock: overtime while the team behind is in the ring, sudden death while level. */
-  private lateOn(out: ObjectiveEvent[]): void {
-    const view = this.view, ring = this.ring;
-    const [a, b] = view.score;
-    const spent = ++this.late >= secs(STRONGHOLD.overtimeSeconds);
-    if (a === b) {
-      if (spent) return this.finish(-1, out);
-      if (!view.sudden) {
-        view.sudden = true;
-        view.overtime = true;
-        view.next = null;
-        out.push({ type: 'suddenDeath' });
-      }
-      return;
-    }
-    const behind = a < b ? 0 : 1;
-    const inReach = Math.abs(a - b) <= STRONGHOLD.overtimeWithin;
-    if (!spent && inReach && view.phase === 'hold' && ring.inside[behind]! > 0) {
-      this.fuse = secs(STRONGHOLD.overtimeFuse);
-      if (!view.overtime) {
-        view.overtime = true;
-        view.next = null;
-        out.push({ type: 'overtime' });
-      }
-      return;
-    }
-    if (!spent && inReach && view.overtime && --this.fuse > 0) return;
-    this.finish(1 - behind, out);
   }
 
   /** The place the ring goes to next, by its place in the map's list. */
@@ -189,24 +157,7 @@ export class Stronghold implements Objective {
     this.view.phase = 'rest';
     this.view.clock = -1;
     this.view.next = null;
-    this.lighting = secs(STRONGHOLD.lightSeconds);
+    this.lighting = ticks(STRONGHOLD.lightSeconds);
     out.push({ type: 'ringMoved', index });
-  }
-
-  private earn(team: number, points: number, out: ObjectiveEvent[]): void {
-    const view = this.view;
-    const t = team as 0 | 1;
-    this.part[t] += points;
-    const whole = Math.floor(this.part[t] + 1e-9);
-    if (whole <= 0) return;
-    this.part[t] -= whole;
-    view.score[t] = Math.min(view.target, view.score[t] + whole);
-    out.push({ type: 'point', team, score: [view.score[0], view.score[1]] });
-    if (view.score[t] >= view.target || view.sudden) this.finish(team, out);
-  }
-
-  private finish(winner: number, out: ObjectiveEvent[]): void {
-    this.view.winner = winner;
-    out.push({ type: 'matchOver', winner });
   }
 }

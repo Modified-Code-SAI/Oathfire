@@ -7,6 +7,7 @@ import { BODY } from '../../sim/data';
 import type { MapCollision } from '../../sim/physics';
 import type { Unit } from '../../sim/types';
 import { aimDir } from '../../sim/vec';
+import { turnGap } from '../num';
 
 export const SHOULDER = {
   /** The camera behind the hero it follows: how far back, how far up and how far to the right, in metres. */
@@ -27,14 +28,6 @@ export const SHOULDER = {
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const DOWN = { x: 0, y: -1, z: 0 };
 const side = { x: 0, y: 0, z: 0 };
-
-/** How far to turn from one heading to another, the short way round. */
-const turnGap = (from: number, to: number): number => {
-  let d = (to - from) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-};
 
 export class Shoulder {
   /** Where the camera is, and the point it looks at, eased. */

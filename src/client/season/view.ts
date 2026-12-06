@@ -18,9 +18,8 @@ import {
   trackOf,
 } from '../../sim/season';
 import { THEME_MARKS, crestHtml } from './crest';
+import { esc, whole } from '../text';
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const num = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /** A title's mark on the track: a small banner. */
 const BANNER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v15l-6-3.4L6 18z" fill="var(--theme)" opacity="0.9"/><path d="M8.5 7h7M8.5 10h5" stroke="#1a120c" stroke-width="1.4" stroke-linecap="round"/></svg>';
@@ -140,7 +139,7 @@ export const seasonSection = (save: SeasonSave | null, now: Date): string => {
   const track = trackOf(season);
   const coming = track[step];
   const next = coming
-    ? `<p class="sn-next">Next: <b>Step ${step + 1}</b>, ${esc(rewardWords(coming))}, in ${num(need - into)} points.</p>`
+    ? `<p class="sn-next">Next: <b>Step ${step + 1}</b>, ${esc(rewardWords(coming))}, in ${whole(need - into)} points.</p>`
     : `<p class="sn-next"><b>The whole track is yours.</b> A new season starts when this one ends.</p>`;
   return `
     <h2 class="m-h">Season</h2>
@@ -153,11 +152,11 @@ export const seasonSection = (save: SeasonSave | null, now: Date): string => {
       <div class="sn-progress">
         <span class="sn-step">Step ${step} <small>of ${SEASON.steps}</small></span>
         <span class="sn-bar"><i style="transform:scaleX(${(into / need).toFixed(3)})"></i></span>
-        <span>${step >= SEASON.steps ? 'Complete' : `${num(into)} / ${num(need)}`}</span>
+        <span>${step >= SEASON.steps ? 'Complete' : `${whole(into)} / ${whole(need)}`}</span>
       </div>
       <div class="sn-track">${track.map((r, i) => tile(r, i + 1, step, s.owned)).join('')}</div>
       <div class="sn-nextrow">${next}<button type="button" class="sn-howto" aria-expanded="${howOpen}">${howOpen ? 'Hide how' : 'How to earn points'}</button></div>
-      <p class="sn-how"${howOpen ? '' : ' hidden'}>Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win (${SEASON.boutWin} for a bout of the Gauntlet). Each daily challenge gives ${SEASON.daily} and the weekly ${num(SEASON.weekly)}. Every ${num(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
+      <p class="sn-how"${howOpen ? '' : ' hidden'}>Every match you play to its end gives season points: ${SEASON.perMinute} a minute played and ${SEASON.win} for a win (${SEASON.boutWin} for a bout of the Gauntlet). Each daily challenge gives ${SEASON.daily} and the weekly ${whole(SEASON.weekly)}. Every ${whole(SEASON.stepPoints)} points is a step. Titles, backdrops and the crest go on your player card in Career.</p>
     </section>`;
 };
 
@@ -175,7 +174,7 @@ export const seasonNews = (change: SeasonChange): string => {
       <div class="sn-progress">
         <span class="sn-step">${esc(seasonName(season))} &middot; Step ${to.step}</span>
         <span class="sn-bar"><u style="transform:scaleX(${was.toFixed(3)})"></u><i style="transform:scaleX(${(to.into / to.need).toFixed(3)})"></i></span>
-        <span class="sn-gained">+${num(change.gained)} points</span>
+        <span class="sn-gained">+${whole(change.gained)} points</span>
       </div>
       ${news.length ? `<div class="sn-new">${news.join('')}</div>` : ''}
     </div>`;

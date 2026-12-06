@@ -3,8 +3,11 @@
 // Three cases. The browser cannot draw 3D graphics (WebGL 2), which the game needs for everything it shows. The
 // device has only a touch screen, and the game is played with a keyboard and mouse or a controller. Or the game
 // broke while starting, for a reason nobody foresaw. Each gets a page of plain words that says what is wrong and
-// what to do next. This is read before any of the game is, so it leans on nothing of the game's: its styles are
-// its own, and its letters are the device's until the game's fonts are there.
+// what to do next. This is read before any of the game is, so it leans on nothing of the game's but the few lines
+// that make text safe to show (text.ts): its styles are its own, and its letters are the device's until the game's
+// fonts are there.
+
+import { esc } from '../text';
 
 export type NoticeKind = 'no3d' | 'touch' | 'failed';
 
@@ -81,25 +84,22 @@ const WORDS: Record<NoticeKind, Words> = {
   },
 };
 
-const escapeHtml = (text: string): string =>
-  text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
-
 /**
  * The notice as HTML. `detail` is what went wrong in the browser's own words (an error and where it was thrown):
  * it is folded away under "Technical details" for whoever is asked to pass it on, and never shown open.
  */
 export const noticeHtml = (kind: NoticeKind, detail = ''): string => {
   const words = WORDS[kind];
-  const steps = words.steps.length ? `<ul>${words.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : '';
+  const steps = words.steps.length ? `<ul>${words.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
   const buttons = words.buttons
-    .map((b, i) => `<button type="button" data-act="${b.act}"${i === 0 ? ' class="main"' : ''}>${escapeHtml(b.label)}</button>`)
+    .map((b, i) => `<button type="button" data-act="${b.act}"${i === 0 ? ' class="main"' : ''}>${esc(b.label)}</button>`)
     .join('');
-  const fold = detail ? `<details><summary>Technical details</summary><pre>${escapeHtml(detail)}</pre></details>` : '';
+  const fold = detail ? `<details><summary>Technical details</summary><pre>${esc(detail)}</pre></details>` : '';
   return `
     <div class="ofn-card">
       <div class="ofn-brand">Oathfire</div>
-      <h1>${escapeHtml(words.heading)}</h1>
-      ${words.body.map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
+      <h1>${esc(words.heading)}</h1>
+      ${words.body.map((p) => `<p>${esc(p)}</p>`).join('')}
       ${steps}
       <div class="ofn-buttons">${buttons}</div>
       <p class="ofn-said" aria-live="polite"></p>

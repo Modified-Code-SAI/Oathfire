@@ -3,7 +3,7 @@
 
 import './hud.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName } from '../../sim/data';
+import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName, given } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
 import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
@@ -13,6 +13,7 @@ import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hu
 import { type RosterFace, RosterRow } from './roster';
 import type { CardInfo } from '../../sim/card';
 import { cardHtml, rankChip } from '../card/card';
+import { esc, whole } from '../text';
 
 const INK = '#140e0a';
 
@@ -23,11 +24,9 @@ const show = (image: HTMLImageElement, file: string): void => {
   if (image.getAttribute('src') !== file) image.src = file;
 };
 
-/** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A hero's given name: what is shown over their head. */
-const shortName = (name: string): string => esc(name.split(' ')[0]!);
+const shortName = (name: string): string => esc(given(name));
 
 export interface HudFrame {
   hp: number;
@@ -137,7 +136,6 @@ const TALLY_HEADS: Record<keyof Tally, string> = {
   shielded: 'Shielded',
 };
 
-const whole = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /**
  * Both teams' tables, the player's own first: a line for each hero with what they have done. The best number

@@ -7,7 +7,7 @@
 // and its aim wanders the way a hand does.
 
 import type { CallId } from '../../src/sim/calls';
-import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE } from '../../src/sim/data';
+import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE, ticks } from '../../src/sim/data';
 import { liftAt } from '../../src/sim/lifts';
 import { blendAngle } from '../../src/sim/net/interp';
 import type { Sim } from '../../src/sim/sim';
@@ -62,18 +62,18 @@ const UNDER_FIRE_TICKS = Math.round(TICK_RATE * 0.6);
 /** How close the aim must be to a spot on the ground or a teammate before pressing, in radians. */
 const POINT_AIM = 0.1;
 /** After being stuck, how long a bot walks its route exactly, and how near a point of it counts as reached then. */
-const PRECISE_TICKS = Math.round(3 * TICK_RATE);
+const PRECISE_TICKS = ticks(3);
 const PRECISE_REACH = 0.2;
 /** Wedged for this many half seconds running, a bot walks back out the way it came, for this long. */
 const BACK_OUT_AFTER = 2;
-const BACK_OUT_TICKS = Math.round(0.45 * TICK_RATE);
+const BACK_OUT_TICKS = ticks(0.45);
 /** Someone this near may be what holds a bot up, and stepping back from them is not what frees it. */
 const BACK_OUT_CLEAR = 1.3;
 /** The map is what holds it if a body cannot go half of this far the way it wants. */
 const BACK_OUT_ROOM = 0.3;
 /** How long a bot jumps at a rope that will not take it before it goes another way, and how long it then leaves that rope be. */
-const ROPE_WAIT = Math.round(1.5 * TICK_RATE);
-const ROPE_HELD = Math.round(8 * TICK_RATE);
+const ROPE_WAIT = ticks(1.5);
+const ROPE_HELD = ticks(8);
 /** Further than this from where it ought to be, a bot keeps walking there even with an enemy in sight. */
 const GOAL_FAR = 10;
 /** ...unless the enemy is this close, when it turns and fights. */
@@ -567,14 +567,14 @@ export class Bot {
     const u = this.unit;
     if (!u.alive || from === u || from.team !== u.team) return false;
     const tick = this.world.sim.tick;
-    const ticks = (seconds: number): number => tick + Math.round(seconds * TICK_RATE);
+    const later = (seconds: number): number => tick + ticks(seconds);
     const spot = at ?? v3(from.pos.x, from.pos.y, from.pos.z);
     switch (call) {
       case 'enemy': {
         if (!foe || foe.team === u.team || !foe.alive) return false;
         if (Math.hypot(foe.pos.x - u.pos.x, foe.pos.z - u.pos.z) > ORDERS.reach) return false;
         this.focus = foe;
-        this.focusUntil = ticks(ORDERS.enemy);
+        this.focusUntil = later(ORDERS.enemy);
         // Out of sight: look for them where they were pinged.
         if (!this.targetSeen) {
           this.target = foe;
@@ -597,7 +597,7 @@ export class Bot {
       default:
         return false;
     }
-    this.order = { call, from, at: v3(spot.x, spot.y, spot.z), until: ticks(ORDERS[call]) };
+    this.order = { call, from, at: v3(spot.x, spot.y, spot.z), until: later(ORDERS[call]) };
     return true;
   }
 
@@ -657,7 +657,7 @@ export class Bot {
         // Became the cat to get away: it keeps going for the whole form.
         if (tick < this.awayUntil && skill >= CAT.minSkill) {
           this.peel = true;
-          this.awayUntil = tick + Math.round(CAT.most * TICK_RATE);
+          this.awayUntil = tick + ticks(CAT.most);
         }
       } else if (this.stance === 'cat' && this.peel) {
         this.peel = false;
@@ -709,7 +709,7 @@ export class Bot {
         this.strafe = rng() < 0.5 ? -1 : 1;
         if (this.strafe !== was) this.turnTick = tick;
         const pace = skill >= STRAFE.minSkill ? STRAFE : STRAFE.clumsy;
-        this.strafeUntil = tick + Math.round((pace.least + rng() * pace.span) * TICK_RATE);
+        this.strafeUntil = tick + ticks(pace.least + rng() * pace.span);
       }
       if (along > 0 && dist > keep + 12 && !goal) {
         // A long way off: take the proper route rather than a straight line into a wall.
@@ -758,7 +758,7 @@ export class Bot {
       if (sim.map.deadlyFall && !this.groundAhead(wantX, wantZ)) {
         // That way lies a drop into the river. Try the other way next.
         this.strafe = -this.strafe;
-        this.strafeUntil = tick + Math.round(0.6 * TICK_RATE);
+        this.strafeUntil = tick + ticks(0.6);
         wantX = wantZ = 0;
       }
       // Now and then a hop, to be harder to hit: never where it would carry the bot off an edge.
@@ -821,7 +821,7 @@ export class Bot {
       const whole = u.hp + u.shield;
       if (this.catWhole - whole >= u.maxHp * CAT.lost || whole < u.maxHp * CAT.low) {
         this.peel = true;
-        this.awayUntil = tick + Math.round(CAT.most * TICK_RATE);
+        this.awayUntil = tick + ticks(CAT.most);
       }
     }
     // Got away from a fight it was losing: keep going, toward its healer, friends or home, still shooting.
@@ -883,8 +883,8 @@ export class Bot {
       const way = this.fleeWay();
       if (way) {
         this.escapeWay = { x: way.x, z: way.z, impact: tick };
-        this.awayUntil = tick + Math.round((FLEE.turn + AWAY.most) * TICK_RATE);
-        task = this.task = { slot: 'f', use: ESCAPE_USE, ally: null, pressed: false, holdLeft: 1, deadline: tick + Math.round(FLEE.turn * TICK_RATE) };
+        this.awayUntil = tick + ticks(FLEE.turn + AWAY.most);
+        task = this.task = { slot: 'f', use: ESCAPE_USE, ally: null, pressed: false, holdLeft: 1, deadline: tick + ticks(FLEE.turn) };
       }
     }
     if (
@@ -895,7 +895,7 @@ export class Bot {
       this.cornered(tick, fighting ? target : null, dist, profile, goal)
     ) {
       // Nearly beaten under the blows with nothing to get away with: back off all the same.
-      this.awayUntil = tick + Math.round(AWAY.most * TICK_RATE);
+      this.awayUntil = tick + ticks(AWAY.most);
     }
     if (task?.use === ESCAPE_USE && this.escapeWay && !harm) {
       // On its way out: walking that way too, for an F that carries it the way it walks.
@@ -934,7 +934,7 @@ export class Bot {
         }
         const slow = this.world.ease?.abilities ?? 0;
         if (slow > 0) {
-          if (this.readyAt[slot] === 0) this.readyAt[slot] = tick + Math.round(rng() * slow * TICK_RATE);
+          if (this.readyAt[slot] === 0) this.readyAt[slot] = tick + ticks(rng() * slow);
           if (tick < this.readyAt[slot]) continue;
         }
         const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
@@ -948,8 +948,8 @@ export class Bot {
           use,
           ally: use.when === 'allyHurt' || use.aim === 'ally' || use.aim === 'allyFeet' ? this.ally : null,
           pressed: false,
-          holdLeft: Math.max(1, Math.round((use.hold ?? 0) * TICK_RATE)),
-          deadline: tick + Math.round(1.5 * TICK_RATE),
+          holdLeft: Math.max(1, ticks(use.hold ?? 0)),
+          deadline: tick + ticks(1.5),
         };
         break;
       }
@@ -1088,7 +1088,7 @@ export class Bot {
         else if (dist < profile.range && onEnemy && this.triggerFree(tick)) {
           // A main attack that goes off once a click is clicked at a steady pace, not held down.
           if (!profile.clickEvery) buttons |= BTN.FIRE;
-          else if (tick - this.lastClick >= Math.round(profile.clickEvery * TICK_RATE)) {
+          else if (tick - this.lastClick >= ticks(profile.clickEvery)) {
             buttons |= BTN.FIRE;
             this.lastClick = tick;
           }
@@ -1232,7 +1232,7 @@ export class Bot {
     // The pause is over, or this is the first shot: a new burst.
     const { rng } = this.world;
     this.pauseEnd = tick;
-    this.burstEnd = tick + Math.round((BURST[0] + rng() * (BURST[1] - BURST[0])) * TICK_RATE);
+    this.burstEnd = tick + ticks(BURST[0] + rng() * (BURST[1] - BURST[0]));
     return true;
   }
 
@@ -1240,7 +1240,7 @@ export class Bot {
   private rest(task: Task, tick: number, seconds?: number): void {
     const [low, high] = task.use.rest ?? [0.5, 1.5];
     const wait = seconds ?? low + this.world.rng() * (high - low);
-    this.nextTry[task.slot] = tick + Math.round(wait * TICK_RATE);
+    this.nextTry[task.slot] = tick + ticks(wait);
   }
 
   /** Picks whom to fight: the nearest enemy in plain view, with some loyalty to the current one. */
@@ -1313,10 +1313,10 @@ export class Bot {
         const slow = this.world.ease?.react ?? 0;
         if (!this.world.ease && tick - bestSaw <= SWITCH.known * TICK_RATE) {
           // One it already has in view: only the turn to them.
-          this.reactTick = Math.max(this.reactTick, tick + Math.round((SWITCH.quick + (1 - skill) * SWITCH.quickSlow) * TICK_RATE));
+          this.reactTick = Math.max(this.reactTick, tick + ticks(SWITCH.quick + (1 - skill) * SWITCH.quickSlow));
         } else {
           // Noticing someone takes a moment, longer for a clumsier bot.
-          this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5)) * TICK_RATE);
+          this.reactTick = tick + ticks(0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5));
         }
       }
       this.target = best;
@@ -1355,7 +1355,7 @@ export class Bot {
   private harm(tick: number, goal: BotGoal | null): Harm | null {
     const { sim, skill } = this.world;
     const u = this.unit;
-    const notice = Math.round((DODGE.notice + (1 - skill) * DODGE.noticeSlow) * TICK_RATE);
+    const notice = ticks(DODGE.notice + (1 - skill) * DODGE.noticeSlow);
     const spotted = DODGE.spotted + (1 - DODGE.spotted) * skill;
     let best: Harm | null = null;
     let deepest = 0;
@@ -1627,7 +1627,7 @@ export class Bot {
     }
     if (best) {
       this.healer = best;
-      this.healerUntil = tick + Math.round(FALL_BACK.most * TICK_RATE);
+      this.healerUntil = tick + ticks(FALL_BACK.most);
     }
     return best;
   }

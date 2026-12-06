@@ -2218,6 +2218,9 @@ export const HERO_DATA = {
 /** A hero's name for the chosen version. */
 export const heroName = (id: HeroId, body: Body = HERO_DEFAULT_BODY[id]): string => HERO_NAMES[id][body];
 
+/** The given name out of a hero's full name: what is shown over their head and said in passing. */
+export const given = (name: string): string => name.split(' ')[0]!;
+
 /** Every form one of a hero's buttons can take, the standard one first. */
 export const formsOf = (id: HeroId, slot: AbilitySlot): readonly string[] => {
   const hero: HeroNumbers = HERO_DATA[id];

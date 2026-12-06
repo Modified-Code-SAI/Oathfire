@@ -14,6 +14,7 @@
 // line-up is worked out from where the team stands and what stands round them, so it suits any map.
 
 import type { V3 } from '../../sim/vec';
+import { lerp, wrap } from '../num';
 
 /** Where the camera stands, what it looks at, and its upright field of view in degrees. */
 export interface Key {
@@ -111,9 +112,6 @@ const aimAlong = (eye: V3, toward: { x: number; z: number }, at: V3, below: numb
   const down = Math.atan2(eye.y - at.y, reach) - Math.atan(below * Math.tan((fov * Math.PI) / 360));
   return v(eye.x + (toward.x / flat) * 10, eye.y - Math.tan(down) * 10, eye.z + (toward.z / flat) * 10);
 };
-
-/** An angle brought within half a turn either way. */
-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** How many steps the line-up's way round the player is set in. */
 const SWING_STEPS = 5;
@@ -276,7 +274,6 @@ export const planFor = (world: string, team: number, row: readonly Standing[], m
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 const smoother = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const mix = (a: V3, b: V3, t: number): V3 => v(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t));
 
 /** A point on the smooth curve through `p1` and `p2`, with `p0` and `p3` either side, `t` of the way from `p1`. */

@@ -12,6 +12,7 @@
 // that no two matches in a row share either.
 
 import type { Difficulty, Game } from '../settings';
+import { objectFrom, wholeUpTo } from '../../sim/checks';
 
 export const TIERS = ['bronze', 'silver', 'gold', 'platinum', 'diamond', 'champion'] as const;
 export type Tier = (typeof TIERS)[number];
@@ -169,7 +170,7 @@ export const nextMatch = (ladder: Ladder): { game: Game; map: string; difficulty
   return { game: RANKED_GAMES[n % RANKED_GAMES.length]!, map: RANKED_MAPS[n % RANKED_MAPS.length]!, difficulty: TIER_BOTS[tier], tier };
 };
 
-const count = (x: unknown, most = 1e7): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), most) : 0);
+const count = (x: unknown, most = 1e7): number => wholeUpTo(x, most);
 
 /** The ladder as a short line of text, as the settings keep it. */
 export const ladderText = (ladder: Ladder): string =>
@@ -179,14 +180,8 @@ export const ladderText = (ladder: Ladder): string =>
 export const ladderFrom = (text: unknown): Ladder | null => {
   if (text === '') return newLadder();
   if (typeof text !== 'string' || text.length > 400) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
+  const o = objectFrom(text);
+  if (!o) return null;
   if (typeof o.r !== 'number' || !Number.isFinite(o.r)) return null;
   const rating = count(o.r);
   const run = typeof o.s === 'number' && Number.isFinite(o.s) ? Math.max(-1000, Math.min(1000, Math.trunc(o.s))) : 0;

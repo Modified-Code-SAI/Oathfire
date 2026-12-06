@@ -12,8 +12,8 @@ import type { SimEvent, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import type { WorldView } from '../world';
 import { Batcher, chunkyBox } from './geo';
-import { rng } from './paint';
 import { realMaterial } from './real';
+import { rng } from '../rng';
 
 export type BreakKind = 'pot' | 'urn' | 'crate' | 'keg';
 

@@ -4,12 +4,12 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { type AbilitySlot, type Build, DT, NECROMANCER as N, formOf, ticks } from '../data';
+import { DT, NECROMANCER as N, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type SummonKind, type Unit } from '../types';
+import { BTN, type InputCmd, type SummonKind, type Unit } from '../types';
 import { type V3, aimDir, clamp, clone, dot, levelDir, normalize, sub, v3, yawOf } from '../vec';
 import type { HeroLogic } from './index';
-import { groundAim, moveDir, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { groundAim, moveDir, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['ossuaryGiant', 'bonetide', 'paleAcre'];
 
@@ -26,12 +26,7 @@ interface NecromancerKit {
   passed: number[];
 }
 
-const kitOf = (u: Unit): NecromancerKit => u.hero!.kit as NecromancerKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('necromancer', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of his three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (N as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<NecromancerKit>('necromancer', N);
 
 // ------------------------------------------------------------ left mouse
 
@@ -451,9 +446,7 @@ export const necromancer: HeroLogic = {
   numbers: N,
   cooldowns: { alt: N.witheringGrasp.cooldown, q: N.raiseThralls.cooldown, f: N.gravewalk.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): NecromancerKit {
     return { grasp: 0, graspTicks: 0, candles: [], asleepUntil: 0, passed: [] };

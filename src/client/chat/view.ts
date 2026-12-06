@@ -4,6 +4,7 @@
 
 import './chat.css';
 import { CHAT_MAX } from '../../sim/chat';
+import { esc } from '../text';
 
 /** One line said in the room, as it is shown. */
 export interface ChatLineShown {
@@ -20,7 +21,6 @@ const CHAT_SHOWN = 12;
 /** Lines kept on screen at most. */
 const KEPT = 8;
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class ChatView {
   private readonly root: HTMLElement;

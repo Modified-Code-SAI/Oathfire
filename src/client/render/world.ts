@@ -9,12 +9,13 @@ import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat, mo
 import { clearHaze } from './haze';
 import { setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
-import { paintGlobals, paintMaterial, rng } from './paint';
+import { paintGlobals, paintMaterial } from './paint';
 import { YardProps } from './props';
 import { buildRealWorld } from './realWorld';
 import { type Site, YARD_SITE } from './site';
 import { Sky } from './sky';
 import { BANNER_SPOTS, HOUSES, PATHS, SUN_DIR, TREE_SPOTS, type WorldVisuals, blockedForGrass, pathDistance } from './yard';
+import { rng } from '../rng';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 

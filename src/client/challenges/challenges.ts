@@ -9,6 +9,7 @@ import { HERO_IDS, type HeroId, type Role } from '../../sim/data';
 import { isObjective } from '../../sim/net/arena';
 import type { ObjectiveMode } from '../../sim/modes/types';
 import type { Game } from '../settings';
+import { rng } from '../rng';
 
 /** What a challenge counts. */
 type ChallengeKind =
@@ -129,17 +130,10 @@ const hash = (s: string): number => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   return h >>> 0;
 };
-const mulberry = (seed: number) => (): number => {
-  seed = (seed + 0x6d2b79f5) >>> 0;
-  let t = seed;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
 
 /** The day's challenges: DAILY_COUNT of them, each from a different family. */
 export const dailyFor = (day: string): Challenge[] => {
-  const random = mulberry(hash(`daily ${day}`));
+  const random = rng(hash(`daily ${day}`));
   const left = [...DAILY];
   const out: Challenge[] = [];
   while (out.length < DAILY_COUNT && left.length) {

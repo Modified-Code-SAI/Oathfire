@@ -11,9 +11,9 @@ import type { V3 } from '../../sim/vec';
 import { BILLOW_FRAG, BILLOW_VERT, type BillowLook, billowBlend, billowMap } from './billow';
 import { blobGeo } from './geo';
 import { crystalGeo, iceMaterial } from './ice';
-import { rng } from './paint';
 import { glowMap } from './viewmodel';
 import { SUN_DIR } from './yard';
+import { rng } from '../rng';
 
 export const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
   const c = document.createElement('canvas');

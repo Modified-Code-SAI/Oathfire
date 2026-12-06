@@ -3,14 +3,14 @@
 // side by side along the bottom, each hero's portrait with their name, the player's own in the middle of theirs
 // with their title, and the player's own card high on the left. The key to skip it sits in the bottom band throughout.
 
-import { type Body, HERO_DATA, type HeroId, ROLE_NAMES } from '../../sim/data';
+import { type Body, HERO_DATA, type HeroId, ROLE_NAMES, given } from '../../sim/data';
 import { type HudWidth, hudInset } from '../hud/cues';
 import { cardHtml } from '../card/card';
 import type { CardView } from '../card/choice';
 import { HERO_COLORS, tallPicture } from '../hud/icons';
 import './intro.css';
+import { esc } from '../text';
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A hero in the match, as the opening shows them. */
 export interface IntroHero {
@@ -58,7 +58,7 @@ const card = (h: IntroHero, side: 'friend' | 'foe', i: number, count: number): s
   const sub = h.you ? (h.title ? `You &middot; ${esc(h.title)}` : 'You') : ROLE_NAMES[HERO_DATA[h.hero].role];
   return `<div class="iv-card ${side}${h.you ? ' you' : ''}${i > middle ? ' after' : ''}" style="--hero:${HERO_COLORS[h.hero][0]};--hero-light:${HERO_COLORS[h.hero][1]};--i:${i};z-index:${depth}">
     <img alt="" draggable="false" src="${tallPicture(h.hero, h.body)}">
-    <div class="iv-plate"><b>${esc(h.name.split(' ')[0]!)}</b><span>${sub}</span></div>
+    <div class="iv-plate"><b>${esc(given(h.name))}</b><span>${sub}</span></div>
   </div>`;
 };
 

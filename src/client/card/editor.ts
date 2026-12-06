@@ -3,17 +3,17 @@
 // are shown, locked, with what earns them: the ladder's always, and this season's while its track can give them.
 
 import { BACKDROPS, type BackdropId, backdropEarned } from '../../sim/card';
-import { type Body, HERO_IDS, type HeroId, heroName } from '../../sim/data';
+import { type Body, HERO_IDS, type HeroId, heroName, given } from '../../sim/data';
 import { TITLES, titleName } from '../../sim/mastery';
 import { CREST_TIERS, SEASON_TITLES, crestOf, crestsHeld, seasonAt, themeOf, trackOf } from '../../sim/season';
 import { HERO_COLORS } from '../hud/icons';
 import { rankName } from '../ladder/ladder';
 import { backdropPicture, cardHtml, cardRank } from './card';
 import { type CardChoice, type CardKeeping, DEFAULT_CHOICE, type TitleChoice, cardOf, choiceFrom, choiceText, mostPlayed, sourcesOf } from './choice';
+import { esc } from '../text';
 
 const BODIES: readonly Body[] = ['male', 'female'];
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a locked backdrop asks for: "Reach Gold on the ladder". */
 const earnWords = (rank: number): string => `Reach ${rankName(cardRank(rank)).replace(/ III$/, '')} on the ranked ladder`;
@@ -39,7 +39,7 @@ export const cardSection = (keeping: CardKeeping): string => {
   const most = mostPlayed(src);
 
   const heroOptions = [
-    `<option value="auto"${choice.hero === 'auto' ? ' selected' : ''}>Most played (${esc(heroName(most, src.menuBody).split(' ')[0]!)})</option>`,
+    `<option value="auto"${choice.hero === 'auto' ? ' selected' : ''}>Most played (${esc(given(heroName(most, src.menuBody)))})</option>`,
     ...HERO_IDS.flatMap((hero) =>
       BODIES.map((body) => {
         const on = choice.hero === hero && choice.body === body;

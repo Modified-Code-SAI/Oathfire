@@ -4,12 +4,12 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first; the others follow them.
 
-import { type AbilitySlot, type Build, DT, WARRIOR as W, formOf, ticks } from '../data';
+import { DT, WARRIOR as W, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Barrier, type InputCmd, type Projectile, type Unit } from '../types';
 import { type V3, addScaled, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['avalanche', 'riftcleave', 'unbroken'];
 
@@ -36,9 +36,7 @@ interface WarriorKit {
   vaulting: boolean;
 }
 
-const kitOf = (u: Unit): WarriorKit => u.hero!.kit as WarriorKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('warrior', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
+const { kitOf, formIn, form } = readers<WarriorKit>('warrior', W);
 
 const shieldCenter = (u: Unit) => {
   const S = W.raiseShield;

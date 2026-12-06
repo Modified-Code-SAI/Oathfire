@@ -3,13 +3,12 @@
 
 import './career.css';
 import { BEST_STATS, type BestStat, type Career, type CareerStat, emptyCareer } from '../../sim/career';
-import { type Body, HERO_DATA, HERO_IDS, type HeroId, heroName } from '../../sim/data';
+import { type Body, HERO_DATA, HERO_IDS, type HeroId, heroName, given } from '../../sim/data';
 import { levelBadge } from '../builds/mastery';
 import type { Builds } from '../builds/store';
 import { facePicture } from '../hud/icons';
+import { whole } from '../text';
 
-/** A number as the player reads it: "12,000". */
-const num = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /** Time played, as the player reads it: "2h 14m", "38m". */
 export const playTime = (seconds: number): string => {
@@ -49,7 +48,7 @@ const overall = (careers: ReadonlyArray<readonly [HeroId, Career]>): Career => {
 
 const tile = (value: string, label: string, extra = ''): string => `<div class="cr-tile"><b>${value}</b><span>${label}</span>${extra}</div>`;
 /** A hero's first name: "Sorcha". */
-const firstName = (hero: HeroId, body: Body): string => heroName(hero, body).split(' ')[0]!;
+const firstName = (hero: HeroId, body: Body): string => given(heroName(hero, body));
 const face = (hero: HeroId, body: Body): string => `<img class="cr-face" alt="" draggable="false" src="${facePicture(hero, body)}">`;
 
 /**
@@ -68,19 +67,19 @@ export const careerPage = (builds: Builds, body: Body, where: (game: string, map
   const all = overall(careers);
   const mended = all.totals.healing + all.totals.shielded;
   const totals = [
-    tile(num(all.matches), 'Matches'),
-    tile(num(all.wins), 'Wins', `<i>${percent(all.wins, all.matches)} won</i>`),
+    tile(whole(all.matches), 'Matches'),
+    tile(whole(all.wins), 'Wins', `<i>${percent(all.wins, all.matches)} won</i>`),
     tile(playTime(all.seconds), 'Time played'),
-    tile(num(all.totals.defeats), 'Defeats'),
-    tile(num(all.totals.assists), 'Assists'),
-    tile(num(mended), 'Healing and shielding'),
+    tile(whole(all.totals.defeats), 'Defeats'),
+    tile(whole(all.totals.assists), 'Assists'),
+    tile(whole(mended), 'Healing and shielding'),
   ].join('');
 
   // The most ever done in one match, and as whom.
   const bests = BEST_STATS.flatMap((stat) => {
     let top: { hero: HeroId; n: number } | null = null;
     for (const [hero, c] of careers) if (c.best[stat] > (top?.n ?? 0)) top = { hero, n: c.best[stat] };
-    return top ? [`<div class="cr-tile cr-best">${face(top.hero, body)}<b>${num(top.n)}</b><span>${BEST_NAMES[stat]}</span><i>as ${firstName(top.hero, body)}</i></div>`] : [];
+    return top ? [`<div class="cr-tile cr-best">${face(top.hero, body)}<b>${whole(top.n)}</b><span>${BEST_NAMES[stat]}</span><i>as ${firstName(top.hero, body)}</i></div>`] : [];
   }).join('');
 
   const heroes = [...careers]
@@ -88,7 +87,7 @@ export const careerPage = (builds: Builds, body: Body, where: (game: string, map
     .map(([hero, c]) => `
       <div class="cr-hero">
         <span class="cr-who">${face(hero, body)}${levelBadge(builds.level(hero).level)}<span class="cr-name"><b>${heroName(hero, body)}</b><i>${HERO_DATA[hero].archetype}</i></span></span>
-        <span>${num(c.matches)}</span>
+        <span>${whole(c.matches)}</span>
         <span>${percent(c.wins, c.matches)}</span>
         <span>${(c.totals.defeats / c.matches).toFixed(1)}</span>
         <span>${playTime(c.seconds)}</span>
@@ -105,7 +104,7 @@ export const careerPage = (builds: Builds, body: Body, where: (game: string, map
         ${face(m.hero, body)}
         <span class="cr-out"><b>${outcome}</b><i>${where(m.game, m.map)}${m.online ? ' &middot; online' : ''}</i></span>
         <span class="cr-dafs"><b>${s.defeats}</b> ${STAT_SHORT.defeats} <b>${s.assists}</b> ${STAT_SHORT.assists} <b>${s.falls}</b> ${STAT_SHORT.falls}</span>
-        <span class="cr-big">${num(s.damage)} damage${help[1] > 0 ? `<br>${num(help[1])} ${help[0]}` : ''}</span>
+        <span class="cr-big">${whole(s.damage)} damage${help[1] > 0 ? `<br>${whole(help[1])} ${help[0]}` : ''}</span>
         <span class="cr-when">${ago(now - m.at)}</span>
       </div>`;
   }).join('');

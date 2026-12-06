@@ -6,6 +6,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
+import { isObject } from '../src/sim/checks';
 import { isEmoteId } from '../src/sim/emotes';
 import { ROOM_GAMES, type RoomGame, isBotLevel } from '../src/sim/net/arena';
 import { cleanTitle } from '../src/sim/mastery';
@@ -122,120 +123,80 @@ const parseToken = (raw: unknown): string | null => (typeof raw === 'string' && 
 /** A title by its place in a hero's titles, -1 for none, or null if not said. */
 const parseTitle = (raw: unknown): number | null => (raw === null || raw === undefined ? null : cleanTitle(raw));
 
-/** A seated player's call to their team. Null for anything else. */
-const parseCall = (text: string): CallAsk | null => {
-  if (text.length > 300) return null;
+/**
+ * Reads a message of one kind that a player sent as text: `make` is given what it holds once it is known to be no
+ * longer than `most`, an object, and of that kind (`t`). Null for anything else, and for anything that goes wrong
+ * while it is read, so that nothing a player sends can stop the server.
+ */
+const read = <T>(text: string, most: number, kind: string, make: (raw: Record<string, unknown>) => T | null): T | null => {
+  if (text.length > most) return null;
   try {
-    const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'call' || !isCallId(raw.call)) return null;
+    const raw: unknown = JSON.parse(text);
+    return isObject(raw) && raw.t === kind ? make(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A seated player's call to their team. Null for anything else. */
+const parseCall = (text: string): CallAsk | null =>
+  read(text, 300, 'call', (raw) => {
+    if (!isCallId(raw.call)) return null;
     const unit = typeof raw.unit === 'number' && Number.isInteger(raw.unit) && raw.unit >= 0 ? raw.unit : null;
     return { t: 'call', call: raw.call, at: cleanSpot(raw.at), unit };
-  } catch {
-    return null;
-  }
-};
+  });
 
 /** A seated player's emote. Null for anything else. */
-const parseEmote = (text: string): EmoteAsk | null => {
-  if (text.length > 100) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'emote' || !isEmoteId(raw.emote)) return null;
-    return { t: 'emote', emote: raw.emote };
-  } catch {
-    return null;
-  }
-};
+const parseEmote = (text: string): EmoteAsk | null => read(text, 100, 'emote', (raw) => (isEmoteId(raw.emote) ? { t: 'emote', emote: raw.emote } : null));
 
 /** A seated player's pick of what their room plays next. Null for anything else. */
-const parseNext = (text: string): NextAsk | null => {
-  if (text.length > 100) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'next' || !ROOM_GAMES.includes(raw.game as RoomGame)) return null;
-    return { t: 'next', game: raw.game as RoomGame, map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null };
-  } catch {
-    return null;
-  }
-};
+const parseNext = (text: string): NextAsk | null =>
+  read(text, 100, 'next', (raw) => (ROOM_GAMES.includes(raw.game as RoomGame) ? { t: 'next', game: raw.game as RoomGame, map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null } : null));
 
 /** A seated player's setting for how well their room's bots play. Null for anything else. */
-const parseLevel = (text: string): LevelAsk | null => {
-  if (text.length > 100) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'level' || !isBotLevel(raw.level)) return null;
-    return { t: 'level', level: raw.level };
-  } catch {
-    return null;
-  }
-};
+const parseLevel = (text: string): LevelAsk | null => read(text, 100, 'level', (raw) => (isBotLevel(raw.level) ? { t: 'level', level: raw.level } : null));
 
 /** A seated player's line of chat. Null for anything else; whether the room has chat is the match's to say. */
-const parseSay = (text: string): SayAsk | null => {
-  if (text.length > MAX_CLIENT_MESSAGE_BYTES) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'say' || typeof raw.text !== 'string') return null;
-    return { t: 'say', text: raw.text, all: raw.all === true };
-  } catch {
-    return null;
-  }
-};
+const parseSay = (text: string): SayAsk | null =>
+  read(text, MAX_CLIENT_MESSAGE_BYTES, 'say', (raw) => (typeof raw.text === 'string' ? { t: 'say', text: raw.text, all: raw.all === true } : null));
 
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
-const parsePick = (text: string): Pick | null => {
-  if (text.length > HELLO_MAX_BYTES) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown>;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'pick') return null;
-    return {
-      t: 'pick',
-      hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
-      body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
-      build: parseBuild(raw.build),
-      team: parseTeam(raw.team),
-      token: parseToken(raw.token),
-      title: parseTitle(raw.title),
-      card: cleanCard(raw.card),
-    };
-  } catch {
-    return null;
-  }
-};
+const parsePick = (text: string): Pick | null =>
+  read(text, HELLO_MAX_BYTES, 'pick', (raw) => ({
+    t: 'pick',
+    hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
+    body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
+    build: parseBuild(raw.build),
+    team: parseTeam(raw.team),
+    token: parseToken(raw.token),
+    title: parseTitle(raw.title),
+    card: cleanCard(raw.card),
+  }));
 
-const parseHello = (text: string): Hello | null => {
-  if (text.length > HELLO_MAX_BYTES) return null;
-  try {
-    const raw = JSON.parse(text) as Record<string, unknown>;
-    if (raw === null || typeof raw !== 'object' || raw.t !== 'hello') return null;
-    return {
-      t: 'hello',
-      v: typeof raw.v === 'number' ? raw.v : -1,
-      name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX * 4) : '',
-      hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
-      body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
-      room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
-      // Checked against what is known when a room is opened (`roomChoice`).
-      game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
-      map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
-      bots: typeof raw.bots === 'boolean' ? raw.bots : null,
-      duelSize: raw.duelSize === 2 ? 2 : raw.duelSize === 1 ? 1 : null,
-      level: isBotLevel(raw.level) ? raw.level : null,
-      build: parseBuild(raw.build),
-      token: parseToken(raw.token),
-      team: parseTeam(raw.team),
-      quick: raw.quick === true,
-      leaving: typeof raw.leaving === 'string' ? raw.leaving.slice(0, 12) : null,
-      key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
-      reopen: raw.reopen === true,
-      title: parseTitle(raw.title),
-      card: cleanCard(raw.card),
-    };
-  } catch {
-    return null;
-  }
-};
+const parseHello = (text: string): Hello | null =>
+  read(text, HELLO_MAX_BYTES, 'hello', (raw) => ({
+    t: 'hello',
+    v: typeof raw.v === 'number' ? raw.v : -1,
+    name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX * 4) : '',
+    hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
+    body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
+    room: typeof raw.room === 'string' && raw.room.trim() !== '' ? raw.room.slice(0, 12) : null,
+    // Checked against what is known when a room is opened (`roomChoice`).
+    game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
+    map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
+    bots: typeof raw.bots === 'boolean' ? raw.bots : null,
+    duelSize: raw.duelSize === 2 ? 2 : raw.duelSize === 1 ? 1 : null,
+    level: isBotLevel(raw.level) ? raw.level : null,
+    build: parseBuild(raw.build),
+    token: parseToken(raw.token),
+    team: parseTeam(raw.team),
+    quick: raw.quick === true,
+    leaving: typeof raw.leaving === 'string' ? raw.leaving.slice(0, 12) : null,
+    key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
+    reopen: raw.reopen === true,
+    title: parseTitle(raw.title),
+    card: cleanCard(raw.card),
+  }));
 
 /** Starts the match server and resolves once it is accepting players. */
 export const listen = async (options: ListenOptions): Promise<MatchServer> => {

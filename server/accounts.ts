@@ -14,6 +14,7 @@ import type { Hello } from '../src/sim/net/protocol';
 import { titleEarned } from '../src/sim/mastery';
 import { type CardInfo, earnedCard } from '../src/sim/card';
 import { earnedBuild, emptyProgress } from '../src/sim/progress';
+import { objectFrom } from '../src/sim/checks';
 
 /** Google's public keys for Firebase sign-in tokens, by key id. */
 export type SigningKeys = Record<string, string>;
@@ -27,14 +28,7 @@ export const TOKEN_MAX = 4096;
 
 const fromBase64Url = (s: string): Buffer => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
-const parseJson = (b: Buffer): Record<string, unknown> | null => {
-  try {
-    const o = JSON.parse(b.toString('utf8')) as unknown;
-    return typeof o === 'object' && o !== null && !Array.isArray(o) ? (o as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-};
+const parseJson = (b: Buffer): Record<string, unknown> | null => objectFrom(b.toString('utf8'));
 
 /**
  * The account a Firebase sign-in token belongs to, or null if it is not a good token for this project:

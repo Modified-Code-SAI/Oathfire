@@ -13,11 +13,11 @@
 
 import { CLERIC, DRUID, NECROMANCER, PYROMANCER, ROGUE, SHAMAN, TEMPLAR, WARRIOR } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
+import { whole } from '../text';
 
 const foes = (n: number): string => `${n} ${n === 1 ? 'foe' : 'foes'}`;
 const allies = (n: number): string => `${n} ${n === 1 ? 'ally' : 'allies'}`;
 const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
-const amount = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /** The necromancer's raised dead, by the kind raised, and the name they are told by. */
 const RAISED: Record<string, string> = {
@@ -142,7 +142,7 @@ export class UltTally {
         if (this.acre?.zone === ev.zone) {
           const drained = this.acre.drained;
           this.acre = null;
-          return drained >= 1 ? `${NECROMANCER.paleAcre.name} drained ${amount(drained)} health` : null;
+          return drained >= 1 ? `${NECROMANCER.paleAcre.name} drained ${whole(drained)} health` : null;
         }
         break;
       case 'damage': {
@@ -178,33 +178,33 @@ export class UltTally {
         if (ev.unit === me && ev.kind === 'steady' && ev.ability === 'suncrowned' && this.crown) {
           const dealt = this.crown.dealt;
           this.crown = null;
-          return dealt >= 1 ? `${TEMPLAR.suncrowned.name} dealt ${amount(dealt)} damage` : null;
+          return dealt >= 1 ? `${TEMPLAR.suncrowned.name} dealt ${whole(dealt)} damage` : null;
         }
         if (ev.unit === me && ev.kind === 'haste' && ev.ability === 'bloodUp' && this.blood) {
           const dealt = this.blood.dealt;
           this.blood = null;
-          return dealt >= 1 ? `${ROGUE.bloodUp.name} dealt ${amount(dealt)} damage` : null;
+          return dealt >= 1 ? `${ROGUE.bloodUp.name} dealt ${whole(dealt)} damage` : null;
         }
         if (ev.unit === me && ev.kind === 'hot' && ev.ability === 'slipAway' && this.slip) {
           const mended = this.slip.mended;
           this.slip = null;
-          return mended >= 1 ? `${ROGUE.slipAway.name} mended ${amount(mended)} health` : null;
+          return mended >= 1 ? `${ROGUE.slipAway.name} mended ${whole(mended)} health` : null;
         }
         if (ev.kind === 'hot' && ev.ability === 'keptFlame' && this.kept?.unit === ev.unit) {
           const mended = this.kept.mended;
           this.kept = null;
-          return mended >= 1 ? `${CLERIC.keptFlame.name} mended ${amount(mended)} health` : null;
+          return mended >= 1 ? `${CLERIC.keptFlame.name} mended ${whole(mended)} health` : null;
         }
         if (ev.kind === 'brittle' && ev.ability === 'brittleHex' && this.hex?.unit === ev.unit) {
           // What the hex added: the share of each blow that was the hex's.
           const extra = this.hex.dealt * (1 - 1 / NECROMANCER.brittleHex.damageTaken);
           this.hex = null;
-          return extra >= 1 ? `${NECROMANCER.brittleHex.name} added ${amount(extra)} damage` : null;
+          return extra >= 1 ? `${NECROMANCER.brittleHex.name} added ${whole(extra)} damage` : null;
         }
         if (ev.kind === 'hot' && ev.ability === 'anoint' && this.anointed?.unit === ev.unit) {
           const mended = this.anointed.mended;
           this.anointed = null;
-          return mended >= 1 ? `${CLERIC.anoint.name} mended ${amount(mended)} health` : null;
+          return mended >= 1 ? `${CLERIC.anoint.name} mended ${whole(mended)} health` : null;
         }
         break;
       case 'summon':
@@ -230,17 +230,17 @@ export class UltTally {
         if (group?.units.delete(ev.unit)) {
           if (group.units.size > 0) break;
           this.dead.delete(ev.kind);
-          return group.dealt >= 1 ? `${RAISED[ev.kind]} dealt ${amount(group.dealt)} damage` : null;
+          return group.dealt >= 1 ? `${RAISED[ev.kind]} dealt ${whole(group.dealt)} damage` : null;
         }
         if (this.well?.unit === ev.unit) {
           const mended = this.well.mended;
           this.well = null;
-          return mended >= 1 ? `${SHAMAN.deepwellTotem.name} mended ${amount(mended)} health` : null;
+          return mended >= 1 ? `${SHAMAN.deepwellTotem.name} mended ${whole(mended)} health` : null;
         }
         if (!this.tide?.thralls.delete(ev.unit) || this.tide.thralls.size > 0) break;
         const dealt = this.tide.dealt;
         this.tide = null;
-        return dealt >= 1 ? `${NECROMANCER.bonetide.name} dealt ${amount(dealt)} damage` : null;
+        return dealt >= 1 ? `${NECROMANCER.bonetide.name} dealt ${whole(dealt)} damage` : null;
       }
       default:
         break;

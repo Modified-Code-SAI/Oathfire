@@ -7,12 +7,12 @@
 // "Form" here means a build's choice for a button; the body he is in at the
 // moment (two legs, cat or bear) is his "shape".
 
-import { type AbilitySlot, BODY, type Build, DRUID as D, formOf, ticks } from '../data';
+import { BODY, DRUID as D, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type Unit } from '../types';
+import { BTN, type InputCmd, type Unit } from '../types';
 import { clamp, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['elderbear', 'denkeeper', 'redmaw'];
 /** Seconds between the Denkeeper's checks of who is near, and how long each check shelters them. */
@@ -33,12 +33,7 @@ interface DruidKit {
   bounding: boolean;
 }
 
-const kitOf = (u: Unit): DruidKit => u.hero!.kit as DruidKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('druid', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of his three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (D as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<DruidKit>('druid', D);
 
 const CATS = { direCat: D.direCat, stalkingCat: D.stalkingCat, boundingCat: D.boundingCat };
 const BEARS = { elderbear: D.elderbear, denkeeper: D.denkeeper, redmaw: D.redmaw };
@@ -253,9 +248,7 @@ export const druid: HeroLogic = {
   numbers: D,
   cooldowns: { alt: D.brambleHide.cooldown, q: D.snaringRoots.cooldown, f: D.direCat.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): DruidKit {
     return { form: '', formUntil: 0, formSince: 0, fast: 0, bounding: false };

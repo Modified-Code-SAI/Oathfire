@@ -5,6 +5,7 @@ import './challenges.css';
 import { ROLE_MARKS } from '../hud/icons';
 import { type Challenge, timeLeft } from './challenges';
 import type { ChallengeBoard, ChallengeNews, ChallengeView } from './store';
+import { whole } from '../text';
 
 const svg = (body: string): string => `<svg class="ch-mark" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
 const line = (d: string, colour: string, width = 4): string => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -41,8 +42,6 @@ const markOf = (c: Challenge): string => {
   }
 };
 
-/** A number as the player reads it: "12,000". */
-const num = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 const row = ({ challenge: c, count, done }: ChallengeView): string => `
   <div class="ch-row${done ? ' done' : ''}">
@@ -51,7 +50,7 @@ const row = ({ challenge: c, count, done }: ChallengeView): string => `
       <b>${c.words}</b>
       <span class="ch-bar"><i style="transform:scaleX(${(count / c.goal).toFixed(3)})"></i></span>
     </div>
-    <span class="ch-n">${done ? 'Done' : `${num(count)} / ${num(c.goal)}`}</span>
+    <span class="ch-n">${done ? 'Done' : `${whole(count)} / ${whole(c.goal)}`}</span>
     <span class="ch-pay">${done ? '&#10003;' : `+${c.reward}`}</span>
   </div>`;
 
@@ -91,7 +90,7 @@ export const challengesNews = (news: readonly ChallengeNews[]): string => {
         <b>${c.words}</b>
         <span class="ch-bar"><u style="transform:scaleX(${(from / c.goal).toFixed(3)})"></u><i style="transform:scaleX(${(to / c.goal).toFixed(3)})"></i></span>
       </div>
-      <span class="ch-n">${finished ? 'Done' : `${num(to)} / ${num(c.goal)}`}</span>
+      <span class="ch-n">${finished ? 'Done' : `${whole(to)} / ${whole(c.goal)}`}</span>
       <span class="ch-pay">${finished ? `+${c.reward} mastery` : ''}</span>
     </div>`);
   return `<div class="r-chal">${rows.join('')}</div>`;

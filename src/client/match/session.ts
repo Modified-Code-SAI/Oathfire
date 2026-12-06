@@ -13,13 +13,12 @@ import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
 import { botBuild } from '../../../server/bots/profiles';
 import type { CallId } from '../../sim/calls';
 import type { CardInfo } from '../../sim/card';
-import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
+import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName, ticks } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { DUEL, type DuelSize, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
-import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { Scorekeeper, type Tally, emptyTally } from '../../sim/tally';
@@ -31,17 +30,13 @@ import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
 import { Matcher, levelsAt } from './matched';
 import { PRACTICE_YARD } from './props';
+import { rng as seededRng } from '../rng';
+import { atGate, retireUnit } from '../../sim/switching';
 
 export type { Difficulty, Game, Mode };
 
 /** The map an objective match is played on when none is asked for. */
 export const FIRST_MAP = 'vowbridge';
-
-/** Changing hero in a match against bots, as in an online room (server/match.ts HERO_SWITCH). */
-const HERO_SWITCH = {
-  /** Metres from the nearest of the team's starting places that count as being at the gate. */
-  gateRadius: 10,
-} as const;
 
 /** A hero, version and forms the player has asked to play, in place of the one they play now. */
 export interface HeroAsk {
@@ -158,17 +153,6 @@ export const placeOf = (config: Pick<SessionConfig, 'mode' | 'game' | 'map'>): M
   return config.game && isObjective(config.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : MATCH_YARD;
 };
 
-/** A small repeatable random number maker, so a match can be played again exactly when testing. */
-const mulberry = (seed: number): (() => number) => {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
 
 
 export class Session implements Sitting {
@@ -228,10 +212,10 @@ export class Session implements Sitting {
     const collision = new MapCollision(this.map);
     this.collision = collision;
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
-    const rng = mulberry(seed);
+    const rng = seededRng(seed);
     // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
-    const forms = mulberry(seed ^ 0x5f0f3a17);
-    this.sparring = mulberry(seed ^ 0x2545f491);
+    const forms = seededRng(seed ^ 0x5f0f3a17);
+    this.sparring = seededRng(seed ^ 0x2545f491);
 
     const seat = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => {
       const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms) : config.build });
@@ -305,7 +289,7 @@ export class Session implements Sitting {
     const foe = unit === null ? null : (this.sim.unit(unit) ?? null);
     const bots = this.seats.filter((s): s is Seat & { bot: BotBrain } => s.bot !== null);
     const answer = callBots(bots, from.unit, call, at ? v3(at.x, at.y, at.z) : null, foe);
-    if (answer >= 0) this.replies.push({ seat: bots[answer]!, call: 'omw', at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+    if (answer >= 0) this.replies.push({ seat: bots[answer]!, call: 'omw', at: this.sim.tick + ticks(REPLY_DELAY) });
   }
 
   /** The bots' answers to calls that are due to be said, oldest first. */
@@ -381,9 +365,7 @@ export class Session implements Sitting {
     if (this.mode === 'practice' || this.over) return true;
     const unit = this.me.unit;
     if (!unit.alive) return false;
-    const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
-    // Where they come back counts as a gate too: in Ember Run that can be a camp by the shrine.
-    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
+    return atGate(this.map, unit);
   }
 
   /**
@@ -406,29 +388,9 @@ export class Session implements Sitting {
     this.sim.events.push({ type: 'respawn', unit: seat.unit.id });
   }
 
-  /** Takes a hero out of the world, with its summons, walls and everything else of theirs. As the match server does. */
+  /** Takes a hero out of the world, with its summons, walls and everything else of theirs, as the match server does (src/sim/switching.ts). */
   private retire(unit: Unit): void {
-    const { sim } = this;
-    this.byUnit.delete(unit.id);
-    for (const other of [...sim.units]) if (other.summon?.owner === unit.id) sim.removeSummon(other, 'expired');
-    for (const barrier of [...sim.barriers]) if (barrier.owner === unit.id) sim.removeBarrier(barrier, 'dropped');
-    for (const { name, list } of entityLists(sim, this.listNames)) {
-      if (name === 'units') continue;
-      for (let i = list.length - 1; i >= 0; i--) {
-        const thing = list[i] as { id: number; owner?: unknown; kind?: unknown };
-        if (thing.owner !== unit.id) continue;
-        list.splice(i, 1);
-        if (name === 'zones') sim.events.push({ type: 'zoneEnd', zone: thing.id, kind: thing.kind } as SimEvent);
-      }
-    }
-    unit.alive = false;
-    unit.respawnTick = -1;
-    unit.team = -1;
-    unit.vel = { x: 0, y: 0, z: 0 };
-    if (unit.hero) this.collision.removeMover(unit.hero.mover);
-    const at = sim.units.indexOf(unit);
-    if (at >= 0) (sim.units as Unit[]).splice(at, 1);
-    for (let i = sim.units.length - 1; i >= 0; i--) if (sim.units[i]!.removed) (sim.units as Unit[]).splice(i, 1);
+    if (retireUnit(this.sim, this.collision, unit, this.listNames)) this.byUnit.delete(unit.id);
   }
 
   /**

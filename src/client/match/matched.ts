@@ -10,8 +10,9 @@
 
 import type { BotEase } from '../../../server/bots/brain';
 import { type BotLevel, BOT_SKILLS } from '../../../server/bots/levels';
-import { TICK_RATE } from '../../sim/data';
+import { ticks } from '../../sim/data';
 import { BOT_LEVELS, type BotLevelId } from '../../sim/net/arena';
+import { lerp } from '../num';
 
 export const MATCHED = {
   /** The top of the line: Extreme. Super easy is 0. */
@@ -52,7 +53,6 @@ export const MATCHED = {
 /** The bots' strength between the settings: no holding back. */
 const NO_EASE: Required<BotEase> = { aim: 1, react: 0, trigger: 1, abilities: 0 };
 
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 /** A level on the line, kept to it: a number from 0 to `MATCHED.top`. */
 export const onLine = (level: number): number => (Number.isFinite(level) ? Math.min(MATCHED.top, Math.max(0, level)) : MATCHED.first);
@@ -121,7 +121,7 @@ export class Matcher {
   /** Every change made, in order: the tick and the level it moved to. */
   readonly moves: Array<{ tick: number; level: number }> = [];
   private falls: Fall[] = [];
-  private nextLook = Math.round(MATCHED.settle * TICK_RATE);
+  private nextLook = ticks(MATCHED.settle);
   /** The tick of the last change: fights before it were against the bots as they were, and are not weighed. */
   private changed = -1;
 
@@ -142,8 +142,8 @@ export class Matcher {
    */
   step(tick: number, lead: number): boolean {
     if (tick < this.nextLook) return false;
-    this.nextLook = tick + Math.round(MATCHED.every * TICK_RATE);
-    const since = Math.max(this.changed, tick - Math.round(MATCHED.window * TICK_RATE));
+    this.nextLook = tick + ticks(MATCHED.every);
+    const since = Math.max(this.changed, tick - ticks(MATCHED.window));
     this.falls = this.falls.filter((f) => f.tick > since);
     this.going = goingOf(this.falls, lead);
     const lowest = Math.max(0, this.start - MATCHED.reach);
@@ -154,7 +154,7 @@ export class Matcher {
     if (to === this.level) return false;
     this.level = to;
     this.changed = tick;
-    this.nextLook = tick + Math.round(MATCHED.after * TICK_RATE);
+    this.nextLook = tick + ticks(MATCHED.after);
     this.moves.push({ tick, level: to });
     return true;
   }

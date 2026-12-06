@@ -10,8 +10,8 @@
 // The solid shape of a bowl is unchanged (see `fireBowlsOf` in shapes.ts): what is drawn stays inside it.
 
 import * as THREE from 'three';
-import { rng } from './paint';
 import { realGlobals, realNoise } from './real';
+import { rng } from '../rng';
 
 /** How far down inside its lip a bowl's coals lie, as a share of its height, and the least and most that is, in metres. */
 const SINK = 0.13;

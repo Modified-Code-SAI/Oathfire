@@ -4,6 +4,7 @@
 // every count is the larger of the two, and the recent matches are both lists in one.
 
 import type { Tally } from './tally';
+import { isObject, wholeUpTo } from './checks';
 
 /** The counts a match adds to a career, as the scoreboard keeps them (tally.ts). */
 const CAREER_STATS = ['defeats', 'assists', 'falls', 'damage', 'healing', 'shielded'] as const satisfies ReadonlyArray<keyof Tally>;
@@ -87,9 +88,8 @@ export const mergeCareer = (a: Career | undefined, b: Career | undefined): Caree
 
 // ---------------------------------------------------------------------------------------------- reading a save
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 /** A count as a whole number, 0 for anything that is not one. */
-const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), 1e12) : 0);
+const whole = (x: unknown): number => wholeUpTo(x, 1e12);
 const counts = <K extends string>(raw: unknown, keys: readonly K[]): Record<K, number> => {
   const out = zeros(keys);
   if (isObject(raw)) for (const k of keys) out[k] = whole(raw[k]);

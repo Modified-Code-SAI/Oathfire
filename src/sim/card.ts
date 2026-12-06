@@ -10,6 +10,7 @@ import { type Body, HERO_IDS, type HeroId } from './data';
 import { masteryOf, titleEarned } from './mastery';
 import type { Progress } from './progress';
 import { MOST_CREST, SEASON_BACKDROPS, type SeasonBackdropId, type SeasonSave, type ThemeId, ownsCrest, ownsReward, seasonFrom, seasonTitleOf } from './season';
+import { objectFrom, wholeUpTo } from './checks';
 
 /** The ladder's ranks with their steps, as one number: rank × 3 + step, so 0 is Bronze III and 14 Diamond I. */
 export const CHAMPION_RANK = 15;
@@ -108,15 +109,11 @@ export const cleanCard = (raw: unknown): CardInfo | null => {
 /** The rating and the highest rating ever reached on the ladder that a save's settings keep, as a line of text. */
 const ladderPoints = (text: unknown): { rating: number; peak: number } => {
   if (typeof text !== 'string' || text === '' || text.length > 400) return { rating: -1, peak: -1 };
-  try {
-    const o = JSON.parse(text) as Record<string, unknown> | null;
-    const points = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
-    if (!o || typeof o !== 'object' || typeof o.r !== 'number') return { rating: -1, peak: -1 };
-    const rating = points(o.r);
-    return { rating, peak: Math.max(rating, points(o.p)) };
-  } catch {
-    return { rating: -1, peak: -1 };
-  }
+  const o = objectFrom(text);
+  if (!o || typeof o.r !== 'number') return { rating: -1, peak: -1 };
+  const points = (x: unknown): number => wholeUpTo(x, Infinity);
+  const rating = points(o.r);
+  return { rating, peak: Math.max(rating, points(o.p)) };
 };
 
 /**

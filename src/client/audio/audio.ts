@@ -21,6 +21,7 @@ import { ANNOUNCER_IDS, ANNOUNCER_LINES, type AnnouncerLine, announcerPath } fro
 import { fetchBytes } from '../again';
 import { type LoopName, type Room, type Spot, PLACES } from './ambience';
 import type { Body, HeroId } from '../../sim/data';
+import { decode } from './decode';
 
 /** What a foot can come down on. */
 export type Surface = Ground;
@@ -775,10 +776,7 @@ export class GameAudio {
     this.announcerLines.clear();
     for (const line of ANNOUNCER_IDS) {
       void fetchBytes(base + announcerPath(line))
-        .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
-          const result = ctx.decodeAudioData(bytes, resolve, reject);
-          if (result && typeof result.then === 'function') result.then(resolve, reject);
-        }))
+        .then((bytes) => decode(ctx, bytes))
         .then((buffer) => {
           if (this.announcerFor === ctx) this.announcerLines.set(line, buffer);
         })
@@ -1111,10 +1109,7 @@ export class GameAudio {
     if (got) return got;
     const base = typeof import.meta.env?.BASE_URL === 'string' ? import.meta.env.BASE_URL : '/';
     const fetching = fetchBytes(`${base}assets/ambience/${name}.mp3`)
-      .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
-        const result = ctx.decodeAudioData(bytes, resolve, reject);
-        if (result && typeof result.then === 'function') result.then(resolve, reject);
-      }))
+      .then((bytes) => decode(ctx, bytes))
       .then((buffer) => {
         if (this.loopsCtx === ctx) this.loopsFor.set(name, buffer);
       })

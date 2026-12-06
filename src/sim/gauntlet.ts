@@ -7,6 +7,7 @@
 // carries it to any computer. Shared by the game and the server, which puts two copies of a save together.
 
 import { HERO_IDS, type Body, type HeroId } from './data';
+import { objectFrom, wholeUpTo } from './checks';
 
 /** The bots' levels as the game names them (src/client/settings.ts DIFFICULTIES). */
 export type GauntletLevel = 'superEasy' | 'easy' | 'normal' | 'tough' | 'hard' | 'extreme';
@@ -152,19 +153,13 @@ export const recordBout = (save: GauntletSave, outcome: BoutOutcome, hero: HeroI
 export const giveUpRun = (save: GauntletSave): GauntletSave =>
   save.run.won === 0 ? save : { ...save, runs: save.runs + 1, run: { seed: nextSeed(save.run.seed), won: 0 } };
 
-const whole = (x: unknown, most = 1e6): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), most) : 0);
+const whole = (x: unknown, most = 1e6): number => wholeUpTo(x, most);
 
 /** Reads the Gauntlet from its line of text, or null for anything that is not one. */
 export const gauntletFrom = (text: string): GauntletSave | null => {
   if (!text || text.length > 400) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof raw !== 'object' || raw === null) return null;
-  const r = raw as Record<string, unknown>;
+  const r = objectFrom(text);
+  if (!r) return null;
   const seed = whole(r.s, 0xffffffff);
   if (seed === 0) return null;
   const won = whole(r.w);

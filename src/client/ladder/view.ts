@@ -5,11 +5,11 @@ import { emblem } from './emblem';
 import { LADDER, type Ladder, type LadderChange, TIERS, TIER_NAMES, nextMatch, rankName, rankOf } from './ladder';
 import './ladder.css';
 import { hintAttrs } from '../menu/hints';
+import { plural } from '../text';
 
 /** The bot levels as the ladder names them. */
 const BOTS: Readonly<Record<string, string>> = { superEasy: 'Super easy', easy: 'Easy', normal: 'Normal', tough: 'Tough', hard: 'Hard', extreme: 'Extreme' };
 
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** How far into a step a rating is, 0 to 1, and what the step leads to. Champion fills as its points count on. */
 const stepOf = (rating: number): { share: number; to: string; points: string } => {

@@ -53,7 +53,7 @@ describe('the notices', () => {
     expect(html).toContain('Oathfire could not start');
     expect(html.indexOf('Oathfire could not start')).toBeLessThan(html.indexOf('<details>'));
     expect(html).toContain('<summary>Technical details</summary>');
-    expect(html).toContain('at &lt;anonymous&gt; &amp; &quot;more&quot;');
+    expect(html).toContain('at &#60;anonymous&#62; &#38; &#34;more&#34;');
     expect(html).not.toContain('<anonymous>');
     expect(html).not.toContain('<details open');
   });

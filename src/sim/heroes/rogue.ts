@@ -4,12 +4,12 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { type AbilitySlot, type Build, ROGUE as R, formOf, ticks } from '../data';
+import { ROGUE as R, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type Effect, type InputCmd, type Unit } from '../types';
+import { BTN, type Effect, type InputCmd, type Unit } from '../types';
 import { type V3, addScaled, clone, dist, levelDir, normalize, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['killingMark', 'hundredKnives', 'moonlessHour'];
 /** The hits that count as "your next hit" for a Killing Mark. Poison, bleeding and ground that stings do not. */
@@ -28,12 +28,7 @@ interface RogueKit {
   cut: number[];
 }
 
-const kitOf = (u: Unit): RogueKit => u.hero!.kit as RogueKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('rogue', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of her three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (R as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<RogueKit>('rogue', R);
 
 /** Attacking ends Nightshroud, and the vanishing of a Slip Away. */
 const unveil = (sim: Sim, u: Unit): void => {
@@ -224,9 +219,7 @@ export const rogue: HeroLogic = {
   numbers: R,
   cooldowns: { alt: R.venomFan.cooldown, q: R.nightshroud.cooldown, f: R.duskstep.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): RogueKit {
     return { back: null, backUntil: 0, marked: 0, markUntil: 0, bloodUntil: 0, cut: [] };

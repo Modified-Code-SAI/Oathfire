@@ -7,6 +7,7 @@
 import { type Body, type HeroId, heroName } from '../../sim/data';
 import type { ResultRow } from '../hud/hud';
 import { HERO_COLORS, tallPicture } from '../hud/icons';
+import { esc, whole } from '../text';
 
 /** What a top play is for. Falls are never praised. */
 export type PlayKind = 'defeats' | 'damage' | 'healing' | 'shielded' | 'assists';
@@ -67,8 +68,6 @@ export const topPlays = (rows: readonly ResultRow[]): TopPlay[] => {
   return chosen.sort((a, b) => PLAYS.order.indexOf(a.kind) - PLAYS.order.indexOf(b.kind));
 };
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const whole = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 /** Which side a card is from, as the player sees it. */
 const sideOf = (row: ResultRow): 'you' | 'friend' | 'foe' => (row.you ? 'you' : row.friend ? 'friend' : 'foe');

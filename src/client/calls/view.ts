@@ -5,8 +5,10 @@
 import './calls.css';
 import * as THREE from 'three';
 import type { CallId } from '../../sim/calls';
-import type { Body, HeroId } from '../../sim/data';
+import { type Body, type HeroId, given } from '../../sim/data';
 import { facePicture } from '../hud/icons';
+import { RING, labelAt, wedge } from '../hud/wheel';
+import { esc } from '../text';
 import { CALL_SHOWN, WHEEL, type WheelCall } from './team';
 
 /** Each call's mark, drawn on a 24-unit square. */
@@ -27,8 +29,6 @@ const ICON_PATHS: Record<CallId, string> = {
 /** A call's mark as markup. */
 export const callIcon = (call: CallId): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[call]}</svg>`;
 
-/** Makes a piece of text safe to put inside markup. Names typed by other players pass through here. */
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** One line in the calls list. */
 export interface CallLineShown {
@@ -53,16 +53,8 @@ interface Mark {
   shownMetres: number;
 }
 
-/** The wheel's ring, from the middle out, in its own pixels; and the wheel's width (calls.css has it too). */
-const RING = { inner: 64, outer: 172, labels: 118 } as const;
-const SIZE = 360;
-
-const wedge = (i: number): string => {
-  const mid = (-90 + i * 45) * (Math.PI / 180), half = 21.2 * (Math.PI / 180);
-  const p = (r: number, a: number): string => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-  const a0 = mid - half, a1 = mid + half;
-  return `M${p(RING.outer, a0)}A${RING.outer} ${RING.outer} 0 0 1 ${p(RING.outer, a1)}L${p(RING.inner, a1)}A${RING.inner} ${RING.inner} 0 0 0 ${p(RING.inner, a0)}Z`;
-};
+/** The wheel's eight places are this many degrees apart. */
+const STEP = 45;
 
 export class CallsView {
   private readonly root: HTMLElement;
@@ -87,14 +79,11 @@ export class CallsView {
         <div class="call-wheel">
           <svg viewBox="-180 -180 360 360" aria-hidden="true">
             <circle class="disc" r="${RING.outer + 3}"/>
-            ${WHEEL.map((_, i) => `<path class="wedge" d="${wedge(i)}"/>`).join('')}
+            ${WHEEL.map((_, i) => `<path class="wedge" d="${wedge(i, STEP, 21.2)}"/>`).join('')}
             <circle class="hub" r="${RING.inner - 6}"/>
             <circle class="pointer" r="5"/>
           </svg>
-          ${WHEEL.map((call, i) => {
-            const a = (-90 + i * 45) * (Math.PI / 180);
-            return `<div class="opt" data-call="${call}" style="left:${(SIZE / 2 + Math.cos(a) * RING.labels).toFixed(1)}px;top:${(SIZE / 2 + Math.sin(a) * RING.labels).toFixed(1)}px">${callIcon(call)}<span></span></div>`;
-          }).join('')}
+          ${WHEEL.map((call, i) => `<div class="opt" data-call="${call}" style="${labelAt(i, STEP)}">${callIcon(call)}<span></span></div>`).join('')}
           <div class="centre"><b>Team calls</b><small>Point, then let go</small></div>
         </div>
       </div>`);
@@ -147,7 +136,7 @@ export class CallsView {
   say(line: CallLineShown): void {
     const el = document.createElement('div');
     el.className = `line call-${line.call}${line.own ? ' own' : ''}`;
-    el.innerHTML = `<img alt="" draggable="false" src="${facePicture(line.hero, line.body)}"><i>${callIcon(line.call)}</i><b>${esc(line.name.split(' ')[0]!)}</b><span>${esc(line.text)}</span>`;
+    el.innerHTML = `<img alt="" draggable="false" src="${facePicture(line.hero, line.body)}"><i>${callIcon(line.call)}</i><b>${esc(given(line.name))}</b><span>${esc(line.text)}</span>`;
     this.listEl.prepend(el);
     this.lines.unshift({ el, life: CALL_SHOWN.line });
     while (this.lines.length > 4) this.lines.pop()!.el.remove();

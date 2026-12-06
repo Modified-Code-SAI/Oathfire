@@ -4,7 +4,7 @@
 // words over it (overlay.ts) to the game.
 
 import type * as THREE from 'three';
-import { TICK_RATE } from '../../sim/data';
+import { TICK_RATE, ticks } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes';
 import type { SimEvent } from '../../sim/types';
 import type { Sitting } from '../match/session';
@@ -151,7 +151,7 @@ export class Replays {
     if (!by || by === sitting.me || by.team === sitting.me.team) return;
     this.stop();
     const fell = this.tape.tick;
-    this.fall = this.tape.begin(fell - Math.round(REPLAYS.before * TICK_RATE), fell + Math.round(REPLAYS.after * TICK_RATE), this.defeatRoom);
+    this.fall = this.tape.begin(fell - ticks(REPLAYS.before), fell + ticks(REPLAYS.after), this.defeatRoom);
     this.wait = {
       kind: 'defeat',
       in: REPLAYS.delay,
