@@ -273,7 +273,7 @@ south.push(block(-17.5, 17.5, BED, DECK, FORE_END, BASE_END + 1.5, 'stone', 'sla
 const GATE: GatehouseShape = { front: FORE_END, depth: BASE_END - FORE_END, halfWidth: 16, floor: DECK, style: 'gatewall' };
 south.push(...gatehouse(GATE));
 // Racks and goods in the court, where the team starts and comes back to mend.
-const dressing = gateDressing(GATE);
+const dressing = gateDressing(GATE, 'armoury');
 south.push(...dressing.pieces);
 southProps.push(...dressing.props);
 

@@ -111,6 +111,8 @@ class Link {
 interface Parcel {
   at: number;
   data: Uint8Array | string;
+  /** True for the server closing the connection: it reaches the game after everything sent before it. */
+  closes?: boolean;
 }
 
 export interface TestPlayer {
@@ -179,11 +181,20 @@ export class TestNet {
       onMessage: () => {},
       onClose: () => {},
     };
+    let closing = false;
+    /** When the last message sent this way arrives. The close follows it, without a draw of its own from the link. */
+    let lastAt = 0;
     const conn: Connection = {
       send: (data) => {
-        down.push({ at: wire.down(), data: typeof data === 'string' ? data : data.slice() });
+        if (closing) return;
+        lastAt = wire.down();
+        down.push({ at: lastAt, data: typeof data === 'string' ? data : data.slice() });
       },
-      close: () => {},
+      close: () => {
+        if (closing) return;
+        closing = true;
+        down.push({ at: Math.max(lastAt, this.time) + 1, data: '', closes: true });
+      },
       backlog: 0,
     };
     const downLink = { transport, parcels: down, dead: false };
@@ -317,7 +328,13 @@ export class TestNet {
       for (const link of this.toClient) {
         if (link.dead) continue;
         while (link.parcels.length > 0 && link.parcels[0]!.at <= this.time) {
-          link.transport.onMessage(link.parcels.shift()!.data);
+          const parcel = link.parcels.shift()!;
+          if (parcel.closes) {
+            link.dead = true;
+            link.transport.onClose('The server closed the connection.');
+            break;
+          }
+          link.transport.onMessage(parcel.data);
         }
       }
       for (const p of this.players) {

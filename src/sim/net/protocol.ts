@@ -25,6 +25,38 @@ export const SOCKET_PATH = '/play';
 export const NAME_MAX = 16;
 export const ROOM_CODE_LENGTH = 5;
 
+/** Where a page of the game asks over plain web requests, before joining, what a room by its code is playing. */
+export const ROOM_LOOK_PATH = '/room/';
+
+/** The server's answer at `ROOM_LOOK_PATH` + a code: enough to tell a friend what they are about to join. */
+export interface RoomLook {
+  code: string;
+  /** False if no room is open under that code. The rest is only there when one is. */
+  open: boolean;
+  game?: RoomGame;
+  map?: string;
+  /** People playing in it now, not counting anyone whose seat is kept while they reconnect. */
+  people?: number;
+  /** Seats a newcomer could take. None, and the room is full. */
+  openSeats?: number;
+  bots?: boolean;
+  /** Heroes on each side: five, or in a duel one or two. */
+  perSide?: number;
+}
+
+/**
+ * What the status page tells anyone who asks, the game's own pages included. A private room's code is its only
+ * lock, so only rooms open to anyone through Quick play are named; the others are counted without their codes.
+ */
+export interface ServerStatus {
+  game: string;
+  protocol: number;
+  upMinutes: number;
+  /** Everyone connected to a room. */
+  people: number;
+  rooms: Array<{ code?: string; game: RoomGame; map: string; people: number; quick: boolean; bots: boolean; away: number; minutes: number; tickCostMs: number }>;
+}
+
 /** First message from a player. */
 export interface Hello {
   t: 'hello';
@@ -43,9 +75,11 @@ export interface Hello {
   map?: string | null;
   /**
    * Opening a room of one's own: false for people only, where a seat nobody plays stands empty. Left out, bots
-   * play every seat nobody does. A duel never has bots, and free play has them only if asked for with true.
+   * play every seat nobody does. A duel and free play have them only if asked for with true.
    */
   bots?: boolean | null;
+  /** Opening a duel: how many heroes on each side, 1 or 2. Left out, one against one. */
+  duelSize?: number | null;
   /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard
@@ -76,6 +110,12 @@ export interface Hello {
    * ignored, and the player is seated as anyone joining by code would be.
    */
   key?: string | null;
+  /**
+   * With a room code and a key: if the server does not have the room (it was restarted or updated, and the room
+   * went with it), open it again under the same code, played for `game` on `map`, with `bots` and `quick` as it
+   * was, rather than refusing. The match in it starts afresh. Whoever comes back to it next joins it by its code.
+   */
+  reopen?: boolean | null;
   /**
    * The title the player wears as this hero, by its place in the hero's titles (src/sim/mastery.ts), or -1 or
    * left out for none. A signed-in player's is checked against their save, as their forms are.
@@ -144,6 +184,11 @@ export interface SeatInfo {
   bot: boolean;
   /** True while a bot covers for a person whose connection dropped, keeping the seat until they are back. */
   away?: boolean;
+  /**
+   * True while a bot plays for a person still in the room who has sent nothing for a while: their tab put away, or
+   * their machine asleep. They have the hero back the moment their game sends again.
+   */
+  absent?: boolean;
   /**
    * True for a seat that stands empty in a room without bots: nobody plays it, its hero is not in the match, and
    * `unit` names nothing. A newcomer can take it.

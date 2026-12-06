@@ -3,8 +3,8 @@
 // pushing at it: a hero brushing along it, or jumping on the spot beside it, stays on the ground.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CLIMB, MOVE, ticks } from '../src/sim/data';
-import { type MapDef, type Piece, box } from '../src/sim/map';
+import { CLIMB, DT, MOVE, ticks } from '../src/sim/data';
+import { type MapDef, type Piece, box, ramp } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -137,6 +137,92 @@ describe('a wall', () => {
     expect(m.count('climb')).toBe(0);
     expect(u.pos.y).toBeLessThan(0.1);
     expect(guard.pos.y).toBeCloseTo(HEIGHTS[1]!, 1);
+  });
+});
+
+// Ramps rising east, their sides along z = FACE, each 1.8 m high where the hero meets it: out of a jump's reach,
+// within a pull-up's. The last is too steep to stand on.
+/** Blocks with tops from a little over what a jump reaches to near the most a pull-up reaches, 8 m apart. */
+const TOPS = [1.55, 1.75, 1.9, 2.15];
+const topX = (i: number): number => -12 + i * 8;
+const TOPS_MAP: MapDef = {
+  id: 'tops',
+  name: 'Tops',
+  pieces: [box(v3(0, -1, 0), v3(40, 1, 40), 'grass', 'ground'), ...TOPS.map((h, i) => box(v3(topX(i), h / 2, FACE - 6), v3(1.5, h / 2, 6), 'stone', 'dais'))],
+  spawns: [{ pos: v3(0, 0, 20), yaw: 0 }],
+  dummies: [],
+  killY: -20,
+};
+
+describe('the step in over the top of a pull-up', () => {
+  it('goes no quicker than a run, and runs straight on into one without a catch', () => {
+    TOPS.forEach((top, i) => {
+      const m = new Match(TOPS_MAP);
+      const u = m.add('warrior', 0, topX(i), FACE + 5);
+      m.ready();
+      m.face(u, 0);
+      m.hold(u, { moveZ: 1 });
+      let run = 0;
+      for (let k = 0; k < 120 && u.pos.z > FACE + u.radius + 0.9; k++) {
+        m.ticks(1);
+        run = Math.hypot(u.vel.x, u.vel.z);
+      }
+      m.tap(u, BTN.JUMP, { moveZ: 1 });
+      // How far the hero goes across the ground each tick, from the first tick of the step in over the top until
+      // half a second after: what the eye sees.
+      const paces: number[] = [];
+      let on = 0;
+      for (let t = 0; t < 120 && on < 30; t++) {
+        const was = { x: u.pos.x, z: u.pos.z };
+        m.ticks(1);
+        const pace = Math.hypot(u.pos.x - was.x, u.pos.z - was.z) / DT;
+        if (u.hero!.climb ? pace > 0.1 : paces.length > 0) paces.push(pace);
+        if (!u.hero!.climb && paces.length > 0) on++;
+      }
+      const at = `${top} m`;
+      expect(m.count('climb'), at).toBe(1);
+      expect(u.pos.y, at).toBeCloseTo(top, 1);
+      expect(Math.max(...paces), at).toBeLessThan(run * 1.02);
+      // Never more than a little slower than the tick before: it used to end at half a run, every time.
+      for (let k = 1; k < paces.length; k++) expect(paces[k]!, `${at}, tick ${k} of ${paces.map((p) => p.toFixed(2)).join(' ')}`).toBeGreaterThan(paces[k - 1]! * 0.9);
+      expect(paces[paces.length - 1], at).toBeCloseTo(run, 1);
+    });
+  });
+});
+
+const SIDE_PITCHES = [20, 35, 56];
+const SIDE_HIGH = 1.8;
+const sideX = (i: number): number => -12 + i * 12;
+const sidePieces: Piece[] = [box(v3(0, -1, 0), v3(40, 1, 40), 'grass', 'ground')];
+SIDE_PITCHES.forEach((deg, i) => {
+  const rise = Math.tan((deg * Math.PI) / 180) * 3;
+  sidePieces.push(ramp(v3(sideX(i) - 3, SIDE_HIGH - rise, FACE - 2), v3(sideX(i) + 3, SIDE_HIGH + rise, FACE - 2), 4, 'stone', 0.6));
+});
+const SIDES: MapDef = { id: 'sides', name: 'Sides', pieces: sidePieces, spawns: [{ pos: v3(0, 0, 20), yaw: 0 }], dummies: [], killY: -20 };
+
+describe('a ramp\'s side, its top sloping', () => {
+  it('is climbed onto as a level top is, where the slope can be stood on', () => {
+    // A pull-up used to end only on something level: the side of a ramp, or a rock's sloping top, could not be
+    // climbed however close it came to the top of a jump.
+    for (const i of [0, 1]) {
+      const m = new Match(SIDES);
+      const u = m.add('warrior', 0, sideX(i), FACE + 5);
+      m.ready();
+      runAndJump(m, u, 0.6); // The ramp is 4 m across: long enough to be up on it, not to run off its far side.
+      expect(m.count('climb'), `${SIDE_PITCHES[i]} degrees`).toBe(1);
+      expect(u.pos.z).toBeLessThan(FACE - 0.3);
+      expect(u.pos.y).toBeGreaterThan(SIDE_HIGH - 0.6);
+      expect(u.grounded).toBe(true);
+    }
+  });
+
+  it('is not climbed onto where the slope is too steep to stand on', () => {
+    const m = new Match(SIDES);
+    const u = m.add('warrior', 0, sideX(2), FACE + 5);
+    m.ready();
+    runAndJump(m, u);
+    expect(m.count('climb')).toBe(0);
+    expect(u.pos.y).toBeLessThan(0.1);
   });
 });
 

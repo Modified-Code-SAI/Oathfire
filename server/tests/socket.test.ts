@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket as RawSocket } from 'ws';
 import { NetClient } from '../../src/client/net/client';
-import { PROTOCOL_VERSION, SOCKET_PATH } from '../../src/sim/net/protocol';
+import { PROTOCOL_VERSION, type RoomLook, SOCKET_PATH, type ServerStatus } from '../../src/sim/net/protocol';
 import type { InputCmd } from '../../src/sim/types';
 import { type MatchServer, listen } from '../listen';
 
@@ -40,6 +40,39 @@ describe('a real server on this machine', () => {
     expect(status.game).toContain('Oathfire');
     expect(status.protocol).toBe(PROTOCOL_VERSION);
     expect(await (await fetch(`http://127.0.0.1:${server.port}/healthz`)).text()).toBe('ok');
+  });
+
+  it('tells the game what a room is playing by its code, names only open rooms on its status page, and answers only the game\'s pages', async () => {
+    // A server of its own, so that the rooms opened here are no other test's business.
+    const own = await listen({ port: 0, host: '127.0.0.1', match: { idleBots: true } });
+    const web = `http://127.0.0.1:${own.port}`;
+    const at = `ws://127.0.0.1:${own.port}${SOCKET_PATH}`;
+    const mine = await NetClient.connect({ url: at, name: 'Ann', hero: 'templar', game: 'stronghold', map: 'bellgarth', bots: false });
+    const open = await NetClient.connect({ url: at, name: 'Ben', hero: 'warrior', quick: true });
+    try {
+      // A friend's game asks after the code it was given, in any case, and is told what the room plays.
+      const look = (await (await fetch(`${web}/room/${mine.room.toLowerCase()}`)).json()) as RoomLook;
+      expect(look).toMatchObject({ code: mine.room, open: true, game: 'stronghold', map: 'bellgarth', people: 1, bots: false });
+      expect(look.openSeats).toBeGreaterThan(0);
+      expect(await (await fetch(`${web}/room/ZZZZZ`)).json()).toEqual({ code: 'ZZZZZ', open: false });
+      expect((await fetch(`${web}/room/not-a-code`)).status).toBe(404);
+
+      // Anyone may read the status page, so a private room's code, its only lock, is not on it.
+      const status = (await (await fetch(web)).json()) as ServerStatus;
+      const listed = status.rooms.map((r) => r.code).filter(Boolean);
+      expect(listed).toContain(open.room);
+      expect(listed).not.toContain(mine.room);
+      expect(status.rooms.find((r) => !r.quick && r.game === 'stronghold')?.people).toBe(1);
+
+      // The game's own pages may read the answers from the browser; anyone else's may not.
+      const from = async (origin: string) => (await fetch(`${web}/room/${mine.room}`, { headers: { origin } })).headers.get('access-control-allow-origin');
+      expect(await from('http://localhost:5173')).toBe('http://localhost:5173');
+      expect(await from('https://somewhere-else.example')).toBeNull();
+    } finally {
+      mine.leave();
+      open.leave();
+      await own.close();
+    }
   });
 
   // This one runs in real time, so a badly overloaded machine gets a second go.
@@ -125,6 +158,25 @@ describe('a real server on this machine', () => {
     ann.leave();
     for (let i = 0; i < 30 && server.lobby.playerCount > 0; i++) await wait(100);
     expect(server.lobby.playerCount).toBe(0);
+  });
+
+  it('opens a room again under its code for a game coming back to it after the server lost it', { timeout: 20000, retry: 2 }, async () => {
+    const back = await NetClient.connect({
+      url,
+      name: 'Dee',
+      hero: 'cleric',
+      room: 'RV3KD',
+      key: 'k'.repeat(20),
+      reopenRoom: true,
+      game: 'stronghold',
+      map: 'bellgarth',
+      team: 1,
+    });
+    expect(back.room).toBe('RV3KD');
+    expect(back.game).toBe('stronghold');
+    expect(back.map.id).toBe('bellgarth');
+    expect(server.lobby.rooms.get('RV3KD')?.humans).toBe(1);
+    back.leave();
   });
 
   it('explains itself when a room code is wrong', async () => {

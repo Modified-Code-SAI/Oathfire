@@ -30,6 +30,7 @@ import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '..
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
+import type { SoundName } from './audio/recipes';
 import { readSave, writeSave } from '../sim/net/firestore';
 import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
@@ -56,7 +57,7 @@ import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
-import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo } from './menu/menu';
+import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -77,6 +78,8 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { LinkWatch } from './net/linkWatch';
+import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -102,14 +105,14 @@ import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
 import { MATCH_ONLY } from './match/arena';
-import { isObjective } from '../sim/net/arena';
+import { duelSize, isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
 import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
@@ -151,11 +154,9 @@ const start = async (): Promise<void> => {
   const askedGame = params.get('game'), askedMap = params.get('map');
   if (askedMode === 'practice' || askedMode === 'skirmish' || (askedMode === 'online' && server)) settings.mode = askedMode;
   if (GAMES.includes(askedGame as Game)) settings.game = askedGame as Game;
-  // A duel and free play are hosted for friends in a private room online, and nowhere else.
-  if (HOSTED.includes(settings.game)) {
-    if (settings.mode === 'online') settings.roomKind = 'private';
-    else settings.game = 'skirmish';
-  }
+  // A duel and free play are hosted for friends in a private room online. A duel is also played against bots; free play is not.
+  if (HOSTED.includes(settings.game) && settings.mode === 'online') settings.roomKind = 'private';
+  if (!playable(settings.game, settings)) settings.game = 'skirmish';
   if (askedMap && MATCH_MAPS[askedMap]) settings.map = askedMap;
   if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
@@ -300,6 +301,21 @@ const start = async (): Promise<void> => {
   menu.setAccount(account?.view ?? null);
   account?.restore();
   if (server) menu.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
+  // Asking the server, while the Online menu is up, whether anyone is in Quick play and what a friend's room is
+  // playing, so that the menu can say. It wakes a server nobody has used for a while, ready for Play.
+  const lookout = server ? new Lookout(server) : null;
+  const lookAround = (): void => {
+    if (!lookout) return;
+    void lookout.lobby().then((look) => menu.setLobbyLook(look));
+    const code = menu.room;
+    if (code.length === 5 && code !== online?.room) void lookout.room(code).then((look) => menu.setRoomLook(look));
+  };
+  // And again every few seconds while the menu is up on it, so that what it says keeps up with the rooms.
+  if (lookout) {
+    setInterval(() => {
+      if (!running && settings.mode === 'online' && document.visibilityState === 'visible') lookAround();
+    }, LOOKOUT.freshMs + 500);
+  }
   if (keptSeat) menu.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
   // ---------------------------------------------------------- sound check
   //
@@ -459,6 +475,9 @@ const start = async (): Promise<void> => {
   let session!: Sitting;
   /** The sitting once more, while it is one played on a server. */
   let online: OnlineSession | null = null;
+  /** Watches the connection of the online match being played, for the warning in the corner. */
+  let linkWatch = new LinkWatch();
+  let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
@@ -897,8 +916,9 @@ const start = async (): Promise<void> => {
   /** What the menu says to play. */
   const chosen = (): SessionConfig => ({
     mode: settings.mode,
-    // A duel and free play are only ever played online.
-    game: settings.mode !== 'online' && !isObjective(settings.game) ? 'skirmish' : settings.game,
+    // Free play is only ever played online. A duel is played against bots too.
+    game: settings.mode !== 'online' && settings.game === 'freeplay' ? 'skirmish' : settings.game,
+    duelSize: settings.duelSize,
     map: settings.map,
     hero: settings.hero,
     body: settings.body,
@@ -949,8 +969,10 @@ const start = async (): Promise<void> => {
     if (menu.room.length === 5) return menu.room !== room.room;
     if (menu.room.length > 0) return false;
     if (settings.game !== room.game || (isObjective(settings.game) && settings.map !== room.map.id)) return true;
+    // A duel of two against two is another room than one of one against one.
+    if (settings.game === 'duel' && settings.duelSize !== room.perSide) return true;
     // A private room asked for with bots, or without, is another room than one the other way.
-    return !menu.quick && !room.net.quick && settings.game !== 'duel' && menu.roomBots !== room.bots;
+    return !menu.quick && !room.net.quick && menu.roomBots !== room.bots;
   };
 
   /**
@@ -988,7 +1010,8 @@ const start = async (): Promise<void> => {
     if (rankedChosen() || session.config.ranked) return rankedChosen() === !!session.config.ranked;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
-    if (playing !== 'skirmish' && settings.map !== session.map.id) return false;
+    if (isObjective(playing) && settings.map !== session.map.id) return false;
+    if (playing === 'duel' && settings.duelSize !== duelSize(session.config.duelSize)) return false;
     return settings.difficulty === (session.config.difficulty ?? 'normal');
   };
   /** The hero, version and forms the player plays, or has asked to change to at their gate in a match against bots. */
@@ -1311,13 +1334,14 @@ const start = async (): Promise<void> => {
 
   /** What an online room plays, in words: "Ember Run on Vowbridge". */
   /** How many defeats or points win the match being played, or 0 if no score is kept. */
-  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : SKIRMISH.target);
+  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : session instanceof Session ? session.target : SKIRMISH.target);
 
   /** What the match being played is, for the top of the scoreboard: "Ember Run on Vowbridge". */
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
-    if (online?.game === 'duel') return `Duel in ${where}`;
+    if (online?.game === 'duel') return `${duelName(online.perSide)} in ${where}`;
+    if (!online && session.config.game === 'duel') return `${duelName(duelSize(session.config.duelSize))} in ${where}`;
     if (online?.freePlay) return `Free play in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
   };
@@ -1361,7 +1385,7 @@ const start = async (): Promise<void> => {
   };
 
   const playedFor = (room: OnlineSession): string => {
-    if (room.game === 'duel') return 'a duel';
+    if (room.game === 'duel') return `a ${duelName(room.perSide)}${room.bots ? ', with bots' : ''}`;
     if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
     const what = room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
     return room.bots ? what : `${what}, with no bots`;
@@ -1417,6 +1441,8 @@ const start = async (): Promise<void> => {
         map: config.map ?? null,
         // A private room of one's own: whether bots play the seats nobody does.
         bots: menu.roomBots,
+        // A duel of one's own: one against one, or two against two.
+        duelSize: config.game === 'duel' ? duelSize(config.duelSize) : null,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
@@ -1522,6 +1548,7 @@ const start = async (): Promise<void> => {
   showAction = () => {
     const fresh = choiceChanged();
     if (settings.mode === 'online') {
+      if (!running) lookAround();
       const room = fresh ? roomToChange() : null;
       const ask = room ? changeInRoom(room) : null;
       menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : menu.quick ? 'Quick play' : 'Open a private room');
@@ -1541,7 +1568,8 @@ const start = async (): Promise<void> => {
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     const game = config.game ?? 'skirmish';
     const map = config.mode !== 'practice' && isObjective(game) ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? 'Online duel' : game === 'freeplay' ? 'Free play online' : 'Online match') : GAME_CARDS[game].name;
+    const duel = duelName(duelSize(config.duelSize));
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? `Online ${duel}` : game === 'freeplay' ? 'Free play online' : 'Online match') : game === 'duel' ? duel : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1611,8 +1639,8 @@ const start = async (): Promise<void> => {
     const was = session.config;
     const map = session.map.id;
     const played = online ? online.game : (was.game ?? 'skirmish');
-    // Behind the menu, a duel's yard becomes a skirmish's, and free play's the practice yard.
-    const game = isObjective(played) ? played : 'skirmish';
+    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel against bots stays one.
+    const game = isObjective(played) || (!online && played === 'duel') ? played : 'skirmish';
     const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
@@ -1684,6 +1712,8 @@ const start = async (): Promise<void> => {
   const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
+    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
+    let reopen = false;
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
       hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
       try {
@@ -1698,6 +1728,8 @@ const start = async (): Promise<void> => {
           title: lost.titleSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
+          // What the room was played for, with the side the player was on, should it have to be opened again.
+          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team, duelSize: lost.perSide } : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1711,12 +1743,19 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
         // The server answered and said no: most likely the room closed because the server was updated.
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
+          // The room went with the server's last run. It is opened again under its code, once, and everyone else
+          // coming back to it joins it there: the match starts afresh, among the same people, on the same sides.
+          if (error.code === 'room-not-found' && !reopen) {
+            reopen = true;
+            continue;
+          }
           forgetSeat();
           if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'
@@ -1857,6 +1896,7 @@ const start = async (): Promise<void> => {
       if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null, at: said.at ?? null, unit: said.unit ?? null });
     }
     for (const news of (session as Session).takeNews()) announce(news);
+    soundNews();
     tellRun();
     if (session.over) closeMatch();
   };
@@ -2284,6 +2324,19 @@ const start = async (): Promise<void> => {
   // ------------------------------------------------------- objective modes
 
   /** Tells the player of a turn in an objective match: a line across the screen, and a sound to go with it. */
+  /**
+   * The objective's news in one frame is heard as one sound, the weightiest of what came together (the third fire lit
+   * and the blaze it makes): a point over the start of a round or overtime, over anything else.
+   */
+  const NEWS_WEIGHT: Partial<Record<SoundName, number>> = { 'objective.won': 3, 'objective.lost': 3, 'objective.round': 2, 'objective.overtime': 2 };
+  let heardNews: { name: SoundName; gain: number } | null = null;
+  const newsSound = (name: SoundName, gain = 1): void => {
+    if (!heardNews || (NEWS_WEIGHT[name] ?? 1) > (NEWS_WEIGHT[heardNews.name] ?? 1)) heardNews = { name, gain };
+  };
+  const soundNews = (): void => {
+    if (heardNews) audio.play(heardNews.name, null, { gain: heardNews.gain });
+    heardNews = null;
+  };
   const announce = (news: ObjectiveEvent): void => {
     const view = session.objective;
     if (!view) return;
@@ -2294,65 +2347,65 @@ const start = async (): Promise<void> => {
         if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
         else if (view.mode === 'signalFires') hud.herald('Signal Fires', 'Light the three fires, and keep them burning');
         else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
-        audio.play('burst.marchingRoar', null, { gain: 0.5, rate: 1.12 });
+        newsSound('objective.round');
         break;
       case 'ringTaken':
         // In Stronghold the ring changes hands all the time; the bar at the top says whose it is.
         if (view.mode !== 'emberRun') break;
         if (ours) hud.herald('The shrine is lit', 'Your team scores. Push the cart to their gate!', 'friend');
         else hud.herald('The enemy lit the shrine', 'They score. Stop the cart!', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       case 'cartHome':
         if (ours) hud.herald('The cart is home', 'Your team scores', 'friend');
         else hud.herald('The cart reached your gate', 'The enemy scores', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7, rate: 1.12 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       case 'cartHeld':
         if (ours) hud.herald('The cart is held', news.scored ? 'Your team scores' : 'No point for it: the last one has to be taken', 'friend');
         else hud.herald('Time is up', news.scored ? 'The enemy held the cart, and scores' : 'The enemy held the cart', 'foe');
-        audio.play(ours ? 'burst.unbroken' : 'marked', null, { gain: 0.6 });
+        newsSound(ours ? (news.scored ? 'objective.won' : 'objective.ours') : news.scored ? 'objective.lost' : 'objective.theirs');
         break;
       case 'campOpen':
         if (ours) hud.herald('Forward camp', 'The cart is halfway: your fallen now come back by the shrine', 'friend');
         else hud.herald('The enemy has a forward camp', 'Their fallen now come back by the shrine', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.5, rate: 1.2 });
+        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.75);
         break;
       case 'campClosed':
         if (ours) hud.herald('The camp is lost', 'The cart rolled back: you come back at your gate again', 'foe');
         else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
-        audio.play(ours ? 'marked' : 'zone.aegis', null, { gain: 0.5, rate: 0.95 });
+        newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.75);
         break;
       case 'overtime':
         hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
-        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        newsSound('objective.overtime');
         break;
       case 'suddenDeath':
         hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
-        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        newsSound('objective.overtime');
         break;
       case 'ringMoved':
         hud.herald('The ring moves', 'A new ring is being lit');
-        audio.play('zone.sunward', null, { gain: 0.6 });
+        newsSound('objective.ring');
         break;
       case 'fireLit': {
         const name = fireName(news.index, mine);
         if (ours) hud.herald(`${name} is yours`, 'It scores for your team while it burns', 'friend');
         else hud.herald(`The enemy lit ${name.toLowerCase()}`, 'Stand in its ring to put it out', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.6, rate: 1.06 });
+        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.85);
         break;
       }
       case 'fireOut':
         // Your own fire going out is told; putting out theirs is told by the bar, and by the lighting that follows.
         if (ours) {
           hud.herald(`${fireName(news.index, mine)} is out`, 'The enemy put it out. Light it again!', 'foe');
-          audio.play('marked', null, { gain: 0.6, rate: 0.9 });
+          newsSound('objective.theirs', 0.85);
         }
         break;
       case 'blaze':
         if (ours) hud.herald('Blaze!', 'All three fires are yours: double points', 'friend');
         else hud.herald('The enemy blazes', 'They hold all three fires. Take one back!', 'foe');
-        audio.play(ours ? 'burst.unbroken' : 'stun', null, { gain: 0.65, rate: ours ? 1 : 0.8 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       default:
         break;
@@ -2565,6 +2618,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
       const seat = room.seatAt(c.seat);
@@ -2576,6 +2630,7 @@ const start = async (): Promise<void> => {
       if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
     }
     for (const news of room.takeNews()) announce(news);
+    soundNews();
     tellRun();
     if (running && !room.over) playedOnline += dt;
     if (room.over && !resultShown) closeMatch();
@@ -2936,6 +2991,12 @@ const start = async (): Promise<void> => {
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      // A warning in the corner while the connection is the trouble: each match's link is watched afresh.
+      if (linkWatched !== online) {
+        linkWatched = online;
+        linkWatch = new LinkWatch();
+      }
+      hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
@@ -2947,6 +3008,7 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
+      hud.setLink(null);
       // The rules wait while a match opens: nobody moves and its clock does not run.
       if (running && !intro.active) {
         acc += dt;
@@ -3131,7 +3193,8 @@ const start = async (): Promise<void> => {
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
 
-    director.frame(sound, dt, running);
+    sound.goal = session.objective;
+    director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
     const fight = session.mode !== 'practice';
     if (fight && entered && !session.over && (running || (online !== null && !online.spent))) matchPlayed += dt;
@@ -3163,6 +3226,8 @@ const start = async (): Promise<void> => {
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     if (watchedSeat) audio.setEar(watchCam.eye.x, watchCam.eye.y, watchCam.eye.z, watchCam.yaw);
     else audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
+    // The place's own sound is heard from there too (a replay's is held back while it plays).
+    sound.ear = watchedSeat ? watchCam.eye : null;
 
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
@@ -3232,6 +3297,8 @@ const start = async (): Promise<void> => {
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
     wardVisuals?.update(session.me.team, time);
+    // The banners over each gate fly its team's colour as this player sees it.
+    world.setSide?.(session.me.team);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {
@@ -3314,7 +3381,7 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
-      hud.setFps(settings.showFps ? fps : null);
+      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
         if (grace > 0) grace -= fpsTime;
         else {

@@ -48,6 +48,13 @@ const FOOT_LIFT = 0.04;
 const LEVEL_NORMAL_Y = 0.985;
 /** A slope the body can stand on: no steeper than the steepest it can climb. */
 const WALKABLE_NORMAL_Y = Math.cos(((MOVE.maxSlopeDegrees + 0.5) * Math.PI) / 180);
+/**
+ * How steep a slope is before the walker slides a body down it. On the ground there is a margin over what can be
+ * stood on: the round end of a body riding up over the edge of a kerb or the side of a ramp meets its corner at
+ * every angle, and slid off there it caught. In the air there is none.
+ */
+const WALK_SLIDE = ((MOVE.maxSlopeDegrees + 5) * Math.PI) / 180;
+const AIR_SLIDE = ((MOVE.maxSlopeDegrees + 0.5) * Math.PI) / 180;
 /** How far under the soles to look for the slope a hero stands on: on the steepest that can be climbed, the body's round end hangs about this far over it. */
 const SLOPE_SEARCH = 0.3;
 /** Just after a landing the body hangs this far above what stopped it, at most. */
@@ -99,6 +106,28 @@ const WALL_FEEL_ABOVE = 0.02;
 const WALL_FEEL_NEAR = 0.1;
 /** Facing less up than this, a surface is a wall to feel for: a ramp's top faces up more. */
 const WALL_FEEL_FACING = 0.5;
+// Brushing a corner. The walker slides a body that clips the corner of a doorway, a post or a pillar round it, and
+// what that took off the step was taken off the run: a hero who caught a door frame with a shoulder dropped to three
+// quarters of a run, one who ran at a doorway half a metre off its middle to a quarter, and they picked up again
+// from there over the next tenth of a second. Now the step is turned aside, by as little as takes it round.
+/** A step that got less than this share of the way it meant to go met something: it may be turned aside. */
+const NUDGE_SHORT = 0.97;
+/** A step is turned no further aside than this, in degrees' cosine: a corner met more squarely is run into, not brushed. */
+const NUDGE_MOST = Math.cos((70 * Math.PI) / 180);
+/**
+ * Turned the way the walker slid it, a step may still clip what it met: round, or met only part of the way along the
+ * step, where the walker's slide is as much straight on as aside. It is turned this much further, up to twice.
+ */
+const NUDGE_MORE = [Math.cos((15 * Math.PI) / 180), Math.sin((15 * Math.PI) / 180)] as const;
+/**
+ * Only a step going the way the keys steer, to within about 25 degrees, is turned: not one thrown by a knock, or
+ * still swinging round to where the keys now point.
+ */
+const NUDGE_ALONG = 0.9;
+/** Slid off less than this share of the step aside, the walker met it head on: a kerb, the next stair. */
+const NUDGE_ASIDE = 0.05;
+/** Turned, the step must go at least this share of its length, or it was not got round. */
+const NUDGE_FULL = 0.97;
 
 let ready: Promise<void> | null = null;
 
@@ -126,6 +155,11 @@ export interface MoveResult {
    * this was a wall's doing.
    */
   planned?: { x: number; z: number };
+  /**
+   * The step was turned aside round the corner of something it clipped, a door frame or a post: a change of the
+   * way it went, not of speed.
+   */
+  nudged?: boolean;
 }
 
 /** One solid part of something that moves, in its own space: metres, from the middle of where it meets the ground, with its front toward -z. */
@@ -267,7 +301,7 @@ export class MapCollision {
     controller.setSlideEnabled(true);
     controller.enableAutostep(MOVE.stepHeight, 0.15, false);
     controller.setMaxSlopeClimbAngle((MOVE.maxSlopeDegrees * Math.PI) / 180);
-    controller.setMinSlopeSlideAngle(((MOVE.maxSlopeDegrees + 5) * Math.PI) / 180);
+    controller.setMinSlopeSlideAngle(WALK_SLIDE);
     controller.setApplyImpulsesToDynamicBodies(false);
     return new Mover(collider, controller, new RAPIER.Capsule(halfSegment, radius), radius, height);
   }
@@ -414,9 +448,13 @@ export class MapCollision {
       }
     }
 
-    // In the air: the whole step, pull of gravity included.
+    // In the air: the whole step, pull of gravity included. Anything too steep to stand on is slid down: with the
+    // walker's margin, a body that met a face a little steeper than that (a rock's side, at 51 to 55 degrees) and
+    // pushed on into it was held there, up in the air, for as long as the key was held.
     mover.collider.setTranslation({ x: feet.x, y: feet.y + mover.height / 2, z: feet.z });
+    mover.controller.setMinSlopeSlideAngle(AIR_SLIDE);
     mover.controller.computeColliderMovement(mover.collider, delta, undefined, QUERY_WORLD);
+    mover.controller.setMinSlopeSlideAngle(WALK_SLIDE);
     const moved = mover.controller.computedMovement();
     let pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
     if (delta.y > 0) return { pos, grounded: false }; // Still rising.
@@ -487,6 +525,7 @@ export class MapCollision {
     let x = feet.x, y = feet.y, z = feet.z;
     let planned: { x: number; z: number } | undefined;
     let overhead: { x: number; z: number } | null = null;
+    let nudged = false;
     if (Math.abs(delta.x) > 1e-9 || Math.abs(delta.z) > 1e-9) {
       // Up a slope the step is taken along it, as long as a step on the level. Pushed level into a slope,
       // the walker would slide up it and lose more of the step the steeper it is: a roof was climbed at
@@ -514,13 +553,28 @@ export class MapCollision {
       const steer = wish ? Math.hypot(wish.x, wish.z) : 0;
       const wx = steer > 1e-6 ? (wish!.x / steer) * meant : step.x, wz = steer > 1e-6 ? (wish!.z / steer) * meant : step.z;
       const went = (mx * wx + mz * wz) / meant;
-      if (!slope && went < meant * STEP_UP_SHORT && my < STEP_UP_RODE && !this.wallAhead(mover, x, y, z, wx, wz)) {
-        const up = this.stepUp(mover, x, y, z, wx, wz);
+      // A wall straight ahead, higher than a step, is neither stepped up nor got round.
+      const short = !slope && went < meant * NUDGE_SHORT && my < STEP_UP_RODE && !this.wallAhead(mover, x, y, z, wx, wz);
+      let up: V3 | null = null;
+      if (short && went < meant * STEP_UP_SHORT) {
+        up = this.stepUp(mover, x, y, z, wx, wz);
         if (up && ((up.x - x) * wx + (up.z - z) * wz) / meant >= Math.min(went + meant * STEP_UP_GAIN, meant * STEP_UP_FULL)) {
           mx = up.x - x;
           my = up.y - y;
           mz = up.z - z;
           overhead = null;
+        } else up = null;
+      }
+      // Clipped something at the side, and not stepped up over it: turned aside round it, the way the walker slid
+      // it off, but on its whole length.
+      if (short && !up && steer > 1e-6 && step.x * wx + step.z * wz >= meant * meant * NUDGE_ALONG) {
+        const turned = this.turnAside(mover, x, y, z, wx, wz, mx, mz, went);
+        if (turned) {
+          mx = turned.x;
+          my = turned.y;
+          mz = turned.z;
+          overhead = this.overheadMet(mover);
+          nudged = true;
         }
       }
       x += mx;
@@ -549,7 +603,7 @@ export class MapCollision {
     if (below && seat < y - SEAT_CHECK && this.inside(mover, v3(x, seat, z)) && !this.inside(mover, v3(x, y, z))) seat = y;
     // With ground no more than a step below the middle of the body, the body's round end rolls down over
     // the edge of a stair or a kerb onto it, which is how stairs are walked down.
-    const plan = { ...(planned ? { planned } : {}), ...(overhead ? { overhead } : {}) };
+    const plan = { ...(planned ? { planned } : {}), ...(overhead ? { overhead } : {}), ...(nudged ? { nudged } : {}) };
     if (this.groundUnder(x, y, z)) return below ? { pos: v3(x, seat, z), grounded: true, ...plan } : { pos: v3(x, y, z), grounded: false, ...plan };
     // Otherwise the middle of the body is out over a drop, and to roll is to hang from the edge and sink.
     // Feet still partly on the level hold the hero up; an edge too steep to stand on does not.
@@ -610,6 +664,32 @@ export class MapCollision {
       if (floor === null || top - floor > MOVE.stepHeight + STEP_UP_LEAST) return null;
     }
     return v3(ax, rest, az);
+  }
+
+  /**
+   * A level step (`dx`, `dz`) from feet at (`x`, `y`, `z`) that clipped something and was slid off it by the walker
+   * as (`mx`, `mz`), `went` of the way it was meant to go: the step turned that way instead, on its whole length, or
+   * a little further where it still clips what it met. The move the walker makes then, or null if it is turned too
+   * far, or still falls short.
+   */
+  private turnAside(mover: Mover, x: number, y: number, z: number, dx: number, dz: number, mx: number, mz: number, went: number): V3 | null {
+    const len = Math.hypot(dx, dz), slid = Math.hypot(mx, mz);
+    const ux = dx / len, uz = dz / len;
+    if (Math.abs(mz * ux - mx * uz) < len * NUDGE_ASIDE) return null;
+    // The way it slid, as the cosine and sine of its turn from the way meant, toward the side it slid to.
+    let c = (mx * ux + mz * uz) / slid;
+    let s = Math.abs(mz * ux - mx * uz) / slid;
+    const side = mz * ux - mx * uz > 0 ? 1 : -1;
+    const px = -uz * side, pz = ux * side;
+    for (let more = 0; more < 3; more++) {
+      if (c < NUDGE_MOST) return null;
+      mover.collider.setTranslation({ x, y: y + mover.height / 2, z });
+      mover.controller.computeColliderMovement(mover.collider, { x: (ux * c + px * s) * len, y: 0, z: (uz * c + pz * s) * len }, undefined, QUERY_WORLD);
+      const moved = mover.controller.computedMovement();
+      if (moved.y < STEP_UP_RODE && Math.hypot(moved.x, moved.z) >= len * NUDGE_FULL && moved.x * ux + moved.z * uz > went + 1e-6) return v3(moved.x, moved.y, moved.z);
+      [c, s] = [c * NUDGE_MORE[0] - s * NUDGE_MORE[1], s * NUDGE_MORE[0] + c * NUDGE_MORE[1]];
+    }
+    return null;
   }
 
   /**
@@ -699,6 +779,26 @@ export class MapCollision {
     if (hit.time_of_impact < FOOT_LIFT * 0.25) return null;
     if (hit.normal1.y < LEVEL_NORMAL_Y) return null;
     return y + FOOT_LIFT - hit.time_of_impact;
+  }
+
+  /**
+   * Where the soles of a body come to rest on a slope that can be stood on, the top of a ramp's side or of a rock say,
+   * lowered from soles at (`x`, `y`, `z`) by no more than `reach`: null if it meets nothing, starts inside something,
+   * or comes to rest on something too steep to stand on. A level top is `footing`'s to find.
+   */
+  private restOnSlope(mover: Mover, x: number, y: number, z: number, reach: number): number | null {
+    const hit = this.world.castShape(
+      { x, y: y + mover.height / 2, z }, IDENTITY_ROT, DOWN, mover.shape, 0, reach, true, undefined, QUERY_WORLD, undefined, undefined, this.ground,
+    );
+    if (!hit || hit.time_of_impact <= 0 || hit.normal1.y < WALKABLE_NORMAL_Y) return null;
+    const rest = y - hit.time_of_impact;
+    // Straight under the middle of the body, the same slope: not the corner of something, which the round end of a
+    // body comes to rest on at every angle, and from which it would only roll off.
+    this.ray.origin = { x, y: rest + FOOT_LIFT, z };
+    this.ray.dir = DOWN;
+    const under = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + SLOPE_SEARCH, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
+    if (!under || Math.abs(under.normal.y - hit.normal1.y) > 0.02) return null;
+    return rest;
   }
 
   /** True when the body can sink straight down by `drop` without meeting anything. */
@@ -793,7 +893,7 @@ export class MapCollision {
     if (-(dirX * nx + dirZ * nz) < square) return null; // Brushing along it, not pushing at it.
     for (const inward of CLIMB_IN) {
       const x = feet.x - nx * inward, z = feet.z - nz * inward;
-      const top = this.footing(mover, x, feet.y + reach, z, reach - lowest);
+      const top = this.footing(mover, x, feet.y + reach, z, reach - lowest) ?? this.restOnSlope(mover, x, feet.y + reach, z, reach - lowest);
       if (top === null) continue;
       const rise = top + GROUND_GAP - feet.y;
       if (rise < lowest) continue;

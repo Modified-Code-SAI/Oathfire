@@ -10,7 +10,7 @@ import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, set
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
-import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
+import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
@@ -25,6 +25,7 @@ import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
 import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
 import { windowMaterial, windowPane } from './windows';
+import { foeColor } from '../teamColors';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -33,6 +34,8 @@ const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(
 const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
+/** The enemy's gate banners for a player who has chosen yellow for the enemy: a deep gold, as cloth dyed it would be. */
+const FOE_BANNER = 0x9c7414;
 
 type Turn = [number, number, number] | THREE.Quaternion;
 
@@ -256,8 +259,8 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
     const patch = layered(x * 0.02 + 40, z * 0.02 - 12, 3);
     // Woods in patches on the lower slopes, bare rock where it is high or steep, snow on the tops.
     c.copy(meadow).lerp(wood, Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40)));
-    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, 62, 118));
-    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, 150, 176));
+    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, ROCK_FROM, ROCK_BY));
+    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, SNOW_FROM, SNOW_BY));
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -338,13 +341,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [roofSet, roofSize] = realm.roof;
   const [slateSet, slateSize] = realm.towerRoof;
   const mats: Record<string, THREE.Material> = {
-    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3 }),
-    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed') }),
+    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3, weather: 1 }),
+    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed'), weather: 1 }),
     plank: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2 }),
     deck: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2, turn: true }),
     post: realMaterial({ set: 'rough_wood', size: 1.5, color: 0xcbb9a2, relief: 1.2 }),
     beam: realMaterial({ set: 'rough_wood', size: 1.5, color: 0x7d6b5c, relief: 1.2 }),
-    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15 }),
+    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15, weather: 0.7 }),
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
@@ -354,7 +357,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
     turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
-    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
+    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6, weather: 1 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
@@ -364,7 +367,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     glass: windowMaterial(realm.windowGlow),
   };
   const wraps: Record<string, THREE.Material> = {
-    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3 }),
+    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3, weather: 1 }),
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
     slate: wrappedMaterial({ set: slateSet, color: tint('slate'), side: THREE.DoubleSide }),
     bark: wrappedMaterial({ set: 'bark_brown_02', color: 0xb8ada0 }),
@@ -1070,14 +1073,30 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     wraps[key] ??= wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: rod, roughness: 0.95 });
     return key;
   };
-  for (const [x, z, yaw, which, height] of site.banners) {
+  /**
+   * A team's gate banners are cloth of their own, white, coloured by their material for whoever is watching
+   * (`setSide`): the watcher's own team's in the mood's blue, the other team's in its red, or the enemy's
+   * colour of the player's choosing. One material for each team and rod height.
+   */
+  const teamCloths: [THREE.MeshStandardMaterial[], THREE.MeshStandardMaterial[]] = [[], []];
+  const teamClothAt = (rod: number, team: 0 | 1): string => {
+    const key = `cloth@${rod}#${team}`;
+    if (!wraps[key]) {
+      const material = wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: rod, roughness: 0.95 });
+      wraps[key] = material;
+      teamCloths[team].push(material);
+    }
+    return key;
+  };
+  for (const [x, z, yaw, which, height, team] of site.banners) {
     const rod = height ?? 4.3;
     const cloth = clothAt(rod);
     const out = V(Math.sin(yaw), 0, Math.cos(yaw));
     const at = V(x, rod, z).addScaledVector(out, 0.16);
     scenery.add('beam', new THREE.CylinderGeometry(0.04, 0.04, 1.6, 8).rotateZ(Math.PI / 2), at, {}, [0, yaw, 0]);
     for (const s of [-1, 1]) scenery.add('brass', new THREE.SphereGeometry(0.06, 8, 6), at.clone().addScaledVector(V(Math.cos(yaw), 0, -Math.sin(yaw)), s * 0.8), {});
-    wrapped.add(cloth, bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
+    if (team === undefined) wrapped.add(cloth, bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
+    else wrapped.add(teamClothAt(rod, team), bannerGeo(), at, 0xffffff, [0, yaw, 0], [0.86, 1.04]);
     wrapped.add(cloth, planar(new THREE.PlaneGeometry(1.25, 0.14), 2), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), mood.trim, [0, yaw, 0]);
     wrapped.add(cloth, emblemGeo(), at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), mood.trim, [0, yaw, 0]);
   }
@@ -1122,7 +1141,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [landDetail, landClear] = realm.farLand ?? [0, 0];
   const land = new THREE.Mesh(
     landGeo(new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
-    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear, ...(realm.clouds ? { clouds: realm.clouds } : {}) }),
+    farLandMaterial({
+      toSun: SUN_DIR,
+      sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI),
+      sky: LAND_SKY,
+      detail: landDetail,
+      clear: landClear,
+      ...(realm.clouds ? { clouds: realm.clouds } : {}),
+      rock: new THREE.Color(mood.mountains.rock),
+      snow: new THREE.Color(mood.mountains.snow),
+    }),
   );
   land.name = 'land';
   group.add(land);
@@ -1440,6 +1468,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       if (on && matchShade === undefined) matchShade = bakeWorldShade([...map.pieces, ...matchOnly], realm.shade ?? 0);
       wallShade = on ? (matchShade ?? null) : openShade;
       showWorldShade(wallShade);
+    },
+    setSide(mine) {
+      const foe = foeColor === 'yellow' ? FOE_BANNER : mood.banners[0];
+      for (const team of [0, 1] as const) for (const m of teamCloths[team]) m.color.setHex(team === mine ? mood.banners[1] : foe);
     },
     setShrine(level) {
       shrineLit = Math.min(1, Math.max(0, level));

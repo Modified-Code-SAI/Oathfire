@@ -64,6 +64,13 @@ this by itself (`comeBack` in `main.ts`), and keeps the key in the tab
 for six seconds while the game is drawn is taken to have dropped, so a link
 that goes silent without closing (a change of network) is noticed too.
 
+Rooms live in the server's memory, so an update or a restart takes them with
+it. If the server says it has no such room, the game asks once more with
+`reopenRoom: true` and what the room was played for (`game`, `map`, `bots`,
+`quick`) and the side it was on (`team`): the server opens the room again under
+the same code, and everyone else coming back to it joins it there. The match
+starts afresh, among the same people, and the game says why.
+
 ### Keeping the link
 
 The host the server runs on ends every connection after an hour. Some time
@@ -134,10 +141,27 @@ being drawn, so waiting for the picture would only show it late.)
   (`net.onSeat`, `net.seat`, `net.waiting`): which seat is theirs now, and what
   still waits for the gate. A pick that matches what is played calls off a
   waiting one. `connect({ team })` asks for a team on joining.
-- `net.stats`: ping, how far in the past others are drawn, whether the
-  connection has stalled, and more, for a small connection readout.
+- `net.stats`: ping (smoothed, and the lowest of the last few), how far in the
+  past others are drawn, how long since the server last said anything, and
+  more. With "Show frame rate and ping" on, the ping goes beside the frame rate.
+- `LinkWatch` (`linkWatch.ts`) reads `net.stats` each frame and says when the
+  connection is the trouble, for the warning in the corner: "Connection
+  stalled" once the server has been quiet 0.4 s, "Unsteady connection" when it
+  keeps hiccuping (three gaps of 0.25 s, or six reports of late inputs, in ten
+  seconds), "High ping" when even the quickest recent round trip is over
+  150 ms. A warning stays 2.5 s after the trouble passes. Nothing shows on a
+  sound link; `server/tests/linkWarnings.test.ts` checks it over real links.
+- `Lookout` (`lookout.ts`) asks the server over plain web requests what the
+  Online menu should say before Play: how many people are in Quick play, and
+  what a friend's room code is playing and with how many, or that no room is
+  open under it. The menu asks when it is shown and every few seconds while it
+  is up. Asking also wakes a server nobody has used for a while (about two and
+  a half seconds), so it is ready when Play is pressed. `inviteLink` makes the
+  link the "Copy invite link" button puts on the clipboard: this page with the
+  room's code, which opens the game ready to join it.
 - `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow
-  connection on a fast one, to feel what it is like.
+  connection on a fast one, to feel what it is like (`?debug&lag=120` in the
+  address). Messages keep their order however busy the page is.
 
 ## How it works
 

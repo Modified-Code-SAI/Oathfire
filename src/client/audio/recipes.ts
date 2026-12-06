@@ -55,6 +55,34 @@ const table = {
   // -------------------------------------------------------- the world and the menu
   /** Birdsong in the trees round about, now and then, from somewhere near. Being far and faint, it is the first thing left out when a great many sounds are playing. */
   'ambience.birds': { level: 0.42, echo: 0.05, layers: [s('birds', 1, { vary: 0.02 })] },
+  // A windmill's sail sweeping down past the bottom of its round: a long, low push of air, and the cloth and timber
+  // giving to it.
+  'ambience.sail': { level: 0.5, echo: 0.1, minor: true, layers: [n({ source: 'pink', filter: 'bandpass', q: 0.9, freq: [[0, 180], [0.5, 360], [1, 170]], attack: 0.7, release: 1.0, gain: 1.1 }), s('timber', 0.18, { rate: 0.7, lowpass: 2200, delay: 0.5 })] },
+  // Timber giving under its own weight: a tree trunk in the wind, or the mill's frame.
+  'ambience.creak': { level: 0.42, echo: 0.2, minor: true, layers: [s('timber', 1, { vary: 0.08 }), s('creak', 0.25, { rate: 0.7, lowpass: 2600 })] },
+  // The abbey's bells rung in the tower, heard across the hilltop.
+  'ambience.toll': { level: 0.55, echo: 0.35, layers: [s('peal', 1, { vary: 0.01 })] },
+
+  // -------------------------------------------------------- the objective
+  // News of the objective has sounds of its own, so that it is never taken for an ability: horns and drums, good news
+  // rising and bright, bad news falling and dark, every time the same way so that the ear learns them. The horns are
+  // kept under the announcer's voice (cut above 2.6 kHz), which follows straight after.
+  /** The round begins: a war horn and the drums. */
+  'objective.round': { level: 0.55, echo: 0.45, layers: [s('horn', 0.8, { pick: 0, rate: 0.95, length: 2.2, lowpass: 2600 }), s('drum', 0.8, { rate: 0.8 }), s('drum', 0.7, { rate: 0.8, delay: 0.24 }), s('drum', 0.9, { rate: 0.75, delay: 0.48 }), thud(90, 45, 0.9, 0.3)] },
+  /** Good news: the shrine lit, a fire lit, a forward camp. Two horn notes rising a third, a bright bell, two drum beats. */
+  'objective.ours': { level: 0.57, echo: 0.3, layers: [s('horn', 0.7, { pick: 1, rate: 1, length: 0.7, lowpass: 2600 }), s('horn', 0.75, { pick: 0, rate: 1.05, length: 1.3, lowpass: 2600, delay: 0.2 }), s('bell_big', 0.25, { rate: 1.5, length: 1.4, delay: 0.2 }), s('drum', 0.7), s('drum', 0.8, { delay: 0.2 })] },
+  /** Bad news: the enemy lit the shrine or a fire, has a camp, put a fire out. Two low horn notes falling, a dull toll, slow drums. */
+  'objective.theirs': { level: 0.66, echo: 0.3, layers: [s('horn', 0.7, { pick: 0, rate: 0.84, length: 0.75, lowpass: 1800 }), s('horn', 0.75, { pick: 1, rate: 0.8, length: 1.4, lowpass: 1800, delay: 0.24 }), s('bell_big', 0.3, { rate: 0.75, length: 1.8, delay: 0.24 }), s('drum', 0.8, { rate: 0.6 }), s('drum', 0.9, { rate: 0.55, delay: 0.24 }), thud(70, 40, 0.8, 0.25, 0.24)] },
+  /** A point to the player's team: the cart home or held, all three fires theirs. The good news, with the abbey's bells and voices. */
+  'objective.won': { level: 0.56, echo: 0.45, layers: [s('horn', 0.7, { pick: 1, rate: 1, length: 0.7, lowpass: 2600 }), s('horn', 0.8, { pick: 0, rate: 1.05, length: 2, lowpass: 2600, delay: 0.2 }), s('peal', 0.45, { length: 2.6, attack: 0.05, delay: 0.2 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.15, delay: 0.2 }), s('drum', 0.8), s('drum', 0.9, { delay: 0.2 }), thud(95, 50, 1, 0.3, 0.2)] },
+  /** A point to the enemy: the bad news, with one low toll left ringing. */
+  'objective.lost': { level: 0.61, echo: 0.45, layers: [s('horn', 0.7, { pick: 0, rate: 0.84, length: 0.75, lowpass: 1800 }), s('horn', 0.8, { pick: 1, rate: 0.8, length: 2, lowpass: 1800, delay: 0.24 }), s('bell_big', 0.5, { rate: 0.6, length: 2.8, delay: 0.24 }), s('drum', 0.8, { rate: 0.6 }), s('drum', 1, { rate: 0.5, delay: 0.24 }), thud(65, 35, 1.2, 0.35, 0.24)] },
+  /** Overtime: the drums running on faster and faster, and a short call of the horn. */
+  'objective.overtime': { level: 0.54, echo: 0.3, layers: [s('drum', 0.6, { rate: 0.8 }), s('drum', 0.65, { rate: 0.82, delay: 0.16 }), s('drum', 0.7, { rate: 0.85, delay: 0.29 }), s('drum', 0.75, { rate: 0.88, delay: 0.39 }), s('drum', 0.8, { rate: 0.9, delay: 0.47 }), s('drum', 0.9, { rate: 0.92, delay: 0.54 }), s('horn', 0.7, { pick: 0, rate: 1.12, length: 0.9, lowpass: 2600, delay: 0.6 })] },
+  /** The fire cart's timbers giving as it rolls: a heavy creak low down, and a wheel knocking over a stone. */
+  'cart.creak': { level: 0.5, echo: 0.2, minor: true, layers: [s('timber', 0.9, { rate: 0.62, vary: 0.06, lowpass: 2400 }), s('knock', 0.35, { rate: 0.55, lowpass: 1400, chance: 0.6 })] },
+  /** Stronghold: the ring moves to another place. A bell and a rush of air, neither side's news. */
+  'objective.ring': { level: 1.1, echo: 0.4, layers: [s('bell_big', 0.45, { rate: 1.12, length: 2 }), s('whoosh_big', 0.35, { rate: 0.7 }), shimmer(500, 2400, 1, 0.25)] },
   /** The pointer passing over something in the menu that can be pressed. */
   'ui.hover': { level: 0.5, echo: 0, gap: 0.05, layers: [s('ui_hover', 0.4, { lowpass: 5200 })] },
   /** A button pressed in the menu: a small click with a knock of wood under it. */
@@ -362,7 +390,8 @@ const table = {
   // ------------------------------------------------------------------ rogue
   'fire.knife': { echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.5, length: 0.2 }), s('draw', 0.22, { rate: 1.3, length: 0.2 })] },
   'impact.knife': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.45, { rate: 1.5 }), s('hit_wood', 0.2, { rate: 1.7, length: 0.12 }), s('clang', 0.16, { rate: 1.6, length: 0.25 })] },
-  'flesh.knife': { level: 0.90, echo: 0.1, gap: 0.03, layers: [s('slice', 0.6)] },
+  // A light blade going in has a dull knock of meat under its edge, or it is only a hiss.
+  'flesh.knife': { level: 0.90, echo: 0.1, gap: 0.03, layers: [s('slice', 0.5), s('hit_flesh', 0.34, { rate: 1.2, lowpass: 3200 }), thud(190, 70, 0.1, 0.08)] },
   'fire.venomBlade': { level: 0.93, echo: 0.1, gap: 0.08, layers: [s('draw', 0.4), s('whoosh', 0.6, { rate: 1.25 }), s('whoosh', 0.4, { rate: 1.45, delay: 0.03 }), n({ source: 'white', filter: 'highpass', freq: 5000, attack: 0.02, release: 0.25, gain: 0.1 })] },
   'impact.venomBlade': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.4, { rate: 1.4 }), s('hit_wood', 0.2, { rate: 1.6, length: 0.12 }), s('bubble', 0.2, { length: 0.5, rate: 1.4 })] },
   'flesh.venomBlade': { level: 0.92, echo: 0.1, gap: 0.03, layers: [s('slice', 0.55), s('squish', 0.4, { rate: 1.2 }), s('bubble', 0.2, { length: 0.6 })] },
@@ -377,7 +406,7 @@ const table = {
   // ------------------------------------------------------------------ druid
   'fire.thorn': { level: 1.12, echo: 0.08, gap: 0.05, layers: [s('whoosh', 0.4, { rate: 1.6, length: 0.18 }), s('rustle', 0.34, { length: 0.25, rate: 1.3 }), s('knock', 0.18, { rate: 1.8 })] },
   'impact.thorn': { level: 1.18, echo: 0.12, gap: 0.03, layers: [s('hit_wood', 0.36, { rate: 1.6, length: 0.2 }), s('knock', 0.26, { rate: 1.7 })] },
-  'flesh.thorn': { level: 1.38, echo: 0.1, gap: 0.03, layers: [s('slice', 0.3, { rate: 1.3 }), s('knock', 0.2, { rate: 1.7 })] },
+  'flesh.thorn': { level: 1.38, echo: 0.1, gap: 0.03, layers: [s('slice', 0.26, { rate: 1.3 }), s('knock', 0.2, { rate: 1.7 }), s('hit_flesh', 0.18, { rate: 1.35, lowpass: 3000 }), thud(210, 80, 0.08, 0.06)] },
   'cast.brambleHide': { level: 0.91, echo: 0.2, layers: [s('rustle', 0.7), s('creak', 0.5), s('hit_wood', 0.34, { rate: 0.8, delay: 0.1 }), s('rustle', 0.44, { delay: 0.2, rate: 0.8 })] },
   'strikeCall.snaringRoots': { level: 0.80, echo: 0.25, layers: [s('creak', 0.6, { rate: 0.8 }), s('quake', 0.3, { length: 1 }), s('rustle', 0.44)] },
   'strikeLand.snaringRoots': { echo: 0.35, layers: [s('break_wood', 0.7), s('break_rock', 0.34, { rate: 1.2, length: 0.8 }), s('rustle', 0.6), s('creak', 0.5, { delay: 0.1 }), s('debris', 0.26, { delay: 0.15, length: 0.7 })] },
@@ -403,7 +432,8 @@ const table = {
   'fire.skyfork': { level: 0.92, echo: 0.25, layers: [s('zap', 0.7), s('whoosh', 0.3, { rate: 1.4, length: 0.25 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.05, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 220], [1, 110]], soften: 1200, release: 0.12, gain: 0.07 })] },
   'impact.skyfork': { level: 1.26, echo: 0.35, layers: [s('zap', 0.6, { rate: 0.9 }), s('thunder', 0.24, { length: 0.7, rate: 1.4 }), s('hit_stone', 0.24)] },
   'flesh.skyfork': { level: 1.75, echo: 0.3, layers: [s('zap', 0.7), s('thunder', 0.16, { length: 0.5, rate: 1.6 })] },
-  'arc.skyfork': { level: 1.10, echo: 0.25, gap: 0.04, layers: [s('zap', 0.44, { rate: 1.25, length: 0.25 })] },
+  // Lightning that strikes has a crack with weight in it, not only the fizz of the spark.
+  'arc.skyfork': { level: 1.10, echo: 0.25, gap: 0.04, layers: [s('zap', 0.4, { rate: 1.25, length: 0.25 }), s('thunder', 0.14, { rate: 1.9, length: 0.28, lowpass: 2600 }), thud(150, 60, 0.1, 0.07)] },
   'cast.wellspringTotem': { level: 0.83, echo: 0.25, layers: [s('hit_wood', 0.7, { rate: 0.8 }), s('thump', 0.44), s('rattle', 0.34), s('splash', 0.4, { delay: 0.1, length: 1.2 }), s('bubble', 0.3, { delay: 0.2, length: 1.2 })] },
   'cast.graniteTotem': { level: 0.63, echo: 0.3, layers: [s('hit_wood', 0.7, { rate: 0.7 }), s('thump', 0.5), s('hit_stone', 0.6, { delay: 0.05 }), s('break_rock', 0.34, { delay: 0.1, rate: 1.2, length: 0.8 }), s('rattle', 0.34)] },
   /** The shaman's own part in calling the Thunderhead. The totem's arrival has the thunder. */
@@ -476,7 +506,7 @@ const table = {
   'melee.knifework': { level: 0.76, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.7, length: 0.16 }), s('slice', 0.36, { rate: 1.25, delay: 0.02 }), s('draw', 0.16, { rate: 1.5, length: 0.15, chance: 0.4 })] },
   'fire.barbedKnife': { level: 1.0, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.35, length: 0.22 }), s('draw', 0.24, { rate: 1.1, length: 0.22 }), s('chain', 0.08, { length: 0.15, rate: 1.4 })] },
   'impact.barbedKnife': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.45, { rate: 1.3 }), s('hit_wood', 0.22, { rate: 1.5, length: 0.14 }), s('clang', 0.18, { rate: 1.4, length: 0.25 })] },
-  'flesh.barbedKnife': { level: 0.9, echo: 0.1, gap: 0.03, layers: [s('slice', 0.6, { rate: 0.9 }), s('squish', 0.24, { rate: 1.3 })] },
+  'flesh.barbedKnife': { level: 0.9, echo: 0.1, gap: 0.03, layers: [s('slice', 0.52, { rate: 0.9 }), s('squish', 0.24, { rate: 1.3 }), s('hit_flesh', 0.32, { rate: 1.1, lowpass: 3000 }), thud(170, 60, 0.12, 0.08)] },
   /** A corked flask, lobbed. It breaks where it lands and the cloud comes out. */
   'fire.hemlockFlask': { level: 0.9, echo: 0.1, layers: [s('whoosh', 0.6, { rate: 0.95 }), s('cloth', 0.36), s('bubble', 0.2, { length: 0.4, rate: 1.5 })] },
   'impact.hemlockFlask': { level: 0.36, echo: 0.25, layers: [s('glass', 0.7, { rate: 1.1 }), s('splash', 0.4, { length: 0.6, rate: 1.2 }), s('puff', 0.4, { delay: 0.04 })] },
@@ -558,7 +588,7 @@ const table = {
   // His small totems are told by his planting them, as the standard two are.
   /** Lightning that holds on: a crack as it takes, then a buzz for every pulse. */
   'channel.stormleash': { level: 1.09, echo: 0.25, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.16, { length: 0.5, rate: 1.8 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.06, gain: 0.3 })] },
-  'arc.stormleash': { level: 0.8, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
+  'arc.stormleash': { level: 0.8, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), s('thunder', 0.1, { rate: 2, length: 0.22, lowpass: 2400 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
   'channelEnd.stormleash': { level: 0.54, echo: 0.2, layers: [s('zap', 0.3, { rate: 0.8, length: 0.2 }), s('puff', 0.3, { rate: 1.3 })] },
   /** Called: the air tightening over the spot. Landed: the bolt and its thunder. */
   'strikeCall.boltFromTheBlue': { level: 0.56, echo: 0.2, gap: 0.05, layers: [s('rattle', 0.3, { length: 0.3 }), s('wind', 0.3, { length: 0.5, attack: 0.05, rate: 1.4 }), n({ source: 'white', filter: 'bandpass', q: 3, freq: [[0, 900], [1, 5200]], attack: 0.3, swell: true, release: 0.1, gain: 0.5 })] },

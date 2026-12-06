@@ -11,8 +11,9 @@
 // The sounds themselves are in `recipes.ts`, named after what happened in the rules, so most of
 // this file is a matter of looking up `fire.knife` when a knife is thrown.
 
-import { DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/data';
+import { BODY, DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/data';
 import type { WorldView } from '../world';
+import type { ObjectiveView } from '../../sim/modes/types';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
@@ -21,19 +22,24 @@ import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { treadOf } from '../feel/gait';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
+import { Ambience } from './ambience';
 
 /** The calls the director makes on the sound engine: the engine itself, or something standing in front of it. */
 export type DirectorAudio = Pick<
   GameAudio,
   | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'wantCalls' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
   | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
-  | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land'
+  | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room'
 >;
 
 export interface SoundContext {
   sim: WorldView;
   /** The player's own unit. */
   me: Unit;
+  /** Where the player hears from, when it is not their own head: the eye of a team mate watched, or of a replay. */
+  ear?: V3 | null;
+  /** The objective as it stands, in a match played for one: its fires and its cart are heard where they are. */
+  goal?: ObjectiveView | null;
 }
 
 /** What each hero wears, which is heard in their steps, their landings and their fall. */
@@ -254,6 +260,10 @@ export class SoundDirector {
    * sounds are then never part of the fight around them, which the engine keeps in its place (`FOCUS` in audio.ts).
    */
   private own = false;
+
+  /** The map's own sound: its air, river, fire bowls, mill, bell and echo. */
+  private readonly ambience = new Ambience();
+  private readonly eyes = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly audio: DirectorAudio) {}
 
@@ -916,11 +926,28 @@ export class SoundDirector {
 
   // -------------------------------------------------------------------- frames
 
-  /** `running` is false while the menu is open. */
-  frame(ctx: SoundContext, dt: number, running: boolean): void {
+  /** Where a unit's ears are. */
+  private head(unit: Unit): V3 {
+    this.eyes.x = unit.pos.x;
+    this.eyes.y = unit.pos.y + BODY.eyeHeight;
+    this.eyes.z = unit.pos.z;
+    return this.eyes;
+  }
+
+  /** `running` is false while the menu is open; `clock` is the clock the world is drawn moving by (a windmill's sails). */
+  frame(ctx: SoundContext, dt: number, running: boolean, clock = 0): void {
     const hero = ctx.me.hero;
     if (running && hero?.charging) this.audio.chargeSet(hero.charge);
     else this.audio.chargeStop();
+    // The map's own sound, from where the player is.
+    const map = ctx.sim.map;
+    if (map) {
+      if (this.ambience.enter(map)) this.audio.room(this.ambience.place!.room);
+      const ear = ctx.ear ?? this.head(ctx.me);
+      const goal = ctx.goal ?? null;
+      this.audio.surround(this.ambience.around(ear, goal));
+      for (const m of this.ambience.moments(dt, ear, clock, goal)) this.audio.play(m.name, m.at, { gain: m.gain });
+    }
     // Birds in the trees round about, now and then, each time from somewhere else near by.
     this.birdsIn -= dt;
     if (this.birdsIn <= 0) {

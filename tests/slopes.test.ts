@@ -3,6 +3,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_DATA, MOVE } from '../src/sim/data';
+import { BTN } from '../src/sim/types';
 import { type MapDef, type Piece, box, ramp } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { v3 } from '../src/sim/vec';
@@ -86,4 +87,39 @@ describe('a slope', () => {
     expect(u.pos.z).toBeGreaterThan(5);
     expect(m.speed(u)).toBeLessThan(0.5);
   });
+});
+
+// Slopes a little too steep to stand on, between the steepest that can be walked (50.5 degrees) and 55: the physics
+// engine's walker would not let a body slide down one of these, so a hero who jumped at one and kept pushing into
+// it was held up in the air against it, for as long as they pushed, unable to stand or fall.
+const STEEP = [51, 53, 55];
+const steepX = (i: number): number => -8 + i * 8;
+const steepPieces: Piece[] = [box(v3(0, -1, 0), v3(30, 1, 30), 'grass', 'ground')];
+STEEP.forEach((deg, i) => steepPieces.push(ramp(v3(steepX(i), 0, 10), v3(steepX(i), Math.tan((deg * Math.PI) / 180) * 4, 6), 4, 'stone', 0.6)));
+const CRAGS: MapDef = { id: 'crags', name: 'Crags', pieces: steepPieces, spawns: [{ pos: v3(0, 0, 20), yaw: 0 }], dummies: [], killY: -20 };
+
+describe('a slope too steep to stand on', () => {
+  for (const [i, deg] of STEEP.entries()) {
+    it(`of ${deg} degrees lets a hero who jumps at it and pushes on slide down it, never holding them in the air`, () => {
+      for (const yaw of [0, 0.4, -0.8]) {
+        for (let jumpAt = 0; jumpAt < 24; jumpAt += 4) {
+          const m = new Match(CRAGS);
+          const u = m.add('warrior', 0, steepX(i), 11.5);
+          m.ready();
+          m.face(u, yaw);
+          m.hold(u, { moveZ: 1 });
+          let held = 0;
+          let longest = 0;
+          for (let k = 0; k < 150; k++) {
+            const { x, z } = u.pos;
+            m.ticks(1, k === jumpAt ? [[u, { buttons: BTN.JUMP, moveZ: 1 }]] : []);
+            held = !u.grounded && Math.hypot(u.pos.x - x, u.pos.z - z) < 0.02 && Math.abs(u.vel.y) < 0.4 ? held + 1 : 0;
+            longest = Math.max(longest, held);
+          }
+          expect(longest, `turned ${yaw}, jumped on tick ${jumpAt}`).toBeLessThan(6);
+          expect(u.pos.y).toBeLessThan(1);
+        }
+      }
+    });
+  }
 });

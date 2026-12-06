@@ -24,6 +24,8 @@ export const SETS = {
   whoosh: 5, whoosh_big: 5, rustle: 5, creak: 3, wings: 4, chain: 2,
   // Weather, fire and water.
   thunder: 3, zap: 5, fire: 2, fireball: 1, flame: 3, wind: 1, splash: 2, bubble: 1, puff: 2, quake: 1,
+  // The places themselves: timber creaking, and the abbey's bells.
+  timber: 2, peal: 1,
   // Creatures and voices.
   bear: 3, cat: 3, giant: 3, shade: 4, breath: 1, choir: 2, chime: 3, horn: 2,
   birds: 3, ui_hover: 3, ui_press: 3,
