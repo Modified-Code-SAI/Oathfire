@@ -5,7 +5,7 @@
 // of view, and how fast the arms play), so it is the same online and off. Every number is in this file, so a
 // hero that feels too light or too heavy is tuned here.
 
-import { HERO_DATA, type HeroId, PYROMANCER, TICK_RATE } from '../../sim/data';
+import { HERO_DATA, type HeroId, PYROMANCER, ticks } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 
 /**
@@ -1481,7 +1481,7 @@ export class Feel {
         }
         // Hidden by a friend's Moonless Hour. (Her own dusk is her shroud, and is felt as the shroud is.)
         if (ev.kind === 'stealth' && ev.ability === 'moonlessHour' && friend) {
-          this.hiddenUntil = c.tick + Math.round(ev.duration * TICK_RATE);
+          this.hiddenUntil = c.tick + ticks(ev.duration);
           this.lens.punch(MOONLESS.lens * 0.5);
           this.hooks.flash?.(VEIL, MOONLESS_FRIEND);
         }
@@ -1491,7 +1491,7 @@ export class Feel {
           this.lift.punch(GILDED_FRIEND.lift);
           this.hooks.flash?.(HALLOW, GILDED_FRIEND.glow);
         }
-        if (ev.kind === 'haste' && ev.ability === 'cloudstride' && !friend) this.cloudUntil = c.tick + Math.round(ev.duration * TICK_RATE);
+        if (ev.kind === 'haste' && ev.ability === 'cloudstride' && !friend) this.cloudUntil = c.tick + ticks(ev.duration);
         // A friend's flame kept on the player.
         if (ev.kind === 'hot' && ev.ability === 'keptFlame' && friend) {
           this.lift.punch(GIVEN.lift);

@@ -14,6 +14,7 @@
 
 import type { Body, HeroId } from '../../sim/data';
 import { fetchBytes } from '../again';
+import { decode } from './decode';
 
 /** What a line is said for. */
 export type LineKind = 'ult' | 'ready' | 'defeat' | 'fall';
@@ -186,10 +187,7 @@ export class VoiceBank {
       this.lines.set(key, said);
       said.forEach((_, n) => {
         void fetchBytes(base + linePath(hero, body, kind, n))
-          .then((bytes) => new Promise<AudioBuffer>((resolve, reject) => {
-            const result = ctx.decodeAudioData(bytes, resolve, reject);
-            if (result && typeof result.then === 'function') result.then(resolve, reject);
-          }))
+          .then((bytes) => decode(ctx, bytes))
           .then((buffer) => { said[n] = buffer; })
           .catch(() => {});
       });

@@ -4,9 +4,9 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { type AbilitySlot, type Build, SHAMAN as S, formOf, ticks } from '../data';
+import { SHAMAN as S, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type Barrier, type CooldownSlot, type InputCmd, type SummonKind, type Unit } from '../types';
+import { BTN, type Barrier, type InputCmd, type SummonKind, type Unit } from '../types';
 import { type V3, clamp, clone, dist, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
@@ -19,6 +19,7 @@ import {
   takeQueued,
   ultFromDamage,
   ultFromHealing,
+  readers,
 } from './kit';
 
 const OWN_ULT = ['thunderhead', 'walkingStorm', 'deepwellTotem'];
@@ -33,12 +34,7 @@ interface ShamanKit {
   stormNext: number;
 }
 
-const kitOf = (u: Unit): ShamanKit => u.hero!.kit as ShamanKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('shaman', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of his three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (S as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, formIn, form, cooldownsFor } = readers<ShamanKit>('shaman', S);
 
 interface TotemNumbers {
   range: number;
@@ -262,9 +258,7 @@ export const shaman: HeroLogic = {
   numbers: S,
   cooldowns: { alt: S.wellspringTotem.cooldown, q: S.graniteTotem.cooldown, f: S.galeleap.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   chargesFor(build) {
     return formIn(build, 'alt') === 'wellspringTotem' ? { alt: S.wellspringTotem.charges } : {};

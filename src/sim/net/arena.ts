@@ -19,7 +19,8 @@ import { v3 } from '../vec';
 export const SEATS_PER_TEAM = 5;
 export const TEAM_COUNT = 2;
 
-const row = (team: number, z: number, yaw: number): SpawnPoint[] =>
+/** A team's row of five starting places across the yard at `z`, every one looking along `yaw`. */
+export const row = (team: number, z: number, yaw: number): SpawnPoint[] =>
   [0, -4, 4, -8, 8].map((x) => ({ pos: v3(x, 0, z), yaw, team }));
 
 export const SKIRMISH_YARD: MapDef = {

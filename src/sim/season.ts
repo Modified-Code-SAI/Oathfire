@@ -1,3 +1,4 @@
+import { isObject, wholeUpTo } from './checks';
 // The season track: a free track of rewards climbed by playing, a new one each month. Every match played to its
 // end gives season points, by the minutes played and a win, and so does every challenge finished; each 1,200
 // points is a step, and each step gives something: a title or a backdrop to wear on the player's card, a crest of
@@ -178,7 +179,6 @@ export interface SeasonSave {
 
 export const newSeasonSave = (season: number): SeasonSave => ({ season, points: 0, owned: [], crests: {} });
 
-const whole = (x: unknown, most: number): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), most) : 0);
 const KNOWN = new Set<string>([...SEASON_TITLES.map((t) => t.id), ...SEASON_BACKDROPS.map((b) => b.id)]);
 /** The most points a season can hold: the whole track and as much again. */
 const MOST_POINTS = SEASON.steps * SEASON.stepPoints * 2;
@@ -188,18 +188,17 @@ export const seasonFrom = (text: unknown): SeasonSave | null => {
   if (typeof text !== 'string' || text.length > 2000) return null;
   if (text === '') return newSeasonSave(0);
   try {
-    const o = JSON.parse(text) as unknown;
-    if (typeof o !== 'object' || o === null || Array.isArray(o)) return null;
-    const r = o as Record<string, unknown>;
+    const r: unknown = JSON.parse(text);
+    if (!isObject(r)) return null;
     const owned = Array.isArray(r.o) ? [...new Set(r.o.filter((x): x is string => typeof x === 'string' && KNOWN.has(x)))] : [];
     const crests: Record<number, number> = {};
-    if (typeof r.k === 'object' && r.k !== null && !Array.isArray(r.k)) {
-      for (const [key, tier] of Object.entries(r.k as Record<string, unknown>)) {
+    if (isObject(r.k)) {
+      for (const [key, tier] of Object.entries(r.k)) {
         const season = Number(key);
         if (Number.isInteger(season) && season >= 1 && season <= 999 && typeof tier === 'number' && Number.isInteger(tier) && tier >= 0 && tier < CREST_TIERS.length) crests[season] = tier;
       }
     }
-    return { season: whole(r.s, 999), points: whole(r.p, MOST_POINTS), owned, crests };
+    return { season: wholeUpTo(r.s, 999), points: wholeUpTo(r.p, MOST_POINTS), owned, crests };
   } catch {
     return null;
   }

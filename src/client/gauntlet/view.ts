@@ -1,18 +1,17 @@
 // The Gauntlet as the menu shows it (sim/gauntlet.ts): the run on the Play page with the bout to come, what a bout did
 // at the end of it, and the longest run on the Career page.
 
-import { HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName, given } from '../../sim/data';
 import { GAUNTLET, type Bout, type Fighter, type GauntletChange, type GauntletLevel, type GauntletSave, boutOf, facing, nextBout } from '../../sim/gauntlet';
 import { SEASON } from '../../sim/season';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import './gauntlet.css';
+import { esc, plural } from '../text';
 
 /** The bot levels as the menu names them. */
 const LEVEL_NAMES: Readonly<Record<GauntletLevel, string>> = { superEasy: 'Super easy', easy: 'Easy', normal: 'Normal', tough: 'Tough', hard: 'Hard', extreme: 'Extreme' };
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-const first = (hero: HeroId, body: Bout['body']): string => esc(heroName(hero, body).split(' ')[0]!);
+const first = (hero: HeroId, body: Bout['body']): string => esc(given(heroName(hero, body)));
 
 /** Crossed blades, for a bout won. */
 const WON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="#fff4d6" stroke-width="2.6" stroke-linecap="round"/></svg>';
@@ -50,7 +49,7 @@ const track = (save: GauntletSave, lost = 0, me?: Fighter | null, pick = false):
 /** The player's record in the Gauntlet in a line. */
 const record = (save: GauntletSave): string => {
   const parts: string[] = [];
-  parts.push(save.best > 0 ? `Longest run: <b>${plural(save.best, 'bout')}</b>${save.bestHero ? ` as ${esc(heroName(save.bestHero).split(' ')[0]!)}` : ''}` : 'No bouts won yet');
+  parts.push(save.best > 0 ? `Longest run: <b>${plural(save.best, 'bout')}</b>${save.bestHero ? ` as ${esc(given(heroName(save.bestHero)))}` : ''}` : 'No bouts won yet');
   if (save.cleared > 0) parts.push(`cleared ${plural(save.cleared, 'time')}`);
   if (save.runs > 0) parts.push(plural(save.runs, 'run'));
   return parts.join(' &middot; ');
@@ -131,7 +130,7 @@ export const bindGauntlet = (root: HTMLElement): void => {
 export const gauntletWhat = (save: GauntletSave): string => `Gauntlet · Bout ${nextBout(save).bout}`;
 
 /** What the bout under way is, for the scoreboard and the pause: "Gauntlet bout 4 against Iskra". */
-export const boutTitle = (b: Pick<Bout, 'bout' | 'foe' | 'body'>): string => `Gauntlet bout ${b.bout} against ${heroName(b.foe, b.body).split(' ')[0]}`;
+export const boutTitle = (b: Pick<Bout, 'bout' | 'foe' | 'body'>): string => `Gauntlet bout ${b.bout} against ${given(heroName(b.foe, b.body))}`;
 
 /** The summary's account of a bout: won and the next foe, lost and the run ended, or level and fought again. */
 export const gauntletNews = (change: GauntletChange, me?: Fighter | null): string => {
@@ -164,7 +163,7 @@ export const gauntletNews = (change: GauntletChange, me?: Fighter | null): strin
 /** The Career page's Gauntlet card, or nothing before the first bout: the longest run with its hero's face, and the record. */
 export const gauntletCareer = (save: GauntletSave | null): string => {
   if (!save || (save.best === 0 && save.runs === 0)) return '';
-  const who = save.bestHero ? `, as ${esc(heroName(save.bestHero).split(' ')[0]!)}` : '';
+  const who = save.bestHero ? `, as ${esc(given(heroName(save.bestHero)))}` : '';
   const more: string[] = [];
   if (save.cleared > 0) more.push(`Cleared ${plural(save.cleared, 'time')}`);
   more.push(plural(save.runs + (save.run.won > 0 ? 1 : 0), 'run'));

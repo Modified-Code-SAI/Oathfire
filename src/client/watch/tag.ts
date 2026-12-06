@@ -5,8 +5,8 @@
 import { type Body, HERO_DATA, type HeroId } from '../../sim/data';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import './watch.css';
+import { esc } from '../text';
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The team mate watched, as the tag shows them. */
 export interface Watched {

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ROCK_SHAPE, squarer } from '../../sim/map';
-import { rng } from './paint';
+import { rng } from '../rng';
 
 const hash3 = (x: number, y: number, z: number, seed: number): [number, number, number] => {
   const h = (n: number): number => {

@@ -1,10 +1,26 @@
 // Small pieces every hero's rules share: cooldowns, queued presses, how an
 // ultimate fills, and a few ways of reading where a hero is pointing.
 
-import { type HeroNumbers, MOVE, ticks } from '../data';
+import { type AbilitySlot, type Build, type HeroId, type HeroNumbers, MOVE, formOf, ticks } from '../data';
 import type { ProjectileSpec, Sim } from '../sim';
 import { BTN, type CooldownSlot, type InputCmd, type ProjectileKind, type Unit } from '../types';
 import { type V3, levelDir, normalize, v3 } from '../vec';
+
+/**
+ * The small readers every hero's rules begin with: the hero's own state, the form a build puts on a button (asked of
+ * a build, or of the hero who carries it), and the waits of whichever forms a build puts on its three waiting buttons.
+ * `numbers` is the hero's own table in data.ts, where every form of a waiting button has a cooldown.
+ */
+export const readers = <Kit>(hero: HeroId, numbers: object) => {
+  const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf(hero, slot, build);
+  const wait = (build: Readonly<Build>, slot: CooldownSlot): number => (numbers as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+  return {
+    kitOf: (u: Unit): Kit => u.hero!.kit as Kit,
+    formIn,
+    form: (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot),
+    cooldownsFor: (build: Readonly<Build>): Record<CooldownSlot, number> => ({ alt: wait(build, 'alt'), q: wait(build, 'q'), f: wait(build, 'f') }),
+  };
+};
 
 /**
  * Starts a cooldown at its full length, or at `seconds` if given. On a button that holds several charges it

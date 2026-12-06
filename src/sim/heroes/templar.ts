@@ -4,9 +4,9 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first; the others follow them.
 
-import { type AbilitySlot, type Build, DT, TEMPLAR as T, formOf, ticks } from '../data';
+import { DT, TEMPLAR as T, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type Barrier, type BarrierKind, type CooldownSlot, type InputCmd, type Unit } from '../types';
+import { BTN, type Barrier, type BarrierKind, type InputCmd, type Unit } from '../types';
 import { addScaled, clamp, clone, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
@@ -18,6 +18,7 @@ import {
   takeQueued,
   ultFromDamage,
   ultFromHealing,
+  readers,
 } from './kit';
 
 const OWN_ULT = ['aegis', 'suncrowned', 'curtainOfDay'];
@@ -38,12 +39,7 @@ interface TemplarKit {
   click: number;
 }
 
-const kitOf = (u: Unit): TemplarKit => u.hero!.kit as TemplarKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('templar', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of her three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (T as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<TemplarKit>('templar', T);
 
 /** How much harder her left mouse hits right now: more under the crown, otherwise as written. */
 const might = (u: Unit): number => (kitOf(u).crownedUntil > 0 ? T.suncrowned.damageBonus : 1);
@@ -237,9 +233,7 @@ export const templar: HeroLogic = {
   numbers: T,
   cooldowns: { alt: T.lightwall.cooldown, q: T.sunward.cooldown, f: T.radiantRebuff.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): TemplarKit {
     return { rolling: 0, halo: 0, steadfastUntil: 0, crownedUntil: 0, click: -1 };

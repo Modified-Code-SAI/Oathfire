@@ -13,7 +13,7 @@
 // whole matches in memory.
 
 import { randomBytes } from 'node:crypto';
-import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild } from '../src/sim/data';
+import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild, ticks } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
 import { EmoteLimiter } from '../src/sim/emotes';
@@ -70,6 +70,7 @@ import { botBuild } from './bots/profiles';
 import { type NavGrid, navFor } from './bots/nav';
 import { REPLY_DELAY, callBots } from './bots/orders';
 import { ServerSim } from './netsim';
+import { atGate, retireUnit } from '../src/sim/switching';
 
 /** Two seats trade what their heroes have done, when a player moves from one to the other and a bot the other way. */
 const swapTallies = (a: Tally, b: Tally): void => {
@@ -138,8 +139,6 @@ export const MATCH_RULES = { target: 50, minutes: 8, restSeconds: 15 } as const;
 export const HERO_SWITCH = {
   /** True to change at once wherever the hero is. */
   anywhere: false,
-  /** Metres from the nearest of the team's starting places that count as being at the gate. */
-  gateRadius: 10,
   /** Seconds between one change and the next, so that a game sending change after change cannot flood the room. */
   gapSeconds: 1,
 } as const;
@@ -398,9 +397,9 @@ export class Match {
     this.rng = options.rng ?? Math.random;
     this.practice = options.practice ?? false;
     this.game = options.game ?? 'skirmish';
-    this.clockTicks = Math.max(1, Math.round((options.minutes ?? MATCH_RULES.minutes) * 60 * TICK_RATE));
-    this.restTicks = Math.max(1, Math.round((options.restSeconds ?? MATCH_RULES.restSeconds) * TICK_RATE));
-    this.rejoinTicks = Math.max(0, Math.round((options.rejoinSeconds ?? REJOIN_SECONDS) * TICK_RATE));
+    this.clockTicks = Math.max(1, ticks((options.minutes ?? MATCH_RULES.minutes) * 60));
+    this.restTicks = Math.max(1, ticks(options.restSeconds ?? MATCH_RULES.restSeconds));
+    this.rejoinTicks = Math.max(0, ticks(options.rejoinSeconds ?? REJOIN_SECONDS));
     this.quick = options.quick ?? false;
     this.bots = options.bots ?? true;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
@@ -413,7 +412,7 @@ export class Match {
     // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
     this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
     this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
-    this.sim.maxRewindTicks = Math.round(((options.maxRewindMs ?? 300) / 1000) * TICK_RATE);
+    this.sim.maxRewindTicks = ticks((options.maxRewindMs ?? 300) / 1000);
     if (options.lagCompensation !== false) {
       this.sim.views = {
         viewTick: (unit) => {
@@ -732,7 +731,7 @@ export class Match {
     if (this.perSide >= SEATS_PER_TEAM) return;
     for (const mate of this.seats) {
       if (mate === seat || mate.team !== seat.team || mate.hero !== seat.hero || mate.player || mate.away || mate.empty) continue;
-      if (!mate.unit.alive || !this.atGate(mate.unit)) continue;
+      if (!mate.unit.alive || !atGate(this.map, mate.unit)) continue;
       const taken = new Set(this.seats.filter((s) => s.team === seat.team).map((s) => s.hero));
       const free = HERO_IDS.filter((h) => !taken.has(h));
       const hero = free[Math.floor(this.rng() * free.length)]!;
@@ -909,13 +908,7 @@ export class Match {
     if (HERO_SWITCH.anywhere || this.practice || this.winner !== null) return true;
     const { unit } = player.seat;
     // A fallen hero changes when they come back, at the gate, not before: the wait to come back is not skipped.
-    return unit.alive && this.atGate(unit);
-  }
-
-  /** True if the hero stands near one of their team's starting places, or where they come back (in Ember Run, a camp by the shrine). */
-  private atGate(unit: Unit): boolean {
-    const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
-    return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
+    return unit.alive && atGate(this.map, unit);
   }
 
   /** Makes the changes that have been waiting for their players to reach their gates. Run before each tick. */
@@ -1008,7 +1001,7 @@ export class Match {
     const bots = this.seats.filter((s) => s.player === null && !s.empty);
     const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
     const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
-    if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + Math.round(REPLY_DELAY * TICK_RATE) });
+    if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + ticks(REPLY_DELAY) });
   }
 
   /**
@@ -1125,34 +1118,9 @@ export class Match {
     if (changed) this.announceRoster(null);
   }
 
-  /**
-   * Takes a hero out of the match for good, along with whatever it had made.
-   * The rules have no way to delete a hero, so it is lifted out of their list.
-   */
+  /** Takes a hero out of the match for good, along with whatever it had made (src/sim/switching.ts). */
   private retire(unit: Unit): void {
-    const { sim } = this;
-    // Already out: the hero of a seat that stands empty.
-    if (unit.team === -1 && !sim.units.includes(unit)) return;
-    this.byUnit.delete(unit.id);
-    for (const other of [...sim.units]) if (other.summon?.owner === unit.id) sim.removeSummon(other, 'expired');
-    for (const barrier of [...sim.barriers]) if (barrier.owner === unit.id) sim.removeBarrier(barrier, 'dropped');
-    for (const { name, list } of entityLists(sim, this.listNames)) {
-      if (name === 'units') continue;
-      for (let i = list.length - 1; i >= 0; i--) {
-        const thing = list[i] as { id: number; owner?: unknown; kind?: unknown };
-        if (thing.owner !== unit.id) continue;
-        list.splice(i, 1);
-        if (name === 'zones') sim.events.push({ type: 'zoneEnd', zone: thing.id, kind: thing.kind } as SimEvent);
-      }
-    }
-    unit.alive = false;
-    unit.respawnTick = -1;
-    unit.team = -1;
-    unit.vel = { x: 0, y: 0, z: 0 };
-    if (unit.hero) this.collision.removeMover(unit.hero.mover);
-    const at = sim.units.indexOf(unit);
-    if (at >= 0) (sim.units as Unit[]).splice(at, 1);
-    for (let i = sim.units.length - 1; i >= 0; i--) if (sim.units[i]!.removed) (sim.units as Unit[]).splice(i, 1);
+    if (retireUnit(this.sim, this.collision, unit, this.listNames)) this.byUnit.delete(unit.id);
   }
 
   private announceRoster(except: Player | null): void {

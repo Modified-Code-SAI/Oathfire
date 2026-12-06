@@ -11,6 +11,7 @@ import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from 
 import { titleEarned } from './mastery';
 import { gauntletFrom, gauntletText, mergeGauntlet } from './gauntlet';
 import { mergeSeason, seasonFrom, seasonText } from './season';
+import { isObject, wholeUpTo } from './checks';
 
 /** Points that earn one form. The browser's store counts in the same points. */
 export const FORM_COST = 100;
@@ -72,7 +73,6 @@ export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
 export const emptyProgress = (): Progress => ({ heroes: {}, settings: {} });
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /**
  * The most points a save is taken to hold: far more than anyone could play for, and small enough that sums of
@@ -82,7 +82,7 @@ const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'obj
 export const MOST_POINTS = 1e12;
 
 /** A count of points as a whole number, 0 for anything that is not one. */
-const whole = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.min(Math.floor(x), MOST_POINTS) : 0);
+const whole = (x: unknown): number => wholeUpTo(x, MOST_POINTS);
 
 /** A trial's time as it is kept: seconds to a tenth, or undefined for anything that is not a time a trial could take. */
 export const cleanTrialTime = (x: unknown): number | undefined =>

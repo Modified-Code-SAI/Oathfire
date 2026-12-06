@@ -14,8 +14,8 @@
 
 import { TICK_RATE } from '../../sim/data';
 import { TICK_MS } from '../../sim/net/protocol';
+import { clamp } from '../../sim/vec';
 
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 const TICKS_PER_MS = TICK_RATE / 1000;
 

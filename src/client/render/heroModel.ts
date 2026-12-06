@@ -58,6 +58,26 @@ export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb'
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
+/**
+ * A weapon or shield from its file, ready to hang in a hand: placed so that its grip sits at the hand, `size` times
+ * as large, casting a shadow, and matt, as the bodies that carry it are.
+ */
+export const heldItem = async (file: string, size = 1): Promise<THREE.Object3D> => {
+  const item = (await loadFile(file)).scene.clone(true);
+  const grip = item.getObjectByName('grip');
+  item.scale.multiplyScalar(size);
+  if (grip) item.position.copy(grip.position).multiplyScalar(-size);
+  item.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.metalness = 0;
+    mat.roughness = 0.7;
+  });
+  return item;
+};
+
 const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
   gltf.scene.traverse((node) => {

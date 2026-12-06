@@ -13,11 +13,12 @@ import { emoteMove } from '../emotes/emotes';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
 import { CAST_MOVES, castOf } from './castMoves';
-import { loadClips, loadFile } from './heroModel';
+import { heldItem, loadClips, loadFile } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { Beast, Biped, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
+import { turnGap } from '../num';
 import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
@@ -96,14 +97,6 @@ const MADE_TALL: Partial<Record<SummonKind, number>> = {
   deepwellTotem: SHAMAN.wellspringTotem.height,
 };
 
-/** The shortest turn from one heading to another, in radians, between -pi and pi. */
-export const turnGap = (from: number, to: number): number => {
-  let gap = (to - from) % (Math.PI * 2);
-  if (gap > Math.PI) gap -= Math.PI * 2;
-  if (gap < -Math.PI) gap += Math.PI * 2;
-  return gap;
-};
-
 const turnToward = (from: number, to: number, share: number): number => from + turnGap(from, to) * share;
 
 /**
@@ -129,18 +122,7 @@ export const HATCHET_SIZE = 0.63;
 /** Puts a weapon's grip into a hand, at `size` times its own size. Returns the weapon's tip, where a bolt should leave it. */
 const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1): Promise<THREE.Object3D | null> => {
   if (!hand) return null;
-  const weapon = (await loadFile(file)).scene.clone(true);
-  const grip = weapon.getObjectByName('grip');
-  weapon.scale.multiplyScalar(size);
-  if (grip) weapon.position.copy(grip.position).multiplyScalar(-size);
-  weapon.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.castShadow = true;
-    const mat = mesh.material as THREE.MeshStandardMaterial;
-    mat.metalness = 0;
-    mat.roughness = 0.7;
-  });
+  const weapon = await heldItem(file, size);
   await warmShaders(weapon);
   hand.add(weapon);
   return weapon.getObjectByName('tip') ?? weapon;

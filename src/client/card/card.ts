@@ -12,8 +12,8 @@ import { HERO_COLORS, tallPicture } from '../hud/icons';
 import { emblem } from '../ladder/emblem';
 import { LADDER, type Rank, rankName, rankOf } from '../ladder/ladder';
 import { hintAttrs } from '../menu/hints';
+import { esc } from '../text';
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The rank a card's number stands for, as the ladder names and draws it. */
 export const cardRank = (rank: number): Rank => rankOf(rank >= CHAMPION_RANK ? LADDER.champion : rank * LADDER.step);

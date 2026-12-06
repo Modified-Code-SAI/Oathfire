@@ -10,7 +10,7 @@
 // point has to be taken, by lighting the shrine or by bringing the cart home. When the clock runs out the team
 // ahead wins; level, it is sudden death: the shrine is lit once more, and whoever lights it wins.
 
-import { TICK_RATE } from '../data';
+import { TICK_RATE, ticks } from '../data';
 import type { ObjectiveDef, SpawnPoint } from '../map';
 import type { Platform, SolidPart } from '../physics';
 import type { Sim } from '../sim';
@@ -81,7 +81,6 @@ export const EMBER_RUN = {
   campAbreast: 1.6,
 } as const;
 
-const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
 
 /** How far each of the cart's axles is from its middle. */
 export const AXLE = 0.78;
@@ -169,7 +168,7 @@ export class EmberRun implements Objective {
       cart: null,
       clock: -1,
       overtime: false,
-      matchClock: secs(EMBER_RUN.minutes * 60),
+      matchClock: ticks(EMBER_RUN.minutes * 60),
       winner: null,
       camp: null,
       sudden: false,
@@ -186,7 +185,7 @@ export class EmberRun implements Objective {
       out.push({ type: 'roundStart', round: ++this.round });
     }
     if (view.matchClock > 0) view.matchClock--;
-    if (view.sudden && ++this.suddenTicks >= secs(EMBER_RUN.suddenSeconds)) {
+    if (view.sudden && ++this.suddenTicks >= ticks(EMBER_RUN.suddenSeconds)) {
       // The shrine goes to whoever had lit more of it, as if they had lit it: a point, and the match.
       const ring = this.ring;
       if (ring.progress > 0 && ring.leader >= 0) this.score(ring.leader, out);
@@ -213,7 +212,7 @@ export class EmberRun implements Objective {
 
   private kindle(out: ObjectiveEvent[]): void {
     const ring = this.ring, view = this.view;
-    if (!view.flare && ++this.cold >= secs(EMBER_RUN.flareSeconds)) {
+    if (!view.flare && ++this.cold >= ticks(EMBER_RUN.flareSeconds)) {
       view.flare = true;
       out.push({ type: 'shrineFlare' });
     }
@@ -225,12 +224,12 @@ export class EmberRun implements Objective {
     if (ring.contested && (!view.flare || ahead === null)) return;
     const team: 0 | 1 | null = ring.contested ? ahead : inside[0] > 0 ? 0 : inside[1] > 0 ? 1 : null;
     if (team === null) {
-      ring.progress = Math.max(0, ring.progress - 1 / secs(EMBER_RUN.coolSeconds));
+      ring.progress = Math.max(0, ring.progress - 1 / ticks(EMBER_RUN.coolSeconds));
       if (ring.progress === 0) ring.leader = -1;
       return;
     }
     const heroes = ring.contested ? inside[team] - inside[1 - team]! : inside[team];
-    const rate = 1 / secs(EMBER_RUN.kindleSeconds[Math.min(heroes, EMBER_RUN.kindleSeconds.length) - 1]!);
+    const rate = 1 / ticks(EMBER_RUN.kindleSeconds[Math.min(heroes, EMBER_RUN.kindleSeconds.length) - 1]!);
     if (ring.leader !== team && ring.progress > 0) {
       // The other team's work is undone first.
       ring.progress = Math.max(0, ring.progress - rate * EMBER_RUN.undo);
@@ -251,10 +250,10 @@ export class EmberRun implements Objective {
     // Anyone standing where it rolls out is moved aside.
     this.sim.placePlatform(this.solid, { pos: cart.pos, yaw: cart.yaw, pitch: cart.pitch });
     this.view.phase = 'march';
-    this.view.clock = secs(EMBER_RUN.marchSeconds);
+    this.view.clock = ticks(EMBER_RUN.marchSeconds);
     this.view.overtime = false;
     this.alone = 0;
-    this.fuse = secs(EMBER_RUN.overtimeFuse);
+    this.fuse = ticks(EMBER_RUN.overtimeFuse);
     out.push({ type: 'cartOut', team });
   }
 
@@ -278,7 +277,7 @@ export class EmberRun implements Objective {
         cart.along = Math.min(road.length, cart.along + speed / TICK_RATE);
         cart.rolling = 1;
       }
-    } else if (++this.alone > secs(EMBER_RUN.rollBackAfter) && cart.along > 0) {
+    } else if (++this.alone > ticks(EMBER_RUN.rollBackAfter) && cart.along > 0) {
       cart.along = Math.max(0, cart.along - EMBER_RUN.rollBackSpeed / TICK_RATE);
       cart.rolling = -1;
     }
@@ -312,7 +311,7 @@ export class EmberRun implements Objective {
     if (view.clock > 0) return;
     // Out of time. While a pusher is still at the cart the round goes on.
     if (cart.pushers > 0) {
-      this.fuse = secs(EMBER_RUN.overtimeFuse);
+      this.fuse = ticks(EMBER_RUN.overtimeFuse);
       if (!view.overtime) {
         view.overtime = true;
         out.push({ type: 'overtime' });
@@ -333,7 +332,7 @@ export class EmberRun implements Objective {
     this.strikeCamp();
     if (this.view.winner !== null) return;
     this.view.phase = 'rest';
-    this.view.clock = secs(EMBER_RUN.rest);
+    this.view.clock = ticks(EMBER_RUN.rest);
     this.view.overtime = false;
     if (this.view.cart) this.view.cart.rolling = 0;
   }

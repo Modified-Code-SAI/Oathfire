@@ -6,6 +6,7 @@ import './emotes.css';
 import type { Body, HeroId } from '../../sim/data';
 import { EMOTE_IDS, type EmoteId } from '../../sim/emotes';
 import { facePicture } from '../hud/icons';
+import { RING, labelAt, wedge } from '../hud/wheel';
 import { emoteName } from './emotes';
 
 /** Each emote's mark, drawn on a 24-unit square, but the hero's own, which is their face. */
@@ -17,9 +18,6 @@ const ICONS: Readonly<Record<Exclude<EmoteId, 'own'>, string>> = {
   bow: '<circle cx="17.2" cy="8.6" r="2.4" class="fill"/><path d="M15 10.4L7.6 7.8 6.6 21M7.4 12.2l5.2 1.6M6.9 15.6l4.6 5.4"/>',
 };
 
-/** The wheel's ring, from the middle out, in its own pixels; and the wheel's width (calls.css has it too). */
-const RING = { inner: 64, outer: 172, labels: 118 } as const;
-const SIZE = 360;
 const STEP = 360 / EMOTE_IDS.length;
 
 /** Mouse counts the pointer must move from the middle before it points at an emote. */
@@ -33,13 +31,6 @@ export const emotePick = (x: number, y: number): EmoteId | null => {
   const n = EMOTE_IDS.length;
   const i = ((Math.round(turn / ((Math.PI * 2) / n)) % n) + n) % n;
   return EMOTE_IDS[i]!;
-};
-
-const wedge = (i: number): string => {
-  const mid = (-90 + i * STEP) * (Math.PI / 180), half = (STEP / 2 - 2) * (Math.PI / 180);
-  const p = (r: number, a: number): string => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-  const a0 = mid - half, a1 = mid + half;
-  return `M${p(RING.outer, a0)}A${RING.outer} ${RING.outer} 0 0 1 ${p(RING.outer, a1)}L${p(RING.inner, a1)}A${RING.inner} ${RING.inner} 0 0 0 ${p(RING.inner, a0)}Z`;
 };
 
 export class EmoteWheel {
@@ -58,14 +49,13 @@ export class EmoteWheel {
         <div class="call-wheel emote-wheel">
           <svg viewBox="-180 -180 360 360" aria-hidden="true">
             <circle class="disc" r="${RING.outer + 3}"/>
-            ${EMOTE_IDS.map((_, i) => `<path class="wedge" d="${wedge(i)}"/>`).join('')}
+            ${EMOTE_IDS.map((_, i) => `<path class="wedge" d="${wedge(i, STEP, STEP / 2 - 2)}"/>`).join('')}
             <circle class="hub" r="${RING.inner - 6}"/>
             <circle class="pointer" r="5"/>
           </svg>
           ${EMOTE_IDS.map((id, i) => {
-            const a = (-90 + i * STEP) * (Math.PI / 180);
             const mark = id === 'own' ? '<img alt="" draggable="false">' : `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>`;
-            return `<div class="opt" data-emote="${id}" style="left:${(SIZE / 2 + Math.cos(a) * RING.labels).toFixed(1)}px;top:${(SIZE / 2 + Math.sin(a) * RING.labels).toFixed(1)}px">${mark}<span></span></div>`;
+            return `<div class="opt" data-emote="${id}" style="${labelAt(i, STEP)}">${mark}<span></span></div>`;
           }).join('')}
           <div class="centre"><b>Emotes</b><small>Point, then let go</small></div>
         </div>

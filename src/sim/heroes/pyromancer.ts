@@ -3,12 +3,12 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { type AbilitySlot, type Build, DT, MOVE, PYROMANCER as P, formOf, ticks } from '../data';
+import { DT, MOVE, PYROMANCER as P, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type Unit, type Zone } from '../types';
+import { BTN, type InputCmd, type Unit, type Zone } from '../types';
 import { type V3, addScaled, clone, dot, levelDir, normalize, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { pressedNow, queuePresses, shoot, startCooldown, takeQueued, ultFromDamage } from './kit';
+import { pressedNow, queuePresses, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['cinderfall', 'emberRain', 'starfallRide'];
 
@@ -29,12 +29,7 @@ interface PyromancerKit {
   rideUntil: number;
 }
 
-const kitOf = (u: Unit): PyromancerKit => u.hero!.kit as PyromancerKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('pyromancer', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of her three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (P as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<PyromancerKit>('pyromancer', P);
 
 // ------------------------------------------------------------ left mouse
 
@@ -355,9 +350,7 @@ export const pyromancer: HeroLogic = {
   numbers: P,
   cooldowns: { alt: P.kilnbreath.cooldown, q: P.frostRing.cooldown, f: P.emberstep.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): PyromancerKit {
     return { pouring: false, fuel: FULL, nextPulse: 0, refillAt: 0, dry: false, stepAgainBy: 0, rideUntil: 0 };

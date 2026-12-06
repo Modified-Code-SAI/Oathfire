@@ -5,6 +5,7 @@ import { BOT_LEVELS, type BotLevelId, type DuelSize, HOSTED_GAMES, ROOM_GAMES, t
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
+import { isObject } from '../sim/checks';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
 const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
@@ -327,7 +328,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
 /** What was kept, if it is settings at all: text that reads as a list or a word is not, and none of it is taken. */
 const kept = (text: string): Partial<Settings> => {
   const read: unknown = JSON.parse(text);
-  return typeof read === 'object' && read !== null && !Array.isArray(read) ? (read as Partial<Settings>) : {};
+  return isObject(read) ? (read as Partial<Settings>) : {};
 };
 
 export const loadSettings = (): Settings => {

@@ -12,9 +12,9 @@
 //
 // The yard's props stand in a match as they do in practice, with their solid shapes.
 
-import { type MapDef, type Piece, type SpawnPoint, box, cylinder } from '../../sim/map';
+import { type MapDef, type Piece, box, cylinder } from '../../sim/map';
 import { withParts } from '../../sim/maps/shapes';
-import { MAPS, SKIRMISH_YARD } from '../../sim/net/arena';
+import { MAPS, SKIRMISH_YARD, row } from '../../sim/net/arena';
 import { v3 } from '../../sim/vec';
 import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS } from './props';
 
@@ -55,9 +55,6 @@ export const MATCH_YARD: MapDef = {
   pieces: [...SKIRMISH_YARD.pieces, ...MATCH_ONLY, ...PROP_PIECES],
   props: YARD_PROPS,
 };
-
-/** A team's row of five starting places across the yard at `z`, every one looking along `yaw`. */
-const row = (team: number, z: number, yaw: number): SpawnPoint[] => [0, -4, 4, -8, 8].map((x) => ({ pos: v3(x, 0, z), yaw, team }));
 
 /**
  * Free play with friends online: the practice yard as it is played here, with its dummies and props, and each

@@ -17,7 +17,7 @@ import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import type { Mood } from './mood';
-import { paintGlobals, rng } from './paint';
+import { paintGlobals } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
@@ -29,6 +29,7 @@ import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
 import { windowMaterial, windowPane } from './windows';
 import { foeColor } from '../teamColors';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
+import { rng } from '../rng';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 

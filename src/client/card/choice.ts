@@ -3,6 +3,7 @@
 // stand at on the ladder and the backdrops it has opened, and what the season tracks have given (src/sim/season.ts).
 // A choice that is no longer earned falls back quietly to what is.
 
+import { objectFrom } from '../../sim/checks';
 import { type BackdropId, type CardInfo, DEFAULT_BACKDROP, backdropEarned, backdropOf, rankAt } from '../../sim/card';
 import { type Body, HERO_IDS, type HeroId } from '../../sim/data';
 import { cleanTitle } from '../../sim/mastery';
@@ -49,14 +50,8 @@ export const choiceText = (choice: CardChoice): string =>
 export const choiceFrom = (text: unknown): CardChoice | null => {
   if (text === '') return { ...DEFAULT_CHOICE };
   if (typeof text !== 'string' || text.length > 200) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
+  const o = objectFrom(text);
+  if (!o) return null;
   let title: TitleChoice = 'auto';
   if (o.t === 'none') title = 'none';
   else if (typeof o.t === 'string' && o.t.startsWith('season:')) {

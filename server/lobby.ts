@@ -14,7 +14,7 @@
 // a duel or free play there (`roomSetup`).
 
 import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
-import { TICK_RATE } from '../src/sim/data';
+import { TICK_RATE, ticks } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
@@ -104,7 +104,7 @@ export class Lobby {
 
   constructor(private readonly options: LobbyOptions = {}) {
     this.maxRooms = options.maxRooms ?? 20;
-    this.emptyTicks = Math.round((options.emptyRoomSeconds ?? 30) * TICK_RATE);
+    this.emptyTicks = ticks(options.emptyRoomSeconds ?? 30);
     this.rng = options.rng ?? Math.random;
   }
 

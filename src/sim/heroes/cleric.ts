@@ -4,9 +4,9 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { type AbilitySlot, type Build, CLERIC as C, formOf, ticks } from '../data';
+import { CLERIC as C, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type Unit } from '../types';
+import { BTN, type InputCmd, type Unit } from '../types';
 import { type V3, addScaled, clone, len, levelDir, scale, sub, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
@@ -18,6 +18,7 @@ import {
   takeQueued,
   ultFromDamage,
   ultFromHealing,
+  readers,
 } from './kit';
 
 const OWN_ULT = ['chorusOfDawn', 'dirgeOfDusk', 'anoint'];
@@ -32,12 +33,7 @@ interface ClericKit {
   carriedBy: number;
 }
 
-const kitOf = (u: Unit): ClericKit => u.hero!.kit as ClericKit;
-const formIn = (build: Readonly<Build>, slot: AbilitySlot): string => formOf('cleric', slot, build);
-const form = (u: Unit, slot: AbilitySlot): string => formIn(u.hero!.build, slot);
-/** The wait of whichever form a build puts on a button. Every form of her three waiting buttons has one. */
-const waitIn = (build: Readonly<Build>, slot: CooldownSlot): number =>
-  (C as unknown as Record<string, { cooldown: number }>)[formIn(build, slot)]!.cooldown;
+const { kitOf, form, cooldownsFor } = readers<ClericKit>('cleric', C);
 
 // ------------------------------------------------------------ left mouse
 
@@ -270,9 +266,7 @@ export const cleric: HeroLogic = {
   numbers: C,
   cooldowns: { alt: C.mendingLight.cooldown, q: C.vigil.cooldown, f: C.shieldingVow.cooldown },
 
-  cooldownsFor(build) {
-    return { alt: waitIn(build, 'alt'), q: waitIn(build, 'q'), f: waitIn(build, 'f') };
-  },
+  cooldownsFor,
 
   createKit(): ClericKit {
     return { flyTo: 0, beam: 0, carriedZone: 0, carriedBy: 0 };

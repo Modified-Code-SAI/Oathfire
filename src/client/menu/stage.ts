@@ -15,7 +15,7 @@ import type { Body, HeroId } from '../../sim/data';
 import { victoryPose } from '../emotes/emotes';
 import { HERO_COLORS } from '../hud/icons';
 import { CARRY } from '../render/actors';
-import { loadClips, loadFile } from '../render/heroModel';
+import { heldItem, loadClips, loadFile } from '../render/heroModel';
 import { warmShaders } from '../render/keepShaders';
 import { Biped } from '../render/rig';
 
@@ -327,19 +327,7 @@ export class Stage {
       const [file, clips] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips()]);
       const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero });
       const arm = async (hand: THREE.Object3D | undefined, item: string | undefined): Promise<void> => {
-        if (!hand || !item) return;
-        const weapon = (await loadFile(`heroes/${hero}/${item}.glb`)).scene.clone(true);
-        const grip = weapon.getObjectByName('grip');
-        if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
-        weapon.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.castShadow = true;
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          mat.metalness = 0;
-          mat.roughness = 0.7;
-        });
-        hand.add(weapon);
+        if (hand && item) hand.add(await heldItem(`heroes/${hero}/${item}.glb`));
       };
       await Promise.all([arm(biped.node('hand_r_attach'), carry.right), arm(biped.node('hand_l_attach'), carry.left)]);
       // A light of the hero's own colour on their edge, which lifts them off the world behind.

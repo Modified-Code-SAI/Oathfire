@@ -2,7 +2,7 @@
 // and the sparring partner is picked by face, with a button that sets the yard up afresh; and a small line at the
 // top of the screen while playing that says which controls are on. See yard.ts for what each does.
 
-import { HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, ROLE_NAMES, heroName, given } from '../../sim/data';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import type { Difficulty } from '../settings';
 import { type YardRules, anyYardRule } from './yard';
@@ -50,7 +50,7 @@ export class YardPanel {
     const faces = HERO_IDS.map((id) => {
       const body = HERO_DEFAULT_BODY[id];
       return `<button type="button" class="y-face" data-partner="${id}" style="--hero:${HERO_COLORS[id][0]}" aria-label="${heroName(id, body)}, ${ROLE_NAMES[HERO_DATA[id].role]}">
-        <img alt="" draggable="false" src="${facePicture(id, body)}"><span>${heroName(id, body).split(' ')[0]}</span></button>`;
+        <img alt="" draggable="false" src="${facePicture(id, body)}"><span>${given(heroName(id, body))}</span></button>`;
     }).join('');
     this.el.innerHTML = `
       <h3 class="y-title">Yard controls</h3>
@@ -141,7 +141,7 @@ export class YardTag {
     if (rules.noCooldowns) parts.push('No cooldowns');
     if (rules.ultReady) parts.push('Ultimate always ready');
     if (rules.strafe) parts.push('Dummies walking');
-    if (rules.partner) parts.push(`Sparring ${(partner || heroName(rules.partner)).split(' ')[0]}`);
+    if (rules.partner) parts.push(`Sparring ${given(partner || heroName(rules.partner))}`);
     const text = `${parts.join(' · ')}|${escKey}`;
     if (text === this.said) return;
     this.said = text;

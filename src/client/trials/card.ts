@@ -3,7 +3,7 @@
 // their keys, the one under way saying in full what to do and how far it has got, and the medals still in reach
 // at the bottom. Before the first move it says that the clock waits for one.
 
-import { type HudSize, type HudWidth, hudInset, hudScale } from '../hud/cues';
+import { SideCard } from '../hud/sideCard';
 import type { Keys } from '../keys';
 import '../guide/guide.css';
 import './trials.css';
@@ -24,8 +24,7 @@ const progressWords = (trial: Trial, step: number, progress: number): string => 
   return s.within !== undefined && s.within <= 1 ? `${n(progress)} of ${goal} at once` : `${n(progress)} of ${goal}`;
 };
 
-export class TrialCard {
-  readonly el: HTMLDivElement;
+export class TrialCard extends SideCard {
   private readonly list: HTMLOListElement;
   private readonly clock: HTMLElement;
   private readonly name: HTMLElement;
@@ -33,23 +32,20 @@ export class TrialCard {
   private readonly end: HTMLElement;
   private lines: HTMLLIElement[] = [];
   private trial: Trial | null = null;
-  private shown = false;
-  /** Seconds left before a finished card goes, or -1 while it is not finished. */
-  private leaving = -1;
-  private fitFor = '';
   /** What was last drawn, so that a frame that changes nothing touches nothing. */
   private drawn = { step: -1, clock: '', progress: '', medal: '', waiting: false };
 
   constructor(root: HTMLElement) {
-    this.el = document.createElement('div');
-    this.el.className = 'guide trial hidden';
-    this.el.innerHTML = `
+    super(
+      root,
+      'guide trial',
+      `
       <div class="g-head"><b class="tr-name"></b><span class="tr-clock"></span></div>
       <ol class="g-list"></ol>
       <p class="tr-wait">The clock starts when you move.</p>
       <div class="tr-medals"></div>
-      <p class="g-end tr-end"></p>`;
-    root.appendChild(this.el);
+      <p class="g-end tr-end"></p>`,
+    );
     this.list = this.el.querySelector('.g-list')!;
     this.clock = this.el.querySelector('.tr-clock')!;
     this.name = this.el.querySelector('.tr-name')!;
@@ -129,34 +125,6 @@ export class TrialCard {
     this.leaving = TRIAL_LINGER;
   }
 
-  /** Shows the card during play, or hides it while the menu is up. */
-  setShown(on: boolean): void {
-    this.shown = on;
-    this.show();
-  }
-
-  /**
-   * Keeps the card within the middle of a very wide screen, and draws it at the display's size, as the rest of the
-   * display is kept (hud.ts fit). Cheap each frame.
-   */
-  fit(width: number, height: number, hudWidth: HudWidth, hudSize: HudSize): void {
-    const key = `${width}x${height}:${hudWidth}:${hudSize}`;
-    if (key === this.fitFor) return;
-    this.fitFor = key;
-    const { size } = hudScale(width, height, hudSize, hudWidth);
-    this.el.style.zoom = `${size}`;
-    this.el.style.setProperty('--inset', `${(hudInset(width, height, hudWidth) / size).toFixed(2)}px`);
-  }
-
-  /** Counts down a finished card. True on the frame it has gone. */
-  update(dt: number): boolean {
-    if (this.leaving < 0 || !this.shown) return false;
-    this.leaving -= dt;
-    if (this.leaving > 0) return false;
-    this.stop();
-    return true;
-  }
-
   /** Takes the card away. */
   stop(): void {
     this.trial = null;
@@ -167,9 +135,5 @@ export class TrialCard {
   /** True while the card has a trial to show. */
   get on(): boolean {
     return this.trial !== null;
-  }
-
-  private show(): void {
-    this.el.classList.toggle('hidden', !(this.trial && this.shown));
   }
 }

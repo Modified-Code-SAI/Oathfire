@@ -11,10 +11,11 @@
 // hears is written.
 
 import './subtitles.css';
-import { heroName } from '../../sim/data';
+import { heroName, given } from '../../sim/data';
 import type { SaidLine } from '../audio/audio';
 import { isCallLine } from '../audio/voices';
 import type { SubtitleSize } from '../settings';
+import { esc } from '../text';
 
 const SUBTITLE = {
   /** The most lines on the screen at once. */
@@ -26,12 +27,10 @@ const SUBTITLE = {
   fade: 0.35,
 };
 
-/** Makes a piece of text safe to put inside markup. */
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A line as it is written: the speaker's first name, then the words. */
 export const subtitleHtml = (line: Pick<SaidLine, 'hero' | 'body' | 'text' | 'side'>): string =>
-  `<p class="sub ${line.side}"><b>${esc(heroName(line.hero, line.body).split(' ')[0]!)}</b><span>${esc(line.text)}</span></p>`;
+  `<p class="sub ${line.side}"><b>${esc(given(heroName(line.hero, line.body)))}</b><span>${esc(line.text)}</span></p>`;
 
 /** The announcer's line as it is written. */
 export const announcerHtml = (text: string): string => `<p class="sub announcer"><b>Announcer</b><span>${esc(text)}</span></p>`;

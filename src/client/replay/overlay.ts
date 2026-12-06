@@ -6,8 +6,8 @@ import { cardHtml } from '../card/card';
 import { formName, paintingFor } from '../hud/cues';
 import { HERO_COLORS, facePicture, pictureOf } from '../hud/icons';
 import './replay.css';
+import { esc } from '../text';
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Someone shown in a replay's title. */
 export interface Billed {

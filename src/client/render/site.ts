@@ -5,8 +5,8 @@
 // finds there. The Proving Yard's site is the one the game began with; each match map has its own.
 
 import type { MapDef, Piece } from '../../sim/map';
-import { rng } from './paint';
 import { BANNER_SPOTS, HOUSES, PATHS, TREE_SPOTS } from './yard';
+import { rng } from '../rng';
 
 /** A paved path as x1, z1, x2, z2 and a half-width. A zero-length one is a round pad. */
 type PathSeg = [number, number, number, number, number];

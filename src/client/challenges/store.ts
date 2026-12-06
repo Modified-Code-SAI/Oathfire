@@ -17,6 +17,7 @@ import {
   weekKey,
   weeklyFor,
 } from './challenges';
+import { isObject } from '../../sim/checks';
 
 /** A challenge as the player sees it. */
 export interface ChallengeView {
@@ -51,7 +52,6 @@ interface Saved {
 
 const KEY = 'oathfire.challenges.v1';
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** A saved state for a challenge, if the save has a sound one for it. */
 const stateOf = (c: Challenge, raw: unknown): ChallengeState | null => {

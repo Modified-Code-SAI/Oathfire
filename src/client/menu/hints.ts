@@ -1,3 +1,4 @@
+import { esc } from '../text';
 // Quick words for the menus' small marks (a mastery level, a rank's emblem, a crest, a ladder tier, a hero's face):
 // shown at once beside what is pointed at or reached by the keyboard or a controller's ring, in the game's own dress.
 // They stand in for the browser's tooltip, which is slow to come, plain, and never shown to a controller. Anything in
@@ -41,6 +42,6 @@ export const bindHints = (root: HTMLElement): void => {
 
 /** The attributes that give a mark its quick words: `data-hint`, and its spoken name when it has no words of its own. */
 export const hintAttrs = (words: string, label = true): string => {
-  const safe = words.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const safe = esc(words);
   return ` data-hint="${safe}"${label ? ` aria-label="${safe}"` : ''}`;
 };

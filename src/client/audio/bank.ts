@@ -7,6 +7,7 @@
 // one footstep on repeat.
 
 import { fetchBytes } from '../again';
+import { decode } from './decode';
 
 /** Every set, with how many takes it holds. The order is the order they are fetched in. */
 export const SETS = {
@@ -74,10 +75,7 @@ class Bank {
         const [set, i] = jobs[next++];
         try {
           const bytes = await fetchBytes(`${base}${set}/${i + 1}.mp3`);
-          const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
-            const result = ctx.decodeAudioData(bytes, resolve, reject);
-            if (result && typeof result.then === 'function') result.then(resolve, reject);
-          });
+          const buffer = await decode(ctx, bytes);
           this.takes.get(set)![i] = trimmed(buffer);
           this.ready++;
         } catch {

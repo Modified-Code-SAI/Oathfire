@@ -2,36 +2,32 @@
 // Each goal is a line with its key at the end; the one the card points to also says in full what to do. A
 // line ticked off pops gold. Once all are done the card says so, lingers a while, and goes.
 
-import { type HudSize, type HudWidth, hudInset, hudScale } from '../hud/cues';
+import { SideCard } from '../hud/sideCard';
 import type { Goal, GoalId } from './guide';
 import './guide.css';
 
 /** Seconds the card stays up once every goal is done, before it fades away. */
 const LINGER = 7;
 
-export class GuideCard {
-  readonly el: HTMLDivElement;
+export class GuideCard extends SideCard {
   private readonly list: HTMLOListElement;
   private readonly count: HTMLElement;
   private readonly lines = new Map<GoalId, HTMLLIElement>();
   private goals: readonly Goal[] = [];
   /** True while there is a guide to show; the card is on screen only while it is, and play is going on. */
   private active = false;
-  private shown = false;
   /** A goal the card points to ahead of its turn, while something is said under it: the ultimate once it is ready. */
   private pinned: GoalId | null = null;
-  /** Seconds left before a finished card goes, or -1 while it is not finished. */
-  private leaving = -1;
-  private fitFor = '';
 
   constructor(root: HTMLElement) {
-    this.el = document.createElement('div');
-    this.el.className = 'guide hidden';
-    this.el.innerHTML = `
+    super(
+      root,
+      'guide',
+      `
       <div class="g-head"><b>Your first match</b><span class="g-count"></span></div>
       <ol class="g-list"></ol>
-      <p class="g-end">You know it all. Now win the match!</p>`;
-    root.appendChild(this.el);
+      <p class="g-end">You know it all. Now win the match!</p>`,
+    );
     this.list = this.el.querySelector('.g-list')!;
     this.count = this.el.querySelector('.g-count')!;
   }
@@ -91,34 +87,6 @@ export class GuideCard {
     this.point();
   }
 
-  /** Shows the card during play, or hides it while the menu is up. */
-  setShown(on: boolean): void {
-    this.shown = on;
-    this.show();
-  }
-
-  /**
-   * Keeps the card within the middle of a very wide screen, and draws it at the display's size, as the rest of the
-   * display is kept (hud.ts fit). Cheap each frame.
-   */
-  fit(width: number, height: number, hudWidth: HudWidth, hudSize: HudSize): void {
-    const key = `${width}x${height}:${hudWidth}:${hudSize}`;
-    if (key === this.fitFor) return;
-    this.fitFor = key;
-    const { size } = hudScale(width, height, hudSize, hudWidth);
-    this.el.style.zoom = `${size}`;
-    this.el.style.setProperty('--inset', `${(hudInset(width, height, hudWidth) / size).toFixed(2)}px`);
-  }
-
-  /** Counts down a finished card. True on the frame it has gone, for the guide to be put away. */
-  update(dt: number): boolean {
-    if (this.leaving < 0 || !this.shown) return false;
-    this.leaving -= dt;
-    if (this.leaving > 0) return false;
-    this.stop();
-    return true;
-  }
-
   /** Takes the card away for good. */
   stop(): void {
     this.active = false;
@@ -137,9 +105,5 @@ export class GuideCard {
     for (const [id, li] of this.lines) li.classList.toggle('now', id === next?.id);
     const done = this.goals.filter((g) => g.done).length;
     this.count.textContent = `${done} of ${this.goals.length}`;
-  }
-
-  private show(): void {
-    this.el.classList.toggle('hidden', !(this.active && this.shown));
   }
 }

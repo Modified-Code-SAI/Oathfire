@@ -5,6 +5,8 @@
 //
 // Angles here are as the camera's: yaw turns left as it grows, from looking toward -z; pitch is up.
 
+import { wrap } from './num';
+
 /** How much the assist does: the share of turning taken off over an enemy, and the share of its drift followed. */
 const ASSIST = {
   off: { slow: 0, follow: 0 },
@@ -49,8 +51,6 @@ export interface AimHelp {
 }
 
 export const NO_HELP: Readonly<AimHelp> = { slow: 1, yaw: 0, pitch: 0, target: -1 };
-
-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where a target is from the eye, as the yaw and pitch that would look at the point of it nearest the aim, and how far. */
 export const bearingOf = (eye: Eye, pitch: number, t: AimTarget): { yaw: number; pitch: number; far: number } => {

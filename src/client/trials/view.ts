@@ -2,7 +2,7 @@
 // the medal earned and the best time, and shows the one picked in full: its four tasks, the times for the medals
 // and a button to take it. The best times are kept in the builds (src/client/builds/store.ts).
 
-import { type Body, HERO_DATA, HERO_IDS, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { type Body, HERO_DATA, HERO_IDS, type HeroId, ROLE_NAMES, heroName, given } from '../../sim/data';
 import type { Builds } from '../builds/store';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import type { Keys } from '../keys';
@@ -10,14 +10,14 @@ import { keyOf, medalHtml } from './marks';
 import { TRIALS } from './heroTrials';
 import './trials.css';
 import { MEDAL_NAMES, type Medal, type Trial, medalFor, showTime } from './trials';
+import { esc } from '../text';
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A gap between two times: "4.2 s". */
 const gap = (seconds: number): string => `${Math.max(0, Math.round(seconds * 10) / 10).toFixed(1)} s`;
 
 /** A hero's first name: "Sorcha". */
-const firstName = (hero: HeroId, body: Body): string => heroName(hero, body).split(' ')[0]!;
+const firstName = (hero: HeroId, body: Body): string => given(heroName(hero, body));
 
 /** The medal a best time has earned, or null before the trial is finished. */
 const medalOf = (trial: Trial, best: number | undefined): Medal | null => (best === undefined ? null : medalFor(trial, best));

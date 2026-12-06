@@ -5,7 +5,7 @@ import { HERO_IDS } from '../../sim/data';
 import { EMOTE_MOVES, HELD_MOVES, LOOPED_MOVES, SIGNATURES, VICTORY_POSES } from './emoteMoves';
 import { MOVES, buildMove, movesFor } from './moves';
 import { runShares } from './rig';
-import { turnGap } from './actors';
+import { turnGap } from '../num';
 
 /** A bare skeleton with the shared bone names, arms out to the sides, legs straight down, facing +z. */
 const skeleton = (): GLTF => {

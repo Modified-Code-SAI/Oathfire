@@ -16,7 +16,7 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya-sans/latin-800.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, STANDARD_BUILD, TICK_RATE, abilityText, formOf, formsOf, heroName } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, STANDARD_BUILD, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
@@ -796,10 +796,10 @@ const start = async (): Promise<void> => {
   const heardCall = (seat: Seat, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}): void => {
     const own = seat === session.me;
     const foeSeat = o.unit === null || o.unit === undefined ? undefined : session.seatOf(o.unit);
-    const foe = foeSeat && foeSeat.team !== seat.team ? heroName(foeSeat.hero, foeSeat.body).split(' ')[0]! : null;
+    const foe = foeSeat && foeSeat.team !== seat.team ? given(heroName(foeSeat.hero, foeSeat.body)) : null;
     callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe, where: call === 'enemy' || call === 'here' ? calledPlace(o.at) : null }), own });
     if (o.at && (call === 'here' || call === 'enemy')) {
-      const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : seat.name.split(' ')[0]!;
+      const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : given(seat.name);
       callsView.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
     }
     if (!own) hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
@@ -1382,12 +1382,12 @@ const start = async (): Promise<void> => {
   /** What the menu's button says for a change of hero (another hero, or its other version, or other forms) in the match under way. */
   const switchLabel = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string => {
     if (to.hero !== from.hero) return `Switch to ${HERO_DATA[to.hero].archetype}`;
-    if (to.body !== from.body) return `Switch to ${heroName(to.hero, to.body).split(' ')[0]}`;
+    if (to.body !== from.body) return `Switch to ${given(heroName(to.hero, to.body))}`;
     return 'Switch to these forms';
   };
   /** Who the player becomes at the gate, in words: "the Templar", "Sorcha", or null for new forms on the same hero. */
   const becomes = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string | null =>
-    to.hero !== from.hero ? `the ${HERO_DATA[to.hero].archetype}` : to.body !== from.body ? heroName(to.hero, to.body).split(' ')[0]! : null;
+    to.hero !== from.hero ? `the ${HERO_DATA[to.hero].archetype}` : to.body !== from.body ? given(heroName(to.hero, to.body)) : null;
 
   /** In a match against bots: asks for the hero the menu shows, which the player becomes at once at their gate, or once they are there. */
   const switchHero = (): void => {
@@ -3184,7 +3184,7 @@ const start = async (): Promise<void> => {
         break;
       case 'shield': {
         // A shield of holy light on the player themselves is told by a glow at the edge of their sight while it holds.
-        if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + Math.round(ev.duration * TICK_RATE);
+        if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + ticks(ev.duration);
         // A shield the player gave someone else rises over them as a pale blue number, as a heal rises green.
         const target = sim.unit(ev.target);
         if (ev.target !== hero.id && byMe(ev.source) && target) {
@@ -3236,7 +3236,7 @@ const start = async (): Promise<void> => {
         // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
         if (mine && ev.kind === 'starfallRide') {
           burst(0xffa256, 0.9);
-          ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, Math.round(ev.delay * TICK_RATE)) };
+          ride = { from: { ...hero.pos }, to: { ...ev.pos }, start: sim.tick, ticks: Math.max(1, ticks(ev.delay)) };
         }
         break;
       case 'strikeLand':
