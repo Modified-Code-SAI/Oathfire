@@ -6,7 +6,7 @@
 //                     players from this computer only.
 //   ALLOWED_ORIGINS   web addresses allowed to connect, comma separated
 //   MAX_ROOMS         most rooms open at once (default 20)
-//   BOT_SKILL         0 (gentle) to 1 (sharp), default 0.5
+//   BOT_SKILL         0 (gentle) to 1 (sharp), default 0.5: every bot in a room opened without a bot setting
 //   SNAPSHOT_EVERY    send state every N ticks (default 1, the smoothest)
 //   PRACTICE          set to 1 for practice rules (ultimates fill faster, and no score is kept)
 //   MAP               the id of the map a skirmish is played on (default: the match yard, as a match against bots uses)

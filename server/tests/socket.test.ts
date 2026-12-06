@@ -215,6 +215,27 @@ describe('a real server on this machine', () => {
     }
   });
 
+  it('opens a room with the bots playing as asked, and a friend there changes it for everyone', { timeout: 20000, retry: 2 }, async () => {
+    const ann = await NetClient.connect({ url, name: 'Ann', hero: 'templar', game: 'emberRun', map: 'vowbridge', level: 'easy' });
+    const ben = await NetClient.connect({ url, name: 'Ben', hero: 'cleric', room: ann.room });
+    try {
+      const still = (): InputCmd => ({ moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+      expect(ann.roomLevel).toEqual({ level: 'easy' });
+      expect(ben.setsLevel).toBe(true);
+      expect(server.lobby.rooms.get(ann.room)!.level).toBe('easy');
+      ben.askLevel('hard');
+      for (let i = 0; i < 100 && ann.roomLevel?.level !== 'hard'; i++) {
+        await play(ann, 0.02, still);
+        await play(ben, 0.02, still);
+      }
+      expect(ann.roomLevel).toEqual({ level: 'hard', by: 'Ben' });
+      expect(server.lobby.rooms.get(ann.room)!.level).toBe('hard');
+    } finally {
+      ben.leave();
+      ann.leave();
+    }
+  });
+
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
   });
