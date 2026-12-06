@@ -564,8 +564,8 @@
 }
 /* A choice and its line share a row while they fit. On a narrower panel the line drops beneath the name rather than
    being cut off part-way ("Bronze to Champi…"). The ladder's own sheet loads after this one, hence `.menu`. */
-.menu .rank-kind button, .online .o-teams button, .online .o-kind button, .online .o-bots button { flex-wrap: wrap; row-gap: 0.05em; }
-.menu .rank-kind i, .online .o-teams i, .online .o-kind i, .online .o-bots i { overflow: visible; white-space: normal; text-overflow: clip; line-height: 1.25; }
+.menu .rank-kind button, .duel-size button, .online .o-teams button, .online .o-kind button, .online .o-bots button { flex-wrap: wrap; row-gap: 0.05em; }
+.menu .rank-kind i, .duel-size i, .online .o-teams i, .online .o-kind i, .online .o-bots i { overflow: visible; white-space: normal; text-overflow: clip; line-height: 1.25; }
 /* A short screen, such as a 1440x900, 1366x768 or 1280x720 laptop: the text is held at its smallest size, so the Play
    page (with the welcome for someone new) and the Settings page are made a little tighter to fit without scrolling. */
 @media (max-height: 920px) {
