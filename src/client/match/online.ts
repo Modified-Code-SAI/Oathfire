@@ -147,6 +147,11 @@ export class OnlineSession implements Sitting {
     return this.net.bots;
   }
 
+  /** How many seats each side has, the empty ones too: one or two in a duel, five in any other room. */
+  get perSide(): number {
+    return Math.max(1, Math.round(this.roster.length / TEAM_COUNT));
+  }
+
   /** True for free play: the practice yard with friends, where no score is kept and any form can be tried. */
   get freePlay(): boolean {
     return this.net.game === 'freeplay';
