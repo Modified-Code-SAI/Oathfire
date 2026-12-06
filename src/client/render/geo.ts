@@ -29,28 +29,137 @@ const nudge = (geo: THREE.BufferGeometry, amount: number, seed: number): THREE.B
   return geo;
 };
 
-/** A box with rounded edges, sized by full width, height and depth. */
+/** The widest edge, in metres, that is cut straight across. A wider one is rounded, as it is wide enough for its curve to be seen. */
+const CUT_EDGE = 0.03;
+
+/** The six faces of a box as three's own box lists them: the two axes across the face, the axis it faces along, and which way each runs. */
+const FACES = [
+  [2, 1, 0, -1, -1, 1],
+  [2, 1, 0, 1, -1, -1],
+  [0, 2, 1, 1, 1, 1],
+  [0, 2, 1, 1, -1, -1],
+  [0, 1, 2, 1, -1, 1],
+  [0, 1, 2, -1, -1, -1],
+] as const;
+
+/**
+ * A box with its edges and corners cut off `r` back from each, sized by full width, height and depth. Light falls
+ * across each cut as it would across a rounded edge, as the cut's corners point the way the faces beside them do:
+ * so it looks rounded, with 44 triangles where a rounded box of one segment has 108, and 24 corners to store where
+ * that has 324.
+ *
+ * Its six flat faces are the very triangles a rounded box of one segment has for its flat faces, number for number
+ * (worked out here in the same steps as `RoundedBoxGeometry` takes), so a wall or a floor made of these is drawn
+ * exactly as it was. Only the narrow edges differ.
+ */
+const cutBox = (w: number, h: number, d: number, r: number): THREE.BufferGeometry => {
+  const positions = new Float32Array(72), normals = new Float32Array(72), index: number[] = [];
+  // Which of the 24 corners is by each corner of the box, on the face along each axis.
+  const by = new Uint8Array(24);
+  const at = (corner: number, axis: number): number => by[corner * 3 + axis]!;
+  const inner = new THREE.Vector3(w, h, d).divideScalar(2).subScalar(r);
+  const unit = new THREE.Vector3(), n = new THREE.Vector3();
+  const third = 1 / 3, sixth = 0.5 / 3;
+  FACES.forEach(([u, v, along, uWay, vWay, side], face) => {
+    for (let iy = 1; iy <= 2; iy++) {
+      for (let ix = 1; ix <= 2; ix++) {
+        // Where three puts this corner on a box one metre each way, cut in three: kept, as it keeps it, as a 32-bit number.
+        unit.setComponent(u, Math.fround((ix * third - 0.5) * uWay));
+        unit.setComponent(v, Math.fround((iy * third - 0.5) * vWay));
+        unit.setComponent(along, 0.5 * side);
+        n.copy(unit);
+        n.x -= Math.sign(n.x) * sixth;
+        n.y -= Math.sign(n.y) * sixth;
+        n.z -= Math.sign(n.z) * sixth;
+        n.normalize();
+        const i = face * 4 + (iy - 1) * 2 + (ix - 1);
+        positions[i * 3] = inner.x * Math.sign(unit.x) + n.x * r;
+        positions[i * 3 + 1] = inner.y * Math.sign(unit.y) + n.y * r;
+        positions[i * 3 + 2] = inner.z * Math.sign(unit.z) + n.z * r;
+        normals[i * 3] = n.x;
+        normals[i * 3 + 1] = n.y;
+        normals[i * 3 + 2] = n.z;
+        by[((unit.x > 0 ? 1 : 0) | (unit.y > 0 ? 2 : 0) | (unit.z > 0 ? 4 : 0)) * 3 + along] = i;
+      }
+    }
+    // The face itself, its two triangles in three's order.
+    const a = face * 4, b = a + 2, c = a + 3, e = a + 1;
+    index.push(a, b, e, b, c, e);
+  });
+  // A triangle of a cut, turned to face outward: the way its corners point between them.
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), out = new THREE.Vector3();
+  const tri = (i: number, j: number, k: number): void => {
+    unit.fromArray(positions, i * 3);
+    p.fromArray(positions, j * 3).sub(unit);
+    q.fromArray(positions, k * 3).sub(unit);
+    out.fromArray(normals, i * 3).add(n.fromArray(normals, j * 3)).add(n.fromArray(normals, k * 3));
+    if (p.cross(q).dot(out) >= 0) index.push(i, j, k);
+    else index.push(i, k, j);
+  };
+  for (let axis = 0; axis < 3; axis++) {
+    // The four edges that run along this axis, each between the two faces beside it.
+    const ua = (axis + 1) % 3, va = (axis + 2) % 3, along = 1 << axis;
+    for (const su of [0, 1 << ua]) {
+      for (const sv of [0, 1 << va]) {
+        tri(at(su | sv, ua), at(su | sv | along, ua), at(su | sv | along, va));
+        tri(at(su | sv, ua), at(su | sv | along, va), at(su | sv, va));
+      }
+    }
+  }
+  for (let corner = 0; corner < 8; corner++) tri(at(corner, 0), at(corner, 1), at(corner, 2));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex(index);
+  return geo;
+};
+
+/** The same shape with every corner stored once, where it had one for each triangle that meets there. */
+const shared = (geo: THREE.BufferGeometry): THREE.BufferGeometry => {
+  const pos = geo.getAttribute('position'), nor = geo.getAttribute('normal');
+  const seen = new Map<string, number>();
+  const positions: number[] = [], normals: number[] = [], index: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i)} ${pos.getY(i)} ${pos.getZ(i)} ${nor.getX(i)} ${nor.getY(i)} ${nor.getZ(i)}`;
+    let to = seen.get(key);
+    if (to === undefined) {
+      seen.set(key, (to = seen.size));
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+    }
+    index.push(to);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  out.setIndex(index);
+  return out;
+};
+
+/**
+ * A box with soft edges, sized by full width, height and depth. `bevel` says how soft; a narrow edge is cut
+ * straight across and a wide one rounded (`CUT_EDGE`), and `segments` above 1 always rounds.
+ */
 export const chunkyBox = (w: number, h: number, d: number, bevel = 0.08, segments = 1): THREE.BufferGeometry => {
-  const r = Math.min(bevel * 0.35, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
-  // A world asks for the same few boxes thousands of times (every window frame, beam and stone of a course), and
-  // working out a rounded box is slow. Each is worked out once while a world is built, and copied after that.
+  const r = Math.max(0.001, Math.min(bevel * 0.35, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+  // A world asks for the same few boxes thousands of times (every window frame, beam and stone of a course). Each
+  // is worked out once while a world is built, and copied after that.
   const key = `${w} ${h} ${d} ${r} ${segments}`;
   let box = boxesMade.get(key);
   if (!box) {
     if (boxesMade.size === 0) setTimeout(() => boxesMade.clear(), 0);
-    boxesMade.set(key, (box = flat(new RoundedBoxGeometry(w, h, d, segments, Math.max(r, 0.001)))));
+    boxesMade.set(key, (box = segments === 1 && r <= CUT_EDGE ? cutBox(w, h, d, r) : shared(new RoundedBoxGeometry(w, h, d, segments, r))));
   }
-  // A copy, as the caller may bend it (`wobble`). Plain: a rounded box's own `clone` works out a new rounded box first.
+  // A copy, as the caller may move or turn it. Plain: a rounded box's own `clone` works out a new rounded box first.
   return new THREE.BufferGeometry().copy(box);
 };
-/** Rounded boxes already worked out, kept only until the world being built is done (the end of this task). */
+/** Boxes already worked out, kept only until the world being built is done (the end of this task). */
 const boxesMade = new Map<string, THREE.BufferGeometry>();
 
 export const cylinderGeo = (rTop: number, rBottom: number, h: number, radial = 10, heightSegments = 1): THREE.BufferGeometry =>
-  flat(new THREE.CylinderGeometry(rTop, rBottom, h, radial, heightSegments));
+  new THREE.CylinderGeometry(rTop, rBottom, h, radial, heightSegments);
 
-export const coneGeo = (r: number, h: number, radial = 10): THREE.BufferGeometry =>
-  flat(new THREE.ConeGeometry(r, h, radial, 1));
+export const coneGeo = (r: number, h: number, radial = 10): THREE.BufferGeometry => new THREE.ConeGeometry(r, h, radial, 1);
 
 /**
  * A great rock filling a box of `w` by `h` by `d`: a ball pushed out toward the box, lumpy on its sides and
@@ -196,9 +305,14 @@ class Batch {
   private normals: Float32Array<ArrayBuffer> = new Float32Array(3 * 1024);
   private colors: Float32Array<ArrayBuffer> = new Float32Array(3 * 1024);
   private used = 0;
+  // Which corners make each triangle. A piece whose triangles share corners keeps them shared, so a corner is stored,
+  // and worked on by the graphics card, once and not once for every triangle that meets there.
+  private corners: Uint32Array<ArrayBuffer> = new Uint32Array(3 * 1024);
+  private cornersUsed = 0;
 
   add(geo: THREE.BufferGeometry, matrix: THREE.Matrix4, shade: Shade, random: () => number): void {
-    const source = flat(geo);
+    // A piece without its own facing is given one face by face, for which no two triangles may share a corner.
+    const source = geo.getAttribute('normal') ? geo : flat(geo);
     const pos = source.getAttribute('position') as THREE.BufferAttribute;
     let nor = source.getAttribute('normal') as THREE.BufferAttribute | undefined;
     if (!nor) {
@@ -251,6 +365,16 @@ class Batch {
       }
     }
     this.used = start + 3 * pos.count;
+    const first = start / 3, shared = source.index, count = shared ? shared.count : pos.count;
+    if (this.cornersUsed + count > this.corners.length) {
+      const more = new Uint32Array(Math.max(this.corners.length * 2, this.cornersUsed + count));
+      more.set(this.corners.subarray(0, this.cornersUsed));
+      this.corners = more;
+    }
+    const corners = this.corners;
+    if (shared) for (let i = 0, at = this.cornersUsed; i < count; i++, at++) corners[at] = first + shared.getX(i);
+    else for (let i = 0, at = this.cornersUsed; i < count; i++, at++) corners[at] = first + i;
+    this.cornersUsed += count;
   }
 
   /** Makes the stores big enough for `size` numbers each, doubling as they fill. */
@@ -274,13 +398,15 @@ class Batch {
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions.slice(0, this.used), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(this.normals.slice(0, this.used), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(this.colors.slice(0, this.used), 3));
+    // Small numbers for the corners where they will do, at half the room.
+    geo.setIndex(new THREE.BufferAttribute(this.used / 3 > 65535 ? this.corners.slice(0, this.cornersUsed) : Uint16Array.from(this.corners.subarray(0, this.cornersUsed)), 1));
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     return new THREE.Mesh(geo, material);
   }
 
   get triangleCount(): number {
-    return this.used / 9;
+    return this.cornersUsed / 3;
   }
 }
 

@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../world';
 import type { FriendlyDummy } from '../../sim/map';
 import type { Unit } from '../../sim/types';
-import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo, flat } from './geo';
+import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo } from './geo';
 import { loadFile } from './heroModel';
 import { crystalGeo, iceMaterial } from './ice';
 import { realMaterial } from './real';
@@ -105,7 +105,7 @@ const dressFriend = (kind: FriendlyDummy, fit: FriendFit): THREE.Group => {
   b.add('sash', sash, [0, fit.chestY + 0.02, 0], BLUE, [0, 0, 0.62], [fit.chestX * 1.04, 1, fit.chestZ * 1.1]);
   // A round patch over the target, with a pale cross stitched on it.
   const front = -fit.chestZ * 1.02 - 0.03;
-  b.add('sash', flat(new THREE.CylinderGeometry(0.17, 0.17, 0.035, 22).rotateX(Math.PI / 2)), [0, fit.markY, front], BLUE);
+  b.add('sash', new THREE.CylinderGeometry(0.17, 0.17, 0.035, 22).rotateX(Math.PI / 2), [0, fit.markY, front], BLUE);
   b.add('linen', chunkyBox(0.2, 0.06, 0.03, 0.01), [0, fit.markY, front - 0.022], WHITE);
   b.add('linen', chunkyBox(0.06, 0.2, 0.03, 0.01), [0, fit.markY, front - 0.022], WHITE);
   // A bandage round the head, a little askew, with its loose ends hanging at the side.
@@ -121,7 +121,7 @@ const dressFriend = (kind: FriendlyDummy, fit: FriendFit): THREE.Group => {
       const way = new THREE.Vector3(...out).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
       const p = (d: number): [number, number, number] => [at[0] + way.x * d, at[1] + way.y * d, at[2] + way.z * d];
-      b.add('wood', flat(new THREE.CylinderGeometry(0.014, 0.014, 0.52, 6).rotateX(Math.PI / 2)), p(0.2), {}, q);
+      b.add('wood', new THREE.CylinderGeometry(0.014, 0.014, 0.52, 6).rotateX(Math.PI / 2), p(0.2), {}, q);
       for (const turn of [0, Math.PI / 2]) {
         const vane = new THREE.PlaneGeometry(0.06, 0.14).rotateX(Math.PI / 2).rotateZ(turn);
         b.add('feather', vane, p(0.4), { tint: 0xf2ece0 }, q);
@@ -299,7 +299,7 @@ const buildDummy = (tough: boolean, onRail: boolean, friend = false): { root: TH
   if (onRail) {
     stand.add('wood', chunkyBox(0.95, 0.16, 0.7, 0.04), [0, 0.2, 0], { vary: 0.05 });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      stand.add('wood', flat(new THREE.CylinderGeometry(0.13, 0.13, 0.07, 10).rotateZ(Math.PI / 2)), [sx * 0.36, 0.13, sz * 0.36], DARK);
+      stand.add('wood', new THREE.CylinderGeometry(0.13, 0.13, 0.07, 10).rotateZ(Math.PI / 2), [sx * 0.36, 0.13, sz * 0.36], DARK);
     }
   } else {
     stand.add('wood', chunkyBox(1.0, 0.1, 0.16, 0.03), [0, 0.05, 0], DARK);
@@ -307,15 +307,15 @@ const buildDummy = (tough: boolean, onRail: boolean, friend = false): { root: TH
   }
 
   b.add('wood', cylinderGeo(0.06, 0.075, 1.25, 8), [0, 0.7, 0], DARK);
-  b.add('wood', flat(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8).rotateZ(Math.PI / 2)), [0, 1.42, 0], DARK);
+  b.add('wood', new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8).rotateZ(Math.PI / 2), [0, 1.42, 0], DARK);
   // Sack body and head.
   b.add('burlap', sack(0.37), [0, 1.14, 0], { gradient: [0.8, 1.08] }, undefined, [1, 1.28, 0.82]);
   b.add('burlap', sack(0.25), [0, 1.74, 0], { gradient: [0.86, 1.1] }, undefined, [1, 0.95, 0.95]);
-  b.add('wood', flat(new THREE.TorusGeometry(0.2, 0.025, 6, 14).rotateX(Math.PI / 2)), [0, 1.53, 0], { tint: 0x6b4a3a });
-  b.add('wood', flat(new THREE.TorusGeometry(0.33, 0.025, 6, 16).rotateX(Math.PI / 2)), [0, 0.86, 0], { tint: 0x6b4a3a }, undefined, [1, 1, 0.82]);
+  b.add('wood', new THREE.TorusGeometry(0.2, 0.025, 6, 14).rotateX(Math.PI / 2), [0, 1.53, 0], { tint: 0x6b4a3a });
+  b.add('wood', new THREE.TorusGeometry(0.33, 0.025, 6, 16).rotateX(Math.PI / 2), [0, 0.86, 0], { tint: 0x6b4a3a }, undefined, [1, 1, 0.82]);
   // Straw hands and a straw fringe under the sack.
   for (const sx of [-1, 1]) {
-    b.add('hay', flat(new THREE.ConeGeometry(0.13, 0.34, 7).rotateZ(sx * Math.PI / 2)), [sx * 0.86, 1.42, 0], { gradient: [0.9, 1.1] });
+    b.add('hay', new THREE.ConeGeometry(0.13, 0.34, 7).rotateZ(sx * Math.PI / 2), [sx * 0.86, 1.42, 0], { gradient: [0.9, 1.1] });
     b.add('burlap', chunkyBox(0.34, 0.16, 0.16, 0.05), [sx * 0.52, 1.42, 0], { gradient: [0.85, 1.05] });
   }
   for (let i = 0; i < 7; i++) {
@@ -324,7 +324,7 @@ const buildDummy = (tough: boolean, onRail: boolean, friend = false): { root: TH
   }
   // A painted target on the chest. The dummy faces down its own -Z.
   const disc = (r: number, z: number, tint: number): void => {
-    b.add('cloth', flat(new THREE.CylinderGeometry(r, r, 0.03, 20).rotateX(Math.PI / 2)), [0, 1.16, z], { tint });
+    b.add('cloth', new THREE.CylinderGeometry(r, r, 0.03, 20).rotateX(Math.PI / 2), [0, 1.16, z], { tint });
   };
   const pale = 0xd6ccb6, red = 0x8f2a1c;
   disc(0.27, -0.3, pale);
@@ -334,11 +334,11 @@ const buildDummy = (tough: boolean, onRail: boolean, friend = false): { root: TH
 
   if (tough) {
     // A dented pot helmet and a round shield mark the tough one.
-    b.add('metal', flat(new THREE.SphereGeometry(0.28, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2)), [0, 1.8, 0], { tint: 0xb9c0d6 });
-    b.add('metal', flat(new THREE.TorusGeometry(0.28, 0.03, 6, 16).rotateX(Math.PI / 2)), [0, 1.8, 0], { tint: 0x8d93a8 });
+    b.add('metal', new THREE.SphereGeometry(0.28, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [0, 1.8, 0], { tint: 0xb9c0d6 });
+    b.add('metal', new THREE.TorusGeometry(0.28, 0.03, 6, 16).rotateX(Math.PI / 2), [0, 1.8, 0], { tint: 0x8d93a8 });
     b.add('metal', coneGeo(0.05, 0.16, 6), [0, 2.12, 0], { tint: 0xe9c468 });
-    b.add('wood', flat(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 16).rotateZ(Math.PI / 2)), [-0.82, 1.3, -0.05], { tint: 0xd8b98c });
-    b.add('metal', flat(new THREE.TorusGeometry(0.36, 0.035, 6, 18).rotateY(Math.PI / 2)), [-0.82, 1.3, -0.05], { tint: 0x8d93a8 });
+    b.add('wood', new THREE.CylinderGeometry(0.36, 0.36, 0.06, 16).rotateZ(Math.PI / 2), [-0.82, 1.3, -0.05], { tint: 0xd8b98c });
+    b.add('metal', new THREE.TorusGeometry(0.36, 0.035, 6, 18).rotateY(Math.PI / 2), [-0.82, 1.3, -0.05], { tint: 0x8d93a8 });
     b.add('metal', blobGeo(0.09, 1, 0.03, 4), [-0.87, 1.3, -0.05], { tint: 0xe9c468 });
   } else {
     // The sack's mouth, gathered and tied, with straw poking out of it.
