@@ -17,6 +17,7 @@ import { choiceFrom } from './card/choice';
 import { seasonFrom } from '../sim/season';
 import { gauntletFrom } from '../sim/gauntlet';
 import { ladderFrom } from './ladder/ladder';
+import { matchedFrom } from './match/matched';
 
 export type Quality = 'low' | 'medium' | 'high';
 const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
@@ -120,6 +121,16 @@ export interface Settings {
   hero: HeroId;
   body: Body;
   difficulty: Difficulty;
+  /**
+   * In a casual match against bots: true for bots that match the player (match/matched.ts), eased or sharpened as
+   * matches go, in place of the `difficulty` setting.
+   */
+  matchBots: boolean;
+  /**
+   * Bots that match the player: where on the line from Super easy (0) to Extreme (5) the next match's bots start,
+   * as the last matches left them; -1 before the first, when they start at the `difficulty` setting.
+   */
+  matched: number;
   /** In a match against bots: true for the ranked ladder, which chooses the objective, map and bots itself. */
   ranked: boolean;
   /** Where the player stands on the ranked ladder, as a line of text (ladder/ladder.ts). Empty before the first ranked match. */
@@ -182,6 +193,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hero: 'pyromancer',
   body: 'female',
   difficulty: 'normal',
+  matchBots: false,
+  matched: -1,
   ranked: false,
   ladder: '',
   name: '',
@@ -247,6 +260,8 @@ const sound = (settings: Settings): Settings => {
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
+  if (typeof settings.matchBots !== 'boolean') settings.matchBots = DEFAULT_SETTINGS.matchBots;
+  if (settings.matched !== -1 && matchedFrom(settings.matched) === null) settings.matched = DEFAULT_SETTINGS.matched;
   if (typeof settings.ranked !== 'boolean') settings.ranked = DEFAULT_SETTINGS.ranked;
   if (ladderFrom(settings.ladder) === null) settings.ladder = DEFAULT_SETTINGS.ladder;
   if (choiceFrom(settings.card) === null) settings.card = DEFAULT_SETTINGS.card;
@@ -290,7 +305,8 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'fov': ok = within(value, 80, 110); break;
       case 'volume': case 'music': case 'effects': case 'voices': case 'announcer': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
-      case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
+      case 'invertY': case 'showFps': case 'heartbeat': case 'matchBots': ok = typeof value === 'boolean'; break;
+      case 'matched': ok = value === -1 || matchedFrom(value) !== null; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
       case 'ladder': ok = ladderFrom(value) !== null; break;

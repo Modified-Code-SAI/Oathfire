@@ -236,6 +236,29 @@ describe('a real server on this machine', () => {
     }
   });
 
+  it('passes a line of chat in a room of friends to the speaker\'s team, and one to all to everyone', { timeout: 20000, retry: 2 }, async () => {
+    const ann = await NetClient.connect({ url, name: 'Ann', hero: 'templar', game: 'emberRun', map: 'vowbridge', team: 0 });
+    const ben = await NetClient.connect({ url, name: 'Ben', hero: 'cleric', room: ann.room, team: 1 });
+    try {
+      const heard: Record<string, string[]> = { Ann: [], Ben: [] };
+      ann.onSaid = (s) => heard.Ann!.push(`${s.all ? 'all' : 'team'} ${s.name}: ${s.text}`);
+      ben.onSaid = (s) => heard.Ben!.push(`${s.all ? 'all' : 'team'} ${s.name}: ${s.text}`);
+      const still = (): InputCmd => ({ moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+      expect(ann.chat).toBe(true);
+      ann.say('On me', false);
+      ann.say('  Good luck\u0007 all  ', true);
+      for (let i = 0; i < 100 && (heard.Ben!.length < 1 || heard.Ann!.length < 2); i++) {
+        await play(ann, 0.02, still);
+        await play(ben, 0.02, still);
+      }
+      expect(heard.Ann).toEqual(['team Ann: On me', 'all Ann: Good luck all']);
+      expect(heard.Ben).toEqual(['all Ann: Good luck all']);
+    } finally {
+      ben.leave();
+      ann.leave();
+    }
+  });
+
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
   });

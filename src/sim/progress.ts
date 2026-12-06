@@ -65,6 +65,8 @@ export const SYNCED_SETTINGS = [
   'season',
   // What the player has done in the Gauntlet (src/sim/gauntlet.ts): the run under way and the longest, as a line of text.
   'gauntlet',
+  // Bots that match the player (src/client/match/matched.ts): whether they are chosen, and where the next match's start.
+  'matchBots', 'matched',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 

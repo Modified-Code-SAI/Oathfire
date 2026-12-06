@@ -10,7 +10,7 @@ import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import { type BotLevelId, type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import type { CallHeard, EmoteSeen, NextPlace, RoomLevel, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, EmoteSeen, NextPlace, RoomLevel, Said, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -96,6 +96,7 @@ export class OnlineSession implements Sitting {
   private readonly notes: SeatNote[] = [];
   private readonly heard: CallHeard[] = [];
   private readonly seen: EmoteSeen[] = [];
+  private readonly said: Said[] = [];
 
   constructor(
     /** What the player has asked to play: changed in place when they pick another hero or team in the room. */
@@ -128,6 +129,9 @@ export class OnlineSession implements Sitting {
     };
     net.onEmote = (emote) => {
       if (this.seen.length < 32) this.seen.push(emote);
+    };
+    net.onSaid = (said) => {
+      if (this.said.length < 32) this.said.push(said);
     };
     this.seat();
     // The team asked for is the one the server gave, until the player asks for another.
@@ -219,6 +223,21 @@ export class OnlineSession implements Sitting {
   /** Everyone else's emotes since this was last asked, oldest first. */
   takeEmotes(): EmoteSeen[] {
     return this.seen.splice(0);
+  }
+
+  /** True if the people in this room can chat: a room of friends. */
+  get chat(): boolean {
+    return this.net.chat;
+  }
+
+  /** Says a line of chat to the player's team, or with `all` to everyone in the room. */
+  say(line: string, all: boolean): void {
+    this.net.say(line, all);
+  }
+
+  /** Lines of chat said to the player since this was last asked, their own among them, oldest first. */
+  takeSaid(): Said[] {
+    return this.said.splice(0);
   }
 
   /** The seat by its number in the room. */

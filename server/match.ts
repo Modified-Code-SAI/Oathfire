@@ -17,6 +17,7 @@ import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HER
 import type { MapDef } from '../src/sim/map';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
 import { EmoteLimiter } from '../src/sim/emotes';
+import { ChatLimiter, cleanChat } from '../src/sim/chat';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
@@ -44,6 +45,8 @@ import {
   REJOIN_SECONDS,
   type RefusalCode,
   type RoomLevel,
+  type Said,
+  type SayAsk,
   type SeatInfo,
   type ServerText,
   type Standing,
@@ -227,6 +230,8 @@ export class Player {
   readonly calls = new CallLimiter();
   /** Keeps them from emoting too often. */
   readonly emotes = new EmoteLimiter();
+  /** Keeps them from flooding the room's chat. */
+  readonly chats = new ChatLimiter();
   readonly encoder = new SnapshotEncoder();
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
   /** The same player on the connection that took over from this one, once one has. */
@@ -797,6 +802,7 @@ export class Match {
       calls: true,
       emotes: true,
       next: true,
+      ...(this.quick ? {} : { chat: true }),
     });
     this.sendText(player, this.standing());
   }
@@ -1017,6 +1023,22 @@ export class Match {
     if (!seat.unit.alive || !player.emotes.allow(this.sim.tick / TICK_RATE)) return;
     const seen: EmoteSeen = { t: 'emote', seat: seat.index, emote: ask.emote };
     for (const other of this.players) if (other !== player) this.sendText(other, seen);
+  }
+
+  /**
+   * A player in a room of friends says something (src/sim/chat.ts): to the people on their team, or with `all` to
+   * everyone in the room. It goes to them too, so their own line shows once it has been passed on. Nothing is passed
+   * on in Quick play, which strangers share, nor a line with nothing left once made plain, nor one too many.
+   */
+  say(player: Player, ask: Omit<SayAsk, 't'>): void {
+    player = player.current;
+    if (player.closed || !this.players.has(player) || this.quick) return;
+    const text = cleanChat(ask.text);
+    if (!text || !player.chats.allow(this.sim.tick / TICK_RATE)) return;
+    const seat = player.seat;
+    const all = ask.all === true;
+    const said: Said = { t: 'said', seat: seat.index, name: seat.name, team: seat.team, text, all };
+    for (const other of this.players) if (all || other.seat.team === seat.team) this.sendText(other, said);
   }
 
   /** Bots' answers to calls that are due: each is told to the people on its team, as a call of the bot's own. */
