@@ -498,6 +498,8 @@ export class Breakables {
   private checkBack = 0;
   /** Where the cart was last frame, for how fast it rolls. */
   private lastCart: V3 | null = null;
+  /** The kinds of piece moved this frame, kept to be cleared rather than made anew. */
+  private readonly touched = new Set<BitKind>();
 
   constructor(spots: readonly BreakSpot[], private readonly hooks: BreakHooks, private readonly materials: Record<BreakMat, THREE.Material> = breakMaterials()) {
     this.group.name = 'breakables';
@@ -669,7 +671,10 @@ export class Breakables {
     const len2 = lx * lx + ly * ly + lz * lz;
     if (len2 < 1e-8) return this.blast(to, width, strength, mine);
     const len = Math.sqrt(len2);
-    for (const [i, s] of this.standing.entries()) {
+    // Called for every shot in flight every frame: see `update`.
+    const standing = this.standing;
+    for (let i = 0; i < standing.length; i++) {
+      const s = standing[i]!;
       if (s.broken) continue;
       const shape = BREAK_SHAPE[s.spot.kind];
       const r = shape.r * s.spot.size, h = shape.h * s.spot.size;
@@ -677,7 +682,8 @@ export class Breakables {
       const t = Math.max(0, Math.min(1, ((s.spot.x - from.x) * lx + (s.spot.y + h / 2 - from.y) * ly + (s.spot.z - from.z) * lz) / len2));
       const px = from.x + lx * t, py = from.y + ly * t, pz = from.z + lz * t;
       if (py < s.spot.y - width || py > s.spot.y + h + width) continue;
-      if (Math.hypot(px - s.spot.x, pz - s.spot.z) > r + width) continue;
+      const ex = px - s.spot.x, ez = pz - s.spot.z;
+      if (ex * ex + ez * ez > (r + width) * (r + width)) continue;
       this.burst(i, new THREE.Vector3((lx / len) * strength, Math.max(0, (ly / len) * strength) + 0.8, (lz / len) * strength), mine);
     }
   }
@@ -760,9 +766,12 @@ export class Breakables {
       }
     }
     const bodies = this.bodies(world, me, cart, dt);
-    // Run into.
+    // Run into. Every frame goes over every body and every one standing, so nothing here takes memory (an
+    // entries() pair would be made for each) and lengths are compared squared.
+    const standing = this.standing;
     for (const b of bodies) {
-      for (const [i, s] of this.standing.entries()) {
+      for (let i = 0; i < standing.length; i++) {
+        const s = standing[i]!;
         if (s.broken) continue;
         const shape = BREAK_SHAPE[s.spot.kind];
         const dx = s.spot.x - b.x, dz = s.spot.z - b.z;
@@ -818,7 +827,8 @@ export class Breakables {
   /** The pieces in the air, and those lying about, which a hero running through kicks up again. */
   private fly(dt: number, bodies: readonly Body[]): void {
     const g = BREAKS.gravity;
-    const touched = new Set<BitKind>();
+    const touched = this.touched;
+    touched.clear();
     for (let k = this.bits.length - 1; k >= 0; k--) {
       const bit = this.bits[k]!;
       bit.age += dt;
@@ -826,8 +836,10 @@ export class Breakables {
       if (bit.still >= 0) {
         bit.still += dt;
         for (const b of bodies) {
-          if (Math.hypot(b.vx, b.vz) < 2 || bit.pos.y < b.y - 0.3 || bit.pos.y > b.y + 0.5) continue;
-          if (Math.hypot(bit.pos.x - b.x, bit.pos.z - b.z) > b.radius + 0.12) continue;
+          // Every piece lying about against every body, every frame: lengths compared squared.
+          if (b.vx * b.vx + b.vz * b.vz < 4 || bit.pos.y < b.y - 0.3 || bit.pos.y > b.y + 0.5) continue;
+          const dx = bit.pos.x - b.x, dz = bit.pos.z - b.z, reach = b.radius + 0.12;
+          if (dx * dx + dz * dz > reach * reach) continue;
           bit.still = -1;
           bit.vel.set(b.vx * 0.5 + (this.random() - 0.5) * 1.2, 1.2 + this.random() * 1.4, b.vz * 0.5 + (this.random() - 0.5) * 1.2);
           bit.spin.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize().multiplyScalar(6 + this.random() * 8);
