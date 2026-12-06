@@ -587,9 +587,13 @@ export class SoundDirector {
         const unit = sim.unit(ev.unit);
         this.held.delete(ev.unit);
         this.riders.delete(ev.unit);
+        // A fall off Vowbridge into the river ends in a splash, not a body hitting the ground.
+        const river = !!sim.map?.deadlyFall && ev.pos.y < sim.map.killY + 0.05;
         if (unit?.dummy) audio.dummyBreak(ev.pos);
-        else if (ev.unit === me.id) audio.play('death.me');
-        else if (unit?.hero) audio.play(`death.${GEAR[unit.hero.heroId]}`, ev.pos, { own });
+        else if (ev.unit === me.id) {
+          audio.play('death.me');
+          if (river) audio.play('splash.fall');
+        } else if (unit?.hero) audio.play(river ? 'splash.fall' : `death.${GEAR[unit.hero.heroId]}`, ev.pos, { own });
         this.spoken(ev, unit, ctx);
         break;
       }

@@ -593,3 +593,43 @@ describe('the place\'s own sound', () => {
     expect(kept().find((s) => s.loop === 'river' && s.at!.x > 0)!.at).toMatchObject({ y: 6.7, z: 20 });
   });
 });
+
+describe('a fall into the river', () => {
+  it('ends in a splash where the hero went in, for a foe and for the player alike', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const sim = session.sim;
+    const me = session.me.unit;
+    const foe = sim.units.find((u) => u.hero && sim.isEnemy(me, u))!;
+    // Just past the broken rail, already below the water's top.
+    foe.pos.x = 17;
+    foe.pos.y = sim.map.killY - 0.4;
+    foe.pos.z = 31.5;
+    play(session, director, 0.2, undefined, undefined, calls);
+    const splash = plays(calls, 'splash.fall');
+    expect(splash).toHaveLength(1);
+    expect((splash[0]!.args[1] as V3).x).toBeCloseTo(17, 0);
+    expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('death.') && c.args[0] !== 'death.me')).toBe(false);
+    me.pos.x = -17;
+    me.pos.y = sim.map.killY - 0.4;
+    me.pos.z = -31.5;
+    play(session, director, 0.2, undefined, undefined, calls);
+    expect(plays(calls, 'death.me')).toHaveLength(1);
+    expect(plays(calls, 'splash.fall')).toHaveLength(2);
+  });
+
+  it('is a plain fall on any other map, where a defeat is a body on the ground', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'harrowmill', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const foe = session.sim.units.find((u) => u.hero && session.sim.isEnemy(session.me.unit, u))!;
+    // Out of the foes' gatehouse, where its ward would mend them, and struck down by the player.
+    foe.pos.x = 0;
+    foe.pos.z = 0;
+    session.sim.damage(foe, foe.hp + 100, session.me.unit, 'test', foe.pos);
+    play(session, director, 0.2, undefined, undefined, calls);
+    expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('death.'))).toBe(true);
+    expect(plays(calls, 'splash.fall')).toHaveLength(0);
+  });
+});
