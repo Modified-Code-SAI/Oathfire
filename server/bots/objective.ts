@@ -86,7 +86,7 @@ const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readon
     const fires = view.fires!;
     const clock = now();
     const enemy = 1 - team;
-    const home = homes[team], away = homes[enemy], mid = 0;
+    const home = homes[team], away = homes[enemy]!, mid = 0;
     const ours = (i: number): boolean => fires[i]!.owner === team;
     for (let i = 0; i < fires.length; i++) {
       const f = fires[i]!;

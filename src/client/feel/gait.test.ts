@@ -50,8 +50,8 @@ describe("the player's own stride", () => {
 
   it('leans onto each foot in turn, and more under a heavy tread', () => {
     const { rolls, falls } = run('warrior', 4);
-    const at = falls.filter((i) => i > 240).map((i) => Math.sign(rolls[i]));
-    for (let k = 1; k < at.length; k++) expect(at[k]).toBe(-at[k - 1]);
+    const at = falls.filter((i) => i > 240).map((i) => Math.sign(rolls[i]!));
+    for (let k = 1; k < at.length; k++) expect(at[k]).toBe(-at[k - 1]!);
     const most = (hero: HeroId): number => Math.max(...run(hero, 4).rolls.slice(240).map(Math.abs));
     expect(most('warrior')).toBeGreaterThan(most('rogue') * 2);
     // Under half a degree on two feet.

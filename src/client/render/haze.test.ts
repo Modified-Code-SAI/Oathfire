@@ -12,7 +12,7 @@ describe('sunlit haze', () => {
     expect((copy.hazeGlow!.value as Float32Array)[0]).toBeCloseTo(0.2);
     expect((copy.hazeGlow!.value as Float32Array)[3]).toBeCloseTo(1 / 80);
     for (const lib of ['basic', 'lambert', 'phong', 'standard', 'toon', 'points', 'sprite'] as const) {
-      expect(THREE.ShaderLib[lib].uniforms.hazeGlow, lib).toBeDefined();
+      expect(THREE.ShaderLib[lib]!.uniforms.hazeGlow, lib).toBeDefined();
     }
     setHaze(new THREE.Vector3(1, 0, 0), new THREE.Color(0, 0, 0), 80);
     expect(Array.from(copy.hazeGlow!.value as Float32Array).slice(0, 3)).toEqual([0, 0, 0]);

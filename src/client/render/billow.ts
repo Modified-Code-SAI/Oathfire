@@ -51,7 +51,7 @@ const fractal = (cells: number, layers: number, seed: number): Float32Array => {
   const sum = new Float32Array(SIZE * SIZE);
   for (let k = 0, weight = 1; k < layers; k++, weight *= 0.5) {
     const l = layer(cells << k, seed + k * 7919);
-    for (let i = 0; i < sum.length; i++) sum[i] += l[i]! * weight;
+    for (let i = 0; i < sum.length; i++) sum[i]! += l[i]! * weight;
   }
   let lo = Infinity, hi = -Infinity;
   for (const v of sum) {

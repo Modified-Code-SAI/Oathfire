@@ -537,7 +537,7 @@ export const realGround = (opts: GroundOptions): THREE.MeshStandardMaterial => {
     groundSegments: { value: opts.segments },
     groundWidths: { value: opts.widths },
   });
-  drawnOut(uniforms.realColor2, uniforms.realNormal2, uniforms.realArm2);
+  drawnOut(uniforms.realColor2!, uniforms.realNormal2!, uniforms.realArm2!);
   hook(mat, uniforms, ['#define REAL_GROUND', `#define GROUND_SEGMENTS ${opts.segments.length}`], `real-ground-${opts.segments.length}`);
   mat.name = 'real:ground';
   return mat;

@@ -300,7 +300,7 @@ describe('a Stronghold room', () => {
     expect(view.ring).toMatchObject({ owner: team });
     expect(view.ring!.pos).toEqual(ring.pos);
     // The word on the score is on its way while it goes on rising.
-    expect(ann.client.standing!.score[team]).toBeGreaterThanOrEqual(net.match.score[team] - 1);
+    expect(ann.client.standing!.score[team]).toBeGreaterThanOrEqual(net.match.score[team]! - 1);
   });
 
   it('shows where the ring goes next in its last seconds, and stops once it has gone there', async () => {

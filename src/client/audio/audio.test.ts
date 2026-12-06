@@ -89,7 +89,7 @@ class Chain {
   createOscillator = (): Node => this.make('source');
   createBuffer(channels: number, length: number, rate: number): { duration: number; numberOfChannels: number; getChannelData: (c: number) => Float32Array } {
     const data = Array.from({ length: channels }, () => new Float32Array(length));
-    return { duration: length / rate, numberOfChannels: channels, getChannelData: (c) => data[c] };
+    return { duration: length / rate, numberOfChannels: channels, getChannelData: (c) => data[c]! };
   }
   /** Moves the clock on. With `report`, every source whose time has come says that it has ended, as a browser's would. */
   pass(seconds: number, report = true): void {
@@ -301,15 +301,15 @@ describe('the fight around the player', () => {
     const fight = (audio as unknown as Inside).fight.gain;
     audio.confirm(false, 300);
     expect(fight.aims[0]).toEqual([1 - FOCUS.duck.hit, chain.currentTime]);
-    expect(fight.aims[1][0]).toBe(1);
+    expect(fight.aims[1]![0]).toBe(1);
     chain.pass(1);
     audio.confirm(true, 300);
-    expect(fight.aims[2][0]).toBeCloseTo(1 - FOCUS.duck.defeat);
+    expect(fight.aims[2]![0]).toBeCloseTo(1 - FOCUS.duck.defeat);
     // A lighter hit while the deeper dip still holds does not lift it.
     chain.pass(0.05);
     expect(0.05).toBeLessThan(FOCUS.duck.hold);
     expect(audio.confirm(false, 300)).toBe(true);
-    expect(fight.aims[4][0]).toBeCloseTo(1 - FOCUS.duck.defeat);
+    expect(fight.aims[4]![0]).toBeCloseTo(1 - FOCUS.duck.defeat);
   });
 
   it('ends with a gentle squeeze and a ceiling, as `MASTER` sets them, ahead of the volume', () => {
@@ -317,7 +317,7 @@ describe('the fight around the player', () => {
     const audio = new GameAudio();
     (audio as unknown as Inside).offline = true;
     (audio as unknown as Inside).attach(chain);
-    const [glue, ceiling] = chain.made.filter((n) => n.kind === 'compressor');
+    const [glue, ceiling] = chain.made.filter((n) => n.kind === 'compressor') as [Node, Node];
     expect([glue.threshold.value, glue.knee.value, glue.ratio.value, glue.attack.value, glue.release.value]).toEqual([...MASTER.glue]);
     expect([ceiling.threshold.value, ceiling.knee.value, ceiling.ratio.value]).toEqual(MASTER.ceiling.slice(0, 3));
     expect(glue.to.has(ceiling)).toBe(true);

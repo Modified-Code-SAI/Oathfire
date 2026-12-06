@@ -24,7 +24,7 @@ const rapierAsFile = (): Plugin => ({
     const { readFile } = await import('node:fs/promises');
     const file = new URL('rapier_wasm3d_bg.wasm', `file://${id.replace(/\\/g, '/').replace(/^(?!\/)/, '/')}`);
     const shipped = await readFile(file);
-    if (!shipped.equals(Buffer.from(inline[1], 'base64'))) this.error('Rapier\'s .wasm file differs from the one inside its script: see rapierAsFile in vite.config.ts.');
+    if (!shipped.equals(Buffer.from(inline[1]!, 'base64'))) this.error('Rapier\'s .wasm file differs from the one inside its script: see rapierAsFile in vite.config.ts.');
     return { code: code.replace(inline[0], 'new URL("./rapier_wasm3d_bg.wasm", import.meta.url)'), map: null };
   },
   // The engine is needed before anything can be played, so it is asked for beside the game's script. The page

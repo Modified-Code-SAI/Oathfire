@@ -141,7 +141,7 @@ export class AbilityPreview {
   setActive(active: boolean): void {
     if (active === this.active) return;
     this.active = active;
-    const player = this.players[this.front];
+    const player = this.players[this.front]!;
     if (!active) for (const p of this.players) p.pause();
     else if (player.dataset.src === this.wanted && !this.calm) void player.play().catch(() => {});
     else if (this.wanted) this.load(this.wanted);
@@ -154,7 +154,7 @@ export class AbilityPreview {
   }
 
   private load(src: string): void {
-    const front = this.players[this.front];
+    const front = this.players[this.front]!;
     if (front.dataset.src === src) {
       if (this.active && !this.calm) void front.play().catch(() => {});
       this.arrived(front);

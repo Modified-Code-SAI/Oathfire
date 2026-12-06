@@ -1355,7 +1355,7 @@ describe('health given back to the player', () => {
       flash: (color, amount) => {
         flashes++;
         const k = levels.length - 1;
-        if (amount >= levels[k]) [levels[k], colors[k]] = [amount, color];
+        if (amount >= levels[k]!) [levels[k], colors[k]] = [amount, color];
       },
     });
     const ctx: FeelContext = { me: ME, tick: 0, at, mine: (u) => u === ME, counts: () => true };
@@ -1363,7 +1363,7 @@ describe('health given back to the player', () => {
     for (let t = 0; t < seconds; t += FRAME) {
       levels.push(0);
       colors.push(0);
-      while (next < heals.length && heals[next][0] <= t + 1e-9) feel.handle(heals[next++][1], ctx);
+      while (next < heals.length && heals[next]![0] <= t + 1e-9) feel.handle(heals[next++]![1], ctx);
       feel.step(FRAME);
       highest = Math.max(highest, feel.pitch);
     }
@@ -1380,24 +1380,24 @@ describe('health given back to the player', () => {
   it("glows in the healer's colour: a friend's Mending Light clearly and lingering, with a lift; a draught green", () => {
     const mended = run([[0, heal(620, 'mendingLight')]]);
     expect(mended.peaks).toHaveLength(1);
-    expect(mended.peaks[0].color).toBe(HERO_LIGHT.cleric);
-    expect(mended.peaks[0].level).toBeCloseTo(Math.min(MEND.most, MEND.glow + 620 * MEND.per), 2);
+    expect(mended.peaks[0]!.color).toBe(HERO_LIGHT.cleric);
+    expect(mended.peaks[0]!.level).toBeCloseTo(Math.min(MEND.most, MEND.glow + 620 * MEND.per), 2);
     // It comes up over a few frames rather than at once, and is still seen more than half a second on.
-    expect(mended.peaks[0].at).toBeGreaterThan(0.05);
+    expect(mended.peaks[0]!.at).toBeGreaterThan(0.05);
     expect(mended.lit).toBeGreaterThan(0.6);
     expect(mended.highest).toBeGreaterThan(0.1 * (Math.PI / 180));
-    expect(run([[0, heal(140, 'wellspringTotem')]]).peaks[0].color).toBe(HERO_LIGHT.shaman);
-    expect(run([[0, heal(300, 'draught', ME)]]).peaks[0].color).toBe(MENDLIGHT);
+    expect(run([[0, heal(140, 'wellspringTotem')]]).peaks[0]!.color).toBe(HERO_LIGHT.shaman);
+    expect(run([[0, heal(300, 'draught', ME)]]).peaks[0]!.color).toBe(MENDLIGHT);
     // A small heal glows softly and briefly, with no lift.
     const soft = run([[0, heal(90, 'vigil')]]);
-    expect(soft.peaks[0].level).toBeLessThan(mended.peaks[0].level * 0.6);
+    expect(soft.peaks[0]!.level).toBeLessThan(mended.peaks[0]!.level * 0.6);
     expect(soft.lit).toBeLessThan(mended.lit);
     expect(soft.highest).toBe(0);
   });
 
   it('comes and goes smoothly, and then stops', () => {
     const { levels } = run([[0, heal(620, 'mendingLight')]], 3);
-    for (let i = 1; i < levels.length; i++) expect(Math.abs(levels[i] - levels[i - 1])).toBeLessThan(0.1);
+    for (let i = 1; i < levels.length; i++) expect(Math.abs(levels[i]! - levels[i - 1]!)).toBeLessThan(0.1);
     expect(levels.slice(-60).every((l) => l === 0)).toBe(true);
   });
 
@@ -1407,12 +1407,12 @@ describe('health given back to the player', () => {
     const breaths = run(pulses);
     expect(breaths.peaks).toHaveLength(4);
     expect(breaths.starts).toHaveLength(4);
-    for (let i = 1; i < 4; i++) expect(breaths.starts[i] - breaths.starts[i - 1]).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
+    for (let i = 1; i < 4; i++) expect(breaths.starts[i]! - breaths.starts[i - 1]!).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
     // A quick run of heals is gathered into one glow, told when the gap is up.
     const quick = run([[0, heal(90, 'vigil')], [0.1, heal(90, 'wellspringTotem')], [0.2, heal(90, 'vigil')]]);
     expect(quick.peaks).toHaveLength(2);
-    expect(quick.starts[1] - quick.starts[0]).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
-    expect(quick.peaks[1].level).toBeGreaterThan(quick.peaks[0].level);
+    expect(quick.starts[1]! - quick.starts[0]!).toBeGreaterThanOrEqual(MEND.gap - 1e-6);
+    expect(quick.peaks[1]!.level).toBeGreaterThan(quick.peaks[0]!.level);
   });
 
   it('waits for enough to tell, and lets a trickle fade', () => {
