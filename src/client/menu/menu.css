@@ -6,7 +6,7 @@
    does: --inset is how far in from each side (set by menu.ts fit), and --frame is the width left between. */
 
 .menu {
-  position: absolute; inset: 0; pointer-events: auto; overflow: hidden;
+  position: absolute; inset: 0; pointer-events: auto; overflow: hidden; overflow: clip; /* never scrolled: see #ui in hud.css */
   font-size: clamp(13px, 1.62vh, 21px); color: var(--parchment); font-family: var(--body);
   transition: opacity 0.22s;
   --pad: 2.6em;
@@ -25,6 +25,12 @@
 .menu.hidden * { pointer-events: none !important; }
 .menu.spinning { cursor: grabbing; }
 .menu button { font-family: inherit; }
+/* A button keeps the browser's own small type (13.3px) unless told otherwise, so a choice whose rule gives no size of
+   its own (the ways to play, Casual / Ranked / Gauntlet, a duel's size, the online rooms' choices, the heroes' names)
+   stayed that small on a big screen while the page's words grew round it: a third smaller at 1920x1080, more on a
+   4096x1152. It takes the page's size instead, never below the 13px floor. `:where` keeps this beneath every rule
+   that names a size. */
+:where(.menu) :where(button) { font-size: max(13px, 1em); }
 .menu kbd {
   display: inline-block; min-width: 1.5em; padding: 0.06em 0.45em; margin: 0 0.12em; text-align: center;
   font: 700 0.82em var(--display); letter-spacing: 0.04em; color: var(--gold-bright);
@@ -250,7 +256,7 @@
 
 /* The Heroes page: a row of faces, the one chosen, and what they carry. */
 .heroes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.4em; margin: 0 0 1em; }
-.heroes button { position: relative; padding: 0; overflow: hidden; display: grid; }
+.heroes button { position: relative; padding: 0; overflow: hidden; display: grid; container-type: inline-size; }
 .heroes .face {
   display: block; width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 50% 18%;
   background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--hero) 62%, #2a2019), #1a130e 82%);
@@ -260,7 +266,8 @@
 .heroes svg.role { position: absolute; left: 0.2em; top: 0.2em; width: 1.2em; height: 1.2em; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
 .heroes b {
   position: absolute; left: 0; right: 0; bottom: 0; padding: 0.9em 0 0.2em; text-align: center; overflow: hidden; white-space: nowrap;
-  font: 700 0.6em var(--display); letter-spacing: 0; color: #fff6e0; background: linear-gradient(180deg, transparent, rgba(8, 5, 3, 0.85));
+  /* A long name (Necromancer) shrinks to the width of its face on a small screen rather than lose its end: --chars is its length. */
+  font: 700 min(0.6em, calc(136cqi / var(--chars, 8))) var(--display); letter-spacing: 0; color: #fff6e0; background: linear-gradient(180deg, transparent, rgba(8, 5, 3, 0.85));
 }
 .heroes button.on { border-color: var(--hero); box-shadow: 0 0 0 1px var(--hero), 0 0 1em -0.1em var(--hero); }
 .heroes button.on::after { content: ''; position: absolute; left: 20%; right: 20%; bottom: 0; height: 3px; border-radius: 2px; background: var(--hero); box-shadow: 0 0 8px var(--hero); }
@@ -307,6 +314,14 @@
   box-shadow: 0 0 0 1px var(--gold-dim), 0 0.5em 1.4em rgba(0, 0, 0, 0.6); opacity: 0; transform: translateY(-0.2em); transition: opacity 0.12s, transform 0.12s;
 }
 .s-tip.on { opacity: 1; transform: none; }
+/* Quick words for the menus' small marks: a mastery level, a rank, a crest, a hero's face (hints.ts). */
+.m-hint {
+  position: absolute; z-index: 30; left: 0; top: 0; box-sizing: border-box; max-width: 24em; margin: 0; padding: 0.35em 0.7em; pointer-events: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 600 0.88em/1.3 var(--body); color: #fff6e0; text-transform: none; letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #3a2a1e, #23180f); border-radius: 3px; box-shadow: 0 0 0 1px var(--gold-dim), 0 0.4em 1.2em rgba(0, 0, 0, 0.6);
+  opacity: 0; transition: opacity 0.1s;
+}
+.m-hint.on { opacity: 1; }
 .s-group h3 { margin: 0 0 0.2em; padding: 0 0 0.45em; font: 700 0.85em var(--display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); border-bottom: 1px solid var(--line); }
 .settings label { display: grid; grid-template-columns: 8em 1fr 3em; gap: 0.8em; align-items: center; }
 .settings label.check { grid-template-columns: 8em 1fr; }

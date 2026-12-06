@@ -7,11 +7,12 @@ import './mastery.css';
 import type { HeroId } from '../../sim/data';
 import { TITLES, TITLE_LEVELS, masteryOf, tierOf, titleName } from '../../sim/mastery';
 import type { Builds, Earned } from './store';
+import { hintAttrs } from '../menu/hints';
 
 /** A round badge with a mastery level, in the colour of the frame that level has earned. */
 export const levelBadge = (level: number, cls = ''): string => {
   const tier = tierOf(level);
-  return `<i class="lv lv-${tier.id}${level > 99 ? ' lv-long' : ''}${cls ? ` ${cls}` : ''}" title="Mastery level ${level} (${tier.name})">${level}</i>`;
+  return `<i class="lv lv-${tier.id}${level > 99 ? ' lv-long' : ''}${cls ? ` ${cls}` : ''}"${hintAttrs(`Mastery level ${level}, ${tier.name}`)}>${level}</i>`;
 };
 
 /** The title worn as a hero, or '' for none. */

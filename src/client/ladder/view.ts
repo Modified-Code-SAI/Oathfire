@@ -4,6 +4,7 @@
 import { emblem } from './emblem';
 import { LADDER, type Ladder, type LadderChange, TIERS, TIER_NAMES, nextMatch, rankName, rankOf } from './ladder';
 import './ladder.css';
+import { hintAttrs } from '../menu/hints';
 
 /** The bot levels as the ladder names them. */
 const BOTS: Readonly<Record<string, string>> = { superEasy: 'Super easy', easy: 'Easy', normal: 'Normal', tough: 'Tough', hard: 'Hard', extreme: 'Extreme' };
@@ -89,6 +90,6 @@ export const ladderNews = (change: LadderChange): string => {
 /** The Career page's rank card, or nothing before the first ranked match. */
 export const ladderCareer = (ladder: Ladder): string => {
   if (ladder.played === 0) return '';
-  const tiers = TIERS.map((t, i) => `<i class="${t}${rankOf(ladder.peak).index >= i ? ' reached' : ''}" title="${TIER_NAMES[t]}"></i>`).join('');
+  const tiers = TIERS.map((t, i) => `<i class="${t}${rankOf(ladder.peak).index >= i ? ' reached' : ''}" role="img"${hintAttrs(TIER_NAMES[t])}></i>`).join('');
   return `<div class="c-ladder"><h3>Ranked ladder</h3>${standing(ladder, 72)}<div class="c-tiers">${tiers}</div></div>`;
 };

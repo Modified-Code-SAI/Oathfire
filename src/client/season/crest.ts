@@ -3,6 +3,7 @@
 
 import './season.css';
 import { CREST_TIERS, type ThemeId, crestName, crestOf, themeOf } from '../../sim/season';
+import { hintAttrs } from '../menu/hints';
 
 /** The mark of each theme, drawn in a 24 by 24 box. */
 export const THEME_MARKS: Readonly<Record<ThemeId, string>> = {
@@ -27,7 +28,7 @@ export const crestHtml = (code: number, size = 1): string => {
   const theme = themeOf(season);
   const [rim, light] = METALS[Math.min(tier, METALS.length - 1)]!;
   const id = `cg${code}`;
-  return `<i class="sn-crest t-${CREST_TIERS[tier]?.id ?? 'bronze'}" style="font-size:${size}em;--rim:${rim};--light:${light};--theme:${theme.colour}" title="${crestName(code)}">
+  return `<i class="sn-crest t-${CREST_TIERS[tier]?.id ?? 'bronze'}" style="font-size:${size}em;--rim:${rim};--light:${light};--theme:${theme.colour}" role="img"${hintAttrs(crestName(code))}>
     <svg viewBox="0 0 32 36" aria-hidden="true">
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="0.55" stop-color="${rim}"/><stop offset="1" stop-color="${light}"/></linearGradient></defs>
       <path d="M16 1.5 29.5 6.4v10.4c0 9-6.4 15.1-13.5 17.7C8.9 31.9 2.5 25.8 2.5 16.8V6.4z" fill="#1a120c" stroke="url(#${id})" stroke-width="2.4"/>
