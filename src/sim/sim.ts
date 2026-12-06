@@ -35,6 +35,7 @@ import {
   BTN,
   type Barrier,
   type BarrierKind,
+  type Climb,
   type CooldownSlot,
   type Draught,
   type Effect,
@@ -684,7 +685,7 @@ export class Sim {
     }
     // In the air and still pushing at a wall near the top of a jump: take hold of its top, if in reach.
     if (!u.grounded && !h.dash && !h.airLock && !pinned && u.vel.y < CLIMB.maxRise && wishLen > 0.5 && this.tick >= u.knockUntil) {
-      this.takeHold(u, h, targetX, targetZ);
+      this.takeHold(u, h, targetX, targetZ, speed);
     }
 
     if (u.pos.y < this.map.killY) {
@@ -738,14 +739,22 @@ export class Sim {
     h.lip = { x: ran.x, z: ran.z, y: u.pos.y, left, ticks: ticks(LIP.keep), t: 0 };
   }
 
-  /** Starts a pull-up onto the wall a hero is pushing at, along (`wishX`, `wishZ`), if its top is in reach. */
-  private takeHold(u: Unit, h: HeroState, wishX: number, wishZ: number): void {
+  /**
+   * Starts a pull-up onto the wall a hero is pushing at, along (`wishX`, `wishZ`), if its top is in reach. `run` is
+   * the speed they run at: the step in over the top takes long enough to go no quicker than that.
+   */
+  private takeHold(u: Unit, h: HeroState, wishX: number, wishZ: number, run: number): void {
     const wish = Math.hypot(wishX, wishZ);
     if (wish < 1e-6) return; // Held where they are: pushing at nothing.
     const to = this.collision.climbSpot(h.mover, u.pos, wishX / wish, wishZ / wish, MOVE.stepHeight, CLIMB.reach, CLIMB.square);
     if (!to || this.bodyIn(u, to)) return; // An enemy standing at the top holds it.
     const rise = to.y - u.pos.y;
-    h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre)) };
+    // Up in the time the rise takes; in over the top in the rest, or longer, at a run, where it is further than a
+    // run covers in that time. Over a low top it used to go in at nearly half as fast again as a run.
+    const time = ticks(CLIMB.baseTime + rise * CLIMB.timePerMetre);
+    const up = time * CLIMB.upShare;
+    const across = run > 1e-6 ? Math.hypot(to.x - u.pos.x, to.z - u.pos.z) / (run * DT) : 0;
+    h.climb = { from: clone(u.pos), to, t: 0, ticks: Math.max(2, time, Math.ceil(up + across - 1e-6)), up };
     u.vel = v3();
     this.rides(u, undefined);
     this.events.push({ type: 'climb', unit: u.id, rise });
@@ -776,15 +785,14 @@ export class Sim {
   private climbOn(u: Unit, h: HeroState, logic: HeroLogic): void {
     const c = h.climb!;
     c.t++;
-    const k = Math.min(1, c.t / c.ticks);
     const rope = c.lift === undefined ? undefined : this.map.lifts?.[c.lift]?.foot;
-    const upShare = rope ? LIFT.upShare : CLIMB.upShare;
+    const up = this.climbUp(c);
     // Where the climb goes straight up from: where they took hold, or for a rope, the rope itself.
     const startX = rope?.x ?? c.from.x, startZ = rope?.z ?? c.from.z;
     let x = startX, y = c.to.y, z = startZ;
-    if (k < upShare) {
+    if (c.t < up) {
       // Quick at first, slowing as the top comes level with the hips.
-      const s = k / upShare;
+      const s = c.t / up;
       y = c.from.y + (c.to.y - c.from.y) * (1 - (1 - s) * (1 - s));
       if (rope) {
         const pull = Math.min(1, s / LIFT.drawIn);
@@ -792,7 +800,7 @@ export class Sim {
         z = c.from.z + (startZ - c.from.z) * pull;
       }
     } else {
-      const s = (k - upShare) / (1 - upShare);
+      const s = Math.min(1, (c.t - up) / (c.ticks - up));
       x = startX + (c.to.x - startX) * s;
       z = startZ + (c.to.z - startZ) * s;
     }
@@ -805,10 +813,20 @@ export class Sim {
     u.grounded = true;
     h.coyote = ticks(MOVE.coyoteTime);
     h.airJumps = 0;
+    // On at the pace they stepped in at, or at a run if that was quicker (a rope's swing off onto the top). They
+    // used to walk on at half a run: holding the key on, every pull-up ended in a catch, the hero all but halted
+    // on the top for a tenth of a second before picking up again, as a kerb used to catch the stride.
     const inX = c.to.x - startX, inZ = c.to.z - startZ, inLen = Math.hypot(inX, inZ);
-    const carry = inLen > 1e-6 ? (logic.numbers.moveSpeed * CLIMB.carry) / inLen : 0;
+    const pace = inLen / ((c.ticks - up) * DT);
+    const run = logic.numbers.moveSpeed * logic.moveSpeedFactor(u) * this.speedFactor(u);
+    const carry = inLen > 1e-6 ? Math.min(pace, run) / inLen : 0;
     u.vel = v3(inX * carry, 0, inZ * carry);
     logic.onLand?.(this, u, 0);
+  }
+
+  /** The ticks of a pull-up or a rope ride spent going up, before the step in over the top. */
+  private climbUp(c: Climb): number {
+    return c.up ?? c.ticks * (c.lift === undefined ? CLIMB.upShare : LIFT.upShare);
   }
 
   /**

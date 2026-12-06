@@ -64,10 +64,11 @@ export const CLIMB = {
   /** Seconds a pull-up takes: this much at the least, and this much more for each metre climbed. */
   baseTime: 0.12,
   timePerMetre: 0.24,
-  /** The share of the pull-up spent going up; the rest is the step in over the top. */
+  /**
+   * The share of the pull-up spent going up; the rest is the step in over the top, which ends at the pace it went
+   * in at, or at a run if that is slower, and the hero walks on at that.
+   */
   upShare: 0.7,
-  /** The speed a hero walks on at, once up, as a share of their running speed. */
-  carry: 0.5,
 } as const;
 
 /**

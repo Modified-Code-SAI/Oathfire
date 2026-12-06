@@ -143,7 +143,7 @@ being drawn, so waiting for the picture would only show it late.)
   waiting one. `connect({ team })` asks for a team on joining.
 - `net.stats`: ping (smoothed, and the lowest of the last few), how far in the
   past others are drawn, how long since the server last said anything, and
-  more. With "Show frame rate and ping" on, the ping goes beside the frame rate.
+  more. With "Frame rate & ping" on in Settings, the ping goes beside the frame rate.
 - `LinkWatch` (`linkWatch.ts`) reads `net.stats` each frame and says when the
   connection is the trouble, for the warning in the corner: "Connection
   stalled" once the server has been quiet 0.4 s, "Unsteady connection" when it
