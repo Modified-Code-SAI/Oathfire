@@ -33,8 +33,11 @@
   font: 600 0.9em var(--body);
 }
 .m-chal:hover { filter: brightness(1.2); }
+/* With the season's step after its name. */
+.m-chal:has(.ch-step) { grid-template-columns: auto auto auto 1fr auto; }
+.m-chal .ch-step { color: var(--parchment); font-weight: 700; white-space: nowrap; }
 .m-chal b { font: 700 0.78em var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
-.m-chal span:not(.ch-pips) { color: var(--parchment-dim); }
+.m-chal span:not(.ch-pips):not(.ch-step) { color: var(--parchment-dim); }
 .m-chal em { font-style: normal; font-weight: 800; color: var(--gold); }
 .ch-pips { display: flex; gap: 0.3em; }
 .ch-pips i { width: 0.6em; height: 0.6em; transform: rotate(45deg); background: #0d0907; box-shadow: 0 0 0 1px var(--gold-dim); }
