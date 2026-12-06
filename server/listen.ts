@@ -186,6 +186,7 @@ const parseHello = (text: string): Hello | null => {
       quick: raw.quick === true,
       leaving: typeof raw.leaving === 'string' ? raw.leaving.slice(0, 12) : null,
       key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
+      reopen: raw.reopen === true,
       title: parseTitle(raw.title),
     };
   } catch {

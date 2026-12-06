@@ -77,6 +77,7 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { LinkWatch } from './net/linkWatch';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -459,6 +460,9 @@ const start = async (): Promise<void> => {
   let session!: Sitting;
   /** The sitting once more, while it is one played on a server. */
   let online: OnlineSession | null = null;
+  /** Watches the connection of the online match being played, for the warning in the corner. */
+  let linkWatch = new LinkWatch();
+  let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
@@ -1684,6 +1688,8 @@ const start = async (): Promise<void> => {
   const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
+    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
+    let reopen = false;
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
       hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
       try {
@@ -1698,6 +1704,8 @@ const start = async (): Promise<void> => {
           title: lost.titleSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
+          // What the room was played for, with the side the player was on, should it have to be opened again.
+          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team } : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1711,12 +1719,19 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
         // The server answered and said no: most likely the room closed because the server was updated.
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
+          // The room went with the server's last run. It is opened again under its code, once, and everyone else
+          // coming back to it joins it there: the match starts afresh, among the same people, on the same sides.
+          if (error.code === 'room-not-found' && !reopen) {
+            reopen = true;
+            continue;
+          }
           forgetSeat();
           if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'
@@ -2565,6 +2580,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
       const seat = room.seatAt(c.seat);
@@ -2936,6 +2952,12 @@ const start = async (): Promise<void> => {
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      // A warning in the corner while the connection is the trouble: each match's link is watched afresh.
+      if (linkWatched !== online) {
+        linkWatched = online;
+        linkWatch = new LinkWatch();
+      }
+      hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
@@ -2947,6 +2969,7 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
+      hud.setLink(null);
       // The rules wait while a match opens: nobody moves and its clock does not run.
       if (running && !intro.active) {
         acc += dt;
@@ -3314,7 +3337,7 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
-      hud.setFps(settings.showFps ? fps : null);
+      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
         if (grace > 0) grace -= fpsTime;
         else {
