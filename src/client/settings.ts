@@ -13,6 +13,7 @@ import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
+import { choiceFrom } from './card/choice';
 import { ladderFrom } from './ladder/ladder';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -123,6 +124,8 @@ export interface Settings {
   ladder: string;
   /** The name other players see in an online match. Empty until the player types one. */
   name: string;
+  /** What the player has chosen for their card (card/choice.ts), as a line of text. Empty for the defaults. */
+  card: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
   roomKind: RoomKind;
   /** A private room online: true for bots in the seats nobody plays, false for people only. Free play has its own. */
@@ -174,6 +177,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ranked: false,
   ladder: '',
   name: '',
+  card: '',
   roomKind: 'quick',
   roomBots: true,
   freeBots: false,
@@ -234,6 +238,7 @@ const sound = (settings: Settings): Settings => {
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   if (typeof settings.ranked !== 'boolean') settings.ranked = DEFAULT_SETTINGS.ranked;
   if (ladderFrom(settings.ladder) === null) settings.ladder = DEFAULT_SETTINGS.ladder;
+  if (choiceFrom(settings.card) === null) settings.card = DEFAULT_SETTINGS.card;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
@@ -275,6 +280,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
       case 'ladder': ok = ladderFrom(value) !== null; break;
+      case 'card': ok = choiceFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;

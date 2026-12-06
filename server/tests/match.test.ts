@@ -3,6 +3,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ABILITY_SLOTS, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, STANDARD_BUILD, TICK_RATE, cleanBuild, formOf, formsOf } from '../../src/sim/data';
+import type { CardInfo } from '../../src/sim/card';
 import { DEFAULT_MAP, MAPS, SEATS_PER_TEAM, TEAM_COUNT } from '../../src/sim/net/arena';
 import { OWN_ID_SPAN } from '../../src/sim/net/internals';
 import {
@@ -436,6 +437,72 @@ describe('titles', () => {
     for (let i = 0; i < TICK_RATE + 2; i++) match.step();
     expect(catSeat.away).toBeNull();
     expect(match.roster()[catSeat.index]!.title).toBeUndefined();
+    match.dispose();
+  });
+});
+
+describe('cards', () => {
+  const card: CardInfo = { hero: 'warrior', body: 'male', backdrop: 'gilded', titleHero: 'shaman', title: 3, rank: 8, level: 17 };
+  /** The card each person's seat shows on the roster a player was last sent, by name. */
+  const cardsSeen = (conn: Wire): Record<string, CardInfo | undefined> => {
+    const last = conn.texts.filter((t) => t.t === 'roster' || t.t === 'welcome').at(-1);
+    const roster = last && (last.t === 'roster' || last.t === 'welcome') ? last.roster : [];
+    return Object.fromEntries(roster.filter((s) => !s.bot).map((s) => [s.name, s.card]));
+  };
+
+  it('shows everyone each person\'s card, and none for bots', () => {
+    const match = newMatch();
+    seat(match, 'Ann', 'warrior', { card });
+    const bob = seat(match, 'Bob', 'rogue');
+    expect(cardsSeen(bob.conn)).toEqual({ Ann: card, Bob: undefined });
+    expect(match.roster().filter((s) => s.bot).every((s) => !('card' in s))).toBe(true);
+    match.dispose();
+  });
+
+  it('shows a new card at once, out in the field, without changing the hero', () => {
+    const match = newMatch();
+    const ann = seat(match, 'Ann', 'warrior', { card });
+    const bob = seat(match, 'Bob', 'rogue');
+    for (let i = 0; i < 5; i++) match.step();
+    ann.player.seat.unit.pos = { x: 0, y: 0.2, z: 0 };
+    const unitWas = ann.player.seat.unit;
+    const same = { hero: 'warrior', body: ann.player.seat.body, build: unitWas.hero!.build };
+    const next = { ...card, backdrop: 'fanewood' as const, rank: 9 };
+    match.pick(ann.player, { ...same, card: next });
+    expect(ann.player.seat.unit).toBe(unitWas);
+    expect(cardsSeen(bob.conn).Ann).toEqual(next);
+    // The same card again tells nobody anything.
+    const told = bob.conn.texts.length;
+    match.pick(ann.player, { ...same, card: { ...next } });
+    match.pick(ann.player, same);
+    expect(bob.conn.texts.length).toBe(told);
+    expect(ann.player.seat.card).toEqual(next);
+    // While a change of hero waits for the gate, the new card is shown at once.
+    match.pick(ann.player, { hero: 'cleric', body: null, card });
+    expect(ann.player.wanted).not.toBeNull();
+    expect(cardsSeen(bob.conn).Ann).toEqual(card);
+    match.dispose();
+  });
+
+  it('goes with its player: off a seat a bot takes over, kept while a dropped link is waited for', () => {
+    const match = new Match({ code: 'ROOM1', idleBots: true, rng: seeded(3), now: () => 0, rejoinSeconds: 1 });
+    const ann = seat(match, 'Ann', 'warrior', { card });
+    const bob = seat(match, 'Bob', 'rogue', { card });
+    const cat = seat(match, 'Cat', 'cleric', { card });
+    for (let i = 0; i < 5; i++) match.step();
+    const from = ann.player.seat;
+    match.pick(ann.player, { hero: 'warrior', body: from.body, build: from.unit.hero!.build, team: 1 - from.team });
+    expect(ann.player.seat).not.toBe(from);
+    expect(ann.player.seat.card).toEqual(card);
+    expect(from.card).toBeNull();
+    const bobSeat = bob.player.seat;
+    match.leave(bob.player);
+    expect(bobSeat.card).toBeNull();
+    const catSeat = cat.player.seat;
+    match.drop(cat.player);
+    expect(match.roster()[catSeat.index]).toMatchObject({ name: 'Cat', away: true, card });
+    for (let i = 0; i < TICK_RATE + 2; i++) match.step();
+    expect(match.roster()[catSeat.index]!.card).toBeUndefined();
     match.dispose();
   });
 });

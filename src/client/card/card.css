@@ -1,0 +1,167 @@
+/* A player's card (card.ts). Every size is in ems, so the font size sets the card's size. */
+
+.pcard {
+  --frame: #6b5236;
+  --frame-light: #a88a5c;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 25em;
+  height: 7em;
+  font-size: var(--pc, 16px);
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 0.35em;
+  background: #120c08;
+  box-shadow: inset 0 0 0 0.13em var(--frame), inset 0 0 0 0.2em rgba(0, 0, 0, 0.6), 0 0.3em 1em rgba(0, 0, 0, 0.55);
+  text-align: left;
+  user-select: none;
+}
+/* The frame drawn over everything, so the hero standing in front does not hide it. */
+.pcard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.13em var(--frame), inset 0 0 0 0.2em rgba(0, 0, 0, 0.55), inset 0 0.25em 0.6em -0.3em var(--frame-light);
+}
+
+/* The frames, by mastery of the card's hero. */
+.pcard.fr-bronze { --frame: #9a5e32; --frame-light: #f2b98a; }
+.pcard.fr-silver { --frame: #a9b5c2; --frame-light: #f4f7fa; }
+.pcard.fr-gold { --frame: #d6a536; --frame-light: #fff0b0; }
+.pcard.fr-ember { --frame: #ff8c2e; --frame-light: #ffe2a0; }
+.pcard.fr-ember::after { animation: pc-ember 2.6s ease-in-out infinite; }
+@keyframes pc-ember {
+  0%, 100% { box-shadow: inset 0 0 0 0.13em var(--frame), inset 0 0 0 0.2em rgba(0, 0, 0, 0.55), inset 0 0 0.9em rgba(255, 120, 30, 0.45); }
+  50% { box-shadow: inset 0 0 0 0.13em #ffc15a, inset 0 0 0 0.2em rgba(0, 0, 0, 0.55), inset 0 0 1.4em rgba(255, 140, 40, 0.7); }
+}
+
+.pcard > i { position: absolute; display: block; font-style: normal; }
+.pcard .pc-back { inset: 0; z-index: 0; background-size: cover; background-repeat: no-repeat; }
+/* Light behind the hero in their colour, so they stand out from any backdrop. */
+.pcard .pc-glow {
+  left: -3em; top: -2em; width: 14em; height: 11em; z-index: 1;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hero) 55%, transparent), transparent);
+  mix-blend-mode: screen; opacity: 0.75;
+}
+.pcard .pc-hero {
+  position: absolute; z-index: 2;
+  left: 0.1em; top: -0.55em;
+  width: 8.4em; height: auto;
+  filter: drop-shadow(0.15em 0 0.35em rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+}
+/* The backdrop darkens behind the words. */
+.pcard .pc-shade {
+  inset: 0; z-index: 1;
+  background:
+    linear-gradient(90deg, rgba(12, 8, 5, 0) 18%, rgba(12, 8, 5, 0.62) 40%, rgba(12, 8, 5, 0.8) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+.pcard .pc-words {
+  position: absolute; z-index: 3;
+  left: 8.3em; right: 5.6em; top: 0; bottom: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: 0.12em;
+  min-width: 0;
+}
+.pcard .pc-words > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .pc-over { font: 800 0.62em var(--body); font-style: normal; letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold, #d9b45a); }
+.pcard .pc-name {
+  font: 700 1.5em/1.1 var(--display); letter-spacing: 0.04em; color: #fff4dc;
+  text-shadow: 0 0.06em 0 #000, 0 0 0.5em rgba(0, 0, 0, 0.8);
+}
+.pcard .pc-title { font: italic 600 0.98em/1.15 var(--body); color: var(--hero-light); text-shadow: 0 0.05em 0.2em #000; }
+.pcard .pc-main { margin-top: 0.25em; font: 700 0.66em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: rgba(239, 227, 200, 0.78); }
+.pcard .pc-main u { text-decoration: none; color: var(--hero-light); }
+
+.pcard .pc-rank {
+  position: absolute; z-index: 3;
+  right: 0.45em; top: 0; bottom: 0; width: 5em;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1em;
+}
+.pcard .pc-rank svg { width: 3.3em; height: auto; filter: drop-shadow(0 0.1em 0.25em rgba(0, 0, 0, 0.7)); }
+.pcard .pc-rank span { font: 800 0.6em var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-bright, #ffe6a3); text-shadow: 0 0.1em 0.2em #000; white-space: nowrap; }
+.pcard .pc-rank.none span { color: rgba(239, 227, 200, 0.5); padding: 0.5em 0.4em; border: 1px dashed rgba(239, 227, 200, 0.28); border-radius: 0.3em; }
+
+/* The painted backdrops. */
+.bd-colours .pc-back {
+  background:
+    repeating-linear-gradient(112deg, rgba(255, 255, 255, 0.045) 0 0.12em, transparent 0.12em 1.1em),
+    radial-gradient(120% 160% at 16% 50%, color-mix(in srgb, var(--hero) 85%, #fff 0%) 0%, color-mix(in srgb, var(--hero) 45%, #120b07) 42%, #0c0705 100%);
+}
+.bd-gilded .pc-back {
+  background:
+    radial-gradient(60% 120% at 22% 45%, rgba(255, 232, 160, 0.75), rgba(226, 178, 62, 0.25) 45%, transparent 70%),
+    repeating-conic-gradient(from 0deg at 20% 52%, rgba(255, 230, 150, 0.16) 0deg 4deg, transparent 4deg 13deg),
+    linear-gradient(115deg, #6b4a14 0%, #3a240a 45%, #1e1206 100%);
+}
+.bd-starlit .pc-back {
+  background:
+    radial-gradient(0.12em 0.12em at 38% 22%, #fff, transparent), radial-gradient(0.09em 0.09em at 47% 64%, #fff, transparent),
+    radial-gradient(0.14em 0.14em at 58% 30%, #e6f0ff, transparent), radial-gradient(0.08em 0.08em at 66% 78%, #fff, transparent),
+    radial-gradient(0.12em 0.12em at 74% 18%, #fff, transparent), radial-gradient(0.08em 0.08em at 83% 52%, #dfe9ff, transparent),
+    radial-gradient(0.13em 0.13em at 91% 34%, #fff, transparent), radial-gradient(0.09em 0.09em at 28% 80%, #fff, transparent),
+    radial-gradient(0.08em 0.08em at 52% 10%, #fff, transparent), radial-gradient(0.1em 0.1em at 96% 84%, #fff, transparent),
+    radial-gradient(0.08em 0.08em at 43% 44%, #fff, transparent), radial-gradient(0.1em 0.1em at 62% 88%, #e6f0ff, transparent),
+    radial-gradient(0.09em 0.09em at 79% 70%, #fff, transparent), radial-gradient(0.11em 0.11em at 87% 12%, #fff, transparent),
+    radial-gradient(0.07em 0.07em at 33% 58%, #fff, transparent), radial-gradient(0.08em 0.08em at 70% 46%, #dfe9ff, transparent),
+    radial-gradient(1.4em 1.4em at 86% 26%, rgba(235, 242, 255, 0.95) 45%, rgba(190, 210, 255, 0.35) 55%, transparent 75%),
+    linear-gradient(100deg, transparent 18%, rgba(110, 255, 200, 0.34) 36%, rgba(120, 170, 255, 0.28) 50%, rgba(190, 120, 255, 0.16) 60%, transparent 72%),
+    radial-gradient(90% 140% at 20% 60%, #2f4aa0 0%, #16245a 45%, #070b1e 100%);
+}
+.bd-oathfire .pc-back {
+  background:
+    radial-gradient(0.1em 0.1em at 44% 70%, #ffd27a, transparent), radial-gradient(0.08em 0.08em at 58% 40%, #ffb347, transparent),
+    radial-gradient(0.1em 0.1em at 71% 62%, #ffd27a, transparent), radial-gradient(0.07em 0.07em at 86% 28%, #ff9a3a, transparent),
+    radial-gradient(0.09em 0.09em at 93% 72%, #ffd27a, transparent), radial-gradient(0.06em 0.06em at 36% 26%, #ffb347, transparent),
+    radial-gradient(130% 95% at 24% 118%, #ffcf6a 0%, #ff6a1e 22%, #a3200a 46%, #3a0905 72%, #140403 100%);
+}
+.bd-oathfire .pc-glow { animation: pc-flicker 1.9s ease-in-out infinite alternate; }
+@keyframes pc-flicker { from { opacity: 0.6; } to { opacity: 0.95; } }
+
+/* A card in a line of words: the defeat screen, a replay's title. */
+.pcard.slim { width: 21em; height: 5.6em; }
+.pcard.slim .pc-hero { width: 7em; top: -0.35em; }
+.pcard.slim .pc-words { left: 6.9em; right: 4.6em; }
+.pcard.slim .pc-name { font-size: 1.3em; }
+.pcard.slim .pc-rank { width: 4.2em; }
+.pcard.slim .pc-rank svg { width: 2.7em; }
+
+/* The emblem of a rank beside a name. */
+.pc-chip { display: inline-flex; vertical-align: -0.28em; margin-right: 0.3em; }
+.pc-chip svg { width: 1.15em; height: auto; filter: drop-shadow(0 0.05em 0.1em rgba(0, 0, 0, 0.8)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pcard.fr-ember::after, .bd-oathfire .pc-glow { animation: none; }
+}
+
+/* The card and its choices at the top of the Career page (editor.ts). */
+.pc-edit { display: grid; grid-template-columns: auto 1fr; gap: 1.1em; align-items: start; padding: 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14)); }
+.pc-show { --pc: 16.5px; }
+.pc-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55em 0.8em; min-width: 0; }
+.pc-choices label, .pc-pick > span { display: grid; gap: 0.25em; font: 800 0.7em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
+.pc-choices label:first-child { grid-column: 1 / -1; }
+.pc-choices input, .pc-choices select {
+  font: 700 1.35em var(--body); letter-spacing: 0; text-transform: none; color: #fff6e0; background: #1d1510;
+  border: 1px solid var(--gold-dim); border-radius: 3px; padding: 0.28em 0.45em; width: 100%; box-sizing: border-box; min-width: 0;
+}
+.pc-choices select { font-size: 1.15em; padding: 0.34em 0.4em; }
+.pc-choices input:focus, .pc-choices select:focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 10px rgba(255, 122, 42, 0.25); }
+.pc-pick { grid-column: 1 / -1; display: grid; gap: 0.3em; }
+.pc-swatches { display: flex; flex-wrap: wrap; gap: 0.35em; }
+.pc-swatch {
+  position: relative; width: 3.9em; height: 2.2em; padding: 0; overflow: hidden; cursor: pointer;
+  border: 0; border-radius: 3px; background: #120c08; box-shadow: 0 0 0 1px var(--gold-dim);
+}
+.pc-swatch .pc-back { position: absolute; inset: 0; background-size: cover; background-position: 50% 40%; font-size: 6px; }
+.pc-swatch:hover { box-shadow: 0 0 0 1px var(--gold-bright); }
+.pc-swatch.on { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0.8em rgba(255, 122, 42, 0.4); }
+.pc-swatch.locked { cursor: default; }
+.pc-swatch.locked .pc-back { filter: grayscale(0.85) brightness(0.45); }
+.pc-lock { position: absolute; left: 50%; top: 50%; width: 0.62em; height: 0.5em; margin: -0.1em 0 0 -0.31em; border-radius: 1px; background: rgba(239, 227, 200, 0.85); }
+.pc-lock::before { content: ''; position: absolute; left: 0.1em; bottom: 0.42em; width: 0.42em; height: 0.36em; box-sizing: border-box; border: 0.09em solid rgba(239, 227, 200, 0.85); border-bottom: 0; border-radius: 0.25em 0.25em 0 0; }
+.pc-note { margin: 0.15em 0 0; font: 500 0.82em/1.35 var(--body); color: var(--parchment-dim); }
