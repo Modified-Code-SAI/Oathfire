@@ -40,6 +40,8 @@ export interface RoomLook {
   /** Seats a newcomer could take. None, and the room is full. */
   openSeats?: number;
   bots?: boolean;
+  /** Heroes on each side: five, or in a duel one or two. */
+  perSide?: number;
 }
 
 /**
@@ -73,9 +75,11 @@ export interface Hello {
   map?: string | null;
   /**
    * Opening a room of one's own: false for people only, where a seat nobody plays stands empty. Left out, bots
-   * play every seat nobody does. A duel never has bots, and free play has them only if asked for with true.
+   * play every seat nobody does. A duel and free play have them only if asked for with true.
    */
   bots?: boolean | null;
+  /** Opening a duel: how many heroes on each side, 1 or 2. Left out, one against one. */
+  duelSize?: number | null;
   /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard

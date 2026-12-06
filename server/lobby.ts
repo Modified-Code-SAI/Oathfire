@@ -16,7 +16,7 @@
 import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, roomChoice } from '../src/sim/net/arena';
+import { DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -48,13 +48,16 @@ export const QUICK_PLAY = {
 };
 
 /**
- * How a new room is set up beyond what every room has, from what its opener asked for. A duel is one against one
- * with no bots, in the yard with a screen before each end. Free play is the practice yard with its dummies, keeping
+ * How a new room is set up beyond what every room has, from what its opener asked for. A duel is one against one, or
+ * two against two if `size` asks for it, in the yard with a screen before each end, with bots only if asked for. Free play is the practice yard with its dummies, keeping
  * no score, where heroes change at once anywhere: it has bots only if asked for. Any other room has bots in every
  * seat nobody plays, unless its opener asked for none; a room opened by Quick play always has them.
  */
-export const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean): Partial<MatchOptions> => {
-  if (game === 'duel') return { mapId: MATCH_YARD.id, seatsPerTeam: 1, bots: false, practice: false, target: DUEL.target, minutes: DUEL.minutes };
+export const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean, size?: unknown): Partial<MatchOptions> => {
+  if (game === 'duel') {
+    const each = duelSize(size);
+    return { mapId: MATCH_YARD.id, seatsPerTeam: each, bots: bots === true, practice: false, target: DUEL.target[each], minutes: DUEL.minutes };
+  }
   if (game === 'freeplay') return { mapId: FREEPLAY_YARD.id, practice: true, bots: bots === true };
   return { bots: quick || bots !== false };
 };
@@ -165,14 +168,14 @@ export class Lobby {
         // run, at an update or a restart. Asked to, it is opened again under its code, for all of them to come back to.
         if (hello.reopen !== true || !hello.key || !isRoomCode(code)) return refuse('room-not-found');
         if (this.rooms.size >= this.maxRooms) return refuse('server-full');
-        match = this.open(code, game, map, quick, hello.bots);
+        match = this.open(code, game, map, quick, hello.bots, hello.duelSize);
         this.options.log?.(`Room ${code} opened again for its players coming back (${game} on ${match.map.id})`);
       }
     } else {
       if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
       if (!match) {
         if (this.rooms.size >= this.maxRooms) return refuse('server-full');
-        match = this.open(this.newCode(), game, map, quick, hello.bots);
+        match = this.open(this.newCode(), game, map, quick, hello.bots, hello.duelSize);
       }
     }
     const player = match.join(conn, hello);
@@ -181,15 +184,15 @@ export class Lobby {
     return { match, player };
   }
 
-  /** Opens a room under `code`, played for `game` on `map`. */
-  private open(code: string, game: RoomGame, map: string | null, quick: boolean, bots: boolean | null | undefined): Match {
+  /** Opens a room under `code`, played for `game` on `map`, with `size` heroes a side if it is a duel. */
+  private open(code: string, game: RoomGame, map: string | null, quick: boolean, bots: boolean | null | undefined, size?: unknown): Match {
     const match = new Match({
       ...this.options.match,
       code,
       rng: this.options.match?.rng ?? this.rng,
       game,
       quick,
-      ...roomSetup(game, bots, quick),
+      ...roomSetup(game, bots, quick, size),
       ...(map ? { mapId: map } : {}),
     });
     this.rooms.set(code, match);
