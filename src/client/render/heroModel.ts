@@ -35,10 +35,22 @@ const bodies = new Map<string, Promise<GLTF>>();
 /** Loads any packed model from the assets folder: a weapon, a prop, a pair of arms. */
 export const loadModel = async (path: string): Promise<THREE.Group> => (await again(() => loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`))).scene;
 
+/**
+ * A file, once made, lets go of what three's reader kept of it: the whole download and every piece unpacked from
+ * it, which nothing reads again. Kept with the file, they came to about 16 MB in a match.
+ */
+const letGo = (gltf: GLTF): GLTF => {
+  // Neither is in three's own description of its reader, though both are there (GLTFLoader.js).
+  const reader = gltf.parser as unknown as { cache: { removeAll(): void }; extensions: { KHR_binary_glTF?: { body: ArrayBuffer | null } } };
+  reader.cache.removeAll();
+  if (reader.extensions.KHR_binary_glTF) reader.extensions.KHR_binary_glTF.body = null;
+  return gltf;
+};
+
 /** Fetches a packed model once, however many copies of it are wanted. `path` is inside the assets folder. */
 export const loadFile = (path: string): Promise<GLTF> => {
   const url = `${import.meta.env.BASE_URL}assets/${path}`;
-  return shared(bodies, url, () => loader.loadAsync(url));
+  return shared(bodies, url, () => loader.loadAsync(url).then(letGo));
 };
 
 /** The clips every hero shares, loaded once. */
