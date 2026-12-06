@@ -215,8 +215,8 @@ describe('the foot of a slope', () => {
  */
 const stairsDown = (rise: number, run: number, n = 8): MapDef => {
   const h = rise * n;
-  const pieces = [box(v3(0, h / 2, FACE + 8), v3(20, h / 2, 8), 'stone', 'landing')];
-  for (let i = 1; i < n; i++) pieces.push(box(v3(0, (h - i * rise) / 2, FACE - (i - 0.5) * run), v3(20, (h - i * rise) / 2, run / 2), 'stone', 'stair'));
+  const pieces = [box(v3(0, h / 2, FACE + 8), v3(20, h / 2, 8), 'stone', 'dais')];
+  for (let i = 1; i < n; i++) pieces.push(box(v3(0, (h - i * rise) / 2, FACE - (i - 0.5) * run), v3(20, (h - i * rise) / 2, run / 2), 'stone', 'step'));
   return field(pieces);
 };
 
