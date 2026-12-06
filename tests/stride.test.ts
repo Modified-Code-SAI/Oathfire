@@ -210,6 +210,72 @@ describe('the foot of a slope', () => {
 });
 
 /**
+ * A landing whose north edge is at the face, and a flight of `n` stairs of this rise and run going down from it to the
+ * ground, built of boxes, wide enough to cross at a slant.
+ */
+const stairsDown = (rise: number, run: number, n = 8): MapDef => {
+  const h = rise * n;
+  const pieces = [box(v3(0, h / 2, FACE + 8), v3(20, h / 2, 8), 'stone', 'landing')];
+  for (let i = 1; i < n; i++) pieces.push(box(v3(0, (h - i * rise) / 2, FACE - (i - 0.5) * run), v3(20, (h - i * rise) / 2, run / 2), 'stone', 'stair'));
+  return field(pieces);
+};
+
+/** A hero on the landing `back` metres from its edge (measured from where they are headed), running down `yaw` off straight on. */
+const runDown = (map: MapDef, h: number, hero: HeroId, yaw: number, back: number): { m: Match; u: Unit } => {
+  const m = new Match(map);
+  const u = m.add(hero, 0, 0, 0);
+  m.place(u, Math.sin(yaw) * back, FACE + Math.cos(yaw) * back, h + 0.02);
+  m.face(u, yaw);
+  m.ready();
+  m.hold(u, { moveZ: 1 });
+  return { m, u };
+};
+
+describe('a flight of stairs run down', () => {
+  it('is run down on the stairs at a run, however steep, met head on or at a slant, wherever in the tick', () => {
+    const off: string[] = [];
+    for (const [rise, run] of [[0.2, 0.4], [0.25, 0.35], [0.3, 0.35], [0.33, 0.3]] as const) {
+      const map = stairsDown(rise, run);
+      const h = rise * 8;
+      for (const hero of ['warrior', 'rogue', 'druid'] as HeroId[]) {
+        const tick = HERO_DATA[hero].moveSpeed / 60;
+        for (const deg of [0, 40]) {
+          for (let k = 0; k < 4; k++) {
+            const { m, u } = runDown(map, h, hero, (deg * Math.PI) / 180, 2 + (k / 4) * tick);
+            let air = 0, slowest = Infinity;
+            for (let t = 0; t < 120 && u.pos.y > 0.05; t++) {
+              m.ticks(1);
+              if (u.pos.z > FACE - 0.2) continue;
+              if (!u.grounded) air++;
+              slowest = Math.min(slowest, Math.hypot(u.vel.x, u.vel.z));
+            }
+            // Box-built stairs steeper than about 35 degrees used to throw a hero off them, to come down most of the way below.
+            if (air > 0 || u.pos.y > 0.05 || slowest < HERO_DATA[hero].moveSpeed * 0.97) off.push(`${rise}/${run} ${hero} ${deg} ${k}: ${air} ticks off, slowest ${slowest.toFixed(2)}, y ${u.pos.y.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(off).toEqual([]);
+  });
+
+  it('goes down a single stair as high as a step on foot, and off anything higher in a fall', () => {
+    const fall = (h: number): number => {
+      const { m, u } = runDown(stairsDown(h, 1, 1), h, 'warrior', 0, 2);
+      let air = 0;
+      for (let t = 0; t < 60; t++) {
+        m.ticks(1);
+        if (!u.grounded) air++;
+      }
+      expect(u.pos.y).toBeLessThan(0.05);
+      return air;
+    };
+    expect(fall(0.38)).toBe(0);
+    expect(fall(0.5)).toBeGreaterThan(5);
+    expect(fall(0.8)).toBeGreaterThan(10);
+  });
+});
+
+/**
  * Something a hero running north along x = 0 passes at the face, reaching `into` metres in across the right side of
  * their body (radius 0.4): the frame of a doorway 1.2 m wide, a square post 0.4 m wide, or a round pillar 0.6 m across.
  */
