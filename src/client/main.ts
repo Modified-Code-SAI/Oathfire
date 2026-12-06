@@ -2636,6 +2636,14 @@ const start = async (): Promise<void> => {
         hud.herald('The shrine flares', 'Outnumber them in the ring to light it');
         audio.play('zone.sunward', null, { gain: 0.6, rate: 0.9 });
         break;
+      case 'ringSoon': {
+        // Named from the map's own list, so that online it does not wait on the view that says where.
+        const next = session.map.objective?.holds[news.index];
+        const to = next ? calledPlace(next.pos) : null;
+        hud.herald('The ring moves soon', to ? `Next: ${to}` : 'Watch for the next one');
+        newsSound('objective.ring', 0.6);
+        break;
+      }
       case 'ringMoved': {
         const to = view.ring ? calledPlace(view.ring.pos) : null;
         hud.herald('The ring moves', to ? `A new ring is being lit at ${to}` : 'A new ring is being lit');
@@ -2684,10 +2692,11 @@ const start = async (): Promise<void> => {
   const fireName = (index: number, mine: number): string => `The ${firePlace(index, mine)} fire`;
   const fireMarks: FireMark[] = [];
 
-  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, here: null, fires: null };
+  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, next: null, here: null, fires: null };
   const here: [number, number] = [0, 0];
   const hidden = (u: Unit): boolean => sim.isStealthed(u);
   const objectiveAt = { x: 0, y: 0, z: 0 };
+  const objectiveNext = { x: 0, y: 0, z: 0 };
   /** Puts an objective mode into the few words and the one bar at the top of the screen. */
   const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
     const o = objectiveFrame;
@@ -2697,6 +2706,7 @@ const start = async (): Promise<void> => {
     o.overtime = view.overtime;
     o.seconds = view.clock >= 0 ? view.clock / TICK_RATE : null;
     o.at = null;
+    o.next = null;
     o.here = null;
     o.fires = null;
     const point = (p: { x: number; y: number; z: number }, lift: number): void => {
@@ -2811,8 +2821,19 @@ const start = async (): Promise<void> => {
         o.what = view.sudden ? 'Sudden death' : 'Hold the ring';
         o.progress = ring.owner >= 0 ? 1 : 0;
         o.side = sideOf(ring.owner);
+        // In its last seconds, where it goes next, and a mark pointing there.
+        const next = view.next && !view.overtime ? view.next : null;
+        if (next) {
+          // Lower than the ring's own mark, so that close by it stays in sight rather than going to the top edge.
+          objectiveNext.x = next.pos.x;
+          objectiveNext.y = next.pos.y + 1.5;
+          objectiveNext.z = next.pos.z;
+          o.next = objectiveNext;
+        }
+        const soon = next ? calledPlace(next.pos) : null;
         o.note = view.sudden ? 'Level on time: the next point wins'
           : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Stay in the ring, or the match ends' : 'Clear them out of the ring to win')
+          : next ? (soon ? `Next ring: ${soon}` : 'The ring moves soon')
           : ring.contested ? 'Both teams are in the ring'
           : ring.owner === mine ? (inside > 0 ? 'Your team holds it' : 'It is yours, but only pays while you stand in it')
           : ring.owner >= 0 ? 'The enemy holds it. Take it back!'

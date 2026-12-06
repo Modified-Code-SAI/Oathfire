@@ -487,6 +487,63 @@ describe('Stronghold', () => {
     expect(r.of('ringMoved').map((e) => e.index)).toEqual([1, 0, 2, 0]);
   });
 
+  it('shows where the ring goes next for its last seconds, and clears that once it has moved', () => {
+    const r = stronghold();
+    r.hero(0);
+    r.hero(1);
+    const view = r.mode.view;
+    const holds = BRIDGE.objective!.holds;
+    r.run(STRONGHOLD.ringSeconds - STRONGHOLD.warnSeconds - 0.1);
+    expect(view.next).toBeNull();
+    r.run(0.2);
+    expect(view.next!.pos).toBe(holds[1]!.pos);
+    expect(view.next!.radius).toBe(holds[1]!.radius);
+    expect(r.of('ringSoon').map((e) => e.index)).toEqual([1]);
+    // The ring itself has not moved yet.
+    expect(view.ring!.pos).toBe(holds[0]!.pos);
+    r.run(STRONGHOLD.warnSeconds);
+    expect(view.phase).toBe('rest');
+    expect(view.ring!.pos).toBe(holds[1]!.pos);
+    expect(view.next).toBeNull();
+    // Then the next turn says the middle, again in its last seconds.
+    r.run(STRONGHOLD.lightSeconds + STRONGHOLD.ringSeconds - STRONGHOLD.warnSeconds + 0.1);
+    expect(view.next!.pos).toBe(holds[0]!.pos);
+    expect(r.of('ringSoon').map((e) => e.index)).toEqual([1, 0]);
+  });
+
+  it('says nothing of a next ring the match will end before', () => {
+    const r = stronghold();
+    r.hero(0);
+    r.hero(1);
+    const view = r.mode.view;
+    view.score = [100, 0];
+    view.clock = TICK_RATE * STRONGHOLD.warnSeconds + 1;
+    view.matchClock = TICK_RATE * STRONGHOLD.warnSeconds - 10;
+    r.run(STRONGHOLD.warnSeconds);
+    expect(view.winner).toBe(0);
+    expect(r.of('ringSoon')).toHaveLength(0);
+    expect(view.next).toBeNull();
+  });
+
+  it('keeps the ring where it is in overtime, however long that runs', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    const view = r.mode.view;
+    view.score = [40, 30];
+    r.move(a, 3, 0);
+    r.move(b, -3, 0);
+    // The ring would go out a moment after the clock runs out.
+    view.clock = 5;
+    view.matchClock = 2;
+    r.run(STRONGHOLD.overtimeSeconds - 1);
+    expect(view.overtime).toBe(true);
+    expect(view.winner).toBeNull();
+    expect(view.phase).toBe('hold');
+    expect(view.ring!.pos).toBe(BRIDGE.objective!.holds[0]!.pos);
+    expect(r.of('ringMoved')).toHaveLength(0);
+    expect(r.of('ringSoon')).toHaveLength(0);
+  });
+
   it('is won by the first team to the target', () => {
     const r = stronghold();
     const a = r.hero(0), b = r.hero(1);

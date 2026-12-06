@@ -85,6 +85,11 @@ export interface ObjectiveView {
    * more heroes at it lights it even while both teams are there.
    */
   flare?: boolean;
+  /**
+   * Stronghold: where the ring goes next, shown for the last `STRONGHOLD.warnSeconds` of the ring's clock so that
+   * heroes can make for it. Null the rest of the time. Left out by the other modes.
+   */
+  next?: { pos: V3; radius: number } | null;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null;
   /**
@@ -115,6 +120,8 @@ export type ObjectiveEvent =
   /** Ember Run: the cart is far enough down the road that its team now comes back at a camp behind it, or no longer does. */
   | { type: 'campOpen'; team: number }
   | { type: 'campClosed'; team: number }
+  /** Stronghold: the ring moves to another of its places soon, by its place in the map's list: `next` says where. */
+  | { type: 'ringSoon'; index: number }
   /** Stronghold: the ring moved to another of its places. */
   | { type: 'ringMoved'; index: number }
   /** Signal Fires: a team lit a fire, by its place in `fires`. */

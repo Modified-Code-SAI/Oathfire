@@ -5,7 +5,9 @@
 // and draws it, in the player's colours: blue for their own team, red for the other.
 
 import * as THREE from 'three';
+import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveDef } from '../../sim/map';
+import { STRONGHOLD } from '../../sim/modes/stronghold';
 import type { CartView, ObjectiveView } from '../../sim/modes/types';
 import { CampVisuals } from './camp';
 import { FireVisuals } from './fires';
@@ -13,7 +15,7 @@ import { Flames } from './flame';
 import { bowlGeo, bowlParts, charMaterial, fuelGeo } from './braziers';
 import { Batcher, chunkyBox } from './geo';
 import { realMaterial } from './real';
-import { Band, CONTESTED, type GroundAt, LIFT, colourOf, lightColumn } from './rings';
+import { Band, CONTESTED, type GroundAt, LIFT, NOBODY, colourOf, lightColumn } from './rings';
 
 export type { GroundAt } from './rings';
 
@@ -111,6 +113,15 @@ export class ObjectiveVisuals {
   private readonly beam: THREE.Mesh;
   private readonly beamMat: THREE.MeshBasicMaterial;
   private ringAt = new THREE.Vector4(NaN, 0, 0, 0);
+  /**
+   * Stronghold: where the ring goes next, in its last seconds: a faint band, a brighter one over it drawn round as
+   * the time to the move runs out, and a faint column over them.
+   */
+  private readonly nextEdge = new Band(0.94, 1, 0.3);
+  private readonly nextSweep = new Band(0.9, 1, 0.8);
+  private readonly nextBeam: THREE.Mesh;
+  private readonly nextBeamMat: THREE.MeshBasicMaterial;
+  private nextAt = new THREE.Vector4(NaN, 0, 0, 0);
 
   private readonly cart = buildCart();
   private readonly cartAt = new THREE.Vector3();
@@ -148,6 +159,14 @@ export class ObjectiveVisuals {
     this.beam = column.mesh;
     this.beamMat = column.material;
     this.group.add(this.edge.mesh, this.inside.mesh, this.taking.mesh, this.beam);
+    const nextColumn = lightColumn();
+    this.nextBeam = nextColumn.mesh;
+    this.nextBeamMat = nextColumn.material;
+    this.nextEdge.material.color.copy(NOBODY);
+    this.nextSweep.material.color.copy(NOBODY);
+    this.nextBeamMat.color.copy(NOBODY);
+    this.nextEdge.mesh.visible = this.nextSweep.mesh.visible = this.nextBeam.visible = false;
+    this.group.add(this.nextEdge.mesh, this.nextSweep.mesh, this.nextBeam);
 
     this.cart.root.traverse((node) => {
       const mesh = node as THREE.Mesh;
@@ -182,6 +201,7 @@ export class ObjectiveVisuals {
   }
 
   private showRing(view: ObjectiveView, mine: number, time: number): void {
+    this.showNext(view, time);
     const ring = view.ring;
     // In Ember Run the ring is only fought over until the shrine is lit.
     const open = ring !== null && (view.mode === 'stronghold' || view.phase === 'kindle');
@@ -213,6 +233,24 @@ export class ObjectiveVisuals {
       this.taking.material.color.copy(colourOf(ring.leader, mine));
       this.taking.sweep(ring.progress);
     }
+  }
+
+  /** Stronghold: where the ring goes next, while that is shown. */
+  private showNext(view: ObjectiveView, time: number): void {
+    const next = view.mode === 'stronghold' && view.phase === 'hold' && view.winner === null ? view.next : null;
+    this.nextEdge.mesh.visible = this.nextSweep.mesh.visible = this.nextBeam.visible = !!next;
+    if (!next) return;
+    if (this.nextAt.x !== next.pos.x || this.nextAt.y !== next.pos.y || this.nextAt.z !== next.pos.z || this.nextAt.w !== next.radius) {
+      this.nextAt.set(next.pos.x, next.pos.y, next.pos.z, next.radius);
+      for (const band of [this.nextEdge, this.nextSweep]) band.lay(next.pos.x, next.pos.y, next.pos.z, next.radius, this.ground);
+      this.nextBeam.position.set(next.pos.x, next.pos.y + 3.4, next.pos.z);
+    }
+    // Drawn round as the time to the move runs out, so that it is whole when the ring goes there.
+    const warn = STRONGHOLD.warnSeconds * TICK_RATE;
+    this.nextSweep.sweep(1 - Math.max(0, view.clock) / warn);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    this.nextEdge.material.opacity = 0.22 + 0.14 * pulse;
+    this.nextBeamMat.opacity = 0.05 + 0.03 * pulse;
   }
 
   private showCart(cart: CartView | null, mine: number, dt: number, time: number): void {

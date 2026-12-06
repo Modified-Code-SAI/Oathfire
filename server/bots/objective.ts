@@ -36,6 +36,8 @@ const AT_CART = EMBER_RUN.cartReach - 1.3;
 const CART_CLEAR = 2;
 /** How far down the road from the cart the defenders who hang back stand. */
 const AHEAD = 9;
+/** Stronghold: how far outside the ring a hero may be and still be taken for one holding it, who stays to the end. */
+const NEXT_SLACK = 2;
 
 const FLANK_CHANCE: Record<string, number> = { prowler: 0.6, striker: 0.3, mender: 0.12, bulwark: 0.1 };
 
@@ -184,7 +186,13 @@ export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () =
         return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
       }
       const ring = view.ring;
-      return ring ? { pos: ring.pos, radius: Math.max(1.5, ring.radius - 1.2) } : null;
+      if (!ring) return null;
+      // Stronghold, in the ring's last seconds: a hero not already in it makes for where it goes next, to be there first.
+      const next = view.next;
+      if (next && view.phase === 'hold' && !view.overtime && Math.hypot(unit.pos.x - ring.pos.x, unit.pos.z - ring.pos.z) > ring.radius + NEXT_SLACK) {
+        return { pos: next.pos, radius: Math.max(1.5, next.radius - 1.2) };
+      }
+      return { pos: ring.pos, radius: Math.max(1.5, ring.radius - 1.2) };
     },
   };
 };

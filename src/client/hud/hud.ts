@@ -184,6 +184,8 @@ export interface ObjectiveFrame {
   overtime: boolean;
   /** Where in the world the thing being fought over is, for the mark that points the way to it. Null for no mark. */
   at: { x: number; y: number; z: number } | null;
+  /** Stronghold: where the ring goes next, in its last seconds, for a second, hollow mark. Null or absent for none. */
+  next?: { x: number; y: number; z: number } | null;
   /** How many of the player's team and of the enemy stand at it, shown as marks at each end of the bar. Null for none. */
   here?: readonly [number, number] | null;
   /** Signal Fires: a mark for each fire, nearest the player's gate first. Null in the other modes. */
@@ -327,6 +329,13 @@ export class Hud {
   /** Whether the objective's mark is drawn faint, out of the fight's way, and where it was last put on the screen. */
   private wayDim = false;
   private readonly wayPoint = { x: 0, y: 0, edge: true };
+  /** The hollow mark that points to where the ring goes next, while that is shown. */
+  private readonly nextMark: HTMLElement;
+  private readonly nextText: HTMLElement;
+  private readonly nextAt = new THREE.Vector3();
+  private nextOn = false;
+  private nextShown = false;
+  private readonly nextPoint = { x: 0, y: 0, edge: true };
   private lastObjective = '';
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
@@ -442,6 +451,7 @@ export class Hud {
         </div>
         <div class="herald outlined"><b></b><span></span></div>
         <div class="waymark"><i></i><span class="outlined"></span></div>
+        <div class="waymark next"><i></i><span class="outlined"></span></div>
         <div class="feed"></div>
         <div class="board tally hidden"></div>
         <div class="fallen"><b class="outlined">You have fallen</b><div class="by"></div><div class="recap"></div><span class="back outlined"></span></div>
@@ -515,8 +525,10 @@ export class Hud {
     this.hereTheirs = q('.o-here.foe');
     this.firesEl = q('.o-fires');
     this.heraldEl = q('.herald');
-    this.waymark = q('.waymark');
-    this.wayText = q('.waymark span');
+    this.waymark = q('.waymark:not(.next)');
+    this.wayText = q('.waymark:not(.next) span');
+    this.nextMark = q('.waymark.next');
+    this.nextText = q('.waymark.next span');
     this.feedEl = q('.feed');
     this.fallen = q('.fallen');
     this.fallenBy = q('.fallen .by');
@@ -603,6 +615,8 @@ export class Hud {
   setObjective(o: ObjectiveFrame | null): void {
     this.wayOn = o !== null && o.at !== null;
     if (o?.at) this.wayAt.set(o.at.x, o.at.y, o.at.z);
+    this.nextOn = !!o?.next;
+    if (o?.next) this.nextAt.set(o.next.x, o.next.y, o.next.z);
     const whole = o && o.seconds !== null ? Math.ceil(o.seconds) : -1;
     const fires = o?.fires ? o.fires.map((f) => `${f.owner}${f.leader}${Math.round(f.progress * 100)}${f.contested ? 'c' : ''}${f.you ? 'y' : ''}${f.label}`).join() : '';
     const text = o ? `${o.what}|${o.note}|${Math.round(o.progress * 400)}|${o.side}|${o.contested}|${whole}|${o.overtime}|${o.here ? o.here.join() : ''}|${fires}` : '';
@@ -1247,6 +1261,41 @@ export class Hud {
     if (was) this.replay(this.placeEl, 'fresh');
   }
 
+  /**
+   * Puts a mark that points the way to `at` where it is on the screen, or at the edge on its side when it is out
+   * of sight, with how far off it is under it. False, and left where it was, when it is near enough to need none.
+   */
+  private pointWay(at: THREE.Vector3, camera: THREE.PerspectiveCamera, width: number, height: number, mark: HTMLElement, text: HTMLElement, point: { x: number; y: number; edge: boolean }, label: string): boolean {
+    this.tmp.copy(at).applyMatrix4(camera.matrixWorldInverse);
+    const away = this.tmp.length();
+    // Close by, the thing itself is mark enough.
+    if (away <= 11) return false;
+    const behind = this.tmp.z > -0.3;
+    // Something behind the eye is pointed to by the way round to it, pushed out to the edge.
+    if (behind) this.tmp.z = -0.3;
+    this.tmp.applyMatrix4(camera.projectionMatrix);
+    let x = this.tmp.x, y = -this.tmp.y;
+    const reach = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8);
+    const off = behind || reach > 1;
+    if (off) {
+      const k = 1 / Math.max(reach, 1e-3);
+      x *= k;
+      y *= k;
+      if (behind) y = Math.max(y, 0.5);
+      // On the left it keeps above the team's calls (calls/view.ts).
+      if (x < -0.6) y = Math.min(y, 0.2);
+      // Out of sight, it waits at the side of the display rather than the far edge of a wide screen.
+      x *= width > 0 ? 1 - (2 * this.inset) / width : 1;
+    }
+    point.x = (x * 0.5 + 0.5) * width;
+    point.y = (y * 0.5 + 0.5) * height;
+    point.edge = off;
+    mark.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px)`;
+    const metres = `${label}${Math.round(away)} m`;
+    if (text.textContent !== metres) text.textContent = metres;
+    return true;
+  }
+
   /** Places damage numbers, health bars and names over the 3D view. */
   updateWorld(dt: number, camera: THREE.PerspectiveCamera, width: number, height: number, tagged: ReadonlyArray<{ tag: TagFrame }>): void {
     this.fit(width, height);
@@ -1281,42 +1330,16 @@ export class Hud {
     }
 
     // The mark that points the way to what is being fought over. Off screen, it sits at the edge on that side.
-    let wayShown = false;
-    if (this.wayOn) {
-      this.tmp.copy(this.wayAt).applyMatrix4(camera.matrixWorldInverse);
-      const away = this.tmp.length();
-      const behind = this.tmp.z > -0.3;
-      // Something behind the eye is pointed to by the way round to it, pushed out to the edge.
-      if (behind) this.tmp.z = -0.3;
-      this.tmp.applyMatrix4(camera.projectionMatrix);
-      let x = this.tmp.x, y = -this.tmp.y;
-      const reach = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8);
-      const off = behind || reach > 1;
-      if (off) {
-        const k = 1 / Math.max(reach, 1e-3);
-        x *= k;
-        y *= k;
-        if (behind) y = Math.max(y, 0.5);
-        // On the left it keeps above the team's calls (calls/view.ts).
-        if (x < -0.6) y = Math.min(y, 0.2);
-        // Out of sight, it waits at the side of the display rather than the far edge of a wide screen.
-        x *= width > 0 ? 1 - (2 * this.inset) / width : 1;
-      }
-      // Close by, the thing itself is mark enough.
-      wayShown = away > 11;
-      if (wayShown) {
-        const point = this.wayPoint;
-        point.x = (x * 0.5 + 0.5) * width;
-        point.y = (y * 0.5 + 0.5) * height;
-        point.edge = off;
-        this.waymark.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px)`;
-        const metres = `${Math.round(away)} m`;
-        if (this.wayText.textContent !== metres) this.wayText.textContent = metres;
-      }
-    }
+    const wayShown = this.wayOn && this.pointWay(this.wayAt, camera, width, height, this.waymark, this.wayText, this.wayPoint, '');
     if (wayShown !== this.wayShown) {
       this.wayShown = wayShown;
       this.waymark.classList.toggle('show', wayShown);
+    }
+    // And, in a ring's last seconds, a hollow one to where it goes next.
+    const nextShown = this.nextOn && this.pointWay(this.nextAt, camera, width, height, this.nextMark, this.nextText, this.nextPoint, 'Next · ');
+    if (nextShown !== this.nextShown) {
+      this.nextShown = nextShown;
+      this.nextMark.classList.toggle('show', nextShown);
     }
 
     // Tags are placed in two passes: first where each head is, then lifted clear of one another where heads
