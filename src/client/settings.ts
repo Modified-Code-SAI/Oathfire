@@ -1,7 +1,7 @@
 // Player settings, remembered in the browser between visits.
 
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
-import { type DuelSize, HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
+import { BOT_LEVELS, type BotLevelId, type DuelSize, HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
@@ -49,9 +49,9 @@ export const playable = (game: Game, settings: Pick<Settings, 'mode' | 'roomKind
   if (HOSTED.includes(game)) return privateRoom || settings.mode === 'skirmish';
   return true;
 };
-/** How well the bots on the other team play, easiest first. */
-export const DIFFICULTIES = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
-export type Difficulty = (typeof DIFFICULTIES)[number];
+/** How well the bots on the other team play, easiest first: the same settings online, for a room's bots. */
+export const DIFFICULTIES = BOT_LEVELS;
+export type Difficulty = BotLevelId;
 /** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
 export type RoomKind = 'quick' | 'private';
 
