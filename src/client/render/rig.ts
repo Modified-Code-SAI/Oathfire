@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
+import { findExtra } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
@@ -25,15 +26,6 @@ const ARM_L = /^(clavicle|upperarm|lowerarm|hand)_l\./;
 const RAISED_FROM = 0.5;
 /** Clips made for one arm alone. */
 const ARM_ONLY = new Set(['hold_staff', 'staff_fire', 'hold_shield', 'raise_shield', 'shield_up']);
-
-const findExtra = (gltf: GLTF, key: string): number | undefined => {
-  let found: number | undefined;
-  gltf.scene.traverse((node) => {
-    const value = (node.userData as Record<string, unknown>)[key];
-    if (typeof value === 'number') found = value;
-  });
-  return found;
-};
 
 /**
  * How the light on a body's edge falls off from its outline inward: the power of the slant it is raised to.

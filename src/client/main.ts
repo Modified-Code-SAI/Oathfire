@@ -98,7 +98,7 @@ import { WatchTag } from './watch/tag';
 import { type Mate, WATCH, Watch } from './watch/watch';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
-import { DEFAULT_MOOD, MOODS } from './render/mood';
+import { DEFAULT_MOOD } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
 import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
@@ -372,8 +372,8 @@ const start = async (): Promise<void> => {
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
   gfx.setWidest(widestOf(settings.wideView));
-  // The look of the world. A different one can be tried with ?mood= while the choice is open.
-  const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
+  // The look of the world.
+  const mood = DEFAULT_MOOD;
   gfx.setMood(mood);
   // A game controller, if one is used: it plays as the keys and mouse do, and finds its way round the menus.
   const pad = new Pad();
@@ -1269,7 +1269,7 @@ const start = async (): Promise<void> => {
 
     // The practice yard's dummies stand in it, here in the browser and in free play online alike.
     const yard = config.mode === 'practice' || online?.freePlay === true;
-    if (yard) dummies = new DummyVisuals(gfx.scene, sim, mood.realm !== undefined);
+    if (yard) dummies = new DummyVisuals(gfx.scene, sim);
     actors = new Actors(crowd, session, false);
     actorsTeam = session.me.team;
     tagEveryone();
@@ -3869,7 +3869,7 @@ const start = async (): Promise<void> => {
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {
-        const model = await loadHero(classId, body, 'full', mood.style.bandSoft < 0.5);
+        const model = await loadHero(classId, body, 'full');
         model.root.position.set(x, y, z);
         model.root.rotation.y = yaw;
         model.play(clip, 0);

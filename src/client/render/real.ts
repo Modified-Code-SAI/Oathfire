@@ -1,6 +1,5 @@
 // Real surfaces: stone, timber, tile and earth from photographed materials, lit by the same
-// sun and sky as the heroes. This is the drawing style that starts from the hero models,
-// as opposed to the painted storybook one in paint.ts.
+// sun and sky as the heroes. This is the drawing style that starts from the hero models.
 //
 // The world's shapes carry no texture coordinates, so every surface is wrapped from three
 // sides by where it sits in the world ("triplanar"): a wall gets its stones upright, a floor

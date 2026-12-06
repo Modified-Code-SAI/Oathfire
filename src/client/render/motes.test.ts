@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MOTE_COUNT, makeMotes } from './motes';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { realGlobals } from './real';
 
 const sun = (): THREE.DirectionalLight => new THREE.DirectionalLight(0xffd9a8, 3);
@@ -73,6 +73,6 @@ describe('motes of dust in the sunbeams', () => {
   });
 
   it('is in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.motes).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.motes).toBeGreaterThan(0);
   });
 });

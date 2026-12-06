@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Batcher, type Shade, chunkyBox, cylinderGeo, flat, wobble } from './geo';
+import { Batcher, type Shade, chunkyBox, cylinderGeo, flat } from './geo';
 
 /** The batch as it was first written, one number at a time into plain lists: the merged shapes must not change. */
 const merged = (pieces: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4; shade: Shade }>, seed: number) => {
@@ -50,7 +50,7 @@ describe('Batcher', () => {
     let s = 1;
     const r = (): number => ((s = (s * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 400; i++) {
-      const geo = i % 3 === 0 ? cylinderGeo(0.2 + r(), 0.3, 1 + r()) : wobble(chunkyBox(0.5 + r(), 0.2 + r() * 2, 0.4 + r(), 0.08), 0.02, i);
+      const geo = i % 3 === 0 ? cylinderGeo(0.2 + r(), 0.3, 1 + r()) : chunkyBox(0.5 + r(), 0.2 + r() * 2, 0.4 + r(), 0.08);
       if (i % 7 === 0) geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: geo.getAttribute('position').count * 3 }, r), 3));
       const shade: Shade = { tint: Math.floor(r() * 0xffffff), vary: i % 2 ? 0.1 : 0, hueVary: i % 5 ? 0 : 0.03, gradient: i % 4 ? [0.8, 1.05] : undefined };
       const position = new THREE.Vector3(r() * 50, r() * 5, r() * 50);
@@ -74,7 +74,7 @@ describe('Batcher', () => {
 describe('chunkyBox', () => {
   it('gives a copy of its own each time, so bending one leaves the next as it was', () => {
     const plain = chunkyBox(1, 2, 3, 0.1).getAttribute('position').array.slice();
-    wobble(chunkyBox(1, 2, 3, 0.1), 0.2, 5);
+    chunkyBox(1, 2, 3, 0.1).translate(0.2, 0.1, -0.3);
     expect(chunkyBox(1, 2, 3, 0.1).getAttribute('position').array).toEqual(plain);
   });
 });

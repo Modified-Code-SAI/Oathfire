@@ -9,7 +9,7 @@ import type { Sim } from './sim';
 import type { SimEvent, Unit } from './types';
 
 /** Metres from the nearest of the team's starting places that count as being at the gate. */
-export const GATE_RADIUS = 10;
+const GATE_RADIUS = 10;
 
 /**
  * True if the hero stands near one of their team's starting places, or near where they come back from a defeat

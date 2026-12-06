@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { GUST, grassMaterial, leafMaterial, realGlobals, wrappedMaterial } from './real';
 
 const standard = THREE.ShaderLib.standard;
@@ -68,7 +68,7 @@ describe('gusts of wind over the map', () => {
   });
 
   it('are in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.gusts).toBeGreaterThan(0);
-    expect(MOODS.gold!.realm!.gusts).toBeLessThanOrEqual(1);
+    expect(DEFAULT_MOOD.realm.gusts).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.gusts).toBeLessThanOrEqual(1);
   });
 });

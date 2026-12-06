@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Unit } from '../../sim/types';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { grassMaterial, leafMaterial, realGlobals } from './real';
 import { FEET, SPRING_BACK, TRAIL_CELLS, TRAIL_SPAN, TRAMPLE_REACH, feet, gatherFeet, trailMaterials, trample } from './trample';
 
@@ -112,7 +112,7 @@ describe('grass trodden down by whoever walks through it', () => {
   });
 
   it('is in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.trample).toBeGreaterThan(0);
-    expect(MOODS.gold!.realm!.trample).toBeLessThanOrEqual(1);
+    expect(DEFAULT_MOOD.realm.trample).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.trample).toBeLessThanOrEqual(1);
   });
 });

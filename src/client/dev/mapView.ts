@@ -12,7 +12,7 @@ import { CampVisuals } from '../render/camp';
 import { DraughtVisuals } from '../render/draughts';
 import { LiftVisuals } from '../render/lifts';
 import { WardVisuals } from '../render/wards';
-import { DEFAULT_MOOD, MOODS } from '../render/mood';
+import { DEFAULT_MOOD } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
 import { YardProps } from '../render/props';
@@ -52,7 +52,7 @@ const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('shot') as HTMLCanvasElement;
 const quality = QUALITY[(params.get('quality') as 'low' | 'medium' | 'high' | null) ?? 'high'];
 const gfx = new GameRenderer(canvas, quality);
-const mood = MOODS[params.get('mood') ?? ''] ?? DEFAULT_MOOD;
+const mood = DEFAULT_MOOD;
 gfx.setMood(mood);
 
 let world: WorldVisuals | null = null;

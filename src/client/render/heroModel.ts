@@ -78,7 +78,8 @@ export const heldItem = async (file: string, size = 1): Promise<THREE.Object3D> 
   return item;
 };
 
-const findExtra = (gltf: GLTF, key: string): number | undefined => {
+/** A number a model file carries with it under `key` (its hip height, its run speed), if it has one. */
+export const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
   gltf.scene.traverse((node) => {
     const value = (node.userData as Record<string, unknown>)[key];
@@ -87,16 +88,7 @@ const findExtra = (gltf: GLTF, key: string): number | undefined => {
   return found;
 };
 
-/** Two flat tones of light, for drawing a hero as a cel. */
-const celRamp = ((): THREE.DataTexture => {
-  const ramp = new THREE.DataTexture(new Uint8Array([150, 150, 255, 255]), 4, 1, THREE.RedFormat);
-  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
-  ramp.needsUpdate = true;
-  return ramp;
-})();
-
-/** `cel` draws the body in flat tones of light instead of smooth shading, to sit in a cel-shaded world. */
-export const loadHero = async (classId: string, body: Body, detail: 'full' | 'light' = 'full', cel = false): Promise<HeroModel> => {
+export const loadHero = async (classId: string, body: Body, detail: 'full' | 'light' = 'full'): Promise<HeroModel> => {
   const [gltf, anims] = await Promise.all([loadBody(classId, body), loadClips()]);
 
   // A copy, so the same hero can stand in the world more than once.
@@ -113,10 +105,6 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
     mesh.frustumCulled = false;
     castAsBody(mesh);
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    if (cel) {
-      mesh.material = new THREE.MeshToonMaterial({ map: mat.map, gradientMap: celRamp });
-      return;
-    }
     // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
     mat.metalness = 0;
     mat.roughness = 0.82;

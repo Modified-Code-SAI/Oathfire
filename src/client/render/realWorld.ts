@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { againByCallback } from '../again';
 import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, trianglesGeo, wedgeGeo } from './geo';
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { bowlGeo, bowlParts, charMaterial, fuelGeo, setCharHeat } from './braziers';
 import { hazeAir, hazeShine, setHaze } from './haze';
@@ -17,7 +17,6 @@ import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import type { Mood } from './mood';
-import { paintGlobals } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
@@ -366,7 +365,7 @@ const TIMBER: Shade = { vary: 0.1, hueVary: 0.01, gradient: [0.88, 1.03] };
  * (a prop's model, say), so that no grass or flowers are grown through it.
  */
 export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = [], keepClear: (x: number, z: number) => boolean = () => false, site: Site = YARD_SITE): WorldVisuals => {
-  const realm = mood.realm!;
+  const realm = mood.realm;
   const group = new THREE.Group();
   group.name = 'world';
   SUN_DIR.set(...(site.sunDir ?? mood.sunDir)).normalize();
@@ -378,7 +377,6 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   setLeafGlow(...(realm.leafGlow ?? [0, 4]));
   setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
   const yard = site === YARD_SITE;
-  setHandMade(0);
   const random = rng(20261130);
   const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
   /** A surface's tint, which may also lift a stone that was photographed darker than it is wanted. */
@@ -1446,7 +1444,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       flowerCount++;
     }
   }
-  flowers.count = mood.flowers ? flowerCount : 0;
+  flowers.count = flowerCount;
   flowers.name = 'flowers';
   group.add(flowers);
 
@@ -1614,14 +1612,6 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Stands in for the sky's own light until its picture has arrived.
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
-  // Painted things that still share the scene (targets, effects) are lit smoothly, to sit with the rest.
-  paintGlobals.ambientInLight.value = mood.ambientInLight;
-  paintGlobals.saturation.value = mood.paintSaturation;
-  paintGlobals.banding.value = 0;
-  paintGlobals.bandSoft.value = 1;
-  paintGlobals.detail.value = mood.style.detail;
-  paintGlobals.grain.value = mood.style.grain;
-  paintGlobals.sunPeak.value = (sun.intensity * (sun.color.r + sun.color.g + sun.color.b)) / 3 / Math.PI;
 
   return {
     group,
@@ -1629,7 +1619,6 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     flamePoints,
     update(time) {
       realGlobals.time.value = time;
-      paintGlobals.time.value = time;
       // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
       shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
       shrineFlames.size(0.45 + 0.55 * shrineLit, shrineLit);

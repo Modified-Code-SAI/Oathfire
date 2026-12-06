@@ -1,9 +1,9 @@
 // The frame pipeline: the world, then the first-person hands drawn over it with
 // their own lens, both into one picture with smoothed edges. The glow is spread
 // from that picture at half size, and rays of sunlight are drawn from it at a quarter
-// size. Then one pass to the screen adds the glow and the rays, tone maps, grades the colour and, for the painted looks, turns fine detail into
-// brush dabs. Only the world and the hands are drawn with smoothed edges: the
-// after-effects read the smoothed picture once and write each screen dot once.
+// size. Then one pass to the screen adds the glow and the rays, tone maps and grades the colour. Only the world
+// and the hands are drawn with smoothed edges: the after-effects read the smoothed picture once and write each
+// screen dot once.
 
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -21,7 +21,6 @@ const FinalShader = {
     tGlow: { value: null as THREE.Texture | null },
     tRays: { value: null as THREE.Texture | null },
     raysStrength: { value: 0 },
-    texel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
     vignette: { value: 0.3 },
     saturation: { value: 1.14 },
     contrast: { value: 0.18 },
@@ -44,7 +43,6 @@ const FinalShader = {
     uniform sampler2D tGlow;
     uniform sampler2D tRays;
     uniform float raysStrength;
-    uniform vec2 texel;
     uniform float vignette;
     uniform float saturation;
     uniform float contrast;
@@ -71,42 +69,8 @@ const FinalShader = {
       return linearToOutputTexel(vec4(col, 1.0)).rgb;
     }
 
-    #if PAINT_RADIUS > 0
-    // Kuwahara filter: each pixel takes the average of whichever neighbouring
-    // quarter is the most even. Edges stay crisp; texture becomes flat dabs.
-    vec3 painterly(vec2 uv) {
-      vec3 mean[4];
-      vec3 sq[4];
-      for (int k = 0; k < 4; k++) { mean[k] = vec3(0.0); sq[k] = vec3(0.0); }
-      for (int j = -PAINT_RADIUS; j <= PAINT_RADIUS; j++) {
-        for (int i = -PAINT_RADIUS; i <= PAINT_RADIUS; i++) {
-          vec3 c = shown(uv + vec2(float(i), float(j)) * texel);
-          vec3 c2 = c * c;
-          if (i <= 0 && j <= 0) { mean[0] += c; sq[0] += c2; }
-          if (i >= 0 && j <= 0) { mean[1] += c; sq[1] += c2; }
-          if (i <= 0 && j >= 0) { mean[2] += c; sq[2] += c2; }
-          if (i >= 0 && j >= 0) { mean[3] += c; sq[3] += c2; }
-        }
-      }
-      float n = float((PAINT_RADIUS + 1) * (PAINT_RADIUS + 1));
-      vec3 best = vec3(0.0);
-      float bestVar = 1e9;
-      for (int k = 0; k < 4; k++) {
-        vec3 m = mean[k] / n;
-        vec3 v = abs(sq[k] / n - m * m);
-        float var = v.r + v.g + v.b;
-        if (var < bestVar) { bestVar = var; best = m; }
-      }
-      return best;
-    }
-    #endif
-
     void main() {
-      #if PAINT_RADIUS > 0
-        vec3 col = painterly(vUv);
-      #else
-        vec3 col = shown(vUv);
-      #endif
+      vec3 col = shown(vUv);
 
       // Grade: the mood's colour strength, a tint for the darks and one for the lights, and its contrast.
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -290,7 +254,7 @@ export class GameRenderer {
       uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
       vertexShader: FinalShader.vertexShader,
       fragmentShader: FinalShader.fragmentShader,
-      defines: { PAINT_RADIUS: Math.min(this.profile.painterly, this.mood.style.painterly), GLOW: this.glow ? 1 : 0, RAYS: this.rays ? 1 : 0 },
+      defines: { GLOW: this.glow ? 1 : 0, RAYS: this.rays ? 1 : 0 },
       depthTest: false,
       depthWrite: false,
     });
@@ -316,9 +280,7 @@ export class GameRenderer {
 
   /** Sets the haze, exposure and colour grade that go with a mood. */
   setMood(mood: Mood): void {
-    const refilter = mood.style.painterly !== this.mood.style.painterly;
     this.mood = mood;
-    if (refilter) this.setQuality(this.profile);
     this.scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
     this.renderer.toneMappingExposure = mood.grade.exposure;
     this.applyGrade();
@@ -352,7 +314,6 @@ export class GameRenderer {
     this.rays?.setSize(size.x, size.y);
     this.camera.aspect = this.viewCamera.aspect = w / h;
     this.viewCamera.updateProjectionMatrix();
-    (this.finalMaterial.uniforms.texel!.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
   }
 
   /**
