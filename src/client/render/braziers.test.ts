@@ -58,6 +58,19 @@ describe('fire bowls', () => {
     expect(lowestInside).toBeLessThan(coals.y);
   });
 
+  it('is sooted dark at its foot and inside its wall, clean metal at its lip', () => {
+    const geo = bowlGeo(0.55, 0.3, 0.4);
+    const pos = geo.getAttribute('position'), colour = geo.getAttribute('color');
+    expect(colour.count).toBe(pos.count);
+    let foot = 1, lip = 0;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 0.03) foot = Math.min(foot, colour.getX(i));
+      if (pos.getY(i) > 0.39) lip = Math.max(lip, colour.getX(i));
+    }
+    expect(foot).toBeLessThan(0.5);
+    expect(lip).toBe(1);
+  });
+
   it('puts the fuel under the coals, with logs on it that stay inside the bowl', () => {
     const radius = 0.47;
     const fuel = fuelGeo(radius, 3, 7);

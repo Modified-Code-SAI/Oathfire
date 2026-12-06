@@ -61,7 +61,7 @@ const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: Fla
   // The bowl's foot sits on the legs; its coals and logs a little down inside its lip (see braziers.ts).
   const under = bowl - 0.25;
   const { lip, coals } = bowlParts(0.66, 0.34, 0.5, false);
-  body.add('iron', bowlGeo(0.66, 0.34, 0.5, 22, false), [0, under, 0.05], { gradient: [0.5, 1.05] });
+  body.add('iron', bowlGeo(0.66, 0.34, 0.5, 22, false), [0, under, 0.05], { gradient: [0.65, 1.05] });
   body.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.1, 8, 28).rotateX(Math.PI / 2), [0, under + lip.y, 0.05], {});
   body.add('char', fuelGeo(coals.radius, 3, 5), [0, under + coals.y, 0.05], {});
   // A staff at the back for the colours of whoever is pushing.

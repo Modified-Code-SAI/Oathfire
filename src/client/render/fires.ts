@@ -43,7 +43,7 @@ const SHRINE_COALS = SHRINE_BOWL.height - bowlParts(SHRINE_BOWL.rim, SHRINE_BOWL
 const buildCresset = (): THREE.Group => {
   const made = new Batcher(31);
   const { lip, coals } = CRESSET_BOWL;
-  made.add('iron', bowlGeo(0.62, 0.26, 0.42, 20, false), [0, 0, 0], { gradient: [0.5, 1.05] });
+  made.add('iron', bowlGeo(0.62, 0.26, 0.42, 20, false), [0, 0, 0], { gradient: [0.65, 1.05] });
   made.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.15, 8, 28).rotateX(Math.PI / 2), [0, lip.y, 0], {});
   made.add('char', fuelGeo(coals.radius, 3, 11), [0, coals.y, 0], {});
   made.add('brass', new THREE.TorusGeometry(0.27, 0.04, 8, 18).rotateX(Math.PI / 2), [0, 0.02, 0], {});

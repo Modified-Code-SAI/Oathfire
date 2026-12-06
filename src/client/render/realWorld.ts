@@ -356,8 +356,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
     // The fire bowls: wrought iron, and the shrine's great bowl in old bronze; the fuel in them (see braziers.ts).
-    brazier: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x7e7972, metalness: 0.85, roughness: 0.78 }),
-    bronze: realMaterial({ set: 'rusty_metal_04', size: 1.1, color: 0xc29c64, metalness: 1, roughness: 0.5 }),
+    brazier: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x7e7972, metalness: 0.85, roughness: 0.78, sooted: true }),
+    bronze: realMaterial({ set: 'rusty_metal_04', size: 1.1, color: 0xc29c64, metalness: 1, roughness: 0.5, sooted: true }),
     char: charMaterial(1),
     shrineChar: charMaterial(1),
     inlay: new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.42, metalness: 0.85, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
@@ -630,7 +630,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   /** A wrought-iron fire bowl, burning: its coals and their logs on top of its fuel (see braziers.ts). */
   const brazier = (b: FireBowl): void => {
     const { coals } = bowlParts(b.rim, b.foot, b.height);
-    scenery.add('brazier', bowlGeo(b.rim, b.foot, b.height), V(b.x, b.y, b.z), { gradient: [0.45, 1.05] });
+    scenery.add('brazier', bowlGeo(b.rim, b.foot, b.height), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
     scenery.add('char', fuelGeo(coals.radius, 3, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
   };
 
@@ -651,7 +651,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (const b of fireBowlsOf(piece)) {
           const { lip, rib, coals } = bowlParts(b.rim, b.foot, b.height);
           // Darker low down, where it sees the ground and not the sky.
-          scenery.add('bronze', bowlGeo(b.rim, b.foot, b.height, 32), V(b.x, b.y, b.z), { gradient: [0.4, 1.05] });
+          scenery.add('bronze', bowlGeo(b.rim, b.foot, b.height, 32), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
           // Its lip and the rib round its belly bound in brass.
           scenery.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.08, 6, 32).rotateX(Math.PI / 2), V(b.x, b.y + lip.y, b.z), {});
           scenery.add('brass', new THREE.TorusGeometry(rib.radius, lip.tube * 0.5, 5, 32).rotateX(Math.PI / 2), V(b.x, b.y + rib.y, b.z), {});

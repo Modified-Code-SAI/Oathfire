@@ -48,6 +48,14 @@ export const bowlParts = (rim: number, foot: number, height: number, stand = tru
   };
 };
 
+/** How dark the soot leaves a bowl's foot and stem, and the inside of its wall, as a share of its clean metal. */
+const SOOT_FOOT = 0.42;
+/** The foot ring under a stand, blackest of all: it would otherwise shine with the blue of the sky. */
+const SOOT_RING = 0.2;
+const SOOT_INSIDE = 0.3;
+/** How far up the belly, 0 at the stem and 1 at the lip, the soot has thinned to nothing. */
+const SOOT_UP = 0.45;
+
 /** Where on its way up the belly the rib goes, 0 at the stem and 1 at the lip. */
 const RIB_AT = 0.6;
 /** The belly from the top of the stem, a share of the height up, to just under the lip. */
@@ -59,8 +67,9 @@ const BELLY_FROM = 0.13;
  */
 const bellyAt = (rim: number, foot: number, height: number, t: number, stand: boolean): [number, number] => {
   const tube = Math.max(ROLL_LEAST, rim * ROLL);
-  const r0 = stand ? foot * 0.92 : foot, r1 = rim - tube * 0.15;
-  const y0 = stand ? height * BELLY_FROM : 0, y1 = height - tube * 1.6;
+  // It rises to meet the lip's roll where the roll begins, under its outer side, so there is no fold between them.
+  const r0 = stand ? foot * 0.92 : foot, r1 = rim - tube * 0.55;
+  const y0 = stand ? height * BELLY_FROM : 0, y1 = height - tube * 2;
   return [r0 + (r1 - r0) * (1 - Math.pow(1 - t, 1.35)), y0 + (y1 - y0) * t];
 };
 
@@ -72,39 +81,46 @@ const bellyAt = (rim: number, foot: number, height: number, t: number, stand: bo
 export const bowlGeo = (rim: number, foot: number, height: number, radial = 20, stand = true): THREE.BufferGeometry => {
   const { lip, coals } = bowlParts(rim, foot, height, stand);
   const h = height;
-  // A foot ring, and a short neck up to the belly.
-  const p: [number, number][] = !stand ? [[0, 0]] : [
-    [0, 0],
-    [foot * 0.98, 0],
-    [foot * 1.03, h * 0.015],
-    [foot * 1.03, h * 0.055],
-    [foot * 0.97, h * 0.075],
-    [foot * 0.8, h * 0.095],
-    [foot * 0.78, h * 0.115],
+  // Each point of the profile, and how sooted the metal is there: dark at the foot and stem, where smoke and
+  // ash settle and the fire's heat has blued and blackened it, clean metal up the belly to the lip.
+  const p: [number, number, number][] = !stand ? [[0, 0, SOOT_FOOT]] : [
+    // A foot ring, and a short neck up to the belly.
+    [0, 0, SOOT_RING],
+    [foot * 0.98, 0, SOOT_RING],
+    [foot * 1.03, h * 0.015, SOOT_RING],
+    [foot * 1.03, h * 0.055, SOOT_RING],
+    [foot * 0.97, h * 0.075, SOOT_RING],
+    [foot * 0.8, h * 0.095, SOOT_RING],
+    [foot * 0.78, h * 0.115, SOOT_FOOT],
   ];
   // The belly, with a rib standing out round it.
-  const steps = 8;
+  const steps = 12;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const [r, y] = bellyAt(rim, foot, height, t, stand);
-    const rib = Math.exp(-Math.pow((t - RIB_AT) / 0.035, 2)) * lip.tube * 0.55;
-    p.push([r + rib, y]);
+    const rib = Math.exp(-Math.pow((t - RIB_AT) / 0.05, 2)) * lip.tube * 0.55;
+    p.push([r + rib, y, SOOT_FOOT + (1 - SOOT_FOOT) * THREE.MathUtils.smoothstep(t, 0, SOOT_UP)]);
   }
   // The lip, rolled outward and over: round from below its outer side, over the top, to its inner side.
   for (let i = 0; i <= 6; i++) {
     const a = -Math.PI * 0.35 + (i / 6) * Math.PI * 1.35;
-    p.push([lip.radius + Math.cos(a) * lip.tube, lip.y + Math.sin(a) * lip.tube]);
+    p.push([lip.radius + Math.cos(a) * lip.tube, lip.y + Math.sin(a) * lip.tube, 1]);
   }
-  // Down the inside to just under the coals, then in across a floor.
-  p.push([lip.radius - lip.tube, lip.y - lip.tube * 0.6]);
-  p.push([coals.radius + 0.01, coals.y]);
+  // Down the inside to just under the coals, then in across a floor: smoked dark above the fire.
+  p.push([lip.radius - lip.tube, lip.y - lip.tube * 0.6, SOOT_INSIDE]);
+  p.push([coals.radius + 0.01, coals.y, SOOT_INSIDE]);
   // Under the fuel, out of sight: only far enough down to close the bowl behind the heap.
-  p.push([coals.radius * 0.94, coals.y - h * 0.12]);
-  p.push([0, coals.y - h * 0.16]);
+  p.push([coals.radius * 0.94, coals.y - h * 0.12, SOOT_INSIDE]);
+  p.push([0, coals.y - h * 0.16, SOOT_INSIDE]);
   const geo = new THREE.LatheGeometry(
     p.map(([r, y]) => new THREE.Vector2(Math.max(r, 0), y)),
     radial,
   );
+  // The lathe lays its points turn by turn, the whole profile each turn.
+  const count = geo.getAttribute('position').count;
+  const colour = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) colour.fill(p[i % p.length]![2], i * 3, i * 3 + 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(colour, 3));
   return geo;
 };
 
