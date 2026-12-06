@@ -10,6 +10,7 @@ import type { CartView, ObjectiveView } from '../../sim/modes/types';
 import { CampVisuals } from './camp';
 import { FireVisuals } from './fires';
 import { Flames } from './flame';
+import { bowlGeo, bowlParts, charMaterial, fuelGeo } from './braziers';
 import { Batcher, chunkyBox } from './geo';
 import { realMaterial } from './real';
 import { Band, CONTESTED, type GroundAt, LIFT, colourOf, lightColumn } from './rings';
@@ -29,6 +30,7 @@ const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: Fla
     beam: realMaterial({ set: 'rough_wood', size: 1, color: 0x8a7663, relief: 1.2, objectSpace: true }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 0.9, color: 0x7d7872, metalness: 1, roughness: 0.85, objectSpace: true }),
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
+    char: charMaterial(1),
   };
   const root = new THREE.Group();
   root.name = 'emberforge';
@@ -56,8 +58,12 @@ const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: Fla
     const a = (i / 3) * Math.PI * 2 + 0.5;
     body.add('iron', chunkyBox(0.07, 0.72, 0.07, 0.01), [Math.sin(a) * 0.36, bed + 0.5, 0.05 + Math.cos(a) * 0.36], {}, [Math.cos(a) * 0.22, 0, -Math.sin(a) * 0.22]);
   }
-  body.add('iron', new THREE.CylinderGeometry(0.66, 0.34, 0.5, 18), [0, bowl, 0.05], {});
-  body.add('brass', new THREE.TorusGeometry(0.66, 0.045, 8, 26).rotateX(Math.PI / 2), [0, bowl + 0.25, 0.05], {});
+  // The bowl's foot sits on the legs; its coals and logs a little down inside its lip (see braziers.ts).
+  const under = bowl - 0.25;
+  const { lip, coals } = bowlParts(0.66, 0.34, 0.5, false);
+  body.add('iron', bowlGeo(0.66, 0.34, 0.5, 22, false), [0, under, 0.05], { gradient: [0.65, 1.05] });
+  body.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.1, 8, 28).rotateX(Math.PI / 2), [0, under + lip.y, 0.05], {});
+  body.add('char', fuelGeo(coals.radius, 3, 5), [0, under + coals.y, 0.05], {});
   // A staff at the back for the colours of whoever is pushing.
   body.add('beam', new THREE.CylinderGeometry(0.035, 0.045, 2.5, 7), [0.6, bed + 1.3, 1.12], {});
   body.add('brass', new THREE.SphereGeometry(0.07, 8, 6), [0.6, bed + 2.58, 1.12], {});
@@ -78,7 +84,7 @@ const buildCart = (): { root: THREE.Group; wheels: THREE.Object3D[]; flames: Fla
   }
 
   // The fire: flames licking up out of its coals, which ride with the cart.
-  const flames = new Flames([{ x: 0, y: bowl + 0.25, z: 0.05, width: 1.15, height: 1.75, bed: 0.58 }], undefined, 13);
+  const flames = new Flames([{ x: 0, y: under + coals.y, z: 0.05, width: 1.15, height: 1.75, bed: coals.radius }], undefined, 13);
   root.add(flames.mesh);
 
   // The pennant: a long triangle of cloth in the pushing team's colour.
