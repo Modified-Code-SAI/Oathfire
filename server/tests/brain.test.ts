@@ -94,6 +94,27 @@ describe('a bot in the moment', () => {
     }
   });
 
+  it('having got away, keeps going toward its friends, still shooting, rather than walk back into the blows', () => {
+    const { m, add, run } = bench(0.5);
+    const foe = add('warrior', 0, 0, 7, false);
+    const me = add('pyromancer', 1, 0, 0);
+    const friend = add('rogue', 1, 0, -34, false);
+    m.ready();
+    me.hp = me.maxHp * 0.25;
+    let k = 0;
+    run(1.2, () => {
+      if (k++ % 20 === 0 && me.alive) m.sim.damage(me, 25, foe, 'test', me.pos);
+    });
+    expect((me.hero!.cooldown as Record<string, number>).f).toBeGreaterThan(0);
+    const out = flat(me.pos, friend.pos);
+    run(2.5);
+    expect(me.alive).toBe(true);
+    expect(flat(me.pos, friend.pos)).toBeLessThan(out - 6);
+    expect(flat(me.pos, foe.pos)).toBeGreaterThan(22);
+    // Shooting back over its shoulder on the way.
+    expect(m.damageTo(foe)).toBeGreaterThan(0);
+  });
+
   it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
     for (const [mine, theirs] of [[0.9, 1], [0.25, 0.1]] as const) {
       const { m, add, run } = bench(0.5);
