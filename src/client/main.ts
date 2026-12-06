@@ -2102,7 +2102,7 @@ const start = async (): Promise<void> => {
     // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
     const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
-    if (earned) menu.showEarned(earned);
+    if (earned) menu.showEarned(earned, hero);
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
