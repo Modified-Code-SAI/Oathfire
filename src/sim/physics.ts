@@ -478,7 +478,11 @@ export class MapCollision {
     mover.controller.setMinSlopeSlideAngle(WALK_SLIDE);
     const moved = mover.controller.computedMovement();
     let pos = v3(feet.x + moved.x, feet.y + moved.y, feet.z + moved.z);
-    if (delta.y > 0) return { pos, grounded: false }; // Still rising.
+    // Met nothing but ground that can be stood on, the slope of a ramp or a roof come down on, or run into on the way
+    // up: what it took off the level move is the slope's, as on a walk up it, and not a wall's. A hero who came down
+    // on the way up a steep ramp, or a roof, lost half their run or more on touching it, and picked up again from there.
+    const planned = this.metOnlyGround(mover) ? { x: moved.x, z: moved.z } : undefined;
+    if (delta.y > 0) return { pos, grounded: false, planned }; // Still rising.
     // In a gap barely wider than the body, between a bank and a barrel say, the physics engine's walker can
     // jam against both sides at once and go nowhere, even straight down with nothing under it: a hero who
     // jumped in there hung in the air for as long as they held a key. The body drops on down between them.
@@ -495,7 +499,18 @@ export class MapCollision {
     if (ledge) return { pos: ledge, grounded: true, stepped: true };
     // The physics engine calls a body grounded when anything at all touches it from below, the rim of a
     // wall it is sliding down included. Here a hero is on the ground only when there is something to stand on.
-    return { pos, grounded: this.standing(mover, pos) };
+    return { pos, grounded: this.standing(mover, pos), planned };
+  }
+
+  /** Whether the walker's last move met something, and all it met was ground that can be stood on. */
+  private metOnlyGround(mover: Mover): boolean {
+    const count = mover.controller.numComputedCollisions();
+    if (count === 0) return false;
+    for (let i = 0; i < count; i++) {
+      const hit = mover.controller.computedCollision(i, this.met);
+      if (hit && hit.normal1.y < WALKABLE_NORMAL_Y) return false;
+    }
+    return true;
   }
 
   /**
@@ -1018,6 +1033,9 @@ export class MapCollision {
     if (!wall) return null;
     const flat = Math.hypot(wall.normal1.x, wall.normal1.z);
     if (flat < 0.5) return null; // A floor or a ceiling, not a wall.
+    // Ground that can be stood on, the slope of a steep ramp or a roof: the hero comes down on it and runs on up. They
+    // used to take hold of it in the air, a tick before touching it, and pull themselves up it at a standstill.
+    if (wall.normal1.y >= WALKABLE_NORMAL_Y) return null;
     const nx = wall.normal1.x / flat, nz = wall.normal1.z / flat;
     if (-(dirX * nx + dirZ * nz) < square) return null; // Brushing along it, not pushing at it.
     for (const inward of CLIMB_IN) {

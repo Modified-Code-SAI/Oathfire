@@ -38,17 +38,18 @@ export class YardPanel {
   readonly el: HTMLElement;
   private rules: YardRules = { noCooldowns: false, ultReady: false, strafe: false, partner: null };
   private readonly level: HTMLElement;
+  private readonly who: HTMLElement;
 
   constructor(root: HTMLElement, private readonly calls: YardPanelCalls) {
     this.el = document.createElement('section');
     this.el.className = 'yard-panel hidden';
     const toggles = TOGGLES.map(
-      (t) => `<div class="y-row" title="${t.tip}"><span class="y-name">${t.name}</span><div class="y-pick" data-key="${t.key}">
-        <button type="button" data-on="0">${t.off}</button><button type="button" data-on="1">${t.on}</button></div></div>`,
+      (t) => `<div class="y-row"><span class="y-name">${t.name}</span><div class="y-pick" data-key="${t.key}">
+        <button type="button" data-on="0">${t.off}</button><button type="button" data-on="1">${t.on}</button></div><p class="y-note">${t.tip}</p></div>`,
     ).join('');
     const faces = HERO_IDS.map((id) => {
       const body = HERO_DEFAULT_BODY[id];
-      return `<button type="button" class="y-face" data-partner="${id}" style="--hero:${HERO_COLORS[id][0]}" title="${heroName(id, body)}, ${ROLE_NAMES[HERO_DATA[id].role]}">
+      return `<button type="button" class="y-face" data-partner="${id}" style="--hero:${HERO_COLORS[id][0]}" aria-label="${heroName(id, body)}, ${ROLE_NAMES[HERO_DATA[id].role]}">
         <img alt="" draggable="false" src="${facePicture(id, body)}"><span>${heroName(id, body).split(' ')[0]}</span></button>`;
     }).join('');
     this.el.innerHTML = `
@@ -58,10 +59,24 @@ export class YardPanel {
         <span class="y-name">Sparring partner</span>
         <p class="y-note">A hero of the other side who hunts you down and fights back. Plays at <b class="y-level"></b>, as set for bots on the Play page.</p>
         <div class="y-faces"><button type="button" class="y-face y-none" data-partner=""><i>&times;</i><span>None</span></button>${faces}</div>
+        <p class="y-who"></p>
       </div>
-      <button type="button" class="p-btn y-reset" title="Everyone whole and back where they start, the dummies too">Reset the yard</button>`;
+      <div class="y-foot"><button type="button" class="p-btn y-reset">Reset the yard</button><p class="y-note">Everyone whole and back where they start, the dummies too.</p></div>`;
     root.appendChild(this.el);
     this.level = this.el.querySelector('.y-level')!;
+    this.who = this.el.querySelector('.y-who')!;
+    // The partner pointed at, or reached by the controller's ring, is named in full with their role; else the one chosen.
+    const row = this.el.querySelector<HTMLElement>('.y-faces')!;
+    const pointed = (event: Event): void => {
+      const face = (event.target as Element).closest<HTMLElement>('.y-face');
+      if (face) this.showWho((face.dataset.partner || null) as HeroId | null);
+    };
+    row.addEventListener('pointerover', pointed);
+    row.addEventListener('focusin', pointed);
+    row.addEventListener('pointerleave', () => this.showWho(this.rules.partner));
+    row.addEventListener('focusout', (event) => {
+      if (!(event.relatedTarget instanceof Element && row.contains(event.relatedTarget))) this.showWho(this.rules.partner);
+    });
     for (const pick of this.el.querySelectorAll<HTMLElement>('.y-pick')) {
       const key = pick.dataset.key as Toggle;
       for (const button of pick.querySelectorAll<HTMLButtonElement>('button')) {
@@ -95,6 +110,14 @@ export class YardPanel {
       for (const button of pick.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', (button.dataset.on === '1') === on);
     }
     for (const face of this.el.querySelectorAll<HTMLButtonElement>('.y-face')) face.classList.toggle('on', (face.dataset.partner || null) === this.rules.partner);
+    this.showWho(this.rules.partner);
+  }
+
+  /** A sparring partner in full, with their role: "Ragnor Ironvow · Tank". */
+  private showWho(partner: HeroId | null): void {
+    this.who.innerHTML = partner
+      ? `<b>${heroName(partner, HERO_DEFAULT_BODY[partner])}</b> &middot; ${HERO_DATA[partner].archetype}, ${ROLE_NAMES[HERO_DATA[partner].role]}`
+      : 'No partner: only the dummies, standing or walking.';
   }
 }
 

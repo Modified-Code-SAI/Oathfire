@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HERO_IDS } from '../src/sim/data';
-import { GAUNTLET, boutOf, foeOrder, gauntletFrom, gauntletText, giveUpRun, levelOf, mergeGauntlet, newGauntlet, nextBout, recordBout } from '../src/sim/gauntlet';
+import { GAUNTLET, boutOf, facing, foeOrder, gauntletFrom, gauntletText, giveUpRun, levelOf, mergeGauntlet, newGauntlet, nextBout, recordBout } from '../src/sim/gauntlet';
 import { mergeProgress } from '../src/sim/progress';
 import { SEASON, matchPoints } from '../src/sim/season';
 
@@ -84,6 +84,16 @@ describe('the Gauntlet', () => {
     // A computer that has never played it does not wipe out one that has.
     const fresh = mergeProgress({ heroes: {}, settings: { gauntlet: '' } }, { heroes: {}, settings: { gauntlet: gauntletText(a) } });
     expect(gauntletFrom(String(fresh.settings.gauntlet))).toEqual(a);
+  });
+
+  it('meets a foe of the player\'s own hero as the other version, so the two never share a name', () => {
+    const b = boutOf({ seed: 12345, won: 0 }, 1);
+    const other = b.body === 'male' ? 'female' : 'male';
+    expect(facing(b, { hero: b.foe, body: b.body })).toEqual({ ...b, body: other });
+    expect(facing(b, { hero: b.foe, body: other })).toEqual(b);
+    const elsewhere = HERO_IDS.find((h) => h !== b.foe)!;
+    expect(facing(b, { hero: elsewhere, body: b.body })).toEqual(b);
+    expect(facing(b, null)).toEqual(b);
   });
 
   it('gives a bout won fewer season points than a match won', () => {

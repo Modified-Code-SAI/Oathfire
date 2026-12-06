@@ -287,6 +287,10 @@ export class Hud {
   private readonly ultGauge: SVGCircleElement;
   private readonly ultPct: HTMLElement;
   private readonly fpsEl: HTMLElement;
+  /** Where on the map the player is (setPlace), at the top left. */
+  private readonly placeEl: HTMLElement;
+  private readonly placeText: HTMLElement;
+  private placeShown = '';
   private readonly linkEl: HTMLElement;
   private readonly linkText: HTMLElement;
   private readonly noticeEl: HTMLElement;
@@ -414,6 +418,7 @@ export class Hud {
         <div class="callout outlined"></div>
         <div class="fps outlined"></div>
         <div class="link outlined"><svg viewBox="0 0 20 16"><rect x="1" y="11" width="3.4" height="4"/><rect x="5.9" y="8" width="3.4" height="7"/><rect x="10.8" y="4.5" width="3.4" height="10.5"/><rect x="15.7" y="1" width="3.4" height="14"/></svg><span></span></div>
+        <div class="place outlined"><svg viewBox="0 0 12 16"><path d="M6 15.2C3.2 11.6 1 8.7 1 6a5 5 0 0 1 10 0c0 2.7-2.2 5.6-5 9.2z"/><circle cx="6" cy="6" r="1.9"/></svg><span></span></div>
         <div class="notice"></div>
         <div class="practice">
           <h3>Practice</h3>
@@ -486,6 +491,8 @@ export class Hud {
     this.fpsEl = q('.fps');
     this.linkEl = q('.link');
     this.linkText = q('.link span');
+    this.placeEl = q('.place');
+    this.placeText = q('.place span');
     this.noticeEl = q('.notice');
     this.practice = q('.practice');
     this.statDps = q('.s-dps');
@@ -1209,6 +1216,35 @@ export class Hud {
     if (this.linkEl.dataset.trouble !== trouble) this.linkEl.dataset.trouble = trouble;
     const text = warning?.text ?? '';
     if (this.linkText.textContent !== text) this.linkText.textContent = text;
+  }
+
+  /**
+   * The named place on the map the player is in, or null off any (the practice yard). `side` says whose end of the
+   * map it is at, for the first word's colour: the player's own team's, the enemy's, or nobody's. A new place's name
+   * is lit up for a moment as the player comes into it.
+   */
+  setPlace(place: { title: string; side: 'friend' | 'foe' | 'none' } | null): void {
+    const key = place ? `${place.side}:${place.title}` : '';
+    if (key === this.placeShown) return;
+    const was = this.placeShown;
+    this.placeShown = key;
+    if (!place) {
+      this.placeEl.classList.remove('shown', 'fresh');
+      return;
+    }
+    const space = place.title.indexOf(' ');
+    const [first, rest] = place.side === 'none' || space < 0 ? ['', place.title] : [place.title.slice(0, space), place.title.slice(space)];
+    this.placeText.replaceChildren();
+    if (first) {
+      const b = document.createElement('b');
+      b.className = place.side;
+      b.textContent = first;
+      this.placeText.append(b);
+    }
+    this.placeText.append(rest);
+    this.placeEl.classList.add('shown');
+    // Lit up when the player walks into it, not when the match opens on it.
+    if (was) this.replay(this.placeEl, 'fresh');
   }
 
   /** Places damage numbers, health bars and names over the 3D view. */

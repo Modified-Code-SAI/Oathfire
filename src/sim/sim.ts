@@ -642,8 +642,13 @@ export class Sim {
     if (!result.stepped && !result.nudged && !(wasGrounded && u.grounded && !result.planned && upAndOn(moved, delta))) {
       const before = Math.hypot(u.vel.x, u.vel.z);
       const goal = result.planned ?? delta;
-      if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = moved.x / DT;
-      if (Math.abs(moved.z - goal.z) > 1e-5) u.vel.z = moved.z / DT;
+      // Up a slope the step was planned shorter on the level than the run, by the slope: what the walker made of it
+      // is the run's speed only once scaled back up by as much. Taken as it was, a hair off the plan, as on the first
+      // step after coming down on a steep ramp, dropped a hero to the level part of their run, 70% of it at 45 degrees.
+      const plan = Math.hypot(goal.x, goal.z);
+      const scale = result.planned && plan > 1e-9 ? Math.hypot(delta.x, delta.z) / plan : 1;
+      if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = (moved.x * scale) / DT;
+      if (Math.abs(moved.z - goal.z) > 1e-5) u.vel.z = (moved.z * scale) / DT;
       // They turn a hero aside, and never give speed: one nudged off the corner of a crate is not flung from it.
       const after = Math.hypot(u.vel.x, u.vel.z);
       if (after > before + 1e-6) {

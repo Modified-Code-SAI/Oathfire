@@ -17,6 +17,7 @@ import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../
 import { v3 } from '../vec';
 import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, capped, cheeks, eased, gateDressing, gatehouse, gateWards, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
+import { acrossEnds, bothEnds, type Place } from '../places';
 import { withParts } from './shapes';
 
 const TOP = 6; // The hilltop.
@@ -263,6 +264,26 @@ const ROAD = eased(
   1.4,
 ).map((p) => v3(p.x, p.y, -p.z));
 
+// --------------------------------------------------------------------- what it is called
+/** The places players call by name. The high ones first: the cloister's roof walk and the bell tower's gallery. */
+const PLACES: Place[] = [
+  ...acrossEnds([
+    { name: 'Roof Walk', x: [-CLOISTER - 1, CLOISTER + 1], z: [0, CLOISTER + 1], y: [ROOF - 0.5, ROOF + 4] },
+    { name: 'Tower Gallery', x: [12, HALF], z: [0, 4], y: [GALLERY - 1, GALLERY + 4] },
+    { name: 'Great Hall', x: [-HALF, -CLOISTER], z: [0, TOP_END] },
+    { name: 'Bell Tower', x: [CLOISTER, HALF], z: [0, TOP_END] },
+    { name: 'Cloister', x: [-CLOISTER, CLOISTER], z: [0, CLOISTER] },
+  ]),
+  ...bothEnds([
+    { name: 'Cloister Gate', x: [-CLOISTER, CLOISTER], z: [CLOISTER, TOP_END] },
+    { name: 'Press House', x: [PRESS.x1, PRESS.x2], z: [PRESS.z1, PRESS.z2] },
+    { name: 'Vineyard', x: [CAUSEWAY.x + CAUSEWAY.width / 2, HALF], z: [TOP_END, MID_END] },
+    { name: 'Press Yard', x: [-HALF, CAUSEWAY.x + CAUSEWAY.width / 2], z: [TOP_END, MID_END] },
+    { name: 'Hillfoot', x: [-HALF - 4, HALF + 4], z: [MID_END, BASE_FRONT] },
+    { name: 'Gate', x: [-HALF - 4, HALF + 4], z: [BASE_FRONT, BASE_FRONT + BASE_DEPTH + 2] },
+  ]),
+];
+
 export const ABBEY: MapDef = withProps({
   id: 'bellgarth',
   name: 'Bellgarth',
@@ -286,4 +307,5 @@ export const ABBEY: MapDef = withProps({
   // A draught at each edge of the middle terrace, between the stair up from the foot and the stair on up to the top.
   draughts: bothSides([v3(-18, MID, 27.5), v3(18.2, MID, 28)]).flat(),
   lifts: bothLifts(LIFTS),
+  places: PLACES,
 }, mirroredProps(southProps));
