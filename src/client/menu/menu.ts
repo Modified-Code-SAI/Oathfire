@@ -308,6 +308,8 @@ export class Menu {
   private rankTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ladderRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
+  /** How the guided first match is offered on the Play page, once main.ts has said. */
+  private guide: GuideOffer | null = null;
   private readonly practiceRow: HTMLElement;
   private readonly nameBox: HTMLInputElement;
   private readonly roomBox: HTMLInputElement;
@@ -939,8 +941,18 @@ export class Menu {
 
   /** Offers the guided first match on the Play page: a banner to someone new, a small link to anyone else. */
   offerGuide(offer: GuideOffer): void {
-    this.q('.m-guide').classList.toggle('hidden', offer !== 'banner');
-    this.q('.mg-again').classList.toggle('hidden', offer !== 'link');
+    this.guide = offer;
+    this.showGuide();
+  }
+
+  /**
+   * The banner offers a match against bots, so it stands at the top while that is chosen. Once someone new turns to
+   * Online or the Practice yard it steps down to the small link, and the boxes for what they chose fit on the page.
+   */
+  private showGuide(): void {
+    const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
+    this.q('.m-guide').classList.toggle('hidden', !banner);
+    this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner);
   }
 
   /** Draws the Trials page again, with the chosen hero's trial in full. */
@@ -1282,6 +1294,7 @@ export class Menu {
     if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
+    this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
     this.levelLine.textContent = LEVELS[difficulty].line;
     this.showRoom();

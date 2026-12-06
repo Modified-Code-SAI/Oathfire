@@ -35,6 +35,14 @@ export const EMBER_RUN = {
   suddenSeconds: 120,
   /** Seconds one hero alone takes to light the shrine. More heroes are quicker, up to three. */
   kindleSeconds: [15, 11, 9],
+  /**
+   * Seconds into a round after which a shrine still cold flares up. From then on a team with more heroes at it than
+   * the other lights it even while both are there, as fast as that many more alone would. Level numbers still hold
+   * it. Without this, two even teams could fight over the cold shrine for minutes: in 80 bot matches 11 rounds in
+   * 249 took over a minute and a half to light, the longest more than two and a half. With it, 1 in 248 did, and
+   * the longest took 92 seconds; how long matches ran, and who won them, was much the same.
+   */
+  flareSeconds: 60,
   /** Seconds for a part-lit shrine to go cold again with nobody at it. */
   coolSeconds: 40,
   /** The other team's progress is undone this many times faster than one's own is made. */
@@ -132,6 +140,8 @@ export class EmberRun implements Objective {
   private fuse = 0;
   /** Ticks of sudden death played. */
   private suddenTicks = 0;
+  /** Ticks this round's shrine has stood cold. */
+  private cold = 0;
   private started = false;
   /** The cart as a solid thing in the world: it can be stood on and ridden, and it is cover. */
   readonly solid: Platform;
@@ -163,6 +173,7 @@ export class EmberRun implements Objective {
       winner: null,
       camp: null,
       sudden: false,
+      flare: false,
     };
   }
 
@@ -201,18 +212,25 @@ export class EmberRun implements Objective {
   }
 
   private kindle(out: ObjectiveEvent[]): void {
-    const ring = this.ring;
+    const ring = this.ring, view = this.view;
+    if (!view.flare && ++this.cold >= secs(EMBER_RUN.flareSeconds)) {
+      view.flare = true;
+      out.push({ type: 'shrineFlare' });
+    }
     const inside = headcount(this.sim, ring.pos, ring.radius);
     ring.inside = inside;
     ring.contested = inside[0] > 0 && inside[1] > 0;
-    if (ring.contested) return;
-    const team: 0 | 1 | null = inside[0] > 0 ? 0 : inside[1] > 0 ? 1 : null;
+    // Once it flares, the side with more heroes at it lights it, as fast as the heroes it has over the other.
+    const ahead: 0 | 1 | null = inside[0] > inside[1] ? 0 : inside[1] > inside[0] ? 1 : null;
+    if (ring.contested && (!view.flare || ahead === null)) return;
+    const team: 0 | 1 | null = ring.contested ? ahead : inside[0] > 0 ? 0 : inside[1] > 0 ? 1 : null;
     if (team === null) {
       ring.progress = Math.max(0, ring.progress - 1 / secs(EMBER_RUN.coolSeconds));
       if (ring.progress === 0) ring.leader = -1;
       return;
     }
-    const rate = 1 / secs(EMBER_RUN.kindleSeconds[Math.min(inside[team], EMBER_RUN.kindleSeconds.length) - 1]!);
+    const heroes = ring.contested ? inside[team] - inside[1 - team]! : inside[team];
+    const rate = 1 / secs(EMBER_RUN.kindleSeconds[Math.min(heroes, EMBER_RUN.kindleSeconds.length) - 1]!);
     if (ring.leader !== team && ring.progress > 0) {
       // The other team's work is undone first.
       ring.progress = Math.max(0, ring.progress - rate * EMBER_RUN.undo);
@@ -332,6 +350,8 @@ export class EmberRun implements Objective {
     ring.progress = 0;
     ring.contested = false;
     ring.inside = [0, 0];
+    view.flare = false;
+    this.cold = 0;
     this.sim.sendHeroesHome();
     out.push({ type: 'roundStart', round: ++this.round });
   }
