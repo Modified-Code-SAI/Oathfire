@@ -60,8 +60,9 @@ describe('a player who is away', () => {
     ann.input = { ...ann.input, moveX: 0, moveZ: 0, buttons: 0 };
     net.run(0.5);
     expect(absent(net, ann)).toBe(false);
-    const stood = { ...hero.pos };
-    net.run(1);
+    // The bots fight on around her: up to the first blow she takes, the hero stands where she left it.
+    const stood = { ...hero.pos }, hp = hero.hp;
+    for (let k = 0; k < TICK_RATE && hero.alive && hero.hp >= hp; k++) net.run(1 / TICK_RATE);
     expect(apart(hero.pos, stood)).toBeLessThan(0.05);
     // Her game shows the hero where the server has it, with no more than the one jump back to it.
     net.run(1.5);
