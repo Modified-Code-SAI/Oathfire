@@ -147,6 +147,9 @@ being drawn, so waiting for the picture would only show it late.)
   how well the room's bots play, picked when opening a room (Quick play's
   too), and in a room of friends changed by anyone in it. Everyone is told
   who changed it.
+- `net.chat`, `net.say(line, all)` and `net.onSaid`: in a room of friends,
+  a line of chat to the player's team, or to everyone in the room with `all`.
+  It shows only when the server passes it back, to the player as to the rest.
 - `net.pick({ hero, body, build, team })`: plays another hero, version or set
   of forms, or on the other team, without leaving the room. The server makes
   the change at the player's gate and answers with a seat note

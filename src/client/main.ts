@@ -73,6 +73,7 @@ import { Announcer, type AnnouncerLine, type FirePlace, MatchWatch, newsLine, st
 import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
+import { ChatView } from './chat/view';
 import { EmoteWheel, emotePick } from './emotes/wheel';
 import { EMOTE_VIEW } from './emotes/view';
 import { EmoteLimiter, type EmoteId } from '../sim/emotes';
@@ -732,6 +733,21 @@ const start = async (): Promise<void> => {
   // list, marked over the caller's head or on the spot pointed at, and said in the caller's voice (calls/team.ts,
   // calls/view.ts). Online the server passes them on to the rest of the team; here the bots make calls of their own.
   const callsView = new CallsView(document.querySelector<HTMLElement>('#ui .hud')!);
+  // ------------------------------------------------------------------------------------------------------- chat
+  //
+  // In an online room of friends, the chat key (Enter) opens a box to type a line to the player's team, or to
+  // everyone in the room (chat/view.ts). The server passes each line on, to the player too, and only then is it
+  // shown. Quick play, shared with strangers, has none.
+  const chatView = new ChatView(document.querySelector<HTMLElement>('#ui .hud')!);
+  chatView.setShown(false);
+  input.onChat = () => {
+    if (!running || !online?.chat || online.spent || intro.active) return;
+    input.typing = true;
+    input.letGo();
+    chatView.open();
+  };
+  chatView.onShut = () => (input.typing = false);
+  chatView.onSend = (text, all) => online?.say(text, all);
   // What heroes say, written as they say it.
   const subtitles = new Subtitles(document.querySelector<HTMLElement>('#ui .hud')!, settings.subtitles);
   audio.onSaid = (line) => subtitles.add(line);
@@ -1178,6 +1194,7 @@ const start = async (): Promise<void> => {
     ride = null;
     hud.clearWorld();
     callsView.clear();
+    chatView.clear();
     subtitles.clear();
     callLimiter = new CallLimiter();
     emoteLimiter = new EmoteLimiter();
@@ -1263,6 +1280,7 @@ const start = async (): Promise<void> => {
     menu.setNext(online ? roomPlace(online) : null);
     levelTold = online ? levelKey(online.roomLevel) : '';
     menu.setRoomLevel(online?.setsLevel ? online.roomLevel!.level : null);
+    chatView.setShown(online?.chat ?? false);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -1684,6 +1702,8 @@ const start = async (): Promise<void> => {
     // With the opening turned off, a skirmish against bots is told as play begins instead.
     else if (fresh && online === null && session instanceof Session && session.mode === 'skirmish' && !session.objective && session.ticksPlayed === 0) skirmishBegins();
     hud.setShown(on && !intro.active);
+    // The menu put up over a line being typed takes it away.
+    if (!on) chatView.shut();
     guideCard.setShown(on && !intro.active);
     trialCard.setShown(on);
     if (on) menu.close();
@@ -2887,6 +2907,11 @@ const start = async (): Promise<void> => {
       const seat = room.seatAt(c.seat);
       if (seat && seat !== room.me && seat.team === room.me.team) heardCall(seat, c.call, { at: c.at ?? null, unit: c.unit ?? null, charge: c.charge ?? null });
     }
+    // Lines of chat, the player's own among them, as the server passed them on.
+    for (const said of room.takeSaid()) {
+      const own = said.seat === room.me.index;
+      chatView.add({ name: own ? 'You' : said.name, text: said.text, all: said.all, side: own ? 'own' : said.team === room.me.team ? 'friend' : 'foe' });
+    }
     // Everyone else's emotes, as the server passed them on.
     for (const e of room.takeEmotes()) {
       const seat = room.seatAt(e.seat);
@@ -3618,6 +3643,7 @@ const start = async (): Promise<void> => {
     if (input.wheel && input.wheelKind === 'calls') callsView.point(wheelPick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
+    chatView.update(dt);
 
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
@@ -3836,6 +3862,7 @@ const start = async (): Promise<void> => {
         if (seat) heardCall(seat, call, o);
       },
       callsView,
+      chatView,
       /** Makes an emote, as the emote wheel would. */
       emote(id: EmoteId) { makeEmote(id); },
       get standBack() { return standBack; },
