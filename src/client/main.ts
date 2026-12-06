@@ -2528,12 +2528,17 @@ const start = async (): Promise<void> => {
         else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
         newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.75);
         break;
-      case 'overtime':
-        hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
+      case 'overtime': {
+        // Ember Run's is the cart's; the others' the match's, kept going by the team behind.
+        const behind = view.score[mine]! < view.score[1 - mine]!;
+        hud.herald('Overtime', view.mode === 'emberRun' ? (view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!')
+          : view.mode === 'stronghold' ? (behind ? 'Stay in the ring to turn it!' : 'Clear them out of the ring!')
+          : behind ? 'Keep at the fire to turn it!' : 'Drive them off the fires!');
         newsSound('objective.overtime');
         break;
+      }
       case 'suddenDeath':
-        hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
+        hud.herald('Sudden death', view.mode === 'emberRun' ? 'Level on time: whoever lights the shrine wins' : 'Level on time: the next point wins');
         newsSound('objective.overtime');
         break;
       case 'shrineFlare':
@@ -2643,10 +2648,12 @@ const start = async (): Promise<void> => {
           : f.owner >= 0 ? 'Stay in the ring until it goes out'
           : f.leader === mine || f.progress === 0 ? 'Your team is lighting it' : 'Scattering their kindling first';
       } else {
-        o.what = 'Hold the fires';
+        o.what = view.sudden ? 'Sudden death' : 'Hold the fires';
         o.progress = ours / fires.length;
         o.side = ours > 0 ? 'friend' : 'none';
-        o.note = ours === fires.length ? 'Blaze! All three are yours: double points'
+        o.note = view.sudden ? 'Level on time: the next point wins'
+          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Keep at a fire not yours, or the match ends' : 'Drive them off the fires to win')
+          : ours === fires.length ? 'Blaze! All three are yours: double points'
           : theirs === fires.length ? 'The enemy holds every fire. Take one back!'
           : `Your team holds ${ours}, the enemy ${theirs}`;
         // The way to the fire that most wants the player: one of theirs being taken, else the nearest not theirs.
@@ -2707,10 +2714,12 @@ const start = async (): Promise<void> => {
           : others > 0 ? 'The enemy is lighting it. Get in the ring!'
           : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';
       } else {
-        o.what = 'Hold the ring';
+        o.what = view.sudden ? 'Sudden death' : 'Hold the ring';
         o.progress = ring.owner >= 0 ? 1 : 0;
         o.side = sideOf(ring.owner);
-        o.note = ring.contested ? 'Both teams are in the ring'
+        o.note = view.sudden ? 'Level on time: the next point wins'
+          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Stay in the ring, or the match ends' : 'Clear them out of the ring to win')
+          : ring.contested ? 'Both teams are in the ring'
           : ring.owner === mine ? (inside > 0 ? 'Your team holds it' : 'It is yours, but only pays while you stand in it')
           : ring.owner >= 0 ? 'The enemy holds it. Take it back!'
           : 'Stand in the ring to score';
