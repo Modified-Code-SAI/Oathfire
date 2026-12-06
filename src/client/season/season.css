@@ -88,7 +88,7 @@
 }
 
 /* The Season page: where the player stands on the season's track. */
-.sn-page { display: grid; gap: 0.8em; padding: 1em 1.1em 1.1em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14)); --theme: #ff8a3a; }
+.sn-page { display: grid; gap: 0.62em; padding: 0.85em 1.05em 0.95em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14)); --theme: #ff8a3a; }
 .sn-head { display: flex; align-items: center; gap: 0.9em; }
 .sn-head .sn-mark { width: 3.1em; height: 3.1em; flex: none; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--theme) 40%, transparent), transparent 70%); }
 .sn-head .sn-mark svg { width: 2.2em; height: 2.2em; fill: var(--theme); stroke: var(--theme); filter: drop-shadow(0 0 0.4em color-mix(in srgb, var(--theme) 60%, transparent)); }
@@ -104,7 +104,7 @@
 .sn-bar i { background: linear-gradient(90deg, color-mix(in srgb, var(--theme) 70%, #fff 0%), color-mix(in srgb, var(--theme) 60%, #fff)); box-shadow: 0 0 0.6em var(--theme); }
 .sn-track { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.35em; }
 .sn-tile {
-  position: relative; display: flex; align-items: center; gap: 0.45em; min-width: 0; min-height: 3.1em;
+  position: relative; display: flex; align-items: center; gap: 0.45em; min-width: 0; min-height: 2.9em;
   padding: 0.3em 0.45em 0.3em 0.55em; border-radius: 3px; background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   font: 700 0.8em var(--body); color: rgba(239, 227, 200, 0.6);
 }
@@ -116,17 +116,31 @@
 .sn-tile .sn-swatch { flex: none; position: relative; width: 2.3em; height: 1.5em; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
 .sn-tile .sn-swatch .pc-back { position: absolute; inset: 0; font-size: 5px; }
 .sn-what { display: grid; min-width: 0; line-height: 1.15; }
-.sn-what, .sn-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long name ("Keeper of Coals") takes a second line rather than being cut short. */
+.sn-what .sn-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .sn-what small { font: 800 0.72em var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(239, 227, 200, 0.45); }
+.sn-tile:hover { background: rgba(255, 255, 255, 0.075); }
 .sn-tile.got { background: color-mix(in srgb, var(--theme) 13%, rgba(255, 255, 255, 0.035)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme) 45%, transparent); color: #fff4dc; }
 .sn-tile.got > b, .sn-tile.got .sn-what small { color: var(--theme); }
 .sn-tile.got::after { content: '\2713'; position: absolute; top: 0.15em; right: 0.35em; font-size: 0.75em; color: var(--theme); }
 .sn-tile.next { box-shadow: inset 0 0 0 2px var(--theme), 0 0 0.9em color-mix(in srgb, var(--theme) 45%, transparent); color: #fff4dc; }
 .sn-tile.big:not(.got) { background: linear-gradient(180deg, color-mix(in srgb, var(--theme) 9%, transparent), rgba(255, 255, 255, 0.03)); }
 .sn-tile:not(.got):not(.next) .sn-icon, .sn-tile:not(.got):not(.next) .sn-swatch { opacity: 0.6; }
+.sn-nextrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3em 1em; }
 .sn-next { margin: 0; font: 600 0.95em var(--body); color: rgba(239, 227, 200, 0.85); }
+/* Opens the words on how points are earned, which are put away at first so the track and challenges fit. */
+.sn-howto { margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer; white-space: nowrap; font: 700 0.84em var(--body); letter-spacing: 0.04em; color: var(--gold); }
+.sn-howto::after { content: ' \203A'; }
+.sn-howto[aria-expanded='true']::after { content: ''; }
+.sn-howto:hover { color: var(--gold-bright); }
 .sn-next b { color: var(--theme); font-weight: 800; }
 .sn-how { margin: 0; font: 500 0.82em/1.45 var(--body); color: rgba(239, 227, 200, 0.6); }
+/* A short screen (1366x768 and the like): the track a little closer, so the week's challenge fits under it. */
+@media (max-height: 920px) {
+  .sn-page { gap: 0.55em; }
+  .sn-tile { min-height: 2.75em; }
+}
 
 /* The summary's line on the season. */
 .r-season { display: grid; gap: 0.4em; padding: 0.6em 0.8em; border-radius: 3px; background: rgba(14, 10, 7, 0.55); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme) 30%, transparent); --theme: #ff8a3a; }

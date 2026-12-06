@@ -480,6 +480,27 @@
 .r-buttons { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.8em; align-items: stretch; }
 /* The buttons stay in view on a short screen, held at the card's foot while what is above them scrolls. While it
    scrolls (menu.ts watchSummary), a shade behind them keeps what passes under from showing between them. */
+/* A summary with much to say, drawn closer until it fits the screen (fitSummary in menu.ts): first a smaller banner
+   and closer rows, then closer still. */
+.r-card.tight { gap: 0.7em; }
+.r-card.tight .r-banner { padding: 0.1em 0 0.6em; }
+.r-card.tight .r-banner h2 { font-size: 3.8em; }
+.r-card.tight .r-score { margin-top: 0.15em; }
+.r-card.tight .r-you { gap: 0.6em; }
+.r-card.tight .r-hero img { width: 3em; height: 3em; }
+.r-card.tight .r-stat { padding: 0.45em 0.9em 0.4em; }
+.r-card.tight .r-stat b { font-size: 1.6em; }
+.r-card.tighter { gap: 0.55em; }
+.r-card.tighter .r-banner h2 { font-size: 3.2em; }
+.r-card.tighter .r-score b { font-size: 1.9em; }
+.r-card.tighter .r-you { gap: 0.45em; }
+.r-card.tighter .r-hero img { width: 2.6em; height: 2.6em; }
+.r-card.tighter .r-stat { padding: 0.35em 0.8em 0.3em; }
+.r-card.tighter .r-stat b { font-size: 1.45em; }
+.r-card.tighter :is(.r-forms, .r-mastery, .r-ladder) { padding: 0.4em 0.9em; }
+.r-card.tighter .r-season { padding: 0.45em 0.8em; }
+.r-card.tighter .r-chal { padding: 0.25em 0.9em; }
+.r-card.tighter .r-chal .ch-row { padding: 0.15em 0; }
 .r-card > .r-buttons { position: sticky; bottom: 0; z-index: 1; }
 .r-card.scrolls > .r-buttons::before {
   content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: -1.2em; bottom: 0; pointer-events: none;
@@ -597,23 +618,11 @@
   .s-group h3 { padding-bottom: 0.35em; }
   .sound-state { min-height: 2em; }
   .cross-view { height: 4.4em; }
-  /* The summary after a match: a smaller banner and closer rows, so it and its buttons fit without scrolling. */
-  .r-card { gap: 0.7em; }
-  .r-banner { padding: 0.1em 0 0.6em; }
-  .r-banner h2 { font-size: 3.8em; }
-  .r-score { margin-top: 0.15em; }
-  .r-you { gap: 0.6em; }
-  .r-hero img { width: 3em; height: 3em; }
-  .r-stat { padding: 0.45em 0.9em 0.4em; }
-  .r-stat b { font-size: 1.6em; }
 }
 /* Shorter still (a 1280x720 window): the pages' text a touch smaller than its usual least, still a little above its
    share of a 1080 screen's. The tabs and the dock keep theirs, so a long hero name still fits beside Play. */
 @media (max-height: 760px) {
   .m-page { font-size: 12px; }
-  .r-card { gap: 0.55em; }
-  .r-banner h2 { font-size: 3.2em; }
-  .r-you { gap: 0.5em; }
   .modes button { padding: 0.35em 1.1em 0.4em 0.9em; }
   .m-sub { margin-top: 0.5em; }
   .maps img { aspect-ratio: 2 / 1; }

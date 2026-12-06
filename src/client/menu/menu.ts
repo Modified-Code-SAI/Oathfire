@@ -21,7 +21,7 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
-import { seasonDock, seasonNews, seasonSection } from '../season/view';
+import { bindSeason, seasonDock, seasonNews, seasonSection } from '../season/view';
 import { type SeasonChange, seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
 import { bindCardEditor, cardSection } from '../card/editor';
@@ -749,6 +749,7 @@ export class Menu {
       if (tab) {
         for (const t of this.summaryEl.querySelectorAll<HTMLElement>('[data-r]')) t.classList.toggle('on', t === tab);
         for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
+        this.fitSummary(true);
       }
     });
     for (const button of this.duelRow.querySelectorAll<HTMLButtonElement>('[data-duel]')) {
@@ -787,6 +788,7 @@ export class Menu {
       });
     }
     this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
+    bindSeason(this.q('.m-page[data-page="challenges"]'));
     // The player's card at the top of the Career page: its name is the one played under online.
     bindCardEditor(this.q('.m-page[data-page="career"]'), { settings: this.settings, builds: this.builds }, (key) => this.callbacks.onSettings(this.settings, key));
 
@@ -795,6 +797,7 @@ export class Menu {
       if (this.view === 'title' && this.ready_ && !(event.target as Element).closest('button')) this.begin();
     });
     document.addEventListener('keydown', (event) => this.key(event));
+    window.addEventListener('resize', () => { if (this.view === 'summary') this.fitSummary(true); });
     this.dragToSpin();
     // Fitted at once, so the title is in its place while the game loads; the game fits it again each frame after.
     this.fit(window.innerWidth, window.innerHeight);
@@ -1226,17 +1229,29 @@ export class Menu {
   }
 
   /**
-   * On a short screen the summary's card scrolls, its buttons held at its foot (menu.css). While it does, the card is
-   * marked so a shade falls behind the buttons and what scrolls under them does not show between them.
+   * A summary with much to say (a ranked match, challenges, the season's points) is drawn closer, in two steps, until
+   * it fits the screen, so what the match gave is seen without scrolling (menu.css, `.tight` and `.tighter`). One that
+   * still does not fit scrolls, its buttons held at its foot, and is marked so a shade falls behind them. `fresh`
+   * starts again from the roomiest, as when the screen changes size or another tab is shown; otherwise it only draws
+   * closer, so the card never flickers between the two.
    */
+  private fitSummary(fresh: boolean): void {
+    const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
+    if (!card) return;
+    const over = (): boolean => card.scrollHeight > card.clientHeight + 1;
+    if (fresh) card.classList.remove('tight', 'tighter');
+    if (over()) card.classList.add('tight');
+    if (over()) card.classList.add('tighter');
+    card.classList.toggle('scrolls', over());
+  }
+
   private watchSummary(): void {
     const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
-    if (!card || typeof ResizeObserver === 'undefined') return;
-    // The card and each part of it are watched, so a tab shown or the screen resized marks it afresh.
-    this.summaryFit ??= new ResizeObserver(() => {
-      const now = this.summaryEl.querySelector<HTMLElement>('.r-card');
-      now?.classList.toggle('scrolls', now.scrollHeight > now.clientHeight + 1);
-    });
+    if (!card) return;
+    this.fitSummary(true);
+    if (typeof ResizeObserver === 'undefined') return;
+    // The card and each part of it are watched, so the card shown after the top plays, or a part growing, fits afresh.
+    this.summaryFit ??= new ResizeObserver(() => this.fitSummary(false));
     this.summaryFit.disconnect();
     this.summaryFit.observe(card);
     for (const part of card.children) this.summaryFit.observe(part);
