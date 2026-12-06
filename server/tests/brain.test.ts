@@ -119,6 +119,51 @@ describe('a bot in the moment', () => {
     expect(m.damageTo(foe)).toBeGreaterThan(0);
   });
 
+  it('goes in as the cat fresh, at an enemy standing apart, and not into their friends or when already hurt', () => {
+    const dives = (friends: number, health: number): boolean => {
+      const { m, add, run } = bench(0.5);
+      add('templar', 0, 0, 10, false);
+      for (let k = 0; k < friends; k++) add('cleric', 0, -3 + k * 6, 13, false);
+      const me = add('druid', 1, 0, 0);
+      m.ready();
+      me.hp = me.maxHp * health;
+      let cat = false;
+      run(4, () => {
+        // Without its bark, which would make it fresh again.
+        (me.hero!.cooldown as Record<string, number>).alt = 600;
+        if ((me.hero as { stance?: string }).stance === 'cat') cat = true;
+      });
+      return cat;
+    };
+    expect(dives(0, 1), 'alone').toBe(true);
+    expect(dives(2, 1), 'among friends').toBe(false);
+    expect(dives(0, 0.6), 'hurt').toBe(false);
+  });
+
+  it('as the cat, once it has had the worst of it, runs back to its healer for the rest of the form', () => {
+    const { m, add, run } = bench(0.5);
+    const foe = add('warrior', 0, 0, 10, false);
+    const me = add('druid', 1, 0, 0);
+    const healer = add('cleric', 1, 0, -30, false);
+    m.ready();
+    // In as the cat, by its own choice: the warrior stands alone.
+    run(4);
+    expect((me.hero as { stance?: string }).stance).toBe('cat');
+    const near = flat(me.pos, foe.pos);
+    expect(near).toBeLessThan(4);
+    // The warrior turns on it: a third of its health in a second.
+    let k = 0;
+    run(1, () => {
+      if (k++ % 10 === 0 && me.alive) m.sim.damage(me, me.maxHp * 0.06, foe, 'test', me.pos);
+    });
+    const from = flat(me.pos, healer.pos);
+    run(1.5);
+    expect(me.alive).toBe(true);
+    expect((me.hero as { stance?: string }).stance).toBe('cat');
+    expect(flat(me.pos, healer.pos)).toBeLessThan(from - 8);
+    expect(flat(me.pos, foe.pos)).toBeGreaterThan(near + 8);
+  });
+
   it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
     for (const [mine, theirs] of [[0.9, 1], [0.25, 0.1]] as const) {
       const { m, add, run } = bench(0.5);
