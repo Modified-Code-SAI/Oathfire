@@ -4,10 +4,10 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, type NextAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
-import { ROOM_GAMES, type RoomGame } from '../src/sim/net/arena';
+import { ROOM_GAMES, type RoomGame, isBotLevel } from '../src/sim/net/arena';
 import { cleanTitle } from '../src/sim/mastery';
 import { cleanCard } from '../src/sim/card';
 import type { MapDef } from '../src/sim/map';
@@ -159,6 +159,18 @@ const parseNext = (text: string): NextAsk | null => {
   }
 };
 
+/** A seated player's setting for how well their room's bots play. Null for anything else. */
+const parseLevel = (text: string): LevelAsk | null => {
+  if (text.length > 100) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'level' || !isBotLevel(raw.level)) return null;
+    return { t: 'level', level: raw.level };
+  } catch {
+    return null;
+  }
+};
+
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
@@ -197,6 +209,7 @@ const parseHello = (text: string): Hello | null => {
       map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
       bots: typeof raw.bots === 'boolean' ? raw.bots : null,
       duelSize: raw.duelSize === 2 ? 2 : raw.duelSize === 1 ? 1 : null,
+      level: isBotLevel(raw.level) ? raw.level : null,
       build: parseBuild(raw.build),
       token: parseToken(raw.token),
       team: parseTeam(raw.team),
@@ -383,7 +396,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       }
       if (!isBinary) {
         // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team,
-        // emotes, what their room plays next, and a goodbye.
+        // emotes, what their room plays next, how well its bots play, and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -408,7 +421,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const next = parseNext(text);
-        if (next) seated.match.next(seated.player, next);
+        if (next) {
+          seated.match.next(seated.player, next);
+          return;
+        }
+        const level = parseLevel(text);
+        if (level) seated.match.setLevel(seated.player, level.level);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }

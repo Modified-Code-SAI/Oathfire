@@ -60,7 +60,7 @@ import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
-import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, whereText } from './menu/menu';
+import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, levelName, whereText } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -78,7 +78,7 @@ import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
-import type { NextPlace, SeatNote } from '../sim/net/protocol';
+import type { NextPlace, RoomLevel, SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
@@ -240,6 +240,8 @@ const start = async (): Promise<void> => {
       if (key === 'difficulty') {
         showAction();
         setYard();
+        // In a room of friends, the player's own, the bot settings are the room's.
+        if (online && !online.spent && online.setsLevel && menu.room === online.room) online.askLevel(settings.difficulty);
       }
     },
     onSoundTest: () => {
@@ -1206,6 +1208,8 @@ const start = async (): Promise<void> => {
     menu.setRoom(online ? online.room : '', online ? playedFor(online) : '', online?.freePlay ?? false);
     nextTold = online ? placeKey(online.next) : '';
     menu.setNext(online ? roomPlace(online) : null);
+    levelTold = online ? levelKey(online.roomLevel) : '';
+    menu.setRoomLevel(online?.setsLevel ? online.roomLevel!.level : null);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -1450,6 +1454,22 @@ const start = async (): Promise<void> => {
     hud.notice(`${who} picked ${whereText(next.game, next.map ?? '')} for the next match in this room.`, 4);
   };
 
+  /** How well a room's bots play, and who set it, in a few letters, to see when it changes. */
+  const levelKey = (level: RoomLevel | null): string => (level ? `${level.level}/${level.by ?? ''}` : '');
+  /** How well the room's bots play, as last told to the player. */
+  let levelTold = '';
+  /** Tells the player when someone in the room changes how well its bots play, and keeps the menu's choice of it up to date. */
+  const tellLevel = (room: OnlineSession): void => {
+    const level = room.roomLevel;
+    const key = levelKey(level);
+    if (key === levelTold) return;
+    levelTold = key;
+    menu.setRoomLevel(room.setsLevel && level ? level.level : null);
+    if (!level?.by) return;
+    const who = level.by === room.me.name ? 'You' : level.by;
+    hud.notice(`${who} set the bots in this room to ${levelName(level.level)}.`, 4);
+  };
+
   const playedFor = (room: OnlineSession): string => {
     if (room.game === 'duel') return `a ${duelName(room.perSide)}${room.bots ? ', with bots' : ''}`;
     if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
@@ -1510,6 +1530,8 @@ const start = async (): Promise<void> => {
         bots: menu.roomBots,
         // A duel of one's own: one against one, or two against two.
         duelSize: config.game === 'duel' ? duelSize(config.duelSize) : null,
+        // A room of one's own, or Quick play's: how well its bots play.
+        level: config.difficulty ?? null,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
@@ -1854,6 +1876,7 @@ const start = async (): Promise<void> => {
                 quick: lost.net.quick,
                 team: lost.me.team,
                 duelSize: lost.perSide,
+                level: lost.roomLevel?.level ?? lost.config.difficulty ?? null,
               }
             : {}),
         });
@@ -2777,6 +2800,7 @@ const start = async (): Promise<void> => {
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
     tellNext(room);
+    tellLevel(room);
     if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {

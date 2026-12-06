@@ -215,6 +215,11 @@ const LEVELS: Readonly<Record<Difficulty, { name: string; line: string }>> = {
   extreme: { name: 'Extreme', line: 'Their bots at their very best, and your team mates a step behind.' },
 };
 
+/** A bot setting's name, as the menu shows it. */
+export const levelName = (level: Difficulty): string => LEVELS[level].name;
+/** Said under the bot settings online, where they set how well a room's bots play. */
+const ONLINE_LEVELS = 'Online, this is for bots facing a team of people. With people on both teams, every bot plays as a team mate does.';
+
 /** Marks for the three ways to play: crossed blades, a shield of many, and a practice dummy. */
 const MODE_MARKS: Record<Mode, string> = {
   skirmish: svg('<path d="M9 7l22 22M39 7L17 29" stroke="#ffd98a" stroke-width="4" stroke-linecap="round"/><path d="M12 34l5-5M36 34l-5-5M8 38l6-6M40 38l-6-6" stroke="#ff9d42" stroke-width="4" stroke-linecap="round"/>'),
@@ -374,6 +379,8 @@ export class Menu {
   private readonly settingShows: Array<() => void> = [];
   /** The room being played in, or '' when not in one, and what it plays, in words. */
   private inRoom = '';
+  /** How well the bots play in the room being played in, when the player can change it there (a room of friends). */
+  private roomLevel: Difficulty | null = null;
   private roomAbout = '';
   /** True while the room being played in is free play. */
   private inFreePlay = false;
@@ -1344,7 +1351,10 @@ export class Menu {
     mark('[data-mode]', (b) => b.dataset.mode === mode);
     mark('[data-game]', (b) => b.dataset.game === game);
     mark('[data-map]', (b) => b.dataset.map === map);
-    mark('[data-difficulty]', (b) => b.dataset.difficulty === difficulty);
+    // In a room of friends, the player's own, the bot settings are the room's: a press changes them for everyone.
+    const roomLevel = mode === 'online' && this.room !== '' && this.room === this.inRoom ? this.roomLevel : null;
+    const level = roomLevel ?? difficulty;
+    mark('[data-difficulty]', (b) => b.dataset.difficulty === level);
     // A match against bots has a choice of what is played for, and the objective modes a choice of where. So does
     // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
     // The ranked ladder chooses for itself.
@@ -1365,7 +1375,10 @@ export class Menu {
     this.duelRow.classList.toggle('hidden', !choose || picking || game !== 'duel');
     mark('[data-duel]', (b) => Number(b.dataset.duel) === this.settings.duelSize);
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
-    this.levelsRow.classList.toggle('hidden', mode !== 'skirmish' || ranked);
+    // Online, the bot settings are for a room about to be opened with bots (Quick play's too), and in a room of friends.
+    const opening = mode === 'online' && this.room === '' && (this.quick || this.roomBots);
+    this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked) || opening || roomLevel !== null));
+    this.levelsRow.querySelector('h3')!.textContent = mode === 'online' ? 'Bot skill' : 'Bots';
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
     mark('[data-ranked]', (b) => (b.dataset.ranked === 'on') === this.settings.ranked);
     this.ladderRow.classList.toggle('hidden', !ranked);
@@ -1374,7 +1387,7 @@ export class Menu {
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
-    this.levelLine.textContent = LEVELS[difficulty].line;
+    this.levelLine.textContent = mode === 'online' ? `${LEVELS[level].line} ${ONLINE_LEVELS}` : LEVELS[level].line;
     this.showMapLine();
     this.showRoom();
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
@@ -1586,6 +1599,13 @@ export class Menu {
     this.roomAbout = about;
     this.inFreePlay = code !== '' && freePlay;
     if (code) this.roomBox.value = code;
+    this.showChoice();
+  }
+
+  /** How well the bots play in the room being played in, when the player can change it there; null otherwise. */
+  setRoomLevel(level: Difficulty | null): void {
+    if (level === this.roomLevel) return;
+    this.roomLevel = level;
     this.showChoice();
   }
 
