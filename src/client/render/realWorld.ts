@@ -25,6 +25,7 @@ import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
 import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
 import { windowMaterial, windowPane } from './windows';
+import { foeColor } from '../teamColors';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
@@ -33,6 +34,8 @@ const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(
 const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
+/** The enemy's gate banners for a player who has chosen yellow for the enemy: a deep gold, as cloth dyed it would be. */
+const FOE_BANNER = 0x9c7414;
 
 type Turn = [number, number, number] | THREE.Quaternion;
 
@@ -1070,14 +1073,30 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     wraps[key] ??= wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: rod, roughness: 0.95 });
     return key;
   };
-  for (const [x, z, yaw, which, height] of site.banners) {
+  /**
+   * A team's gate banners are cloth of their own, white, coloured by their material for whoever is watching
+   * (`setSide`): the watcher's own team's in the mood's blue, the other team's in its red, or the enemy's
+   * colour of the player's choosing. One material for each team and rod height.
+   */
+  const teamCloths: [THREE.MeshStandardMaterial[], THREE.MeshStandardMaterial[]] = [[], []];
+  const teamClothAt = (rod: number, team: 0 | 1): string => {
+    const key = `cloth@${rod}#${team}`;
+    if (!wraps[key]) {
+      const material = wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: rod, roughness: 0.95 });
+      wraps[key] = material;
+      teamCloths[team].push(material);
+    }
+    return key;
+  };
+  for (const [x, z, yaw, which, height, team] of site.banners) {
     const rod = height ?? 4.3;
     const cloth = clothAt(rod);
     const out = V(Math.sin(yaw), 0, Math.cos(yaw));
     const at = V(x, rod, z).addScaledVector(out, 0.16);
     scenery.add('beam', new THREE.CylinderGeometry(0.04, 0.04, 1.6, 8).rotateZ(Math.PI / 2), at, {}, [0, yaw, 0]);
     for (const s of [-1, 1]) scenery.add('brass', new THREE.SphereGeometry(0.06, 8, 6), at.clone().addScaledVector(V(Math.cos(yaw), 0, -Math.sin(yaw)), s * 0.8), {});
-    wrapped.add(cloth, bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
+    if (team === undefined) wrapped.add(cloth, bannerGeo(), at, mood.banners[which], [0, yaw, 0], [0.86, 1.04]);
+    else wrapped.add(teamClothAt(rod, team), bannerGeo(), at, 0xffffff, [0, yaw, 0], [0.86, 1.04]);
     wrapped.add(cloth, planar(new THREE.PlaneGeometry(1.25, 0.14), 2), at.clone().addScaledVector(out, 0.012).setY(rod - 0.2), mood.trim, [0, yaw, 0]);
     wrapped.add(cloth, emblemGeo(), at.clone().addScaledVector(out, 0.014).setY(rod - 1.2), mood.trim, [0, yaw, 0]);
   }
@@ -1440,6 +1459,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       if (on && matchShade === undefined) matchShade = bakeWorldShade([...map.pieces, ...matchOnly], realm.shade ?? 0);
       wallShade = on ? (matchShade ?? null) : openShade;
       showWorldShade(wallShade);
+    },
+    setSide(mine) {
+      const foe = foeColor === 'yellow' ? FOE_BANNER : mood.banners[0];
+      for (const team of [0, 1] as const) for (const m of teamCloths[team]) m.color.setHex(team === mine ? mood.banners[1] : foe);
     },
     setShrine(level) {
       shrineLit = Math.min(1, Math.max(0, level));

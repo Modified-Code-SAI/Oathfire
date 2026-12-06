@@ -239,26 +239,64 @@ export const gateWards = (g: GatehouseShape): Ward[] => {
 };
 
 /**
- * What stands in a team's court behind the gate wall that `gatehouse(g)` builds, for the south half: weapon racks
- * against the back of the screen inside the gate and against each side wall, and goods stacked in the back corners. All of it stands flush
- * against the walls, with no gap behind for anyone to wedge into, and well clear of the starting places.
+ * How a team's court is dressed. Each map has its own, so that a player who comes to in it knows at a glance which
+ * map, and whose gatehouse, they are in:
+ * - `armoury`: two stone knights stand guard either side of the racks inside the gate (Vowbridge).
+ * - `abbey`: fire bowls on plinths either side of the racks, and a well out in each wing (Bellgarth).
+ * - `farm`: bales stacked beside the racks and in the back corners, and a hay cart in each wing (Harrowmill).
+ * - `grove`: a shrine inside the gate, a stone knight between two fire bowls, and the racks against the back wall (Fanewood).
  */
-export const gateDressing = (g: GatehouseShape): { pieces: Piece[]; props: PropSpot[] } => {
+export type CourtLook = 'armoury' | 'abbey' | 'farm' | 'grove';
+
+/**
+ * What stands in a team's court behind the gate wall that `gatehouse(g)` builds, for the south half: weapon racks
+ * against the back of the screen inside the gate (or the back wall) and against each side wall, goods stacked in the back corners, and
+ * what makes the court the map's own (`CourtLook`). All of it stands flush against the walls, or a body's width and
+ * more from anything else, with no gap for anyone to wedge into, and well clear of the starting places and of the
+ * ways from them to the gate and the doors.
+ */
+export const gateDressing = (g: GatehouseShape, look: CourtLook): { pieces: Piece[]; props: PropSpot[] } => {
   const { front, depth, halfWidth: w, floor } = g;
   const back = front + depth;
   const pieces: Piece[] = [];
+  const props: PropSpot[] = [];
   for (const side of [-1, 1]) {
-    // Two crates and one on top in the back corner, a keg beside them along the back wall.
+    // Two crates and one on top in the back corner, a keg beside them along the back wall. On a farm, bales of hay.
     const x1 = side < 0 ? -w : w - 1.2, x2 = side < 0 ? -w + 1.2 : w;
-    pieces.push(block(x1, x2, floor, floor + 1.2, back - 1.2, back, 'wood', 'crate'));
-    pieces.push(block(x1, x2, floor, floor + 1.2, back - 2.5, back - 1.3, 'wood', 'crate'));
-    pieces.push(block(x1 + 0.05, x2 - 0.05, floor + 1.2, floor + 2.3, back - 1.9, back - 0.8, 'wood', 'crate'));
+    const [surface, style, high] = look === 'farm' ? ['hay', 'haybale', 0.8] as const : ['wood', 'crate', 1.2] as const;
+    pieces.push(block(x1, x2, floor, floor + high, back - 1.2, back, surface, style));
+    pieces.push(block(x1, x2, floor, floor + high, back - 2.5, back - 1.3, surface, style));
+    pieces.push(block(x1 + 0.05, x2 - 0.05, floor + high, floor + 2 * high, back - 1.9, back - 0.8, surface, style));
     pieces.push(cylinder(v3(side * (w - 1.75), floor + 0.6, back - 0.5), 0.6, 0.48, 'wood', 'barrel'));
   }
   // Its ground stands within the court, a hand's breadth from the wall: too narrow a gap for anyone.
-  const props: PropSpot[] = [-1, 1].map((side) => ({ kind: 'weapon_rack', x: side * (w - 0.31), z: front + 7, yaw: (-side * Math.PI) / 2, y: floor }));
+  for (const side of [-1, 1]) props.push({ kind: 'weapon_rack', x: side * (w - 0.31), z: front + 7, yaw: (-side * Math.PI) / 2, y: floor });
   // And two more against the back of the screen inside the gate, facing where the team starts: the first thing seen.
+  // They reach 2.07 m either side of the middle (2.1 m with their feet); what stands beside them starts at 2.2 m.
+  // In a grove the shrine stands there instead, and the racks against the back wall, facing the gate.
   const screenBack = front + 5.3;
-  for (const x of [-1.1, 1.1]) props.push({ kind: 'weapon_rack', x, z: screenBack + 0.31, yaw: 0, y: floor });
+  for (const x of [-1.1, 1.1]) {
+    props.push(look === 'grove' ? { kind: 'weapon_rack', x: x * 2.3, z: back - 0.31, yaw: Math.PI, y: floor } : { kind: 'weapon_rack', x, z: screenBack + 0.31, yaw: 0, y: floor });
+  }
+  for (const side of [-1, 1]) {
+    if (look === 'armoury') {
+      // A stone knight either side of the racks, its back to the screen.
+      props.push({ kind: 'statue_knight', x: side * 2.85, z: screenBack + 0.63, yaw: 0, y: floor });
+    } else if (look === 'abbey') {
+      // A fire bowl on a plinth either side of the racks, and a well out in the wing.
+      pieces.push(block(side * 2.2, side * 3.2, floor, floor + 2, screenBack, screenBack + 1, 'stone', 'plinth'));
+      props.push({ kind: 'well', x: side * (w - 6), z: front + 8.5, yaw: side * 0.5, y: floor });
+    } else if (look === 'farm') {
+      // Bales two high beside the racks, and a hay cart out in the wing with its shafts toward the side wall.
+      pieces.push(block(side * 2.2, side * 3.5, floor, floor + 0.8, screenBack, screenBack + 1, 'hay', 'haybale'));
+      pieces.push(block(side * 2.25, side * 3.45, floor + 0.8, floor + 1.6, screenBack, screenBack + 0.95, 'hay', 'haybale'));
+      props.push({ kind: 'hay_cart', x: side * (w - 5.5), z: front + 9.5, yaw: (side * Math.PI) / 2, y: floor });
+    } else {
+      // A fire bowl on a plinth either side of the knight.
+      pieces.push(block(side * 0.72, side * 1.72, floor, floor + 2, screenBack, screenBack + 1, 'stone', 'plinth'));
+    }
+  }
+  // The knight between them, its back to the screen.
+  if (look === 'grove') props.push({ kind: 'statue_knight', x: 0, z: screenBack + 0.63, yaw: 0, y: floor });
   return { pieces, props };
 };
