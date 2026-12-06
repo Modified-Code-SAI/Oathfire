@@ -72,9 +72,30 @@ export interface Seated {
   player: Player;
 }
 
+/**
+ * A room that has moved on to its next match somewhere else (`Match.moving`), kept for a while for its players to
+ * come back to under its code: the first of them opens it there, as it is to be played, whatever their game asks for.
+ */
+interface Moved {
+  game: RoomGame;
+  map: string | null;
+  quick: boolean;
+  bots: boolean;
+  /** The keys its players had, for each to keep there (`Match.carryKeys`). */
+  keys: string[];
+  /** The lobby's step past which it is forgotten. */
+  until: number;
+}
+
+/** How long a room that moved on waits for its players to come over, in ticks: well past any game coming back. */
+const MOVED_TICKS = TICK_RATE * 120;
+
 export class Lobby {
   readonly rooms = new Map<string, Match>();
   private readonly emptySince = new Map<string, number>();
+  private readonly moved = new Map<string, Moved>();
+  /** Steps taken, the lobby's own clock. */
+  private steps = 0;
   private readonly maxRooms: number;
   private readonly emptyTicks: number;
   private readonly rng: () => number;
@@ -83,6 +104,17 @@ export class Lobby {
     this.maxRooms = options.maxRooms ?? 20;
     this.emptyTicks = Math.round((options.emptyRoomSeconds ?? 30) * TICK_RATE);
     this.rng = options.rng ?? Math.random;
+  }
+
+  /** Where a room that has just moved on to its next match is to be played, while its players come over. Null otherwise. */
+  movedTo(code: string): { game: RoomGame; map: string | null } | null {
+    const moved = this.rooms.has(code) ? undefined : this.moved.get(code);
+    return moved ? { game: moved.game, map: moved.map } : null;
+  }
+
+  /** Rooms open, and rooms moving on to their next match: a room keeps its place on the server while it moves. */
+  private get roomsTaken(): number {
+    return this.rooms.size + this.moved.size;
   }
 
   get playerCount(): number {
@@ -163,18 +195,26 @@ export class Lobby {
     if (hello.room) {
       const code = hello.room.trim().toUpperCase();
       match = this.rooms.get(code);
+      const moved = match ? undefined : this.moved.get(code);
+      if (moved) {
+        // Its players coming over to where its next match is played: the first opens it there, under its own code.
+        this.moved.delete(code);
+        match = this.open(code, moved.game, moved.map, moved.quick, moved.bots);
+        match.carryKeys(moved.keys);
+        this.options.log?.(`Room ${code} opened for its next match (${moved.game} on ${match.map.id})`);
+      }
       if (!match) {
         // Someone coming back with their key to a room this server does not have: it went with the server's last
         // run, at an update or a restart. Asked to, it is opened again under its code, for all of them to come back to.
         if (hello.reopen !== true || !hello.key || !isRoomCode(code)) return refuse('room-not-found');
-        if (this.rooms.size >= this.maxRooms) return refuse('server-full');
+        if (this.roomsTaken >= this.maxRooms) return refuse('server-full');
         match = this.open(code, game, map, quick, hello.bots, hello.duelSize);
         this.options.log?.(`Room ${code} opened again for its players coming back (${game} on ${match.map.id})`);
       }
     } else {
       if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
       if (!match) {
-        if (this.rooms.size >= this.maxRooms) return refuse('server-full');
+        if (this.roomsTaken >= this.maxRooms) return refuse('server-full');
         match = this.open(this.newCode(), game, map, quick, hello.bots, hello.duelSize);
       }
     }
@@ -204,6 +244,8 @@ export class Lobby {
    * its players told, and the others play on: one room's fault must not stop the clock for every room.
    */
   step(): void {
+    this.steps++;
+    for (const [code, moved] of this.moved) if (this.steps > moved.until) this.moved.delete(code);
     for (const [code, match] of this.rooms) {
       try {
         match.step();
@@ -212,6 +254,10 @@ export class Lobby {
         match.abandon();
         this.rooms.delete(code);
         this.emptySince.delete(code);
+        continue;
+      }
+      if (match.moving) {
+        this.move(code, match);
         continue;
       }
       // A room someone is coming back to stays open for them, with bots covering, until their seat is let go.
@@ -227,6 +273,20 @@ export class Lobby {
         this.emptySince.delete(code);
       }
     }
+  }
+
+  /**
+   * Moves a room on to where its next match is played: everyone in it is sent there, and the room is opened there
+   * under its code when the first of them comes back. Until then it is not open, and a seat kept for someone whose
+   * link dropped goes with the match that is over.
+   */
+  private move(code: string, match: Match): void {
+    const place = match.moving!;
+    this.options.log?.(`Room ${code} moves on to ${place.game}${place.map ? ` on ${place.map}` : ''} (${match.humans} playing)`);
+    this.moved.set(code, { game: place.game, map: place.map, quick: match.quick, bots: match.bots, keys: match.keys(), until: this.steps + MOVED_TICKS });
+    match.moveOut();
+    this.rooms.delete(code);
+    this.emptySince.delete(code);
   }
 
   dispose(): void {
