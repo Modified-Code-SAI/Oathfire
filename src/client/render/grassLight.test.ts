@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { lightAtCorners, setGrassGlow, setGrassShadeLift } from './grassLight';
 import { realGround, realMaterial } from './real';
 
@@ -89,8 +89,8 @@ describe('grass lit at the corners', () => {
     expect(lift.value).toBe(1);
     setGrassShadeLift(0);
     // Golden Hour has it, and not so much that shade is as bright as sun.
-    expect(MOODS.gold!.realm!.shadeGrass).toBeGreaterThan(0);
-    expect(MOODS.gold!.realm!.shadeGrass).toBeLessThanOrEqual(3);
+    expect(DEFAULT_MOOD.realm.shadeGrass).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.shadeGrass).toBeLessThanOrEqual(3);
   });
 
   it('gives the open ground and turf under the grass the same lift in shade, and not paving or walls', () => {

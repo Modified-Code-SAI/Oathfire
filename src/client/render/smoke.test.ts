@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { realGlobals } from './real';
 import { SMOKE_PUFFS, makeSmoke } from './smoke';
 
@@ -82,6 +82,6 @@ describe('smoke from the chimneys', () => {
   });
 
   it('is in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.smoke).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.smoke).toBeGreaterThan(0);
   });
 });

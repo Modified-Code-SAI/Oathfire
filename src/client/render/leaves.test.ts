@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LEAVES_GREEN, LEAVES_TURNED, type LeafTree, makeLeaves } from './leaves';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { realGlobals } from './real';
 
 const sun = (): THREE.DirectionalLight => new THREE.DirectionalLight(0xffd9a8, 3);
@@ -84,6 +84,6 @@ describe('leaves falling from the trees', () => {
   });
 
   it('is in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.leaves).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.leaves).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,4 @@
-// The yard's layout, shared by every way of drawing it: where the paths run, where the
-// banners hang, and what stands beyond the walls.
+// The yard's layout: where the paths run, where the banners hang, and what stands beyond the walls.
 
 import * as THREE from 'three';
 import type { MapDef } from '../../sim/map';

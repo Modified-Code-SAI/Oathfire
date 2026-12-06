@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FLOCK, makeBirds } from './birds';
-import { MOODS } from './mood';
+import { DEFAULT_MOOD } from './mood';
 import { realGlobals } from './real';
 
 const sun = (): THREE.DirectionalLight => new THREE.DirectionalLight(0xffd9a8, 3);
@@ -89,6 +89,6 @@ describe('birds wheeling over the map', () => {
   });
 
   it('is in the Golden Hour look', () => {
-    expect(MOODS.gold!.realm!.birds).toBeGreaterThan(0);
+    expect(DEFAULT_MOOD.realm.birds).toBeGreaterThan(0);
   });
 });

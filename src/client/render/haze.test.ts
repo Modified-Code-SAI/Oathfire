@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { clearHaze, hazeAir, hazeShine, setHaze } from './haze';
+import { hazeAir, hazeShine, setHaze } from './haze';
 
 describe('sunlit haze', () => {
   it('reaches every material that takes the haze, through one shared setting', () => {
@@ -14,7 +14,7 @@ describe('sunlit haze', () => {
     for (const lib of ['basic', 'lambert', 'phong', 'standard', 'toon', 'points', 'sprite'] as const) {
       expect(THREE.ShaderLib[lib].uniforms.hazeGlow, lib).toBeDefined();
     }
-    clearHaze();
+    setHaze(new THREE.Vector3(1, 0, 0), new THREE.Color(0, 0, 0), 80);
     expect(Array.from(copy.hazeGlow!.value as Float32Array).slice(0, 3)).toEqual([0, 0, 0]);
   });
 
@@ -33,6 +33,6 @@ describe('sunlit haze', () => {
     expect(hazeAir(0)).toBe(0);
     expect(hazeAir(90)).toBeCloseTo(1 - Math.exp(-1));
     expect(hazeAir(400)).toBeGreaterThan(0.98);
-    clearHaze();
+    setHaze(new THREE.Vector3(0, 1, 0), new THREE.Color(0, 0, 0), 90);
   });
 });

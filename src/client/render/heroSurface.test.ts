@@ -73,7 +73,7 @@ describe('the painted relief on the heroes', () => {
     expect((compile(one).uniforms as Record<string, { value: number }>).heroRelief!.value).toBe(0.003);
     expect(two.userData.heroRelief).toBe(one.userData.heroRelief);
     expect(heroRelief()).toBe(0.003);
-    const golden = DEFAULT_MOOD.realm?.heroRelief ?? 0;
+    const golden = DEFAULT_MOOD.realm.heroRelief ?? 0;
     expect(golden).toBeGreaterThan(0.001);
     expect(golden).toBeLessThan(0.01);
     setHeroRelief(0);

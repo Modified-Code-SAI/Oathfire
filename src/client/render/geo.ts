@@ -1,5 +1,5 @@
-// Geometry helpers for the chunky, slightly wonky storybook shapes, and a
-// batcher that merges many small pieces into one mesh per material.
+// Geometry helpers for the world's built shapes, and a batcher that merges many small pieces into one
+// mesh per material.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -18,18 +18,6 @@ const hash3 = (x: number, y: number, z: number, seed: number): [number, number, 
 /** Unshares vertices so every triangle has its own three corners. */
 export const flat = (geo: THREE.BufferGeometry): THREE.BufferGeometry => (geo.index ? geo.toNonIndexed() : geo);
 
-let handMade = 1;
-/** Sets how hand-made built shapes look: 1 is the full storybook wobble and roundness, 0 is ruler-straight. */
-export const setHandMade = (amount: number): void => {
-  handMade = amount;
-};
-
-/**
- * Nudges every vertex by a small repeatable amount, so straight edges go
- * slightly hand-made. Vertices that share a position move together.
- */
-export const wobble = (geo: THREE.BufferGeometry, amount: number, seed = 1): THREE.BufferGeometry => nudge(geo, amount * handMade, seed);
-
 const nudge = (geo: THREE.BufferGeometry, amount: number, seed: number): THREE.BufferGeometry => {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
@@ -43,7 +31,7 @@ const nudge = (geo: THREE.BufferGeometry, amount: number, seed: number): THREE.B
 
 /** A box with rounded edges, sized by full width, height and depth. */
 export const chunkyBox = (w: number, h: number, d: number, bevel = 0.08, segments = 1): THREE.BufferGeometry => {
-  const r = Math.min(bevel * (0.35 + 0.65 * handMade), w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
+  const r = Math.min(bevel * 0.35, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
   // A world asks for the same few boxes thousands of times (every window frame, beam and stone of a course), and
   // working out a rounded box is slow. Each is worked out once while a world is built, and copied after that.
   const key = `${w} ${h} ${d} ${r} ${segments}`;
@@ -131,7 +119,7 @@ const tri = (out: number[], a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3
 
 /**
  * A steep roof: a triangular prism with its ridge along Z, base centred on the
- * origin. `sag` pulls the middle of the ridge down for a storybook droop.
+ * origin. `sag` pulls the middle of the ridge down, for a roof that droops.
  * Without `capEnds` the gable ends are left open, for a roof over a wall.
  */
 export const roofGeo = (width: number, height: number, depth: number, sag = 0, capEnds = true): THREE.BufferGeometry => {
@@ -184,63 +172,6 @@ export const wedgeGeo = (from: THREE.Vector3, to: THREE.Vector3, width: number, 
       pos.setXYZ(i + 2, bx, by, bz);
     }
   }
-  geo.computeVertexNormals();
-  return geo;
-};
-
-/**
- * A far mountain: a faceted, lumpy cone coloured for distance. Its foot fades
- * into the haze, its faces are blocked into a lit and a shaded tone, and the
- * top carries snow. Colours are baked into the vertices.
- */
-export const mountainGeo = (radius: number, height: number, seed: number, sunDir: THREE.Vector3, haze: THREE.Color, rock: THREE.Color, snow: THREE.Color): THREE.BufferGeometry => {
-  const r = rng(seed);
-  const radial = 11, rings = 5;
-  const ring: THREE.Vector3[][] = [];
-  const apex = new THREE.Vector3((r() - 0.5) * radius * 0.25, height, (r() - 0.5) * radius * 0.25);
-  const spoke = Array.from({ length: radial }, () => 0.72 + r() * 0.5);
-  for (let j = 0; j < rings; j++) {
-    const t = j / rings;
-    const row: THREE.Vector3[] = [];
-    for (let i = 0; i < radial; i++) {
-      const a = (i / radial) * Math.PI * 2;
-      const k = radius * (1 - t) * (spoke[i]! * (0.75 + 0.25 * (1 - t)) + (r() - 0.5) * 0.14);
-      row.push(new THREE.Vector3(Math.cos(a) * k + apex.x * t, height * Math.pow(t, 0.85) + (j > 0 ? (r() - 0.5) * height * 0.05 : 0), Math.sin(a) * k + apex.z * t));
-    }
-    ring.push(row);
-  }
-  const pts: number[] = [];
-  const cols: number[] = [];
-  const snowLine = 0.6 + r() * 0.08;
-  const c = new THREE.Color(), n = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
-  const face = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3): void => {
-    n.crossVectors(e1.subVectors(b, a), e2.subVectors(d, a)).normalize();
-    const lit = n.dot(sunDir) > 0.12;
-    const mid = (a.y + b.y + d.y) / 3 / height;
-    for (const p of [a, b, d]) {
-      const h = p.y / height;
-      if (mid > snowLine) c.copy(snow).multiplyScalar(lit ? 1 : 0.8);
-      else c.copy(rock).multiplyScalar(lit ? 1.12 : 0.86);
-      c.lerp(haze, 1 - THREE.MathUtils.smoothstep(h, 0, 0.55));
-      pts.push(p.x, p.y, p.z);
-      cols.push(c.r, c.g, c.b);
-    }
-  };
-  for (let j = 0; j < rings; j++) {
-    for (let i = 0; i < radial; i++) {
-      const i2 = (i + 1) % radial;
-      const a = ring[j]![i]!, b = ring[j]![i2]!;
-      if (j === rings - 1) face(a, apex, b);
-      else {
-        const u = ring[j + 1]![i]!, v = ring[j + 1]![i2]!;
-        face(a, u, b);
-        face(b, u, v);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   geo.computeVertexNormals();
   return geo;
 };
