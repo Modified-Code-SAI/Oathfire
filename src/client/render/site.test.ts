@@ -47,3 +47,18 @@ describe('the walkways painted on the ground', () => {
     expect(groundLaid(site, -10, 10)).toBe(false);
   });
 });
+
+describe('the grass', () => {
+  it('grows in every team\'s court where it starts, on every map whose courts are not paved', () => {
+    for (const map of Object.values(MATCH_MAPS)) {
+      const site = siteFor(map);
+      // Vowbridge's courts are at the ends of its bridge, paved over the water.
+      if (site.water) continue;
+      for (const spawn of map.spawns) {
+        const { x, y, z } = spawn.pos;
+        const lawn = site.lawns.find((l) => (l.kind ?? 'grass') === 'grass' && x > l.x1 && x < l.x2 && z > l.z1 && z < l.z2 && Math.abs(l.y - y) < 0.3);
+        expect(lawn, `${map.id}: the start at ${x}, ${z}`).toBeDefined();
+      }
+    }
+  });
+});

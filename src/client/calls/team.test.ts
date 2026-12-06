@@ -44,6 +44,11 @@ describe('the call wheel', () => {
     expect(callText('ult', skirmish, { charge: 73.6 })).toBe('Ultimate charging (73%)');
     expect(callText('ult', skirmish, { charge: 100 })).toBe('Ultimate ready');
     expect(callText('enemy', skirmish, { foe: 'Brannoc' })).toBe('Enemy here: Brannoc');
+    // Where on the map, when the spot pointed at is in one of its named places.
+    expect(callText('enemy', skirmish, { foe: 'Brannoc', where: 'their Ridge' })).toBe('Enemy at their Ridge: Brannoc');
+    expect(callText('enemy', skirmish, { where: 'the Gallery' })).toBe('Enemy at the Gallery');
+    expect(callText('here', skirmish, { where: 'our Gate' })).toBe('Over here, at our Gate');
+    expect(callText('here', skirmish)).toBe('Over here');
     expect(callLine('ult', 100)).toBe('ready');
     expect(callLine('ult', 40)).toBe('charging');
     expect(callLine('heal')).toBe('heal');

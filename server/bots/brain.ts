@@ -261,6 +261,20 @@ const STRAFE = { least: 0.25, span: 0.6, minSkill: 0.25, clumsy: { least: 0.5, s
  * toward its healer, its friends or home, still shooting, as a skilled player does, rather than walk straight back
  * into the blows it got away from. Not at the objective: time on it wins those matches.
  */
+/**
+ * A druid's cat is claws in the middle of the other team: a skilled player goes in fresh, at someone nearly beaten or
+ * standing apart, and comes back out on four fast legs once the fight turns, rather than claw on until felled. A bot
+ * below `minSkill` (every eased foe) dives and fights on as before.
+ */
+const CAT = {
+  minSkill: 0.25,
+  /** Health lost since becoming the cat, as a share of full, that sends it back out. */
+  lost: 0.25,
+  /** Or this low, shields counting. */
+  low: 0.45,
+  /** Longest it runs back for: the rest of the form. */
+  most: 6,
+} as const;
 const AWAY = {
   /** The longest it keeps going for, in seconds. */
   most: 3,
@@ -467,6 +481,10 @@ export class Bot {
   private healerUntil = 0;
   /** Until when it keeps going after getting away (`AWAY`). */
   private awayUntil = 0;
+  /** Running back out as the cat, for the rest of the form, whatever its health: `CAT`. */
+  private peel = false;
+  /** Health and shields when it last became the cat. */
+  private catWhole = 0;
   /** What a team mate last asked of this bot, while it holds. */
   private order: Order | null = null;
   /** A foe a team mate pinged, fought before others until `focusUntil`. */
@@ -502,6 +520,7 @@ export class Bot {
     this.task = null;
     this.escapeWay = null;
     this.awayUntil = 0;
+    this.peel = false;
     this.path = [];
     this.goal = -1;
     this.ultSteady = 0;
@@ -607,6 +626,17 @@ export class Bot {
     const stance = hero.stance ?? '';
     const shape = stance || (hero.ultLocked ? RIDING : '');
     if (shape !== this.stance) {
+      if (shape === 'cat') {
+        this.catWhole = u.hp + u.shield;
+        // Became the cat to get away: it keeps going for the whole form.
+        if (tick < this.awayUntil && skill >= CAT.minSkill) {
+          this.peel = true;
+          this.awayUntil = tick + Math.round(CAT.most * TICK_RATE);
+        }
+      } else if (this.stance === 'cat' && this.peel) {
+        this.peel = false;
+        this.awayUntil = 0;
+      }
       this.stance = shape;
       this.profile = profileFor(hero.heroId ?? '', shape, hero.build);
       this.task = null;
@@ -749,10 +779,18 @@ export class Bot {
       }
     }
 
+    // The cat has had the worst of it: back out on four fast legs while the form lasts.
+    if (stance === 'cat' && !this.peel && skill >= CAT.minSkill) {
+      const whole = u.hp + u.shield;
+      if (this.catWhole - whole >= u.maxHp * CAT.lost || whole < u.maxHp * CAT.low) {
+        this.peel = true;
+        this.awayUntil = tick + Math.round(CAT.most * TICK_RATE);
+      }
+    }
     // Got away from a fight it was losing: keep going, toward its healer, friends or home, still shooting.
     if (tick < this.awayUntil) {
       const held = goal !== null && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + GOAL_FAR;
-      if (held || order?.call === 'push' || (u.hp + u.shield) >= u.maxHp * AWAY.until) this.awayUntil = 0;
+      if (held || order?.call === 'push' || (!this.peel && u.hp + u.shield >= u.maxHp * AWAY.until)) this.awayUntil = 0;
       else {
         const to = this.healerNear() ?? this.rally ?? u.hero?.spawn.pos ?? null;
         if (to && Math.hypot(to.x - u.pos.x, to.z - u.pos.z) > FALL_BACK.close) {
@@ -1084,7 +1122,7 @@ export class Bot {
     switch (use.when) {
       case 'enemy':
         // Nothing is spent on a foe in their own gatehouse: they mend, and a rush or leap after them ends in the fire.
-        return reacted && dist >= near && dist <= far && this.crowded(use, tick) && !this.intoWard(this.target);
+        return reacted && dist >= near && dist <= far && this.crowded(use, tick) && !this.intoWard(this.target) && this.worthDiving(use);
       case 'underFire':
         return reacted && dist >= near && dist <= far && hitLately < UNDER_FIRE_TICKS;
       case 'hurt':
@@ -1454,6 +1492,24 @@ export class Bot {
       if (this.landsSafe(wx, wz)) return { x: wx, z: wz };
     }
     return null;
+  }
+
+  /**
+   * For a form that takes the bot into claws' reach of the other team (`dive`): true at the moment a skilled player
+   * goes in, fresh enough to come back out, at an enemy nearly beaten or standing apart from their friends. A
+   * clumsier bot goes in whenever.
+   */
+  private worthDiving(use: AbilityUse): boolean {
+    const dive = use.dive;
+    if (!dive || this.world.skill < CAT.minSkill) return true;
+    const u = this.unit, t = this.target;
+    if (!t || u.hp + u.shield < u.maxHp * dive.fresh) return false;
+    if (t.hp + t.shield < t.maxHp * dive.prey) return true;
+    for (const o of this.world.sim.units) {
+      if (o === t || !o.alive || !o.hero || o.team === u.team) continue;
+      if (Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z) < dive.alone) return false;
+    }
+    return true;
   }
 
   /** Where its nearest healer stands, if one of its own is within `FLEE.healer` and not right beside it. */

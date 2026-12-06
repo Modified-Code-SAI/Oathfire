@@ -19,6 +19,7 @@ import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../
 import { v3 } from '../vec';
 import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, eased, gateDressing, gatehouse, gateWards, hoistPosts, mirrored, slope, spawnRows, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
+import { acrossEnds, bothEnds, type Place } from '../places';
 import { withParts } from './shapes';
 
 const LANE = 0; // The lane, the threshing floor, the yards at its bends and each team's yard.
@@ -236,6 +237,34 @@ middle.push(unseen(-HALF - 6, HALF + 6, LID, LID + 1, -BASE_FRONT - BASE_DEPTH -
 /** The cart's road for the team whose gate is in the north: out through the farm gate, west round the farmhouse, and back. */
 const ROAD = eased([v3(0, LANE, 3.5), v3(0, LANE, 14.5), v3(-8, LANE, 22.5), v3(-8, LANE, 30), v3(0, LANE, 38), v3(0, LANE, 43)], 1.6).map((p) => v3(p.x, p.y, -p.z));
 
+// --------------------------------------------------------------------- what it is called
+/** The places players call by name. The high ones first: the mill's gallery, the granary and the barn's loft. */
+const PLACES: Place[] = [
+  ...acrossEnds([{ name: 'Mill Gallery', x: [-HALF, -6.5], z: [0, 7], y: [GALLERY - 0.6, GALLERY + 4] }]),
+  ...bothEnds([
+    { name: 'Granary', x: [12, 20], z: [6, FLOOR_END + 0.4], y: [GRANARY - 0.6, GRANARY + 4] },
+    { name: 'Barn Loft', x: [B.x1, B.x2], z: [B.z1, B.z2], y: [LOFT - 0.6, LOFT + 4] },
+  ]),
+  ...acrossEnds([
+    { name: 'Hay Shed', x: [10, 20], z: [0, 5] },
+    { name: 'Windmill', x: [-HALF, -7], z: [0, FLOOR_END] },
+    { name: 'Threshing Floor', x: [-7, HALF], z: [0, FLOOR_END] },
+  ]),
+  ...bothEnds([
+    { name: 'Barn', x: [B.x1, B.x2], z: [B.z1, B.z2] },
+    { name: 'Meadow', x: [-HALF, LANE_WEST], z: [FLOOR_END, BANK_END] },
+    { name: 'Farm Gate', x: [LANE_WEST, 4], z: [FLOOR_END, YARD1[0]] },
+    { name: 'Farmyard', x: [LANE_WEST, 4], z: [YARD1[0], YARD1[1]] },
+    { name: 'Farmhouse', x: [HOUSE.x1, HOUSE.x2], z: [HOUSE.z1, HOUSE.z2] },
+    { name: 'Lane', x: [LANE_WEST, HOUSE.x1], z: [YARD1[1], YARD2[0]] },
+    { name: 'Alley', x: [HOUSE.x2, B.x1], z: [YARD1[1], YARD2[0]] },
+    { name: 'Hay Yard', x: [LANE_WEST, 4], z: [YARD2[0], YARD2[1]] },
+    { name: 'Barn Field', x: [4, HALF], z: [FLOOR_END, BANK_END] },
+    { name: 'Gate Yard', x: [-HALF, HALF], z: [YARD2[1], BASE_FRONT] },
+    { name: 'Gate', x: [-HALF, HALF], z: [BASE_FRONT, BASE_FRONT + BASE_DEPTH + 2] },
+  ]),
+];
+
 export const HAMLET: MapDef = withProps({
   id: 'harrowmill',
   name: 'Harrowmill',
@@ -259,4 +288,5 @@ export const HAMLET: MapDef = withProps({
   // A draught just inside the barn's door from the alley, and one in the meadow behind its first wall.
   draughts: bothSides([v3(11, BANK, 25.5), v3(-19.6, BANK, 22.5)]).flat(),
   lifts: bothLifts(LIFTS),
+  places: PLACES,
 }, mirroredProps(southProps, middleProps));

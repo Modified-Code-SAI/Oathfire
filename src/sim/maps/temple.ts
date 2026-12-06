@@ -17,6 +17,7 @@ import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../
 import { v3 } from '../vec';
 import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, cheeks, eased, gateDressing, gatehouse, gateWards, hoistPosts, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
+import { acrossEnds, bothEnds, type Place } from '../places';
 import { withParts } from './shapes';
 
 const GROUND = 0;
@@ -198,6 +199,30 @@ const ROAD = eased(
   1.4,
 );
 
+// --------------------------------------------------------------------- what it is called
+/** The places players call by name. The high ones first: the temple's platform, the lookout and the rock's top. */
+const PLACES: Place[] = [
+  ...acrossEnds([{ name: 'Temple Hall', x: [-TEMPLE_X, TEMPLE_X], z: [0, TEMPLE_Z], y: [PLATFORM - 0.5, PLATFORM + 8] }]),
+  ...bothEnds([
+    { name: 'Lookout', x: [TOWER.x1, TOWER.x2], z: [TOWER.z1, TOWER.z2], y: [LOOKOUT - 0.6, LOOKOUT + 4] },
+    { name: 'Great Rock', x: [11, 17], z: [22, 28], y: [CRAG - 0.6, CRAG + 4] },
+  ]),
+  ...acrossEnds([
+    { name: 'Lawn Door', x: [-HALF, -TEMPLE_X], z: [0, TEMPLE_Z] },
+    { name: 'Wood Door', x: [TEMPLE_X, HALF], z: [0, TEMPLE_Z] },
+  ]),
+  ...bothEnds([
+    { name: 'Lawn', x: [-HALF, -TEMPLE_X], z: [TEMPLE_Z, PRECINCT] },
+    { name: 'Wood Edge', x: [TEMPLE_X, HALF], z: [TEMPLE_Z, PRECINCT] },
+    { name: 'Forecourt', x: [-TEMPLE_X, TEMPLE_X], z: [TEMPLE_Z, PRECINCT] },
+    { name: 'Precinct Gate', x: [TOWER.x2, 6], z: [PRECINCT, 36] },
+    { name: "Priests' House", x: [-HALF, -8], z: [PRECINCT, BASE_FRONT] },
+    { name: 'Old Way', x: [-8, 6], z: [36, BASE_FRONT] },
+    { name: 'Beech Wood', x: [6, HALF], z: [PRECINCT, BASE_FRONT] },
+    { name: 'Gate', x: [-HALF, HALF], z: [BASE_FRONT, BASE_FRONT + BASE_DEPTH + 2] },
+  ]),
+];
+
 export const TEMPLE: MapDef = withProps({
   id: 'fanewood',
   name: 'Fanewood',
@@ -221,4 +246,5 @@ export const TEMPLE: MapDef = withProps({
   // A draught in the way past the tower's stump, and one among the beeches behind the rock.
   draughts: bothSides([v3(-21.8, GROUND, 21.5), v3(19, GROUND, 29.6)]).flat(),
   lifts: bothLifts(LIFTS),
+  places: PLACES,
 }, mirroredProps(southProps));

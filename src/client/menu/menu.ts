@@ -46,7 +46,9 @@ import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 import { type LadderChange, ladderFrom, newLadder } from '../ladder/ladder';
 import { ladderCareer, ladderNews, ladderPanel, ladderWhat } from '../ladder/view';
 import { type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, giveUpRun, newGauntlet } from '../../sim/gauntlet';
-import { gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { bindGauntlet, gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { type MatchedChange, matchedFrom, matchedStart, nearestSetting } from '../match/matched';
+import { matchedLine, matchedNews, matchedWhat } from '../matched/view';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
@@ -118,6 +120,8 @@ export interface MatchResult {
   ladder?: LadderChange;
   /** What a bout of the Gauntlet did to the run. */
   gauntlet?: GauntletChange;
+  /** Where a match left bots that match the player, and where the next starts them. */
+  matched?: MatchedChange;
   /** What the match did on the season's track. */
   season?: SeasonChange;
 }
@@ -317,6 +321,8 @@ export class Menu {
   private readonly gamesRow: HTMLElement;
   private readonly gameLine: HTMLElement;
   private readonly levelLine: HTMLElement;
+  /** The button that chooses bots that match the player, beside the bot settings. */
+  private readonly matchButton: HTMLButtonElement;
   private readonly mapLine: HTMLElement;
   private readonly playPage: HTMLElement;
   private readonly mapsRow: HTMLElement;
@@ -488,7 +494,7 @@ export class Menu {
           <div class="maps" style="--maps:${MAP_CARDS.length}">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
         </div>
         <div class="m-sub levels-block">
-          <h3>Bots</h3>
+          <h3><span class="l-head">Bots</span><button type="button" class="l-match" aria-pressed="false" title="Bots that ease off or sharpen as you play, so matches stay close"><i></i>Match me</button></h3>
           <div class="levels">${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d].name}</button>`).join('')}</div>
           <p class="l-line"></p>
         </div>
@@ -580,6 +586,7 @@ export class Menu {
     this.gamesRow = q('.games-block');
     this.gameLine = q('.g-line');
     this.levelLine = q('.l-line');
+    this.matchButton = q<HTMLButtonElement>('.l-match');
     this.mapLine = q('.mp-line');
     this.playPage = q('.m-page[data-page="play"]');
     this.mapsRow = q('.maps-block');
@@ -770,6 +777,9 @@ export class Menu {
       }
     });
     // A run of the Gauntlet given up, for a new one from the first bout.
+    // The run's bouts name themselves where they are pointed at, on the Play page and in a bout's summary.
+    bindGauntlet(this.gauntletRow);
+    bindGauntlet(this.summaryEl);
     this.gauntletRow.addEventListener('click', (event) => {
       if (!(event.target as HTMLElement).closest('[data-gauntlet="restart"]')) return;
       this.settings.gauntlet = gauntletText(giveUpRun(this.gauntlet));
@@ -804,14 +814,23 @@ export class Menu {
         if (button.dataset.body) s.body = button.dataset.body as Body;
         if (button.dataset.difficulty) {
           s.difficulty = button.dataset.difficulty as Difficulty;
+          // A setting chosen for a match against bots is played all match: the bots no longer match the player.
+          const wasMatched = s.mode === 'skirmish' && s.matchBots;
+          if (wasMatched) s.matchBots = false;
           this.showChoice();
           this.callbacks.onSettings(s, 'difficulty');
+          if (wasMatched) this.callbacks.onSettings(s, 'matchBots');
           return;
         }
         this.showChoice();
         this.callbacks.onChoice();
       });
     }
+    this.matchButton.addEventListener('click', () => {
+      this.settings.matchBots = !this.settings.matchBots;
+      this.showChoice();
+      this.callbacks.onSettings(this.settings, 'matchBots');
+    });
     this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
     bindSeason(this.q('.m-page[data-page="challenges"]'));
     // The player's card at the top of the Career page: its name is the one played under online.
@@ -1242,6 +1261,7 @@ export class Menu {
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
           ${result.ladder ? ladderNews(result.ladder) : ''}
           ${result.gauntlet ? gauntletNews(result.gauntlet, { hero: this.settings.hero, body: this.settings.body }) : ''}
+          ${result.matched ? matchedNews(result.matched) : ''}
           ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
@@ -1383,7 +1403,14 @@ export class Menu {
     // In a room of friends, the player's own, the bot settings are the room's: a press changes them for everyone.
     const roomLevel = mode === 'online' && this.room !== '' && this.room === this.inRoom ? this.roomLevel : null;
     const level = roomLevel ?? difficulty;
-    mark('[data-difficulty]', (b) => b.dataset.difficulty === level);
+    // Bots that match the player, in a casual match against bots: no setting is chosen, and the one they start nearest is marked.
+    const matching = this.matching;
+    const start = matchedStart(this.settings);
+    mark('[data-difficulty]', (b) => !matching && b.dataset.difficulty === level);
+    for (const button of this.el.querySelectorAll<HTMLElement>('[data-difficulty]')) button.classList.toggle('auto', matching && button.dataset.difficulty === nearestSetting(start));
+    this.matchButton.classList.toggle('on', matching);
+    this.matchButton.setAttribute('aria-pressed', String(matching));
+    this.matchButton.classList.toggle('hidden', mode !== 'skirmish');
     // A match against bots has a choice of what is played for, and the objective modes a choice of where. So does
     // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
     // The ranked ladder chooses for itself.
@@ -1407,7 +1434,7 @@ export class Menu {
     // Online, the bot settings are for a room about to be opened with bots (Quick play's too), and in a room of friends.
     const opening = mode === 'online' && this.room === '' && (this.quick || this.roomBots);
     this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked && !gauntlet) || opening || roomLevel !== null));
-    this.levelsRow.querySelector('h3')!.textContent = mode === 'online' ? 'Bot skill' : 'Bots';
+    this.levelsRow.querySelector('.l-head')!.textContent = mode === 'online' ? 'Bot skill' : 'Bots';
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
     mark('[data-ranked]', (b) => b.dataset.ranked === (gauntlet ? 'gauntlet' : ranked ? 'on' : 'off'));
     this.gauntletRow.classList.toggle('hidden', !gauntlet);
@@ -1418,7 +1445,9 @@ export class Menu {
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
-    this.levelLine.textContent = mode === 'online' ? `${LEVELS[level].line} ${ONLINE_LEVELS}` : LEVELS[level].line;
+    this.levelLine.textContent = mode === 'online'
+      ? `${LEVELS[level].line} ${ONLINE_LEVELS}`
+      : matching ? matchedLine(start, matchedFrom(this.settings.matched) === null) : LEVELS[level].line;
     this.showMapLine();
     this.showRoom();
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
@@ -1492,6 +1521,12 @@ export class Menu {
     return made;
   }
 
+  /** True if a casual match against bots is chosen, with bots that match the player. */
+  private get matching(): boolean {
+    const s = this.settings;
+    return s.mode === 'skirmish' && s.matchBots && !s.ranked && !s.gauntletOn;
+  }
+
   /** Where the player stands on the ranked ladder, as the settings keep it. */
   private get ladder() {
     return ladderFrom(this.settings.ladder) ?? newLadder();
@@ -1504,6 +1539,7 @@ export class Menu {
     if (mode === 'practice') return 'Practice yard';
     if (mode === 'skirmish' && this.settings.gauntletOn) return gauntletWhat(this.gauntlet);
     if (mode === 'skirmish' && this.settings.ranked) return ladderWhat(this.ladder);
+    if (mode === 'skirmish' && this.matching) return `${where} · ${matchedWhat(matchedStart(this.settings))}`;
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
