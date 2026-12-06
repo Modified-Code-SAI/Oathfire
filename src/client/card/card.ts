@@ -6,6 +6,8 @@ import './card.css';
 import { CHAMPION_RANK, type CardInfo, backdropOf } from '../../sim/card';
 import { HERO_DATA, heroName } from '../../sim/data';
 import { tierOf, titleName } from '../../sim/mastery';
+import { seasonTitleOf } from '../../sim/season';
+import { crestHtml } from '../season/crest';
 import { HERO_COLORS, tallPicture } from '../hud/icons';
 import { emblem } from '../ladder/emblem';
 import { LADDER, type Rank, rankName, rankOf } from '../ladder/ladder';
@@ -27,8 +29,9 @@ const MAP_PICTURES: Readonly<Record<string, string>> = {
 export const backdropPicture = (id: string): string | null =>
   id in MAP_PICTURES ? `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp` : null;
 
-/** The title on a card, as words, or null for none. */
-export const cardTitle = (card: CardInfo): string | null => (card.title >= 0 ? titleName(card.titleHero, card.title) : null);
+/** The title on a card, as words, or null for none: a season's title if one is worn, else a hero's. */
+export const cardTitle = (card: CardInfo): string | null =>
+  (card.seasonTitle ? seasonTitleOf(card.seasonTitle)?.name : undefined) ?? (card.title >= 0 ? titleName(card.titleHero, card.title) : null);
 
 /** A small emblem of a card's rank, as the scoreboard puts beside a name. Empty before a first ranked match. */
 export const rankChip = (card: CardInfo | null | undefined, size = 18): string => {
@@ -63,7 +66,7 @@ export const cardHtml = (card: CardInfo, look: CardLook): string => {
     <i class="pc-shade"></i>
     <div class="pc-words">
       ${look.over ? `<em class="pc-over">${esc(look.over)}</em>` : ''}
-      <b class="pc-name">${esc(look.name)}</b>
+      <b class="pc-name">${crestHtml(card.crest ?? -1, 0.95)}${esc(look.name)}</b>
       ${title ? `<i class="pc-title">${esc(title)}</i>` : ''}
       <span class="pc-main" title="${esc(heroName(card.hero, card.body))}"><u>${esc(HERO_DATA[card.hero].archetype)}</u> &middot; Level ${card.level}</span>
     </div>

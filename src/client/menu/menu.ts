@@ -21,6 +21,8 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
+import { seasonDock, seasonNews, seasonSection } from '../season/view';
+import { type SeasonChange, seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
 import { bindCardEditor, cardSection } from '../card/editor';
 import type { BestStat } from '../../sim/career';
@@ -109,6 +111,8 @@ export interface MatchResult {
   oath?: { burned: number; longest: number; times: number };
   /** What a ranked match did to the player's place on the ladder. */
   ladder?: LadderChange;
+  /** What the match did on the season's track. */
+  season?: SeasonChange;
 }
 
 /** What the pause says about the sitting under way. */
@@ -424,7 +428,7 @@ export class Menu {
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="trials">Trials</button>
-          <button type="button" data-page="challenges">Challenges</button>
+          <button type="button" data-page="challenges">Season</button>
           <button type="button" data-page="career">Career</button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
@@ -496,7 +500,7 @@ export class Menu {
         ${SETTINGS_MARKUP}
       </section>
       <div class="m-dock">
-        <button type="button" class="m-chal" title="Today's challenges and this week's"></button>
+        <button type="button" class="m-chal" title="The season's track, today's challenges and this week's"></button>
         <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
         <p class="m-what"></p>
         <button type="button" class="play" disabled>Loading&hellip;</button>
@@ -1173,6 +1177,7 @@ export class Menu {
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
+          ${result.season ? seasonNews(result.season) : ''}
         </div>
         ${plays.length > 0 ? `<div class="r-plays hidden">${playsList(plays)}</div>` : ''}
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
@@ -1405,8 +1410,9 @@ export class Menu {
   /** Draws the challenges again: on the page, and on the dock. */
   showChallenges(): void {
     const board = this.challenges.board();
-    this.q('.m-page[data-page="challenges"]').innerHTML = challengesPage(board);
-    this.q('.m-chal').innerHTML = challengesDock(board);
+    const season = seasonFrom(this.settings.season);
+    this.q('.m-page[data-page="challenges"]').innerHTML = seasonSection(season, new Date()) + challengesPage(board);
+    this.q('.m-chal').innerHTML = challengesDock(board, seasonDock(season, new Date()));
     this.challengesShown = performance.now();
   }
 
