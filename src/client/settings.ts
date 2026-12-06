@@ -13,6 +13,7 @@ import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
+import { ladderFrom } from './ladder/ladder';
 
 export type Quality = 'low' | 'medium' | 'high';
 const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
@@ -107,6 +108,10 @@ export interface Settings {
   hero: HeroId;
   body: Body;
   difficulty: Difficulty;
+  /** In a match against bots: true for the ranked ladder, which chooses the objective, map and bots itself. */
+  ranked: boolean;
+  /** Where the player stands on the ranked ladder, as a line of text (ladder/ladder.ts). Empty before the first ranked match. */
+  ladder: string;
   /** The name other players see in an online match. Empty until the player types one. */
   name: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
@@ -153,6 +158,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hero: 'pyromancer',
   body: 'female',
   difficulty: 'normal',
+  ranked: false,
+  ladder: '',
   name: '',
   roomKind: 'quick',
   roomBots: true,
@@ -208,6 +215,8 @@ const sound = (settings: Settings): Settings => {
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
+  if (typeof settings.ranked !== 'boolean') settings.ranked = DEFAULT_SETTINGS.ranked;
+  if (ladderFrom(settings.ladder) === null) settings.ladder = DEFAULT_SETTINGS.ladder;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
@@ -248,6 +257,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
+      case 'ladder': ok = ladderFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;
