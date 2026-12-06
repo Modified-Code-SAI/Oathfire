@@ -160,7 +160,7 @@ export const recordMatch = (ladder: Ladder, outcome: LadderOutcome, left = false
 
 /** The objectives a ranked match is played for, and the maps, in the turn they come round. */
 const RANKED_GAMES: readonly Game[] = ['emberRun', 'stronghold', 'signalFires'];
-const RANKED_MAPS: readonly string[] = ['vowbridge', 'bellgarth', 'harrowmill', 'fanewood'];
+const RANKED_MAPS: readonly string[] = ['vowbridge', 'bellgarth', 'harrowmill', 'fanewood', 'hewnhollow'];
 
 /** What the next ranked match is: its objective and map in turn, against the bots of the player's rank. */
 export const nextMatch = (ladder: Ladder): { game: Game; map: string; difficulty: Difficulty; tier: Tier } => {

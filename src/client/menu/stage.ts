@@ -50,6 +50,8 @@ export const STAGES: Readonly<Record<string, StageSpot>> = {
   harrowmill: { at: [3, 0, 5], from: -0.6 },
   // In the temple's hall, among the columns, with the shrine and the beech wood behind.
   fanewood: { at: [2.5, 2.6, 5.5], from: -0.35 },
+  // On the shrine's court, with the ridge, the pits and the far gate behind.
+  hewnhollow: { at: [-3, 0, 6.5], from: -0.35 },
 };
 
 /** How the camera frames the hero: how far away it stands, how high its eye is over the hero's feet, and its upright field of view. */
