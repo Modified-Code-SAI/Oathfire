@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { HERO_METAL, shineMetal } from './heroMetal';
+
+/** Builds a material's shader the way the renderer would, without a graphics card. */
+const built = (mat: THREE.MeshStandardMaterial) => {
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms;
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+};
+
+describe('armour that looks like metal', () => {
+  it('is only for heroes whose arms are in the game', () => {
+    for (const hero of Object.keys(HERO_METAL)) {
+      expect(existsSync(`public/assets/heroes/${hero}/fp_male.glb`), hero).toBe(true);
+      expect(existsSync(`public/assets/heroes/${hero}/fp_female.glb`), hero).toBe(true);
+    }
+  });
+
+  it('tells metal from the picture, then makes it smooth and metallic, and leaves the rest alone', () => {
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0 });
+    shineMetal(mat, HERO_METAL.templar!);
+    const shader = built(mat);
+    const fragment = shader.fragmentShader;
+    // Told from the painted colour, right after it is read and before anything else changes it.
+    expect(fragment.indexOf('gMetal = metalShare( diffuseColor.rgb )')).toBeGreaterThan(fragment.indexOf('#include <map_fragment>'));
+    expect(fragment).toContain('roughnessFactor = mix( roughnessFactor, metalShine.x * ( 1.0 + uneven * 0.5 ), gMetal )');
+    expect(fragment).toContain('metalnessFactor = mix( metalnessFactor, 0.88, gMetal )');
+    expect(shader.uniforms.metalHue!.value.w).toBe(1);
+    expect(shader.uniforms.metalGrey!.value.w).toBe(0);
+  });
+
+  it('is made once on a material both arms share, so its pieces are not written into the shader twice', () => {
+    const mat = new THREE.MeshStandardMaterial();
+    shineMetal(mat, HERO_METAL.warrior!);
+    shineMetal(mat, HERO_METAL.warrior!);
+    const fragment = built(mat).fragmentShader;
+    expect(fragment.split('uniform vec4 metalHue;').length).toBe(2);
+    expect(fragment.split('gMetal = metalShare').length).toBe(2);
+  });
+
+  it('keeps what the material did when built before, and is told apart from a plain one by the renderer', () => {
+    const mat = new THREE.MeshStandardMaterial();
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n// grain');
+    };
+    mat.customProgramCacheKey = () => 'grain';
+    shineMetal(mat, HERO_METAL.necromancer!);
+    expect(built(mat).fragmentShader).toContain('// grain');
+    expect(mat.customProgramCacheKey()).toBe('grain-metal');
+  });
+});

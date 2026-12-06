@@ -52,8 +52,23 @@
   overflow: hidden;
 }
 
-.hud { position: absolute; inset: 0; transition: opacity 0.18s; --inset: 0px; }
-/* --inset keeps the corners of the display within the middle of a very wide screen (hud.ts fit, the Display width setting). */
+.hud { position: absolute; inset: 0; transition: opacity 0.18s; --inset: 0px; zoom: var(--hud-size, 1); }
+/* --inset keeps the corners of the display within the middle of a very wide screen (hud.ts fit, the Display width setting).
+   --hud-size zooms the whole display, offsets and all, to the Display size setting (hud.ts fit, cues.ts hudScale). What is
+   placed on the world by pixel, the edges of the screen and the crosshair with what sits round it are zoomed back to one:
+   the crosshair has a size of its own. The words in the middle of the screen are zoomed to --hud-words, which grows with
+   the screen but not with the size chosen, so they keep clear of where the player aims. Where they sit by something
+   drawn at the display's size (the ultimate below, the objective above), calc(Npx * var(--hud-size) / var(--hud-words))
+   is N of the display's pixels. */
+.hud .hurt, .hud .low-hp, .hud .tags, .hud .floaters, .hud .hurt-dir, .hud .cross, .hud .stance, .hud .waymark,
+.hud .call-marks, .hud .impact .burst, .hud .impact .mendmark { zoom: calc(1 / var(--hud-size, 1)); }
+.hud .hint, .hud .toast, .hud .callout, .hud .subs, .hud .herald, .hud .notice, .hud .fallen, .hud .watch-offer,
+.hud .impact .streak, .hud .impact .ult-banner { zoom: calc(var(--hud-words, 1) / var(--hud-size, 1)); }
+/* The scoreboard is held up over the middle a moment at a time: never smaller than drawn, which a short screen has room for. */
+.hud .board { zoom: calc(max(1, var(--hud-size, 1)) / var(--hud-size, 1)); }
+/* Set from the middle, these would otherwise be held to the half of the screen right of it, which a large display
+   can outgrow: the score's middle then wrapped onto two lines. */
+.hint, .toast, .callout, .notice, .match, .herald, .fallen, .impact .streak, .watch-offer { width: max-content; }
 .hud.hidden { opacity: 0; }
 
 .outlined {
@@ -129,7 +144,8 @@
 }
 
 .callout {
-  position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%);
+  /* 16 of the display's pixels above the ultimate's dial. */
+  position: absolute; left: 50%; bottom: calc(156px * var(--hud-size, 1) / var(--hud-words, 1)); transform: translateX(-50%);
   font: 700 28px var(--display); color: var(--fire-hot); letter-spacing: 0.14em; white-space: nowrap; opacity: 0;
 }
 .callout.show { animation: callout 2.6s ease-out; }
@@ -273,6 +289,15 @@
 .practice .p-mend b { color: #9dffaa; }
 .practice .p-mend.ward b { color: #bfe6ff; }
 .fps { position: absolute; left: calc(32px + var(--inset)); top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
+/* A warning while the connection to the match server is the trouble (hud.ts setLink), under the frame rate if it is shown. */
+.link { position: absolute; left: calc(32px + var(--inset)); top: 26px; display: none; align-items: center; gap: 7px; font: 700 14px var(--display); letter-spacing: 0.06em; color: #ffd27a; }
+.fps:not(:empty) ~ .link { top: 48px; }
+.link[data-trouble='stalled'], .link[data-trouble='unsteady'], .link[data-trouble='slow'] { display: flex; }
+.link svg { width: 20px; height: 16px; filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75)); }
+.link rect { fill: rgba(255, 255, 255, 0.22); rx: 0.6; }
+.link rect:nth-child(-n + 2) { fill: currentColor; }
+.link[data-trouble='stalled'] { color: #ff6a55; }
+.link[data-trouble='stalled'] rect:nth-child(2) { fill: rgba(255, 255, 255, 0.22); }
 
 /* -------------------------------------------------- numbers and health bars */
 
@@ -311,7 +336,7 @@
 
 /* ------------------------------------------------------------ in a match */
 
-.hud.in-match .notice { top: 104px; }
+.hud.in-match .notice { top: calc(72px * var(--hud-size, 1) / var(--hud-words, 1) + 32px); }
 .match {
   position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: stretch;
   background: var(--panel-fill); border-radius: 3px; box-shadow: var(--frame); font: 800 12px var(--body); letter-spacing: 0.2em; text-transform: uppercase;
@@ -325,6 +350,48 @@
 .match .mid b.late { color: #ff8f7a; }
 .match .s-room { letter-spacing: 0.14em; color: var(--parchment-dim); }
 .match .s-room:empty, .match .s-goal:empty { display: none; }
+/* Both teams' faces beside the score (roster.ts), in place of the teams' names: a team mate's with their health
+   under it and a gold glow while their ultimate is ready, the player's own edged in gold, anyone down greyed with
+   the seconds until they are back. */
+.match .roster { display: none; gap: 5px; align-items: flex-start; }
+.match.has-roster .roster { display: flex; }
+.match.has-roster .side > span { display: none; }
+.match.has-roster .side { gap: 12px; padding: 7px 14px 6px; min-width: 0; }
+.roster .rf { position: relative; display: grid; gap: 2px; width: 32px; font-style: normal; }
+.roster .rf img {
+  display: block; width: 32px; height: 32px; border-radius: 2px; object-fit: cover; object-position: 50% 22%; background: #1a130e;
+  box-shadow: 0 0 0 1.5px #4aa3ff, 0 0 0 2.5px rgba(0, 0, 0, 0.8); transition: filter 0.2s;
+}
+.roster .rf.rf-foe img { box-shadow: 0 0 0 1.5px var(--foe), 0 0 0 2.5px rgba(0, 0, 0, 0.8); }
+.roster .rf.rf-you img { box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 3px rgba(0, 0, 0, 0.8); }
+/* Health, under a team mate's face only; a foe's row keeps the same height with nothing there. */
+.roster .rf u { position: relative; display: block; height: 3px; border-radius: 1px; overflow: hidden; background: rgba(8, 5, 4, 0.85); }
+.roster .rf s { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#a8eeab, var(--hp)); transition: transform 0.15s; }
+.roster .rf.rf-hurt s { background: linear-gradient(#ffa58c, var(--hp-low)); }
+.roster .rf.rf-foe u { visibility: hidden; }
+.roster .rf.rf-down img { filter: grayscale(1) brightness(0.42); }
+.roster .rf.rf-down u { visibility: hidden; }
+.roster .rf b {
+  position: absolute; left: 0; top: 0; width: 32px; height: 32px; display: grid; place-items: center;
+  font: 700 17px/1 var(--display); letter-spacing: 0; color: #fff6e0;
+  text-shadow: -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 1px 1px 0 var(--ink), 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.roster .rf.rf-foe.rf-down b { color: var(--foe-text); }
+/* A team mate's ultimate is ready: their face glows gold, with a small gold diamond at its corner. */
+.roster .rf.rf-ult img { box-shadow: 0 0 0 1.5px var(--gold-bright), 0 0 0 2.5px rgba(0, 0, 0, 0.8), 0 0 9px 2px rgba(255, 196, 80, 0.85); animation: rf-glow 1.4s ease-in-out infinite; }
+.roster .rf.rf-ult::after {
+  content: ''; position: absolute; right: -4px; top: -4px; width: 8px; height: 8px; transform: rotate(45deg);
+  background: linear-gradient(135deg, #fff3c4, var(--gold-bright) 45%, #d9902a); box-shadow: 0 0 0 1.5px rgba(12, 8, 6, 0.9), 0 0 6px rgba(255, 200, 90, 0.9);
+}
+@keyframes rf-glow { 50% { box-shadow: 0 0 0 1.5px var(--gold-bright), 0 0 0 2.5px rgba(0, 0, 0, 0.8), 0 0 14px 4px rgba(255, 196, 80, 0.55); } }
+/* On a narrow window the faces shrink, so the score keeps clear of the list of defeats at the right. */
+@media (max-width: 1360px) {
+  .match.has-roster .side { gap: 9px; padding: 6px 10px 5px; }
+  .roster { gap: 4px; }
+  .roster .rf, .roster .rf img, .roster .rf b { width: 26px; }
+  .roster .rf img, .roster .rf b { height: 26px; }
+  .roster .rf b { font-size: 15px; }
+}
 /* A room that keeps no score shows only which room it is. */
 .match.no-score .side, .match.no-score .s-clock { display: none; }
 .match.no-score .mid { border: none; }
@@ -376,11 +443,12 @@
 .objective .o-fire.you span { color: #fff6e0; }
 .objective .o-fire.you span::before, .objective .o-fire.you span::after { content: '\25C6'; font-size: 7px; margin: 0 4px; vertical-align: 1px; color: var(--gold-bright); }
 /* Below the herald's line, which is told in the same part of the screen. */
-.hud.has-objective .notice { top: calc(24% + 96px); }
-.hud.has-objective:has(.objective.has-fires) .notice { top: calc(24% + 136px); }
+.hud.has-objective .notice { top: calc(max(24%, 204px * var(--hud-size, 1) / var(--hud-words, 1) + 55px) + 96px); }
+.hud.has-objective:has(.objective.has-fires) .notice { top: calc(max(24%, 204px * var(--hud-size, 1) / var(--hud-words, 1) + 55px) + 136px); }
 
 /* The turns of a match, told across the upper part of the screen. */
-.herald { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }
+/* Below the objective's panel, three fires and all, which is drawn at the display's size. */
+.herald { position: absolute; left: 50%; top: max(24%, 204px * var(--hud-size, 1) / var(--hud-words, 1) + 55px); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }
 .herald b { font: 700 40px/1.05 var(--display); letter-spacing: 0.12em; color: #fff6e0; text-transform: uppercase; }
 .herald span { font: 700 19px var(--body); color: var(--parchment); letter-spacing: 0.04em; }
 .herald.friend b { color: #bfe6ff; }
@@ -397,6 +465,8 @@
 /* The mark that points the way to the thing being fought over. */
 .waymark { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; --side: var(--neutral); }
 .waymark.show { opacity: 0.92; }
+/* By the crosshair or over a hero's tag it steps back, so it never hides what is being fought (hud.ts). */
+.waymark.show.dim { opacity: 0.38; }
 .waymark.friend { --side: #6db8ff; }
 .waymark.foe { --side: var(--foe); }
 .waymark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; transform: rotate(45deg); background: var(--side); box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }
@@ -485,7 +555,7 @@
 .board {
   /* Over everything else in play: the calls list and the guide sit after it on the page and would show through. */
   z-index: 2;
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100vw - 40px));
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 40px));
   padding: 16px 22px 18px; border-radius: 4px; color: var(--parchment); background: rgba(14, 10, 7, 0.93); pointer-events: none;
   box-shadow: 0 0 0 1px var(--gold-dim), 0 0 0 3px rgba(6, 4, 3, 0.8), 0 20px 60px rgba(0, 0, 0, 0.5);
 }

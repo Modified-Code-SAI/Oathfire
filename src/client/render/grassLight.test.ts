@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { lightAtCorners, setGrassGlow } from './grassLight';
+import { describe, expect, it, vi } from 'vitest';
+import { MOODS } from './mood';
+import { lightAtCorners, setGrassGlow, setGrassShadeLift } from './grassLight';
+import { realGround, realMaterial } from './real';
+
+// The materials ask for their pictures as they are made; here there is no page to load them into.
+vi.stubGlobal('document', { createElementNS: () => ({ addEventListener: () => {}, removeEventListener: () => {}, style: {} }) });
 
 const chunks = THREE.ShaderChunk as Record<string, string>;
 const standard = THREE.ShaderLib.standard;
@@ -65,6 +70,49 @@ describe('grass lit at the corners', () => {
     setGrassGlow(1.4, 3);
     expect(glow.value.toArray()).toEqual([1.4, 3]);
     setGrassGlow(0, 4);
+  });
+
+  it('lets more of the sky through the blades only where the sun is shadowed, by one setting every grass material reads', () => {
+    const one = program();
+    const two = program();
+    lightAtCorners(one);
+    lightAtCorners(two);
+    const fragment = spelled(one.fragmentShader);
+    expect(fragment).toContain('uniform float grassShadeLift;');
+    // Worked out after the sun's shadow is looked up, from it, and spent on the sky's light alone.
+    const shaded = fragment.indexOf('grassShaded = 1.0 - grassSunShade;');
+    expect(shaded).toBeGreaterThan(fragment.indexOf('grassSunShade = receiveShadow ?'));
+    expect(fragment).toContain('vGrassSkyDiffuse * ( 1.0 + grassShadeLift * grassShaded )');
+    const lift = (one.uniforms as Record<string, { value: number }>).grassShadeLift!;
+    expect((two.uniforms as Record<string, unknown>).grassShadeLift).toBe(lift);
+    setGrassShadeLift(1);
+    expect(lift.value).toBe(1);
+    setGrassShadeLift(0);
+    // Golden Hour has it, and not so much that shade is as bright as sun.
+    expect(MOODS.gold!.realm!.shadeGrass).toBeGreaterThan(0);
+    expect(MOODS.gold!.realm!.shadeGrass).toBeLessThanOrEqual(3);
+  });
+
+  it('gives the open ground and turf under the grass the same lift in shade, and not paving or walls', () => {
+    const made = (mat: THREE.Material): THREE.WebGLProgramParametersWithUniforms => {
+      const shader = program();
+      mat.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+      return shader;
+    };
+    const ground = made(realGround({ field: { set: 'forrest_ground_01', size: 3.2 }, path: { set: 'cobblestone_floor_04', size: 2 }, fringe: { set: 'grass_path_2', size: 2.4 }, segments: [new THREE.Vector4(0, 0, 1, 1)], widths: [2] }));
+    const turf = made(realMaterial({ set: 'forrest_ground_01', size: 3.2, lawn: true }));
+    const wall = made(realMaterial({ set: 'sandstone_blocks_05', size: 3 }));
+    const lifted = (share: string): string => `reflectedLight.indirectDiffuse *= 1.0 + grassShadeLift * ( 1.0 - realSunLit ) * ( ${share} );`;
+    const groundLines = spelled(ground.fragmentShader);
+    expect(groundLines).toContain(lifted('1.0 - gRealPath'));
+    expect(spelled(turf.fragmentShader)).toContain(lifted('1.0'));
+    expect(wall.fragmentShader).not.toContain('grassShadeLift');
+    // The sun's shadow is kept as it is worked out, before the sky's light is lifted by it, and still dims the sun.
+    const kept = groundLines.indexOf('realSunLit = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ]');
+    expect(kept).toBeGreaterThan(groundLines.indexOf('float realSunLit = 1.0;'));
+    expect(groundLines.indexOf('directLight.color *= realSunLit;')).toBeGreaterThan(kept);
+    expect(groundLines.indexOf(lifted('1.0 - gRealPath'))).toBeGreaterThan(kept);
+    expect((ground.uniforms as Record<string, unknown>).grassShadeLift).toBe((turf.uniforms as Record<string, unknown>).grassShadeLift);
   });
 
   it('leaves the usual lighting where there is more than one sun or shadow', () => {

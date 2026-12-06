@@ -127,6 +127,25 @@ describe('a real server on this machine', () => {
     expect(server.lobby.playerCount).toBe(0);
   });
 
+  it('opens a room again under its code for a game coming back to it after the server lost it', { timeout: 20000, retry: 2 }, async () => {
+    const back = await NetClient.connect({
+      url,
+      name: 'Dee',
+      hero: 'cleric',
+      room: 'RV3KD',
+      key: 'k'.repeat(20),
+      reopenRoom: true,
+      game: 'stronghold',
+      map: 'bellgarth',
+      team: 1,
+    });
+    expect(back.room).toBe('RV3KD');
+    expect(back.game).toBe('stronghold');
+    expect(back.map.id).toBe('bellgarth');
+    expect(server.lobby.rooms.get('RV3KD')?.humans).toBe(1);
+    back.leave();
+  });
+
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
   });

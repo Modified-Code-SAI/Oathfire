@@ -43,6 +43,7 @@ import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { UltTally } from './feel/ults';
 import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { rosterFaces } from './hud/roster';
 import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
@@ -76,6 +77,7 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { LinkWatch } from './net/linkWatch';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -96,6 +98,10 @@ import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
 import { GameRenderer } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
+import { type Burner, OathFlames } from './oath/flames';
+import { OathMedal } from './oath/medal';
+import { type OathNews, Oaths, presence } from './oath/oath';
+import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
 import { MATCH_ONLY } from './match/arena';
 import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
@@ -105,6 +111,7 @@ import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
@@ -246,7 +253,8 @@ const start = async (): Promise<void> => {
         audio.start();
         music.start();
       }
-      audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
+      if (what === 'rank') audio.play('oath.lit', null, { great: true });
+      else audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds, challenges);
@@ -452,6 +460,9 @@ const start = async (): Promise<void> => {
   let session!: Sitting;
   /** The sitting once more, while it is one played on a server. */
   let online: OnlineSession | null = null;
+  /** Watches the connection of the online match being played, for the warning in the corner. */
+  let linkWatch = new LinkWatch();
+  let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
@@ -644,6 +655,14 @@ const start = async (): Promise<void> => {
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
+  // Each hero's oath (oath/): a meter that fills as they play well and sets them alight at the top. The player's
+  // own rings their portrait beside their health; whoever's burns is wreathed in flame in the world.
+  const oaths = new Oaths();
+  const medal = new OathMedal(document.querySelector<HTMLElement>('#ui .hud')!);
+  const oathFlames = new OathFlames(fx);
+  /** How strongly each burning hero's flames show, by unit: they flare up as an oath catches and die down as it goes out. */
+  const oathHeat = new Map<number, number>();
+  const burners: Burner[] = [];
   /** Buttons pressed before they were ready, told by a shake of their picture: see hud/cues.ts. */
   const denials = new Denials();
   const DENY_BITS: ReadonlyArray<[number, DenySlot]> = [[BTN.ALT, 'alt'], [BTN.Q, 'q'], [BTN.F, 'f'], [BTN.ULT, 'ult']];
@@ -892,7 +911,43 @@ const start = async (): Promise<void> => {
     name: settings.name,
     room: menu.room,
     team: menu.team,
+    // The ranked ladder says what is played, where, and against which bots.
+    ...(rankedChosen() ? rankedMatch() : {}),
   });
+  /** The next match on the ranked ladder: what is played, where, and against which bots. */
+  const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
+    const { game, map, difficulty } = nextMatch(ladder());
+    return { game, map, difficulty, ranked: true };
+  };
+  /** True if the menu asks for a match on the ranked ladder. */
+  const rankedChosen = (): boolean => settings.mode === 'skirmish' && settings.ranked;
+  /** Where the player stands on the ranked ladder. */
+  const ladder = () => ladderFrom(settings.ladder) ?? newLadder();
+  /** The ranked match under way, from its start until its result is on the ladder, or it is left. */
+  let rankedOpen: Sitting | null = null;
+  /** Puts a ranked match on the ladder, and keeps the ladder with the settings and the account. */
+  const rankMatch = (outcome: LadderOutcome, left: boolean): LadderChange => {
+    const change = recordMatch(ladder(), outcome, left);
+    settings.ladder = ladderText(change.after);
+    saveSettings(settings);
+    account?.settingsChanged('ladder');
+    rankedOpen = null;
+    return change;
+  };
+  /**
+   * A ranked match given up before its summary: by leaving it, or starting another. Once played at all it counts:
+   * as it came out, if it was over already, and as a loss if not.
+   */
+  const rankedLeft = (): void => {
+    if (!rankedOpen || rankedOpen !== session || resultShown) return;
+    const played = session instanceof Session && session.ticksPlayed > 0;
+    if (!played) {
+      rankedOpen = null;
+      return;
+    }
+    const over = session.over && session.winner !== null;
+    rankMatch(!over ? 'lost' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'won' : 'lost', !over);
+  };
   /** Online, in a room: true if the menu asks for another room, by its code or by what it plays. */
   const otherRoom = (room: OnlineSession): boolean => {
     if (menu.room.length === 5) return menu.room !== room.room;
@@ -933,6 +988,8 @@ const start = async (): Promise<void> => {
   };
   /** What is played for, where, and how good the bots are: true if the menu shows the match under way. Only matters where there are bots. */
   const sameMatch = (): boolean => {
+    // A ranked match is the one the menu shows for as long as ranked is chosen: the ladder chose it.
+    if (rankedChosen() || session.config.ranked) return rankedChosen() === !!session.config.ranked;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
     if (playing !== 'skirmish' && settings.map !== session.map.id) return false;
@@ -1037,10 +1094,14 @@ const start = async (): Promise<void> => {
     closing = false;
     announcer.reset();
     matchWatch = new MatchWatch();
+    oaths.reset();
+    oathHeat.clear();
+    medal.clear();
 
     const config = next.config;
     session = next;
     online = next instanceof OnlineSession ? next : null;
+    medal.setCounting(announced());
     if (showWorld(next.map)) fx.setFlamePoints(world.flamePoints);
     sim = session.world;
     hero = session.me.unit;
@@ -1128,6 +1189,7 @@ const start = async (): Promise<void> => {
     slotOf.set('thrall', 'q');
     armsReady = view.setHero(heroId, heroState.body, build).catch((error: unknown) => console.warn("Oathfire: the hero's arms did not load.", error));
     hud.setHero(heroId, heroState.body, build);
+    medal.setHero(heroId, heroState.body);
     took = { id: heroId, body: heroState.body, build: { ...build } };
     ride = null;
     feel.reset();
@@ -1288,6 +1350,8 @@ const start = async (): Promise<void> => {
       you: seat === session.me,
       ...titleOf(seat),
       down: !ranked && !seat.unit.alive,
+      // While playing, a flame by every hero whose oath burns.
+      ...(ranked ? {} : { burning: oaths.lit(seat.index) }),
       // While playing, a friend's ultimate charge (the player's own too); a foe's is not theirs to know.
       ...(ranked ? {} : { ult: seat.team === mine ? (seat.unit.hero?.ult ?? 0) : null }),
       defeats: seat.defeats,
@@ -1312,7 +1376,9 @@ const start = async (): Promise<void> => {
    * player's controls on (practice/yard.ts), unless `plain`, as a hero's trial is played.
    */
   const begin = (config: SessionConfig, plain = false): void => {
+    rankedLeft();
     const next = new Session(config);
+    if (config.ranked) rankedOpen = next;
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -1401,11 +1467,12 @@ const start = async (): Promise<void> => {
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
-    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room' };
+    if (online) return { title: 'Menu', line: `${matchTitle()}, ${score}. The match goes on while this is open.`, leave: 'Leave room', cost: 'Your team plays on without you, and the match does not count for you.' };
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
-    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match' };
+    if (session.config.ranked) return { title: 'Paused', line: `Ranked: ${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'Leaving a ranked match counts as a loss on the ladder.' };
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
   const yardHere = (): Session | null =>
@@ -1554,7 +1621,7 @@ const start = async (): Promise<void> => {
     online?.leave();
     menu.leftMatch();
     resultShown = false;
-    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null });
+    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null, ranked: false });
     menu.summary(null);
     menu.go('play');
     showTeams();
@@ -1621,6 +1688,8 @@ const start = async (): Promise<void> => {
   const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
+    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
+    let reopen = false;
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
       hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
       try {
@@ -1635,6 +1704,8 @@ const start = async (): Promise<void> => {
           title: lost.titleSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
+          // What the room was played for, with the side the player was on, should it have to be opened again.
+          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team } : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1648,12 +1719,19 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
         // The server answered and said no: most likely the room closed because the server was updated.
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
+          // The room went with the server's last run. It is opened again under its code, once, and everyone else
+          // coming back to it joins it there: the match starts afresh, among the same people, on the same sides.
+          if (error.code === 'room-not-found' && !reopen) {
+            reopen = true;
+            continue;
+          }
           forgetSeat();
           if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'
@@ -1718,8 +1796,12 @@ const start = async (): Promise<void> => {
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
-    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, ...next });
+    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : session.config.ranked && settings.ranked && settings.mode === 'skirmish' ? { again: 'Next ranked match' } : {};
+    const oath = oaths.of(session.me.index);
+    // A ranked match goes on the ladder.
+    const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
+    if (ranked) menu.showSettings();
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
@@ -1903,7 +1985,7 @@ const start = async (): Promise<void> => {
     sight.moved = 0;
     sight.jumped = sight.hit = false;
     sight.used.clear();
-    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     if (guideCard.update(dt)) {
       guide = null;
       menu.setGuideOn(false);
@@ -2000,7 +2082,7 @@ const start = async (): Promise<void> => {
   /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
   const watchTrial = (dt: number): void => {
     if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
-    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
     trialCard.update(dt);
     if (!trialOwed) return;
     if (trialOwed.sitting !== session) {
@@ -2103,6 +2185,91 @@ const start = async (): Promise<void> => {
     }
     announcer.update(announcedAt);
   };
+  /** Something happened to a hero's oath (oath/oath.ts): told with flame, sound and the announcer. */
+  const oathNews = (news: OathNews): void => {
+    const seat = session.seats.find((s) => s.index === news.seat);
+    if (!seat) return;
+    const mine = seat === session.me;
+    if (news.type === 'lit') {
+      const u = seat.unit;
+      if (mine) {
+        medal.ignite();
+        say(news.again ? 'oath.again' : 'oath.mine');
+        audio.play('oath.lit', null, { great: true });
+        burst(HERO_COLORS[seat.hero][0], 0.3);
+      } else {
+        if (seat.team !== session.me.team) say('oath.foe');
+        if (actors.shown(u.id) && !sim.isStealthed(u)) {
+          oathFlames.ignite({ id: u.id, hero: seat.hero, x: u.pos.x, y: u.pos.y, z: u.pos.z, height: u.height, radius: u.radius, heat: 1 });
+          audio.play('oath.near', u.pos);
+        }
+      }
+    } else if (mine) {
+      if (news.fell) medal.douse();
+      else audio.play('oath.out', null);
+    }
+  };
+  /** A hero falls: their oath goes out. A burning foe put down by the player is an oath broken, and is called. */
+  const oathFell = (unit: number, killer: number | null): void => {
+    const seat = session.seatOf(unit);
+    if (!seat || !announced()) return;
+    const news = oaths.fell(seat);
+    if (!news) return;
+    oathNews(news);
+    if (seat.team !== session.me.team && byMe(killer)) {
+      say('oath.broken');
+      impactHud.tally('Oath broken');
+      audio.play('oath.broken', null, { great: true, delay: 0.12 });
+    }
+  };
+  /** Where a hero stands, for the oaths: at the thing fought over, or not. */
+  const oathAt = (seat: Seat): 0 | 1 | 2 => presence(session.objective, seat.unit);
+  /**
+   * Each frame: every oath moved on and what caught fire or went out told; the player's portrait; and the flames on
+   * every burning hero in the world, eased in and out, with the player's own embers drifting up past their eyes.
+   */
+  const watchOaths = (dt: number, alpha: number): void => {
+    const kept = announced();
+    if (kept) {
+      const playing = entered && !intro.active && !session.over && dt > 0;
+      for (const news of oaths.step(dt, session.seats, oathAt, playing)) oathNews(news);
+    }
+    medal.update(dt, oaths.of(session.me.index));
+    if (dt <= 0) return;
+    // The player sees their own fire from their eyes, unless the eye stands back to watch them emote.
+    const eyes = hero.alive && !ride && !replays.showing && standBack < 0.03 && !intro.active && watched === null;
+    burners.length = 0;
+    for (const seat of session.seats) {
+      const u = seat.unit;
+      const want = kept && u.alive && oaths.lit(seat.index) ? 1 : 0;
+      let heat = oathHeat.get(u.id) ?? 0;
+      heat += (want - heat) * Math.min(1, dt * (want ? 4 : 2.5));
+      if (want === 0 && heat < 0.02) {
+        oathHeat.delete(u.id);
+        continue;
+      }
+      oathHeat.set(u.id, heat);
+      if (seat === session.me) {
+        if (eyes) {
+          oathFlames.own(dt, seat.hero, heat, gfx.camera.position, input.yaw);
+          continue;
+        }
+      } else if (!actors.shown(u.id) || sim.isStealthed(u) || sim.isPhased(u)) continue;
+      // A hero lying down or sunk away carries no flame.
+      if (!u.alive) continue;
+      burners.push({
+        id: u.id,
+        hero: seat.hero,
+        x: u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha,
+        y: u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha,
+        z: u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha,
+        height: u.height,
+        radius: u.radius,
+        heat,
+      });
+    }
+    oathFlames.update(dt, burners, gfx.camera.position);
+  };
   /** A skirmish against bots begins: its line across the screen, and the announcer's. */
   const skirmishBegins = (): void => {
     hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
@@ -2173,6 +2340,10 @@ const start = async (): Promise<void> => {
         break;
       case 'overtime':
         hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
+        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        break;
+      case 'suddenDeath':
+        hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
         audio.play('stun', null, { gain: 0.6, rate: 0.8 });
         break;
       case 'ringMoved':
@@ -2331,13 +2502,14 @@ const start = async (): Promise<void> => {
       o.here = countAt(sim.units, ring.pos, ring.radius, mine, hidden, here);
       point(ring.pos, view.mode === 'emberRun' ? 5 : 3.6);
       if (view.mode === 'emberRun') {
-        o.what = 'Light the shrine';
+        // Level on time, whoever lights it wins.
+        o.what = view.sudden ? 'Sudden death' : 'Light the shrine';
         o.progress = ring.progress;
         o.side = sideOf(ring.leader);
         o.note = ring.contested ? 'Both teams are in the ring'
           : inside > 0 ? (ring.leader === mine || ring.progress === 0 ? 'Your team is lighting it' : 'Putting out their fire')
           : others > 0 ? 'The enemy is lighting it. Get in the ring!'
-          : 'Stand in the ring to light it';
+          : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';
       } else {
         o.what = 'Hold the ring';
         o.progress = ring.owner >= 0 ? 1 : 0;
@@ -2408,6 +2580,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
       const seat = room.seatAt(c.seat);
@@ -2425,6 +2598,9 @@ const start = async (): Promise<void> => {
     else if (!room.over && resultShown) {
       // The next match has begun.
       replays.newMatch();
+      oaths.reset();
+      oathHeat.clear();
+      medal.clear();
       resultShown = false;
       playedOnline = 0;
       matchPlayed = 0;
@@ -2472,6 +2648,7 @@ const start = async (): Promise<void> => {
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
+    if (ev.type === 'death') oathFell(ev.unit, ev.killer);
     const held = bulwark.handle(ev, hero.id, (target) => {
       const unit = sim.unit(target);
       return unit !== undefined && unit.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === hero.id);
@@ -2775,6 +2952,12 @@ const start = async (): Promise<void> => {
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      // A warning in the corner while the connection is the trouble: each match's link is watched afresh.
+      if (linkWatched !== online) {
+        linkWatched = online;
+        linkWatch = new LinkWatch();
+      }
+      hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
@@ -2786,6 +2969,7 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
+      hud.setLink(null);
       // The rules wait while a match opens: nobody moves and its clock does not run.
       if (running && !intro.active) {
         acc += dt;
@@ -3053,6 +3237,7 @@ const start = async (): Promise<void> => {
     assistsTold = session.me.assists;
     for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
+    watchOaths(worldDt, alpha);
     impactHud.update(worldDt);
     watchGuide(worldDt);
     watchTrial(worldDt);
@@ -3063,6 +3248,7 @@ const start = async (): Promise<void> => {
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
+      hud.setRoster(rosterFaces(session.seats, session.me, (unit) => (online ? online.world.tickOf(unit) : sim.tick)));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
@@ -3092,6 +3278,7 @@ const start = async (): Promise<void> => {
       // A dummy is looked up by its id for the same reason, in free play online.
       const unit = seat ? seat.unit : (sim.unit(held.id) ?? held);
       tag.frozen = sim.isFrozen(unit);
+      tag.burning = seat !== null && oaths.lit(seat.index);
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;
       tag.show = false;
@@ -3150,7 +3337,7 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
-      hud.setFps(settings.showFps ? fps : null);
+      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
         if (grace > 0) grace -= fpsTime;
         else {
@@ -3177,8 +3364,11 @@ const start = async (): Promise<void> => {
    * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
    */
   let faultyFrames = 0, faultySince = 0;
+  /** With a menu over the game, some of the screen's refreshes go undrawn (see pace.ts). */
+  const pacer = new MenuPacer();
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
+    if (!pacer.due(now, !running)) return;
     const dt = (now - last) / 1000;
     last = now;
     try {
@@ -3248,6 +3438,7 @@ const start = async (): Promise<void> => {
       intro,
       replays,
       gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
       async stand(classId: string, body: Body, x: number, y: number, z: number, yaw = 0, clip = 'idle') {

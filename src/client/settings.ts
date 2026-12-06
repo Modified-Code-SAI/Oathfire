@@ -3,7 +3,7 @@
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
-import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
@@ -13,6 +13,7 @@ import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
+import { ladderFrom } from './ladder/ladder';
 
 export type Quality = 'low' | 'medium' | 'high';
 const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
@@ -95,6 +96,8 @@ export interface Settings {
    * to the middle 16:9 or 21:9 of it, or out at the very edges. Kept on this computer only, as it goes with the screen.
    */
   hudWidth: HudWidth;
+  /** How big health, the buttons, the score and the messages are drawn in a match. Kept on this computer only, as it goes with the screen. */
+  hudSize: HudSize;
   /** How far to the sides a screen wider than 16:9 sees. Kept on this computer only, as it goes with the screen. */
   wideView: WideView;
   /** What the player last chose to play, and as whom. */
@@ -105,6 +108,10 @@ export interface Settings {
   hero: HeroId;
   body: Body;
   difficulty: Difficulty;
+  /** In a match against bots: true for the ranked ladder, which chooses the objective, map and bots itself. */
+  ranked: boolean;
+  /** Where the player stands on the ranked ladder, as a line of text (ladder/ladder.ts). Empty before the first ranked match. */
+  ladder: string;
   /** The name other players see in an online match. Empty until the player types one. */
   name: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
@@ -143,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rumble: true,
   showFps: false,
   hudWidth: '16:9',
+  hudSize: 'medium',
   wideView: 'all',
   mode: 'skirmish',
   game: 'emberRun',
@@ -150,6 +158,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hero: 'pyromancer',
   body: 'female',
   difficulty: 'normal',
+  ranked: false,
+  ladder: '',
   name: '',
   roomKind: 'quick',
   roomBots: true,
@@ -205,7 +215,10 @@ const sound = (settings: Settings): Settings => {
   if (!HERO_IDS.includes(settings.hero)) settings.hero = DEFAULT_SETTINGS.hero;
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
+  if (typeof settings.ranked !== 'boolean') settings.ranked = DEFAULT_SETTINGS.ranked;
+  if (ladderFrom(settings.ladder) === null) settings.ladder = DEFAULT_SETTINGS.ladder;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
+  if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
   if (!ASSIST_LEVELS.includes(settings.aimAssist)) settings.aimAssist = DEFAULT_SETTINGS.aimAssist;
   if (typeof settings.rumble !== 'boolean') settings.rumble = DEFAULT_SETTINGS.rumble;
@@ -244,6 +257,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'invertY': case 'showFps': case 'heartbeat': ok = typeof value === 'boolean'; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
+      case 'ladder': ok = ladderFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;

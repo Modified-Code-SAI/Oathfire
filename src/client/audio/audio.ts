@@ -121,6 +121,15 @@ interface Voice {
   /** When it starts and when the last of its layers is due to end, on the sound clock. */
   from: number;
   until: number;
+  /** What it plays, so that it can be cut short. */
+  sources: AudioScheduledSourceNode[];
+  /**
+   * For a sound of the fight around the player (see `FOCUS`): its kind, how loud it arrives, and its first node, so
+   * that a louder one of its kind can take its place.
+   */
+  kind?: string;
+  heard?: number;
+  input?: GainNode;
 }
 
 interface ChargeLoop {
@@ -215,6 +224,67 @@ export const crowded = (sounding: number, heard: number, own = false, strain = 0
   return sounding > busy && heard < (FAINT * (sounding - busy)) / (full - busy);
 };
 
+/**
+ * Clear fights. Around the player a five-a-side fight starts a dozen sounds a second, and heard all at once and all at
+ * full they run together into one roar in which nothing the player does stands out. So the sounds of the fight around
+ * them (anyone else's shots, blows, steps and spells) are kept in their place, three ways. None of this touches the
+ * player's own sounds, anything aimed at them (which is heard as their own), voices, or the greatest blows.
+ *  - `limits`: at most so many of one kind at once (`kindOf`). A new one louder than the faintest of its kind takes its
+ *    place, and that one fades out; a fainter one is left out.
+ *  - `room`: with more than this many of them sounding, each new one comes in softer, so that a crowd of them adds up to
+ *    about as loud as `room` would, not to a wall.
+ *  - `duck`: each hit of the player's own that lands pushes the rest of the fight down by `hit` (a defeat by `defeat`),
+ *    and each blow that lands on them by up to `hurt`, for `hold` seconds; it comes back over `back`.
+ */
+export const FOCUS = {
+  limits: { blow: 4, feet: 6, shot: 4, other: 5 } as Readonly<Record<string, number>>,
+  room: 10,
+  duck: { hit: 0.42, defeat: 0.55, hurt: 0.45, hold: 0.08, back: 0.35 },
+} as const;
+
+/**
+ * The last stage every sound passes through. A browser's compressor raises everything it squeezes back up by itself
+ * (by an amount the Web Audio standard fixes), so the old pair, squeezing hard from -14 dB, lifted quiet sounds by
+ * 7 dB and pressed everything louder than a single blow onto one level: a busy fight and a big blow came out equally
+ * loud, a wall of sound. This pair squeezes gently from further down and only caps what would clip:
+ *  - `glue` holds the mix together with a soft, wide squeeze, so a quiet step still carries a little (about +3 dB) but
+ *    a loud moment stays louder than an ordinary one by several dB instead of by none.
+ *  - `ceiling` stops sharply at full scale, only for pile-ups that would otherwise crackle.
+ *  - `trim` takes back the lift the glue gives, leaving room above the loudest moments.
+ * Each is [threshold dB, knee dB, ratio, attack s, release s]; `trim` is in dB.
+ */
+export const MASTER = {
+  glue: [-24, 18, 2.5, 0.006, 0.22],
+  ceiling: [0, 0, 20, 0.001, 0.1],
+  trim: -1,
+} as const;
+
+const compressor = (ctx: BaseAudioContext, [threshold, knee, ratio, attack, release]: readonly number[]): DynamicsCompressorNode => {
+  const node = ctx.createDynamicsCompressor();
+  node.threshold.value = threshold;
+  node.knee.value = knee;
+  node.ratio.value = ratio;
+  node.attack.value = attack;
+  node.release.value = release;
+  return node;
+};
+
+/** Which kind a sound in the book is, for `FOCUS.limits`: blows landing, feet, shots loosed, or what its name starts with. */
+export const kindOf = (name: string): string => {
+  const dot = name.indexOf('.');
+  const head = dot < 0 ? name : name.slice(0, dot);
+  if (head === 'struck' || head === 'flesh' || head === 'impact' || head === 'ground' || head === 'skewer' || head === 'bounce') return 'blow';
+  if (head === 'step' || head === 'gear' || head === 'land' || head === 'jump') return 'feet';
+  if (head === 'fire') return 'shot';
+  return head;
+};
+
+/**
+ * How loud a new sound of the fight around the player comes in, as a share, when `crowd` of them are sounding already:
+ * all of it while there is room, then less, so that the crowd's loudness grows no further.
+ */
+export const roomFor = (crowd: number): number => (crowd < FOCUS.room ? 1 : Math.sqrt(FOCUS.room / (crowd + 1)));
+
 /** How far the rest of the game steps back while the announcer speaks: a little, so the fight goes on under it. */
 const ANNOUNCE_HUSH = 0.3;
 
@@ -239,6 +309,10 @@ export class GameAudio {
   private master: GainNode | null = null;
   /** Where every ordinary sound goes on its way there, so that the greatest blows can hush the rest for a moment. */
   private bed: GainNode | null = null;
+  /** Where the sounds of the fight around the player go on their way to the bed, so the player's own hits can push them back (`FOCUS`). */
+  private fight: GainNode | null = null;
+  /** How far the fight is pushed back, and until when. */
+  private readonly ducked = { depth: 0, until: -1 };
   /** The volume knob, last in line. */
   private level: GainNode | null = null;
   /** Where the heroes' voices go on their way to the mix, with a knob of their own. */
@@ -440,6 +514,8 @@ export class GameAudio {
     this.ctx = null;
     this.master = null;
     this.bed = null;
+    this.fight = null;
+    this.ducked.until = -1;
     this.level = null;
     this.speech = null;
     this.announcerBus = null;
@@ -493,22 +569,15 @@ export class GameAudio {
 
   private attach(ctx: BaseAudioContext): void {
     this.ctx = ctx;
-    const squash = ctx.createDynamicsCompressor();
-    squash.threshold.value = -14;
-    squash.knee.value = 10;
-    squash.ratio.value = 4;
-    squash.attack.value = 0.004;
-    squash.release.value = 0.25;
-    // A hard ceiling after the gentle squeeze, so several big sounds at once cannot crackle.
-    const ceiling = ctx.createDynamicsCompressor();
-    ceiling.threshold.value = -5;
-    ceiling.knee.value = 0;
-    ceiling.ratio.value = 20;
-    ceiling.attack.value = 0.001;
-    ceiling.release.value = 0.09;
+    const glue = compressor(ctx, MASTER.glue);
+    const ceiling = compressor(ctx, MASTER.ceiling);
+    const trim = ctx.createGain();
+    trim.gain.value = 10 ** (MASTER.trim / 20);
     this.master = ctx.createGain();
     this.bed = ctx.createGain();
     this.bed.connect(this.master);
+    this.fight = ctx.createGain();
+    this.fight.connect(this.bed);
     this.speech = ctx.createGain();
     this.speech.gain.value = this.voicesLevel;
     this.speech.connect(this.master);
@@ -521,7 +590,7 @@ export class GameAudio {
     this.tap = ctx.createAnalyser();
     this.tap.fftSize = 256;
     this.heard = new Float32Array(this.tap.fftSize);
-    this.master.connect(squash).connect(ceiling).connect(this.tap).connect(this.level).connect(ctx.destination);
+    this.master.connect(glue).connect(ceiling).connect(trim).connect(this.tap).connect(this.level).connect(ctx.destination);
 
     this.buffers = { white: this.makeWhite(ctx), pink: this.makePink(ctx), brown: this.makeBrown(ctx), crackle: this.makeCrackle(ctx) };
 
@@ -833,19 +902,37 @@ export class GameAudio {
    * One sound's way out. A sound with a place in the world gets quieter and duller with
    * distance and sits to the left or right; `echo` is how much of it the yard throws back.
    * Null when too much is sounding already and this one is to be left out: the layers take a null
-   * and make nothing.
+   * and make nothing. `kind` is what sort of sound it is (`kindOf`), and `own` marks one of the player's own that has
+   * a place in the world: neither it nor anything great or with a way of its own (`into`) is part of the fight around
+   * the player, which `FOCUS` keeps in its place.
    */
-  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false, into?: AudioNode): GainNode | null {
+  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false, into?: AudioNode, kind = 'other', own = false): GainNode | null {
     const ctx = this.ctx!;
     const from = this.now();
     this.sweep();
-    let sounding = 0;
-    for (const v of this.open) if (v.from <= from && v.until > from) sounding++;
-    if (crowded(sounding, level / (1 + this.distance(at) / 12), !at || great, this.strain)) return null;
+    const heard = level / (1 + this.distance(at) / 12);
+    const fight = !!at && !great && !into && !own;
+    let sounding = 0, crowd = 0;
+    let faintest: Voice | null = null, alike = 0;
+    for (const v of this.open) {
+      if (v.from > from || v.until <= from) continue;
+      sounding++;
+      if (v.kind === undefined) continue;
+      crowd++;
+      if (v.kind !== kind) continue;
+      alike++;
+      if (!faintest || v.heard! < faintest.heard!) faintest = v;
+    }
+    if (crowded(sounding, heard, !at || great || own, this.strain)) return null;
+    if (fight && faintest && alike >= (FOCUS.limits[kind] ?? FOCUS.limits.other)) {
+      if (faintest.heard! >= heard) return null;
+      this.cut(faintest, from);
+      crowd--;
+    }
     const input = ctx.createGain();
-    input.gain.value = level;
+    input.gain.value = fight ? level * roomFor(crowd) : level;
     // A great blow is not hushed by its own arrival.
-    const mix = into ?? (great ? this.master! : this.bed!);
+    const mix = into ?? (great ? this.master! : fight ? this.fight! : this.bed!);
     let far = 0;
     const nodes: AudioNode[] = [input];
     if (at) {
@@ -875,7 +962,7 @@ export class GameAudio {
       nodes.push(send);
     }
     // Until its layers say otherwise, it is taken to last a moment, so one that gets none is still cleared away.
-    const voice: Voice = { nodes, left: 0, from, until: from + 0.25 };
+    const voice: Voice = { nodes, left: 0, from, until: from + 0.25, sources: [], ...(fight ? { kind, heard, input } : {}) };
     this.open.add(voice);
     this.ways.set(input, voice);
     return input;
@@ -891,6 +978,7 @@ export class GameAudio {
     const voice = this.ways.get(out);
     if (voice) {
       voice.left++;
+      voice.sources.push(src);
       if (end > voice.until) voice.until = end;
     }
     src.onended = () => {
@@ -903,6 +991,39 @@ export class GameAudio {
   private undo(voice: Voice): void {
     if (!this.open.delete(voice)) return;
     for (const n of voice.nodes) n.disconnect();
+  }
+
+  /** Fades a sound of the fight out at once and stops it, for a louder one of its kind that takes its place. */
+  private cut(voice: Voice, at: number): void {
+    voice.kind = undefined;
+    voice.input?.gain.setTargetAtTime(0, at, 0.012);
+    for (const src of voice.sources) {
+      try {
+        src.stop(at + 0.06);
+      } catch {
+        // Already told to stop sooner.
+      }
+    }
+    if (voice.until > at + 0.06) voice.until = at + 0.06;
+  }
+
+  /**
+   * Pushes the fight around the player down by `depth`, from 0 to 1, for a moment: one of the player's own hits
+   * landing, or a blow landing on them (`FOCUS.duck`). A dip already under way is never made shallower.
+   */
+  private focus(depth: number): void {
+    const bus = this.fight;
+    if (!bus || depth <= 0) return;
+    const now = this.now();
+    const { hold, back } = FOCUS.duck;
+    if (now < this.ducked.until) depth = Math.max(depth, this.ducked.depth);
+    this.ducked.depth = depth;
+    this.ducked.until = now + hold;
+    const g = bus.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+    if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(now);
+    else g.cancelScheduledValues(now);
+    g.setTargetAtTime(1 - depth, now, 0.008);
+    g.setTargetAtTime(1, now + hold, back / 3);
   }
 
   /** Takes apart any sound that is well past its end and has not said so, so that none can be left wired in. */
@@ -1104,9 +1225,10 @@ export class GameAudio {
    * it belongs to the player. `gain` makes it louder or softer, `rate` plays its recordings higher
    * or lower, `pitch` moves the whole sound, notes and all, and `delay` holds it back by so many
    * seconds. `great` is for the few blows that hush everything else as they land, and `hush` is how
-   * far this one pushes the rest down as it starts, from 0 to 1. True if it played.
+   * far this one pushes the rest down as it starts, from 0 to 1. `own` marks one of the player's own heard from a
+   * place in the world, which is not part of the fight around them (`FOCUS`). True if it played.
    */
-  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; pitch?: number; delay?: number; great?: boolean; hush?: number } = {}): boolean {
+  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; pitch?: number; delay?: number; great?: boolean; hush?: number; own?: boolean } = {}): boolean {
     if (!this.live()) return false;
     const recipe = RECIPES[name];
     const now = this.now();
@@ -1123,7 +1245,7 @@ export class GameAudio {
     // Small sounds give way when a fight is already loud, so the big ones stay clear.
     if (recipe.minor && this.busy() > CROWD) return false;
     if (level <= 0.001) return false;
-    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great);
+    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great, undefined, kindOf(name), o.own);
     // Left out because too much is sounding already.
     if (!out) return false;
     // Kept by when it will be heard, so that sounds held back by different delays are spaced by those, not dropped.
@@ -1200,7 +1322,7 @@ export class GameAudio {
   bolt(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
     this.play('weight.cinderBoltLoose', at, { gain: 0.75 * gain });
-    const out = this.voice(at, 0.14, 0.55 * gain);
+    const out = this.voice(at, 0.14, 0.55 * gain, false, undefined, 'shot');
     const k = this.vary(0.07);
     // The low ball of fire.
     this.noise(out, { filter: 'lowpass', freq: [[0, 1900 * k], [1, 320]], attack: 0.012, release: 0.32, gain: 1.05 });
@@ -1217,11 +1339,11 @@ export class GameAudio {
    * crack on the front of it and a spill of sparks after, over a real blast. `on` is what it burst
    * against, if known.
    */
-  boltImpact(at: V3, on?: Surface | 'body', gain = 1): void {
+  boltImpact(at: V3, on?: Surface | 'body', gain = 1, own = false): void {
     if (!this.live()) return;
-    this.play('weight.cinderBolt', at, { gain });
-    if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7 * gain, delay: 0.02 });
-    const out = this.voice(at, 0.32, gain);
+    this.play('weight.cinderBolt', at, { gain, own });
+    if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7 * gain, delay: 0.02, own });
+    const out = this.voice(at, 0.32, gain, false, undefined, 'blow', own);
     const k = this.vary(0.1);
     this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.35 });
     this.tone(out, { freq: [[0, 125 * k], [1, 42]], drive: 1.5, release: 0.42, gain: 0.5 });
@@ -1256,6 +1378,8 @@ export class GameAudio {
     this.lastHit = now;
     // The player's own hits are never hushed, not even by their own meteor landing.
     const out = this.voice(null, 0, 1, true);
+    // And the rest of the fight steps back for a moment, so that the hit stands out from it.
+    this.focus(killed ? FOCUS.duck.defeat : FOCUS.duck.hit);
     if (killed) {
       // Several defeats in one moment are counted off one after another, each a note higher than
       // the last, in place of one chime played three times over at once.
@@ -1287,14 +1411,15 @@ export class GameAudio {
    * A blow landing, heard from where it landed: flesh, plate, the straw and timber of a dummy,
    * bone, a wooden totem, or a magical ward. `amount` is the damage, which sets how hard it sounds.
    */
-  struck(at: V3, on: Struck, amount: number, gain = 1): void {
+  struck(at: V3, on: Struck, amount: number, gain = 1, own = false): void {
     const big = Math.min(1, amount / 900);
-    this.play(`struck.${on}`, at, { gain: (0.6 + big * 0.5) * gain, rate: 1.08 - big * 0.16 });
+    this.play(`struck.${on}`, at, { gain: (0.6 + big * 0.5) * gain, rate: 1.08 - big * 0.16, own });
   }
 
   /** The player being hit: close, dull and inside the head. A shield taking it rings instead. */
   hurt(amount: number, warded = 0): void {
     const big = Math.min(1, amount / 700);
+    if (this.live()) this.focus(FOCUS.duck.hurt * (0.4 + 0.6 * big));
     this.play(warded > 0.6 ? 'hurt.ward' : 'hurt', null, { gain: 0.55 + big * 0.55, rate: 1.05 - big * 0.15 });
   }
 
@@ -1390,7 +1515,7 @@ export class GameAudio {
   lance(charge: number, at?: V3 | null, gain = 1): void {
     if (!at) this.chargeStop();
     if (!this.live()) return;
-    const out = this.voice(at, 0.3 + charge * 0.15, gain);
+    const out = this.voice(at, 0.3 + charge * 0.15, gain, false, undefined, 'shot');
     const big = 0.6 + charge * 0.4;
     this.noise(out, { source: 'white', filter: 'highpass', freq: 2200, release: 0.07, gain: 0.7 * big });
     this.tone(out, { wave: 'triangle', freq: [[0, 1900], [1, 180]], release: 0.1, gain: 0.18 * big });
@@ -1404,7 +1529,7 @@ export class GameAudio {
   /** Frost Ring: a blast of freezing air, ice cracking as it forms, and glass chiming. */
   frost(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.5, gain);
+    const out = this.voice(at, 0.5, gain, false, undefined, 'burst');
     this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 1300], [1, 480]], attack: 0.01, hold: 0.04, release: 0.5, gain: 2.0 });
     this.noise(out, { source: 'white', filter: 'highpass', freq: [[0, 2400], [1, 5200]], attack: 0.006, hold: 0.03, release: 0.8, gain: 0.16 });
     this.noise(out, { source: 'white', filter: 'bandpass', q: 5, freq: [[0, 7400], [0.3, 4200], [1, 2400]], attack: 0.03, hold: 0.05, release: 1.0, gain: 1.2 });
@@ -1426,7 +1551,7 @@ export class GameAudio {
   /** Emberstep: the air snaps shut behind you, then you arrive in a puff of flame. */
   blink(at?: V3 | null, gain = 1): void {
     if (!this.live()) return;
-    const out = this.voice(at, 0.3, 0.85 * gain);
+    const out = this.voice(at, 0.3, 0.85 * gain, false, undefined, 'teleport');
     this.noise(out, { filter: 'bandpass', q: 2.4, freq: [[0, 420], [1, 5600]], attack: 0.065, swell: true, release: 0.03, gain: 3.0 });
     this.tone(out, { freq: [[0, 80], [1, 240]], attack: 0.065, swell: true, release: 0.03, gain: 0.14 });
     const land = 0.06;
@@ -1485,10 +1610,10 @@ export class GameAudio {
    * blow so that the blow lands out of quiet. `bright` is for a hammer that has found someone: a
    * thin whistle of light rides over the rush, so the one that will land is heard coming.
    */
-  hammerFall(at: V3 | null, seconds: number, gain = 1, bright = false): void {
+  hammerFall(at: V3 | null, seconds: number, gain = 1, bright = false, own = false): void {
     if (!this.live()) return;
     // Light enough that each blow in a run of them still lands out of near quiet.
-    const out = this.voice(at, 0.2, (bright ? 0.28 : 0.3) * gain);
+    const out = this.voice(at, 0.2, (bright ? 0.28 : 0.3) * gain, false, undefined, 'fall', own);
     const rise = Math.max(0.05, seconds - 0.03);
     const k = this.vary(0.05);
     const rush = bright ? 0.7 : 1;
@@ -1507,15 +1632,15 @@ export class GameAudio {
    * A recorded fireball rushes nearer and a howl drops out of the sky, both growing for exactly as
    * long as the fall takes. A breath before the blow everything stops, and the blow lands in that quiet.
    */
-  meteorCall(at: V3, delay: number, from?: V3 | null): void {
+  meteorCall(at: V3, delay: number, from?: V3 | null, own = false): void {
     if (!this.live()) return;
-    const cast = this.voice(from, 0.35, 0.55);
+    const cast = this.voice(from, 0.35, 0.55, false, undefined, 'cast');
     this.noise(cast, { filter: 'bandpass', q: 1.4, freq: [[0, 380], [1, 2800]], attack: 0.2, swell: true, release: 0.3, gain: 2.0 });
     this.tone(cast, { wave: 'triangle', freq: [[0, 98], [1, 196]], attack: 0.18, release: 0.5, gain: 0.05, soften: 900 });
     this.noise(cast, { source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.1, hold: 0.1, release: 0.5, gain: 0.32 });
     this.play('weight.cinderfallCall', from);
     // It is kept well under the blow it leads up to: the step up at the end is what makes the blow big.
-    const fall = this.voice(at, 0.45, 0.3);
+    const fall = this.voice(at, 0.45, 0.3, false, undefined, 'fall', own);
     const rise = Math.max(0.1, delay - 0.06);
     const cut = 0.03;
     // The fireball, slowed until its own swell lasts the whole fall, so its loudest moment is the last.
@@ -1579,16 +1704,16 @@ export class GameAudio {
       if (own) this.madeUpStep(t.ground, t.speed, at);
       return;
     }
-    this.play(`step.${t.ground}`, at, { gain: loud, rate });
-    if (t.gear) this.play(`gear.${t.gear}`, at, { gain: loud * (own ? 1 : 0.8), delay: 0.02 });
-    if (weight > 1.3) this.play('step.heavy', at, { gain: loud * (weight - 1) });
+    this.play(`step.${t.ground}`, at, { gain: loud, rate, own });
+    if (t.gear) this.play(`gear.${t.gear}`, at, { gain: loud * (own ? 1 : 0.8), delay: 0.02, own });
+    if (weight > 1.3) this.play('step.heavy', at, { gain: loud * (weight - 1), own });
   }
 
   /** The footstep the game made up before it had recordings. It stands in if they cannot be loaded. */
   private madeUpStep(surface: Surface, speedShare: number, at: V3): void {
     const k = this.vary(0.12);
     const loud = 0.5 + speedShare * 0.5;
-    const out = this.voice(at, 0.06);
+    const out = this.voice(at, 0.06, 1, false, undefined, 'feet', true);
     if (surface === 'grass' || surface === 'earth' || surface === 'hay') {
       this.noise(out, { filter: 'lowpass', freq: [[0, 1100 * k], [1, 320]], release: 0.13, gain: 0.7 * loud });
       this.noise(out, { source: 'crackle', filter: 'highpass', freq: 3600, drive: 3, release: 0.1, gain: 0.07 * loud });
@@ -1610,7 +1735,7 @@ export class GameAudio {
       if (gear) this.play(`gear.${gear}`, at, { gain: 0.7 });
       return;
     }
-    const out = this.voice(at, 0.05);
+    const out = this.voice(at, 0.05, 1, false, undefined, 'feet');
     this.noise(out, { filter: 'bandpass', q: 1.2, freq: [[0, 520], [1, 1500]], attack: 0.03, release: 0.16, gain: 0.5 });
   }
 
@@ -1627,18 +1752,18 @@ export class GameAudio {
       if (gear) this.play(`gear.${gear}`, at, { gain: 0.6 + loud * 0.7, delay: 0.03 });
       return;
     }
-    const out = this.voice(at, 0.08);
+    const out = this.voice(at, 0.08, 1, false, undefined, 'feet');
     this.tone(out, { freq: [[0, 150], [1, 52]], release: 0.22, gain: 0.1 + loud * 0.25 });
     this.noise(out, { filter: 'lowpass', freq: [[0, 900], [1, 200]], release: 0.18, gain: 0.4 + loud * 0.8 });
   }
 
   // ----------------------------------------------------------------- targets
 
-  /** A dummy coming apart: timber cracking, a wooden knock and a burst of straw. */
+  /** A dummy coming apart: timber cracking, a wooden knock and a burst of straw. Only the player breaks them, so it is theirs. */
   dummyBreak(at: V3): void {
     if (!this.live()) return;
-    this.play('break.dummy', at);
-    const out = this.voice(at, 0.2, this.recorded('break_wood') ? 0.6 : 1);
+    this.play('break.dummy', at, { own: true });
+    const out = this.voice(at, 0.2, this.recorded('break_wood') ? 0.6 : 1, false, undefined, 'break', true);
     this.tone(out, { wave: 'triangle', freq: [[0, 320], [1, 95]], release: 0.2, gain: 0.2 });
     this.noise(out, { filter: 'bandpass', q: 0.8, freq: [[0, 2000], [1, 520]], release: 0.36, gain: 1.0 });
     this.noise(out, { source: 'crackle', rate: 0.8, filter: 'bandpass', q: 0.7, freq: 1500, drive: 3, attack: 0.01, hold: 0.1, release: 0.5, gain: 0.5 });
@@ -1646,8 +1771,8 @@ export class GameAudio {
 
   dummyReturn(at: V3): void {
     if (!this.live()) return;
-    this.play('return.dummy', at);
-    const out = this.voice(at, 0.15, this.recorded('creak') ? 0.5 : 1);
+    this.play('return.dummy', at, { own: true });
+    const out = this.voice(at, 0.15, this.recorded('creak') ? 0.5 : 1, false, undefined, 'return', true);
     this.tone(out, { freq: [[0, 300], [1, 760]], release: 0.18, gain: 0.16 });
     this.noise(out, { filter: 'bandpass', q: 1.5, freq: [[0, 900], [1, 2400]], release: 0.15, gain: 0.5 });
   }

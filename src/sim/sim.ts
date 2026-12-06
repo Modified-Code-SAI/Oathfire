@@ -59,6 +59,7 @@ import {
   clamp,
   clone,
   dot,
+  flatLen,
   len,
   lerp,
   levelDir,
@@ -1974,7 +1975,7 @@ export class Sim {
     // The hero's own move, as it was before any body put it out. A drift away from one team mate changes `delta`,
     // so the next one's must be measured against this, not against `delta` as it then is.
     const moveX = delta.x, moveZ = delta.z;
-    const step = Math.hypot(moveX, moveZ);
+    const step = flatLen(moveX, moveZ);
     const near = this.near;
     let count = 0;
     for (const o of this.units) {
@@ -1984,7 +1985,7 @@ export class Sim {
       const shared = Math.min(footY + u.height, at.y + o.height) - Math.max(footY, at.y);
       if (shared < BODIES.minShared) continue;
       const reach = u.radius + o.radius;
-      const d0 = Math.hypot(u.pos.x - at.x, u.pos.z - at.z);
+      const d0 = flatLen(u.pos.x - at.x, u.pos.z - at.z);
       if (d0 >= reach + step) continue; // Out of reach of this move.
       const b = near[count] ?? (near[count] = { x: 0, z: 0, reach: 0, d0: 0, friend: false });
       count++;

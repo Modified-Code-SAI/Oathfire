@@ -1,0 +1,64 @@
+/* The ranked ladder in the menu (view.ts): the Play page's panel, the summary's account of a ranked match, the Career card. */
+
+.lad.bronze, .r-ladder.bronze, .c-tiers .bronze { --tier: #b8703c; --tier-light: #f2b98a; }
+.lad.silver, .r-ladder.silver, .c-tiers .silver { --tier: #a9b5c2; --tier-light: #f4f7fa; }
+.lad.gold, .r-ladder.gold, .c-tiers .gold { --tier: #e2b23e; --tier-light: #fff0b0; }
+.lad.platinum, .r-ladder.platinum, .c-tiers .platinum { --tier: #5ccab6; --tier-light: #d4fff6; }
+.lad.diamond, .r-ladder.diamond, .c-tiers .diamond { --tier: #6eaaff; --tier-light: #e0f0ff; }
+.lad.champion, .r-ladder.champion, .c-tiers .champion { --tier: #ff8c2e; --tier-light: #fff2c4; }
+
+.rank-emblem { display: block; overflow: visible; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6)); }
+.rank-emblem.champion { filter: drop-shadow(0 0 10px rgba(255, 120, 40, 0.55)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6)); }
+
+/* Casual or ranked, in a match against bots. */
+.rank-kind { display: flex; gap: 0.6em; }
+.rank-kind button {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left;
+  color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px;
+}
+.rank-kind button:hover { filter: brightness(1.22); }
+.rank-kind button.on { background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28); }
+.rank-kind b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.rank-kind i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
+
+/* Where the player stands: the emblem, the rank, the bar of the step, the record. */
+.lad { display: flex; align-items: center; gap: 1em; padding: 0.6em 1em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier) 55%, transparent), 0 0 1.4em color-mix(in srgb, var(--tier) 18%, transparent); }
+.lad-emblem { flex: none; }
+.lad-main { flex: 1; min-width: 0; display: grid; gap: 0.3em; }
+.lad-rank { margin: 0; font: 700 1.35em var(--display); letter-spacing: 0.08em; color: var(--tier-light); text-shadow: 0 0 0.6em color-mix(in srgb, var(--tier) 55%, transparent); }
+.lad-bar { position: relative; display: block; height: 0.55em; border-radius: 4px; overflow: hidden; background: #0d0907; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier) 60%, #3a2a1c); }
+.lad-bar i { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(90deg, var(--tier), var(--tier-light)); }
+.lad-pts, .lad-rec, .rl-pts { margin: 0; font: 500 0.92em var(--body); color: var(--parchment-dim); }
+.lad-rec { font-size: 0.86em; }
+.lad-next { margin: 0.7em 0 0; font: 500 1em var(--body); color: var(--parchment); }
+.lad-next b { font-weight: 800; color: var(--gold-bright); }
+.lad-how { margin: 0.4em 0 0; font: 500 0.9em/1.35 var(--body); color: var(--parchment-dim); }
+
+/* In the summary: the points a ranked match won or lost, the bar moving, and a new rank called out. */
+.r-ladder { display: flex; align-items: center; gap: 0.9em; padding: 0.55em 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier) 50%, transparent); }
+.r-ladder .rl-emblem { flex: none; }
+.r-ladder .rl-main { flex: 1; min-width: 0; display: grid; gap: 0.35em; }
+.r-ladder .rl-head { display: flex; align-items: baseline; gap: 0.7em; margin: 0; }
+.r-ladder .rl-head b { font: 700 1.1em var(--display); letter-spacing: 0.06em; color: var(--tier-light); }
+.r-ladder .rl-head em { font: 800 1.05em var(--body); font-style: normal; }
+.r-ladder .rl-head em.gain { color: #9dff9a; }
+.r-ladder .rl-head em.loss { color: #ff9a86; }
+.r-ladder .lad-bar i { transform: scaleX(var(--then)); animation: rl-fill 1s 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.r-ladder.crossed.up .lad-bar i { animation: rl-fill 0.75s 0.45s cubic-bezier(0.4, 0, 0.8, 1) both, rl-again 0.8s 1.25s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes rl-fill { from { transform: scaleX(var(--from)); } to { transform: scaleX(var(--to)); } }
+@keyframes rl-again { from { transform: scaleX(0); } to { transform: scaleX(var(--then)); } }
+.r-ladder.up { box-shadow: 0 0 0 1px var(--tier-light), 0 0 1.2em color-mix(in srgb, var(--tier) 35%, transparent); }
+/* Held still while the top plays are up over the summary, so the bar moves when it can be seen. */
+.menu[data-plays='on'] .r-ladder, .menu[data-plays='on'] .r-ladder * { animation-play-state: paused; }
+/* A new rank: the emblem lands with a flash once the bar has filled. */
+.r-ladder.rank-up .rl-emblem { animation: rl-land 0.7s 1.2s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.r-ladder.rank-up .rl-head b { animation: rl-glow 1.6s 1.4s ease-in-out infinite; }
+@keyframes rl-land { from { transform: scale(0.4) rotate(-12deg); opacity: 0; filter: brightness(3); } to { transform: none; opacity: 1; filter: none; } }
+@keyframes rl-glow { 50% { text-shadow: 0 0 0.8em var(--tier); } }
+
+/* The Career page: the rank, and every rank reached so far. */
+.c-ladder { display: grid; gap: 0.6em; margin: 0 0 1.2em; }
+.c-ladder h3 { margin: 0; font: 800 0.78em var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); }
+.c-tiers { display: flex; gap: 0.4em; }
+.c-tiers i { width: 2.2em; height: 0.4em; border-radius: 2px; background: #2a2018; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.c-tiers i.reached { background: linear-gradient(90deg, var(--tier), var(--tier-light)); }

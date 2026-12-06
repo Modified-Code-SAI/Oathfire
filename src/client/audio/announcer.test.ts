@@ -71,6 +71,29 @@ describe('the announcer', () => {
     expect(r.said.map(([l]) => l)).toEqual(['ring.ours', 'ring.theirs']);
   });
 
+  it('calls an enemy\'s oath catching fire at most once a minute, and never holds back the player\'s own', () => {
+    const r = rig(1);
+    r.ask('oath.foe', 0);
+    r.at(5);
+    r.ask('oath.foe', 5);
+    r.at(6);
+    r.ask('oath.mine', 6);
+    r.at(8);
+    r.ask('oath.again', 8);
+    r.at(ANNOUNCER.rest['oath.foe']! + 1);
+    r.ask('oath.foe', ANNOUNCER.rest['oath.foe']! + 1);
+    expect(r.said.map(([l]) => l)).toEqual(['oath.foe', 'oath.mine', 'oath.again', 'oath.foe']);
+  });
+
+  it('keeps the player\'s own oath waiting when an enemy\'s catches fire at the same moment', () => {
+    const r = rig(1);
+    r.ask('ring.ours', 0);
+    r.ask('oath.mine', 0.2);
+    r.ask('oath.foe', 0.2);
+    r.at(1.5);
+    expect(r.said.map(([l]) => l)).toEqual(['ring.ours', 'oath.mine']);
+  });
+
   it('keeps a line whose recording is still on its way, until it comes or the line is stale', () => {
     const said: AnnouncerLine[] = [];
     let loaded = false;

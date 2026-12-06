@@ -30,8 +30,15 @@ export const cross = (a: V3, b: V3): V3 => ({
   y: a.z * b.x - a.x * b.z,
   z: a.x * b.y - a.y * b.x,
 });
-export const len = (a: V3): number => Math.hypot(a.x, a.y, a.z);
-export const dist = (a: V3, b: V3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// Lengths are taken with Math.sqrt rather than Math.hypot, which is about ten times slower and takes memory from
+// the collector at every call: the rules take hundreds of lengths a tick.
+export const len = (a: V3): number => Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+export const dist = (a: V3, b: V3): number => {
+  const x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+  return Math.sqrt(x * x + y * y + z * z);
+};
+/** The length of a level (x, z), for the rules' hot loops: see `len`. */
+export const flatLen = (x: number, z: number): number => Math.sqrt(x * x + z * z);
 export const normalize = (a: V3): V3 => {
   const l = len(a);
   return l > 1e-9 ? { x: a.x / l, y: a.y / l, z: a.z / l } : { x: 0, y: 0, z: 0 };

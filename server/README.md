@@ -65,6 +65,29 @@ to a minute, and a page reloaded mid-match offers it from the menu. If their old
 connection has not yet been seen to close, the new one takes over from it. A
 room someone is coming back to stays open until their seat is let go.
 
+Rooms live in memory, so an update or a restart takes them all with it. A
+player coming back with their key to a room the server no longer has can ask
+for it to be opened again (`Hello.reopen`): it is, under the same code, played
+for what they say it was played for, and they are seated on the side they ask
+for. Whoever comes back to it next joins it by its code. The match starts
+afresh; nobody without a key to the room can open one under a chosen code.
+
+### Away from the game
+
+A game sends an input every frame it draws, even while its hero stands still
+with the menu up. One that sends nothing at all for five seconds
+(`AWAY_TICKS` in `match.ts`) belongs to someone who is not there: their tab is
+put away (a hidden tab draws no frames), their machine has gone to sleep, or
+their link has gone quiet. The seat's bot then plays their hero from where it
+stands, so that their team is not a hero short, and other players see "(away)"
+beside the name. The moment anything comes from them again, over the same
+connection, the hero is theirs, and their game tells them a bot kept it in the
+fight. A player not yet heard from at all, still raising the map, is left to it.
+Away for three minutes (`AWAY_LET_GO_TICKS`), they are let go as after a
+dropped link: the seat is kept for them for a minute and a half, and their game
+takes it back by itself once they are there to play. In a room without bots the
+hero stands where it is meanwhile, as before.
+
 To play on it, open the game with `?server=local` on the end of its address
 (for example `http://localhost:5173/?server=local` beside `npm run dev`). The
 menu's Online match card is then open: type a name, pick what to play, leave
@@ -188,7 +211,8 @@ For example: `BOT_SKILL=0.2 npm run server`.
 - **A hero is never left running by itself.** If an input is missing, the
   server carries on with the last one, which covers the internet's hiccups.
   After half a second of nothing (a hidden tab, a closed laptop lid) the hero
-  lets go of its keys and stands still until its player is back.
+  lets go of its keys and stands still, and after five a bot plays it until its
+  player is back (see "Away from the game").
 
 ## What is in here
 
@@ -219,7 +243,8 @@ a chosen delay, on a made-up clock so a minute of play takes under a second.
 It checks, for every hero, that the player's game and the server stay in step,
 that every cast is shown exactly once and at once, and that timing holds at
 different screen refresh rates and connection speeds. `tests/socket.test.ts`
-does a short run over real WebSockets. `tests/standing.test.ts` plays matches
+does a short run over real WebSockets. `tests/away.test.ts` puts a player's tab
+away, and their machine to sleep. `tests/standing.test.ts` plays matches
 to the end and into the next, and checks what a player's screen is told of who
 sits where and how the match stands.
 
@@ -245,12 +270,18 @@ runs after each push to `main`, once the tests have passed. The service carries
 a `commit` label naming the commit it was built from, and the job puts it up
 again only if what the server is built from (`server/`, `src/sim/`,
 `src/client/match/`, the package files, `tsconfig.json`, `Dockerfile`,
-`.gcloudignore`) has changed since that commit. Putting it up again
-ends the matches being played on it; players are told and Play joins again.
+`.gcloudignore`) has changed since that commit. Putting it up again ends the
+matches being played on it within minutes, and meanwhile nobody can join them
+or get back in after a dropped link: a new connection reaches the new copy,
+which does not know the room. So the job first waits until nobody is playing
+online (`.github/scripts/wait-for-quiet.sh` reads `people` on the status page),
+for at most 90 minutes from when the server first fell behind, and the site is
+published only once the server is up, so that a newly loaded game never plays
+its new rules against an older server.
 GitHub signs in to Google through workload identity federation as the service
 account `github-deploy`, which may only build and deploy Cloud Run services,
 and only for builds of `main` in this repository. No key is stored anywhere.
-Running the workflow by hand ("Run workflow" on GitHub) always deploys.
+Running the workflow by hand ("Run workflow" on GitHub) always deploys, at once.
 
 To do it by hand instead, from the top folder of the project, signed in to
 `gcloud` as the project's owner:
