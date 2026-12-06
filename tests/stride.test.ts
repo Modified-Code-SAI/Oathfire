@@ -7,7 +7,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_DATA, type HeroId } from '../src/sim/data';
-import { type MapDef, type Piece, box, ramp } from '../src/sim/map';
+import { type MapDef, type Piece, box, cylinder, ramp } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -121,6 +121,72 @@ describe('the foot of a slope', () => {
     }
     expect(u.pos.y).toBeGreaterThan(0.5);
     // It used to drop to two thirds of a run for a few ticks.
+    expect(slowest).toBeGreaterThan(run * 0.97);
+  });
+});
+
+/**
+ * Something a hero running north along x = 0 passes at the face, reaching `into` metres in across the right side of
+ * their body (radius 0.4): the frame of a doorway 1.2 m wide, a square post 0.4 m wide, or a round pillar 0.6 m across.
+ */
+const passing = (what: 'door' | 'post' | 'pillar', into: number): MapDef => {
+  const edge = 0.4 - into;
+  if (what === 'door') return field([box(v3(edge + 2, 1.5, FACE - 0.3), v3(2, 1.5, 0.3), 'stone', 'wall'), box(v3(edge - 1.2 - 2, 1.5, FACE - 0.3), v3(2, 1.5, 0.3), 'stone', 'wall')]);
+  if (what === 'post') return field([box(v3(edge + 0.2, 1.5, FACE - 0.2), v3(0.2, 1.5, 0.2), 'wood', 'post')]);
+  return field([cylinder(v3(edge + 0.3, 1.5, FACE - 0.3), 1.5, 0.3, 'stone', 'column')]);
+};
+
+describe('a corner brushed in passing', () => {
+  it('keeps the run: a door frame, a post or a pillar clipped with a shoulder', () => {
+    // It used to take a quarter of the run off for a tenth of a second, and more the further in it reached. Met at
+    // the very end of a tick's step, it takes the little that was left of that step, and no more.
+    const missed: string[] = [];
+    for (const what of ['door', 'post', 'pillar'] as const) {
+      for (const into of [0.05, 0.1, 0.2]) {
+        const map = passing(what, into);
+        for (const hero of ['warrior', 'rogue', 'templar'] as HeroId[]) {
+          const run = HERO_DATA[hero].moveSpeed;
+          for (let k = 0; k < 3; k++) {
+            const { m, u } = runAt(map, hero, 0, 3 + (k / 3) * (run / 60));
+            let slowest = Infinity;
+            for (let t = 0; t < 60; t++) {
+              m.ticks(1);
+              if (u.pos.z < FACE + 1 && u.pos.z > FACE - 1.5) slowest = Math.min(slowest, Math.hypot(u.vel.x, u.vel.z));
+            }
+            // Past it, put aside by no more than it reached in, and at a run all the way.
+            if (!(u.pos.z < FACE - 1.5 && u.pos.x < 0 && u.pos.x > -into - 0.05 && slowest > run * 0.93)) missed.push(`${what} ${into} ${hero} ${k}: x ${u.pos.x.toFixed(2)} z ${u.pos.z.toFixed(2)} slowest ${(slowest / run).toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  it('still stops a hero who runs into the wall beside a doorway', () => {
+    // The wall reaches in past the middle of the body: that is running into it, not brushing its corner.
+    const { m, u } = runAt(passing('door', 0.55), 'warrior', 0, 3);
+    m.run(1.5);
+    expect(u.pos.z).toBeGreaterThan(FACE);
+  });
+
+  it('keeps a hero glancing along a wall at its side, neither pushed off it nor into it', () => {
+    // A long wall, met 15 degrees off running along it: the hero runs on along it at their pace.
+    const yaw = (15 * Math.PI) / 180;
+    const map = field([box(v3(1.4, 1.5, -10), v3(0.5, 1.5, 20), 'stone', 'wall')]);
+    const m = new Match(map);
+    const u = m.add('warrior', 0, 0, 0);
+    m.place(u, 0.4, 6);
+    m.face(u, -yaw);
+    m.ready();
+    m.hold(u, { moveZ: 1 });
+    const run = HERO_DATA.warrior.moveSpeed;
+    let slowest = Infinity;
+    for (let t = 0; t < 90; t++) {
+      m.ticks(1);
+      if (t > 30) slowest = Math.min(slowest, Math.hypot(u.vel.x, u.vel.z));
+    }
+    expect(u.pos.x).toBeGreaterThan(0.45);
+    expect(u.pos.x).toBeLessThan(0.5);
     expect(slowest).toBeGreaterThan(run * 0.97);
   });
 });
