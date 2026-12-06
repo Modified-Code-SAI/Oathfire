@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PYROMANCER, TEMPLAR, type HeroId } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
-import type { Unit } from '../../src/sim/types';
+import { BTN, type Unit } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
 import { ARENA, COVER_X } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
@@ -126,6 +126,29 @@ describe('a bot in the moment', () => {
       });
       if (healer) expect(flat(me.pos, friend.pos), 'with a healer').toBeLessThan(8);
       else expect(flat(me.pos, friend.pos), 'without').toBeGreaterThan(17);
+    }
+  });
+
+  it('has no eyes in the back of its head: a quiet foe behind it goes unnoticed until they shoot', () => {
+    for (const where of ['ahead', 'behind'] as const) {
+      const { m, add, run, hearers } = bench();
+      const friend = add('warrior', 1, 4, 0, false);
+      // A team 1 hero faces south, toward +z.
+      const me = add('pyromancer', 1, 0, 0);
+      const foe = add('templar', 0, 0, where === 'ahead' ? 16 : -16, false);
+      m.ready();
+      // Told to hold where it stands, it watches the way it faces.
+      hearers(me)[0]!.bot.hear('hold', friend, v3(0, 0, 0));
+      run(1.5);
+      if (where === 'ahead') {
+        expect(m.damageTo(foe), where).toBeGreaterThan(0);
+        continue;
+      }
+      expect(m.damageTo(foe), where).toBe(0);
+      // The foe opens up: heard at once, turned on, fought.
+      m.hold(foe, { buttons: BTN.FIRE });
+      run(1.5);
+      expect(m.damageTo(foe), 'once they shoot').toBeGreaterThan(0);
     }
   });
 
