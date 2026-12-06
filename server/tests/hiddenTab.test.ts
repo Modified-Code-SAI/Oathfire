@@ -70,8 +70,11 @@ describe('an online match in a hidden tab', () => {
     }
     expect(taken.length).toBeGreaterThan(100);
     expect(Math.max(...taken)).toBeLessThanOrEqual(TICK_RATE * 2 + 1);
+    // Within a few centimetres: the game runs a few ticks ahead of the server, and an enemy who walks into a hero
+    // standing still eases them aside before the game hears of it. A game still working through the time away was
+    // left where the hero stood minutes before, metres off.
     const here = ann.client.me.pos, there = net.unitOf(ann).pos;
-    expect(Math.hypot(here.x - there.x, here.y - there.y, here.z - there.z)).toBeLessThan(0.05);
+    expect(Math.hypot(here.x - there.x, here.y - there.y, here.z - there.z)).toBeLessThan(0.25);
     // Others are drawn where the server has them now, not where they were two minutes ago.
     for (const u of net.match.sim.units) {
       if (u.id === ann.client.me.id || !u.hero || !u.alive) continue;
