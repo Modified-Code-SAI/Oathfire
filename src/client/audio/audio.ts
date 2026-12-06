@@ -205,6 +205,15 @@ export const WALLED = { cutoff: 1100, gain: 0.5, near: 1.5, lifts: [0.5, 1.6] } 
  */
 export const REAR = { cutoff: 5200, gain: 0.85 } as const;
 /**
+ * Height. The ear tells above from below mostly by how the outer ear colours a sound: one from overhead keeps more of
+ * its sharpness around `band` hertz (the band heard as "above"), one from well below less of it. So a sound from
+ * someone higher up, on a roof, a gallery or a wall top, is lifted there by up to `lift` dB, all of it from `steep`
+ * (the sine of the angle up) and over, and one from well below, in the street under a roof's edge, is dipped by up to
+ * `dip` dB. Only a source `above` metres over the ear counts as above and `below` metres under it as below, so the
+ * feet and middles of those on the same ground as the player, a little lower than the ear, are left alone.
+ */
+export const HEIGHT = { band: 8000, q: 1.1, lift: 6, dip: -4, steep: 0.7, above: 1, below: 2.2 } as const;
+/**
  * A room indoors: close walls throw a sound straight back, many times and quickly, so its echo is short, thick and
  * near, where the open air's is long and thin with a gap before the first wall answers. It is built in each place
  * with that place's darkness. Walls and a roof give back far more of a sound than a street open to the sky does:
@@ -1203,12 +1212,26 @@ export class GameAudio {
       let bright = 17000 / (1 + far / 16);
       bright += (Math.min(bright, REAR.cutoff) - bright) * back;
       dull.frequency.value = bright + (Math.min(bright, WALLED.cutoff) - bright) * shut;
+      // And one from above or well below is coloured as the outer ear colours it.
+      const tilt = this.height(dy, far);
+      let shaped: AudioNode = dull;
+      if (tilt !== 0) {
+        const band = ctx.createBiquadFilter();
+        band.type = 'peaking';
+        band.frequency.value = HEIGHT.band;
+        band.Q.value = HEIGHT.q;
+        band.gain.value = tilt;
+        dull.connect(band);
+        shaped = band;
+        nodes.push(band);
+      }
       const fade = ctx.createGain();
       fade.gain.value = (1 / (1 + far / 12)) * (1 - (1 - WALLED.gain) * shut) * (1 - (1 - REAR.gain) * back);
       const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
-      input.connect(dull).connect(fade).connect(pan).connect(mix);
+      input.connect(dull);
+      shaped.connect(fade).connect(pan).connect(mix);
       nodes.push(dull, fade, pan);
     } else {
       input.connect(mix);
@@ -1477,16 +1500,25 @@ export class GameAudio {
     return count;
   }
 
-  /**
-   * How far a sound at `at` is shut away from the ear by the map, 0 to 1: half for a line at waist height that is
-   * blocked, half for one at head height. Sounds made right beside the ear are never shut away.
-   */
+  /** The colouring, in dB at `HEIGHT.band`, of a sound `dy` metres above the ear (below if less than 0) and `far` off. */
+  private height(dy: number, far: number): number {
+    if (far < 0.5) return 0;
+    const up = dy > HEIGHT.above ? dy / far : dy < -HEIGHT.below ? dy / far : 0;
+    const k = Math.min(1, Math.abs(up) / HEIGHT.steep);
+    const db = up > 0 ? HEIGHT.lift * k : HEIGHT.dip * k;
+    return Math.abs(db) < 0.5 ? 0 : db;
+  }
+
   /** How far behind the head a sound is, from 0 (to the side or ahead) to 1 (straight behind). */
   private behind(dx: number, dz: number): number {
     const level = Math.hypot(dx, dz);
     return level > 0.5 ? Math.max(0, (dz * this.ear.rightX - dx * this.ear.rightZ) / level) : 0;
   }
 
+  /**
+   * How far a sound at `at` is shut away from the ear by the map, 0 to 1: half for a line at waist height that is
+   * blocked, half for one at head height. Sounds made right beside the ear are never shut away.
+   */
   private walled(at: V3, far: number): number {
     if (!this.clear || far < WALLED.near) return 0;
     const ear = { x: this.ear.x, y: this.ear.y, z: this.ear.z };
