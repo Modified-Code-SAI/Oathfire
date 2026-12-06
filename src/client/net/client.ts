@@ -5,7 +5,7 @@
 import { BODY, type Body, DT, TICK_RATE } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent } from '../../sim/modes';
-import { MAPS, type RoomGame } from '../../sim/net/arena';
+import { type BotLevelId, MAPS, type RoomGame } from '../../sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
@@ -19,6 +19,7 @@ import {
   DEFAULT_PORT,
   type Bye,
   type Hello,
+  type LevelAsk,
   type NextAsk,
   type NextPlace,
   GAP_NEVER,
@@ -28,6 +29,7 @@ import {
   type Pick,
   REFUSALS,
   type RefusalCode,
+  type RoomLevel,
   SOCKET_PATH,
   type SeatNote,
   type SeatInfo,
@@ -76,6 +78,8 @@ export interface ConnectOptions {
   bots?: boolean | null;
   /** Opening a duel: how many heroes on each side, 1 or 2. */
   duelSize?: number | null;
+  /** Opening a room, Quick play's too: how well its bots play. Joining a friend's room, its bots play as set there. */
+  level?: BotLevelId | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -446,6 +450,7 @@ export class NetClient {
           if (typeof options.bots === 'boolean') hello.bots = options.bots;
           if (size && hello.game === 'duel') hello.duelSize = size;
         }
+        if (options.level && (!hello.room || hello.reopen)) hello.level = options.level;
         client.hello = hello;
         transport.send(JSON.stringify(hello));
       };
@@ -649,6 +654,25 @@ export class NetClient {
   askNext(game: RoomGame, map: string | null): void {
     if (this.closed || !this.ready || !this.picksNext) return;
     const text: NextAsk = { t: 'next', game, map };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.link.send(json);
+  }
+
+  /** How well the room's bots play, and who set it, as the server last said. Null in a room without bots, or on an older server. */
+  get roomLevel(): RoomLevel | null {
+    return this.standing?.level ?? null;
+  }
+
+  /** True if players in this room can set how well its bots play (`LevelAsk`): a room of friends with bots. */
+  get setsLevel(): boolean {
+    return this.roomLevel !== null && !this.quick;
+  }
+
+  /** Asks for the room's bots to play as well as `level` says, from now on. Everyone in it is told. */
+  askLevel(level: BotLevelId): void {
+    if (this.closed || !this.ready || !this.setsLevel || this.roomLevel?.level === level) return;
+    const text: LevelAsk = { t: 'level', level };
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
     this.link.send(json);

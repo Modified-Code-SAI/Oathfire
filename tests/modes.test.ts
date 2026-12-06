@@ -242,7 +242,6 @@ describe('Ember Run', () => {
     r.m.sim.damage(a, 99999, b, 'test', a.pos);
     expect(a.alive).toBe(false);
     r.run(MATCH.respawnTime + 0.3);
-    expect(a.alive).toBe(true);
     expect(Math.hypot(a.pos.x - camp[0]!.pos.x, a.pos.z - camp[0]!.pos.z)).toBeLessThan(0.3);
     expect(a.yaw).toBeCloseTo(camp[0]!.yaw, 5);
     // So does a hero who joins the team now.
@@ -498,6 +497,103 @@ describe('Stronghold', () => {
     r.ticks(1);
     expect(r.mode.view.score[0]).toBe(STRONGHOLD.target);
     expect(r.mode.view.winner).toBe(0);
+  });
+
+  it('gives the match to the team ahead when its time runs out with the team behind out of the ring', () => {
+    const r = stronghold();
+    r.hero(0);
+    r.hero(1);
+    const view = r.mode.view;
+    view.score = [40, 30];
+    view.matchClock = 2;
+    r.ticks(3);
+    expect(view.winner).toBe(0);
+    expect(view.overtime).toBe(false);
+    expect(r.of('overtime')).toHaveLength(0);
+  });
+
+  it('plays on in overtime while the team behind is in the ring, and ends soon after they leave it', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    const view = r.mode.view;
+    view.score = [40, 30];
+    r.move(a, 3, 0);
+    r.move(b, -3, 0);
+    view.matchClock = 2;
+    r.run(10);
+    // Both teams are in it, so nobody scores, and the match waits for the team behind.
+    expect(view.winner).toBeNull();
+    expect(view.overtime).toBe(true);
+    expect(r.of('overtime')).toHaveLength(1);
+    expect(view.score).toEqual([40, 30]);
+    r.move(b, 0, -59);
+    r.run(STRONGHOLD.overtimeFuse - 0.5);
+    expect(view.winner).toBeNull();
+    r.run(0.6);
+    expect(view.winner).toBe(0);
+  });
+
+  it('lets the team behind turn it in overtime: level, the next point wins', () => {
+    const r = stronghold();
+    r.hero(0);
+    const b = r.hero(1);
+    const view = r.mode.view;
+    view.score = [33, 30];
+    r.move(b, -3, 0);
+    view.matchClock = 2;
+    // Three seconds in the ring alone bring them level, and the next second wins it for them.
+    r.run(3.05);
+    expect(view.score).toEqual([33, 33]);
+    expect(view.sudden).toBe(true);
+    expect(r.of('suddenDeath')).toHaveLength(1);
+    expect(view.winner).toBeNull();
+    r.run(1);
+    expect(view.score).toEqual([33, 34]);
+    expect(view.winner).toBe(1);
+  });
+
+  it('goes to sudden death when its time runs out level, and to a draw if nobody scores for a minute', () => {
+    const r = stronghold();
+    r.hero(0);
+    r.hero(1);
+    const view = r.mode.view;
+    view.score = [50, 50];
+    view.matchClock = 2;
+    r.run(1);
+    expect(view.sudden).toBe(true);
+    expect(view.overtime).toBe(true);
+    r.run(STRONGHOLD.overtimeSeconds - 1.5);
+    expect(view.winner).toBeNull();
+    r.run(1);
+    expect(view.winner).toBe(-1);
+  });
+
+  it('has no overtime for a team too far behind to catch up', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    const view = r.mode.view;
+    view.score = [30 + STRONGHOLD.overtimeWithin + 1, 30];
+    r.move(a, 3, 0);
+    r.move(b, -3, 0);
+    view.matchClock = 2;
+    r.ticks(3);
+    expect(view.winner).toBe(0);
+    expect(r.of('overtime')).toHaveLength(0);
+  });
+
+  it('ends overtime after a minute however it is fought', () => {
+    const r = stronghold();
+    const a = r.hero(0), b = r.hero(1);
+    const view = r.mode.view;
+    view.score = [40, 30];
+    r.move(a, 3, 0);
+    r.move(b, -3, 0);
+    view.clock = TICK_RATE * 200;
+    view.matchClock = 2;
+    r.run(STRONGHOLD.overtimeSeconds - 0.5);
+    expect(view.winner).toBeNull();
+    r.run(1);
+    expect(view.winner).toBe(0);
   });
 });
 

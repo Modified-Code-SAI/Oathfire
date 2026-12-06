@@ -60,7 +60,7 @@ import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
-import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, whereText } from './menu/menu';
+import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, levelName, whereText } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -78,8 +78,9 @@ import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
-import type { NextPlace, SeatNote } from '../sim/net/protocol';
-import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import type { NextPlace, RoomLevel, SeatNote } from '../sim/net/protocol';
+import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting, placeOf } from './match/session';
+import { navAhead, navBuilt } from '../../server/bots/nav';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
@@ -240,6 +241,8 @@ const start = async (): Promise<void> => {
       if (key === 'difficulty') {
         showAction();
         setYard();
+        // In a room of friends, the player's own, the bot settings are the room's.
+        if (online && !online.spent && online.setsLevel && menu.room === online.room) online.askLevel(settings.difficulty);
       }
     },
     onSoundTest: () => {
@@ -1206,6 +1209,8 @@ const start = async (): Promise<void> => {
     menu.setRoom(online ? online.room : '', online ? playedFor(online) : '', online?.freePlay ?? false);
     nextTold = online ? placeKey(online.next) : '';
     menu.setNext(online ? roomPlace(online) : null);
+    levelTold = online ? levelKey(online.roomLevel) : '';
+    menu.setRoomLevel(online?.setsLevel ? online.roomLevel!.level : null);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -1450,6 +1455,22 @@ const start = async (): Promise<void> => {
     hud.notice(`${who} picked ${whereText(next.game, next.map ?? '')} for the next match in this room.`, 4);
   };
 
+  /** How well a room's bots play, and who set it, in a few letters, to see when it changes. */
+  const levelKey = (level: RoomLevel | null): string => (level ? `${level.level}/${level.by ?? ''}` : '');
+  /** How well the room's bots play, as last told to the player. */
+  let levelTold = '';
+  /** Tells the player when someone in the room changes how well its bots play, and keeps the menu's choice of it up to date. */
+  const tellLevel = (room: OnlineSession): void => {
+    const level = room.roomLevel;
+    const key = levelKey(level);
+    if (key === levelTold) return;
+    levelTold = key;
+    menu.setRoomLevel(room.setsLevel && level ? level.level : null);
+    if (!level?.by) return;
+    const who = level.by === room.me.name ? 'You' : level.by;
+    hud.notice(`${who} set the bots in this room to ${levelName(level.level)}.`, 4);
+  };
+
   const playedFor = (room: OnlineSession): string => {
     if (room.game === 'duel') return `a ${duelName(room.perSide)}${room.bots ? ', with bots' : ''}`;
     if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
@@ -1510,6 +1531,8 @@ const start = async (): Promise<void> => {
         bots: menu.roomBots,
         // A duel of one's own: one against one, or two against two.
         duelSize: config.game === 'duel' ? duelSize(config.duelSize) : null,
+        // A room of one's own, or Quick play's: how well its bots play.
+        level: config.difficulty ?? null,
         // Back into the room just left, on the same side.
         team: config.team ?? (was && config.room === was.room ? (was.config.team ?? was.team) : null),
         // Quick play, rather than a room of one's own. Not straight back into the room being left for something else.
@@ -1854,6 +1877,7 @@ const start = async (): Promise<void> => {
                 quick: lost.net.quick,
                 team: lost.me.team,
                 duelSize: lost.perSide,
+                level: lost.roomLevel?.level ?? lost.config.difficulty ?? null,
               }
             : {}),
         });
@@ -2528,12 +2552,17 @@ const start = async (): Promise<void> => {
         else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
         newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.75);
         break;
-      case 'overtime':
-        hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
+      case 'overtime': {
+        // Ember Run's is the cart's; the others' the match's, kept going by the team behind.
+        const behind = view.score[mine]! < view.score[1 - mine]!;
+        hud.herald('Overtime', view.mode === 'emberRun' ? (view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!')
+          : view.mode === 'stronghold' ? (behind ? 'Stay in the ring to turn it!' : 'Clear them out of the ring!')
+          : behind ? 'Keep at the fire to turn it!' : 'Drive them off the fires!');
         newsSound('objective.overtime');
         break;
+      }
       case 'suddenDeath':
-        hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
+        hud.herald('Sudden death', view.mode === 'emberRun' ? 'Level on time: whoever lights the shrine wins' : 'Level on time: the next point wins');
         newsSound('objective.overtime');
         break;
       case 'shrineFlare':
@@ -2643,10 +2672,12 @@ const start = async (): Promise<void> => {
           : f.owner >= 0 ? 'Stay in the ring until it goes out'
           : f.leader === mine || f.progress === 0 ? 'Your team is lighting it' : 'Scattering their kindling first';
       } else {
-        o.what = 'Hold the fires';
+        o.what = view.sudden ? 'Sudden death' : 'Hold the fires';
         o.progress = ours / fires.length;
         o.side = ours > 0 ? 'friend' : 'none';
-        o.note = ours === fires.length ? 'Blaze! All three are yours: double points'
+        o.note = view.sudden ? 'Level on time: the next point wins'
+          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Keep at a fire not yours, or the match ends' : 'Drive them off the fires to win')
+          : ours === fires.length ? 'Blaze! All three are yours: double points'
           : theirs === fires.length ? 'The enemy holds every fire. Take one back!'
           : `Your team holds ${ours}, the enemy ${theirs}`;
         // The way to the fire that most wants the player: one of theirs being taken, else the nearest not theirs.
@@ -2707,10 +2738,12 @@ const start = async (): Promise<void> => {
           : others > 0 ? 'The enemy is lighting it. Get in the ring!'
           : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';
       } else {
-        o.what = 'Hold the ring';
+        o.what = view.sudden ? 'Sudden death' : 'Hold the ring';
         o.progress = ring.owner >= 0 ? 1 : 0;
         o.side = sideOf(ring.owner);
-        o.note = ring.contested ? 'Both teams are in the ring'
+        o.note = view.sudden ? 'Level on time: the next point wins'
+          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Stay in the ring, or the match ends' : 'Clear them out of the ring to win')
+          : ring.contested ? 'Both teams are in the ring'
           : ring.owner === mine ? (inside > 0 ? 'Your team holds it' : 'It is yours, but only pays while you stand in it')
           : ring.owner >= 0 ? 'The enemy holds it. Take it back!'
           : 'Stand in the ring to score';
@@ -2777,6 +2810,7 @@ const start = async (): Promise<void> => {
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
     tellNext(room);
+    tellLevel(room);
     if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
@@ -3569,6 +3603,26 @@ const start = async (): Promise<void> => {
    * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
    */
   let faultyFrames = 0, faultySince = 0;
+  /**
+   * While a menu is up, the bots' route map for the match chosen there (or the practice yard's, for its sparring
+   * partner) is worked out a few milliseconds a frame. Worked out all at once when Play was pressed, it held the page
+   * still for half a second to a second, with nothing on the screen to say why. Play pressed before it is done
+   * finishes what is left (navFor). Given up after a fault, which the match meets again when it asks for the routes.
+   */
+  let routesFault = false;
+  /** Milliseconds of each drawn menu frame given to it: the yard's takes a few seconds of menu this way, a map's longer. */
+  const ROUTES_AHEAD_MS = 4;
+  const routesAhead = (): void => {
+    if (running || routesFault || settings.mode === 'online') return;
+    const map = placeOf(settings);
+    if (navBuilt(map)) return;
+    try {
+      navAhead([map], ROUTES_AHEAD_MS);
+    } catch (error) {
+      routesFault = true;
+      console.warn("Could not work out the bots' routes ahead:", error);
+    }
+  };
   /** With a menu over the game, some of the screen's refreshes go undrawn (see pace.ts). */
   const pacer = new MenuPacer();
   const frame = (now: number): void => {
@@ -3576,6 +3630,7 @@ const start = async (): Promise<void> => {
     if (!pacer.due(now, !running)) return;
     const dt = (now - last) / 1000;
     last = now;
+    routesAhead();
     try {
       advance(dt);
       faultyFrames = 0;

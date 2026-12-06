@@ -20,7 +20,7 @@ import { EmoteLimiter } from '../src/sim/emotes';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
-import { DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
+import { type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
   type CallAsk,
@@ -43,6 +43,7 @@ import {
   REFUSALS,
   REJOIN_SECONDS,
   type RefusalCode,
+  type RoomLevel,
   type SeatInfo,
   type ServerText,
   type Standing,
@@ -58,7 +59,8 @@ import { MapCollision } from '../src/sim/physics';
 import { type Fall, Scorekeeper, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
-import { Bot, type BotWorld } from './bots/brain';
+import { Bot, type BotEase, type BotWorld } from './bots/brain';
+import { BOT_SKILLS } from './bots/levels';
 import { botName } from './bots/names';
 import { botObjective } from './bots/objective';
 import { botBuild } from './bots/profiles';
@@ -89,8 +91,13 @@ export interface MatchOptions {
   game?: RoomGame;
   /** Practice rules: ultimates fill faster. */
   practice?: boolean;
-  /** 0 to 1. */
+  /** How well every bot plays, 0 to 1, in a room opened without a bot setting (`level`). */
   botSkill?: number;
+  /**
+   * How well the room's bots play (`BOT_LEVELS`, `BOT_SKILLS`): on a side with nobody on it at the setting, and on a
+   * side with people as team mates do. Left out, every bot plays at `botSkill`.
+   */
+  level?: BotLevelId | null;
   /** False for a room of people only: a seat nobody plays stands empty rather than being played by a bot. */
   bots?: boolean;
   /** Seats on each team. Five unless set otherwise; one for a duel. */
@@ -344,8 +351,17 @@ export class Match {
    */
   private readonly carried = new Set<string>();
 
+  /** How well the room's bots play (`MatchOptions.level`), or null for every bot at the server's own skill. */
+  level: BotLevelId | null;
+  /** Who in the room last changed how well its bots play (`setLevel`). */
+  private levelBy: string | null = null;
+  /** Which sides had people on them when the bots' skill was last set (`fitBots`), and at what setting. */
+  private fitted = '';
+  private readonly botSkill: number;
+
   private readonly collision: MapCollision;
-  private readonly botWorld: BotWorld;
+  /** What each side's bots know of the match, and how well they play: one for each team. */
+  private readonly botWorlds: BotWorld[];
   private readonly tables = new SnapshotTables();
   private readonly listNames = new Set<string>();
   private readonly byUnit = new Map<number, Seat>();
@@ -403,16 +419,21 @@ export class Match {
     }
     const { collision } = this;
     let nav: NavGrid | null = null;
-    this.botWorld = {
+    this.botSkill = Math.max(0, Math.min(1, options.botSkill ?? 0.5));
+    this.level = isBotLevel(options.level) ? options.level : null;
+    const objective = this.rules && map.objective ? botObjective(this.rules.view, map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
+    // Each side's bots play as well as the room sets them to (`fitBots`), but share one map of the ways about it.
+    this.botWorlds = Array.from({ length: TEAM_COUNT }, (): BotWorld => ({
       sim: this.sim,
       // Built when a bot first looks for its way. A room of people only, a duel say, never asks.
       get nav() {
         return (nav ??= navFor(map, collision));
       },
       rng: this.rng,
-      skill: Math.max(0, Math.min(1, options.botSkill ?? 0.5)),
-      ...(this.rules && map.objective ? { objective: botObjective(this.rules.view, map.objective, () => this.sim.units) } : {}),
-    };
+      skill: this.botSkill,
+      ...(objective ? { objective } : {}),
+    }));
+    this.fitBots();
 
     const taken = new Set<string>();
     const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
@@ -432,7 +453,7 @@ export class Match {
           body,
           name,
           unit,
-          bot: new Bot(this.botWorld, unit),
+          bot: new Bot(this.botWorlds[team]!, unit),
           player: null,
           title: -1,
           card: null,
@@ -533,7 +554,55 @@ export class Match {
       tallies: this.seats.map(packTally),
       // Said only while the room is to move: it is sent every second or so.
       ...(next ? { next } : {}),
+      ...(this.roomLevel ? { level: this.roomLevel } : {}),
     };
+  }
+
+  // ------------------------------------------------------------ the bots' skill
+
+  /** How well the room's bots play, and who set it, as players are told. Null in a room without bots or a setting. */
+  get roomLevel(): RoomLevel | null {
+    if (!this.bots || !this.level) return null;
+    return { level: this.level, ...(this.levelBy ? { by: this.levelBy } : {}) };
+  }
+
+  /**
+   * A player in a room of friends with bots sets how well they play, from now on. Everyone is told. Quick play rooms
+   * keep what they were opened with: nobody changes it for strangers.
+   */
+  setLevel(player: Player, level: BotLevelId): void {
+    player = player.current;
+    if (player.closed || !this.players.has(player) || this.quick || !this.roomLevel || !isBotLevel(level)) return;
+    if (level === this.level) return;
+    this.level = level;
+    this.levelBy = player.seat.name;
+    this.fitBots();
+    this.announceStanding();
+  }
+
+  /** How well the bots on `team` play now (`fitBots`). */
+  botPlay(team: number): { skill: number; ease?: BotEase } {
+    const world = this.botWorlds[team]!;
+    return { skill: world.skill, ...(world.ease ? { ease: world.ease } : {}) };
+  }
+
+  /**
+   * Sets how well each side's bots play, from the room's setting and who is where: on a side with nobody on it, at
+   * the setting; on a side with people on it, someone kept away by a dropped link included, as team mates do. With
+   * people on both sides neither side has sharper bots. Done each tick, as people come, go and change sides.
+   */
+  private fitBots(): void {
+    const level = this.level;
+    const peopled = this.botWorlds.map((_, team) => this.seats.some((s) => s.team === team && (s.player !== null || s.away !== null)));
+    const key = `${level ?? this.botSkill}:${peopled.join()}`;
+    if (key === this.fitted) return;
+    this.fitted = key;
+    this.botWorlds.forEach((world, team) => {
+      const fit = level ? BOT_SKILLS[level][peopled[team] ? 'friends' : 'foes'] : { skill: this.botSkill };
+      world.skill = fit.skill;
+      if ('ease' in fit) world.ease = fit.ease;
+      else delete world.ease;
+    });
   }
 
   // ------------------------------------------------------- the next match
@@ -1200,6 +1269,7 @@ export class Match {
     this.changeWaiting();
     this.forgetAway();
     this.letGoOfAbsent();
+    this.fitBots();
     inputs.clear();
     const next = sim.tick + 1;
     for (const seat of this.seats) {
@@ -1332,7 +1402,8 @@ export class Match {
   private rematch(): void {
     if (this.rules) {
       this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
-      this.botWorld.objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units);
+      const objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units, () => this.sim.tick);
+      for (const world of this.botWorlds) world.objective = objective;
     }
     this.replies = [];
     for (const seat of this.seats) {
