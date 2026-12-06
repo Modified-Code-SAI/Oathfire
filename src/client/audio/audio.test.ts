@@ -5,8 +5,9 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, REAR, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
+import { PLACES } from './ambience';
 
 class Param {
   value = 0;
@@ -325,6 +326,59 @@ describe('the fight around the player', () => {
   });
 });
 
+describe('the sounds of a place', () => {
+  interface Held { src: Node; out: Node }
+  const held = (audio: GameAudio): { loopsFor: Map<string, unknown>; loopsCtx: unknown; kept: Map<string, Held> } =>
+    audio as unknown as { loopsFor: Map<string, unknown>; loopsCtx: unknown; kept: Map<string, Held> };
+
+  it('keeps each loop going from frame to frame as the player moves, and lets go of one no longer asked for', () => {
+    const { audio, chain } = engine();
+    const inside = held(audio);
+    inside.loopsCtx = chain;
+    inside.loopsFor.set('fire', { duration: 20 });
+    inside.loopsFor.set('air', { duration: 24 });
+    const air = { id: 'air', loop: 'air', at: null, gain: 0.1, reach: 1 } as const;
+    const fire = { id: 'fire0', loop: 'fire', at: { x: 0, y: 0, z: 4 }, gain: 0.5, reach: 2 } as const;
+    audio.surround([air, fire]);
+    expect(inside.kept.size).toBe(2);
+    const src = inside.kept.get('fire0')!.src;
+    expect(src.loop).toBe(true);
+    chain.pass(0.1, false);
+    audio.surround([air, { ...fire, at: { x: 0, y: 0, z: 40 } }]);
+    // The same loop goes on, only quieter now that it is further off.
+    expect(inside.kept.get('fire0')!.src).toBe(src);
+    const aims = inside.kept.get('fire0')!.out.gain.aims;
+    expect(aims.at(-1)![0]).toBeLessThan(aims.at(-2)![0] / 4);
+    audio.surround([air]);
+    expect(inside.kept.has('fire0')).toBe(false);
+    expect(src.ends).toBeLessThan(Infinity);
+    chain.pass(5);
+    expect(src.to.size).toBe(0);
+    expect(inside.kept.has('air')).toBe(true);
+  });
+
+  it('waits for a loop that has not been fetched yet, rather than holding up anything else', () => {
+    const { audio } = engine();
+    const inside = held(audio);
+    audio.surround([{ id: 'river0', loop: 'river', at: { x: 0, y: 0, z: 9 }, gain: 1, reach: 7 }]);
+    expect(inside.kept.size).toBe(0);
+  });
+
+  it('puts in each place\'s own echo as it is entered, building it only once', () => {
+    const { audio, chain } = engine();
+    const echoes = (): Node[] => chain.made.filter((n) => n.kind === 'convolver');
+    expect(echoes()).toHaveLength(1);
+    audio.room(PLACES.bellgarth!.room);
+    expect(echoes()).toHaveLength(2);
+    audio.room(PLACES.bellgarth!.room);
+    expect(echoes()).toHaveLength(2);
+    // The old place's echo is let go, and the new one comes back as loud as its place says.
+    expect(echoes()[0]!.to.size).toBe(0);
+    const back = [...[...echoes()[1]!.to][0]!.to][0]!;
+    expect(back.gain.value).toBe(PLACES.bellgarth!.room.wet);
+  });
+});
+
 describe('the rule for leaving sounds out', () => {
   it('lets everything play until it is busy', () => {
     expect(crowded(0, 0.001)).toBe(false);
@@ -399,6 +453,21 @@ describe('a sound from behind a wall', () => {
     expect(cover.cutoff).toBeLessThan(open.cutoff);
     expect(cover.cutoff).toBeGreaterThan(WALLED.cutoff);
     expect(cover.gain).toBeCloseTo(open.gain * (1 + WALLED.gain) / 2);
+  });
+
+  it('loses its top from behind the head, so that behind is told from in front, and turns with the head', () => {
+    // The ear faces -z until it is turned.
+    const ahead = heard({ x: 0, y: 0, z: -12 }, () => true), behind = heard(there, () => true), beside = heard({ x: 12, y: 0, z: 0 }, () => true);
+    expect(behind.cutoff).toBeCloseTo(REAR.cutoff);
+    expect(ahead.cutoff).toBeGreaterThan(REAR.cutoff * 1.5);
+    expect(beside.cutoff).toBeCloseTo(ahead.cutoff);
+    expect(behind.gain).toBeCloseTo(ahead.gain * REAR.gain);
+    // Turned round, what was behind is in front.
+    const { audio, chain, fixed } = engine();
+    audio.setEar(0, 0, 0, Math.PI);
+    audio.play('weight.cinderBolt', there);
+    const dull = chain.made.filter((n) => !fixed.has(n)).find((n) => n.kind === 'filter' && n.type === 'lowpass')!;
+    expect(dull.frequency.value).toBeCloseTo(ahead.cutoff);
   });
 
   it('is heard in the open when the map is not known, or the sound is made right beside the ear', () => {

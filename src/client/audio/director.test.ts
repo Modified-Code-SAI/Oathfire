@@ -14,7 +14,8 @@ import { type Cmd, Match } from '../../../tests/helpers';
 import { Session } from '../match/session';
 import type { GameAudio, Tread } from './audio';
 import { SETS, type SetName } from './bank';
-import { SoundDirector } from './director';
+import { type SoundContext, SoundDirector } from './director';
+import type { Spot } from './ambience';
 import { groundAt, groundUnder } from './ground';
 import { RECIPES, isSound } from './recipes';
 
@@ -572,5 +573,23 @@ describe("the player's own footfalls", () => {
     expect(own[0].gear).toBe('plate');
     expect(own[0].weight).toBe(1.25);
     expect(steps.filter((t) => t.at).length).toBeGreaterThan(20);
+  });
+});
+
+describe('the place\'s own sound', () => {
+  it('takes up the map\'s echo once and keeps its loops going, heard from the player or from the eye they watch through', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx: SoundContext = { sim: session.sim, me: session.me.unit };
+    for (let i = 0; i < 5; i++) director.frame(ctx, 1 / 60, true);
+    expect(calls.filter((c) => c.name === 'room')).toHaveLength(1);
+    const kept = (): Spot[] => calls.filter((c) => c.name === 'surround').at(-1)!.args[0] as Spot[];
+    expect(calls.filter((c) => c.name === 'surround')).toHaveLength(5);
+    expect(kept().map((s) => s.loop)).toContain('air');
+    // Watching a team mate down on the river walk, the river is heard from there: level with that eye, beside it.
+    ctx.ear = { x: 14, y: 7.2, z: 20 };
+    director.frame(ctx, 1 / 60, true);
+    expect(kept().find((s) => s.loop === 'river' && s.at!.x > 0)!.at).toMatchObject({ y: 6.7, z: 20 });
   });
 });

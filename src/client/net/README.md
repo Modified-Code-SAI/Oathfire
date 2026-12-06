@@ -151,6 +151,14 @@ being drawn, so waiting for the picture would only show it late.)
   seconds), "High ping" when even the quickest recent round trip is over
   150 ms. A warning stays 2.5 s after the trouble passes. Nothing shows on a
   sound link; `server/tests/linkWarnings.test.ts` checks it over real links.
+- `Lookout` (`lookout.ts`) asks the server over plain web requests what the
+  Online menu should say before Play: how many people are in Quick play, and
+  what a friend's room code is playing and with how many, or that no room is
+  open under it. The menu asks when it is shown and every few seconds while it
+  is up. Asking also wakes a server nobody has used for a while (about two and
+  a half seconds), so it is ready when Play is pressed. `inviteLink` makes the
+  link the "Copy invite link" button puts on the clipboard: this page with the
+  room's code, which opens the game ready to join it.
 - `connect({ simulate: { latencyMs: 120, jitterMs: 20 } })` imitates a slow
   connection on a fast one, to feel what it is like (`?debug&lag=120` in the
   address). Messages keep their order however busy the page is.
