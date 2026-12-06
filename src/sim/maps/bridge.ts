@@ -17,6 +17,7 @@ import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../
 import { v3 } from '../vec';
 import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, eased, gateDressing, gatehouse, gateWards, hoistPosts, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
+import { acrossEnds, bothEnds, type Place } from '../places';
 import { withParts } from './shapes';
 
 /** The river. The banks at either end are at height 0, a little above it. */
@@ -292,6 +293,28 @@ middle.push(unseen(-24, 24, LID, LID + 1, -BASE_END - 4, BASE_END + 4));
 /** The cart's road for the team whose gate is in the south: up the street, across the market square to the arch, and on. */
 const ROAD = eased([v3(0, DECK, 3), v3(0, DECK, 20.5), v3(JOG, DECK, 26.5), v3(JOG, DECK, 44), v3(0, DECK, 47.5), v3(0, DECK, 49)], 1.4);
 
+// --------------------------------------------------------------------- what it is called
+/** The places players call by name. The high ones first: the wall walk, the lookout, the store's loft deck. */
+const PLACES: Place[] = [
+  ...acrossEnds([{ name: 'Lookout', x: [-12.5, -9.5], z: [0, 1.5], y: [HIGH - 0.5, HIGH + 3] }]),
+  ...bothEnds([
+    { name: 'Wall Walk', x: [-16, -12], z: [0, FORE_END], y: [HIGH - 0.5, HIGH + 3] },
+    { name: 'Store Loft', x: [STORE.x1, STORE.x2], z: [STORE.z1, STORE.z2], y: [STORE.top - 0.5, STORE.top + 3] },
+    { name: 'River Walk', x: [12, 17], z: [0, FORE_END], y: [LOW - 1, DECK - 0.5] },
+  ]),
+  ...acrossEnds([{ name: 'Shrine Square', x: [-12, 12], z: [0, SQUARE] }]),
+  ...bothEnds([
+    { name: "Boatmen's Store", x: [STORE.x1, STORE.x2], z: [STORE.z1, STORE.z2] },
+    { name: 'Street', x: [-12, STORE.x1], z: [SQUARE, 20] },
+    { name: 'Market Square', x: [-12, 12], z: [20, ARCH[0]] },
+    { name: 'Toll Arch', x: [-12, 12], z: [ARCH[0], ARCH[1]] },
+    { name: 'Guildhall', x: [HALL.x1, HALL.x2], z: [HALL.z1, HALL.z2] },
+    { name: 'Gate Street', x: [HALL.x2, 12], z: [ARCH[1], ROW_END] },
+    { name: 'Forecourt', x: [-16, 16], z: [ROW_END, FORE_END] },
+    { name: 'Gate', x: [-17.5, 17.5], z: [FORE_END, BASE_END + 2] },
+  ]),
+];
+
 export const BRIDGE: MapDef = withProps({
   id: 'vowbridge',
   name: 'Vowbridge',
@@ -316,4 +339,5 @@ export const BRIDGE: MapDef = withProps({
   // A draught on the wall walk where the lane comes up to it, and one on the river walk where the lane comes down.
   draughts: bothSides([v3(-14.2, HIGH, 23.8), v3(14.6, LOW, 20.8)]).flat(),
   lifts: bothLifts(LIFTS),
+  places: PLACES,
 }, mirroredProps(southProps));

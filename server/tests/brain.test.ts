@@ -19,10 +19,10 @@ beforeAll(async () => {
 let nav: NavGrid | null = null;
 
 /** A match on the test arena, and a way to hand heroes to bots of a given skill. */
-const bench = (skill = 1) => {
+const bench = (skill = 1, seed = 11) => {
   const m = new Match(ARENA);
   nav ??= NavGrid.build(m.sim.collision, ARENA);
-  const world: BotWorld = { sim: m.sim, nav, rng: seeded(11), skill };
+  const world: BotWorld = { sim: m.sim, nav, rng: seeded(seed), skill };
   const bots: Bot[] = [];
   const add = (hero: HeroId, team: number, x: number, z: number, thinking = true, build?: Partial<Build>): Unit => {
     const u = m.add(hero, team, x, z, undefined, build);
@@ -52,10 +52,14 @@ describe('a bot in the moment', () => {
       m.ready();
       const at = v3(me.pos.x, 0, me.pos.z);
       const strike = m.sim.scheduleStrike(caster, 'cinderfall', at, PYROMANCER.cinderfall.radius, PYROMANCER.cinderfall.delay);
-      run(PYROMANCER.cinderfall.delay + 0.3);
+      // How far from the middle it stands as the meteor comes down: once it has, the bot may go back to the fight.
+      let out = 0;
+      run(PYROMANCER.cinderfall.delay + 0.3, () => {
+        if (m.sim.strikes.includes(strike)) out = flat(me.pos, at);
+      });
       expect(m.sim.strikes.includes(strike), hero).toBe(false);
       expect(m.damageTo(me, 'cinderfall'), hero).toBe(0);
-      expect(flat(me.pos, at), hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
+      expect(out, hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
     }
   });
 
@@ -113,6 +117,51 @@ describe('a bot in the moment', () => {
     expect(flat(me.pos, foe.pos)).toBeGreaterThan(22);
     // Shooting back over its shoulder on the way.
     expect(m.damageTo(foe)).toBeGreaterThan(0);
+  });
+
+  it('goes in as the cat fresh, at an enemy standing apart, and not into their friends or when already hurt', () => {
+    const dives = (friends: number, health: number): boolean => {
+      const { m, add, run } = bench(0.5);
+      add('templar', 0, 0, 10, false);
+      for (let k = 0; k < friends; k++) add('cleric', 0, -3 + k * 6, 13, false);
+      const me = add('druid', 1, 0, 0);
+      m.ready();
+      me.hp = me.maxHp * health;
+      let cat = false;
+      run(4, () => {
+        // Without its bark, which would make it fresh again.
+        (me.hero!.cooldown as Record<string, number>).alt = 600;
+        if ((me.hero as { stance?: string }).stance === 'cat') cat = true;
+      });
+      return cat;
+    };
+    expect(dives(0, 1), 'alone').toBe(true);
+    expect(dives(2, 1), 'among friends').toBe(false);
+    expect(dives(0, 0.6), 'hurt').toBe(false);
+  });
+
+  it('as the cat, once it has had the worst of it, runs back to its healer for the rest of the form', () => {
+    const { m, add, run } = bench(0.5);
+    const foe = add('warrior', 0, 0, 10, false);
+    const me = add('druid', 1, 0, 0);
+    const healer = add('cleric', 1, 0, -30, false);
+    m.ready();
+    // In as the cat, by its own choice: the warrior stands alone.
+    run(4);
+    expect((me.hero as { stance?: string }).stance).toBe('cat');
+    const near = flat(me.pos, foe.pos);
+    expect(near).toBeLessThan(4);
+    // The warrior turns on it: a third of its health in a second.
+    let k = 0;
+    run(1, () => {
+      if (k++ % 10 === 0 && me.alive) m.sim.damage(me, me.maxHp * 0.06, foe, 'test', me.pos);
+    });
+    const from = flat(me.pos, healer.pos);
+    run(1.5);
+    expect(me.alive).toBe(true);
+    expect((me.hero as { stance?: string }).stance).toBe('cat');
+    expect(flat(me.pos, healer.pos)).toBeLessThan(from - 8);
+    expect(flat(me.pos, foe.pos)).toBeGreaterThan(near + 8);
   });
 
   it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
@@ -173,6 +222,45 @@ describe('a bot in the moment', () => {
     }
   });
 
+  it('side-steps one way then the other in quick, uneven turns, slower when clumsy', () => {
+    /** The gaps between its turns from one side to the other, in seconds, over 40 s of a fight. */
+    const turns = (skill: number): number[] => {
+      const { m, add, run } = bench(skill);
+      // Out in the open, so that nothing but its own choice turns it.
+      const foe = add('templar', 0, -4, -12, false);
+      const me = add('warrior', 1, -4, -22);
+      m.ready();
+      // Nothing hurts it, so it only fights: side to side, as it would in any fight.
+      foe.hp = foe.maxHp * 100;
+      let side = 0, since = 0, t = 0;
+      const gaps: number[] = [];
+      run(40, () => {
+        t++;
+        me.hp = me.maxHp;
+        // Its main attack only.
+        const cool = me.hero!.cooldown as Record<string, number>;
+        cool.alt = cool.q = cool.f = 600;
+        me.hero!.ult = 0;
+        const tx = foe.pos.x - me.pos.x, tz = foe.pos.z - me.pos.z, d = Math.hypot(tx, tz) || 1;
+        const across = (me.vel.x * tz - me.vel.z * tx) / d;
+        const now = across > 1.5 ? 1 : across < -1.5 ? -1 : 0;
+        if (now !== 0 && now !== side) {
+          if (side !== 0) gaps.push((t - since) / 60);
+          side = now;
+          since = t;
+        }
+      });
+      return gaps;
+    };
+    const middle = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    // Every foe on Super easy, Easy and Normal is as clumsy as this, or more.
+    const quick = turns(0.5), slow = turns(0.15);
+    expect(quick.length).toBeGreaterThanOrEqual(25);
+    expect(middle(quick)).toBeLessThan(1.1);
+    // Each turn about is its own choice: one is not taken for being stuck, which would hop it and turn it back.
+    expect(slow.length).toBeLessThan(quick.length * 0.7);
+  });
+
   it('gives ground toward a friend when it faces a crowd alone, and holds it when it does not', () => {
     for (const crowd of [3, 1]) {
       const { m, add, run } = bench();
@@ -204,9 +292,13 @@ describe('a bot in the moment', () => {
     const me = add('pyromancer', 1, 0, 0);
     m.ready();
     wounded.hp = wounded.maxHp * 0.15;
-    run(1.5);
+    // Nothing goes to the nearer one while the wounded one stands.
+    let early = 0;
+    run(1.5, () => {
+      if (wounded.alive) early = m.damageTo(near);
+    });
     expect(m.damageTo(wounded)).toBeGreaterThan(0);
-    expect(m.damageTo(near)).toBe(0);
+    expect(early).toBe(0);
     expect(me.alive).toBe(true);
   });
 
@@ -346,26 +438,33 @@ describe('a bot in the moment', () => {
 });
 
 describe('a bot on the easiest settings', () => {
-  /** Damage a lone bot does in `seconds` to an enemy warrior strafing 10 to 22 m off, healed each moment. */
+  /**
+   * Damage a lone bot does in `seconds` to an enemy warrior strafing 10 to 22 m off, healed each moment: summed
+   * over a few fights, since one alone turns on a hit or two.
+   */
   const pressure = (hero: HeroId, ease: BotWorld['ease'], seconds: number): number => {
-    const { m, world, add, run } = bench(0);
-    if (ease) world.ease = ease;
-    const me = add(hero, 1, 0, -8);
-    const foe = add('warrior', 0, 0, 8, false);
-    m.ready();
-    const move = seeded(5);
-    let side = 1, until = 0, i = 0;
-    run(seconds, () => {
-      if (i++ >= until) {
-        side = move() < 0.5 ? -1 : 1;
-        until = i + Math.round((0.4 + move()) * 60);
-      }
-      const d = flat(foe.pos, me.pos);
-      m.look(foe, me);
-      m.hold(foe, { moveX: side, moveZ: d < 10 ? -0.7 : d > 22 ? 0.7 : 0 });
-      foe.hp = foe.maxHp;
-    });
-    return m.damageTo(foe);
+    let dealt = 0;
+    for (let k = 0; k < 8; k++) {
+      const { m, world, add, run } = bench(0, 11 + k);
+      if (ease) world.ease = ease;
+      const me = add(hero, 1, 0, -8);
+      const foe = add('warrior', 0, 0, 8, false);
+      m.ready();
+      const move = seeded(5 + k);
+      let side = 1, until = 0, i = 0;
+      run(seconds, () => {
+        if (i++ >= until) {
+          side = move() < 0.5 ? -1 : 1;
+          until = i + Math.round((0.4 + move()) * 60);
+        }
+        const d = flat(foe.pos, me.pos);
+        m.look(foe, me);
+        m.hold(foe, { moveX: side, moveZ: d < 10 ? -0.7 : d > 22 ? 0.7 : 0 });
+        foe.hp = foe.maxHp;
+      });
+      dealt += m.damageTo(foe);
+    }
+    return dealt;
   };
 
   it('holds back: on Super easy it does well under half the damage of a bot of no skill that holds nothing back', () => {

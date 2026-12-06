@@ -83,6 +83,19 @@ export const boutOf = (run: GauntletRun, n: number): Bout => {
 /** The bout to be fought next. */
 export const nextBout = (save: GauntletSave): Bout => boutOf(save.run, save.run.won + 1);
 
+/** Who the player is, so that a foe of their own hero can be told apart. */
+export interface Fighter {
+  hero: HeroId;
+  body: Body;
+}
+
+/**
+ * A bout as the player meets it: a foe of the player's own hero and version is the other version, as in any match
+ * against bots, so that the two never share a name.
+ */
+export const facing = (b: Bout, me?: Fighter | null): Bout =>
+  me && b.foe === me.hero && b.body === me.body ? { ...b, body: me.body === 'male' ? 'female' : 'male' } : b;
+
 /** The seed of the run after one: spread, so that one run's order says nothing of the next's. */
 const nextSeed = (seed: number): number => (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0 || 1;
 

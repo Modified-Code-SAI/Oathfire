@@ -21,7 +21,7 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
-import { seasonDock, seasonNews, seasonSection } from '../season/view';
+import { bindSeason, seasonDock, seasonNews, seasonSection } from '../season/view';
 import { type SeasonChange, seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
 import { bindCardEditor, cardSection } from '../card/editor';
@@ -46,7 +46,7 @@ import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 import { type LadderChange, ladderFrom, newLadder } from '../ladder/ladder';
 import { ladderCareer, ladderNews, ladderPanel, ladderWhat } from '../ladder/view';
 import { type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, giveUpRun, newGauntlet } from '../../sim/gauntlet';
-import { gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { bindGauntlet, gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
@@ -318,6 +318,7 @@ export class Menu {
   private readonly gameLine: HTMLElement;
   private readonly levelLine: HTMLElement;
   private readonly mapLine: HTMLElement;
+  private readonly playPage: HTMLElement;
   private readonly mapsRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
@@ -580,6 +581,7 @@ export class Menu {
     this.gameLine = q('.g-line');
     this.levelLine = q('.l-line');
     this.mapLine = q('.mp-line');
+    this.playPage = q('.m-page[data-page="play"]');
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
     this.rankRow = q('.rank-block');
@@ -764,9 +766,13 @@ export class Menu {
       if (tab) {
         for (const t of this.summaryEl.querySelectorAll<HTMLElement>('[data-r]')) t.classList.toggle('on', t === tab);
         for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
+        this.fitSummary(true);
       }
     });
     // A run of the Gauntlet given up, for a new one from the first bout.
+    // The run's bouts name themselves where they are pointed at, on the Play page and in a bout's summary.
+    bindGauntlet(this.gauntletRow);
+    bindGauntlet(this.summaryEl);
     this.gauntletRow.addEventListener('click', (event) => {
       if (!(event.target as HTMLElement).closest('[data-gauntlet="restart"]')) return;
       this.settings.gauntlet = gauntletText(giveUpRun(this.gauntlet));
@@ -810,6 +816,7 @@ export class Menu {
       });
     }
     this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
+    bindSeason(this.q('.m-page[data-page="challenges"]'));
     // The player's card at the top of the Career page: its name is the one played under online.
     bindCardEditor(this.q('.m-page[data-page="career"]'), { settings: this.settings, builds: this.builds }, (key) => this.callbacks.onSettings(this.settings, key));
 
@@ -818,6 +825,11 @@ export class Menu {
       if (this.view === 'title' && this.ready_ && !(event.target as Element).closest('button')) this.begin();
     });
     document.addEventListener('keydown', (event) => this.key(event));
+    window.addEventListener('resize', () => {
+      if (this.view === 'summary') this.fitSummary(true);
+      this.fitPlay(true);
+    });
+    this.watchPlay();
     this.dragToSpin();
     // Fitted at once, so the title is in its place while the game loads; the game fits it again each frame after.
     this.fit(window.innerWidth, window.innerHeight);
@@ -900,6 +912,7 @@ export class Menu {
     this.fitFor = key;
     this.inset = hudInset(width, height, this.settings.hudWidth);
     this.el.style.setProperty('--inset', `${this.inset}px`);
+    this.fitPlay(true);
   }
 
   /** True while the hero behind the menu is being dragged round. */
@@ -939,6 +952,7 @@ export class Menu {
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
     this.setView('pages');
+    if (page === 'play') this.fitPlay(true);
   }
 
   /**
@@ -1009,7 +1023,9 @@ export class Menu {
   private showGuide(): void {
     const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
     this.q('.m-guide').classList.toggle('hidden', !banner);
-    this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner);
+    // Inside an online room it would only take the room's place on the page.
+    const inRoom = this.settings.mode === 'online' && this.inRoom !== '';
+    this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner || inRoom);
   }
 
   /**
@@ -1228,7 +1244,7 @@ export class Menu {
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
           ${result.ladder ? ladderNews(result.ladder) : ''}
-          ${result.gauntlet ? gauntletNews(result.gauntlet) : ''}
+          ${result.gauntlet ? gauntletNews(result.gauntlet, { hero: this.settings.hero, body: this.settings.body }) : ''}
           ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
@@ -1250,17 +1266,29 @@ export class Menu {
   }
 
   /**
-   * On a short screen the summary's card scrolls, its buttons held at its foot (menu.css). While it does, the card is
-   * marked so a shade falls behind the buttons and what scrolls under them does not show between them.
+   * A summary with much to say (a ranked match, challenges, the season's points) is drawn closer, in two steps, until
+   * it fits the screen, so what the match gave is seen without scrolling (menu.css, `.tight` and `.tighter`). One that
+   * still does not fit scrolls, its buttons held at its foot, and is marked so a shade falls behind them. `fresh`
+   * starts again from the roomiest, as when the screen changes size or another tab is shown; otherwise it only draws
+   * closer, so the card never flickers between the two.
    */
+  private fitSummary(fresh: boolean): void {
+    const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
+    if (!card) return;
+    const over = (): boolean => card.scrollHeight > card.clientHeight + 1;
+    if (fresh) card.classList.remove('tight', 'tighter');
+    if (over()) card.classList.add('tight');
+    if (over()) card.classList.add('tighter');
+    card.classList.toggle('scrolls', over());
+  }
+
   private watchSummary(): void {
     const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
-    if (!card || typeof ResizeObserver === 'undefined') return;
-    // The card and each part of it are watched, so a tab shown or the screen resized marks it afresh.
-    this.summaryFit ??= new ResizeObserver(() => {
-      const now = this.summaryEl.querySelector<HTMLElement>('.r-card');
-      now?.classList.toggle('scrolls', now.scrollHeight > now.clientHeight + 1);
-    });
+    if (!card) return;
+    this.fitSummary(true);
+    if (typeof ResizeObserver === 'undefined') return;
+    // The card and each part of it are watched, so the card shown after the top plays, or a part growing, fits afresh.
+    this.summaryFit ??= new ResizeObserver(() => this.fitSummary(false));
     this.summaryFit.disconnect();
     this.summaryFit.observe(card);
     for (const part of card.children) this.summaryFit.observe(part);
@@ -1386,7 +1414,7 @@ export class Menu {
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
     mark('[data-ranked]', (b) => b.dataset.ranked === (gauntlet ? 'gauntlet' : ranked ? 'on' : 'off'));
     this.gauntletRow.classList.toggle('hidden', !gauntlet);
-    if (gauntlet) this.gauntletRow.innerHTML = gauntletPanel(this.gauntlet);
+    if (gauntlet) this.gauntletRow.innerHTML = gauntletPanel(this.gauntlet, { hero: this.settings.hero, body: this.settings.body });
     this.ladderRow.classList.toggle('hidden', !ranked);
     if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
@@ -1429,6 +1457,30 @@ export class Menu {
     // In free play online, as in the practice yard, any form can be carried, earned or not.
     this.buildScreen.show(hero, shortName(name), this.triesAnything ? 'practice' : mode);
     this.masteryCard.show(hero, shortName(name));
+    this.fitPlay(true);
+  }
+
+  /**
+   * The Play page is drawn closer, in two steps, while what it holds runs past the screen (menu.css, `.tight` and
+   * `.tighter`): a room of friends holds the most, with the next match's objective, map and bot skill above the
+   * room's own rows. `fresh` starts again from the roomiest, as when the choice or the screen changes; otherwise it
+   * only draws closer, so the page never flickers between the two.
+   */
+  private fitPlay(fresh: boolean): void {
+    const page = this.playPage;
+    if (fresh) page.classList.remove('tight', 'tighter');
+    // A page not shown has no height to measure: it is fitted when it is opened.
+    if (page.clientHeight === 0) return;
+    const over = (): boolean => page.scrollHeight > page.clientHeight + 1;
+    if (over()) page.classList.add('tight');
+    if (over()) page.classList.add('tighter');
+  }
+
+  /** Each part of the Play page is watched, so a room's line or rows growing (a friend joining, a pick) fits afresh. */
+  private watchPlay(): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => this.fitPlay(false));
+    for (const part of this.playPage.children) watch.observe(part);
   }
 
   /**
