@@ -195,11 +195,14 @@ export interface FireBowl {
   foot: number;
 }
 
+/** The size of the shrine's great bowl. */
+export const SHRINE_BOWL = { height: 0.55, rim: 0.95, foot: 0.5 } as const;
+
 /** The fire bowls the renderer puts on a piece: one on a shrine, one on a statue's plinth, one at each end of a lintel. */
 export const fireBowlsOf = (piece: Piece): FireBowl[] => {
   if (piece.shape === 'cylinder') {
     if (piece.style !== 'shrine') return [];
-    return [{ x: piece.pos.x, y: piece.pos.y + piece.halfHeight, z: piece.pos.z, height: 0.55, rim: 0.95, foot: 0.5 }];
+    return [{ x: piece.pos.x, y: piece.pos.y + piece.halfHeight, z: piece.pos.z, ...SHRINE_BOWL }];
   }
   if (piece.ramp) return [];
   const top = piece.pos.y + piece.half.y;

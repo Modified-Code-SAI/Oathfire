@@ -108,6 +108,29 @@ describe('the side of a ramp', () => {
     }
     expect(missed).toEqual([]);
   });
+
+  it('is walked up onto when met at a broad slant, turned the way it rises', () => {
+    // Met 55 degrees or more off square, turned up the ramp, the side is lower than a step where the body meets it
+    // and higher a little further on, where a feeler for walls the way the keys steer met it. Taken for a wall, it
+    // was not tried a step up: the hero ran along beside the ramp at three quarters of a run, never onto it.
+    const tilt = Math.tan((15 * Math.PI) / 180);
+    const map = field([ramp(v3(-8, 0.3 - 8 * tilt, FACE - 2), v3(8, 0.3 + 8 * tilt, FACE - 2), 4, 'stone', 0.6)]);
+    const run = HERO_DATA.warrior.moveSpeed;
+    const missed: string[] = [];
+    for (const deg of [-45, -55, -65]) {
+      for (let k = 0; k < 4; k++) {
+        const { m, u } = runAt(map, 'warrior', (deg * Math.PI) / 180, 2 + (k / 4) * (run / 60));
+        let slowest = Infinity;
+        for (let t = 0; t < 45; t++) {
+          m.ticks(1);
+          if (t > 8) slowest = Math.min(slowest, Math.hypot(u.vel.x, u.vel.y, u.vel.z));
+        }
+        // Up on the ramp, past its side, at a run all the way.
+        if (!(u.grounded && u.pos.z < FACE - 0.1 && u.pos.y > 0.3 && slowest > run * 0.95)) missed.push(`${deg} ${k}: z ${u.pos.z.toFixed(2)} y ${u.pos.y.toFixed(2)} slowest ${(slowest / run).toFixed(2)}`);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
 });
 
 describe('the foot of a slope', () => {
