@@ -164,6 +164,45 @@ describe('a bot in the moment', () => {
     expect(flat(me.pos, foe.pos)).toBeGreaterThan(near + 8);
   });
 
+  it('unseen and hurt, slips off toward its healer without throwing a knife, which would show it', () => {
+    const { m, add, run } = bench(0.5);
+    const foe = add('warrior', 0, 0, 10, false);
+    const me = add('rogue', 1, 0, 0);
+    const healer = add('cleric', 1, 0, -30, false);
+    m.ready();
+    run(0.5);
+    me.hp = me.maxHp * 0.3;
+    // Hurt in the thick of it: Nightshroud, its way out.
+    run(0.5);
+    expect(m.sim.hasEffect(me, 'stealth', 'nightshroud')).toBe(true);
+    const from = flat(me.pos, healer.pos);
+    run(3);
+    expect(m.sim.hasEffect(me, 'stealth', 'nightshroud')).toBe(true);
+    expect(foe.hp).toBe(foe.maxHp);
+    expect(flat(me.pos, healer.pos)).toBeLessThan(from - 12);
+  });
+
+  it('unseen and whole, holds its knives until it is upon its enemy, where a clumsy bot throws at once', () => {
+    for (const skill of [0.5, 0.1]) {
+      const { m, add, run } = bench(skill);
+      const foe = add('templar', 0, 0, 22, false);
+      const me = add('rogue', 1, 0, 0);
+      m.ready();
+      m.sim.addEffect(me, 'stealth', me, 'nightshroud', 5);
+      m.sim.addEffect(me, 'haste', me, 'nightshroud', 5, 1.2);
+      // Where the veil ends: at its first knife, or not at all.
+      let shown = -1;
+      run(4, () => {
+        if (shown < 0 && !m.sim.hasEffect(me, 'stealth', 'nightshroud')) shown = flat(me.pos, foe.pos);
+      });
+      if (skill === 0.5) {
+        expect(shown).toBeGreaterThan(0);
+        expect(shown).toBeLessThan(11);
+        expect(foe.hp).toBeLessThan(foe.maxHp);
+      } else expect(shown).toBeGreaterThan(14);
+    }
+  });
+
   it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
     for (const [mine, theirs] of [[0.9, 1], [0.25, 0.1]] as const) {
       const { m, add, run } = bench(0.5);
