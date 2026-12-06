@@ -179,6 +179,8 @@ const table = {
   'death.leather': { echo: 0.2, layers: [s('body_fall', 0.9), s('hit_heavy', 0.4, { lowpass: 2400 }), s('gear_leather', 0.6, { delay: 0.14 }), s('cloth', 0.4, { delay: 0.28 })] },
   'death.plate': { level: 1.09, echo: 0.28, layers: [s('body_fall', 0.9), s('hit_heavy', 0.4, { lowpass: 2400 }), s('hit_plate', 0.55, { delay: 0.16, rate: 0.85 }), s('gear_plate', 0.7, { delay: 0.2 }), s('clang', 0.3, { delay: 0.34, rate: 0.8 })] },
   /** The player's own fall: the world drops away. */
+  /** A hero going into the river off the bridge: a big splash, the water closing over, and a few bubbles. */
+  'splash.fall': { level: 0.8, echo: 0.35, layers: [s('splash', 1, { pick: 0, rate: 0.8 }), s('splash', 0.55, { pick: 1, rate: 0.6, delay: 0.07 }), s('thump', 0.3, { lowpass: 380 }), s('bubble', 0.35, { delay: 0.3, length: 1.4, rate: 0.75, attack: 0.2 })] },
   'death.me': { level: 0.71, echo: 0.3, layers: [s('body_fall', 0.8, { lowpass: 2600 }), s('boom', 0.5, { rate: 0.8, lowpass: 500 }), s('bell_big', 0.2, { rate: 0.6, lowpass: 1400 }), n({ source: 'brown', filter: 'lowpass', freq: [[0, 700], [1, 90]], attack: 0.02, hold: 0.2, release: 1.6, gain: 0.5 }), thud(90, 30, 1.1, 0.34)] },
   'respawn.me': { level: 0.86, echo: 0.25, layers: [s('chime', 0.4, { pick: 1, length: 1.4 }), s('whoosh', 0.4, { rate: 0.8 }), s('cloth', 0.36, { delay: 0.1 }), shimmer(700, 3600, 0.6, 0.5)] },
   respawn: { level: 0.86, echo: 0.2, reach: 30, minor: true, layers: [s('puff', 0.34, { rate: 1.2 }), s('cloth', 0.3)] },

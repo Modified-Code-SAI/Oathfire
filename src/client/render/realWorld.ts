@@ -207,6 +207,11 @@ const layered = (x: number, y: number, octaves: number, ridged = false): number 
   return sum / weight;
 };
 
+/** How many trees stand along a river's banks past the towns, and how far from the middle of the map, east and west, they start and end. */
+const RIVER_TREES = 110;
+const RIVER_FROM = 108;
+const RIVER_TO = 160;
+
 /** The sky's fill on the far land, in linear light. */
 const LAND_SKY = new THREE.Color(0.3, 0.38, 0.5);
 
@@ -216,21 +221,38 @@ const LAND_SKY = new THREE.Color(0.3, 0.38, 0.5);
  * air are worked out once here for each corner and kept with it; the sun on it is worked out for each dot
  * by its material (see farLand.ts).
  */
+/** Where the far land begins and ends, in metres from the middle of the map. */
+const LAND_INNER = 124, LAND_OUTER = 600;
+/** How far a river valley's floor lies above the map's flat ground, past the map, in metres. */
+const VALLEY_FLOOR = 1.2;
+
+/**
+ * The height of the far land at a spot, from its gentle hills near the map to the mountains; with a river
+ * `valley` wide running east and west through the middle, the land opens into a valley for it.
+ */
+export const landHeight = (x: number, z: number, valley = 0): number => {
+  const r = Math.hypot(x, z);
+  const t = (r - LAND_INNER) / (LAND_OUTER - LAND_INNER);
+  const hills = THREE.MathUtils.smoothstep(t, 0, 0.14) * (5 + 26 * layered(x * 0.011, z * 0.011, 5));
+  // The range is tallest to the north, behind the keep.
+  const north = 0.5 + 0.5 * Math.max(0, -z / Math.max(r, 1));
+  const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 7, true), 1.6)) * north;
+  if (!valley) return hills + peaks - 1;
+  // Its bed lies under the water.
+  const open = THREE.MathUtils.smoothstep(Math.abs(z), valley, valley * 2.8);
+  const sides = (hills + peaks) * open - 1 - (1 - open) * 2.5;
+  // Past the map, the valley's floor lies a little above the flat ground the map stands on, so it is drawn
+  // as land in the far land's own haze, not as ground lost in the map's, and falls away into the river at its banks.
+  // By the map it stays under the map's ground, never level with it, so the two never fight to be seen.
+  const above = THREE.MathUtils.lerp(-1, VALLEY_FLOOR, THREE.MathUtils.smoothstep(r, LAND_INNER + 6, LAND_INNER + 46));
+  const floor = THREE.MathUtils.lerp(-3.5, above, THREE.MathUtils.smoothstep(Math.abs(z), valley, valley + 4));
+  return Math.max(sides, floor);
+};
+
 export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE.Color, snow: THREE.Color, fogDensity: number, valley = 0, sunGlow = new THREE.Color(0, 0, 0)): THREE.BufferGeometry => {
   const around = 640, rings = 96;
-  const inner = 124, outer = 600;
-  const heightAt = (x: number, z: number): number => {
-    const r = Math.hypot(x, z);
-    const t = (r - inner) / (outer - inner);
-    const hills = THREE.MathUtils.smoothstep(t, 0, 0.14) * (5 + 26 * layered(x * 0.011, z * 0.011, 5));
-    // The range is tallest to the north, behind the keep.
-    const north = 0.5 + 0.5 * Math.max(0, -z / Math.max(r, 1));
-    const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 7, true), 1.6)) * north;
-    if (!valley) return hills + peaks - 1;
-    // A river runs east and west through the middle: the land opens into a valley for it, and its bed lies under the water.
-    const open = THREE.MathUtils.smoothstep(Math.abs(z), valley, valley * 2.8);
-    return (hills + peaks) * open - 1 - (1 - open) * 2.5;
-  };
+  const inner = LAND_INNER, outer = LAND_OUTER;
+  const heightAt = (x: number, z: number): number => landHeight(x, z, valley);
   const position: number[] = [], index: number[] = [];
   for (let j = 0; j <= rings; j++) {
     const r = inner + (outer - inner) * Math.pow(j / rings, 1.25);
@@ -252,7 +274,7 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
   geo.computeVertexNormals();
   const normal = geo.getAttribute('normal') as THREE.BufferAttribute;
   const count = position.length / 3;
-  const colors = new Float32Array(count * 3), hazes = new Float32Array(count * 4), airs = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3), hazes = new Float32Array(count * 4), airs = new Float32Array(count * 3), woods = new Float32Array(count);
   const meadow = new THREE.Color(0.1, 0.15, 0.045), wood = new THREE.Color(0.035, 0.07, 0.028);
   const c = new THREE.Color(), haze = new THREE.Color(), n = V(0, 0, 0), ray = V(0, 0, 0);
   for (let i = 0; i < count; i++) {
@@ -264,9 +286,13 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
     }
     const patch = layered(x * 0.02 + 40, z * 0.02 - 12, 3);
     // Woods in patches on the lower slopes, bare rock where it is high or steep, snow on the tops.
-    c.copy(meadow).lerp(wood, Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40)));
-    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, ROCK_FROM, ROCK_BY));
+    const trees = Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40));
+    const bare = THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, ROCK_FROM, ROCK_BY);
+    c.copy(meadow).lerp(wood, trees);
+    c.lerp(rock, bare);
     c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, SNOW_FROM, SNOW_BY));
+    // How much of the corner is woodland, for the trees drawn dot by dot (see farLand.ts). Not on the river's bed.
+    woods[i] = y > -0.5 ? trees * (1 - bare) : 0;
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -305,6 +331,7 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
     }
   }
   geo.setAttribute('landHollow', new THREE.BufferAttribute(hollows, 1));
+  geo.setAttribute('landWood', new THREE.BufferAttribute(woods, 1));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setAttribute('landHaze', new THREE.BufferAttribute(hazes, 4));
   geo.setAttribute('landAir', new THREE.BufferAttribute(airs, 3));
@@ -624,15 +651,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       leafCard(key, root, out, size * rand(0.8, 1.25), centre, radii, 0.42 + 0.62 * depth, tone);
     }
   };
-  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number, baseY = 0): void => {
+  /** A tree; one `far` off is drawn plainer, with no limbs under its crown and no falling leaves, too far to see either. */
+  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number, baseY = 0, far = false): void => {
     const trunkH = rand(3.4, 4.6) * s;
     const r0 = 0.36 * s;
     const profile = [[1.7, 0], [1.2, 0.25], [1.02, 0.7], [0.92, trunkH * 0.5], [0.78, trunkH], [0.5, trunkH + 1.2 * s]].map(([k, y]) => new THREE.Vector2(r0 * k!, y!));
-    const trunk = repeats(new THREE.LatheGeometry(profile, 12), 2, (trunkH + 1.2 * s) / 1.8);
+    const trunk = repeats(new THREE.LatheGeometry(profile, far ? 7 : 12), 2, (trunkH + 1.2 * s) / 1.8);
     wrapped.add('bark', trunk, V(x, baseY - 0.05, z), 0xffffff, [rand(-0.05, 0.05), rand(0, 6), rand(-0.05, 0.05)], [0.8, 1]);
     const centre = V(x + rand(-0.3, 0.3) * s, baseY + trunkH + rand(1.5, 2.0) * s, z + rand(-0.3, 0.3) * s);
     const radii = V(rand(2.7, 3.3) * s, rand(2.1, 2.6) * s, rand(2.7, 3.3) * s);
-    const limbs = 4 + Math.floor(rand(0, 3));
+    const limbs = far ? 0 : 4 + Math.floor(rand(0, 3));
     for (let i = 0; i < limbs; i++) {
       const a = (i / limbs) * TAU + rand(-0.4, 0.4);
       const from = V(x, baseY + trunkH * rand(0.72, 0.98), z);
@@ -642,7 +670,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       wrapped.add('bark', limb, from.clone().lerp(to, 0.5), 0xffffff, new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()), [0.85, 1]);
     }
     crown(autumn ? 'leavesAutumn' : 'leaves', centre, radii, cards, 2.5 * s);
-    leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
+    if (!far) leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
   };
 
   /** A wrought-iron fire bowl, burning: its coals and their logs on top of its fuel (see braziers.ts). */
@@ -1238,6 +1266,21 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     if (!yard && site.houses.some((h) => Math.hypot(h[0] - x, h[1] - z) < 8)) continue;
     tree(x, z, rand(1.1, 1.9), random() < realm.autumn, 46);
   }
+  // Up and down the river past the towns, its banks are wooded in copses with meadow between, out to where
+  // the valley's hills begin: the river does not run on between bare fields to the end of sight.
+  if (site.water) {
+    const { bank } = site.water;
+    const copses = rng(5153);
+    for (let i = 0, planted = 0; planted < RIVER_TREES && i < RIVER_TREES * 6; i++) {
+      const x = (copses() < 0.5 ? -1 : 1) * (RIVER_FROM + (RIVER_TO - RIVER_FROM) * Math.pow(copses(), 1.3));
+      const z = (copses() < 0.5 ? -1 : 1) * (bank + 4 + 50 * Math.pow(copses(), 1.4));
+      // In copses: a tree stands where the copses' noise is high.
+      if (layered(x * 0.018 + 7.7, z * 0.018 - 3.1, 2) < 0.5) continue;
+      const y = Math.max(0, landHeight(x, z, bank)) - 0.4;
+      tree(x, z, 1.25 + 0.75 * copses(), copses() < realm.autumn, 22, y, true);
+      planted++;
+    }
+  }
 
   // Low hills that rise into mountains, as one sheet of land round the yard.
   const [landDetail, landClear] = realm.farLand ?? [0, 0];
@@ -1252,6 +1295,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       ...(realm.clouds ? { clouds: realm.clouds } : {}),
       rock: new THREE.Color(mood.mountains.rock),
       snow: new THREE.Color(mood.mountains.snow),
+      woods: { autumn: realm.autumn },
     }),
   );
   land.name = 'land';

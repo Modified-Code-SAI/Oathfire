@@ -71,6 +71,12 @@ it. If the server says it has no such room, the game asks once more with
 the same code, and everyone else coming back to it joins it there. The match
 starts afresh, among the same people, and the game says why.
 
+A room that moves to another mode or map between matches sends `RoomMove`
+and closes the connection: `net.moveTo` says where, and `net.dropped` stays
+false. The game raises that map and comes straight back with `reopenRoom: true`
+and the new place, on the same side, and is seated in the room's next match
+there (`comeBack` in `main.ts`).
+
 ### Keeping the link
 
 The host the server runs on ends every connection after an hour. Some time
@@ -134,7 +140,9 @@ being drawn, so waiting for the picture would only show it late.)
 - `net.standing` and `net.onStanding`: the score, the tick the clock runs out
   at, each seat's tally for the scoreboard (defeats, assists, falls, damage,
   healing and shielding, see `src/sim/tally.ts`), the winner once there is
-  one, and when the next match starts.
+  one, when the next match starts, and where (`next`) if the room moves for it.
+- `net.picksNext` and `net.askNext(game, map)`: in a room of friends, picks
+  the mode and map of the room's next match. Everyone in it is told.
 - `net.pick({ hero, body, build, team })`: plays another hero, version or set
   of forms, or on the other team, without leaving the room. The server makes
   the change at the player's gate and answers with a seat note

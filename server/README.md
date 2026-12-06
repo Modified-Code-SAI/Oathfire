@@ -135,15 +135,35 @@ A game that asks for nothing, or for something the server does not know, gets
 a skirmish. The server keeps the score, the clock and each seat's defeats and
 falls, and tells every player whenever any of it changes.
 
-The first room on each map since the server started takes about a second to
-open, while the bots' route map is worked out; every other room stutters for
-that second. After that the route map is kept.
+Bots find their way by a route map of each map, which takes seconds to work
+out, and nothing else moves on the server meanwhile: on the live server,
+opening the first Bellgarth room froze it, and every other match, for 5.1
+seconds. So the published server has them worked out while it is being built
+(`server/bots/bake.ts`, run by the `Dockerfile`), and reads them from
+`ROUTES_FILE` when it starts, in about a twentieth of a second. A server run
+without that file, `npm run server` say, works them out a little at a time
+between ticks from when it starts, and a room opened on a map before its turn
+comes waits a second or two for it as before. A map changed since its route map
+was written gets it worked out the same way.
 
 When a match is decided the room rests for fifteen seconds, in which nothing
 counts. Then the next match starts in the same room: everyone keeps their seat,
 their team, their hero and the form on each of its buttons, and is stood afresh
 at their own end with the score and the clock set back. A practice room keeps
 no score and never ends.
+
+A room can move to another mode or map for its next match. In a room of
+friends anyone in it can pick where (`NextAsk`; any mode but a duel), and
+everyone is told who picked what (`Standing.next`); picking what the room
+plays now calls it off. A Quick play room of an objective mode takes the maps
+in turn (`nextInTurn` in `src/sim/net/arena.ts`), and nobody picks for the
+strangers in it. When the rest ends, each player is sent `RoomMove` and the
+room closes; the lobby remembers its code for two minutes, keeping its place
+on a full server, and the first game back with `Hello.reopen` opens it there,
+with the bots and kind of room it had, whatever the hello asks for. Everyone
+keeps their side, and their key, so a game that tries twice takes one seat. Free play never ends, so a room of it moves ten seconds
+after the pick. With nothing picked, the next match is played where the room
+is.
 
 A player brings their hero's build with them when they join: which form sits
 on each button. Every player's game is told every hero's build, so each sees
@@ -191,6 +211,7 @@ All optional, set as environment variables before the command:
 | `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
 | `ACCOUNTS` | Set to `off` to seat everyone with the forms they bring, without checking signed-in players' saves | on |
 | `FIREBASE_PROJECT` | The Firebase project whose sign-in and saves are used | `oathfire-a77d7` |
+| `ROUTES_FILE` | The bots' route maps, worked out by `node --import tsx server/bots/bake.ts FILE` | worked out while running |
 
 For example: `BOT_SKILL=0.2 npm run server`.
 
@@ -231,7 +252,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | `netsim.ts` | The rules world as the server runs it: fair hits, who caused what |
 | `history.ts` | Where everyone was over the last fraction of a second |
 | `loop.ts` | Keeps time at 60 steps a second |
-| `bots/` | The bots: a route map (`nav.ts`), a brain (`brain.ts`) and a plan for each hero (`profiles.ts`) |
+| `bots/` | The bots: a route map (`nav.ts`, worked out ahead by `bake.ts`), a brain (`brain.ts`) and a plan for each hero (`profiles.ts`) |
 | `tests/` | Automatic tests, including whole matches over a pretend internet |
 
 When a hero joins the roster or its kit changes, `bots/profiles.ts` is the only

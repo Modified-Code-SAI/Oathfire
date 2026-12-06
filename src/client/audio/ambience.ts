@@ -61,6 +61,44 @@ export interface Place {
   creaks?: readonly [number, number];
 }
 
+/**
+ * Indoors: under a roof with walls close round, a sound comes straight back off them, close and quick, and the open
+ * air outside is heard only through the doors. A roof within `roof` metres above the ear counts, and an upright wall
+ * within `walls` metres along each of eight ways round, looked for a little upward (`tilt`, the rise per metre) so a
+ * crate, a hay bale or a low wall is looked over; a ceiling met first is not a wall, so the space under a granary on
+ * legs or a shed with open sides stays mostly outside. A place begins to count as inside when `closed` of the eight
+ * ways are walled, and is wholly inside at `full` (a passage under an arch, open only ahead and behind, is three
+ * quarters walled). The measure is taken every `every` seconds and eased over `ease`, so going through a door is heard
+ * as a change, not a click. Wholly inside, the open air and the crickets fall to `air` of their level.
+ */
+export const ROOMS = { roof: 8, walls: 12, tilt: 0.2, closed: 0.3, full: 0.75, every: 0.15, ease: 0.35, air: 0.4 } as const;
+
+/** How far along a ray the map first stops it within `max`, and the way the face it meets looks, or null if nothing does. `dir` is unit length. */
+export type Cast = (from: V3, dir: V3, max: number) => { distance: number; normal: V3 } | null;
+
+const UP: V3 = { x: 0, y: 1, z: 0 };
+const ROUND: readonly V3[] = Array.from({ length: 8 }, (_, i) => {
+  const flat = 1 / Math.hypot(1, ROOMS.tilt);
+  return { x: Math.cos((i * Math.PI) / 4) * flat, y: ROOMS.tilt * flat, z: Math.sin((i * Math.PI) / 4) * flat };
+});
+
+/**
+ * How far inside a room an ear is, from 0 (in the open, or under a roof with open sides) to 1 (roofed and walled round);
+ * null when the ear is in something solid, a head through a beam for a moment, which says nothing either way.
+ */
+export const enclosure = (ear: V3, cast: Cast): number | null => {
+  const roof = cast(ear, UP, ROOMS.roof);
+  if (roof === null) return 0;
+  if (roof.distance < 1e-3) return null;
+  let walled = 0;
+  for (const way of ROUND) {
+    // A wall stands upright: a ceiling the ray meets first, or the top of a crate, is not one.
+    const face = cast(ear, way, ROOMS.walls);
+    if (face && Math.abs(face.normal.y) < 0.5) walled++;
+  }
+  return Math.max(0, Math.min(1, (walled / ROUND.length - ROOMS.closed) / (ROOMS.full - ROOMS.closed)));
+};
+
 /** The stone yard the game began with: walls on every side close by. */
 const YARD_ROOM: Room = { length: 1.7, decay: 6.2, early: [[0.033, 0.7], [0.049, -0.55], [0.074, 0.4], [0.101, -0.25]], wet: 0.5, dark: 0 };
 
@@ -197,7 +235,16 @@ export class Ambience {
   private lastSail = -1;
   private cartCreakIn = 0;
   private readonly fires: Array<[V3, number]> = [];
+  /** How far inside a room the ear is, eased (`ROOMS`), the last measure taken, and seconds to the next. */
+  private inside = 0;
+  private aim = 0;
+  private measureIn = 0;
   constructor(private readonly roll: () => number = Math.random) {}
+
+  /** How far inside a room the ear is now, from 0 to 1, as `indoors` last eased it. */
+  get within(): number {
+    return this.inside;
+  }
 
   /** The place being played, once a map is known. */
   get place(): Place | null {
@@ -213,7 +260,24 @@ export class Ambience {
     this.bellIn = place.bell ? between(place.bell, this.roll()) * 0.15 : 0;
     this.creakIn = place.creaks ? between(place.creaks, this.roll()) : 0;
     this.lastSail = -1;
+    this.inside = this.aim = this.measureIn = 0;
     return true;
+  }
+
+  /**
+   * Takes the measure of the room round `ear` every so often (`ROOMS.every`), with `cast` to find the roof and walls,
+   * and eases toward it over the `dt` seconds just gone. Returns how far inside the ear is, from 0 to 1.
+   */
+  indoors(dt: number, ear: V3, cast: Cast | null): number {
+    if (!cast || !this.layout) return this.inside;
+    this.measureIn -= dt;
+    if (this.measureIn <= 0) {
+      this.measureIn = ROOMS.every;
+      this.aim = enclosure(ear, cast) ?? this.aim;
+    }
+    this.inside += (this.aim - this.inside) * Math.min(1, dt / ROOMS.ease);
+    if (Math.abs(this.aim - this.inside) < 0.002) this.inside = this.aim;
+    return this.inside;
   }
 
   /** The loops to keep sounding for an ear at `ear` (the head, not the feet), with the objective as it stands. */
@@ -223,8 +287,10 @@ export class Ambience {
     const layout = this.layout;
     if (!layout) return out;
     const { place } = layout;
-    out.push({ id: 'air', loop: place.air, at: null, gain: place.airGain, reach: 1 });
-    if (place.crickets) out.push({ id: 'crickets', loop: 'crickets', at: null, gain: place.crickets, reach: 1 });
+    // Indoors, the open air is heard only through the doors.
+    const open = 1 - (1 - ROOMS.air) * this.inside;
+    out.push({ id: 'air', loop: place.air, at: null, gain: place.airGain * open, reach: 1 });
+    if (place.crickets) out.push({ id: 'crickets', loop: 'crickets', at: null, gain: place.crickets * open, reach: 1 });
     if (place.river) {
       // Water far below is heard over whatever stands lower than the eyes, a parapet or a rail, and not through a house.
       // So each side is heard from the open air over its water at the player's own height, which is walled off just

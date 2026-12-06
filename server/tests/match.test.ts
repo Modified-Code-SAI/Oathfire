@@ -442,7 +442,7 @@ describe('titles', () => {
 });
 
 describe('cards', () => {
-  const card: CardInfo = { hero: 'warrior', body: 'male', backdrop: 'gilded', titleHero: 'shaman', title: 3, rank: 8, level: 17 };
+  const card: CardInfo = { hero: 'warrior', body: 'male', backdrop: 'gilded', titleHero: 'shaman', title: 3, seasonTitle: 'ashborn', crest: 5, rank: 8, level: 17 };
   /** The card each person's seat shows on the roster a player was last sent, by name. */
   const cardsSeen = (conn: Wire): Record<string, CardInfo | undefined> => {
     const last = conn.texts.filter((t) => t.t === 'roster' || t.t === 'welcome').at(-1);

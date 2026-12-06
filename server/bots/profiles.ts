@@ -272,7 +272,12 @@ export interface FormChange {
   attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees' | 'melee' | 'groundShot' | 'clickEvery'>;
   /** For any other button: the moments this form is used, in place of the standard ones. */
   uses?: readonly AbilityUse[];
+  /** For an ultimate that rides on the hero for a while: how the bot fights while it does. */
+  riding?: Partial<BotProfile>;
 }
+
+/** The stance a bot plays in while an ultimate rides on its hero (`FormChange.riding`). */
+export const RIDING = 'riding';
 
 const FORMS: Record<string, Record<string, FormChange>> = {
   [WARRIOR.id]: {
@@ -530,9 +535,11 @@ const FORMS: Record<string, Record<string, FormChange>> = {
         { when: 'enemy', near: 25, far: 70, aim: 'none', chance: 0.02 },
       ],
     },
-    // It rides on him, so it is for when the enemy is already near.
+    // It rides on him: called up with the enemy a short run off, best on several together, and carried in
+    // among them while it lasts. Kept for when they were already near, he fought from too far to ever use it.
     walkingStorm: {
-      uses: [{ when: 'enemy', far: SHAMAN.walkingStorm.auraRadius - 1, aim: 'none', chance: 0.1, crowd: { count: 2, radius: SHAMAN.walkingStorm.auraRadius - 1, around: 'self' } }],
+      uses: [{ when: 'enemy', far: SHAMAN.walkingStorm.auraRadius + 6, aim: 'none', chance: 0.1, crowd: { count: 2, radius: SHAMAN.walkingStorm.auraRadius - 1 } }],
+      riding: { keepAt: SHAMAN.walkingStorm.auraRadius - 6 },
     },
     deepwellTotem: {
       uses: [
@@ -562,6 +569,7 @@ const built = (heroId: string, base: BotProfile, build: Readonly<Build>): BotPro
     if (!change) continue;
     if (slot === 'primary') profile = { ...profile, ...change.attack };
     else if (change.uses) profile = { ...profile, uses: { ...profile.uses, [slot]: change.uses } };
+    if (change.riding) profile = { ...profile, stances: { ...profile.stances, [RIDING]: change.riding } };
   }
   BUILT.set(key, profile);
   return profile;

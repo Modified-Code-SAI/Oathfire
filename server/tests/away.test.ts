@@ -61,9 +61,10 @@ describe('a player who is away', () => {
     net.run(0.25);
     expect(absent(net, ann)).toBe(false);
     // She is back wherever the bot had her hero, often in a fight. The other bots are stilled now, so that no blow of
-    // theirs moves it while this watches it go only where she sends it.
+    // theirs moves it while this watches it go only where she sends it. One still on its way when stilled comes to a
+    // stop within the second, and may stop against her and nudge her aside: the watch starts once they are all still.
     (net.match as unknown as { idleBots: boolean }).idleBots = true;
-    net.run(0.5);
+    net.run(1.5);
     const stood = { ...hero.pos };
     net.run(1);
     expect(apart(hero.pos, stood)).toBeLessThan(0.05);
@@ -157,6 +158,11 @@ describe('a player who is away', () => {
     expect(net.match.humans).toBe(1);
     expect(absent(net, back)).toBe(false);
     const hero = net.unitOf(back);
+    // Felled while the bot played for them, the hero is back at home first: the watch starts once it is up there.
+    if (!hero.alive) {
+      for (let s = 0; s < 40 && !hero.alive; s++) net.run(0.5);
+      net.run(0.5);
+    }
     const stood = { ...hero.pos };
     net.run(1);
     expect(apart(hero.pos, stood)).toBeLessThan(0.05);

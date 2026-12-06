@@ -9,6 +9,7 @@
 import { type Career, type RecentMatch, cleanCareer, cleanRecent, mergeCareer, mergeRecent } from './career';
 import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from './data';
 import { titleEarned } from './mastery';
+import { mergeSeason, seasonFrom, seasonText } from './season';
 
 /** Points that earn one form. The browser's store counts in the same points. */
 export const FORM_COST = 100;
@@ -59,6 +60,8 @@ export const SYNCED_SETTINGS = [
   'ladder',
   // What the player has chosen for their card (src/client/card/choice.ts), as a line of text.
   'card',
+  // Where the player stands on the season's track, and every season reward earned (src/sim/season.ts), as a line of text.
+  'season',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -149,6 +152,9 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
     out.heroes[hero] = merged;
   }
   out.settings = { ...theirs.settings, ...mine.settings };
+  // A season reward earned on either computer is kept, and so are the season's points of whichever has more.
+  const a = seasonFrom(mine.settings.season ?? ''), b = seasonFrom(theirs.settings.season ?? '');
+  if (a && b && (mine.settings.season || theirs.settings.season)) out.settings.season = seasonText(mergeSeason(a, b));
   return out;
 };
 

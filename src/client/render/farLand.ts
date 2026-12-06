@@ -10,6 +10,7 @@
 // never fought in a cloud's shade.
 
 import * as THREE from 'three';
+import { realNoise } from './real';
 
 /** What a world's far land needs to light itself: the way to the sun, its light and the sky's fill. */
 export interface FarLandLight {
@@ -24,6 +25,8 @@ export interface FarLandLight {
   /** The mountains' bare rock and snow, in linear light. Left out, each dot keeps the colour of the sheet's corners. */
   rock?: THREE.Color;
   snow?: THREE.Color;
+  /** The woods on the hills drawn tree by tree, and the share of their trees in autumn colours, 0 to 1. Left out, the woods are one flat colour. */
+  woods?: { autumn: number };
 }
 
 /**
@@ -39,6 +42,9 @@ export const SNOW_BY = 142;
 /** Heights the haze starts to thin at and is thinnest by, in metres. */
 export const CLEAR_FROM = 10;
 export const CLEAR_BY = 150;
+
+/** How wide a tree's crown is in the far woods, in metres. */
+export const CROWN = 7;
 
 /** How rough the land is made below the size of the sheet's corners, in metres of height, at full detail. */
 const ROUGH = 5;
@@ -65,6 +71,8 @@ const VERTEX_PARS = /* glsl */ `
 attribute vec4 landHaze;
 attribute vec3 landAir;
 attribute float landHollow;
+attribute float landWood;
+varying float vLandWood;
 varying vec3 vLandAt;
 varying vec3 vLandNormal;
 varying vec4 vLandHaze;
@@ -78,6 +86,7 @@ vLandNormal = normalize( mat3( modelMatrix ) * normal );
 vLandHaze = landHaze;
 vLandAir = landAir;
 vLandHollow = landHollow;
+vLandWood = landWood;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -89,6 +98,9 @@ uniform vec4 landClouds;
 uniform vec3 landRock;
 uniform vec3 landSnow;
 uniform float landRecolour;
+uniform vec2 landWoods;
+uniform sampler2D landNoiseMap;
+varying float vLandWood;
 varying vec3 vLandAt;
 varying vec3 vLandNormal;
 varying vec4 vLandHaze;
@@ -130,6 +142,14 @@ vec2 landRough( vec2 p, float footprint ) {
 	}
 	return slope;
 }
+// Smooth noise from the noise picture every surface shares, one random value a cell: each cell is eased into
+// the next, so the cells read as round bumps and not as the picture's squares.
+float landCells( vec2 p, float channel ) {
+	vec2 q = p - 0.5, i = floor( q ), f = fract( q );
+	f = f * f * ( 3.0 - 2.0 * f );
+	vec4 v = texture2D( landNoiseMap, ( i + f + 0.5 ) / 64.0 );
+	return channel < 0.5 ? v.r : channel < 1.5 ? v.g : v.b;
+}
 // How much of this spot lies in a cloud's shadow, 0 to 1. The clouds are a layer of noise high up, and the
 // shadow is found where the way to the sun crosses it, so higher land sees it shifted, as it would.
 float landCloud( vec3 at ) {
@@ -147,6 +167,27 @@ const FRAGMENT = /* glsl */ `
 	if ( detail > 0.0 ) {
 		vec2 slope = landRough( vLandAt.xz, max( length( fwidth( vLandAt.xz ) ), 0.05 ) );
 		n = normalize( n - vec3( slope.x, 0.0, slope.y ) * ( ${ROUGH.toFixed(1)} * detail ) );
+		if ( landWoods.x > 0.0 ) {
+			// The woods: the corners' share of trees, its edge broken up dot by dot into copses and clearings,
+			// and kept off ground too steep to hold them.
+			vec2 at = vLandAt.xz;
+			float ragged = landCells( at / 60.0, 0.0 ) + landCells( at / 21.0 + 17.0, 1.0 ) * 0.5 - 0.75;
+			float woods = smoothstep( 0.3, 0.6, vLandWood + ragged * 0.55 ) * smoothstep( 0.5, 0.7, n.y );
+			// Each tree's crown, lit on its top and its sunward side and dark in the gaps between, faded out
+			// where a dot is too big to show one, so nothing shimmers in the distance.
+			float foot = max( length( fwidth( at ) ), 0.05 );
+			float shown = woods * clamp( ${CROWN.toFixed(1)} / ( foot * 2.5 ) - 1.0, 0.0, 1.0 ) * min( detail, 1.0 );
+			vec2 p = at / ${CROWN.toFixed(1)};
+			float crown = landCells( p, 2.0 );
+			vec2 rise = vec2( landCells( p + vec2( 0.3, 0.0 ), 2.0 ) - crown, landCells( p + vec2( 0.0, 0.3 ), 2.0 ) - crown );
+			n = normalize( n - vec3( rise.x, 0.0, rise.y ) * 3.2 * shown );
+			// Dark firs, lighter broadleaves in stands, and some turned in autumn.
+			float kind = landCells( p * 0.31 + 5.0, 0.0 );
+			vec3 tree = mix( vec3( 0.022, 0.05, 0.024 ), vec3( 0.06, 0.1, 0.028 ), smoothstep( 0.35, 0.75, kind ) );
+			tree = mix( tree, mix( vec3( 0.17, 0.065, 0.016 ), vec3( 0.15, 0.11, 0.02 ), landCells( p * 0.9 + 9.0, 1.0 ) ), step( landCells( p * 0.45 + 31.0, 1.0 ), landWoods.y ) * smoothstep( 0.2, 0.5, kind ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, tree, woods * min( detail, 1.0 ) );
+			diffuseColor.rgb *= mix( 1.0, 0.45 + 0.8 * smoothstep( 0.15, 0.8, crown ), shown );
+		}
 		// The sky's light comes from above, so steep faces and the bottoms of gullies get less of it.
 		sky = mix( 1.0, ( 0.7 + 0.45 * n.y ) * vLandHollow, min( detail, 1.0 ) );
 		if ( landRecolour > 0.0 ) {
@@ -182,6 +223,8 @@ export const farLandMaterial = (light: FarLandLight): THREE.MeshBasicMaterial =>
     landRock: { value: (light.rock ?? new THREE.Color(0, 0, 0)).clone() },
     landSnow: { value: (light.snow ?? new THREE.Color(0, 0, 0)).clone() },
     landRecolour: { value: light.rock && light.snow ? 1 : 0 },
+    landWoods: { value: new THREE.Vector2(light.woods ? 1 : 0, light.woods?.autumn ?? 0) },
+    landNoiseMap: realNoise(),
   };
   mat.onBeforeCompile = (shader) => {
     for (const part of ['#include <common>', '#include <begin_vertex>']) {
