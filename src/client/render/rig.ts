@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
+import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
 import { heroSurface } from './heroSurface';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
@@ -57,8 +58,11 @@ export class Skin {
   private outlineFull = 0;
   readonly outline: Outline = { color: { value: new THREE.Color() }, strength: { value: 0 } };
 
-  /** Makes a body's own copy of a material, so one hero can fade or flash without the others. */
-  wear(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  /**
+   * Makes a body's own copy of a material, so one hero can fade or flash without the others. Where the hero's
+   * picture has metal on it (`metal`), that shines as metal, as their arms do in their own view.
+   */
+  wear(source: THREE.MeshStandardMaterial, metal?: MetalKey): THREE.MeshStandardMaterial {
     const mat = source.clone();
     // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
     mat.metalness = 0;
@@ -86,6 +90,7 @@ export class Skin {
     mat.userData.heroRim = rimPower;
     mat.customProgramCacheKey = () => 'oathfire-skin';
     heroSurface(mat);
+    if (metal) shineMetal(mat, metal);
     this.materials.push(mat);
     return mat;
   }
@@ -131,7 +136,7 @@ export class Skin {
 }
 
 /** Copies a model so it can stand in the world, shows its full or its lighter mesh, and gives it its own skin. */
-const stand = (gltf: GLTF, light: boolean, skin: Skin): THREE.Group => {
+const stand = (gltf: GLTF, light: boolean, skin: Skin, metal?: MetalKey): THREE.Group => {
   const root = cloneSkinned(gltf.scene) as THREE.Group;
   root.traverse((node) => {
     const mesh = node as THREE.SkinnedMesh;
@@ -141,7 +146,7 @@ const stand = (gltf: GLTF, light: boolean, skin: Skin): THREE.Group => {
     mesh.receiveShadow = true;
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
-    mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial);
+    mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial, metal);
     castAsBody(mesh);
   });
   return root;
@@ -289,7 +294,7 @@ export class Biped {
   private readonly leanAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
-    this.root = stand(body, options.light, this.skin);
+    this.root = stand(body, options.light, this.skin, options.hero ? HERO_METAL[options.hero] : undefined);
     this.baseTurn = this.root.quaternion.clone();
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { HERO_METAL, shineMetal } from './heroMetal';
+import { Skin } from './rig';
 
 /** Builds a material's shader the way the renderer would, without a graphics card. */
 const built = (mat: THREE.MeshStandardMaterial) => {
@@ -53,5 +54,21 @@ describe('armour that looks like metal', () => {
     shineMetal(mat, HERO_METAL.necromancer!);
     expect(built(mat).fragmentShader).toContain('// grain');
     expect(mat.customProgramCacheKey()).toBe('grain-metal');
+  });
+
+  it("shines on a hero's body as others see it, as on their own arms, with one shader for every such body", () => {
+    const painted = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+    const plain = new Skin().wear(painted());
+    const gilt = new Skin().wear(painted(), HERO_METAL.templar);
+    const steel = new Skin().wear(painted(), HERO_METAL.warrior);
+    expect(plain.customProgramCacheKey()).toBe('oathfire-skin');
+    expect(gilt.customProgramCacheKey()).toBe('oathfire-skin-metal');
+    expect(steel.customProgramCacheKey()).toBe(gilt.customProgramCacheKey());
+    const fragment = built(gilt).fragmentShader;
+    expect(fragment).toContain('gMetal = metalShare( diffuseColor.rgb )');
+    // Still the body it was: the team's edge light, the hit flash and the painted relief.
+    expect(fragment).toContain('totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge');
+    expect(fragment).toContain('uniform float heroRelief;');
+    expect(built(plain).fragmentShader).not.toContain('metalShare');
   });
 });

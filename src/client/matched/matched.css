@@ -1,0 +1,38 @@
+/* Bots that match the player: the button beside the bot settings, and the line of settings on the summary. */
+
+/* The heading of the bot settings, with the button that matches the bots to the player at its right. */
+.levels-block h3 { display: flex; align-items: center; gap: 0.9em; min-width: 0; }
+.l-match {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 0.55em; padding: 0.3em 0.75em 0.3em 0.45em; border: 0; border-radius: 999px; cursor: pointer;
+  font: 700 1.05em var(--body); letter-spacing: 0.08em; text-transform: none; color: #fff0c8;
+  background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.6);
+}
+.l-match:hover { filter: brightness(1.22); }
+/* A little switch: off at the left, lit and over at the right when the bots match the player. */
+.l-match i { position: relative; width: 1.9em; height: 1.05em; border-radius: 999px; background: rgba(255, 240, 200, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 240, 200, 0.28); transition: background 0.15s; }
+.l-match i::after { content: ''; position: absolute; top: 0.15em; left: 0.15em; width: 0.75em; height: 0.75em; border-radius: 50%; background: #d8c9a6; transition: transform 0.15s, background 0.15s; }
+.l-match.on { box-shadow: 0 0 0 1px rgba(255, 205, 120, 0.8), 0 0 1em rgba(255, 150, 60, 0.25); }
+.l-match.on i { background: linear-gradient(90deg, #c97a2a, #f0b452); }
+.l-match.on i::after { transform: translateX(0.85em); background: #fff6e0; }
+/* While the bots match the player, the setting they start nearest is marked, but not chosen. */
+.levels button.auto { box-shadow: 0 0 0 1px rgba(255, 205, 120, 0.75), inset 0 0 0 1px rgba(255, 205, 120, 0.35); background-image: repeating-linear-gradient(135deg, rgba(255, 205, 120, 0.1) 0 0.5em, transparent 0.5em 1em); }
+
+/* In the summary: where the bots started and ended the match, and where the next starts. */
+.r-matched { display: grid; gap: 0.4em; padding: 0.55em 0.9em 0.6em; border-radius: 3px; background: rgba(14, 10, 7, 0.72); box-shadow: 0 0 0 1px rgba(143, 115, 53, 0.5); }
+.r-matched p { margin: 0; }
+.mt-head { font: 700 1em var(--display); letter-spacing: 0.06em; color: #fff0c8; }
+.mt-text { font: 500 0.9em var(--body); color: var(--parchment-dim); }
+.mt-bar { display: grid; gap: 0.25em; padding: 0 0.5em; }
+/* Each name over its own place on the line: the ends' names kept inside it. */
+.mt-steps { position: relative; height: 1.3em; font: 600 0.72em var(--body); letter-spacing: 0.04em; color: var(--parchment-dim); }
+.mt-steps span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.mt-steps span:first-child { transform: translateX(-0.4em); }
+.mt-steps span:last-child { transform: translateX(calc(-100% + 0.4em)); }
+.mt-steps .at { color: var(--gold-bright); font-weight: 800; }
+/* Easy green to Extreme red, with the marks on it. */
+.mt-line { position: relative; height: 0.5em; margin: 0.3em 0; border-radius: 999px; background: linear-gradient(90deg, #5fae63, #c7c25a 40%, #e08a3c 70%, #d0492f); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.mt-line i { position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+.mt-start { width: 0.85em; height: 0.85em; box-shadow: 0 0 0 2px rgba(255, 246, 224, 0.75); background: rgba(14, 10, 7, 0.6); }
+.mt-end { width: 1.05em; height: 1.05em; background: #fff6e0; box-shadow: 0 0 0 2px #1a120b, 0 0 0.6em rgba(255, 220, 150, 0.8); }
+/* The next match's start: a small gold diamond. */
+.mt-next { width: 0.6em; height: 0.6em; border-radius: 1px !important; transform: translate(-50%, -50%) rotate(45deg) !important; background: var(--gold-bright); box-shadow: 0 0 0 1px #1a120b; }

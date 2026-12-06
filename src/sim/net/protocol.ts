@@ -192,7 +192,17 @@ export interface NextAsk {
   map?: string | null;
 }
 
-export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk;
+/**
+ * From a player in a room of friends (never Quick play): a line of chat (src/sim/chat.ts) for their team, or for
+ * everyone in the room with `all`. Sent only to a server whose welcome said the room has chat (`Welcome.chat`).
+ */
+export interface SayAsk {
+  t: 'say';
+  text: string;
+  all?: boolean;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk | LevelAsk | SayAsk;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -248,6 +258,8 @@ export interface Welcome {
   emotes?: boolean;
   /** True if the room can move to another map for its next match (`NextAsk`, `RoomMove`). Left out by older servers. */
   next?: boolean;
+  /** True if people in the room can chat (`SayAsk`): a room of friends. Left out in Quick play, and by older servers. */
+  chat?: boolean;
 }
 
 export interface RosterUpdate {
@@ -369,7 +381,21 @@ export interface EmoteSeen {
   emote: EmoteId;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen | RoomMove;
+/**
+ * A line of chat, sent to whoever it was said to: the speaker's team, or everyone in the room with `all`. The
+ * speaker is sent it too, so a line shows on their screen only once the server has passed it on.
+ */
+export interface Said {
+  t: 'said';
+  /** Who said it, by seat, and their name and team as they were when they said it. */
+  seat: number;
+  name: string;
+  team: number;
+  text: string;
+  all: boolean;
+}
+
+export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen | RoomMove | Said;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',

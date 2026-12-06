@@ -188,25 +188,6 @@ export const holyFireMap = (heart = false): THREE.Texture => {
   return texture;
 };
 
-let lickTexture: THREE.Texture | null = null;
-/**
- * One lick of flame by itself, in white, for a flame that flies free: whatever throws it gives it its colour.
- * It is brightest low in its middle and thins to nothing at its tip and its edges.
- */
-const lickMap = (): THREE.Texture =>
-  (lickTexture ??= canvasMap(128, (g, mid) => {
-    const size = mid * 2;
-    g.filter = 'blur(3px)';
-    const shade = g.createLinearGradient(mid, size * 0.96, mid, size * 0.04);
-    shade.addColorStop(0, 'rgba(255,255,255,0)');
-    shade.addColorStop(0.12, 'rgba(255,255,255,1)');
-    shade.addColorStop(0.5, 'rgba(255,255,255,0.85)');
-    shade.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = shade;
-    lickPath(g, mid, size * 0.94, size * 0.36, size * 0.88, size * 0.1);
-    g.fill();
-  }));
-
 // ------------------------------------------------------------- particles
 
 const PARTICLE_VERT = /* glsl */ `
@@ -576,7 +557,7 @@ export class Effects {
   /** Solid scraps: straw, cloth, chips of rock. */
   readonly paint = new Particles(900, false, 0.2);
   /** Licks of flame that fly free: each is drawn as a flame standing upright, as tall as its size. */
-  readonly licks = new Particles(1000, false, 0.2, lickMap());
+  readonly licks = new Particles(1000, false, 0.2, null, 'lick');
   /** Smoke, dust and cold mist: lumpy, lit by the sun, fraying away as they thin. */
   readonly mist = new Particles(500, false, 0.5, null, 'smoke');
   /** Bodies of flame that pour and billow: a Kilnbreath's jet, and what it sets alight. */

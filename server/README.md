@@ -203,6 +203,13 @@ after 1.5 seconds; anything more is dropped. A ping's spot must be within 400
 metres of the middle of the map. The ultimate call carries the charge the server
 has for the caller, so nobody can claim a ready ultimate they do not have.
 
+In a room of friends, anyone can type a line of chat (`SayAsk`, `src/sim/chat.ts`)
+to their own team, or to everyone in the room. The server takes out anything that
+is not text, cuts the line at 120 characters, and passes it on as `Said` to whoever
+it was for, the speaker too. Each player may say four lines in a burst and one more
+every 2 seconds after; anything more is dropped. Quick play rooms, which strangers
+share, have no chat, and their welcome leaves `chat` out.
+
 ### Settings
 
 All optional, set as environment variables before the command:

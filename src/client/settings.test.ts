@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ASSIST_LEVELS } from './aim';
 import { CROSS_COLORS, CROSSHAIRS } from './hud/crosshair';
 import { HUD_SIZES, HUD_WIDTHS } from './hud/cues';
-import { DEFAULT_SETTINGS, type Settings, loadSettings } from './settings';
+import { DEFAULT_SETTINGS, type Settings, loadSettings, syncedOf, takeSynced } from './settings';
 import { FOE_COLORS } from './teamColors';
 
 /** A choice other than the default one, so that the default coming back would show. */
@@ -46,6 +46,16 @@ describe('settings read back from the browser', () => {
     expect(kept('online', 'private', 'freeplay')).toBe('freeplay');
     expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 2, duelBots: true })).toMatchObject({ duelSize: 2, duelBots: true });
     expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 3 }).duelSize).toBe(1);
+  });
+
+  it('keep bots that match the player, and where they start, only on the line from Super easy to Extreme', () => {
+    expect(withKept({ ...DEFAULT_SETTINGS, matchBots: true, matched: 3.25 })).toMatchObject({ matchBots: true, matched: 3.25 });
+    for (const matched of [5.5, -0.5, '2', null]) expect(withKept({ ...DEFAULT_SETTINGS, matched }).matched).toBe(-1);
+    const mine = { ...DEFAULT_SETTINGS };
+    expect(takeSynced(mine, { matchBots: true, matched: 1.5 })).toEqual(['matchBots', 'matched']);
+    expect(mine).toMatchObject({ matchBots: true, matched: 1.5 });
+    expect(takeSynced(mine, { matchBots: 'yes', matched: 9 })).toEqual([]);
+    expect(syncedOf(mine)).toMatchObject({ matchBots: true, matched: 1.5 });
   });
 
   it('are the defaults wherever what was kept is of the wrong kind', () => {

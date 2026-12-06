@@ -95,4 +95,20 @@ describe('smoke and flame with a body', () => {
     expect(dots.points.geometry.getAttribute('age')).toBeUndefined();
     expect(dots.material.uniforms.billowMap).toBeUndefined();
   });
+
+  it('draws a lick of flame as a torn tongue, deep at its edge and pale and bright at its heart, light added', () => {
+    const lick = BILLOW_FRAG('lick');
+    // Shaped as the world's fires are, from the same rising noise as the puffs, each its own way and older as it lives.
+    expect(lick).toContain('1.0 - 16.0 * pow(max(0.0, length(q * vec2(1.55 + q.y * 1.6, 0.75)) - n * max(0.0, q.y + 0.25)), 1.2)');
+    expect(lick).toContain('vSeed.x * 9.0, vSeed.z * 9.0 - vAge * 1.3');
+    // Its colour is the one it was thrown with, run deeper at the edge and brighter than white at the heart.
+    expect(lick).toContain('vec3 deep = vTint.rgb * vTint.rgb;');
+    expect(lick).toContain('vTint.rgb * 2.0 + vec3(0.0, 0.25, 0.05)');
+    expect(lick).toContain('gl_FragColor = vec4(color * a, a * 0.7);');
+    expect(BILLOW_VERT('lick')).toContain(`size * ${BILLOW_GROW.lick.toFixed(2)}`);
+    const licks = new Particles(4, false, 0.2, null, 'lick');
+    expect(licks.material.fragmentShader).toBe(lick);
+    expect(licks.material).toMatchObject({ blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    expect(licks.points.geometry.getAttribute('age')).toBeDefined();
+  });
 });
