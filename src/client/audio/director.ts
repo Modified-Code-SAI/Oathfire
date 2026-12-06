@@ -22,14 +22,14 @@ import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { treadOf } from '../feel/gait';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
-import { Ambience } from './ambience';
+import { Ambience, type Cast } from './ambience';
 
 /** The calls the director makes on the sound engine: the engine itself, or something standing in front of it. */
 export type DirectorAudio = Pick<
   GameAudio,
   | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'wantCalls' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
   | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
-  | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room'
+  | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room' | 'indoors'
 >;
 
 export interface SoundContext {
@@ -930,6 +930,14 @@ export class SoundDirector {
 
   // -------------------------------------------------------------------- frames
 
+  /** Rays along the map, for telling a room from the open: the distance to the first wall, or null. */
+  private world: WorldView | null = null;
+  private readonly rays: Cast = (from, dir, max) => this.world?.collision.raycast(from, dir, max) ?? null;
+  private cast(ctx: SoundContext): Cast | null {
+    this.world = ctx.sim;
+    return ctx.sim.collision ? this.rays : null;
+  }
+
   /** Where a unit's ears are. */
   private head(unit: Unit): V3 {
     this.eyes.x = unit.pos.x;
@@ -949,6 +957,8 @@ export class SoundDirector {
       if (this.ambience.enter(map)) this.audio.room(this.ambience.place!.room);
       const ear = ctx.ear ?? this.head(ctx.me);
       const goal = ctx.goal ?? null;
+      // Indoors, a room's close echo takes over from the open air's, and the air outside is heard only through the doors.
+      this.audio.indoors(this.ambience.indoors(dt, ear, this.cast(ctx)));
       this.audio.surround(this.ambience.around(ear, goal));
       for (const m of this.ambience.moments(dt, ear, clock, goal)) this.audio.play(m.name, m.at, { gain: m.gain });
     }

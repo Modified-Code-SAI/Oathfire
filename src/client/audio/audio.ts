@@ -205,6 +205,20 @@ export const WALLED = { cutoff: 1100, gain: 0.5, near: 1.5, lifts: [0.5, 1.6] } 
  */
 export const REAR = { cutoff: 5200, gain: 0.85 } as const;
 /**
+ * A room indoors: close walls throw a sound straight back, many times and quickly, so its echo is short, thick and
+ * near, where the open air's is long and thin with a gap before the first wall answers. It is built in each place
+ * with that place's darkness. Walls and a roof give back far more of a sound than a street open to the sky does:
+ * the browser evens every echo out to the same strength for its length, which leaves a place's open-air echo some
+ * 25 dB under the sound itself, so the room's `wet` is well above one to bring its echo to about 8 dB under a blow
+ * struck in it. `open` is the share of the place's own open-air echo still heard inside (through the doors), and
+ * `low` the lowest pitch the room throws back, in hertz: a room gives back more of a thump than the open air does.
+ */
+export const INSIDE = {
+  room: { length: 0.85, decay: 7.5, early: [[0.006, 0.8], [0.011, -0.65], [0.017, 0.55], [0.024, -0.45], [0.032, 0.35], [0.043, -0.25], [0.057, 0.15]], wet: 3.5, dark: 0 } as Room,
+  open: 0.35,
+  low: 150,
+} as const;
+/**
  * The player's own blows and spells, heard wide. Every recording in the bank is mono, so a sound of the player's own,
  * which has no place to be panned to, sat as one point in the middle of the head while the fight around it was spread
  * all round: own sounds measured 30 dB less wide than the world's. A game's own weapons are heard wide, so here each
@@ -379,7 +393,11 @@ export class GameAudio {
   private readonly talking = new Map<number, number>();
   /** Each speaker's cry while it lasts, so a line can cut it short and no one cries twice at once. */
   private readonly crying = new Map<number, { until: number; out: GainNode; src: AudioBufferSourceNode }>();
-  private echo: ConvolverNode | null = null;
+  /** Where every sound's echo is sent: it goes on to the open air's echo and a room's, in the shares `indoors` sets. */
+  private echo: GainNode | null = null;
+  private outer: { share: GainNode; ring: ConvolverNode | null } | null = null;
+  private inner: { share: GainNode; ring: ConvolverNode | null; level: GainNode } | null = null;
+  private within = 0;
   /** Where the echo comes back through, so another place's echo can be put in its stead. */
   private echoBack: { thin: BiquadFilterNode; back: GainNode } | null = null;
   /** The place whose echo is in, so it is built only once. */
@@ -587,6 +605,9 @@ export class GameAudio {
     this.talking.clear();
     this.crying.clear();
     this.echo = null;
+    this.outer = null;
+    this.inner = null;
+    this.within = 0;
     this.echoBack = null;
     this.roomOf = null;
     this.kept.clear();
@@ -669,6 +690,21 @@ export class GameAudio {
     const back = ctx.createGain();
     thin.connect(back).connect(this.master);
     this.echoBack = { thin, back };
+    this.echo = ctx.createGain();
+    this.outer = { share: ctx.createGain(), ring: null };
+    this.outer.share.gain.value = 1;
+    this.echo.connect(this.outer.share);
+    // A room's echo keeps more of the low end than the open air's, and is silent until the player is indoors.
+    const low = ctx.createBiquadFilter();
+    low.type = 'highpass';
+    low.frequency.value = INSIDE.low;
+    low.connect(this.master);
+    const level = ctx.createGain();
+    level.gain.value = INSIDE.room.wet;
+    level.connect(low);
+    this.inner = { share: ctx.createGain(), ring: null, level };
+    this.inner.share.gain.value = 0;
+    this.echo.connect(this.inner.share);
     this.room(PLACES['proving-yard']!.room);
 
     // A soft-clipping curve shared by every layer that asks for grit.
@@ -937,15 +973,36 @@ export class GameAudio {
   /** Puts in the echo of the place being played: its stone, timber or trees. */
   room(room: Room): void {
     const ctx = this.ctx;
-    if (!ctx || !this.echoBack || this.roomOf === room) return;
+    if (!ctx || !this.echoBack || !this.outer || !this.inner || this.roomOf === room) return;
+    // Sounds already ringing in the old place's echoes are cut short; this happens only as a map is entered.
     const next = ctx.createConvolver();
     next.buffer = this.makeEcho(ctx, room);
-    next.connect(this.echoBack.thin);
-    // Sounds already ringing in the old place's echo are cut short; this happens only as a map is entered.
-    this.echo?.disconnect();
-    this.echo = next;
+    this.outer.ring?.disconnect();
+    this.outer.share.disconnect();
+    this.outer.share.connect(next).connect(this.echoBack.thin);
+    this.outer.ring = next;
+    const indoors = ctx.createConvolver();
+    indoors.buffer = this.makeEcho(ctx, { ...INSIDE.room, dark: room.dark });
+    this.inner.ring?.disconnect();
+    this.inner.share.disconnect();
+    this.inner.share.connect(indoors).connect(this.inner.level);
+    this.inner.ring = indoors;
     this.echoBack.back.gain.value = room.wet;
     this.roomOf = room;
+  }
+
+  /**
+   * How far inside a room the ear is, from 0 (the open air) to 1 (roofed and walled round): the place's open-air echo
+   * gives way to a room's (`INSIDE`). Called every frame; the change is smoothed over a few hundredths of a second.
+   */
+  indoors(k: number): void {
+    if (!this.outer || !this.inner) return;
+    k = Math.max(0, Math.min(1, k));
+    if (Math.abs(k - this.within) < 0.004) return;
+    this.within = k;
+    const at = this.now();
+    this.outer.share.gain.setTargetAtTime(1 - (1 - INSIDE.open) * k, at, 0.04);
+    this.inner.share.gain.setTargetAtTime(k, at, 0.04);
   }
 
   /**

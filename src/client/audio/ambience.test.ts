@@ -1,12 +1,14 @@
 // Checks where each map's own sounds are heard from: the air, the river under Vowbridge, the fire bowls, the windmill's
 // sails, the abbey bells and the creaking trees.
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { MATCH_MAPS } from '../../sim/maps/index';
 import { YARD } from '../../sim/maps/yard';
 import type { V3 } from '../../sim/vec';
 import type { CartView, ObjectiveView, RingView } from '../../sim/modes/types';
-import { Ambience, BLAZE, CART, FIRES, MILL, PLACES, RIVER, placeOf } from './ambience';
+import { initPhysics, MapCollision } from '../../sim/physics';
+import { BODY } from '../../sim/data';
+import { Ambience, BLAZE, CART, type Cast, FIRES, MILL, PLACES, RIVER, ROOMS, enclosure, placeOf } from './ambience';
 import { RECIPES } from './recipes';
 
 const maps = [...Object.values(MATCH_MAPS), YARD];
@@ -173,5 +175,94 @@ describe('the objective heard in the world', () => {
     // The middle fire burns in the shrine's bowl; the others in cressets hung over their rings.
     expect(gains[0]!.at!.y).toBeCloseTo(9.8);
     expect(gains[1]!.at!.y).toBeCloseTo(8 + BLAZE.cresset);
+  });
+});
+
+describe('a room indoors', () => {
+  /** A map made of boxes, each from one corner to the other: the face a ray meets first, as the map's own rays give it. */
+  const boxes = (...list: Array<[V3, V3]>): Cast => (from, dir, max) => {
+    let best: { t: number; normal: V3 } | null = null;
+    for (const [lo, hi] of list) {
+      let near = -Infinity, far = Infinity;
+      let normal: V3 = at(0, 0, 0);
+      for (const axis of ['x', 'y', 'z'] as const) {
+        const d = dir[axis], o = from[axis];
+        if (Math.abs(d) < 1e-9) {
+          if (o < lo[axis] || o > hi[axis]) { near = Infinity; break; }
+          continue;
+        }
+        const a = (lo[axis] - o) / d, b = (hi[axis] - o) / d;
+        const enter = Math.min(a, b);
+        if (enter > near) { near = enter; normal = { ...at(0, 0, 0), [axis]: -Math.sign(d) }; }
+        far = Math.min(far, Math.max(a, b));
+      }
+      if (near <= far && near >= 0 && near <= max && (!best || near < best.t)) best = { t: near, normal };
+    }
+    return best && { distance: best.t, normal: best.normal };
+  };
+  const ear = at(0, 1.6, 0);
+  const roof = (y: number, w = 4): [V3, V3] => [at(-w, y, -w), at(w, y + 0.4, w)];
+
+  it('is nothing in the open, or under a roof with open sides', () => {
+    expect(enclosure(ear, boxes())).toBe(0);
+    expect(enclosure(ear, boxes(roof(3.2)))).toBe(0);
+    // Walls all round but no roof: a yard, not a room.
+    expect(enclosure(ear, boxes([at(3, 0, -3), at(3.5, 4, 3)], [at(-3.5, 0, -3), at(-3, 4, 3)], [at(-3, 0, 3), at(3, 4, 3.5)], [at(-3, 0, -3.5), at(3, 4, -3)]))).toBe(0);
+  });
+
+  it('is wholly inside a room, and in a passage under an arch, open only ahead and behind', () => {
+    const walls: Array<[V3, V3]> = [[at(3, 0, -3.5), at(3.5, 4, 3.5)], [at(-3.5, 0, -3.5), at(-3, 4, 3.5)], [at(-3.5, 0, 3), at(3.5, 4, 3.5)], [at(-3.5, 0, -3.5), at(3.5, 4, -3)]];
+    expect(enclosure(ear, boxes(...walls, roof(4)))).toBe(1);
+    expect(enclosure(ear, boxes(walls[0]!, walls[1]!, [at(-3, 4, -9), at(3, 4.4, 9)]))).toBe(1);
+    // A doorway's worth of the room open: still mostly inside.
+    expect(enclosure(ear, boxes(walls[0]!, walls[1]!, walls[2]!, roof(4)))).toBeGreaterThan(0.5);
+  });
+
+  it('looks over crates and hay round about, and does not take a low ceiling for walls', () => {
+    const crates: Array<[V3, V3]> = Array.from({ length: 8 }, (_, i) => {
+      const x = Math.cos((i * Math.PI) / 4) * 3.5, z = Math.sin((i * Math.PI) / 4) * 3.5;
+      return [at(x - 0.6, 0, z - 0.6), at(x + 0.6, 1.1, z + 0.6)];
+    });
+    expect(enclosure(ear, boxes(...crates, roof(3.4)))).toBe(0);
+    // Under a granary's floor on legs, the floor is met before anything upright, wherever the ray goes.
+    expect(enclosure(ear, boxes(roof(2.1, 6)))).toBe(0);
+  });
+
+  it('counts the farmhouse on Harrowmill as a room, and the threshing floor and the street as the open', async () => {
+    await initPhysics();
+    const map = MATCH_MAPS.harrowmill!;
+    const col = new MapCollision(map);
+    const cast: Cast = (f, d, m) => col.raycast(f, d, m);
+    const head = (x: number, y: number, z: number): V3 => at(x, y + BODY.eyeHeight, z);
+    expect(enclosure(head(-2.5, 1.2, -29.5), cast)).toBeGreaterThan(0.9);
+    expect(enclosure(head(0, 0, 8), cast)).toBe(0);
+    // A head in something solid says nothing either way.
+    expect(enclosure(at(0, 1.6, 0), cast)).toBeNull();
+    const bell = new MapCollision(MATCH_MAPS.vowbridge!);
+    expect(enclosure(head(0, 8, 20), (f, d, m) => bell.raycast(f, d, m))).toBe(0);
+    expect(enclosure(head(-10, 8, -43), (f, d, m) => bell.raycast(f, d, m))).toBeGreaterThan(0.9);
+  });
+
+  it('is eased into through a door, takes the open air down to a share of its level, and gives it back outside', () => {
+    const ambience = new Ambience(() => 0.5);
+    ambience.enter(MATCH_MAPS.harrowmill!);
+    const air = (): number => ambience.around(at(0, 2, 0)).find((s) => s.id === 'air')!.gain;
+    const outside = air();
+    const room: Cast = () => ({ distance: 3, normal: at(1, 0, 0) });
+    const open: Cast = () => null;
+    // Not at once: a step through a door is heard as a change, not a click.
+    expect(ambience.indoors(1 / 60, ear, room)).toBeLessThan(0.1);
+    for (let i = 0; i < 180; i++) ambience.indoors(1 / 60, ear, room);
+    expect(ambience.within).toBe(1);
+    expect(air()).toBeCloseTo(outside * ROOMS.air);
+    for (let i = 0; i < 180; i++) ambience.indoors(1 / 60, ear, open);
+    expect(ambience.within).toBe(0);
+    expect(air()).toBeCloseTo(outside);
+    // With no map to look along, nothing changes.
+    expect(ambience.indoors(1, ear, null)).toBe(0);
+    // A new map starts in the open.
+    for (let i = 0; i < 120; i++) ambience.indoors(1 / 60, ear, room);
+    ambience.enter(MATCH_MAPS.vowbridge!);
+    expect(ambience.within).toBe(0);
   });
 });

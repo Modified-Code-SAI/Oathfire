@@ -592,6 +592,27 @@ describe('the place\'s own sound', () => {
     director.frame(ctx, 1 / 60, true);
     expect(kept().find((s) => s.loop === 'river' && s.at!.x > 0)!.at).toMatchObject({ y: 6.7, z: 20 });
   });
+
+  it('hears a room as a room: going into the guildhall the room\'s echo comes up over a second, and out on the street it goes', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx: SoundContext = { sim: session.sim, me: session.me.unit };
+    const within = (): number => calls.filter((c) => c.name === 'indoors').at(-1)!.args[0] as number;
+    const walk = (ear: V3, seconds: number): void => {
+      ctx.ear = ear;
+      for (let i = 0; i < seconds * 60; i++) director.frame(ctx, 1 / 60, true);
+    };
+    walk({ x: 0, y: 9.62, z: 20 }, 1);
+    expect(within()).toBe(0);
+    walk({ x: -10, y: 9.62, z: -43 }, 0.2);
+    expect(within()).toBeGreaterThan(0);
+    expect(within()).toBeLessThan(0.6);
+    walk({ x: -10, y: 9.62, z: -43 }, 2);
+    expect(within()).toBeGreaterThan(0.9);
+    walk({ x: 0, y: 9.62, z: 20 }, 3);
+    expect(within()).toBe(0);
+  });
 });
 
 describe('a fall into the river', () => {
