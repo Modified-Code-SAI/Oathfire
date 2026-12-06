@@ -149,9 +149,12 @@
 .m-tabs button.on::after { transform: scaleX(1); }
 
 /* Signing in with Google, at the right of the bar. */
-.m-top .account { margin-left: auto; display: flex; flex-direction: row-reverse; align-items: center; gap: 1em; max-width: 48em; text-align: right; }
-.account .a-row { display: flex; align-items: center; justify-content: flex-end; gap: 0.8em; }
-.account .a-who { font: 700 1em var(--body); color: var(--parchment); white-space: nowrap; }
+.m-top .account { margin-left: auto; min-width: 0; display: flex; flex-direction: row-reverse; align-items: center; gap: 1em; max-width: 48em; text-align: right; }
+.account .a-row { display: flex; align-items: center; justify-content: flex-end; gap: 0.8em; min-width: 0; }
+/* A long name is cut short with dots before the button beside it is pushed off the bar. */
+.account .a-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 700 1em var(--body); color: var(--parchment); white-space: nowrap; }
+.account .a-btn { flex: none; }
+.m-brand, .m-tabs, .m-back { flex: none; }
 .account .a-who:empty { display: none; }
 .account .a-btn {
   display: inline-flex; align-items: center; gap: 0.6em; font: 700 0.95em var(--body); color: var(--parchment); white-space: nowrap;
@@ -161,8 +164,40 @@
 .account .a-btn:disabled { opacity: 0.6; cursor: default; }
 .account .a-btn .g { width: 1.1em; height: 1.1em; padding: 0.15em; background: #fff; border-radius: 2px; }
 .account[data-state='in'] .a-btn, .account[data-state='busy'] .a-btn { color: var(--parchment-dim); }
-.account .a-line { margin: 0; max-width: 24em; font: 500 0.86em/1.2 var(--body); color: var(--parchment-dim); }
+/* Where room runs short the line folds into two or three rows before the name beside it is cut. */
+.account .a-line { flex: 0 1000 auto; min-width: 12em; margin: 0; max-width: 24em; font: 500 0.86em/1.2 var(--body); color: var(--parchment-dim); }
 .account .a-line.warn { color: #ff8f7a; font-weight: 700; }
+/* The bar is as wide as the window, and its words as tall as the window makes them, so a window that is small or
+   nearer square than a screen has less room along the bar. What is in it gives way in turn, the least needed
+   first, rather than squeezing the line about signing in into a column and pushing the button off the edge:
+   that line, then the room around the tabs, then the game's name. A line that warns (a save that failed) stays,
+   and the name makes way for it. The widths are in the bar's own em, and are of the room between its padding. */
+.m-top { container-type: inline-size; }
+@container (max-width: 100em) {
+  .m-top .account .a-line:not(.warn) { display: none; }
+  .m-top .account:has(.a-line.warn) .a-who { display: none; }
+}
+@container (max-width: 110em) {
+  .menu.in-match .m-top .account .a-line:not(.warn) { display: none; }
+  .menu.in-match .m-top .account:has(.a-line.warn) .a-who { display: none; }
+}
+@container (max-width: 96em) {
+  .m-tabs button { padding: 0 0.6em; letter-spacing: 0.1em; }
+  .m-tabs button::after { left: 0.5em; right: 0.5em; }
+}
+@container (max-width: 84em) {
+  .m-brand { font-size: 1.5em; margin-right: -0.6em; }
+  .m-tabs { margin-right: -1em; }
+}
+@container (max-width: 79em) {
+  .menu.in-match .m-brand { display: none; }
+}
+@container (max-width: 70em) {
+  .m-brand { display: none; }
+}
+@container (max-width: 62em) {
+  .m-tabs button { padding: 0 0.4em; font-size: 1em; letter-spacing: 0.04em; }
+}
 
 /* ------------------------------------------------------------------ the pages */
 

@@ -1590,10 +1590,15 @@ export class Menu {
     if (this.page === 'trials') this.showTrials();
   }
 
-  /** Says beside the builds what the match just played was worth toward the hero's next form. */
-  showEarned(earned: Earned): void {
-    this.buildScreen.earned(earned);
-    this.masteryCard.earned(earned);
+  /**
+   * Says beside the builds what the match just played was worth toward its hero's next form. A match ended as one
+   * hero with another already picked for the next says nothing there: the points are not that hero's.
+   */
+  showEarned(earned: Earned, hero: HeroId): void {
+    if (hero === this.settings.hero) {
+      this.buildScreen.earned(earned);
+      this.masteryCard.earned(earned);
+    }
     this.showChoice();
   }
 

@@ -130,7 +130,7 @@
 .sn-nextrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3em 1em; }
 .sn-next { margin: 0; font: 600 0.95em var(--body); color: rgba(239, 227, 200, 0.85); }
 /* Opens the words on how points are earned, which are put away at first so the track and challenges fit. */
-.sn-howto { margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer; white-space: nowrap; font: 700 0.84em var(--body); letter-spacing: 0.04em; color: var(--gold); }
+.sn-howto { margin: -0.5em 0 -0.5em auto; padding: 0.5em 0 0.5em 0.8em; border: 0; background: none; cursor: pointer; white-space: nowrap; font: 700 0.84em var(--body); letter-spacing: 0.04em; color: var(--gold); }
 .sn-howto::after { content: ' \203A'; }
 .sn-howto[aria-expanded='true']::after { content: ''; }
 .sn-howto:hover { color: var(--gold-bright); }
