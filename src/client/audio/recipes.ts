@@ -430,11 +430,12 @@ const table = {
   'fire.thorn': { level: 1.06, echo: 0.08, gap: 0.05, layers: [s('whoosh', 0.4, { rate: 1.6, length: 0.18, lowpass: 6000 }), s('rustle', 0.3, { length: 0.25, rate: 1.3, lowpass: 7000 }), s('knock', 0.3, { rate: 1.5 }), s('hit_wood', 0.16, { rate: 1.6, length: 0.08, lowpass: 2600, delay: 0.01 }), thud(180, 80, 0.06, 0.1)] },
   'impact.thorn': { level: 1.18, echo: 0.12, gap: 0.03, layers: [s('hit_wood', 0.36, { rate: 1.6, length: 0.2 }), s('knock', 0.26, { rate: 1.7 })] },
   'flesh.thorn': { level: 1.38, echo: 0.1, gap: 0.03, layers: [s('slice', 0.26, { rate: 1.3 }), s('knock', 0.2, { rate: 1.7 }), s('hit_flesh', 0.18, { rate: 1.35, lowpass: 3000 }), thud(210, 80, 0.08, 0.06)] },
-  'cast.brambleHide': { level: 0.91, echo: 0.2, layers: [s('rustle', 0.7), s('creak', 0.5), s('hit_wood', 0.34, { rate: 0.8, delay: 0.1 }), s('rustle', 0.44, { delay: 0.2, rate: 0.8 })] },
+  'cast.brambleHide': { level: 0.97, echo: 0.2, layers: [s('rustle', 0.7, { lowpass: 6000 }), s('creak', 0.5), s('hit_wood', 0.34, { rate: 0.8, delay: 0.1 }), s('rustle', 0.44, { delay: 0.2, rate: 0.8, lowpass: 6000 })] },
   'strikeCall.snaringRoots': { level: 0.80, echo: 0.25, layers: [s('creak', 0.6, { rate: 0.8 }), s('quake', 0.3, { length: 1 }), s('rustle', 0.44)] },
   'strikeLand.snaringRoots': { echo: 0.35, layers: [s('break_wood', 0.7), s('break_rock', 0.34, { rate: 1.2, length: 0.8 }), s('rustle', 0.6), s('creak', 0.5, { delay: 0.1 }), s('debris', 0.26, { delay: 0.15, length: 0.7 })] },
   'cast.direCat': { level: 0.81, echo: 0.25, layers: [s('cat', 0.8), s('rustle', 0.44), s('whoosh', 0.5, { rate: 1.2 }), s('puff', 0.26)] },
-  'melee.direCat': { echo: 0.1, gap: 0.05, layers: [s('whoosh', 0.5, { rate: 1.5, length: 0.2 }), s('slice', 0.4, { rate: 1.2, delay: 0.03 }), s('cat', 0.3, { chance: 0.15, length: 0.7 })] },
+  /** A great cat's paw: the swipe of air, the claws, and the weight of the paw behind them. */
+  'melee.direCat': { level: 0.88, echo: 0.1, gap: 0.05, layers: [s('whoosh', 0.5, { rate: 1.5, length: 0.2, lowpass: 7000 }), s('slice', 0.4, { rate: 1.2, delay: 0.03 }), s('thump', 0.18, { rate: 1.4, lowpass: 1500, delay: 0.03 }), thud(140, 60, 0.06, 0.08, 0.03), s('cat', 0.3, { chance: 0.15, length: 0.7 })] },
   'cast.elderbear': { level: 1.14, echo: 0.4, layers: [s('bear', 0.9), s('thump', 0.6, { rate: 0.8 }), s('rustle', 0.44), s('quake', 0.26, { length: 0.8 })] },
   'melee.elderbear': { level: 0.92, echo: 0.15, gap: 0.05, layers: [s('whoosh_big', 0.6, { rate: 1.1, length: 0.4 }), s('thump', 0.36, { delay: 0.05 }), s('bear', 0.3, { chance: 0.25, length: 0.8 })] },
   'stanceEnd.cat': { level: 0.84, echo: 0.15, layers: [s('rustle', 0.44, { length: 0.5 }), s('puff', 0.34), s('cloth', 0.26)] },
@@ -542,7 +543,8 @@ const table = {
   'zone.hemlockCloud': { level: 0.56, echo: 0.2, layers: [s('puff', 0.6, { rate: 0.7 }), s('bubble', 0.36, { length: 1.4, rate: 0.9 }), n({ source: 'white', filter: 'bandpass', q: 1.2, freq: [[0, 3200], [1, 1400]], attack: 0.05, hold: 0.4, release: 1.2, gain: 0.3 })] },
   /** A handful of iron thrown across the ground. */
   'cast.strewnCaltrops': { level: 1.36, echo: 0.1, layers: [s('whoosh', 0.5, { rate: 1.2 }), s('cloth', 0.3), s('chain', 0.3, { length: 0.35, rate: 1.2 })] },
-  'zone.caltrops': { level: 0.60, echo: 0.15, layers: [s('chain', 0.5, { rate: 1.3 }), s('clang', 0.2, { rate: 1.8, length: 0.25 }), s('clang', 0.16, { rate: 2, length: 0.2, delay: 0.07 }), s('debris', 0.3, { rate: 1.5, length: 0.5 })] },
+  /** The iron lands and scatters: small heavy points bouncing on the ground, not only a jingle. */
+  'zone.caltrops': { level: 0.88, echo: 0.15, layers: [s('chain', 0.5, { rate: 1.3, lowpass: 8000 }), s('chain', 0.3, { rate: 0.9, lowpass: 4000, delay: 0.03 }), s('clang', 0.2, { rate: 1.8, length: 0.25 }), s('clang', 0.16, { rate: 2, length: 0.2, delay: 0.07 }), s('debris', 0.3, { rate: 1.5, length: 0.5, lowpass: 5000 }), thud(160, 80, 0.05, 0.06)] },
   'cast.slipAway': { level: 0.81, echo: 0.2, layers: [s('puff', 0.5, { rate: 1.2 }), s('cloth', 0.5), s('breath', 0.24), n({ filter: 'lowpass', freq: [[0, 2800], [1, 300]], attack: 0.02, release: 0.45, gain: 0.6 })] },
   /** No hiding: a breath drawn, steel out, a pulse in the ears. */
   'cast.bloodUp': { level: 1.27, echo: 0.15, layers: [s('breath', 0.5, { rate: 1.3 }), s('draw', 0.5, { rate: 1.2 }), s('drum', 0.4, { rate: 1.3, length: 0.5 }), s('drum', 0.3, { rate: 1.3, length: 0.5, delay: 0.22 }), s('gear_leather', 0.4)] },
@@ -565,15 +567,18 @@ const table = {
   'fire.longthorn': { level: 0.76, echo: 0.12, layers: [s('whoosh', 0.6, { rate: 1.3, length: 0.3 }), s('rustle', 0.3, { length: 0.25, rate: 1.1 }), s('knock', 0.3, { rate: 1.3 }), s('creak', 0.2, { length: 0.2, rate: 1.3 })] },
   'impact.longthorn': { level: 0.75, echo: 0.2, layers: [s('hit_wood', 0.6, { rate: 1.2 }), s('knock', 0.4, { rate: 1.2 }), s('break_wood', 0.2, { rate: 1.4, length: 0.3 })] },
   'flesh.longthorn': { level: 0.65, echo: 0.15, layers: [s('slice', 0.5), s('hit_flesh', 0.4), s('knock', 0.24, { rate: 1.3 })] },
-  'cast.bristle': { level: 1.40, echo: 0.2, layers: [s('rustle', 0.6, { rate: 1.2 }), s('creak', 0.4, { rate: 1.2 }), s('gear_leather', 0.36)] },
+  /** Thorns rising through his hide: leaves, then the wood of them creaking out and setting. */
+  'cast.bristle': { level: 1.40, echo: 0.2, layers: [s('rustle', 0.6, { rate: 1.2, lowpass: 6000 }), s('creak', 0.5, { rate: 1.2 }), s('gear_leather', 0.36), s('hit_wood', 0.22, { rate: 1.1, lowpass: 3000, delay: 0.05 }), thud(120, 60, 0.12, 0.08, 0.05)] },
   /** Thorns out all round, at once. */
   'burst.bristle': { level: 0.9, echo: 0.3, layers: [s('whoosh_big', 0.6, { rate: 1.2 }), s('break_wood', 0.5, { rate: 1.2, length: 0.5 }), s('rustle', 0.6), s('slice', 0.4, { rate: 1.2, delay: 0.03 }), s('thump', 0.4)] },
   /** He takes root: timber creaking down into the ground, and held. */
   'channel.rootfast': { level: 0.78, echo: 0.25, layers: [s('creak', 0.7, { rate: 0.7 }), s('quake', 0.26, { length: 0.9 }), s('rustle', 0.44), s('hit_wood', 0.4, { rate: 0.7, delay: 0.1 })] },
-  'pulse.rootfast': { level: 0.8, echo: 0.2, layers: [s('creak', 0.36, { rate: 0.8, length: 0.8 }), s('rustle', 0.3, { length: 0.6 })] },
-  'channelEnd.rootfast': { level: 1.01, echo: 0.2, layers: [s('break_wood', 0.3, { rate: 1.3, length: 0.4 }), s('rustle', 0.5), s('debris', 0.2, { length: 0.4 })] },
-  'cast.briarPatch': { level: 0.85, echo: 0.2, layers: [s('whoosh', 0.5), s('rustle', 0.5), s('cloth', 0.3)] },
-  'zone.briarPatch': { level: 1.0, echo: 0.3, layers: [s('creak', 0.6, { rate: 0.9 }), s('rustle', 0.7), s('rustle', 0.5, { delay: 0.2, rate: 0.8 }), s('break_rock', 0.24, { rate: 1.3, length: 0.6 }), s('debris', 0.2, { delay: 0.15, length: 0.6 })] },
+  'pulse.rootfast': { level: 0.86, echo: 0.2, layers: [s('creak', 0.36, { rate: 0.8, length: 0.8 }), s('rustle', 0.24, { length: 0.6, lowpass: 5000 }), thud(90, 50, 0.2, 0.08)] },
+  /** Pulling up his roots: wood snapping free of the earth, and the earth letting go. */
+  'channelEnd.rootfast': { level: 1.01, echo: 0.2, layers: [s('break_wood', 0.4, { rate: 1.3, length: 0.4, lowpass: 5000 }), s('rustle', 0.4, { lowpass: 6000 }), s('debris', 0.2, { length: 0.4, lowpass: 5000 }), thud(120, 55, 0.12, 0.1)] },
+  'cast.briarPatch': { level: 0.9, echo: 0.2, layers: [s('whoosh', 0.5, { lowpass: 6000 }), s('rustle', 0.5, { lowpass: 6000 }), s('cloth', 0.3), s('knock', 0.2, { rate: 1.1 })] },
+  /** Briars thrust up out of the ground: wood forcing through earth, more than the leaves on it. */
+  'zone.briarPatch': { level: 1.11, echo: 0.3, layers: [s('creak', 0.6, { rate: 0.9 }), s('rustle', 0.56, { lowpass: 6000 }), s('rustle', 0.4, { delay: 0.2, rate: 0.8, lowpass: 6000 }), s('break_rock', 0.24, { rate: 1.3, length: 0.6 }), s('debris', 0.2, { delay: 0.15, length: 0.6 }), s('hit_wood', 0.24, { rate: 0.9, lowpass: 3000, delay: 0.05 }), thud(110, 50, 0.2, 0.1)] },
   /** A vine thrown out and hauled in. */
   'cast.reelingVine': { level: 1.0, echo: 0.2, layers: [s('whoosh', 0.7, { rate: 1.2 }), s('rustle', 0.44, { rate: 1.2 }), s('creak', 0.5, { delay: 0.1, rate: 1.1 }), s('whoosh_big', 0.4, { delay: 0.15, rate: 0.9 })] },
   /** The cat, and hardly a sound from it. */
