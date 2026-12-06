@@ -58,8 +58,12 @@ describe('a player who is away', () => {
     // Back. Her first inputs take the hero from the bot: it goes where she sends it, at once.
     net.run(20 - (AWAY_TICKS / TICK_RATE) * 0.8 - 2 - 12 + 0.05);
     ann.input = { ...ann.input, moveX: 0, moveZ: 0, buttons: 0 };
-    net.run(0.5);
+    net.run(0.25);
     expect(absent(net, ann)).toBe(false);
+    // She is back wherever the bot had her hero, often in a fight. The other bots are stilled now, so that no blow of
+    // theirs moves it while this watches it go only where she sends it.
+    (net.match as unknown as { idleBots: boolean }).idleBots = true;
+    net.run(0.5);
     const stood = { ...hero.pos };
     net.run(1);
     expect(apart(hero.pos, stood)).toBeLessThan(0.05);

@@ -92,6 +92,8 @@ export interface Climb {
   /** Ticks gone, and ticks the whole pull-up takes. */
   t: number;
   ticks: number;
+  /** Of those, the ticks spent going up, if not `CLIMB.upShare` of them (`LIFT.upShare` for a rope). */
+  up?: number;
   /** Which of the map's rope lifts this is a ride up, if it is one rather than a pull-up onto a ledge. */
   lift?: number;
 }

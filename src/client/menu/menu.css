@@ -191,6 +191,18 @@
 .games, .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; }
 /* Four ways to play an objective (three modes and the plain fight) sit two by two. */
 .games { grid-template-columns: repeat(2, 1fr); }
+/* Five or six (a duel against bots, or a private room online) sit three to a row. */
+.games.three { grid-template-columns: repeat(3, 1fr); }
+/* A duel's size: one against one, or two against two. */
+.duel-size { display: flex; gap: 0.6em; margin: 0.6em 0 0; }
+.duel-size button {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.8em; text-align: left;
+  color: var(--parchment); cursor: pointer; background: var(--card); border: 1px solid rgba(143, 115, 53, 0.75); border-radius: 3px;
+}
+.duel-size button:hover { filter: brightness(1.22); }
+.duel-size button.on { background: var(--card-on); border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25), 0 0 1.2em rgba(255, 122, 42, 0.28); }
+.duel-size b { flex: none; font: 700 0.95em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
+.duel-size i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.92em var(--body); font-style: normal; color: var(--parchment-dim); }
 .games button, .levels button { padding: 0.55em 0.6em; font: 700 1em var(--display); letter-spacing: 0.08em; color: #fff6e0; }
 .g-line, .l-line { margin: 0.55em 0 0; min-height: 1.3em; font: 500 0.95em/1.3 var(--body); color: var(--parchment-dim); }
 .maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.6em, 1fr)); gap: 0.6em; }
