@@ -8,7 +8,10 @@
 // Holding every fire at once is a blaze, and scores twice as fast.
 //
 // Nothing moves and nothing is sent home: the fight simply flows from fire to fire until a team reaches the
-// target, or the time runs out and the team ahead wins.
+// target, or the time runs out and the team ahead wins. The clock does not cut short a team fighting its way
+// back: while the team behind, if still within reach of the lead, is at a fire that is not theirs when it runs
+// out, the match goes on in overtime, and ends once none of them has been at one for a moment. Level on time,
+// the next point wins.
 
 import { TICK_RATE } from '../data';
 import type { ObjectiveDef } from '../map';
@@ -20,7 +23,7 @@ import type { Objective, ObjectiveEvent, ObjectiveView, RingView } from './types
 export const SIGNAL_FIRES = {
   /** Points to win. */
   target: 400,
-  /** If nobody gets there, the team ahead when the time runs out wins. */
+  /** If nobody gets there, the team ahead when the time runs out wins, after any overtime. */
   minutes: 10,
   /** Points a second for each fire a team holds. */
   perSecond: 0.5,
@@ -42,6 +45,15 @@ export const SIGNAL_FIRES = {
    * where they come back that it was taken under once a match (64 even bot matches); with it, 1.5 times.
    */
   embers: 1 / 3,
+  /** Once the time is out, overtime ends when nobody of the team behind has been at a fire not theirs for this long. */
+  overtimeFuse: 2.5,
+  /** Seconds overtime and sudden death may last between them. Then the team ahead wins, or level, it is a draw. */
+  overtimeSeconds: 60,
+  /**
+   * Overtime is only for a team still in reach of the lead: this many points behind or fewer (a minute of one fire more than theirs).
+   * Further behind, the clock ends the match as it always did.
+   */
+  overtimeWithin: 30,
 } as const;
 
 const secs = (seconds: number): number => Math.round(seconds * TICK_RATE);
@@ -82,6 +94,10 @@ export class SignalFires implements Objective {
   /** The team whose blaze is burning, or -1. */
   private blazing = -1;
   private started = false;
+  /** Ticks played since the match clock ran out. */
+  private late = 0;
+  /** Ticks left before overtime ends, once nobody of the team behind is at a fire not theirs. */
+  private fuse = 0;
 
   constructor(
     private readonly sim: Sim,
@@ -98,6 +114,7 @@ export class SignalFires implements Objective {
       clock: -1,
       overtime: false,
       matchClock: secs(SIGNAL_FIRES.minutes * 60),
+      sudden: false,
       winner: null,
       fires: this.fires,
     };
@@ -130,11 +147,36 @@ export class SignalFires implements Objective {
     }
 
     if (view.matchClock > 0) view.matchClock--;
-    if (view.winner === null && view.matchClock <= 0) {
-      const [a, b] = view.score;
-      this.finish(a === b ? -1 : a > b ? 0 : 1, out);
-    }
+    if (view.winner === null && view.matchClock <= 0) this.lateOn(out);
     return out;
+  }
+
+  /** After the match clock: overtime while the team behind is at a fire not theirs, sudden death while level. */
+  private lateOn(out: ObjectiveEvent[]): void {
+    const view = this.view;
+    const [a, b] = view.score;
+    const spent = ++this.late >= secs(SIGNAL_FIRES.overtimeSeconds);
+    if (a === b) {
+      if (spent) return this.finish(-1, out);
+      if (!view.sudden) {
+        view.sudden = true;
+        view.overtime = true;
+        out.push({ type: 'suddenDeath' });
+      }
+      return;
+    }
+    const behind = a < b ? 0 : 1;
+    const inReach = Math.abs(a - b) <= SIGNAL_FIRES.overtimeWithin;
+    if (!spent && inReach && this.fires.some((f) => f.owner !== behind && f.inside[behind]! > 0)) {
+      this.fuse = secs(SIGNAL_FIRES.overtimeFuse);
+      if (!view.overtime) {
+        view.overtime = true;
+        out.push({ type: 'overtime' });
+      }
+      return;
+    }
+    if (!spent && inReach && view.overtime && --this.fuse > 0) return;
+    this.finish(1 - behind, out);
   }
 
   /** Who stands at one fire this tick, and what that does to it. */
@@ -188,7 +230,7 @@ export class SignalFires implements Objective {
     this.part[team] -= whole;
     view.score[team] = Math.min(view.target, view.score[team] + whole);
     out.push({ type: 'point', team, score: [view.score[0], view.score[1]] });
-    if (view.score[team] >= view.target) this.finish(team, out);
+    if (view.score[team] >= view.target || view.sudden) this.finish(team, out);
   }
 
   private finish(winner: number, out: ObjectiveEvent[]): void {

@@ -4,8 +4,10 @@ import { DUEL } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
+import { navAhead, navBuilt, navFor } from '../../../server/bots/nav';
+import { MATCH_MAPS } from '../../sim/maps';
 import { MATCH_YARD } from './arena';
-import { SKIRMISH, Session } from './session';
+import { FIRST_MAP, SKIRMISH, Session, type SessionConfig, placeOf } from './session';
 
 beforeAll(async () => {
   await initPhysics();
@@ -289,5 +291,43 @@ describe('a duel against bots', () => {
 
   it('is a skirmish when free play is asked for, which is only played online', () => {
     expect(new Session({ mode: 'skirmish', game: 'freeplay', hero: 'rogue', body: 'male' }, 1).game).toBe('skirmish');
+  });
+});
+
+describe("the bots' routes worked out in the menu (main.ts routesAhead)", () => {
+  it('are for the map the match chosen there is played on', () => {
+    const configs: Array<Pick<SessionConfig, 'mode' | 'game' | 'map'>> = [
+      { mode: 'practice' },
+      { mode: 'skirmish' },
+      { mode: 'skirmish', game: 'skirmish', map: 'hewnhollow' },
+      { mode: 'skirmish', game: 'duel' },
+      { mode: 'skirmish', game: 'freeplay' },
+      { mode: 'skirmish', game: 'emberRun', map: 'hewnhollow' },
+      { mode: 'skirmish', game: 'stronghold' },
+      { mode: 'skirmish', game: 'signalFires', map: 'nowhere' },
+    ];
+    for (const config of configs) {
+      const map = placeOf(config);
+      expect(new Session({ ...config, hero: 'shaman', body: 'female' }, 3).map, JSON.stringify(config)).toBe(map);
+    }
+    expect(placeOf({ mode: 'skirmish', game: 'emberRun', map: 'hewnhollow' })).toBe(MATCH_MAPS.hewnhollow);
+    expect(placeOf({ mode: 'skirmish', game: 'signalFires', map: 'nowhere' })).toBe(MATCH_MAPS[FIRST_MAP]);
+    expect(placeOf({ mode: 'skirmish', game: 'duel' })).toBe(MATCH_YARD);
+  });
+
+  it('are the ones the match then plays with, rather than being worked out again', () => {
+    const config = { mode: 'skirmish', game: 'stronghold', map: 'harrowmill' } as const;
+    const map = placeOf(config);
+    // A slice at a time, as the menu works them out, until done.
+    let slices = 0;
+    while (!navAhead([map], 2)) slices++;
+    expect(slices).toBeGreaterThan(1);
+    expect(navBuilt(map)).toBe(true);
+    const ahead = navFor(map, null as never);
+    const match = new Session({ ...config, hero: 'warrior', body: 'male' }, 5);
+    // Every bot of the match finds its way with the very route map the menu worked out.
+    const brains = match.seats.filter((s) => s.bot).map((s) => (s.bot as unknown as { world: { nav: unknown } }).world.nav);
+    expect(brains).toHaveLength(9);
+    for (const nav of brains) expect(nav).toBe(ahead);
   });
 });
