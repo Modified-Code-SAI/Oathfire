@@ -1,6 +1,6 @@
 // Rooms a player hosts for friends: a duel, free play in the practice yard, and any room without bots.
 //
-// A duel is one against one in the yard with no bots, played to its own score. Free play is the practice yard
+// A duel is one against one, or two against two, in the yard, played to its own score, with bots only if asked. Free play is the practice yard
 // online: dummies, no score, heroes changed at once anywhere, and any form carried. Any private room can also be
 // opened without bots, so that only the people in it play: a seat nobody plays then stands empty, with no hero
 // in the match, until someone takes it. Quick play rooms always have bots.
@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { FREEPLAY_YARD, MATCH_YARD } from '../../src/client/match/arena';
 import { OnlineSession } from '../../src/client/match/online';
 import { DUEL, roomChoice } from '../../src/sim/net/arena';
+import { HERO_IDS } from '../../src/sim/data';
 import { type Hello, PROTOCOL_VERSION, type RosterUpdate, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby, type Seated } from '../lobby';
@@ -65,13 +66,13 @@ describe('what a hosted room is played for', () => {
 describe('a duel', () => {
   it('is one against one in the yard with the screens, with no bots, played to its own score', () => {
     const lobby = lobbyFor();
-    const ada = enter(lobby, { game: 'duel', bots: true });
+    const ada = enter(lobby, { game: 'duel' });
     const { match } = ada;
     expect(match.game).toBe('duel');
     expect(match.map.id).toBe(MATCH_YARD.id);
     expect(match.seats.length).toBe(2);
     expect(match.bots).toBe(false);
-    expect(match.target).toBe(DUEL.target);
+    expect(match.target).toBe(DUEL.target[1]);
     expect(match.endsAt).toBe(DUEL.minutes * 60 * 60);
     // Nobody but Ada is in the match yet: the other seat stands empty.
     expect(heroesIn(match)).toBe(1);
@@ -100,14 +101,14 @@ describe('a duel', () => {
     const ada = enter(lobby, { game: 'duel' });
     const ben = enter(lobby, { name: 'Ben', room: ada.match.code });
     const { match } = ada;
-    for (let i = 0; i < DUEL.target; i++) {
+    for (let i = 0; i < DUEL.target[1]; i++) {
       const foe = ben.player.seat.unit;
       // Back from the last defeat first, and past the moment's guard a hero comes back with.
       for (let n = 0; n < 60 * 12 && (!foe.alive || match.sim.isImmune(foe)); n++) match.step();
       match.sim.damage(foe, 1e6, ada.player.seat.unit, 'cinderBolt', foe.pos);
       match.step();
     }
-    expect(match.score[ada.player.seat.team]).toBe(DUEL.target);
+    expect(match.score[ada.player.seat.team]).toBe(DUEL.target[1]);
     expect(match.winner).toBe(ada.player.seat.team);
     steps(match, 60 * 16);
     expect(match.winner).toBeNull();
@@ -126,6 +127,78 @@ describe('a duel', () => {
     // Nor does Quick play put a stranger in it.
     const bo = enter(lobby, { name: 'Bo', game: 'duel', quick: true });
     expect(bo.match).not.toBe(ada.match);
+    lobby.dispose();
+  });
+});
+
+describe('a duel of two against two', () => {
+  it('has two seats a side, played to its own larger score', () => {
+    const lobby = lobbyFor();
+    const ada = enter(lobby, { game: 'duel', duelSize: 2 });
+    const { match } = ada;
+    expect(match.game).toBe('duel');
+    expect(match.map.id).toBe(MATCH_YARD.id);
+    expect(match.seats.length).toBe(4);
+    expect(match.bots).toBe(false);
+    expect(match.target).toBe(DUEL.target[2]);
+    expect(heroesIn(match)).toBe(1);
+    lobby.dispose();
+  });
+
+  it('seats four friends two a side, as any room of people only spreads them, and has no room for a fifth', () => {
+    const lobby = lobbyFor();
+    const ada = enter(lobby, { game: 'duel', duelSize: 2 });
+    const code = ada.match.code;
+    const ben = enter(lobby, { name: 'Ben', room: code });
+    const cy = enter(lobby, { name: 'Cy', room: code });
+    const di = enter(lobby, { name: 'Di', room: code });
+    const teams = [ada, ben, cy, di].map((p) => p.player.seat.team);
+    expect(teams.filter((t) => t === 0).length).toBe(2);
+    expect(teams.filter((t) => t === 1).length).toBe(2);
+    expect(heroesIn(ada.match)).toBe(4);
+    const ed = wire();
+    expect(lobby.enter(ed, hello({ name: 'Ed', room: code }))).toBeNull();
+    expect(ed.texts.at(-1)).toMatchObject({ t: 'error', code: 'room-full' });
+    lobby.dispose();
+  });
+
+  it('has bots in the seats nobody plays when asked, and a friend takes one of theirs', () => {
+    const lobby = lobbyFor();
+    const ada = enter(lobby, { game: 'duel', duelSize: 2, bots: true });
+    const { match } = ada;
+    expect(match.bots).toBe(true);
+    expect(heroesIn(match)).toBe(4);
+    expect(welcomeOf(ada.wire).roster.filter((s) => s.bot && !s.empty).length).toBe(3);
+    const ben = enter(lobby, { name: 'Ben', room: match.code });
+    expect(ben.player.seat.team).toBe(ada.player.seat.team);
+    expect(heroesIn(match)).toBe(4);
+    expect(lastRoster(ada.wire)!.roster.filter((s) => s.bot).length).toBe(2);
+    lobby.dispose();
+  });
+
+  it('gives a person a bot partner who plays another hero than theirs', () => {
+    const lobby = lobbyFor();
+    for (const hero of HERO_IDS) {
+      const { match, player, wire: w } = enter(lobby, { name: `P-${hero}`, hero, game: 'duel', duelSize: 2, bots: true });
+      const mate = match.seats.find((s) => s !== player.seat && s.team === player.seat.team)!;
+      expect(mate.hero).not.toBe(hero);
+      expect(mate.unit.hero?.heroId).toBe(mate.hero);
+      expect(mate.unit.alive).toBe(true);
+      expect(heroesIn(match)).toBe(4);
+      expect(welcomeOf(w).roster.find((s) => s.unit === mate.unit.id)?.hero).toBe(mate.hero);
+    }
+    lobby.dispose();
+  });
+
+  it('is one against one for any size it does not know, and a lone bot there is any hero', () => {
+    const lobby = lobbyFor();
+    expect(enter(lobby, { game: 'duel', duelSize: 3 }).match.seats.length).toBe(2);
+    const heroes = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      const { match, player } = enter(lobby, { name: `P${i}`, game: 'duel', bots: true });
+      heroes.add(match.seats.find((s) => s !== player.seat)!.hero);
+    }
+    expect(heroes.size).toBeGreaterThan(2);
     lobby.dispose();
   });
 });

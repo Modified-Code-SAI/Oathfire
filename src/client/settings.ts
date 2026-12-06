@@ -1,7 +1,7 @@
 // Player settings, remembered in the browser between visits.
 
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
-import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
+import { type DuelSize, HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
 import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
@@ -31,12 +31,21 @@ export const widestOf = (view: WideView): number => (WIDE_VIEWS.find((v) => v.id
 export type Mode = 'practice' | 'skirmish' | 'online';
 /**
  * What a match is played for: one of the objective modes, or a plain count of defeats. A private room online can
- * also be a duel or free play (`HOSTED`), which a match against bots and Quick play are not.
+ * also be a duel or free play (`HOSTED`), which Quick play is not. A duel is also played against bots; free play is not.
  */
 export type Game = RoomGame;
 export const GAMES: readonly Game[] = ROOM_GAMES;
-/** What only a private room online is played for. */
+/** What only a private room is played for online: Quick play never opens one. */
 export const HOSTED: readonly Game[] = HOSTED_GAMES;
+/** What is only ever played online, in a private room: free play with friends. */
+export const ONLINE_ONLY: readonly Game[] = ['freeplay'];
+/** True if `game` can be played the way `settings` would play it: free play only in a private room, a duel not by Quick play. */
+export const playable = (game: Game, settings: Pick<Settings, 'mode' | 'roomKind'>): boolean => {
+  const privateRoom = settings.mode === 'online' && settings.roomKind === 'private';
+  if (ONLINE_ONLY.includes(game)) return privateRoom;
+  if (HOSTED.includes(game)) return privateRoom || settings.mode === 'skirmish';
+  return true;
+};
 /** How well the bots on the other team play, easiest first. */
 export const DIFFICULTIES = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -120,6 +129,10 @@ export interface Settings {
   roomBots: boolean;
   /** Free play online: true to have bots in the seats nobody plays. */
   freeBots: boolean;
+  /** A duel: one against one, or two against two. */
+  duelSize: DuelSize;
+  /** A duel online: true to have bots in the seats nobody plays, false for people only. */
+  duelBots: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -164,6 +177,8 @@ export const DEFAULT_SETTINGS: Settings = {
   roomKind: 'quick',
   roomBots: true,
   freeBots: false,
+  duelSize: 1,
+  duelBots: false,
 };
 
 const KEY = 'oathfire.settings.v2';
@@ -181,10 +196,12 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.map !== 'string') settings.map = DEFAULT_SETTINGS.map;
   if (typeof settings.name !== 'string') settings.name = '';
   if (settings.roomKind !== 'quick' && settings.roomKind !== 'private') settings.roomKind = DEFAULT_SETTINGS.roomKind;
-  // A duel and free play are only ever a private room online.
-  if (HOSTED.includes(settings.game) && (settings.mode !== 'online' || settings.roomKind !== 'private')) settings.game = 'skirmish';
+  // Free play is only ever a private room online, and a duel is a private room or a match against bots.
+  if (!playable(settings.game, settings)) settings.game = 'skirmish';
   if (typeof settings.roomBots !== 'boolean') settings.roomBots = DEFAULT_SETTINGS.roomBots;
   if (typeof settings.freeBots !== 'boolean') settings.freeBots = DEFAULT_SETTINGS.freeBots;
+  if (settings.duelSize !== 1 && settings.duelSize !== 2) settings.duelSize = DEFAULT_SETTINGS.duelSize;
+  if (typeof settings.duelBots !== 'boolean') settings.duelBots = DEFAULT_SETTINGS.duelBots;
   const share = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
   // The oldest settings of all. A volume that is not a number stops the sound from starting and the music from
   // playing a frame; a mouse speed or field of view that is not one leaves nothing to look at.

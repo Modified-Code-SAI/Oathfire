@@ -37,6 +37,17 @@ describe('settings read back from the browser', () => {
     expect(withKept(chosen)).toEqual(chosen);
   });
 
+  it('keep a duel against bots or in a private room, and free play only in a private room', () => {
+    const kept = (mode: Settings['mode'], roomKind: Settings['roomKind'], game: Settings['game']): string => withKept({ ...DEFAULT_SETTINGS, mode, roomKind, game }).game;
+    expect(kept('skirmish', 'quick', 'duel')).toBe('duel');
+    expect(kept('online', 'private', 'duel')).toBe('duel');
+    expect(kept('online', 'quick', 'duel')).toBe('skirmish');
+    expect(kept('skirmish', 'private', 'freeplay')).toBe('skirmish');
+    expect(kept('online', 'private', 'freeplay')).toBe('freeplay');
+    expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 2, duelBots: true })).toMatchObject({ duelSize: 2, duelBots: true });
+    expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 3 }).duelSize).toBe(1);
+  });
+
   it('are the defaults wherever what was kept is of the wrong kind', () => {
     // Every setting in turn as each kind of thing it should never be.
     const wrong: unknown[] = ['loud', null, {}, [], -1, 1e9, true, 'ultra'];
