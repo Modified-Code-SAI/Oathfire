@@ -170,6 +170,7 @@ export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }
   { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
   { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
   { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
+  { id: 'hewnhollow', name: 'Hewnhollow', line: 'A stone quarry cut deep into the land.' },
 ];
 /** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel". */
 export const whereText = (game: Game, map: string): string =>

@@ -245,8 +245,9 @@ export const gateWards = (g: GatehouseShape): Ward[] => {
  * - `abbey`: fire bowls on plinths either side of the racks, and a well out in each wing (Bellgarth).
  * - `farm`: bales stacked beside the racks and in the back corners, and a hay cart in each wing (Harrowmill).
  * - `grove`: a shrine inside the gate, a stone knight between two fire bowls, and the racks against the back wall (Fanewood).
+ * - `quarry`: dressed blocks stacked two high beside the racks, and a mason's stall out in each wing (Hewnhollow).
  */
-export type CourtLook = 'armoury' | 'abbey' | 'farm' | 'grove';
+export type CourtLook = 'armoury' | 'abbey' | 'farm' | 'grove' | 'quarry';
 
 /**
  * What stands in a team's court behind the gate wall that `gatehouse(g)` builds, for the south half: weapon racks
@@ -291,6 +292,11 @@ export const gateDressing = (g: GatehouseShape, look: CourtLook): { pieces: Piec
       pieces.push(block(side * 2.2, side * 3.5, floor, floor + 0.8, screenBack, screenBack + 1, 'hay', 'haybale'));
       pieces.push(block(side * 2.25, side * 3.45, floor + 0.8, floor + 1.6, screenBack, screenBack + 0.95, 'hay', 'haybale'));
       props.push({ kind: 'hay_cart', x: side * (w - 5.5), z: front + 9.5, yaw: (side * Math.PI) / 2, y: floor });
+    } else if (look === 'quarry') {
+      // Dressed blocks two high beside the racks, and a mason's stall out in the wing, its counter toward the middle.
+      pieces.push(block(side * 2.2, side * 3.5, floor, floor + 1, screenBack, screenBack + 1.1, 'stone', 'hewn'));
+      pieces.push(block(side * 2.3, side * 3.3, floor + 1, floor + 1.8, screenBack + 0.1, screenBack + 0.9, 'stone', 'hewn'));
+      props.push({ kind: 'market_stall', x: side * (w - 6), z: front + 9, yaw: (-side * Math.PI) / 2, y: floor });
     } else {
       // A fire bowl on a plinth either side of the knight.
       pieces.push(block(side * 0.72, side * 1.72, floor, floor + 2, screenBack, screenBack + 1, 'stone', 'plinth'));

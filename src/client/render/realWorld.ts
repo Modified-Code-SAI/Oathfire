@@ -371,6 +371,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6, weather: 1 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
+    // A quarry's pale stone, scored by the picks that cut it, and the chips and dust they left on its floor. Only
+    // asked for where there is a quarry, so that no other map waits for their pictures.
+    ...(map.pieces.some((p) => p.style === 'cut' || p.style === 'hewn')
+      ? {
+          quarry: realMaterial({ set: 'quarry_wall', size: 1.8, color: new THREE.Color(1.16, 1.12, 1.06), relief: 0.9, blotch: 0.28 }),
+          spalls: realMaterial({ set: 'rock_ground', size: 1.5, relief: 1.2, blotch: 0.3, walked: true }),
+        }
+      : {}),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
     vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
@@ -414,9 +422,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     widths: site.paths.map((p) => p[4]),
     fieldColor: tint('field'),
   });
-  const lay = (width: number, depth: number, z: number): void => {
+  const lay = (width: number, depth: number, z: number, x = 0): void => {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, 1, 1).rotateX(-Math.PI / 2), groundMaterial);
-    ground.position.z = z;
+    ground.position.set(x, 0, z);
     ground.receiveShadow = true;
     ground.name = 'ground';
     group.add(ground);
@@ -471,6 +479,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     water.receiveShadow = true;
     water.name = 'water';
     group.add(water);
+  } else if (site.hollow) {
+    // A quarry cut into the land: the ground all round it, and none over it, where the map's own floors are drawn.
+    const { x: hx, z: hz } = site.hollow;
+    const far = 900;
+    for (const s of [-1, 1]) {
+      lay(2 * far, far - hz, s * (hz + (far - hz) / 2));
+      lay(far - hx, 2 * hz, 0, s * (hx + (far - hx) / 2));
+    }
   } else lay(1800, 1800, 0);
 
   // ----------------------------------------------------- the solid pieces
@@ -1016,6 +1032,69 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         const length = alongZ ? d : w, r = h / 2;
         const trunk = repeats(new THREE.CylinderGeometry(r * 0.92, r, length, 14, 1, false), 2, length / 1.8);
         wrapped.add('bark', trunk, p, 0xffffff, alongZ ? [Math.PI / 2, 0, 0] : [0, 0, Math.PI / 2], [0.8, 1]);
+        break;
+      }
+      case 'cut': {
+        // Rock as the quarrymen left it. Its faces are cut a bed of stone at a time, each course a little in or out of
+        // the one above where the beds split. At the land's own height a band of soil and the turf lie on top; lower
+        // down the top is a cut floor of the same stone.
+        const land = Math.abs(top) < 0.05;
+        const bottom = p.y - h / 2;
+        let y = land ? top - 0.42 : top;
+        for (let i = 0; y > bottom + 0.02; i++) {
+          const k = hash2(p.x * 0.37 + i * 1.7, p.z * 0.53 - i * 0.9);
+          const tall = y - bottom < 1.5 ? y - bottom : 0.75 + 0.45 * k;
+          const out = i === 0 ? 0 : (k - 0.5) * 0.09;
+          // Most beds pale, some a little greyer, now and then one stained ochre by the iron in it.
+          const bed = k < 0.42 ? 0xfffbf2 : k < 0.78 ? 0xebe3d6 : k < 0.9 ? 0xf2dfbf : 0xdccfb8;
+          solid.add('quarry', box(w + out, tall, d + out), V(p.x, y - tall / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.9, 1.03] });
+          y -= tall;
+        }
+        if (land) {
+          solid.add('rubble', box(w - 0.02, 0.34, d - 0.02), V(p.x, top - 0.25, p.z), { tint: 0xa58f74, vary: 0.05 });
+          solid.add('turf', box(w + 0.04, 0.1, d + 0.04), V(p.x, top - 0.05, p.z), {});
+        } else solid.add('spalls', box(w, 0.06, d), V(p.x, top - 0.028, p.z), {});
+        break;
+      }
+      case 'hewn': {
+        // Dressed blocks, cut square and waiting to be hauled away: a long low wall of them is several, end to end.
+        const alongZ = d > w;
+        const length = alongZ ? d : w;
+        const count = Math.max(1, Math.round(length / 1.4));
+        for (let i = 0; i < count; i++) {
+          const t = -length / 2 + ((i + 0.5) * length) / count;
+          const k = hash2(p.x * 1.3 + i * 2.3, p.z * 0.7 - i);
+          // A hair lower here and there, never higher than the stone a hero stands on.
+          const tall = h - 0.035 * k;
+          const size = alongZ ? box(w - 0.02, tall, length / count - 0.04) : box(length / count - 0.04, tall, d - 0.02);
+          solid.add('quarry', size, alongZ ? V(p.x, p.y - h / 2 + tall / 2, p.z + t) : V(p.x + t, p.y - h / 2 + tall / 2, p.z), { tint: k < 0.4 ? 0xfffaf0 : 0xf3ebdd, vary: 0.04, gradient: [0.86, 1.04] });
+        }
+        break;
+      }
+      case 'crib': {
+        // Cribbing: square timbers laid in courses, each course crosswise to the one under it, their ends standing out
+        // past the corners where they cross, with boards on top.
+        const courses = Math.max(1, Math.round((h - 0.1) / 0.26));
+        const rise = (h - 0.1) / courses;
+        const bottom = p.y - h / 2;
+        for (let i = 0; i < courses; i++) {
+          const y = bottom + (i + 0.5) * rise;
+          const k = hash2(p.x * 0.8 + i * 0.9, p.z - i * 1.3);
+          const shade = { tint: k < 0.5 ? 0xffffff : 0xf3e8d6, vary: 0.1 };
+          // The course's long timbers run one way, out past the ends; the short ones across, inside them.
+          if (i % 2 === 0) {
+            solid.add('post', box(w + 0.14, rise - 0.015, 0.26), V(p.x, y, p.z - d / 2 + 0.13), shade);
+            solid.add('post', box(w + 0.14, rise - 0.015, 0.26), V(p.x, y, p.z + d / 2 - 0.13), shade);
+            solid.add('post', box(0.26, rise - 0.015, d - 0.52), V(p.x - w / 2 + 0.13, y, p.z), shade);
+            solid.add('post', box(0.26, rise - 0.015, d - 0.52), V(p.x + w / 2 - 0.13, y, p.z), shade);
+          } else {
+            solid.add('post', box(0.26, rise - 0.015, d + 0.14), V(p.x - w / 2 + 0.13, y, p.z), shade);
+            solid.add('post', box(0.26, rise - 0.015, d + 0.14), V(p.x + w / 2 - 0.13, y, p.z), shade);
+            solid.add('post', box(w - 0.52, rise - 0.015, 0.26), V(p.x, y, p.z - d / 2 + 0.13), shade);
+            solid.add('post', box(w - 0.52, rise - 0.015, 0.26), V(p.x, y, p.z + d / 2 - 0.13), shade);
+          }
+        }
+        solid.add(w > d ? 'deck' : 'plank', box(w, 0.1, d), V(p.x, top - 0.05, p.z), TIMBER);
         break;
       }
       default:
