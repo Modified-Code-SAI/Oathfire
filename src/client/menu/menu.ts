@@ -465,7 +465,7 @@ export class Menu {
         </div>
         <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
         <div class="m-sub rank-block">
-          <div class="rank-kind"><button type="button" data-ranked="off"><b>Casual</b><i>Choose the objective, map and bots</i></button><button type="button" data-ranked="on"><b>Ranked ladder</b><i>Bronze to Champion</i></button><button type="button" data-ranked="gauntlet"><b>Gauntlet</b><i>One bot after another, until one beats you</i></button></div>
+          <div class="rank-kind"><button type="button" data-ranked="off"><b>Casual</b><i>Objective, map and bots</i></button><button type="button" data-ranked="on"><b>Ranked ladder</b><i>Bronze to Champion</i></button><button type="button" data-ranked="gauntlet"><b>Gauntlet</b><i>Beat bot after bot</i></button></div>
         </div>
         <div class="m-sub ladder-block hidden"></div>
         <div class="m-sub gauntlet-block hidden"></div>
