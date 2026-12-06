@@ -8,9 +8,9 @@ import type { CardInfo } from '../../sim/card';
 import type { Body, HeroId } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
-import { type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
+import { type BotLevelId, type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import type { CallHeard, EmoteSeen, NextPlace, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, EmoteSeen, NextPlace, RoomLevel, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -276,6 +276,21 @@ export class OnlineSession implements Sitting {
   /** Asks for the room's next match to be played for `game`, on `map` for an objective mode. */
   askNext(game: RoomGame, map: string | null): void {
     this.net.askNext(game, map);
+  }
+
+  /** How well the room's bots play, and who set it. Null in a room without bots. */
+  get roomLevel(): RoomLevel | null {
+    return this.net.roomLevel;
+  }
+
+  /** True if the player can set how well the room's bots play: a room of friends with bots. */
+  get setsLevel(): boolean {
+    return this.net.setsLevel;
+  }
+
+  /** Asks for the room's bots to play as well as `level` says, from now on. */
+  askLevel(level: BotLevelId): void {
+    this.net.askLevel(level);
   }
 
   /**
