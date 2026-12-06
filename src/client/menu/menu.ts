@@ -26,6 +26,8 @@ import type { BestStat } from '../../sim/career';
 import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
+import { type LobbyLook, inviteLink } from '../net/lookout';
+import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
 import { DUEL, isObjective } from '../../sim/net/arena';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
 import { hudInset } from '../hud/cues';
@@ -299,6 +301,12 @@ export class Menu {
   private readonly nameBox: HTMLInputElement;
   private readonly roomBox: HTMLInputElement;
   private readonly roomLine: HTMLElement;
+  private readonly shareRow: HTMLElement;
+  private readonly copiedLine: HTMLElement;
+  private copiedTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What the server last said about itself and about the room code typed, if it could be asked. */
+  private lobbyLook: LobbyLook | null = null;
+  private roomLook: RoomLook | null = null;
   private readonly teamRow: HTMLElement;
   private readonly teamButtons: HTMLButtonElement[];
   private readonly kindRow: HTMLElement;
@@ -444,6 +452,7 @@ export class Menu {
           <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
           <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
           <p class="o-line"></p>
+          <div class="o-share hidden"><button type="button" class="o-invite">Copy invite link</button><span class="o-copied"></span></div>
           <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
         </div>
         <div class="m-sub practice-block hidden">
@@ -533,6 +542,8 @@ export class Menu {
     this.nameBox = q('.o-name');
     this.roomBox = q('.o-room');
     this.roomLine = q('.o-line');
+    this.shareRow = q('.o-share');
+    this.copiedLine = q('.o-copied');
     this.teamRow = q('.o-teams');
     this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
     this.kindRow = q('.o-kind');
@@ -592,6 +603,7 @@ export class Menu {
       this.showChoice();
       this.callbacks.onChoice();
     });
+    q('.o-invite').addEventListener('click', () => void this.copyInvite());
     // Enter in either box is the same as pressing the big button.
     for (const box of [this.nameBox, this.roomBox]) {
       box.addEventListener('keydown', (event) => {
@@ -1466,17 +1478,86 @@ export class Menu {
     const bots = this.roomBots;
     for (const button of this.botsRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', (button.dataset.bots === 'on') === bots);
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
-    this.roomLine.textContent = here && typed === this.inRoom
-      ? `${here} Give that code to a friend and they can join you.`
+    const inviting = here !== '' && typed === this.inRoom;
+    this.shareRow.classList.toggle('hidden', !inviting);
+    this.roomLine.textContent = this.serverLine() ?? (inviting
+      ? `${here} Give that code to a friend, or send them the link, and they can join you.`
       : typed.length === 5
-        ? `Play will take you to room ${typed}, to play whatever it plays.`
+        ? this.friendLine(typed)
         : typed
           ? 'A room code has five letters or numbers.'
           : quick
-            ? 'Quick play seats you in a match with other players, with bots in the empty seats. If nobody is on, it opens one of what you picked above, and the next player joins you.'
+            ? this.quickLine()
             : here
               ? `${here} Pick something else above to open a private room, or type a friend’s code.`
-              : this.hostLine();
+              : this.hostLine());
+  }
+
+  /** The server's answer about itself: told in the menu whether anyone is on. Null before it could be asked. */
+  setLobbyLook(look: LobbyLook | null): void {
+    // A question that went unanswered leaves what was last said: it is asked again in a few seconds.
+    if (look === null) return;
+    this.lobbyLook = look;
+    this.showRoom();
+  }
+
+  /** The server's answer about a room code typed, to tell the player what they are about to join. */
+  setRoomLook(look: RoomLook | null): void {
+    if (look === null) return;
+    this.roomLook = look;
+    if (look.code === this.room) this.showRoom();
+  }
+
+  /** What to say instead of anything else when this copy of the game and the server cannot play together. */
+  private serverLine(): string | null {
+    const protocol = this.lobbyLook?.protocol;
+    if (protocol === undefined || protocol === PROTOCOL_VERSION) return null;
+    return protocol > PROTOCOL_VERSION
+      ? 'The game has been updated since this page was opened. Reload the page to play online.'
+      : 'The game server is being updated to match this new version of the game. Try again in a few minutes.';
+  }
+
+  private quickLine(): string {
+    const start = 'Quick play seats you in a match with other players, with bots in the empty seats.';
+    const n = this.lobbyLook?.quickPeople;
+    if (n === undefined) return `${start} If nobody is on, it opens one of what you picked above, and the next player joins you.`;
+    if (n === 0) return `${start} Nobody is in Quick play just now, so it opens one of what you picked above, and the next player joins you.`;
+    return `${start} ${n === 1 ? 'One person is' : `${n} people are`} playing Quick play now.`;
+  }
+
+  /** What Play does with a friend's room code typed, as far as the server has said. */
+  private friendLine(code: string): string {
+    const look = this.roomLook?.code === code ? this.roomLook : null;
+    if (!look) return `Play will take you to room ${code}, to play whatever it plays.`;
+    if (!look.open) return `There is no room ${code} open just now. Check the code with your friend, or clear it to open a room of your own.`;
+    const n = look.people ?? 0;
+    const what = `Room ${code} is playing ${whereText(look.game ?? 'skirmish', look.map ?? '')}${look.bots === false ? ' with no bots' : ''}.`;
+    if ((look.openSeats ?? 1) <= 0) return `${what} Every seat is taken: try again when someone leaves.`;
+    const who = n === 0 ? 'Nobody is in it just now.' : n === 1 ? 'One person is in it now.' : `${n} people are in it now.`;
+    return `${what} ${who} Play to join ${n === 0 ? 'it' : 'them'}.`;
+  }
+
+  /** Puts a link to the room being played in on the clipboard, for the player to send a friend. */
+  private async copyInvite(): Promise<void> {
+    if (!this.inRoom) return;
+    const link = inviteLink(this.inRoom, location);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+    // Where the browser will not let the game copy, the link is shown, to copy by hand.
+    this.copiedLine.textContent = copied ? 'Copied. Paste it to a friend.' : link;
+    this.copiedLine.classList.toggle('link', !copied);
+    if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    this.copiedTimer = copied
+      ? setTimeout(() => {
+          this.copiedLine.textContent = '';
+          this.copiedTimer = null;
+        }, 3000)
+      : null;
   }
 
   /** What Play does with no code typed and a private room picked: the room it opens, in words. */
