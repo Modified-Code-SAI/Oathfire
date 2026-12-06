@@ -29,6 +29,11 @@
 .gt-tile.next img { box-shadow: 0 0 0 1px var(--hero); }
 .gt-tile.lost { background: rgba(70, 14, 8, 0.55); box-shadow: 0 0 0 1px #d0492f, 0 0 0.9em rgba(208, 73, 47, 0.35); }
 .gt-tile.lost img { filter: grayscale(1) brightness(0.45); }
+/* On the Play page each bout is a button: pointed at or reached by the controller's ring it lights, and the foe card
+   above shows it. A button keeps the browser's own small type unless told otherwise. */
+button.gt-tile { font: inherit; color: inherit; border: 0; cursor: default; }
+.gt-tile:is(:hover, :focus-visible) { background: rgba(255, 255, 255, 0.07); box-shadow: 0 0 0 1px rgba(255, 220, 150, 0.8); }
+.gt-tile.later:is(:hover, :focus-visible) img { filter: grayscale(0.25) brightness(0.85); }
 
 .gt-rec { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3em 0.8em; margin: 0; font: 500 0.92em var(--body); color: var(--parchment-dim); }
 .gt-rec b { color: var(--gold-bright); }

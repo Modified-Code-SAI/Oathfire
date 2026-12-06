@@ -4,6 +4,20 @@ import { GAUNTLET, boutOf, newGauntlet, recordBout } from '../../sim/gauntlet';
 import { gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from './view';
 
 describe('the Gauntlet in the menu', () => {
+  it('names each bout where it is pointed at or reached, not in a slow tooltip', () => {
+    const save = newGauntlet(31);
+    const panel = gauntletPanel(save);
+    const fifth = boutOf(save.run, 5);
+    expect(panel).not.toContain('title=');
+    expect(panel.match(/<button type="button" class="gt-tile /g)).toHaveLength(GAUNTLET.round);
+    expect(panel).toContain(`data-gt-bout="5" data-gt-foe="${fifth.foe}" data-gt-body="${fifth.body}" data-gt-level="${fifth.level}"`);
+    expect(panel).toContain(`aria-label="Bout 5: ${heroName(fifth.foe, fifth.body)},`);
+    // A menu-wide selector picks out the hero version buttons by data-body: the tiles must not answer to it.
+    expect(panel).not.toMatch(/data-(body|foe|level|bout)=/);
+    const news = gauntletNews(recordBout(save, 'won', 'warrior'));
+    expect(news).not.toContain('title=');
+    expect(news).not.toContain('<button');
+  });
   it('shows the bout to come, its foe and bots, and the eight of the round', () => {
     const save = recordBout(recordBout(newGauntlet(31), 'won', 'warrior').after, 'won', 'warrior').after;
     const html = gauntletPanel(save);

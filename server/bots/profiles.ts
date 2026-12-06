@@ -73,6 +73,12 @@ export interface AbilityUse {
    * itself counting). A bot that has waited a good while uses it for one.
    */
   allies?: number;
+  /**
+   * For a form that takes the bot into claws' reach of the other team: used only with its own health and shields at
+   * `fresh` or more, on an enemy below `prey`, or one with no friend of theirs within `alone` metres. A bot below
+   * the brain's `CAT.minSkill` goes in whenever.
+   */
+  dive?: { readonly fresh: number; readonly prey: number; readonly alone: number };
 }
 
 export interface BotProfile {
@@ -101,6 +107,9 @@ const DEFAULT: BotProfile = { range: 45, keepAt: 13, shotSpeed: 60, uses: {} };
 
 /** How far a projectile gets before it fades. */
 const reach = (shot: { speed: number; lifetime: number }): number => shot.speed * shot.lifetime;
+
+/** When a druid goes in as the cat: fresh, at someone nearly beaten or standing apart (`AbilityUse.dive`). */
+const CAT_DIVE = { fresh: 0.75, prey: 0.6, alone: 10 } as const;
 
 const PROFILES: Record<string, BotProfile> = {
   // A wall with an axe: walks in behind the shield, roars and charges up close.
@@ -201,7 +210,7 @@ const PROFILES: Record<string, BotProfile> = {
     uses: {
       alt: [{ when: 'hurt', below: 0.75, aim: 'none' }],
       q: [{ when: 'enemy', near: 2, far: DRUID.snaringRoots.length - 3, aim: 'enemy', chance: 0.2 }],
-      f: [{ when: 'enemy', near: 5, far: 14, aim: 'enemy', chance: 0.04 }],
+      f: [{ when: 'enemy', near: 5, far: 14, aim: 'enemy', chance: 0.04, dive: CAT_DIVE }],
       ult: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }],
     },
     stances: {
@@ -465,9 +474,9 @@ const FORMS: Record<string, Record<string, FormChange>> = {
     briarPatch: { uses: [{ when: 'enemy', near: 2, far: DRUID.briarPatch.range - 1, aim: 'enemyFeet', chance: 0.2 }] },
     // Not worth it on someone already close.
     reelingVine: { uses: [{ when: 'enemy', near: 6, far: DRUID.reelingVine.range - 1, aim: 'enemy', chance: 0.2 }] },
-    stalkingCat: { uses: [{ when: 'enemy', near: 5, far: 20, aim: 'enemy', chance: 0.04 }] },
+    stalkingCat: { uses: [{ when: 'enemy', near: 5, far: 20, aim: 'enemy', chance: 0.04, dive: CAT_DIVE }] },
     // The leap lands where he is looking: at the enemy's feet.
-    boundingCat: { uses: [{ when: 'enemy', near: 6, far: DRUID.boundingCat.range - 1, aim: 'enemyFeet', chance: 0.06 }] },
+    boundingCat: { uses: [{ when: 'enemy', near: 6, far: DRUID.boundingCat.range - 1, aim: 'enemyFeet', chance: 0.06, dive: CAT_DIVE }] },
     denkeeper: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }] },
     redmaw: { uses: [{ when: 'enemy', far: 9, aim: 'none', chance: 0.05, crowd: { count: 2, radius: 9, around: 'self' } }] },
   },
@@ -609,6 +618,10 @@ const ESCAPES: Record<string, Escape> = {
   partingGift: 'back',
   loneWing: 'look',
   galeleap: 'move',
+  // The druid's cats: a pounce or a leap the way the druid looks, or unseen on fast legs.
+  direCat: 'look',
+  boundingCat: 'look',
+  stalkingCat: 'move',
 };
 
 /** How the F on this hero's build gets them out from under a marked strike, or undefined if it cannot. */

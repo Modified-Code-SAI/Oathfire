@@ -31,13 +31,19 @@
 .yard-panel .y-partner { display: grid; gap: 0.45em; margin-top: 0.3em; padding-top: 0.8em; border-top: 1px solid rgba(143, 115, 53, 0.35); }
 .yard-panel .y-note { margin: 0; font: 500 0.82em/1.35 var(--body); color: var(--parchment-dim); }
 .yard-panel .y-note b { color: var(--parchment); font-weight: 700; }
+.yard-panel .y-row .y-note { grid-column: 1 / -1; margin-top: -0.35em; }
+/* None stands tall at the left, and the eight heroes sit four by two beside it. */
 .yard-panel .y-faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.35em; }
+.yard-panel .y-none { grid-row: span 2; align-content: center; }
+.yard-panel .y-who { margin: 0; min-height: 1.35em; font: 500 0.86em/1.35 var(--body); color: var(--parchment-dim); }
+.yard-panel .y-who b { color: #fff6e0; font-weight: 700; }
 .yard-panel .y-face { position: relative; display: grid; justify-items: center; gap: 0.15em; padding: 0.3em 0.15em 0.25em; overflow: hidden; }
 .yard-panel .y-face img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 2px; filter: saturate(0.8) brightness(0.9); background: color-mix(in srgb, var(--hero) 30%, #140e0a); }
 .yard-panel .y-face.on img, .yard-panel .y-face:hover img { filter: none; }
 .yard-panel .y-face span { font: 600 0.72em var(--body); letter-spacing: 0.02em; white-space: nowrap; }
 .yard-panel .y-none i { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font: 400 1.9em/1 var(--body); font-style: normal; color: var(--parchment-dim); }
-.yard-panel .y-reset { margin-top: 0.4em; padding: 0.5em 0; font-size: 0.95em; }
+.yard-panel .y-foot { display: flex; align-items: center; gap: 0.9em; margin-top: 0.4em; }
+.yard-panel .y-reset { flex: none; padding: 0.5em 1.2em; font-size: 0.95em; }
 
 /* While playing: which controls are on, at the top of the screen. */
 .yard-tag {
