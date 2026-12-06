@@ -72,6 +72,8 @@ export interface TagFrame {
   label?: string;
   /** Exact health under the bar, as a friendly dummy shows it, so a heal can be read to the point. */
   count?: string;
+  /** True while the hero's oath burns (oath/oath.ts): a small flame before their name. */
+  burning?: boolean;
 }
 
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
@@ -87,6 +89,8 @@ export interface ResultRow extends Tally {
   title?: string;
   /** True while the hero is down, waiting to come back. */
   down?: boolean;
+  /** True while the hero's oath burns (oath/oath.ts), during play: a small flame before their name. */
+  burning?: boolean;
   /**
    * The hero's ultimate charge, 0 to 100, shown on the scoreboard during play so a team can line its ultimates up.
    * Null for a foe, whose charge is not the player's to know; left out of the table shown when a match ends.
@@ -152,7 +156,7 @@ export const teamTables = (rows: readonly ResultRow[]): string => {
       : `<i class="ult-charge"><u style="width:${charge}%"></u><em>${charge}%</em></i>`;
   };
   const row = (r: ResultRow): string =>
-    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
     `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
   return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
@@ -231,6 +235,8 @@ interface Tag {
   count: HTMLElement | null;
   /** A team call's mark over the name, and seconds left to show it. */
   said: { el: HTMLElement; life: number } | null;
+  /** True while a flame is shown before the name. */
+  burning: boolean;
 }
 
 /** Where a tag goes this frame, before it is lifted clear of the others. */
@@ -1267,7 +1273,7 @@ export class Hud {
         const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
         const half = shown ? Math.max(barHalf, (frame.label ?? shortName(frame.name ?? '')).length * 4.75) : barHalf;
         const count = el.querySelector('em');
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null };
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null, burning: false };
         this.tags.set(frame.id, tag);
       }
       if (tag.said) {
@@ -1295,6 +1301,11 @@ export class Hud {
       if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
       if (tag.count && frame.count !== undefined && tag.count.textContent !== frame.count) tag.count.textContent = frame.count;
       tag.el.classList.toggle('frozen', frame.frozen);
+      const burning = frame.burning === true;
+      if (burning !== tag.burning) {
+        tag.burning = burning;
+        tag.el.classList.toggle('burning', burning);
+      }
     }
     placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
     const boxes = placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size }));
