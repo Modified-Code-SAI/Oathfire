@@ -21,6 +21,7 @@ import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
+import { CHIP, chipShapesOf, screeOf, stoneShapes } from './scree';
 import { makeSmoke } from './smoke';
 import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
@@ -402,7 +403,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // asked for where there is a quarry, so that no other map waits for their pictures.
     ...(map.pieces.some((p) => p.style === 'cut' || p.style === 'hewn')
       ? {
-          quarry: realMaterial({ set: 'quarry_wall', size: 1.8, color: new THREE.Color(1.16, 1.12, 1.06), relief: 0.9, blotch: 0.28 }),
+          // Weathered as the walls are: damp at the foot, streaked where rain runs off the top (see weather.ts).
+          quarry: realMaterial({ set: 'quarry_wall', size: 1.8, color: new THREE.Color(1.16, 1.12, 1.06), relief: 0.9, blotch: 0.28, weather: 1 }),
+          // Stone lately cut or split off, clean of the weather: the dressed blocks and the waste at the faces' feet.
+          hewn: realMaterial({ set: 'quarry_wall', size: 1.8, color: new THREE.Color(1.16, 1.12, 1.06), relief: 0.9, blotch: 0.28 }),
           spalls: realMaterial({ set: 'rock_ground', size: 1.5, relief: 1.2, blotch: 0.3, walked: true }),
         }
       : {}),
@@ -412,6 +416,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // Glass with a lit room behind it.
     glass: windowMaterial(realm.windowGlow),
   };
+  // A quarry's waste is its split stone, only drawn apart (see the scree below).
+  if (mats.hewn) mats.scree = mats.hewn;
   const wraps: Record<string, THREE.Material> = {
     towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3, weather: 1 }),
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
@@ -1072,10 +1078,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (let i = 0; y > bottom + 0.02; i++) {
           const k = hash2(p.x * 0.37 + i * 1.7, p.z * 0.53 - i * 0.9);
           const tall = y - bottom < 1.5 ? y - bottom : 0.75 + 0.45 * k;
-          const out = i === 0 ? 0 : (k - 0.5) * 0.09;
+          // Each bed stands a hand's breadth in or out of the one above, its edges broken off round, so the courses
+          // read from across the quarry and not only from up close.
+          const out = i === 0 ? 0 : (k - 0.5) * 0.36;
           // Most beds pale, some a little greyer, now and then one stained ochre by the iron in it.
-          const bed = k < 0.42 ? 0xfffbf2 : k < 0.78 ? 0xebe3d6 : k < 0.9 ? 0xf2dfbf : 0xdccfb8;
-          solid.add('quarry', box(w + out, tall, d + out), V(p.x, y - tall / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.9, 1.03] });
+          const bed = k < 0.42 ? 0xfffaf0 : k < 0.78 ? 0xe4dacb : k < 0.9 ? 0xf0d9b2 : 0xd2c5ae;
+          solid.add('quarry', chunkyBox(w + out, tall, d + out, 0.1), V(p.x, y - tall / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.84, 1.04] });
           y -= tall;
         }
         if (land) {
@@ -1095,7 +1103,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
           // A hair lower here and there, never higher than the stone a hero stands on.
           const tall = h - 0.035 * k;
           const size = alongZ ? box(w - 0.02, tall, length / count - 0.04) : box(length / count - 0.04, tall, d - 0.02);
-          solid.add('quarry', size, alongZ ? V(p.x, p.y - h / 2 + tall / 2, p.z + t) : V(p.x + t, p.y - h / 2 + tall / 2, p.z), { tint: k < 0.4 ? 0xfffaf0 : 0xf3ebdd, vary: 0.04, gradient: [0.86, 1.04] });
+          solid.add('hewn', size, alongZ ? V(p.x, p.y - h / 2 + tall / 2, p.z + t) : V(p.x + t, p.y - h / 2 + tall / 2, p.z), { tint: k < 0.4 ? 0xfffaf0 : 0xf3ebdd, vary: 0.04, gradient: [0.86, 1.04] });
         }
         break;
       }
@@ -1130,6 +1138,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     }
   };
   for (const piece of map.pieces) dressPiece(piece);
+  // A quarry's waste, heaped at the foot of its faces and strewn over its floors (see scree.ts).
+  if (map.pieces.some((p) => p.style === 'cut')) {
+    const shapes = stoneShapes(), chips = chipShapesOf();
+    // Drawn apart from the dressed blocks, so that they throw no shadow: in close at the foot of a face, the shadows
+    // of so many small stones cost more than they show, lying as most of them do in the face's own shade.
+    for (const s of screeOf(map.pieces)) solid.add('scree', (s.size[0] < CHIP ? chips : shapes)[s.shape]!, V(s.x, s.y, s.z), { tint: s.tint, vary: 0.06 }, [s.lean[0], s.yaw, s.lean[1]], s.size);
+  }
 
   for (const { x1, x2, z1, z2, y } of site.paved ?? []) solid.add('paving', box(x2 - x1, 0.05, z2 - z1), V((x1 + x2) / 2, y + 0.01, (z1 + z2) / 2), {});
 
@@ -1416,6 +1431,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   // ------------------------------------------------------------- assemble
   const solidGroup = solid.build(mats);
+  for (const mesh of solidGroup.children) if (mesh.name === 'batch:scree') mesh.castShadow = false;
   const sceneryGroup = scenery.build(mats);
   for (const mesh of sceneryGroup.children as THREE.Mesh[]) {
     // Far scenery does not need to throw shadows into the yard.

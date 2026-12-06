@@ -115,8 +115,9 @@
 .sn-tile .sn-icon .sn-crest svg { width: 100%; height: 100%; }
 .sn-tile .sn-swatch { flex: none; position: relative; width: 2.3em; height: 1.5em; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
 .sn-tile .sn-swatch .pc-back { position: absolute; inset: 0; font-size: 5px; }
-.sn-what { display: grid; min-width: 0; line-height: 1.15; }
-.sn-what, .sn-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-what { display: grid; min-width: 0; line-height: 1.15; overflow-wrap: break-word; }
+/* A long name, such as "Keeper of Coals", goes on two lines on a narrow screen rather than being cut short. */
+.sn-what small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sn-what small { font: 800 0.72em var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(239, 227, 200, 0.45); }
 .sn-tile.got { background: color-mix(in srgb, var(--theme) 13%, rgba(255, 255, 255, 0.035)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme) 45%, transparent); color: #fff4dc; }
 .sn-tile.got > b, .sn-tile.got .sn-what small { color: var(--theme); }

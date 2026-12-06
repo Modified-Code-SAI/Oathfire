@@ -9,6 +9,7 @@
 import { type Career, type RecentMatch, cleanCareer, cleanRecent, mergeCareer, mergeRecent } from './career';
 import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from './data';
 import { titleEarned } from './mastery';
+import { gauntletFrom, gauntletText, mergeGauntlet } from './gauntlet';
 import { mergeSeason, seasonFrom, seasonText } from './season';
 
 /** Points that earn one form. The browser's store counts in the same points. */
@@ -62,6 +63,8 @@ export const SYNCED_SETTINGS = [
   'card',
   // Where the player stands on the season's track, and every season reward earned (src/sim/season.ts), as a line of text.
   'season',
+  // What the player has done in the Gauntlet (src/sim/gauntlet.ts): the run under way and the longest, as a line of text.
+  'gauntlet',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -155,6 +158,9 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
   // A season reward earned on either computer is kept, and so are the season's points of whichever has more.
   const a = seasonFrom(mine.settings.season ?? ''), b = seasonFrom(theirs.settings.season ?? '');
   if (a && b && (mine.settings.season || theirs.settings.season)) out.settings.season = seasonText(mergeSeason(a, b));
+  // The Gauntlet's longest run from either computer stands, and the run further on.
+  const g = gauntletFrom(String(mine.settings.gauntlet ?? '')), h = gauntletFrom(String(theirs.settings.gauntlet ?? ''));
+  if (g || h) out.settings.gauntlet = gauntletText(g && h ? mergeGauntlet(g, h) : (g ?? h)!);
   return out;
 };
 
