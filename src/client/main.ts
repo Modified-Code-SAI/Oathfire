@@ -79,7 +79,8 @@ import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
 import type { NextPlace, SeatNote } from '../sim/net/protocol';
-import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
+import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting, placeOf } from './match/session';
+import { navAhead, navBuilt } from '../../server/bots/nav';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
@@ -3569,6 +3570,26 @@ const start = async (): Promise<void> => {
    * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
    */
   let faultyFrames = 0, faultySince = 0;
+  /**
+   * While a menu is up, the bots' route map for the match chosen there (or the practice yard's, for its sparring
+   * partner) is worked out a few milliseconds a frame. Worked out all at once when Play was pressed, it held the page
+   * still for half a second to a second, with nothing on the screen to say why. Play pressed before it is done
+   * finishes what is left (navFor). Given up after a fault, which the match meets again when it asks for the routes.
+   */
+  let routesFault = false;
+  /** Milliseconds of each drawn menu frame given to it: the yard's takes a few seconds of menu this way, a map's longer. */
+  const ROUTES_AHEAD_MS = 4;
+  const routesAhead = (): void => {
+    if (running || routesFault || settings.mode === 'online') return;
+    const map = placeOf(settings);
+    if (navBuilt(map)) return;
+    try {
+      navAhead([map], ROUTES_AHEAD_MS);
+    } catch (error) {
+      routesFault = true;
+      console.warn("Could not work out the bots' routes ahead:", error);
+    }
+  };
   /** With a menu over the game, some of the screen's refreshes go undrawn (see pace.ts). */
   const pacer = new MenuPacer();
   const frame = (now: number): void => {
@@ -3576,6 +3597,7 @@ const start = async (): Promise<void> => {
     if (!pacer.due(now, !running)) return;
     const dt = (now - last) / 1000;
     last = now;
+    routesAhead();
     try {
       advance(dt);
       faultyFrames = 0;

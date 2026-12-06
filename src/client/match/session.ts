@@ -158,6 +158,15 @@ export interface Sitting {
   creditTo(unitId: number | null): Seat | undefined;
 }
 
+/**
+ * The map a sitting of `config` is played on here in the browser: the practice yard's own, an objective mode's map,
+ * or the Proving Yard for a skirmish or a duel.
+ */
+export const placeOf = (config: Pick<SessionConfig, 'mode' | 'game' | 'map'>): MapDef => {
+  if (config.mode === 'practice') return PRACTICE_YARD;
+  return config.game && isObjective(config.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : MATCH_YARD;
+};
+
 /** A small repeatable random number maker, so a match can be played again exactly when testing. */
 const mulberry = (seed: number): (() => number) => {
   let a = seed >>> 0;
@@ -220,8 +229,7 @@ export class Session implements Sitting {
     this.mode = config.mode;
     // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
     this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel') ? config.game : 'skirmish';
-    const played = this.game !== null && isObjective(this.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : null;
-    this.map = config.mode === 'practice' ? PRACTICE_YARD : (played ?? MATCH_YARD);
+    this.map = placeOf(config);
     const collision = new MapCollision(this.map);
     this.collision = collision;
     this.sim = new Sim(collision, this.map, { practice: config.mode === 'practice' });
