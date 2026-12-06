@@ -781,6 +781,26 @@ export class MapCollision {
     return y + FOOT_LIFT - hit.time_of_impact;
   }
 
+  /**
+   * Where the soles of a body come to rest on a slope that can be stood on, the top of a ramp's side or of a rock say,
+   * lowered from soles at (`x`, `y`, `z`) by no more than `reach`: null if it meets nothing, starts inside something,
+   * or comes to rest on something too steep to stand on. A level top is `footing`'s to find.
+   */
+  private restOnSlope(mover: Mover, x: number, y: number, z: number, reach: number): number | null {
+    const hit = this.world.castShape(
+      { x, y: y + mover.height / 2, z }, IDENTITY_ROT, DOWN, mover.shape, 0, reach, true, undefined, QUERY_WORLD, undefined, undefined, this.ground,
+    );
+    if (!hit || hit.time_of_impact <= 0 || hit.normal1.y < WALKABLE_NORMAL_Y) return null;
+    const rest = y - hit.time_of_impact;
+    // Straight under the middle of the body, the same slope: not the corner of something, which the round end of a
+    // body comes to rest on at every angle, and from which it would only roll off.
+    this.ray.origin = { x, y: rest + FOOT_LIFT, z };
+    this.ray.dir = DOWN;
+    const under = this.world.castRayAndGetNormal(this.ray, FOOT_LIFT + SLOPE_SEARCH, true, undefined, QUERY_WORLD, undefined, undefined, this.ground);
+    if (!under || Math.abs(under.normal.y - hit.normal1.y) > 0.02) return null;
+    return rest;
+  }
+
   /** True when the body can sink straight down by `drop` without meeting anything. */
   private clearBelow(mover: Mover, feet: V3, drop: number): boolean {
     if (drop <= 1e-4) return true;
@@ -873,7 +893,7 @@ export class MapCollision {
     if (-(dirX * nx + dirZ * nz) < square) return null; // Brushing along it, not pushing at it.
     for (const inward of CLIMB_IN) {
       const x = feet.x - nx * inward, z = feet.z - nz * inward;
-      const top = this.footing(mover, x, feet.y + reach, z, reach - lowest);
+      const top = this.footing(mover, x, feet.y + reach, z, reach - lowest) ?? this.restOnSlope(mover, x, feet.y + reach, z, reach - lowest);
       if (top === null) continue;
       const rise = top + GROUND_GAP - feet.y;
       if (rise < lowest) continue;

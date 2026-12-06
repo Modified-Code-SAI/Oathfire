@@ -4,7 +4,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLIMB, MOVE, ticks } from '../src/sim/data';
-import { type MapDef, type Piece, box } from '../src/sim/map';
+import { type MapDef, type Piece, box, ramp } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -137,6 +137,44 @@ describe('a wall', () => {
     expect(m.count('climb')).toBe(0);
     expect(u.pos.y).toBeLessThan(0.1);
     expect(guard.pos.y).toBeCloseTo(HEIGHTS[1]!, 1);
+  });
+});
+
+// Ramps rising east, their sides along z = FACE, each 1.8 m high where the hero meets it: out of a jump's reach,
+// within a pull-up's. The last is too steep to stand on.
+const SIDE_PITCHES = [20, 35, 56];
+const SIDE_HIGH = 1.8;
+const sideX = (i: number): number => -12 + i * 12;
+const sidePieces: Piece[] = [box(v3(0, -1, 0), v3(40, 1, 40), 'grass', 'ground')];
+SIDE_PITCHES.forEach((deg, i) => {
+  const rise = Math.tan((deg * Math.PI) / 180) * 3;
+  sidePieces.push(ramp(v3(sideX(i) - 3, SIDE_HIGH - rise, FACE - 2), v3(sideX(i) + 3, SIDE_HIGH + rise, FACE - 2), 4, 'stone', 0.6));
+});
+const SIDES: MapDef = { id: 'sides', name: 'Sides', pieces: sidePieces, spawns: [{ pos: v3(0, 0, 20), yaw: 0 }], dummies: [], killY: -20 };
+
+describe('a ramp\'s side, its top sloping', () => {
+  it('is climbed onto as a level top is, where the slope can be stood on', () => {
+    // A pull-up used to end only on something level: the side of a ramp, or a rock's sloping top, could not be
+    // climbed however close it came to the top of a jump.
+    for (const i of [0, 1]) {
+      const m = new Match(SIDES);
+      const u = m.add('warrior', 0, sideX(i), FACE + 5);
+      m.ready();
+      runAndJump(m, u, 0.6); // The ramp is 4 m across: long enough to be up on it, not to run off its far side.
+      expect(m.count('climb'), `${SIDE_PITCHES[i]} degrees`).toBe(1);
+      expect(u.pos.z).toBeLessThan(FACE - 0.3);
+      expect(u.pos.y).toBeGreaterThan(SIDE_HIGH - 0.6);
+      expect(u.grounded).toBe(true);
+    }
+  });
+
+  it('is not climbed onto where the slope is too steep to stand on', () => {
+    const m = new Match(SIDES);
+    const u = m.add('warrior', 0, sideX(2), FACE + 5);
+    m.ready();
+    runAndJump(m, u);
+    expect(m.count('climb')).toBe(0);
+    expect(u.pos.y).toBeLessThan(0.1);
   });
 });
 
