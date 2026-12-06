@@ -182,11 +182,17 @@ const fitOf = (root: THREE.Group, body: THREE.Object3D): FriendFit => {
 /** The painted doll's measurements (`buildDummy`). */
 const DOLL_FIT: FriendFit = { headY: 1.74, headR: 0.25, chestY: 1.14, markY: 1.16, chestX: 0.38, chestZ: 0.31, wide: 1 };
 
+/**
+ * The one crystal and the one ice that every dummy's ice is made of. Made the first time a dummy is stood, and kept
+ * from yard to yard like the modelled sack: a crystal made for each dummy was one more shape left on the graphics
+ * card each time the yard was begun again.
+ */
+let iceParts: { crystal: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } | null = null;
+
 /** The crystals that close around a rooted dummy's foot: the same crystal the Frost Ring grows. */
 const buildIce = (): THREE.Group => {
   const ice = new THREE.Group();
-  const iceMat = iceMaterial();
-  const crystal = crystalGeo();
+  const { crystal, mat: iceMat } = (iceParts ??= { crystal: crystalGeo(), mat: iceMaterial() });
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + 0.3;
     const shard = new THREE.Mesh(crystal, iceMat);
