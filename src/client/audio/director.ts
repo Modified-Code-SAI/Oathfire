@@ -14,7 +14,7 @@
 import { BODY, DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/data';
 import type { WorldView } from '../world';
 import type { ObjectiveView } from '../../sim/modes/types';
-import type { SimEvent, SummonKind, Unit } from '../../sim/types';
+import type { ProjectileKind, SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
 import type { CryKind } from './voices';
@@ -94,6 +94,27 @@ const SHOT_AS: Record<string, string> = { giftBlade: 'venomBlade' };
 const MELEE_AS: Record<string, string> = { stalkingCat: 'direCat', boundingCat: 'direCat', denkeeper: 'elderbear', redmaw: 'elderbear' };
 const WALL_AS: Record<string, string> = { rollingDawn: 'lightwall', curtainOfDay: 'lightwall' };
 const ENDS_AS: Partial<Record<SummonKind, string>> = { rusher: 'thrall', boneThane: 'thrall', tideThrall: 'thrall' };
+
+/**
+ * A foe's shot that flies past the player's head without striking them is heard going by: a rush of air that swells as
+ * it nears and falls in pitch as it passes, from the side it passed on, and close. Each shot is heard once, as it is
+ * about to pass within `near` metres of the ear, `swell` seconds ahead of its nearest so that the rush peaks as it goes
+ * by; one passing within `body` metres more than both sizes of the middle of the body, at body height, will strike or
+ * all but strike, and is heard as that instead. Full loudness at `close` metres or nearer, `faint` at `near`. A shot
+ * is looked ahead for only `ahead` seconds, so one that turns or falls is judged on the way it is going at the last.
+ */
+export const FLYBY = { near: 3, close: 0.8, faint: 0.4, body: 0.35, ahead: 0.2, swell: 0.08 } as const;
+
+/** What each shot sounds like going by. */
+const FLYBY_AS: Record<ProjectileKind, string> = {
+  knife: 'blade', venomBlade: 'blade', barbedKnife: 'blade', giftBlade: 'blade', thorn: 'blade', longthorn: 'blade',
+  hurledAxe: 'spin', returningAxe: 'spin', hatchet: 'spin', thrownRing: 'spin',
+  cinderBolt: 'fire', lingeringCinder: 'fire', sparkFan: 'fire',
+  marrowLance: 'bone', knucklebone: 'bone', corpseCandle: 'bone',
+  rebuke: 'light', tithe: 'light', noonstar: 'light',
+  skyfork: 'arc',
+  hemlockFlask: 'flask',
+};
 
 /** Summoned things made of bone, for what a blow on them sounds like. The rest are wood. */
 const BONE = new Set<SummonKind>(['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall']);
@@ -233,6 +254,8 @@ export class SoundDirector {
   private readonly summons = new Map<number, { kind: SummonKind; owner: number; pos: V3 }>();
   /** Who loosed each shot still in the air. */
   private readonly shots = new Map<number, number>();
+  /** The foes' shots already heard going by, kept until they are gone. */
+  private readonly passed = new Set<number>();
   /** Who was cleansed, and in which tick: a Chorus of Dawn cleanses every friend it reaches just before it is let go. */
   private readonly cleansed: { unit: number; tick: number }[] = [];
   /** Lances of bone in the air, by the shot's id: how many bodies each has gone through. */
@@ -275,6 +298,7 @@ export class SoundDirector {
     this.barriers.clear();
     this.summons.clear();
     this.shots.clear();
+    this.passed.clear();
     this.pierced.clear();
     this.cleansed.length = 0;
     this.riders.clear();
@@ -873,6 +897,36 @@ export class SoundDirector {
     for (const b of sim.barriers) {
       const known = this.barriers.get(b.id);
       if (known) known.pos = b.pos;
+    }
+    this.flyby(ctx);
+  }
+
+  /** Foes' shots about to go past the player's head, each heard once (`FLYBY`). */
+  private flyby(ctx: SoundContext): void {
+    const { sim, me } = ctx;
+    if (this.passed.size > 0) {
+      for (const id of this.passed) if (!sim.projectiles.some((p) => p.id === id)) this.passed.delete(id);
+    }
+    // Only through the player's own ears: a team mate watched, or a replay, is not being shot at.
+    if (ctx.ear || !me.alive) return;
+    const ear = this.head(me);
+    for (const p of sim.projectiles) {
+      if (p.team === me.team || this.passed.has(p.id) || p.speed <= 0) continue;
+      const rx = ear.x - p.pos.x, ry = ear.y - p.pos.y, rz = ear.z - p.pos.z;
+      const along = rx * p.dir.x + ry * p.dir.y + rz * p.dir.z;
+      const soon = along / p.speed;
+      if (along < 0 || soon > FLYBY.ahead) continue;
+      const at = { x: p.pos.x + p.dir.x * along, y: p.pos.y + p.dir.y * along, z: p.pos.z + p.dir.z * along };
+      const miss = Math.hypot(ear.x - at.x, ear.y - at.y, ear.z - at.z);
+      if (miss > FLYBY.near) continue;
+      // Through the body, or all but: that is a hit, heard as one.
+      const flat = Math.hypot(at.x - me.pos.x, at.z - me.pos.z);
+      if (flat < me.radius + p.radius + FLYBY.body && at.y > me.pos.y - p.radius && at.y < me.pos.y + me.height + p.radius) continue;
+      this.passed.add(p.id);
+      const k = Math.max(0, Math.min(1, (FLYBY.near - miss) / (FLYBY.near - FLYBY.close)));
+      // The player's own business, so never left out to keep the fight around them clear.
+      const name = `flyby.${FLYBY_AS[p.kind] ?? 'blade'}`;
+      if (isSound(name)) this.audio.play(name, at, { gain: FLYBY.faint + (1 - FLYBY.faint) * k, delay: Math.max(0, soon - FLYBY.swell), own: true });
     }
   }
 
