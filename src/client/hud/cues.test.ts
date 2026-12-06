@@ -26,7 +26,7 @@ describe('how big the display is drawn', () => {
   });
 
   it('never grows past the room the screen has, across or below the words in the middle', () => {
-    for (const [width, height] of [[1280, 720], [1366, 768], [1536, 864], [1600, 900], [1920, 1080], [2560, 1080], [4096, 1152], [3440, 1440], [1280, 1024]]) {
+    for (const [width, height] of [[1280, 720], [1366, 768], [1536, 864], [1600, 900], [1920, 1080], [2560, 1080], [4096, 1152], [3440, 1440], [1280, 1024]] as const) {
       for (const fit of ['16:9', '21:9', 'full'] as const) {
         const frame = width - 2 * hudInset(width, height, fit);
         for (const chosen of HUD_SIZES) {
@@ -54,7 +54,7 @@ describe('how big the display is drawn', () => {
   });
 
   it('is never larger for a smaller size chosen', () => {
-    for (const [width, height] of [[1280, 720], [1600, 900], [1920, 1080], [4096, 1152], [3840, 2160]]) {
+    for (const [width, height] of [[1280, 720], [1600, 900], [1920, 1080], [4096, 1152], [3840, 2160]] as const) {
       const scales = HUD_SIZES.map((chosen) => size(width, height, chosen));
       for (let i = 1; i < scales.length; i++) expect(scales[i]).toBeGreaterThanOrEqual(scales[i - 1]!);
     }

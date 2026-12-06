@@ -19,7 +19,7 @@ const measure = (sway: number[]) => {
   const deepest = Math.min(...sway);
   const past = Math.max(0, ...sway);
   let last = sway.length - 1;
-  while (last >= 0 && Math.abs(sway[last]) <= Math.abs(deepest) * 0.08) last--;
+  while (last >= 0 && Math.abs(sway[last]!) <= Math.abs(deepest) * 0.08) last--;
   return { lag: -deepest, past, settled: (last + 1) * FRAME };
 };
 
@@ -79,7 +79,7 @@ describe("the player's own arms", () => {
     expect(Math.abs(right.slide)).toBeLessThan(0.02);
     // Taken up over a few frames rather than at once.
     const { slides } = run(1, ARMS.run);
-    expect(Math.abs(slides[0])).toBeLessThan(Math.abs(slides[slides.length - 1]) * 0.15);
+    expect(Math.abs(slides[0]!)).toBeLessThan(Math.abs(slides[slides.length - 1]!) * 0.15);
     // Stopping, they come back to rest.
     for (let i = 0; i < 240; i++) right.step(FRAME, HEFT.warrior, 0, 0, 0);
     expect(Math.abs(right.slide)).toBeLessThan(1e-4);

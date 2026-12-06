@@ -72,7 +72,7 @@ class Bank {
     let next = 0;
     const lane = async (): Promise<void> => {
       while (next < jobs.length) {
-        const [set, i] = jobs[next++];
+        const [set, i] = jobs[next++]!;
         try {
           const bytes = await fetchBytes(`${base}${set}/${i + 1}.mp3`);
           const buffer = await decode(ctx, bytes);
@@ -106,16 +106,16 @@ class Bank {
       if (bag.length === 0) return null;
       for (let i = bag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [bag[i], bag[j]] = [bag[j], bag[i]];
+        [bag[i], bag[j]] = [bag[j]!, bag[i]!];
       }
       // The bag is drawn from its end. Do not start a new bag with the take that ended the last.
       const end = bag.length - 1;
-      if (end > 0 && bag[end] === this.last.get(set)) [bag[0], bag[end]] = [bag[end], bag[0]];
+      if (end > 0 && bag[end] === this.last.get(set)) [bag[0], bag[end]] = [bag[end]!, bag[0]!];
       this.bags.set(set, bag);
     }
     const index = bag.pop()!;
     this.last.set(set, index);
-    return takes[index];
+    return takes[index] ?? null;
   }
 
   /**
@@ -131,7 +131,7 @@ class Bank {
       buffer = new AudioBuffer({ length, numberOfChannels: from.numberOfChannels, sampleRate: from.sampleRate });
       for (let c = 0; c < from.numberOfChannels; c++) {
         const src = from.getChannelData(c), out = buffer.getChannelData(c);
-        for (let i = 0; i < length; i++) out[i] = src[from.length - 1 - i];
+        for (let i = 0; i < length; i++) out[i] = src[from.length - 1 - i]!;
       }
       this.turned.set(take, buffer);
     }
@@ -143,7 +143,7 @@ class Bank {
 function trimmed(buffer: AudioBuffer): Take {
   const data = buffer.getChannelData(0);
   let first = 0;
-  while (first < data.length && Math.abs(data[first]) < 0.004) first++;
+  while (first < data.length && Math.abs(data[first]!) < 0.004) first++;
   if (first === data.length) first = 0;
   const lead = Math.max(0, first / buffer.sampleRate - 0.002);
   return { buffer, lead, length: buffer.duration - lead };

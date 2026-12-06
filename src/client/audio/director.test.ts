@@ -267,7 +267,7 @@ describe('the Sunhammer', () => {
     // Each one is heard coming down for as long as it falls.
     const falls = calls.filter((c) => c.name === 'hammerFall');
     expect(falls.length).toBeGreaterThanOrEqual(3);
-    expect(falls[0].args[1]).toBeCloseTo(0.25);
+    expect(falls[0]!.args[1]).toBeCloseTo(0.25);
     // It was sent at someone, so it is called and falls with its whistle.
     for (const c of falls) expect(c.args[3]).toBe(true);
     expect(plays(calls, 'strikeCall.sunhammerAimed').length).toBe(falls.length);
@@ -279,12 +279,12 @@ describe('the Sunhammer', () => {
     // The reward has no place at all: it is the player's own, and each one in a run lands lower.
     const rings = plays(calls, 'confirm.sunhammer');
     expect(rings.length).toBe(lands.length);
-    expect(rings[0].args[1]).toBeNull();
+    expect(rings[0]!.args[1]).toBeNull();
     expect(rings.slice(0, 3).map(pitchOf)).toEqual([1, 0.94, 0.89]);
     // The ring of the anvil goes the other way, a note higher each time.
     const chimes = plays(calls, 'confirm.sunhammerRing');
     expect(chimes.length).toBe(lands.length);
-    expect(chimes[0].args[1]).toBeNull();
+    expect(chimes[0]!.args[1]).toBeNull();
     expect(chimes.slice(0, 3).map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
     // The ring is the hammer's own, so the general "that landed" keeps only half of its bright tick, and there is no clatter of armour.
     const told = calls.filter((c) => c.name === 'confirm');
@@ -327,9 +327,9 @@ describe('the Sunhammer', () => {
     stage(m, watcher, new SoundDirector(audio), 0.8, [[templar, { buttons: BTN.FIRE }]]);
     const seen = plays(calls, 'strikeLand.sunhammer');
     expect(seen.length).toBeGreaterThanOrEqual(1);
-    expect(flat(foe.pos, seen[0].args[1] as V3)).toBeLessThan(0.5);
+    expect(flat(foe.pos, seen[0]!.args[1] as V3)).toBeLessThan(0.5);
     // An enemy's hammer is softer than the player's own, and the reward is not theirs to hear.
-    expect((seen[0].args[2] as { gain: number }).gain).toBe(0.6);
+    expect((seen[0]!.args[2] as { gain: number }).gain).toBe(0.6);
     expect(plays(calls, 'confirm.sunhammer')).toEqual([]);
 
     const again = duel();
@@ -337,8 +337,8 @@ describe('the Sunhammer', () => {
     stage(again.m, again.foe, new SoundDirector(struck.audio), 0.8, [[again.templar, { buttons: BTN.FIRE }]]);
     const felt = plays(struck.calls, 'strikeLand.sunhammer');
     expect(felt.length).toBeGreaterThanOrEqual(1);
-    expect(felt[0].args[1]).toBeNull();
-    expect((felt[0].args[2] as { gain: number }).gain).toBe(1);
+    expect(felt[0]!.args[1]).toBeNull();
+    expect((felt[0]!.args[2] as { gain: number }).gain).toBe(1);
   });
 });
 
@@ -359,17 +359,17 @@ describe('Radiant Rebuff', () => {
     stage(m, templar, new SoundDirector(audio), 0.2, [[templar, { buttons: BTN.F }]]);
     const casts = plays(calls, 'cast.radiantRebuff');
     expect(casts.length).toBe(1);
-    expect(casts[0].args[1]).toBeNull();
-    expect(casts[0].args[2]).toEqual({ great: true, hush: 0.4 });
+    expect(casts[0]!.args[1]).toBeNull();
+    expect(casts[0]!.args[2]).toEqual({ great: true, hush: 0.4 });
     const thrown = plays(calls, 'struck.radiantRebuff');
     expect(thrown.length).toBe(1);
     // Heard from where the enemy stood when the fire reached them, not from where they were thrown to.
-    expect(flat({ x: 0, y: 0, z: 8 }, thrown[0].args[1] as V3)).toBeLessThan(1);
+    expect(flat({ x: 0, y: 0, z: 8 }, thrown[0]!.args[1] as V3)).toBeLessThan(1);
     expect(flat({ x: 0, y: 0, z: 8 }, foe.pos)).toBeGreaterThan(1);
     // The general "that landed" keeps its punch and leaves off its bright tick.
     const told = calls.filter((c) => c.name === 'confirm');
     expect(told.length).toBe(1);
-    expect(told[0].args[3]).toBe(0);
+    expect(told[0]!.args[3]).toBe(0);
   });
 
   it('is an ordinary sound, from where she stands, for everyone else', () => {
@@ -378,8 +378,8 @@ describe('Radiant Rebuff', () => {
     stage(m, foe, new SoundDirector(audio), 0.2, [[templar, { buttons: BTN.F }]]);
     const casts = plays(calls, 'cast.radiantRebuff');
     expect(casts.length).toBe(1);
-    expect(flat(templar.pos, casts[0].args[1] as V3)).toBeLessThan(0.5);
-    expect(casts[0].args[2]).toEqual({ gain: 0.6 });
+    expect(flat(templar.pos, casts[0]!.args[1] as V3)).toBeLessThan(0.5);
+    expect(casts[0]!.args[2]).toEqual({ gain: 0.6 });
   });
 });
 
@@ -400,7 +400,7 @@ describe('the Aegis', () => {
     expect(turned.length).toBeGreaterThan(0);
     const heard = plays(calls, 'immune');
     expect(heard.length).toBeGreaterThan(0);
-    expect(flat(friend.pos, heard[0].args[1] as V3)).toBeLessThan(1.5);
+    expect(flat(friend.pos, heard[0]!.args[1] as V3)).toBeLessThan(1.5);
     // A bystander on the same side hears none of it.
     const other = listener();
     const m2 = new Match();
@@ -451,7 +451,7 @@ describe('the Cinder Bolt', () => {
     expect(bursts.length).toBeGreaterThanOrEqual(2);
     const landed = plays(calls, 'confirm.cinderBolt');
     expect(landed.length).toBe(bursts.length);
-    expect(landed[0].args[1]).toBeNull();
+    expect(landed[0]!.args[1]).toBeNull();
     const told = calls.filter((c) => c.name === 'confirm');
     expect(told.length).toBe(bursts.length);
     for (const c of told) expect(c.args[3]).toBe(0);
@@ -504,16 +504,16 @@ describe('the meteor', () => {
     const ticks = plays(calls, 'confirm.seared');
     expect(ticks.map(pitchOf)).toEqual([1, 9 / 8, 5 / 4]);
     const waits = ticks.map((c) => (c.args[2] as { delay: number }).delay);
-    expect(waits[0]).toBeLessThan(waits[1]);
-    expect(waits[1]).toBeLessThan(waits[2]);
+    expect(waits[0]).toBeLessThan(waits[1]!);
+    expect(waits[1]).toBeLessThan(waits[2]!);
   });
 
   it('lands where it truly fell for everyone else, with no count', () => {
     const { m, pyro, foes } = siege();
     const { audio, calls } = listener();
-    call(m, pyro, foes[1], new SoundDirector(audio));
+    call(m, pyro, foes[1]!, new SoundDirector(audio));
     const blast = calls.find((c) => c.name === 'meteorImpact')!;
-    expect(flat(foes[1].pos, blast.args[0] as V3)).toBeLessThan(1);
+    expect(flat(foes[1]!.pos, blast.args[0] as V3)).toBeLessThan(1);
     expect(plays(calls, 'confirm.cinderfall')).toEqual([]);
     expect(plays(calls, 'confirm.seared')).toEqual([]);
   });
@@ -570,8 +570,8 @@ describe("the player's own footfalls", () => {
     expect(falls).toBeGreaterThan(8);
     expect(own.length).toBe(falls);
     // In plate, and heavy.
-    expect(own[0].gear).toBe('plate');
-    expect(own[0].weight).toBe(1.25);
+    expect(own[0]!.gear).toBe('plate');
+    expect(own[0]!.weight).toBe(1.25);
     expect(steps.filter((t) => t.at).length).toBeGreaterThan(20);
   });
 });

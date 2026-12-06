@@ -319,7 +319,7 @@ const KEEP = { rise: 1.5, fall: 1.5, ease: 0.12, every: 0.05, look: 0.35 } as co
  *    and each blow that lands on them by up to `hurt`, for `hold` seconds; it comes back over `back`.
  */
 export const FOCUS = {
-  limits: { blow: 4, feet: 6, shot: 4, other: 5 } as Readonly<Record<string, number>>,
+  limits: { blow: 4, feet: 6, shot: 4, other: 5 } as Readonly<Record<string, number>> & { readonly other: number },
   room: 10,
   duck: { hit: 0.42, defeat: 0.55, hurt: 0.45, hold: 0.08, back: 0.35 },
 } as const;
@@ -341,7 +341,7 @@ export const MASTER = {
   trim: -1,
 } as const;
 
-const compressor = (ctx: BaseAudioContext, [threshold, knee, ratio, attack, release]: readonly number[]): DynamicsCompressorNode => {
+const compressor = (ctx: BaseAudioContext, [threshold, knee, ratio, attack, release]: readonly [number, number, number, number, number]): DynamicsCompressorNode => {
   const node = ctx.createDynamicsCompressor();
   node.threshold.value = threshold;
   node.knee.value = knee;
@@ -941,8 +941,8 @@ export class GameAudio {
     for (let pass = 0; pass < 2; pass++) {
       let slow = 0;
       for (let i = 0; i < data.length; i++) {
-        slow = slow * keep + data[i] * (1 - keep);
-        data[i] -= slow;
+        slow = slow * keep + data[i]! * (1 - keep);
+        data[i]! -= slow;
       }
     }
     return buffer;
@@ -972,7 +972,7 @@ export class GameAudio {
       const loud = 0.2 + big * big * 0.6;
       const length = Math.floor(rate * (0.0004 + Math.random() * 0.003 + big * big * 0.004));
       for (let j = 0; j < length && i + j < data.length; j++) {
-        data[i + j] += loud * (Math.random() * 2 - 1) * Math.exp((-4 * j) / length);
+        data[i + j]! += loud * (Math.random() * 2 - 1) * Math.exp((-4 * j) / length);
       }
     }
     return buffer;
@@ -999,7 +999,7 @@ export class GameAudio {
       }
       for (const [time, level] of room.early) {
         const at = Math.floor(rate * (time + c * 0.004));
-        for (let j = 0; j < 40 && at + j < length; j++) data[at + j] += level * (Math.random() * 2 - 1) * Math.exp(-j / 9);
+        for (let j = 0; j < 40 && at + j < length; j++) data[at + j]! += level * (Math.random() * 2 - 1) * Math.exp(-j / 9);
       }
     }
     return buffer;
@@ -1368,8 +1368,8 @@ export class GameAudio {
       param.setValueAtTime(curve, start);
       return;
     }
-    param.setValueAtTime(curve[0][1], start);
-    for (let i = 1; i < curve.length; i++) param.exponentialRampToValueAtTime(Math.max(1, curve[i][1]), start + curve[i][0] * length);
+    param.setValueAtTime(curve[0]![1], start);
+    for (let i = 1; i < curve.length; i++) param.exponentialRampToValueAtTime(Math.max(1, curve[i]![1]), start + curve[i]![0] * length);
   }
 
   /** Shapes a layer's loudness over time and sends it on its way. Gives back what it wired in. */
@@ -1737,7 +1737,7 @@ export class GameAudio {
       const more = now - this.lastKill < 0.4 && now >= this.lastKill ? this.kills + 1 : 0;
       this.kills = more;
       this.lastKill = now;
-      const wait = more * 0.11, up = CLIMB[Math.min(more, CLIMB.length - 1)];
+      const wait = more * 0.11, up = CLIMB[Math.min(more, CLIMB.length - 1)]!;
       this.play('confirm.kill', null, { great: true, delay: wait, pitch: up, gain: more ? 0.8 : 1 });
       this.tone(out, { wave: 'triangle', freq: 880 * up, release: 0.2, gain: 0.2, delay: wait });
       this.tone(out, { wave: 'triangle', freq: 1320 * up, release: 0.34, gain: 0.2, delay: wait + 0.075 });
@@ -1859,7 +1859,7 @@ export class GameAudio {
     for (const s of c.sources) s.stop(now + 0.12);
     // Its way out is cleared away once the last of it has died down.
     c.way.until = now + 0.15;
-    c.sources[0].onended = () => c.out.disconnect();
+    c.sources[0]!.onended = () => c.out.disconnect();
   }
 
   /** Scorchlance let go: a sharp crack, a searing jet that cools, and a heavy roar under it. */
@@ -1894,7 +1894,7 @@ export class GameAudio {
     }
     const chimes = [2093, 2637, 3136, 3951, 4699, 5274, 6272, 7040];
     for (let i = 0; i < 14; i++) {
-      const f = chimes[Math.floor(Math.random() * chimes.length)] * this.vary(0.012);
+      const f = chimes[Math.floor(Math.random() * chimes.length)]! * this.vary(0.012);
       this.tone(out, { freq: f, attack: 0.002, release: 0.18 + Math.random() * 0.5, gain: 0.06 + Math.random() * 0.08, delay: 0.02 + Math.random() * 0.45 });
     }
   }

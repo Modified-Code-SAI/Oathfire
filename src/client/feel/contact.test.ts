@@ -34,16 +34,16 @@ describe("the player's own blows", () => {
     expect(now.map((e) => e.type)).toEqual(['melee']);
     const told = runOn(c, 0.3);
     expect(told.length).toBe(1);
-    expect(told[0].ev).toBe(blow);
-    expect(told[0].t).toBeCloseTo(blowOf('tollingMace').at, 2);
-    expect(told[0].stopped).toEqual([FOE]);
+    expect(told[0]!.ev).toBe(blow);
+    expect(told[0]!.t).toBeCloseTo(blowOf('tollingMace').at, 2);
+    expect(told[0]!.stopped).toEqual([FOE]);
   });
 
   it("wait each by their own weapon: a bear's swipe longer than a knife", () => {
     const when = (ability: string): number => {
       const c = new Contact();
       c.sort([hit(FOE, ability), swing(ability, 1)], ME, 1 / 60);
-      return runOn(c, 0.3)[0].t;
+      return runOn(c, 0.3)[0]!.t;
     };
     expect(when('elderbear')).toBeGreaterThan(when('knifework') + 0.04);
   });
@@ -65,8 +65,8 @@ describe("the player's own blows", () => {
     expect(now.map((e) => e.type)).toEqual(['melee']);
     const told = runOn(c, 0.3);
     expect(told.map((t) => t.ev.type)).toEqual(['damage', 'death']);
-    expect(told[0].t).toBe(told[1].t);
-    expect(told[0].stopped).toEqual([]);
+    expect(told[0]!.t).toBe(told[1]!.t);
+    expect(told[0]!.stopped).toEqual([]);
   });
 
   it('leave a foe struck down by something else to fall at once', () => {

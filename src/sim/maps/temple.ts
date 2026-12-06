@@ -85,7 +85,7 @@ for (const [foot, z] of [[-TEMPLE_X - 5.5, 5], [TEMPLE_X + 5.5, 6]] as const) {
   const at = (x: number): number => (PLATFORM * (foot - x)) / (foot - top);
   for (const [a, b] of [[foot - Math.sign(foot), foot - Math.sign(foot) * 2.5], [foot - Math.sign(foot) * 2.5, foot - Math.sign(foot) * 4], [foot - Math.sign(foot) * 4, top]] as const) {
     const tall = at(b) + 0.6;
-    for (const [z1, z2] of [[z - 1.9, z - 1.5], [z + 1.5, z + 1.9]]) south.push(ruin(Math.min(a, b), Math.max(a, b), z1, z2, tall));
+    for (const [z1, z2] of [[z - 1.9, z - 1.5], [z + 1.5, z + 1.9]] as const) south.push(ruin(Math.min(a, b), Math.max(a, b), z1, z2, tall));
   }
 }
 // The hall's end wall, open in the middle where the procession came in.
