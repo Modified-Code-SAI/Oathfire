@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CLEAR_BY, CLEAR_FROM, SHADE_BY, SHADE_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
+import { CLEAR_BY, CLEAR_FROM, SHADE_BY, SHADE_FROM, SNOW_BY, SNOW_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { landGeo } from './realWorld';
 
 const basic = THREE.ShaderLib.basic;
@@ -108,5 +108,34 @@ describe('the far land lit for each dot', () => {
     // Real mountains: both crests and gullies, not one smooth dome.
     expect(crest).toBeGreaterThan(count * 0.02);
     expect(gully).toBeGreaterThan(count * 0.02);
+  });
+
+  it('works out rock and snow again for each dot only when it is given their colours, before lighting', () => {
+    const plain = farLandMaterial(light(1, 0.6));
+    expect(plain.userData.land.landRecolour.value).toBe(0);
+    const mat = farLandMaterial({ ...light(1, 0.6), rock: new THREE.Color(0.2, 0.18, 0.18), snow: new THREE.Color(0.95, 0.9, 0.85) });
+    const shader = compile(mat);
+    const uniforms = shader.uniforms as Record<string, { value: unknown }>;
+    expect(uniforms.landRecolour!.value).toBe(1);
+    expect((uniforms.landSnow!.value as THREE.Color).toArray()).toEqual([0.95, 0.9, 0.85]);
+    const fragment = shader.fragmentShader;
+    const snow = fragment.indexOf('diffuseColor.rgb = mix( diffuseColor.rgb, landSnow, snowShare * keep );');
+    expect(snow).toBeGreaterThan(0);
+    expect(fragment.indexOf('vec3 lit = diffuseColor.rgb * (')).toBeGreaterThan(snow);
+    expect(fragment).toContain(`smoothstep( ${SNOW_FROM.toFixed(1)}, ${SNOW_BY.toFixed(1)},`);
+  });
+
+  it('caps the tallest peaks in snow, and only them', () => {
+    const geo = landGeo(new THREE.Color(0.9, 0.8, 0.7), new THREE.Color(0.8, 0.85, 0.95), new THREE.Color(0.2, 0.2, 0.2), new THREE.Color(1, 1, 1), 0.004);
+    const position = geo.getAttribute('position'), colour = geo.getAttribute('color');
+    let snowy = 0, low = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (colour.getX(i) < 0.6) continue;
+      snowy++;
+      if (position.getY(i) < SNOW_FROM - 30) low++;
+    }
+    expect(snowy).toBeGreaterThan(position.count * 0.002);
+    expect(snowy).toBeLessThan(position.count * 0.03);
+    expect(low).toBe(0);
   });
 });

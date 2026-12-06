@@ -10,7 +10,7 @@ import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, set
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
-import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
+import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
@@ -259,8 +259,8 @@ export const landGeo = (nearHaze: THREE.Color, farHaze: THREE.Color, rock: THREE
     const patch = layered(x * 0.02 + 40, z * 0.02 - 12, 3);
     // Woods in patches on the lower slopes, bare rock where it is high or steep, snow on the tops.
     c.copy(meadow).lerp(wood, Math.max(THREE.MathUtils.smoothstep(patch, 0.4, 0.58), THREE.MathUtils.smoothstep(y, 18, 40)));
-    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, 62, 118));
-    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, 150, 176));
+    c.lerp(rock, THREE.MathUtils.smoothstep(y + (1 - n.y) * 110 + patch * 30, ROCK_FROM, ROCK_BY));
+    c.lerp(snow, THREE.MathUtils.smoothstep(y + patch * 24 - (1 - n.y) * 80, SNOW_FROM, SNOW_BY));
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -341,13 +341,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [roofSet, roofSize] = realm.roof;
   const [slateSet, slateSize] = realm.towerRoof;
   const mats: Record<string, THREE.Material> = {
-    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3 }),
-    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed') }),
+    wall: realMaterial({ set: wallSet, size: wallSize, color: tint('wall'), relief: 1.3, weather: 1 }),
+    dressed: realMaterial({ set: dressedSet, size: dressedSize, color: tint('dressed'), weather: 1 }),
     plank: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2 }),
     deck: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2, turn: true }),
     post: realMaterial({ set: 'rough_wood', size: 1.5, color: 0xcbb9a2, relief: 1.2 }),
     beam: realMaterial({ set: 'rough_wood', size: 1.5, color: 0x7d6b5c, relief: 1.2 }),
-    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15 }),
+    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15, weather: 0.7 }),
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
@@ -357,7 +357,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
     turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
-    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
+    rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6, weather: 1 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
@@ -367,7 +367,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     glass: windowMaterial(realm.windowGlow),
   };
   const wraps: Record<string, THREE.Material> = {
-    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3 }),
+    towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3, weather: 1 }),
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
     slate: wrappedMaterial({ set: slateSet, color: tint('slate'), side: THREE.DoubleSide }),
     bark: wrappedMaterial({ set: 'bark_brown_02', color: 0xb8ada0 }),
@@ -1141,7 +1141,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const [landDetail, landClear] = realm.farLand ?? [0, 0];
   const land = new THREE.Mesh(
     landGeo(new THREE.Color(mood.fogColor), new THREE.Color(mood.mountains.haze), new THREE.Color(mood.mountains.rock), new THREE.Color(mood.mountains.snow), mood.fogDensity, site.water?.bank ?? 0, sunGlow),
-    farLandMaterial({ toSun: SUN_DIR, sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI), sky: LAND_SKY, detail: landDetail, clear: landClear, ...(realm.clouds ? { clouds: realm.clouds } : {}) }),
+    farLandMaterial({
+      toSun: SUN_DIR,
+      sun: new THREE.Color(mood.sunColor).multiplyScalar(mood.sunIntensity / Math.PI),
+      sky: LAND_SKY,
+      detail: landDetail,
+      clear: landClear,
+      ...(realm.clouds ? { clouds: realm.clouds } : {}),
+      rock: new THREE.Color(mood.mountains.rock),
+      snow: new THREE.Color(mood.mountains.snow),
+    }),
   );
   land.name = 'land';
   group.add(land);
