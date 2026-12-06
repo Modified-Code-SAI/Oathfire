@@ -17,7 +17,7 @@ import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type
 import { loadFile } from './heroModel';
 import { jetMaterial, keptJetMaterial } from './billow';
 import { WallLight, keptWallLight } from './lightwall';
-import { shaftMaterial, shellMaterial, tickLight } from './lightShapes';
+import { beamMaterial, shaftMaterial, shellMaterial, tickLight } from './lightShapes';
 import { warmShaders } from './keepShaders';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 
@@ -486,6 +486,8 @@ interface SummonView {
 interface Channel {
   target: number;
   beam: THREE.Mesh;
+  /** How long the beam is drawn now, in metres, so the pulses along it keep their size. */
+  length: { value: number };
   knot: THREE.Sprite;
   palette: Palette;
   /** True when it runs out from the caster into its victim, as a leash of lightning does. A drain runs the other way. */
@@ -500,8 +502,9 @@ interface Channel {
 
 /** A beam that burns for as long as it is held. */
 interface Sweep {
-  outer: THREE.Mesh;
-  heart: THREE.Mesh;
+  /** The beam: pale at its heart, soft at its sides. */
+  beam: THREE.Mesh;
+  length: { value: number };
   knot: THREE.Sprite;
   age: number;
   palette: Palette;
@@ -3558,19 +3561,19 @@ export class KitFx {
   private startSweep(unitId: number, palette: Palette, range: number, radius: number, stops: boolean): void {
     this.endSweep(unitId);
     const { fx } = this;
-    const outer = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.5, true));
-    const heart = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintHot, 0.9, true));
+    const { material, length } = beamMaterial(palette.paintMid, palette.paintHot, 1);
+    const beam = new THREE.Mesh(fx.beamGeo, material);
+    beam.onBeforeRender = tickLight;
     const knot = fx.sprite(palette.hot, stops ? 0.9 : 1.2);
-    fx.scene.add(outer, heart, knot);
-    this.sweeps.set(unitId, { outer, heart, knot, age: 0, palette, range, radius, stops });
+    fx.scene.add(beam, knot);
+    this.sweeps.set(unitId, { beam, length, knot, age: 0, palette, range, radius, stops });
   }
 
   private endSweep(unitId: number): void {
     const sweep = this.sweeps.get(unitId);
     if (!sweep) return;
-    this.fx.scene.remove(sweep.outer, sweep.heart, sweep.knot);
-    (sweep.outer.material as THREE.Material).dispose();
-    (sweep.heart.material as THREE.Material).dispose();
+    this.fx.scene.remove(sweep.beam, sweep.knot);
+    (sweep.beam.material as THREE.Material).dispose();
     sweep.knot.material.dispose();
     this.sweeps.delete(unitId);
   }
@@ -4240,10 +4243,12 @@ export class KitFx {
   private startChannel(unitId: number, target: number, palette: Palette, outward: boolean): void {
     this.endChannel(unitId);
     const { fx } = this;
-    const beam = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.6, true));
+    const { material, length } = beamMaterial(palette.paintMid, palette.paintHot, 0.6);
+    const beam = new THREE.Mesh(fx.beamGeo, material);
+    beam.onBeforeRender = tickLight;
     const knot = fx.sprite(palette.hot, 0.9);
     fx.scene.add(beam, knot);
-    this.channels.set(unitId, { target, beam, knot, palette, outward, a: new THREE.Vector3(), b: new THREE.Vector3(), age: 0, swell: 0 });
+    this.channels.set(unitId, { target, beam, length, knot, palette, outward, a: new THREE.Vector3(), b: new THREE.Vector3(), age: 0, swell: 0 });
   }
 
   private endChannel(unitId: number): void {
@@ -4319,8 +4324,9 @@ export class KitFx {
       samples.push(new THREE.Mesh(this.fx.beamGeo, keptJetMaterial()));
       // A wall of light.
       samples.push(new THREE.Mesh(this.fx.planeGeo, keptWallLight()));
-      // A shaft and a shell of light: three's own material with lines added, so built once for every cast after.
+      // A shaft, a shell and a beam of light: three's own material with lines added, so built once for every cast after.
       samples.push(new THREE.Mesh(this.pillarGeo, shaftMaterial(SUN.paintMid, 0).material), new THREE.Mesh(this.fx.ballGeo, shellMaterial(SUN.paintMid, 0)));
+      samples.push(new THREE.Mesh(this.fx.beamGeo, beamMaterial(SUN.paintMid, SUN.paintHot, 0).material));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -4595,6 +4601,7 @@ export class KitFx {
       // a little at the caster's own hand, where it is near the eye.
       const throb = (channel.outward ? 0.05 : 0.09) * (1 + Math.sin(time * 26) * 0.25) * (1 + channel.swell * (to === me ? 0.35 : 1.3));
       channel.beam.scale.set(throb, throb, Math.max(0.01, length));
+      channel.length.value = length;
       channel.knot.position.copy(near);
       channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
       channel.knot.material.opacity = this.clear(a);
@@ -4707,11 +4714,10 @@ export class KitFx {
       const to = this.cut(from, new THREE.Vector3(eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach));
       const length = from.distanceTo(to);
       const open = Math.min(1, sweep.age / 0.08) * (1 + Math.sin(time * 34) * 0.12);
-      for (const [mesh, wide] of [[sweep.outer, sweep.radius], [sweep.heart, sweep.radius * 0.4]] as const) {
-        mesh.position.copy(from);
-        mesh.lookAt(to);
-        mesh.scale.set(wide * open, wide * open, Math.max(0.01, length));
-      }
+      sweep.beam.position.copy(from);
+      sweep.beam.lookAt(to);
+      sweep.beam.scale.set(sweep.radius * open, sweep.radius * open, Math.max(0.01, length));
+      sweep.length.value = length;
       sweep.knot.position.copy(to);
       sweep.knot.scale.setScalar(1.1 + Math.sin(time * 23) * 0.2);
       sweep.knot.material.opacity = this.clear(to);
