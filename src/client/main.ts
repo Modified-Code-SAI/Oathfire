@@ -2389,6 +2389,10 @@ const start = async (): Promise<void> => {
         hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
         newsSound('objective.overtime');
         break;
+      case 'shrineFlare':
+        hud.herald('The shrine flares', 'Outnumber them in the ring to light it');
+        audio.play('zone.sunward', null, { gain: 0.6, rate: 0.9 });
+        break;
       case 'ringMoved':
         hud.herald('The ring moves', 'A new ring is being lit');
         newsSound('objective.ring');
@@ -2549,7 +2553,9 @@ const start = async (): Promise<void> => {
         o.what = view.sudden ? 'Sudden death' : 'Light the shrine';
         o.progress = ring.progress;
         o.side = sideOf(ring.leader);
-        o.note = ring.contested ? 'Both teams are in the ring'
+        // Once it flares, more heroes in the ring than the other team light it even with both there.
+        o.note = ring.contested && view.flare ? (inside > others ? 'You outnumber them: lighting it' : inside < others ? 'They outnumber you. Get more in the ring!' : 'Even numbers: outnumber them to light it')
+          : ring.contested ? 'Both teams are in the ring'
           : inside > 0 ? (ring.leader === mine || ring.progress === 0 ? 'Your team is lighting it' : 'Putting out their fire')
           : others > 0 ? 'The enemy is lighting it. Get in the ring!'
           : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';

@@ -76,6 +76,11 @@ export interface ObjectiveView {
   camp?: { team: number; pos: V3 } | null;
   /** Ember Run: true once the match clock has run out with the score level. The next point wins. */
   sudden?: boolean;
+  /**
+   * Ember Run: true once the round's shrine has stood cold for `EMBER_RUN.flareSeconds`: from then on a team with
+   * more heroes at it lights it even while both teams are there.
+   */
+  flare?: boolean;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null;
   /**
@@ -101,6 +106,8 @@ export type ObjectiveEvent =
   | { type: 'overtime' }
   /** Ember Run: the match clock ran out with the score level. The next point wins: whoever lights the shrine. */
   | { type: 'suddenDeath' }
+  /** Ember Run: the shrine has stood cold so long that it flares: the team with more heroes at it lights it. */
+  | { type: 'shrineFlare' }
   /** Ember Run: the cart is far enough down the road that its team now comes back at a camp behind it, or no longer does. */
   | { type: 'campOpen'; team: number }
   | { type: 'campClosed'; team: number }
