@@ -98,3 +98,14 @@ export const nextInTurn = (map: string): string => {
   const at = MAP_TURN.indexOf(map);
   return MAP_TURN[(at + 1) % MAP_TURN.length] ?? FIRST_MATCH_MAP;
 };
+
+/**
+ * How well the bots in a room play, easiest first: the same settings as a match against bots in the browser, whose
+ * skill is set out in `server/bots/levels.ts`. Whoever opens a room chooses; in a room of friends anyone in it can
+ * change it as they play. The bots on a side with nobody on it play at the setting; with people on a side, its bots
+ * play as team mates do, so that with people on both sides neither has sharper bots.
+ */
+export const BOT_LEVELS = ['superEasy', 'easy', 'normal', 'tough', 'hard', 'extreme'] as const;
+export type BotLevelId = (typeof BOT_LEVELS)[number];
+/** True for one of the bot settings. */
+export const isBotLevel = (value: unknown): value is BotLevelId => (BOT_LEVELS as readonly unknown[]).includes(value);

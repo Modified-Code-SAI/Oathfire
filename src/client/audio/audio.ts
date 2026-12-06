@@ -205,6 +205,23 @@ export const WALLED = { cutoff: 1100, gain: 0.5, near: 1.5, lifts: [0.5, 1.6] } 
  */
 export const REAR = { cutoff: 5200, gain: 0.85 } as const;
 /**
+ * Height. The ear tells above from below mostly by how the outer ear colours a sound: one from overhead keeps more of
+ * its sharpness around `band` hertz (the band heard as "above"), one from well below less of it. So a sound from
+ * someone higher up, on a roof, a gallery or a wall top, is lifted there by up to `lift` dB, all of it from `steep`
+ * (the sine of the angle up) and over, and one from well below, in the street under a roof's edge, is dipped by up to
+ * `dip` dB. Only a source `above` metres over the ear counts as above and `below` metres under it as below, so the
+ * feet and middles of those on the same ground as the player, a little lower than the ear, are left alone.
+ */
+export const HEIGHT = { band: 8000, q: 1.1, lift: 6, dip: -4, steep: 0.7, above: 1, below: 2.2 } as const;
+/**
+ * Dazed. A stun is a blow to the head: while it holds, the world is heard as if through it, dull and further off, with
+ * a thin ring in the ears that dies away. `cutoff` is where the world's top is cut, in hertz, and `gain` how loud it is
+ * meanwhile; `into` and `out` are the seconds it takes to go dull, and to come back once the stun wears off. The ring
+ * is two close pitches that beat slowly against each other. The voices and the announcer stay clear: they are what a
+ * player who cannot act still needs to hear.
+ */
+export const DAZE = { cutoff: 650, gain: 0.75, into: 0.03, out: 0.4, ring: { freq: [3520, 3526], gain: 0.022, hold: 0.25, release: 1.5 } } as const;
+/**
  * A room indoors: close walls throw a sound straight back, many times and quickly, so its echo is short, thick and
  * near, where the open air's is long and thin with a gap before the first wall answers. It is built in each place
  * with that place's darkness. Walls and a roof give back far more of a sound than a street open to the sky does:
@@ -377,6 +394,12 @@ export class GameAudio {
   private fight: GainNode | null = null;
   /** How far the fight is pushed back, and until when. */
   private readonly ducked = { depth: 0, until: -1 };
+  /**
+   * Where the bed, the greatest blows and the echoes go on their way to the master: the world, everything but the
+   * voices and the announcer. It goes on through `clear`, or, while the player is stunned, through `dull` (`DAZE`).
+   */
+  private world: GainNode | null = null;
+  private dazed: { clear: GainNode; dull: GainNode; on: boolean } | null = null;
   /** The volume knob, last in line. */
   private level: GainNode | null = null;
   /** Where the heroes' voices go on their way to the mix, with a knob of their own. */
@@ -596,6 +619,8 @@ export class GameAudio {
     const old = this.ctx as AudioContext | null;
     this.ctx = null;
     this.master = null;
+    this.world = null;
+    this.dazed = null;
     this.bed = null;
     this.fight = null;
     this.ducked.until = -1;
@@ -663,8 +688,20 @@ export class GameAudio {
     const trim = ctx.createGain();
     trim.gain.value = 10 ** (MASTER.trim / 20);
     this.master = ctx.createGain();
+    // The world goes straight on while the player has their wits; a stun sends it through a low cut instead.
+    this.world = ctx.createGain();
+    const clear = ctx.createGain();
+    clear.gain.value = 1;
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = DAZE.cutoff;
+    const dull = ctx.createGain();
+    dull.gain.value = 0;
+    this.world.connect(clear).connect(this.master);
+    this.world.connect(muffle).connect(dull).connect(this.master);
+    this.dazed = { clear, dull, on: false };
     this.bed = ctx.createGain();
-    this.bed.connect(this.master);
+    this.bed.connect(this.world);
     this.fight = ctx.createGain();
     this.fight.connect(this.bed);
     this.speech = ctx.createGain();
@@ -688,7 +725,7 @@ export class GameAudio {
     thin.type = 'highpass';
     thin.frequency.value = 260;
     const back = ctx.createGain();
-    thin.connect(back).connect(this.master);
+    thin.connect(back).connect(this.world);
     this.echoBack = { thin, back };
     this.echo = ctx.createGain();
     this.outer = { share: ctx.createGain(), ring: null };
@@ -698,7 +735,7 @@ export class GameAudio {
     const low = ctx.createBiquadFilter();
     low.type = 'highpass';
     low.frequency.value = INSIDE.low;
-    low.connect(this.master);
+    low.connect(this.world);
     const level = ctx.createGain();
     level.gain.value = INSIDE.room.wet;
     level.connect(low);
@@ -1006,6 +1043,30 @@ export class GameAudio {
   }
 
   /**
+   * Whether the player is stunned: the world goes dull at once, with a ring in the ears, and comes back when this is
+   * called with false (`DAZE`). Called only when it changes.
+   */
+  daze(on: boolean): void {
+    const d = this.dazed;
+    if (!d || d.on === on) return;
+    d.on = on;
+    const now = this.now();
+    const pace = (on ? DAZE.into : DAZE.out) / 3;
+    for (const [param, to] of [[d.clear.gain, on ? 0 : 1], [d.dull.gain, on ? DAZE.gain : 0]] as const) {
+      const p = param as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+      if (typeof p.cancelAndHoldAtTime === 'function') p.cancelAndHoldAtTime(now);
+      else p.cancelScheduledValues(now);
+      p.setTargetAtTime(to, now, pace);
+      // Exactly there in the end, so a world come back is the world as it was.
+      p.setValueAtTime(to, now + pace * 12);
+    }
+    if (!on) return;
+    const ring = this.voice(null, 0, 1, true, this.master!);
+    const { freq, gain, hold, release } = DAZE.ring;
+    for (const f of freq) this.tone(ring, { freq: f, attack: 0.02, hold, release, gain });
+  }
+
+  /**
    * Keeps the loops of the place sounding: the air all round, a river, the fire bowls near by. Called every frame with
    * the ones that should be heard now; one not asked for again fades out and is let go, and a new one fades in from a
    * point of its recording picked at random, so two fire bowls never sound in step. Each is heard as any sound from
@@ -1188,7 +1249,7 @@ export class GameAudio {
     const input = ctx.createGain();
     input.gain.value = fight ? level * roomFor(crowd) : level;
     // A great blow is not hushed by its own arrival.
-    const mix = into ?? (great ? this.master! : fight ? this.fight! : this.bed!);
+    const mix = into ?? (great ? this.world! : fight ? this.fight! : this.bed!);
     let far = 0;
     const nodes: AudioNode[] = [input];
     if (at) {
@@ -1203,12 +1264,26 @@ export class GameAudio {
       let bright = 17000 / (1 + far / 16);
       bright += (Math.min(bright, REAR.cutoff) - bright) * back;
       dull.frequency.value = bright + (Math.min(bright, WALLED.cutoff) - bright) * shut;
+      // And one from above or well below is coloured as the outer ear colours it.
+      const tilt = this.height(dy, far);
+      let shaped: AudioNode = dull;
+      if (tilt !== 0) {
+        const band = ctx.createBiquadFilter();
+        band.type = 'peaking';
+        band.frequency.value = HEIGHT.band;
+        band.Q.value = HEIGHT.q;
+        band.gain.value = tilt;
+        dull.connect(band);
+        shaped = band;
+        nodes.push(band);
+      }
       const fade = ctx.createGain();
       fade.gain.value = (1 / (1 + far / 12)) * (1 - (1 - WALLED.gain) * shut) * (1 - (1 - REAR.gain) * back);
       const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
-      input.connect(dull).connect(fade).connect(pan).connect(mix);
+      input.connect(dull);
+      shaped.connect(fade).connect(pan).connect(mix);
       nodes.push(dull, fade, pan);
     } else {
       input.connect(mix);
@@ -1477,16 +1552,25 @@ export class GameAudio {
     return count;
   }
 
-  /**
-   * How far a sound at `at` is shut away from the ear by the map, 0 to 1: half for a line at waist height that is
-   * blocked, half for one at head height. Sounds made right beside the ear are never shut away.
-   */
+  /** The colouring, in dB at `HEIGHT.band`, of a sound `dy` metres above the ear (below if less than 0) and `far` off. */
+  private height(dy: number, far: number): number {
+    if (far < 0.5) return 0;
+    const up = dy > HEIGHT.above ? dy / far : dy < -HEIGHT.below ? dy / far : 0;
+    const k = Math.min(1, Math.abs(up) / HEIGHT.steep);
+    const db = up > 0 ? HEIGHT.lift * k : HEIGHT.dip * k;
+    return Math.abs(db) < 0.5 ? 0 : db;
+  }
+
   /** How far behind the head a sound is, from 0 (to the side or ahead) to 1 (straight behind). */
   private behind(dx: number, dz: number): number {
     const level = Math.hypot(dx, dz);
     return level > 0.5 ? Math.max(0, (dz * this.ear.rightX - dx * this.ear.rightZ) / level) : 0;
   }
 
+  /**
+   * How far a sound at `at` is shut away from the ear by the map, 0 to 1: half for a line at waist height that is
+   * blocked, half for one at head height. Sounds made right beside the ear are never shut away.
+   */
   private walled(at: V3, far: number): number {
     if (!this.clear || far < WALLED.near) return 0;
     const ear = { x: this.ear.x, y: this.ear.y, z: this.ear.z };

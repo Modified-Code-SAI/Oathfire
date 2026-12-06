@@ -165,6 +165,17 @@ keeps their side, and their key, so a game that tries twice takes one seat. Free
 after the pick. With nothing picked, the next match is played where the room
 is.
 
+How well a room's bots play is picked by whoever opens it (`Hello.level`), from
+the same six settings as a match against bots in the browser (`BOT_LEVELS`,
+skills in `bots/levels.ts`). The bots on a side with nobody on it play at the
+setting; on a side with people, someone kept away by a dropped link included,
+they play as team mates do, so with people on both sides neither side has
+sharper bots (`Match.fitBots`, every tick). In a room of friends anyone in it
+can change the setting as they play (`LevelAsk`), and everyone is told who did
+(`Standing.level`); a Quick play room keeps what it was opened with. The setting
+goes with the room when it moves. A room opened by a game from before there
+was a setting plays every bot at `BOT_SKILL` (0.5).
+
 A player brings their hero's build with them when they join: which form sits
 on each button. Every player's game is told every hero's build, so each sees
 what the others carry. A player signed in with Google also sends their sign-in
@@ -202,7 +213,7 @@ All optional, set as environment variables before the command:
 | `HOST` | Address to listen on. `127.0.0.1` takes players from this computer only | every address the computer has |
 | `ALLOWED_ORIGINS` | Web addresses allowed to connect, comma separated | this machine, and the game's public page |
 | `MAX_ROOMS` | Most rooms open at once | 20 |
-| `BOT_SKILL` | 0 (gentle) to 1 (sharp) | 0.5 |
+| `BOT_SKILL` | 0 (gentle) to 1 (sharp), for rooms opened without a bot setting | 0.5 |
 | `SNAPSHOT_EVERY` | Send the state of the match every N ticks | 1, the smoothest |
 | `PRACTICE` | Set to 1 for practice rules (ultimates fill faster, no score) | off |
 | `MAP` | The id of the map a skirmish is played on | the match yard |

@@ -237,6 +237,70 @@ describe('Signal Fires', () => {
     expect(g.mode.view.winner).toBe(1);
   });
 
+  it('plays on in overtime while the team behind is at a fire not theirs, and ends soon after they leave', () => {
+    const f = new Fires();
+    const a = f.hero(0), b = f.hero(1);
+    const view = f.mode.view;
+    view.score = [60, 50];
+    // Team 0 holds the middle; team 1 is at it, putting it out, as the time runs out.
+    f.to(a, 0);
+    f.run(SIGNAL_FIRES.lightSeconds[0] + 0.2);
+    expect(f.fire(0).owner).toBe(0);
+    f.away(a);
+    f.to(b, 0);
+    view.matchClock = 2;
+    f.run(1);
+    expect(view.winner).toBeNull();
+    expect(view.overtime).toBe(true);
+    expect(f.of('overtime')).toHaveLength(1);
+    f.away(b);
+    f.run(SIGNAL_FIRES.overtimeFuse - 0.5);
+    expect(view.winner).toBeNull();
+    f.run(0.6);
+    expect(view.winner).toBe(0);
+  });
+
+  it('does not wait for the team behind at its own fire, and goes to sudden death when level', () => {
+    const f = new Fires();
+    f.hero(0);
+    const b = f.hero(1);
+    const view = f.mode.view;
+    f.to(b, 2);
+    f.run(SIGNAL_FIRES.lightSeconds[0] + 0.2);
+    expect(f.fire(2).owner).toBe(1);
+    view.score = [60, 50];
+    view.matchClock = 2;
+    f.run(0.5);
+    expect(view.overtime).toBe(false);
+    expect(view.winner).toBe(0);
+
+    // Nor for a team too far behind to catch up, at the other team's fire or not.
+    const h = new Fires();
+    h.hero(0);
+    const d = h.hero(1);
+    h.to(d, 1);
+    h.mode.view.score = [50 + SIGNAL_FIRES.overtimeWithin + 1, 50];
+    h.mode.view.matchClock = 2;
+    h.run(0.5);
+    expect(h.of('overtime')).toHaveLength(0);
+    expect(h.mode.view.winner).toBe(0);
+
+    const g = new Fires();
+    const c = g.hero(0);
+    g.hero(1);
+    g.mode.view.score = [70, 70];
+    g.mode.view.matchClock = 2;
+    g.run(0.5);
+    expect(g.mode.view.sudden).toBe(true);
+    expect(g.of('suddenDeath')).toHaveLength(1);
+    expect(g.mode.view.winner).toBeNull();
+    // The first fire lit scores the next point, and that wins.
+    g.to(c, 0);
+    g.run(SIGNAL_FIRES.lightSeconds[0] + 2.5);
+    expect(g.mode.view.winner).toBe(0);
+    expect(g.mode.view.score).toEqual([71, 70]);
+  });
+
   it('is made by the usual maker, on every map built for objectives', () => {
     for (const map of Object.values(MATCH_MAPS)) {
       if (!map.objective) continue;
