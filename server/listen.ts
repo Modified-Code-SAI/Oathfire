@@ -180,6 +180,7 @@ const parseHello = (text: string): Hello | null => {
       game: typeof raw.game === 'string' ? (raw.game.slice(0, 24) as Hello['game']) : null,
       map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null,
       bots: typeof raw.bots === 'boolean' ? raw.bots : null,
+      duelSize: raw.duelSize === 2 ? 2 : raw.duelSize === 1 ? 1 : null,
       build: parseBuild(raw.build),
       token: parseToken(raw.token),
       team: parseTeam(raw.team),
@@ -241,7 +242,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       if (code.length > 0 && code.length <= ROOM_CODE_LENGTH && /^[A-Z0-9]+$/.test(code)) {
         const m = lobby.rooms.get(code);
         const look: RoomLook = m
-          ? { code, open: true, game: m.game, map: m.map.id, people: m.humans, openSeats: m.openSeats, bots: m.bots }
+          ? { code, open: true, game: m.game, map: m.map.id, people: m.humans, openSeats: m.openSeats, bots: m.bots, perSide: m.perSide }
           : { code, open: false };
         answer(look);
         return;

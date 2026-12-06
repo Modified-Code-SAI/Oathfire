@@ -3,8 +3,9 @@
 // A room is played for one of the objective modes on a map built for it, or for a plain count of defeats
 // in the Proving Yard. Whoever opens a room chooses; friends who join by its code play what it plays.
 //
-// Someone hosting friends has two more to choose from: a duel, one against one in the yard, and free play,
-// the practice yard with its dummies, where nobody keeps score and anything can be tried.
+// Someone hosting friends has two more to choose from: a duel, one against one or two against two in the yard,
+// and free play, the practice yard with its dummies, where nobody keeps score and anything can be tried. A duel is
+// also played against bots, in the browser.
 //
 // For the plain fight the yard's walls and cover are borrowed: the straw dummies are taken out and each
 // team is given its own end to start from.
@@ -41,7 +42,7 @@ export const DEFAULT_MAP = SKIRMISH_YARD.id;
 
 /**
  * What a room is played for: an objective mode, `skirmish` for a plain count of defeats, `duel` for one against
- * one, or `freeplay` for the practice yard with friends.
+ * one or two against two, or `freeplay` for the practice yard with friends.
  */
 export type RoomGame = ObjectiveMode | 'skirmish' | 'duel' | 'freeplay';
 export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay'];
@@ -50,11 +51,20 @@ export const HOSTED_GAMES: readonly RoomGame[] = ['duel', 'freeplay'];
 /** True for an objective mode, played on a map built for it, which whoever opens the room picks. */
 export const isObjective = (game: RoomGame): game is ObjectiveMode => game !== 'skirmish' && !HOSTED_GAMES.includes(game);
 
-/** How a duel is won: one against one, with no bots, in the Proving Yard. */
+/** How many heroes each side of a duel has: one against one, or two against two. */
+export type DuelSize = 1 | 2;
+export const DUEL_SIZES: readonly DuelSize[] = [1, 2];
+/** A duel's size from what was asked for: two against two only if asked for with 2, otherwise one against one. */
+export const duelSize = (asked: unknown): DuelSize => (asked === 2 ? 2 : 1);
+
+/**
+ * How a duel is won, in the Proving Yard: one against one, or two against two. Each seat is a person, or a bot if
+ * whoever set it up asked for bots in the seats nobody plays.
+ */
 export const DUEL = {
-  /** The first to defeat the other this many times wins. */
-  target: 10,
-  /** If neither gets there, the one ahead when the time runs out wins. */
+  /** The first side to defeat the other this many times wins: more in two against two, where defeats come twice as fast. */
+  target: { 1: 10, 2: 15 } as Readonly<Record<DuelSize, number>>,
+  /** If neither gets there, the side ahead when the time runs out wins. */
   minutes: 10,
 } as const;
 /** The map an objective room is played on when its opener did not say, or named one that is not known. */

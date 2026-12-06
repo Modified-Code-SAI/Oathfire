@@ -28,8 +28,8 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
-import { DUEL, isObjective } from '../../sim/net/arena';
-import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
+import { DUEL, type DuelSize, isObjective } from '../../sim/net/arena';
+import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, playable } from '../settings';
 import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
@@ -183,8 +183,17 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
   signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
-  duel: { name: 'Duel', line: `One against one in the Proving Yard, with no bots. First to ${DUEL.target === 10 ? 'ten' : DUEL.target} defeats.` },
+  duel: { name: 'Duel', line: `One against one, or two against two, in the Proving Yard. First to ${DUEL.target[1]} defeats, or ${DUEL.target[2]} two against two.` },
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
+};
+
+/** A duel by its size, as the menu names it: "1v1 Duel", "2v2 Duel". */
+export const duelName = (size: number): string => `${size}v${size} Duel`;
+
+/** The two sizes of duel, as the menu offers them. */
+const DUEL_CARDS: Readonly<Record<DuelSize, { name: string; line: string }>> = {
+  1: { name: '1v1', line: 'You against one' },
+  2: { name: '2v2', line: 'You and a team mate against two' },
 };
 
 /** The bot settings, as the menu names and tells them. */
@@ -294,6 +303,8 @@ export class Menu {
   private readonly levelsRow: HTMLElement;
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
+  /** The duel's size, one against one or two against two, under the ways to play. */
+  private readonly duelRow: HTMLElement;
   private rankTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ladderRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
@@ -423,7 +434,7 @@ export class Menu {
         </div>
         <h2 class="m-h">Choose how to play</h2>
         <div class="modes">
-          ${modeButton('skirmish', 'Match against bots', 'Five against five, with a bot in every seat but yours.')}
+          ${modeButton('skirmish', 'Match against bots', 'Five against five, or a duel of one or two a side, with a bot in every seat but yours.')}
           ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
           ${modeButton('practice', 'Practice yard', 'Dummies to hit and hurt friends to heal, with no one shooting back.')}
         </div>
@@ -435,6 +446,7 @@ export class Menu {
         <div class="m-sub games-block">
           <h3>Objective</h3>
           <div class="games">${(Object.keys(GAME_CARDS) as Game[]).map((g) => `<button type="button" data-game="${g}">${GAME_CARDS[g].name}</button>`).join('')}</div>
+          <div class="duel-size hidden">${([1, 2] as const).map((n) => `<button type="button" data-duel="${n}"><b>${DUEL_CARDS[n].name}</b><i>${DUEL_CARDS[n].line}</i></button>`).join('')}</div>
           <p class="g-line"></p>
         </div>
         <div class="m-sub maps-block">
@@ -536,6 +548,7 @@ export class Menu {
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
     this.rankRow = q('.rank-block');
+    this.duelRow = q('.duel-size');
     this.ladderRow = q('.ladder-block');
     this.onlineRow = q('.online');
     this.practiceRow = q('.practice-block');
@@ -575,6 +588,7 @@ export class Menu {
       button.addEventListener('click', () => {
         const on = button.dataset.bots === 'on';
         if (this.settings.game === 'freeplay') this.settings.freeBots = on;
+        else if (this.settings.game === 'duel') this.settings.duelBots = on;
         else this.settings.roomBots = on;
         this.showChoice();
         this.callbacks.onChoice();
@@ -703,6 +717,13 @@ export class Menu {
         for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
       }
     });
+    for (const button of this.duelRow.querySelectorAll<HTMLButtonElement>('[data-duel]')) {
+      button.addEventListener('click', () => {
+        this.settings.duelSize = button.dataset.duel === '2' ? 2 : 1;
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-ranked]')) {
       button.addEventListener('click', () => {
         this.settings.ranked = button.dataset.ranked === 'on';
@@ -715,11 +736,9 @@ export class Menu {
         const s = this.settings;
         if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
         if (button.dataset.game) s.game = button.dataset.game as Game;
-        // A duel and free play are hosted for friends in a private room online, and nowhere else.
-        if (HOSTED.includes(s.game)) {
-          if (s.mode === 'online' && button.dataset.game) s.roomKind = 'private';
-          else if (s.mode !== 'online') s.game = 'skirmish';
-        }
+        // A duel and free play are hosted for friends in a private room online. A duel is also played against bots.
+        if (HOSTED.includes(s.game) && s.mode === 'online' && button.dataset.game) s.roomKind = 'private';
+        if (!playable(s.game, s)) s.game = 'skirmish';
         if (button.dataset.map) s.map = button.dataset.map;
         if (button.dataset.hero) s.hero = button.dataset.hero as HeroId;
         if (button.dataset.body) s.body = button.dataset.body as Body;
@@ -1243,8 +1262,18 @@ export class Menu {
     // The ranked ladder chooses for itself.
     const choose = (mode === 'skirmish' && !ranked) || (mode === 'online' && this.room === '');
     this.gamesRow.classList.toggle('hidden', !choose);
-    // A duel and free play are offered online, where a private room can be opened for friends.
-    for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) button.classList.toggle('hidden', mode !== 'online' && HOSTED.includes(button.dataset.game as Game));
+    // Free play is offered online, where a private room can be opened for friends. A duel is offered everywhere.
+    let shown = 0;
+    for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) {
+      const hide = mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game);
+      button.classList.toggle('hidden', hide);
+      if (!hide) shown++;
+    }
+    // More than four ways to play sit three to a row.
+    this.q('.games').classList.toggle('three', shown > 4);
+    // A duel is one against one, or two against two.
+    this.duelRow.classList.toggle('hidden', !choose || game !== 'duel');
+    mark('[data-duel]', (b) => Number(b.dataset.duel) === this.settings.duelSize);
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
     this.levelsRow.classList.toggle('hidden', mode !== 'skirmish' || ranked);
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
@@ -1299,7 +1328,7 @@ export class Menu {
   /** What the big button will play, in a few words. */
   private whatLine(): string {
     const { mode, game, map, difficulty } = this.settings;
-    const where = whereText(game, map);
+    const where = game === 'duel' ? duelName(this.settings.duelSize) : whereText(game, map);
     if (mode === 'practice') return 'Practice yard';
     if (mode === 'skirmish' && this.settings.ranked) return ladderWhat(this.ladder);
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
@@ -1307,7 +1336,8 @@ export class Menu {
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
     if (typed.length === 5) return `Online · Room ${typed}`;
     if (this.quick) return `Quick play · ${where}`;
-    const bots = game === 'duel' ? '' : this.roomBots ? (game === 'freeplay' ? ' · with bots' : '') : game === 'freeplay' ? '' : ' · no bots';
+    // A duel and free play are without bots unless asked; any other room is with them unless asked.
+    const bots = HOSTED.includes(game) ? (this.roomBots ? ' · with bots' : '') : this.roomBots ? '' : ' · no bots';
     return `Private room · ${where}${bots}`;
   }
 
@@ -1396,10 +1426,10 @@ export class Menu {
     return this.settings.roomKind === 'quick' && this.room === '';
   }
 
-  /** Opening a private room: true for bots in the seats nobody plays, false for people only. A duel never has them. */
+  /** Opening a private room: true for bots in the seats nobody plays, false for people only. A duel and free play keep their own. */
   get roomBots(): boolean {
     const { game } = this.settings;
-    return game === 'duel' ? false : game === 'freeplay' ? this.settings.freeBots : this.settings.roomBots;
+    return game === 'duel' ? this.settings.duelBots : game === 'freeplay' ? this.settings.freeBots : this.settings.roomBots;
   }
 
   /**
@@ -1473,8 +1503,8 @@ export class Menu {
     // Quick play or a private room is only a choice while no room code is typed.
     this.kindRow.classList.toggle('hidden', typed !== '');
     for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);
-    // Whoever opens a private room says whether bots fill its empty seats. A duel is always without them.
-    this.botsRow.classList.toggle('hidden', typed !== '' || quick || game === 'duel');
+    // Whoever opens a private room says whether bots fill its empty seats.
+    this.botsRow.classList.toggle('hidden', typed !== '' || quick);
     const bots = this.roomBots;
     for (const button of this.botsRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', (button.dataset.bots === 'on') === bots);
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
@@ -1531,7 +1561,9 @@ export class Menu {
     if (!look) return `Play will take you to room ${code}, to play whatever it plays.`;
     if (!look.open) return `There is no room ${code} open just now. Check the code with your friend, or clear it to open a room of your own.`;
     const n = look.people ?? 0;
-    const what = `Room ${code} is playing ${whereText(look.game ?? 'skirmish', look.map ?? '')}${look.bots === false ? ' with no bots' : ''}.`;
+    const game = look.game ?? 'skirmish';
+    const where = game === 'duel' ? `a ${duelName(look.perSide === 2 ? 2 : 1)}` : whereText(game, look.map ?? '');
+    const what = `Room ${code} is playing ${where}${look.bots === false ? ' with no bots' : ''}.`;
     if ((look.openSeats ?? 1) <= 0) return `${what} Every seat is taken: try again when someone leaves.`;
     const who = n === 0 ? 'Nobody is in it just now.' : n === 1 ? 'One person is in it now.' : `${n} people are in it now.`;
     return `${what} ${who} Play to join ${n === 0 ? 'it' : 'them'}.`;
@@ -1564,7 +1596,15 @@ export class Menu {
   private hostLine(): string {
     const { game } = this.settings;
     const bots = this.roomBots;
-    if (game === 'duel') return 'Opens a duel room for you and one friend, with no bots. Give them its code to join.';
+    if (game === 'duel') {
+      const name = duelName(this.settings.duelSize);
+      if (this.settings.duelSize === 1) {
+        return `Opens a ${name} room for you and a friend${bots ? ', with a bot to fight until they come' : ', with no bots'}. Give them its code to join.`;
+      }
+      return bots
+        ? `Opens a ${name} room with bots in the seats nobody plays. Give friends its code: the first to join is your team mate, the next two take the bots' places across.`
+        : `Opens a ${name} room for four people, with no bots. Give friends its code: they are spread over both sides, and anyone can move to the other team here.`;
+    }
     if (game === 'freeplay') {
       return `Opens the practice yard for you and friends${bots ? ', with bots' : ''}: dummies to hit, no score, and any hero or form at once, anywhere. Give friends its code to join. Once in, move to the other team here to fight each other.`;
     }

@@ -69,6 +69,8 @@ export interface ConnectOptions {
   map?: string | null;
   /** Opening a private room: false to leave the seats nobody plays empty rather than give them to bots. */
   bots?: boolean | null;
+  /** Opening a duel: how many heroes on each side, 1 or 2. */
+  duelSize?: number | null;
   /** Pretend the connection is slow, to feel what that is like. */
   simulate?: LagOptions;
   /** For tests: a clock in milliseconds and a ready-made connection. */
@@ -429,11 +431,14 @@ export class NetClient {
         }
         if (options.key && hello.room) hello.key = options.key;
         if (typeof options.bots === 'boolean' && !hello.room && !hello.quick) hello.bots = options.bots;
+        const size = options.duelSize === 2 ? 2 : options.duelSize === 1 ? 1 : null;
+        if (size && hello.game === 'duel' && !hello.room && !hello.quick) hello.duelSize = size;
         if (options.reopenRoom && hello.key) {
           // What the room was, should it have to be opened again.
           hello.reopen = true;
           if (options.quick) hello.quick = true;
           if (typeof options.bots === 'boolean') hello.bots = options.bots;
+          if (size && hello.game === 'duel') hello.duelSize = size;
         }
         client.hello = hello;
         transport.send(JSON.stringify(hello));
