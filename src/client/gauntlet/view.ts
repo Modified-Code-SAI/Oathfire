@@ -17,21 +17,32 @@ const first = (hero: HeroId, body: Bout['body']): string => esc(heroName(hero, b
 /** Crossed blades, for a bout won. */
 const WON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="#fff4d6" stroke-width="2.6" stroke-linecap="round"/></svg>';
 
+/** A bout's heading: "Bout 3 of 8" in the first round, "Bout 11 Round 2" after it. */
+const boutHead = (n: number): string => {
+  const round = Math.floor((n - 1) / GAUNTLET.round);
+  return round > 0 ? `Bout ${n} <small>Round ${round + 1}</small>` : `Bout ${n} <small>of ${GAUNTLET.round}</small>`;
+};
+
+/** A bout in words: "Bout 5: Iskra Dawnward, Tough bots". */
+const boutWords = (b: Bout): string => `Bout ${b.bout}: ${heroName(b.foe, b.body)}, ${LEVEL_NAMES[b.level]} bots`;
+
 /**
  * The run's eight bouts of the round it is in, a face for each foe: those beaten crossed out, the next lit, the rest
- * waiting. `lost`, the bout just lost, is shown fallen.
+ * waiting. `lost`, the bout just lost, is shown fallen. On the Play page (`pick`) each is a button, so the controller's
+ * ring can reach it too: pointed at, the foe card above shows that bout (`bindGauntlet`). In the summary, its line does.
  */
-const track = (save: GauntletSave, lost = 0): string => {
+const track = (save: GauntletSave, lost = 0, pick = false): string => {
   const at = lost || save.run.won + 1;
   const start = Math.floor((at - 1) / GAUNTLET.round) * GAUNTLET.round;
   const tiles: string[] = [];
   for (let n = start + 1; n <= start + GAUNTLET.round; n++) {
     const b = boutOf(save.run, n);
     const state = n === lost ? 'lost' : n <= save.run.won ? 'won' : n === at ? 'next' : 'later';
-    tiles.push(`<div class="gt-tile ${state}" style="--hero:${HERO_COLORS[b.foe][0]}" title="Bout ${n}: ${esc(heroName(b.foe, b.body))}, ${LEVEL_NAMES[b.level]} bots">
+    const tag = pick ? 'button' : 'div';
+    tiles.push(`<${tag}${pick ? ' type="button"' : ''} class="gt-tile ${state}" style="--hero:${HERO_COLORS[b.foe][0]}" data-gt-bout="${n}" data-gt-foe="${b.foe}" data-gt-body="${b.body}" data-gt-level="${b.level}" aria-label="${esc(boutWords(b))}">
       <img alt="" draggable="false" src="${facePicture(b.foe, b.body)}">${state === 'won' ? `<span class="gt-mark">${WON}</span>` : ''}
       <b>${n}</b><small>${LEVEL_NAMES[b.level]}</small>
-    </div>`);
+    </${tag}>`);
   }
   return `<div class="gt-track">${tiles.join('')}</div>`;
 };
@@ -57,15 +68,63 @@ const foeCard = (b: Bout, head: string): string => {
 /** The Play page's panel for the Gauntlet: the bout to come, the run so far, and the player's record. */
 export const gauntletPanel = (save: GauntletSave): string => {
   const next = nextBout(save);
-  const round = Math.floor((next.bout - 1) / GAUNTLET.round);
-  const head = round > 0 ? `Bout ${next.bout} <small>Round ${round + 1}</small>` : `Bout ${next.bout} <small>of ${GAUNTLET.round}</small>`;
   const giveUp = save.run.won > 0 ? `<button type="button" class="gt-restart" data-gauntlet="restart">Start a new run</button>` : '';
   return `<div class="gt-panel">
-    ${foeCard(next, head)}
-    ${track(save)}
+    ${foeCard(next, boutHead(next.bout))}
+    ${track(save, 0, true)}
     <p class="gt-rec"><span>${record(save)}</span>${giveUp}</p>
     <p class="gt-how">One against one in the Proving Yard, first to ${GAUNTLET.target} defeats. Win and the next foe waits, against tougher bots; lose and the run ends. Beat all ${GAUNTLET.round} heroes to clear the Gauntlet, then fight on at Extreme. Leaving a bout ends the run.</p>
   </div>`;
+};
+
+/** The bout a tile of the track stands for, from what it carries. */
+const tileBout = (tile: HTMLElement): Bout | null => {
+  const { gtBout: bout, gtFoe: foe, gtBody: body, gtLevel: level } = tile.dataset;
+  if (!bout || !foe || !body || !level || !(foe in HERO_DATA) || !(level in LEVEL_NAMES)) return null;
+  return { bout: Number(bout), foe: foe as HeroId, body: body as Bout['body'], level: level as GauntletLevel };
+};
+
+/**
+ * Makes a track of the run answer the pointer and the controller's ring, in place of a slow browser tooltip: on the
+ * Play page the foe card shows the bout pointed at, its foe's face, name and role and the bots' level; in the summary
+ * its line names it. Both go back as the pointer or ring leaves the track. `root` holds the panel or summary, drawn
+ * again as it changes, so what was shown is read afresh each time.
+ */
+export const bindGauntlet = (root: HTMLElement): void => {
+  /** The part changed and what it held, to put back. */
+  let home: { box: HTMLElement; part: string; html: string } | null = null;
+  const put = (box: HTMLElement, part: string, html: string): void => {
+    const now = box.querySelector<HTMLElement>(part);
+    if (!now || now.outerHTML === html) return;
+    const made = document.createElement('div');
+    made.innerHTML = html;
+    now.replaceWith(made.firstElementChild!);
+  };
+  const back = (): void => {
+    if (home?.box.isConnected) put(home.box, home.part, home.html);
+    home = null;
+  };
+  const show = (target: EventTarget | null): void => {
+    const tile = target instanceof Element ? target.closest<HTMLElement>('.gt-tile') : null;
+    const b = tile ? tileBout(tile) : null;
+    const box = tile?.closest<HTMLElement>('.gt-panel, .r-gauntlet');
+    if (!b || !box) return back();
+    const panel = box.classList.contains('gt-panel');
+    const part = panel ? '.gt-foe' : '.rg-line';
+    if (home && home.box !== box) back();
+    if (!home) {
+      const was = box.querySelector<HTMLElement>(part);
+      if (!was) return;
+      home = { box, part, html: was.outerHTML };
+    }
+    put(box, part, panel ? foeCard(b, boutHead(b.bout)) : `<p class="rg-line">${esc(boutWords(b))}</p>`);
+  };
+  root.addEventListener('pointerover', (e) => show(e.target));
+  root.addEventListener('focusin', (e) => show(e.target));
+  root.addEventListener('pointerleave', back);
+  root.addEventListener('focusout', (e) => {
+    if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.gt-tile'))) back();
+  });
 };
 
 /** A short line for the dock: "Gauntlet · Bout 4". */

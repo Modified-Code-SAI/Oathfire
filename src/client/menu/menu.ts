@@ -46,7 +46,7 @@ import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 import { type LadderChange, ladderFrom, newLadder } from '../ladder/ladder';
 import { ladderCareer, ladderNews, ladderPanel, ladderWhat } from '../ladder/view';
 import { type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, giveUpRun, newGauntlet } from '../../sim/gauntlet';
-import { gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { bindGauntlet, gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
@@ -770,6 +770,9 @@ export class Menu {
       }
     });
     // A run of the Gauntlet given up, for a new one from the first bout.
+    // The run's bouts name themselves where they are pointed at, on the Play page and in a bout's summary.
+    bindGauntlet(this.gauntletRow);
+    bindGauntlet(this.summaryEl);
     this.gauntletRow.addEventListener('click', (event) => {
       if (!(event.target as HTMLElement).closest('[data-gauntlet="restart"]')) return;
       this.settings.gauntlet = gauntletText(giveUpRun(this.gauntlet));
