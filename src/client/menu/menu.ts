@@ -308,6 +308,8 @@ export class Menu {
   private rankTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ladderRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
+  /** Watches the summary's card for when it is too tall for the screen and scrolls. */
+  private summaryFit: ResizeObserver | undefined;
   /** How the guided first match is offered on the Play page, once main.ts has said. */
   private guide: GuideOffer | null = null;
   private readonly practiceRow: HTMLElement;
@@ -1177,8 +1179,26 @@ export class Menu {
         ${result.note ? `<p class="r-note">${esc(result.note)}</p>` : ''}
       </div>`;
     this.setView('summary');
+    this.watchSummary();
     this.showPlays(plays);
     if (plays.length === 0) this.cueRank();
+  }
+
+  /**
+   * On a short screen the summary's card scrolls, its buttons held at its foot (menu.css). While it does, the card is
+   * marked so a shade falls behind the buttons and what scrolls under them does not show between them.
+   */
+  private watchSummary(): void {
+    const card = this.summaryEl.querySelector<HTMLElement>('.r-card');
+    if (!card || typeof ResizeObserver === 'undefined') return;
+    // The card and each part of it are watched, so a tab shown or the screen resized marks it afresh.
+    this.summaryFit ??= new ResizeObserver(() => {
+      const now = this.summaryEl.querySelector<HTMLElement>('.r-card');
+      now?.classList.toggle('scrolls', now.scrollHeight > now.clientHeight + 1);
+    });
+    this.summaryFit.disconnect();
+    this.summaryFit.observe(card);
+    for (const part of card.children) this.summaryFit.observe(part);
   }
 
   /** True while a match's top plays are up, before its summary. */
