@@ -28,7 +28,7 @@ const STEPS = [0.5, 1, 1.5, 2, 3, 4, 5.5, 7];
 /** Cells of the ground layer carried in under solid pieces, at most. */
 const SPREAD = 12;
 /** A dot this far above the ground beside a wall is no longer shaded by it, in metres. */
-export const FADE_HEIGHT = 2.6;
+const FADE_HEIGHT = 2.6;
 
 /** A 1 by 1 half-float picture of one colour, for when the shade is off. */
 const plain = (...values: number[]): THREE.DataTexture => {

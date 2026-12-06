@@ -92,7 +92,7 @@ export interface MenuCallbacks {
 export type GuideOffer = 'banner' | 'link';
 
 /** What the guided first match plays. */
-export const GUIDED = { game: 'emberRun', map: 'vowbridge', difficulty: 'easy' } as const;
+const GUIDED = { game: 'emberRun', map: 'vowbridge', difficulty: 'easy' } as const;
 
 /** How a match went, for the summary. */
 export interface MatchResult {
@@ -143,7 +143,7 @@ export interface PauseInfo {
 }
 
 /** Milliseconds a first press on Leave waits for the second before standing down. */
-export const LEAVE_WAIT = 4000;
+const LEAVE_WAIT = 4000;
 
 /** What a loading screen shows while a map is raised or a server answers. */
 export interface LoadingInfo {
@@ -191,9 +191,9 @@ export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }
 /** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel". */
 export const whereText = (game: Game, map: string): string =>
   !GAME_CARDS[game] ? GAME_CARDS.skirmish.name : !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
-export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
+const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 /** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
-export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
+const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
 
 /** What can be played for in a match against bots, as the menu names and tells them. */
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
@@ -261,7 +261,7 @@ const STAT_NAMES: Record<keyof Tally, string> = {
  * What the player did in a match, as tiles: defeats, assists, falls and damage always; healing and shielding only
  * when they did some. A tile is marked when no one in the match did more of it.
  */
-export const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests'], name = ''): string => {
+const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests'], name = ''): string => {
   const me = rows.find((r) => r.you);
   if (!me) return '';
   return TALLY_KEYS.filter((key) => key === 'defeats' || key === 'assists' || key === 'falls' || key === 'damage' || me[key] > 0)
@@ -280,7 +280,7 @@ export const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests
 const clockText = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** How long the player's oath burned in a match (oath/oath.ts), in a line under their counts; nothing if it never caught. */
-export const oathLine = (oath: MatchResult['oath']): string => {
+const oathLine = (oath: MatchResult['oath']): string => {
   if (!oath || oath.times <= 0 || oath.burned < 1) return '';
   const times = oath.times === 1 ? 'once' : oath.times === 2 ? 'twice' : `${oath.times} times`;
   const longest = oath.times > 1 ? `, ${clockText(oath.longest)} at the longest` : '';
@@ -1762,7 +1762,6 @@ export class Menu {
   private showRoom(): void {
     const typed = this.room;
     const quick = this.settings.roomKind === 'quick';
-    const { game } = this.settings;
     // Quick play or a private room is only a choice while no room code is typed.
     this.kindRow.classList.toggle('hidden', typed !== '');
     for (const button of this.kindRow.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('on', button.dataset.kind === this.settings.roomKind);

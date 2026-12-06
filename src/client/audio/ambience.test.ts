@@ -1,7 +1,7 @@
 // Checks where each map's own sounds are heard from: the air, the river under Vowbridge, the fire bowls, the windmill's
 // sails, the abbey bells and the creaking trees.
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MATCH_MAPS } from '../../sim/maps/index';
 import { YARD } from '../../sim/maps/yard';
 import type { V3 } from '../../sim/vec';

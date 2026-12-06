@@ -79,7 +79,7 @@ export const THROWS: Record<string, Throw> = {
  * flame rumbles in the hands. Small enough never to spoil the aim. A flame or a beam pulses as a ray, a leash of
  * lightning as an arc. The leash holds on to its foe wherever the shaman looks, so each crack can buck harder.
  */
-export const POURS: Record<string, { lift: number; roll: number }> = {
+const POURS: Record<string, { lift: number; roll: number }> = {
   kilnbreath: { lift: 0.1, roll: 0.14 },
   stormleash: { lift: 0.22, roll: 0.4 },
   reproach: { lift: 0.12, roll: 0.18 },
@@ -114,7 +114,7 @@ const DRAINED_PULL = 0.4;
  * so that the light, the sound and the feel arrive together, the furthest friend last.
  */
 export const CHORUSES = new Set(['chorusOfDawn']);
-export const CHORUS_SPEED = 60;
+const CHORUS_SPEED = 60;
 /** A friend's Chorus of Dawn reaching the player: a breath of relief, and warm light at the edges of sight. */
 export const DAWN_RUSH = 0xffe2a0;
 const RELIEF = { wide: 2.6, lift: 0.6, glow: 0.5 };
@@ -134,13 +134,13 @@ const HEAVY_LANDS = 350;
  * felt landing and not only heard. At most one in `gap` ticks, and never a nudge of the aim. Blows struck in the
  * hand, and the Skyfork's jumps on from the one it hit, are felt landing in their own way.
  */
-export const LIGHT_LANDS = new Set([
+const LIGHT_LANDS = new Set([
   'twinHatchets', 'sparkFan', 'lingeringCinder', 'knucklebones', 'throwingKnives', 'barbedKnives', 'thornVolley', 'rebuke', 'reproach',
   'tithingLight', 'skyfork', 'stormleash',
   // The rogue's poisoned throws of right mouse land the same way; their poison after is not a landing.
   'venomFan', 'hemlockFlask',
 ]);
-export const LIGHT_LAND = { lens: 0.2, per: 1 / 800, gap: 5 };
+const LIGHT_LAND = { lens: 0.2, per: 1 / 800, gap: 5 };
 /** The burning ground a Lingering Cinder leaves is not its bolt landing. */
 const CINDER_BURN = PYROMANCER.lingeringCinder.burnDamage * 1.5;
 
@@ -158,7 +158,7 @@ export interface Blow {
 }
 
 /** Every blow struck at arm's length, by the ability that struck it. Anything not named here is `BLOW`. */
-export const BLOWS: Record<string, Blow> = {
+const BLOWS: Record<string, Blow> = {
   // The druid's cat: quick rakes that barely stop.
   direCat: { at: 0.09, hold: 0.045, roll: 0.8, dip: 0.3, shake: 0.03 },
   stalkingCat: { at: 0.09, hold: 0.06, roll: 0.9, dip: 0.35, shake: 0.05 },
@@ -216,7 +216,7 @@ interface Shape {
 }
 /** The bear comes down: `at` is from its head starting up into the picture to its being all but there. */
 const BEAR_LANDS: Blow = { at: 0.16, hold: 0, roll: 0.7, dip: 2.6, shake: 0.34 };
-export const SHAPES: Record<string, Shape> = {
+const SHAPES: Record<string, Shape> = {
   // A long low pounce: the eye leans into it and the view opens with the speed.
   direCat: { lift: -0.9, roll: 0.9, wide: 4.5, lens: 0, shake: 0.05 },
   // A spring up and away.

@@ -312,11 +312,11 @@ const SPECS = {
   },
 } satisfies Record<string, PaintSpec>;
 
-export type PaintName = Exclude<keyof typeof SPECS, 'noise'>;
+type PaintName = Exclude<keyof typeof SPECS, 'noise'>;
 
 const textures = new Map<string, THREE.CanvasTexture>();
 
-export const paintTexture = (name: keyof typeof SPECS): THREE.CanvasTexture => {
+const paintTexture = (name: keyof typeof SPECS): THREE.CanvasTexture => {
   let tex = textures.get(name);
   if (!tex) {
     const seed = [...name].reduce((s, c) => s * 31 + c.charCodeAt(0), 7);
@@ -348,7 +348,7 @@ export interface PaintOptions {
 }
 
 /** Blends a second paint (paving) over the first along a set of paths. */
-export interface GroundBlend {
+interface GroundBlend {
   paint: PaintName;
   /** Path segments as x1, z1, x2, z2. */
   segments: THREE.Vector4[];

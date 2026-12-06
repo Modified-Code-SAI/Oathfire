@@ -161,7 +161,7 @@ export class Matcher {
 }
 
 /** How a match is going, by the falls of the last minute and a half and the score. */
-export const goingOf = (falls: readonly Fall[], lead: number): Going => {
+const goingOf = (falls: readonly Fall[], lead: number): Going => {
   let ours = 0, theirs = 0, mine = 0, byMe = 0;
   for (const f of falls) {
     if (f.ours) ours++;

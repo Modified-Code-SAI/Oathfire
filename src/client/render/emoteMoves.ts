@@ -19,9 +19,8 @@ const both = (pose: Pose & { arm?: readonly [Dir, Dir]; leg?: readonly [Dir, Dir
   return { ...rest, ...(arm ? { armR: arm, armL: other(arm) } : {}), ...(leg ? { legR: leg, legL: other(leg) } : {}) };
 };
 
-/** A hand laid flat on the chest, and an arm hanging easy at the side. */
+/** A hand laid flat on the chest. */
 const HAND_ON_CHEST: readonly [Dir, Dir] = [[-0.25, -0.85, 0.45], [0.9, 0.25, 0.35]];
-const ARM_EASY: readonly [Dir, Dir] = [[-0.2, -1, 0.05], [-0.1, -1, 0.2]];
 /** Knees a little bent, feet a little apart, as one stands braced. */
 const BRACED: readonly [Dir, Dir] = [[-0.18, -0.95, 0.18], [-0.05, -1, -0.12]];
 /** Knees bent deep, feet wide: a crouch. */

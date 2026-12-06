@@ -27,7 +27,7 @@ export const hudInset = (width: number, height: number, fit: HudWidth): number =
 /** How big the display in a match is drawn, chosen in the settings. */
 export type HudSize = 'small' | 'medium' | 'large' | 'larger';
 export const HUD_SIZES: readonly HudSize[] = ['small', 'medium', 'large', 'larger'];
-export const HUD_SIZE_SCALE: Record<HudSize, number> = { small: 0.85, medium: 1, large: 1.15, larger: 1.3 };
+const HUD_SIZE_SCALE: Record<HudSize, number> = { small: 0.85, medium: 1, large: 1.15, larger: 1.3 };
 /** Across, at its drawn size: health, the ultimate and the buttons along the bottom, the score beside the list of defeats along the top. */
 export const HUD_WIDE = 1120;
 /**

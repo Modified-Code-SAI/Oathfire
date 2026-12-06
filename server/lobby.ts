@@ -53,7 +53,7 @@ export const QUICK_PLAY = {
  * no score, where heroes change at once anywhere: it has bots only if asked for. Any other room has bots in every
  * seat nobody plays, unless its opener asked for none; a room opened by Quick play always has them.
  */
-export const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean, size?: unknown): Partial<MatchOptions> => {
+const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean, size?: unknown): Partial<MatchOptions> => {
   if (game === 'duel') {
     const each = duelSize(size);
     return { mapId: MATCH_YARD.id, seatsPerTeam: each, bots: bots === true, practice: false, target: DUEL.target[each], minutes: DUEL.minutes };

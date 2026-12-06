@@ -160,7 +160,7 @@ export const bindSettings = (root: ParentNode, settings: Settings, changed: (key
  * Shows what a setting does under it, as a mouse points at it or the keyboard or a controller's ring reaches it,
  * and puts it away as they leave. Above the setting instead where there is no room under it on the page.
  */
-export const bindTips = (root: ParentNode): void => {
+const bindTips = (root: ParentNode): void => {
   const box = root.querySelector<HTMLElement>('.settings');
   const shown = root.querySelector<HTMLElement>('.s-tip');
   if (!box || !shown) return;
@@ -194,7 +194,7 @@ export const bindTips = (root: ParentNode): void => {
  * and the page says so.
  * @returns a function that shows the keys again, after something else changed them.
  */
-export const bindKeys = (root: ParentNode, settings: Settings, changed: (key: PanelKey) => void): (() => void) => {
+const bindKeys = (root: ParentNode, settings: Settings, changed: (key: PanelKey) => void): (() => void) => {
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('.k-bind')];
   const note = root.querySelector<HTMLElement>('.k-note');
   const reset = root.querySelector<HTMLButtonElement>('.k-reset');

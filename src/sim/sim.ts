@@ -108,7 +108,7 @@ export interface SummonSpec {
 
 const PRACTICE_ULT_MULTIPLIER = 4;
 /** Practice dummies are on a team of their own, so both sides can hit them. */
-export const TEAM_TARGETS = 2;
+const TEAM_TARGETS = 2;
 /** The yard's friendly dummies are on the team a hero practising in the yard is on, so they can heal them and not hurt them. */
 export const TEAM_FRIENDS = 0;
 const LONG_AGO = -100000;

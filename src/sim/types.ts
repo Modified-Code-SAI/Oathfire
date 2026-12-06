@@ -99,7 +99,7 @@ export interface Climb {
 }
 
 /** Speed a face took from a hero in the air, kept for when they clear its top (`HeroState.lip`). */
-export interface Lip {
+interface Lip {
   /** The level velocity they had before they met it. */
   x: number;
   z: number;
@@ -168,7 +168,7 @@ export interface HeroState {
   spawn: SpawnPoint;
 }
 
-export interface DummyState {
+interface DummyState {
   spawn: DummySpawn;
   tough: boolean;
   /** 0 to 1 along the rail. */
@@ -201,7 +201,7 @@ export type SummonKind =
   | 'deepwellTotem';
 
 /** Something a hero called up that stands or fights on its own: a skeleton, a totem. */
-export interface SummonState {
+interface SummonState {
   kind: SummonKind;
   /** Unit id of the hero it belongs to. */
   owner: number;

@@ -3,7 +3,7 @@
 // the final colour grade. Swapping the mood re-dresses the same yard without
 // touching its shape, so a look can be chosen from real pictures.
 
-export type Rgb = [number, number, number];
+type Rgb = [number, number, number];
 
 export interface SkyColors {
   zenith: number;
@@ -23,7 +23,7 @@ export interface SkyColors {
 }
 
 /** How the picture is drawn, as opposed to how it is lit: the difference between a cartoon and a painting. */
-export interface Style {
+interface Style {
   /** How banded the light is: 1 is three flat tones, 0 is a smooth roll from light to shadow. */
   banding: number;
   /** Softness of the joins between tones. 1 is brushed; near 0 is a crisp cel edge. */
@@ -48,7 +48,7 @@ const STORYBOOK_STYLE: Style = { banding: 1, bandSoft: 1, detail: 1, grain: 1, h
  * A world built from photographed materials, to sit with the hero models: real stone, timber, tile and
  * earth under a real sky. A look without one is painted.
  */
-export interface Realm {
+interface Realm {
   /** Material folders in assets/world, each with the metres one repeat of its picture covers. */
   wall: [string, number];
   dressed: [string, number];

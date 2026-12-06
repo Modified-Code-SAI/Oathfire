@@ -288,7 +288,7 @@ export type BreakMat = 'clay' | 'plank' | 'post' | 'iron';
 type Mat = BreakMat;
 
 /** What they are made of, as the world's own photographed surfaces, held to each copy as it turns. */
-export const breakMaterials = (): Record<BreakMat, THREE.Material> => ({
+const breakMaterials = (): Record<BreakMat, THREE.Material> => ({
   clay: realMaterial({ set: 'plastered_wall', size: 0.7, color: 0xe0956a, relief: 0.8, blotch: 0.4, objectSpace: true, instanced: true }),
   plank: realMaterial({ set: 'weathered_brown_planks', size: 0.8, color: 0xd2bea4, relief: 1.2, objectSpace: true, instanced: true }),
   post: realMaterial({ set: 'rough_wood', size: 0.7, color: 0xcbb9a2, relief: 1.2, objectSpace: true, instanced: true }),

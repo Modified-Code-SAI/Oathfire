@@ -17,7 +17,7 @@ import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes/types';
 
 export type Piece = 'menu' | 'match' | 'final' | 'win' | 'loss';
-export const PIECES: readonly Piece[] = ['menu', 'match', 'final', 'win', 'loss'];
+const PIECES: readonly Piece[] = ['menu', 'match', 'final', 'win', 'loss'];
 /** The pieces that go round again until they are faded out. */
 const LOOPED: readonly Piece[] = ['menu', 'match', 'final'];
 

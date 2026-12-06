@@ -11,7 +11,7 @@ import type { ObjectiveMode } from '../../sim/modes/types';
 import type { Game } from '../settings';
 
 /** What a challenge counts. */
-export type ChallengeKind =
+type ChallengeKind =
   /** Matches seen through to their end, won or lost. */
   | 'finish'
   /** Matches won. */

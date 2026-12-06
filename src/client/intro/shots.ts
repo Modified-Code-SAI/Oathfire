@@ -124,7 +124,7 @@ const SWING_STEPS = 5;
  * then round the player on the side the camera stands, to over their shoulder looking out toward the gate. `sight`
  * keeps every shot in the open and in sight of the team.
  */
-export const lineShots = (row: readonly Standing[], me: Standing, aspect: number, sight: Sight = () => null): Key[] => {
+const lineShots = (row: readonly Standing[], me: Standing, aspect: number, sight: Sight = () => null): Key[] => {
   // The way the player looks along the ground, and their right hand.
   const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
   const at = (s: Standing, h: number): V3 => v(s.pos.x, s.pos.y + h, s.pos.z);

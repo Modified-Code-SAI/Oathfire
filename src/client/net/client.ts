@@ -306,7 +306,7 @@ export class NetWorld {
  * on ends every connection after an hour (Cloud Run's longest request), so a while before that the game opens a new
  * one to the same seat, carries on over it and lets the old one go, and nobody playing sees a thing.
  */
-export const RENEW_AFTER_MS = 50 * 60_000;
+const RENEW_AFTER_MS = 50 * 60_000;
 /** A move to a fresh connection that did not work out is tried again this much later, while the old one lasts. */
 const RENEW_RETRY_MS = 60_000;
 /** A fresh connection that has not been welcomed in this long is given up on. */

@@ -140,7 +140,6 @@ export const crestName = (code: number): string => {
 export const MOST_CREST = crestCode(999, CREST_TIERS.length - 1);
 
 export const seasonTitleOf = (id: string): (typeof SEASON_TITLES)[number] | undefined => SEASON_TITLES.find((t) => t.id === id);
-export const seasonBackdropOf = (id: string): (typeof SEASON_BACKDROPS)[number] | undefined => SEASON_BACKDROPS.find((b) => b.id === id);
 
 /** The reward at a step of a season's track (step 1 first), or null past its end. */
 export const rewardAt = (season: number, step: number): SeasonReward | null => {
@@ -220,7 +219,7 @@ export const matchPoints = (seconds: number, won: boolean, bout = false): number
   Math.round(Math.min(SEASON.mostMinutes, Math.max(0, seconds) / 60) * SEASON.perMinute) + (won ? (bout ? SEASON.boutWin : SEASON.win) : 0);
 
 /** A reward as it was given: `again` if it was already earned in an earlier season, and paid mastery instead. */
-export interface GivenReward {
+interface GivenReward {
   step: number;
   reward: SeasonReward;
   again: boolean;

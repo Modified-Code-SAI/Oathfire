@@ -7,7 +7,7 @@ import type { Goal, GoalId } from './guide';
 import './guide.css';
 
 /** Seconds the card stays up once every goal is done, before it fades away. */
-export const LINGER = 7;
+const LINGER = 7;
 
 export class GuideCard {
   readonly el: HTMLDivElement;

@@ -151,7 +151,7 @@ interface ChargeLoop {
 const SILENT = 0.001;
 
 /** Cries: how many other heroes may cry out at once, and how far each take's pitch may stray, as a share. */
-export const CRY = { others: 3, wobble: 0.04 } as const;
+const CRY = { others: 3, wobble: 0.04 } as const;
 
 /**
  * The steps of a rising scale. A run of hits, or a count of enemies caught by one blow, is played
@@ -303,7 +303,7 @@ interface Kept {
  * Kept loops: seconds to fade in and out, to follow the player as they move, between moves, and between looks for
  * walls in the way.
  */
-export const KEEP = { rise: 1.5, fall: 1.5, ease: 0.12, every: 0.05, look: 0.35 } as const;
+const KEEP = { rise: 1.5, fall: 1.5, ease: 0.12, every: 0.05, look: 0.35 } as const;
 
 /**
  * Clear fights. Around the player a five-a-side fight starts a dozen sounds a second, and heard all at once and all at

@@ -9,19 +9,19 @@ import { rng } from './paint';
 import { BANNER_SPOTS, HOUSES, PATHS, TREE_SPOTS } from './yard';
 
 /** A paved path as x1, z1, x2, z2 and a half-width. A zero-length one is a round pad. */
-export type PathSeg = [number, number, number, number, number];
+type PathSeg = [number, number, number, number, number];
 /**
  * A banner as x, z, the way it faces, which of the mood's two colours it flies, the height of its rod, and the team
  * whose gate it hangs on, if it does: such a banner flies that team's colour as whoever is watching sees it.
  */
-export type BannerSpot = [number, number, number, 0 | 1, number?, (0 | 1)?];
+type BannerSpot = [number, number, number, 0 | 1, number?, (0 | 1)?];
 /** A house as x, z, turn, width, depth, wall height, roof height, roof colour and the height it stands at. */
-export type HouseSpot = [number, number, number, number, number, number, number, 'roofRed' | 'roofTeal', number?];
+type HouseSpot = [number, number, number, number, number, number, number, 'roofRed' | 'roofTeal', number?];
 /** A tree as x, z, the height of the ground under it, and its size. */
-export type TreeSpot = [number, number, number?, number?];
+type TreeSpot = [number, number, number?, number?];
 
 /** A patch where grass or wheat grows, at one height. */
-export interface Lawn {
+interface Lawn {
   x1: number;
   x2: number;
   z1: number;

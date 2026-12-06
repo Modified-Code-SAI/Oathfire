@@ -34,7 +34,7 @@ import {
 export type BotSlot = 'alt' | 'q' | 'f' | 'ult';
 
 /** The moment an ability is for. */
-export type When =
+type When =
   /** An enemy is in view, between `near` and `far` metres away. */
   | 'enemy'
   /** The bot has just been hit, and an enemy is in view between `near` and `far`. */
@@ -45,7 +45,7 @@ export type When =
   | 'allyHurt';
 
 /** What to point at before pressing. `none` presses at once, wherever the bot is looking. */
-export type Aim = 'enemy' | 'enemyFeet' | 'ownFeet' | 'ally' | 'allyFeet' | 'none';
+type Aim = 'enemy' | 'enemyFeet' | 'ownFeet' | 'ally' | 'allyFeet' | 'none';
 
 export interface AbilityUse {
   when: When;
@@ -276,7 +276,7 @@ const PROFILES: Record<string, BotProfile> = {
 };
 
 /** What changes for the bot when a button carries one of its other forms. */
-export interface FormChange {
+interface FormChange {
   /** For a left-mouse form: how the main attack reaches and where to stand for it. */
   attack?: Pick<BotProfile, 'range' | 'keepAt' | 'shotSpeed' | 'shotGravity' | 'shotLoftDegrees' | 'melee' | 'groundShot' | 'clickEvery'>;
   /** For any other button: the moments this form is used, in place of the standard ones. */

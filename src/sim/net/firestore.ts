@@ -11,7 +11,7 @@ import { type Progress, cleanProgress } from '../progress';
 export const FIREBASE_PROJECT = 'oathfire-a77d7';
 
 /** Where saves are kept: one document for each player, named by their account's id. */
-export const SAVES = 'players';
+const SAVES = 'players';
 
 /** A value as Firestore's web address sends and takes it. */
 export type FsValue =

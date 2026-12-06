@@ -796,4 +796,4 @@ export class ViewModel {
 }
 
 /** Sun direction in world space, matching the world's light. Set by the game at start-up. */
-export const SUN_VIEW = new THREE.Vector3(-0.44, 0.72, 0.5).normalize();
+const SUN_VIEW = new THREE.Vector3(-0.44, 0.72, 0.5).normalize();

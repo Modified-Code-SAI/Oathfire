@@ -316,6 +316,3 @@ export class OathMedal {
     return (this.seed - 1) / 2147483646;
   }
 }
-
-/** Where the flames' canvas sits about the portrait, for the stylesheet: see medal.css. */
-export const MEDAL_CANVAS = { W, H, CX, CY, R } as const;

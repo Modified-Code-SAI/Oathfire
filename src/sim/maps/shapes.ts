@@ -6,7 +6,7 @@
 // solid: what they stand on is what they see. So their sizes live here, the renderer draws them from
 // here, and `partsOf` turns them into solid pieces for the rules.
 
-import { type BoxPiece, type CylinderPiece, type Piece, type Surface, box, cylinder, ramp } from '../map';
+import { type Piece, type Surface, box, cylinder, ramp } from '../map';
 import { type V3, v3 } from '../vec';
 
 /** A number from 0 to 1 that depends only on its two inputs. */
@@ -116,7 +116,7 @@ const FILL_STEPS = 5;
  * end, and its chimney. The beam drawn along the ridge is left out: it stands only a hand's width proud of
  * the slopes, and as a solid it stopped anyone walking up a slope from getting over the top.
  */
-export const roofSolids = (roof: PitchedRoof): Piece[] => {
+const roofSolids = (roof: PitchedRoof): Piece[] => {
   const { x, z, alongZ, surface } = roof;
   /** A point `across` from the ridge, `along` it from the middle, at height `y`. */
   const at = (across: number, y: number, along: number): V3 => (alongZ ? v3(x + across, y, z + along) : v3(x + along, y, z + across));
@@ -228,5 +228,3 @@ export const partsOf = (piece: Piece): Piece[] => {
 
 /** A map's pieces with the solid shapes of everything drawn on them added. */
 export const withParts = (pieces: readonly Piece[]): Piece[] => [...pieces, ...pieces.flatMap(partsOf)];
-
-export type { BoxPiece, CylinderPiece };

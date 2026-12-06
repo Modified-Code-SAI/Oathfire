@@ -7,7 +7,7 @@ import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
-export const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
+const SUBTITLE_SIZES = ['off', 'small', 'medium', 'large'] as const;
 export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
 import { ASSIST_LEVELS, type AssistLevel } from './aim';
 import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud/crosshair';
@@ -54,7 +54,7 @@ export const playable = (game: Game, settings: Pick<Settings, 'mode' | 'roomKind
 export const DIFFICULTIES = BOT_LEVELS;
 export type Difficulty = BotLevelId;
 /** Online without a room code: Quick play, in a room with other people, or a private room of one's own. */
-export type RoomKind = 'quick' | 'private';
+type RoomKind = 'quick' | 'private';
 
 export interface Settings {
   /** Mouse speed, 1 to 100. See radiansPerCount for what the number means. */

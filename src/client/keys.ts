@@ -55,7 +55,7 @@ export const DEFAULT_KEYS: Readonly<Keys> = {
 export const ACTION_BUTTON: Partial<Record<Action, number>> = { jump: BTN.JUMP, fire: BTN.FIRE, alt: BTN.ALT, q: BTN.Q, f: BTN.F, ult: BTN.ULT };
 
 /** A key no action may be put on. */
-export const RESERVED = new Set(['Escape']);
+const RESERVED = new Set(['Escape']);
 
 const KNOWN = /^(Key[A-Z]|Digit[0-9]|Numpad\w+|F[0-9]{1,2}|Arrow(Up|Down|Left|Right)|(Shift|Control|Alt|Meta)(Left|Right)|Space|Tab|Enter|Backspace|CapsLock|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Insert|Delete|Home|End|PageUp|PageDown|Mouse[0-4])$/;
 

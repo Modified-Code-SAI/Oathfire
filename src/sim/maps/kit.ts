@@ -5,7 +5,7 @@
 // team 0's side) and `mirrored` adds the north half, so neither team can be given the better ground
 // by a slip of the hand.
 
-import { type BoxPiece, type Lift, type MapDef, type Piece, type PieceStyle, type PropSpot, type SpawnPoint, type Surface, type Ward, box, cylinder, ramp } from '../map';
+import { type BoxPiece, type Lift, type Piece, type PieceStyle, type PropSpot, type SpawnPoint, type Surface, type Ward, box, cylinder, ramp } from '../map';
 import { type V3, v3 } from '../vec';
 
 /** Nothing may climb past this height. */
@@ -42,7 +42,7 @@ export const slope = (fromX: number, fromY: number, fromZ: number, toX: number, 
 const flip = (p: V3): V3 => v3(p.x, p.y, -p.z);
 
 /** The same piece on the other side of the middle line (z = 0). Only pieces that stand square to the map, and ramps, can be mirrored. */
-export const mirrorPiece = (piece: Piece): Piece => {
+const mirrorPiece = (piece: Piece): Piece => {
   if (piece.shape === 'cylinder') return cylinder(flip(piece.pos), piece.halfHeight, piece.radius, piece.surface, piece.style);
   if (piece.ramp) {
     const made = ramp(flip(piece.ramp.from), flip(piece.ramp.to), piece.ramp.width, piece.surface, piece.half.y * 2);
@@ -102,8 +102,6 @@ export const bothLifts = (south: Lift[]): Lift[] => [...south, ...south.map((l) 
 /** The posts that hold up rope lifts' hoists, from the high ground to the arm, for the half they are given for. */
 export const hoistPosts = (lifts: Lift[]): Piece[] =>
   lifts.filter((l) => l.post).map((l) => cylinder(v3(l.arm.x, (l.head.y + l.arm.y + 0.2) / 2, l.arm.z), (l.arm.y + 0.2 - l.head.y) / 2, 0.2, 'wood', 'post'));
-
-export type { MapDef };
 
 /** Solid ground under a ramp, in steps that hide inside it, so there is no hollow to crawl into. `floor` is where the fill stands. */
 export const underSlope = (piece: BoxPiece, floor: number, surface: Surface, style: PieceStyle, steps = 3): Piece[] => {

@@ -56,7 +56,7 @@ const GEAR: Record<HeroId, Exclude<Gear, 'bone'>> = {
 };
 
 /** Birdsong: seconds between one song and the next, how far off in metres, and how high up in the trees. */
-export const BIRDS = { every: [6, 12] as const, far: [9, 15] as const, up: 5 };
+const BIRDS = { every: [6, 12] as const, far: [9, 15] as const, up: 5 };
 
 /** Metres of ground covered between one footfall and the next, at a run. */
 const STRIDE = 2.3;
@@ -184,7 +184,7 @@ const PULSE = 0.9;
  * loudest, as warning. Only the player hears their own ultimate is ready, and their own word on a defeat,
  * now and then rather than every time. A hero's last words are heard close by.
  */
-export const SPEECH = {
+const SPEECH = {
   /** Metres beyond which another hero's ultimate call is not heard. */
   callReach: 45,
   /** How loud another hero's ultimate call is: an enemy's, and a friend's. */
@@ -205,7 +205,7 @@ export const SPEECH = {
  * their own voice is not in their ear all fight. Burning, poison and the like never do, nor the blow that
  * fells someone: their last words are said instead.
  */
-export const CRIES = {
+const CRIES = {
   hurtShare: 0.07,
   foeShare: 0.12,
   sharpShare: 0.25,

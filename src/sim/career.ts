@@ -6,7 +6,7 @@
 import type { Tally } from './tally';
 
 /** The counts a match adds to a career, as the scoreboard keeps them (tally.ts). */
-export const CAREER_STATS = ['defeats', 'assists', 'falls', 'damage', 'healing', 'shielded'] as const satisfies ReadonlyArray<keyof Tally>;
+const CAREER_STATS = ['defeats', 'assists', 'falls', 'damage', 'healing', 'shielded'] as const satisfies ReadonlyArray<keyof Tally>;
 export type CareerStat = (typeof CAREER_STATS)[number];
 
 /** The counts a personal best is kept for. Fewest falls is no feat in a match cut short, so falls have none. */

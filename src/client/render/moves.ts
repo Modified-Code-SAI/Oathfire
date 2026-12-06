@@ -43,9 +43,9 @@ export interface Pose {
 }
 
 /** How a stretch between two poses is timed: speeding up into the next pose, slowing into it, or both. */
-export type Ease = 'in' | 'out' | 'inOut';
+type Ease = 'in' | 'out' | 'inOut';
 
-export interface Key {
+interface Key {
   /** Seconds from the start of the move. */
   at: number;
   pose: Pose;
