@@ -19,7 +19,7 @@ const STEP_POINTS = 100;
 export const rankAt = (rating: number): number => Math.min(CHAMPION_RANK, Math.max(0, Math.floor(rating / STEP_POINTS)));
 
 /**
- * What a card can stand on. The four match maps, as the game draws them, and the colours of the card's hero, are
+ * What a card can stand on. The match maps, as the game draws them, and the colours of the card's hero, are
  * there from the start; the rest are earned by climbing the ranked ladder (`rank`: the rank, as one number, first
  * reached), and are kept once earned.
  */
@@ -28,6 +28,7 @@ export const BACKDROPS = [
   { id: 'vowbridge', name: 'Vowbridge', rank: -1 },
   { id: 'harrowmill', name: 'Harrowmill', rank: -1 },
   { id: 'fanewood', name: 'Fanewood', rank: -1 },
+  { id: 'hewnhollow', name: 'Hewnhollow', rank: -1 },
   { id: 'colours', name: 'Hero colours', rank: -1 },
   { id: 'gilded', name: 'Gilded', rank: 6 },
   { id: 'starlit', name: 'Starlit', rank: 12 },

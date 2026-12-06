@@ -21,6 +21,7 @@ const MAP_PICTURES: Readonly<Record<string, string>> = {
   vowbridge: '62% 40%',
   harrowmill: '30% 35%',
   fanewood: '50% 32%',
+  hewnhollow: '55% 50%',
 };
 
 export const backdropPicture = (id: string): string | null =>

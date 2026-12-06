@@ -49,7 +49,7 @@ describe('a card from anyone', () => {
 
   it('opens the painted backdrops by climbing the ladder', () => {
     const open = (peak: number): string[] => BACKDROPS.filter((b) => backdropEarned(b.id, peak)).map((b) => b.id);
-    expect(open(0)).toEqual(['bellgarth', 'vowbridge', 'harrowmill', 'fanewood', 'colours']);
+    expect(open(0)).toEqual(['bellgarth', 'vowbridge', 'harrowmill', 'fanewood', 'hewnhollow', 'colours']);
     expect(open(rankOf(600).index * 300)).toContain('gilded');
     expect(open(1199)).not.toContain('starlit');
     expect(open(1200)).toContain('starlit');
