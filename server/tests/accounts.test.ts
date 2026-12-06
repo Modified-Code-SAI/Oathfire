@@ -4,6 +4,7 @@
 import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket as RawSocket } from 'ws';
+import { CHAMPION_RANK, type CardInfo } from '../../src/sim/card';
 import { formsOf } from '../../src/sim/data';
 import { TITLE_LEVELS, pointsFor } from '../../src/sim/mastery';
 import { type Fetch, saveAddress, saveFields } from '../../src/sim/net/firestore';
@@ -158,6 +159,32 @@ describe('checking a player\'s title', () => {
 
   it('takes a guest\'s title as it comes, as their forms are', async () => {
     expect((await check.check(hello({ title: 3 }))).title).toBe(3);
+  });
+});
+
+describe('checking a player\'s card', () => {
+  // Gold II on the ladder, having once reached Platinum III; mastery for two pyromancer titles and level 8.
+  const ladder = JSON.stringify({ r: 700, p: 950, w: 30, l: 10, d: 0, s: 1, h: 0, n: 40 });
+  const saves = {
+    'player-1': { heroes: { pyromancer: { earned: [], total: 0, chosen: {}, mastery: pointsFor(TITLE_LEVELS[1]) } }, settings: { ladder } },
+  };
+  const check = accounts({ project: PROJECT, keys: async () => KEYS, fetch: firestore(saves), nowMs: () => NOW_S * 1000 });
+  const card: CardInfo = { hero: 'pyromancer', body: 'female', backdrop: 'oathfire', titleHero: 'pyromancer', title: 3, rank: CHAMPION_RANK, level: 99 };
+
+  it('brings a signed-in player\'s card down to what their save has earned', async () => {
+    const seated = await check.check(hello({ token: token(), card }));
+    expect(seated.card).toEqual({ ...card, backdrop: 'bellgarth', title: -1, rank: 7, level: TITLE_LEVELS[1] });
+    // What the save has earned is kept as it is asked for.
+    const fair: CardInfo = { ...card, backdrop: 'gilded', title: 1, rank: 5, level: 3 };
+    expect((await check.check(hello({ token: token(), card: fair }))).card).toEqual(fair);
+  });
+
+  it('gives a signed-in player who has never played ranked no rank', async () => {
+    expect((await check.check(hello({ token: token({ uid: 'new-player' }), card }))).card?.rank).toBe(-1);
+  });
+
+  it('takes a guest\'s card as it comes', async () => {
+    expect((await check.check(hello({ card }))).card).toEqual(card);
   });
 });
 

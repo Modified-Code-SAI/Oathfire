@@ -10,6 +10,7 @@ import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
 import { type EmoteId, isEmoteId } from '../../sim/emotes';
+import type { CardInfo } from '../../sim/card';
 import {
   type CallAsk,
   type CallHeard,
@@ -64,6 +65,8 @@ export interface ConnectOptions {
   token?: string | null;
   /** The title worn as the hero, by its place in the hero's titles (src/sim/mastery.ts), shown to everyone in the room. Left out or -1, none. */
   title?: number | null;
+  /** The player's card (src/sim/card.ts), shown to everyone in the room. */
+  card?: CardInfo | null;
   /** What a new room is to be played for, and on which map. Joining a friend's room, it plays what that room plays. */
   game?: RoomGame | null;
   map?: string | null;
@@ -425,6 +428,7 @@ export class NetClient {
         if (options.team === 0 || options.team === 1) hello.team = options.team;
         if (options.token) hello.token = options.token;
         if (typeof options.title === 'number' && options.title >= 0) hello.title = options.title;
+        if (options.card) hello.card = options.card;
         if (options.quick && !hello.room) {
           hello.quick = true;
           if (options.leaving) hello.leaving = options.leaving;
@@ -593,6 +597,7 @@ export class NetClient {
     const text: Pick = { t: 'pick', hero: ask.hero, body: ask.body, build: ask.build ?? null, team: ask.team ?? null };
     if (ask.token) text.token = ask.token;
     if (typeof ask.title === 'number') text.title = ask.title;
+    if (ask.card) text.card = ask.card;
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
     this.link.send(json);

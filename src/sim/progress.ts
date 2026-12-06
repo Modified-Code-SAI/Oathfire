@@ -57,6 +57,8 @@ export const SYNCED_SETTINGS = [
   'effects', 'voices', 'announcer', 'heartbeat', 'keys', 'shake', 'flashes', 'crosshair', 'crossColor', 'crossSize', 'foeColor',
   // Where the player stands on the ranked ladder against bots (src/client/ladder/ladder.ts), as a line of text.
   'ladder',
+  // What the player has chosen for their card (src/client/card/choice.ts), as a line of text.
+  'card',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 

@@ -11,17 +11,19 @@ const scene = (over: Partial<Scene> = {}): Scene => ({ menu: false, match: 'on',
 
 describe('wanted', () => {
   it('plays the menu theme while the menu is up and nothing is under way', () => {
-    expect(wanted(scene({ menu: true, match: 'none' }))).toEqual({ menu: 1, match: 0, win: 0, loss: 0 });
+    expect(wanted(scene({ menu: true, match: 'none' }))).toEqual({ menu: 1, match: 0, final: 0, win: 0, loss: 0 });
   });
 
   it('plays nothing in the practice yard', () => {
-    expect(wanted(scene({ match: 'none' }))).toEqual({ menu: 0, match: 0, win: 0, loss: 0 });
+    expect(wanted(scene({ match: 'none' }))).toEqual({ menu: 0, match: 0, final: 0, win: 0, loss: 0 });
   });
 
-  it('swells at the start of a match, gives way after a minute, and comes back for the last stretch', () => {
-    expect(wanted(scene({ played: 5 })).match).toBe(1);
-    expect(wanted(scene({ played: MUSIC.opening + 1 })).match).toBe(0);
-    expect(wanted(scene({ played: 400, closing: true })).match).toBe(1);
+  it('swells at the start of a match, gives way after a minute, and plays its own piece for the last stretch', () => {
+    expect(wanted(scene({ played: 5 }))).toMatchObject({ match: 1, final: 0 });
+    expect(wanted(scene({ played: MUSIC.opening + 1 }))).toMatchObject({ match: 0, final: 0 });
+    expect(wanted(scene({ played: 400, closing: true }))).toMatchObject({ match: 0, final: 1 });
+    // A match that is close from the start goes straight to the last stretch's piece.
+    expect(wanted(scene({ played: 20, closing: true }))).toMatchObject({ match: 0, final: 1 });
   });
 
   it('keeps the match music, not the menu theme, when the menu is opened mid-match', () => {
@@ -31,7 +33,7 @@ describe('wanted', () => {
   });
 
   it('is silent between the end of a match and the next, apart from the tune `end` starts', () => {
-    expect(wanted(scene({ match: 'over' }))).toEqual({ menu: 0, match: 0, win: 0, loss: 0 });
+    expect(wanted(scene({ match: 'over' }))).toEqual({ menu: 0, match: 0, final: 0, win: 0, loss: 0 });
   });
 });
 
@@ -183,6 +185,40 @@ describe('Music', () => {
     m.end('draw');
     expect(piece('win')).toBeUndefined();
     expect(piece('loss')).toBeUndefined();
+  });
+
+  it("fetches the last stretch's piece as a match begins and plays it from its top when the stretch comes", () => {
+    FakeAudio.made = [];
+    const m = new Music('/m/');
+    m.start();
+    run(m, scene({ played: 0 }), 0.2);
+    const final = piece('final')!;
+    expect(final.preload).toBe('auto');
+    expect(final.loop).toBe(true);
+    expect(final.plays).toBe(0);
+    run(m, scene({ played: 200 }), 1);
+    final.currentTime = 33;
+    run(m, scene({ played: 300, closing: true }), MUSIC.fall + 0.1);
+    expect(final.currentTime).toBe(0);
+    expect(final.plays).toBe(1);
+    expect(m.levels.final).toBe(1);
+    expect(m.levels.match).toBe(0);
+    expect(final.volume).toBeCloseTo(0.7 * 0.6 * MUSIC.level.final, 5);
+  });
+
+  it('crossfades from the opening piece when the last stretch comes early, and stops it for the tune of the end', () => {
+    FakeAudio.made = [];
+    const m = new Music('/m/');
+    m.start();
+    run(m, scene({ played: 10 }), 3);
+    run(m, scene({ played: 13, closing: true }), MUSIC.fall + 0.1);
+    expect(m.levels.match).toBe(0);
+    expect(m.levels.final).toBe(1);
+    expect(piece('match')!.paused).toBe(true);
+    m.end('lost');
+    run(m, scene({ menu: true, match: 'over' }), 1);
+    expect(m.levels.final).toBe(0);
+    expect(m.levels.loss).toBe(1);
   });
 
   it('dips under a great blow and comes back', () => {
