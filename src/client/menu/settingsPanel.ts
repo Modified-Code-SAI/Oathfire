@@ -15,7 +15,7 @@ export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
   | 'padLook' | 'aimAssist' | 'rumble'
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
-  | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'replays' | 'intro'
+  | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'replays' | 'intro' | 'winter'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
@@ -95,6 +95,7 @@ export const SETTINGS_MARKUP = `
         ${choice('Display size', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'How big health, the buttons, the score and the messages are drawn in a match. On a small screen they grow only as far as there is room.')}
         ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
         ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
+        ${tick('Winter festival', 'winter', 'From December to New Year: snow on every map and more falling, with lanterns and garlands hung about. Off, the maps look as they do the rest of the year.')}
         ${tick('Match openings', 'intro', 'Before a match against bots, the camera sweeps over the map and both teams line up at their gates. Any key skips it.')}
         ${tick('Show frame rate and ping', 'showFps', 'How many frames a second the game is drawing, and in an online match how long a message takes to reach the server and back, written in a corner during a match.')}
       </section>

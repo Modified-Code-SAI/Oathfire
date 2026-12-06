@@ -71,6 +71,8 @@ export interface Settings {
   heartbeat: boolean;
   /** The moments before the player falls are shown again over the shoulder of whoever brought them down, and the moment of the match at its end. */
   replays: boolean;
+  /** The Winter festival is shown on its days: snow on the maps, lanterns and garlands (see festival.ts). */
+  winter: boolean;
   /** A match against bots opens with a sweep over the map and both teams lined up: see intro/intro.ts. */
   intro: boolean;
   /** The practice yard's controls, as the player last left them: see practice/yard.ts. */
@@ -145,6 +147,7 @@ export const DEFAULT_SETTINGS: Settings = {
   announcer: 1,
   heartbeat: true,
   replays: true,
+  winter: true,
   intro: true,
   yard: { ...NO_YARD_RULES },
   subtitles: 'medium',
@@ -225,6 +228,7 @@ const sound = (settings: Settings): Settings => {
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
+  if (typeof settings.winter !== 'boolean') settings.winter = DEFAULT_SETTINGS.winter;
   if (typeof settings.intro !== 'boolean') settings.intro = DEFAULT_SETTINGS.intro;
   settings.yard = cleanYard(settings.yard);
   if (!SUBTITLE_SIZES.includes(settings.subtitles)) settings.subtitles = DEFAULT_SETTINGS.subtitles;
