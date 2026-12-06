@@ -127,6 +127,19 @@ const PICK = {
   /** A wall of light stands between: shots would only hit the wall. */
   walled: 1.6,
 } as const;
+/**
+ * Turning from one enemy to another it already has in view is quicker than noticing someone new, as it is for a player
+ * who knows where they all stand: only the turn to them, not the moment it takes to take in someone new. Not for a bot
+ * held back to an easier setting (`BotEase`), whose every change of target still takes the whole moment, so that those
+ * settings stay as easy as they were measured.
+ */
+const SWITCH = {
+  /** An enemy seen within this many seconds is one it already has in view. */
+  known: 1.5,
+  /** Seconds the sharpest bot takes to change to one of those, and how much longer the clumsiest takes. */
+  quick: 0.05,
+  quickSlow: 0.12,
+} as const;
 /** Ground the other team has set burning, poisoned or strewn with thorns: a bot steps off it. */
 const HARMFUL: ReadonlySet<ZoneKind> = new Set<ZoneKind>([
   'sunward',
@@ -408,6 +421,8 @@ export class Bot {
 
   /** Enemy heroes in plain view at the last look. */
   private seen: Unit[] = [];
+  /** When each enemy was last in its view, by unit id. */
+  private readonly sawAt = new Map<number, number>();
   /** The tick the ultimate filled, or 0 while it is not full. */
   private ultFullSince = 0;
   /** How wide the ultimate the bot is using lands, for aiming it into the middle of a crowd. 0 for one that is not. */
@@ -470,6 +485,7 @@ export class Bot {
     this.ultSteady = 0;
     this.stuck = 0;
     this.seen = [];
+    this.sawAt.clear();
     // Calls are for the fight at hand: a bot that falls, or takes a new hero, starts afresh.
     this.order = null;
     this.focus = null;
@@ -1067,6 +1083,7 @@ export class Bot {
     let bestScore = Infinity;
     let hurt: Unit | null = null;
     let hurtShare = 1;
+    let bestSaw = -Infinity;
     this.seen = [];
     this.friends = [];
     this.beside = 0;
@@ -1101,6 +1118,8 @@ export class Bot {
       if (!this.noticed(other, d, tick)) continue;
       if (!sim.collision.lineOfSight(eye, chest)) continue;
       if (other.hero) this.seen.push(other);
+      const saw = this.sawAt.get(other.id) ?? -Infinity;
+      this.sawAt.set(other.id, tick);
       // Heroes first: a skeleton or a totem is only worth it when nobody else is about.
       let score = other.hero || other.dummy ? d : d * 1.6 + 6;
       if (other.hero) score *= this.appeal(other, eye, chest, tick);
@@ -1110,6 +1129,7 @@ export class Bot {
       if (score < bestScore) {
         bestScore = score;
         best = other;
+        bestSaw = saw;
       }
     }
     this.ally = hurt;
@@ -1121,9 +1141,14 @@ export class Bot {
     }
     if (best) {
       if (best !== this.target || !this.targetSeen) {
-        // Noticing someone takes a moment, longer for a clumsier bot.
         const slow = this.world.ease?.react ?? 0;
-        this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5)) * TICK_RATE);
+        if (!this.world.ease && tick - bestSaw <= SWITCH.known * TICK_RATE) {
+          // One it already has in view: only the turn to them.
+          this.reactTick = Math.max(this.reactTick, tick + Math.round((SWITCH.quick + (1 - skill) * SWITCH.quickSlow) * TICK_RATE));
+        } else {
+          // Noticing someone takes a moment, longer for a clumsier bot.
+          this.reactTick = tick + Math.round((0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5)) * TICK_RATE);
+        }
       }
       this.target = best;
       this.targetSeen = true;

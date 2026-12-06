@@ -270,6 +270,33 @@ describe('a bot in the moment', () => {
     expect(chorus()).toBeGreaterThan(0);
   });
 
+  it('turns from one enemy to another it already has in view and fires at once, without the pause it takes over someone new', () => {
+    // How long from the first enemy falling until it fires on the second, who stood in its view all along, or who has
+    // only just come round the wall. A bot held back to an easier setting takes the whole moment either way.
+    const afterFall = (inView: boolean, eased = false): number => {
+      const { m, world, add, run } = bench(0.5);
+      if (eased) world.ease = { react: 0.1 };
+      const me = add('pyromancer', 0, 0, 0);
+      const first = add('warrior', 1, -3, -10, false);
+      const second = add('warrior', 1, inView ? 3 : COVER_X + 3, inView ? -10 : 0, false);
+      m.ready();
+      run(1.5);
+      expect(m.of('fire').length).toBeGreaterThan(0);
+      if (!inView) m.place(second, 3, -10);
+      m.sim.damage(first, first.maxHp * 2, me, 'test', first.pos);
+      m.clear();
+      for (let t = 1; t <= 120; t++) {
+        run(1 / 60);
+        if (m.of('fire').length > 0) return t / 60;
+      }
+      return Infinity;
+    };
+    const known = afterFall(true);
+    expect(known).toBeLessThan(0.35);
+    expect(afterFall(false)).toBeGreaterThan(known + 0.12);
+    expect(afterFall(true, true)).toBeGreaterThan(known + 0.12);
+  });
+
   it('notices a meteor later and less often the clumsier it is', () => {
     const dodged = [0, 0];
     for (let trial = 0; trial < 12; trial++) {
