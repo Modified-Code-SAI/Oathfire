@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
 import { DUEL } from '../../sim/net/arena';
+import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
 import { MATCH_YARD } from './arena';
@@ -272,6 +273,18 @@ describe('a duel against bots', () => {
     }
     expect(s.score[s.me.team]).toBe(DUEL.target[1]);
     expect(s.winner).toBe(s.me.team);
+  });
+
+  it('is a bout of the Gauntlet against the hero it names, to the Gauntlet\'s count and clock', () => {
+    const s = new Session({ mode: 'skirmish', game: 'duel', difficulty: 'tough', hero: 'warrior', body: 'male', gauntlet: { bout: 5, foe: 'cleric', body: 'female' } }, 3);
+    expect(s.seats).toHaveLength(2);
+    expect(s.seats[1]!.hero).toBe('cleric');
+    expect(s.seats[1]!.body).toBe('female');
+    expect(s.target).toBe(GAUNTLET.target);
+    expect(s.ticksLeft).toBe(GAUNTLET.minutes * 60 * TICK_RATE);
+    // A foe of the player's own hero is the other version, so the two never share a name.
+    const twin = new Session({ mode: 'skirmish', game: 'duel', hero: 'warrior', body: 'male', gauntlet: { bout: 1, foe: 'warrior', body: 'male' } }, 3);
+    expect(twin.seats[1]!.body).toBe('female');
   });
 
   it('is a skirmish when free play is asked for, which is only played online', () => {

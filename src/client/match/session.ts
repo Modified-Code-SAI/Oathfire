@@ -17,6 +17,7 @@ import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { DUEL, type DuelSize, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
+import { GAUNTLET } from '../../sim/gauntlet';
 import { entityLists } from '../../sim/net/state';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
@@ -107,6 +108,11 @@ export interface SessionConfig {
   ranked?: boolean;
   /** A duel: how many heroes on each side, one against one if left out. Online, only for a new room. */
   duelSize?: DuelSize;
+  /**
+   * Against bots: a bout of the Gauntlet (sim/gauntlet.ts), its number from 1 and the hero faced. Played as a duel of
+   * one against one, to the Gauntlet's own count and clock.
+   */
+  gauntlet?: { bout: number; foe: HeroId; body: Body };
 }
 
 /** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */
@@ -261,12 +267,14 @@ export class Session implements Sitting {
     }));
     // A duel is one against one, or two against two, to its own count and on its own clock.
     const duel = this.game === 'duel';
-    const size = duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
-    if (duel) this.target = DUEL.target[size as DuelSize];
-    this.ticksLeft = this.rules ? this.rules.view.matchClock : (duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
+    // A bout of the Gauntlet is one against one, against the hero it names, to its own count and on its own clock.
+    const bout = duel ? (config.gauntlet ?? null) : null;
+    const size = bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
+    if (duel) this.target = bout ? GAUNTLET.target : DUEL.target[size as DuelSize];
+    this.ticksLeft = this.rules ? this.rules.view.matchClock : (bout ? GAUNTLET.minutes : duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
     let me: Seat | null = null;
     for (let team = 0; team < TEAM_COUNT; team++) {
-      const heroes = duel ? pickSide(rng, team === 0 ? config.hero : null) : pickTeam(rng, team === 0 ? config.hero : null);
+      const heroes = bout && team === 1 ? [bout.foe] : duel ? pickSide(rng, team === 0 ? config.hero : null) : pickTeam(rng, team === 0 ? config.hero : null);
       for (let slot = 0; slot < size; slot++) {
         const hero = heroes[slot % heroes.length]!;
         if (team === 0 && slot === 0) {
@@ -275,7 +283,7 @@ export class Session implements Sitting {
         }
         // The same hero on both teams is a man on one and a woman on the other, so no two in a match share a name.
         const twin = this.seats.find((x) => x.team !== team && x.hero === hero);
-        const body: Body = twin ? (twin.body === 'male' ? 'female' : 'male') : rng() < 0.5 ? 'male' : 'female';
+        const body: Body = twin ? (twin.body === 'male' ? 'female' : 'male') : bout ? bout.body : rng() < 0.5 ? 'male' : 'female';
         seat(team, slot, hero, body, true, worlds[team]!);
       }
     }
