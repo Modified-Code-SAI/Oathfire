@@ -61,6 +61,8 @@ export const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quic
 
 /** Letters and digits that are hard to mix up when read aloud or typed. */
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** True for a code this server could have given a room. */
+const isRoomCode = (code: string): boolean => code.length === ROOM_CODE_LENGTH && [...code].every((c) => CODE_LETTERS.includes(c));
 
 export interface Seated {
   match: Match;
@@ -151,33 +153,47 @@ export class Lobby {
     if (hello.v !== PROTOCOL_VERSION) return refuse('version');
 
     let match: Match | null | undefined;
+    // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
+    const { game, map } = roomChoice(hello.game, hello.map);
+    // A duel and free play are only ever played in a room of one's own, by friends given its code.
+    const quick = hello.quick === true && !HOSTED_GAMES.includes(game);
     if (hello.room) {
-      match = this.rooms.get(hello.room.trim().toUpperCase());
-      if (!match) return refuse('room-not-found');
+      const code = hello.room.trim().toUpperCase();
+      match = this.rooms.get(code);
+      if (!match) {
+        // Someone coming back with their key to a room this server does not have: it went with the server's last
+        // run, at an update or a restart. Asked to, it is opened again under its code, for all of them to come back to.
+        if (hello.reopen !== true || !hello.key || !isRoomCode(code)) return refuse('room-not-found');
+        if (this.rooms.size >= this.maxRooms) return refuse('server-full');
+        match = this.open(code, game, map, quick, hello.bots);
+        this.options.log?.(`Room ${code} opened again for its players coming back (${game} on ${match.map.id})`);
+      }
     } else {
-      // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
-      const { game, map } = roomChoice(hello.game, hello.map);
-      // A duel and free play are only ever played in a room of one's own, by friends given its code.
-      const quick = hello.quick === true && !HOSTED_GAMES.includes(game);
       if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
       if (!match) {
         if (this.rooms.size >= this.maxRooms) return refuse('server-full');
-        match = new Match({
-          ...this.options.match,
-          code: this.newCode(),
-          rng: this.options.match?.rng ?? this.rng,
-          game,
-          quick,
-          ...roomSetup(game, hello.bots, quick),
-          ...(map ? { mapId: map } : {}),
-        });
-        this.rooms.set(match.code, match);
+        match = this.open(this.newCode(), game, map, quick, hello.bots);
       }
     }
     const player = match.join(conn, hello);
     if (typeof player === 'string') return refuse(player);
     this.emptySince.delete(match.code);
     return { match, player };
+  }
+
+  /** Opens a room under `code`, played for `game` on `map`. */
+  private open(code: string, game: RoomGame, map: string | null, quick: boolean, bots: boolean | null | undefined): Match {
+    const match = new Match({
+      ...this.options.match,
+      code,
+      rng: this.options.match?.rng ?? this.rng,
+      game,
+      quick,
+      ...roomSetup(game, bots, quick),
+      ...(map ? { mapId: map } : {}),
+    });
+    this.rooms.set(code, match);
+    return match;
   }
 
   /**

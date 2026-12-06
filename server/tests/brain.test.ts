@@ -76,6 +76,59 @@ describe('a bot in the moment', () => {
     }
   });
 
+  it('nearly beaten and still being hit, uses its F to get away rather than fall with it in hand', () => {
+    for (const hero of ['pyromancer', 'rogue', 'necromancer'] as const) {
+      const { m, add, run } = bench(0.5);
+      const foe = add('warrior', 0, 0, 7, false);
+      const me = add(hero, 1, 0, 0);
+      m.ready();
+      me.hp = me.maxHp * 0.25;
+      // Blows keep landing, a few a second.
+      let k = 0;
+      run(1.5, () => {
+        if (k++ % 20 === 0 && me.alive) m.sim.damage(me, 25, foe, 'test', me.pos);
+      });
+      expect((me.hero!.cooldown as Record<string, number>).f, hero).toBeGreaterThan(0);
+      // A step or a leap carries it clear; the mist leaves it where it is, but out of reach of harm for a while.
+      if (hero !== 'necromancer') expect(flat(me.pos, foe.pos), hero).toBeGreaterThan(11);
+    }
+  });
+
+  it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
+    for (const [mine, theirs] of [[0.9, 1], [0.25, 0.1]] as const) {
+      const { m, add, run } = bench(0.5);
+      const foe = add('warrior', 0, 0, 7, false);
+      const me = add('pyromancer', 1, 0, 0);
+      m.ready();
+      me.hp = me.maxHp * mine;
+      foe.hp = foe.maxHp * theirs;
+      let k = 0;
+      run(1, () => {
+        if (k++ % 20 === 0 && me.alive) m.sim.damage(me, 5, foe, 'test', me.pos);
+      });
+      expect((me.hero!.cooldown as Record<string, number>).f, `${mine}`).toBe(0);
+    }
+  });
+
+  it('badly hurt, backs off to its healer and stays by them, where without one it fights on', () => {
+    for (const healer of [true, false]) {
+      const { m, add, run } = bench();
+      const foe = add('templar', 0, 0, 12, false);
+      const me = add('warrior', 1, 0, 0);
+      const friend = add(healer ? 'cleric' : 'rogue', 1, 0, -20, false);
+      m.ready();
+      me.hp = me.maxHp * 0.33;
+      // Its charge is spent, so backing off is all it has.
+      (me.hero!.cooldown as Record<string, number>).f = 600;
+      let k = 0;
+      run(3.5, () => {
+        if (k++ % 30 === 0 && me.alive) m.sim.damage(me, 10, foe, 'test', me.pos);
+      });
+      if (healer) expect(flat(me.pos, friend.pos), 'with a healer').toBeLessThan(8);
+      else expect(flat(me.pos, friend.pos), 'without').toBeGreaterThan(17);
+    }
+  });
+
   it('gives ground toward a friend when it faces a crowd alone, and holds it when it does not', () => {
     for (const crowd of [3, 1]) {
       const { m, add, run } = bench();

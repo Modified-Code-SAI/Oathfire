@@ -78,6 +78,7 @@ import { OnlineSession } from './match/online';
 import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
+import { LinkWatch } from './net/linkWatch';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -101,6 +102,7 @@ import { ViewModel, type ViewState } from './render/viewmodel';
 import { type Burner, OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
+import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
 import { MATCH_ONLY } from './match/arena';
 import { isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
@@ -110,6 +112,7 @@ import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, saveSettings, verticalFov, widestOf } from './settings';
+import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
@@ -251,7 +254,8 @@ const start = async (): Promise<void> => {
         audio.start();
         music.start();
       }
-      audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
+      if (what === 'rank') audio.play('oath.lit', null, { great: true });
+      else audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds, challenges);
@@ -457,6 +461,9 @@ const start = async (): Promise<void> => {
   let session!: Sitting;
   /** The sitting once more, while it is one played on a server. */
   let online: OnlineSession | null = null;
+  /** Watches the connection of the online match being played, for the warning in the corner. */
+  let linkWatch = new LinkWatch();
+  let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
   let sim!: WorldView;
@@ -905,7 +912,43 @@ const start = async (): Promise<void> => {
     name: settings.name,
     room: menu.room,
     team: menu.team,
+    // The ranked ladder says what is played, where, and against which bots.
+    ...(rankedChosen() ? rankedMatch() : {}),
   });
+  /** The next match on the ranked ladder: what is played, where, and against which bots. */
+  const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
+    const { game, map, difficulty } = nextMatch(ladder());
+    return { game, map, difficulty, ranked: true };
+  };
+  /** True if the menu asks for a match on the ranked ladder. */
+  const rankedChosen = (): boolean => settings.mode === 'skirmish' && settings.ranked;
+  /** Where the player stands on the ranked ladder. */
+  const ladder = () => ladderFrom(settings.ladder) ?? newLadder();
+  /** The ranked match under way, from its start until its result is on the ladder, or it is left. */
+  let rankedOpen: Sitting | null = null;
+  /** Puts a ranked match on the ladder, and keeps the ladder with the settings and the account. */
+  const rankMatch = (outcome: LadderOutcome, left: boolean): LadderChange => {
+    const change = recordMatch(ladder(), outcome, left);
+    settings.ladder = ladderText(change.after);
+    saveSettings(settings);
+    account?.settingsChanged('ladder');
+    rankedOpen = null;
+    return change;
+  };
+  /**
+   * A ranked match given up before its summary: by leaving it, or starting another. Once played at all it counts:
+   * as it came out, if it was over already, and as a loss if not.
+   */
+  const rankedLeft = (): void => {
+    if (!rankedOpen || rankedOpen !== session || resultShown) return;
+    const played = session instanceof Session && session.ticksPlayed > 0;
+    if (!played) {
+      rankedOpen = null;
+      return;
+    }
+    const over = session.over && session.winner !== null;
+    rankMatch(!over ? 'lost' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'won' : 'lost', !over);
+  };
   /** Online, in a room: true if the menu asks for another room, by its code or by what it plays. */
   const otherRoom = (room: OnlineSession): boolean => {
     if (menu.room.length === 5) return menu.room !== room.room;
@@ -946,6 +989,8 @@ const start = async (): Promise<void> => {
   };
   /** What is played for, where, and how good the bots are: true if the menu shows the match under way. Only matters where there are bots. */
   const sameMatch = (): boolean => {
+    // A ranked match is the one the menu shows for as long as ranked is chosen: the ladder chose it.
+    if (rankedChosen() || session.config.ranked) return rankedChosen() === !!session.config.ranked;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
     if (playing !== 'skirmish' && settings.map !== session.map.id) return false;
@@ -1332,7 +1377,9 @@ const start = async (): Promise<void> => {
    * player's controls on (practice/yard.ts), unless `plain`, as a hero's trial is played.
    */
   const begin = (config: SessionConfig, plain = false): void => {
+    rankedLeft();
     const next = new Session(config);
+    if (config.ranked) rankedOpen = next;
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -1425,6 +1472,7 @@ const start = async (): Promise<void> => {
     const waiting = session instanceof Session ? session.wanted : null;
     const who = waiting ? becomes(session.config, waiting) : null;
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
+    if (session.config.ranked) return { title: 'Paused', line: `Ranked: ${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'Leaving a ranked match counts as a loss on the ladder.' };
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
@@ -1574,7 +1622,7 @@ const start = async (): Promise<void> => {
     online?.leave();
     menu.leftMatch();
     resultShown = false;
-    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null });
+    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null, ranked: false });
     menu.summary(null);
     menu.go('play');
     showTeams();
@@ -1641,6 +1689,8 @@ const start = async (): Promise<void> => {
   const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
+    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
+    let reopen = false;
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
       hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
       try {
@@ -1655,6 +1705,8 @@ const start = async (): Promise<void> => {
           title: lost.titleSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
+          // What the room was played for, with the side the player was on, should it have to be opened again.
+          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team } : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1668,12 +1720,19 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
+        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
         // The server answered and said no: most likely the room closed because the server was updated.
         if (error instanceof Refused && error.code !== null) {
           if (online !== lost) return;
+          // The room went with the server's last run. It is opened again under its code, once, and everyone else
+          // coming back to it joins it there: the match starts afresh, among the same people, on the same sides.
+          if (error.code === 'room-not-found' && !reopen) {
+            reopen = true;
+            continue;
+          }
           forgetSeat();
           if (error.code === 'room-not-found') menu.forgetRoom();
           lost.lost = error.code === 'room-not-found'
@@ -1738,9 +1797,12 @@ const start = async (): Promise<void> => {
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
-    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : {};
+    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : session.config.ranked && settings.ranked && settings.mode === 'skirmish' ? { again: 'Next ranked match' } : {};
     const oath = oaths.of(session.me.index);
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ...next });
+    // A ranked match goes on the ladder.
+    const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
+    if (ranked) menu.showSettings();
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
@@ -2533,6 +2595,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
       const seat = room.seatAt(c.seat);
@@ -2905,6 +2968,12 @@ const start = async (): Promise<void> => {
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
       alpha = online.spent ? 0 : netFrame(Math.max(0, rawDt), online);
+      // A warning in the corner while the connection is the trouble: each match's link is watched afresh.
+      if (linkWatched !== online) {
+        linkWatched = online;
+        linkWatch = new LinkWatch();
+      }
+      hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
@@ -2916,6 +2985,7 @@ const start = async (): Promise<void> => {
         rememberSeat(server ?? '', online.room, online.net.key);
       }
     } else {
+      hud.setLink(null);
       // The rules wait while a match opens: nobody moves and its clock does not run.
       if (running && !intro.active) {
         acc += dt;
@@ -3286,7 +3356,7 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
-      hud.setFps(settings.showFps ? fps : null);
+      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
         if (grace > 0) grace -= fpsTime;
         else {
@@ -3313,8 +3383,11 @@ const start = async (): Promise<void> => {
    * the page: now, after a second of it, the sitting is closed and the menu says so, where Play starts a new one.
    */
   let faultyFrames = 0, faultySince = 0;
+  /** With a menu over the game, some of the screen's refreshes go undrawn (see pace.ts). */
+  const pacer = new MenuPacer();
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
+    if (!pacer.due(now, !running)) return;
     const dt = (now - last) / 1000;
     last = now;
     try {

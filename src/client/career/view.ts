@@ -54,15 +54,16 @@ const face = (hero: HeroId, body: Body): string => `<img class="cr-face" alt="" 
 
 /**
  * The Career page. `where` names what a match was played for and where ("Ember Run on Vowbridge"); `body` is
- * the version of each hero whose face is shown.
+ * the version of each hero whose face is shown; `top` is shown first under the heading: the player's rank on the
+ * ranked ladder, once they have one.
  */
-export const careerPage = (builds: Builds, body: Body, where: (game: string, map: string) => string, now = Date.now()): string => {
+export const careerPage = (builds: Builds, body: Body, where: (game: string, map: string) => string, now = Date.now(), top = ''): string => {
   const careers = HERO_IDS.flatMap((hero) => {
     const c = builds.career(hero);
     return c && c.matches > 0 ? [[hero, c] as const] : [];
   });
   if (!careers.length) {
-    return `<h2 class="m-h">Career</h2><div class="cr-empty"><b>Your career starts with your first match.</b><span>Play a match to the end, against bots or online, and what you do in it is kept here: every match added up, your best ever, and how each hero has gone.</span></div>`;
+    return `<h2 class="m-h">Career</h2>${top}<div class="cr-empty"><b>Your career starts with your first match.</b><span>Play a match to the end, against bots or online, and what you do in it is kept here: every match added up, your best ever, and how each hero has gone.</span></div>`;
   }
   const all = overall(careers);
   const mended = all.totals.healing + all.totals.shielded;
@@ -110,7 +111,7 @@ export const careerPage = (builds: Builds, body: Body, where: (game: string, map
   }).join('');
 
   return `
-    <h2 class="m-h">Career</h2>
+    <h2 class="m-h">Career</h2>${top}
     <div class="cr-tiles">${totals}</div>
     <h3 class="cr-h">Personal bests <em>in one match</em></h3>
     <div class="cr-tiles cr-bests">${bests}</div>

@@ -37,6 +37,8 @@ import { PLAYS, playsHtml, playsList, topPlays } from './plays';
 import { SETTINGS_MARKUP, bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
 import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
+import { type LadderChange, ladderFrom, newLadder } from '../ladder/ladder';
+import { ladderCareer, ladderNews, ladderPanel, ladderWhat } from '../ladder/view';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
@@ -55,7 +57,8 @@ export interface MenuCallbacks {
   /** The player put on another title, or took one off, on the Heroes page. The choice is already kept. */
   onTitle?(): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
-  onUi?(what: 'hover' | 'press' | 'pick'): void;
+  /** A sound for the menu: pointing at something, pressing it, picking a hero, or a new rank on the ladder. */
+  onUi?(what: 'hover' | 'press' | 'pick' | 'rank'): void;
   /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
   onAccount?(what: 'in' | 'out' | 'ready'): void;
   /** The hero behind the menu was dragged round, by this many radians. */
@@ -101,6 +104,8 @@ export interface MatchResult {
   bests?: { ever: readonly BestStat[]; hero: readonly BestStat[] };
   /** How long the player's oath burned in the match, all told and at the longest, in seconds, and how many times it caught. */
   oath?: { burned: number; longest: number; times: number };
+  /** What a ranked match did to the player's place on the ladder. */
+  ladder?: LadderChange;
 }
 
 /** What the pause says about the sitting under way. */
@@ -285,6 +290,10 @@ export class Menu {
   private readonly levelLine: HTMLElement;
   private readonly mapsRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
+  /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
+  private readonly rankRow: HTMLElement;
+  private rankTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly ladderRow: HTMLElement;
   private readonly onlineRow: HTMLElement;
   private readonly practiceRow: HTMLElement;
   private readonly nameBox: HTMLInputElement;
@@ -411,6 +420,10 @@ export class Menu {
           ${modeButton('practice', 'Practice yard', 'Dummies to hit and hurt friends to heal, with no one shooting back.')}
         </div>
         <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
+        <div class="m-sub rank-block">
+          <div class="rank-kind"><button type="button" data-ranked="off"><b>Casual</b><i>Choose the objective, map and bots</i></button><button type="button" data-ranked="on"><b>Ranked ladder</b><i>Bronze to Champion</i></button></div>
+        </div>
+        <div class="m-sub ladder-block hidden"></div>
         <div class="m-sub games-block">
           <h3>Objective</h3>
           <div class="games">${(Object.keys(GAME_CARDS) as Game[]).map((g) => `<button type="button" data-game="${g}">${GAME_CARDS[g].name}</button>`).join('')}</div>
@@ -513,6 +526,8 @@ export class Menu {
     this.levelLine = q('.l-line');
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
+    this.rankRow = q('.rank-block');
+    this.ladderRow = q('.ladder-block');
     this.onlineRow = q('.online');
     this.practiceRow = q('.practice-block');
     this.nameBox = q('.o-name');
@@ -676,6 +691,13 @@ export class Menu {
         for (const part of ['you', 'plays', 'all']) this.summaryEl.querySelector(`.r-${part}`)?.classList.toggle('hidden', tab.dataset.r !== part);
       }
     });
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-ranked]')) {
+      button.addEventListener('click', () => {
+        this.settings.ranked = button.dataset.ranked === 'on';
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
       button.addEventListener('click', () => {
         const s = this.settings;
@@ -821,7 +843,7 @@ export class Menu {
     if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
-    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map));
+    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), ladderCareer(this.ladder));
     if (page === 'trials') this.showTrials();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
@@ -1074,6 +1096,7 @@ export class Menu {
   summary(result: MatchResult | null): void {
     if (!result) {
       this.endPlays();
+      clearTimeout(this.rankTimer);
       this.summaryEl.innerHTML = '';
       if (this.view === 'summary') this.go(this.page);
       return;
@@ -1096,6 +1119,7 @@ export class Menu {
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
+          ${result.ladder ? ladderNews(result.ladder) : ''}
           ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
@@ -1111,6 +1135,7 @@ export class Menu {
       </div>`;
     this.setView('summary');
     this.showPlays(plays);
+    if (plays.length === 0) this.cueRank();
   }
 
   /** True while a match's top plays are up, before its summary. */
@@ -1140,6 +1165,16 @@ export class Menu {
     this.playsTimers.length = 0;
     delete this.el.dataset.plays;
     if (asked) this.callbacks.onUi?.('press');
+    this.cueRank();
+  }
+
+  /** A new rank on the ladder is sounded as its emblem lands in the summary (ladder.css), once the summary is seen. */
+  private cueRank(): void {
+    clearTimeout(this.rankTimer);
+    if (!this.summaryEl.querySelector('.r-ladder.rank-up')) return;
+    this.rankTimer = setTimeout(() => {
+      if (this.view === 'summary') this.callbacks.onUi?.('rank');
+    }, 1250);
   }
 
   /** What the match was worth toward the hero's next form, as a bar, or that a new form is waiting. */
@@ -1183,6 +1218,7 @@ export class Menu {
   /** Shows in the menu what the player has chosen to play, and what that hero can do. */
   private showChoice(): void {
     const { mode, hero, body, game, map, difficulty } = this.settings;
+    const ranked = mode === 'skirmish' && this.settings.ranked;
     const mark = (sel: string, on: (b: HTMLElement) => boolean): void => {
       for (const button of this.el.querySelectorAll<HTMLElement>(sel)) button.classList.toggle('on', on(button));
     };
@@ -1192,12 +1228,17 @@ export class Menu {
     mark('[data-difficulty]', (b) => b.dataset.difficulty === difficulty);
     // A match against bots has a choice of what is played for, and the objective modes a choice of where. So does
     // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
-    const choose = mode === 'skirmish' || (mode === 'online' && this.room === '');
+    // The ranked ladder chooses for itself.
+    const choose = (mode === 'skirmish' && !ranked) || (mode === 'online' && this.room === '');
     this.gamesRow.classList.toggle('hidden', !choose);
     // A duel and free play are offered online, where a private room can be opened for friends.
     for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) button.classList.toggle('hidden', mode !== 'online' && HOSTED.includes(button.dataset.game as Game));
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
-    this.levelsRow.classList.toggle('hidden', mode !== 'skirmish');
+    this.levelsRow.classList.toggle('hidden', mode !== 'skirmish' || ranked);
+    this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
+    mark('[data-ranked]', (b) => (b.dataset.ranked === 'on') === this.settings.ranked);
+    this.ladderRow.classList.toggle('hidden', !ranked);
+    if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.gameLine.textContent = GAME_CARDS[game].line;
@@ -1238,11 +1279,17 @@ export class Menu {
     this.masteryCard.show(hero, shortName(name));
   }
 
+  /** Where the player stands on the ranked ladder, as the settings keep it. */
+  private get ladder() {
+    return ladderFrom(this.settings.ladder) ?? newLadder();
+  }
+
   /** What the big button will play, in a few words. */
   private whatLine(): string {
     const { mode, game, map, difficulty } = this.settings;
     const where = whereText(game, map);
     if (mode === 'practice') return 'Practice yard';
+    if (mode === 'skirmish' && this.settings.ranked) return ladderWhat(this.ladder);
     if (mode === 'skirmish') return `${where} · ${LEVELS[difficulty].name} bots`;
     const typed = this.room;
     if (this.inRoom && (typed === '' || typed === this.inRoom)) return `Online · Room ${this.inRoom}`;
