@@ -298,6 +298,24 @@
 .link rect:nth-child(-n + 2) { fill: currentColor; }
 .link[data-trouble='stalled'] { color: #ff6a55; }
 .link[data-trouble='stalled'] rect:nth-child(2) { fill: rgba(255, 255, 255, 0.22); }
+/* Where on the map the player is (hud.ts setPlace), under the frame rate and the connection warning if they are shown. */
+.place { position: absolute; left: calc(32px + var(--inset)); top: 26px; display: none; align-items: center; gap: 7px; font: 700 15px var(--display); letter-spacing: 0.08em; color: var(--parchment); opacity: 0.82; transform-origin: left center; }
+.place.shown { display: flex; }
+.place svg { width: 12px; height: 16px; fill: var(--gold); filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75)); }
+.place circle { fill: var(--ink); }
+.place b { font-weight: 700; }
+.place b.friend { color: #8fcaff; }
+.place b.foe { color: var(--foe-text); }
+.fps:not(:empty) ~ .place,
+.link[data-trouble='stalled'] ~ .place, .link[data-trouble='unsteady'] ~ .place, .link[data-trouble='slow'] ~ .place { top: 48px; }
+.fps:not(:empty) ~ .link[data-trouble='stalled'] ~ .place, .fps:not(:empty) ~ .link[data-trouble='unsteady'] ~ .place, .fps:not(:empty) ~ .link[data-trouble='slow'] ~ .place { top: 70px; }
+.place.fresh { animation: place-fresh 2.2s ease-out; }
+@keyframes place-fresh {
+  0% { opacity: 0; transform: translateX(-6px); }
+  12% { opacity: 1; transform: none; color: var(--gold-bright); }
+  60% { opacity: 1; color: var(--gold-bright); }
+  100% { opacity: 0.82; }
+}
 
 /* -------------------------------------------------- numbers and health bars */
 

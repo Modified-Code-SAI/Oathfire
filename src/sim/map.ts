@@ -1,6 +1,7 @@
 // Map description shared by the rules (which turn pieces into collision) and the
 // renderer (which dresses the same pieces), so what you see is what you bump into.
 
+import type { Place } from './places';
 import { type Quat, type V3, QUAT_IDENTITY, cross, normalize, quatFromBasis, sub, v3 } from './vec';
 
 export type Surface = 'grass' | 'stone' | 'wood' | 'hay';
@@ -210,6 +211,8 @@ export interface MapDef {
   deadlyFall?: boolean;
   /** Present on maps built for the objective modes. */
   objective?: ObjectiveDef;
+  /** What players call the parts of the map, for calls and pings to say where (see `places.ts`). */
+  places?: Place[];
 }
 
 export const box = (
