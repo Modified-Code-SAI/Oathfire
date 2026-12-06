@@ -179,6 +179,42 @@ describe('a real server on this machine', () => {
     back.leave();
   });
 
+  it('moves a room of friends to the map they picked once its match is over, and seats them there again', { timeout: 20000, retry: 2 }, async () => {
+    // A server of its own, so that the room's match can be ended here and now.
+    const own = await listen({ port: 0, host: '127.0.0.1', match: { idleBots: true } });
+    const at = `ws://127.0.0.1:${own.port}${SOCKET_PATH}`;
+    const ann = await NetClient.connect({ url: at, name: 'Ann', hero: 'templar', game: 'emberRun', map: 'harrowmill' });
+    try {
+      expect(ann.picksNext).toBe(true);
+      const code = ann.room;
+      const still = (): InputCmd => ({ moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+      ann.askNext('stronghold', 'bellgarth');
+      for (let i = 0; i < 100 && !ann.standing?.next; i++) await play(ann, 0.05, still);
+      expect(ann.standing?.next).toEqual({ game: 'stronghold', map: 'bellgarth', by: 'Ann' });
+
+      // The match is decided and its rest is over: the room goes, and the game is told where.
+      const room = own.lobby.rooms.get(code)!;
+      room.winner = 0;
+      room.nextAt = room.tick + 1;
+      for (let i = 0; i < 100 && !ann.moveTo; i++) await play(ann, 0.05, still);
+      expect(ann.moveTo).toEqual({ game: 'stronghold', map: 'bellgarth' });
+      expect(ann.dropped).toBe(false);
+      // A friend asking after the code is told where it plays now.
+      const look = (await (await fetch(`http://127.0.0.1:${own.port}/room/${code}`)).json()) as RoomLook;
+      expect(look).toMatchObject({ code, open: true, game: 'stronghold', map: 'bellgarth' });
+
+      // The game comes back under the code and its key, and is seated there on its side.
+      const back = await NetClient.connect({ url: at, name: 'Ann', hero: 'templar', room: code, key: ann.key, reopenRoom: true, game: 'stronghold', map: 'bellgarth', bots: ann.bots, quick: ann.quick, team: 0 });
+      expect(back.room).toBe(code);
+      expect(back.game).toBe('stronghold');
+      expect(back.map.id).toBe('bellgarth');
+      back.leave();
+    } finally {
+      ann.leave();
+      await own.close();
+    }
+  });
+
   it('explains itself when a room code is wrong', async () => {
     await expect(NetClient.connect({ url, name: 'Cy', hero: 'cleric', room: 'QQQQQ' })).rejects.toThrow(/room/i);
   });

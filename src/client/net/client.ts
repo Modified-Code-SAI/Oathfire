@@ -19,6 +19,8 @@ import {
   DEFAULT_PORT,
   type Bye,
   type Hello,
+  type NextAsk,
+  type NextPlace,
   GAP_NEVER,
   LATE_TOO_EARLY,
   MSG,
@@ -461,6 +463,11 @@ export class NetClient {
    * seat is being kept, so joining the room again with `key` takes it back. False for a refusal or a goodbye.
    */
   dropped = false;
+  /**
+   * Where the room went once it moved on to its next match (`RoomMove`): the connection has ended, and the game is
+   * to come straight back to the room under its code with `key`, to be seated there. Null otherwise.
+   */
+  moveTo: NextPlace | null = null;
   /** What the room is played for. */
   game: RoomGame = 'skirmish';
   /** False for a room of people only, where seats nobody plays stand empty. */
@@ -633,6 +640,20 @@ export class NetClient {
     this.link.send(json);
   }
 
+  /** True if players in this room can pick what it plays next (`NextAsk`): a room of friends on a server that takes it. */
+  get picksNext(): boolean {
+    return this.welcome?.next === true && !this.quick;
+  }
+
+  /** Asks for the room's next match to be played for `game`, on `map` for an objective mode. Everyone in it is told. */
+  askNext(game: RoomGame, map: string | null): void {
+    if (this.closed || !this.ready || !this.picksNext) return;
+    const text: NextAsk = { t: 'next', game, map };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.link.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -707,6 +728,16 @@ export class NetClient {
         if (this.ready && isCallId(text.call)) this.onCall(text);
       } else if (text.t === 'emote') {
         if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
+      } else if (text.t === 'move') {
+        // The room has moved on to its next match somewhere else. The server closes this connection next: the game
+        // comes back to the room there, rather than taking this for a dropped link.
+        if (!this.ready) return;
+        this.moveTo = { game: text.game, map: text.map ?? null };
+        this.closed = true;
+        this.dropped = false;
+        this.closeLinks();
+        this.predictor?.dispose();
+        this.onClose('The room moves on to its next match.');
       } else if (text.t === 'error') {
         const message = text.message || REFUSALS[text.code] || 'The server closed the connection.';
         // The connection being moved from has been taken over from by the fresh one: it has said all it will.

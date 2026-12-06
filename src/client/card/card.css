@@ -140,21 +140,29 @@
 }
 
 /* The card and its choices at the top of the Career page (editor.ts). */
-.pc-edit { display: grid; grid-template-columns: auto 1fr; gap: 1.1em; align-items: start; padding: 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14)); }
-.pc-show { --pc: 16.5px; }
-.pc-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55em 0.8em; min-width: 0; }
+/* The card on the left with the name, hero and title beside it, and the backdrops in one row under them all. The card
+   follows the size of the page's writing, so on a laptop it leaves its choices room. */
+.pc-edit {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 0.55em 0.8em; align-items: end;
+  padding: 0.9em; border-radius: 3px; background: rgba(14, 10, 7, 0.66); box-shadow: 0 0 0 1px var(--line, rgba(255, 220, 160, 0.14));
+}
+.pc-show { --pc: 0.94em; grid-row: 1 / span 2; align-self: center; margin-right: 0.35em; }
+.pc-choices { display: contents; }
 .pc-choices label, .pc-pick > span { display: grid; gap: 0.25em; font: 800 0.7em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
-.pc-choices label:first-child { grid-column: 1 / -1; }
+/* The name takes the whole width beside the card, or shares it with the crest once a season has given one. */
+.pc-choices label.wide { grid-column: 2 / -1; }
+.pc-pick > span { display: flex; align-items: baseline; gap: 0.9em; }
+.pc-bd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 1.3em var(--body); font-style: normal; letter-spacing: 0.02em; text-transform: none; color: var(--parchment); }
 .pc-choices input, .pc-choices select {
   font: 700 1.35em var(--body); letter-spacing: 0; text-transform: none; color: #fff6e0; background: #1d1510;
   border: 1px solid var(--gold-dim); border-radius: 3px; padding: 0.28em 0.45em; width: 100%; box-sizing: border-box; min-width: 0;
 }
 .pc-choices select { font-size: 1.15em; padding: 0.34em 0.4em; }
 .pc-choices input:focus, .pc-choices select:focus { outline: none; border-color: var(--gold-bright); box-shadow: 0 0 10px rgba(255, 122, 42, 0.25); }
-.pc-pick { grid-column: 1 / -1; display: grid; gap: 0.3em; }
-.pc-swatches { display: flex; flex-wrap: wrap; gap: 0.35em; }
+.pc-pick { grid-column: 1 / -1; display: grid; gap: 0.3em; margin-top: 0.2em; }
+.pc-swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(3.8em, 1fr)); gap: 0.4em; }
 .pc-swatch {
-  position: relative; width: 3.9em; height: 2.2em; padding: 0; overflow: hidden; cursor: pointer;
+  position: relative; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; cursor: pointer;
   border: 0; border-radius: 3px; background: #120c08; box-shadow: 0 0 0 1px var(--gold-dim);
 }
 .pc-swatch .pc-back { position: absolute; inset: 0; background-size: cover; background-position: 50% 40%; font-size: 6px; }

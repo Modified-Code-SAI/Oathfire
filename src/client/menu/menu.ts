@@ -21,6 +21,8 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
+import { seasonDock, seasonNews, seasonSection } from '../season/view';
+import { type SeasonChange, seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
 import { bindCardEditor, cardSection } from '../card/editor';
 import type { BestStat } from '../../sim/career';
@@ -29,7 +31,8 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
-import { DUEL, type DuelSize, isObjective } from '../../sim/net/arena';
+import { DUEL, type DuelSize, NEXT_GAMES, isObjective } from '../../sim/net/arena';
+import type { NextPlace } from '../../sim/net/protocol';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, playable } from '../settings';
 import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
@@ -59,6 +62,8 @@ export interface MenuCallbacks {
   onChoice(): void;
   /** The player put on another title, or took one off, on the Heroes page. The choice is already kept. */
   onTitle?(): void;
+  /** In a room of friends: the player asked for the room's next match to be played for `game`, on `map` for an objective mode. */
+  onNext?(game: Game, map: string | null): void;
   /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   /** A sound for the menu: pointing at something, pressing it, picking a hero, or a new rank on the ladder. */
   onUi?(what: 'hover' | 'press' | 'pick' | 'rank'): void;
@@ -109,6 +114,8 @@ export interface MatchResult {
   oath?: { burned: number; longest: number; times: number };
   /** What a ranked match did to the player's place on the ladder. */
   ladder?: LadderChange;
+  /** What the match did on the season's track. */
+  season?: SeasonChange;
 }
 
 /** What the pause says about the sitting under way. */
@@ -301,6 +308,7 @@ export class Menu {
   private readonly gamesRow: HTMLElement;
   private readonly gameLine: HTMLElement;
   private readonly levelLine: HTMLElement;
+  private readonly mapLine: HTMLElement;
   private readonly mapsRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
@@ -320,6 +328,11 @@ export class Menu {
   private readonly roomLine: HTMLElement;
   private readonly shareRow: HTMLElement;
   private readonly copiedLine: HTMLElement;
+  private readonly nextRow: HTMLElement;
+  private readonly nextButton: HTMLButtonElement;
+  private readonly nextLine: HTMLElement;
+  /** The room being played in: what it plays now, what it plays next, and whether the player can pick that. */
+  private roomPlace: { picks: boolean; now: NextPlace; next: NextPlace | null } | null = null;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   /** What the server last said about itself and about the room code typed, if it could be asked. */
   private lobbyLook: LobbyLook | null = null;
@@ -424,7 +437,7 @@ export class Menu {
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="trials">Trials</button>
-          <button type="button" data-page="challenges">Challenges</button>
+          <button type="button" data-page="challenges">Season</button>
           <button type="button" data-page="career">Career</button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
@@ -456,8 +469,8 @@ export class Menu {
           <p class="g-line"></p>
         </div>
         <div class="m-sub maps-block">
-          <h3>Map</h3>
-          <div class="maps">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}" title="${m.line}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
+          <h3>Map<em class="mp-line"></em></h3>
+          <div class="maps" style="--maps:${MAP_CARDS.length}">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
         </div>
         <div class="m-sub levels-block">
           <h3>Bots</h3>
@@ -471,6 +484,7 @@ export class Menu {
           <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>
           <p class="o-line"></p>
           <div class="o-share hidden"><button type="button" class="o-invite">Copy invite link</button><span class="o-copied"></span></div>
+          <div class="o-next hidden"><p class="o-next-line"></p><button type="button" class="o-next-pick"></button></div>
           <div class="o-teams hidden"><span>Play on</span><button type="button" data-team="0"><b>Team 1</b><i></i></button><button type="button" data-team="1"><b>Team 2</b><i></i></button></div>
         </div>
         <div class="m-sub practice-block hidden">
@@ -496,7 +510,7 @@ export class Menu {
         ${SETTINGS_MARKUP}
       </section>
       <div class="m-dock">
-        <button type="button" class="m-chal" title="Today's challenges and this week's"></button>
+        <button type="button" class="m-chal" title="The season's track, today's challenges and this week's"></button>
         <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
         <p class="m-what"></p>
         <button type="button" class="play" disabled>Loading&hellip;</button>
@@ -551,6 +565,7 @@ export class Menu {
     this.gamesRow = q('.games-block');
     this.gameLine = q('.g-line');
     this.levelLine = q('.l-line');
+    this.mapLine = q('.mp-line');
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
     this.rankRow = q('.rank-block');
@@ -563,6 +578,9 @@ export class Menu {
     this.roomLine = q('.o-line');
     this.shareRow = q('.o-share');
     this.copiedLine = q('.o-copied');
+    this.nextRow = q('.o-next');
+    this.nextButton = q<HTMLButtonElement>('.o-next-pick');
+    this.nextLine = q('.o-next-line');
     this.teamRow = q('.o-teams');
     this.teamButtons = [...this.teamRow.querySelectorAll<HTMLButtonElement>('button')];
     this.kindRow = q('.o-kind');
@@ -624,6 +642,10 @@ export class Menu {
       this.callbacks.onChoice();
     });
     q('.o-invite').addEventListener('click', () => void this.copyInvite());
+    this.nextButton.addEventListener('click', () => {
+      const ask = this.nextAsk();
+      if (ask) this.callbacks.onNext?.(ask.game, ask.map);
+    });
     // Enter in either box is the same as pressing the big button.
     for (const box of [this.nameBox, this.roomBox]) {
       box.addEventListener('keydown', (event) => {
@@ -666,6 +688,12 @@ export class Menu {
       pointedAt = at;
       if (at) this.callbacks.onUi?.('hover');
     });
+    const maps = q<HTMLElement>('.maps');
+    const mapAt = (event: Event): void => this.showMapLine((event.target as Element).closest<HTMLElement>('[data-map]')?.dataset.map);
+    maps.addEventListener('pointerover', mapAt);
+    maps.addEventListener('focusin', mapAt);
+    maps.addEventListener('pointerleave', () => this.showMapLine());
+    maps.addEventListener('focusout', () => this.showMapLine());
     this.el.addEventListener('click', (event) => {
       const at = pressable(event.target);
       if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
@@ -961,6 +989,14 @@ export class Menu {
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner);
   }
 
+  /**
+   * The words for a map beside the Map heading: the one the pointer or the controller's ring is on, or else the one
+   * chosen. They take no room of their own, so five maps stay in one row.
+   */
+  private showMapLine(id: string = this.settings.map): void {
+    this.mapLine.textContent = MAP_CARDS.find((m) => m.id === id)?.line ?? '';
+  }
+
   /** Draws the Trials page again, with the chosen hero's trial in full. */
   private showTrials(): void {
     const page = this.q<HTMLElement>('.m-page[data-page="trials"]');
@@ -1173,6 +1209,7 @@ export class Menu {
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
+          ${result.season ? seasonNews(result.season) : ''}
         </div>
         ${plays.length > 0 ? `<div class="r-plays hidden">${playsList(plays)}</div>` : ''}
         <div class="r-all tally hidden">${teamTables(result.rows)}</div>
@@ -1296,19 +1333,21 @@ export class Menu {
     // A match against bots has a choice of what is played for, and the objective modes a choice of where. So does
     // a new online room. A friend's room plays what it plays, so with a code in the box there is no choice.
     // The ranked ladder chooses for itself.
-    const choose = (mode === 'skirmish' && !ranked) || (mode === 'online' && this.room === '');
+    // In a room of friends, the player's own, the mode and map are picked for its next match: any but a duel.
+    const picking = mode === 'online' && this.room !== '' && this.room === this.inRoom && this.roomPlace?.picks === true;
+    const choose = (mode === 'skirmish' && !ranked) || (mode === 'online' && this.room === '') || picking;
     this.gamesRow.classList.toggle('hidden', !choose);
     // Free play is offered online, where a private room can be opened for friends. A duel is offered everywhere.
     let shown = 0;
     for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) {
-      const hide = mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game);
+      const hide = (mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game)) || (picking && !NEXT_GAMES.includes(button.dataset.game as Game));
       button.classList.toggle('hidden', hide);
       if (!hide) shown++;
     }
     // More than four ways to play sit three to a row.
     this.q('.games').classList.toggle('three', shown > 4);
     // A duel is one against one, or two against two.
-    this.duelRow.classList.toggle('hidden', !choose || game !== 'duel');
+    this.duelRow.classList.toggle('hidden', !choose || picking || game !== 'duel');
     mark('[data-duel]', (b) => Number(b.dataset.duel) === this.settings.duelSize);
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
     this.levelsRow.classList.toggle('hidden', mode !== 'skirmish' || ranked);
@@ -1321,6 +1360,7 @@ export class Menu {
     this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
     this.levelLine.textContent = LEVELS[difficulty].line;
+    this.showMapLine();
     this.showRoom();
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
       const which = button.dataset.hero as HeroId;
@@ -1405,8 +1445,9 @@ export class Menu {
   /** Draws the challenges again: on the page, and on the dock. */
   showChallenges(): void {
     const board = this.challenges.board();
-    this.q('.m-page[data-page="challenges"]').innerHTML = challengesPage(board);
-    this.q('.m-chal').innerHTML = challengesDock(board);
+    const season = seasonFrom(this.settings.season);
+    this.q('.m-page[data-page="challenges"]').innerHTML = seasonSection(season, new Date()) + challengesPage(board);
+    this.q('.m-chal').innerHTML = challengesDock(board, seasonDock(season, new Date()));
     this.challengesShown = performance.now();
   }
 
@@ -1533,6 +1574,48 @@ export class Menu {
     this.showChoice();
   }
 
+  /**
+   * What the room being played in plays now and next, and whether the player can pick what it plays next (a room of
+   * friends). Null when not in a room.
+   */
+  setNext(place: { picks: boolean; now: NextPlace; next: NextPlace | null } | null): void {
+    const picks = this.roomPlace?.picks === true;
+    this.roomPlace = place;
+    // Whether the mode and map are shown for picking the next match changes with it.
+    if ((place?.picks === true) !== picks) this.showChoice();
+    else this.showRoom();
+  }
+
+  /** What the menu's mode and map would ask the room to play next: null if that is what it plays now, or already next. */
+  private nextAsk(): NextPlace | null {
+    const place = this.roomPlace;
+    if (!place?.picks) return null;
+    const { game, map } = this.settings;
+    if (!NEXT_GAMES.includes(game)) return null;
+    const ask: NextPlace = { game, map: isObjective(game) ? map : null };
+    const same = (p: NextPlace | null): boolean => p !== null && p.game === ask.game && (p.map ?? null) === ask.map;
+    // Asking for what it plays now calls off another pick, so that is offered only while there is one.
+    if (same(place.now)) return place.next ? ask : null;
+    return same(place.next) ? null : ask;
+  }
+
+  /** The line about the room's next match, and the button that picks it from the menu's mode and map. */
+  private showNext(inRoom: boolean): void {
+    const place = inRoom ? this.roomPlace : null;
+    const next = place?.next ?? null;
+    const ask = this.nextAsk();
+    this.nextRow.classList.toggle('hidden', !place || (!next && !ask && !place.picks));
+    if (!place) return;
+    const where = (p: NextPlace): string => whereText(p.game, p.map ?? '');
+    this.nextLine.textContent = next
+      ? `Next match here: ${where(next)}${next.by ? `, picked by ${next.by}` : ', the next map in turn'}.`
+      : place.picks
+        ? `Pick a mode and map above to play them next in this room. Everyone moves over together ${this.inFreePlay ? 'ten seconds after the pick' : 'when this match is over'}.`
+        : '';
+    this.nextButton.classList.toggle('hidden', !ask);
+    if (ask) this.nextButton.textContent = (ask.game === place.now.game && (ask.map ?? null) === (place.now.map ?? null)) ? `Stay on ${where(ask)}` : `Play ${where(ask)} next`;
+  }
+
   private showRoom(): void {
     const typed = this.room;
     const quick = this.settings.roomKind === 'quick';
@@ -1547,6 +1630,7 @@ export class Menu {
     const here = this.inRoom ? `You are in room ${this.inRoom}${this.roomAbout ? `, playing ${this.roomAbout}` : ''}.` : '';
     const inviting = here !== '' && typed === this.inRoom;
     this.shareRow.classList.toggle('hidden', !inviting);
+    this.showNext(inviting);
     this.roomLine.textContent = this.serverLine() ?? (inviting
       ? `${here} Give that code to a friend, or send them the link, and they can join you.`
       : typed.length === 5
