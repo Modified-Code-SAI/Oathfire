@@ -69,6 +69,13 @@ export class Input {
    * or down, in radians. Looking about turns these instead of the view. Null the rest of the time.
    */
   orbit: { yaw: number; pitch: number } | null = null;
+  /** The chat key was pressed in play (keys.ts). */
+  onChat: () => void = () => {};
+  /**
+   * True while the player types a line of chat: keys go to the line, not to the hero, and none is held. The box
+   * typed in keeps its keys to itself, so this only stops the key that is let go of the box from counting.
+   */
+  typing = false;
   /** The controller's menu button was pressed in play. */
   onPadMenu: () => void = () => {};
   /** Buttons already held as play began, which do nothing until let go: the press that started play is not a jump. */
@@ -123,7 +130,7 @@ export class Input {
     });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', (e) => {
-      if (!this.locked) return;
+      if (!this.locked || this.typing) return;
       // A key put to play does only that: Space does not scroll, Tab does not move about, F5 does not reload.
       if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || actionOf(this.settings.keys, e.code)) e.preventDefault();
       this.press(e.code, e.repeat);
@@ -240,6 +247,7 @@ export class Input {
     if (action === 'calls' || action === 'emotes') {
       if (!this.wheel) this.openWheel(action, false);
     } else if (action === 'ping') this.onPing();
+    else if (action === 'chat') this.onChat();
     const bit = this.bitOf(code);
     this.tapped |= bit;
     if (bit) this.onPress(bit);
@@ -285,6 +293,11 @@ export class Input {
   setView(yaw: number, pitch: number): void {
     this.yaw = yaw;
     this.pitch = pitch;
+  }
+
+  /** Lets go of every key and button held, as though each came up: before the player starts typing a line of chat. */
+  letGo(): void {
+    this.releaseAll();
   }
 
   private releaseAll(): void {

@@ -4,7 +4,7 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
 import { ROOM_GAMES, type RoomGame, isBotLevel } from '../src/sim/net/arena';
@@ -52,7 +52,7 @@ const KEY_MAX = 64;
 /**
  * How much one connection may send. A game sends its inputs once a frame, 60 messages a second at most, and a ping
  * each second, so twice that is let through for good, with enough saved up for ten seconds held back by a poor
- * link and let go at once. Its texts are a hero picked in the menu, a call or an emote, a few a second at the very
+ * link and let go at once. Its texts are a hero picked in the menu, a call, an emote or a line of chat, a few a second at the very
  * most. Anything more is not read and counts against the connection as rubbish does: nothing a game sends comes
  * near it, and without it one player could have the server tell a room its roster thousands of times a second.
  */
@@ -166,6 +166,18 @@ const parseLevel = (text: string): LevelAsk | null => {
     const raw = JSON.parse(text) as Record<string, unknown> | null;
     if (raw === null || typeof raw !== 'object' || raw.t !== 'level' || !isBotLevel(raw.level)) return null;
     return { t: 'level', level: raw.level };
+  } catch {
+    return null;
+  }
+};
+
+/** A seated player's line of chat. Null for anything else; whether the room has chat is the match's to say. */
+const parseSay = (text: string): SayAsk | null => {
+  if (text.length > MAX_CLIENT_MESSAGE_BYTES) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'say' || typeof raw.text !== 'string') return null;
+    return { t: 'say', text: raw.text, all: raw.all === true };
   } catch {
     return null;
   }
@@ -396,7 +408,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       }
       if (!isBinary) {
         // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team,
-        // emotes, what their room plays next, how well its bots play, and a goodbye.
+        // emotes, what their room plays next, how well its bots play, lines of chat, and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -426,7 +438,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const level = parseLevel(text);
-        if (level) seated.match.setLevel(seated.player, level.level);
+        if (level) {
+          seated.match.setLevel(seated.player, level.level);
+          return;
+        }
+        const say = parseSay(text);
+        if (say) seated.match.say(seated.player, say);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }
