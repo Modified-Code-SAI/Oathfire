@@ -40,14 +40,19 @@ describe('the connection warning over real links', () => {
     expect(seen.slow).toBeGreaterThan(0.95);
   });
 
+  // The links below stop at random times, drawn from the same numbers as everything else in the match, so any
+  // change to how a match plays (bots, rules) moves when they stop. Each is set well past the warning's own line,
+  // so that the share seen stays clear of the mark whatever the draw: over eight draws, 0.26 to 0.49 of the time
+  // stalled for the first, and 0.64 to 0.89 unsteady for the second. One set at the line failed on the draw after
+  // the bots learned to back off to their healers (PR 179), though the warning itself had not changed.
   it('says the link has stalled while it stops dead, and not that the server is far away', async () => {
-    const seen = await shares({ latencyMs: 60, jitterMs: 10, stalls: { everyMs: 3000, ms: 700 } }, 30);
-    expect(seen.stalled).toBeGreaterThan(0.1);
+    const seen = await shares({ latencyMs: 60, jitterMs: 10, stalls: { everyMs: 3000, ms: 1200 } }, 30);
+    expect(seen.stalled).toBeGreaterThan(0.15);
     expect(seen.slow ?? 0).toBe(0);
   });
 
   it('calls a link that keeps hiccuping unsteady', async () => {
-    const seen = await shares({ latencyMs: 80, jitterMs: 20, stalls: { everyMs: 1500, ms: 350 } }, 30);
+    const seen = await shares({ latencyMs: 80, jitterMs: 20, stalls: { everyMs: 1500, ms: 500 } }, 30);
     expect(seen.unsteady).toBeGreaterThan(0.5);
     expect(seen.slow ?? 0).toBe(0);
   });
