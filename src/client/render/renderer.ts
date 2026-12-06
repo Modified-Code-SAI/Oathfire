@@ -302,9 +302,17 @@ export class GameRenderer {
     this.widest = widest;
   }
 
+  /**
+   * The picture's size on the page, in CSS pixels, as measured when it was last sized (`resize`). The frame goes by
+   * these: asking the page for its size in the middle of a frame, after the frame has changed what is on the page,
+   * makes the browser lay the whole page out again there and then.
+   */
+  width = 1;
+  height = 1;
+
   resize(): void {
-    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
-    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    const w = (this.width = Math.max(1, this.canvas.clientWidth || window.innerWidth));
+    const h = (this.height = Math.max(1, this.canvas.clientHeight || window.innerHeight));
     const ratio = Math.min(window.devicePixelRatio || 1, this.profile.pixelRatioCap);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);

@@ -2305,7 +2305,7 @@ const start = async (): Promise<void> => {
     sight.moved = 0;
     sight.jumped = sight.hit = false;
     sight.used.clear();
-    guideCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
+    guideCard.fit(gfx.width, gfx.height, settings.hudWidth, settings.hudSize);
     if (guideCard.update(dt)) {
       guide = null;
       menu.setGuideOn(false);
@@ -2402,7 +2402,7 @@ const start = async (): Promise<void> => {
   /** Each frame: the card drawn as the run stands, and a finished trial's result put up once its moment has passed. */
   const watchTrial = (dt: number): void => {
     if (trial && trial.sitting === session) trialCard.draw(trial.run, !trial.started);
-    trialCard.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth, settings.hudSize);
+    trialCard.fit(gfx.width, gfx.height, settings.hudWidth, settings.hudSize);
     trialCard.update(dt);
     if (!trialOwed) return;
     if (trialOwed.sitting !== session) {
@@ -2455,7 +2455,7 @@ const start = async (): Promise<void> => {
       ours.map((s) => ({ pos: s.unit.pos, yaw: s.unit.yaw })),
       { pos: me.unit.pos, yaw: me.unit.yaw },
       // As wide as the picture shows: past the widest the Wide view setting allows, it shows less up and down instead.
-      Math.min(canvas.clientWidth / Math.max(1, canvas.clientHeight), widestOf(settings.wideView)),
+      Math.min(gfx.width / gfx.height, widestOf(settings.wideView)),
       seenSight(session.map.pieces),
     );
     // Heroes stand on the ground at their gates from the start, though the rules only say so after their first step.
@@ -3477,7 +3477,7 @@ const start = async (): Promise<void> => {
     // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
     if (intro.active && running) {
       input.setView(introLook.yaw, introLook.pitch);
-      intro.overlay.fit(canvas.clientWidth, canvas.clientHeight, settings.hudWidth);
+      intro.overlay.fit(gfx.width, gfx.height, settings.hudWidth);
       const eyeFov = verticalFov(settings.fov);
       const opening = intro.update(dt, gfx.camera, { x: px, y: feetY + eyeHeight, z: pz, yaw: introLook.yaw, pitch: introLook.pitch, fov: eyeFov });
       if (opening !== null) gfx.fovOffset = opening - eyeFov;
@@ -3501,7 +3501,7 @@ const start = async (): Promise<void> => {
     }
     // The line-up of the match's winners stands only while its summary is up.
     if (menu.current !== 'summary') stage.lineUp(null);
-    const width = canvas.clientWidth, height = Math.max(1, canvas.clientHeight);
+    const width = gfx.width, height = gfx.height;
     menu.fit(width, height);
     const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);

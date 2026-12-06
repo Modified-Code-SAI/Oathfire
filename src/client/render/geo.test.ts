@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Batcher, type Shade, chunkyBox, cylinderGeo, flat } from './geo';
 
 /** The batch as it was first written, one number at a time into plain lists: the merged shapes must not change. */
@@ -62,10 +63,14 @@ describe('Batcher', () => {
     const triangles = batcher.triangleCount;
     const mesh = batcher.build({ stone: new THREE.MeshBasicMaterial() }).children[0] as THREE.Mesh;
     const want = merged(pieces, 7);
-    expect(mesh.geometry.getAttribute('position').array).toEqual(want.positions);
-    expect(mesh.geometry.getAttribute('normal').array).toEqual(want.normals);
-    expect(mesh.geometry.getAttribute('color').array).toEqual(want.colors);
+    // The batch stores a corner once where triangles share it. Opened out, triangle by triangle, it is the same.
+    const shared = mesh.geometry.getAttribute('position').count;
+    const open = mesh.geometry.toNonIndexed();
+    expect(open.getAttribute('position').array).toEqual(want.positions);
+    expect(open.getAttribute('normal').array).toEqual(want.normals);
+    expect(open.getAttribute('color').array).toEqual(want.colors);
     expect(triangles).toBe(want.positions.length / 9);
+    expect(shared).toBeLessThan(want.positions.length / 3 / 3);
     // Built, it keeps nothing of what it gathered.
     expect(batcher.triangleCount).toBe(0);
   });
@@ -76,5 +81,58 @@ describe('chunkyBox', () => {
     const plain = chunkyBox(1, 2, 3, 0.1).getAttribute('position').array.slice();
     chunkyBox(1, 2, 3, 0.1).translate(0.2, 0.1, -0.3);
     expect(chunkyBox(1, 2, 3, 0.1).getAttribute('position').array).toEqual(plain);
+  });
+
+  it('cuts a narrow edge straight across: 44 triangles on 24 corners, with the flat faces of a rounded box, number for number', () => {
+    let s = 1;
+    const r = (): number => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let k = 0; k < 200; k++) {
+      const w = 0.05 + r() * 20, h = 0.05 + r() * 6, d = 0.05 + r() * 20, bevel = 0.01 + r() * 0.07;
+      const edge = Math.max(0.001, Math.min(bevel * 0.35, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+      const cut = chunkyBox(w, h, d, bevel);
+      expect(cut.index!.count).toBe(44 * 3);
+      expect(cut.getAttribute('position').count).toBe(24);
+      // A rounded box of one segment has 18 triangles to a face; its flat middle is the 9th and 10th of them.
+      const round = new RoundedBoxGeometry(w, h, d, 1, edge);
+      const open = cut.toNonIndexed();
+      for (const name of ['position', 'normal']) {
+        const mine = open.getAttribute(name).array, its = round.getAttribute(name).array;
+        for (let face = 0; face < 6; face++) {
+          const from = (face * 18 + 8) * 9;
+          expect(Array.from(mine.slice(face * 18, face * 18 + 18))).toEqual(Array.from(its.slice(from, from + 18)));
+        }
+      }
+      // Closed, and facing outward all over: each side of each triangle is shared with one other, running the other
+      // way, and what it holds is a little less than the whole box.
+      const index = cut.index!.array, pos = cut.getAttribute('position');
+      const sides = new Set<string>();
+      let volume = 0;
+      for (let t = 0; t < index.length; t += 3) {
+        for (let e = 0; e < 3; e++) {
+          const side = `${index[t + e]}>${index[t + ((e + 1) % 3)]}`;
+          expect(sides.has(side)).toBe(false);
+          sides.add(side);
+        }
+        a.fromBufferAttribute(pos, index[t]!);
+        b.fromBufferAttribute(pos, index[t + 1]!);
+        c.fromBufferAttribute(pos, index[t + 2]!);
+        volume += a.dot(b.cross(c)) / 6;
+      }
+      for (const side of sides) expect(sides.has(side.split('>').reverse().join('>'))).toBe(true);
+      expect(volume).toBeLessThan(w * h * d);
+      expect(volume).toBeGreaterThan(w * h * d * 0.9 - 1e-6);
+    }
+  });
+
+  it('rounds a wide edge, and stores each of its corners once', () => {
+    const wide = chunkyBox(2, 1, 2, 0.2);
+    expect(wide.index!.count).toBe(108 * 3);
+    expect(wide.getAttribute('position').count).toBeLessThan(108);
+    const round = new RoundedBoxGeometry(2, 1, 2, 1, 0.07);
+    expect(wide.toNonIndexed().getAttribute('position').array).toEqual(round.getAttribute('position').array);
+    expect(wide.toNonIndexed().getAttribute('normal').array).toEqual(round.getAttribute('normal').array);
+    // More segments are always rounded, however narrow the edge.
+    expect(chunkyBox(1, 1, 1, 0.02, 3).index!.count).toBeGreaterThan(108 * 3);
   });
 });
