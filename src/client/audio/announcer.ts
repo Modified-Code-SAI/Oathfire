@@ -70,6 +70,15 @@ export const ANNOUNCER_LINES = {
   'oath.again': { text: 'Your oath burns again!', how: 'call' },
   'oath.foe': { text: "An enemy's oath burns. Bring them down!", how: 'call' },
   'oath.broken': { text: 'Oath broken!', how: 'call' },
+  // Last Stand: its opening, each wave after the first coming, each held, passing the best run, the side down to its
+  // last, and the end of the run, which always ends overrun.
+  'open.lastStand': { text: 'Last Stand. Hold the line!', how: 'call' },
+  'wave.coming': { text: 'Here comes the next wave!', how: 'call' },
+  'wave.held': { text: 'The wave is held!', how: 'call' },
+  'wave.best': { text: 'A new best!', how: 'call' },
+  'last.you': { text: 'You are the last one standing!', how: 'call' },
+  'last.ours': { text: 'Your team has one hero left!', how: 'call' },
+  'stand.over': { text: 'The yard has fallen.', how: 'tell' },
   // The result.
   victory: { text: 'Victory!', how: 'call' },
   defeat: { text: 'Defeat.', how: 'tell' },
@@ -89,8 +98,8 @@ const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, oath: 3, foeOath: 2, st
 
 /** What kind each line is, for its weight. */
 const kindOf = (line: AnnouncerLine): keyof typeof WEIGHT => {
-  if (line === 'victory' || line === 'defeat' || line === 'draw') return 'result';
-  if (line.startsWith('open.') || line === 'round') return 'open';
+  if (line === 'victory' || line === 'defeat' || line === 'draw' || line === 'stand.over') return 'result';
+  if (line.startsWith('open.') || line === 'round' || line === 'wave.coming') return 'open';
   if (line.startsWith('streak')) return 'streak';
   if (line === 'oath.foe') return 'foeOath';
   if (line.startsWith('oath.')) return 'oath';

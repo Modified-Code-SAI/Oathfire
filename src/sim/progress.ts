@@ -11,6 +11,7 @@ import { ABILITY_SLOTS, type AbilitySlot, HERO_IDS, type HeroId, formsOf } from 
 import { titleEarned } from './mastery';
 import { gauntletFrom, gauntletText, mergeGauntlet } from './gauntlet';
 import { mergeSeason, seasonFrom, seasonText } from './season';
+import { lastStandFrom, lastStandText, mergeLastStand } from './laststand';
 
 /** Points that earn one form. The browser's store counts in the same points. */
 export const FORM_COST = 100;
@@ -67,6 +68,8 @@ export const SYNCED_SETTINGS = [
   'gauntlet',
   // Bots that match the player (src/client/match/matched.ts): whether they are chosen, and where the next match's start.
   'matchBots', 'matched',
+  // What the player has done in Last Stand (src/sim/laststand.ts): the most waves held and as whom, as a line of text.
+  'lastStand',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -163,6 +166,9 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
   // The Gauntlet's longest run from either computer stands, and the run further on.
   const g = gauntletFrom(String(mine.settings.gauntlet ?? '')), h = gauntletFrom(String(theirs.settings.gauntlet ?? ''));
   if (g || h) out.settings.gauntlet = gauntletText(g && h ? mergeGauntlet(g, h) : (g ?? h)!);
+  // Last Stand's most waves held from either computer stands, with the more runs.
+  const l = lastStandFrom(mine.settings.lastStand ?? ''), m = lastStandFrom(theirs.settings.lastStand ?? '');
+  if ((l || m) && (mine.settings.lastStand || theirs.settings.lastStand)) out.settings.lastStand = lastStandText(l && m ? mergeLastStand(l, m) : (l ?? m)!);
   return out;
 };
 

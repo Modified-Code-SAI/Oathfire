@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ASSIST_LEVELS } from './aim';
 import { CROSS_COLORS, CROSSHAIRS } from './hud/crosshair';
 import { HUD_SIZES, HUD_WIDTHS } from './hud/cues';
-import { DEFAULT_SETTINGS, type Settings, loadSettings, syncedOf, takeSynced } from './settings';
+import { DEFAULT_SETTINGS, type Settings, isRoomGame, loadSettings, syncedOf, takeSynced } from './settings';
 import { FOE_COLORS } from './teamColors';
 
 /** A choice other than the default one, so that the default coming back would show. */
@@ -46,6 +46,23 @@ describe('settings read back from the browser', () => {
     expect(kept('online', 'private', 'freeplay')).toBe('freeplay');
     expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 2, duelBots: true })).toMatchObject({ duelSize: 2, duelBots: true });
     expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 3 }).duelSize).toBe(1);
+  });
+
+  it('keep Last Stand only against bots, and its record only when it is one', () => {
+    const kept = (mode: Settings['mode'], roomKind: Settings['roomKind']): string => withKept({ ...DEFAULT_SETTINGS, mode, roomKind, game: 'lastStand' }).game;
+    expect(kept('skirmish', 'quick')).toBe('lastStand');
+    expect(kept('online', 'private')).toBe('skirmish');
+    expect(kept('online', 'quick')).toBe('skirmish');
+    expect(kept('practice', 'quick')).toBe('skirmish');
+    expect(isRoomGame('lastStand')).toBe(false);
+    expect(isRoomGame('duel')).toBe(true);
+    const record = '{"b":7,"h":"rogue:male","n":3}';
+    expect(withKept({ ...DEFAULT_SETTINGS, lastStand: record }).lastStand).toBe(record);
+    for (const lastStand of ['{"b":-2}', 'seven', 7, null]) expect(withKept({ ...DEFAULT_SETTINGS, lastStand }).lastStand).toBe('');
+    const mine = { ...DEFAULT_SETTINGS };
+    expect(takeSynced(mine, { lastStand: record })).toEqual(['lastStand']);
+    expect(takeSynced(mine, { lastStand: '{"b":"x"}' })).toEqual([]);
+    expect(syncedOf(mine)).toMatchObject({ lastStand: record });
   });
 
   it('keep bots that match the player, and where they start, only on the line from Super easy to Extreme', () => {
