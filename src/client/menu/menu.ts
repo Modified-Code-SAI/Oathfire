@@ -308,6 +308,7 @@ export class Menu {
   private readonly gamesRow: HTMLElement;
   private readonly gameLine: HTMLElement;
   private readonly levelLine: HTMLElement;
+  private readonly mapLine: HTMLElement;
   private readonly mapsRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
@@ -468,8 +469,8 @@ export class Menu {
           <p class="g-line"></p>
         </div>
         <div class="m-sub maps-block">
-          <h3>Map</h3>
-          <div class="maps">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}" title="${m.line}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
+          <h3>Map<em class="mp-line"></em></h3>
+          <div class="maps" style="--maps:${MAP_CARDS.length}">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
         </div>
         <div class="m-sub levels-block">
           <h3>Bots</h3>
@@ -564,6 +565,7 @@ export class Menu {
     this.gamesRow = q('.games-block');
     this.gameLine = q('.g-line');
     this.levelLine = q('.l-line');
+    this.mapLine = q('.mp-line');
     this.mapsRow = q('.maps-block');
     this.levelsRow = q('.levels-block');
     this.rankRow = q('.rank-block');
@@ -686,6 +688,12 @@ export class Menu {
       pointedAt = at;
       if (at) this.callbacks.onUi?.('hover');
     });
+    const maps = q<HTMLElement>('.maps');
+    const mapAt = (event: Event): void => this.showMapLine((event.target as Element).closest<HTMLElement>('[data-map]')?.dataset.map);
+    maps.addEventListener('pointerover', mapAt);
+    maps.addEventListener('focusin', mapAt);
+    maps.addEventListener('pointerleave', () => this.showMapLine());
+    maps.addEventListener('focusout', () => this.showMapLine());
     this.el.addEventListener('click', (event) => {
       const at = pressable(event.target);
       if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
@@ -979,6 +987,14 @@ export class Menu {
     const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
     this.q('.m-guide').classList.toggle('hidden', !banner);
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner);
+  }
+
+  /**
+   * The words for a map beside the Map heading: the one the pointer or the controller's ring is on, or else the one
+   * chosen. They take no room of their own, so five maps stay in one row.
+   */
+  private showMapLine(id: string = this.settings.map): void {
+    this.mapLine.textContent = MAP_CARDS.find((m) => m.id === id)?.line ?? '';
   }
 
   /** Draws the Trials page again, with the chosen hero's trial in full. */
@@ -1344,6 +1360,7 @@ export class Menu {
     this.showGuide();
     this.gameLine.textContent = GAME_CARDS[game].line;
     this.levelLine.textContent = LEVELS[difficulty].line;
+    this.showMapLine();
     this.showRoom();
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
       const which = button.dataset.hero as HeroId;

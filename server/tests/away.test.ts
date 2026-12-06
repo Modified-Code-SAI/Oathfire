@@ -163,9 +163,12 @@ describe('a player who is away', () => {
       for (let s = 0; s < 40 && !hero.alive; s++) net.run(0.5);
       net.run(0.5);
     }
-    const stood = { ...hero.pos };
-    net.run(1);
-    expect(apart(hero.pos, stood)).toBeLessThan(0.05);
+    // It stands: no bot walks it on. Watched by its own speed, not by where it is, as an enemy who runs into a hero
+    // standing still eases them aside a little without their walking a step.
+    for (let k = 0; k < TICK_RATE; k++) {
+      net.run(1 / TICK_RATE);
+      expect(Math.hypot(hero.vel.x, hero.vel.z)).toBeLessThan(0.05);
+    }
   });
 
   it('is not let go of while their game sends, however long they stand still', async () => {
