@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, DAZE, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -533,6 +533,77 @@ describe('a sound from behind a wall', () => {
     const beside = heard({ x: 0, y: 0, z: 1 }, () => false);
     expect(beside.asked).toHaveLength(0);
     expect(beside.cutoff).toBeGreaterThan(WALLED.cutoff * 4);
+  });
+});
+
+describe('a sound from above or below', () => {
+  /** The colouring a sound at `at` is given at the height band, in dB, or null if none; the ear at 1.6 m. */
+  const tilt = (at: V3 | null): number | null => {
+    const { audio, chain, fixed } = engine();
+    audio.setEar(0, 1.6, 0, 0);
+    audio.play('weight.cinderBolt', at);
+    const band = chain.made.filter((n) => !fixed.has(n)).find((n) => n.kind === 'filter' && n.type === 'peaking');
+    if (!band) return null;
+    expect(band.frequency.value).toBe(HEIGHT.band);
+    // It sits between the dulling and the fade, so it is undone with them.
+    expect([...band.to][0]!.kind).toBe('gain');
+    return band.gain.value;
+  };
+
+  it('is brighter from overhead and duller from well below, by how steeply', () => {
+    expect(tilt({ x: 0, y: 9.6, z: -0.1 })).toBeCloseTo(HEIGHT.lift);
+    // A foe on a roof 4 m up and 8 m off.
+    const roof = tilt({ x: 0, y: 5.6, z: -8 })!;
+    expect(roof).toBeGreaterThan(1);
+    expect(roof).toBeLessThan(HEIGHT.lift);
+    // The street 6 m under the edge of a roof, 4 m out.
+    expect(tilt({ x: 0, y: -4.4, z: -4 })).toBeLessThan(-2);
+    expect(tilt({ x: 0, y: -4.4, z: -4 })).toBeGreaterThanOrEqual(HEIGHT.dip);
+  });
+
+  it('leaves alone whatever is on the same ground: feet and middles a little below the ear, and the player\'s own', () => {
+    expect(tilt({ x: 0, y: 0, z: -2 })).toBeNull();
+    expect(tilt({ x: 0, y: 1, z: -6 })).toBeNull();
+    expect(tilt({ x: 0, y: 2.4, z: -9 })).toBeNull();
+    expect(tilt(null)).toBeNull();
+  });
+});
+
+describe('a stunned player', () => {
+  interface Dazed { dazed: { clear: Node; dull: Node }; world: Node; master: Node; speech: Node; announcerBus: Node; bed: Node }
+  it('hears the world dull with a ring in the ears, and clear again once the stun wears off', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const inside = audio as unknown as Dazed;
+    const { clear, dull } = inside.dazed;
+    // Clear to begin with, the low cut silent.
+    expect(clear.gain.value).toBe(1);
+    expect(dull.gain.value).toBe(0);
+    audio.daze(true);
+    expect(clear.gain.aims.at(-1)![0]).toBe(0);
+    expect(dull.gain.aims.at(-1)![0]).toBe(DAZE.gain);
+    // The ring: its pitches, heard straight into the mix, not through the low cut.
+    const ring = chain.made.filter((n) => !fixed.has(n) && n.kind === 'source');
+    expect(ring).toHaveLength(DAZE.ring.freq.length);
+    expect(chain.made.filter((n) => !fixed.has(n) && n.to.has(inside.master))).toHaveLength(1);
+    // Told again while still stunned, nothing more is made.
+    const made = chain.made.length;
+    audio.daze(true);
+    expect(chain.made.length).toBe(made);
+    audio.daze(false);
+    expect(clear.gain.aims.at(-1)![0]).toBe(1);
+    expect(dull.gain.aims.at(-1)![0]).toBe(0);
+    // And the ring is taken apart once it has died away.
+    chain.pass(DAZE.ring.hold + DAZE.ring.release + 0.5);
+    expect(wired()).toHaveLength(0);
+  });
+
+  it('still hears the voices and the announcer clear, and everything else dull', () => {
+    const { audio } = engine();
+    const inside = audio as unknown as Dazed;
+    expect(inside.speech.to.has(inside.master)).toBe(true);
+    expect(inside.announcerBus.to.has(inside.master)).toBe(true);
+    expect(inside.bed.to.has(inside.world)).toBe(true);
+    expect(inside.bed.to.has(inside.master)).toBe(false);
   });
 });
 

@@ -16,7 +16,7 @@
 import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
+import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -81,6 +81,8 @@ interface Moved {
   map: string | null;
   quick: boolean;
   bots: boolean;
+  /** How well its bots play, as its players last set it. */
+  level: BotLevelId | null;
   /** The keys its players had, for each to keep there (`Match.carryKeys`). */
   keys: string[];
   /** The lobby's step past which it is forgotten. */
@@ -199,7 +201,7 @@ export class Lobby {
       if (moved) {
         // Its players coming over to where its next match is played: the first opens it there, under its own code.
         this.moved.delete(code);
-        match = this.open(code, moved.game, moved.map, moved.quick, moved.bots);
+        match = this.open(code, moved.game, moved.map, moved.quick, moved.bots, undefined, moved.level);
         match.carryKeys(moved.keys);
         this.options.log?.(`Room ${code} opened for its next match (${moved.game} on ${match.map.id})`);
       }
@@ -208,14 +210,14 @@ export class Lobby {
         // run, at an update or a restart. Asked to, it is opened again under its code, for all of them to come back to.
         if (hello.reopen !== true || !hello.key || !isRoomCode(code)) return refuse('room-not-found');
         if (this.roomsTaken >= this.maxRooms) return refuse('server-full');
-        match = this.open(code, game, map, quick, hello.bots, hello.duelSize);
+        match = this.open(code, game, map, quick, hello.bots, hello.duelSize, hello.level);
         this.options.log?.(`Room ${code} opened again for its players coming back (${game} on ${match.map.id})`);
       }
     } else {
       if (quick) match = this.quickRoom(game, map, hello.leaving?.trim().toUpperCase() ?? null);
       if (!match) {
         if (this.roomsTaken >= this.maxRooms) return refuse('server-full');
-        match = this.open(this.newCode(), game, map, quick, hello.bots, hello.duelSize);
+        match = this.open(this.newCode(), game, map, quick, hello.bots, hello.duelSize, hello.level);
       }
     }
     const player = match.join(conn, hello);
@@ -224,14 +226,18 @@ export class Lobby {
     return { match, player };
   }
 
-  /** Opens a room under `code`, played for `game` on `map`, with `size` heroes a side if it is a duel. */
-  private open(code: string, game: RoomGame, map: string | null, quick: boolean, bots: boolean | null | undefined, size?: unknown): Match {
+  /**
+   * Opens a room under `code`, played for `game` on `map`, with `size` heroes a side if it is a duel, and its bots
+   * playing as well as `level` says.
+   */
+  private open(code: string, game: RoomGame, map: string | null, quick: boolean, bots: boolean | null | undefined, size?: unknown, level?: BotLevelId | null): Match {
     const match = new Match({
       ...this.options.match,
       code,
       rng: this.options.match?.rng ?? this.rng,
       game,
       quick,
+      ...(level ? { level } : {}),
       ...roomSetup(game, bots, quick, size),
       ...(map ? { mapId: map } : {}),
     });
@@ -283,7 +289,7 @@ export class Lobby {
   private move(code: string, match: Match): void {
     const place = match.moving!;
     this.options.log?.(`Room ${code} moves on to ${place.game}${place.map ? ` on ${place.map}` : ''} (${match.humans} playing)`);
-    this.moved.set(code, { game: place.game, map: place.map, quick: match.quick, bots: match.bots, keys: match.keys(), until: this.steps + MOVED_TICKS });
+    this.moved.set(code, { game: place.game, map: place.map, quick: match.quick, bots: match.bots, level: match.level, keys: match.keys(), until: this.steps + MOVED_TICKS });
     match.moveOut();
     this.rooms.delete(code);
     this.emptySince.delete(code);

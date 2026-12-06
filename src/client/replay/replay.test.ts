@@ -539,4 +539,16 @@ describe('the showing', () => {
     // Each way in is made once.
     expect(gated.play).toBe(gated.play);
   });
+
+  it('never leaves the player dazed behind a replay, nor hears the replay dazed', () => {
+    const calls: string[] = [];
+    const audio = new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => calls.push([name, ...args].join(' ')) });
+    let open = true;
+    const gated = gateAudio(audio as never, () => open);
+    gated.daze(true);
+    open = false;
+    gated.daze(false);
+    gated.daze(true);
+    expect(calls).toEqual(['daze true', 'daze false', 'daze false']);
+  });
 });
