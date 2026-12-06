@@ -48,8 +48,13 @@ export type RoomGame = ObjectiveMode | 'skirmish' | 'duel' | 'freeplay';
 export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay'];
 /** What only a room of one's own is played for, with friends who are given its code. Quick play never opens one. */
 export const HOSTED_GAMES: readonly RoomGame[] = ['duel', 'freeplay'];
-/** True for an objective mode, played on a map built for it, which whoever opens the room picks. */
-export const isObjective = (game: RoomGame): game is ObjectiveMode => game !== 'skirmish' && !HOSTED_GAMES.includes(game);
+/** The objective modes, each played on a map built for it. */
+export const OBJECTIVE_MODES: readonly ObjectiveMode[] = ['emberRun', 'stronghold', 'signalFires'];
+/**
+ * True for an objective mode, played on a map built for it, which whoever opens the room picks. It takes any name of
+ * what a match is played for, so that the game's own (Elimination, played only against bots) are asked about too.
+ */
+export const isObjective = (game: string): game is ObjectiveMode => (OBJECTIVE_MODES as readonly string[]).includes(game);
 
 /** How many heroes each side of a duel has: one against one, or two against two. */
 export type DuelSize = 1 | 2;

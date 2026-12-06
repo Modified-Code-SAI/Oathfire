@@ -119,7 +119,7 @@ import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, isRoomGame, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
 import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
@@ -259,7 +259,7 @@ const start = async (): Promise<void> => {
       if (online) tellTitle(online);
     },
     onNext: (game, map) => {
-      if (online && !online.spent && online.lost === null) online.askNext(game, map);
+      if (online && !online.spent && online.lost === null && isRoomGame(game)) online.askNext(game, map);
     },
     onUi: (what) => {
       // A press is a click, so sound and music may start from it. Pointing at something is not.
@@ -1425,6 +1425,7 @@ const start = async (): Promise<void> => {
     if (!online && session.config.gauntlet) return boutTitle(session.config.gauntlet);
     if (!online && session.config.game === 'duel') return `${duelName(duelSize(session.config.duelSize))} in ${where}`;
     if (online?.freePlay) return `Free play in ${where}`;
+    if (mode === 'elimination') return `Elimination in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
   };
 
@@ -1569,7 +1570,7 @@ const start = async (): Promise<void> => {
         title: builds.title(config.hero),
         card: cardInfo(myCard({ settings, builds })),
         // What a new room is played for. A friend's room plays what it plays.
-        game: config.game ?? 'skirmish',
+        game: config.game && isRoomGame(config.game) ? config.game : 'skirmish',
         map: config.map ?? null,
         // A private room of one's own: whether bots play the seats nobody does.
         bots: menu.roomBots,
@@ -1782,8 +1783,9 @@ const start = async (): Promise<void> => {
     const was = session.config;
     const map = session.map.id;
     const played = online ? online.game : (was.game ?? 'skirmish');
-    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel against bots stays one.
-    const game = isObjective(played) || (!online && played === 'duel') ? played : 'skirmish';
+    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel or
+    // Elimination against bots stays one.
+    const game = isObjective(played) || (!online && (played === 'duel' || played === 'elimination')) ? played : 'skirmish';
     const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
@@ -2423,9 +2425,10 @@ const start = async (): Promise<void> => {
         mine: session.me.team,
         score: session.score,
         target: goalOf(),
-        left: Math.max(0, session.ticksLeft / TICK_RATE),
-        // Ember Run's points are called as they are scored, by the turns that score them.
-        leads: session.objective?.mode !== 'emberRun',
+        // Elimination's clock is the round's, so the last minute of the match is not called on it.
+        left: session.objective?.mode === 'elimination' ? Infinity : Math.max(0, session.ticksLeft / TICK_RATE),
+        // Ember Run's points are called as they are scored, by the turns that score them, and Elimination's rounds by their ends.
+        leads: session.objective?.mode !== 'emberRun' && session.objective?.mode !== 'elimination',
       };
       for (const line of matchWatch.step(state)) say(line);
     }
@@ -2569,6 +2572,11 @@ const start = async (): Promise<void> => {
     if (heardNews) audio.play(heardNews.name, null, { gain: heardNews.gain });
     heardNews = null;
   };
+  /** Elimination's rounds as the player knows them: "You lead 2 to 1", "They lead 3 to 2", "Level at 1". */
+  const roundsLine = (score: readonly number[], mine: number): string => {
+    const ours = score[mine] ?? 0, theirs = score[1 - mine] ?? 0;
+    return ours === theirs ? `Level at ${ours}` : ours > theirs ? `You lead ${ours} to ${theirs}` : `They lead ${theirs} to ${ours}`;
+  };
   const announce = (news: ObjectiveEvent): void => {
     const view = session.objective;
     if (!view) return;
@@ -2576,7 +2584,8 @@ const start = async (): Promise<void> => {
     const ours = 'team' in news && news.team === mine;
     switch (news.type) {
       case 'roundStart':
-        if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
+        if (view.mode === 'elimination') hud.herald(news.round === 1 ? 'Elimination' : `Round ${news.round}`, news.round === 1 ? `One life each round \u00b7 first to ${view.target} rounds` : `${roundsLine(view.score, mine)} \u00b7 one life each`);
+        else if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
         else if (view.mode === 'signalFires') hud.herald('Signal Fires', 'Light the three fires, and keep them burning');
         else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
         newsSound('objective.round');
@@ -2648,10 +2657,25 @@ const start = async (): Promise<void> => {
         else hud.herald('The enemy blazes', 'They hold all three fires. Take one back!', 'foe');
         newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
+      case 'roundWon':
+        if (ours) hud.herald(news.byTime ? 'Round won on time' : 'Round won', news.byTime ? `More of you standing \u00b7 ${roundsLine(news.score, mine)}` : `They are all down \u00b7 ${roundsLine(news.score, mine)}`, 'friend');
+        else hud.herald(news.byTime ? 'Round lost on time' : 'Round lost', news.byTime ? `More of them standing \u00b7 ${roundsLine(news.score, mine)}` : `Your team is all down \u00b7 ${roundsLine(news.score, mine)}`, 'foe');
+        newsSound(ours ? 'objective.won' : 'objective.lost');
+        break;
+      case 'roundLevel':
+        hud.herald('Nobody takes the round', news.byTime ? 'Level on heroes and health when time ran out' : 'The last of both sides fell together');
+        newsSound('objective.round');
+        break;
+      case 'lastStanding':
+        if (!ours) hud.herald('One enemy left', 'Bring them down to take the round', 'friend');
+        else if (hero.alive) hud.herald('Last one standing', 'The round is yours to win', 'foe');
+        else hud.herald('One of yours left', 'Your team is down to its last hero', 'foe');
+        newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.8);
+        break;
       default:
         break;
     }
-    say(newsLine(news, view, mine, (index) => firePlace(index, mine)));
+    say(newsLine(news, view, mine, (index) => firePlace(index, mine), hero.alive));
   };
 
   /** Signal Fires: which fire is by each team's gate, as places in the view's list, for the map being played. */
@@ -2675,9 +2699,41 @@ const start = async (): Promise<void> => {
   const here: [number, number] = [0, 0];
   const hidden = (u: Unit): boolean => sim.isStealthed(u);
   const objectiveAt = { x: 0, y: 0, z: 0 };
+  /**
+   * Elimination's round at the top of the screen: which round, a mark for each hero standing on either side, and the
+   * bar filled as the enemy falls. The round's clock is the match clock above it.
+   */
+  const describeRound = (view: ObjectiveView, mine: number): ObjectiveFrame => {
+    const o = objectiveFrame;
+    const standing = view.standing ?? [0, 0];
+    const ours = standing[mine as 0 | 1], theirs = standing[(1 - mine) as 0 | 1];
+    const foes = session.seats.filter((seat) => seat.team !== mine).length || 1;
+    o.contested = false;
+    o.overtime = false;
+    o.seconds = null;
+    o.at = null;
+    o.fires = null;
+    here[0] = ours;
+    here[1] = theirs;
+    o.here = here;
+    o.progress = (foes - theirs) / foes;
+    o.side = 'friend';
+    if (view.phase === 'rest') {
+      o.what = 'Next round';
+      o.note = 'Everyone goes back to their gate, whole';
+    } else {
+      o.what = `Round ${view.round ?? 1}`;
+      o.note = !hero.alive ? 'You are out until the next round. Watch your team'
+        : theirs === 1 && ours > 0 ? 'One enemy left!'
+        : ours === 1 ? 'You are the last one standing'
+        : `${ours} of yours standing, ${theirs} of theirs`;
+    }
+    return o;
+  };
   /** Puts an objective mode into the few words and the one bar at the top of the screen. */
   const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
     const o = objectiveFrame;
+    if (view.mode === 'elimination') return describeRound(view, mine);
     const sideOf = (team: number): 'friend' | 'foe' | 'none' => (team < 0 ? 'none' : team === mine ? 'friend' : 'foe');
     const ring = view.ring, cart = view.cart;
     o.contested = false;
@@ -2902,6 +2958,8 @@ const start = async (): Promise<void> => {
   /** True once the player has been told that the connection to the server is gone. */
   let lostShown = false;
 
+  /** True while the player's fallen hero is out until the next round: in Elimination, which brings nobody back mid-round. */
+  const outThisRound = (): boolean => !hero.alive && hero.respawnTick < 0 && session.objective?.mode === 'elimination' && !session.over;
   /** Seconds until the player's fallen hero is back. Online the hero keeps its own time, a little ahead of everyone else's. */
   const backIn = (): number => Math.max(0, (hero.respawnTick - (online ? online.world.tickOf(hero) : sim.tick)) / TICK_RATE);
 
@@ -3210,8 +3268,10 @@ const start = async (): Promise<void> => {
         mates.push({ id: u.id, alive: u.alive, x: u.pos.x, z: u.pos.z });
       }
     }
-    const down = fight && !hero.alive && hero.respawnTick >= 0;
-    const back = down ? backIn() : 0;
+    // In Elimination the fallen are out until the round is over, with no time to tell.
+    const out = outThisRound();
+    const down = fight && !hero.alive && (hero.respawnTick >= 0 || out);
+    const back = !down ? 0 : out ? -1 : backIn();
     watched = watch.update(dt, { down, replay: replays.busy, backIn: back, mates, fell: hero.pos });
     const seat = watched === null ? null : (session.seats.find((s) => s.unit.id === watched) ?? null);
     const keys = {
@@ -3543,6 +3603,7 @@ const start = async (): Promise<void> => {
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
       hud.setRoster(rosterFaces(session.seats, session.me, (unit) => (online ? online.world.tickOf(unit) : sim.tick)));
       if (!hero.alive && hero.respawnTick >= 0) hud.setFallen(backIn());
+      else if (!hero.alive && outThisRound()) hud.setFallen(-1);
     }
     // While a replay is on, the ring, the cart and the draughts are drawn as they were in it.
     if (!replays.showing) draughtVisuals?.update(sim, time);

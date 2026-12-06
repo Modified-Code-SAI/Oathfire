@@ -156,6 +156,19 @@ describe('the turns of a match', () => {
     expect(newsLine({ type: 'point', team: 0, score: [1, 0] }, { mode: 'emberRun' }, 0, place)).toBeNull();
   });
 
+  it('calls Elimination\'s rounds: each start, who took it, and a side down to its last hero', () => {
+    const e = { mode: 'elimination' } as const;
+    expect(newsLine({ type: 'roundStart', round: 1 }, e, 0, place)).toBe('open.elimination');
+    expect(newsLine({ type: 'roundStart', round: 3 }, e, 0, place)).toBe('round.fight');
+    expect(newsLine({ type: 'roundWon', team: 1, byTime: false, score: [0, 1] }, e, 1, place)).toBe('roundWon.ours');
+    expect(newsLine({ type: 'roundWon', team: 1, byTime: true, score: [0, 1] }, e, 0, place)).toBe('roundWon.theirs');
+    expect(newsLine({ type: 'roundLevel', byTime: true }, e, 0, place)).toBe('roundLevel');
+    // The player's side down to one: theirs to win if it is them still standing.
+    expect(newsLine({ type: 'lastStanding', team: 0 }, e, 0, place, true)).toBe('last.you');
+    expect(newsLine({ type: 'lastStanding', team: 0 }, e, 0, place, false)).toBe('last.ours');
+    expect(newsLine({ type: 'lastStanding', team: 1 }, e, 0, place, true)).toBe('last.theirs');
+  });
+
   it('names runs of defeats as the screen does', () => {
     expect([1, 2, 3, 4, 5, 9].map(streakLine)).toEqual([null, 'streak2', 'streak3', 'streak4', 'streak5', 'streak5']);
   });

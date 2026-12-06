@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ASSIST_LEVELS } from './aim';
 import { CROSS_COLORS, CROSSHAIRS } from './hud/crosshair';
 import { HUD_SIZES, HUD_WIDTHS } from './hud/cues';
-import { DEFAULT_SETTINGS, type Settings, loadSettings } from './settings';
+import { DEFAULT_SETTINGS, GAMES, type Settings, isRoomGame, loadSettings, playable } from './settings';
 import { FOE_COLORS } from './teamColors';
 
 /** A choice other than the default one, so that the default coming back would show. */
@@ -80,5 +80,18 @@ describe('settings read back from the browser', () => {
 
   it('are the defaults when what was kept is not settings at all', () => {
     for (const text of ['{', 'null', '[]', '0', '"text"', '', 'x'.repeat(5000)]) expect(withKept(text)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('where each way to play is offered', () => {
+  it('offers Elimination against bots only, and never asks a match server for it', () => {
+    expect(playable('elimination', { mode: 'skirmish', roomKind: 'quick' })).toBe(true);
+    expect(playable('elimination', { mode: 'online', roomKind: 'quick' })).toBe(false);
+    expect(playable('elimination', { mode: 'online', roomKind: 'private' })).toBe(false);
+    expect(isRoomGame('elimination')).toBe(false);
+    expect(isRoomGame('duel')).toBe(true);
+    expect(GAMES).toContain('elimination');
+    // Kept from one visit to the next, for a match against bots.
+    expect(withKept({ ...DEFAULT_SETTINGS, mode: 'skirmish', game: 'elimination' }).game).toBe('elimination');
   });
 });

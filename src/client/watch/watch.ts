@@ -34,7 +34,7 @@ export interface WatchScene {
   down: boolean;
   /** True while a replay holds the screen or is about to. */
   replay: boolean;
-  /** Seconds until the player's hero is back. */
+  /** Seconds until the player's hero is back, or -1 for out until the round is over (Elimination). */
   backIn: number;
   /** The player's team mates, in the order of their seats; never the player themselves. */
   mates: readonly Mate[];
@@ -137,7 +137,7 @@ export class Watch {
     if (this.sinceReplay >= 0) this.sinceReplay += dt;
     const ready = this.sinceReplay >= 0 ? this.sinceReplay >= WATCH.handOver : this.downFor >= WATCH.after;
     // Not when the hero is about to be back anyway: a glimpse of someone else just before the eye comes home is no help.
-    if (!ready || this.own || (this.target === null && s.backIn < WATCH.least)) {
+    if (!ready || this.own || (this.target === null && s.backIn >= 0 && s.backIn < WATCH.least)) {
       this.asked = 0;
       this.drop();
       return null;

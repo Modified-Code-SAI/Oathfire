@@ -1400,8 +1400,10 @@ export class Match {
    * and gets that hero afresh at its own end of the map, with the score and the clock set back.
    */
   private rematch(): void {
-    if (this.rules) {
-      this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
+    // A room only ever plays an objective mode by its rules (Elimination is played against bots alone).
+    const mode = this.rules?.view.mode;
+    if (this.rules && mode && isObjective(mode)) {
+      this.rules = makeObjective(mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
       const objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units, () => this.sim.tick);
       for (const world of this.botWorlds) world.objective = objective;
     }
