@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CLEAR_BY, CLEAR_FROM, SHADE_BY, SHADE_FROM, SNOW_BY, SNOW_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
-import { landGeo } from './realWorld';
+import { CLEAR_BY, CLEAR_FROM, CROWN, SHADE_BY, SHADE_FROM, SNOW_BY, SNOW_FROM, cloudDrift, cloudLevel, driftClouds, farLandMaterial, withoutClouds } from './farLand';
+import { landGeo, landHeight } from './realWorld';
 
 const basic = THREE.ShaderLib.basic;
 
@@ -137,5 +137,53 @@ describe('the far land lit for each dot', () => {
     expect(snowy).toBeGreaterThan(position.count * 0.002);
     expect(snowy).toBeLessThan(position.count * 0.03);
     expect(low).toBe(0);
+  });
+});
+
+describe('the woods on the far hills', () => {
+  it('draws the woods tree by tree only when asked, before the land is lit, from the noise every surface shares', () => {
+    const plain = farLandMaterial(light(1, 0.6));
+    expect((plain.userData.land.landWoods.value as THREE.Vector2).toArray()).toEqual([0, 0]);
+    const mat = farLandMaterial({ ...light(1, 0.6), woods: { autumn: 0.3 } });
+    const shader = compile(mat);
+    const uniforms = shader.uniforms as Record<string, { value: unknown }>;
+    expect((uniforms.landWoods!.value as THREE.Vector2).toArray()).toEqual([1, 0.3]);
+    expect(uniforms.landNoiseMap!.value).toBeInstanceOf(THREE.Texture);
+    const fragment = shader.fragmentShader;
+    const crowns = fragment.indexOf(`vec2 p = at / ${CROWN.toFixed(1)};`);
+    expect(crowns).toBeGreaterThan(0);
+    // The crowns tip the land's slope, so the sky and the sun both light them.
+    expect(fragment.indexOf('sky = mix( 1.0, ( 0.7 + 0.45 * n.y ) * vLandHollow')).toBeGreaterThan(crowns);
+    expect(shader.vertexShader).toContain('vLandWood = landWood;');
+  });
+
+  it('marks how wooded each corner of the sheet is, and none of the river\'s bed', () => {
+    const bank = 65.5;
+    const geo = landGeo(new THREE.Color(0.9, 0.8, 0.7), new THREE.Color(0.8, 0.85, 0.95), new THREE.Color(0.2, 0.2, 0.2), new THREE.Color(1, 1, 1), 0.004, bank);
+    const position = geo.getAttribute('position'), wood = geo.getAttribute('landWood');
+    expect(wood.count).toBe(position.count);
+    let wooded = 0;
+    for (let i = 0; i < position.count; i++) {
+      const w = wood.getX(i);
+      expect(w).toBeGreaterThanOrEqual(0);
+      expect(w).toBeLessThanOrEqual(1);
+      if (Math.abs(position.getZ(i)) < bank) expect(w, 'under the river').toBe(0);
+      if (w > 0.5) wooded++;
+    }
+    expect(wooded).toBeGreaterThan(position.count * 0.1);
+  });
+
+  it('lays a river valley\'s floor past the map just above the map\'s ground, falling into the river at its banks', () => {
+    const bank = 65.5;
+    for (const x of [-300, -170, 170, 240]) {
+      // On the floor, a little way back from the bank.
+      expect(landHeight(x, bank + 8, bank)).toBeGreaterThan(0.8);
+      expect(landHeight(x, -(bank + 8), bank)).toBeGreaterThan(0.8);
+      // In the river, under the water (at 1.2 m below the ground).
+      expect(landHeight(x, bank - 2, bank)).toBeLessThan(-1.2);
+      expect(landHeight(x, 0, bank)).toBeLessThan(-1.2);
+    }
+    // Where the far land begins, by the map, it stays under the map's own ground.
+    expect(landHeight(100, bank + 8, bank)).toBeLessThan(0);
   });
 });
