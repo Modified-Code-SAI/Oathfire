@@ -469,6 +469,13 @@
 .r-all.tally .row.top { font-size: 0.92em; }
 .r-all.tally .row.top > span, .r-all.tally .row.top > b { font-size: 11px; }
 .r-buttons { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.8em; align-items: stretch; }
+/* The buttons stay in view on a short screen, held at the card's foot while what is above them scrolls. While it
+   scrolls (menu.ts watchSummary), a shade behind them keeps what passes under from showing between them. */
+.r-card > .r-buttons { position: sticky; bottom: 0; z-index: 1; }
+.r-card.scrolls > .r-buttons::before {
+  content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: -1.2em; bottom: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(10, 7, 5, 0), rgba(10, 7, 5, 0.94) 1.2em);
+}
 .r-buttons .play { font-size: 1.45em; }
 .r-menu { font: 700 1.05em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff6e0; }
 .r-note { margin: 0; font: 500 0.95em var(--body); color: var(--parchment-dim); }
@@ -581,11 +588,23 @@
   .s-group h3 { padding-bottom: 0.35em; }
   .sound-state { min-height: 2em; }
   .cross-view { height: 4.4em; }
+  /* The summary after a match: a smaller banner and closer rows, so it and its buttons fit without scrolling. */
+  .r-card { gap: 0.7em; }
+  .r-banner { padding: 0.1em 0 0.6em; }
+  .r-banner h2 { font-size: 3.8em; }
+  .r-score { margin-top: 0.15em; }
+  .r-you { gap: 0.6em; }
+  .r-hero img { width: 3em; height: 3em; }
+  .r-stat { padding: 0.45em 0.9em 0.4em; }
+  .r-stat b { font-size: 1.6em; }
 }
 /* Shorter still (a 1280x720 window): the pages' text a touch smaller than its usual least, still a little above its
    share of a 1080 screen's. The tabs and the dock keep theirs, so a long hero name still fits beside Play. */
 @media (max-height: 760px) {
   .m-page { font-size: 12px; }
+  .r-card { gap: 0.55em; }
+  .r-banner h2 { font-size: 3.2em; }
+  .r-you { gap: 0.5em; }
   .modes button { padding: 0.35em 1.1em 0.4em 0.9em; }
   .m-sub { margin-top: 0.5em; }
   .maps img { aspect-ratio: 2.2 / 1; }

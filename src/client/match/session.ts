@@ -11,6 +11,7 @@ import { botObjective } from '../../../server/bots/objective';
 import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
 import { botBuild } from '../../../server/bots/profiles';
 import type { CallId } from '../../sim/calls';
+import type { CardInfo } from '../../sim/card';
 import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
@@ -124,6 +125,8 @@ export interface Seat extends Tally {
    * server last said; -1 for none. Left out here in the browser, where the only person is the player.
    */
   title?: number;
+  /** Online, the card of the person in the seat (src/sim/card.ts), as the server last said. Left out for a bot. */
+  card?: CardInfo | null;
 }
 
 /**

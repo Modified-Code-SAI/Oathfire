@@ -9,6 +9,7 @@ import type { InputCmd } from '../types';
 import type { RoomGame } from './arena';
 import type { CallId } from '../calls';
 import type { EmoteId } from '../emotes';
+import type { CardInfo } from '../card';
 import { ByteReader, type ByteWriter } from './wire';
 
 /**
@@ -121,6 +122,8 @@ export interface Hello {
    * left out for none. A signed-in player's is checked against their save, as their forms are.
    */
   title?: number | null;
+  /** The player's card (src/sim/card.ts), for the others in the room to see. A signed-in player's is checked against their save. */
+  card?: CardInfo | null;
 }
 
 /** From a seated player who is leaving on purpose: the seat is given to a bot at once rather than kept for them. */
@@ -145,6 +148,8 @@ export interface Pick {
   token?: string | null;
   /** The title worn as the hero picked, as in the hello. Left out, the title worn now is kept if the hero is the same. */
   title?: number | null;
+  /** The player's card, as in the hello, when it has changed. Left out, the card stays as it is. */
+  card?: CardInfo | null;
 }
 
 /** The messages a player's game sends as text: the hello, then any picks, and a bye on leaving. */
@@ -196,6 +201,8 @@ export interface SeatInfo {
   empty?: boolean;
   /** The title the person in the seat wears, by its place in their hero's titles (src/sim/mastery.ts). Left out for none. */
   title?: number;
+  /** The card of the person in the seat (src/sim/card.ts). Left out for a bot, and for a person whose game sent none. */
+  card?: CardInfo;
 }
 
 export interface Welcome {

@@ -204,6 +204,27 @@ export const WALLED = { cutoff: 1100, gain: 0.5, near: 1.5, lifts: [0.5, 1.6] } 
  * behind, in hertz, and how loud it is against the same sound in front.
  */
 export const REAR = { cutoff: 5200, gain: 0.85 } as const;
+/**
+ * The player's own blows and spells, heard wide. Every recording in the bank is mono, so a sound of the player's own,
+ * which has no place to be panned to, sat as one point in the middle of the head while the fight around it was spread
+ * all round: own sounds measured 30 dB less wide than the world's. A game's own weapons are heard wide, so here each
+ * bright layer of such a sound is set to one side, the next to the other, by up to `spread` (a panner's -1 to 1), each
+ * a little less than the last by a varying share (`jitter`), and which side comes first changes from sound to sound. The layers that carry the
+ * weight stay in the middle, where the punch is: the recordings in `weight`, which are mostly below 300 Hz, and any
+ * layer filtered below `low` Hz. Different layers on either side add up as they did when a speaker plays both in one.
+ * `kinds` are the sounds that are the hero's own doing; the menu's clicks, the hit confirm and the news stay centred.
+ */
+export const WIDE = {
+  spread: 0.6,
+  jitter: 0.35,
+  low: 1500,
+  weight: ['boom', 'quake', 'fire', 'hit_wood', 'hollow_wood', 'hit_stone', 'thump', 'thunder', 'hit_heavy', 'fireball', 'hit_plate', 'blast_big', 'body_fall'] as readonly string[],
+  kinds: [
+    'shot', 'blow', 'cast', 'melee', 'burst', 'channel', 'channelEnd', 'channelDry', 'ray', 'arc', 'pulse', 'drink', 'strikeCall', 'strikeLand',
+    'strikeMiss', 'weight', 'barrier', 'barrierEnd', 'barrierHit', 'barrierBreak', 'summon', 'summonEnd', 'stanceEnd', 'teleport', 'catch', 'return',
+    'zone', 'reach', 'frozen', 'break',
+  ] as readonly string[],
+} as const;
 const FAINT = 0.5;
 /** The sound clock is behind when it covers less than this share of each second. */
 const BEHIND = 0.85;
@@ -382,6 +403,13 @@ export class GameAudio {
   private lastKill = -1;
   private kills = 0;
   private stepSide = 1;
+  /** The player's own sounds heard wide (`WIDE`), and the side the next bright layer of each goes to. */
+  private readonly widths = new WeakMap<AudioNode, { side: number }>();
+  /**
+   * Walks round 0 to 1 by the golden share, for how far each wide layer goes and which side a sound starts on: as even
+   * as chance and never in a rut, and it leaves the random takes and pitches as they were.
+   */
+  private turn = 0;
   /** When each named sound last played, so a volley is one sound and not twelve. */
   private readonly lastPlayed = new Map<string, number>();
   /** When each recording now playing will end, to know how much is sounding at once. */
@@ -1127,6 +1155,7 @@ export class GameAudio {
       nodes.push(dull, fade, pan);
     } else {
       input.connect(mix);
+      if (!into && WIDE.kinds.includes(kind)) this.widths.set(input, { side: this.spin() < 0.5 ? -1 : 1 });
     }
     if (echo > 0 && this.echo) {
       // The echo fades more slowly with distance than the sound itself, so far things sound far.
@@ -1217,7 +1246,7 @@ export class GameAudio {
   }
 
   /** Shapes a layer's loudness over time and sends it on its way. Gives back what it wired in. */
-  private shape(input: AudioNode, out: AudioNode, s: Shape): AudioNode[] {
+  private shape(input: AudioNode, out: AudioNode, s: Shape, bright = false): AudioNode[] {
     const ctx = this.ctx!;
     const start = this.now() + (s.delay ?? 0);
     const attack = s.attack ?? 0.004, hold = s.hold ?? 0;
@@ -1240,9 +1269,34 @@ export class GameAudio {
     }
     env.gain.setValueAtTime(s.gain, start + attack + hold);
     env.gain.exponentialRampToValueAtTime(s.gain * SILENT, start + attack + hold + s.release);
-    input.connect(env).connect(out);
     nodes.push(env);
+    input.connect(env).connect(bright ? this.lane(out, nodes) : out);
     return nodes;
+  }
+
+  /**
+   * Where a bright layer of a sound goes: straight into it, or, for one of the player's own heard wide, through a
+   * panner set to the side after the last layer's. What it adds goes into `nodes`, to be taken apart with the layer.
+   */
+  private spin(): number {
+    this.turn = (this.turn + 0.6180339887) % 1;
+    return this.turn;
+  }
+
+  private lane(out: AudioNode, nodes: AudioNode[]): AudioNode {
+    const wide = this.widths.get(out);
+    if (!wide) return out;
+    wide.side = -wide.side;
+    const ctx = this.ctx!;
+    // A layer that goes straight in is heard at full strength from both sides at once, and a panner sends a single
+    // layer out with half that power whatever its setting, so it is lifted to stay as loud as it was.
+    const lift = ctx.createGain();
+    lift.gain.value = Math.SQRT2;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = wide.side * WIDE.spread * (1 - WIDE.jitter * this.spin());
+    lift.connect(pan).connect(out);
+    nodes.push(lift, pan);
+    return lift;
   }
 
   private span(s: Shape): number {
@@ -1261,7 +1315,9 @@ export class GameAudio {
     filter.type = l.filter;
     filter.Q.value = l.q ?? 0.8;
     this.ride(filter.frequency, l.freq, start, length);
-    this.ending(out, src, [filter, ...this.shape(src.connect(filter), out, l)], start + length + 0.03);
+    const top = typeof l.freq === 'number' ? l.freq : Math.max(...l.freq.map(([, f]) => f));
+    const bright = !(l.filter === 'lowpass' && top <= WIDE.low) && !(l.filter === 'bandpass' && top <= WIDE.low / 2);
+    this.ending(out, src, [filter, ...this.shape(src.connect(filter), out, l, bright)], start + length + 0.03);
     src.start(start, Math.random() * (src.buffer.duration - 0.1));
     src.stop(start + length + 0.03);
   }
@@ -1336,7 +1392,8 @@ export class GameAudio {
     } else {
       env.gain.setValueAtTime(gain, start);
     }
-    node.connect(env).connect(out);
+    const weight = WIDE.weight.includes(l.set) || (l.lowpass !== undefined && l.lowpass <= WIDE.low);
+    node.connect(env).connect(weight ? out : this.lane(out, nodes));
     src.start(start, skip);
     if (back) {
       // It stops dead, a hair short of the end so the cut does not click.

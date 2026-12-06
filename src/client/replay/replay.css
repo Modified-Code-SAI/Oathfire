@@ -51,3 +51,5 @@
 .hud.replaying .herald, .hud.replaying .board { visibility: hidden; }
 /* The list of defeats goes on, below the band. */
 .hud.replaying .feed { top: calc(8.5vh + 14px); }
+/* Online, a person's card stands in for their face and name. */
+.replay-veil .rv-who .pcard { --pc: 15px; }

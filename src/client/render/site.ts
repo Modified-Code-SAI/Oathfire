@@ -51,6 +51,11 @@ export interface Site {
   paved?: Array<{ x1: number; x2: number; z1: number; z2: number; y: number }>;
   /** A river that the map stands over: its level, and how far from the middle line each bank is. */
   water?: { level: number; bank: number };
+  /**
+   * A quarry cut down into the low ground, from the middle out to `x` either side and `z` either end: no ground is laid
+   * over it, and the map's own pieces draw its floors and the land left standing in it.
+   */
+  hollow?: { x: number; z: number };
   /** Arches under a bridge, from pier to pier: the bridge's two sides, the height of its underside, and each opening. */
   arches?: { x1: number; x2: number; top: number; foot: number; spans: Array<[number, number]> };
   /** What the sides of raised ground are faced with. */
@@ -260,18 +265,68 @@ const TEMPLE_SITE: Site = {
   shadow: { halfX: 44, halfZ: 70 },
 };
 
+/** Hewnhollow: the land's turf round the quarry, the quarrymen's cottages along its sides, and woods beyond. */
+const QUARRY_SITE: Site = {
+  // From where the ridge comes out on the land, across to the gate and on through the court.
+  paths: bothEnds<PathSeg>([[0, 34, 0, 47, 3.2], [0, 47, 0, 60, 3]], (p) => [p[0], p[1], p[2], -p[3], p[4]]),
+  banners: gateBanners([[-6.2, 47.95, 5], [6.2, 47.95, 5]], courtBanners(48, 5, 18)),
+  houses: [
+    [-34, 22, 0.08, 7.5, 9, 5.4, 5.6, 'roofRed'], [-36, -10, -0.06, 8, 9.5, 5.8, 5.8, 'roofTeal'], [-34, -38, 0.1, 7.5, 9, 5.2, 5.6, 'roofRed'],
+    [35, 30, -0.08, 8, 9, 5.6, 5.8, 'roofRed'], [36, 2, 0.05, 7.5, 9.5, 5.4, 5.6, 'roofRed'], [34, -26, -0.1, 8, 9, 6, 5.8, 'roofTeal'],
+    [-13, 75, 1.5, 8, 9, 5.6, 5.6, 'roofRed'], [14, 76, 1.62, 8, 9, 6, 5.8, 'roofTeal'], [-14, -76, 1.52, 8, 9, 5.8, 5.6, 'roofTeal'], [13, -75, 1.6, 8, 9, 5.6, 5.8, 'roofRed'],
+  ],
+  trees: [
+    ...scatter(61, 16, -44, -29, -64, 64, 0, (x, z) => Math.abs(x + 35) < 6 && [22, -10, -38].some((hz) => Math.abs(z - hz) < 7)),
+    ...scatter(62, 16, 29, 44, -64, 64, 0, (x, z) => Math.abs(x - 35) < 6 && [30, 2, -26].some((hz) => Math.abs(z - hz) < 7)),
+    ...scatter(63, 9, -24, 24, 64, 71), ...scatter(64, 9, -24, 24, -71, -64),
+  ],
+  keep: false,
+  spawnRing: false,
+  wood: (x, z) => Math.abs(x) > 48 || Math.abs(z) > 80,
+  woodRing: { from: 50, to: 120, count: 150 },
+  lawns: [
+    // The land before each gate, and the turf left on the ridge either side of its road.
+    { x1: -23.8, x2: 23.8, z1: 34, z2: 47.8, y: 0 }, { x1: -23.8, x2: 23.8, z1: -47.8, z2: -34, y: 0 },
+    ...([
+      { x1: -4.9, x2: -2, z1: 11.1, z2: 33.9, y: 0, thick: 9 }, { x1: 2, x2: 4.9, z1: 11.1, z2: 33.9, y: 0, thick: 9 },
+      // Grass taking hold on the pits' floors, along the feet of the faces where nobody walks.
+      { x1: -23.8, x2: -21, z1: 0.5, z2: 3.5, y: -4.5, thick: 4 }, { x1: 21.2, x2: 23.8, z1: 0.5, z2: 8.5, y: -4.5, thick: 4 },
+      { x1: -9.8, x2: -8.6, z1: 11.2, z2: 19.5, y: -4.5, thick: 3 }, { x1: 5.2, x2: 6, z1: 11.2, z2: 18.5, y: -4.5, thick: 3 },
+    ] as Lawn[]).flatMap((l) => [l, { ...l, z1: -l.z2, z2: -l.z1 }]),
+    { x1: 25.6, x2: 44, z1: -64, z2: 64, y: 0, thick: 4 }, { x1: -44, x2: -25.6, z1: -64, z2: 64, y: 0, thick: 4 },
+  ],
+  bare: [],
+  // The shrine's court, round the shafts down into the gallery, and the road along the ridge.
+  paved: [
+    { x1: -10, x2: 10, z1: 1, z2: 11, y: 0 }, { x1: -10, x2: 10, z1: -11, z2: -1, y: 0 },
+    { x1: -6.5, x2: 6.5, z1: -1, z2: 1, y: 0 }, { x1: -10, x2: -8.5, z1: -1, z2: 1, y: 0 }, { x1: 8.5, x2: 10, z1: -1, z2: 1, y: 0 },
+    { x1: -2, x2: 2, z1: 11, z2: 34, y: 0 }, { x1: -2, x2: 2, z1: -34, z2: -11, y: 0 },
+  ],
+  earthFace: 'wall',
+  hollow: { x: 25.5, z: 34 },
+  // High, and down the length of the pits, so that their floors are in the sun and not the shade of their faces.
+  sunDir: [-0.3, 0.66, 0.69],
+  shadow: { halfX: 44, halfZ: 70 },
+};
+
 const SITES: Record<string, Site> = {
   vowbridge: BRIDGE_SITE,
   bellgarth: ABBEY_SITE,
   harrowmill: HAMLET_SITE,
   fanewood: TEMPLE_SITE,
+  hewnhollow: QUARRY_SITE,
 };
 
 /** The site that goes with a map. Any version of the Proving Yard has the yard's. */
 export const siteFor = (map: MapDef): Site => SITES[map.id] ?? YARD_SITE;
 
-/** True where the low ground is laid under z1 to z2: everywhere, or on a river map only out on its banks. */
-export const groundLaid = (site: Site, z1: number, z2: number): boolean => !site.water || z1 >= site.water.bank || z2 <= -site.water.bank;
+/**
+ * True where the low ground is laid under z1 to z2 (and x1 to x2): everywhere, but on a river map only out on its banks,
+ * and on a quarry map only outside the hollow.
+ */
+export const groundLaid = (site: Site, z1: number, z2: number, x1 = 0, x2 = 0): boolean =>
+  (!site.water || z1 >= site.water.bank || z2 <= -site.water.bank) &&
+  (!site.hollow || z1 >= site.hollow.z || z2 <= -site.hollow.z || x1 >= site.hollow.x || x2 <= -site.hollow.x);
 
 /**
  * True for earth that is not raised at all: a floor whose top is the low ground itself, there to be stood on.
@@ -283,7 +338,7 @@ export const earthOnGround = (site: Site, piece: Piece): boolean =>
   piece.style === 'earth' &&
   !piece.ramp &&
   Math.abs(piece.pos.y + piece.half.y) < 0.02 &&
-  groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z);
+  groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z, piece.pos.x - piece.half.x, piece.pos.x + piece.half.x);
 
 /** True where a solid piece stands on ground of height `y`, so nothing grows through it. */
 export const blockedAt = (pieces: readonly Piece[], x: number, y: number, z: number): boolean => {
