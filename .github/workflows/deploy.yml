@@ -32,10 +32,30 @@ jobs:
         env:
           # The match server on Google Cloud Run (see server/README.md). Not a secret: every player's game connects to it.
           VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
-      # A robot opens the game just built and plays a little of every kind of match against bots, as every hero
-      # and on every map (tools/robots/smoke.cjs). An error on the page fails the check, so it is not published.
+      - name: Keep the built site for publishing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  # A robot builds the game the same way, opens it and plays a little of every kind of match against bots, as every
+  # hero and on every map (tools/robots/smoke.cjs). An error on the page fails the check, and the site is not
+  # published. It runs beside the tests, in a job of its own, so that the check takes no longer than the slower of the two.
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the site
+        run: npx vite build
+        env:
+          VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
       - name: Robot play-test of the built game
-        timeout-minutes: 15
         run: |
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps --only-shell chromium
@@ -47,17 +67,13 @@ jobs:
           name: robot-pictures
           path: robot-pictures
           if-no-files-found: ignore
-      - name: Keep the built site for publishing
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: dist
 
   # The site goes up once the server it talks to has been put up (or has nothing to change), so that a newly loaded
-  # game never plays its new rules against an older server. It goes up even if putting the server up failed.
+  # game never plays its new rules against an older server. It goes up even if putting the server up failed, but
+  # never if the robot's play-test did.
   publish:
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    needs: [build, server]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.robot.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: [build, server, robot]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -72,10 +88,11 @@ jobs:
   # Puts the match server up again on Google Cloud Run when the rules it runs have changed (see server/README.md).
   # GitHub signs in through workload identity federation: no key is stored, and Google only lets in builds of
   # main in this repository. The server is labelled with the commit it was built from, and what changed since
-  # that commit decides, so a run cut short by a newer push is made up by the next one.
+  # that commit decides, so a run cut short by a newer push is made up by the next one. Like the site, it waits for
+  # the robot's play-test, so that new rules never go up on the server while the site stays as it was.
   server:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    needs: [build, robot]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -150,7 +150,8 @@ const clock = () => new Date().toISOString().slice(11, 19);
     await page.waitForFunction((from) => window.__oathfire.sim.tick >= from + 60, from, { timeout: 180000, polling: 500 })
       .then(() => console.log(`${clock()} ok   running by itself: a second of play went by`))
       .catch(() => wrong.push('running by itself: a second of play did not go by in three minutes'));
-    if (args.out) await page.screenshot({ path: path.join(args.out, 'by-itself.png') });
+    // A picture only if something went wrong: with the game running on its own clock, taking one is slow.
+    if (args.out && wrong.length) await page.screenshot({ path: path.join(args.out, 'by-itself.png'), timeout: 20000 }).catch(() => {});
     await page.close();
   }
 
