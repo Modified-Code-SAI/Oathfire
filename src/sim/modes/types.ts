@@ -10,6 +10,11 @@
 import type { V3 } from '../vec';
 
 export type ObjectiveMode = 'emberRun' | 'stronghold' | 'signalFires';
+/**
+ * Whatever rules a match is played by beside the fight's own: an objective mode, or Elimination (elimination.ts),
+ * which has no objective on the map but rounds like Ember Run's, played in the Proving Yard.
+ */
+export type RulesMode = ObjectiveMode | 'elimination';
 
 /** A ring that is being fought over. */
 export interface RingView {
@@ -53,10 +58,12 @@ export type Phase =
   /** A short breath after a point, before the next round. */
   | 'rest'
   /** Stronghold: a ring is lit. Signal Fires: the whole match. */
-  | 'hold';
+  | 'hold'
+  /** Elimination: a round is being fought. */
+  | 'fight';
 
 export interface ObjectiveView {
-  mode: ObjectiveMode;
+  mode: RulesMode;
   phase: Phase;
   /** Points scored by each team, and how many win. */
   score: [number, number];
@@ -94,6 +101,10 @@ export interface ObjectiveView {
    * gone in lighting it. Left out by the other modes.
    */
   fires?: RingView[];
+  /** Elimination: the round being fought, from 1. Left out by the other modes. */
+  round?: number;
+  /** Elimination: how many heroes of each team are standing. Left out by the other modes. */
+  standing?: [number, number];
 }
 
 /** Things a mode tells the screen about as they happen. */
@@ -124,6 +135,12 @@ export type ObjectiveEvent =
   /** Signal Fires: a team holds every fire at once, and scores faster until it loses one. */
   | { type: 'blaze'; team: number }
   | { type: 'point'; team: number; score: [number, number] }
+  /** Elimination: a team took a round, with the other side all down, or with more standing when its clock ran out (`byTime`). */
+  | { type: 'roundWon'; team: number; byTime: boolean; score: [number, number] }
+  /** Elimination: a round nobody took: both sides fell at once, or were level when its clock ran out. */
+  | { type: 'roundLevel'; byTime: boolean }
+  /** Elimination: a team is down to its last hero standing. */
+  | { type: 'lastStanding'; team: number }
   | { type: 'matchOver'; winner: number };
 
 /** What every objective mode can do. */

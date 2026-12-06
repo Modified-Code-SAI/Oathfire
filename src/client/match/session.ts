@@ -16,7 +16,7 @@ import type { CardInfo } from '../../sim/card';
 import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
-import { type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
+import { Elimination, type Objective, type ObjectiveEvent, type ObjectiveView, makeObjective, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { DUEL, type DuelSize, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { entityLists } from '../../sim/net/state';
@@ -214,8 +214,8 @@ export class Session implements Sitting {
   constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     this.config = config;
     this.mode = config.mode;
-    // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
-    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel') ? config.game : 'skirmish';
+    // Free play is only played online: asked for here, it is a skirmish. A duel and Elimination are played here against bots.
+    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel' || config.game === 'elimination') ? config.game : 'skirmish';
     this.map = placeOf(config);
     const collision = new MapCollision(this.map);
     this.collision = collision;
@@ -250,6 +250,8 @@ export class Session implements Sitting {
     const nav = navFor(this.map, collision);
     const levels: { friends: BotLevel; foes: BotLevel } = SKIRMISH.levels[config.difficulty ?? 'normal'];
     if (this.game !== null && isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
+    // Elimination keeps its rounds by the same seam, in the Proving Yard.
+    else if (this.game === 'elimination') this.rules = new Elimination(this.sim);
     const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
@@ -277,8 +279,9 @@ export class Session implements Sitting {
       }
     }
     this.me = me!;
-    // Everyone runs out of their gate at the start, as they will each time they come back.
-    if (this.rules) startHomeRun(this.sim);
+    // Everyone runs out of their gate at the start, as they will each time they come back. Not in Elimination, whose
+    // yard is small and whose fallen come back only with the next round.
+    if (this.rules && !(this.rules instanceof Elimination)) startHomeRun(this.sim);
   }
 
   get objective(): ObjectiveView | null {
@@ -369,6 +372,8 @@ export class Session implements Sitting {
     if (this.mode === 'practice' || this.over) return true;
     const unit = this.me.unit;
     if (!unit.alive) return false;
+    // In Elimination a fresh hero would be a second life: a change is made only as a round begins, else at the next.
+    if (this.rules instanceof Elimination && !this.rules.picking) return false;
     const near = (at: { x: number; z: number }): boolean => Math.hypot(at.x - unit.pos.x, at.z - unit.pos.z) <= HERO_SWITCH.gateRadius;
     // Where they come back counts as a gate too: in Ember Run that can be a camp by the shrine.
     return this.map.spawns.some((s) => (s.team === undefined || s.team === unit.team) && near(s.pos)) || (!!unit.hero && near(unit.hero.spawn.pos));
@@ -513,7 +518,7 @@ export class Session implements Sitting {
         this.sim.events = [];
       }
       const view = rules.view;
-      stepHomeRun(this.sim, events, view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
+      if (!(rules instanceof Elimination)) stepHomeRun(this.sim, events, view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
       this.score[0] = view.score[0];
       this.score[1] = view.score[1];
       this.ticksLeft = view.matchClock;

@@ -25,7 +25,16 @@ export const ANNOUNCER_LINES = {
   'open.emberRun': { text: 'Ember Run. Light the shrine!', how: 'call' },
   'open.stronghold': { text: 'Stronghold. Take the ring, and hold it!', how: 'call' },
   'open.signalFires': { text: 'Signal Fires. Light all three!', how: 'call' },
+  'open.elimination': { text: 'Elimination. One life each. Fight!', how: 'call' },
   round: { text: 'Next round. To the shrine!', how: 'call' },
+  // Elimination's rounds: each one after the first, who took it, and a side down to its last hero.
+  'round.fight': { text: 'Next round. Fight!', how: 'call' },
+  'roundWon.ours': { text: 'Your team takes the round!', how: 'call' },
+  'roundWon.theirs': { text: 'The enemy takes the round.', how: 'tell' },
+  roundLevel: { text: 'Nobody takes the round.', how: 'tell' },
+  'last.you': { text: 'You are the last one standing!', how: 'call' },
+  'last.ours': { text: 'Your team has one hero left!', how: 'call' },
+  'last.theirs': { text: 'One enemy left!', how: 'call' },
   // Ember Run.
   'shrine.ours': { text: 'Your team has lit the shrine. Push the cart!', how: 'call' },
   'shrine.theirs': { text: 'The enemy has lit the shrine. Stop that cart!', how: 'call' },
@@ -90,7 +99,7 @@ const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, oath: 3, foeOath: 2, st
 /** What kind each line is, for its weight. */
 const kindOf = (line: AnnouncerLine): keyof typeof WEIGHT => {
   if (line === 'victory' || line === 'defeat' || line === 'draw') return 'result';
-  if (line.startsWith('open.') || line === 'round') return 'open';
+  if (line.startsWith('open.') || line === 'round' || line === 'round.fight') return 'open';
   if (line.startsWith('streak')) return 'streak';
   if (line === 'oath.foe') return 'foeOath';
   if (line.startsWith('oath.')) return 'oath';
@@ -182,12 +191,19 @@ export type FirePlace = 'near' | 'middle' | 'far';
  * The line for a turn of an objective match, from the player's side, or null for one the announcer lets pass.
  * `mine` is the player's team, and `place` says where a signal fire stands for them.
  */
-export const newsLine = (news: ObjectiveEvent, view: Pick<ObjectiveView, 'mode'>, mine: number, place: (index: number) => FirePlace): AnnouncerLine | null => {
+export const newsLine = (news: ObjectiveEvent, view: Pick<ObjectiveView, 'mode'>, mine: number, place: (index: number) => FirePlace, standing = false): AnnouncerLine | null => {
   const ours = 'team' in news && news.team === mine;
   const side = ours ? 'ours' : 'theirs';
   switch (news.type) {
     case 'roundStart':
-      return news.round === 1 ? `open.${view.mode}` : view.mode === 'emberRun' ? 'round' : null;
+      return news.round === 1 ? `open.${view.mode}` : view.mode === 'emberRun' ? 'round' : view.mode === 'elimination' ? 'round.fight' : null;
+    case 'roundWon':
+      return `roundWon.${side}`;
+    case 'roundLevel':
+      return 'roundLevel';
+    case 'lastStanding':
+      // The player's own side down to one: told to them as theirs to win, if it is them.
+      return ours ? (standing ? 'last.you' : 'last.ours') : 'last.theirs';
     case 'ringTaken':
       return view.mode === 'emberRun' ? `shrine.${side}` : view.mode === 'stronghold' ? `ring.${side}` : null;
     case 'cartHome':

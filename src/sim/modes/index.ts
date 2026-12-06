@@ -8,11 +8,12 @@ import { Stronghold } from './stronghold';
 import type { Objective, ObjectiveMode } from './types';
 
 export { AXLE, CART_SOLID, EMBER_RUN, EmberRun, campOn } from './emberRun';
+export { ELIMINATION, Elimination } from './elimination';
 export { HOME_RUN, arriveHome, giveHomeRun, running, startHomeRun, stepHomeRun } from './homeRun';
 export { Road } from './road';
 export { SIGNAL_FIRES, SignalFires, homeFires } from './signalFires';
 export { STRONGHOLD, Stronghold } from './stronghold';
-export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView, Phase, RingView } from './types';
+export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView, Phase, RingView, RulesMode } from './types';
 
 /**
  * The mode's rules for a match on `sim`. The map must be one built for objectives. `coin` is 0 or 1, for anything

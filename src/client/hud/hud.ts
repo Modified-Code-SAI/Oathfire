@@ -702,7 +702,7 @@ export class Hud {
     while (this.feedLines.length > 5) this.feedLines.pop()!.el.remove();
   }
 
-  /** Shows that the player's hero is down and when they return, or clears it with null. */
+  /** Shows that the player's hero is down and when they return (-1: with the next round), or clears it with null. */
   setFallen(seconds: number | null): void {
     this.fallen.classList.toggle('show', seconds !== null);
     this.hud.classList.toggle('down', seconds !== null);
@@ -711,10 +711,10 @@ export class Hud {
       this.fallenBy.innerHTML = this.fallenRecap.innerHTML = '';
       return;
     }
-    const whole = Math.ceil(seconds);
+    const whole = seconds < 0 ? -2 : Math.ceil(seconds);
     if (whole !== this.lastBack) {
       this.lastBack = whole;
-      this.fallenBack.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
+      this.fallenBack.textContent = whole < 0 ? 'Out until the next round' : whole > 0 ? `Back in ${whole}` : 'Returning';
     }
   }
 

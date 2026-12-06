@@ -31,9 +31,10 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
-import { DUEL, type DuelSize, NEXT_GAMES, isObjective } from '../../sim/net/arena';
+import { DUEL, type DuelSize, NEXT_GAMES, type RoomGame, isObjective } from '../../sim/net/arena';
+import { ELIMINATION } from '../../sim/modes/elimination';
 import type { NextPlace } from '../../sim/net/protocol';
-import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, playable } from '../settings';
+import { BOTS_ONLY, DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, isRoomGame, playable } from '../settings';
 import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
@@ -196,9 +197,13 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
   signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
+  elimination: { name: 'Elimination', line: `Five against five in the Proving Yard, one life each round. Bring down all five to take a round. First to ${ELIMINATION.target} rounds.` },
   duel: { name: 'Duel', line: `One against one, or two against two, in the Proving Yard. First to ${DUEL.target[1]} defeats, or ${DUEL.target[2]} two against two.` },
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
 };
+
+/** True for what a room of friends can move on to for its next match (`NEXT_GAMES`). */
+const nextable = (game: Game): game is RoomGame => isRoomGame(game) && NEXT_GAMES.includes(game);
 
 /** A duel by its size, as the menu names it: "1v1 Duel", "2v2 Duel". */
 export const duelName = (size: number): string => `${size}v${size} Duel`;
@@ -1369,7 +1374,8 @@ export class Menu {
     // Free play is offered online, where a private room can be opened for friends. A duel is offered everywhere.
     let shown = 0;
     for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) {
-      const hide = (mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game)) || (picking && !NEXT_GAMES.includes(button.dataset.game as Game));
+      const shows = button.dataset.game as Game;
+      const hide = (mode !== 'online' && ONLINE_ONLY.includes(shows)) || (mode === 'online' && BOTS_ONLY.includes(shows)) || (picking && !nextable(shows));
       button.classList.toggle('hidden', hide);
       if (!hide) shown++;
     }
@@ -1645,7 +1651,7 @@ export class Menu {
     const place = this.roomPlace;
     if (!place?.picks) return null;
     const { game, map } = this.settings;
-    if (!NEXT_GAMES.includes(game)) return null;
+    if (!nextable(game)) return null;
     const ask: NextPlace = { game, map: isObjective(game) ? map : null };
     const same = (p: NextPlace | null): boolean => p !== null && p.game === ask.game && (p.map ?? null) === ask.map;
     // Asking for what it plays now calls off another pick, so that is offered only while there is one.

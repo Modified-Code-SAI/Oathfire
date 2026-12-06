@@ -117,10 +117,11 @@ export class WatchTag {
       this.ultEl.textContent = ult >= 100 ? 'Ultimate ready' : `Ultimate ${ult}%`;
       this.ultEl.classList.toggle('ready', ult >= 100);
     }
-    const whole = Math.ceil(backIn);
+    // Less than nothing is out until the round is over (Elimination).
+    const whole = backIn < 0 ? -2 : Math.ceil(backIn);
     if (whole !== this.shownBack) {
       this.shownBack = whole;
-      this.back.textContent = whole > 0 ? `Back in ${whole}` : 'Returning';
+      this.back.textContent = whole < 0 ? 'Out this round' : whole > 0 ? `Back in ${whole}` : 'Returning';
     }
   }
 }

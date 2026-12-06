@@ -54,6 +54,13 @@ describe('Watch', () => {
     expect(run(w, WATCH.handOver + 0.05, scene())).toBe(12);
   });
 
+  it('watches a mate for as long as a hero is out until the next round (Elimination), with no time to tell', () => {
+    const w = new Watch();
+    expect(run(w, 3, scene({ backIn: -1 }))).toBe(12);
+    expect(run(w, 30, scene({ backIn: -1 }))).toBe(12);
+    expect(w.update(1 / 60, scene({ down: false, backIn: 0 }))).toBeNull();
+  });
+
   it('does not start when the hero is nearly back, and stops the moment they are', () => {
     const w = new Watch();
     expect(run(w, 3, scene({ backIn: 1 }))).toBeNull();
