@@ -109,6 +109,8 @@ import { type Burner, OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
+import { type BoutOutcome, type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../sim/gauntlet';
+import { boutTitle } from './gauntlet/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
 import { duelSize, isObjective } from '../sim/net/arena';
@@ -951,8 +953,8 @@ const start = async (): Promise<void> => {
     name: settings.name,
     room: menu.room,
     team: menu.team,
-    // The ranked ladder says what is played, where, and against which bots.
-    ...(rankedChosen() ? rankedMatch() : {}),
+    // The ranked ladder says what is played, where, and against which bots, and so does the Gauntlet.
+    ...(rankedChosen() ? rankedMatch() : gauntletChosen() ? gauntletMatch() : {}),
   });
   /** The next match on the ranked ladder: what is played, where, and against which bots. */
   const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
@@ -960,7 +962,44 @@ const start = async (): Promise<void> => {
     return { game, map, difficulty, ranked: true };
   };
   /** True if the menu asks for a match on the ranked ladder. */
-  const rankedChosen = (): boolean => settings.mode === 'skirmish' && settings.ranked;
+  const rankedChosen = (): boolean => settings.mode === 'skirmish' && settings.ranked && !settings.gauntletOn;
+  /** True if the menu asks for the Gauntlet's next bout. */
+  const gauntletChosen = (): boolean => settings.mode === 'skirmish' && settings.gauntletOn;
+  /** What the player has done in the Gauntlet. A run is drawn the first time and kept, as the menu does. */
+  const gauntlet = (): GauntletSave => {
+    const kept = gauntletFrom(settings.gauntlet);
+    if (kept) return kept;
+    const made = newGauntlet(Math.floor(Math.random() * 0xffffffff) + 1);
+    settings.gauntlet = gauntletText(made);
+    return made;
+  };
+  /** The Gauntlet's next bout: one against one in the Proving Yard, against its foe and bots. */
+  const gauntletMatch = (): Pick<SessionConfig, 'game' | 'duelSize' | 'difficulty' | 'gauntlet'> => {
+    const b = nextBout(gauntlet());
+    return { game: 'duel', duelSize: 1, difficulty: b.level, gauntlet: { bout: b.bout, foe: b.foe, body: b.body } };
+  };
+  /** The bout of the Gauntlet under way, from its start until it is on the run, or left. */
+  let gauntletOpen: Sitting | null = null;
+  /** Puts a bout on the Gauntlet, and keeps it with the settings and the account. */
+  const boutDone = (outcome: BoutOutcome, left: boolean): GauntletChange => {
+    const change = recordBout(gauntlet(), outcome, session.config.hero, left);
+    settings.gauntlet = gauntletText(change.after);
+    saveSettings(settings);
+    account?.settingsChanged('gauntlet');
+    gauntletOpen = null;
+    return change;
+  };
+  /** A bout given up before its summary, by leaving it or starting another: once fought at all, it ends the run. */
+  const gauntletLeft = (): void => {
+    if (!gauntletOpen || gauntletOpen !== session || resultShown) return;
+    const fought = session instanceof Session && session.ticksPlayed > 0;
+    if (!fought) {
+      gauntletOpen = null;
+      return;
+    }
+    const over = session.over && session.winner !== null;
+    boutDone(!over ? 'lost' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'won' : 'lost', !over);
+  };
   /** Where the player stands on the ranked ladder. */
   const ladder = () => ladderFrom(settings.ladder) ?? newLadder();
   /** The ranked match under way, from its start until its result is on the ladder, or it is left. */
@@ -969,9 +1008,9 @@ const start = async (): Promise<void> => {
    * Puts a match played to its end on the season's track: points for the minutes played and a win, and for each
    * challenge it finished. Keeps the track with the settings and the account.
    */
-  const playSeason = (seconds: number, won: boolean, news: readonly ChallengeNews[]): SeasonChange => {
+  const playSeason = (seconds: number, won: boolean, news: readonly ChallengeNews[], bout = false): SeasonChange => {
     const finished = news.filter((n) => n.finished);
-    const points = matchPoints(seconds, won) + finished.reduce((sum, n) => sum + (WEEKLY.some((w) => w.id === n.challenge.id) ? SEASON.weekly : SEASON.daily), 0);
+    const points = matchPoints(seconds, won, bout) + finished.reduce((sum, n) => sum + (WEEKLY.some((w) => w.id === n.challenge.id) ? SEASON.weekly : SEASON.daily), 0);
     const change = addPoints(seasonFrom(settings.season) ?? newSeasonSave(0), seasonAt(new Date()), points);
     settings.season = seasonText(change.after);
     saveSettings(settings);
@@ -1045,6 +1084,8 @@ const start = async (): Promise<void> => {
   const sameMatch = (): boolean => {
     // A ranked match is the one the menu shows for as long as ranked is chosen: the ladder chose it.
     if (rankedChosen() || session.config.ranked) return rankedChosen() === !!session.config.ranked;
+    // So is a bout of the Gauntlet, for as long as the Gauntlet is chosen.
+    if (gauntletChosen() || session.config.gauntlet) return gauntletChosen() === !!session.config.gauntlet;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
     if (isObjective(playing) && settings.map !== session.map.id) return false;
@@ -1389,6 +1430,7 @@ const start = async (): Promise<void> => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
     if (online?.game === 'duel') return `${duelName(online.perSide)} in ${where}`;
+    if (!online && session.config.gauntlet) return boutTitle(session.config.gauntlet);
     if (!online && session.config.game === 'duel') return `${duelName(duelSize(session.config.duelSize))} in ${where}`;
     if (online?.freePlay) return `Free play in ${where}`;
     return mode ? `${GAME_CARDS[mode].name} on ${where}` : `Skirmish in ${where}`;
@@ -1492,8 +1534,10 @@ const start = async (): Promise<void> => {
    */
   const begin = (config: SessionConfig, plain = false): void => {
     rankedLeft();
+    gauntletLeft();
     const next = new Session(config);
     if (config.ranked) rankedOpen = next;
+    if (config.gauntlet) gauntletOpen = next;
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -1593,6 +1637,7 @@ const start = async (): Promise<void> => {
     const who = waiting ? becomes(session.config, waiting) : null;
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
     if (session.config.ranked) return { title: 'Paused', line: `Ranked: ${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'Leaving a ranked match counts as a loss on the ladder.' };
+    if (session.config.gauntlet) return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave bout', cost: 'Leaving a bout ends your Gauntlet run.' };
     return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
@@ -1668,7 +1713,7 @@ const start = async (): Promise<void> => {
     const game = config.game ?? 'skirmish';
     const map = config.mode !== 'practice' && isObjective(game) ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
     const duel = duelName(duelSize(config.duelSize));
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? `Online ${duel}` : game === 'freeplay' ? 'Free play online' : 'Online match') : game === 'duel' ? duel : GAME_CARDS[game].name;
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? `Online ${duel}` : game === 'freeplay' ? 'Free play online' : 'Online match') : config.gauntlet ? `Gauntlet, bout ${config.gauntlet.bout}` : game === 'duel' ? duel : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1983,8 +2028,10 @@ const start = async (): Promise<void> => {
           stats: { defeats: me.defeats, assists: me.assists, falls: me.falls, damage: me.damage, healing: me.healing, shielded: me.shielded },
         })
       : undefined;
+    // A bout of the Gauntlet goes on the run: won, the next foe waits; lost, the run ends.
+    const bout = !online && counts && gauntletOpen === session ? boutDone(outcome, false) : undefined;
     // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
-    const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? []) : undefined;
+    const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
     if (earned) menu.showEarned(earned);
     // A title the match has just earned is worn at once, and the room is shown it.
@@ -1998,12 +2045,13 @@ const start = async (): Promise<void> => {
             : 'The next match in this room starts in a few moments, with the same teams.',
           again: 'Stay for the next',
         }
-      : session.config.ranked && settings.ranked && settings.mode === 'skirmish' ? { again: 'Next ranked match' } : {};
+      : bout && gauntletChosen() ? { again: bout.ended ? 'Start a new run' : bout.outcome === 'draw' ? 'Fight the bout again' : 'Next bout' }
+      : session.config.ranked && rankedChosen() ? { again: 'Next ranked match' } : {};
     const oath = oaths.of(session.me.index);
     // A ranked match goes on the ladder.
     const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
     if (ranked) menu.showSettings();
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, season, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, season, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;
@@ -2325,7 +2373,9 @@ const start = async (): Promise<void> => {
 
   /** True if the sitting about to be played in opens with a sweep: a match against bots, not yet begun. */
   const wantsIntro = (): boolean =>
-    settings.intro && online === null && session instanceof Session && session.mode === 'skirmish' && session.ticksPlayed === 0 && !(trial && trial.sitting === session);
+    settings.intro && online === null && session instanceof Session && session.mode === 'skirmish' && session.ticksPlayed === 0 && !(trial && trial.sitting === session) &&
+    // In the Gauntlet only a run's first bout opens with the sweep: the herald names each foe after it.
+    (session.config.gauntlet?.bout ?? 1) === 1;
 
   const startIntro = (): void => {
     const me = session.me, team = me.team;
@@ -2476,6 +2526,12 @@ const start = async (): Promise<void> => {
   };
   /** A skirmish or a duel against bots begins: its line across the screen, and the announcer's. */
   const skirmishBegins = (): void => {
+    const bout = session.config.gauntlet;
+    if (session instanceof Session && bout) {
+      hud.herald(`Gauntlet \u00b7 Bout ${bout.bout}`, `${heroName(bout.foe, bout.body)} \u00b7 first to ${session.target} defeats`);
+      say('open.duel');
+      return;
+    }
     if (session instanceof Session && session.game === 'duel') {
       hud.herald(duelName(duelSize(session.config.duelSize)), `First to ${session.target} defeats`);
       say('open.duel');

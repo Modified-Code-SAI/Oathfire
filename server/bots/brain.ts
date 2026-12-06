@@ -251,6 +251,17 @@ const FALL_BACK = {
   chanceSkilled: 1,
 } as const;
 /**
+ * Nearly beaten with the blows still landing (`FLEE`), a bot gets away, with its F if it can, and keeps going, back
+ * toward its healer, its friends or home, still shooting, as a skilled player does, rather than walk straight back
+ * into the blows it got away from. Not at the objective: time on it wins those matches.
+ */
+const AWAY = {
+  /** The longest it keeps going for, in seconds. */
+  most: 3,
+  /** Mended to this share of its health, shields counting, it goes back in. */
+  until: 0.6,
+} as const;
+/**
  * About to fall with its ultimate full, a bot stops keeping it for the crowd it was made for and spends it on
  * whoever is in reach, as a player would rather than die holding it: below this share of its health, shields
  * counting, while still being hit, or being worn down fast enough to fall within `ahead` seconds once under `soon`.
@@ -446,6 +457,8 @@ export class Bot {
   /** While the bot backs off to its healer: the healer, and when it stops. */
   private healer: Unit | null = null;
   private healerUntil = 0;
+  /** Until when it keeps going after getting away (`AWAY`). */
+  private awayUntil = 0;
   /** What a team mate last asked of this bot, while it holds. */
   private order: Order | null = null;
   /** A foe a team mate pinged, fought before others until `focusUntil`. */
@@ -480,6 +493,7 @@ export class Bot {
     this.ally = null;
     this.task = null;
     this.escapeWay = null;
+    this.awayUntil = 0;
     this.path = [];
     this.goal = -1;
     this.ultSteady = 0;
@@ -724,6 +738,26 @@ export class Bot {
       }
     }
 
+    // Got away from a fight it was losing: keep going, toward its healer, friends or home, still shooting.
+    if (tick < this.awayUntil) {
+      const held = goal !== null && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + GOAL_FAR;
+      if (held || order?.call === 'push' || (u.hp + u.shield) >= u.maxHp * AWAY.until) this.awayUntil = 0;
+      else {
+        const to = this.healerNear() ?? this.rally ?? u.hero?.spawn.pos ?? null;
+        if (to && Math.hypot(to.x - u.pos.x, to.z - u.pos.z) > FALL_BACK.close) {
+          const steer = this.follow(to, tick);
+          wantX = steer.x;
+          wantZ = steer.z;
+          if (fighting && target) {
+            // Sidestepping as it goes, to be harder to hit.
+            const tx = target.pos.x - u.pos.x, tz = target.pos.z - u.pos.z, d = Math.hypot(tx, tz) || 1;
+            wantX -= (tz / d) * this.strafe * 0.3;
+            wantZ += (tx / d) * this.strafe * 0.3;
+          }
+        }
+      }
+    }
+
     // Badly hurt, with a healing draught standing a short run away: go and drink it, still fighting on the way.
     // Not while pushing, as asked.
     const draught = order?.call === 'push' ? null : this.draughtFor(tick, fighting ? target : null);
@@ -761,8 +795,19 @@ export class Bot {
       const way = this.fleeWay();
       if (way) {
         this.escapeWay = { x: way.x, z: way.z, impact: tick };
+        this.awayUntil = tick + Math.round((FLEE.turn + AWAY.most) * TICK_RATE);
         task = this.task = { slot: 'f', use: ESCAPE_USE, ally: null, pressed: false, holdLeft: 1, deadline: tick + Math.round(FLEE.turn * TICK_RATE) };
       }
+    }
+    if (
+      tick >= this.awayUntil &&
+      task?.use !== ESCAPE_USE &&
+      skill >= ESCAPE.minSkill &&
+      (!this.escape || cool.f !== 0 || stance) &&
+      this.cornered(tick, fighting ? target : null, dist, profile, goal)
+    ) {
+      // Nearly beaten under the blows with nothing to get away with: back off all the same.
+      this.awayUntil = tick + Math.round(AWAY.most * TICK_RATE);
     }
     if (task?.use === ESCAPE_USE && this.escapeWay && !harm) {
       // On its way out: walking that way too, for an F that carries it the way it walks.
@@ -1373,16 +1418,7 @@ export class Bot {
     if (len < 1e-9) return null;
     x /= len;
     z /= len;
-    let healer: V3 | null = null, near: number = FLEE.healer;
-    for (const o of this.world.sim.units) {
-      if (o === u || !o.alive || !o.hero || o.team !== u.team || roleOf(o) !== 'mender') continue;
-      const d = Math.hypot(o.pos.x - u.pos.x, o.pos.z - u.pos.z);
-      if (d < near && d > 3) {
-        near = d;
-        healer = o.pos;
-      }
-    }
-    const to = healer ?? this.rally ?? u.hero?.spawn.pos ?? null;
+    const to = this.healerNear() ?? this.rally ?? u.hero?.spawn.pos ?? null;
     if (to) {
       const tx = to.x - u.pos.x, tz = to.z - u.pos.z, d = Math.hypot(tx, tz);
       if (d > 1) {
@@ -1405,6 +1441,21 @@ export class Bot {
       if (this.landsSafe(wx, wz)) return { x: wx, z: wz };
     }
     return null;
+  }
+
+  /** Where its nearest healer stands, if one of its own is within `FLEE.healer` and not right beside it. */
+  private healerNear(): V3 | null {
+    const u = this.unit;
+    let healer: V3 | null = null, near: number = FLEE.healer;
+    for (const o of this.world.sim.units) {
+      if (o === u || !o.alive || !o.hero || o.team !== u.team || roleOf(o) !== 'mender') continue;
+      const d = Math.hypot(o.pos.x - u.pos.x, o.pos.z - u.pos.z);
+      if (d < near && d > 3) {
+        near = d;
+        healer = o.pos;
+      }
+    }
+    return healer;
   }
 
   /**

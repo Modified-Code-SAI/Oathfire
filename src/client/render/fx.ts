@@ -8,10 +8,12 @@ import * as THREE from 'three';
 import type { WorldView } from '../world';
 import type { Projectile } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
+import { BILLOW_FRAG, BILLOW_VERT, type BillowLook, billowBlend, billowMap } from './billow';
 import { blobGeo } from './geo';
 import { crystalGeo, iceMaterial } from './ice';
 import { rng } from './paint';
 import { glowMap } from './viewmodel';
+import { SUN_DIR } from './yard';
 
 export const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
   const c = document.createElement('canvas');
@@ -264,11 +266,16 @@ export class Particles {
   private readonly sizes: Float32Array;
   private readonly colors: Float32Array;
   private readonly physics: Float32Array;
+  /** How far through its life each is, 0 to 1, for those drawn as lumpy puffs (`billow`). */
+  private readonly age: Float32Array | null;
   private cursor = 0;
   readonly material: THREE.ShaderMaterial;
 
-  /** With a `map`, every particle is that picture, upright on the screen and tinted, in place of a round dot. */
-  constructor(max: number, additive: boolean, softness = additive ? 0.5 : 0.12, map: THREE.Texture | null = null) {
+  /**
+   * With a `map`, every particle is that picture, upright on the screen and tinted, in place of a round dot.
+   * With a `billow` look, every one is a lumpy puff of smoke or flame that frays as it ages (billow.ts).
+   */
+  constructor(max: number, additive: boolean, softness = additive ? 0.5 : 0.12, map: THREE.Texture | null = null, billow: BillowLook | null = null) {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.tint = new Float32Array(max * 4);
@@ -279,17 +286,32 @@ export class Particles {
     this.sizes = new Float32Array(max * 2);
     this.colors = new Float32Array(max * 7);
     this.physics = new Float32Array(max * 2);
+    this.age = billow ? new Float32Array(max) : null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('tint', new THREE.BufferAttribute(this.tint, 4).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    if (this.age) {
+      // Each place in the pool has its own lie of lumps and its own turn, whoever is drawn in it.
+      const seed = new Float32Array(max * 3);
+      const random = rng(4211 + max);
+      for (let i = 0; i < seed.length; i++) seed[i] = random();
+      geo.setAttribute('seed', new THREE.BufferAttribute(seed, 3));
+      geo.setAttribute('age', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
+    }
     this.material = new THREE.ShaderMaterial({
-      vertexShader: PARTICLE_VERT,
-      fragmentShader: map ? PICTURE_FRAG : PARTICLE_FRAG,
-      uniforms: { pixelsPerMetre: { value: 800 }, softness: { value: softness }, map: { value: map } },
+      vertexShader: billow ? BILLOW_VERT(billow) : PARTICLE_VERT,
+      fragmentShader: billow ? BILLOW_FRAG(billow) : map ? PICTURE_FRAG : PARTICLE_FRAG,
+      uniforms: {
+        pixelsPerMetre: { value: 800 },
+        softness: { value: softness },
+        map: { value: map },
+        ...(billow ? { billowMap: { value: billowMap() }, sunWay: { value: SUN_DIR } } : {}),
+      },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      ...(billow && !additive ? billowBlend(billow) : {}),
     });
     this.points = new THREE.Points(geo, this.material);
     this.points.frustumCulled = false;
@@ -330,11 +352,13 @@ export class Particles {
       this.tint[i * 4 + 2] = this.colors[c + 2]! + (this.colors[c + 5]! - this.colors[c + 2]!) * t;
       // Hold, then fade over the last 40% of life.
       this.tint[i * 4 + 3] = this.colors[c + 6]! * Math.min(1, (1 - t) / 0.4);
+      if (this.age) this.age[i] = t;
     }
     const g = this.points.geometry;
     g.getAttribute('position').needsUpdate = true;
     g.getAttribute('tint').needsUpdate = true;
     g.getAttribute('size').needsUpdate = true;
+    if (this.age) g.getAttribute('age').needsUpdate = true;
   }
 }
 
@@ -553,8 +577,10 @@ export class Effects {
   readonly paint = new Particles(900, false, 0.2);
   /** Licks of flame that fly free: each is drawn as a flame standing upright, as tall as its size. */
   readonly licks = new Particles(1000, false, 0.2, lickMap());
-  /** Smoke, dust and cold mist: soft all the way to the edge. */
-  readonly mist = new Particles(500, false, 0.5);
+  /** Smoke, dust and cold mist: lumpy, lit by the sun, fraying away as they thin. */
+  readonly mist = new Particles(500, false, 0.5, null, 'smoke');
+  /** Bodies of flame that pour and billow: a Kilnbreath's jet, and what it sets alight. */
+  readonly fire = new Particles(500, false, 0.3, null, 'flame');
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
   private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
@@ -563,7 +589,7 @@ export class Effects {
 
   /** Shows or puts away the sparks, flames and smoke, which lie outside `scene` (a replay is on in their place). */
   setSparksShown(on: boolean): void {
-    for (const p of [this.glow, this.paint, this.licks, this.mist]) p.points.visible = on;
+    for (const p of [this.glow, this.paint, this.licks, this.mist, this.fire]) p.points.visible = on;
     // The lights go with them, to the replay that borrows them, put out for it and again when they come back.
     this.lent = !on;
     for (const slot of this.lights) {
@@ -613,7 +639,7 @@ export class Effects {
     world.add(this.scene);
     // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
     // number of lights the picture is drawn with costs a stall, so these stay out of the group.
-    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points);
+    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points, this.fire.points);
     if (lightsOf) this.lights = lightsOf.lights;
     else for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
@@ -1209,6 +1235,7 @@ export class Effects {
     this.paint.material.uniforms.pixelsPerMetre!.value = k;
     this.mist.material.uniforms.pixelsPerMetre!.value = k;
     this.licks.material.uniforms.pixelsPerMetre!.value = k;
+    this.fire.material.uniforms.pixelsPerMetre!.value = k;
   }
 
   /** Runs effects so that even those out of sight are drawn once, which builds their shaders ahead of need. */
@@ -1327,5 +1354,6 @@ export class Effects {
     this.paint.update(dt);
     this.licks.update(dt);
     this.mist.update(dt);
+    this.fire.update(dt);
   }
 }
