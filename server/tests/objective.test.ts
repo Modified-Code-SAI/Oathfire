@@ -47,6 +47,23 @@ describe('what a bot makes of the objective', () => {
     }
   });
 
+  it("sends a hero not in the Stronghold ring to where it goes next in its last seconds, and keeps those in it there", () => {
+    const [middle, side] = def.holds;
+    const view: ObjectiveView = { ...kindling(), mode: 'stronghold', phase: 'hold', ring: { ...kindling().ring!, pos: middle!.pos, radius: middle!.radius }, clock: 300, next: { pos: side!.pos, radius: side!.radius } };
+    const objective = botObjective(view, def);
+    const at = (unit: Unit, p: { x: number; y: number; z: number }): Unit => Object.assign(unit, { pos: { ...p } });
+    const away = at(hero('rogue', 1), { x: middle!.pos.x, y: middle!.pos.y, z: middle!.pos.z + middle!.radius + 10 });
+    const holding = at(hero('warrior', 0), middle!.pos);
+    expect(flat(objective.goal(away)!.pos, side!.pos)).toBe(0);
+    expect(flat(objective.goal(holding)!.pos, middle!.pos)).toBe(0);
+    // In overtime the ring stays, so everyone fights for it.
+    view.overtime = true;
+    expect(flat(objective.goal(away)!.pos, middle!.pos)).toBe(0);
+    view.overtime = false;
+    view.next = null;
+    expect(flat(objective.goal(away)!.pos, middle!.pos)).toBe(0);
+  });
+
   it('reads the mode afresh each time it is asked', () => {
     const view = kindling();
     const objective = botObjective(view, def);

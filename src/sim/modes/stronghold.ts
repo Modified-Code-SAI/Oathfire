@@ -5,9 +5,13 @@
 // ring goes out and another is lit, so that no team can dig in: the middle one, then one on a team's own
 // side, the middle again, then the one on the other side.
 //
+// The ring's next place is shown for the last `warnSeconds` before it goes there, so that heroes can make for it
+// ahead of time rather than all be caught out at once.
+//
 // The clock does not cut short a team fighting its way back. When it runs out, the match goes on in overtime
 // while the team behind, if still within reach of the lead, has a hero in the ring, and ends once none of them
-// has been in it for a moment. Level on time, it is sudden death: the next point wins.
+// has been in it for a moment, and the ring stays where it is while it does. Level on time, it is sudden death:
+// the next point wins.
 
 import { TICK_RATE } from '../data';
 import type { ObjectiveDef } from '../map';
@@ -26,6 +30,8 @@ export const STRONGHOLD = {
   /** Seconds a ring stays lit, and seconds the next one takes to light. */
   ringSeconds: 60,
   lightSeconds: 4,
+  /** Seconds before the ring goes out that the place of the next one is shown. */
+  warnSeconds: 10,
   /** Once the time is out, overtime ends when nobody of the team behind has been in the ring for this long. */
   overtimeFuse: 2.5,
   /** Seconds overtime and sudden death may last between them. Then the team ahead wins, or level, it is a draw. */
@@ -77,6 +83,7 @@ export class Stronghold implements Objective {
       overtime: false,
       matchClock: secs(STRONGHOLD.minutes * 60),
       sudden: false,
+      next: null,
       winner: null,
     };
   }
@@ -110,7 +117,11 @@ export class Stronghold implements Objective {
       ring.leader = ring.owner;
       ring.progress = holder >= 0 ? 1 : 0;
       if (holder >= 0) this.earn(holder, STRONGHOLD.perSecond / TICK_RATE, out);
-      if (view.winner === null && --view.clock <= 0) this.move(out);
+      // In overtime the ring stays put: the match is being decided in it.
+      if (view.winner === null && !view.overtime) {
+        if (--view.clock <= 0) this.move(out);
+        else if (view.clock === secs(STRONGHOLD.warnSeconds) && view.matchClock > view.clock) this.warn(out);
+      }
     }
 
     if (view.matchClock > 0) view.matchClock--;
@@ -128,6 +139,7 @@ export class Stronghold implements Objective {
       if (!view.sudden) {
         view.sudden = true;
         view.overtime = true;
+        view.next = null;
         out.push({ type: 'suddenDeath' });
       }
       return;
@@ -138,6 +150,7 @@ export class Stronghold implements Objective {
       this.fuse = secs(STRONGHOLD.overtimeFuse);
       if (!view.overtime) {
         view.overtime = true;
+        view.next = null;
         out.push({ type: 'overtime' });
       }
       return;
@@ -146,10 +159,25 @@ export class Stronghold implements Objective {
     this.finish(1 - behind, out);
   }
 
+  /** The place the ring goes to next, by its place in the map's list. */
+  private nextIndex(): number {
+    return this.order[(this.turn + 1) % this.order.length]!;
+  }
+
+  /** Shows where the ring goes next, a little before it does. */
+  private warn(out: ObjectiveEvent[]): void {
+    const index = this.nextIndex();
+    const next = this.def.holds[index]!;
+    // A map with one ring has nowhere else to go.
+    if (next.pos === this.ring.pos) return;
+    this.view.next = { pos: next.pos, radius: next.radius };
+    out.push({ type: 'ringSoon', index });
+  }
+
   private move(out: ObjectiveEvent[]): void {
     const ring = this.ring;
+    const index = this.nextIndex();
     this.turn = (this.turn + 1) % this.order.length;
-    const index = this.order[this.turn]!;
     const next = this.def.holds[index]!;
     ring.pos = next.pos;
     ring.radius = next.radius;
@@ -160,6 +188,7 @@ export class Stronghold implements Objective {
     ring.inside = [0, 0];
     this.view.phase = 'rest';
     this.view.clock = -1;
+    this.view.next = null;
     this.lighting = secs(STRONGHOLD.lightSeconds);
     out.push({ type: 'ringMoved', index });
   }

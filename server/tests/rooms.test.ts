@@ -6,7 +6,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { NetClient } from '../../src/client/net/client';
 import { MATCH_MAPS } from '../../src/sim/maps';
-import { EMBER_RUN, type EmberRun, type ObjectiveEvent, type ObjectiveView, Road } from '../../src/sim/modes';
+import { TICK_RATE } from '../../src/sim/data';
+import { EMBER_RUN, type EmberRun, type ObjectiveEvent, type ObjectiveView, Road, STRONGHOLD } from '../../src/sim/modes';
 import { DEFAULT_MAP, roomChoice } from '../../src/sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../src/sim/net/objective';
 import { type Hello, PROTOCOL_VERSION, type ServerText, type Welcome } from '../../src/sim/net/protocol';
@@ -300,5 +301,23 @@ describe('a Stronghold room', () => {
     expect(view.ring!.pos).toEqual(ring.pos);
     // The word on the score is on its way while it goes on rising.
     expect(ann.client.standing!.score[team]).toBeGreaterThanOrEqual(net.match.score[team] - 1);
+  });
+
+  it('shows where the ring goes next in its last seconds, and stops once it has gone there', async () => {
+    const net = new TestNet({ game: 'stronghold', mapId: 'bellgarth' });
+    const ann = await net.join('Ann', { latencyMs: 60 });
+    const view = (net.match as unknown as { rules: { view: ObjectiveView } }).rules.view;
+    // Half a second before the warning.
+    view.clock = STRONGHOLD.warnSeconds * TICK_RATE + 30;
+    net.run(1.5);
+    const warned = shown(ann.client)!;
+    expect(view.next).toBeTruthy();
+    expect(warned.next!.pos).toEqual(view.next!.pos);
+    expect(warned.next!.radius).toBe(view.next!.radius);
+    const to = view.next!.pos;
+    net.run(STRONGHOLD.warnSeconds);
+    const moved = shown(ann.client)!;
+    expect(moved.next).toBeNull();
+    expect(moved.ring!.pos).toEqual(to);
   });
 });

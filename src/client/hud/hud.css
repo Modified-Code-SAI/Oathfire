@@ -489,6 +489,12 @@
 .waymark.foe { --side: var(--foe); }
 .waymark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; transform: rotate(45deg); background: var(--side); box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }
 .waymark span { position: absolute; left: -40px; top: 15px; width: 80px; text-align: center; font: 800 13px var(--body); color: #fff6e0; letter-spacing: 0.04em; }
+/* Where the ring goes next, in its last seconds: hollow, and a little fainter than the mark of the ring itself. */
+.waymark.next { --side: var(--neutral); }
+.waymark.next.show { opacity: 0.78; animation: next-way 1.1s ease-in-out infinite alternate; }
+.waymark.next i { background: transparent; border: 3px solid var(--side); left: -10px; top: -10px; box-shadow: 0 0 0 2px rgba(20, 14, 10, 0.9), inset 0 0 0 2px rgba(20, 14, 10, 0.9), 0 0 10px var(--side); }
+.waymark.next span { left: -60px; width: 120px; }
+@keyframes next-way { from { opacity: 0.55; } to { opacity: 0.85; } }
 
 .feed { position: absolute; right: calc(32px + var(--inset)); top: 28px; display: grid; gap: 6px; justify-items: end; }
 .feed .line { display: flex; align-items: center; padding: 4px 10px 4px 5px; border-radius: 3px; background: rgba(20, 14, 10, 0.72); font: 700 15px var(--body); white-space: nowrap; }
