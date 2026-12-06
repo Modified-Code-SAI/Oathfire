@@ -30,8 +30,9 @@ export const SEASON = {
   /** Points for each minute of a match played, up to `mostMinutes` of it. */
   perMinute: 20,
   mostMinutes: 15,
-  /** Points for a win. */
+  /** Points for a win, and for a bout of the Gauntlet won, which is over in a minute or two. */
   win: 100,
+  boutWin: 50,
   /** Points for finishing a day's challenge, and the week's. */
   daily: 300,
   weekly: 1000,
@@ -215,8 +216,8 @@ export const seasonNow = (save: SeasonSave, season: number): SeasonSave =>
 export const stepAt = (points: number): number => Math.min(SEASON.steps, Math.floor(Math.max(0, points) / SEASON.stepPoints));
 
 /** Season points for a match played to its end. */
-export const matchPoints = (seconds: number, won: boolean): number =>
-  Math.round(Math.min(SEASON.mostMinutes, Math.max(0, seconds) / 60) * SEASON.perMinute) + (won ? SEASON.win : 0);
+export const matchPoints = (seconds: number, won: boolean, bout = false): number =>
+  Math.round(Math.min(SEASON.mostMinutes, Math.max(0, seconds) / 60) * SEASON.perMinute) + (won ? (bout ? SEASON.boutWin : SEASON.win) : 0);
 
 /** A reward as it was given: `again` if it was already earned in an earlier season, and paid mastery instead. */
 export interface GivenReward {

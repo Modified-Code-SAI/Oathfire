@@ -65,7 +65,11 @@ export interface ObjectiveView {
   cart: CartView | null;
   /** Ticks left on the round's own clock, or -1 when it has none. */
   clock: number;
-  /** True once that clock has run out but the round goes on, because the attackers are still at the cart. */
+  /**
+   * True once a clock has run out but play goes on. Ember Run: the round's, while the attackers are still at the
+   * cart. Stronghold and Signal Fires: the match's, while the team behind is still at the ring or at a fire not
+   * theirs, or the score is level (`sudden`).
+   */
   overtime: boolean;
   /** Ticks left in the whole match. */
   matchClock: number;
@@ -74,7 +78,7 @@ export interface ObjectiveView {
    * fallen come back instead of at their gate. Null while there is none. Left out by the other modes.
    */
   camp?: { team: number; pos: V3 } | null;
-  /** Ember Run: true once the match clock has run out with the score level. The next point wins. */
+  /** True once the match clock has run out with the score level. The next point wins. */
   sudden?: boolean;
   /**
    * Ember Run: true once the round's shrine has stood cold for `EMBER_RUN.flareSeconds`: from then on a team with
@@ -104,7 +108,7 @@ export type ObjectiveEvent =
   /** The clock ran out on the cart. `scored` is false when the defenders stood at match point, which must be won on the attack. */
   | { type: 'cartHeld'; team: number; scored: boolean }
   | { type: 'overtime' }
-  /** Ember Run: the match clock ran out with the score level. The next point wins: whoever lights the shrine. */
+  /** The match clock ran out with the score level. The next point wins: in Ember Run, whoever lights the shrine. */
   | { type: 'suddenDeath' }
   /** Ember Run: the shrine has stood cold so long that it flares: the team with more heroes at it lights it. */
   | { type: 'shrineFlare' }

@@ -94,6 +94,27 @@ describe('a bot in the moment', () => {
     }
   });
 
+  it('having got away, keeps going toward its friends, still shooting, rather than walk back into the blows', () => {
+    const { m, add, run } = bench(0.5);
+    const foe = add('warrior', 0, 0, 7, false);
+    const me = add('pyromancer', 1, 0, 0);
+    const friend = add('rogue', 1, 0, -34, false);
+    m.ready();
+    me.hp = me.maxHp * 0.25;
+    let k = 0;
+    run(1.2, () => {
+      if (k++ % 20 === 0 && me.alive) m.sim.damage(me, 25, foe, 'test', me.pos);
+    });
+    expect((me.hero!.cooldown as Record<string, number>).f).toBeGreaterThan(0);
+    const out = flat(me.pos, friend.pos);
+    run(2.5);
+    expect(me.alive).toBe(true);
+    expect(flat(me.pos, friend.pos)).toBeLessThan(out - 6);
+    expect(flat(me.pos, foe.pos)).toBeGreaterThan(22);
+    // Shooting back over its shoulder on the way.
+    expect(m.damageTo(foe)).toBeGreaterThan(0);
+  });
+
   it('keeps its F while it is healthy, and finishes a foe closer to falling than itself', () => {
     for (const [mine, theirs] of [[0.9, 1], [0.25, 0.1]] as const) {
       const { m, add, run } = bench(0.5);
@@ -268,6 +289,33 @@ describe('a bot in the moment', () => {
     m.sim.damage(b, b.maxHp * 0.7, foe, 'test', b.pos);
     run(1);
     expect(chorus()).toBeGreaterThan(0);
+  });
+
+  it('turns from one enemy to another it already has in view and fires at once, without the pause it takes over someone new', () => {
+    // How long from the first enemy falling until it fires on the second, who stood in its view all along, or who has
+    // only just come round the wall. A bot held back to an easier setting takes the whole moment either way.
+    const afterFall = (inView: boolean, eased = false): number => {
+      const { m, world, add, run } = bench(0.5);
+      if (eased) world.ease = { react: 0.1 };
+      const me = add('pyromancer', 0, 0, 0);
+      const first = add('warrior', 1, -3, -10, false);
+      const second = add('warrior', 1, inView ? 3 : COVER_X + 3, inView ? -10 : 0, false);
+      m.ready();
+      run(1.5);
+      expect(m.of('fire').length).toBeGreaterThan(0);
+      if (!inView) m.place(second, 3, -10);
+      m.sim.damage(first, first.maxHp * 2, me, 'test', first.pos);
+      m.clear();
+      for (let t = 1; t <= 120; t++) {
+        run(1 / 60);
+        if (m.of('fire').length > 0) return t / 60;
+      }
+      return Infinity;
+    };
+    const known = afterFall(true);
+    expect(known).toBeLessThan(0.35);
+    expect(afterFall(false)).toBeGreaterThan(known + 0.12);
+    expect(afterFall(true, true)).toBeGreaterThan(known + 0.12);
   });
 
   it('notices a meteor later and less often the clumsier it is', () => {
