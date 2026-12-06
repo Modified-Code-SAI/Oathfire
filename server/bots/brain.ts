@@ -251,6 +251,12 @@ const FALL_BACK = {
   chanceSkilled: 1,
 } as const;
 /**
+ * How long a bot side-steps one way in a fight before it may turn the other, in seconds: `least`, and up to `span`
+ * more. Short and hard to read, as a skilled player's, so that a shot led ahead of it goes wide. A clumsier bot
+ * (below `minSkill`, which takes in every foe on Super easy, Easy and Normal) turns at the slower `clumsy` pace.
+ */
+const STRAFE = { least: 0.25, span: 0.6, minSkill: 0.25, clumsy: { least: 0.5, span: 1.2 } } as const;
+/**
  * Nearly beaten with the blows still landing (`FLEE`), a bot gets away, with its F if it can, and keeps going, back
  * toward its healer, its friends or home, still shooting, as a skilled player does, rather than walk straight back
  * into the blows it got away from. Not at the objective: time on it wins those matches.
@@ -390,6 +396,8 @@ export class Bot {
 
   private strafe = 1;
   private strafeUntil = 0;
+  /** When it last turned its side-step the other way, by choice: a turn is not being stuck. */
+  private turnTick = -Infinity;
   private wobbleYaw = 0;
   private wobblePitch = 0;
 
@@ -630,8 +638,11 @@ export class Bot {
       } else if (dist > keep + 4) along = 1;
       else if (dist < keep - 5) along = -0.8;
       if (tick >= this.strafeUntil) {
+        const was = this.strafe;
         this.strafe = rng() < 0.5 ? -1 : 1;
-        this.strafeUntil = tick + Math.round((0.5 + rng() * 1.2) * TICK_RATE);
+        if (this.strafe !== was) this.turnTick = tick;
+        const pace = skill >= STRAFE.minSkill ? STRAFE : STRAFE.clumsy;
+        this.strafeUntil = tick + Math.round((pace.least + rng() * pace.span) * TICK_RATE);
       }
       if (along > 0 && dist > keep + 12 && !goal) {
         // A long way off: take the proper route rather than a straight line into a wall.
@@ -1025,7 +1036,9 @@ export class Bot {
     const wantsToMove = Math.hypot(wantX, wantZ) > 0.3;
     if (tick - this.checkTick >= TICK_RATE / 2) {
       const moved = Math.hypot(u.pos.x - this.checkPos.x, u.pos.z - this.checkPos.z);
-      if (wantsToMove && moved < 0.35 && tick >= u.frozenUntil) {
+      // Turning about on the spot is not being stuck, though the bot ends the half second near where it began.
+      const turned = tick - this.turnTick <= TICK_RATE / 2;
+      if (wantsToMove && moved < 0.35 && tick >= u.frozenUntil && !turned) {
         this.stuck++;
         this.jumpTick = tick;
         this.strafe = -this.strafe;
