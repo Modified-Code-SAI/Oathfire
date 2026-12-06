@@ -20,7 +20,8 @@ export interface MetalKey {
 }
 
 /**
- * The heroes whose arms and weapons have metal on them. The others are cloth, leather and skin. The cleric's
+ * The heroes whose armour and weapons have metal on them, on their arms in their own view and on their whole
+ * body as others see it. The others are cloth, leather and skin. The cleric's
  * silver bracers are painted the same white as the cloth of the sleeves, so they cannot be told apart by colour
  * and are left as they are: a sleeve made a mirror catches the sun in a glare.
  */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { box, type Piece } from '../../sim/map';
 import { QUARRY } from '../../sim/maps/quarry';
-import { CHIP, SHED_FROM, STONE_SHAPES, chipShapesOf, screeOf, stoneShapes } from './scree';
+import { ANKLE, CHIP, REACH, SHED_FROM, STONE_SHAPES, chipShapesOf, screeOf, stoneShapes } from './scree';
 
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 
@@ -24,9 +24,10 @@ describe('a quarry\'s waste stone', () => {
       const outX = Math.abs(s.x) - 2, outZ = Math.abs(s.z) - 3;
       expect(Math.max(outX, outZ)).toBeGreaterThan(0);
       expect(Math.max(outX, outZ)).toBeLessThan(2.2);
-      // On the floor, a little bedded into it, or lying on the stones under it.
-      expect(s.y - s.size[1] * 0.12).toBeGreaterThanOrEqual(-0.01);
-      expect(s.y).toBeLessThan(0.35);
+      // Bedded in the floor, and no higher than an ankle anywhere a hero brushing the face could stand in it: the
+      // stones are drawn only, and a knee-high one would stand up through a leg.
+      expect(s.y).toBeGreaterThan(-s.size[1] * 0.5);
+      if (Math.max(outX, outZ) - s.size[0] * 0.6 < REACH) expect(s.y + s.size[1] * 0.45).toBeLessThanOrEqual(ANKLE + 1e-6);
     }
     // Big spalls in against the face, small chips further out: on average the far ones are the smaller.
     const out = (s: (typeof stones)[number]) => Math.max(Math.abs(s.x) - 2, Math.abs(s.z) - 3);
@@ -117,5 +118,14 @@ describe('a quarry\'s waste stone', () => {
     // No two alike.
     const first = (g: THREE.BufferGeometry) => Array.from((g.getAttribute('position') as THREE.BufferAttribute).array.slice(0, 9));
     expect(first(shapes[0]!)).not.toEqual(first(shapes[1]!));
+  });
+
+  it("stands no higher than an ankle within a hero's reach of any face in Hewnhollow", () => {
+    const stones = screeOf(QUARRY.pieces);
+    expect(stones.length).toBeGreaterThan(800);
+    // Measured as the stone's top over its floor: its middle less the share of it bedded in the floor.
+    const tall = stones.filter((s) => s.size[0] >= CHIP && s.y + s.size[1] * 0.45 > ANKLE + 1e-6);
+    // Every spall and slab lies within reach of its face, so none stands taller.
+    expect(tall.length).toBe(0);
   });
 });
