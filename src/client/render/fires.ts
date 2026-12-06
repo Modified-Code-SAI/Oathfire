@@ -7,7 +7,9 @@
 
 import * as THREE from 'three';
 import type { RingView } from '../../sim/modes/types';
+import { SHRINE_BOWL } from '../../sim/maps/shapes';
 import { Flames } from './flame';
+import { bowlGeo, bowlParts, charMaterial, fuelGeo } from './braziers';
 import { Batcher, chunkyBox } from './geo';
 import { Band, CONTESTED, type GroundAt, colourOf, lightColumn } from './rings';
 import { realMaterial } from './real';
@@ -24,18 +26,26 @@ const SMOULDER_CORE = new THREE.Color(2.2, 1.1, 0.35);
 /** The heart of a lit flame, toward white. */
 const HEART = new THREE.Color(2.8, 2.6, 2.2);
 
-let shared: { iron: THREE.Material; brass: THREE.Material } | null = null;
-const materials = (): { iron: THREE.Material; brass: THREE.Material } =>
+let shared: { iron: THREE.Material; brass: THREE.Material; char: THREE.Material } | null = null;
+const materials = (): { iron: THREE.Material; brass: THREE.Material; char: THREE.Material } =>
   (shared ??= {
     iron: realMaterial({ set: 'rusty_metal_04', size: 0.9, color: 0x6f6a64, metalness: 1, roughness: 0.8, objectSpace: true }),
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
+    char: charMaterial(1),
   });
+
+/** The cresset's bowl, as it is made: its lip, and where its coals lie (see braziers.ts). */
+const CRESSET_BOWL = bowlParts(0.62, 0.26, 0.42, false);
+/** The shrine's bowl (see `SHRINE_BOWL` in shapes.ts): how far down inside its lip its coals lie. */
+const SHRINE_COALS = SHRINE_BOWL.height - bowlParts(SHRINE_BOWL.rim, SHRINE_BOWL.foot, SHRINE_BOWL.height).coals.y;
 
 /** An iron cresset: a bowl, a cage of bars curving out from its rim, a ring round their tops, and a brass drop beneath. Its bowl's bottom is at the origin. */
 const buildCresset = (): THREE.Group => {
   const made = new Batcher(31);
-  made.add('iron', new THREE.CylinderGeometry(0.62, 0.26, 0.42, 18), [0, 0.21, 0], {});
-  made.add('brass', new THREE.TorusGeometry(0.62, 0.05, 8, 28).rotateX(Math.PI / 2), [0, 0.42, 0], {});
+  const { lip, coals } = CRESSET_BOWL;
+  made.add('iron', bowlGeo(0.62, 0.26, 0.42, 20, false), [0, 0, 0], { gradient: [0.5, 1.05] });
+  made.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.15, 8, 28).rotateX(Math.PI / 2), [0, lip.y, 0], {});
+  made.add('char', fuelGeo(coals.radius, 3, 11), [0, coals.y, 0], {});
   made.add('brass', new THREE.TorusGeometry(0.27, 0.04, 8, 18).rotateX(Math.PI / 2), [0, 0.02, 0], {});
   const bars = 8;
   for (let i = 0; i < bars; i++) {
@@ -80,7 +90,8 @@ class Fire {
   private hover = 0;
 
   constructor(private readonly phase: number) {
-    this.flames = new Flames([{ x: 0, y: 0, z: 0, width: 1.1, height: 1.9, bed: 0.6 }], undefined, 17 + Math.round(phase * 10));
+    // Its coals fit inside the cresset's bowl, and inside the shrine's, which it is drawn bigger in.
+    this.flames = new Flames([{ x: 0, y: 0, z: 0, width: 1.1, height: 1.9, bed: CRESSET_BOWL.coals.radius }], undefined, 17 + Math.round(phase * 10));
     this.flames.mesh.renderOrder = 4;
     this.haloMat = new THREE.MeshBasicMaterial({ color: SMOULDER.clone(), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     this.halo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 6, 48).rotateX(Math.PI / 2), this.haloMat);
@@ -158,7 +169,7 @@ class Fire {
     }
     // Its coals lie on the top of the cresset's bowl, or of the shrine's; its flame stands as high as the fire burns.
     const s = this.shown;
-    this.flames.mesh.position.set(x, base + (this.inBowl ? 0.16 : 0.42 * CRESSET_SIZE), z);
+    this.flames.mesh.position.set(x, this.inBowl ? base + 0.15 - SHRINE_COALS : base + CRESSET_BOWL.coals.y * CRESSET_SIZE, z);
     this.flames.mesh.scale.setScalar(size);
     // Even a smoulder shows a low flame over the rim.
     this.flames.size(0.6 + 0.4 * s, 0.25 + 0.75 * s);

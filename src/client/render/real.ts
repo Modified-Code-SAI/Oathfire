@@ -474,6 +474,12 @@ const shared = (set: string, size: number, relief: number, blotch: number): Reco
   };
 };
 
+/** The noise picture every surface shares (64 dots across, a random value in each channel of each), made the first time it is asked for. */
+export const realNoise = (): { value: THREE.Texture | null } => {
+  realGlobals.noise.value ??= blotches();
+  return realGlobals.noise;
+};
+
 /** The weather's settings for one material: its own strength, and the noise every surface shares. */
 const weatherUniforms = (strength: number): WeatherUniforms & Record<string, THREE.IUniform> => {
   realGlobals.noise.value ??= blotches();
