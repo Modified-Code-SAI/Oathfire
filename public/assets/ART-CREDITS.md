@@ -203,14 +203,15 @@ dedication): free for any use, with no credit required. They are credited here a
 | File | Where it plays | Piece | By | From |
 | --- | --- | --- | --- | --- |
 | `music/menu.mp3` | The menu | Epic Main Menu Theme ~ Loop | CleytonKauffman | https://opengameart.org/content/epic-main-menu-theme-loop |
-| `music/match.mp3` | The start and the last stretch of a match | Determined Pursuit (epic orchestra loop) | Emma_MA | https://opengameart.org/content/determined-pursuit-epic-orchestra-loop |
+| `music/match.mp3` | The start of a match | Determined Pursuit (epic orchestra loop) | Emma_MA | https://opengameart.org/content/determined-pursuit-epic-orchestra-loop |
+| `music/final.mp3` | The last stretch of a match | Battle Theme A | cynicmusic | https://opengameart.org/content/battle-theme-a |
 | `music/win.mp3` | A match won | Medieval: Victory Theme | RandomMind | https://opengameart.org/content/medieval-victory-theme |
 | `music/loss.mp3` | A match lost | Medieval: Defeat Theme | RandomMind | https://opengameart.org/content/medieval-defeat-theme |
 
 Changes made: loudness evened out across the pieces and saved as MP3 in stereo. The menu and match pieces
 are loops: the end of each is blended into its start over 20 milliseconds, and the loop is repeated inside
 the file (four times for the menu, twice for the match), so that it goes round without a seam. The victory
-and defeat tunes are cut to their first 16 seconds, with a fade at the end.
+and defeat tunes are cut to their first 16 seconds, with a fade at the end. The last stretch's piece is the part of Battle Theme A from 0.55 s to 79.46 s, where it begins again: its end is blended into its start over 50 milliseconds, and it is repeated twice in the file.
 
 ## Hero voices
 
