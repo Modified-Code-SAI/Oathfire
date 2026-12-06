@@ -87,7 +87,7 @@ export const cardSection = (keeping: CardKeeping): string => {
     const open = backdropEarned(b.id, peak, src.season);
     const picture = backdropPicture(b.id);
     const tip = open ? b.name : b.theme ? `${b.name}: Step ${trackStep(season, b.id)} of this season's track` : `${b.name}: ${earnWords(b.rank)}`;
-    return `<button type="button" class="pc-swatch bd-${b.id}${card.backdrop === b.id ? ' on' : ''}${open ? '' : ' locked'}" data-backdrop="${b.id}" title="${esc(tip)}" aria-label="${esc(tip)}"${open ? '' : ' aria-disabled="true"'}>
+    return `<button type="button" class="pc-swatch bd-${b.id}${card.backdrop === b.id ? ' on' : ''}${open ? '' : ' locked'}" data-backdrop="${b.id}" aria-label="${esc(tip)}"${open ? '' : ' aria-disabled="true"'}>
       <i class="pc-back"${picture ? ` style="background-image:url('${picture}')"` : ''}></i>${open ? '' : '<b class="pc-lock"></b>'}
     </button>`;
   }).join('');
@@ -103,7 +103,7 @@ export const cardSection = (keeping: CardKeeping): string => {
         ${crests.length ? `<label>Crest<select data-card="crest">${crestOptions}</select></label>` : ''}
         <label>Hero<select data-card="hero">${heroOptions}</select></label>
         <label>Title<select data-card="title">${titleOptions}</select></label>
-        <div class="pc-pick"><span>Backdrop</span><div class="pc-swatches">${swatches}</div>${lockedCount ? `<p class="pc-note">Climb ${how} to earn the ${lockedCount === 1 ? 'last one' : `last ${lockedCount}`}. The frame shines brighter as your mastery of the card's hero grows.</p>` : ''}</div>
+        <div class="pc-pick"><span>Backdrop<em class="pc-bd">${esc(BACKDROPS.find((b) => b.id === card.backdrop)?.name ?? '')}</em></span><div class="pc-swatches">${swatches}</div>${lockedCount ? `<p class="pc-note">Climb ${how} to earn the ${lockedCount === 1 ? 'last one' : `last ${lockedCount}`}. The frame shines brighter as your mastery of the card's hero grows.</p>` : ''}</div>
       </div>
     </div>`;
 };
@@ -148,7 +148,21 @@ export const bindCardEditor = (page: HTMLElement, keeping: CardKeeping & { setti
     show.innerHTML = cardHtml(card, { name: card.name });
     for (const b of page.querySelectorAll<HTMLElement>('.pc-swatch')) b.classList.toggle('on', b.dataset.backdrop === card.backdrop);
     page.querySelector<HTMLElement>('.pc-choices')?.style.setProperty('--hero', HERO_COLORS[card.hero][0]);
+    nameBackdrop(null);
   };
+  // Beside "Backdrop", the name of the one chosen, or of the one the pointer or the controller's ring is on, with
+  // what earns it while it is locked.
+  const nameBackdrop = (at: EventTarget | null): void => {
+    const words = page.querySelector<HTMLElement>('.pc-bd');
+    if (!words) return;
+    const swatch = (at instanceof Element ? at.closest<HTMLElement>('.pc-swatch') : null) ?? page.querySelector<HTMLElement>('.pc-swatch.on');
+    const text = swatch?.getAttribute('aria-label') ?? '';
+    if (words.textContent !== text) words.textContent = text;
+  };
+  page.addEventListener('pointerover', (e) => nameBackdrop(e.target));
+  page.addEventListener('focusin', (e) => nameBackdrop(e.target));
+  page.addEventListener('pointerleave', () => nameBackdrop(null));
+  page.addEventListener('focusout', (e) => { if (!(e.relatedTarget instanceof Node && page.contains(e.relatedTarget))) nameBackdrop(null); });
   const choose = (what: string, value: string): void => {
     const before = choiceFrom(keeping.settings.card) ?? DEFAULT_CHOICE;
     const after = choiceAfter(before, what, value);
