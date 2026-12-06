@@ -244,7 +244,8 @@ const table = {
   'channelEnd.kilnbreath': { level: 0.7, echo: 0.2, layers: [s('puff', 0.4, { rate: 1.1 }), n({ filter: 'lowpass', freq: [[0, 2600], [1, 300]], attack: 0.01, release: 0.4, gain: 0.7 })] },
   /** A ball of frost lobbed underhand. Its landing is the Frost Ring's own sound. */
   'fire.thrownRing': { level: 0.9, echo: 0.2, layers: [s('whoosh', 0.6, { rate: 0.9 }), s('ice', 0.3, { pick: 1, length: 0.5, rate: 1.3 }), s('cloth', 0.3), shimmer(2600, 6200, 0.35, 0.3)] },
-  'impact.thrownRing': { level: 1.1, echo: 0.25, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.36, { rate: 1.3, length: 0.4 })] },
+  // The ball of frost lands with weight and bursts, so the ground under it is heard as well as the ice.
+  'impact.thrownRing': { level: 0.95, echo: 0.25, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.3, { rate: 1.3, length: 0.4 }), s('thump', 0.3, { lowpass: 900 }), thud(130, 60, 0.12, 0.1)] },
   'flesh.thrownRing': { level: 1.1, echo: 0.2, layers: [s('ice', 0.5, { pick: 0, length: 0.6 }), s('glass', 0.3, { rate: 1.4, length: 0.3 }), s('thump', 0.3, { lowpass: 900 })] },
   /** The spot she left, smouldering before it goes up. */
   'strikeCall.scorchedExit': { level: 0.8, echo: 0.15, reach: 40, layers: [s('fire', 0.4, { length: 0.5, attack: 0.2, rate: 1.2 }), n({ source: 'crackle', filter: 'highpass', freq: 2000, drive: 3, attack: 0.3, swell: true, release: 0.1, gain: 0.4 }), n({ filter: 'bandpass', q: 1.2, freq: [[0, 500], [1, 2200]], attack: 0.4, swell: true, release: 0.05, gain: 0.9 })] },
@@ -272,7 +273,8 @@ const table = {
   'cast.rimewall': { level: 0.8, echo: 0.2, layers: [s('whoosh', 0.5, { rate: 0.8 }), s('cloth', 0.3), shimmer(1800, 5600, 0.4, 0.3)] },
   /** A wall of ice thrown up out of the ground. */
   'barrier.rimewall': { level: 0.9, echo: 0.3, layers: [s('ice', 0.6, { pick: 2, length: 1.2 }), s('ice', 0.5, { pick: 0, delay: 0.08 }), s('break_rock', 0.3, { rate: 1.3, length: 0.5 }), s('glass', 0.2, { rate: 1.2, length: 0.4, delay: 0.15 }), thud(140, 60, 0.3, 0.2)] },
-  'barrierHit.rimewall': { level: 1.6, echo: 0.25, gap: 0.04, layers: [s('ice', 0.5, { pick: 0, length: 0.4 }), s('glass', 0.3, { rate: 1.3, length: 0.3 }), s('knock', 0.3, { rate: 1.1 })] },
+  /** A blow on a wall of solid ice: a hard, deep thock with chips flying, not a tinkle of glass. */
+  'barrierHit.rimewall': { level: 1.6, echo: 0.25, gap: 0.04, layers: [s('ice', 0.44, { pick: 0, length: 0.4 }), s('glass', 0.2, { rate: 1.3, length: 0.3 }), s('knock', 0.3, { rate: 0.9 }), s('hit_stone', 0.26, { rate: 1.2, length: 0.2, lowpass: 2500 }), thud(150, 70, 0.08, 0.14)] },
   /** Its time run out: it slumps and trickles away. */
   'barrierEnd.rimewall': { level: 1.1, echo: 0.2, layers: [s('ice', 0.4, { pick: 1, length: 0.8 }), s('splash', 0.24, { length: 0.6, rate: 1.1, delay: 0.1 }), s('debris', 0.16, { rate: 1.5, length: 0.5, delay: 0.1 })] },
   'barrierBreak.rimewall': { level: 1.5, echo: 0.35, layers: [s('glass', 0.7, { rate: 0.9 }), s('ice', 0.7, { pick: 0 }), s('break_rock', 0.4, { rate: 1.4, length: 0.6 }), s('debris', 0.3, { rate: 1.5, delay: 0.12, length: 0.7 })] },
@@ -532,7 +534,7 @@ const table = {
 
   // --------------------------------------------- the rogue's other forms
   /** Close work: a short quick cut, and now and then a second edge. */
-  'melee.knifework': { level: 0.76, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.7, length: 0.16 }), s('slice', 0.36, { rate: 1.25, delay: 0.02 }), s('draw', 0.16, { rate: 1.5, length: 0.15, chance: 0.4 })] },
+  'melee.knifework': { level: 0.76, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.6, length: 0.16, lowpass: 8000 }), s('whoosh', 0.2, { rate: 1.0, length: 0.14, lowpass: 2500 }), s('slice', 0.36, { rate: 1.25, delay: 0.02 }), s('draw', 0.16, { rate: 1.5, length: 0.15, chance: 0.4 })] },
   'fire.barbedKnife': { level: 1.0, echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.35, length: 0.22 }), s('draw', 0.24, { rate: 1.1, length: 0.22 }), s('chain', 0.08, { length: 0.15, rate: 1.4 })] },
   'impact.barbedKnife': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.45, { rate: 1.3 }), s('hit_wood', 0.22, { rate: 1.5, length: 0.14 }), s('clang', 0.18, { rate: 1.4, length: 0.25 })] },
   'flesh.barbedKnife': { level: 0.9, echo: 0.1, gap: 0.03, layers: [s('slice', 0.52, { rate: 0.9 }), s('squish', 0.24, { rate: 1.3 }), s('hit_flesh', 0.32, { rate: 1.1, lowpass: 3000 }), thud(170, 60, 0.12, 0.08)] },
@@ -607,7 +609,8 @@ const table = {
   /** A mark on the ground that tightens, then the light takes hold. */
   'strikeCall.arrestingLight': { level: 1.25, echo: 0.3, layers: [s('chime', 0.36, { pick: 1, length: 0.7 }), s('bell', 0.2, { rate: 1.6, length: 0.5 }), shimmer(900, 5200, 0.55, 0.5), t({ wave: 'triangle', freq: [[0, 660], [1, 1320]], attack: 0.1, release: 0.4, gain: 0.05 })] },
   'strikeLand.arrestingLight': { level: 0.95, echo: 0.4, layers: [s('bell', 0.6, { rate: 0.9, pick: 0 }), s('glass', 0.3, { rate: 1.3, length: 0.4 }), s('chain', 0.3, { rate: 0.9 }), s('thump', 0.4), ...ring([660, 990, 1320], 0.8, 0.06)] },
-  'frozen.arrestingLight': { level: 1.75, echo: 0.25, gap: 0.05, layers: [s('chain', 0.5, { rate: 1.1 }), s('bell', 0.3, { rate: 1.3, length: 0.6 }), s('glass', 0.2, { rate: 1.5, length: 0.3 })] },
+  /** Shackles of light close on him: the chains slam shut with weight, and the bright ring stays over them. */
+  'frozen.arrestingLight': { level: 2.6, echo: 0.25, gap: 0.05, layers: [s('chain', 0.4, { rate: 1.1, lowpass: 8000 }), s('chain', 0.3, { rate: 0.8, lowpass: 3500 }), s('bell', 0.3, { rate: 1.3, length: 0.6 }), s('glass', 0.16, { rate: 1.5, length: 0.3 }), thud(120, 55, 0.14, 0.12)] },
   /** Said, not flown: a voice and a ward settling on someone a way off. */
   'cast.shieldingVow': { level: 1.33, echo: 0.3, layers: [s('choir', 0.4, { pick: 1, length: 1, attack: 0.04 }), s('chime', 0.3, { pick: 1, length: 0.7 }), s('cloth', 0.3), ...ring([587, 880], 0.6, 0.05)] },
   'cast.loneWing': { level: 1.05, echo: 0.25, layers: [s('wings', 0.8), s('wings', 0.5, { delay: 0.2, rate: 1.1 }), s('whoosh_big', 0.5, { rate: 1.1 }), s('cloth', 0.4)] },
