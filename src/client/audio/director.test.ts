@@ -5,16 +5,16 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { TICK_RATE } from '../../sim/data';
+import { BODY, TICK_RATE } from '../../sim/data';
 import { YARD } from '../../sim/maps/yard';
 import { initPhysics } from '../../sim/physics';
-import { BTN, type InputCmd, NO_INPUT, type SimEvent, type Unit } from '../../sim/types';
+import { BTN, type InputCmd, NO_INPUT, type Projectile, type SimEvent, type Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { type Cmd, Match } from '../../../tests/helpers';
 import { Session } from '../match/session';
 import type { GameAudio, Tread } from './audio';
 import { SETS, type SetName } from './bank';
-import { type SoundContext, SoundDirector } from './director';
+import { FLYBY, type SoundContext, SoundDirector } from './director';
 import type { Spot } from './ambience';
 import { groundAt, groundUnder } from './ground';
 import { RECIPES, isSound } from './recipes';
@@ -652,5 +652,115 @@ describe('a fall into the river', () => {
     play(session, director, 0.2, undefined, undefined, calls);
     expect(calls.some((c) => c.name === 'play' && String(c.args[0]).startsWith('death.'))).toBe(true);
     expect(plays(calls, 'splash.fall')).toHaveLength(0);
+  });
+});
+
+describe('a foe\'s shot going past', () => {
+  const setup = () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const me = session.me.unit;
+    const foe = session.sim.units.find((u) => u.hero && session.sim.isEnemy(me, u))!;
+    const friend = session.sim.units.find((u) => u.hero && u.id !== me.id && !session.sim.isEnemy(me, u))!;
+    const ctx: SoundContext = { sim: session.sim, me };
+    const ear = { x: me.pos.x, y: me.pos.y + BODY.eyeHeight, z: me.pos.z };
+    const flying = session.sim.projectiles as Projectile[];
+    let next = 90000;
+    /** A shot `ahead` metres short of the ear along x, flying along x, `side` metres off to +z and `up` metres up. */
+    const shoot = (ahead: number, side: number, up = 0, from: Unit = foe, kind: Projectile['kind'] = 'knife'): Projectile => {
+      const pos = { x: ear.x - ahead, y: ear.y + up, z: ear.z + side };
+      const p: Projectile = { id: next++, kind, owner: from.id, team: from.team, pos, prevPos: { ...pos }, dir: { x: 1, y: 0, z: 0 }, speed: 60, radius: 0.1, dieTick: 1e9, origin: { ...pos }, gravity: 0, pierce: false, struck: [], power: 10, seek: 0 };
+      flying.push(p);
+      return p;
+    };
+    const flybys = (): Call[] => calls.filter((c) => c.name === 'play' && String(c.args[0]).startsWith('flyby.'));
+    return { session, director, ctx, me, foe, friend, ear, flying, shoot, flybys };
+  };
+
+  it('is heard once, just before it passes, from the side it passes on, louder the nearer it comes', () => {
+    const { director, ctx, ear, shoot, flybys, flying } = setup();
+    // Still too far off to be about to pass.
+    const p = shoot(30, 1.2);
+    director.tick(ctx);
+    expect(flybys()).toHaveLength(0);
+    p.pos.x = ear.x - 9;
+    director.tick(ctx);
+    director.tick(ctx);
+    expect(flybys()).toHaveLength(1);
+    const [name, at, o] = flybys()[0]!.args as [string, V3, { gain: number; delay: number; own: boolean }];
+    expect(name).toBe('flyby.blade');
+    expect(at.x).toBeCloseTo(ear.x);
+    expect(at.z).toBeCloseTo(ear.z + 1.2);
+    // Its rush peaks as it goes by: 9 m at 60 m/s is 0.15 s off.
+    expect(o.delay).toBeCloseTo(0.15 - FLYBY.swell);
+    expect(o.own).toBe(true);
+    const near = o.gain;
+    flying.length = 0;
+    shoot(5, -2.6, 0, undefined, 'hurledAxe');
+    director.tick(ctx);
+    expect(flybys()[1]!.args[0]).toBe('flyby.spin');
+    expect((flybys()[1]!.args[2] as { gain: number }).gain).toBeLessThan(near);
+    expect((flybys()[1]!.args[1] as V3).z).toBeCloseTo(ear.z - 2.6);
+  });
+
+  it('is not heard for a shot that strikes, one that goes wide, a friend\'s, or while watching someone else', () => {
+    const { director, ctx, shoot, flybys, friend } = setup();
+    shoot(5, 0, -0.6);
+    shoot(5, 0.3, 0.2);
+    shoot(5, FLYBY.near + 0.5);
+    shoot(5, 1, 0, friend);
+    director.tick(ctx);
+    expect(flybys()).toHaveLength(0);
+    shoot(5, 1.5);
+    ctx.ear = { x: 0, y: 10, z: 0 };
+    director.tick(ctx);
+    expect(flybys()).toHaveLength(0);
+    ctx.ear = null;
+    director.tick(ctx);
+    expect(flybys()).toHaveLength(1);
+  });
+
+  it('has a sound for every kind of shot', () => {
+    const { director, ctx, shoot, flybys, flying } = setup();
+    const kinds: Projectile['kind'][] = ['cinderBolt', 'hurledAxe', 'returningAxe', 'sparkFan', 'thrownRing', 'lingeringCinder', 'hatchet', 'noonstar', 'marrowLance', 'knucklebone', 'corpseCandle', 'knife', 'venomBlade', 'barbedKnife', 'hemlockFlask', 'giftBlade', 'thorn', 'longthorn', 'rebuke', 'tithe', 'skyfork'];
+    for (const kind of kinds) {
+      flying.length = 0;
+      shoot(5, 1.5, 0, undefined, kind);
+      director.tick(ctx);
+    }
+    expect(flybys().map((c) => c.args[0])).toHaveLength(kinds.length);
+    for (const c of flybys()) expect(isSound(String(c.args[0])), String(c.args[0])).toBe(true);
+  });
+});
+
+describe('a stunned player', () => {
+  it('hears the world dazed for as long as the stun holds, and not after a defeat or a new match', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const me = session.me.unit;
+    const ctx: SoundContext = { sim: session.sim, me };
+    const dazes = (): unknown[] => calls.filter((c) => c.name === 'daze').map((c) => c.args[0]);
+    director.tick(ctx);
+    expect(dazes()).toEqual([]);
+    session.sim.applyStun(me, 1);
+    // Told once as it begins, not every tick it holds.
+    director.tick(ctx);
+    director.tick(ctx);
+    expect(dazes()).toEqual([true]);
+    me.stunnedUntil = session.sim.tick;
+    director.tick(ctx);
+    expect(dazes()).toEqual([true, false]);
+    // A stun cut short by a defeat brings the world back too.
+    session.sim.applyStun(me, 1);
+    director.tick(ctx);
+    me.alive = false;
+    director.tick(ctx);
+    expect(dazes()).toEqual([true, false, true, false]);
+    me.alive = true;
+    director.tick(ctx);
+    director.reset();
+    expect(dazes()).toEqual([true, false, true, false, true, false]);
   });
 });

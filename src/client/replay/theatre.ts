@@ -316,7 +316,10 @@ export const gateAudio = (audio: DirectorAudio, open: () => boolean): DirectorAu
           ? fn.bind(target)
           : key === 'chargeSet'
             ? (...args: unknown[]) => (open() ? fn.apply(target, args) : target.chargeStop())
-            : (...args: unknown[]) => (open() ? fn.apply(target, args) : undefined);
+            : // A replay is never heard dazed, and a daze is never left on behind one.
+              key === 'daze'
+              ? (...args: unknown[]) => (open() ? fn.apply(target, args) : target.daze(false))
+              : (...args: unknown[]) => (open() ? fn.apply(target, args) : undefined);
         wrapped.set(key, gated);
       }
       return gated;
