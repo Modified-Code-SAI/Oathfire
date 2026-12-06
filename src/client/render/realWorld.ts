@@ -651,15 +651,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       leafCard(key, root, out, size * rand(0.8, 1.25), centre, radii, 0.42 + 0.62 * depth, tone);
     }
   };
-  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number, baseY = 0, shedding = true): void => {
+  /** A tree; one `far` off is drawn plainer, with no limbs under its crown and no falling leaves, too far to see either. */
+  const tree = (x: number, z: number, s: number, autumn: boolean, cards: number, baseY = 0, far = false): void => {
     const trunkH = rand(3.4, 4.6) * s;
     const r0 = 0.36 * s;
     const profile = [[1.7, 0], [1.2, 0.25], [1.02, 0.7], [0.92, trunkH * 0.5], [0.78, trunkH], [0.5, trunkH + 1.2 * s]].map(([k, y]) => new THREE.Vector2(r0 * k!, y!));
-    const trunk = repeats(new THREE.LatheGeometry(profile, 12), 2, (trunkH + 1.2 * s) / 1.8);
+    const trunk = repeats(new THREE.LatheGeometry(profile, far ? 7 : 12), 2, (trunkH + 1.2 * s) / 1.8);
     wrapped.add('bark', trunk, V(x, baseY - 0.05, z), 0xffffff, [rand(-0.05, 0.05), rand(0, 6), rand(-0.05, 0.05)], [0.8, 1]);
     const centre = V(x + rand(-0.3, 0.3) * s, baseY + trunkH + rand(1.5, 2.0) * s, z + rand(-0.3, 0.3) * s);
     const radii = V(rand(2.7, 3.3) * s, rand(2.1, 2.6) * s, rand(2.7, 3.3) * s);
-    const limbs = 4 + Math.floor(rand(0, 3));
+    const limbs = far ? 0 : 4 + Math.floor(rand(0, 3));
     for (let i = 0; i < limbs; i++) {
       const a = (i / limbs) * TAU + rand(-0.4, 0.4);
       const from = V(x, baseY + trunkH * rand(0.72, 0.98), z);
@@ -669,8 +670,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       wrapped.add('bark', limb, from.clone().lerp(to, 0.5), 0xffffff, new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()), [0.85, 1]);
     }
     crown(autumn ? 'leavesAutumn' : 'leaves', centre, radii, cards, 2.5 * s);
-    // Trees too far off for a falling leaf to be seen shed none.
-    if (shedding) leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
+    if (!far) leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
   };
 
   /** A wrought-iron fire bowl, burning: its coals and their logs on top of its fuel (see braziers.ts). */
@@ -1277,7 +1277,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       // In copses: a tree stands where the copses' noise is high.
       if (layered(x * 0.018 + 7.7, z * 0.018 - 3.1, 2) < 0.5) continue;
       const y = Math.max(0, landHeight(x, z, bank)) - 0.4;
-      tree(x, z, 1.25 + 0.75 * copses(), copses() < realm.autumn, 30, y, false);
+      tree(x, z, 1.25 + 0.75 * copses(), copses() < realm.autumn, 22, y, true);
       planted++;
     }
   }
