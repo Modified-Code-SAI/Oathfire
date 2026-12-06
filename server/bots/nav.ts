@@ -11,7 +11,7 @@
 import { BODY, LIFT } from '../../src/sim/data';
 import type { MapDef } from '../../src/sim/map';
 import { MapCollision, type Mover } from '../../src/sim/physics';
-import { type V3, v3 } from '../../src/sim/vec';
+import { type V3, flatLen, v3 } from '../../src/sim/vec';
 
 export interface NavNode {
   x: number;
@@ -287,7 +287,7 @@ export class NavGrid {
         for (const id of layers) {
           const n = this.nodes[id]!;
           const dy = Math.abs(n.y - pos.y);
-          let score = Math.hypot(n.x - pos.x, n.z - pos.z) + dy * 2;
+          let score = flatLen(n.x - pos.x, n.z - pos.z) + dy * 2;
           if (!n.reached) score += 50;
           if (score < bestScore) {
             bestScore = score;

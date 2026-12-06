@@ -53,7 +53,7 @@ all the same.
 
 | Files | What | Poly Haven asset | Changes |
 | --- | --- | --- | --- |
-| `world/<name>/color.webp`, `normal.webp`, `arm.webp` | Stone, paving, roofing, timber, plaster, cloth, bark, metal, ground, and the mossy rock of Fanewood's wood | The texture of the same name (16 of them, the folder name is the asset's id) | Resized to 1024 pixels (512 for `arm`) and saved as WebP. `thatch_roof_angled` was lifted to a straw gold for hay, `rough_linen` was turned neutral grey so that banners can be dyed, and `clay_roof_tiles_02` was made less saturated |
+| `world/<name>/color.webp`, `normal.webp`, `arm.webp` | Stone, paving, roofing, timber, plaster, cloth, bark, metal, ground, and the mossy rock of Fanewood's wood | The texture of the same name (17 of them, the folder name is the asset's id) | Resized to 1024 pixels (512 for `arm`) and saved as WebP. `thatch_roof_angled` was lifted to a straw gold for hay, `rough_linen` was turned neutral grey so that banners can be dyed, and `clay_roof_tiles_02` was made less saturated. `white_rough_plaster`, the houses' lime plaster, had its colour taken 70% of the way to its average and the shade in its chips softened, so it reads weathered rather than crumbling |
 | `world/sky/<name>.webp`, `<name>-light.webp` | The sky you see, and a small copy that lights the world | The HDRI `kloppenheim_06_puresky` | Tone mapped to ordinary pictures; the large copy keeps only the part above and just below the horizon |
 | `world/leaves/green.webp`, `autumn.webp` | Leafy branches for the trees | Leaves from the texture of the model `island_tree_02` | Single leaves cut out and arranged into four branch clumps by a script written for this game; the autumn sheet is recoloured |
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |
@@ -236,10 +236,10 @@ lower every time.
 
 ### The match announcer
 
-`voice/announcer/<line>.mp3`: the forty-two lines of the voice over the whole match, which calls its big moments
+`voice/announcer/<line>.mp3`: the forty-six lines of the voice over the whole match, which calls its big moments
 (the start of each mode and round, the turns of the objective, a change of lead, a team close to victory, the
-last minute, runs of defeats and the result). Like the heroes' lines there is no actor: the words were written
-for this game and the lines made with the same two free voice programs.
+last minute, runs of defeats, an oath catching fire or broken, and the result). Like the heroes' lines there is
+no actor: the words were written for this game and the lines made with the same two free voice programs.
 
 | What | Made with | Licence |
 |---|---|---|
@@ -248,6 +248,8 @@ for this game and the lines made with the same two free voice programs.
 
 Changes made to every line: as for the heroes' lines (several takes, the clearest kept by Whisper, silence
 trimmed, loudness evened out, rumble removed, one channel, MP3).
+The four oath lines (`oath.*.mp3`) were made later, with five of the announcer's own finished lines as the voice
+to copy, and of each line's takes the one whose voice was nearest to the first forty-two lines was kept.
 
 ## Animations
 

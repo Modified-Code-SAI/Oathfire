@@ -99,6 +99,8 @@ export interface MatchResult {
   challenges?: readonly ChallengeNews[];
   /** The counts that beat the player's best: over every hero, and as this hero only. */
   bests?: { ever: readonly BestStat[]; hero: readonly BestStat[] };
+  /** How long the player's oath burned in the match, all told and at the longest, in seconds, and how many times it caught. */
+  oath?: { burned: number; longest: number; times: number };
 }
 
 /** What the pause says about the sitting under way. */
@@ -233,6 +235,17 @@ export const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests
       return `<div class="r-stat${top ? ' top' : ''}${ever || own ? ' pb' : ''}"><b>${whole(me[key])}</b><span>${STAT_NAMES[key]}</span>${label ? `<i>${esc(label)}</i>` : ''}</div>`;
     })
     .join('');
+};
+
+/** Minutes and seconds, as 1:05. */
+const clockText = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** How long the player's oath burned in a match (oath/oath.ts), in a line under their counts; nothing if it never caught. */
+export const oathLine = (oath: MatchResult['oath']): string => {
+  if (!oath || oath.times <= 0 || oath.burned < 1) return '';
+  const times = oath.times === 1 ? 'once' : oath.times === 2 ? 'twice' : `${oath.times} times`;
+  const longest = oath.times > 1 ? `, ${clockText(oath.longest)} at the longest` : '';
+  return `<div class="r-oath"><i></i><span>Your oath burned for <b>${clockText(oath.burned)}</b>${longest}. It caught fire ${times}.</span></div>`;
 };
 
 export class Menu {
@@ -1083,6 +1096,7 @@ export class Menu {
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
+          ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}

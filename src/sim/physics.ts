@@ -242,8 +242,19 @@ export class MapCollision {
         if (fill) this.world.createCollider(fill.setCollisionGroups(WORLD_GROUPS));
       }
     }
-    // One step builds the lookup structure that queries use.
-    this.world.step();
+    this.refresh();
+  }
+
+  /**
+   * Builds again the lookup structure that queries use, after map pieces are made or moved. The physics
+   * engine's own `World.step` also wraps again, in JavaScript, every solid the engine made or took away itself
+   * during the step, by going over every one of them: well over 400 a map, about 60 µs and a hundred
+   * kilobytes for the collector each time, once a tick while the fire cart rolls. The engine makes and takes
+   * away none here (it only does so for soft bodies that tear), so only the step itself is run: about 3 µs.
+   */
+  private refresh(): void {
+    const w = this.world;
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
   }
 
   createMover(radius: number, height: number): Mover {
@@ -304,8 +315,7 @@ export class MapCollision {
     } else {
       for (const { collider } of platform.parts) collider.setEnabled(false);
     }
-    // A step rebuilds the lookup structure that queries use. It costs a few hundredths of a millisecond.
-    this.world.step();
+    this.refresh();
   }
 
   /**
