@@ -17,8 +17,12 @@ export type Piece = 'menu' | 'match' | 'win' | 'loss';
 export const PIECES: readonly Piece[] = ['menu', 'match', 'win', 'loss'];
 
 export const MUSIC = {
-  /** How loud each piece sits at full, before the player's Volume and Music sliders. */
-  level: { menu: 0.6, match: 0.42, win: 0.8, loss: 0.8 } as Record<Piece, number>,
+  /**
+   * How loud each piece sits at full, before the player's Volume and Music sliders. The match music sits about 11 dB
+   * under a fight; when the engine's last squeeze (`MASTER` in audio.ts) stopped lifting the fight, the fight came down
+   * about 4 dB, and the match music came down with it.
+   */
+  level: { menu: 0.6, match: 0.27, win: 0.8, loss: 0.8 } as Record<Piece, number>,
   /** Seconds of match music as a fight begins. */
   opening: 60,
   /** Seconds left on the match clock when the match music comes back. */
