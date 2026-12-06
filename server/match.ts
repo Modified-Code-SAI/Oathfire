@@ -20,7 +20,7 @@ import { EmoteLimiter } from '../src/sim/emotes';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
 import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
-import { DEFAULT_MAP, MAPS, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective } from '../src/sim/net/arena';
+import { DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
   type CallAsk,
@@ -30,6 +30,8 @@ import {
   GAP_MAX,
   GAP_NEVER,
   type Hello,
+  type NextAsk,
+  type NextPlace,
   INPUT_AGE_MAX_MS,
   INPUT_WINDOW_TICKS,
   LATE_MAX,
@@ -150,6 +152,8 @@ interface WaitingInput {
   viewTick: number;
 }
 
+/** In a room that keeps no score, free play say, how long after someone picks what it plays next it moves there. */
+export const PICK_MOVE_TICKS = TICK_RATE * 10;
 /** A player this far behind on receiving is not sent more until they catch up. */
 const BACKLOG_PAUSE_BYTES = 96 * 1024;
 /** A player who stays that far behind for this long is dropped. */
@@ -325,6 +329,20 @@ export class Match {
   readonly quick: boolean;
   /** False for a room of people only, where a seat nobody plays stands empty. */
   readonly bots: boolean;
+  /**
+   * Set once the room is to move on to its next match somewhere else (`nextPlace`), when the rest after a match ends,
+   * or in a room that keeps no score a few seconds after the pick. The lobby moves it (`moveOut`), and it plays no more.
+   */
+  moving: NextPlace | null = null;
+  /** Where someone in this room of friends asked for its next match to be played (`NextAsk`). */
+  private picked: NextPlace | null = null;
+  /** In a room that keeps no score, the tick it moves on to what was picked. */
+  private moveAt: number | null = null;
+  /**
+   * In a room opened where another moved to, the keys its players had there (`carryKeys`): each keeps theirs, so
+   * that a game whose first try to come over timed out takes the same seat when it tries again.
+   */
+  private readonly carried = new Set<string>();
 
   private readonly collision: MapCollision;
   private readonly botWorld: BotWorld;
@@ -503,6 +521,7 @@ export class Match {
 
   /** The score, the clock and each seat's tally, as players are told them. */
   standing(): Standing {
+    const next = this.nextPlace;
     return {
       t: 'standing',
       score: [this.score[0], this.score[1]],
@@ -510,9 +529,83 @@ export class Match {
       tickRate: TICK_RATE,
       endsAt: this.endsAt,
       winner: this.winner,
-      nextAt: this.nextAt,
+      nextAt: this.moveAt ?? this.nextAt,
       tallies: this.seats.map(packTally),
+      // Said only while the room is to move: it is sent every second or so.
+      ...(next ? { next } : {}),
     };
+  }
+
+  // ------------------------------------------------------- the next match
+
+  /** Where the room's next match is played, if not here: what someone in it picked, or in Quick play the next map in turn. */
+  get nextPlace(): NextPlace | null {
+    if (this.picked) return this.picked;
+    if (this.quick && this.rules && this.map.objective) {
+      const map = nextInTurn(this.map.id);
+      if (map !== this.map.id) return { game: this.game, map };
+    }
+    return null;
+  }
+
+  /**
+   * A player in a room of friends picks what it plays next. Everyone is told. Picking what it plays now calls off
+   * the pick. Quick play rooms take their maps in turn, and nobody picks for strangers.
+   */
+  next(player: Player, ask: Omit<NextAsk, 't'>): void {
+    player = player.current;
+    if (player.closed || !this.players.has(player) || this.quick || this.moving) return;
+    if (!NEXT_GAMES.includes(ask.game)) return;
+    const { game, map } = roomChoice(ask.game, ask.map);
+    const here = game === this.game && (map === null || map === this.map.id);
+    this.picked = here ? null : { game, map, by: player.seat.name };
+    // A room that keeps no score has no end of a match to wait for: it moves on a few seconds after the pick.
+    if (this.target === 0 && !this.rules) this.moveAt = this.picked ? this.sim.tick + PICK_MOVE_TICKS : null;
+    this.announceStanding();
+  }
+
+  /** The rest after a match is over: the next match starts here, or the room moves on to where it is to be played. */
+  private restOver(): void {
+    const place = this.nextPlace;
+    if (place) this.moving = place;
+    else this.rematch();
+  }
+
+  /** The keys of everyone in the room, seated or with their seat kept: to carry to where it moves (`carryKeys`). */
+  keys(): string[] {
+    const keys: string[] = [];
+    for (const seat of this.seats) {
+      if (seat.away) keys.push(seat.away.key);
+      else if (seat.player) keys.push(seat.player.key);
+    }
+    return keys;
+  }
+
+  /** Keys the players of the room this one moved on from had there, for each to keep here (`keys`). */
+  carryKeys(keys: Iterable<string>): void {
+    for (const key of keys) this.carried.add(key);
+  }
+
+  /**
+   * Sends everyone in the room on to where its next match is played (`moving`): each is told where, and their
+   * connection is closed, for their game to come back to the room under its code once the lobby has opened it
+   * there. Then lets go of everything the match holds.
+   */
+  moveOut(): void {
+    const place = this.moving;
+    if (!place) return;
+    const text = JSON.stringify({ t: 'move', game: place.game, map: place.map } satisfies ServerText);
+    for (const p of this.players) {
+      p.closed = true;
+      try {
+        p.conn.send(text);
+        p.conn.close();
+      } catch {
+        // A connection that has already gone.
+      }
+    }
+    this.players.clear();
+    this.collision.dispose();
   }
 
   // ------------------------------------------------------- joining and leaving
@@ -537,7 +630,8 @@ export class Match {
     seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body, build: hello.build });
     seat.empty = false;
     const player = new Player(conn, name, seat.unit.yaw);
-    player.key = newKey();
+    // A player of the room this one moved on from keeps their key; anyone else is given one.
+    player.key = hello.key && this.carried.delete(hello.key) ? hello.key : newKey();
     player.seat = seat;
     seat.hero = hero;
     seat.body = body;
@@ -633,6 +727,7 @@ export class Match {
       quick: this.quick,
       calls: true,
       emotes: true,
+      next: true,
     });
     this.sendText(player, this.standing());
   }
@@ -1097,6 +1192,8 @@ export class Match {
 
   /** Advances the match by one tick and tells every player what changed. */
   step(): void {
+    // Moving on: the lobby is to send everyone to where the next match is played, and this one plays no more.
+    if (this.moving) return;
     const started = this.now();
     const { sim, inputs } = this;
     // Changes of hero or team are made between ticks, as a newcomer is seated, so the tick plays them as it plays the rest.
@@ -1119,6 +1216,10 @@ export class Match {
     const events = sim.takeEvents();
     const tick = sim.tick;
     this.sayReplies(tick);
+    if (this.moveAt !== null && tick >= this.moveAt) {
+      this.moveAt = null;
+      this.moving = this.nextPlace;
+    }
     if (this.rules) this.playObjective(events, tick);
     else if (this.target > 0) this.keepScore(events, tick);
     // Defeats are told at once. Damage and healing move all the time, so the board is brought up to date once a second.
@@ -1166,7 +1267,7 @@ export class Match {
    */
   private keepScore(events: readonly OutgoingEvent[], tick: number): void {
     if (this.winner !== null) {
-      if (this.nextAt !== null && tick >= this.nextAt) this.rematch();
+      if (this.nextAt !== null && tick >= this.nextAt) this.restOver();
       return;
     }
     let changed = false;
@@ -1192,7 +1293,7 @@ export class Match {
   private playObjective(events: OutgoingEvent[], tick: number): void {
     const rules = this.rules!;
     if (this.winner !== null) {
-      if (this.nextAt !== null && tick >= this.nextAt) this.rematch();
+      if (this.nextAt !== null && tick >= this.nextAt) this.restOver();
       return;
     }
     let changed = false;
