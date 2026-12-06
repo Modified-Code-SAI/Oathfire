@@ -198,6 +198,12 @@ export const BUSY = 24, FULL = 48, MOST = 96;
  * from the ear to `lifts` metres above where it is made (a step or a blow at the feet is still heard over a kerb).
  */
 export const WALLED = { cutoff: 1100, gain: 0.5, near: 1.5, lifts: [0.5, 1.6] } as const;
+/**
+ * A sound behind the head: the ears face forward, so what comes from behind loses its top and a little of its
+ * loudness. Left and right say nothing of in front or behind; this does. The highest pitch let through from right
+ * behind, in hertz, and how loud it is against the same sound in front.
+ */
+export const REAR = { cutoff: 5200, gain: 0.85 } as const;
 const FAINT = 0.5;
 /** The sound clock is behind when it covers less than this share of each second. */
 const BEHIND = 0.85;
@@ -1003,8 +1009,10 @@ export class GameAudio {
         k.shut = this.walled(spot.at, far);
         k.looked = now;
       }
-      gain *= (1 / (1 + far / spot.reach)) * (1 - (1 - WALLED.gain) * k.shut);
+      const back = this.behind(dx, dz);
+      gain *= (1 / (1 + far / spot.reach)) * (1 - (1 - WALLED.gain) * k.shut) * (1 - (1 - REAR.gain) * back);
       bright = 17000 / (1 + far / (spot.reach * 2.5));
+      bright += (Math.min(bright, REAR.cutoff) - bright) * back;
       bright += (Math.min(bright, WALLED.cutoff) - bright) * k.shut;
       // Close up a broad thing like a river is all round more than to one side.
       side = far > 0.5 ? ((dx * this.ear.rightX + dz * this.ear.rightZ) / far) * Math.min(1, far / (spot.reach * 0.6)) : 0;
@@ -1105,10 +1113,13 @@ export class GameAudio {
       const shut = this.walled(at, far);
       const dull = ctx.createBiquadFilter();
       dull.type = 'lowpass';
-      const bright = 17000 / (1 + far / 16);
+      // And one from behind the head loses its top, so that behind is told from in front.
+      const back = this.behind(dx, dz);
+      let bright = 17000 / (1 + far / 16);
+      bright += (Math.min(bright, REAR.cutoff) - bright) * back;
       dull.frequency.value = bright + (Math.min(bright, WALLED.cutoff) - bright) * shut;
       const fade = ctx.createGain();
-      fade.gain.value = (1 / (1 + far / 12)) * (1 - (1 - WALLED.gain) * shut);
+      fade.gain.value = (1 / (1 + far / 12)) * (1 - (1 - WALLED.gain) * shut) * (1 - (1 - REAR.gain) * back);
       const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
@@ -1356,6 +1367,12 @@ export class GameAudio {
    * How far a sound at `at` is shut away from the ear by the map, 0 to 1: half for a line at waist height that is
    * blocked, half for one at head height. Sounds made right beside the ear are never shut away.
    */
+  /** How far behind the head a sound is, from 0 (to the side or ahead) to 1 (straight behind). */
+  private behind(dx: number, dz: number): number {
+    const level = Math.hypot(dx, dz);
+    return level > 0.5 ? Math.max(0, (dz * this.ear.rightX - dx * this.ear.rightZ) / level) : 0;
+  }
+
   private walled(at: V3, far: number): number {
     if (!this.clear || far < WALLED.near) return 0;
     const ear = { x: this.ear.x, y: this.ear.y, z: this.ear.z };

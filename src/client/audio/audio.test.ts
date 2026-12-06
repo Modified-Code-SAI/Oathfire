@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, REAR, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -453,6 +453,21 @@ describe('a sound from behind a wall', () => {
     expect(cover.cutoff).toBeLessThan(open.cutoff);
     expect(cover.cutoff).toBeGreaterThan(WALLED.cutoff);
     expect(cover.gain).toBeCloseTo(open.gain * (1 + WALLED.gain) / 2);
+  });
+
+  it('loses its top from behind the head, so that behind is told from in front, and turns with the head', () => {
+    // The ear faces -z until it is turned.
+    const ahead = heard({ x: 0, y: 0, z: -12 }, () => true), behind = heard(there, () => true), beside = heard({ x: 12, y: 0, z: 0 }, () => true);
+    expect(behind.cutoff).toBeCloseTo(REAR.cutoff);
+    expect(ahead.cutoff).toBeGreaterThan(REAR.cutoff * 1.5);
+    expect(beside.cutoff).toBeCloseTo(ahead.cutoff);
+    expect(behind.gain).toBeCloseTo(ahead.gain * REAR.gain);
+    // Turned round, what was behind is in front.
+    const { audio, chain, fixed } = engine();
+    audio.setEar(0, 0, 0, Math.PI);
+    audio.play('weight.cinderBolt', there);
+    const dull = chain.made.filter((n) => !fixed.has(n)).find((n) => n.kind === 'filter' && n.type === 'lowpass')!;
+    expect(dull.frequency.value).toBeCloseTo(ahead.cutoff);
   });
 
   it('is heard in the open when the map is not known, or the sound is made right beside the ear', () => {
