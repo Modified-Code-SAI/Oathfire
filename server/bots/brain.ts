@@ -1328,10 +1328,15 @@ export class Bot {
     if (len < 1e-9) return null;
     x /= len;
     z /= len;
+    const wards = this.world.sim.wards;
+    const far = ESCAPE.landing[ESCAPE.landing.length - 1]!;
     for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
       const c = Math.cos(turn), s = Math.sin(turn);
       const wx = x * c - z * s, wz = x * s + z * c;
-      if (this.escape === 'still' || this.landsSafe(wx, wz)) return { x: wx, z: wz };
+      if (this.escape === 'still') return { x: wx, z: wz };
+      // Not into the other team's gatehouse, which burns.
+      if (foeWardAt(wards, v3(u.pos.x + wx * far, u.pos.y, u.pos.z + wz * far), u.team)) continue;
+      if (this.landsSafe(wx, wz)) return { x: wx, z: wz };
     }
     return null;
   }
