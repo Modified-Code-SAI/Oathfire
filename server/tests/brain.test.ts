@@ -19,10 +19,10 @@ beforeAll(async () => {
 let nav: NavGrid | null = null;
 
 /** A match on the test arena, and a way to hand heroes to bots of a given skill. */
-const bench = (skill = 1) => {
+const bench = (skill = 1, seed = 11) => {
   const m = new Match(ARENA);
   nav ??= NavGrid.build(m.sim.collision, ARENA);
-  const world: BotWorld = { sim: m.sim, nav, rng: seeded(11), skill };
+  const world: BotWorld = { sim: m.sim, nav, rng: seeded(seed), skill };
   const bots: Bot[] = [];
   const add = (hero: HeroId, team: number, x: number, z: number, thinking = true, build?: Partial<Build>): Unit => {
     const u = m.add(hero, team, x, z, undefined, build);
@@ -52,10 +52,14 @@ describe('a bot in the moment', () => {
       m.ready();
       const at = v3(me.pos.x, 0, me.pos.z);
       const strike = m.sim.scheduleStrike(caster, 'cinderfall', at, PYROMANCER.cinderfall.radius, PYROMANCER.cinderfall.delay);
-      run(PYROMANCER.cinderfall.delay + 0.3);
+      // How far from the middle it stands as the meteor comes down: once it has, the bot may go back to the fight.
+      let out = 0;
+      run(PYROMANCER.cinderfall.delay + 0.3, () => {
+        if (m.sim.strikes.includes(strike)) out = flat(me.pos, at);
+      });
       expect(m.sim.strikes.includes(strike), hero).toBe(false);
       expect(m.damageTo(me, 'cinderfall'), hero).toBe(0);
-      expect(flat(me.pos, at), hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
+      expect(out, hero).toBeGreaterThan(PYROMANCER.cinderfall.radius);
     }
   });
 
@@ -173,6 +177,45 @@ describe('a bot in the moment', () => {
     }
   });
 
+  it('side-steps one way then the other in quick, uneven turns, slower when clumsy', () => {
+    /** The gaps between its turns from one side to the other, in seconds, over 40 s of a fight. */
+    const turns = (skill: number): number[] => {
+      const { m, add, run } = bench(skill);
+      // Out in the open, so that nothing but its own choice turns it.
+      const foe = add('templar', 0, -4, -12, false);
+      const me = add('warrior', 1, -4, -22);
+      m.ready();
+      // Nothing hurts it, so it only fights: side to side, as it would in any fight.
+      foe.hp = foe.maxHp * 100;
+      let side = 0, since = 0, t = 0;
+      const gaps: number[] = [];
+      run(40, () => {
+        t++;
+        me.hp = me.maxHp;
+        // Its main attack only.
+        const cool = me.hero!.cooldown as Record<string, number>;
+        cool.alt = cool.q = cool.f = 600;
+        me.hero!.ult = 0;
+        const tx = foe.pos.x - me.pos.x, tz = foe.pos.z - me.pos.z, d = Math.hypot(tx, tz) || 1;
+        const across = (me.vel.x * tz - me.vel.z * tx) / d;
+        const now = across > 1.5 ? 1 : across < -1.5 ? -1 : 0;
+        if (now !== 0 && now !== side) {
+          if (side !== 0) gaps.push((t - since) / 60);
+          side = now;
+          since = t;
+        }
+      });
+      return gaps;
+    };
+    const middle = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    // Every foe on Super easy, Easy and Normal is as clumsy as this, or more.
+    const quick = turns(0.5), slow = turns(0.15);
+    expect(quick.length).toBeGreaterThanOrEqual(25);
+    expect(middle(quick)).toBeLessThan(1.1);
+    // Each turn about is its own choice: one is not taken for being stuck, which would hop it and turn it back.
+    expect(slow.length).toBeLessThan(quick.length * 0.7);
+  });
+
   it('gives ground toward a friend when it faces a crowd alone, and holds it when it does not', () => {
     for (const crowd of [3, 1]) {
       const { m, add, run } = bench();
@@ -204,9 +247,13 @@ describe('a bot in the moment', () => {
     const me = add('pyromancer', 1, 0, 0);
     m.ready();
     wounded.hp = wounded.maxHp * 0.15;
-    run(1.5);
+    // Nothing goes to the nearer one while the wounded one stands.
+    let early = 0;
+    run(1.5, () => {
+      if (wounded.alive) early = m.damageTo(near);
+    });
     expect(m.damageTo(wounded)).toBeGreaterThan(0);
-    expect(m.damageTo(near)).toBe(0);
+    expect(early).toBe(0);
     expect(me.alive).toBe(true);
   });
 
@@ -346,26 +393,33 @@ describe('a bot in the moment', () => {
 });
 
 describe('a bot on the easiest settings', () => {
-  /** Damage a lone bot does in `seconds` to an enemy warrior strafing 10 to 22 m off, healed each moment. */
+  /**
+   * Damage a lone bot does in `seconds` to an enemy warrior strafing 10 to 22 m off, healed each moment: summed
+   * over a few fights, since one alone turns on a hit or two.
+   */
   const pressure = (hero: HeroId, ease: BotWorld['ease'], seconds: number): number => {
-    const { m, world, add, run } = bench(0);
-    if (ease) world.ease = ease;
-    const me = add(hero, 1, 0, -8);
-    const foe = add('warrior', 0, 0, 8, false);
-    m.ready();
-    const move = seeded(5);
-    let side = 1, until = 0, i = 0;
-    run(seconds, () => {
-      if (i++ >= until) {
-        side = move() < 0.5 ? -1 : 1;
-        until = i + Math.round((0.4 + move()) * 60);
-      }
-      const d = flat(foe.pos, me.pos);
-      m.look(foe, me);
-      m.hold(foe, { moveX: side, moveZ: d < 10 ? -0.7 : d > 22 ? 0.7 : 0 });
-      foe.hp = foe.maxHp;
-    });
-    return m.damageTo(foe);
+    let dealt = 0;
+    for (let k = 0; k < 8; k++) {
+      const { m, world, add, run } = bench(0, 11 + k);
+      if (ease) world.ease = ease;
+      const me = add(hero, 1, 0, -8);
+      const foe = add('warrior', 0, 0, 8, false);
+      m.ready();
+      const move = seeded(5 + k);
+      let side = 1, until = 0, i = 0;
+      run(seconds, () => {
+        if (i++ >= until) {
+          side = move() < 0.5 ? -1 : 1;
+          until = i + Math.round((0.4 + move()) * 60);
+        }
+        const d = flat(foe.pos, me.pos);
+        m.look(foe, me);
+        m.hold(foe, { moveX: side, moveZ: d < 10 ? -0.7 : d > 22 ? 0.7 : 0 });
+        foe.hp = foe.maxHp;
+      });
+      dealt += m.damageTo(foe);
+    }
+    return dealt;
   };
 
   it('holds back: on Super easy it does well under half the damage of a bot of no skill that holds nothing back', () => {
