@@ -25,6 +25,36 @@ export const SOCKET_PATH = '/play';
 export const NAME_MAX = 16;
 export const ROOM_CODE_LENGTH = 5;
 
+/** Where a page of the game asks over plain web requests, before joining, what a room by its code is playing. */
+export const ROOM_LOOK_PATH = '/room/';
+
+/** The server's answer at `ROOM_LOOK_PATH` + a code: enough to tell a friend what they are about to join. */
+export interface RoomLook {
+  code: string;
+  /** False if no room is open under that code. The rest is only there when one is. */
+  open: boolean;
+  game?: RoomGame;
+  map?: string;
+  /** People playing in it now, not counting anyone whose seat is kept while they reconnect. */
+  people?: number;
+  /** Seats a newcomer could take. None, and the room is full. */
+  openSeats?: number;
+  bots?: boolean;
+}
+
+/**
+ * What the status page tells anyone who asks, the game's own pages included. A private room's code is its only
+ * lock, so only rooms open to anyone through Quick play are named; the others are counted without their codes.
+ */
+export interface ServerStatus {
+  game: string;
+  protocol: number;
+  upMinutes: number;
+  /** Everyone connected to a room. */
+  people: number;
+  rooms: Array<{ code?: string; game: RoomGame; map: string; people: number; quick: boolean; bots: boolean; away: number; minutes: number; tickCostMs: number }>;
+}
+
 /** First message from a player. */
 export interface Hello {
   t: 'hello';
