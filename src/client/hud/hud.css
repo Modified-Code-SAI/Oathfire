@@ -289,6 +289,15 @@
 .practice .p-mend b { color: #9dffaa; }
 .practice .p-mend.ward b { color: #bfe6ff; }
 .fps { position: absolute; left: calc(32px + var(--inset)); top: 26px; font: 700 14px var(--display); letter-spacing: 0.06em; opacity: 0.85; }
+/* A warning while the connection to the match server is the trouble (hud.ts setLink), under the frame rate if it is shown. */
+.link { position: absolute; left: calc(32px + var(--inset)); top: 26px; display: none; align-items: center; gap: 7px; font: 700 14px var(--display); letter-spacing: 0.06em; color: #ffd27a; }
+.fps:not(:empty) ~ .link { top: 48px; }
+.link[data-trouble='stalled'], .link[data-trouble='unsteady'], .link[data-trouble='slow'] { display: flex; }
+.link svg { width: 20px; height: 16px; filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75)); }
+.link rect { fill: rgba(255, 255, 255, 0.22); rx: 0.6; }
+.link rect:nth-child(-n + 2) { fill: currentColor; }
+.link[data-trouble='stalled'] { color: #ff6a55; }
+.link[data-trouble='stalled'] rect:nth-child(2) { fill: rgba(255, 255, 255, 0.22); }
 
 /* -------------------------------------------------- numbers and health bars */
 

@@ -281,6 +281,8 @@ export class Hud {
   private readonly ultGauge: SVGCircleElement;
   private readonly ultPct: HTMLElement;
   private readonly fpsEl: HTMLElement;
+  private readonly linkEl: HTMLElement;
+  private readonly linkText: HTMLElement;
   private readonly noticeEl: HTMLElement;
   private noticeTimer = 0;
   private readonly practice: HTMLElement;
@@ -405,6 +407,7 @@ export class Hud {
         <div class="toast outlined"></div>
         <div class="callout outlined"></div>
         <div class="fps outlined"></div>
+        <div class="link outlined"><svg viewBox="0 0 20 16"><rect x="1" y="11" width="3.4" height="4"/><rect x="5.9" y="8" width="3.4" height="7"/><rect x="10.8" y="4.5" width="3.4" height="10.5"/><rect x="15.7" y="1" width="3.4" height="14"/></svg><span></span></div>
         <div class="notice"></div>
         <div class="practice">
           <h3>Practice</h3>
@@ -475,6 +478,8 @@ export class Hud {
     this.ultGauge = q('.ult .gauge');
     this.ultPct = q('.ult .pct');
     this.fpsEl = q('.fps');
+    this.linkEl = q('.link');
+    this.linkText = q('.link span');
     this.noticeEl = q('.notice');
     this.practice = q('.practice');
     this.statDps = q('.s-dps');
@@ -1178,9 +1183,21 @@ export class Hud {
     }
   }
 
-  setFps(fps: number | null): void {
-    const text = fps === null ? '' : `${Math.round(fps)} fps`;
+  /** The frame rate in the corner, or nothing. Online, the round trip to the server goes beside it. */
+  setFps(fps: number | null, pingMs: number | null = null): void {
+    const text = fps === null ? '' : `${Math.round(fps)} fps${pingMs !== null && pingMs > 0 ? ` \u00b7 ${Math.round(pingMs)} ms` : ''}`;
     if (this.fpsEl.textContent !== text) this.fpsEl.textContent = text;
+  }
+
+  /**
+   * A warning in the corner while the connection to the match server is the trouble (src/client/net/linkWatch.ts),
+   * or nothing. A stalled link shows one bar in red; an unsteady or slow one, two in amber.
+   */
+  setLink(warning: { trouble: 'stalled' | 'unsteady' | 'slow'; text: string } | null): void {
+    const trouble = warning?.trouble ?? '';
+    if (this.linkEl.dataset.trouble !== trouble) this.linkEl.dataset.trouble = trouble;
+    const text = warning?.text ?? '';
+    if (this.linkText.textContent !== text) this.linkText.textContent = text;
   }
 
   /** Places damage numbers, health bars and names over the 3D view. */

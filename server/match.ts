@@ -4,7 +4,9 @@
 // A seat is always filled. A bot plays it until a person takes it, and takes it
 // back the moment that person leaves. If their connection drops instead, the
 // bot covers for them under their name and the seat is kept for them a while,
-// so they can come back to the same hero. A room can be opened without bots:
+// so they can come back to the same hero. One still connected who sends nothing
+// for a few seconds (a hidden tab, a machine asleep) has the bot play for them
+// until they send again. A room can be opened without bots:
 // then a seat nobody plays stands empty, with no hero in the match, until a
 // person takes it. Nothing here knows about sockets; a
 // player is anything that can be sent bytes, which is what lets the tests run
@@ -157,6 +159,19 @@ const BACKLOG_DROP_TICKS = TICK_RATE * 8;
  * machine, and the hero then stands still and holds its fire rather than run on with keys nobody is holding.
  */
 const QUIET_TICKS = Math.round(TICK_RATE / 2);
+/**
+ * Nothing at all from a player for this long, not even the input a game sends every frame while its hero stands
+ * still: their tab is put away, their machine has gone to sleep, or their link has gone quiet. The seat's bot plays
+ * the hero for them, from where it stands, and hands it back the moment anything comes from them again. Well past
+ * any stutter the game rides out, and past the point where their own game takes the link to have dropped.
+ */
+export const AWAY_TICKS = TICK_RATE * 5;
+/**
+ * Away this long, they are taken to have gone: the connection is let go and the seat kept for them, as after a
+ * dropped link, so that the seat is not held for good by a tab left open, and their game takes it back by itself
+ * once they are there to play.
+ */
+export const AWAY_LET_GO_TICKS = TICK_RATE * 180;
 const HELD_EVENTS_MAX = 600;
 
 /** A key that takes a seat back after a dropped link. Long and random, so that nobody can guess another's. */
@@ -202,6 +217,10 @@ export class Player {
   readonly held: { tick: number; cause: number; ev: unknown }[] = [];
   /** The same player on the connection that took over from this one, once one has. */
   next: Player | null = null;
+  /** The tick on which anything last came from this player, or -1 before the first. */
+  heardAt = -1;
+  /** True while the seat's bot plays the hero for them, because nothing has come from them for a while. */
+  absent = false;
 
   constructor(
     readonly conn: Connection,
@@ -230,6 +249,7 @@ export class Player {
     this.lateInputs = old.lateInputs;
     this.wanted = old.wanted;
     this.changedAt = old.changedAt;
+    this.absent = old.absent;
     this.held.push(...old.held);
     old.held.length = 0;
     old.waiting.clear();
@@ -454,6 +474,7 @@ export class Match {
       name: s.name,
       bot: s.player === null,
       ...(s.away ? { away: true } : {}),
+      ...(s.player?.absent ? { absent: true } : {}),
       ...(s.empty ? { empty: true } : {}),
       ...(s.title >= 0 ? { title: s.title } : {}),
     }));
@@ -531,6 +552,9 @@ export class Match {
       old.closed = true;
       old.conn.close();
       player.carryOn(old);
+      // Their hello is word from them: they are back, whatever the old connection last carried. A bot playing for
+      // them stops, and the hero waits for their first input, as it does for anyone just seated.
+      player.heardAt = this.sim.tick;
     }
     seat.away = null;
     player.key = key;
@@ -915,6 +939,7 @@ export class Match {
     if (data.length === 0 || data.length > MAX_CLIENT_MESSAGE_BYTES) return false;
     // Still on its way over a connection that a newer one has taken over from: it belongs to the newer one.
     player = player.current;
+    player.heardAt = this.sim.tick;
     try {
       const r = new ByteReader(data);
       const type = r.u8();
@@ -956,6 +981,30 @@ export class Match {
     }
   }
 
+  /**
+   * True if the seat's bot plays the hero for its player on `tick`, because nothing has come from them for
+   * `AWAY_TICKS`. The bot takes over from where the hero stands, and the player has it back the moment they send
+   * again. A player not yet heard from at all is still getting ready to play: their hero waits for them.
+   */
+  private standIn(seat: Seat, player: Player, tick: number): boolean {
+    const absent = this.bots && !this.idleBots && player.heardAt >= 0 && tick - player.heardAt > AWAY_TICKS;
+    if (absent !== player.absent) {
+      player.absent = absent;
+      if (absent) seat.bot.control(seat.unit);
+      this.announceRoster(null);
+    }
+    return absent;
+  }
+
+  /** Lets go of players nothing has come from for `AWAY_LET_GO_TICKS`, keeping their seats for them to come back to. */
+  private letGoOfAbsent(): void {
+    for (const player of [...this.players]) {
+      if (player.heardAt < 0 || this.sim.tick - player.heardAt <= AWAY_LET_GO_TICKS) continue;
+      this.drop(player);
+      player.conn.close();
+    }
+  }
+
   /** The input a player's hero uses on `tick`. */
   private inputFor(player: Player, tick: number, now: number): InputCmd {
     const next = player.waiting.get(tick);
@@ -991,12 +1040,16 @@ export class Match {
     // Changes of hero or team are made between ticks, as a newcomer is seated, so the tick plays them as it plays the rest.
     this.changeWaiting();
     this.forgetAway();
+    this.letGoOfAbsent();
     inputs.clear();
     const next = sim.tick + 1;
     for (const seat of this.seats) {
       if (seat.empty) continue;
-      if (seat.player) inputs.set(seat.unit.id, this.inputFor(seat.player, next, started));
-      else if (this.bots && !this.idleBots) inputs.set(seat.unit.id, seat.bot.think());
+      const player = seat.player;
+      if (player) {
+        const input = this.inputFor(player, next, started);
+        inputs.set(seat.unit.id, this.standIn(seat, player, next) ? seat.bot.think() : input);
+      } else if (this.bots && !this.idleBots) inputs.set(seat.unit.id, seat.bot.think());
       // A bot that does nothing, or in a room without bots the hero of someone whose connection dropped: it stands still.
       else inputs.set(seat.unit.id, { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 });
     }

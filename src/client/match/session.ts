@@ -102,6 +102,8 @@ export interface SessionConfig {
   room?: string;
   /** Online: the team to play on in the room, 0 or 1, or null to go where the people already there are. */
   team?: number | null;
+  /** Against bots: true for a match on the ranked ladder (ladder/ladder.ts), which counts toward the player's rank. */
+  ranked?: boolean;
 }
 
 /** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */
