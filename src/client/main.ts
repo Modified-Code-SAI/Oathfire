@@ -112,6 +112,8 @@ import { type OathNews, Oaths, presence } from './oath/oath';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
 import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../sim/gauntlet';
 import { boutTitle } from './gauntlet/view';
+import { type MatchedChange, matchedAfter, matchedStart, nearestSetting } from './match/matched';
+import { levelWords } from './matched/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
 import { duelSize, isObjective } from '../sim/net/arena';
@@ -242,7 +244,7 @@ const start = async (): Promise<void> => {
       if (key === 'volume') showSound();
       // A new card is shown to the room at once.
       if (key === 'card' && online) tellTitle(online);
-      if (key === 'difficulty') {
+      if (key === 'difficulty' || key === 'matchBots') {
         showAction();
         setYard();
         // In a room of friends, the player's own, the bot settings are the room's.
@@ -970,8 +972,43 @@ const start = async (): Promise<void> => {
     room: menu.room,
     team: menu.team,
     // The ranked ladder says what is played, where, and against which bots, and so does the Gauntlet.
-    ...(rankedChosen() ? rankedMatch() : gauntletChosen() ? gauntletMatch() : {}),
+    ...(rankedChosen() ? rankedMatch() : gauntletChosen() ? gauntletMatch() : matchedChosen() ? matchedMatch() : {}),
   });
+  /** True if the menu asks for a casual match against bots that match the player. */
+  const matchedChosen = (): boolean => settings.mode === 'skirmish' && settings.matchBots && !settings.ranked && !settings.gauntletOn;
+  /** Bots that match the player: where they start, as the last matches left them, and the setting nearest that. */
+  const matchedMatch = (): Pick<SessionConfig, 'matched' | 'difficulty'> => {
+    const start = matchedStart(settings);
+    return { matched: start, difficulty: nearestSetting(start) };
+  };
+  /** A casual match against bots that match the player, from its start until where it left them is kept, or it is left. */
+  let matchedOpen: Session | null = null;
+  /**
+   * Keeps where a match left the bots that match the player, for the next to start from: where they ended, a little
+   * sharper after a win and easier after a loss. A match left early keeps only where they had got to.
+   */
+  const matchedDone = (outcome: 'won' | 'lost' | 'draw' | 'left'): MatchedChange | undefined => {
+    const played = matchedOpen;
+    matchedOpen = null;
+    if (!played?.matcher) return undefined;
+    const target = played.objective ? played.objective.target : played.target;
+    const margin = Math.abs(played.score[0] - played.score[1]) / Math.max(1, target);
+    const change: MatchedChange = { start: played.matcher.start, ended: played.matcher.level, next: matchedAfter(played.matcher.level, outcome, margin) };
+    settings.matched = change.next;
+    saveSettings(settings);
+    account?.settingsChanged('matched');
+    menu.showSettings();
+    return change;
+  };
+  /** A match with bots that match the player, left before its summary: once a minute has been played, where it got to is kept. */
+  const matchedLeft = (): void => {
+    if (!matchedOpen || matchedOpen !== session || resultShown) return;
+    if (matchedOpen.ticksPlayed < 60 * TICK_RATE) {
+      matchedOpen = null;
+      return;
+    }
+    matchedDone('left');
+  };
   /** The next match on the ranked ladder: what is played, where, and against which bots. */
   const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
     const { game, map, difficulty } = nextMatch(ladder());
@@ -1109,6 +1146,8 @@ const start = async (): Promise<void> => {
     if (settings.game !== playing) return false;
     if (isObjective(playing) && settings.map !== session.map.id) return false;
     if (playing === 'duel' && settings.duelSize !== duelSize(session.config.duelSize)) return false;
+    // Bots that match the player are the bots the menu shows for as long as they are chosen, wherever they stand.
+    if (matchedChosen() || session.config.matched !== undefined) return matchedChosen() === (session.config.matched !== undefined);
     return settings.difficulty === (session.config.difficulty ?? 'normal');
   };
   /** The hero, version and forms the player plays, or has asked to change to at their gate in a match against bots. */
@@ -1556,9 +1595,11 @@ const start = async (): Promise<void> => {
   const begin = (config: SessionConfig, plain = false): void => {
     rankedLeft();
     gauntletLeft();
+    matchedLeft();
     const next = new Session(config);
     if (config.ranked) rankedOpen = next;
     if (config.gauntlet) gauntletOpen = next;
+    if (next.matcher) matchedOpen = next;
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -1659,7 +1700,9 @@ const start = async (): Promise<void> => {
     const next = waiting ? (who ? ` You become ${who} at your gate.` : ' Your new forms come at your gate.') : '';
     if (session.config.ranked) return { title: 'Paused', line: `Ranked: ${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'Leaving a ranked match counts as a loss on the ladder.' };
     if (session.config.gauntlet) return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave bout', cost: 'Leaving a bout ends your Gauntlet run.' };
-    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
+    // Bots that match the player: where they stand now, as the match has moved them.
+    const matched = session instanceof Session && session.matcher ? ` Bots matched to you: ${levelWords(session.matcher.level)} now.` : '';
+    return { title: 'Paused', line: `${matchTitle()}, ${score}.${next}${matched}`, leave: 'Leave match', cost: 'The match ends here, and nothing from it counts.' };
   };
   /** The practice yard played here, its controls the player's to change: not a hero's trial, nor free play online. */
   const yardHere = (): Session | null =>
@@ -2053,6 +2096,8 @@ const start = async (): Promise<void> => {
       : undefined;
     // A bout of the Gauntlet goes on the run: won, the next foe waits; lost, the run ends.
     const bout = !online && counts && gauntletOpen === session ? boutDone(outcome, false) : undefined;
+    // Bots that match the player start the next match where this one left them.
+    const matched = !online && counts && matchedOpen === session ? matchedDone(outcome) : undefined;
     // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
     const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
@@ -2074,7 +2119,7 @@ const start = async (): Promise<void> => {
     // A ranked match goes on the ladder.
     const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
     if (ranked) menu.showSettings();
-    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, season, ...next });
+    menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, matched, season, ...next });
     if (outcome === 'won') stage.cheer();
     // The winning team lines up behind the summary, striking their poses: on a draw, the player's own.
     const winners = session.winner === -1 || session.winner === null ? mine : session.winner;

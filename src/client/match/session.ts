@@ -29,6 +29,7 @@ import { NO_YARD_RULES, PARTNER_SPOT, type YardRules, huntFor, keepReady, startA
 import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
 import { MATCH_YARD } from './arena';
+import { Matcher, levelsAt } from './matched';
 import { PRACTICE_YARD } from './props';
 
 export type { Difficulty, Game, Mode };
@@ -94,6 +95,11 @@ export interface SessionConfig {
    * one against one, to the Gauntlet's own count and clock.
    */
   gauntlet?: { bout: number; foe: HeroId; body: Body };
+  /**
+   * Against bots: bots that match the player (matched.ts). Where on the line from Super easy (0) to Extreme (5) the
+   * bots start, to be eased or sharpened as the match goes. Left out, they play `difficulty` all match.
+   */
+  matched?: number;
 }
 
 /** One place in a match: a hero, and whoever is playing them, with what they have done in it so far. */
@@ -189,6 +195,10 @@ export class Session implements Sitting {
   readonly target: number = SKIRMISH.target;
   /** The objective mode's rules, in a match that has one. */
   private readonly rules: Objective | null = null;
+  /** Bots that match the player: what moves their strength as the match goes. Null for a bot setting kept all match. */
+  readonly matcher: Matcher | null = null;
+  /** What each team's bots know and how well they play, the player's own team first: shared by the team's bots. */
+  private worlds: BotWorld[] = [];
   /** Bots' answers to calls, waiting to be said. See `teamCall`. */
   private replies: Array<{ seat: Seat; call: CallId; at: number }> = [];
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
@@ -248,12 +258,16 @@ export class Session implements Sitting {
     }
 
     const nav = navFor(this.map, collision);
-    const levels: { friends: BotLevel; foes: BotLevel } = SKIRMISH.levels[config.difficulty ?? 'normal'];
+    // Bots that match the player start where their last matches left them, and move as this one goes.
+    const matched = config.matched !== undefined && Number.isFinite(config.matched) ? config.matched : null;
+    if (matched !== null) this.matcher = new Matcher(matched);
+    const levels: { friends: BotLevel; foes: BotLevel } = matched !== null ? levelsAt(matched) : SKIRMISH.levels[config.difficulty ?? 'normal'];
     if (this.game !== null && isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
     const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
     }));
+    this.worlds = worlds;
     // A duel is one against one, or two against two, to its own count and on its own clock.
     const duel = this.game === 'duel';
     // A bout of the Gauntlet is one against one, against the hero it names, to its own count and on its own clock.
@@ -499,9 +513,10 @@ export class Session implements Sitting {
     const rules = this.rules;
     /** The team of each hero who fell this tick. */
     const lost: number[] = [];
-    for (const { fallen } of this.scorekeeper.take(events, this.sim.tick)) {
+    for (const { fallen, by } of this.scorekeeper.take(events, this.sim.tick)) {
       lost.push(fallen.team);
       if (!rules) this.score[fallen.team === 0 ? 1 : 0]++;
+      this.matcher?.fell(this.sim.tick, fallen.team === this.me.team, fallen === this.me, by === this.me);
     }
     this.ticksPlayed++;
     if (rules) {
@@ -518,6 +533,7 @@ export class Session implements Sitting {
       this.score[1] = view.score[1];
       this.ticksLeft = view.matchClock;
       this.winner = view.winner;
+      this.match(view.target);
       return events;
     }
     this.ticksLeft--;
@@ -525,7 +541,30 @@ export class Session implements Sitting {
     if (ours >= this.target || theirs >= this.target || this.ticksLeft <= 0) {
       this.winner = ours === theirs ? -1 : ours > theirs ? 0 : 1;
     }
+    this.match(this.target);
     return events;
+  }
+
+  /**
+   * How one-sided the score is, from the player's side: the difference as a share of what wins, from -1 (the other
+   * side has it all) to 1.
+   */
+  lead(target = this.rules ? this.rules.view.target : this.target): number {
+    const mine = this.me.team;
+    return Math.max(-1, Math.min(1, (this.score[mine]! - this.score[1 - mine]!) / Math.max(1, target)));
+  }
+
+  /** Bots that match the player: lets the matcher look at how the match is going, and plays the bots as it says. */
+  private match(target: number): void {
+    const matcher = this.matcher;
+    if (!matcher || this.over || !matcher.step(this.sim.tick, this.lead(target))) return;
+    const { friends, foes } = levelsAt(matcher.level);
+    this.worlds.forEach((world, team) => {
+      const level = team === this.me.team ? friends : foes;
+      world.skill = level.skill;
+      if (level.ease) world.ease = level.ease;
+      else delete world.ease;
+    });
   }
 }
 
