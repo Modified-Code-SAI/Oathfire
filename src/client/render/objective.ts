@@ -197,13 +197,16 @@ export class ObjectiveVisuals {
     const pulse = 0.5 + 0.5 * Math.sin(time * 6);
     // The ring itself is the colour of whoever holds it; the band inside it shows how far a taking has gone.
     const holder = view.mode === 'stronghold' ? ring.owner : -1;
-    const edge = ring.contested ? this.colour.copy(CONTESTED).multiplyScalar(0.75 + 0.25 * pulse) : this.colour.copy(colourOf(holder, mine));
+    // Once Ember Run's shrine flares, a fought-over ring takes the colour of the side that outnumbers the other there.
+    const ahead = view.flare && ring.contested ? (ring.inside[0] > ring.inside[1] ? 0 : ring.inside[1] > ring.inside[0] ? 1 : -1) : -1;
+    const edge = ahead >= 0 ? this.colour.copy(colourOf(ahead, mine)).multiplyScalar(0.75 + 0.25 * pulse)
+      : ring.contested ? this.colour.copy(CONTESTED).multiplyScalar(0.75 + 0.25 * pulse) : this.colour.copy(colourOf(holder, mine));
     this.edge.material.color.copy(edge);
     this.edge.material.opacity = moving ? 0.35 + 0.3 * pulse : 0.9;
     this.inside.material.color.copy(edge);
     this.inside.material.opacity = moving ? 0.04 : ring.contested ? 0.1 + 0.05 * pulse : holder >= 0 ? 0.14 : 0.08;
     this.beamMat.color.copy(edge);
-    this.beamMat.opacity = moving ? 0.08 : 0.16;
+    this.beamMat.opacity = moving ? 0.08 : view.flare ? 0.26 + 0.06 * pulse : 0.16;
     const taking = view.mode === 'emberRun' && ring.progress > 0;
     this.taking.mesh.visible = taking;
     if (taking) {

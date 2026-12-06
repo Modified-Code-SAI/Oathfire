@@ -78,10 +78,33 @@ const material = (fragment: string): THREE.ShaderMaterial =>
     forceSinglePass: true,
   });
 
-interface Shown {
-  readonly ward: Ward;
+/** A ward's two materials, in one of its two looks. */
+interface Look {
   readonly veil: THREE.ShaderMaterial;
   readonly sill: THREE.ShaderMaterial;
+}
+
+/**
+ * The two looks, own team's and the other team's, made once and kept for good, shared by every ward of every
+ * match. Every own-team ward looks the same, and every other-team ward. Kept, not thrown away at the end of a
+ * match: three forgets a shader's code once the last material using it is thrown away, and the same code made
+ * again is given a new number, so the next match's wards had a new program built at its start, and kept for good
+ * by `keepShaders` (two more programs each match, without end).
+ */
+let looks: { own: Look; foe: Look } | null = null;
+const theLooks = (): { own: Look; foe: Look } =>
+  (looks ??= { own: { veil: material(VEIL), sill: material(SILL_GLOW) }, foe: { veil: material(VEIL), sill: material(SILL_GLOW) } });
+
+const paint = (m: THREE.ShaderMaterial, color: THREE.Color, strength: number, time: number): void => {
+  m.uniforms.color!.value.copy(color);
+  m.uniforms.strength!.value = strength;
+  m.uniforms.time!.value = time;
+};
+
+interface Shown {
+  readonly ward: Ward;
+  readonly veil: THREE.Mesh;
+  readonly sill: THREE.Mesh;
 }
 
 export class WardVisuals {
@@ -102,27 +125,29 @@ export class WardVisuals {
         veilGeo.push(new THREE.PlaneGeometry(w - 0.02, h - 0.02, 1, 1).translate((o.x1 + o.x2) / 2, ward.floor + h / 2, z));
         sillGeo.push(new THREE.PlaneGeometry(w, SILL * 2, 1, 1).rotateX(-Math.PI / 2).translate((o.x1 + o.x2) / 2, ward.floor + 0.03, z));
       }
-      const veil = material(VEIL), sill = material(SILL_GLOW);
-      const veilMesh = new THREE.Mesh(merge(veilGeo), veil);
-      const sillMesh = new THREE.Mesh(merge(sillGeo), sill);
+      const { foe } = theLooks();
+      const veilMesh = new THREE.Mesh(merge(veilGeo), foe.veil);
+      const sillMesh = new THREE.Mesh(merge(sillGeo), foe.sill);
       veilMesh.renderOrder = 3;
       sillMesh.renderOrder = 2;
       this.group.add(veilMesh, sillMesh);
-      this.owned.push(veilMesh.geometry, sillMesh.geometry, veil, sill);
-      this.shown.push({ ward, veil, sill });
+      this.owned.push(veilMesh.geometry, sillMesh.geometry);
+      this.shown.push({ ward, veil: veilMesh, sill: sillMesh });
     }
   }
 
   /** Each frame: shown in the colours of a player on team `mine`, `time` seconds into the world's clock. */
   update(mine: number, time: number): void {
+    const { own, foe } = theLooks();
     this.foe.setRGB(...FOE_GLOW);
+    paint(own.veil, FRIEND, OWN, time);
+    paint(own.sill, FRIEND, OWN, time);
+    paint(foe.veil, this.foe, FOE, time);
+    paint(foe.sill, this.foe, FOE, time);
     for (const s of this.shown) {
-      const own = s.ward.team === mine;
-      for (const m of [s.veil, s.sill]) {
-        m.uniforms.color!.value.copy(own ? FRIEND : this.foe);
-        m.uniforms.strength!.value = own ? OWN : FOE;
-        m.uniforms.time!.value = time;
-      }
+      const look = s.ward.team === mine ? own : foe;
+      s.veil.material = look.veil;
+      s.sill.material = look.sill;
     }
   }
 

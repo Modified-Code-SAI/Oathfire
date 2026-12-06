@@ -59,12 +59,15 @@ describe('Batcher', () => {
       const matrix = new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn, 'YXZ')), new THREE.Vector3(1, 1, 1));
       pieces.push({ geo, matrix, shade });
     }
+    const triangles = batcher.triangleCount;
     const mesh = batcher.build({ stone: new THREE.MeshBasicMaterial() }).children[0] as THREE.Mesh;
     const want = merged(pieces, 7);
     expect(mesh.geometry.getAttribute('position').array).toEqual(want.positions);
     expect(mesh.geometry.getAttribute('normal').array).toEqual(want.normals);
     expect(mesh.geometry.getAttribute('color').array).toEqual(want.colors);
-    expect(batcher.triangleCount).toBe(want.positions.length / 9);
+    expect(triangles).toBe(want.positions.length / 9);
+    // Built, it keeps nothing of what it gathered.
+    expect(batcher.triangleCount).toBe(0);
   });
 });
 

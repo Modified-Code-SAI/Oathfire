@@ -399,7 +399,11 @@ export class Batcher {
     batch.add(geo, matrix, shade, this.random);
   }
 
-  /** One mesh per material name. Unknown names are an error, to catch typos early. */
+  /**
+   * One mesh per material name. Unknown names are an error, to catch typos early. Hands over what was gathered: the
+   * batcher is empty afterwards, so its stores, room to spare and all (up to twice what was used), are let go even
+   * while something still holds the batcher, as whatever a world builder leaves behind holds its batchers.
+   */
   build(materials: Record<string, THREE.Material>, options: { castShadow?: boolean; receiveShadow?: boolean } = {}): THREE.Group {
     const group = new THREE.Group();
     for (const [key, batch] of this.batches) {
@@ -411,6 +415,7 @@ export class Batcher {
       mesh.name = `batch:${key}`;
       group.add(mesh);
     }
+    this.batches.clear();
     return group;
   }
 
