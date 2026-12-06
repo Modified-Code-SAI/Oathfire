@@ -426,7 +426,8 @@ const table = {
   'struck.killingMark': { level: 0.74, echo: 0.25, layers: [s('slice', 0.8), s('hit_heavy', 0.7), s('glass', 0.2, { rate: 1.5, length: 0.3 })] },
 
   // ------------------------------------------------------------------ druid
-  'fire.thorn': { level: 1.12, echo: 0.08, gap: 0.05, layers: [s('whoosh', 0.4, { rate: 1.6, length: 0.18 }), s('rustle', 0.34, { length: 0.25, rate: 1.3 }), s('knock', 0.18, { rate: 1.8 })] },
+  /** Thorns spat from the hand: the volley is green wood, so it knocks and has a little weight, not only air. */
+  'fire.thorn': { level: 1.06, echo: 0.08, gap: 0.05, layers: [s('whoosh', 0.4, { rate: 1.6, length: 0.18, lowpass: 6000 }), s('rustle', 0.3, { length: 0.25, rate: 1.3, lowpass: 7000 }), s('knock', 0.3, { rate: 1.5 }), s('hit_wood', 0.16, { rate: 1.6, length: 0.08, lowpass: 2600, delay: 0.01 }), thud(180, 80, 0.06, 0.1)] },
   'impact.thorn': { level: 1.18, echo: 0.12, gap: 0.03, layers: [s('hit_wood', 0.36, { rate: 1.6, length: 0.2 }), s('knock', 0.26, { rate: 1.7 })] },
   'flesh.thorn': { level: 1.38, echo: 0.1, gap: 0.03, layers: [s('slice', 0.26, { rate: 1.3 }), s('knock', 0.2, { rate: 1.7 }), s('hit_flesh', 0.18, { rate: 1.35, lowpass: 3000 }), thud(210, 80, 0.08, 0.06)] },
   'cast.brambleHide': { level: 0.91, echo: 0.2, layers: [s('rustle', 0.7), s('creak', 0.5), s('hit_wood', 0.34, { rate: 0.8, delay: 0.1 }), s('rustle', 0.44, { delay: 0.2, rate: 0.8 })] },
@@ -458,8 +459,9 @@ const table = {
   'fire.skyfork': { level: 1.48, echo: 0.25, layers: [s('zap', 0.5, { lowpass: 7500 }), s('thunder', 0.3, { rate: 1.8, length: 0.26, lowpass: 2400 }), s('whoosh', 0.24, { rate: 1.4, length: 0.22 }), n({ source: 'white', filter: 'highpass', freq: 3200, release: 0.04, gain: 0.16 }), t({ wave: 'sawtooth', freq: [[0, 220], [1, 110]], soften: 1200, release: 0.12, gain: 0.1 }), thud(150, 55, 0.12, 0.12)] },
   'impact.skyfork': { level: 1.26, echo: 0.35, layers: [s('zap', 0.6, { rate: 0.9 }), s('thunder', 0.24, { length: 0.7, rate: 1.4 }), s('hit_stone', 0.24)] },
   'flesh.skyfork': { level: 1.75, echo: 0.3, layers: [s('zap', 0.7), s('thunder', 0.16, { length: 0.5, rate: 1.6 })] },
-  // Lightning that strikes has a crack with weight in it, not only the fizz of the spark.
-  'arc.skyfork': { level: 1.10, echo: 0.25, gap: 0.04, layers: [s('zap', 0.4, { rate: 1.25, length: 0.25 }), s('thunder', 0.14, { rate: 1.9, length: 0.28, lowpass: 2600 }), thud(150, 60, 0.1, 0.07)] },
+  // Lightning that strikes has a crack with weight in it, not only the fizz of the spark: each jump of the fork
+  // snaps in the middle of the sound and knocks under it, so a chain through three foes is not three hisses.
+  'arc.skyfork': { level: 1.38, echo: 0.25, gap: 0.04, layers: [s('zap', 0.44, { rate: 1.25, length: 0.25, lowpass: 8000 }), s('thunder', 0.28, { rate: 1.9, length: 0.28, lowpass: 2600 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 2600, drive: 3, attack: 0.005, hold: 0.04, release: 0.1, gain: 0.18 }), thud(150, 60, 0.1, 0.12)] },
   'cast.wellspringTotem': { level: 0.83, echo: 0.25, layers: [s('hit_wood', 0.7, { rate: 0.8 }), s('thump', 0.44), s('rattle', 0.34), s('splash', 0.4, { delay: 0.1, length: 1.2 }), s('bubble', 0.3, { delay: 0.2, length: 1.2 })] },
   'cast.graniteTotem': { level: 0.63, echo: 0.3, layers: [s('hit_wood', 0.7, { rate: 0.7 }), s('thump', 0.5), s('hit_stone', 0.6, { delay: 0.05 }), s('break_rock', 0.34, { delay: 0.1, rate: 1.2, length: 0.8 }), s('rattle', 0.34)] },
   /** The shaman's own part in calling the Thunderhead. The totem's arrival has the thunder. */
@@ -557,8 +559,8 @@ const table = {
   // --------------------------------------------- the druid's other forms
   //
   // His cats strike as the Dire Cat does and his bears as the Elderbear does, whatever their names.
-  /** A vine cracked like a whip. */
-  'melee.whipvine': { level: 1.0, echo: 0.15, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.4, length: 0.3 }), s('rustle', 0.36, { length: 0.3, rate: 1.2 }), s('slice', 0.3, { rate: 1.4, delay: 0.08 }), n({ source: 'white', filter: 'highpass', freq: 3800, attack: 0.002, release: 0.05, gain: 0.5, delay: 0.09 })] },
+  /** A vine cracked like a whip: the crack keeps its snap, and the green wood of the vine knocks under it. */
+  'melee.whipvine': { level: 1.0, echo: 0.15, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.4, length: 0.3 }), s('rustle', 0.36, { length: 0.3, rate: 1.2 }), s('slice', 0.3, { rate: 1.4, delay: 0.08 }), n({ source: 'white', filter: 'highpass', freq: 3000, attack: 0.002, release: 0.05, gain: 0.4, delay: 0.09 }), s('hit_wood', 0.2, { rate: 1.3, length: 0.1, lowpass: 3200, delay: 0.09 }), thud(170, 70, 0.07, 0.09, 0.09)] },
   /** One long thorn, thrown hard. */
   'fire.longthorn': { level: 0.76, echo: 0.12, layers: [s('whoosh', 0.6, { rate: 1.3, length: 0.3 }), s('rustle', 0.3, { length: 0.25, rate: 1.1 }), s('knock', 0.3, { rate: 1.3 }), s('creak', 0.2, { length: 0.2, rate: 1.3 })] },
   'impact.longthorn': { level: 0.75, echo: 0.2, layers: [s('hit_wood', 0.6, { rate: 1.2 }), s('knock', 0.4, { rate: 1.2 }), s('break_wood', 0.2, { rate: 1.4, length: 0.3 })] },
@@ -614,7 +616,11 @@ const table = {
   // His small totems are told by his planting them, as the standard two are.
   /** Lightning that holds on: a crack as it takes, then a buzz for every pulse. */
   'channel.stormleash': { level: 1.09, echo: 0.25, layers: [s('zap', 0.6, { rate: 1.1 }), s('thunder', 0.16, { length: 0.5, rate: 1.8 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.06, gain: 0.3 })] },
-  'arc.stormleash': { level: 0.8, echo: 0.15, gap: 0.1, layers: [s('zap', 0.4, { rate: 1.4, length: 0.2 }), s('thunder', 0.1, { rate: 2, length: 0.22, lowpass: 2400 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 3200, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 140], [1, 120]], soften: 900, attack: 0.02, release: 0.14, gain: 0.05 })] },
+  /**
+   * Five pulses a second while the leash holds, so this is what holding it sounds like. It was a thin fizz; now each
+   * pulse is a crackle in the middle over a low electric buzz and a small knock, the spark lowered under them.
+   */
+  'arc.stormleash': { level: 1.06, echo: 0.15, gap: 0.1, layers: [s('zap', 0.34, { rate: 1.4, length: 0.2, lowpass: 7000 }), s('thunder', 0.2, { rate: 2, length: 0.22, lowpass: 2000 }), n({ source: 'crackle', filter: 'bandpass', q: 0.8, freq: 2000, drive: 3, attack: 0.01, hold: 0.06, release: 0.12, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 120], [1, 100]], soften: 800, attack: 0.02, release: 0.14, gain: 0.1 }), thud(130, 60, 0.07, 0.07)] },
   'channelEnd.stormleash': { level: 0.54, echo: 0.2, layers: [s('zap', 0.3, { rate: 0.8, length: 0.2 }), s('puff', 0.3, { rate: 1.3 })] },
   /** Called: the air tightening over the spot. Landed: the bolt and its thunder. */
   'strikeCall.boltFromTheBlue': { level: 0.56, echo: 0.2, gap: 0.05, layers: [s('rattle', 0.3, { length: 0.3 }), s('wind', 0.3, { length: 0.5, attack: 0.05, rate: 1.4 }), n({ source: 'white', filter: 'bandpass', q: 3, freq: [[0, 900], [1, 5200]], attack: 0.3, swell: true, release: 0.1, gain: 0.5 })] },
