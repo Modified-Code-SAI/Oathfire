@@ -66,18 +66,23 @@ const RAIDERS = 2;
  * seen through. A hero keeps their fire for as long as it still wants them, so the plan only changes as the
  * fires do.
  */
-const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[]): ((unit: Unit) => number) => {
+const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[], tick?: () => number): ((unit: Unit) => number) => {
   const homes = homeFires(def);
   const sent = new Map<number, number>();
-  /** By team and fire: the match clock until which the fire counts as under attack. */
+  /**
+   * A clock that runs down, as the match clock does: the match's own, or where the match's tick is known, the
+   * tick turned about, which goes on running down in overtime after the match clock has stopped at nought.
+   */
+  const now = (): number => (tick ? -tick() : view.matchClock);
+  /** By team and fire: the clock until which the fire counts as under attack. */
   const alarm = [def.holds.map(() => Infinity), def.holds.map(() => Infinity)];
-  /** By team: the match clock until which a raid on the other team's fire is seen through. */
+  /** By team: the clock until which a raid on the other team's fire is seen through. */
   const raidUntil = [Infinity, Infinity];
   let planned = Number.NaN;
 
   const plan = (team: 0 | 1): void => {
     const fires = view.fires!;
-    const clock = view.matchClock;
+    const clock = now();
     const enemy = 1 - team;
     const home = homes[team], away = homes[enemy], mid = 0;
     const ours = (i: number): boolean => fires[i]!.owner === team;
@@ -136,8 +141,8 @@ const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readon
   };
 
   return (unit) => {
-    if (view.matchClock !== planned) {
-      planned = view.matchClock;
+    if (now() !== planned) {
+      planned = now();
       plan(0);
       plan(1);
     }
@@ -147,11 +152,12 @@ const firePlanner = (view: ObjectiveView, def: ObjectiveDef, units: () => readon
 
 /**
  * The bots' reading of a mode as it is being played. `view` is the mode's own, and is read afresh each time.
- * `units` are everyone in the match, for a mode in which a team shares itself out between several places.
+ * `units` are everyone in the match, for a mode in which a team shares itself out between several places, and
+ * `tick` the match's tick, by which such a team keeps time once the match clock has run out.
  */
-export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[] = () => []): BotObjective => {
+export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () => readonly Unit[] = () => [], tick?: () => number): BotObjective => {
   const roads = [new Road(def.tracks[0]), new Road(def.tracks[1])] as const;
-  const fireOf = view.fires ? firePlanner(view, def, units) : null;
+  const fireOf = view.fires ? firePlanner(view, def, units, tick) : null;
   return {
     flanks: def.flanks ?? [[], []],
     // A hero sent to guard their own fire goes straight there.

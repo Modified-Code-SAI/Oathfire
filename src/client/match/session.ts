@@ -236,7 +236,7 @@ export class Session implements Sitting {
     const nav = navFor(this.map, collision);
     const levels: { friends: BotLevel; foes: BotLevel } = SKIRMISH.levels[config.difficulty ?? 'normal'];
     if (this.game !== null && isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, this.map, seed & 1);
-    const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units) : undefined;
+    const objective = this.rules && this.map.objective ? botObjective(this.rules.view, this.map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
     }));
