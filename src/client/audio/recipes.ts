@@ -321,8 +321,12 @@ const table = {
   'strikeCall.riftcleave': { level: 0.9, echo: 0.35, layers: [s('chop', 0.8, { rate: 0.75 }), s('hit_stone', 0.7, { rate: 0.8 }), s('quake', 0.5, { length: 0.8, attack: 0.05 }), s('break_rock', 0.3, { rate: 1.3, delay: 0.1, length: 0.5 })] },
   'strikeLand.riftcleave': { echo: 0.55, layers: [s('break_rock', 0.9), s('break_rock', 0.6, { delay: 0.09, rate: 0.8 }), s('blast', 0.5, { rate: 0.7, length: 0.9 }), s('quake', 0.6, { length: 1.5 }), s('debris', 0.5, { delay: 0.2 }), s('debris', 0.3, { delay: 0.5, rate: 0.85 }), thud(78, 26, 0.9, 0.4)] },
   // ------------------------------------------- the warrior's third forms
-  /** A hatchet is half the weight of the axe: a quick flick and a thin whistle. Each of the pair is heard, since the rhythm is the point. */
-  'fire.hatchet': { level: 1.1, echo: 0.12, gap: 0.05, layers: [s('whoosh', 0.6, { rate: 1.35, length: 0.3 }), s('draw', 0.2, { rate: 1.3, length: 0.2 }), s('gear_plate', 0.2)] },
+  /**
+   * A hatchet is half the weight of the axe: a quick flick and a thin whistle. Each of the pair is heard, since the
+   * rhythm is the point. It tumbles head over haft, so the whistle comes twice, and the haft knocks on the way out:
+   * a knife only hisses.
+   */
+  'fire.hatchet': { level: 1.0, echo: 0.12, gap: 0.05, layers: [s('whoosh', 0.5, { rate: 1.2, length: 0.16 }), s('whoosh', 0.36, { rate: 1.1, length: 0.18, delay: 0.08 }), s('draw', 0.16, { rate: 1.3, length: 0.2 }), s('gear_plate', 0.2), s('hit_wood', 0.12, { rate: 1.4, length: 0.08, lowpass: 2200 }), thud(120, 60, 0.08, 0.07)] },
   'impact.hatchet': { level: 1.1, echo: 0.2, gap: 0.03, layers: [s('chop', 0.6, { rate: 1.3 }), s('knock', 0.36, { rate: 1.15 })] },
   'flesh.hatchet': { level: 0.64, echo: 0.15, gap: 0.03, layers: [s('chop', 0.5, { rate: 1.25 }), s('slice', 0.36, { rate: 1.1 }), s('hit_flesh', 0.3)] },
   /** Setting himself: plates locking, a breath let out, and the ring of struck iron. */
@@ -447,7 +451,11 @@ const table = {
   'burst.chorusOfDawn': { echo: 0.6, layers: [s('choir', 0.9, { pick: 0, attack: 0.05 }), s('choir', 0.5, { pick: 1, delay: 0.1, attack: 0.1 }), s('bell_big', 0.5), s('chime', 0.4, { pick: 0 }), s('wings', 0.34), ...ring([262, 330, 392, 523, 784], 2.2, 0.09), shimmer(800, 7000, 1.2, 0.6)] },
 
   // ----------------------------------------------------------------- shaman
-  'fire.skyfork': { level: 0.92, echo: 0.25, layers: [s('zap', 0.7), s('whoosh', 0.3, { rate: 1.4, length: 0.25 }), n({ source: 'white', filter: 'highpass', freq: 2600, release: 0.05, gain: 0.3 }), t({ wave: 'sawtooth', freq: [[0, 220], [1, 110]], soften: 1200, release: 0.12, gain: 0.07 })] },
+  /**
+   * The Skyfork is thrown many times a minute, so it is the sound of the shaman. Its spark alone was all hiss, a
+   * fizz with nothing under it; now a short crack of thunder and a knock give it weight, the spark kept over them.
+   */
+  'fire.skyfork': { level: 1.48, echo: 0.25, layers: [s('zap', 0.5, { lowpass: 7500 }), s('thunder', 0.3, { rate: 1.8, length: 0.26, lowpass: 2400 }), s('whoosh', 0.24, { rate: 1.4, length: 0.22 }), n({ source: 'white', filter: 'highpass', freq: 3200, release: 0.04, gain: 0.16 }), t({ wave: 'sawtooth', freq: [[0, 220], [1, 110]], soften: 1200, release: 0.12, gain: 0.1 }), thud(150, 55, 0.12, 0.12)] },
   'impact.skyfork': { level: 1.26, echo: 0.35, layers: [s('zap', 0.6, { rate: 0.9 }), s('thunder', 0.24, { length: 0.7, rate: 1.4 }), s('hit_stone', 0.24)] },
   'flesh.skyfork': { level: 1.75, echo: 0.3, layers: [s('zap', 0.7), s('thunder', 0.16, { length: 0.5, rate: 1.6 })] },
   // Lightning that strikes has a crack with weight in it, not only the fizz of the spark.
