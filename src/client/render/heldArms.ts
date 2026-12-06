@@ -16,6 +16,7 @@
 
 import * as THREE from 'three';
 import { type Body, loadFile, loadModel } from './heroModel';
+import { type MetalKey, HERO_METAL, shineMetal } from './heroMetal';
 import { closeDetail } from './real';
 
 export type Side = 'r' | 'l';
@@ -274,7 +275,7 @@ export class FpArms {
   /** A node over each arm's top bone that `raise` moves, made the first time that arm is raised. */
   private readonly raisers: Partial<Record<Side, THREE.Object3D>> = {};
 
-  private constructor(scene: THREE.Group, clips: THREE.AnimationClip[], weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group }>) {
+  private constructor(scene: THREE.Group, clips: THREE.AnimationClip[], weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group }>, metal?: MetalKey) {
     const root = scene.getObjectByName('fp_root');
     if (!root) throw new Error('first-person arms are missing fp_root');
     this.scene = scene;
@@ -291,6 +292,7 @@ export class FpArms {
         const mat = mesh.material as THREE.MeshStandardMaterial;
         mat.metalness = 0;
         mat.roughness = 0.82;
+        if (metal) shineMetal(mat, metal);
       } else if ((node as THREE.Bone).isBone && node !== root) {
         bones[node.name.endsWith('_l') ? 'l' : 'r'].push(node);
       }
@@ -309,6 +311,7 @@ export class FpArms {
         mat.roughness = 0.7;
         // A weapon's own picture is made to read from across a yard. Up close it gets the grain of old wood, and its hot seams glow.
         closeDetail(mat, { grain: 'wood', size: 0.2, strength: 0.5, depth: 2, wear: 0.2, glow: 0.4 });
+        if (metal) shineMetal(mat, metal);
       });
       // True size: the fingers are closed to the real thickness of the shaft at the place it is held.
       model.position.copy(grip.position).multiplyScalar(-1);
@@ -470,7 +473,8 @@ export class FpArms {
         const root = file.scene.getObjectByName('fp_root');
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
         const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`${folder}${facts.file}`) })));
-        return new FpArms(file.scene, file.animations, weapons);
+        // The hero is named by the folder its arms are kept in: its metal shines as metal.
+        return new FpArms(file.scene, file.animations, weapons, HERO_METAL[path.split('/').at(-2) ?? '']);
       })();
       loaded.set(path, arms);
     }
