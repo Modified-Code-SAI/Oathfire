@@ -1228,7 +1228,7 @@ export class Menu {
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
           ${result.ladder ? ladderNews(result.ladder) : ''}
-          ${result.gauntlet ? gauntletNews(result.gauntlet) : ''}
+          ${result.gauntlet ? gauntletNews(result.gauntlet, { hero: this.settings.hero, body: this.settings.body }) : ''}
           ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
@@ -1386,7 +1386,7 @@ export class Menu {
     this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
     mark('[data-ranked]', (b) => b.dataset.ranked === (gauntlet ? 'gauntlet' : ranked ? 'on' : 'off'));
     this.gauntletRow.classList.toggle('hidden', !gauntlet);
-    if (gauntlet) this.gauntletRow.innerHTML = gauntletPanel(this.gauntlet);
+    if (gauntlet) this.gauntletRow.innerHTML = gauntletPanel(this.gauntlet, { hero: this.settings.hero, body: this.settings.body });
     this.ladderRow.classList.toggle('hidden', !ranked);
     if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
     this.onlineRow.classList.toggle('hidden', mode !== 'online');

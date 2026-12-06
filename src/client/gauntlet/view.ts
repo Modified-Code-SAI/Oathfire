@@ -2,7 +2,7 @@
 // at the end of it, and the longest run on the Career page.
 
 import { HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
-import { GAUNTLET, type Bout, type GauntletChange, type GauntletLevel, type GauntletSave, boutOf, nextBout } from '../../sim/gauntlet';
+import { GAUNTLET, type Bout, type Fighter, type GauntletChange, type GauntletLevel, type GauntletSave, boutOf, facing, nextBout } from '../../sim/gauntlet';
 import { SEASON } from '../../sim/season';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import './gauntlet.css';
@@ -21,12 +21,12 @@ const WON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 
  * The run's eight bouts of the round it is in, a face for each foe: those beaten crossed out, the next lit, the rest
  * waiting. `lost`, the bout just lost, is shown fallen.
  */
-const track = (save: GauntletSave, lost = 0): string => {
+const track = (save: GauntletSave, lost = 0, me?: Fighter | null): string => {
   const at = lost || save.run.won + 1;
   const start = Math.floor((at - 1) / GAUNTLET.round) * GAUNTLET.round;
   const tiles: string[] = [];
   for (let n = start + 1; n <= start + GAUNTLET.round; n++) {
-    const b = boutOf(save.run, n);
+    const b = facing(boutOf(save.run, n), me);
     const state = n === lost ? 'lost' : n <= save.run.won ? 'won' : n === at ? 'next' : 'later';
     tiles.push(`<div class="gt-tile ${state}" style="--hero:${HERO_COLORS[b.foe][0]}" title="Bout ${n}: ${esc(heroName(b.foe, b.body))}, ${LEVEL_NAMES[b.level]} bots">
       <img alt="" draggable="false" src="${facePicture(b.foe, b.body)}">${state === 'won' ? `<span class="gt-mark">${WON}</span>` : ''}
@@ -54,15 +54,15 @@ const foeCard = (b: Bout, head: string): string => {
   </div>`;
 };
 
-/** The Play page's panel for the Gauntlet: the bout to come, the run so far, and the player's record. */
-export const gauntletPanel = (save: GauntletSave): string => {
-  const next = nextBout(save);
+/** The Play page's panel for the Gauntlet: the bout to come, the run so far, and the player's record, for the hero `me` plays. */
+export const gauntletPanel = (save: GauntletSave, me?: Fighter | null): string => {
+  const next = facing(nextBout(save), me);
   const round = Math.floor((next.bout - 1) / GAUNTLET.round);
   const head = round > 0 ? `Bout ${next.bout} <small>Round ${round + 1}</small>` : `Bout ${next.bout} <small>of ${GAUNTLET.round}</small>`;
   const giveUp = save.run.won > 0 ? `<button type="button" class="gt-restart" data-gauntlet="restart">Start a new run</button>` : '';
   return `<div class="gt-panel">
     ${foeCard(next, head)}
-    ${track(save)}
+    ${track(save, 0, me)}
     <p class="gt-rec"><span>${record(save)}</span>${giveUp}</p>
     <p class="gt-how">One against one in the Proving Yard, first to ${GAUNTLET.target} defeats. Win and the next foe waits, against tougher bots; lose and the run ends. Beat all ${GAUNTLET.round} heroes to clear the Gauntlet, then fight on at Extreme. Leaving a bout ends the run.</p>
   </div>`;
@@ -75,7 +75,7 @@ export const gauntletWhat = (save: GauntletSave): string => `Gauntlet · Bout ${
 export const boutTitle = (b: Pick<Bout, 'bout' | 'foe' | 'body'>): string => `Gauntlet bout ${b.bout} against ${heroName(b.foe, b.body).split(' ')[0]}`;
 
 /** The summary's account of a bout: won and the next foe, lost and the run ended, or level and fought again. */
-export const gauntletNews = (change: GauntletChange): string => {
+export const gauntletNews = (change: GauntletChange, me?: Fighter | null): string => {
   const { after, bout } = change;
   const foe = first(bout.foe, bout.body);
   let head: string, line: string;
@@ -88,7 +88,7 @@ export const gauntletNews = (change: GauntletChange): string => {
     head = `Level with ${foe} at the bell`;
     line = `Bout ${bout.bout} is fought again.`;
   } else {
-    const next = nextBout(after);
+    const next = facing(nextBout(after), me);
     head = change.cleared ? `Every hero beaten! The Gauntlet is cleared` : `Bout ${bout.bout} won against ${foe}`;
     line = `${change.best ? 'Your longest run yet. ' : ''}Next: bout ${next.bout} against <b>${first(next.foe, next.body)}</b>, ${LEVEL_NAMES[next.level]} bots. +${SEASON.boutWin} season points for the win.`;
   }
@@ -97,7 +97,7 @@ export const gauntletNews = (change: GauntletChange): string => {
   const shown = change.ended ? change.before : after;
   return `<div class="r-gauntlet ${kind}">
     <p class="rg-head"><b>${head}</b></p>
-    ${track(shown, change.ended ? bout.bout : 0)}
+    ${track(shown, change.ended ? bout.bout : 0, me)}
     <p class="rg-line">${line}</p>
   </div>`;
 };
