@@ -65,6 +65,67 @@ describe('a low edge', () => {
     expect(u.pos.z).toBeGreaterThan(FACE);
   });
 
+  it('a little higher than a step stops a hero pushing into it dead still, and is not climbed at a slant', () => {
+    // From 42 to 46 cm the walker lifted the body part way up the edge's corner. Seated back on the floor it was then
+    // in the corner, and was pushed back out the next tick: a hero running into the edge shook against it, back and
+    // forth by up to 8 cm. Or the body was left perched on the corner, and went on up onto the top from there: a rogue
+    // or a druid head on, a warrior at a slant.
+    const shook: string[] = [], climbed: string[] = [];
+    for (const h of [0.42, 0.44, 0.46]) {
+      for (const hero of ['warrior', 'rogue', 'druid'] as HeroId[]) {
+        for (const deg of [0, 30]) {
+          const { m, u } = runAt(edge(h), hero, (deg * Math.PI) / 180, 2);
+          m.run(1);
+          let back = 0;
+          for (let t = 0; t < 60; t++) {
+            const was = u.pos.z;
+            m.ticks(1);
+            back += Math.max(0, u.pos.z - was);
+          }
+          // Met at a slant the body slides along it, and the side of its round end meets the corner: a few millimetres
+          // in and out as it goes, where it was pushed back up to 15 cm in a second.
+          if (back > (deg === 0 ? 0.02 : 0.08)) shook.push(`${h} ${hero} ${deg}: ${(back * 100).toFixed(1)} cm back in a second`);
+          if (u.pos.y > 0.1) climbed.push(`${h} ${hero} ${deg}: y ${u.pos.y.toFixed(2)}`);
+        }
+      }
+    }
+    expect(shook).toEqual([]);
+    expect(climbed).toEqual([]);
+  });
+
+  it('a little higher than a step stops a hero on a slope pushing into it dead still', () => {
+    // Standing on a road that climbs 24 degrees along the edge, as Hewnhollow's haul roads do beside the ridge, a
+    // step into the edge was planned a hair uphill, and the lift up its corner went unchecked: the hero shook against
+    // it, 24 cm back in a second.
+    const tilt = Math.tan((24 * Math.PI) / 180);
+    const shook: string[] = [], climbed: string[] = [];
+    for (const h of [0.42, 0.45]) {
+      const map = field([
+        ramp(v3(-8, 1 - 8 * tilt, FACE + 3), v3(8, 1 + 8 * tilt, FACE + 3), 6, 'stone', 4),
+        box(v3(0, (1 + h) / 2, FACE - 6), v3(30, (1 + h) / 2, 6), 'stone', 'step'),
+      ]);
+      for (const hero of ['warrior', 'rogue', 'druid'] as HeroId[]) {
+        const m = new Match(map);
+        const u = m.add(hero, 0, 0, 0);
+        m.place(u, 0, FACE + 1.5, 1.05);
+        m.face(u, 0);
+        m.ready();
+        m.hold(u, { moveZ: 1 });
+        m.run(1);
+        let back = 0;
+        for (let t = 0; t < 60; t++) {
+          const was = u.pos.z;
+          m.ticks(1);
+          back += Math.max(0, u.pos.z - was);
+        }
+        if (back > 0.02) shook.push(`${h} ${hero}: ${(back * 100).toFixed(1)} cm back in a second`);
+        if (u.pos.z < FACE) climbed.push(`${h} ${hero}: y ${u.pos.y.toFixed(2)}`);
+      }
+    }
+    expect(shook).toEqual([]);
+    expect(climbed).toEqual([]);
+  });
+
   it('takes nothing off the run: the hero keeps their speed going up over it', () => {
     const { m, u } = runAt(edge(0.3), 'warrior', 0, 3);
     const run = HERO_DATA.warrior.moveSpeed;
