@@ -10,6 +10,7 @@ import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
 import { type EmoteId, isEmoteId } from '../../sim/emotes';
+import { cleanChat } from '../../sim/chat';
 import type { CardInfo } from '../../sim/card';
 import {
   type CallAsk,
@@ -20,6 +21,7 @@ import {
   type Bye,
   type Hello,
   type LevelAsk,
+  MAX_CLIENT_MESSAGE_BYTES,
   type NextAsk,
   type NextPlace,
   GAP_NEVER,
@@ -30,6 +32,8 @@ import {
   REFUSALS,
   type RefusalCode,
   type RoomLevel,
+  type Said,
+  type SayAsk,
   SOCKET_PATH,
   type SeatNote,
   type SeatInfo,
@@ -515,6 +519,8 @@ export class NetClient {
   onSeat: (note: SeatNote) => void = () => {};
   /** Called when a team mate makes a call (src/sim/calls.ts). */
   onCall: (call: CallHeard) => void = () => {};
+  /** A line of chat said in the room to this player: by their team, by anyone to everyone, or by themselves. */
+  onSaid: (said: Said) => void = () => {};
   /** Called when someone else in the match makes an emote (src/sim/emotes.ts). */
   onEmote: (emote: EmoteSeen) => void = () => {};
 
@@ -645,6 +651,33 @@ export class NetClient {
     this.link.send(json);
   }
 
+  /** True if people in this room can chat: a room of friends, on a server that passes chat on. */
+  get chat(): boolean {
+    return this.welcome?.chat === true && !this.quick;
+  }
+
+  /**
+   * Says a line of chat to the player's team, or with `all` to everyone in the room. It shows once the server passes
+   * it back (`onSaid`), as it does for everyone it goes to. Made plain and cut short here as the server would, and
+   * short enough in bytes that the server reads it however many each character takes.
+   */
+  say(line: string, all: boolean): void {
+    if (this.closed || !this.ready || !this.chat) return;
+    const clean = cleanChat(line);
+    if (!clean) return;
+    const chars = [...clean];
+    let json = '';
+    for (;;) {
+      const text: SayAsk = { t: 'say', text: chars.join(''), all };
+      json = JSON.stringify(text);
+      if (new TextEncoder().encode(json).length <= MAX_CLIENT_MESSAGE_BYTES || chars.length === 0) break;
+      chars.pop();
+    }
+    if (chars.length === 0) return;
+    this.bytesOut += json.length;
+    this.link.send(json);
+  }
+
   /** True if players in this room can pick what it plays next (`NextAsk`): a room of friends on a server that takes it. */
   get picksNext(): boolean {
     return this.welcome?.next === true && !this.quick;
@@ -752,6 +785,8 @@ export class NetClient {
         if (this.ready && isCallId(text.call)) this.onCall(text);
       } else if (text.t === 'emote') {
         if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
+      } else if (text.t === 'said') {
+        if (this.ready && typeof text.text === 'string' && typeof text.name === 'string' && Number.isInteger(text.seat)) this.onSaid(text);
       } else if (text.t === 'move') {
         // The room has moved on to its next match somewhere else. The server closes this connection next: the game
         // comes back to the room there, rather than taking this for a dropped link.
