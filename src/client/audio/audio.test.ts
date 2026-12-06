@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, DAZE, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -566,6 +566,44 @@ describe('a sound from above or below', () => {
     expect(tilt({ x: 0, y: 1, z: -6 })).toBeNull();
     expect(tilt({ x: 0, y: 2.4, z: -9 })).toBeNull();
     expect(tilt(null)).toBeNull();
+  });
+});
+
+describe('a stunned player', () => {
+  interface Dazed { dazed: { clear: Node; dull: Node }; world: Node; master: Node; speech: Node; announcerBus: Node; bed: Node }
+  it('hears the world dull with a ring in the ears, and clear again once the stun wears off', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const inside = audio as unknown as Dazed;
+    const { clear, dull } = inside.dazed;
+    // Clear to begin with, the low cut silent.
+    expect(clear.gain.value).toBe(1);
+    expect(dull.gain.value).toBe(0);
+    audio.daze(true);
+    expect(clear.gain.aims.at(-1)![0]).toBe(0);
+    expect(dull.gain.aims.at(-1)![0]).toBe(DAZE.gain);
+    // The ring: its pitches, heard straight into the mix, not through the low cut.
+    const ring = chain.made.filter((n) => !fixed.has(n) && n.kind === 'source');
+    expect(ring).toHaveLength(DAZE.ring.freq.length);
+    expect(chain.made.filter((n) => !fixed.has(n) && n.to.has(inside.master))).toHaveLength(1);
+    // Told again while still stunned, nothing more is made.
+    const made = chain.made.length;
+    audio.daze(true);
+    expect(chain.made.length).toBe(made);
+    audio.daze(false);
+    expect(clear.gain.aims.at(-1)![0]).toBe(1);
+    expect(dull.gain.aims.at(-1)![0]).toBe(0);
+    // And the ring is taken apart once it has died away.
+    chain.pass(DAZE.ring.hold + DAZE.ring.release + 0.5);
+    expect(wired()).toHaveLength(0);
+  });
+
+  it('still hears the voices and the announcer clear, and everything else dull', () => {
+    const { audio } = engine();
+    const inside = audio as unknown as Dazed;
+    expect(inside.speech.to.has(inside.master)).toBe(true);
+    expect(inside.announcerBus.to.has(inside.master)).toBe(true);
+    expect(inside.bed.to.has(inside.world)).toBe(true);
+    expect(inside.bed.to.has(inside.master)).toBe(false);
   });
 });
 

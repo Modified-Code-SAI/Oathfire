@@ -733,3 +733,34 @@ describe('a foe\'s shot going past', () => {
     for (const c of flybys()) expect(isSound(String(c.args[0])), String(c.args[0])).toBe(true);
   });
 });
+
+describe('a stunned player', () => {
+  it('hears the world dazed for as long as the stun holds, and not after a defeat or a new match', () => {
+    const session = new Session({ mode: 'skirmish', game: 'emberRun', map: 'vowbridge', hero: 'warrior', body: 'male' }, 3);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const me = session.me.unit;
+    const ctx: SoundContext = { sim: session.sim, me };
+    const dazes = (): unknown[] => calls.filter((c) => c.name === 'daze').map((c) => c.args[0]);
+    director.tick(ctx);
+    expect(dazes()).toEqual([]);
+    session.sim.applyStun(me, 1);
+    // Told once as it begins, not every tick it holds.
+    director.tick(ctx);
+    director.tick(ctx);
+    expect(dazes()).toEqual([true]);
+    me.stunnedUntil = session.sim.tick;
+    director.tick(ctx);
+    expect(dazes()).toEqual([true, false]);
+    // A stun cut short by a defeat brings the world back too.
+    session.sim.applyStun(me, 1);
+    director.tick(ctx);
+    me.alive = false;
+    director.tick(ctx);
+    expect(dazes()).toEqual([true, false, true, false]);
+    me.alive = true;
+    director.tick(ctx);
+    director.reset();
+    expect(dazes()).toEqual([true, false, true, false, true, false]);
+  });
+});

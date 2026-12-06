@@ -30,6 +30,7 @@ export type DirectorAudio = Pick<
   | 'play' | 'step' | 'cry' | 'speak' | 'wantVoice' | 'wantCalls' | 'chargeStart' | 'chargeSet' | 'chargeStop' | 'bolt' | 'boltImpact' | 'hurt'
   | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
   | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room' | 'indoors'
+  | 'daze'
 >;
 
 export interface SoundContext {
@@ -256,6 +257,8 @@ export class SoundDirector {
   private readonly shots = new Map<number, number>();
   /** The foes' shots already heard going by, kept until they are gone. */
   private readonly passed = new Set<number>();
+  /** Whether the player was stunned at the last tick, and so is hearing the world dull. */
+  private dazed = false;
   /** Who was cleansed, and in which tick: a Chorus of Dawn cleanses every friend it reaches just before it is let go. */
   private readonly cleansed: { unit: number; tick: number }[] = [];
   /** Lances of bone in the air, by the shot's id: how many bodies each has gone through. */
@@ -299,6 +302,8 @@ export class SoundDirector {
     this.summons.clear();
     this.shots.clear();
     this.passed.clear();
+    if (this.dazed) this.audio.daze(false);
+    this.dazed = false;
     this.pierced.clear();
     this.cleansed.length = 0;
     this.riders.clear();
@@ -899,6 +904,12 @@ export class SoundDirector {
       if (known) known.pos = b.pos;
     }
     this.flyby(ctx);
+    // Stunned, the player hears the world as if through the blow.
+    const dazed = ctx.me.alive && ctx.sim.isStunned(ctx.me);
+    if (dazed !== this.dazed) {
+      this.dazed = dazed;
+      this.audio.daze(dazed);
+    }
   }
 
   /** Foes' shots about to go past the player's head, each heard once (`FLYBY`). */
