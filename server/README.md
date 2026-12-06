@@ -301,7 +301,11 @@ is the same address with `https://` and no `/play`. `.github/workflows/deploy.ym
 gives the published game that address when it builds.
 
 It is built from the `Dockerfile` at the top of the project; `.gcloudignore`
-sends Google only what that copies. It runs one copy at most, so that every
+sends Google only what that copies. What runs there is Node and the server
+packed into one file of JavaScript (`server/pack.mjs`), with the bots' route
+maps beside it: none of the packages the project is developed with, and no
+TypeScript to turn into JavaScript each time it wakes. `tests/packed.test.ts`
+packs the server and starts it. It runs one copy at most, so that every
 room is in the same place, and sleeps when nobody is playing (the first player
 in a while waits a few seconds for it to wake). It holds up to six rooms
 (`MAX_ROOMS=6`); a room costs about 1.5 ms of each 16.7 ms tick. A Google
