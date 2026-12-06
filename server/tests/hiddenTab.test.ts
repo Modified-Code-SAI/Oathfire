@@ -57,7 +57,17 @@ describe('an online match in a hidden tab', () => {
       inFrame = 0;
     };
     ann.input = { ...ann.input, moveZ: 0 };
-    net.run(3);
+    // Where the server has had everyone over the last quarter of a second: a game draws others a moment behind the
+    // server, so one sent back to base in that moment is still drawn where they fell.
+    const lately = new Map<number, { x: number; z: number }[]>();
+    for (let k = 0; k < 180; k++) {
+      net.run(1 / 60);
+      if (k < 165) continue;
+      for (const u of net.match.sim.units) {
+        if (!lately.has(u.id)) lately.set(u.id, []);
+        lately.get(u.id)!.push({ x: u.pos.x, z: u.pos.z });
+      }
+    }
     expect(taken.length).toBeGreaterThan(100);
     expect(Math.max(...taken)).toBeLessThanOrEqual(TICK_RATE * 2 + 1);
     const here = ann.client.me.pos, there = net.unitOf(ann).pos;
@@ -67,7 +77,8 @@ describe('an online match in a hidden tab', () => {
       if (u.id === ann.client.me.id || !u.hero || !u.alive) continue;
       const seen = ann.drawnUnit(u.id);
       expect(seen).not.toBeNull();
-      expect(Math.hypot(seen!.x - u.pos.x, seen!.z - u.pos.z)).toBeLessThan(3);
+      const near = Math.min(...(lately.get(u.id) ?? [u.pos]).map((at) => Math.hypot(seen!.x - at.x, seen!.z - at.z)));
+      expect(near).toBeLessThan(3);
     }
     // And the game carries on as before: inputs on time, no corrections while standing still.
     const late = ann.player.lateInputs;

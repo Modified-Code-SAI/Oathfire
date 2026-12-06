@@ -30,6 +30,7 @@ import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '..
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
+import type { SoundName } from './audio/recipes';
 import { readSave, writeSave } from '../sim/net/firestore';
 import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
@@ -78,6 +79,7 @@ import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
+import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -301,6 +303,21 @@ const start = async (): Promise<void> => {
   menu.setAccount(account?.view ?? null);
   account?.restore();
   if (server) menu.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
+  // Asking the server, while the Online menu is up, whether anyone is in Quick play and what a friend's room is
+  // playing, so that the menu can say. It wakes a server nobody has used for a while, ready for Play.
+  const lookout = server ? new Lookout(server) : null;
+  const lookAround = (): void => {
+    if (!lookout) return;
+    void lookout.lobby().then((look) => menu.setLobbyLook(look));
+    const code = menu.room;
+    if (code.length === 5 && code !== online?.room) void lookout.room(code).then((look) => menu.setRoomLook(look));
+  };
+  // And again every few seconds while the menu is up on it, so that what it says keeps up with the rooms.
+  if (lookout) {
+    setInterval(() => {
+      if (!running && settings.mode === 'online' && document.visibilityState === 'visible') lookAround();
+    }, LOOKOUT.freshMs + 500);
+  }
   if (keptSeat) menu.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
   // ---------------------------------------------------------- sound check
   //
@@ -1526,6 +1543,7 @@ const start = async (): Promise<void> => {
   showAction = () => {
     const fresh = choiceChanged();
     if (settings.mode === 'online') {
+      if (!running) lookAround();
       const room = fresh ? roomToChange() : null;
       const ask = room ? changeInRoom(room) : null;
       menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : menu.quick ? 'Quick play' : 'Open a private room');
@@ -1872,6 +1890,7 @@ const start = async (): Promise<void> => {
       if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null, at: said.at ?? null, unit: said.unit ?? null });
     }
     for (const news of (session as Session).takeNews()) announce(news);
+    soundNews();
     tellRun();
     if (session.over) closeMatch();
   };
@@ -2299,6 +2318,19 @@ const start = async (): Promise<void> => {
   // ------------------------------------------------------- objective modes
 
   /** Tells the player of a turn in an objective match: a line across the screen, and a sound to go with it. */
+  /**
+   * The objective's news in one frame is heard as one sound, the weightiest of what came together (the third fire lit
+   * and the blaze it makes): a point over the start of a round or overtime, over anything else.
+   */
+  const NEWS_WEIGHT: Partial<Record<SoundName, number>> = { 'objective.won': 3, 'objective.lost': 3, 'objective.round': 2, 'objective.overtime': 2 };
+  let heardNews: { name: SoundName; gain: number } | null = null;
+  const newsSound = (name: SoundName, gain = 1): void => {
+    if (!heardNews || (NEWS_WEIGHT[name] ?? 1) > (NEWS_WEIGHT[heardNews.name] ?? 1)) heardNews = { name, gain };
+  };
+  const soundNews = (): void => {
+    if (heardNews) audio.play(heardNews.name, null, { gain: heardNews.gain });
+    heardNews = null;
+  };
   const announce = (news: ObjectiveEvent): void => {
     const view = session.objective;
     if (!view) return;
@@ -2309,65 +2341,65 @@ const start = async (): Promise<void> => {
         if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
         else if (view.mode === 'signalFires') hud.herald('Signal Fires', 'Light the three fires, and keep them burning');
         else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
-        audio.play('burst.marchingRoar', null, { gain: 0.5, rate: 1.12 });
+        newsSound('objective.round');
         break;
       case 'ringTaken':
         // In Stronghold the ring changes hands all the time; the bar at the top says whose it is.
         if (view.mode !== 'emberRun') break;
         if (ours) hud.herald('The shrine is lit', 'Your team scores. Push the cart to their gate!', 'friend');
         else hud.herald('The enemy lit the shrine', 'They score. Stop the cart!', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       case 'cartHome':
         if (ours) hud.herald('The cart is home', 'Your team scores', 'friend');
         else hud.herald('The cart reached your gate', 'The enemy scores', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.7, rate: 1.12 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       case 'cartHeld':
         if (ours) hud.herald('The cart is held', news.scored ? 'Your team scores' : 'No point for it: the last one has to be taken', 'friend');
         else hud.herald('Time is up', news.scored ? 'The enemy held the cart, and scores' : 'The enemy held the cart', 'foe');
-        audio.play(ours ? 'burst.unbroken' : 'marked', null, { gain: 0.6 });
+        newsSound(ours ? (news.scored ? 'objective.won' : 'objective.ours') : news.scored ? 'objective.lost' : 'objective.theirs');
         break;
       case 'campOpen':
         if (ours) hud.herald('Forward camp', 'The cart is halfway: your fallen now come back by the shrine', 'friend');
         else hud.herald('The enemy has a forward camp', 'Their fallen now come back by the shrine', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.5, rate: 1.2 });
+        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.75);
         break;
       case 'campClosed':
         if (ours) hud.herald('The camp is lost', 'The cart rolled back: you come back at your gate again', 'foe');
         else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
-        audio.play(ours ? 'marked' : 'zone.aegis', null, { gain: 0.5, rate: 0.95 });
+        newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.75);
         break;
       case 'overtime':
         hud.herald('Overtime', view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!');
-        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        newsSound('objective.overtime');
         break;
       case 'suddenDeath':
         hud.herald('Sudden death', 'Level on time: whoever lights the shrine wins');
-        audio.play('stun', null, { gain: 0.6, rate: 0.8 });
+        newsSound('objective.overtime');
         break;
       case 'ringMoved':
         hud.herald('The ring moves', 'A new ring is being lit');
-        audio.play('zone.sunward', null, { gain: 0.6 });
+        newsSound('objective.ring');
         break;
       case 'fireLit': {
         const name = fireName(news.index, mine);
         if (ours) hud.herald(`${name} is yours`, 'It scores for your team while it burns', 'friend');
         else hud.herald(`The enemy lit ${name.toLowerCase()}`, 'Stand in its ring to put it out', 'foe');
-        audio.play(ours ? 'zone.aegis' : 'marked', null, { gain: 0.6, rate: 1.06 });
+        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.85);
         break;
       }
       case 'fireOut':
         // Your own fire going out is told; putting out theirs is told by the bar, and by the lighting that follows.
         if (ours) {
           hud.herald(`${fireName(news.index, mine)} is out`, 'The enemy put it out. Light it again!', 'foe');
-          audio.play('marked', null, { gain: 0.6, rate: 0.9 });
+          newsSound('objective.theirs', 0.85);
         }
         break;
       case 'blaze':
         if (ours) hud.herald('Blaze!', 'All three fires are yours: double points', 'friend');
         else hud.herald('The enemy blazes', 'They hold all three fires. Take one back!', 'foe');
-        audio.play(ours ? 'burst.unbroken' : 'stun', null, { gain: 0.65, rate: ours ? 1 : 0.8 });
+        newsSound(ours ? 'objective.won' : 'objective.lost');
         break;
       default:
         break;
@@ -2592,6 +2624,7 @@ const start = async (): Promise<void> => {
       if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
     }
     for (const news of room.takeNews()) announce(news);
+    soundNews();
     tellRun();
     if (running && !room.over) playedOnline += dt;
     if (room.over && !resultShown) closeMatch();
@@ -3154,7 +3187,8 @@ const start = async (): Promise<void> => {
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
 
-    director.frame(sound, dt, running);
+    sound.goal = session.objective;
+    director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
     const fight = session.mode !== 'practice';
     if (fight && entered && !session.over && (running || (online !== null && !online.spent))) matchPlayed += dt;
@@ -3186,6 +3220,8 @@ const start = async (): Promise<void> => {
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     if (watchedSeat) audio.setEar(watchCam.eye.x, watchCam.eye.y, watchCam.eye.z, watchCam.yaw);
     else audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
+    // The place's own sound is heard from there too (a replay's is held back while it plays).
+    sound.ear = watchedSeat ? watchCam.eye : null;
 
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
@@ -3255,6 +3291,8 @@ const start = async (): Promise<void> => {
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
     wardVisuals?.update(session.me.team, time);
+    // The banners over each gate fly its team's colour as this player sees it.
+    world.setSide?.(session.me.team);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {

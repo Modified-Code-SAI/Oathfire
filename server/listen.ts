@@ -4,7 +4,7 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, SOCKET_PATH } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
@@ -203,36 +203,49 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
   const startedAt = Date.now();
 
   const http: Server = createServer((req, res) => {
-    if (req.url === '/healthz') {
+    const path = (req.url ?? '/').split('?')[0]!;
+    if (path === '/healthz') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
       return;
     }
-    if (req.url === '/' || req.url === '/status') {
-      const rooms = [...lobby.rooms.values()].map((m) => ({
-        code: m.code,
-        game: m.game,
-        map: m.map.id,
-        people: m.humans,
-        quick: m.quick,
-        bots: m.bots,
-        away: m.held,
-        minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
-        tickCostMs: Math.round(m.tickCostMs * 100) / 100,
-      }));
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(
-        JSON.stringify(
-          {
-            game: 'Oathfire match server',
-            protocol: PROTOCOL_VERSION,
-            upMinutes: Math.round((Date.now() - startedAt) / 6000) / 10,
-            people: lobby.playerCount,
-            rooms,
-          },
-          null,
-          2,
-        ),
-      );
+    // The game's own pages may ask from the browser, as they may connect: anyone else's are not answered there.
+    const origin = req.headers.origin;
+    const shared = origin && originAllowed(origin, allowed) ? { 'access-control-allow-origin': origin } : {};
+    const answer = (body: unknown): void => {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'origin', ...shared }).end(JSON.stringify(body, null, 2));
+    };
+    if (path === '/' || path === '/status') {
+      const status: ServerStatus = {
+        game: 'Oathfire match server',
+        protocol: PROTOCOL_VERSION,
+        upMinutes: Math.round((Date.now() - startedAt) / 6000) / 10,
+        people: lobby.playerCount,
+        rooms: [...lobby.rooms.values()].map((m) => ({
+          ...(m.quick ? { code: m.code } : {}),
+          game: m.game,
+          map: m.map.id,
+          people: m.humans,
+          quick: m.quick,
+          bots: m.bots,
+          away: m.held,
+          minutes: Math.round(m.tick / TICK_RATE / 6) / 10,
+          tickCostMs: Math.round(m.tickCostMs * 100) / 100,
+        })),
+      };
+      answer(status);
       return;
+    }
+    // What a room is playing, asked by its code: a friend's game tells them before they join.
+    if (path.startsWith(ROOM_LOOK_PATH)) {
+      const code = path.slice(ROOM_LOOK_PATH.length).toUpperCase();
+      if (code.length > 0 && code.length <= ROOM_CODE_LENGTH && /^[A-Z0-9]+$/.test(code)) {
+        const m = lobby.rooms.get(code);
+        const look: RoomLook = m
+          ? { code, open: true, game: m.game, map: m.map.id, people: m.humans, openSeats: m.openSeats, bots: m.bots }
+          : { code, open: false };
+        answer(look);
+        return;
+      }
     }
     res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
   });

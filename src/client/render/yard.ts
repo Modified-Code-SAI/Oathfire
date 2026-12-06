@@ -23,6 +23,11 @@ export interface WorldVisuals {
   thin?(share: number): void;
   /** Stands up, or puts away, the pieces that are only there for a match. */
   setMatch?(on: boolean): void;
+  /**
+   * Whose eyes the world is seen through: the banners over each team's gate fly the team's colour as a player of
+   * team `mine` sees it, their own blue and the other team's the enemy's colour. A world with no gates takes no notice.
+   */
+  setSide?(mine: number): void;
   /** How high the fire in the map's shrine burns: 0 for cold, 1 for full. A map with no shrine takes no notice. */
   setShrine?(level: number): void;
 }

@@ -638,7 +638,7 @@ export class Sim {
     // drop to half a run for a tenth of a second and pick up again from there, a catch in the stride at every
     // kerb and at the foot of every slope.
     const ran = { x: u.vel.x, z: u.vel.z };
-    if (!result.stepped && !(wasGrounded && u.grounded && !result.planned && upAndOn(moved, delta))) {
+    if (!result.stepped && !result.nudged && !(wasGrounded && u.grounded && !result.planned && upAndOn(moved, delta))) {
       const before = Math.hypot(u.vel.x, u.vel.z);
       const goal = result.planned ?? delta;
       if (Math.abs(moved.x - goal.x) > 1e-5) u.vel.x = moved.x / DT;
