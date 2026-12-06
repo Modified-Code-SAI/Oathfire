@@ -108,7 +108,7 @@ import { type Burner, OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
-import { type BoutOutcome, type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../sim/gauntlet';
+import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../sim/gauntlet';
 import { boutTitle } from './gauntlet/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
@@ -967,14 +967,17 @@ const start = async (): Promise<void> => {
   };
   /** The Gauntlet's next bout: one against one in the Proving Yard, against its foe and bots. */
   const gauntletMatch = (): Pick<SessionConfig, 'game' | 'duelSize' | 'difficulty' | 'gauntlet'> => {
-    const b = nextBout(gauntlet());
+    const b = facing(nextBout(gauntlet()), { hero: settings.hero, body: settings.body });
     return { game: 'duel', duelSize: 1, difficulty: b.level, gauntlet: { bout: b.bout, foe: b.foe, body: b.body } };
   };
   /** The bout of the Gauntlet under way, from its start until it is on the run, or left. */
   let gauntletOpen: Sitting | null = null;
   /** Puts a bout on the Gauntlet, and keeps it with the settings and the account. */
   const boutDone = (outcome: BoutOutcome, left: boolean): GauntletChange => {
-    const change = recordBout(gauntlet(), outcome, session.config.hero, left);
+    const fought = recordBout(gauntlet(), outcome, session.config.hero, left);
+    // The foe as they were met: the other version of the player's own hero, if it was theirs.
+    const met = session.config.gauntlet;
+    const change = met ? { ...fought, bout: { ...fought.bout, body: met.body } } : fought;
     settings.gauntlet = gauntletText(change.after);
     saveSettings(settings);
     account?.settingsChanged('gauntlet');

@@ -33,6 +33,19 @@ describe('the Gauntlet in the menu', () => {
     expect(gauntletNews(recordBout(newGauntlet(8), 'lost', 'rogue'))).toContain('No bouts won this run');
   });
 
+  it('names a foe of the player\'s own hero as the other version, as the bout is fought', () => {
+    const save = newGauntlet(31);
+    const b = boutOf(save.run, 1);
+    const other = b.body === 'male' ? ('female' as const) : ('male' as const);
+    const me = { hero: b.foe, body: b.body };
+    expect(gauntletPanel(save, me)).toContain(heroName(b.foe, other));
+    expect(gauntletPanel(save, me)).not.toContain(heroName(b.foe, b.body));
+    // The summary names the bout's foe as it was met, and the next one as it will be.
+    const won = recordBout(save, 'won', b.foe);
+    const met = { ...won, bout: { ...won.bout, body: other } };
+    expect(gauntletNews(met, me)).toContain(`Bout 1 won against ${heroName(b.foe, other).split(' ')[0]}`);
+  });
+
   it('puts the longest run on the Career page once there is one', () => {
     expect(gauntletCareer(null)).toBe('');
     expect(gauntletCareer(newGauntlet(3))).toBe('');
