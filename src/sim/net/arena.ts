@@ -53,7 +53,6 @@ export const isObjective = (game: RoomGame): game is ObjectiveMode => game !== '
 
 /** How many heroes each side of a duel has: one against one, or two against two. */
 export type DuelSize = 1 | 2;
-export const DUEL_SIZES: readonly DuelSize[] = [1, 2];
 /** A duel's size from what was asked for: two against two only if asked for with 2, otherwise one against one. */
 export const duelSize = (asked: unknown): DuelSize => (asked === 2 ? 2 : 1);
 

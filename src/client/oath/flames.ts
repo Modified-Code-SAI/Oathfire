@@ -22,7 +22,7 @@ const rgb = (c: THREE.Color, k = 1): RGB => [c.r * k, c.g * k, c.b * k];
 
 const TONES = new Map<HeroId, Tones>();
 /** Each hero's flames, worked out once from their two colours. */
-export const flameTones = (hero: HeroId): Tones => {
+const flameTones = (hero: HeroId): Tones => {
   let tones = TONES.get(hero);
   if (!tones) {
     const [deep, light] = HERO_COLORS[hero];

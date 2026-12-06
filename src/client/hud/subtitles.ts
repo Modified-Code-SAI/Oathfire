@@ -16,7 +16,7 @@ import type { SaidLine } from '../audio/audio';
 import { isCallLine } from '../audio/voices';
 import type { SubtitleSize } from '../settings';
 
-export const SUBTITLE = {
+const SUBTITLE = {
   /** The most lines on the screen at once. */
   lines: 3,
   /** Seconds a line stays after it has been said, and the least it is shown for. */

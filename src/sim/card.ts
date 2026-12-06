@@ -106,7 +106,7 @@ export const cleanCard = (raw: unknown): CardInfo | null => {
 };
 
 /** The rating and the highest rating ever reached on the ladder that a save's settings keep, as a line of text. */
-export const ladderPoints = (text: unknown): { rating: number; peak: number } => {
+const ladderPoints = (text: unknown): { rating: number; peak: number } => {
   if (typeof text !== 'string' || text === '' || text.length > 400) return { rating: -1, peak: -1 };
   try {
     const o = JSON.parse(text) as Record<string, unknown> | null;

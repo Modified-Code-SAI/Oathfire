@@ -222,7 +222,7 @@ export const FRIEND_DUMMY = {
 
 export type Role = 'bulwark' | 'striker' | 'prowler' | 'mender';
 export type Body = 'male' | 'female';
-export type Difficulty = 'easy' | 'medium' | 'hard';
+type Difficulty = 'easy' | 'medium' | 'hard';
 
 export const HERO_IDS = [
   'warrior',

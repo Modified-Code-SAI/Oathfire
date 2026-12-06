@@ -23,7 +23,7 @@ came from elsewhere is listed, with its terms, in
 
 | Font | Used for | Licence |
 | --- | --- | --- |
-| [Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano | Headings and numbers | SIL Open Font Licence 1.1 |
-| [Nunito](https://fonts.google.com/specimen/Nunito) by Vernon Adams and others | Body text | SIL Open Font Licence 1.1 |
+| [Cinzel](https://fonts.google.com/specimen/Cinzel) by Natanael Gama | The game's name, headings and buttons | SIL Open Font Licence 1.1 |
+| [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) by Juan Pablo del Peral (Huerta Tipográfica) | Everything else that is written | SIL Open Font Licence 1.1 |
 
 Both fonts are packaged by [Fontsource](https://fontsource.org).

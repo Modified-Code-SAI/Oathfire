@@ -32,7 +32,7 @@ export const ago = (ms: number): string => {
 /** A share as a whole percentage, or a dash with nothing to share. */
 const percent = (part: number, whole: number): string => (whole > 0 ? `${Math.round((100 * part) / whole)}%` : '–');
 
-export const BEST_NAMES: Record<BestStat, string> = { defeats: 'Defeats', assists: 'Assists', damage: 'Damage', healing: 'Healing', shielded: 'Shielded' };
+const BEST_NAMES: Record<BestStat, string> = { defeats: 'Defeats', assists: 'Assists', damage: 'Damage', healing: 'Healing', shielded: 'Shielded' };
 const STAT_SHORT: Record<CareerStat, string> = { defeats: 'D', assists: 'A', falls: 'F', damage: 'damage', healing: 'healing', shielded: 'shielded' };
 
 /** Every hero's careers added together. */

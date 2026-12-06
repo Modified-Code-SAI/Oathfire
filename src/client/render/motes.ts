@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { realGlobals } from './real';
 
 /** The box of air round the eye: its width and depth, in metres, its height, and how far below the eye it starts. */
-export const MOTE_BOX = { wide: 26, high: 9, below: 2.5 };
+const MOTE_BOX = { wide: 26, high: 9, below: 2.5 };
 /** How many motes fill the box at full quality. */
 export const MOTE_COUNT = 4000;
 /** The breeze, in metres a second: the way the far clouds drift, much slower. */

@@ -11,10 +11,10 @@ import { keyOf, medalHtml } from './marks';
 import { MEDAL_NAMES, type Medal, type Trial, type TrialRun, showTime } from './trials';
 
 /** Seconds a finished card stays up before it fades. */
-export const TRIAL_LINGER = 9;
+const TRIAL_LINGER = 9;
 
 /** How far a task has got, in words: "2 of 3", "2 of 3 at once", "1,240 of 2,000". */
-export const progressWords = (trial: Trial, step: number, progress: number): string => {
+const progressWords = (trial: Trial, step: number, progress: number): string => {
   const s = trial.steps[step];
   if (!s || s.kind === 'reach') return '';
   const n = (x: number): string => Math.floor(x).toLocaleString('en-US');

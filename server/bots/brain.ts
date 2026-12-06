@@ -64,6 +64,13 @@ const POINT_AIM = 0.1;
 /** After being stuck, how long a bot walks its route exactly, and how near a point of it counts as reached then. */
 const PRECISE_TICKS = Math.round(3 * TICK_RATE);
 const PRECISE_REACH = 0.2;
+/** Wedged for this many half seconds running, a bot walks back out the way it came, for this long. */
+const BACK_OUT_AFTER = 2;
+const BACK_OUT_TICKS = Math.round(0.45 * TICK_RATE);
+/** Someone this near may be what holds a bot up, and stepping back from them is not what frees it. */
+const BACK_OUT_CLEAR = 1.3;
+/** The map is what holds it if a body cannot go half of this far the way it wants. */
+const BACK_OUT_ROOM = 0.3;
 /** How long a bot jumps at a rope that will not take it before it goes another way, and how long it then leaves that rope be. */
 const ROPE_WAIT = Math.round(1.5 * TICK_RATE);
 const ROPE_HELD = Math.round(8 * TICK_RATE);
@@ -455,6 +462,10 @@ export class Bot {
   private precise = 0;
   private checkPos = v3();
   private stuck = 0;
+  /** Until this tick it walks back out of where it was wedged, this way: pushing on had got it nowhere. */
+  private backOutUntil = 0;
+  private backOutX = 0;
+  private backOutZ = 0;
   /** Up on a roof or the like, or falling from one: going at a careful walk. */
   private careful = false;
   private wasAlive = false;
@@ -1113,6 +1124,15 @@ export class Bot {
         this.repathTick = 0;
         // Cutting a corner of the route may be what stuck it, beside a stair say: walk it exactly for a while.
         this.precise = tick + PRECISE_TICKS;
+        // Still nowhere after a jump and a side-step: it is wedged, in a gap its legs fit and its shoulders do not
+        // say, with the next point of its route on the far side. A new route would start from that same point, so
+        // it walks back out, away from where it was pushing, and finds its way from there.
+        if (this.stuck === BACK_OUT_AFTER && this.walledIn(wantX, wantZ)) {
+          const push = Math.hypot(wantX, wantZ);
+          this.backOutX = -wantX / push;
+          this.backOutZ = -wantZ / push;
+          this.backOutUntil = tick + BACK_OUT_TICKS;
+        }
         if (this.stuck >= 3) {
           this.goal = -1;
           this.path = [];
@@ -1121,6 +1141,12 @@ export class Bot {
       } else this.stuck = 0;
       this.checkTick = tick;
       this.checkPos = v3(u.pos.x, u.pos.y, u.pos.z);
+    }
+    if (tick < this.backOutUntil) {
+      wantX = this.backOutX;
+      wantZ = this.backOutZ;
+      // The way is found afresh from where it comes out.
+      this.repathTick = 0;
     }
     if (this.jumpTick === tick || this.ropeJump === tick) buttons |= BTN.JUMP;
 
@@ -1142,6 +1168,23 @@ export class Bot {
       pitch: this.pitch,
       buttons,
     };
+  }
+
+  /**
+   * Whether it is the map that stops the bot going the way it wants, standing on the ground with nobody against
+   * it: not a root or a stun, a leap it is in the middle of, or an enemy's body.
+   */
+  private walledIn(wantX: number, wantZ: number): boolean {
+    const u = this.unit;
+    const mover = u.hero?.mover;
+    if (!mover || !u.grounded) return false;
+    for (const o of this.world.sim.units) {
+      // Anyone a body bumps into: a hero, a totem, a practice dummy. Skeletons are walked through.
+      if (o === u || !o.alive || o.summon?.walks) continue;
+      if (Math.abs(o.pos.y - u.pos.y) < 2 && Math.hypot(o.pos.x - u.pos.x, o.pos.z - u.pos.z) < BACK_OUT_CLEAR) return false;
+    }
+    const push = Math.hypot(wantX, wantZ);
+    return this.world.sim.collision.sweep(mover, u.pos, v3(wantX / push, 0, wantZ / push), BACK_OUT_ROOM) < BACK_OUT_ROOM / 2;
   }
 
   /** True if now is the moment an ability is for. */

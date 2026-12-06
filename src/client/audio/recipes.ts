@@ -16,7 +16,7 @@
 import type { NoiseLayer, SampleLayer, ToneLayer } from './audio';
 import type { SetName } from './bank';
 
-export type Layer = ({ kind: 'sample' } & SampleLayer) | ({ kind: 'noise' } & NoiseLayer) | ({ kind: 'tone' } & ToneLayer);
+type Layer = ({ kind: 'sample' } & SampleLayer) | ({ kind: 'noise' } & NoiseLayer) | ({ kind: 'tone' } & ToneLayer);
 
 export interface Recipe {
   layers: Layer[];

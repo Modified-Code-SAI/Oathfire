@@ -38,7 +38,7 @@ export type { Difficulty, Game, Mode };
 export const FIRST_MAP = 'vowbridge';
 
 /** Changing hero in a match against bots, as in an online room (server/match.ts HERO_SWITCH). */
-export const HERO_SWITCH = {
+const HERO_SWITCH = {
   /** Metres from the nearest of the team's starting places that count as being at the gate. */
   gateRadius: 10,
 } as const;
@@ -62,8 +62,6 @@ export const SKIRMISH = {
   /** How well the bots play at each setting, for the player's own team and for the other: see BOT_SKILLS. */
   levels: BOT_SKILLS,
 } as const;
-
-export type { BotLevel };
 
 export interface SessionConfig {
   mode: Mode;

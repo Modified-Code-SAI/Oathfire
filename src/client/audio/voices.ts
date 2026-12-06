@@ -33,7 +33,7 @@ export type Utterance = LineKind | CryKind | CallLine;
 /** How many takes of each cry every voice has. */
 export const CRY_TAKES: Record<CryKind, number> = { hurt: 3, effort: 3 };
 
-export const isCry = (kind: Utterance): kind is CryKind => kind === 'hurt' || kind === 'effort';
+const isCry = (kind: Utterance): kind is CryKind => kind === 'hurt' || kind === 'effort';
 
 /** Everything one hero's voice says to anyone, and how many takes there are of each. */
 export const takesOf = (hero: HeroId): Array<[Utterance, number]> => [

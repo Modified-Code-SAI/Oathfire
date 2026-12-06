@@ -15,7 +15,7 @@ import type { Settings } from '../settings';
 export type TitleChoice = 'auto' | 'none' | { hero: HeroId; index: number } | { season: SeasonTitleId };
 
 /** The crest beside the name: the newest season's best, none, or one chosen (sim/season.ts crestCode). */
-export type CrestChoice = 'auto' | 'none' | number;
+type CrestChoice = 'auto' | 'none' | number;
 
 export interface CardChoice {
   /** The hero on the card: the one played most, or one chosen. */

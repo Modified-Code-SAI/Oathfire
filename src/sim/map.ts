@@ -117,7 +117,7 @@ export interface DummySpawn {
 }
 
 /** A round patch of ground that a team can stand on to take or hold. */
-export interface Ring {
+interface Ring {
   pos: V3;
   radius: number;
 }

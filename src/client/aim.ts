@@ -6,7 +6,7 @@
 // Angles here are as the camera's: yaw turns left as it grows, from looking toward -z; pitch is up.
 
 /** How much the assist does: the share of turning taken off over an enemy, and the share of its drift followed. */
-export const ASSIST = {
+const ASSIST = {
   off: { slow: 0, follow: 0 },
   gentle: { slow: 0.35, follow: 0.4 },
   strong: { slow: 0.5, follow: 0.65 },

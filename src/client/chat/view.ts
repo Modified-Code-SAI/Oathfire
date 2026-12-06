@@ -16,7 +16,7 @@ export interface ChatLineShown {
 }
 
 /** Seconds a line stays before it fades, while the box is shut. */
-export const CHAT_SHOWN = 12;
+const CHAT_SHOWN = 12;
 /** Lines kept on screen at most. */
 const KEPT = 8;
 

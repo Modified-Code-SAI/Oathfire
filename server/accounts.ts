@@ -103,7 +103,7 @@ export interface Accounts {
 }
 
 /** What a hello or a pick carries that an account check looks at. */
-export interface Checked {
+interface Checked {
   hero: string;
   build?: Hello['build'];
   token?: string | null;

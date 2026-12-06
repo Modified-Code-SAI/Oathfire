@@ -33,7 +33,7 @@ export const SETS = {
 
 export type SetName = keyof typeof SETS;
 
-export interface Take {
+interface Take {
   buffer: AudioBuffer;
   /** Seconds of silence at the front of the file, which the game skips. */
   lead: number;

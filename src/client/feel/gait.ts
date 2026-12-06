@@ -54,16 +54,16 @@ export const GAIT = {
 /** The stride of a tread of this weight: how much quicker or slower than an ordinary one. Heavy feet take fewer, longer strides. */
 export const paceOf = (weight: number): number => Math.pow(weight, -0.6);
 /** How deep the eye dips at each footfall, against an ordinary tread. */
-export const depthOf = (weight: number): number => Math.pow(weight, 1.5);
+const depthOf = (weight: number): number => Math.pow(weight, 1.5);
 /**
  * How sharply a footfall lands, from 0 to 1. A sharp one turns the eye at the bottom of its dip at once, as a heavy
  * foot planted; a soft one rolls through it, as a light foot does.
  */
-export const plantOf = (weight: number): number => Math.min(1, Math.max(0, (weight - 0.7) / 0.6));
+const plantOf = (weight: number): number => Math.min(1, Math.max(0, (weight - 0.7) / 0.6));
 /** How far the view leans from foot to foot, against an ordinary tread. */
-export const swayOf = (weight: number): number => weight * weight;
+const swayOf = (weight: number): number => weight * weight;
 /** How hard a landing pushes the eye down, against an ordinary tread. */
-export const landingOf = (weight: number): number => Math.pow(weight, 0.8);
+const landingOf = (weight: number): number => Math.pow(weight, 0.8);
 
 /** Where the stride starts from a standstill: two thirds of a step before the first footfall. */
 const START = Math.PI * 0.35;

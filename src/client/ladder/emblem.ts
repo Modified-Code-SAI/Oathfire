@@ -5,7 +5,7 @@
 import type { Rank, Tier } from './ladder';
 
 /** Each rank's colours: the light catching the metal, its body, and its shadow. */
-export const TIER_COLORS: Readonly<Record<Tier, readonly [string, string, string]>> = {
+const TIER_COLORS: Readonly<Record<Tier, readonly [string, string, string]>> = {
   bronze: ['#f2b98a', '#b8703c', '#5a2f16'],
   silver: ['#f4f7fa', '#a9b5c2', '#46525e'],
   gold: ['#fff0b0', '#e2b23e', '#76500e'],

@@ -50,7 +50,7 @@ export const CROWN = 7;
 const ROUGH = 5;
 
 /** How high the clouds are, in metres, and how far from the middle of the map their shadows start to fall and fall in full. */
-export const CLOUD_HIGH = 600;
+const CLOUD_HIGH = 600;
 export const SHADE_FROM = 140;
 export const SHADE_BY = 260;
 

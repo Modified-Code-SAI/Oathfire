@@ -9,7 +9,7 @@ import './impact.css';
 const INK = '#140e0a';
 
 /** What a run of defeats is called, by how many there have been. */
-export const streakName = (n: number): string => (n <= 1 ? '' : n === 2 ? 'Double defeat' : n === 3 ? 'Triple defeat' : n === 4 ? 'Fourfold defeat' : 'Rout');
+const streakName = (n: number): string => (n <= 1 ? '' : n === 2 ? 'Double defeat' : n === 3 ? 'Triple defeat' : n === 4 ? 'Fourfold defeat' : 'Rout');
 
 /** The rays of the burst: eight of them, long and short in turn. */
 const RAYS = Array.from({ length: 8 }, (_, i) => {

@@ -31,7 +31,7 @@ export const backdropPicture = (id: string): string | null =>
   id in MAP_PICTURES ? `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp` : null;
 
 /** The title on a card, as words, or null for none: a season's title if one is worn, else a hero's. */
-export const cardTitle = (card: CardInfo): string | null =>
+const cardTitle = (card: CardInfo): string | null =>
   (card.seasonTitle ? seasonTitleOf(card.seasonTitle)?.name : undefined) ?? (card.title >= 0 ? titleName(card.titleHero, card.title) : null);
 
 /** A small emblem of a card's rank, as the scoreboard puts beside a name. Empty before a first ranked match. */

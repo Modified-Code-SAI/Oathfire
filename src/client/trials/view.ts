@@ -20,7 +20,7 @@ const gap = (seconds: number): string => `${Math.max(0, Math.round(seconds * 10)
 const firstName = (hero: HeroId, body: Body): string => heroName(hero, body).split(' ')[0]!;
 
 /** The medal a best time has earned, or null before the trial is finished. */
-export const medalOf = (trial: Trial, best: number | undefined): Medal | null => (best === undefined ? null : medalFor(trial, best));
+const medalOf = (trial: Trial, best: number | undefined): Medal | null => (best === undefined ? null : medalFor(trial, best));
 
 /** The Trials page, with the trial of `picked`, the hero chosen, shown in full. */
 export const trialsPage = (builds: Builds, body: Body, picked: HeroId, keys: Keys): string => {

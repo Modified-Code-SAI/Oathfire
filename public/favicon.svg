@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="night" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#3a281b"/>
+      <stop offset="1" stop-color="#0c0805"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffcf7a"/>
+      <stop offset="0.5" stop-color="#ff8a32"/>
+      <stop offset="1" stop-color="#b9421a"/>
+    </linearGradient>
+    <linearGradient id="heart" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4cf"/>
+      <stop offset="1" stop-color="#f2c160"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="13" fill="url(#night)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="11.5" fill="none" stroke="#d9b45a" stroke-opacity="0.55" stroke-width="1.5"/>
+  <path fill="url(#flame)" d="M33 7c2 10 15 16 15 31 0 10.500-7.200 18-16 18s-16-7.500-16-18c0-7.500 4.200-11.500 7-17 1.500 5 3.500 7.500 6 8 0.500-8.500 1.800-15.500 4-22z"/>
+  <path fill="url(#heart)" d="M32 31c3 5.500 8 8.200 8 14.500 0 4.700-3.600 8-8 8s-8-3.300-8-8c0-5 3.800-7.800 8-14.500z"/>
+</svg>

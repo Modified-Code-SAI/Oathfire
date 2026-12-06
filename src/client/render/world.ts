@@ -16,8 +16,6 @@ import { type Site, YARD_SITE } from './site';
 import { Sky } from './sky';
 import { BANNER_SPOTS, HOUSES, PATHS, SUN_DIR, TREE_SPOTS, type WorldVisuals, blockedForGrass, pathDistance } from './yard';
 
-export { SUN_DIR };
-
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 const STONE: Shade = { vary: 0.09, hueVary: 0.015, gradient: [0.84, 1.06] };

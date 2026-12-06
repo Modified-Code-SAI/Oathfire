@@ -15,7 +15,7 @@ export type WheelCall = 'heal' | 'ult' | 'push' | 'omw' | 'back' | 'thanks' | 'h
 export const WHEEL: readonly WheelCall[] = ['heal', 'ult', 'push', 'omw', 'back', 'thanks', 'hold', 'group'];
 
 /** Mouse counts the wheel's pointer must move from the middle before it points at a call. */
-export const WHEEL_DEAD = 22;
+const WHEEL_DEAD = 22;
 
 /** The call the wheel's pointer points at, or null while it is near the middle. `y` grows downwards. */
 export const wheelPick = (x: number, y: number): WheelCall | null => {

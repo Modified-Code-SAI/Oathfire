@@ -16,7 +16,6 @@ import type { SoundName } from './recipes';
 
 /** The loops, by file name. */
 export type LoopName = 'air' | 'river' | 'fire' | 'crickets' | 'rolling';
-export const LOOP_NAMES: readonly LoopName[] = ['air', 'river', 'fire', 'crickets', 'rolling'];
 
 /** A looped recording kept sounding: the air all round, or one thing in the world. */
 export interface Spot {

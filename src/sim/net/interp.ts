@@ -9,7 +9,7 @@ import type { V3 } from '../vec';
  * blinked or came back to life somewhere else. Nothing that runs, falls or
  * dashes covers this much ground in a sixtieth of a second.
  */
-export const TELEPORT_DISTANCE = 1.5;
+const TELEPORT_DISTANCE = 1.5;
 
 export const isTeleport = (a: V3, b: V3): boolean => {
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;

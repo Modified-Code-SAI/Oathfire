@@ -3,10 +3,10 @@
 // The practice yard and the match both wear them.
 
 import type { MapDef } from '../../sim/map';
-import { type PropKind, type PropSpot, propPieces, underProps } from '../../sim/maps/props';
+import { type PropSpot, propPieces, underProps } from '../../sim/maps/props';
 import { YARD } from '../../sim/maps/yard';
 
-export type { PropKind, PropSpot };
+export type { PropSpot };
 
 const WALL = 23.6;
 

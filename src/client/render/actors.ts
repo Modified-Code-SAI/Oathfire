@@ -22,16 +22,16 @@ import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
 /** How bright a team mate's outline through walls is, at its edges. */
-export const FRIEND_OUTLINE = 0.9;
+const FRIEND_OUTLINE = 0.9;
 
 /**
  * The light on the edge of a friend's body and a foe's, at full strength, and the share of it kept on a body
  * near the eye (see `Skin.setRim`): far off a hero is small and the light is what tells friend from foe, but up
  * close the body is plain to see, and the light at full strength would drown its armour in the team's colour.
  */
-export const FRIEND_RIM = 0.4;
-export const FOE_RIM = 1.1;
-export const RIM_KEPT_NEAR = 0.4;
+const FRIEND_RIM = 0.4;
+const FOE_RIM = 1.1;
+const RIM_KEPT_NEAR = 0.4;
 
 interface Carry {
   right?: string;
@@ -118,8 +118,8 @@ const ENDS_EMOTE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
 /** Seconds after an ability's move begins in which anything more the same press says does not begin it again. */
 const CAST_ECHO = 0.15;
 
-export const FEET_LAG = 0.95;
-export const FEET_TURN = 7;
+const FEET_LAG = 0.95;
+const FEET_TURN = 7;
 /** Most a body leans into a turn or a start, in radians. */
 const LEAN_MOST = 0.13;
 

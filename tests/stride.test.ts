@@ -417,7 +417,7 @@ describe('a jump at a ledge', () => {
   });
 
   it('keeps nothing for a hero who lets go of the keys against the face', () => {
-    const { m, u } = jumpOnto(crate(1), 0.8, (m, u) => {
+    const { u } = jumpOnto(crate(1), 0.8, (m, u) => {
       if (Math.hypot(u.vel.x, u.vel.z) < 0.5) m.release(u);
     });
     // Let go, they rise against it standing still, and are put up onto it as they come back past its top.

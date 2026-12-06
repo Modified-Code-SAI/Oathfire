@@ -34,7 +34,7 @@ export const PLAYS = {
 } as const;
 
 /** What each card says over its picture, and after its count. */
-export const PLAY_WORDS: Record<PlayKind, { title: string; unit: string }> = {
+const PLAY_WORDS: Record<PlayKind, { title: string; unit: string }> = {
   defeats: { title: 'Most defeats', unit: 'defeats' },
   damage: { title: 'Most damage', unit: 'damage' },
   healing: { title: 'Most healing', unit: 'healing' },

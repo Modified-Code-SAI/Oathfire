@@ -50,7 +50,7 @@ class Quads {
  */
 export const pitchedRoof = (w: number, h: number, d: number, size: number, thick = 0): THREE.BufferGeometry => {
   const half = w / 2, slope = Math.hypot(half, h);
-  const u = d / size, v = slope / size;
+  const v = slope / size;
   const quads = new Quads();
   for (const side of [-1, 1]) {
     const up = new THREE.Vector3(side * h, half, 0).divideScalar(slope);

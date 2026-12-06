@@ -10,9 +10,9 @@ import { type IntroInfo, IntroOverlay } from './overlay';
 import { INTRO_LENGTH, type Plan, TIMES, freshShot, shotAt } from './shots';
 
 /** Seconds a skipped opening takes to reach the eye. */
-export const SKIP_DIVE = 0.4;
+const SKIP_DIVE = 0.4;
 /** Seconds after it starts before a key skips it, so the press that started the match does not. */
-export const SKIP_AFTER = 0.45;
+const SKIP_AFTER = 0.45;
 
 /** The moments in an opening that are heard: the sweep starting, both teams up, and play beginning. */
 export type Beat = 'sweep' | 'versus' | 'go';

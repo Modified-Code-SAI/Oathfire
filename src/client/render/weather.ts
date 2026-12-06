@@ -21,9 +21,9 @@ export interface WeatherUniforms {
 export const TIDE_LOW = 0.45;
 export const TIDE_HIGH = 1.3;
 /** Farthest streaks run down from a wall's top, in metres. */
-export const STREAK_REACH = 3.2;
+const STREAK_REACH = 3.2;
 
-export const WEATHER_PARS = /* glsl */ `
+const WEATHER_PARS = /* glsl */ `
 uniform float weatherStrength;
 uniform sampler2D weatherNoise;
 // Where a dot is on a wall's face: how far along it, and how high.

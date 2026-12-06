@@ -42,8 +42,8 @@ const findExtra = (gltf: GLTF, key: string): number | undefined => {
 const rimPower = { value: 3.4 };
 
 /** Where a body's edge light is weakest up close and where it is at full strength, in metres from the eye. */
-export const RIM_NEAR = 3;
-export const RIM_FAR = 15;
+const RIM_NEAR = 3;
+const RIM_FAR = 15;
 
 /** The light on a body's edge that tells friend from foe, and its see-through fade. Shared by a body's materials. */
 export class Skin {
@@ -167,7 +167,7 @@ export interface BipedOptions {
  * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
  * reference body: the distance the planted foot travels while it is down, over the time it is down.
  */
-export const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.3, strafe_r: 4.25, sprint: 5.8, walk: 0.8 };
+const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.3, strafe_r: 4.25, sprint: 5.8, walk: 0.8 };
 /** The four runs the legs blend between, by the way the body is going. */
 export const RUNS = ['run_fwd', 'run_back', 'strafe_l', 'strafe_r'] as const;
 /**

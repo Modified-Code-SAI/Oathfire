@@ -74,7 +74,7 @@ export const huntFor = (sim: Sim, quarry: () => Unit): BotObjective => ({
 });
 
 /** How the dummies walk: how far either side of where they stand, and how fast. */
-export const STRAFE = { reach: 2.4, speed: 3.2 } as const;
+const STRAFE = { reach: 2.4, speed: 3.2 } as const;
 
 /**
  * The way a standing dummy walks side to side, across the way it faces, as far as the ground it stands on goes

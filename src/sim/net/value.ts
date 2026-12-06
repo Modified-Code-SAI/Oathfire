@@ -10,7 +10,7 @@ import { isContainer, isPlainObject, isVec3 } from './state';
 import { type ByteReader, type ByteWriter, MAX_ZIGZAG } from './wire';
 
 /** Bytes below this are a whole number of that value. */
-export const SMALL_INT_LIMIT = 0xc0;
+const SMALL_INT_LIMIT = 0xc0;
 
 export const TAG = {
   NULL: 0xc0,
