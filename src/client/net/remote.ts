@@ -30,6 +30,13 @@ interface Sample {
 const TRACK_LENGTH = 32;
 /** With no newer message to glide towards, carry on in a straight line for at most this many ticks. */
 const MAX_GUESS_TICKS = 6;
+/**
+ * When the word comes for moments that were guessed at (the messages were held up, and someone turned while they
+ * were), the difference is eased away over about this many ticks rather than jumped across.
+ */
+const SETTLE_TICKS = 6;
+/** A difference larger than this, in metres, is not eased: they blinked or were thrown, and are shown where they are. */
+const SETTLE_MOST = 2;
 /** Events older than this when they come up for showing are skipped (after the tab was hidden, say). */
 export const STALE_EVENT_TICKS = TICK_RATE;
 
@@ -37,6 +44,13 @@ class Track {
   private readonly samples: Sample[] = [];
   hasVel = false;
   hasAngles = false;
+  /** What is still being eased away of a guess put right, added to where the thing is drawn. */
+  private readonly off = { x: 0, y: 0, z: 0 };
+  /** The last pose: when, where (before easing), the newest word it had, and whether it was a guess past that. */
+  private posedAt = -1;
+  private readonly posed = { x: 0, y: 0, z: 0 };
+  private posedNewest = -1;
+  private posedGuess = false;
 
   push(tick: number, entry: Plain): void {
     const pos = entry.pos as V3;
@@ -109,6 +123,39 @@ class Track {
     out.pitch = a.pitch + (b.pitch - a.pitch) * t;
     return true;
   }
+
+  /**
+   * Called with the pose just worked out for `tick` (by `at`): if the last pose was a guess, and word has since
+   * come for that moment, the guess is put right by easing across, not jumping. `spare` is scratch space.
+   */
+  settle(tick: number, unitRules: boolean, out: Sample, spare: Sample): void {
+    const newest = this.samples[this.samples.length - 1]!.tick;
+    const off = this.off;
+    if (this.posedAt >= 0) {
+      const fade = Math.exp(-Math.max(0, tick - this.posedAt) / SETTLE_TICKS);
+      off.x *= fade;
+      off.y *= fade;
+      off.z *= fade;
+      if (this.posedGuess && newest > this.posedNewest && this.at(this.posedAt, unitRules, spare)) {
+        // Where it was drawn then, against where it turns out to have been: carry the difference, and let it fade.
+        const dx = this.posed.x - spare.x, dy = this.posed.y - spare.y, dz = this.posed.z - spare.z;
+        off.x += dx;
+        off.y += dy;
+        off.z += dz;
+      }
+      if (off.x * off.x + off.y * off.y + off.z * off.z > SETTLE_MOST * SETTLE_MOST) off.x = off.y = off.z = 0;
+      else if (Math.abs(off.x) + Math.abs(off.y) + Math.abs(off.z) < 0.001) off.x = off.y = off.z = 0;
+    }
+    this.posedAt = tick;
+    this.posed.x = out.x;
+    this.posed.y = out.y;
+    this.posed.z = out.z;
+    this.posedNewest = newest;
+    this.posedGuess = tick > newest;
+    out.x += off.x;
+    out.y += off.y;
+    out.z += off.z;
+  }
 }
 
 export interface DueEvent {
@@ -124,19 +171,24 @@ export class RemoteWorld {
   newestTick = -1;
   shownTick = -1;
 
-  private readonly waiting: { tick: number; data: Uint8Array; offset: number }[] = [];
+  private readonly waiting: { tick: number; data: Uint8Array; offset: number; fresh: boolean }[] = [];
   private readonly tracks = new Map<string, Map<number, Track>>();
   private readonly drawn = new WeakMap<object, V3>();
   private readonly scratch: Sample = { tick: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 };
+  private readonly spare: Sample = { tick: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 };
 
-  /** Takes in a snapshot the moment it arrives. `offset` is where its body starts. Returns its events. */
-  receive(tick: number, data: Uint8Array, offset: number): IncomingEvent[] {
+  /**
+   * Takes in a snapshot the moment it arrives. `offset` is where its body starts. Returns its events. `fresh` marks
+   * the first message over a new connection, which starts the stream again from nothing.
+   */
+  receive(tick: number, data: Uint8Array, offset: number, fresh = false): IncomingEvent[] {
     const r = new ByteReader(data);
     r.offset = offset;
+    if (fresh) this.latest.restart();
     this.latest.readLists(r);
     const events = this.latest.readEvents(r);
     this.newestTick = tick;
-    this.waiting.push({ tick, data, offset });
+    this.waiting.push({ tick, data, offset, fresh });
     for (const [name, list] of this.latest.lists) {
       let tracks = this.tracks.get(name);
       for (const [id, entry] of list.items) {
@@ -163,6 +215,7 @@ export class RemoteWorld {
       const next = this.waiting.shift()!;
       const r = new ByteReader(next.data);
       r.offset = next.offset;
+      if (next.fresh) this.shown.restart();
       this.shown.readLists(r, {
         removed: (list, entry) => {
           this.tracks.get(list)?.delete(entry.id as number);
@@ -191,6 +244,7 @@ export class RemoteWorld {
       for (const [id, entry] of list.items) {
         const track = tracks.get(id);
         if (!track || !track.at(tick, unitRules, s)) continue;
+        track.settle(tick, unitRules, s, this.spare);
         let pos = entry.pos as V3 | undefined;
         if (!isVec3(pos)) {
           pos = { x: 0, y: 0, z: 0 };

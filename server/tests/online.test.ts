@@ -7,7 +7,7 @@ import { ABILITY_SLOTS, BODY, type Build, HERO_IDS, type HeroId, PYROMANCER, SHA
 import { isServerDecided } from '../../src/sim/net/events';
 import { BTN, type SimEvent, type Unit } from '../../src/sim/types';
 import { initPhysics } from '../../src/sim/physics';
-import { type TestPlayer, TestNet, lookAt } from './harness';
+import { type LinkOptions, type TestPlayer, TestNet, lookAt } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
@@ -217,6 +217,47 @@ describe('other players', () => {
       expect(fastest, `${latencyMs} ms`).toBeLessThan(real * 1.2);
       // Drawn a moment in the past, but not far in the past.
       expect(ann.client.stats.viewDelayMs).toBeLessThan(60 + jitterMs * 2.5);
+    }
+  });
+
+  it('glide on through hiccups in the link: when the word from the server stops for a moment, they slow, never stop dead and jump', async () => {
+    // Wi-Fi that pauses now and then, a link that loses messages (the connection sends a lost one again, and all
+    // behind it wait), and a poor phone link with both: each holds up everything from the server for a tenth of a
+    // second or more, now and then.
+    const links = [
+      { latencyMs: 60, jitterMs: 8, stalls: { everyMs: 1500, ms: 220 } },
+      { latencyMs: 80, jitterMs: 10, loss: 0.03 },
+      { latencyMs: 120, jitterMs: 30, loss: 0.01, stalls: { everyMs: 3000, ms: 300 } },
+    ];
+    for (const link of links) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', link);
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 });
+      const bobId = net.unitOf(bob).id;
+      net.run(1);
+      // Bob runs back and forth along a line, about a tenth of a metre a frame.
+      let frames = 0, stops = 0, biggest = 0;
+      let last: { x: number; z: number } | null = null;
+      ann.onFrame = () => {
+        const now = ann.drawnUnit(bobId)!;
+        if (last) {
+          const moved = Math.hypot(now.x - last.x, now.z - last.z);
+          frames++;
+          biggest = Math.max(biggest, moved);
+          if (moved < 0.005 && Math.hypot(net.unitOf(bob).vel.x, net.unitOf(bob).vel.z) > 3) stops++;
+        }
+        last = now;
+      };
+      for (let leg = 0; leg < 8; leg++) {
+        bob.input = { ...bob.input, moveX: leg % 2 === 0 ? 1 : -1 };
+        net.run(1.2);
+      }
+      const what = JSON.stringify(link);
+      expect(frames, what).toBeGreaterThan(500);
+      // Before, he stopped dead while the word was held up, and jumped half a metre or more when it came. Now no
+      // frame moves him much more than his run does.
+      expect(biggest, what).toBeLessThan(0.25);
+      expect(stops, what).toBeLessThan(frames * 0.03);
     }
   });
 
@@ -679,5 +720,88 @@ describe('changing hero or team in the room', () => {
     const corrections = ann.client.stats.corrections;
     net.run(2);
     expect(ann.client.stats.corrections).toBe(corrections);
+  });
+});
+
+describe('keeping the link', () => {
+  it('moves to a fresh connection before the host cuts the old one, and nobody can tell', async () => {
+    // The server's host ends every connection after an hour. Here the game moves every three seconds instead, while
+    // Ann and Bob run back and forth. What Ann sees around each move is set against what she sees the rest of the time.
+    const links: LinkOptions[] = [{ latencyMs: 60, jitterMs: 8 }, { latencyMs: 140, jitterMs: 30 }, { latencyMs: 100, jitterMs: 15, loss: 0.01 }];
+    for (const link of links) {
+      const what = JSON.stringify(link);
+      const net = new TestNet();
+      const ann = await net.join('Ann', { ...link, renewAfterMs: 3000 });
+      const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 });
+      const bobId = net.unitOf(bob).id;
+      net.run(1);
+      const seat = ann.player.seat;
+      const near = { frames: 0, bob: 0, own: 0, starved: 0 };
+      const away = { frames: 0, bob: 0, own: 0, starved: 0 };
+      let covered = 0, renewals = 0, settledAt = -Infinity, starved = ann.player.starvedTicks;
+      let lastBob: { x: number; z: number } | null = null, lastOwn: { x: number; z: number } | null = null;
+      ann.onFrame = () => {
+        const b = ann.drawnUnit(bobId)!, own = ann.drawn();
+        // A move under way, or just made: from opening the fresh connection to half a second after taking it up.
+        if (ann.client.stats.renewals !== renewals) {
+          renewals = ann.client.stats.renewals;
+          settledAt = net.time + 500;
+        }
+        const moving = ann.connections > renewals + 1 || net.time < settledAt;
+        const tally = moving ? near : away;
+        if (lastBob && lastOwn) {
+          tally.frames++;
+          tally.bob = Math.max(tally.bob, Math.hypot(b.x - lastBob.x, b.z - lastBob.z));
+          tally.own = Math.max(tally.own, Math.hypot(own.x - lastOwn.x, own.z - lastOwn.z));
+        }
+        tally.starved += ann.player.starvedTicks - starved;
+        starved = ann.player.starvedTicks;
+        lastBob = b;
+        lastOwn = own;
+        // A bot steps into a seat whose player has gone.
+        if (seat.player === null) covered++;
+      };
+      for (let leg = 0; leg < 10; leg++) {
+        ann.input = { ...ann.input, moveX: leg % 2 ? -1 : 1 };
+        bob.input = { ...bob.input, moveZ: leg % 2 ? 1 : -1 };
+        net.run(1.5);
+      }
+      expect(ann.client.stats.renewals, what).toBeGreaterThanOrEqual(4);
+      // One more may be on its way as the run ends.
+      expect(ann.connections - ann.client.stats.renewals, what).toBeOneOf([1, 2]);
+      expect(ann.client.dropped, what).toBe(false);
+      expect(ann.player.seat.player, what).toBe(ann.player);
+      // The seat was never left to a bot, not for a moment, and no input went missing on the way.
+      expect(covered, what).toBe(0);
+      expect(near.frames, what).toBeGreaterThan(150);
+      // On a link that loses messages, inputs held up behind a lost one come too late now and then, moving or not.
+      expect(near.starved / near.frames, what).toBeLessThanOrEqual(away.starved / away.frames);
+      // Her own hero and Bob move no less smoothly around a move than at any other time.
+      expect(near.own, what).toBeLessThanOrEqual(Math.max(0.12, away.own * 1.05));
+      expect(near.bob, what).toBeLessThanOrEqual(Math.max(0.12, away.bob * 1.05));
+    }
+  });
+
+  it('stays on its connection when a fresh one is turned away, and does not try again where the room is unknown', async () => {
+    for (const refusal of ['room-not-found', 'server-full'] as const) {
+      const net = new TestNet();
+      const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 8, renewAfterMs: 2000 });
+      // The server now turns away anyone coming back to a seat, as a server freshly updated would, not knowing the room.
+      const join = net.match.join.bind(net.match);
+      net.match.join = (conn, hello) => (hello.key ? refusal : join(conn, hello));
+      ann.input = { ...ann.input, moveX: 1 };
+      net.run(3);
+      expect(ann.connections, refusal).toBe(2);
+      expect(ann.client.stats.renewals, refusal).toBe(0);
+      expect(ann.client.dropped, refusal).toBe(false);
+      const tick = ann.client.stats.serverTick;
+      net.run(70);
+      // Still playing over the first connection.
+      expect(ann.client.stats.serverTick, refusal).toBeGreaterThan(tick + 60 * 60);
+      expect(ann.player.seat.player, refusal).toBe(ann.player);
+      // A room the server does not know will not be known later either. Anything else is worth another try.
+      if (refusal === 'room-not-found') expect(ann.connections, refusal).toBe(2);
+      else expect(ann.connections, refusal).toBeGreaterThan(2);
+    }
   });
 });

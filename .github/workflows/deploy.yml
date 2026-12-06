@@ -38,9 +38,11 @@ jobs:
         with:
           path: dist
 
+  # The site goes up once the server it talks to has been put up (or has nothing to change), so that a newly loaded
+  # game never plays its new rules against an older server. It goes up even if putting the server up failed.
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: [build, server]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -87,7 +89,15 @@ jobs:
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
             git diff --stat "$running" HEAD -- $paths
+            # When the server first fell behind: the first change to what it is built from since it was built.
+            echo "behind=$(git log --reverse --format=%ct "$running..HEAD" -- $paths | head -n 1)" >> "$GITHUB_OUTPUT"
           fi
+      # Putting the server up again ends every match on it within minutes, and nobody can join those rooms or get
+      # back into them after a dropped link meanwhile. So it waits until nobody is playing online, or for at most
+      # 90 minutes from when the server first fell behind (a newer push starts this run again, the wait does not).
+      - name: Wait until nobody is playing online
+        if: steps.changed.outputs.deploy == 'true' && github.event_name != 'workflow_dispatch'
+        run: bash .github/scripts/wait-for-quiet.sh https://oathfire-match-550907447942.us-east1.run.app/ "${{ steps.changed.outputs.behind }}" 90
       - name: Put the match server up again
         if: steps.changed.outputs.deploy == 'true'
         run: >

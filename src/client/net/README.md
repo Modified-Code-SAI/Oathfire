@@ -64,6 +64,20 @@ this by itself (`comeBack` in `main.ts`), and keeps the key in the tab
 for six seconds while the game is drawn is taken to have dropped, so a link
 that goes silent without closing (a change of network) is noticed too.
 
+### Keeping the link
+
+The host the server runs on ends every connection after an hour. Some time
+before that (`RENEW_AFTER_MS`), the game opens a fresh connection to the same
+seat with its key, and the server hands the seat over to it with the inputs
+already sent, telling the old connection it was taken over from. Inputs go out
+over the fresh connection from its welcome; what it sends is taken in once the
+old one has said its last, so nothing arrives out of turn. The fresh connection
+is sent the match afresh, and the snapshot reader starts again from it, keeping
+the things it already knew as the same objects. If the server turns the fresh
+connection away, the game stays on the old one, and tries again later unless the
+room was unknown there (the server has been updated since). `net.stats.renewals`
+counts the moves; `?debug&renew=20` in the address moves every 20 seconds.
+
 ### The world
 
 `net.world` has the same lists the renderer already reads from the rules:

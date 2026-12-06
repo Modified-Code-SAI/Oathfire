@@ -1,6 +1,6 @@
 // The menu: everything on screen that is not the match itself.
 //
-//   the title     the name of the game over the chosen hero, while the game loads, then "Click to begin"
+//   the title     the name of the game over the chosen hero, while the game loads, then "Click or press any key"
 //   the pages     Play (how to play, and where), Heroes (who, and the forms they carry) and Settings, under a
 //                 bar of tabs, with the hero standing to the right and the big button at the bottom corner
 //   the pause     a short list over the match as it stood when Esc was pressed: back in, a hero, settings, out
@@ -28,6 +28,7 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '..
 import { type TeamLine, tidyRoom } from '../match/online';
 import { DUEL, isObjective } from '../../sim/net/arena';
 import { DIFFICULTIES, type Difficulty, type Game, HOSTED, type Mode, type Quality, type Settings } from '../settings';
+import { hudInset } from '../hud/cues';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
 import type { Pad } from '../pad';
@@ -98,6 +99,8 @@ export interface MatchResult {
   challenges?: readonly ChallengeNews[];
   /** The counts that beat the player's best: over every hero, and as this hero only. */
   bests?: { ever: readonly BestStat[]; hero: readonly BestStat[] };
+  /** How long the player's oath burned in the match, all told and at the longest, in seconds, and how many times it caught. */
+  oath?: { burned: number; longest: number; times: number };
 }
 
 /** What the pause says about the sitting under way. */
@@ -108,7 +111,15 @@ export interface PauseInfo {
   line: string;
   /** What leaving is called: "Leave match", "Leave room", "Leave the yard". */
   leave: string;
+  /**
+   * What leaving costs, where it costs something, such as "The match ends here, and nothing from it counts.":
+   * then the first press says so and only a second press leaves. Without it one press leaves.
+   */
+  cost?: string;
 }
+
+/** Milliseconds a first press on Leave waits for the second before standing down. */
+export const LEAVE_WAIT = 4000;
 
 /** What a loading screen shows while a map is raised or a server answers. */
 export interface LoadingInfo {
@@ -226,6 +237,17 @@ export const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests
     .join('');
 };
 
+/** Minutes and seconds, as 1:05. */
+const clockText = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** How long the player's oath burned in a match (oath/oath.ts), in a line under their counts; nothing if it never caught. */
+export const oathLine = (oath: MatchResult['oath']): string => {
+  if (!oath || oath.times <= 0 || oath.burned < 1) return '';
+  const times = oath.times === 1 ? 'once' : oath.times === 2 ? 'twice' : `${oath.times} times`;
+  const longest = oath.times > 1 ? `, ${clockText(oath.longest)} at the longest` : '';
+  return `<div class="r-oath"><i></i><span>Your oath burned for <b>${clockText(oath.burned)}</b>${longest}. It caught fire ${times}.</span></div>`;
+};
+
 export class Menu {
   readonly el: HTMLDivElement;
   private view: MenuView = 'title';
@@ -279,6 +301,11 @@ export class Menu {
   private readonly pauseTitle: HTMLElement;
   private readonly pauseLine: HTMLElement;
   private readonly pauseLeave: HTMLButtonElement;
+  private readonly pauseCost: HTMLElement;
+  /** The pause as last shown, and when Leave was first pressed while it costs something (0 when it was not). */
+  private about: PauseInfo | null = null;
+  private leaveAsked = 0;
+  private leaveTimer = 0;
   private readonly summaryEl: HTMLElement;
   /** The top plays of a match just ended (plays.ts), shown before its summary, and what ends them on their own. */
   private readonly playsEl: HTMLElement;
@@ -445,6 +472,7 @@ export class Menu {
           <button type="button" class="p-btn p-guide hidden">Hide the guide</button>
           <button type="button" class="p-btn p-trial hidden">Start the trial again</button>
           <button type="button" class="p-btn p-leave">Leave match</button>
+          <p class="p-cost" aria-live="polite"></p>
           <p class="moves"></p>
         </div>
       </section>
@@ -501,6 +529,7 @@ export class Menu {
     this.pauseTitle = q('.p-title');
     this.pauseLine = q('.p-line');
     this.pauseLeave = q('.p-leave');
+    this.pauseCost = q('.p-cost');
     this.summaryEl = q('.m-summary');
     this.playsEl = q('.m-plays');
     this.playsEl.addEventListener('click', () => this.endPlays(true));
@@ -602,7 +631,7 @@ export class Menu {
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
-    this.pauseLeave.addEventListener('click', () => this.callbacks.onLeave());
+    this.pauseLeave.addEventListener('click', () => this.leavePressed());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
     const playGuided = (): void => {
@@ -678,6 +707,8 @@ export class Menu {
     });
     document.addEventListener('keydown', (event) => this.key(event));
     this.dragToSpin();
+    // Fitted at once, so the title is in its place while the game loads; the game fits it again each frame after.
+    this.fit(window.innerWidth, window.innerHeight);
     this.showChoice();
     if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
   }
@@ -709,21 +740,27 @@ export class Menu {
 
   /** How far over the screen the hero should stand, from 0 at the left edge to 1 at the right, for a screen `width` pixels wide. */
   across(width: number): number {
-    if (this.view === 'title') return 0.67;
+    // Two thirds of the way over the menu's frame: the screen itself unless it is wider than the Display width.
+    if (this.view === 'title') {
+      const whole = Math.max(1, this.el.clientWidth);
+      return (this.inset + 0.67 * (whole - 2 * this.inset)) / whole;
+    }
     // A closed menu is not laid out, so there is nothing to measure.
     if (this.view === 'closed') return 0.6;
     // The summary leaves the screen free right of it, where the winning team lines up: halfway along that.
     if (this.view === 'summary') {
-      const size = `${window.innerWidth}x${window.innerHeight}`;
+      const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
       if (size !== this.summaryFor) {
         this.summaryFor = size;
         this.summaryEnds = (this.summaryEl.offsetLeft + this.summaryEl.offsetWidth) / Math.max(1, this.el.clientWidth);
       }
+      // Out to the screen's own edge even where the menu keeps to the middle of a wide screen: the line-up is the
+      // world, not the menu, and the stage fits it into the room between here and the right edge (stage.ts update).
       if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
     }
     // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
     // out by the window's size, so it is measured again only when that changes.
-    const size = `${window.innerWidth}x${window.innerHeight}`;
+    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
     if (size !== this.edgesFor) {
       this.edgesFor = size;
       const page = this.el.querySelector<HTMLElement>('.m-page')!;
@@ -736,6 +773,23 @@ export class Menu {
     return Math.min(0.75, Math.max(0.5, middle / width));
   }
 
+  /** How far in from each side of the screen the menu keeps, in pixels, and the screen and setting that was worked out for. */
+  private inset = 0;
+  private fitFor = '';
+
+  /**
+   * Keeps the menu within the middle of a screen wider than the Display width setting, as the display in play is
+   * (hud.ts fit): on a 32:9 screen kept to 16:9 the panel, the dock and the title sit a quarter of the screen in from
+   * each side, and the world fills the rest. Cheap to call every frame: it only touches the page when something changed.
+   */
+  fit(width: number, height: number): void {
+    const key = `${width}x${height}:${this.settings.hudWidth}`;
+    if (key === this.fitFor) return;
+    this.fitFor = key;
+    this.inset = hudInset(width, height, this.settings.hudWidth);
+    this.el.style.setProperty('--inset', `${this.inset}px`);
+  }
+
   /** True while the hero behind the menu is being dragged round. */
   get dragging(): boolean {
     return this.dragging_;
@@ -743,6 +797,8 @@ export class Menu {
 
   private setView(view: MenuView): void {
     if (view !== this.view && view !== 'closed') this.openedAt = performance.now();
+    // A first press on Leave is forgotten once the pause is put away.
+    if (view !== 'pause' && this.leaveAsked) this.standDown();
     if (view !== 'summary') this.endPlays();
     // A controller's ring starts afresh in a new view, where the menu says.
     if (view !== this.view) this.padNav.reset();
@@ -790,8 +846,37 @@ export class Menu {
     this.inMatch = true;
     this.pauseTitle.textContent = about.title;
     this.pauseLine.textContent = about.line;
-    this.pauseLeave.textContent = about.leave;
+    this.about = about;
+    this.standDown();
     this.setView('pause');
+  }
+
+  /**
+   * Leave, from the pause: at once where nothing is lost, else the first press says what leaving costs and asks
+   * for a second, which must come within a few seconds.
+   */
+  private leavePressed(): void {
+    if (!this.about?.cost || (this.leaveAsked && performance.now() - this.leaveAsked < LEAVE_WAIT)) {
+      this.standDown();
+      this.callbacks.onLeave();
+      return;
+    }
+    this.leaveAsked = performance.now();
+    this.pauseLeave.textContent = 'Press again to leave';
+    this.pauseLeave.classList.add('asking');
+    this.pauseCost.textContent = this.about.cost;
+    this.pauseCost.classList.add('on');
+    window.clearTimeout(this.leaveTimer);
+    this.leaveTimer = window.setTimeout(() => this.standDown(), LEAVE_WAIT);
+  }
+
+  /** Leave goes back to a single button, as it is when the pause opens. */
+  private standDown(): void {
+    window.clearTimeout(this.leaveTimer);
+    this.leaveAsked = 0;
+    this.pauseLeave.textContent = this.about?.leave ?? 'Leave match';
+    this.pauseLeave.classList.remove('asking');
+    this.pauseCost.classList.remove('on');
   }
 
   private backToPause(): void {
@@ -893,6 +978,15 @@ export class Menu {
     // Any key moves on from the top plays to the summary, but not one held down from the fight.
     if (this.playing) {
       if (!event.repeat) this.endPlays(true);
+      return;
+    }
+    // The title begins with a key as well as a click. A key press, like a click, lets the browser start the sound.
+    if (this.view === 'title') {
+      const begins = event.key === 'Enter' || event.key === ' ' || event.key.length === 1;
+      if (begins && this.ready_ && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        this.begin();
+      }
       return;
     }
     if (event.key !== 'Escape' || this.view === 'closed' || this.view === 'loading') return;
@@ -1002,6 +1096,7 @@ export class Menu {
         <div class="r-you">
           <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${this.builds.mastery(hero) > 0 ? levelBadge(this.builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(this.builds, hero) ? `<em class="r-title">${esc(wornTitle(this.builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
           <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
+          ${oathLine(result.oath)}
           ${this.earnedLine(hero, body, result.earned)}
           ${this.masteryLine(hero, body, result.earned)}
           ${challengesNews(result.challenges ?? [])}
@@ -1356,7 +1451,7 @@ export class Menu {
   setReady(): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = 'Click to begin';
+    this.startButton.textContent = 'Click or press any key';
     this.el.classList.add('ready');
     this.loadStep('', 1);
     this.showAction();

@@ -8,7 +8,8 @@
 // under their name. Back with the key from their welcome, they take the same hero again, as it stands.
 
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { type Hello, PROTOCOL_VERSION, type Refusal, type RosterUpdate, type ServerText, type Welcome } from '../../src/sim/net/protocol';
+import { type Hello, PROTOCOL_VERSION, type Refusal, type RosterUpdate, type ServerText, type Welcome, writeInputs } from '../../src/sim/net/protocol';
+import { ByteWriter } from '../../src/sim/net/wire';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby, QUICK_PLAY, type Seated } from '../lobby';
 import { type Connection, Match, type Player } from '../match';
@@ -232,6 +233,35 @@ describe('coming back after a dropped link', () => {
     match.drop(ada);
     expect(back.seat.player).toBe(back);
     expect(match.held).toBe(0);
+  });
+
+  it('carries straight on over a fresh connection the game moves to: inputs already sent are used, and late ones passed on', () => {
+    const match = room();
+    const old = wire();
+    const ada = join(match, { name: 'Ada' }, old);
+    steps(match, 10);
+    const inputs = (first: number, moveZ: number, count: number): Uint8Array => {
+      const w = new ByteWriter(256);
+      writeInputs(w, first, first - 4, Array.from({ length: count }, () => ({ moveX: 0, moveZ, yaw: 0, pitch: 0, buttons: 0 })));
+      return w.finish();
+    };
+    const now = match.sim.tick;
+    // Running forward, sent for the next few ticks over the old connection...
+    expect(match.receive(ada, inputs(now + 1, 1, 3))).toBe(true);
+    // ...when the fresh one takes the seat over.
+    const fresh = wire();
+    const back = join(match, { name: 'Ada', key: welcomeOf(old).key! }, fresh);
+    expect((old.texts.at(-1) as Refusal).code).toBe('replaced');
+    expect(welcomeOf(fresh).seat).toBe(ada.seat.index);
+    expect([...back.waiting.keys()]).toEqual([now + 1, now + 2, now + 3]);
+    // Something sent over the old one just before the move arrives after it, and still counts.
+    expect(match.receive(ada, inputs(now + 4, 1, 2))).toBe(true);
+    expect([...back.waiting.keys()]).toEqual([now + 1, now + 2, now + 3, now + 4, now + 5]);
+    steps(match, 5);
+    expect(back.starvedTicks).toBe(0);
+    expect(back.appliedTick).toBe(now + 5);
+    expect(match.players.has(back)).toBe(true);
+    expect(match.humans).toBe(1);
   });
 
   it('hands the seat to its bot for good when nobody comes back in time', () => {

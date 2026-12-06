@@ -12,6 +12,7 @@ import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import { emoteMove } from '../emotes/emotes';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
+import { CAST_MOVES, castOf } from './castMoves';
 import { loadClips, loadFile } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { Beast, Biped, type Skin } from './rig';
@@ -105,6 +106,8 @@ const ENDS_EMOTE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
   'fire', 'cast', 'burst', 'melee', 'ray', 'arc', 'beam', 'frostRing', 'channelStart', 'chargeStart', 'stance', 'teleport',
   'ultTargetStart', 'meteorCall', 'summon', 'jump', 'climb', 'lift', 'knock', 'stun', 'frozen', 'death',
 ]);
+/** Seconds after an ability's move begins in which anything more the same press says does not begin it again. */
+const CAST_ECHO = 0.15;
 
 export const FEET_LAG = 0.95;
 export const FEET_TURN = 7;
@@ -186,6 +189,8 @@ class HeroActor {
   private gone = false;
   /** Seconds the emote playing has gone on. */
   private emoteAge = 0;
+  /** Seconds since the body last made an ability's move. */
+  private castAge = Infinity;
   readonly ready: Promise<void>;
 
   constructor(
@@ -325,6 +330,9 @@ class HeroActor {
     const body = this.body, beast = this.beast;
     // Anything the hero does, or has done to them that moves them, ends an emote.
     if ('unit' in ev && ev.unit === id && ENDS_EMOTE.has(ev.type)) body?.endEmote(0.15);
+    // An ability's own move of the body (castMoves.ts), in place of the stock moves below.
+    const cast = castOf(ev, id);
+    if (cast) this.castMove(cast);
     switch (ev.type) {
       case 'fire': {
         if (ev.unit !== id || !body) break;
@@ -339,10 +347,7 @@ class HeroActor {
         break;
       case 'frostRing':
       case 'burst':
-        if (ev.unit === id) body?.shot('cast_primary', false, 1.2);
-        break;
-      case 'meteorCall':
-        if (ev.unit === id) body?.shot('cast_ult', true, 1.3);
+        if (ev.unit === id && !cast) body?.shot('cast_primary', false, 1.2);
         break;
       case 'lift':
         // Hauled up a rope lift, hanging from it by the weapon hand.
@@ -354,10 +359,9 @@ class HeroActor {
         // The templar holds his mace up to the sky while the hammer falls, and for a moment after.
         if (ev.kind === 'sunhammer') body.raise(ev.delay + 0.2);
         else if (ev.kind === 'boltFromTheBlue') body.thrust();
-        else if (ev.kind === 'arrestingLight') body.shot('cast_primary', false, 1.2);
         break;
       case 'cast':
-        if (ev.unit !== id) break;
+        if (ev.unit !== id || cast) break;
         if (formsOf(this.seat.hero, 'ult').includes(ev.ability)) body?.shot('cast_ult', true, 1.2);
         else body?.shot('cast_primary', false, 1.2);
         break;
@@ -422,6 +426,17 @@ class HeroActor {
     }
   }
 
+  /**
+   * Plays the move an ability makes. One press often says several things at once (a zone and a cast, say), and
+   * a move already begun for it is not begun again.
+   */
+  private castMove(name: string): void {
+    const [move, speed] = CAST_MOVES[name]!;
+    if (this.castAge < CAST_ECHO) return;
+    this.castAge = 0;
+    this.body?.shot(move, true, speed, 0.1);
+  }
+
   /** Holds the body all but still for so many seconds, as a blow of the player's lands on it: the arms that struck it hold as long. */
   stop(seconds: number): void {
     this.stopped = Math.max(this.stopped, seconds);
@@ -431,6 +446,7 @@ class HeroActor {
     const u = this.seat.unit, h = u.hero!;
     const body = this.body;
     this.flinchWait -= dt;
+    this.castAge += dt;
     if (!body) return;
     // Its moves go on at a crawl while a blow holds it. Where it is still follows the rules.
     let moveDt = dt;

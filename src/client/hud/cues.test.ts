@@ -1,7 +1,65 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Unit } from '../../sim/types';
-import { Denials, FIRST_BEAT, HARM_FROM, LOW_HEALTH, type Readiness, SECOND_BEAT, bearingTo, countAt, declutter, formName, hudInset, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf } from './cues';
+import { Denials, FIRST_BEAT, HARM_FROM, HUD_MIDDLE, HUD_SIZES, HUD_SMALLEST, HUD_WIDE, type HudSize, type HudWidth, LOW_HEALTH, type Readiness, SECOND_BEAT, WAY_AIM, WAY_BOX, bearingTo, countAt, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf, wayGives } from './cues';
+
+describe('how big the display is drawn', () => {
+  const size = (width: number, height: number, chosen: HudSize, fit: HudWidth = '16:9'): number => hudScale(width, height, chosen, fit).size;
+
+  it('is drawn as made on a 1080 screen at the middle size, and larger or smaller as chosen', () => {
+    expect(hudScale(1920, 1080, 'medium', '16:9')).toEqual({ size: 1, words: 1, lines: 3 });
+    expect(size(1920, 1080, 'small')).toBe(0.85);
+    expect(size(1920, 1080, 'large')).toBe(1.15);
+    expect(size(1920, 1080, 'larger')).toBe(1.3);
+  });
+
+  it('keeps the words in the middle at their size whatever size is chosen', () => {
+    for (const chosen of HUD_SIZES) expect(hudScale(1920, 1080, chosen, '16:9').words).toBe(1);
+  });
+
+  it('grows with a taller screen, so it takes the same share of it', () => {
+    expect(size(2560, 1440, 'medium')).toBeCloseTo(1440 / 1080, 2);
+    expect(hudScale(3840, 2160, 'medium', '16:9')).toEqual({ size: 2, words: 2, lines: 3 });
+    // Austin's screen: 5120 by 1440 at a scale of 1.25, which the page sees as 4096 by 1152.
+    expect(size(4096, 1152, 'medium')).toBe(1.07);
+    expect(size(4096, 1152, 'larger')).toBe(1.39);
+  });
+
+  it('never grows past the room the screen has, across or below the words in the middle', () => {
+    for (const [width, height] of [[1280, 720], [1366, 768], [1536, 864], [1600, 900], [1920, 1080], [2560, 1080], [4096, 1152], [3440, 1440], [1280, 1024]]) {
+      for (const fit of ['16:9', '21:9', 'full'] as const) {
+        const frame = width - 2 * hudInset(width, height, fit);
+        for (const chosen of HUD_SIZES) {
+          const s = hudScale(width, height, chosen, fit);
+          expect(s.size).toBeGreaterThanOrEqual(HUD_SMALLEST);
+          expect(s.size * HUD_WIDE).toBeLessThanOrEqual(frame + 6);
+          expect(HUD_MIDDLE.words * s.words + HUD_MIDDLE.ultimate * s.size).toBeLessThanOrEqual(height / 2 + 2);
+        }
+      }
+    }
+  });
+
+  it('shrinks to fit a short screen, and goes no larger there whatever is chosen', () => {
+    const medium = hudScale(1280, 720, 'medium', '16:9');
+    expect(medium.size).toBeLessThan(1);
+    expect(medium.words).toBeLessThan(1);
+    expect(medium.lines).toBe(2);
+    expect(size(1280, 720, 'larger')).toBe(medium.size);
+    expect(size(1280, 720, 'small')).toBeLessThanOrEqual(medium.size);
+  });
+
+  it('shows two lines of subtitles rather than three where a third would reach the middle', () => {
+    expect(hudScale(1920, 1080, 'medium', '16:9').lines).toBe(3);
+    expect(hudScale(1920, 1080, 'larger', '16:9').lines).toBe(2);
+  });
+
+  it('is never larger for a smaller size chosen', () => {
+    for (const [width, height] of [[1280, 720], [1600, 900], [1920, 1080], [4096, 1152], [3840, 2160]]) {
+      const scales = HUD_SIZES.map((chosen) => size(width, height, chosen));
+      for (let i = 1; i < scales.length; i++) expect(scales[i]).toBeGreaterThanOrEqual(scales[i - 1]!);
+    }
+  });
+});
 
 describe('where the display sits on a wide screen', () => {
   it('fills a 16:9 screen, or a narrower one, whatever the setting', () => {
@@ -208,6 +266,28 @@ describe('names over heads in a crowd', () => {
 
   it('gives up on a tag that would have to climb too far, so it can drop its name instead', () => {
     expect(declutter([box(500, 300), box(505, 300), box(495, 300)], 40)).toEqual([0, 32, -1]);
+  });
+});
+
+describe('the objective\'s mark stepping out of the fight\'s way', () => {
+  const tag = (x: number, y: number) => ({ x, y, half: 45, up: 22, down: 8 });
+
+  it('stays bright away from the crosshair with no tag under it', () => {
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(1200, 600)])).toBe(false);
+  });
+
+  it('steps back by the crosshair, however wide the screen', () => {
+    expect(wayGives({ x: 960 + 1080 * WAY_AIM - 2, y: 540 }, 1920, 1080, [])).toBe(true);
+    expect(wayGives({ x: 960 + 1080 * WAY_AIM + 2, y: 540 }, 1920, 1080, [])).toBe(false);
+    expect(wayGives({ x: 2048, y: 576 + 1152 * WAY_AIM - 2 }, 4096, 1152, [])).toBe(true);
+  });
+
+  it('steps back over a hero\'s name and health, and its distance under it counts too', () => {
+    // The tag sits just under the diamond, where the distance is written.
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(410, 300 + WAY_BOX.down + 10)])).toBe(true);
+    // Just past the tag's side, or well below the distance, it is clear.
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(400 + 45 + WAY_BOX.half + 1, 300)])).toBe(false);
+    expect(wayGives({ x: 400, y: 300 }, 1920, 1080, [tag(400, 300 + WAY_BOX.down + 22 + 1)])).toBe(false);
   });
 });
 

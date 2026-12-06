@@ -9,7 +9,8 @@ import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
-import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, lowHealthAt, lowHealthRate, paintingFor } from './cues';
+import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, wayGives } from './cues';
+import { type RosterFace, RosterRow } from './roster';
 
 const INK = '#140e0a';
 
@@ -50,6 +51,8 @@ export interface HudFrame {
   timed?: boolean;
   /** True while standing by a rope lift's rope, where a jump takes hold of it. */
   rope?: boolean;
+  /** Standing in a team's gatehouse (`GATE_WARD`): one's own, where heroes mend, or the other team's, which burns. */
+  ward?: 'own' | 'foe' | null;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -69,6 +72,8 @@ export interface TagFrame {
   label?: string;
   /** Exact health under the bar, as a friendly dummy shows it, so a heal can be read to the point. */
   count?: string;
+  /** True while the hero's oath burns (oath/oath.ts): a small flame before their name. */
+  burning?: boolean;
 }
 
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
@@ -84,6 +89,8 @@ export interface ResultRow extends Tally {
   title?: string;
   /** True while the hero is down, waiting to come back. */
   down?: boolean;
+  /** True while the hero's oath burns (oath/oath.ts), during play: a small flame before their name. */
+  burning?: boolean;
   /**
    * The hero's ultimate charge, 0 to 100, shown on the scoreboard during play so a team can line its ultimates up.
    * Null for a foe, whose charge is not the player's to know; left out of the table shown when a match ends.
@@ -149,7 +156,7 @@ export const teamTables = (rows: readonly ResultRow[]): string => {
       : `<i class="ult-charge"><u style="width:${charge}%"></u><em>${charge}%</em></i>`;
   };
   const row = (r: ResultRow): string =>
-    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
     `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
   return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
@@ -228,6 +235,8 @@ interface Tag {
   count: HTMLElement | null;
   /** A team call's mark over the name, and seconds left to show it. */
   said: { el: HTMLElement; life: number } | null;
+  /** True while a flame is shown before the name. */
+  burning: boolean;
 }
 
 /** Where a tag goes this frame, before it is lifted clear of the others. */
@@ -303,6 +312,9 @@ export class Hud {
   private readonly wayAt = new THREE.Vector3();
   private wayOn = false;
   private wayShown = false;
+  /** Whether the objective's mark is drawn faint, out of the fight's way, and where it was last put on the screen. */
+  private wayDim = false;
+  private readonly wayPoint = { x: 0, y: 0, edge: true };
   private lastObjective = '';
   private readonly feedEl: HTMLElement;
   private readonly fallen: HTMLElement;
@@ -334,6 +346,10 @@ export class Hud {
   private readonly boardEl: HTMLElement;
   private boardHtml = '';
   private readonly roomTag: HTMLElement;
+  /** Both teams' faces beside the score (roster.ts). */
+  private readonly rosterOurs: RosterRow;
+  private readonly rosterTheirs: RosterRow;
+  private rosterOn = false;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
   /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
@@ -400,9 +416,9 @@ export class Hud {
           <div class="p-mend ward"><span>Shields given</span><b class="s-shielded">0</b></div>
         </div>
         <div class="match">
-          <div class="side ours"><span>Your team</span><b class="s-ours">0</b></div>
+          <div class="side ours"><span>Your team</span><div class="roster"></div><b class="s-ours">0</b></div>
           <div class="mid"><b class="s-clock">0:00</b><span class="s-goal"></span><span class="s-room"></span></div>
-          <div class="side theirs"><b class="s-theirs">0</b><span>Enemy</span></div>
+          <div class="side theirs"><b class="s-theirs">0</b><div class="roster"></div><span>Enemy</span></div>
         </div>
         <div class="objective hidden">
           <div class="o-top"><b class="o-what"></b><span class="o-clock"></span></div>
@@ -497,6 +513,8 @@ export class Hud {
     this.tagLayer = q('.tags');
     this.boardEl = q('.board');
     this.roomTag = q('.s-room');
+    this.rosterOurs = new RosterRow(q('.side.ours .roster'));
+    this.rosterTheirs = new RosterRow(q('.side.theirs .roster'));
     const tile = (slot: string): Hud['tiles']['alt'] => {
       const el = q<HTMLElement>(`.tile[data-slot="${slot}"]`);
       return { el, secs: el.querySelector('.secs') as HTMLElement, count: el.querySelector('.count') as HTMLElement, cooling: false, turning: false, held: -1 };
@@ -586,7 +604,7 @@ export class Hud {
     this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
     this.showFires(o.fires ?? null);
     this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}${o.fires ? ' has-fires' : ''}`;
-    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}`;
+    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}${this.wayDim ? ' dim' : ''}`;
   }
 
   /** The row of flames for the signal fires: each in the colour of whoever holds it, filled as high as it burns. */
@@ -638,6 +656,21 @@ export class Hud {
     this.scoreTheirs.textContent = `${theirs}`;
     this.clockEl.textContent = `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}`;
     this.clockEl.classList.toggle('late', whole <= 30);
+  }
+
+  /**
+   * Both teams' faces beside the score: who is up, who is down and for how long, and the player's team mates'
+   * health and ready ultimates. Null, or no faces, leaves the score as it was, with the teams' names. Cheap to
+   * call every frame.
+   */
+  setRoster(faces: readonly RosterFace[] | null): void {
+    const on = faces !== null && faces.length > 0;
+    if (on !== this.rosterOn) {
+      this.rosterOn = on;
+      this.match.classList.toggle('has-roster', on);
+    }
+    this.rosterOurs.show(on ? faces.filter((f) => f.friend) : []);
+    this.rosterTheirs.show(on ? faces.filter((f) => !f.friend) : []);
   }
 
   /**
@@ -742,15 +775,22 @@ export class Hud {
   }
 
   /**
-   * Keeps the display's corners within the middle of a screen wider than the width chosen in the settings.
-   * Cheap to call every frame: it only touches the page when the screen or the setting changes.
+   * Keeps the display's corners within the middle of a screen wider than the width chosen in the settings,
+   * and draws it at the size chosen there (cues.ts hudScale). The whole display is zoomed by that much, so the
+   * inset is given in its zoomed pixels; what sits on the world or round the crosshair is zoomed back, and the
+   * words in the middle of the screen zoomed to their own size (hud.css).
+   * Cheap to call every frame: it only touches the page when the screen or a setting changes.
    */
   fit(width: number, height: number): void {
-    const key = `${width}x${height}:${this.settings.hudWidth}`;
+    const key = `${width}x${height}:${this.settings.hudWidth}:${this.settings.hudSize}`;
     if (key === this.fitFor) return;
     this.fitFor = key;
     this.inset = hudInset(width, height, this.settings.hudWidth);
-    this.hud.style.setProperty('--inset', `${this.inset}px`);
+    const scale = hudScale(width, height, this.settings.hudSize, this.settings.hudWidth);
+    this.hud.style.setProperty('--hud-size', `${scale.size}`);
+    this.hud.style.setProperty('--hud-words', `${scale.words}`);
+    this.hud.classList.toggle('short', scale.lines < 3);
+    this.hud.style.setProperty('--inset', `${(this.inset / scale.size).toFixed(2)}px`);
   }
 
   /** Shows the scoreboard over the match, or takes it down with null. Cheap to call every frame. */
@@ -1094,13 +1134,19 @@ export class Hud {
       ? `${keysHtml(this.settings.keys, 'fire')} call ${this.ultName} &nbsp; ${keysHtml(this.settings.keys, 'alt')} cancel`
       : s.charging && s.charge >= 1
         ? 'Let go to fire'
-        : s.rope
-          ? `${keysHtml(this.settings.keys, 'jump')} ride the rope up`
-          : '';
+        : s.ward === 'foe'
+          ? "The enemy's gate burns: get out"
+          : s.rope
+            ? `${keysHtml(this.settings.keys, 'jump')} ride the rope up`
+            : s.ward === 'own' && s.hp < s.maxHp
+              ? 'Mending at your gate'
+              : '';
     if (hint !== this.hintText) {
       this.hintText = hint;
       if (hint) this.hint.innerHTML = hint;
       this.hint.classList.toggle('show', hint !== '');
+      this.hint.classList.toggle('warn', s.ward === 'foe' && !s.targeting && !(s.charging && s.charge >= 1));
+      this.hint.classList.toggle('mend', s.ward === 'own' && hint === 'Mending at your gate');
     }
 
     for (let i = this.feedLines.length - 1; i >= 0; i--) {
@@ -1195,7 +1241,11 @@ export class Hud {
       // Close by, the thing itself is mark enough.
       wayShown = away > 11;
       if (wayShown) {
-        this.waymark.style.transform = `translate(${((x * 0.5 + 0.5) * width).toFixed(1)}px, ${((y * 0.5 + 0.5) * height).toFixed(1)}px)`;
+        const point = this.wayPoint;
+        point.x = (x * 0.5 + 0.5) * width;
+        point.y = (y * 0.5 + 0.5) * height;
+        point.edge = off;
+        this.waymark.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px)`;
         const metres = `${Math.round(away)} m`;
         if (this.wayText.textContent !== metres) this.wayText.textContent = metres;
       }
@@ -1223,7 +1273,7 @@ export class Hud {
         const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
         const half = shown ? Math.max(barHalf, (frame.label ?? shortName(frame.name ?? '')).length * 4.75) : barHalf;
         const count = el.querySelector('em');
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null };
+        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null, burning: false };
         this.tags.set(frame.id, tag);
       }
       if (tag.said) {
@@ -1251,12 +1301,15 @@ export class Hud {
       if (tag.ward && tag.ward.style.transform !== ward) tag.ward.style.transform = ward;
       if (tag.count && frame.count !== undefined && tag.count.textContent !== frame.count) tag.count.textContent = frame.count;
       tag.el.classList.toggle('frozen', frame.frozen);
+      const burning = frame.burning === true;
+      if (burning !== tag.burning) {
+        tag.burning = burning;
+        tag.el.classList.toggle('burning', burning);
+      }
     }
     placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));
-    const lifts = declutter(
-      placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size })),
-      TAG_LIFT,
-    );
+    const boxes = placing.map((p) => ({ x: p.x, y: p.y, half: p.tag.half * p.size, up: (p.tag.named && !p.far ? 22 : 2) * p.size, down: (p.tag.count && !p.far ? 24 : 9) * p.size }));
+    const lifts = declutter(boxes, TAG_LIFT);
     for (let i = 0; i < placing.length; i++) {
       const p = placing[i]!;
       const want = Math.max(0, lifts[i]!);
@@ -1266,6 +1319,18 @@ export class Hud {
       p.tag.el.classList.toggle('far', p.far);
       // A tag with no room left above the crowd keeps its bar but lets its name go.
       p.tag.el.classList.toggle('crowded', lifts[i] === -1);
+    }
+
+    // The objective's mark steps back where it would cover the fight: by the crosshair, or over a hero's tag.
+    // At the edge of the screen it is in nobody's way.
+    let dim = false;
+    if (this.wayShown && !this.wayPoint.edge) {
+      for (let i = 0; i < boxes.length; i++) boxes[i]!.y -= placing[i]!.tag.lift;
+      dim = wayGives(this.wayPoint, width, height, boxes);
+    }
+    if (dim !== this.wayDim) {
+      this.wayDim = dim;
+      this.waymark.classList.toggle('dim', dim);
     }
   }
 }

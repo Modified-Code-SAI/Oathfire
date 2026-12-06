@@ -15,7 +15,7 @@ export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
   | 'padLook' | 'aimAssist' | 'rumble'
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
-  | 'quality' | 'hudWidth' | 'wideView' | 'showFps' | 'replays' | 'intro'
+  | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'replays' | 'intro'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
@@ -24,7 +24,8 @@ const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'eff
 /** Settings shown as a percentage. */
 const PERCENT: ReadonlySet<PanelKey> = new Set<PanelKey>(['shake', 'flashes', 'crossSize']);
 
-const tip = (title: string): string => (title ? ` title="${title}"` : '');
+/** What a setting does, shown under it the moment it is pointed at or reached by keyboard or controller (`bindTips`). */
+const tip = (title: string): string => (title ? ` data-tip="${title}"` : '');
 const slider = (label: string, key: PanelKey, min: number, max: number, title = ''): string =>
   `<label${tip(title)}>${label}<input type="range" data-set="${key}" min="${min}" max="${max}" step="1"><output></output></label>`;
 const tick = (label: string, key: PanelKey, title = ''): string => `<label class="check"${tip(title)}>${label}<input type="checkbox" data-set="${key}"></label>`;
@@ -45,64 +46,75 @@ export const padLayoutHtml = (kind: PadKind): string => {
   ].join('');
 };
 
-/** The groups of the Settings page, each a headed card. Each group can grow. */
+/**
+ * The groups of the Settings page, each a headed card, in three columns of about the same height: controls,
+ * controller and sound; the keys; the picture, crosshair, comfort and colour. Each group can grow.
+ */
 export const SETTINGS_MARKUP = `
   <div class="settings">
-    <section class="s-group" data-group="controls">
-      <h3>Controls</h3>
-      ${slider('Mouse speed', 'sensitivity', 1, 100)}
-      ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
-      ${tick('Flip up / down', 'invertY')}
-    </section>
-    <section class="s-group s-pad" data-group="controller">
-      <h3>Controller</h3>
-      ${slider('Look speed', 'padLook', 1, 100, 'How fast the right stick turns the view. Held all the way to one side, it speeds up to turn you round.')}
-      ${choice('Aim assist', 'aimAssist', [['off', 'Off'], ['gentle', 'Gentle'], ['strong', 'Strong']], 'With the crosshair on or near an enemy in plain sight, the view turns more slowly, and follows a little of their movement while you move or look. Only for a controller.')}
-      ${tick('Vibration', 'rumble', 'The controller shakes at blows, blasts and hits.')}
-      <div class="pad-layout"></div>
-      <p class="k-note">In the menus, move with the D-pad or the left stick, press with the bottom button, go back with the right one, and change page with the bumpers.</p>
-    </section>
-    <section class="s-group s-keys" data-group="keys">
-      <h3>Keys</h3>
-      ${ACTIONS.map(([action, name]) => `<div class="k-row"><span>${name}</span><button type="button" class="k-bind" data-action="${action}"></button></div>`).join('')}
-      <p class="k-note">Click an action, then press the key or mouse button you want for it. Esc always opens the menu.</p>
-      <button type="button" class="k-reset">Put the game's keys back</button>
-    </section>
-    <section class="s-group" data-group="sound">
-      <h3>Sound</h3>
-      ${slider('Volume', 'volume', 0, 100)}
-      ${slider('Music', 'music', 0, 100)}
-      ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
-      ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
-      ${slider('Announcer', 'announcer', 0, 100, 'The voice over the match that calls its big moments: the start, the objective changing hands, the lead, the last minute, your runs of defeats and the result. Part of the effects. All the way down turns it off.')}
-      ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes and the announcer say, written at the bottom of the screen as they say it, with heroes\' names in their side\'s colour. Team calls are written in the calls list.')}
-      ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
-      <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
-    </section>
-    <section class="s-group" data-group="picture">
-      <h3>Picture</h3>
-      ${choice('Picture quality', 'quality', [['low', 'Low (fastest)'], ['medium', 'Medium'], ['high', 'High (sharpest)']])}
-      ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps health, the buttons and the list of defeats near the middle, where the eye is.')}
-      ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
-      ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
-      ${tick('Match openings', 'intro', 'Before a match against bots, the camera sweeps over the map and both teams line up at their gates. Any key skips it.')}
-      ${tick('Show frame rate', 'showFps')}
-    </section>
-    <section class="s-group" data-group="crosshair">
-      <h3>Crosshair</h3>
-      <div class="cross-view" aria-hidden="true"><div class="cross"><svg viewBox="0 0 80 80">${CROSS_MARKS}</svg></div></div>
-      ${choice('Shape', 'crosshair', Object.entries(CROSSHAIR_NAMES))}
-      ${choice('Colour', 'crossColor', Object.entries(CROSS_TONES).map(([id, [name]]) => [id, name] as const))}
-      ${slider('Size', 'crossSize', 50, 150)}
-    </section>
-    <section class="s-group" data-group="ease">
-      <h3>Comfort and colour</h3>
-      ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
-      ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
-      ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
-      <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>
-      <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>
-    </section>
+    <div class="s-col">
+      <section class="s-group" data-group="controls">
+        <h3>Controls</h3>
+        ${slider('Mouse speed', 'sensitivity', 1, 100, 'How far the view turns for each move of the mouse.')}
+        ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
+        ${tick('Flip up / down', 'invertY', 'Pushing the mouse or the right stick forward looks down instead of up.')}
+      </section>
+      <section class="s-group s-pad" data-group="controller">
+        <h3>Controller</h3>
+        ${slider('Look speed', 'padLook', 1, 100, 'How fast the right stick turns the view. Held all the way to one side, it speeds up to turn you round.')}
+        ${choice('Aim assist', 'aimAssist', [['off', 'Off'], ['gentle', 'Gentle'], ['strong', 'Strong']], 'With the crosshair on or near an enemy in plain sight, the view turns more slowly, and follows a little of their movement while you move or look. Only for a controller.')}
+        ${tick('Vibration', 'rumble', 'The controller shakes at blows, blasts and hits.')}
+        <div class="pad-layout"></div>
+        <p class="k-note">In the menus, move with the D-pad or the left stick, press with the bottom button, go back with the right one, and change page with the bumpers.</p>
+      </section>
+      <section class="s-group" data-group="sound">
+        <h3>Sound</h3>
+        ${slider('Volume', 'volume', 0, 100, 'Everything the game plays: music, effects and voices.')}
+        ${slider('Music', 'music', 0, 100, 'How loud the music plays.')}
+        ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
+        ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
+        ${slider('Announcer', 'announcer', 0, 100, 'The voice over the match that calls its big moments: the start, the objective changing hands, the lead, the last minute, your runs of defeats and the result. Part of the effects. All the way down turns it off.')}
+        ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes and the announcer say, written at the bottom of the screen as they say it, with heroes\' names in their side\'s colour. Team calls are written in the calls list.')}
+        ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
+        <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
+      </section>
+    </div>
+    <div class="s-col">
+      <section class="s-group s-keys" data-group="keys">
+        <h3>Keys</h3>
+        ${ACTIONS.map(([action, name]) => `<div class="k-row"><span>${name}</span><button type="button" class="k-bind" data-action="${action}"></button></div>`).join('')}
+        <p class="k-note">Click an action, then press the key or mouse button you want for it. Esc always opens the menu.</p>
+        <button type="button" class="k-reset">Put the game's keys back</button>
+      </section>
+    </div>
+    <div class="s-col">
+      <section class="s-group" data-group="picture">
+        <h3>Picture</h3>
+        ${choice('Picture quality', 'quality', [['low', 'Low (fastest)'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Low draws the most frames a second, High the sharpest picture. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
+        ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps the menus, health, the buttons and the list of defeats near the middle, where the eye is.')}
+        ${choice('Display size', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'How big health, the buttons, the score and the messages are drawn in a match. On a small screen they grow only as far as there is room.')}
+        ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
+        ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
+        ${tick('Match openings', 'intro', 'Before a match against bots, the camera sweeps over the map and both teams line up at their gates. Any key skips it.')}
+        ${tick('Show frame rate', 'showFps', 'How many frames a second the game is drawing, written in a corner during a match.')}
+      </section>
+      <section class="s-group" data-group="crosshair">
+        <h3>Crosshair</h3>
+        <div class="cross-view" aria-hidden="true"><div class="cross"><svg viewBox="0 0 80 80">${CROSS_MARKS}</svg></div></div>
+        ${choice('Shape', 'crosshair', Object.entries(CROSSHAIR_NAMES), 'The mark in the middle of the screen that you aim with. The picture above shows it as chosen.')}
+        ${choice('Colour', 'crossColor', Object.entries(CROSS_TONES).map(([id, [name]]) => [id, name] as const), 'Pick one that stands out against the maps and the effects you see most.')}
+        ${slider('Size', 'crossSize', 50, 150, 'How big the crosshair is drawn.')}
+      </section>
+      <section class="s-group" data-group="ease">
+        <h3>Comfort and colour</h3>
+        ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
+        ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
+        ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
+        <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>
+        <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>
+      </section>
+    </div>
+    <p class="s-tip" role="status" aria-live="polite"></p>
   </div>`;
 
 /**
@@ -140,7 +152,40 @@ export const bindSettings = (root: ParentNode, settings: Settings, changed: (key
     });
   }
   shows.push(bindKeys(root, settings, changed));
+  bindTips(root);
   return shows;
+};
+
+/**
+ * Shows what a setting does under it, as a mouse points at it or the keyboard or a controller's ring reaches it,
+ * and puts it away as they leave. Above the setting instead where there is no room under it on the page.
+ */
+export const bindTips = (root: ParentNode): void => {
+  const box = root.querySelector<HTMLElement>('.settings');
+  const shown = root.querySelector<HTMLElement>('.s-tip');
+  if (!box || !shown) return;
+  const page = box.closest<HTMLElement>('.m-page') ?? box;
+  let row: HTMLElement | null = null;
+  const show = (next: HTMLElement | null): void => {
+    if (next === row) return;
+    row = next;
+    shown.classList.toggle('on', !!row);
+    if (!row) return;
+    shown.textContent = row.dataset.tip ?? '';
+    const at = row.getBoundingClientRect(), home = box.getBoundingClientRect(), seen = page.getBoundingClientRect();
+    const below = at.bottom + 6 + shown.offsetHeight <= seen.bottom;
+    shown.style.left = `${at.left - home.left}px`;
+    shown.style.width = `${at.width}px`;
+    shown.style.top = `${below ? at.bottom - home.top + 6 : at.top - home.top - 6 - shown.offsetHeight}px`;
+  };
+  const rowOf = (target: EventTarget | null): HTMLElement | null =>
+    target instanceof Element ? target.closest<HTMLElement>('.settings [data-tip]') : null;
+  box.addEventListener('pointerover', (event) => show(rowOf(event.target)));
+  box.addEventListener('pointerleave', () => show(rowOf(document.activeElement)));
+  box.addEventListener('focusin', (event) => show(rowOf(event.target)));
+  box.addEventListener('focusout', (event) => {
+    if (!rowOf(event.relatedTarget)) show(null);
+  });
 };
 
 /**

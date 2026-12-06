@@ -2,7 +2,7 @@
 // Each goal is a line with its key at the end; the one the card points to also says in full what to do. A
 // line ticked off pops gold. Once all are done the card says so, lingers a while, and goes.
 
-import { hudInset, type HudWidth } from '../hud/cues';
+import { type HudSize, type HudWidth, hudInset, hudScale } from '../hud/cues';
 import type { Goal, GoalId } from './guide';
 import './guide.css';
 
@@ -97,12 +97,17 @@ export class GuideCard {
     this.show();
   }
 
-  /** Keeps the card within the middle of a very wide screen, as the rest of the display is kept. Cheap each frame. */
-  fit(width: number, height: number, hudWidth: HudWidth): void {
-    const key = `${width}x${height}:${hudWidth}`;
+  /**
+   * Keeps the card within the middle of a very wide screen, and draws it at the display's size, as the rest of the
+   * display is kept (hud.ts fit). Cheap each frame.
+   */
+  fit(width: number, height: number, hudWidth: HudWidth, hudSize: HudSize): void {
+    const key = `${width}x${height}:${hudWidth}:${hudSize}`;
     if (key === this.fitFor) return;
     this.fitFor = key;
-    this.el.style.setProperty('--inset', `${hudInset(width, height, hudWidth)}px`);
+    const { size } = hudScale(width, height, hudSize, hudWidth);
+    this.el.style.zoom = `${size}`;
+    this.el.style.setProperty('--inset', `${(hudInset(width, height, hudWidth) / size).toFixed(2)}px`);
   }
 
   /** Counts down a finished card. True on the frame it has gone, for the guide to be put away. */

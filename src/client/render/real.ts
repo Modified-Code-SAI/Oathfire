@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { againByCallback } from '../again';
-import { lightAtCorners } from './grassLight';
+import { liftLawn, lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
 import { takeShade } from './worldShade';
 
@@ -168,6 +168,8 @@ export interface RealOptions {
   instanced?: boolean;
   /** A floor of fine, even stones that is run over: its level faces are smeared along the eye's travel. See `realEyeMoved`. */
   walked?: boolean;
+  /** Turf: in shade it takes the light through the grass the way the open ground does. See `liftLawn`. */
+  lawn?: boolean;
 }
 
 export interface GroundOptions {
@@ -442,6 +444,9 @@ const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IU
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG_OCCLUSION);
     if (!shader.fragmentShader.includes('gRealArm.g')) throw new Error('Real surface hook missing: three.js standard shader changed');
     takeShade(shader);
+    // Open ground and turf take the light through the grass on them in shade, and paving does not.
+    if (defines.includes('#define REAL_GROUND')) liftLawn(shader, '1.0 - gRealPath');
+    else if (defines.includes('#define REAL_LAWN')) liftLawn(shader, '1.0');
   };
   // Materials with different options must not share a compiled program.
   mat.customProgramCacheKey = () => key;
@@ -482,8 +487,8 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   const walked = !!opts.walked && !opts.objectSpace;
   if (walked) drawnOut(uniforms.realColor as { value: THREE.Texture }, uniforms.realNormal as { value: THREE.Texture }, uniforms.realArm as { value: THREE.Texture });
   const instanced = !!opts.instanced && !!opts.objectSpace;
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}`);
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };

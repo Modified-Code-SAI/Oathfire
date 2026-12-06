@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { HERO_IDS, type HeroId } from '../../sim/data';
+import { CAST_MOVE_KEYS } from './castMoves';
 import { EMOTE_MOVES } from './emoteMoves';
 
 /** A direction in the body's own space: x to its left, y up, z ahead. It need not be of length one. */
@@ -359,7 +360,8 @@ const made = new WeakMap<GLTF, Map<string, THREE.AnimationClip[]>>();
 
 /**
  * Every move as a clip for this body, standing at rest as `rest` says. A hero's body (`hero` given) has the
- * emotes too: those every hero has, and that hero's own gesture and victory pose; a raised skeleton has none.
+ * emotes too (those every hero has, and that hero's own gesture and victory pose) and the moves of the abilities
+ * (castMoves.ts); a raised skeleton has none.
  */
 export const movesFor = (body: GLTF, clips: GLTF, rest: readonly string[], stride = 1, hero?: HeroId): THREE.AnimationClip[] => {
   let byRest = made.get(body);
@@ -370,6 +372,7 @@ export const movesFor = (body: GLTF, clips: GLTF, rest: readonly string[], strid
     const rig = rigOf(body, clips, rest);
     const wanted = Object.entries(MOVES);
     if (hero) for (const [name, move] of Object.entries(EMOTE_MOVES)) if (emoteOf(name, hero)) wanted.push([name, move]);
+    if (hero) wanted.push(...Object.entries(CAST_MOVE_KEYS));
     list = wanted.map(([name, move]) => buildMove(name, move, body, clips, rest, stride, rig));
     byRest.set(key, list);
   }

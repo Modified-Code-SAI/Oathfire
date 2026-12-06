@@ -5,10 +5,11 @@
 import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { againByCallback } from '../again';
-import { fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, coneGeo, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
+import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
+import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { hazeAir, hazeShine, setHaze } from './haze';
-import { setGrassGlow } from './grassLight';
+import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
@@ -22,9 +23,14 @@ import { makeMotes } from './motes';
 import { makeSmoke } from './smoke';
 import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
+import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
+import { windowMaterial, windowPane } from './windows';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/** The fire in a fire bowl: its coals on top of the bowl, a little in from its rim, and a flame of the size given. */
+const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
 
@@ -36,6 +42,11 @@ interface Pile {
   uv: number[];
   color: number[];
 }
+
+/** How thick a roof of tile or slate is, and one of thatch, in metres, as the solid roofs are (see shapes.ts). */
+const ROOF_THICK = 0.16, THATCH_THICK = 0.3;
+/** How many metres of thatch one repeat of its picture covers, and how high each course of it is. */
+const THATCH_SIZE = 1.6, THATCH_COURSE = 0.42;
 
 /** Collects shapes that bring their own texture coordinates, and makes one mesh per material. */
 class Wrapped {
@@ -61,6 +72,8 @@ class Wrapped {
     this.m.compose(pos, this.q, V(1, 1, 1));
     const source = geo.index ? geo.toNonIndexed() : geo;
     const position = source.getAttribute('position'), normal = source.getAttribute('normal'), uv = source.getAttribute('uv');
+    // A shape may shade its own parts, as a roof does its underside and its cut edges.
+    const own = source.getAttribute('color');
     const normalMatrix = new THREE.Matrix3().getNormalMatrix(this.m);
     const pile = this.pile(key);
     const color = new THREE.Color(tint);
@@ -77,9 +90,10 @@ class Wrapped {
       high = Math.max(high, v.y);
     }
     const span = Math.max(high - low, 1e-4);
-    for (let i = start + 1; i < pile.position.length; i += 3) {
+    for (let i = start + 1, j = 0; i < pile.position.length; i += 3, j++) {
       const k = gradient[0] + (gradient[1] - gradient[0]) * ((pile.position[i]! - low) / span);
-      pile.color.push(color.r * k, color.g * k, color.b * k);
+      const r = own ? own.getX(j) : 1, g = own ? own.getY(j) : 1, b = own ? own.getZ(j) : 1;
+      pile.color.push(color.r * k * r, color.g * k * g, color.b * k * b);
     }
   }
 
@@ -117,28 +131,6 @@ const roundWall = (rTop: number, rBottom: number, h: number, size: number, radia
 /** A pointed round roof. */
 const roundRoof = (r: number, h: number, size: number, radial = 28): THREE.BufferGeometry =>
   repeats(new THREE.ConeGeometry(r, h, radial, 4, true), Math.max(2, Math.round((TAU * r * 0.6) / size)), Math.hypot(r, h) / size);
-
-/** The two slopes of a pitched roof, ridge along Z, eaves at height 0. The picture's rows run along the ridge. */
-const pitchedRoof = (w: number, h: number, d: number, size: number): THREE.BufferGeometry => {
-  const slope = Math.hypot(w / 2, h);
-  const u = d / size, v = slope / size;
-  const position: number[] = [], normal: number[] = [], uv: number[] = [];
-  const face = (corners: number[][], n: THREE.Vector3): void => {
-    const coords = [[0, 0], [u, 0], [u, v], [0, v]];
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      position.push(...corners[i]!);
-      normal.push(n.x, n.y, n.z);
-      uv.push(...coords[i]!);
-    }
-  };
-  face([[-w / 2, 0, -d / 2], [-w / 2, 0, d / 2], [0, h, d / 2], [0, h, -d / 2]], V(-h, w / 2, 0).normalize());
-  face([[w / 2, 0, d / 2], [w / 2, 0, -d / 2], [0, h, -d / 2], [0, h, d / 2]], V(h, w / 2, 0).normalize());
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return geo;
-};
 
 /** Gives a flat shape texture coordinates from its own X and Y, in repeats per metre. */
 const planar = (geo: THREE.BufferGeometry, perMetre: number): THREE.BufferGeometry => {
@@ -329,6 +321,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
   setHaze(SUN_DIR, sunGlow, hazeReach);
   setGrassGlow(...(realm.grassGlow ?? [0, 4]));
+  setGrassShadeLift(realm.shadeGrass ?? 0);
   setLeafGlow(...(realm.leafGlow ?? [0, 4]));
   setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
   const yard = site === YARD_SITE;
@@ -351,7 +344,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     deck: realMaterial({ set: 'weathered_brown_planks', size: 1.9, color: tint('timber'), relief: 1.2, turn: true }),
     post: realMaterial({ set: 'rough_wood', size: 1.5, color: 0xcbb9a2, relief: 1.2 }),
     beam: realMaterial({ set: 'rough_wood', size: 1.5, color: 0x7d6b5c, relief: 1.2 }),
-    plaster: realMaterial({ set: 'plastered_wall', size: 3.2, color: tint('plaster'), blotch: 0.3 }),
+    plaster: realMaterial({ set: 'white_rough_plaster', size: 3.2, color: tint('plaster'), blotch: 0.15 }),
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
@@ -360,24 +353,23 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
     // The cobbles were photographed dark; a street between houses wants them light, or it is a gloomy one.
     paving: realMaterial({ set: pavingSet, size: pavingSize, color: new THREE.Color(1.5, 1.42, 1.3), walked: true }),
-    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3 }),
+    turf: realMaterial({ set: 'forrest_ground_01', size: 3.2, color: tint('field'), blotch: 0.3, lawn: true }),
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
     vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
-    glass: new THREE.MeshStandardMaterial({
-      color: 0x10151b, roughness: 0.12, metalness: 0, vertexColors: true,
-      emissive: new THREE.Color(1.0, 0.56, 0.2), emissiveIntensity: realm.windowGlow,
-    }),
+    // Glass with a lit room behind it.
+    glass: windowMaterial(realm.windowGlow),
   };
   const wraps: Record<string, THREE.Material> = {
     towerWall: wrappedMaterial({ set: wallSet, color: tint('wall'), relief: 1.3 }),
     tiles: wrappedMaterial({ set: roofSet, color: tint('roof'), side: THREE.DoubleSide }),
     slate: wrappedMaterial({ set: slateSet, color: tint('slate'), side: THREE.DoubleSide }),
     bark: wrappedMaterial({ set: 'bark_brown_02', color: 0xb8ada0 }),
-    thatch: wrappedMaterial({ set: 'thatch_roof_angled', side: THREE.DoubleSide }),
+    // Straw weathered a season or two, laid in courses (see roofs.ts).
+    thatch: thatchCourses(wrappedMaterial({ set: 'thatch_roof_angled', color: 0xe4dacb, side: THREE.DoubleSide }), THATCH_COURSE / THATCH_SIZE),
     sail: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, roughness: 0.95 }),
     cloth: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.5, swayPivot: 4.3, roughness: 0.95 }),
     pennant: wrappedMaterial({ set: 'rough_linen', side: THREE.DoubleSide, sway: 0.6, swayPivot: 16.5, roughness: 0.95 }),
@@ -387,8 +379,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   let solid = new Batcher(11);
   const scenery = new Batcher(23);
+  // Each window looks into a room of its own.
+  let rooms = 0;
+  const room = (): number => (rooms++ * 0.618034) % 1;
   const wrapped = new Wrapped();
   const flamePoints: THREE.Vector3[] = [];
+  /** The fire in each fire bowl, and in each shrine's great bowl. */
+  const bowlFires: FlameSpot[] = [];
+  const shrineFires: FlameSpot[] = [];
   /** Where a shrine's fire burns, and where a windmill stands. */
   const shrinePoints: THREE.Vector3[] = [];
   const mills: THREE.Vector3[] = [];
@@ -520,7 +518,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const window = (lx: number, lz: number, facing: number): void => {
       const y = 1.1 + wallH * 0.32;
       const turn: [number, number, number] = [0, yaw + facing, 0];
-      scenery.add('glass', new THREE.PlaneGeometry(0.8, 1.05), at(lx, y, lz), {}, turn);
+      scenery.add('glass', windowPane(0.8, 1.05, room()), at(lx, y, lz), {}, turn);
       const outward = V(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(0.03);
       const frame = (fw: number, fh: number, ox: number, oy: number): void => {
         const across = V(Math.cos(facing), 0, -Math.sin(facing)).multiplyScalar(ox);
@@ -550,8 +548,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('plaster', roofGeo(w, roofH * (w / (w + 1.4)), d - 0.05, 0), at(0, top, 0), { gradient: [0.9, 1.03] }, rot);
     const rw = w + 1.4, rd = d + 1.5;
     const tiled = roof === 'roofRed';
-    wrapped.add(tiled ? 'tiles' : 'slate', pitchedRoof(rw, roofH, rd, tiled ? roofSize : slateSize), at(0, top - 0.15, 0), 0xffffff, rot, [0.9, 1.05]);
-    scenery.add('beam', box(0.2, 0.14, rd + 0.1), at(0, top - 0.15 + roofH + 0.02, 0), {}, rot);
+    wrapped.add(tiled ? 'tiles' : 'slate', pitchedRoof(rw, roofH, rd, tiled ? roofSize : slateSize, ROOF_THICK), at(0, top - 0.15, 0), 0xffffff, rot, [0.9, 1.05]);
+    wrapped.add(tiled ? 'tiles' : 'slate', ridgeRoll(rw, roofH, rd + 0.1, tiled ? roofSize : slateSize), at(0, top - 0.15, 0), 0xffffff, rot, [1, 1]);
     const pitch = Math.atan2(roofH, rw / 2), slope = Math.hypot(rw / 2, roofH);
     for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
       scenery.add('beam', box(slope + 0.1, 0.22, 0.09), at(sx * (rw / 4), top - 0.15 + roofH / 2 - 0.09, sz * (rd / 2)), {}, [0, yaw, -sx * pitch]);
@@ -635,6 +633,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 20), V(b.x, b.y + b.height / 2, b.z), {});
           scenery.add('brass', new THREE.TorusGeometry(b.rim, 0.05, 8, 28).rotateX(Math.PI / 2), V(b.x, b.y + b.height, b.z), {});
           shrinePoints.push(V(b.x, b.y + 0.75, b.z));
+          shrineFires.push(bowlFire(b, 1.5, 2.5));
         }
       } else if (piece.style === 'plinth') {
         // A round stone kerb: a well, or the foot of a statue.
@@ -653,7 +652,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         scenery.add('brass', new THREE.SphereGeometry(0.16, 12, 8), V(p.x, foot + tall + 3.75, p.z), {});
         // A door, and a window above it.
         scenery.add('beam', box(0.2, 2.3, 1.3), V(p.x + r * 0.99, foot + 1.15, p.z), {});
-        scenery.add('glass', new THREE.PlaneGeometry(0.7, 1.0), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
+        scenery.add('glass', windowPane(0.7, 1.0, room()), V(p.x + r * 0.86, foot + 7, p.z), {}, [0, Math.PI / 2, 0]);
       } else if (piece.style === 'column') {
         // A temple's column on its base. A whole one carries its capital; a broken one ends in a slanted break.
         const r = piece.radius, foot = p.y - h / 2;
@@ -766,6 +765,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (const b of fireBowlsOf(piece)) {
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
           flamePoints.push(V(b.x, b.y + 0.5, b.z));
+          bowlFires.push(bowlFire(b, 0.82, 1.2));
         }
         break;
       }
@@ -831,6 +831,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         for (const b of fireBowlsOf(piece)) {
           scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
           flamePoints.push(V(b.x, b.y + 0.46, b.z));
+          bowlFires.push(bowlFire(b, 0.78, 1.15));
         }
         break;
       case 'gatewall':
@@ -894,9 +895,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         const turn: [number, number, number] = [0, alongZ ? 0 : Math.PI / 2, 0];
         const thatched = roof.thatched;
         solid.add('beam', box(w, h, d), p, {});
-        wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + 1.3, thatched ? 1.6 : roofSize), V(p.x, top - 0.12, p.z), 0xffffff, turn, [0.88, 1.05]);
+        const size = thatched ? THATCH_SIZE : roofSize;
+        wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + 1.3, size, thatched ? THATCH_THICK : ROOF_THICK), V(p.x, top - 0.12, p.z), 0xffffff, turn, [0.88, 1.05]);
         scenery.add(thatched ? 'plank' : 'plaster', roofGeo(width, rise * (width / (width + 1.3)), depth - 0.05, 0), V(p.x, top, p.z), { gradient: [0.9, 1.03] }, turn);
-        scenery.add('beam', alongZ ? box(0.22, 0.16, depth + 1.4) : box(depth + 1.4, 0.16, 0.22), V(p.x, top - 0.12 + rise + 0.03, p.z), {});
+        // Thatch is finished along its ridge in straw, tile in half-round ridge tiles.
+        if (thatched) wrapped.add('thatch', thatchRidge(width + 1.3, rise, depth + 1.3, THATCH_SIZE), V(p.x, top - 0.12, p.z), 0xffffff, turn, [1, 1]);
+        else wrapped.add('tiles', ridgeRoll(width + 1.3, rise, depth + 1.4, roofSize), V(p.x, top - 0.12, p.z), 0xffffff, turn, [1, 1]);
         break;
       }
       case 'arcade':
@@ -1090,7 +1094,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('brass', new THREE.SphereGeometry(radius * 0.07, 12, 8), V(x, height + roofH + 0.7, z), {});
     for (let i = 0; i < 5; i++) {
       const a = -1.2 + i * 0.6;
-      scenery.add('glass', new THREE.PlaneGeometry(0.6, 1.7), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
+      scenery.add('glass', windowPane(0.6, 1.7, room()), V(x + Math.sin(a) * (radius * 1.045), height * (0.45 + 0.1 * (i % 2)), z + Math.cos(a) * (radius * 1.045)), {}, [0, a, 0]);
     }
   };
   if (site.keep) {
@@ -1259,30 +1263,16 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   matchGroup.visible = false;
   group.add(matchGroup);
 
-  // Fire in the bowls.
-  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.25), toneMapped: false });
-  const flameCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 0.9), toneMapped: false });
-  const flames: THREE.Mesh[] = [];
-  for (const at of flamePoints) {
-    const outer = new THREE.Mesh(coneGeo(0.3, 0.9, 9), flameMat);
-    const inner = new THREE.Mesh(coneGeo(0.17, 0.56, 8), flameCoreMat);
-    outer.position.copy(at).y += 0.3;
-    inner.position.copy(at).y += 0.18;
-    flames.push(outer, inner);
-    group.add(outer, inner);
-  }
+  // Fire in the bowls, every one drawn in one go.
+  const bowlFlames = new Flames(bowlFires, FIRE_COLOURS, 3);
+  group.add(bowlFlames.mesh);
 
   // The shrine's fire is the biggest on the map. A mode can put it out and light it again (see `setShrine`).
-  const shrineFlames: THREE.Mesh[] = [];
+  const shrineFlames = new Flames(shrineFires, FIRE_COLOURS, 5);
+  group.add(shrineFlames.mesh);
   const shrineSparks: THREE.Vector3[] = [];
   let shrineLit = 1;
   for (const at of shrinePoints) {
-    const outer = new THREE.Mesh(coneGeo(0.62, 1.9, 11), flameMat);
-    const inner = new THREE.Mesh(coneGeo(0.36, 1.2, 9), flameCoreMat);
-    outer.position.copy(at).y += 0.6;
-    inner.position.copy(at).y += 0.38;
-    shrineFlames.push(outer, inner);
-    group.add(outer, inner);
     const sparks = at.clone().setY(at.y + 0.3);
     shrineSparks.push(sparks);
     flamePoints.push(sparks);
@@ -1429,21 +1419,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     update(time) {
       realGlobals.time.value = time;
       paintGlobals.time.value = time;
-      for (let i = 0; i < flames.length; i++) {
-        const f = flames[i]!;
-        const k = 1 + Math.sin(time * 11 + i * 2.1) * 0.12 + Math.sin(time * 23 + i) * 0.07;
-        f.scale.set(1 + Math.sin(time * 7 + i) * 0.08, k, 1 + Math.cos(time * 9 + i) * 0.08);
-        f.rotation.y = time * 1.3 + i;
-      }
-      for (let i = 0; i < shrineFlames.length; i++) {
-        const f = shrineFlames[i]!;
-        f.visible = shrineLit > 0.02;
-        if (!f.visible) continue;
-        const k = (1 + Math.sin(time * 10 + i * 2.1) * 0.12 + Math.sin(time * 21 + i) * 0.07) * shrineLit;
-        const wide = 0.45 + 0.55 * shrineLit;
-        f.scale.set(wide * (1 + Math.sin(time * 7 + i) * 0.08), k, wide * (1 + Math.cos(time * 9 + i) * 0.08));
-        f.rotation.y = time * 1.3 + i;
-      }
+      // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
+      shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
+      shrineFlames.size(0.45 + 0.55 * shrineLit, shrineLit);
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
       driftClouds(land.material, time);
       if (river) driftWater(river, time);
