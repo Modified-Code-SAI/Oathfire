@@ -74,6 +74,8 @@ export interface ObjectiveView {
    * fallen come back instead of at their gate. Null while there is none. Left out by the other modes.
    */
   camp?: { team: number; pos: V3 } | null;
+  /** Ember Run: true once the match clock has run out with the score level. The next point wins. */
+  sudden?: boolean;
   /** The winning team once the match is over: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null;
   /**
@@ -97,6 +99,8 @@ export type ObjectiveEvent =
   /** The clock ran out on the cart. `scored` is false when the defenders stood at match point, which must be won on the attack. */
   | { type: 'cartHeld'; team: number; scored: boolean }
   | { type: 'overtime' }
+  /** Ember Run: the match clock ran out with the score level. The next point wins: whoever lights the shrine. */
+  | { type: 'suddenDeath' }
   /** Ember Run: the cart is far enough down the road that its team now comes back at a camp behind it, or no longer does. */
   | { type: 'campOpen'; team: number }
   | { type: 'campClosed'; team: number }
