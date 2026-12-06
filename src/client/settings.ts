@@ -3,7 +3,7 @@
 import { type Body, HERO_IDS, type HeroId } from '../sim/data';
 import { HOSTED_GAMES, ROOM_GAMES, type RoomGame } from '../sim/net/arena';
 import { SYNCED_SETTINGS, type SyncedSetting, type SyncedSettings } from '../sim/progress';
-import { HUD_WIDTHS, type HudWidth } from './hud/cues';
+import { HUD_SIZES, HUD_WIDTHS, type HudSize, type HudWidth } from './hud/cues';
 import { NO_YARD_RULES, type YardRules, cleanYard } from './practice/yard';
 
 /** How big subtitles are written (hud/subtitles.ts), or not at all. */
@@ -95,6 +95,8 @@ export interface Settings {
    * to the middle 16:9 or 21:9 of it, or out at the very edges. Kept on this computer only, as it goes with the screen.
    */
   hudWidth: HudWidth;
+  /** How big health, the buttons, the score and the messages are drawn in a match. Kept on this computer only, as it goes with the screen. */
+  hudSize: HudSize;
   /** How far to the sides a screen wider than 16:9 sees. Kept on this computer only, as it goes with the screen. */
   wideView: WideView;
   /** What the player last chose to play, and as whom. */
@@ -143,6 +145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rumble: true,
   showFps: false,
   hudWidth: '16:9',
+  hudSize: 'medium',
   wideView: 'all',
   mode: 'skirmish',
   game: 'emberRun',
@@ -206,6 +209,7 @@ const sound = (settings: Settings): Settings => {
   if (settings.body !== 'male' && settings.body !== 'female') settings.body = DEFAULT_SETTINGS.body;
   if (!DIFFICULTIES.includes(settings.difficulty)) settings.difficulty = DEFAULT_SETTINGS.difficulty;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
+  if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
   if (!ASSIST_LEVELS.includes(settings.aimAssist)) settings.aimAssist = DEFAULT_SETTINGS.aimAssist;
   if (typeof settings.rumble !== 'boolean') settings.rumble = DEFAULT_SETTINGS.rumble;

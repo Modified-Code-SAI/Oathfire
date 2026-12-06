@@ -334,15 +334,64 @@ describe('Ember Run', () => {
     const a = r.hero(0);
     r.hero(1);
     light(r, a);
-    r.move(a, 0, 40);
     r.mode.view.matchClock = TICK_RATE * 2;
     // The cart is out, so the match waits for it to be seen home or held.
     r.run(4);
     expect(r.mode.view.winner).toBeNull();
-    r.run(EMBER_RUN.marchSeconds);
-    expect(r.mode.view.score).toEqual([1, 1]);
-    expect(r.mode.view.winner).toBe(-1);
+    r.mode.view.cart!.along = r.mode.view.cart!.length - 0.5;
+    r.toCart(a);
+    r.run(2);
+    expect(r.mode.view.score).toEqual([2, 0]);
+    expect(r.mode.view.winner).toBe(0);
+    expect(r.of('suddenDeath')).toHaveLength(0);
   });
+
+  it('goes to sudden death when its time runs out with the score level: whoever lights the shrine next wins', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    const b = r.hero(1);
+    const view = r.mode.view;
+    light(r, a);
+    r.move(a, 0, 40);
+    view.matchClock = TICK_RATE * 2;
+    r.run(EMBER_RUN.marchSeconds);
+    // Held: one point each, and the clock is out.
+    expect(view.score).toEqual([1, 1]);
+    expect(view.winner).toBeNull();
+    expect(view.sudden).toBe(true);
+    expect(r.of('suddenDeath')).toHaveLength(1);
+    r.run(EMBER_RUN.rest + 0.2);
+    expect(view.phase).toBe('kindle');
+    expect(view.winner).toBeNull();
+    // A long sudden death is still decided by the shrine, not by the clock.
+    r.run(20);
+    expect(view.winner).toBeNull();
+    light(r, b);
+    expect(view.score).toEqual([1, 2]);
+    expect(view.winner).toBe(1);
+    expect(r.of('matchOver')).toEqual([{ type: 'matchOver', winner: 1 }]);
+    expect(r.of('suddenDeath')).toHaveLength(1);
+  }, 60_000);
+
+  it('ends a sudden death fought over for its whole time: the team that had lit more of the shrine wins', () => {
+    const r = emberRun();
+    const a = r.hero(0);
+    const b = r.hero(1);
+    const view = r.mode.view;
+    view.matchClock = 2;
+    r.run(0.1);
+    expect(view.sudden).toBe(true);
+    // The pushers' team gets a start on the shrine, then the other team comes and stands in the ring too.
+    r.move(a, 3, 0);
+    r.run(EMBER_RUN.kindleSeconds[0] / 3);
+    r.move(b, -3, 0);
+    r.run(EMBER_RUN.suddenSeconds - EMBER_RUN.kindleSeconds[0] / 3 - 1);
+    expect(view.winner).toBeNull();
+    r.run(1.2);
+    expect(view.winner).toBe(0);
+    expect(view.score).toEqual([1, 0]);
+    expect(r.of('matchOver')).toEqual([{ type: 'matchOver', winner: 0 }]);
+  }, 60_000);
 });
 
 describe('Stronghold', () => {

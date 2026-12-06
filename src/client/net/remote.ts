@@ -171,20 +171,24 @@ export class RemoteWorld {
   newestTick = -1;
   shownTick = -1;
 
-  private readonly waiting: { tick: number; data: Uint8Array; offset: number }[] = [];
+  private readonly waiting: { tick: number; data: Uint8Array; offset: number; fresh: boolean }[] = [];
   private readonly tracks = new Map<string, Map<number, Track>>();
   private readonly drawn = new WeakMap<object, V3>();
   private readonly scratch: Sample = { tick: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 };
   private readonly spare: Sample = { tick: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 };
 
-  /** Takes in a snapshot the moment it arrives. `offset` is where its body starts. Returns its events. */
-  receive(tick: number, data: Uint8Array, offset: number): IncomingEvent[] {
+  /**
+   * Takes in a snapshot the moment it arrives. `offset` is where its body starts. Returns its events. `fresh` marks
+   * the first message over a new connection, which starts the stream again from nothing.
+   */
+  receive(tick: number, data: Uint8Array, offset: number, fresh = false): IncomingEvent[] {
     const r = new ByteReader(data);
     r.offset = offset;
+    if (fresh) this.latest.restart();
     this.latest.readLists(r);
     const events = this.latest.readEvents(r);
     this.newestTick = tick;
-    this.waiting.push({ tick, data, offset });
+    this.waiting.push({ tick, data, offset, fresh });
     for (const [name, list] of this.latest.lists) {
       let tracks = this.tracks.get(name);
       for (const [id, entry] of list.items) {
@@ -211,6 +215,7 @@ export class RemoteWorld {
       const next = this.waiting.shift()!;
       const r = new ByteReader(next.data);
       r.offset = next.offset;
+      if (next.fresh) this.shown.restart();
       this.shown.readLists(r, {
         removed: (list, entry) => {
           this.tracks.get(list)?.delete(entry.id as number);
