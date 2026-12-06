@@ -110,6 +110,7 @@ import { YARD_PROPS, underProp } from './match/props';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { trample } from './render/trample';
+import { festivalOn } from './festival/festival';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
 import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
@@ -138,6 +139,8 @@ const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleS
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   const params = new URLSearchParams(location.search);
+  /** The Winter festival is shown on its days unless switched off; `?winter` shows it on any day, for testing. */
+  const winter = (): boolean => festivalOn(settings.winter, new Date(), params.has('winter'));
   const debug = params.has('debug');
   // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
   const renewSeconds = Number(params.get('renew'));
@@ -438,6 +441,7 @@ const start = async (): Promise<void> => {
     props.group.visible = key === 'yard';
     fitShadow();
     world.thin?.(QUALITY[settings.quality].grass);
+    world.setWinter?.(winter());
     // The sky lights the world, and the hands in front of the eye with it. The light of the world before is let go.
     const before = gfx.scene.environment;
     let lit = (): void => {};
@@ -582,6 +586,7 @@ const start = async (): Promise<void> => {
       actors?.repaint();
     }
     if (key === 'replays' && !settings.replays) replays.stop();
+    if (key === 'winter') world.setWinter?.(winter());
     if (key === 'subtitles') subtitles.setSize(settings.subtitles);
   };
   window.addEventListener('resize', () => gfx.resize());
@@ -3523,6 +3528,8 @@ const start = async (): Promise<void> => {
       quality(q: Quality) { settings.quality = q; applyQuality(q); },
       /** Puts the camera somewhere for a picture of the world, or back in the eye with null. */
       eye(at: [number, number, number] | null, look: [number, number, number] = [0, 0, 0], fov = 50) { debugEye = at ? { at, look, fov } : null; },
+      /** Turns the Winter festival on or off, as the setting does. */
+      winter(on: boolean) { settings.winter = on; world.setWinter?.(winter()); },
       /** Stands the hero behind the menu on a spot of the world shown, to try it out for pictures. */
       stageAt(at: [number, number, number], from: number) { stage.place(worldShown, groundAt, { at, from }); },
       frames(n: number, dt = 1 / 60) {

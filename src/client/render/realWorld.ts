@@ -20,6 +20,8 @@ import { paintGlobals, rng } from './paint';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
 import { makeMotes } from './motes';
+import { makeSnowfall } from './snow';
+import { makeFestive } from './festive';
 import { makeSmoke } from './smoke';
 import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
@@ -506,6 +508,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   // The top of every chimney, for the smoke, and every tree's crown, for the falling leaves.
   const chimneys: THREE.Vector3[] = [];
+  // The Winter festival's lanterns, wreaths and garlands, hung as the houses and columns are built (see festive.ts).
+  const festive = makeFestive();
   const leafTrees: LeafTree[] = [];
   // A timber-framed house. Those beyond the walls are only looked at; those of a town are also solid pieces.
   const house = (x: number, z: number, yaw: number, w: number, d: number, wallH: number, roofH: number, roof: 'roofRed' | 'roofTeal', baseY = 0, footing = 'wall', chimney?: { x: number; z: number }): void => {
@@ -561,6 +565,10 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('wall', box(0.8, roofH * 0.8, 0.8), V(stack.x, baseY + top + roofH * 0.55, stack.z), STONE, rot);
     scenery.add('dressed', box(0.95, 0.12, 0.95), V(stack.x, baseY + top + roofH * 0.95, stack.z), {}, rot);
     chimneys.push(V(stack.x, baseY + top + roofH * 0.95 + 0.06, stack.z));
+    // For the Winter festival: a string of lanterns under each eave (the roof slopes down to them across the
+    // house's width), and a wreath high on each gable.
+    for (const sx of [-1, 1]) festive.string(at(sx * (w / 2 + 0.5), top - 0.3, -d / 2 - 0.4), at(sx * (w / 2 + 0.5), top - 0.3, d / 2 + 0.4));
+    for (const sz of [-1, 1]) festive.wreath(at(0, top + Math.min(1, roofH * 0.3), sz * (d / 2 + 0.05)), yaw + (sz > 0 ? 0 : Math.PI));
   };
 
   // Trees: a trunk and limbs in bark, and a crown of leafy branches on crossed cards.
@@ -664,6 +672,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         const shaft = h - 0.3 - (whole ? 0.45 : 0.12);
         solid.add('dressed', new THREE.CylinderGeometry(r * 0.88, r, shaft, 20), V(p.x, foot + 0.3 + shaft / 2, p.z), { tint: 0xeae2d4, vary: 0.04, gradient: [0.82, 1.03] });
         if (whole) {
+          // For the Winter festival, a garland of evergreen under the capital.
+          festive.garland(V(p.x, foot + h - 0.62, p.z), r * 0.88);
           solid.add('dressed', new THREE.CylinderGeometry(r + 0.12, r * 0.88, 0.2, 20), V(p.x, foot + h - 0.35, p.z), { tint: 0xe2dacb });
           solid.add('dressed', box(2 * r + 0.42, 0.25, 2 * r + 0.42), V(p.x, foot + h - 0.125, p.z), { tint: 0xd8d0c2 });
         } else {
@@ -1417,6 +1427,15 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Dust and pollen in the air near the eye, glinting where the sun reaches it (see motes.ts).
   const motes = realm.motes ? makeMotes(sun, SUN_DIR, realm.motes) : null;
   if (motes) group.add(motes.points);
+  // The festival's decorations, shown with its snow.
+  const festiveGroup = festive.build();
+  if (festiveGroup) group.add(festiveGroup);
+  // Snow falling round the eye in the Winter festival (see snow.ts): shown only while there is snow.
+  const snowfall = makeSnowfall(sun, LAND_SKY);
+  snowfall.points.visible = false;
+  group.add(snowfall.points);
+  /** The share of the grass last asked for, kept so the festival can thin it further and give it back. */
+  let grassShare = 1;
   // A wisp of smoke from every chimney, leaning on the breeze (see smoke.ts).
   if (realm.smoke && chimneys.length) group.add(makeSmoke(chimneys, sun, SUN_DIR, LAND_SKY, realm.smoke).mesh);
   // Now and then a leaf comes down from a tree, most of all from those that have turned (see leaves.ts).
@@ -1446,6 +1465,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     flamePoints,
     update(time) {
       realGlobals.time.value = time;
+      snowfall.points.visible = realGlobals.snow.value > 0;
+      if (festiveGroup) festiveGroup.visible = realGlobals.snow.value > 0;
       paintGlobals.time.value = time;
       // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
       shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
@@ -1456,12 +1477,21 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       else if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
     },
     thin(share) {
+      grassShare = share;
       const k = Math.min(1, Math.max(0, share));
-      grass.mesh.count = Math.round(grass.placed * k);
+      // Under snow only the tallest tufts show through, frosted (see snow.ts).
+      grass.mesh.count = Math.round(grass.placed * k * (1 - 0.8 * realGlobals.snow.value));
       // Wheat is the look of its map, so it is thinned less.
       if (wheat) wheat.mesh.count = Math.round(wheat.placed * (0.5 + 0.5 * k));
       motes?.thin(0.4 + 0.6 * k);
       leaves?.thin(0.4 + 0.6 * k);
+      snowfall.thin(0.4 + 0.6 * k);
+    },
+    setWinter(on) {
+      realGlobals.snow.value = on ? 1 : 0;
+      snowfall.points.visible = on;
+      if (festiveGroup) festiveGroup.visible = on;
+      this.thin?.(grassShare);
     },
     setMatch(on) {
       matchGroup.visible = on;

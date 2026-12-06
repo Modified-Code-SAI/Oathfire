@@ -30,6 +30,8 @@ export interface WorldVisuals {
   setSide?(mine: number): void;
   /** How high the fire in the map's shrine burns: 0 for cold, 1 for full. A map with no shrine takes no notice. */
   setShrine?(level: number): void;
+  /** Snow lying and falling for the Winter festival, or none. */
+  setWinter?(on: boolean): void;
 }
 
 /** Paved paths as x1, z1, x2, z2 and a half-width. A zero-length segment is a round pad. */

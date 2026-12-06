@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { againByCallback } from '../again';
 import { liftLawn, lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
+import { SNOW_COLOR, SNOW_GRASS, SNOW_PARS, SNOW_SURFACE, snowOnLeaves, snowOnStock, snowSmooths, snowUniforms } from './snow';
 import { takeShade } from './worldShade';
 import { type WeatherUniforms, weatherFragment, weatherPars } from './weather';
 
@@ -85,6 +86,8 @@ export const realGlobals = {
   /** The trodden ground around the eye, and where its middle is (x, z) and how many metres across it is (see trample.ts). */
   trail: { value: null as THREE.Texture | null },
   trailAt: { value: new THREE.Vector3(0, 0, 1) },
+  /** How much snow lies and falls, 0 to 1; 0 is none, as in every season but the Winter festival's (see snow.ts). */
+  snow: { value: 0 },
 };
 
 /** The finest joints of a paved floor are about this far apart, in metres: one row of cobbles. */
@@ -429,8 +432,33 @@ const FRAG_NORMAL = /* glsl */ `
 `;
 
 const FRAG_OCCLUSION = /* glsl */ `
-reflectedLight.indirectDiffuse *= gRealArm.r;
-reflectedLight.indirectSpecular *= gRealArm.r;
+reflectedLight.indirectDiffuse *= mix(gRealArm.r, 1.0, gSnow);
+reflectedLight.indirectSpecular *= mix(gRealArm.r, 1.0, gSnow);
+`;
+
+// Snow fills in the relief of what it lies on: the surface's smooth normal, in view space.
+const FRAG_SNOW_NORMAL = /* glsl */ `
+#ifndef REAL_OBJECT
+  ${snowSmooths('normalize((viewMatrix * vec4(normalize(vRealNormal), 0.0)).xyz)')}
+#endif
+`;
+
+// Snow lying on a world surface (see snow.ts), laid over its colour once its pieces' tints are in. Things that
+// move, made in their own space, are left without.
+const FRAG_SNOW = /* glsl */ `
+#ifndef REAL_OBJECT
+  vec3 vSnowAt = vRealPos;
+  float snowBare = 0.0;
+  #ifdef REAL_GROUND
+    // Paths are trodden half bare.
+    snowBare = 0.55 * gRealPath;
+  #endif
+  #ifdef REAL_WALKED
+    snowBare = 0.55;
+  #endif
+  gSnow = snowLies(vRealPos, normalize(vRealNormal), snowBare);
+  ${SNOW_COLOR}
+#endif
 `;
 
 const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IUniform>, defines: string[], key: string): void => {
@@ -442,13 +470,15 @@ const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IU
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + VERT_NORMAL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_POSITION);
     shader.fragmentShader = head + shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS + '#define SNOW_SHADE\n' + SNOW_PARS)
       .replace('#include <map_fragment>', FRAG_COLOR)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_SNOW)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * gRealArm.g, 0.05, 1.0);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gRealArm.b;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * gRealArm.b;\n' + SNOW_SURFACE)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL + FRAG_SNOW_NORMAL)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG_OCCLUSION);
-    if (!shader.fragmentShader.includes('gRealArm.g')) throw new Error('Real surface hook missing: three.js standard shader changed');
+    if (!shader.fragmentShader.includes('gRealArm.g') || !shader.fragmentShader.includes('gSnow = snowLies')) throw new Error('Real surface hook missing: three.js standard shader changed');
+    snowUniforms(shader);
     takeShade(shader);
     // Open ground and turf take the light through the grass on them in shade, and paving does not.
     if (defines.includes('#define REAL_GROUND')) liftLawn(shader, '1.0 - gRealPath');
@@ -692,6 +722,8 @@ export const wrappedMaterial = (opts: WrappedOptions): THREE.MeshStandardMateria
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
     takeShade(shader);
+    // Snow on roofs and tower tops in the Winter festival; cloth that blows hangs too steep to hold any.
+    if (!opts.sway) snowOnStock(shader);
     if (weather) {
       weatherPars(shader, weather);
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', () => '#include <color_fragment>\n' + weatherFragment('texture2D( aoMap, vAoMapUv ).r'));
@@ -720,6 +752,7 @@ export const leafMaterial = (sheet: string, sway: number): THREE.MeshStandardMat
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
     glowThroughLeaves(shader);
+    snowOnLeaves(shader);
   };
   mat.name = 'leaves';
   return mat;
@@ -748,9 +781,10 @@ export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.
     tall ? 'grass-tall' : 'grass',
     (source) =>
       source
-        .replace('#include <common>', '#include <common>\nvarying float vRealGust;\nvarying float vRealTrod;')
+        .replace('#include <common>', '#include <common>\nvarying float vRealGust;\nvarying float vRealTrod;\nuniform float realSnow;')
         // Blades flattened by a gust show their paler side, so a gust crossing a lawn is seen as a lighter patch.
-        .replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= 1.0 + vRealGust * ${GUST_SHEEN.toFixed(2)} + vRealTrod * ${TROD_SHEEN.toFixed(2)};`)
+        // In the Winter festival they are frosted.
+        .replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= 1.0 + vRealGust * ${GUST_SHEEN.toFixed(2)} + vRealTrod * ${TROD_SHEEN.toFixed(2)};\n${SNOW_GRASS}`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);'),
     [1.2, 0.16],
     true,
@@ -758,6 +792,7 @@ export const grassMaterial = (sheet: string, sway: number, tall = false): THREE.
   const windOnly = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
+    shader.uniforms.realSnow = realGlobals.snow;
     // Short grass takes the shade where walls hide the sky at its corners, with the rest of its light.
     if (tall) takeShade(shader);
     else lightAtCorners(shader);
