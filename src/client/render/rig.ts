@@ -34,11 +34,23 @@ const findExtra = (gltf: GLTF, key: string): number | undefined => {
   return found;
 };
 
+/**
+ * How the light on a body's edge falls off from its outline inward: the power of the slant it is raised to.
+ * Shared by every body, and found by pictures and tests on a skin's materials (`userData.heroRim`).
+ */
+const rimPower = { value: 3.4 };
+
+/** Where a body's edge light is weakest up close and where it is at full strength, in metres from the eye. */
+export const RIM_NEAR = 3;
+export const RIM_FAR = 15;
+
 /** The light on a body's edge that tells friend from foe, and its see-through fade. Shared by a body's materials. */
 export class Skin {
   readonly materials: THREE.MeshStandardMaterial[] = [];
   private readonly rimColor = { value: new THREE.Color(0xffffff) };
   private readonly rimStrength = { value: 0 };
+  /** How much of the edge light is kept on a body near the eye, as a share; then where that is so, and where it is full. */
+  private readonly rimNear = { value: new THREE.Vector3(1, RIM_NEAR, RIM_FAR) };
   private readonly flash = { value: 0 };
   private opacity = 1;
   /** The body's outline through walls (see xray.ts), at full strength; 0 when it has none. */
@@ -54,25 +66,35 @@ export class Skin {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.rimColor = this.rimColor;
       shader.uniforms.rimStrength = this.rimStrength;
+      shader.uniforms.rimNear = this.rimNear;
+      shader.uniforms.rimPower = rimPower;
       shader.uniforms.hitFlash = this.flash;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform float hitFlash;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform vec3 rimNear;\nuniform float rimPower;\nuniform float hitFlash;')
+        // The edge is found from the body's own shape, before the painted relief and the normal map tip it, so
+        // it lights the outline and not every engraved line and plate edge on the armour.
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nvec3 rimNormal = normal;')
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float rimEdge = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.6);
-          totalEmissiveRadiance += rimColor * rimStrength * rimEdge + vec3(1.0, 0.92, 0.8) * hitFlash * (0.1 + 0.6 * rimEdge);`,
+          float rimEdge = pow(1.0 - saturate(dot(normalize(rimNormal), normalize(vViewPosition))), rimPower);
+          // Weaker near the eye, where the body is plain to see, and full far off, where it is small.
+          float rimShare = mix(rimNear.x, 1.0, smoothstep(rimNear.y, rimNear.z, length(vViewPosition)));
+          totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge + vec3(1.0, 0.92, 0.8) * hitFlash * (0.1 + 0.6 * rimEdge);`,
         );
     };
+    mat.userData.heroRim = rimPower;
     mat.customProgramCacheKey = () => 'oathfire-skin';
     heroSurface(mat);
     this.materials.push(mat);
     return mat;
   }
 
-  setRim(color: THREE.ColorRepresentation, strength: number): void {
+  /** The edge light's colour and strength, and the share of it kept on the body near the eye (1 keeps it all). */
+  setRim(color: THREE.ColorRepresentation, strength: number, near = 1): void {
     this.rimColor.value.set(color);
     this.rimStrength.value = strength;
+    this.rimNear.value.x = near;
   }
 
   /** Shows the body through walls as an outline in a colour, as strong as asked and faded with the body. */
