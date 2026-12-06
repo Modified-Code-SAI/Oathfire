@@ -10,8 +10,11 @@
 
 import * as THREE from 'three';
 
-/** How much larger a lumpy puff is drawn than a round dot of the same size, as its lumps eat into its edge. */
-export const BILLOW_GROW = { smoke: 1.05, flame: 1.05 } as const;
+/**
+ * How much larger a lumpy puff is drawn than a round dot of the same size, as its lumps eat into its edge. A lick
+ * of flame is drawn upright in its dot, as tall as the dot and under half as wide.
+ */
+export const BILLOW_GROW = { smoke: 1.05, flame: 1.05, lick: 1 } as const;
 
 export type BillowLook = keyof typeof BILLOW_GROW;
 
@@ -114,7 +117,45 @@ void main() {
 }
 `;
 
-export const BILLOW_FRAG = (look: BillowLook): string => /* glsl */ `
+/**
+ * One lick of flame that flies free, upright on the screen: a tongue drawn the way the fires in the world are
+ * (flame.ts), a narrow body round its root pushed out and torn into licks by noise that rises through it as it
+ * lives, each lick reading its own patch of the noise. Hottest and palest low in its middle, its own colour in its
+ * body, and deep and dark where it is thin. Whatever throws it gives it its colour, so a lick of holy fire or of a
+ * burning oath is shaped the same and coloured its own way. Drawn as the world's fires are: light added, and a
+ * little of what is behind it hidden.
+ */
+const LICK_FRAG = /* glsl */ `
+uniform sampler2D billowMap;
+varying vec4 vTint;
+varying vec3 vSeed;
+varying float vAge;
+void main() {
+  // Across the tongue, -1 to 1 over its width, which is under half the dot's; up it, from a little below its root to its tip.
+  vec2 uv = vec2((gl_PointCoord.x * 2.0 - 1.0) * 2.7, (1.0 - gl_PointCoord.y) * 1.08 - 0.08);
+  vec2 q = vec2(uv.x * 0.19, uv.y * 1.3 - 0.12);
+  // Drawn out upward, so it tears into tongues rather than puffs, and rising through the lick as it lives.
+  vec4 lumps = texture2D(billowMap, (vec2(2.6, 1.15) * q + vec2(vSeed.x * 9.0, vSeed.z * 9.0 - vAge * 1.3)) * 0.25);
+  // And a finer grain, read again at a slant, so a lick seen close is torn sharp and not smoothed into a blob.
+  float fine = texture2D(billowMap, vec2(q.x * 1.6 + q.y * 0.5, q.y * 0.8 - vAge * 0.9) + vSeed.yx * 7.0).g;
+  float n = lumps.r * 0.3 + lumps.g * 0.5 + fine * 0.2;
+  // Both kept at or above nothing, as in the world's fires: a negative shape times a negative fade is a bar of fire.
+  float c = max(0.0, 1.0 - 16.0 * pow(max(0.0, length(q * vec2(1.55 + q.y * 1.6, 0.75)) - n * max(0.0, q.y + 0.25)), 1.2));
+  float up = (q.y + 0.25) * 0.5;
+  float heat = clamp(n * c * (1.5 - pow(1.25 * up, 4.0)), 0.0, 1.0);
+  float a = min(c * max(0.0, 1.0 - pow(up * 1.45, 3.0)), 1.0) * smoothstep(-0.08, 0.04, uv.y) * vTint.a;
+  if (a < 0.004) discard;
+  // Deep and darker where it is thin (its own colour, squared, is the same hue run deeper), its own colour in its
+  // body, and brighter than white low in its heart, so the glow pass haloes it.
+  vec3 deep = vTint.rgb * vTint.rgb;
+  vec3 color = mix(deep * 0.3, deep, smoothstep(0.0, 0.3, heat));
+  color = mix(color, vTint.rgb, smoothstep(0.25, 0.65, heat));
+  color = mix(color, vTint.rgb * 2.0 + vec3(0.0, 0.25, 0.05), smoothstep(0.62, 1.0, heat));
+  gl_FragColor = vec4(color * a, a * 0.7);
+}
+`;
+
+export const BILLOW_FRAG = (look: BillowLook): string => look === 'lick' ? LICK_FRAG : /* glsl */ `
 uniform sampler2D billowMap;
 uniform float softness;
 varying vec4 vTint;
@@ -153,9 +194,9 @@ ${
 }
 `;
 
-/** How each look is laid over what is behind it: a flame premultiplied (its heart adds light), smoke painted over. */
+/** How each look is laid over what is behind it: flame premultiplied (its heart adds light), smoke painted over. */
 export const billowBlend = (look: BillowLook): Partial<THREE.ShaderMaterialParameters> =>
-  look === 'flame'
+  look !== 'smoke'
     ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }
     : { blending: THREE.NormalBlending };
 
