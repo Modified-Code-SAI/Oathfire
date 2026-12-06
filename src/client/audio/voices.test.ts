@@ -75,6 +75,10 @@ describe('in a match', () => {
       },
     }) as unknown as GameAudio;
     session = new Session({ mode: 'skirmish', hero: 'warrior', body: 'female' }, 3);
+    // The player's idle hero stands in the middle of the yard, where the fighting is, rather than at home behind the screen.
+    const mine = session.me.unit;
+    mine.pos = { ...mine.pos, z: -4 };
+    mine.prevPos = { ...mine.pos };
     const director = new SoundDirector(audio);
     const ctx = { sim: session.sim, me: session.me.unit };
     let ultsUsed = 0;
