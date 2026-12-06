@@ -2295,8 +2295,13 @@ const start = async (): Promise<void> => {
     }
     oathFlames.update(dt, burners, gfx.camera.position);
   };
-  /** A skirmish against bots begins: its line across the screen, and the announcer's. */
+  /** A skirmish or a duel against bots begins: its line across the screen, and the announcer's. */
   const skirmishBegins = (): void => {
+    if (session instanceof Session && session.game === 'duel') {
+      hud.herald(duelName(duelSize(session.config.duelSize)), `First to ${session.target} defeats`);
+      say('open.duel');
+      return;
+    }
     hud.herald('Skirmish', `First to ${SKIRMISH.target} defeats`);
     say('open.skirmish');
   };
