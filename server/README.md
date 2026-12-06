@@ -152,6 +152,19 @@ their team, their hero and the form on each of its buttons, and is stood afresh
 at their own end with the score and the clock set back. A practice room keeps
 no score and never ends.
 
+A room can move to another mode or map for its next match. In a room of
+friends anyone in it can pick where (`NextAsk`; any mode but a duel), and
+everyone is told who picked what (`Standing.next`); picking what the room
+plays now calls it off. A Quick play room of an objective mode takes the maps
+in turn (`nextInTurn` in `src/sim/net/arena.ts`), and nobody picks for the
+strangers in it. When the rest ends, each player is sent `RoomMove` and the
+room closes; the lobby remembers its code for two minutes, keeping its place
+on a full server, and the first game back with `Hello.reopen` opens it there,
+with the bots and kind of room it had, whatever the hello asks for. Everyone
+keeps their side, and their key, so a game that tries twice takes one seat. Free play never ends, so a room of it moves ten seconds
+after the pick. With nothing picked, the next match is played where the room
+is.
+
 A player brings their hero's build with them when they join: which form sits
 on each button. Every player's game is told every hero's build, so each sees
 what the others carry. A player signed in with Google also sends their sign-in

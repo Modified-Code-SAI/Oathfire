@@ -175,7 +175,19 @@ export interface EmoteAsk {
   emote: EmoteId;
 }
 
-export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk;
+/**
+ * From a player in a room of their own (never Quick play): what the room plays from its next match on, sent only to
+ * a server whose welcome said it takes this (`Welcome.next`). When the match being played is over and the rest after
+ * it ends, the room moves there (`RoomMove`). Asking for what the room plays now calls off any other pick.
+ */
+export interface NextAsk {
+  t: 'next';
+  game: RoomGame;
+  /** For an objective mode, the map. The other games have a yard of their own. */
+  map?: string | null;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -229,6 +241,8 @@ export interface Welcome {
   calls?: boolean;
   /** True if the server passes emotes on (`EmoteAsk`). Left out by servers from before there were emotes. */
   emotes?: boolean;
+  /** True if the room can move to another map for its next match (`NextAsk`, `RoomMove`). Left out by older servers. */
+  next?: boolean;
 }
 
 export interface RosterUpdate {
@@ -260,6 +274,33 @@ export interface Standing {
    * a second while damage and healing move.
    */
   tallies: number[][];
+  /**
+   * Where the room's next match is played, when that is somewhere other than where it is now: what a player in the
+   * room picked (`by`, their name), or in Quick play the next map in turn. Left out to play on where it is.
+   */
+  next?: NextPlace | null;
+}
+
+/** What a room plays next, and where. */
+export interface NextPlace {
+  game: RoomGame;
+  /** For an objective mode, the map. Null for a game played in a yard of its own. */
+  map: string | null;
+  /** Who picked it, in a room of friends. Left out for Quick play's turn of maps. */
+  by?: string;
+}
+
+/**
+ * The rest after a match is over (in a room that keeps no score, a few seconds after the pick), and the room moves
+ * on to its next match somewhere else (`Standing.next`). The
+ * connection closes after this. The game comes straight back to the room under its code with its key, asking to
+ * reopen it (`Hello.reopen`), and is seated on the same side in the next match, where the server has opened it.
+ */
+export interface RoomMove {
+  t: 'move';
+  game: RoomGame;
+  /** For an objective mode, the map. Null for a game played in a yard of its own. */
+  map: string | null;
 }
 
 /**
@@ -306,7 +347,7 @@ export interface EmoteSeen {
   emote: EmoteId;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen;
+export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen | RoomMove;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',

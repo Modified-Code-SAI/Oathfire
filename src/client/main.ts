@@ -58,7 +58,7 @@ import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
-import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName } from './menu/menu';
+import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, whereText } from './menu/menu';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -76,7 +76,7 @@ import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
 import { OnlineSession } from './match/online';
-import type { SeatNote } from '../sim/net/protocol';
+import type { NextPlace, SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
@@ -250,6 +250,9 @@ const start = async (): Promise<void> => {
     },
     onTitle: () => {
       if (online) tellTitle(online);
+    },
+    onNext: (game, map) => {
+      if (online && !online.spent && online.lost === null) online.askNext(game, map);
     },
     onUi: (what) => {
       // A press is a click, so sound and music may start from it. Pointing at something is not.
@@ -484,6 +487,10 @@ const start = async (): Promise<void> => {
   let linkWatched: OnlineSession | null = null;
   /** True from pressing Play on an online match until the server has answered. */
   let joining = false;
+  /** The online sitting the game is finding its way back to by itself (`comeBack`): the room's next match, or a dropped link. */
+  let comingBack: OnlineSession | null = null;
+  /** True if Play was pressed while the game was on its way back: it goes into play once it is there. */
+  let playWhenBack = false;
   let sim!: WorldView;
   // Sounds from behind walls and cover come to the ear dull and soft, as the map of the match being played has it.
   audio.clear = (from, to) => !sim || sim.collision.lineOfSight(from, to);
@@ -1176,7 +1183,14 @@ const start = async (): Promise<void> => {
     takeHero();
     hud.setMode(config.mode, goalOf());
     hud.setRoomTag(online ? online.room : '');
+    // In a room of friends the menu's mode and map pick what it plays next, so they start on what it plays now.
+    if (online?.picksNext) {
+      settings.game = online.game;
+      if (isObjective(online.game)) settings.map = online.map.id;
+    }
     menu.setRoom(online ? online.room : '', online ? playedFor(online) : '', online?.freePlay ?? false);
+    nextTold = online ? placeKey(online.next) : '';
+    menu.setNext(online ? roomPlace(online) : null);
     showTeams();
     menu.summary(null);
     hud.setFallen(null);
@@ -1393,6 +1407,34 @@ const start = async (): Promise<void> => {
     return rows.sort((a, b) => Number(b.friend) - Number(a.friend) || (ranked ? b.defeats - a.defeats || b.assists - a.assists || a.falls - b.falls : 0));
   };
 
+  /** What an online room plays now and next, and whether the player can pick what it plays next, for the menu. */
+  const roomPlace = (room: OnlineSession): { picks: boolean; now: NextPlace; next: NextPlace | null } => ({
+    picks: room.picksNext,
+    now: { game: room.game, map: isObjective(room.game) ? room.map.id : null },
+    next: room.next,
+  });
+  /** A next place in a few letters, to see when it changes. */
+  const placeKey = (place: NextPlace | null): string => (place ? `${place.game}/${place.map ?? ''}/${place.by ?? ''}` : '');
+  /** The room's next match as it was last told to the player. */
+  let nextTold = '';
+  /**
+   * Tells the player when someone in the room picks where its next match is played, or calls a pick off, and keeps
+   * the menu's line about it up to date.
+   */
+  const tellNext = (room: OnlineSession): void => {
+    const next = room.next;
+    const key = placeKey(next);
+    if (key === nextTold) return;
+    nextTold = key;
+    menu.setNext(roomPlace(room));
+    if (!next?.by) {
+      if (room.picksNext) hud.notice(`The next match is played here again.`, 3);
+      return;
+    }
+    const who = next.by === room.me.name ? 'You' : next.by;
+    hud.notice(`${who} picked ${whereText(next.game, next.map ?? '')} for the next match in this room.`, 4);
+  };
+
   const playedFor = (room: OnlineSession): string => {
     if (room.game === 'duel') return `a ${duelName(room.perSide)}${room.bots ? ', with bots' : ''}`;
     if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
@@ -1602,6 +1644,13 @@ const start = async (): Promise<void> => {
   play = () => {
     audio.start();
     music.start();
+    // On its way back to the room by itself, to its next match or after a dropped link: Play goes in once it is
+    // there, rather than joining a second time. A different room asked for in the menu goes ahead as usual.
+    if (online && settings.mode === 'online' && returning(online) && !otherRoom(online)) {
+      playWhenBack = true;
+      menu.setFoot(online.moveTo ? 'On to the next match\u2026 You go straight in once it is there.' : 'Getting your seat back\u2026 You go straight in once it is there.');
+      return;
+    }
     if (!choiceChanged()) return go();
     // Another hero or team in the room being played in is asked for in place, and the match goes on.
     const room = roomToChange();
@@ -1715,18 +1764,58 @@ const start = async (): Promise<void> => {
   });
 
   /**
+   * True while the game is on its way back to `room` by itself: trying already, or about to at the next frame, as the
+   * room has moved on to its next match or the link dropped with the seat kept.
+   */
+  const returning = (room: OnlineSession): boolean =>
+    room === comingBack || (room.lost !== null && !lostShown && (room.moveTo !== null || room.dropped) && room.net.key !== '' && !!server);
+
+  /**
    * The link to the server dropped mid-match. The server keeps the seat for a minute and a half, with a bot
    * covering, so the game tries to take it back by itself, more slowly as it goes, while the screen holds still.
-   * The player can leave meanwhile: anything they start ends the trying. If the room has gone, or a minute
-   * passes, the menu says so, and Play takes it from there.
+   * Or the room moved on to its next match (`moved`), and the game follows it there.
+   * Play pressed meanwhile goes in once it is back; anything else the player starts ends the trying. If the room
+   * has gone, or a minute passes, the menu says so, and Play takes it from there.
    */
-  const comeBack = async (lost: OnlineSession, url: string): Promise<void> => {
+  const comeBack = async (lost: OnlineSession, url: string, moved: NextPlace | null = null): Promise<void> => {
+    comingBack = lost;
+    try {
+      await findWayBack(lost, url, moved);
+    } finally {
+      if (comingBack === lost) comingBack = null;
+      playWhenBack = false;
+    }
+  };
+  /** The trying of `comeBack`. */
+  const findWayBack = async (lost: OnlineSession, url: string, moved: NextPlace | null): Promise<void> => {
     const gaveUpAt = performance.now() + 60_000;
     let pause = 500;
-    /** True once the server has said it no longer has the room: it is asked to open it again, under its code. */
-    let reopen = false;
+    /**
+     * True once the server has said it no longer has the room: it is asked to open it again, under its code. From
+     * the start for a room that moved on to its next match, which the first of its players back opens there.
+     */
+    let reopen = moved !== null;
+    const where = moved ? whereText(moved.game, moved.map ?? '') : '';
+    // The map the room moves to is raised first, so that the new match is not held up by it once joined.
+    const fresh = moved?.map ? MATCH_MAPS[moved.map] : undefined;
+    const raising = fresh && !worlds.has(worldKey(fresh)) ? fresh : null;
+    if (raising) {
+      hud.notice(`On to the next match: ${where}\u2026`, 6);
+      if (!running) menu.setFoot(`On to the next match: ${where}\u2026`);
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      if (online !== lost) return;
+      raise(raising);
+    }
     for (let attempt = 1; online === lost && performance.now() < gaveUpAt; attempt++) {
-      hud.notice(attempt === 1 ? 'Connection lost. Getting your seat back\u2026' : `Still trying to reach the server (try ${attempt})\u2026`, 6);
+      // Said already, before the map was raised.
+      if (!(raising && attempt === 1)) hud.notice(
+        moved && attempt === 1
+          ? `On to the next match: ${where}\u2026`
+          : attempt === 1
+            ? 'Connection lost. Getting your seat back\u2026'
+            : `Still trying to reach the server (try ${attempt})\u2026`,
+        6,
+      );
       try {
         const net = await NetClient.connect({
           url,
@@ -1741,7 +1830,17 @@ const start = async (): Promise<void> => {
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
           // What the room was played for, with the side the player was on, should it have to be opened again.
-          ...(reopen ? { reopenRoom: true, game: lost.game, map: lost.map.id, bots: lost.net.bots, quick: lost.net.quick, team: lost.me.team, duelSize: lost.perSide } : {}),
+          ...(reopen
+            ? {
+                reopenRoom: true,
+                game: moved ? moved.game : lost.game,
+                map: moved ? moved.map : lost.map.id,
+                bots: lost.net.bots,
+                quick: lost.net.quick,
+                team: lost.me.team,
+                duelSize: lost.perSide,
+              }
+            : {}),
         });
         // The player went elsewhere while this was trying. No goodbye: if they are joining the same room again
         // by hand, the seat must still be kept for their key.
@@ -1756,7 +1855,16 @@ const start = async (): Promise<void> => {
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
-        if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
+        // Play was pressed on the way: in it goes.
+        if (playWhenBack) {
+          playWhenBack = false;
+          go();
+        }
+        if (moved) {
+          hud.notice(`Next match: ${whereText(net.game, net.map.id)}, with the same teams.`, 4);
+          if (!running) menu.setFoot(`The next match has started: ${whereText(net.game, net.map.id)}.`);
+        }
+        else if (reopen) hud.notice(`The game server was updated, so a fresh match has begun in room ${net.room}.`, 5);
         else hud.notice(net.me.id === lost.me.unitId ? 'Back in the match, in your seat.' : 'Back in the match.', 3);
         return;
       } catch (error) {
@@ -1833,7 +1941,15 @@ const start = async (): Promise<void> => {
     // A title the match has just earned is worn at once, and the room is shown it.
     if (online) tellTitle(online);
     // Online the room plays on: the next match starts by itself, with everyone in the seats they have.
-    const next = online ? { note: 'The next match in this room starts in a few moments, with the same teams.', again: 'Stay for the next' } : session.config.ranked && settings.ranked && settings.mode === 'skirmish' ? { again: 'Next ranked match' } : {};
+    const nextHere = online?.next ?? null;
+    const next = online
+      ? {
+          note: nextHere
+            ? `The next match in this room is ${whereText(nextHere.game, nextHere.map ?? '')}, in a few moments, with the same teams.`
+            : 'The next match in this room starts in a few moments, with the same teams.',
+          again: 'Stay for the next',
+        }
+      : session.config.ranked && settings.ranked && settings.mode === 'skirmish' ? { again: 'Next ranked match' } : {};
     const oath = oaths.of(session.me.index);
     // A ranked match goes on the ladder.
     const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
@@ -2643,6 +2759,7 @@ const start = async (): Promise<void> => {
       showAction();
     }
     for (const note of room.takeSeatNotes()) seatNote(room, note);
+    tellNext(room);
     if (room.takeHandedBack()) hud.notice('Back in control. A bot kept your hero in the fight while you were away.', 4);
     // Team mates' calls, as the server passed them on.
     for (const c of room.takeCalls()) {
@@ -3024,8 +3141,10 @@ const start = async (): Promise<void> => {
       hud.setLink(online.spent || online.lost !== null ? null : linkWatch.read(performance.now(), online.net.stats));
       if (online.lost !== null && !lostShown) {
         lostShown = true;
+        // The room moved on to its next match somewhere else: the game follows it there.
+        if (online.moveTo && online.net.key && server) void comeBack(online, server, online.moveTo);
         // A dropped link: the server keeps the seat a while, so the game goes back to it by itself.
-        if (online.dropped && online.net.key && server) void comeBack(online, server);
+        else if (online.dropped && online.net.key && server) void comeBack(online, server);
         else showLost(online);
       } else if (!online.spent && performance.now() - seatNotedAt > 5000) {
         // Noted every few seconds, so that a page reloaded mid-match knows its seat is still kept.
