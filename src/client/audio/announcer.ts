@@ -82,13 +82,15 @@ export const ANNOUNCER_IDS = Object.keys(ANNOUNCER_LINES) as AnnouncerLine[];
 export const announcerPath = (line: AnnouncerLine): string => `voice/announcer/${line}.mp3`;
 
 /** How much each kind of line matters: a more important one takes the place of a less important one waiting. */
-const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, oath: 3, state: 2 } as const;
+// An enemy's oath catching fire weighs less than the player's own, so it never takes the place of theirs.
+const WEIGHT = { result: 5, open: 4, turn: 3, streak: 3, oath: 3, foeOath: 2, state: 2 } as const;
 
 /** What kind each line is, for its weight. */
 const kindOf = (line: AnnouncerLine): keyof typeof WEIGHT => {
   if (line === 'victory' || line === 'defeat' || line === 'draw') return 'result';
   if (line.startsWith('open.') || line === 'round') return 'open';
   if (line.startsWith('streak')) return 'streak';
+  if (line === 'oath.foe') return 'foeOath';
   if (line.startsWith('oath.')) return 'oath';
   if (line.startsWith('lead.') || line.startsWith('close.') || line === 'oneMinute') return 'state';
   return 'turn';
@@ -96,7 +98,7 @@ const kindOf = (line: AnnouncerLine): keyof typeof WEIGHT => {
 
 export const ANNOUNCER = {
   /** Seconds a waiting line may wait before it is dropped: a run of defeats goes stale first. */
-  stale: { result: 8, open: 4, turn: 4, streak: 1.6, oath: 2.5, state: 5 },
+  stale: { result: 8, open: 4, turn: 4, streak: 1.6, oath: 2.5, foeOath: 2.5, state: 5 },
   /**
    * Seconds after a line before it may be said again, for those that can come often: by the family a line is in
    * (the word before its first dot), or by the line itself. An enemy's oath catches fire often enough among ten
