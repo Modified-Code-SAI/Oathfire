@@ -15,6 +15,7 @@ import { glowMap } from './viewmodel';
 import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
+import { jetMaterial } from './billow';
 import { warmShaders } from './keepShaders';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 
@@ -1438,7 +1439,7 @@ export class KitFx {
     const out = own ? 1.4 : unit.radius * 0.75;
     for (let i = 0; i < (own ? 2 : 4); i++) {
       const a = fx.rand(0, Math.PI * 2), r = out * fx.rand(0.7, 1.1);
-      fx.paint.spawn({
+      fx.fire.spawn({
         pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.2, unit.height * 0.75), unit.pos.z + Math.sin(a) * r),
         vel: this.v1.set(Math.cos(a) * 0.4, fx.rand(1.6, 3), Math.sin(a) * 0.4),
         life: fx.rand(0.22, 0.4),
@@ -1567,7 +1568,7 @@ export class KitFx {
 
   private startFlame(unitId: number): void {
     this.endFlame(unitId);
-    const core = new THREE.Mesh(this.fx.beamGeo, this.fx.flatMat(FIRE.paintMid, 0.2, true));
+    const core = new THREE.Mesh(this.fx.beamGeo, jetMaterial(FIRE.hot, FIRE.cool));
     this.fx.scene.add(core);
     this.flames.set(unitId, { core, age: 0, owed: 0 });
   }
@@ -4319,6 +4320,8 @@ export class KitFx {
       }
       // The Aegis, brightest at its edge.
       samples.push(new THREE.Mesh(this.domeGeo, domeMat(this.fx, SUN.paintMid)));
+      // The glow inside a Kilnbreath.
+      samples.push(new THREE.Mesh(this.fx.beamGeo, jetMaterial(FIRE.hot, FIRE.cool)));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });
@@ -4613,7 +4616,9 @@ export class KitFx {
       flame.core.position.copy(from);
       flame.core.lookAt(to);
       flame.core.scale.set(wide * open, wide * open, length * open);
-      (flame.core.material as THREE.MeshBasicMaterial).opacity = (mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04;
+      const sheath = (flame.core.material as THREE.ShaderMaterial).uniforms;
+      sheath.jetTime!.value = time;
+      sheath.jetStrength!.value = ((mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04) * 2.4;
       // Flames, at an even rate however long the frame was. They are painted, not only lit, so that the jet
       // keeps its shape and its colour against a bright day: pale at the mouth, orange in the body, dark red
       // where it gives out. They leave fast and slow as they go, so the stream bends when the hand turns.
@@ -4626,7 +4631,7 @@ export class KitFx {
         const whole = -Math.log(Math.max(0.05, 1 - (length * DRAG) / speed)) / DRAG;
         const off = fx.randomDir(this.v3).multiplyScalar(K.spread * fx.rand(0, 1) * speed);
         const end = (0.3 + length * 0.1) * fx.rand(0.75, 1.2) * (mine ? 0.85 : 1);
-        fx.paint.spawn({
+        fx.fire.spawn({
           pos: this.v2.copy(from).addScaledVector(fx.randomDir(this.v1), K.startRadius * 0.2),
           vel: this.v1.copy(way).multiplyScalar(speed).add(off),
           life: whole * open * fx.rand(0.8, 1.08),
@@ -4656,7 +4661,7 @@ export class KitFx {
       }
       // Where it meets something solid it splashes and curls back.
       if (reach < K.range - 0.3 && Math.random() < dt * 60) {
-        fx.paint.spawn({ pos: to, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
+        fx.fire.spawn({ pos: to, vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
       }
     }
 
