@@ -392,6 +392,53 @@ describe('Ember Run', () => {
     expect(view.score).toEqual([1, 0]);
     expect(r.of('matchOver')).toEqual([{ type: 'matchOver', winner: 0 }]);
   }, 60_000);
+
+  it('flares when the shrine has stood cold a minute: the side with more heroes in the ring then lights it with both there', () => {
+    const r = emberRun();
+    const view = r.mode.view;
+    const a = r.hero(0), c = r.hero(0, 2), b = r.hero(1);
+    r.move(a, 3, 0);
+    r.move(c, 0, 3);
+    r.move(b, -3, 0);
+    r.run(EMBER_RUN.flareSeconds - 1);
+    // Fought over: nothing yet, two against one or not.
+    expect(view.ring!.contested).toBe(true);
+    expect(view.ring!.progress).toBe(0);
+    expect(view.flare).toBe(false);
+    expect(r.of('shrineFlare')).toHaveLength(0);
+    r.run(1.1);
+    expect(view.flare).toBe(true);
+    expect(r.of('shrineFlare')).toHaveLength(1);
+    // As fast as the one hero they have over the other team, alone.
+    r.run(EMBER_RUN.kindleSeconds[0] - 1.5);
+    expect(view.ring!.contested).toBe(true);
+    expect(view.ring!.leader).toBe(0);
+    expect(view.ring!.progress).toBeGreaterThan(0.85);
+    expect(view.phase).toBe('kindle');
+    r.run(2);
+    expect(r.of('ringTaken')).toEqual([{ type: 'ringTaken', team: 0 }]);
+    expect(r.of('shrineFlare')).toHaveLength(1);
+  }, 60_000);
+
+  it('still stands still for even numbers once it flares, and starts the next round cold and unflared', () => {
+    const r = emberRun();
+    const view = r.mode.view;
+    const a = r.hero(0), b = r.hero(1);
+    r.move(a, 3, 0);
+    r.move(b, -3, 0);
+    r.run(EMBER_RUN.flareSeconds + 10);
+    expect(view.flare).toBe(true);
+    expect(view.ring!.progress).toBe(0);
+    // The one who outlasts the other lights it.
+    r.move(b, 0, -40);
+    r.run(EMBER_RUN.kindleSeconds[0] + 0.5);
+    expect(view.phase).toBe('march');
+    r.move(a, 0, 40);
+    r.run(EMBER_RUN.marchSeconds + EMBER_RUN.rest + 0.5);
+    expect(view.phase).toBe('kindle');
+    expect(view.flare).toBe(false);
+    expect(r.of('shrineFlare')).toHaveLength(1);
+  }, 60_000);
 });
 
 describe('Stronghold', () => {

@@ -160,7 +160,7 @@ export class Replays {
       follow: death.killer,
       hero: by.unit.id,
       victim: death.unit,
-      who: { name: by.name, hero: by.hero, body: by.body, side: 'foe' },
+      who: { name: by.name, hero: by.hero, body: by.body, side: 'foe', card: by.card ?? null },
       ability,
     };
   }

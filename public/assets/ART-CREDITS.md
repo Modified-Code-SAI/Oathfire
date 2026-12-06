@@ -54,6 +54,8 @@ all the same.
 | Files | What | Poly Haven asset | Changes |
 | --- | --- | --- | --- |
 | `world/<name>/color.webp`, `normal.webp`, `arm.webp` | Stone, paving, roofing, timber, plaster, cloth, bark, metal, ground, and the mossy rock of Fanewood's wood | The texture of the same name (17 of them, the folder name is the asset's id) | Resized to 1024 pixels (512 for `arm`) and saved as WebP. `thatch_roof_angled` was lifted to a straw gold for hay, `rough_linen` was turned neutral grey so that banners can be dyed, and `clay_roof_tiles_02` was made less saturated. `white_rough_plaster`, the houses' lime plaster, had its colour taken 70% of the way to its average and the shade in its chips softened, so it reads weathered rather than crumbling |
+| `world/quarry_wall/color.webp`, `normal.webp`, `arm.webp` | The pick-scored stone of Hewnhollow's cut faces and blocks | The texture `quarry_wall` | Resized to 1024 pixels (512 for `arm`) and saved as WebP. The colour was taken 70% of the way to grey, then laid on a pale warm limestone and its contrast nearly doubled, so the pick marks read on a light stone |
+| `world/rock_ground/color.webp`, `normal.webp`, `arm.webp` | The chips and dust on Hewnhollow's quarry floors | The texture `rock_ground` | Resized to 1024 pixels (512 for `arm`) and saved as WebP. The colour was taken 55% of the way to grey and laid on the same pale stone |
 | `world/sky/<name>.webp`, `<name>-light.webp` | The sky you see, and a small copy that lights the world | The HDRI `kloppenheim_06_puresky` | Tone mapped to ordinary pictures; the large copy keeps only the part above and just below the horizon |
 | `world/leaves/green.webp`, `autumn.webp` | Leafy branches for the trees | Leaves from the texture of the model `island_tree_02` | Single leaves cut out and arranged into four branch clumps by a script written for this game; the autumn sheet is recoloured |
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |
@@ -203,14 +205,15 @@ dedication): free for any use, with no credit required. They are credited here a
 | File | Where it plays | Piece | By | From |
 | --- | --- | --- | --- | --- |
 | `music/menu.mp3` | The menu | Epic Main Menu Theme ~ Loop | CleytonKauffman | https://opengameart.org/content/epic-main-menu-theme-loop |
-| `music/match.mp3` | The start and the last stretch of a match | Determined Pursuit (epic orchestra loop) | Emma_MA | https://opengameart.org/content/determined-pursuit-epic-orchestra-loop |
+| `music/match.mp3` | The start of a match | Determined Pursuit (epic orchestra loop) | Emma_MA | https://opengameart.org/content/determined-pursuit-epic-orchestra-loop |
+| `music/final.mp3` | The last stretch of a match | Battle Theme A | cynicmusic | https://opengameart.org/content/battle-theme-a |
 | `music/win.mp3` | A match won | Medieval: Victory Theme | RandomMind | https://opengameart.org/content/medieval-victory-theme |
 | `music/loss.mp3` | A match lost | Medieval: Defeat Theme | RandomMind | https://opengameart.org/content/medieval-defeat-theme |
 
 Changes made: loudness evened out across the pieces and saved as MP3 in stereo. The menu and match pieces
 are loops: the end of each is blended into its start over 20 milliseconds, and the loop is repeated inside
 the file (four times for the menu, twice for the match), so that it goes round without a seam. The victory
-and defeat tunes are cut to their first 16 seconds, with a fade at the end.
+and defeat tunes are cut to their first 16 seconds, with a fade at the end. The last stretch's piece is the part of Battle Theme A from 0.55 s to 79.46 s, where it begins again: its end is blended into its start over 50 milliseconds, and it is repeated twice in the file.
 
 ## Hero voices
 

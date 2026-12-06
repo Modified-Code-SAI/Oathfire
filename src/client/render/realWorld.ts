@@ -8,6 +8,7 @@ import { againByCallback } from '../again';
 import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
+import { bowlGeo, bowlParts, charMaterial, fuelGeo, setCharHeat } from './braziers';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
@@ -30,8 +31,11 @@ import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
-/** The fire in a fire bowl: its coals on top of the bowl, a little in from its rim, and a flame of the size given. */
-const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
+/** The fire in a fire bowl: its coals a little down inside the bowl's lip (see braziers.ts), and a flame of the size given. */
+const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => {
+  const { coals } = bowlParts(b.rim, b.foot, b.height);
+  return { x: b.x, y: b.y + coals.y, z: b.z, width, height, bed: coals.radius };
+};
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
 /** The enemy's gate banners for a player who has chosen yellow for the enemy: a deep gold, as cloth dyed it would be. */
@@ -100,6 +104,7 @@ class Wrapped {
     }
   }
 
+  /** One mesh per material. Hands over what was gathered, as `Batcher.build` does: the piles are let go. */
   build(materials: Record<string, THREE.Material>): THREE.Group {
     const group = new THREE.Group();
     for (const [key, pile] of this.piles) {
@@ -116,6 +121,7 @@ class Wrapped {
       mesh.name = `wrapped:${key}`;
       group.add(mesh);
     }
+    this.piles.clear();
     return group;
   }
 }
@@ -351,6 +357,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
+    // The fire bowls: wrought iron, and the shrine's great bowl in old bronze; the fuel in them (see braziers.ts).
+    brazier: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x7e7972, metalness: 0.85, roughness: 0.78, sooted: true }),
+    bronze: realMaterial({ set: 'rusty_metal_04', size: 1.1, color: 0xc29c64, metalness: 1, roughness: 0.5, sooted: true }),
+    char: charMaterial(1),
+    shrineChar: charMaterial(1),
     inlay: new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.42, metalness: 0.85, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
@@ -360,6 +371,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     rubble: realMaterial({ set: wallSet, size: 1.5, color: 0xc9c2b4, relief: 1.6, weather: 1 }),
     // The wood's own stone: rocks and boulders, grey and gone green.
     mossy: realMaterial({ set: 'mossy_rock', size: 3.2, color: 0xe2ddd0, relief: 1.5 }),
+    // A quarry's pale stone, scored by the picks that cut it, and the chips and dust they left on its floor. Only
+    // asked for where there is a quarry, so that no other map waits for their pictures.
+    ...(map.pieces.some((p) => p.style === 'cut' || p.style === 'hewn')
+      ? {
+          quarry: realMaterial({ set: 'quarry_wall', size: 1.8, color: new THREE.Color(1.16, 1.12, 1.06), relief: 0.9, blotch: 0.28 }),
+          spalls: realMaterial({ set: 'rock_ground', size: 1.5, relief: 1.2, blotch: 0.3, walked: true }),
+        }
+      : {}),
     rooftile: realMaterial({ set: roofSet, size: roofSize, color: tint('roof') }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, metalness: 0, vertexColors: true }),
     vine: new THREE.MeshStandardMaterial({ color: 0x2c3a1a, roughness: 1, metalness: 0, vertexColors: true }),
@@ -403,9 +422,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     widths: site.paths.map((p) => p[4]),
     fieldColor: tint('field'),
   });
-  const lay = (width: number, depth: number, z: number): void => {
+  const lay = (width: number, depth: number, z: number, x = 0): void => {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, 1, 1).rotateX(-Math.PI / 2), groundMaterial);
-    ground.position.z = z;
+    ground.position.set(x, 0, z);
     ground.receiveShadow = true;
     ground.name = 'ground';
     group.add(ground);
@@ -460,6 +479,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     water.receiveShadow = true;
     water.name = 'water';
     group.add(water);
+  } else if (site.hollow) {
+    // A quarry cut into the land: the ground all round it, and none over it, where the map's own floors are drawn.
+    const { x: hx, z: hz } = site.hollow;
+    const far = 900;
+    for (const s of [-1, 1]) {
+      lay(2 * far, far - hz, s * (hz + (far - hz) / 2));
+      lay(far - hx, 2 * hz, 0, s * (hx + (far - hx) / 2));
+    }
   } else lay(1800, 1800, 0);
 
   // ----------------------------------------------------- the solid pieces
@@ -618,6 +645,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
   };
 
+  /** A wrought-iron fire bowl, burning: its coals and their logs on top of its fuel (see braziers.ts). */
+  const brazier = (b: FireBowl): void => {
+    const { coals } = bowlParts(b.rim, b.foot, b.height);
+    scenery.add('brazier', bowlGeo(b.rim, b.foot, b.height), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
+    scenery.add('char', fuelGeo(coals.radius, 3, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
+  };
+
   const dressPiece = (piece: Piece): void => {
     // Part of the solid shape of something drawn with another piece: nothing of its own to draw.
     if (piece.style === 'part') return;
@@ -633,8 +667,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.14, piece.radius + 0.1, 0.22, 28), V(p.x, foot + h - 0.11, p.z), {});
         // The bowl is solid (see `fireBowlsOf`): a hero who gets up on the shrine stands on its rim, not in it.
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 20), V(b.x, b.y + b.height / 2, b.z), {});
-          scenery.add('brass', new THREE.TorusGeometry(b.rim, 0.05, 8, 28).rotateX(Math.PI / 2), V(b.x, b.y + b.height, b.z), {});
+          const { lip, rib, coals } = bowlParts(b.rim, b.foot, b.height);
+          // Darker low down, where it sees the ground and not the sky.
+          scenery.add('bronze', bowlGeo(b.rim, b.foot, b.height, 32), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
+          // Its lip and the rib round its belly bound in brass.
+          scenery.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.08, 6, 32).rotateX(Math.PI / 2), V(b.x, b.y + lip.y, b.z), {});
+          scenery.add('brass', new THREE.TorusGeometry(rib.radius, lip.tube * 0.5, 5, 32).rotateX(Math.PI / 2), V(b.x, b.y + rib.y, b.z), {});
+          scenery.add('shrineChar', fuelGeo(coals.radius, 4, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
           shrinePoints.push(V(b.x, b.y + 0.75, b.z));
           shrineFires.push(bowlFire(b, 1.5, 2.5));
         }
@@ -766,7 +805,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
         // Fire bowls on the ends, as solid as they look (see `fireBowlsOf`).
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          brazier(b);
           flamePoints.push(V(b.x, b.y + 0.5, b.z));
           bowlFires.push(bowlFire(b, 0.82, 1.2));
         }
@@ -832,7 +871,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('wall', box(w, h - 0.5, d), V(p.x, p.y + 0.05, p.z), { gradient: [0.84, 1.02] });
         solid.add('dressed', box(w + 0.24, 0.2, d + 0.24), V(p.x, top - 0.1, p.z), {});
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          brazier(b);
           flamePoints.push(V(b.x, b.y + 0.46, b.z));
           bowlFires.push(bowlFire(b, 0.78, 1.15));
         }
@@ -993,6 +1032,69 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         const length = alongZ ? d : w, r = h / 2;
         const trunk = repeats(new THREE.CylinderGeometry(r * 0.92, r, length, 14, 1, false), 2, length / 1.8);
         wrapped.add('bark', trunk, p, 0xffffff, alongZ ? [Math.PI / 2, 0, 0] : [0, 0, Math.PI / 2], [0.8, 1]);
+        break;
+      }
+      case 'cut': {
+        // Rock as the quarrymen left it. Its faces are cut a bed of stone at a time, each course a little in or out of
+        // the one above where the beds split. At the land's own height a band of soil and the turf lie on top; lower
+        // down the top is a cut floor of the same stone.
+        const land = Math.abs(top) < 0.05;
+        const bottom = p.y - h / 2;
+        let y = land ? top - 0.42 : top;
+        for (let i = 0; y > bottom + 0.02; i++) {
+          const k = hash2(p.x * 0.37 + i * 1.7, p.z * 0.53 - i * 0.9);
+          const tall = y - bottom < 1.5 ? y - bottom : 0.75 + 0.45 * k;
+          const out = i === 0 ? 0 : (k - 0.5) * 0.09;
+          // Most beds pale, some a little greyer, now and then one stained ochre by the iron in it.
+          const bed = k < 0.42 ? 0xfffbf2 : k < 0.78 ? 0xebe3d6 : k < 0.9 ? 0xf2dfbf : 0xdccfb8;
+          solid.add('quarry', box(w + out, tall, d + out), V(p.x, y - tall / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.9, 1.03] });
+          y -= tall;
+        }
+        if (land) {
+          solid.add('rubble', box(w - 0.02, 0.34, d - 0.02), V(p.x, top - 0.25, p.z), { tint: 0xa58f74, vary: 0.05 });
+          solid.add('turf', box(w + 0.04, 0.1, d + 0.04), V(p.x, top - 0.05, p.z), {});
+        } else solid.add('spalls', box(w, 0.06, d), V(p.x, top - 0.028, p.z), {});
+        break;
+      }
+      case 'hewn': {
+        // Dressed blocks, cut square and waiting to be hauled away: a long low wall of them is several, end to end.
+        const alongZ = d > w;
+        const length = alongZ ? d : w;
+        const count = Math.max(1, Math.round(length / 1.4));
+        for (let i = 0; i < count; i++) {
+          const t = -length / 2 + ((i + 0.5) * length) / count;
+          const k = hash2(p.x * 1.3 + i * 2.3, p.z * 0.7 - i);
+          // A hair lower here and there, never higher than the stone a hero stands on.
+          const tall = h - 0.035 * k;
+          const size = alongZ ? box(w - 0.02, tall, length / count - 0.04) : box(length / count - 0.04, tall, d - 0.02);
+          solid.add('quarry', size, alongZ ? V(p.x, p.y - h / 2 + tall / 2, p.z + t) : V(p.x + t, p.y - h / 2 + tall / 2, p.z), { tint: k < 0.4 ? 0xfffaf0 : 0xf3ebdd, vary: 0.04, gradient: [0.86, 1.04] });
+        }
+        break;
+      }
+      case 'crib': {
+        // Cribbing: square timbers laid in courses, each course crosswise to the one under it, their ends standing out
+        // past the corners where they cross, with boards on top.
+        const courses = Math.max(1, Math.round((h - 0.1) / 0.26));
+        const rise = (h - 0.1) / courses;
+        const bottom = p.y - h / 2;
+        for (let i = 0; i < courses; i++) {
+          const y = bottom + (i + 0.5) * rise;
+          const k = hash2(p.x * 0.8 + i * 0.9, p.z - i * 1.3);
+          const shade = { tint: k < 0.5 ? 0xffffff : 0xf3e8d6, vary: 0.1 };
+          // The course's long timbers run one way, out past the ends; the short ones across, inside them.
+          if (i % 2 === 0) {
+            solid.add('post', box(w + 0.14, rise - 0.015, 0.26), V(p.x, y, p.z - d / 2 + 0.13), shade);
+            solid.add('post', box(w + 0.14, rise - 0.015, 0.26), V(p.x, y, p.z + d / 2 - 0.13), shade);
+            solid.add('post', box(0.26, rise - 0.015, d - 0.52), V(p.x - w / 2 + 0.13, y, p.z), shade);
+            solid.add('post', box(0.26, rise - 0.015, d - 0.52), V(p.x + w / 2 - 0.13, y, p.z), shade);
+          } else {
+            solid.add('post', box(0.26, rise - 0.015, d + 0.14), V(p.x - w / 2 + 0.13, y, p.z), shade);
+            solid.add('post', box(0.26, rise - 0.015, d + 0.14), V(p.x + w / 2 - 0.13, y, p.z), shade);
+            solid.add('post', box(w - 0.52, rise - 0.015, 0.26), V(p.x, y, p.z - d / 2 + 0.13), shade);
+            solid.add('post', box(w - 0.52, rise - 0.015, 0.26), V(p.x, y, p.z + d / 2 - 0.13), shade);
+          }
+        }
+        solid.add(w > d ? 'deck' : 'plank', box(w, 0.1, d), V(p.x, top - 0.05, p.z), TIMBER);
         break;
       }
       default:
@@ -1450,6 +1552,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
       shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
       shrineFlames.size(0.45 + 0.55 * shrineLit, shrineLit);
+      // Being kindled, its logs glow first, then its coals catch, then it burns up.
+      shrineFlames.bed(THREE.MathUtils.smoothstep(shrineLit, 0.04, 0.4));
+      setCharHeat(mats.shrineChar!, Math.min(1, shrineLit * 2.5));
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
       driftClouds(land.material, time);
       if (river) driftWater(river, time);

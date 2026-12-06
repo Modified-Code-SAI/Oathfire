@@ -98,6 +98,14 @@ export const PLACES: Readonly<Record<string, Place>> = {
     crickets: 0.07,
     creaks: [9, 22],
   },
+  // Hewnhollow: a stone quarry. Its bare cut faces close either side of the pits throw back a quick, hard, bright
+  // echo; crickets in the turf up on the land, and the crane's timbers creaking now and then.
+  hewnhollow: {
+    air: 'air', airGain: 0.1,
+    room: { length: 1.8, decay: 5, early: [[0.024, 0.66], [0.041, -0.55], [0.061, 0.46], [0.084, -0.34], [0.112, 0.22]], wet: 0.6, dark: 0.05 },
+    crickets: 0.05,
+    creaks: [16, 34],
+  },
 };
 
 /** The place a map is, by its id, or the yard's for a map with none of its own. */

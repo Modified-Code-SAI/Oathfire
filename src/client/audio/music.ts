@@ -1,20 +1,25 @@
-// Music: a theme for the menu, a piece for matches, and a short tune for how a match ends.
+// Music: a theme for the menu, a piece for the start of a match, a more urgent one for its last stretch,
+// and a short tune for how a match ends.
 //
 // The pieces are plain audio elements, apart from the sound engine. They are minutes long, so they
 // stream from their files as they play rather than being held whole in memory, and they must not be
 // squeezed together with the blows and spells. Each piece has a level that eases toward where the
 // game wants it every frame, so one piece fades out as the next comes in.
 //
-// How a match is scored: the match music swells as the fight begins, gives way to the wind and the
-// birds after a minute, and comes back for the last stretch. It sits under the spells, and dips for
-// a moment under the greatest blows. The menu theme plays while the menu is up and nothing is under
+// How a match is scored: the match music swells as the fight begins and gives way to the wind and the
+// birds after a minute. The last stretch has a piece of its own, started from its top as the stretch
+// begins, so the end of a match is heard as well as seen: the opening piece came back for it before,
+// and the end sounded like the start. Both sit under the spells, and dip for a moment under the
+// greatest blows. The menu theme plays while the menu is up and nothing is under
 // way. The pieces chosen are listed in public/assets/ART-CREDITS.md.
 
 import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes/types';
 
-export type Piece = 'menu' | 'match' | 'win' | 'loss';
-export const PIECES: readonly Piece[] = ['menu', 'match', 'win', 'loss'];
+export type Piece = 'menu' | 'match' | 'final' | 'win' | 'loss';
+export const PIECES: readonly Piece[] = ['menu', 'match', 'final', 'win', 'loss'];
+/** The pieces that go round again until they are faded out. */
+const LOOPED: readonly Piece[] = ['menu', 'match', 'final'];
 
 export const MUSIC = {
   /**
@@ -22,12 +27,12 @@ export const MUSIC = {
    * under a fight; when the engine's last squeeze (`MASTER` in audio.ts) stopped lifting the fight, the fight came down
    * about 4 dB, and the match music came down with it.
    */
-  level: { menu: 0.6, match: 0.27, win: 0.8, loss: 0.8 } as Record<Piece, number>,
+  level: { menu: 0.6, match: 0.27, final: 0.27, win: 0.8, loss: 0.8 } as Record<Piece, number>,
   /** Seconds of match music as a fight begins. */
   opening: 60,
-  /** Seconds left on the match clock when the match music comes back. */
+  /** Seconds left on the match clock when the last stretch's music comes in. */
   closing: 60,
-  /** In a match decided by defeats, the music comes back when either side is this close to winning. */
+  /** In a match decided by defeats, the last stretch's music comes in when either side is this close to winning. */
   closeDefeats: 5,
   /** Seconds to fade a piece in, and out. */
   rise: 2.5,
@@ -44,15 +49,17 @@ export interface Scene {
   match: 'none' | 'on' | 'over';
   /** Seconds this match has been played. */
   played: number;
-  /** True in the match's last stretch: see `closing`. */
+  /** True in the match's last stretch, when its own music plays: see `closing`. */
   closing: boolean;
 }
 
 /** How loud each piece should be for a scene, from 0 to 1. The tune of a match's end is started by `Music.end`. */
 export const wanted = (scene: Scene): Record<Piece, number> => {
-  const out: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
-  if (scene.match === 'on') out.match = scene.played < MUSIC.opening || scene.closing ? 1 : 0;
-  else if (scene.menu) out.menu = 1;
+  const out: Record<Piece, number> = { menu: 0, match: 0, final: 0, win: 0, loss: 0 };
+  if (scene.match === 'on') {
+    if (scene.closing) out.final = 1;
+    else if (scene.played < MUSIC.opening) out.match = 1;
+  } else if (scene.menu) out.menu = 1;
   return out;
 };
 
@@ -67,7 +74,7 @@ export interface Standing {
 }
 
 /**
- * True in the last stretch of a match, when the music comes back: the last minute on the clock, overtime
+ * True in the last stretch of a match, when its own music plays: the last minute on the clock, overtime
  * at the cart, a cart nearly home for a team one point from winning, or either side a few defeats from the
  * end of a match decided by defeats.
  */
@@ -88,8 +95,8 @@ export const closing = (s: Standing): boolean => {
  */
 export class Music {
   private readonly el = new Map<Piece, HTMLAudioElement>();
-  private readonly now: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
-  private target: Record<Piece, number> = { menu: 0, match: 0, win: 0, loss: 0 };
+  private readonly now: Record<Piece, number> = { menu: 0, match: 0, final: 0, win: 0, loss: 0 };
+  private target: Record<Piece, number> = { menu: 0, match: 0, final: 0, win: 0, loss: 0 };
   private volume = 0.7;
   private own = 0.6;
   private allowed = false;
@@ -124,9 +131,14 @@ export class Music {
     if (this.ending) {
       next.menu = 0;
       next.match = 0;
+      next.final = 0;
       next[this.ending] = 1;
     }
     if (scene.match === 'on' && this.target.match === 0 && next.match > 0 && this.now.match === 0 && scene.played < 1) this.restart();
+    // The last stretch's piece is fetched as a match begins, so it is ready to play when the stretch comes,
+    // and it starts from its top each time it comes in from silence.
+    if (scene.match === 'on') this.element('final');
+    if (next.final > 0 && this.target.final === 0 && this.now.final === 0) this.element('final').currentTime = 0;
     this.target = next;
   }
 
@@ -145,7 +157,7 @@ export class Music {
     const e = this.element(piece);
     e.currentTime = 0;
     this.now[piece] = 1;
-    this.target = { menu: 0, match: 0, win: 0, loss: 0, [piece]: 1 };
+    this.target = { menu: 0, match: 0, final: 0, win: 0, loss: 0, [piece]: 1 };
     this.resume(piece);
   }
 
@@ -195,7 +207,7 @@ export class Music {
     if (!e) {
       e = new Audio(`${this.base}${p}.mp3`);
       e.preload = 'auto';
-      e.loop = p === 'menu' || p === 'match';
+      e.loop = LOOPED.includes(p);
       e.volume = 0;
       this.el.set(p, e);
     }

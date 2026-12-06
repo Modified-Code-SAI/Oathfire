@@ -11,6 +11,11 @@
 // first time it is seen, keeps every program the game has ever drawn with. There are about eighty of them, a
 // little memory on the graphics card each; the kinds of material are few, however many materials are made.
 //
+// One trap: a ShaderMaterial's program is told apart by numbers three gives its code, and three gives the same code
+// a new number once every material using it has been thrown away. A ShaderMaterial made anew each match and thrown
+// away at its end therefore has a new program built at every match start, and kept for good here: two more programs
+// each match from the gate wards until they were made once and kept (`wards.ts`). Make such materials once.
+//
 // Kept is not yet built: whatever arrives after loading (a hero's body, what they carry, the hands, a beast's
 // shape) has its shaders built ahead with `warmShaders` before it is put in the world, side by side and away from
 // the frame, instead of by the first frame that draws it.

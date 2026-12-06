@@ -11,7 +11,7 @@ describe('the walkways painted on the ground', () => {
       const site = siteFor(map);
       for (const piece of map.pieces) {
         if (piece.shape !== 'box' || piece.ramp || piece.style === 'ground' || piece.style === 'barrier') continue;
-        if (Math.abs(top(piece)) > 0.02 || !groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z)) continue;
+        if (Math.abs(top(piece)) > 0.02 || !groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z, piece.pos.x - piece.half.x, piece.pos.x + piece.half.x)) continue;
         expect(earthOnGround(site, piece), `${map.id}: a ${piece.style} with its top on the ground at ${piece.pos.x}, ${piece.pos.z}`).toBe(true);
       }
     }
@@ -31,6 +31,13 @@ describe('the walkways painted on the ground', () => {
       const map = MATCH_MAPS[id]!;
       expect(map.pieces.filter((p) => earthOnGround(siteFor(map), p)).length).toBe(2);
     }
+  });
+
+  it('on a quarry map, only count as ground outside the hollow', () => {
+    const site = siteFor(MATCH_MAPS.hewnhollow!);
+    expect(groundLaid(site, 34, 61.5, -25.5, 25.5)).toBe(true);
+    expect(groundLaid(site, 0, 34, 26, 40)).toBe(true);
+    expect(groundLaid(site, 11, 34, -5, 5)).toBe(false);
   });
 
   it('on a river map, only count as ground out on the banks', () => {

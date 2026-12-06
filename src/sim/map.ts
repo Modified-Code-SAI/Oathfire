@@ -54,6 +54,13 @@ export type PieceStyle =
   | 'crag'
   /** A column that fell against something and lies leaning on it: a ramp, drawn as the column. */
   | 'fallen'
+  // Hewnhollow's: a quarry.
+  /** Rock as the quarrymen left it: cut faces in courses, with the land's turf on top, or a bare cut floor below it. */
+  | 'cut'
+  /** A block of dressed stone, cut and waiting to be hauled away. */
+  | 'hewn'
+  /** Cribbing: timbers laid crosswise in courses, under a timber stair or stage. */
+  | 'crib'
   /**
    * Part of the solid shape of something another piece draws: the slopes of a roof, a chimney, a fire bowl.
    * Nothing is drawn for it on its own. It is there so that what a hero stands on is what they see.

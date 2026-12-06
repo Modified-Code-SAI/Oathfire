@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, REAR, WALLED, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -476,5 +476,68 @@ describe('a sound from behind a wall', () => {
     const beside = heard({ x: 0, y: 0, z: 1 }, () => false);
     expect(beside.asked).toHaveLength(0);
     expect(beside.cutoff).toBeGreaterThan(WALLED.cutoff * 4);
+  });
+});
+
+describe("the player's own sounds", () => {
+  const pans = (at: V3 | null, name: Parameters<GameAudio['play']>[0] = 'weight.cinderBolt'): number[] => {
+    const { audio, chain, fixed } = engine();
+    audio.play(name, at);
+    return chain.made.filter((n) => !fixed.has(n) && n.kind === 'panner').map((n) => n.pan.value);
+  };
+
+  it('are heard wide: bright layers set to either side, the weight left in the middle', () => {
+    // Two takes of the blast (bright), one of the thump (weight); the flame has no recording here.
+    for (let i = 0; i < 20; i++) {
+      const sides = pans(null);
+      expect(sides).toHaveLength(2);
+      expect(Math.sign(sides[0]!)).toBe(-Math.sign(sides[1]!));
+      for (const side of sides) {
+        expect(Math.abs(side)).toBeLessThanOrEqual(WIDE.spread + 1e-9);
+        expect(Math.abs(side)).toBeGreaterThanOrEqual(WIDE.spread * (1 - WIDE.jitter) - 1e-9);
+      }
+    }
+  });
+
+  it('stay as loud as they were: a panned layer is lifted back to the power of one heard from both sides', () => {
+    const { audio, chain, fixed } = engine();
+    audio.play('weight.cinderBolt', null);
+    const panners = chain.made.filter((n) => !fixed.has(n) && n.kind === 'panner');
+    for (const pan of panners) {
+      const lift = chain.made.find((n) => n.kind === 'gain' && n.to.has(pan))!;
+      expect(lift.gain.value).toBeCloseTo(Math.SQRT2);
+      // Equal power either side: the two sides' shares squared add up to two, as a layer heard whole from both does.
+      const x = ((pan.pan.value + 1) * Math.PI) / 4;
+      expect((lift.gain.value * Math.cos(x)) ** 2 + (lift.gain.value * Math.sin(x)) ** 2).toBeCloseTo(2);
+    }
+  });
+
+  it('start on either side, so no side is favoured', () => {
+    const { audio, chain, fixed } = engine();
+    let first = 0;
+    for (let i = 0; i < 40; i++) {
+      const before = new Set(chain.made);
+      audio.play('weight.cinderBolt', null);
+      chain.pass(1);
+      const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n) && n.kind === 'panner');
+      first += Math.sign(made[0]!.pan.value);
+    }
+    // As many sounds start on the left as on the right, give or take a few.
+    expect(Math.abs(first)).toBeLessThanOrEqual(6);
+  });
+
+  it('are not spread when heard from a place in the world, nor the hit confirm', () => {
+    // One panner: the sound's own, which sets it where it was made.
+    expect(pans({ x: 6, y: 0, z: 0 })).toHaveLength(1);
+    const { audio, chain, fixed } = engine();
+    audio.confirm(false, 40);
+    expect(chain.made.filter((n) => !fixed.has(n) && n.kind === 'panner')).toHaveLength(0);
+  });
+
+  it('leave nothing wired in once they are over', () => {
+    const { audio, chain, wired } = engine();
+    audio.play('weight.cinderBolt', null);
+    chain.pass(5);
+    expect(wired()).toHaveLength(0);
   });
 });

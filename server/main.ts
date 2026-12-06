@@ -15,11 +15,17 @@
 //   REST_SECONDS      seconds between one match ending and the next starting (default 15)
 //   ACCOUNTS          set to off to take every player's forms as sent, without checking signed-in players' saves
 //   FIREBASE_PROJECT  the Firebase project whose sign-in and saves are used (default: the game's own, oathfire-a77d7)
+//   ROUTES_FILE       the bots' route maps, worked out when the server was built (server/bots/bake.ts). Without it,
+//                     each is worked out while the server runs, which holds up every room for a second or more.
 
+import { readFileSync } from 'node:fs';
 import { MATCH_YARD } from '../src/client/match/arena';
+import { MAPS } from '../src/sim/net/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';
 import { accounts } from './accounts';
+import { type BakedRoutes, loadRoutes } from './bots/nav';
 import { DEFAULT_ORIGINS, listen } from './listen';
+import { faultText } from './lobby';
 import { MATCH_RULES } from './match';
 
 const env = process.env;
@@ -32,6 +38,17 @@ const port = number(env.PORT, DEFAULT_PORT);
 const origins = env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean) ?? DEFAULT_ORIGINS;
 const stamp = (): string => new Date().toISOString().slice(11, 19);
 const log = (line: string): void => console.log(`${stamp()}  ${line}`);
+
+// Route maps worked out when the server was built, so that no room waits while one is worked out here. Any map
+// changed since is left out and worked out as before, ahead of need.
+if (env.ROUTES_FILE) {
+  try {
+    const { loaded, stale } = loadRoutes(JSON.parse(readFileSync(env.ROUTES_FILE, 'utf8')) as BakedRoutes, MAPS);
+    log(`Route maps read for ${loaded.join(', ') || 'no map'}.${stale.length ? ` Changed since, so worked out here: ${stale.join(', ')}.` : ''}`);
+  } catch (error) {
+    log(`The route maps in ${env.ROUTES_FILE} could not be read, so they are worked out here: ${faultText(error)}`);
+  }
+}
 
 const server = await listen({
   port,

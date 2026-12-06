@@ -1,0 +1,144 @@
+// The player's card at the top of the Career page, with what can be chosen for it beside it: the name on it, the
+// hero on it, the title under the name, and what it stands on. Backdrops not yet earned are shown, locked, with
+// what earns them.
+
+import { BACKDROPS, type BackdropId, backdropEarned } from '../../sim/card';
+import { type Body, HERO_IDS, type HeroId, heroName } from '../../sim/data';
+import { TITLES, titleName } from '../../sim/mastery';
+import { HERO_COLORS } from '../hud/icons';
+import { rankName } from '../ladder/ladder';
+import { backdropPicture, cardHtml, cardRank } from './card';
+import { type CardChoice, type CardKeeping, DEFAULT_CHOICE, type TitleChoice, cardOf, choiceFrom, choiceText, mostPlayed, sourcesOf } from './choice';
+
+const BODIES: readonly Body[] = ['male', 'female'];
+
+const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** What a locked backdrop asks for: "Reach Gold on the ladder". */
+const earnWords = (rank: number): string => `Reach ${rankName(cardRank(rank)).replace(/ III$/, '')} on the ranked ladder`;
+
+const heroValue = (hero: HeroId, body: Body): string => `${hero}:${body}`;
+const titleValue = (title: TitleChoice): string => (typeof title === 'string' ? title : `${title.hero}:${title.index}`);
+
+/** The card and its choices, as markup. */
+export const cardSection = (keeping: CardKeeping): string => {
+  const choice = choiceFrom(keeping.settings.card) ?? DEFAULT_CHOICE;
+  const src = sourcesOf(keeping);
+  const card = cardOf(choice, src);
+  const most = mostPlayed(src);
+
+  const heroOptions = [
+    `<option value="auto"${choice.hero === 'auto' ? ' selected' : ''}>Most played (${esc(heroName(most, src.menuBody).split(' ')[0]!)})</option>`,
+    ...HERO_IDS.flatMap((hero) =>
+      BODIES.map((body) => {
+        const on = choice.hero === hero && choice.body === body;
+        return `<option value="${heroValue(hero, body)}"${on ? ' selected' : ''}>${esc(heroName(hero, body))}</option>`;
+      })),
+  ].join('');
+
+  const worn = titleName(card.hero, src.worn(card.hero));
+  const chosen = titleValue(choice.title);
+  const earned = HERO_IDS.flatMap((hero) => {
+    const count = src.titles(hero);
+    if (count <= 0) return [];
+    const options = TITLES[hero].slice(0, count).map((name, index) => {
+      const value = `${hero}:${index}`;
+      return `<option value="${value}"${chosen === value ? ' selected' : ''}>${esc(name)}</option>`;
+    });
+    return [`<optgroup label="${esc(heroName(hero, src.menuBody))}">${options.join('')}</optgroup>`];
+  });
+  const titleOptions = [
+    `<option value="auto"${chosen === 'auto' ? ' selected' : ''}>${worn ? `Hero's own (${esc(worn)})` : "Hero's own"}</option>`,
+    `<option value="none"${chosen === 'none' ? ' selected' : ''}>No title</option>`,
+    ...earned,
+  ].join('');
+
+  const peak = src.ladder.played > 0 ? src.ladder.peak : 0;
+  const swatches = BACKDROPS.map((b) => {
+    const open = backdropEarned(b.id, peak);
+    const picture = backdropPicture(b.id);
+    const tip = open ? b.name : `${b.name}: ${earnWords(b.rank)}`;
+    return `<button type="button" class="pc-swatch bd-${b.id}${card.backdrop === b.id ? ' on' : ''}${open ? '' : ' locked'}" data-backdrop="${b.id}" title="${esc(tip)}" aria-label="${esc(tip)}"${open ? '' : ' aria-disabled="true"'}>
+      <i class="pc-back"${picture ? ` style="background-image:url('${picture}')"` : ''}></i>${open ? '' : '<b class="pc-lock"></b>'}
+    </button>`;
+  }).join('');
+  const lockedCount = BACKDROPS.filter((b) => !backdropEarned(b.id, peak)).length;
+
+  return `
+    <h3 class="cr-h">Your card <em>others see it beside your name online</em></h3>
+    <div class="pc-edit">
+      <div class="pc-show">${cardHtml(card, { name: card.name })}</div>
+      <div class="pc-choices" style="--hero:${HERO_COLORS[card.hero][0]}">
+        <label>Name<input type="text" class="pc-namebox" data-card="name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false" value="${esc(keeping.settings.name)}"></label>
+        <label>Hero<select data-card="hero">${heroOptions}</select></label>
+        <label>Title<select data-card="title">${titleOptions}</select></label>
+        <div class="pc-pick"><span>Backdrop</span><div class="pc-swatches">${swatches}</div>${lockedCount ? `<p class="pc-note">Climb the ranked ladder to earn the ${lockedCount === 1 ? 'last one' : `last ${lockedCount}`}. The frame shines brighter as your mastery of the card's hero grows.</p>` : ''}</div>
+      </div>
+    </div>`;
+};
+
+/** What a change to one of the card's choices makes of them. */
+export const choiceAfter = (choice: CardChoice, what: string, value: string): CardChoice => {
+  if (what === 'hero') {
+    if (value === 'auto') return { ...choice, hero: 'auto' };
+    const [hero, body] = value.split(':');
+    if (!(HERO_IDS as readonly string[]).includes(hero ?? '')) return choice;
+    return { ...choice, hero: hero as HeroId, body: body === 'male' ? 'male' : 'female' };
+  }
+  if (what === 'title') {
+    if (value === 'auto' || value === 'none') return { ...choice, title: value };
+    const [hero, index] = value.split(':');
+    if (!(HERO_IDS as readonly string[]).includes(hero ?? '')) return choice;
+    return { ...choice, title: { hero: hero as HeroId, index: Number(index) } };
+  }
+  if (what === 'backdrop' && BACKDROPS.some((b) => b.id === value)) return { ...choice, backdrop: value as BackdropId };
+  return choice;
+};
+
+/**
+ * Makes the card's choices on the Career page work. `changed` is told which setting changed (the card's, or the
+ * name), after it has been changed in `keeping.settings`.
+ */
+export const bindCardEditor = (page: HTMLElement, keeping: CardKeeping & { settings: { card: string; name: string } }, changed: (key: 'card' | 'name') => void): void => {
+  const redraw = (): void => {
+    const show = page.querySelector<HTMLElement>('.pc-show');
+    if (!show) return;
+    const card = cardOf(choiceFrom(keeping.settings.card) ?? DEFAULT_CHOICE, sourcesOf(keeping));
+    show.innerHTML = cardHtml(card, { name: card.name });
+    for (const b of page.querySelectorAll<HTMLElement>('.pc-swatch')) b.classList.toggle('on', b.dataset.backdrop === card.backdrop);
+    page.querySelector<HTMLElement>('.pc-choices')?.style.setProperty('--hero', HERO_COLORS[card.hero][0]);
+  };
+  const choose = (what: string, value: string): void => {
+    const before = choiceFrom(keeping.settings.card) ?? DEFAULT_CHOICE;
+    const after = choiceAfter(before, what, value);
+    const text = choiceText(after);
+    if (text === choiceText(before)) return;
+    keeping.settings.card = text;
+    changed('card');
+    // The title "as your hero wears it" names another title when the hero changes, so the choices are drawn again.
+    if (what === 'hero') {
+      const edit = page.querySelector<HTMLElement>('.pc-edit');
+      const fresh = document.createElement('div');
+      fresh.innerHTML = cardSection(keeping);
+      const next = fresh.querySelector<HTMLElement>('.pc-edit');
+      if (edit && next) edit.replaceWith(next);
+      page.querySelector<HTMLSelectElement>('select[data-card="hero"]')?.focus();
+    } else redraw();
+  };
+  page.addEventListener('change', (e) => {
+    const select = (e.target as HTMLElement).closest<HTMLSelectElement>('select[data-card]');
+    if (select) choose(select.dataset.card!, select.value);
+  });
+  page.addEventListener('input', (e) => {
+    const box = (e.target as HTMLElement).closest<HTMLInputElement>('input[data-card="name"]');
+    if (!box) return;
+    keeping.settings.name = box.value.slice(0, 16);
+    changed('name');
+    redraw();
+  });
+  page.addEventListener('click', (e) => {
+    const swatch = (e.target as HTMLElement).closest<HTMLElement>('.pc-swatch');
+    if (!swatch || swatch.classList.contains('locked')) return;
+    choose('backdrop', swatch.dataset.backdrop!);
+  });
+};

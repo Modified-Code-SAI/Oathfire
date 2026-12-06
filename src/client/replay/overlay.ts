@@ -1,6 +1,8 @@
 // What is written over a replay: bands across the top and bottom of the picture, who it is about, and how to skip it.
 
 import { type Body, HERO_DATA, type HeroId } from '../../sim/data';
+import type { CardInfo } from '../../sim/card';
+import { cardHtml } from '../card/card';
 import { formName, paintingFor } from '../hud/cues';
 import { HERO_COLORS, facePicture, pictureOf } from '../hud/icons';
 import './replay.css';
@@ -14,6 +16,8 @@ export interface Billed {
   body: Body;
   /** Friend or foe to the player, or the player themselves. */
   side: 'friend' | 'foe' | 'own';
+  /** Online, the card of a person (card/card.ts), shown in place of their face and name. */
+  card?: CardInfo | null;
 }
 
 export interface Billing {
@@ -63,7 +67,8 @@ export class ReplayOverlay {
         : '';
     } else if (b.words) line = `<div class="rv-line"><span>${esc(b.words)}</span></div>`;
     const title = b.kind === 'defeat' ? (who.side === 'own' ? 'Your fall' : 'Defeated by') : 'Moment of the match';
-    this.head.innerHTML = `<span class="rv-kind">${title}</span><div class="rv-who">${face}${named}</div>${line}`;
+    const shown = who.card ? cardHtml(who.card, { name: who.name, cls: 'slim' }) : `${face}${named}`;
+    this.head.innerHTML = `<span class="rv-kind">${title}</span><div class="rv-who">${shown}</div>${line}`;
     this.el.style.setProperty('--hero-deep', deep);
     this.el.style.setProperty('--hero-light', light);
     this.el.classList.toggle('highlight', b.kind === 'highlight');
