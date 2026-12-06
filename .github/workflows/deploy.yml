@@ -109,8 +109,8 @@ jobs:
       - name: See whether the server's code changed
         id: changed
         run: |
-          # Everything the server is built from.
-          paths='server/ src/sim/ src/client/match/ package.json package-lock.json tsconfig.json Dockerfile .gcloudignore'
+          # Everything the server is built from (server/tests/roots.test.ts checks that its code reaches no further).
+          paths='server/ src/sim/ package.json package-lock.json tsconfig.json Dockerfile .gcloudignore'
           running=$(gcloud run services describe oathfire-match --region us-east1 --project oathfire-516402 --format='value(metadata.labels.commit)' || true)
           echo "The server was built from: ${running:-unknown}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$running" ] || ! git cat-file -e "$running^{commit}" 2>/dev/null; then

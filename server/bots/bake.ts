@@ -7,7 +7,7 @@
 // MAP is read as server/main.ts reads it, so that the plain fight's yard is among the maps written.
 
 import { writeFileSync } from 'node:fs';
-import { MATCH_YARD } from '../../src/client/match/arena';
+import { MATCH_YARD } from '../../src/sim/net/arena';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby } from '../lobby';
 import { bakeRoutes } from './nav';

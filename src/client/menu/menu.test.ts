@@ -3,8 +3,8 @@
 
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { MATCH_YARD } from '../match/arena';
-import { PRACTICE_YARD } from '../match/props';
+import { PRACTICE_YARD } from '../../sim/maps/yardProps';
+import { MATCH_YARD } from '../../sim/net/arena';
 import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { MapCollision, initPhysics } from '../../sim/physics';

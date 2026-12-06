@@ -6,9 +6,8 @@
 // in the match, until someone takes it. Quick play rooms always have bots.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FREEPLAY_YARD, MATCH_YARD } from '../../src/client/match/arena';
 import { OnlineSession } from '../../src/client/match/online';
-import { DUEL, roomChoice } from '../../src/sim/net/arena';
+import { DUEL, FREEPLAY_YARD, MATCH_YARD, roomChoice } from '../../src/sim/net/arena';
 import { HERO_IDS } from '../../src/sim/data';
 import { type Hello, PROTOCOL_VERSION, type RosterUpdate, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';

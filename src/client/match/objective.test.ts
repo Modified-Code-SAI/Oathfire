@@ -5,7 +5,7 @@ import type { ObjectiveEvent } from '../../sim/modes';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
 import type { Game } from '../settings';
-import { MATCH_YARD } from './arena';
+import { MATCH_YARD } from '../../sim/net/arena';
 import { FIRST_MAP, Session } from './session';
 
 beforeAll(async () => {

@@ -8,11 +8,14 @@
 // also played against bots, in the browser.
 //
 // For the plain fight the yard's walls and cover are borrowed: the straw dummies are taken out and each
-// team is given its own end to start from.
+// team is given its own end to start from. A match against bots, in the browser or filling an online room, has
+// walls and cover stood before each end as well (`maps/matchYard.ts`).
 
 import type { MapDef, SpawnPoint } from '../map';
 import { MATCH_MAPS } from '../maps';
+import { MATCH_ONLY } from '../maps/matchYard';
 import { YARD } from '../maps/yard';
+import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS } from '../maps/yardProps';
 import type { ObjectiveMode } from '../modes/types';
 import { v3 } from '../vec';
 
@@ -32,11 +35,33 @@ export const SKIRMISH_YARD: MapDef = {
   spawns: [...row(0, 20, 0), ...row(1, -29, Math.PI)],
 };
 
+/** The yard a match against bots is fought in: the plain fight's yard, with the match's walls and cover and the yard's props. */
+export const MATCH_YARD: MapDef = {
+  ...SKIRMISH_YARD,
+  id: 'proving-yard-match',
+  pieces: [...SKIRMISH_YARD.pieces, ...MATCH_ONLY, ...PROP_PIECES],
+  props: YARD_PROPS,
+};
+
+/**
+ * Free play with friends online: the practice yard as it is played here, with its dummies and props, and each
+ * team given an end to start from. Team 1 starts at the south end, where practice starts; team 2 at the north,
+ * clear of the hay cart, the arch and the long-range dummies, looking back down the yard. Nothing is stood up
+ * that the practice yard does not have.
+ */
+export const FREEPLAY_YARD: MapDef = {
+  ...PRACTICE_YARD,
+  id: 'proving-yard-free',
+  spawns: [...row(0, 20, 0), ...row(1, -24, Math.PI)],
+};
+
 /** Every map a match can be played on, by id. The server and a player's game each find the map by its id. */
 export const MAPS: Record<string, MapDef> = {
   [YARD.id]: YARD,
   [SKIRMISH_YARD.id]: SKIRMISH_YARD,
   ...MATCH_MAPS,
+  [MATCH_YARD.id]: MATCH_YARD,
+  [FREEPLAY_YARD.id]: FREEPLAY_YARD,
 };
 
 export const DEFAULT_MAP = SKIRMISH_YARD.id;

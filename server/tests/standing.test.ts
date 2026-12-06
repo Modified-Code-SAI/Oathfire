@@ -4,9 +4,8 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STANDARD_BUILD, TICK_RATE } from '../../src/sim/data';
-import { MATCH_YARD } from '../../src/client/match/arena';
 import { OnlineSession } from '../../src/client/match/online';
-import { MAPS } from '../../src/sim/net/arena';
+import { MAPS, MATCH_YARD } from '../../src/sim/net/arena';
 import { PROTOCOL_VERSION, type ServerText, type Standing } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
 import { type Connection, Match, type Seat } from '../match';

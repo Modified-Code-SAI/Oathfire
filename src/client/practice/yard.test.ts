@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_IDS, type HeroId, TICK_RATE, formsOf } from '../../sim/data';
 import { initPhysics } from '../../sim/physics';
 import { BTN, NO_INPUT } from '../../sim/types';
-import { PRACTICE_YARD } from '../match/props';
+import { PRACTICE_YARD } from '../../sim/maps/yardProps';
 import { Session } from '../match/session';
 import { DEFAULT_SETTINGS } from '../settings';
 import { seenSight } from '../intro/sight';

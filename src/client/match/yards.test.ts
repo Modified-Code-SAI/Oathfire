@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { YARD } from '../../sim/maps/yard';
+import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS, underProp } from '../../sim/maps/yardProps';
+import { FREEPLAY_YARD, MATCH_YARD } from '../../sim/net/arena';
 import { MapCollision, initPhysics } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
-import { FREEPLAY_YARD, MATCH_YARD } from './arena';
-import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS, underProp } from './props';
 import { Session } from './session';
 
 beforeAll(async () => {

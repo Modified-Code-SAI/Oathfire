@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 import { MATCH_MAPS } from '../../sim/maps';
+import { MATCH_ONLY } from '../../sim/maps/matchYard';
 import { YARD } from '../../sim/maps/yard';
-import { MATCH_ONLY } from '../match/arena';
-import { YARD_PROPS, underProp } from '../match/props';
+import { YARD_PROPS, underProp } from '../../sim/maps/yardProps';
 import { CampVisuals } from '../render/camp';
 import { DraughtVisuals } from '../render/draughts';
 import { LiftVisuals } from '../render/lifts';

@@ -13,10 +13,9 @@
 // Someone opening a private room for friends can also leave the bots out, and play
 // a duel or free play there (`roomSetup`).
 
-import { FREEPLAY_YARD, MATCH_YARD } from '../src/client/match/arena';
 import { TICK_RATE, ticks } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, HOSTED_GAMES, MAPS, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
+import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, FREEPLAY_YARD, HOSTED_GAMES, MAPS, MATCH_YARD, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
