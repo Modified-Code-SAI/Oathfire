@@ -22,6 +22,7 @@ import { Builds, EARNING, type Earned } from '../builds/store';
 import { Challenges, type ChallengeNews } from '../challenges/store';
 import { challengesDock, challengesNews, challengesPage } from '../challenges/view';
 import { careerPage } from '../career/view';
+import { bindCardEditor, cardSection } from '../card/editor';
 import type { BestStat } from '../../sim/career';
 import { type ResultRow, teamTables } from '../hud/hud';
 import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
@@ -755,6 +756,8 @@ export class Menu {
       });
     }
     this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
+    // The player's card at the top of the Career page: its name is the one played under online.
+    bindCardEditor(this.q('.m-page[data-page="career"]'), { settings: this.settings, builds: this.builds }, (key) => this.callbacks.onSettings(this.settings, key));
 
     // The title gives way to the menu at a click or a key, which also lets the browser start the sound.
     this.el.addEventListener('pointerdown', (event) => {
@@ -876,7 +879,7 @@ export class Menu {
     if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
-    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), ladderCareer(this.ladder));
+    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder));
     if (page === 'trials') this.showTrials();
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);

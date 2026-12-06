@@ -8,6 +8,7 @@ import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
 import { cleanTitle } from '../src/sim/mastery';
+import { cleanCard } from '../src/sim/card';
 import type { MapDef } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
@@ -40,7 +41,8 @@ export interface MatchServer {
 
 const HELLO_TIMEOUT_MS = 5000;
 /** A hello is small, but a signed-in player's carries their sign-in token, about a kilobyte. */
-const HELLO_MAX_BYTES = 600 + TOKEN_MAX;
+// A card (src/sim/card.ts) takes about 140 of these.
+const HELLO_MAX_BYTES = 800 + TOKEN_MAX;
 /** More than this many malformed messages and the connection is dropped. */
 const STRIKES_ALLOWED = 8;
 /** The longest key a player may bring back to their seat. The server's own are 20 letters. */
@@ -158,6 +160,7 @@ const parsePick = (text: string): Pick | null => {
       team: parseTeam(raw.team),
       token: parseToken(raw.token),
       title: parseTitle(raw.title),
+      card: cleanCard(raw.card),
     };
   } catch {
     return null;
@@ -189,6 +192,7 @@ const parseHello = (text: string): Hello | null => {
       key: typeof raw.key === 'string' && raw.key.length <= KEY_MAX ? raw.key : null,
       reopen: raw.reopen === true,
       title: parseTitle(raw.title),
+      card: cleanCard(raw.card),
     };
   } catch {
     return null;

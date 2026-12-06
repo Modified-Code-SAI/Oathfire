@@ -1,4 +1,4 @@
-// Signed-in players: checking who they are, and which forms and titles they have really earned.
+// Signed-in players: checking who they are, and which forms, titles and card they have really earned.
 //
 // A player who has signed in with Google sends the sign-in token Firebase gave them with their hello.
 // The server checks Google's signature on it, which says which account it belongs to, then reads that
@@ -12,6 +12,7 @@ import { HERO_IDS, type HeroId } from '../src/sim/data';
 import { FIREBASE_PROJECT, type Fetch, readSave } from '../src/sim/net/firestore';
 import type { Hello } from '../src/sim/net/protocol';
 import { titleEarned } from '../src/sim/mastery';
+import { type CardInfo, earnedCard } from '../src/sim/card';
 import { earnedBuild, emptyProgress } from '../src/sim/progress';
 
 /** Google's public keys for Firebase sign-in tokens, by key id. */
@@ -107,6 +108,7 @@ export interface Checked {
   build?: Hello['build'];
   token?: string | null;
   title?: number | null;
+  card?: CardInfo | null;
 }
 
 export const accounts = (options: AccountsOptions = {}): Accounts => {
@@ -124,11 +126,13 @@ export const accounts = (options: AccountsOptions = {}): Accounts => {
     if (!(HERO_IDS as readonly string[]).includes(hello.hero)) return hello;
     const save = (await readSave(who.uid, token, { project, fetch: doFetch, timeoutMs })) ?? emptyProgress();
     const build = earnedBuild(save, hello.hero as HeroId, hello.build);
+    // A card shows only what the save has earned: its rank, backdrop, title and level.
+    const card = hello.card ? { card: earnedCard(hello.card, save) } : {};
     // A title the save has not earned is not worn. One not asked for is left for the match to keep as it is.
     const asked = hello.title;
-    if (typeof asked !== 'number') return { ...hello, build };
+    if (typeof asked !== 'number') return { ...hello, build, ...card };
     const hero = save.heroes[hello.hero as HeroId];
-    return { ...hello, build, title: titleEarned(hero?.mastery ?? hero?.total ?? 0, asked) ? asked : -1 };
+    return { ...hello, build, ...card, title: titleEarned(hero?.mastery ?? hero?.total ?? 0, asked) ? asked : -1 };
   };
 
   return {

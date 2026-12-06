@@ -1,10 +1,12 @@
 // What is written over the opening of a match (intro.ts): bands across the top and bottom of the picture, as a
 // replay has; the mode, the map and what the match is for while the camera sweeps over it; and then both teams
 // side by side along the bottom, each hero's portrait with their name, the player's own in the middle of theirs
-// with their title. The key to skip it sits in the bottom band throughout.
+// with their title, and the player's own card high on the left. The key to skip it sits in the bottom band throughout.
 
 import { type Body, HERO_DATA, type HeroId, ROLE_NAMES } from '../../sim/data';
 import { type HudWidth, hudInset } from '../hud/cues';
+import { cardHtml } from '../card/card';
+import type { CardView } from '../card/choice';
 import { HERO_COLORS, tallPicture } from '../hud/icons';
 import './intro.css';
 
@@ -33,6 +35,8 @@ export interface IntroInfo {
   /** The player's team, the player among them, and the other team. */
   ours: readonly IntroHero[];
   theirs: readonly IntroHero[];
+  /** The player's card (card/card.ts), shown beside the line-up. */
+  card?: CardView | null;
 }
 
 /**
@@ -62,6 +66,7 @@ export class IntroOverlay {
   readonly el: HTMLDivElement;
   private readonly title: HTMLElement;
   private readonly versus: HTMLElement;
+  private readonly mine: HTMLElement;
   private fitFor = '';
 
   constructor(root: HTMLElement) {
@@ -71,10 +76,12 @@ export class IntroOverlay {
       <i class="iv-band top"></i><i class="iv-band bottom"></i>
       <div class="iv-title"></div>
       <div class="iv-versus"></div>
+      <div class="iv-mine"></div>
       <p class="iv-skip"><kbd>Any key</kbd>Skip</p>`;
     root.appendChild(this.el);
     this.title = this.el.querySelector('.iv-title')!;
     this.versus = this.el.querySelector('.iv-versus')!;
+    this.mine = this.el.querySelector('.iv-mine')!;
   }
 
   /** Fills the overlay for a match, hidden until `show`. */
@@ -84,6 +91,7 @@ export class IntroOverlay {
     const side = (list: readonly IntroHero[], who: 'friend' | 'foe', label: string): string =>
       `<div class="iv-side ${who === 'friend' ? 'ours' : 'theirs'}"><p class="iv-team">${label}</p><div class="iv-cards">${list.map((h, i) => card(h, who, i, list.length)).join('')}</div></div>`;
     this.versus.innerHTML = `${side(ours, 'friend', 'Your team')}<b class="iv-vs">vs</b>${side(info.theirs, 'foe', 'Enemy team')}`;
+    this.mine.innerHTML = info.card ? cardHtml(info.card, { name: info.card.name, over: 'You' }) : '';
     this.el.className = 'intro-veil';
   }
 

@@ -4,6 +4,7 @@
 // The server runs the match. This keeps track of who is in which seat and how the match stands,
 // in the same shape the screen reads from a match played here in the browser (`Sitting`).
 
+import type { CardInfo } from '../../sim/card';
 import type { Body, HeroId } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
@@ -23,6 +24,7 @@ export const tidyRoom = (typed: string): string => typed.toUpperCase().replace(/
 class OnlineSeat implements Seat {
   readonly bot = null;
   title = -1;
+  card: CardInfo | null = null;
   defeats = 0;
   assists = 0;
   falls = 0;
@@ -80,6 +82,8 @@ export class OnlineSession implements Sitting {
   lost: string | null = null;
   /** The title last asked to wear in the room, so that it is sent again only when it changes. */
   titleSent = -1;
+  /** The card last shown to the room, so that it is sent again only when it changes. */
+  cardSent: CardInfo | null = null;
   /** True while the server says a bot is playing this player's hero for them, as they have sent nothing for a while. */
   private stoodIn = false;
   /** True once the hero has come back to the player from the bot that stood in, until that is told. */
@@ -289,6 +293,7 @@ export class OnlineSession implements Sitting {
         had.name = name;
         had.person = !info.bot;
         had.title = info.title ?? -1;
+        had.card = info.card ?? null;
         next.push(had);
         continue;
       }
@@ -300,6 +305,7 @@ export class OnlineSession implements Sitting {
       }
       const seat = new OnlineSeat(world, info.seat, info.team, info.hero, info.body, shown(info.name), info.unit, !info.bot, unit);
       seat.title = info.title ?? -1;
+      seat.card = info.card ?? null;
       next.push(seat);
       changed = true;
     }
