@@ -49,6 +49,7 @@ import { type GauntletChange, type GauntletSave, gauntletFrom, gauntletText, giv
 import { bindGauntlet, gauntletCareer, gauntletNews, gauntletPanel, gauntletWhat } from '../gauntlet/view';
 import { type MatchedChange, matchedFrom, matchedStart, nearestSetting } from '../match/matched';
 import { matchedLine, matchedNews, matchedWhat } from '../matched/view';
+import { bindHints, hintAttrs } from './hints';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
@@ -417,7 +418,7 @@ export class Menu {
   ) {
     const heroButton = (id: HeroId): string => {
       const hero = HERO_DATA[id];
-      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]}" title="${hero.archetype}, ${ROLE_NAMES[hero.role]}"><img class="face" alt="" draggable="false">${svg(ROLE_MARKS[hero.role], 'role')}<b>${hero.archetype}</b></button>`;
+      return `<button type="button" class="hero" data-hero="${id}" style="--hero:${HERO_COLORS[id][0]};--chars:${hero.archetype.length}"${hintAttrs(`${hero.archetype}, ${ROLE_NAMES[hero.role]}`)}><img class="face" alt="" draggable="false">${svg(ROLE_MARKS[hero.role], 'role')}<b>${hero.archetype}</b></button>`;
     };
     const modeButton = (mode: Mode, name: string, line: string, soon = false): string =>
       `<button type="button" data-mode="${mode}"${soon ? ' class="soon" disabled' : ''}>${MODE_MARKS[mode]}<b>${name}</b><span>${line}</span>${soon ? '<i>Soon</i>' : ''}</button>`;
@@ -451,7 +452,7 @@ export class Menu {
         </div>
       </section>
       <header class="m-top">
-        <button type="button" class="m-back" title="Back to the match (Esc)">&lsaquo; Back</button>
+        <button type="button" class="m-back"${hintAttrs('Back to the match (Esc)', false)}>&lsaquo; Back</button>
         <div class="m-brand">Oathfire</div>
         <nav class="m-tabs">
           <button type="button" data-page="play">Play</button>
@@ -494,7 +495,7 @@ export class Menu {
           <div class="maps" style="--maps:${MAP_CARDS.length}">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
         </div>
         <div class="m-sub levels-block">
-          <h3><span class="l-head">Bots</span><button type="button" class="l-match" aria-pressed="false" title="Bots that ease off or sharpen as you play, so matches stay close"><i></i>Match me</button></h3>
+          <h3><span class="l-head">Bots</span><button type="button" class="l-match" aria-pressed="false"${hintAttrs('Bots that ease off or sharpen as you play, so matches stay close', false)}><i></i>Match me</button></h3>
           <div class="levels">${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}">${LEVELS[d].name}</button>`).join('')}</div>
           <p class="l-line"></p>
         </div>
@@ -531,8 +532,8 @@ export class Menu {
         ${SETTINGS_MARKUP}
       </section>
       <div class="m-dock">
-        <button type="button" class="m-chal" title="The season's track, today's challenges and this week's"></button>
-        <button type="button" class="m-who" title="Choose a hero"><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
+        <button type="button" class="m-chal"${hintAttrs('The season’s track, today’s challenges and this week’s', false)}></button>
+        <button type="button" class="m-who"${hintAttrs('Choose a hero', false)}><img alt="" draggable="false"><span><b></b><i></i></span><em>Change</em></button>
         <p class="m-what"></p>
         <button type="button" class="play" disabled>Loading&hellip;</button>
         <p class="foot"></p>
@@ -777,6 +778,8 @@ export class Menu {
       }
     });
     // A run of the Gauntlet given up, for a new one from the first bout.
+    // The menus' small marks (mastery levels, ranks, crests) name themselves at once where pointed at or reached.
+    bindHints(this.el);
     // The run's bouts name themselves where they are pointed at, on the Play page and in a bout's summary.
     bindGauntlet(this.gauntletRow);
     bindGauntlet(this.summaryEl);
@@ -1691,8 +1694,9 @@ export class Menu {
       // A team full of people cannot be moved to.
       button.disabled = !mine && !line.open;
       button.classList.toggle('on', team === chosen);
-      button.querySelector('i')!.textContent = line.people.length > 0 ? line.people.join(', ') : view.bots === false ? 'Nobody yet' : 'Bots only';
-      button.title = button.disabled ? 'Every seat on this team has a player in it.' : '';
+      // A team that cannot be moved to says why on the button itself: a disabled button shows no words when pointed at.
+      const who = line.people.length > 0 ? line.people.join(', ') : view.bots === false ? 'Nobody yet' : 'Bots only';
+      button.querySelector('i')!.textContent = button.disabled ? `${who} · full` : who;
     });
   }
 

@@ -11,6 +11,7 @@ import { crestHtml } from '../season/crest';
 import { HERO_COLORS, tallPicture } from '../hud/icons';
 import { emblem } from '../ladder/emblem';
 import { LADDER, type Rank, rankName, rankOf } from '../ladder/ladder';
+import { hintAttrs } from '../menu/hints';
 
 const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -37,7 +38,7 @@ export const cardTitle = (card: CardInfo): string | null =>
 export const rankChip = (card: CardInfo | null | undefined, size = 18): string => {
   if (!card || card.rank < 0) return '';
   const rank = cardRank(card.rank);
-  return `<span class="pc-chip" title="${rankName(rank)}">${emblem(rank, size)}</span>`;
+  return `<span class="pc-chip" role="img"${hintAttrs(rankName(rank))}>${emblem(rank, size)}</span>`;
 };
 
 export interface CardLook {
@@ -68,7 +69,7 @@ export const cardHtml = (card: CardInfo, look: CardLook): string => {
       ${look.over ? `<em class="pc-over">${esc(look.over)}</em>` : ''}
       <b class="pc-name">${crestHtml(card.crest ?? -1, 0.95)}${esc(look.name)}</b>
       ${title ? `<i class="pc-title">${esc(title)}</i>` : ''}
-      <span class="pc-main" title="${esc(heroName(card.hero, card.body))}"><u>${esc(HERO_DATA[card.hero].archetype)}</u> &middot; Level ${card.level}</span>
+      <span class="pc-main"${hintAttrs(heroName(card.hero, card.body), false)}><u>${esc(HERO_DATA[card.hero].archetype)}</u> &middot; Level ${card.level}</span>
     </div>
     <div class="pc-rank${rank ? '' : ' none'}">${rank ? `${emblem(rank, 56)}<span>${rankName(rank)}</span>` : '<span>Unranked</span>'}</div>
   </div>`;

@@ -49,7 +49,11 @@
   color: var(--parchment);
   user-select: none;
   -webkit-user-select: none;
+  /* clip, not just hidden: a box that hides its overflow can still be scrolled by the browser (a button focused or
+     scrolled into view past the bottom of a menu on a wide screen), which then held the whole display in play 27 px
+     too high. A clipped box never scrolls. */
   overflow: hidden;
+  overflow: clip;
 }
 
 .hud { position: absolute; inset: 0; transition: opacity 0.18s; --inset: 0px; zoom: var(--hud-size, 1); }
