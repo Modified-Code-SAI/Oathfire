@@ -24,6 +24,7 @@ import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
 import { sameCard } from '../sim/card';
 import { YARD } from '../sim/maps/yard';
+import { type Place, placeAt, placeTitle, placeWords } from '../sim/places';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import { type CallId, CallLimiter } from '../sim/calls';
@@ -764,13 +765,20 @@ const start = async (): Promise<void> => {
   /** True while calls can be made: playing a match, where there is a team to call to. */
   const callable = (): boolean => running && !resultShown && session.mode !== 'practice';
   const callScene = () => ({ objective: session.objective, team: session.me.team });
+  /** Whose end of the map a place is at, as the player sees it. */
+  const placeSide = (place: Place): 'friend' | 'foe' | 'none' => (place.team === undefined ? 'none' : place.team === session.me.team ? 'friend' : 'foe');
+  /** The named place a point is in, as words in a call: "our Ridge", "the Gallery". */
+  const calledPlace = (at: { x: number; y: number; z: number } | null | undefined): string | null => {
+    const place = at ? placeAt(session.map.places, at.x, at.y, at.z) : null;
+    return place ? placeWords(place, session.me.team) : null;
+  };
 
   /** A call made by someone on the player's team, the player included: listed, marked and said. */
   const heardCall = (seat: Seat, call: CallId, o: { at?: { x: number; y: number; z: number } | null; unit?: number | null; charge?: number | null } = {}): void => {
     const own = seat === session.me;
     const foeSeat = o.unit === null || o.unit === undefined ? undefined : session.seatOf(o.unit);
     const foe = foeSeat && foeSeat.team !== seat.team ? heroName(foeSeat.hero, foeSeat.body).split(' ')[0]! : null;
-    callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe }), own });
+    callsView.say({ name: own ? 'You' : seat.name, hero: seat.hero, body: seat.body, call, text: callText(call, callScene(), { charge: o.charge, foe, where: call === 'enemy' || call === 'here' ? calledPlace(o.at) : null }), own });
     if (o.at && (call === 'here' || call === 'enemy')) {
       const label = call === 'enemy' ? foe ?? 'Enemy' : own ? 'You' : seat.name.split(' ')[0]!;
       callsView.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
@@ -2628,10 +2636,12 @@ const start = async (): Promise<void> => {
         hud.herald('The shrine flares', 'Outnumber them in the ring to light it');
         audio.play('zone.sunward', null, { gain: 0.6, rate: 0.9 });
         break;
-      case 'ringMoved':
-        hud.herald('The ring moves', 'A new ring is being lit');
+      case 'ringMoved': {
+        const to = view.ring ? calledPlace(view.ring.pos) : null;
+        hud.herald('The ring moves', to ? `A new ring is being lit at ${to}` : 'A new ring is being lit');
         newsSound('objective.ring');
         break;
+      }
       case 'fireLit': {
         const name = fireName(news.index, mine);
         if (ours) hud.herald(`${name} is yours`, 'It scores for your team while it burns', 'friend');
@@ -2776,7 +2786,8 @@ const start = async (): Promise<void> => {
       }
     } else if (view.phase === 'rest') {
       o.what = view.mode === 'stronghold' ? 'The ring moves' : 'Next round';
-      o.note = view.mode === 'stronghold' ? 'Get to the new ring' : 'Everyone goes back to their gate';
+      const to = view.mode === 'stronghold' && ring ? calledPlace(ring.pos) : null;
+      o.note = view.mode === 'stronghold' ? (to ? `Get to the new ring at ${to}` : 'Get to the new ring') : 'Everyone goes back to their gate';
       o.progress = 0;
       o.side = 'none';
       if (view.mode === 'stronghold' && ring) point(ring.pos, 3.6);
@@ -3367,6 +3378,10 @@ const start = async (): Promise<void> => {
       watchCam.aim(gfx.camera);
       gfx.fovOffset = THEATRE.fov - verticalFov(settings.fov);
     }
+    // Where on the map, in the corner: the hero the camera rides with, the player's own or the team mate watched.
+    const whereUnit = watchedSeat?.unit ?? (hero.alive ? hero : null);
+    const here = whereUnit ? placeAt(session.map.places, whereUnit.pos.x, whereUnit.pos.y, whereUnit.pos.z) : null;
+    hud.setPlace(here && !intro.active ? { title: placeTitle(here, session.me.team), side: placeSide(here) } : null);
     // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
     if (intro.active && running) {
       input.setView(introLook.yaw, introLook.pitch);
