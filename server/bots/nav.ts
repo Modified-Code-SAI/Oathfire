@@ -111,6 +111,50 @@ export class NavGrid {
     }
   }
 
+  /** The grid written down as `toBaked` wrote it. It comes out the same as the one written. */
+  static fromBaked(baked: BakedRoute): NavGrid {
+    const grid = new NavGrid(baked.cell);
+    const reached = new Set(baked.reachable);
+    const { points, starts, links, costs } = baked;
+    for (let id = 0; id * 3 < points.length; id++) {
+      grid.nodes.push({
+        x: points[id * 3]!,
+        y: points[id * 3 + 1]!,
+        z: points[id * 3 + 2]!,
+        links: links.slice(starts[id]!, starts[id + 1]!),
+        costs: costs.slice(starts[id]!, starts[id + 1]!),
+        reached: reached.has(id),
+      });
+    }
+    grid.reachable.push(...baked.reachable);
+    for (const [lift, foot, head] of baked.lifts) grid.lifts.set(foot, { lift, foot, head, heldUntil: -1 });
+    for (const [key, ids] of baked.cells) grid.cells.set(key, ids);
+    return grid;
+  }
+
+  /** The grid written down, to be kept in a file and read back with `fromBaked`. `stamp` is the map's (`mapStamp`). */
+  toBaked(stamp: string): BakedRoute {
+    const points: number[] = [], starts: number[] = [], links: number[] = [], costs: number[] = [];
+    for (const n of this.nodes) {
+      points.push(n.x, n.y, n.z);
+      starts.push(links.length);
+      links.push(...n.links);
+      costs.push(...n.costs);
+    }
+    starts.push(links.length);
+    return {
+      stamp,
+      cell: this.cell,
+      points,
+      reachable: [...this.reachable],
+      starts,
+      links,
+      costs,
+      cells: [...this.cells].map(([key, ids]) => [key, [...ids]]),
+      lifts: [...this.lifts.values()].map((l) => [l.lift, l.foot, l.head]),
+    };
+  }
+
   /**
    * The same work as `build`, a little at a time: each `next()` works out the links of one more point, and the
    * last one gives the finished grid. For building ahead of need without holding everything else up for a second
@@ -493,6 +537,88 @@ class MinHeap {
 }
 
 const built = new Map<string, NavGrid>();
+
+/**
+ * A map's route map written down: worked out when the match server is built (`server/bots/bake.ts`) and read
+ * when it starts, so that no room waits for one. On the live server, working one out took 5 s for Bellgarth, in
+ * which no room's clock moved.
+ */
+export interface BakedRoute {
+  /** The map's own stamp when this was worked out (`mapStamp`). If the map has changed since, this is not used. */
+  stamp: string;
+  cell: number;
+  /** Each node's x, y and z, one node after another. */
+  points: number[];
+  reachable: number[];
+  /** Where each node's links begin in `links` and `costs`, and at the end where the last one's end. */
+  starts: number[];
+  links: number[];
+  costs: number[];
+  /** Each grid point looked at, by its key, with the nodes on it in order. */
+  cells: Array<[number, number[]]>;
+  /** Each rope lift's link: which lift, the node at its foot, the node at its head. */
+  lifts: Array<[number, number, number]>;
+}
+
+/** Every map's route map, as `bakeRoutes` writes them. */
+export interface BakedRoutes {
+  /** Which way of writing them down this is. Raised when `BakedRoute` changes shape. */
+  format: number;
+  maps: Record<string, BakedRoute>;
+}
+
+const BAKED_FORMAT = 1;
+
+/**
+ * A short print of everything in `map`, and of the hero's size and the lifts' timing that its route map depends on:
+ * any change to them changes it. A change to how route maps are worked out does not, so the file is always made by
+ * the code that reads it (the Dockerfile makes it as it builds the server).
+ */
+export const mapStamp = (map: MapDef): string => {
+  const text = JSON.stringify([map, BODY, LIFT]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${text.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+};
+
+/** Works out the route maps of `maps` in a single go each, and writes them down. Takes some seconds. */
+export const bakeRoutes = (maps: readonly MapDef[]): BakedRoutes => {
+  const baked: BakedRoutes = { format: BAKED_FORMAT, maps: {} };
+  for (const map of maps) {
+    const collision = new MapCollision(map);
+    try {
+      baked.maps[map.id] = NavGrid.build(collision, map).toBaked(mapStamp(map));
+    } finally {
+      collision.dispose();
+    }
+  }
+  return baked;
+};
+
+/**
+ * Takes up the route maps in `baked` (as `bakeRoutes` wrote them) for every map in `maps` that has not changed
+ * since, so that they are never worked out here. Says which it took and which it left to be built as needed.
+ */
+export const loadRoutes = (baked: BakedRoutes, maps: Readonly<Record<string, MapDef>>): { loaded: string[]; stale: string[] } => {
+  if (baked?.format !== BAKED_FORMAT || typeof baked.maps !== 'object' || baked.maps === null) {
+    throw new Error(`not route maps this server can read (format ${String(baked?.format)})`);
+  }
+  const loaded: string[] = [], stale: string[] = [];
+  for (const [id, route] of Object.entries(baked.maps)) {
+    const map = Object.hasOwn(maps, id) ? maps[id] : undefined;
+    if (!map || route.stamp !== mapStamp(map)) {
+      stale.push(id);
+      continue;
+    }
+    if (!built.has(id)) built.set(id, NavGrid.fromBaked(route));
+    loaded.push(id);
+  }
+  return { loaded, stale };
+};
+
 /** The route map being built ahead of need (`navAhead`), on a solid world of its own. */
 let ahead: { map: MapDef; collision: MapCollision; steps: Generator<void, NavGrid, void> } | null = null;
 

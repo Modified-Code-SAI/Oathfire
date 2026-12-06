@@ -10,7 +10,7 @@ import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
 import { type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
-import type { CallHeard, EmoteSeen, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
+import type { CallHeard, EmoteSeen, NextPlace, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
@@ -256,6 +256,26 @@ export class OnlineSession implements Sitting {
   /** True if the connection dropped rather than being closed on purpose: the seat is kept, to be taken back with the key. */
   get dropped(): boolean {
     return this.net.dropped;
+  }
+
+  /** Where the room's next match is played, if not here: what someone in it picked, or Quick play's next map. */
+  get next(): NextPlace | null {
+    return this.standing?.next ?? null;
+  }
+
+  /** Where the room went once it moved on to its next match: the game is to come back to it there. Null otherwise. */
+  get moveTo(): NextPlace | null {
+    return this.net.moveTo;
+  }
+
+  /** True if the player can pick what the room plays next: a room of friends. */
+  get picksNext(): boolean {
+    return this.net.picksNext;
+  }
+
+  /** Asks for the room's next match to be played for `game`, on `map` for an objective mode. */
+  askNext(game: RoomGame, map: string | null): void {
+    this.net.askNext(game, map);
   }
 
   /**

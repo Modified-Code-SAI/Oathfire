@@ -14,6 +14,7 @@ import { CROSS_COLORS, CROSSHAIRS, type CrossColor, type Crosshair } from './hud
 import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './keys';
 import { FOE_COLORS, type FoeColor } from './teamColors';
 import { choiceFrom } from './card/choice';
+import { seasonFrom } from '../sim/season';
 import { ladderFrom } from './ladder/ladder';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -126,6 +127,8 @@ export interface Settings {
   name: string;
   /** What the player has chosen for their card (card/choice.ts), as a line of text. Empty for the defaults. */
   card: string;
+  /** Where the player stands on the season's track and every season reward earned (sim/season.ts), as a line of text. */
+  season: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
   roomKind: RoomKind;
   /** A private room online: true for bots in the seats nobody plays, false for people only. Free play has its own. */
@@ -178,6 +181,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ladder: '',
   name: '',
   card: '',
+  season: '',
   roomKind: 'quick',
   roomBots: true,
   freeBots: false,
@@ -239,6 +243,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.ranked !== 'boolean') settings.ranked = DEFAULT_SETTINGS.ranked;
   if (ladderFrom(settings.ladder) === null) settings.ladder = DEFAULT_SETTINGS.ladder;
   if (choiceFrom(settings.card) === null) settings.card = DEFAULT_SETTINGS.card;
+  if (seasonFrom(settings.season) === null) settings.season = DEFAULT_SETTINGS.season;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
@@ -281,6 +286,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
       case 'ladder': ok = ladderFrom(value) !== null; break;
       case 'card': ok = choiceFrom(value) !== null; break;
+      case 'season': ok = seasonFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;

@@ -1,7 +1,7 @@
 // How a bot plays a moment: staged scenes on the flat test arena, each with one thing for the bot to get right.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PYROMANCER, TEMPLAR, type HeroId } from '../../src/sim/data';
+import { type Build, PYROMANCER, SHAMAN, TEMPLAR, type HeroId } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
 import { BTN, type Unit } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
@@ -24,8 +24,8 @@ const bench = (skill = 1) => {
   nav ??= NavGrid.build(m.sim.collision, ARENA);
   const world: BotWorld = { sim: m.sim, nav, rng: seeded(11), skill };
   const bots: Bot[] = [];
-  const add = (hero: HeroId, team: number, x: number, z: number, thinking = true): Unit => {
-    const u = m.add(hero, team, x, z);
+  const add = (hero: HeroId, team: number, x: number, z: number, thinking = true, build?: Partial<Build>): Unit => {
+    const u = m.add(hero, team, x, z, undefined, build);
     if (thinking) bots.push(new Bot(world, u));
     return u;
   };
@@ -215,6 +215,38 @@ describe('a bot in the moment', () => {
     m.charge(me);
     run(22);
     expect(m.of('meteorCall').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('spends its ultimate rather than fall holding it, though the crowd it keeps it for has not come', () => {
+    const { m, add, run } = bench();
+    const foe = add('pyromancer', 0, 0, 14, false);
+    const me = add('shaman', 1, 0, 0);
+    m.ready();
+    m.charge(me);
+    // One enemy is no crowd for the Thunderhead: with health to spare, it keeps it.
+    run(2);
+    expect(me.hero!.ult).toBe(100);
+    // Nearly beaten and still being hit: it goes down now.
+    m.sim.damage(me, me.hp - me.maxHp * 0.25, foe, 'test', me.pos);
+    let tick = 0;
+    run(2, () => {
+      if (++tick % 20 === 0 && me.hp > 40) m.sim.damage(me, 20, foe, 'test', me.pos);
+    });
+    expect(me.hero!.ult).toBeLessThan(100);
+  });
+
+  it('calls up the Walking Storm with the enemy a short run off, and carries it in among them', () => {
+    const { m, add, run } = bench();
+    const a = add('templar', 0, -2, 12, false);
+    const b = add('templar', 0, 2, 12, false);
+    const me = add('shaman', 1, 0, 0, true, { ult: 1 });
+    m.ready();
+    m.charge(me);
+    run(1.5);
+    expect(m.of('cast').some((e) => e.ability === 'walkingStorm')).toBe(true);
+    // Fought from where it stood, the storm would strike nobody: he walks in until they are inside it.
+    run(2.5);
+    expect(Math.min(flat(me.pos, a.pos), flat(me.pos, b.pos))).toBeLessThan(SHAMAN.walkingStorm.auraRadius - 1);
   });
 
   it('saves the Chorus for when several friends are hurt', () => {

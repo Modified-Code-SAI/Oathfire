@@ -149,7 +149,8 @@
 .pc-show { --pc: 0.94em; grid-row: 1 / span 2; align-self: center; margin-right: 0.35em; }
 .pc-choices { display: contents; }
 .pc-choices label, .pc-pick > span { display: grid; gap: 0.25em; font: 800 0.7em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
-.pc-choices label:first-child { grid-column: 2 / -1; }
+/* The name takes the whole width beside the card, or shares it with the crest once a season has given one. */
+.pc-choices label.wide { grid-column: 2 / -1; }
 .pc-pick > span { display: flex; align-items: baseline; gap: 0.9em; }
 .pc-bd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 1.3em var(--body); font-style: normal; letter-spacing: 0.02em; text-transform: none; color: var(--parchment); }
 .pc-choices input, .pc-choices select {

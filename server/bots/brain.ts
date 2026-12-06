@@ -16,7 +16,7 @@ import { type V3, v3 } from '../../src/sim/vec';
 import { foeWardAt, wardAt } from '../../src/sim/wards';
 import type { LiftLink, NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
-import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor } from './profiles';
+import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor, RIDING } from './profiles';
 
 export interface BotWorld {
   sim: Sim;
@@ -237,6 +237,12 @@ const FALL_BACK = {
   chance: 0.3,
   chanceSkilled: 1,
 } as const;
+/**
+ * About to fall with its ultimate full, a bot stops keeping it for the crowd it was made for and spends it on
+ * whoever is in reach, as a player would rather than die holding it: below this share of its health, shields
+ * counting, while still being hit, or being worn down fast enough to fall within `ahead` seconds once under `soon`.
+ */
+const LAST_STAND = { below: 0.35, soon: 0.6, ahead: 1.5 } as const;
 /**
  * What a bot notices, as a player would: what is before its eyes, what it hears, and, once hit, whoever is about.
  * Someone quiet behind it and a little way off goes unnoticed until they shoot, run up close, or land a blow.
@@ -559,11 +565,12 @@ export class Bot {
     const stranded = this.world.nav.stranded(u.pos);
     this.careful = u.grounded ? stranded : this.careful || stranded;
     const hero = (u.hero ?? {}) as LooseHero;
-    // A hero that has changed shape fights differently.
+    // A hero that has changed shape fights differently, and so does one an ultimate rides on.
     const stance = hero.stance ?? '';
-    if (stance !== this.stance) {
-      this.stance = stance;
-      this.profile = profileFor(hero.heroId ?? '', stance, hero.build);
+    const shape = stance || (hero.ultLocked ? RIDING : '');
+    if (shape !== this.stance) {
+      this.stance = shape;
+      this.profile = profileFor(hero.heroId ?? '', shape, hero.build);
       this.task = null;
     }
     const profile = this.profile;
@@ -1410,9 +1417,17 @@ export class Bot {
   /** True if an ability made for a crowd would catch one now, or the bot has waited long enough. */
   private crowded(use: AbilityUse, tick: number): boolean {
     const crowd = use.crowd;
-    if (!crowd || !this.patient(tick)) return true;
+    if (!crowd || !this.patient(tick) || this.lastStand(tick)) return true;
     const around = crowd.around === 'self' ? this.unit.pos : this.target?.pos;
     return !!around && this.cluster(around, crowd.radius).count >= crowd.count;
+  }
+
+  /** True if the bot is about to fall: low and still being hit, or worn down fast (`LAST_STAND`). */
+  private lastStand(tick: number): boolean {
+    const u = this.unit;
+    if (tick - u.lastDamagedTick >= FIGHT_MEMORY_TICKS) return false;
+    const whole = u.hp + u.shield;
+    return whole < u.maxHp * LAST_STAND.below || (whole < u.maxHp * LAST_STAND.soon && whole <= this.drain * LAST_STAND.ahead);
   }
 
   /** True if enough teammates are hurt for an ability made to help several at once, or the bot has waited long enough. */
