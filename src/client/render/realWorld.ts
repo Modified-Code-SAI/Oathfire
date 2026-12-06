@@ -8,6 +8,7 @@ import { againByCallback } from '../again';
 import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
 import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, setHandMade, trianglesGeo, wedgeGeo } from './geo';
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
+import { bowlGeo, bowlParts, charMaterial, fuelGeo, setCharHeat } from './braziers';
 import { hazeAir, hazeShine, setHaze } from './haze';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
@@ -30,8 +31,11 @@ import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
-/** The fire in a fire bowl: its coals on top of the bowl, a little in from its rim, and a flame of the size given. */
-const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => ({ x: b.x, y: b.y + b.height, z: b.z, width, height, bed: b.rim * 0.86 });
+/** The fire in a fire bowl: its coals a little down inside the bowl's lip (see braziers.ts), and a flame of the size given. */
+const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => {
+  const { coals } = bowlParts(b.rim, b.foot, b.height);
+  return { x: b.x, y: b.y + coals.y, z: b.z, width, height, bed: coals.radius };
+};
 const UP = V(0, 1, 0);
 const TAU = Math.PI * 2;
 /** The enemy's gate banners for a player who has chosen yellow for the enemy: a deep gold, as cloth dyed it would be. */
@@ -100,6 +104,7 @@ class Wrapped {
     }
   }
 
+  /** One mesh per material. Hands over what was gathered, as `Batcher.build` does: the piles are let go. */
   build(materials: Record<string, THREE.Material>): THREE.Group {
     const group = new THREE.Group();
     for (const [key, pile] of this.piles) {
@@ -116,6 +121,7 @@ class Wrapped {
       mesh.name = `wrapped:${key}`;
       group.add(mesh);
     }
+    this.piles.clear();
     return group;
   }
 }
@@ -351,6 +357,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     hay: realMaterial({ set: 'thatch_roof_angled', size: 1.1, blotch: 0.15 }),
     sack: realMaterial({ set: 'hessian_380', size: 0.7, color: 0xb5a58a }),
     iron: realMaterial({ set: 'rusty_metal_04', size: 1.3, color: 0x77726c, metalness: 1, roughness: 0.9 }),
+    // The fire bowls: wrought iron, and the shrine's great bowl in old bronze; the fuel in them (see braziers.ts).
+    brazier: realMaterial({ set: 'rusty_metal_04', size: 0.8, color: 0x7e7972, metalness: 0.85, roughness: 0.78, sooted: true }),
+    bronze: realMaterial({ set: 'rusty_metal_04', size: 1.1, color: 0xc29c64, metalness: 1, roughness: 0.5, sooted: true }),
+    char: charMaterial(1),
+    shrineChar: charMaterial(1),
     inlay: new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.42, metalness: 0.85, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     brass: new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.9, vertexColors: true }),
     // What the match maps add: paving on a built floor, turf on raised ground, field walls, and things in shade.
@@ -634,6 +645,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     leafTrees.push({ centre, radii, ground: baseY, turned: autumn });
   };
 
+  /** A wrought-iron fire bowl, burning: its coals and their logs on top of its fuel (see braziers.ts). */
+  const brazier = (b: FireBowl): void => {
+    const { coals } = bowlParts(b.rim, b.foot, b.height);
+    scenery.add('brazier', bowlGeo(b.rim, b.foot, b.height), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
+    scenery.add('char', fuelGeo(coals.radius, 3, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
+  };
+
   const dressPiece = (piece: Piece): void => {
     // Part of the solid shape of something drawn with another piece: nothing of its own to draw.
     if (piece.style === 'part') return;
@@ -649,8 +667,13 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.14, piece.radius + 0.1, 0.22, 28), V(p.x, foot + h - 0.11, p.z), {});
         // The bowl is solid (see `fireBowlsOf`): a hero who gets up on the shrine stands on its rim, not in it.
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 20), V(b.x, b.y + b.height / 2, b.z), {});
-          scenery.add('brass', new THREE.TorusGeometry(b.rim, 0.05, 8, 28).rotateX(Math.PI / 2), V(b.x, b.y + b.height, b.z), {});
+          const { lip, rib, coals } = bowlParts(b.rim, b.foot, b.height);
+          // Darker low down, where it sees the ground and not the sky.
+          scenery.add('bronze', bowlGeo(b.rim, b.foot, b.height, 32), V(b.x, b.y, b.z), { gradient: [0.6, 1.05] });
+          // Its lip and the rib round its belly bound in brass.
+          scenery.add('brass', new THREE.TorusGeometry(lip.radius, lip.tube * 1.08, 6, 32).rotateX(Math.PI / 2), V(b.x, b.y + lip.y, b.z), {});
+          scenery.add('brass', new THREE.TorusGeometry(rib.radius, lip.tube * 0.5, 5, 32).rotateX(Math.PI / 2), V(b.x, b.y + rib.y, b.z), {});
+          scenery.add('shrineChar', fuelGeo(coals.radius, 4, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
           shrinePoints.push(V(b.x, b.y + 0.75, b.z));
           shrineFires.push(bowlFire(b, 1.5, 2.5));
         }
@@ -782,7 +805,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
         // Fire bowls on the ends, as solid as they look (see `fireBowlsOf`).
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          brazier(b);
           flamePoints.push(V(b.x, b.y + 0.5, b.z));
           bowlFires.push(bowlFire(b, 0.82, 1.2));
         }
@@ -848,7 +871,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         solid.add('wall', box(w, h - 0.5, d), V(p.x, p.y + 0.05, p.z), { gradient: [0.84, 1.02] });
         solid.add('dressed', box(w + 0.24, 0.2, d + 0.24), V(p.x, top - 0.1, p.z), {});
         for (const b of fireBowlsOf(piece)) {
-          scenery.add('iron', new THREE.CylinderGeometry(b.rim, b.foot, b.height, 16), V(b.x, b.y + b.height / 2, b.z), {});
+          brazier(b);
           flamePoints.push(V(b.x, b.y + 0.46, b.z));
           bowlFires.push(bowlFire(b, 0.78, 1.15));
         }
@@ -1529,6 +1552,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
       shrineFlames.mesh.visible = shrineFires.length > 0 && shrineLit > 0.02;
       shrineFlames.size(0.45 + 0.55 * shrineLit, shrineLit);
+      // Being kindled, its logs glow first, then its coals catch, then it burns up.
+      shrineFlames.bed(THREE.MathUtils.smoothstep(shrineLit, 0.04, 0.4));
+      setCharHeat(mats.shrineChar!, Math.min(1, shrineLit * 2.5));
       for (let i = 0; i < sails.length; i++) sails[i]!.rotation.x = time * 0.5 + i * 0.7;
       driftClouds(land.material, time);
       if (river) driftWater(river, time);

@@ -173,6 +173,8 @@ export interface RealOptions {
   lawn?: boolean;
   /** How damp the foot of an upright face is, where it meets the ground, 0 to 1. Left out, not at all (see weather.ts). */
   weather?: number;
+  /** Its vertex colours darken its reflections too, as soot does on metal: dark parts do not mirror the sky. */
+  sooted?: boolean;
 }
 
 export interface GroundOptions {
@@ -431,6 +433,11 @@ const FRAG_NORMAL = /* glsl */ `
 const FRAG_OCCLUSION = /* glsl */ `
 reflectedLight.indirectDiffuse *= gRealArm.r;
 reflectedLight.indirectSpecular *= gRealArm.r;
+#ifdef REAL_SOOT
+  // Soot dulls the shine as well as the colour: a sooted foot would otherwise mirror the blue sky at a slant,
+  // where a metal's reflection no longer takes its own colour.
+  reflectedLight.indirectSpecular *= smoothstep(0.08, 0.7, dot(vColor.rgb, vec3(0.3333)));
+#endif
 `;
 
 const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IUniform>, defines: string[], key: string): void => {
@@ -474,6 +481,12 @@ const shared = (set: string, size: number, relief: number, blotch: number): Reco
   };
 };
 
+/** The noise picture every surface shares (64 dots across, a random value in each channel of each), made the first time it is asked for. */
+export const realNoise = (): { value: THREE.Texture | null } => {
+  realGlobals.noise.value ??= blotches();
+  return realGlobals.noise;
+};
+
 /** The weather's settings for one material: its own strength, and the noise every surface shares. */
 const weatherUniforms = (strength: number): WeatherUniforms & Record<string, THREE.IUniform> => {
   realGlobals.noise.value ??= blotches();
@@ -502,8 +515,8 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   const instanced = !!opts.instanced && !!opts.objectSpace;
   const weather = (opts.weather ?? 0) > 0;
   if (weather) Object.assign(uniforms, weatherUniforms(opts.weather!));
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : []), ...(weather ? ['#define REAL_WEATHER'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}${weather ? 'W' : ''}`);
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : []), ...(weather ? ['#define REAL_WEATHER'] : []), ...(opts.sooted ? ['#define REAL_SOOT'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}${weather ? 'W' : ''}${opts.sooted ? 'k' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };
