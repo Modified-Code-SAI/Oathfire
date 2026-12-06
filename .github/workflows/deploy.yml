@@ -32,6 +32,21 @@ jobs:
         env:
           # The match server on Google Cloud Run (see server/README.md). Not a secret: every player's game connects to it.
           VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
+      # A robot opens the game just built and plays a little of every kind of match against bots, as every hero
+      # and on every map (tools/robots/smoke.cjs). An error on the page fails the check, so it is not published.
+      - name: Robot play-test of the built game
+        timeout-minutes: 15
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps --only-shell chromium
+          node tools/robots/smoke.cjs dist --out=robot-pictures
+      - name: Keep the robot's pictures if the play-test failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-pictures
+          path: robot-pictures
+          if-no-files-found: ignore
       - name: Keep the built site for publishing
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4

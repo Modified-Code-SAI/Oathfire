@@ -95,8 +95,19 @@ npm run server      # the match server, at ws://localhost:8787/play
 ```
 
 Every push to `main` is type checked, tested, built and published to GitHub
-Pages by `.github/workflows/deploy.yml`. The same workflow puts the match
-server up again on Google Cloud Run when the rules it runs have changed.
+Pages by `.github/workflows/deploy.yml`. Before it is published, and on every
+pull request, a robot opens the built game and plays a little of every kind of
+match against bots, as every hero and on every map: an error on the page
+fails the check. The same workflow puts the match server up again on Google
+Cloud Run when the rules it runs have changed.
+
+To run the robot yourself (it needs Playwright, which is not among the game's
+own packages):
+
+```
+npm install --no-save playwright && npx playwright install chromium
+npx vite build && node tools/robots/smoke.cjs dist
+```
 
 ## How the code is laid out
 
@@ -120,8 +131,9 @@ server up again on Google Cloud Run when the rules it runs have changed.
 - `firebase/` is signing in with Google and saved progress: the database's
   rules, and how it all fits together and was set up.
 - `tools/` is what the game is made with and not shipped: checks that walk the
-  maps (`maps/`), the filming of the ability clips (`clips/`), and the making
-  of the ability pictures and hero portraits (`icons/`, `portraits/`).
+  maps (`maps/`), the robot that plays the built game (`robots/`), the filming
+  of the ability clips (`clips/`), and the making of the ability pictures and
+  hero portraits (`icons/`, `portraits/`).
 
 All art, sound and code here is original to this project. Third-party
 libraries and fonts are listed in [CREDITS.md](CREDITS.md), and the free
