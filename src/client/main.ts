@@ -25,22 +25,19 @@ import { titleName } from '../sim/mastery';
 import { sameCard } from '../sim/card';
 import { YARD } from '../sim/maps/yard';
 import { type Place, placeAt, placeTitle, placeWords } from '../sim/places';
-import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
+import { EMBER_RUN, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import { type CallId, CallLimiter } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch } from './audio/music';
-import type { SoundName } from './audio/recipes';
 import { readSave, writeSave } from '../sim/net/firestore';
 import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
-import { Challenges, type ChallengeNews } from './challenges/store';
-import { WEEKLY } from './challenges/challenges';
-import { SEASON, type SeasonChange, addPoints, matchPoints, newSeasonSave, seasonAt, seasonFrom, seasonText } from '../sim/season';
+import { Challenges } from './challenges/store';
 import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
 import { Contact } from './feel/contact';
@@ -48,9 +45,9 @@ import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { is3dFailure, showNotice } from './boot/notice';
 import { UltTally } from './feel/ults';
-import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { type FeedHero, Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { rosterFaces } from './hud/roster';
-import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, countAt, recapOf } from './hud/cues';
+import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, recapOf } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide/guide';
@@ -62,7 +59,9 @@ import { seenSight } from './intro/sight';
 import { TRIALS } from './trials/heroTrials';
 import { type Group, MEDAL_NAMES, TrialRun, groupsOf, medalFor, showTime } from './trials/trials';
 import type { TrialResult } from './trials/view';
-import { GAME_CARDS, type LoadingInfo, MAP_CARDS, Menu, type PauseInfo, duelName, levelName, whereText } from './menu/menu';
+import { GAME_CARDS, MAP_CARDS, duelName, levelName, whereText } from './menu/cards';
+import { Menu } from './menu/menu';
+import type { LoadingInfo, PauseInfo } from './menu/types';
 import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
@@ -70,7 +69,7 @@ import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH } from './input';
 import { firstKey, padName, showPadKeys } from './keys';
 import { YardPanel, YardTag } from './practice/panel';
-import { Announcer, type AnnouncerLine, type FirePlace, MatchWatch, newsLine, streakLine } from './audio/announcer';
+import { Announcer, type AnnouncerLine, MatchWatch, streakLine } from './audio/announcer';
 import { Pad } from './pad';
 import { BotChatter, CALL_SHOWN, PING_REACH, type PingFoe, type PlayerSight, WHEEL, callLine, callText, pingAim, wheelLabel, wheelPick } from './calls/team';
 import { CallsView, callIcon } from './calls/view';
@@ -80,6 +79,8 @@ import { EMOTE_VIEW } from './emotes/view';
 import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
+import { Books } from './match/books';
+import { ObjectiveTold, standsAt } from './match/objectiveTold';
 import { OnlineSession } from './match/online';
 import type { NextPlace, RoomLevel, SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting, placeOf } from './match/session';
@@ -110,10 +111,7 @@ import { ViewModel, type ViewState } from './render/viewmodel';
 import { type Burner, OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
-import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
-import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../sim/gauntlet';
 import { boutTitle } from './gauntlet/view';
-import { type MatchedChange, matchedAfter, matchedStart, nearestSetting } from './match/matched';
 import { levelWords } from './matched/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
@@ -973,130 +971,19 @@ const start = async (): Promise<void> => {
     room: menu.room,
     team: menu.team,
     // The ranked ladder says what is played, where, and against which bots, and so does the Gauntlet.
-    ...(rankedChosen() ? rankedMatch() : gauntletChosen() ? gauntletMatch() : matchedChosen() ? matchedMatch() : {}),
+    ...books.nextMatch(),
   });
-  /** True if the menu asks for a casual match against bots that match the player. */
-  const matchedChosen = (): boolean => settings.mode === 'skirmish' && settings.matchBots && !settings.ranked && !settings.gauntletOn;
-  /** Bots that match the player: where they start, as the last matches left them, and the setting nearest that. */
-  const matchedMatch = (): Pick<SessionConfig, 'matched' | 'difficulty'> => {
-    const start = matchedStart(settings);
-    return { matched: start, difficulty: nearestSetting(start) };
-  };
-  /** A casual match against bots that match the player, from its start until where it left them is kept, or it is left. */
-  let matchedOpen: Session | null = null;
-  /**
-   * Keeps where a match left the bots that match the player, for the next to start from: where they ended, a little
-   * sharper after a win and easier after a loss. A match left early keeps only where they had got to.
-   */
-  const matchedDone = (outcome: 'won' | 'lost' | 'draw' | 'left'): MatchedChange | undefined => {
-    const played = matchedOpen;
-    matchedOpen = null;
-    if (!played?.matcher) return undefined;
-    const target = played.objective ? played.objective.target : played.target;
-    const margin = Math.abs(played.score[0] - played.score[1]) / Math.max(1, target);
-    const change: MatchedChange = { start: played.matcher.start, ended: played.matcher.level, next: matchedAfter(played.matcher.level, outcome, margin) };
-    settings.matched = change.next;
-    saveSettings(settings);
-    account?.settingsChanged('matched');
-    menu.showSettings();
-    return change;
-  };
-  /** A match with bots that match the player, left before its summary: once a minute has been played, where it got to is kept. */
-  const matchedLeft = (): void => {
-    if (!matchedOpen || matchedOpen !== session || resultShown) return;
-    if (matchedOpen.ticksPlayed < 60 * TICK_RATE) {
-      matchedOpen = null;
-      return;
-    }
-    matchedDone('left');
-  };
-  /** The next match on the ranked ladder: what is played, where, and against which bots. */
-  const rankedMatch = (): Pick<SessionConfig, 'game' | 'map' | 'difficulty' | 'ranked'> => {
-    const { game, map, difficulty } = nextMatch(ladder());
-    return { game, map, difficulty, ranked: true };
-  };
-  /** True if the menu asks for a match on the ranked ladder. */
-  const rankedChosen = (): boolean => settings.mode === 'skirmish' && settings.ranked && !settings.gauntletOn;
-  /** True if the menu asks for the Gauntlet's next bout. */
-  const gauntletChosen = (): boolean => settings.mode === 'skirmish' && settings.gauntletOn;
-  /** What the player has done in the Gauntlet. A run is drawn the first time and kept, as the menu does. */
-  const gauntlet = (): GauntletSave => {
-    const kept = gauntletFrom(settings.gauntlet);
-    if (kept) return kept;
-    const made = newGauntlet(Math.floor(Math.random() * 0xffffffff) + 1);
-    settings.gauntlet = gauntletText(made);
-    return made;
-  };
-  /** The Gauntlet's next bout: one against one in the Proving Yard, against its foe and bots. */
-  const gauntletMatch = (): Pick<SessionConfig, 'game' | 'duelSize' | 'difficulty' | 'gauntlet'> => {
-    const b = facing(nextBout(gauntlet()), { hero: settings.hero, body: settings.body });
-    return { game: 'duel', duelSize: 1, difficulty: b.level, gauntlet: { bout: b.bout, foe: b.foe, body: b.body } };
-  };
-  /** The bout of the Gauntlet under way, from its start until it is on the run, or left. */
-  let gauntletOpen: Sitting | null = null;
-  /** Puts a bout on the Gauntlet, and keeps it with the settings and the account. */
-  const boutDone = (outcome: BoutOutcome, left: boolean): GauntletChange => {
-    const fought = recordBout(gauntlet(), outcome, session.config.hero, left);
-    // The foe as they were met: the other version of the player's own hero, if it was theirs.
-    const met = session.config.gauntlet;
-    const change = met ? { ...fought, bout: { ...fought.bout, body: met.body } } : fought;
-    settings.gauntlet = gauntletText(change.after);
-    saveSettings(settings);
-    account?.settingsChanged('gauntlet');
-    gauntletOpen = null;
-    return change;
-  };
-  /** A bout given up before its summary, by leaving it or starting another: once fought at all, it ends the run. */
-  const gauntletLeft = (): void => {
-    if (!gauntletOpen || gauntletOpen !== session || resultShown) return;
-    const fought = session instanceof Session && session.ticksPlayed > 0;
-    if (!fought) {
-      gauntletOpen = null;
-      return;
-    }
-    const over = session.over && session.winner !== null;
-    boutDone(!over ? 'lost' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'won' : 'lost', !over);
-  };
-  /** Where the player stands on the ranked ladder. */
-  const ladder = () => ladderFrom(settings.ladder) ?? newLadder();
-  /** The ranked match under way, from its start until its result is on the ladder, or it is left. */
-  let rankedOpen: Sitting | null = null;
-  /**
-   * Puts a match played to its end on the season's track: points for the minutes played and a win, and for each
-   * challenge it finished. Keeps the track with the settings and the account.
-   */
-  const playSeason = (seconds: number, won: boolean, news: readonly ChallengeNews[], bout = false): SeasonChange => {
-    const finished = news.filter((n) => n.finished);
-    const points = matchPoints(seconds, won, bout) + finished.reduce((sum, n) => sum + (WEEKLY.some((w) => w.id === n.challenge.id) ? SEASON.weekly : SEASON.daily), 0);
-    const change = addPoints(seasonFrom(settings.season) ?? newSeasonSave(0), seasonAt(new Date()), points);
-    settings.season = seasonText(change.after);
-    saveSettings(settings);
-    account?.settingsChanged('season');
-    return change;
-  };
-  /** Puts a ranked match on the ladder, and keeps the ladder with the settings and the account. */
-  const rankMatch = (outcome: LadderOutcome, left: boolean): LadderChange => {
-    const change = recordMatch(ladder(), outcome, left);
-    settings.ladder = ladderText(change.after);
-    saveSettings(settings);
-    account?.settingsChanged('ladder');
-    rankedOpen = null;
-    return change;
-  };
-  /**
-   * A ranked match given up before its summary: by leaving it, or starting another. Once played at all it counts:
-   * as it came out, if it was over already, and as a loss if not.
-   */
-  const rankedLeft = (): void => {
-    if (!rankedOpen || rankedOpen !== session || resultShown) return;
-    const played = session instanceof Session && session.ticksPlayed > 0;
-    if (!played) {
-      rankedOpen = null;
-      return;
-    }
-    const over = session.over && session.winner !== null;
-    rankMatch(!over ? 'lost' : session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'won' : 'lost', !over);
-  };
+  /** The ranked ladder, the Gauntlet's run, bots that match the player and the season's track (match/books.ts). */
+  const books = new Books(settings, {
+    get session() {
+      return session;
+    },
+    get resultShown() {
+      return resultShown;
+    },
+    changed: (key) => account?.settingsChanged(key),
+    showSettings: () => menu.showSettings(),
+  });
   /** Online, in a room: true if the menu asks for another room, by its code or by what it plays. */
   const otherRoom = (room: OnlineSession): boolean => {
     if (menu.room.length === 5) return menu.room !== room.room;
@@ -1140,15 +1027,15 @@ const start = async (): Promise<void> => {
   /** What is played for, where, and how good the bots are: true if the menu shows the match under way. Only matters where there are bots. */
   const sameMatch = (): boolean => {
     // A ranked match is the one the menu shows for as long as ranked is chosen: the ladder chose it.
-    if (rankedChosen() || session.config.ranked) return rankedChosen() === !!session.config.ranked;
+    if (books.rankedChosen() || session.config.ranked) return books.rankedChosen() === !!session.config.ranked;
     // So is a bout of the Gauntlet, for as long as the Gauntlet is chosen.
-    if (gauntletChosen() || session.config.gauntlet) return gauntletChosen() === !!session.config.gauntlet;
+    if (books.gauntletChosen() || session.config.gauntlet) return books.gauntletChosen() === !!session.config.gauntlet;
     const playing = session.config.game ?? 'skirmish';
     if (settings.game !== playing) return false;
     if (isObjective(playing) && settings.map !== session.map.id) return false;
     if (playing === 'duel' && settings.duelSize !== duelSize(session.config.duelSize)) return false;
     // Bots that match the player are the bots the menu shows for as long as they are chosen, wherever they stand.
-    if (matchedChosen() || session.config.matched !== undefined) return matchedChosen() === (session.config.matched !== undefined);
+    if (books.matchedChosen() || session.config.matched !== undefined) return books.matchedChosen() === (session.config.matched !== undefined);
     return settings.difficulty === (session.config.difficulty ?? 'normal');
   };
   /** The hero, version and forms the player plays, or has asked to change to at their gate in a match against bots. */
@@ -1594,13 +1481,9 @@ const start = async (): Promise<void> => {
    * player's controls on (practice/yard.ts), unless `plain`, as a hero's trial is played.
    */
   const begin = (config: SessionConfig, plain = false): void => {
-    rankedLeft();
-    gauntletLeft();
-    matchedLeft();
+    books.left();
     const next = new Session(config);
-    if (config.ranked) rankedOpen = next;
-    if (config.gauntlet) gauntletOpen = next;
-    if (next.matcher) matchedOpen = next;
+    books.opened(next, config);
     if (!plain) next.setYard(settings.yard, settings.difficulty);
     enter(next);
   };
@@ -2096,11 +1979,11 @@ const start = async (): Promise<void> => {
         })
       : undefined;
     // A bout of the Gauntlet goes on the run: won, the next foe waits; lost, the run ends.
-    const bout = !online && counts && gauntletOpen === session ? boutDone(outcome, false) : undefined;
+    const bout = !online && counts ? books.boutEnded(outcome) : undefined;
     // Bots that match the player start the next match where this one left them.
-    const matched = !online && counts && matchedOpen === session ? matchedDone(outcome) : undefined;
+    const matched = !online && counts ? books.matchedEnded(outcome) : undefined;
     // The season's track takes it too, and what the steps it reaches pay in mastery goes with the match.
-    const season = counts ? playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
+    const season = counts ? books.playSeason(seconds, outcome === 'won', done?.news ?? [], !!bout) : undefined;
     const earned = counts ? builds.matchEnded(hero, seconds, true, (done?.reward ?? 0) + (season?.mastery ?? 0)) : undefined;
     if (earned) menu.showEarned(earned, hero);
     // A title the match has just earned is worn at once, and the room is shown it.
@@ -2114,11 +1997,11 @@ const start = async (): Promise<void> => {
             : 'The next match in this room starts in a few moments, with the same teams.',
           again: 'Stay for the next',
         }
-      : bout && gauntletChosen() ? { again: bout.ended ? 'Start a new run' : bout.outcome === 'draw' ? 'Fight the bout again' : 'Next bout' }
-      : session.config.ranked && rankedChosen() ? { again: 'Next ranked match' } : {};
+      : bout && books.gauntletChosen() ? { again: bout.ended ? 'Start a new run' : bout.outcome === 'draw' ? 'Fight the bout again' : 'Next bout' }
+      : session.config.ranked && books.rankedChosen() ? { again: 'Next ranked match' } : {};
     const oath = oaths.of(session.me.index);
     // A ranked match goes on the ladder.
-    const ranked = !online && counts && rankedOpen === session ? rankMatch(outcome, false) : undefined;
+    const ranked = !online && counts ? books.rankedEnded(outcome) : undefined;
     if (ranked) menu.showSettings();
     menu.summary({ outcome, ours: session.score[mine]!, theirs: session.score[1 - mine]!, rows, title: matchTitle(), hero, body: session.config.body, earned, challenges: done?.news, bests, oath: { burned: oath.burned, longest: oath.longest, times: oath.times }, ladder: ranked, gauntlet: bout, matched, season, ...next });
     if (outcome === 'won') stage.cheer();
@@ -2190,8 +2073,8 @@ const start = async (): Promise<void> => {
       const seat = said ? session.seats[said.seat] : undefined;
       if (said && seat) heardCall(seat, said.call, { charge: said.charge ?? null, at: said.at ?? null, unit: said.unit ?? null });
     }
-    for (const news of (session as Session).takeNews()) announce(news);
-    soundNews();
+    for (const news of (session as Session).takeNews()) told.announce(news);
+    told.soundNews();
     tellRun();
     if (session.over) closeMatch();
   };
@@ -2314,8 +2197,7 @@ const start = async (): Promise<void> => {
     }
   };
   /** True while the player's hero stands within `radius` of a spot, on its level. */
-  const standsIn = (pos: { x: number; y: number; z: number }, radius: number): boolean =>
-    hero.pos.y - pos.y < 3.2 && pos.y - hero.pos.y < 1.6 && Math.hypot(hero.pos.x - pos.x, hero.pos.z - pos.z) <= radius;
+  const standsIn = (pos: { x: number; y: number; z: number }, radius: number): boolean => standsAt(hero, pos, radius);
 
   // ------------------------------------------------------- hero trials
   //
@@ -2630,284 +2512,22 @@ const start = async (): Promise<void> => {
     if (running && intro.active) intro.skip();
   });
 
-  // ------------------------------------------------------- objective modes
-
-  /** Tells the player of a turn in an objective match: a line across the screen, and a sound to go with it. */
-  /**
-   * The objective's news in one frame is heard as one sound, the weightiest of what came together (the third fire lit
-   * and the blaze it makes): a point over the start of a round or overtime, over anything else.
-   */
-  const NEWS_WEIGHT: Partial<Record<SoundName, number>> = { 'objective.won': 3, 'objective.lost': 3, 'objective.round': 2, 'objective.overtime': 2 };
-  let heardNews: { name: SoundName; gain: number } | null = null;
-  const newsSound = (name: SoundName, gain = 1): void => {
-    if (!heardNews || (NEWS_WEIGHT[name] ?? 1) > (NEWS_WEIGHT[heardNews.name] ?? 1)) heardNews = { name, gain };
-  };
-  const soundNews = (): void => {
-    if (heardNews) audio.play(heardNews.name, null, { gain: heardNews.gain });
-    heardNews = null;
-  };
-  const announce = (news: ObjectiveEvent): void => {
-    const view = session.objective;
-    if (!view) return;
-    const mine = session.me.team;
-    const ours = 'team' in news && news.team === mine;
-    switch (news.type) {
-      case 'roundStart':
-        if (view.mode === 'stronghold') hud.herald('Stronghold', 'Hold the lit ring');
-        else if (view.mode === 'signalFires') hud.herald('Signal Fires', 'Light the three fires, and keep them burning');
-        else hud.herald(news.round === 1 ? 'Ember Run' : `Round ${news.round}`, 'Light the shrine in the middle');
-        newsSound('objective.round');
-        break;
-      case 'ringTaken':
-        // In Stronghold the ring changes hands all the time; the bar at the top says whose it is.
-        if (view.mode !== 'emberRun') break;
-        if (ours) hud.herald('The shrine is lit', 'Your team scores. Push the cart to their gate!', 'friend');
-        else hud.herald('The enemy lit the shrine', 'They score. Stop the cart!', 'foe');
-        newsSound(ours ? 'objective.won' : 'objective.lost');
-        break;
-      case 'cartHome':
-        if (ours) hud.herald('The cart is home', 'Your team scores', 'friend');
-        else hud.herald('The cart reached your gate', 'The enemy scores', 'foe');
-        newsSound(ours ? 'objective.won' : 'objective.lost');
-        break;
-      case 'cartHeld':
-        if (ours) hud.herald('The cart is held', news.scored ? 'Your team scores' : 'No point for it: the last one has to be taken', 'friend');
-        else hud.herald('Time is up', news.scored ? 'The enemy held the cart, and scores' : 'The enemy held the cart', 'foe');
-        newsSound(ours ? (news.scored ? 'objective.won' : 'objective.ours') : news.scored ? 'objective.lost' : 'objective.theirs');
-        break;
-      case 'campOpen':
-        if (ours) hud.herald('Forward camp', 'The cart is halfway: your fallen now come back by the shrine', 'friend');
-        else hud.herald('The enemy has a forward camp', 'Their fallen now come back by the shrine', 'foe');
-        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.75);
-        break;
-      case 'campClosed':
-        if (ours) hud.herald('The camp is lost', 'The cart rolled back: you come back at your gate again', 'foe');
-        else hud.herald('Their camp is struck', 'The cart rolled back: they come back at their gate again', 'friend');
-        newsSound(ours ? 'objective.theirs' : 'objective.ours', 0.75);
-        break;
-      case 'overtime': {
-        // Ember Run's is the cart's; the others' the match's, kept going by the team behind.
-        const behind = view.score[mine]! < view.score[1 - mine]!;
-        hud.herald('Overtime', view.mode === 'emberRun' ? (view.cart?.team === mine ? 'Stay by the cart!' : 'Clear them off the cart!')
-          : view.mode === 'stronghold' ? (behind ? 'Stay in the ring to turn it!' : 'Clear them out of the ring!')
-          : behind ? 'Keep at the fire to turn it!' : 'Drive them off the fires!');
-        newsSound('objective.overtime');
-        break;
-      }
-      case 'suddenDeath':
-        hud.herald('Sudden death', view.mode === 'emberRun' ? 'Level on time: whoever lights the shrine wins' : 'Level on time: the next point wins');
-        newsSound('objective.overtime');
-        break;
-      case 'shrineFlare':
-        hud.herald('The shrine flares', 'Outnumber them in the ring to light it');
-        audio.play('zone.sunward', null, { gain: 0.6, rate: 0.9 });
-        break;
-      case 'ringSoon': {
-        // Named from the map's own list, so that online it does not wait on the view that says where.
-        const next = session.map.objective?.holds[news.index];
-        const to = next ? calledPlace(next.pos) : null;
-        hud.herald('The ring moves soon', to ? `Next: ${to}` : 'Watch for the next one');
-        newsSound('objective.ring', 0.6);
-        break;
-      }
-      case 'ringMoved': {
-        const to = view.ring ? calledPlace(view.ring.pos) : null;
-        hud.herald('The ring moves', to ? `A new ring is being lit at ${to}` : 'A new ring is being lit');
-        newsSound('objective.ring');
-        break;
-      }
-      case 'fireLit': {
-        const name = fireName(news.index, mine);
-        if (ours) hud.herald(`${name} is yours`, 'It scores for your team while it burns', 'friend');
-        else hud.herald(`The enemy lit ${name.toLowerCase()}`, 'Stand in its ring to put it out', 'foe');
-        newsSound(ours ? 'objective.ours' : 'objective.theirs', 0.85);
-        break;
-      }
-      case 'fireOut':
-        // Your own fire going out is told; putting out theirs is told by the bar, and by the lighting that follows.
-        if (ours) {
-          hud.herald(`${fireName(news.index, mine)} is out`, 'The enemy put it out. Light it again!', 'foe');
-          newsSound('objective.theirs', 0.85);
-        }
-        break;
-      case 'blaze':
-        if (ours) hud.herald('Blaze!', 'All three fires are yours: double points', 'friend');
-        else hud.herald('The enemy blazes', 'They hold all three fires. Take one back!', 'foe');
-        newsSound(ours ? 'objective.won' : 'objective.lost');
-        break;
-      default:
-        break;
-    }
-    say(newsLine(news, view, mine, (index) => firePlace(index, mine)));
-  };
-
-  /** Signal Fires: which fire is by each team's gate, as places in the view's list, for the map being played. */
-  let firesFor: { map: string; homes: [number, number] } | null = null;
-  const fireHomes = (): [number, number] => {
-    const def = session.map.objective;
-    if (!def) return [1, 2];
-    if (firesFor?.map !== session.map.id) firesFor = { map: session.map.id, homes: homeFires(def) };
-    return firesFor.homes;
-  };
-  /** Where a signal fire stands as the player knows it: by their own gate, in the middle, or by the enemy's. */
-  const firePlace = (index: number, mine: number): FirePlace => {
-    const homes = fireHomes();
-    return index === homes[mine as 0 | 1] ? 'near' : index === homes[(1 - mine) as 0 | 1] ? 'far' : 'middle';
-  };
-  /** A signal fire's name as the player knows it. */
-  const fireName = (index: number, mine: number): string => `The ${firePlace(index, mine)} fire`;
-  const fireMarks: FireMark[] = [];
-
-  const objectiveFrame: ObjectiveFrame = { what: '', note: '', progress: 0, side: 'none', contested: false, seconds: null, overtime: false, at: null, next: null, here: null, fires: null };
-  const here: [number, number] = [0, 0];
-  const hidden = (u: Unit): boolean => sim.isStealthed(u);
-  const objectiveAt = { x: 0, y: 0, z: 0 };
-  const objectiveNext = { x: 0, y: 0, z: 0 };
-  /** Puts an objective mode into the few words and the one bar at the top of the screen. */
-  const describe = (view: ObjectiveView, mine: number): ObjectiveFrame => {
-    const o = objectiveFrame;
-    const sideOf = (team: number): 'friend' | 'foe' | 'none' => (team < 0 ? 'none' : team === mine ? 'friend' : 'foe');
-    const ring = view.ring, cart = view.cart;
-    o.contested = false;
-    o.overtime = view.overtime;
-    o.seconds = view.clock >= 0 ? view.clock / TICK_RATE : null;
-    o.at = null;
-    o.next = null;
-    o.here = null;
-    o.fires = null;
-    const point = (p: { x: number; y: number; z: number }, lift: number): void => {
-      objectiveAt.x = p.x;
-      objectiveAt.y = p.y + lift;
-      objectiveAt.z = p.z;
-      o.at = objectiveAt;
-    };
-    if (view.fires) {
-      const fires = view.fires;
-      const homes = fireHomes();
-      const near = homes[mine as 0 | 1], far = homes[(1 - mine) as 0 | 1];
-      // Nearest the player's gate on the left, the middle, the far one on the right.
-      const order = [near, ...fires.map((_, i) => i).filter((i) => i !== near && i !== far), far];
-      fireMarks.length = order.length;
-      let standing = -1, ours = 0, theirs = 0;
-      for (let k = 0; k < order.length; k++) {
-        const i = order[k]!, f = fires[i]!;
-        const you = hero.alive && standing < 0 && standsIn(f.pos, f.radius);
-        if (you) standing = i;
-        if (f.owner === mine) ours++;
-        else if (f.owner >= 0) theirs++;
-        const mark = fireMarks[k] ?? (fireMarks[k] = { owner: 'none', leader: 'none', progress: 0, contested: false, you: false, label: '' });
-        mark.owner = sideOf(f.owner);
-        mark.leader = sideOf(f.owner >= 0 ? f.owner : f.leader);
-        mark.progress = f.progress;
-        mark.contested = f.contested;
-        mark.you = you;
-        mark.label = i === near ? 'Near' : i === far ? 'Far' : 'Middle';
-      }
-      o.fires = fireMarks;
-      if (standing >= 0) {
-        const f = fires[standing]!;
-        o.progress = f.progress;
-        o.side = sideOf(f.owner >= 0 ? f.owner : f.leader);
-        o.contested = f.contested;
-        o.here = countAt(sim.units, f.pos, f.radius, mine, hidden, here);
-        point(f.pos, 4.6);
-        o.what = f.owner === mine ? 'Keep your fire' : f.owner >= 0 ? 'Put out their fire' : 'Light the fire';
-        o.note = f.contested ? 'Both teams are in the ring'
-          : f.owner === mine ? (f.progress < 1 ? 'Burning back up' : 'It burns for your team. Go and take another!')
-          : f.owner >= 0 ? 'Stay in the ring until it goes out'
-          : f.leader === mine || f.progress === 0 ? 'Your team is lighting it' : 'Scattering their kindling first';
-      } else {
-        o.what = view.sudden ? 'Sudden death' : 'Hold the fires';
-        o.progress = ours / fires.length;
-        o.side = ours > 0 ? 'friend' : 'none';
-        o.note = view.sudden ? 'Level on time: the next point wins'
-          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Keep at a fire not yours, or the match ends' : 'Drive them off the fires to win')
-          : ours === fires.length ? 'Blaze! All three are yours: double points'
-          : theirs === fires.length ? 'The enemy holds every fire. Take one back!'
-          : `Your team holds ${ours}, the enemy ${theirs}`;
-        // The way to the fire that most wants the player: one of theirs being taken, else the nearest not theirs.
-        let best = -1, bestScore = Infinity;
-        for (let i = 0; i < fires.length; i++) {
-          const f = fires[i]!;
-          const d = Math.hypot(f.pos.x - hero.pos.x, f.pos.z - hero.pos.z);
-          const threatened = f.owner === mine && (f.progress < 1 || f.inside[(1 - mine) as 0 | 1]! > 0);
-          const score = f.owner === mine ? (threatened ? d * 0.5 : Infinity) : d;
-          if (score < bestScore) {
-            bestScore = score;
-            best = i;
-          }
-        }
-        if (best >= 0) point(fires[best]!.pos, 4.6);
-      }
-      return o;
-    }
-    if (view.phase === 'march' && cart) {
-      const pushing = cart.team === mine;
-      o.progress = cart.along / cart.length;
-      o.side = sideOf(cart.team);
-      o.contested = cart.blocked && cart.pushers > 0;
-      o.here = countAt(sim.units, cart.pos, EMBER_RUN.cartReach, mine, hidden, here);
-      point(cart.pos, 3);
-      if (pushing) {
-        o.what = 'Push the cart';
-        o.note = cart.blocked
-          ? cart.rolling > 0 ? 'Held up, but you are more: it creeps on' : cart.pushers > 0 ? 'An enemy is holding it back' : 'The enemy stands at the cart. Drive them off!'
-          : cart.pushers === 0 ? (cart.rolling < 0 ? 'It is rolling back. Stand by it!' : 'Stand by the cart to push it')
-          : cart.pushers >= EMBER_RUN.cartSpeed.length ? 'Rolling at full speed' : 'Rolling. More of you push it faster';
-      } else {
-        o.what = 'Stop the cart';
-        o.note = cart.blocked
-          ? cart.rolling > 0 ? 'They are more at the cart: it creeps on' : 'Your team is holding it'
-          : cart.pushers > 0 ? 'It is rolling. Stand by it to stop it!' : 'Hold them off until the clock runs out';
-      }
-    } else if (view.phase === 'rest') {
-      o.what = view.mode === 'stronghold' ? 'The ring moves' : 'Next round';
-      const to = view.mode === 'stronghold' && ring ? calledPlace(ring.pos) : null;
-      o.note = view.mode === 'stronghold' ? (to ? `Get to the new ring at ${to}` : 'Get to the new ring') : 'Everyone goes back to their gate';
-      o.progress = 0;
-      o.side = 'none';
-      if (view.mode === 'stronghold' && ring) point(ring.pos, 3.6);
-    } else if (ring) {
-      const inside = ring.inside[mine as 0 | 1], others = ring.inside[(1 - mine) as 0 | 1];
-      o.contested = ring.contested;
-      o.here = countAt(sim.units, ring.pos, ring.radius, mine, hidden, here);
-      point(ring.pos, view.mode === 'emberRun' ? 5 : 3.6);
-      if (view.mode === 'emberRun') {
-        // Level on time, whoever lights it wins.
-        o.what = view.sudden ? 'Sudden death' : 'Light the shrine';
-        o.progress = ring.progress;
-        o.side = sideOf(ring.leader);
-        // Once it flares, more heroes in the ring than the other team light it even with both there.
-        o.note = ring.contested && view.flare ? (inside > others ? 'You outnumber them: lighting it' : inside < others ? 'They outnumber you. Get more in the ring!' : 'Even numbers: outnumber them to light it')
-          : ring.contested ? 'Both teams are in the ring'
-          : inside > 0 ? (ring.leader === mine || ring.progress === 0 ? 'Your team is lighting it' : 'Putting out their fire')
-          : others > 0 ? 'The enemy is lighting it. Get in the ring!'
-          : view.sudden ? 'Light the shrine to win' : 'Stand in the ring to light it';
-      } else {
-        o.what = view.sudden ? 'Sudden death' : 'Hold the ring';
-        o.progress = ring.owner >= 0 ? 1 : 0;
-        o.side = sideOf(ring.owner);
-        // In its last seconds, where it goes next, and a mark pointing there.
-        const next = view.next && !view.overtime ? view.next : null;
-        if (next) {
-          // Lower than the ring's own mark, so that close by it stays in sight rather than going to the top edge.
-          objectiveNext.x = next.pos.x;
-          objectiveNext.y = next.pos.y + 1.5;
-          objectiveNext.z = next.pos.z;
-          o.next = objectiveNext;
-        }
-        const soon = next ? calledPlace(next.pos) : null;
-        o.note = view.sudden ? 'Level on time: the next point wins'
-          : view.overtime ? (view.score[mine]! < view.score[1 - mine]! ? 'Stay in the ring, or the match ends' : 'Clear them out of the ring to win')
-          : next ? (soon ? `Next ring: ${soon}` : 'The ring moves soon')
-          : ring.contested ? 'Both teams are in the ring'
-          : ring.owner === mine ? (inside > 0 ? 'Your team holds it' : 'It is yours, but only pays while you stand in it')
-          : ring.owner >= 0 ? 'The enemy holds it. Take it back!'
-          : 'Stand in the ring to score';
-      }
-    }
-    return o;
-  };
+  /** The turns of an objective match as the player is told them, and its few words at the top of the screen. */
+  const told = new ObjectiveTold({
+    get session() {
+      return session;
+    },
+    get sim() {
+      return sim;
+    },
+    get hero() {
+      return hero;
+    },
+    hud,
+    audio,
+    say,
+    calledPlace,
+  });
 
   /**
    * One drawn frame of a sitting played on a server. The connection runs as many ticks as are due,
@@ -2984,8 +2604,8 @@ const start = async (): Promise<void> => {
       const seat = room.seatAt(e.seat);
       if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
     }
-    for (const news of room.takeNews()) announce(news);
-    soundNews();
+    for (const news of room.takeNews()) told.announce(news);
+    told.soundNews();
     tellRun();
     if (running && !room.over) playedOnline += dt;
     if (room.over && !resultShown) closeMatch();
@@ -3667,7 +3287,7 @@ const start = async (): Promise<void> => {
       // In Ember Run the shrine stands cold until a team lights it, and smoulders as they do.
       // In Ember Run the shrine is cold until it is lit. In Signal Fires its bowl holds the middle fire, drawn in its team's colour instead.
       world.setShrine?.(objective.mode === 'emberRun' && objective.phase === 'kindle' ? (objective.ring ? objective.ring.progress * 0.5 : 0) : objective.fires ? 0 : 1);
-      hud.setObjective(describe(objective, session.me.team));
+      hud.setObjective(told.describe(objective, session.me.team));
     } else hud.setObjective(null);
 
     // Holding Tab puts up the scoreboard over the match, the way the player keeps playing.
