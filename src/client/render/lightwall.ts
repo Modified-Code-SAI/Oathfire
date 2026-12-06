@@ -152,3 +152,17 @@ export class WallLight {
     return this.hits.filter((h) => h.w > 0).length;
   }
 }
+
+let kept: THREE.ShaderMaterial | null = null;
+/**
+ * A wall's light that is never thrown away. Three lets go of a shader's code once no material using it is left, and
+ * then builds its program again for the next wall to come up, a stall in the middle of a fight (see keepShaders.ts).
+ * This one is drawn when the effects are warmed up and kept, and holds the code for every wall after it.
+ */
+export const keptWallLight = (): THREE.ShaderMaterial => {
+  if (!kept) {
+    kept = new WallLight([1, 1, 1]).material;
+    kept.userData.shared = true;
+  }
+  return kept;
+};

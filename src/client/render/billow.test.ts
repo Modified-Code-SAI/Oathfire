@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BILLOW_FRAG, BILLOW_GROW, BILLOW_VERT, billowBlend, billowMap, jetMaterial } from './billow';
+import { BILLOW_FRAG, BILLOW_GROW, BILLOW_VERT, billowBlend, billowMap, jetMaterial, keptJetMaterial } from './billow';
 import { Particles } from './fx';
 import { SUN_DIR } from './yard';
 
@@ -70,6 +70,10 @@ describe('smoke and flame with a body', () => {
     expect(mat.fragmentShader).toContain('jetTime * 2.6');
     // Two flames share one program: only their numbers differ.
     expect(jetMaterial([1, 1, 1], [0, 0, 0]).fragmentShader).toBe(mat.fragmentShader);
+    // One is kept for good, so the code is never let go between one pour and the next.
+    expect(keptJetMaterial()).toBe(keptJetMaterial());
+    expect(keptJetMaterial().userData.shared).toBe(true);
+    expect(keptJetMaterial().fragmentShader).toBe(mat.fragmentShader);
   });
 
   it('tells each puff how far through its life it is, and keeps a lie of lumps for each place in the pool', () => {

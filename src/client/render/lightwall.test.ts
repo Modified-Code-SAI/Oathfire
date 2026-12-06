@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { billowMap } from './billow';
-import { WALL_HITS, WALL_RING_LIFE, WallLight } from './lightwall';
+import { WALL_HITS, WALL_RING_LIFE, WallLight, keptWallLight } from './lightwall';
 
 describe('a wall of light', () => {
   it('is drawn as light added over what is behind it, from both sides, in one go', () => {
@@ -23,6 +23,14 @@ describe('a wall of light', () => {
     expect(friend.vertexShader).toBe(foe.vertexShader);
     expect(friend.fragmentShader).toBe(foe.fragmentShader);
     expect(friend.fragmentShader).toContain(`uniform vec4 wallHits[${WALL_HITS}]`);
+  });
+
+  it('keeps one wall for good, so its shader is never let go between one wall and the next', () => {
+    const kept = keptWallLight();
+    expect(keptWallLight()).toBe(kept);
+    // Effects that fade throw their materials away, all but those marked shared.
+    expect(kept.userData.shared).toBe(true);
+    expect(kept.fragmentShader).toBe(new WallLight([1, 0.42, 0.16]).material.fragmentShader);
   });
 
   it('streams rays up from its foot under a frayed crest, thins them close behind it, and thickens at a slant', () => {

@@ -15,8 +15,8 @@ import { glowMap } from './viewmodel';
 import { WaysBack, chorusDelay } from '../feel/feel';
 import { type Effects, FIRE, FROST, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, SMOKE, SMOKE_END, UP, canvasMap, heatMap, holyFireMap, shockMap, sigilMap, tv } from './fx';
 import { loadFile } from './heroModel';
-import { jetMaterial } from './billow';
-import { WallLight } from './lightwall';
+import { jetMaterial, keptJetMaterial } from './billow';
+import { WallLight, keptWallLight } from './lightwall';
 import { warmShaders } from './keepShaders';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 
@@ -4305,9 +4305,10 @@ export class KitFx {
       // The Aegis, brightest at its edge.
       samples.push(new THREE.Mesh(this.domeGeo, domeMat(this.fx, SUN.paintMid)));
       // The glow inside a Kilnbreath.
-      samples.push(new THREE.Mesh(this.fx.beamGeo, jetMaterial(FIRE.hot, FIRE.cool)));
+      // Both are kept for good once drawn, so their code is never let go between one cast and the next.
+      samples.push(new THREE.Mesh(this.fx.beamGeo, keptJetMaterial()));
       // A wall of light.
-      samples.push(new THREE.Mesh(this.fx.planeGeo, new WallLight(SUN.paintMid).material));
+      samples.push(new THREE.Mesh(this.fx.planeGeo, keptWallLight()));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.fx.addTransient(samples, 0.1, () => undefined);
     });

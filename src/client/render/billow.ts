@@ -223,3 +223,16 @@ export const jetMaterial = (hot: readonly [number, number, number], cool: readon
   mat.name = 'jet';
   return mat;
 };
+
+let keptJet: THREE.ShaderMaterial | null = null;
+/**
+ * A jet's glow that is never thrown away, drawn when the effects are warmed up: without it, three would let go of
+ * the jet's code each time a pour ended, and build its program again at the start of the next (see keepShaders.ts).
+ */
+export const keptJetMaterial = (): THREE.ShaderMaterial => {
+  if (!keptJet) {
+    keptJet = jetMaterial([1, 1, 1], [1, 1, 1]);
+    keptJet.userData.shared = true;
+  }
+  return keptJet;
+};
