@@ -22,6 +22,7 @@ import { MATCH_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
 import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
+import { sameCard } from '../sim/card';
 import { YARD } from '../sim/maps/yard';
 import { EMBER_RUN, type ObjectiveEvent, type ObjectiveView, homeFires, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
@@ -104,6 +105,7 @@ import { type Burner, OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
 import { type OathNews, Oaths, presence } from './oath/oath';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from './ladder/ladder';
+import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from './match/arena';
 import { duelSize, isObjective } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from './match/props';
@@ -231,6 +233,8 @@ const start = async (): Promise<void> => {
       saveSettings(settings);
       account?.settingsChanged(key);
       if (key === 'volume') showSound();
+      // A new card is shown to the room at once.
+      if (key === 'card' && online) tellTitle(online);
       if (key === 'difficulty') {
         showAction();
         setYard();
@@ -1296,14 +1300,16 @@ const start = async (): Promise<void> => {
    */
   const tellTitle = (room: OnlineSession): void => {
     const title = builds.title(room.config.hero);
-    if (room.spent || title === room.titleSent) return;
+    const card = cardInfo(myCard({ settings, builds }));
+    if (room.spent || (title === room.titleSent && sameCard(card, room.cardSent))) return;
     room.titleSent = title;
+    room.cardSent = card;
     const { hero, body, build } = room.config;
     void (async () => {
-      // A signed-in player's title is checked against their save, so what they have just earned is saved first.
+      // A signed-in player's title and card are checked against their save, so what they have just earned is saved first.
       await account?.flush();
       const token = (await account?.matchToken()) ?? null;
-      room.pick({ hero, body, build: build ?? null, team: room.config.team ?? room.team, title, ...(token ? { token } : {}) });
+      room.pick({ hero, body, build: build ?? null, team: room.config.team ?? room.team, title, card, ...(token ? { token } : {}) });
     })();
   };
 
@@ -1361,6 +1367,7 @@ const start = async (): Promise<void> => {
    */
   const tallyRows = (ranked: boolean): ResultRow[] => {
     const mine = session.me.team;
+    const own = cardInfo(myCard({ settings, builds }));
     const rows = session.seats.map((seat) => ({
       name: seat.name,
       hero: seat.hero,
@@ -1369,6 +1376,8 @@ const start = async (): Promise<void> => {
       friend: seat.team === mine,
       you: seat === session.me,
       ...titleOf(seat),
+      // The emblem of each person's rank: the player's own, and online, everyone else's as their card says.
+      card: seat === session.me ? own : (seat.card ?? null),
       down: !ranked && !seat.unit.alive,
       // While playing, a flame by every hero whose oath burns.
       ...(ranked ? {} : { burning: oaths.lit(seat.index) }),
@@ -1436,6 +1445,7 @@ const start = async (): Promise<void> => {
         room: config.room || null,
         token,
         title: builds.title(config.hero),
+        card: cardInfo(myCard({ settings, builds })),
         // What a new room is played for. A friend's room plays what it plays.
         game: config.game ?? 'skirmish',
         map: config.map ?? null,
@@ -1454,6 +1464,7 @@ const start = async (): Promise<void> => {
       });
       const room = new OnlineSession(config, net);
       room.titleSent = builds.title(config.hero);
+      room.cardSent = cardInfo(myCard({ settings, builds }));
       enter(room);
       rememberSeat(server, net.room, net.key);
       return true;
@@ -1726,6 +1737,7 @@ const start = async (): Promise<void> => {
           room: lost.room,
           key: lost.net.key,
           title: lost.titleSent,
+          card: lost.cardSent,
           timeoutMs: 8000,
           renewAfterMs: renewAfter,
           // What the room was played for, with the side the player was on, should it have to be opened again.
@@ -1740,6 +1752,7 @@ const start = async (): Promise<void> => {
         const room = new OnlineSession({ ...lost.config, room: lost.room }, net);
         // The seat kept its title. One put on while the link was down is told now.
         room.titleSent = lost.titleSent;
+        room.cardSent = lost.cardSent;
         enter(room);
         tellTitle(room);
         rememberSeat(url, net.room, net.key);
@@ -2171,6 +2184,7 @@ const start = async (): Promise<void> => {
       line: card.line,
       ours: ours.map(heroOf),
       theirs: session.seats.filter((s) => s.team !== team).map(heroOf),
+      card: myCard({ settings, builds }),
     });
     introLook = { yaw: input.yaw, pitch: input.pitch };
     gestures = [];
@@ -2800,7 +2814,7 @@ const start = async (): Promise<void> => {
           // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
           if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
           const team = session.me.team;
-          const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team });
+          const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team, card: seat.card ?? null });
           if (fallen.team !== team) lastFoeDown = fallen.name;
           hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
           if (by === session.me && fallen !== session.me) hud.kill(fallen.name);

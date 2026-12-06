@@ -11,6 +11,8 @@ import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
 import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, wayGives } from './cues';
 import { type RosterFace, RosterRow } from './roster';
+import type { CardInfo } from '../../sim/card';
+import { cardHtml, rankChip } from '../card/card';
 
 const INK = '#140e0a';
 
@@ -87,6 +89,8 @@ export interface ResultRow extends Tally {
   you: boolean;
   /** The title worn by the name (src/sim/mastery.ts), if any. */
   title?: string;
+  /** The card of a person (card/card.ts): the emblem of their rank is put before their name. */
+  card?: CardInfo | null;
   /** True while the hero is down, waiting to come back. */
   down?: boolean;
   /** True while the hero's oath burns (oath/oath.ts), during play: a small flame before their name. */
@@ -108,6 +112,8 @@ export interface FeedHero {
   body: Body;
   /** True for the player's own team. */
   friend: boolean;
+  /** Online, the card of a person (card/card.ts), shown on the defeat screen when they struck the last blow. */
+  card?: CardInfo | null;
 }
 
 /** The scoreboard shown while Tab is held in a match. */
@@ -156,7 +162,7 @@ export const teamTables = (rows: readonly ResultRow[]): string => {
       : `<i class="ult-charge"><u style="width:${charge}%"></u><em>${charge}%</em></i>`;
   };
   const row = (r: ResultRow): string =>
-    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${rankChip(r.card)}${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
     `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
   return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
@@ -725,9 +731,14 @@ export class Hud {
     };
     const painting = ability ? paintingFor(ability) : null;
     const named = painting ? formName(painting) : '';
-    this.fallenBy.innerHTML = killer
-      ? `<em>Defeated by</em>${who(killer)}${painting ? `<em>with</em>${how(ability)}<span class="what">${esc(named)}</span>` : ''}`
-      : '';
+    const what = painting ? `<em>with</em>${how(ability)}<span class="what">${esc(named)}</span>` : '';
+    // A person online is shown by their card, with what they did it with under it.
+    this.fallenBy.classList.toggle('carded', !!killer?.card);
+    this.fallenBy.innerHTML = !killer
+      ? ''
+      : killer.card
+        ? `<em>Defeated by</em>${cardHtml(killer.card, { name: killer.name, cls: 'slim' })}${what ? `<span class="with">${what}</span>` : ''}`
+        : `<em>Defeated by</em>${who(killer)}${what}`;
     this.fallenRecap.innerHTML = harm.length
       ? `<em>Harm taken</em>${harm.map((h) => `<div class="row">${who(h.who)}${how(h.ability)}<b>${Math.round(h.total)}</b></div>`).join('')}`
       : '';
