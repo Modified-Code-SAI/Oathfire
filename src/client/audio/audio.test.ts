@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, FOCUS, FULL, GameAudio, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { BUSY, FOCUS, FULL, GameAudio, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -87,9 +87,9 @@ class Chain {
   createConvolver = (): Node => this.make('convolver');
   createBufferSource = (): Node => this.make('source');
   createOscillator = (): Node => this.make('source');
-  createBuffer(channels: number, length: number, rate: number): { duration: number; getChannelData: (c: number) => Float32Array } {
+  createBuffer(channels: number, length: number, rate: number): { duration: number; numberOfChannels: number; getChannelData: (c: number) => Float32Array } {
     const data = Array.from({ length: channels }, () => new Float32Array(length));
-    return { duration: length / rate, getChannelData: (c) => data[c] };
+    return { duration: length / rate, numberOfChannels: channels, getChannelData: (c) => data[c] };
   }
   /** Moves the clock on. With `report`, every source whose time has come says that it has ended, as a browser's would. */
   pass(seconds: number, report = true): void {
@@ -366,16 +366,73 @@ describe('the sounds of a place', () => {
 
   it('puts in each place\'s own echo as it is entered, building it only once', () => {
     const { audio, chain } = engine();
+    // Two echoes for each place: its open air, and a room indoors.
     const echoes = (): Node[] => chain.made.filter((n) => n.kind === 'convolver');
-    expect(echoes()).toHaveLength(1);
-    audio.room(PLACES.bellgarth!.room);
     expect(echoes()).toHaveLength(2);
     audio.room(PLACES.bellgarth!.room);
-    expect(echoes()).toHaveLength(2);
-    // The old place's echo is let go, and the new one comes back as loud as its place says.
+    expect(echoes()).toHaveLength(4);
+    audio.room(PLACES.bellgarth!.room);
+    expect(echoes()).toHaveLength(4);
+    // The old place's echoes are let go, and the new open air comes back as loud as its place says.
     expect(echoes()[0]!.to.size).toBe(0);
-    const back = [...[...echoes()[1]!.to][0]!.to][0]!;
+    expect(echoes()[1]!.to.size).toBe(0);
+    const back = [...[...echoes()[2]!.to][0]!.to][0]!;
     expect(back.gain.value).toBe(PLACES.bellgarth!.room.wet);
+    // The room's echo keeps more of the low end than the open air's, and comes back far louder.
+    const level = [...echoes()[3]!.to][0]!;
+    expect(level.gain.value).toBe(INSIDE.room.wet);
+    const low = [...level.to][0]!;
+    expect(low.type).toBe('highpass');
+    expect(low.frequency.value).toBe(INSIDE.low);
+  });
+});
+
+describe('a room indoors', () => {
+  /** The share of the echo send that goes to the open air's echo, and to the room's. */
+  const shares = (chain: Chain): { outer: Param; inner: Param } => {
+    const echoes = chain.made.filter((n) => n.kind === 'convolver');
+    const feeding = (echo: Node): Node => chain.made.find((n) => n.to.has(echo))!;
+    return { outer: feeding(echoes.at(-2)!).gain, inner: feeding(echoes.at(-1)!).gain };
+  };
+  const last = (p: Param): number => p.aims.at(-1)?.[0] ?? p.value;
+
+  it('is silent in the open, where only the place\'s own echo is heard', () => {
+    const { chain } = engine();
+    const { outer, inner } = shares(chain);
+    expect(last(inner)).toBe(0);
+    expect(last(outer)).toBe(1);
+  });
+
+  it('takes over from the open air\'s echo as the player goes in, and gives it back as they come out', () => {
+    const { audio, chain } = engine();
+    const { outer, inner } = shares(chain);
+    audio.indoors(1);
+    expect(last(inner)).toBeCloseTo(1);
+    expect(last(outer)).toBeCloseTo(INSIDE.open);
+    audio.indoors(0.5);
+    expect(last(inner)).toBeCloseTo(0.5);
+    expect(last(outer)).toBeCloseTo(1 - (1 - INSIDE.open) / 2);
+    audio.indoors(0);
+    expect(last(inner)).toBe(0);
+    expect(last(outer)).toBe(1);
+  });
+
+  it('is not told again every frame while nothing changes', () => {
+    const { audio, chain } = engine();
+    const { inner } = shares(chain);
+    for (let i = 0; i < 30; i++) audio.indoors(1);
+    expect(inner.aims).toHaveLength(1);
+    // Out of range is held to the ends.
+    audio.indoors(4);
+    expect(inner.aims).toHaveLength(1);
+  });
+
+  it('carries over into the next place: its room is ready behind the same doors', () => {
+    const { audio, chain } = engine();
+    audio.indoors(1);
+    audio.room(PLACES.vowbridge!.room);
+    const { inner } = shares(chain);
+    expect(last(inner)).toBeCloseTo(1);
   });
 });
 
