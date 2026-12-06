@@ -67,10 +67,11 @@ export const wheelLabel = (call: WheelCall, scene: CallScene): string => {
   }
 };
 
-/** What else a call carries: the ultimate's charge, and the name of the foe pointed at. */
+/** What else a call carries: the ultimate's charge, the name of the foe pointed at, and where on the map ("our Ridge"). */
 export interface CallExtra {
   charge?: number | null;
   foe?: string | null;
+  where?: string | null;
 }
 
 /** The words a call puts in the calls list. */
@@ -82,10 +83,12 @@ export const callText = (call: CallId, scene: CallScene, extra: CallExtra = {}):
     }
     case 'hello':
       return 'Hello';
-    case 'enemy':
-      return extra.foe ? `Enemy here: ${extra.foe}` : 'Enemy here';
+    case 'enemy': {
+      const at = extra.where ? `Enemy at ${extra.where}` : 'Enemy here';
+      return extra.foe ? `${at}: ${extra.foe}` : at;
+    }
     case 'here':
-      return 'Over here';
+      return extra.where ? `Over here, at ${extra.where}` : 'Over here';
     case 'heal':
       return 'I need healing';
     default:

@@ -227,9 +227,23 @@ const LAND_INNER = 124, LAND_OUTER = 600;
 /** How far a river valley's floor lies above the map's flat ground, past the map, in metres. */
 const VALLEY_FLOOR = 1.2;
 
+/** How far east and west of the middle of the map a river runs straight, past the towns and the woods on its banks, in metres. */
+export const BEND_FROM = 175;
+
+/**
+ * How far north or south of the map's middle line a river's valley has wound at `x`, in metres: none by the map,
+ * and beyond it away round the hills, one way downstream and the other way up, so from the bridge the river
+ * is lost to sight behind a hill instead of running on to the end of sight as straight as a canal.
+ */
+export const riverBend = (x: number): number => {
+  const k = THREE.MathUtils.smoothstep(Math.abs(x), BEND_FROM, BEND_FROM + 260);
+  return x > 0 ? 150 * k : -130 * k;
+};
+
 /**
  * The height of the far land at a spot, from its gentle hills near the map to the mountains; with a river
- * `valley` wide running east and west through the middle, the land opens into a valley for it.
+ * `valley` wide running east and west through the middle, the land opens into a valley for it, which winds
+ * away out of sight past the map (see `riverBend`).
  */
 export const landHeight = (x: number, z: number, valley = 0): number => {
   const r = Math.hypot(x, z);
@@ -240,13 +254,14 @@ export const landHeight = (x: number, z: number, valley = 0): number => {
   const peaks = THREE.MathUtils.smoothstep(t, 0.3, 0.72) * (20 + 165 * Math.pow(layered(x * 0.0042 + 3.1, z * 0.0042 + 1.7, 7, true), 1.6)) * north;
   if (!valley) return hills + peaks - 1;
   // Its bed lies under the water.
-  const open = THREE.MathUtils.smoothstep(Math.abs(z), valley, valley * 2.8);
+  const across = Math.abs(z - riverBend(x));
+  const open = THREE.MathUtils.smoothstep(across, valley, valley * 2.8);
   const sides = (hills + peaks) * open - 1 - (1 - open) * 2.5;
   // Past the map, the valley's floor lies a little above the flat ground the map stands on, so it is drawn
   // as land in the far land's own haze, not as ground lost in the map's, and falls away into the river at its banks.
   // By the map it stays under the map's ground, never level with it, so the two never fight to be seen.
   const above = THREE.MathUtils.lerp(-1, VALLEY_FLOOR, THREE.MathUtils.smoothstep(r, LAND_INNER + 6, LAND_INNER + 46));
-  const floor = THREE.MathUtils.lerp(-3.5, above, THREE.MathUtils.smoothstep(Math.abs(z), valley, valley + 4));
+  const floor = THREE.MathUtils.lerp(-3.5, above, THREE.MathUtils.smoothstep(across, valley, valley + 4));
   return Math.max(sides, floor);
 };
 
@@ -468,8 +483,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   if (site.water) {
     // A river runs under the map: water from hill to hill, and the ground only on its two banks.
     const { level, bank } = site.water;
+    // Only as far east and west as the river runs straight: past that the far land lays its own banks, round its bends.
     const far = 900;
-    for (const s of [-1, 1]) lay(1800, far - bank, s * (bank + (far - bank) / 2));
+    for (const s of [-1, 1]) lay(2 * BEND_FROM, far - bank, s * (bank + (far - bank) / 2));
     // The ripples are many small waves of different lengths, most of them running with the stream, summed
     // into one picture that repeats without a seam. No two are alike enough for the eye to find the repeat.
     const SIZE = 512;
@@ -1148,8 +1164,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   for (const { x1, x2, z1, z2, y } of site.paved ?? []) solid.add('paving', box(x2 - x1, 0.05, z2 - z1), V((x1 + x2) / 2, y + 0.01, (z1 + z2) / 2), {});
 
-  // The river's banks are faced with stone, as a town's are.
-  if (site.water) for (const s of [-1, 1]) scenery.add('wall', box(1800, 2.6, 0.9), V(0, -1.3, s * (site.water.bank + 0.45)), { gradient: [0.7, 1.0] });
+  // The river's banks are faced with stone, as a town's are, as far as it runs straight: past that it runs on between the far land's own banks.
+  // Laid in runs of 25 m: drawn as one face hundreds of metres long, it showed bright sparks along its top in the sun.
+  if (site.water) {
+    const runs = 14, run = (2 * BEND_FROM) / runs;
+    for (const s of [-1, 1]) for (let i = 0; i < runs; i++) scenery.add('wall', box(run, 2.6, 0.9), V(-BEND_FROM + (i + 0.5) * run, -1.3, s * (site.water.bank + 0.45)), { gradient: [0.7, 1.0] });
+  }
 
   // Arches under a bridge, from pier to pier: the stone between the street and the water, with the water showing through.
   if (site.arches) {

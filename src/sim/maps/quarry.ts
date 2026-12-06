@@ -16,6 +16,7 @@ import { type Lift, type MapDef, type Piece, type PropSpot, cylinder } from '../
 import { v3 } from '../vec';
 import { type GatehouseShape, LID, block, bothLifts, bothSides, bothWays, cheeks, eased, gateDressing, gatehouse, gateWards, hoistPosts, house, mirrored, slope, spawnRows, underSlope, unseen } from './kit';
 import { mirroredProps, withProps } from './props';
+import { acrossEnds, bothEnds, type Place } from '../places';
 import { withParts } from './shapes';
 
 /** The land: the ridge, the shrine's court, and the ground before each gate. */
@@ -153,6 +154,31 @@ middle.push(cut(SHAFT[1], COURT_X, RIM - ROOF, RIM, -1, 1));
 middle.push(cylinder(v3(0, RIM + 0.75, 0), 0.75, 1.3, 'stone', 'shrine'));
 middle.push(unseen(-HALF - 6, HALF + 6, LID, LID + 1, -BASE_FRONT - BASE_DEPTH - 4, BASE_FRONT + BASE_DEPTH + 4));
 
+// --------------------------------------------------------------------- what it is called
+/** The places players call by name. Under the court first, then the terrace and stage over the pits' floors. */
+const PLACES: Place[] = [
+  ...acrossEnds([
+    { name: 'Gallery', x: [-COURT_X, COURT_X], z: [0, GALLERY + 0.5], y: [FLOOR - 1, RIM - 1] },
+    { name: 'Shrine Court', x: [-COURT_X, COURT_X], z: [0, COURT_Z], y: [RIM - 1, RIM + 12] },
+  ]),
+  ...bothEnds([
+    { name: 'Terrace', x: [-HALF, -HALF + 4.5], z: [4, HAUL_FOOT], y: [BENCH - 0.5, BENCH + 3] },
+    { name: 'Stage', x: [HALF - 3.5, HALF], z: [9, 18], y: [BENCH - 0.5, BENCH + 3] },
+  ]),
+  ...acrossEnds([
+    { name: 'Terrace Pit', x: [-HALF, -RIDGE], z: [0, HAUL_FOOT], y: [FLOOR - 1, RIM - 1] },
+    { name: 'Crane Pit', x: [RIDGE, HALF], z: [0, HAUL_FOOT], y: [FLOOR - 1, RIM - 1] },
+  ]),
+  ...bothEnds([
+    { name: 'Ridge', x: [-RIDGE, RIDGE], z: [COURT_Z, PIT_END] },
+    { name: 'Lodge Road', x: [-HALF, -RIDGE], z: [HAUL_FOOT, PIT_END] },
+    { name: 'Yard Road', x: [RIDGE, HALF], z: [HAUL_FOOT, PIT_END] },
+    { name: "Masons' Lodge", x: [-HALF, 0], z: [PIT_END, BASE_FRONT] },
+    { name: 'Stone Yard', x: [0, HALF], z: [PIT_END, BASE_FRONT] },
+    { name: 'Gate', x: [-HALF, HALF], z: [BASE_FRONT, BASE_FRONT + BASE_DEPTH + 2] },
+  ]),
+];
+
 /** The cart's road on the south half, from the shrine along the ridge and across the land to the team's gate. */
 const ROAD = eased([v3(0, RIM, 3.5), v3(0, RIM, 46)], 1.4);
 
@@ -179,4 +205,5 @@ export const QUARRY: MapDef = withProps({
   // A draught on the west pit's terrace, and one by the crane in the east pit.
   draughts: bothSides([v3(-22, BENCH, 13), v3(12.5, FLOOR, 20)]).flat(),
   lifts: bothLifts(LIFTS),
+  places: PLACES,
 }, mirroredProps(southProps));
