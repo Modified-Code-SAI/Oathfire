@@ -93,8 +93,13 @@
   filter: drop-shadow(0 0.06em 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 0 0.35em rgba(255, 122, 42, 0.38));
   animation: t-rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
+/* In a narrow window (a phone held upright, a slim browser window) the name is as large as fits and is never cut
+   off at the side: --name-fits is the letter size at which its eight letters, 6.3 times that size wide with their
+   spacing, just fill the width. The line beneath wraps evenly inside the same width. */
+.t-mark { max-width: calc(var(--frame) * 0.97 - 2 * var(--pad)); --name-fits: calc((var(--frame) * 0.97 - 2 * var(--pad)) / 6.3); }
+.t-mark h1 { font-size: min(7.2em, var(--name-fits)); }
 .t-mark p {
-  margin: 0.9em 0 0 0.3em; font: 800 1.05em var(--body); letter-spacing: 0.42em; text-transform: uppercase; color: var(--gold);
+  margin: 0.9em 0 0 0.3em; font: 800 1.05em var(--body); letter-spacing: 0.42em; text-transform: uppercase; color: var(--gold); text-wrap: balance;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); animation: t-rise 1.4s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .t-mark::after { content: ''; display: block; width: 18em; height: 1px; margin: 1.4em 0 0 0.3em; background: linear-gradient(90deg, var(--gold), transparent); }
@@ -612,7 +617,7 @@
   .m-page { max-height: calc(100% - var(--top) - 16em); }
   .m-tabs button { padding: 0 0.6em; letter-spacing: 0.1em; }
   .m-top .account .a-line { display: none; }
-  .t-mark h1 { font-size: 4.6em; }
+  .t-mark h1 { font-size: min(4.6em, var(--name-fits)); }
 }
 /* A choice and its line share a row while they fit. On a narrower panel the line drops beneath the name rather than
    being cut off part-way ("Bronze to Champi…"). The ladder's own sheet loads after this one, hence `.menu`. */

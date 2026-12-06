@@ -46,6 +46,7 @@ import { Bulwark, heldWords } from './feel/guard';
 import { Contact } from './feel/contact';
 import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
+import { is3dFailure, showNotice } from './boot/notice';
 import { UltTally } from './feel/ults';
 import { type FeedHero, type FireMark, Hud, type HudFrame, type ObjectiveFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { rosterFaces } from './hud/roster';
@@ -3937,10 +3938,8 @@ const start = async (): Promise<void> => {
   }
 };
 
-start().catch((err) => {
+start().catch((err: unknown) => {
   console.error(err);
-  document.body.insertAdjacentHTML(
-    'beforeend',
-    `<pre style="position:fixed;inset:0;margin:0;z-index:9;background:#1c141e;color:#fff;padding:24px;white-space:pre-wrap;font:14px monospace">Oathfire could not start.\n\n${String((err as Error)?.stack ?? err)}</pre>`,
-  );
+  // Plain words for the player, with the browser's own account folded away beneath them (boot/notice.ts).
+  showNotice(is3dFailure(err) ? 'no3d' : 'failed', { detail: String((err as Error | null)?.stack ?? err) });
 });
