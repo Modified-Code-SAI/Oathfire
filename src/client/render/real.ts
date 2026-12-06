@@ -13,6 +13,7 @@ import { againByCallback } from '../again';
 import { liftLawn, lightAtCorners } from './grassLight';
 import { glowThroughLeaves } from './leafGlow';
 import { takeShade } from './worldShade';
+import { type WeatherUniforms, weatherFragment, weatherPars } from './weather';
 
 const loader = new THREE.ImageLoader();
 const textures = new Map<string, THREE.Texture>();
@@ -170,6 +171,8 @@ export interface RealOptions {
   walked?: boolean;
   /** Turf: in shade it takes the light through the grass the way the open ground does. See `liftLawn`. */
   lawn?: boolean;
+  /** How damp the foot of an upright face is, where it meets the ground, 0 to 1. Left out, not at all (see weather.ts). */
+  weather?: number;
 }
 
 export interface GroundOptions {
@@ -372,6 +375,9 @@ const FRAG_COLOR = /* glsl */ `
     diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
   }
 #endif
+#ifdef REAL_WEATHER
+${weatherFragment('gRealArm.r')}
+#endif
 // Crevices hold a little shadow even in full sun.
 diffuseColor.rgb *= mix(1.0, gRealArm.r, 0.45);
 `;
@@ -447,6 +453,7 @@ const hook = (mat: THREE.MeshStandardMaterial, uniforms: Record<string, THREE.IU
     // Open ground and turf take the light through the grass on them in shade, and paving does not.
     if (defines.includes('#define REAL_GROUND')) liftLawn(shader, '1.0 - gRealPath');
     else if (defines.includes('#define REAL_LAWN')) liftLawn(shader, '1.0');
+    if (defines.includes('#define REAL_WEATHER')) weatherPars(shader, uniforms as unknown as WeatherUniforms);
   };
   // Materials with different options must not share a compiled program.
   mat.customProgramCacheKey = () => key;
@@ -465,6 +472,12 @@ const shared = (set: string, size: number, relief: number, blotch: number): Reco
     realTime: realGlobals.time,
     realTravel: realGlobals.travel,
   };
+};
+
+/** The weather's settings for one material: its own strength, and the noise every surface shares. */
+const weatherUniforms = (strength: number): WeatherUniforms & Record<string, THREE.IUniform> => {
+  realGlobals.noise.value ??= blotches();
+  return { weatherStrength: { value: strength }, weatherNoise: realGlobals.noise };
 };
 
 /** Lets the graphics card average a picture along a longer line than usual, which the smear of a walked floor needs. */
@@ -487,8 +500,10 @@ export const realMaterial = (opts: RealOptions): THREE.MeshStandardMaterial => {
   const walked = !!opts.walked && !opts.objectSpace;
   if (walked) drawnOut(uniforms.realColor as { value: THREE.Texture }, uniforms.realNormal as { value: THREE.Texture }, uniforms.realArm as { value: THREE.Texture });
   const instanced = !!opts.instanced && !!opts.objectSpace;
-  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : [])];
-  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}`);
+  const weather = (opts.weather ?? 0) > 0;
+  if (weather) Object.assign(uniforms, weatherUniforms(opts.weather!));
+  const defines = [...(opts.sway ? ['#define REAL_SWAY'] : []), ...(opts.turn ? ['#define REAL_TURN'] : []), ...(opts.objectSpace ? ['#define REAL_OBJECT'] : []), ...(walked ? ['#define REAL_WALKED'] : []), ...(instanced ? ['#define REAL_INSTANCED'] : []), ...(opts.lawn ? ['#define REAL_LAWN'] : []), ...(weather ? ['#define REAL_WEATHER'] : [])];
+  hook(mat, uniforms, defines, `real-${opts.sway ? 's' : ''}${opts.turn ? 't' : ''}${opts.objectSpace ? 'o' : ''}${walked ? 'w' : ''}${instanced ? 'i' : ''}${opts.lawn ? 'l' : ''}${weather ? 'W' : ''}`);
   mat.name = `real:${opts.set}`;
   return mat;
 };
@@ -525,6 +540,8 @@ export interface WrappedOptions {
   side?: THREE.Side;
   sway?: number;
   swayPivot?: number;
+  /** How damp the foot of an upright face is, 0 to 1, as for `RealOptions`. */
+  weather?: number;
 }
 
 // Gusts of wind. Over the steady breeze, patches of stronger wind roll across the map the way the far clouds
@@ -665,11 +682,20 @@ export const wrappedMaterial = (opts: WrappedOptions): THREE.MeshStandardMateria
   });
   if (opts.sway) blow(mat, opts.sway, opts.swayPivot ?? 0, 'wrapped-sway');
   else mat.customProgramCacheKey = () => 'wrapped';
+  const weather = (opts.weather ?? 0) > 0 ? weatherUniforms(opts.weather!) : null;
+  if (weather) {
+    const key = mat.customProgramCacheKey;
+    mat.customProgramCacheKey = () => `${key.call(mat)}-weather`;
+  }
   // Dimmed where walls hide the sky, like the rest of the world (see worldShade.ts).
   const windOnly = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     windOnly.call(mat, shader, renderer);
     takeShade(shader);
+    if (weather) {
+      weatherPars(shader, weather);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', () => '#include <color_fragment>\n' + weatherFragment('texture2D( aoMap, vAoMapUv ).r'));
+    }
   };
   mat.name = `wrapped:${opts.set}`;
   return mat;

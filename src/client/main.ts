@@ -3274,6 +3274,8 @@ const start = async (): Promise<void> => {
     if (!replays.showing) draughtVisuals?.update(sim, time);
     liftVisuals?.update(sim, time, worldDt);
     wardVisuals?.update(session.me.team, time);
+    // The banners over each gate fly its team's colour as this player sees it.
+    world.setSide?.(session.me.team);
     if (!replays.showing) breakVisuals?.update(worldDt, sim, gfx.camera.position, hero.id, session.objective?.cart?.pos ?? null);
     const objective = session.objective;
     if (objective) {
