@@ -4,9 +4,10 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, type NextAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isEmoteId } from '../src/sim/emotes';
+import { ROOM_GAMES, type RoomGame } from '../src/sim/net/arena';
 import { cleanTitle } from '../src/sim/mastery';
 import { cleanCard } from '../src/sim/card';
 import type { MapDef } from '../src/sim/map';
@@ -146,6 +147,18 @@ const parseEmote = (text: string): EmoteAsk | null => {
   }
 };
 
+/** A seated player's pick of what their room plays next. Null for anything else. */
+const parseNext = (text: string): NextAsk | null => {
+  if (text.length > 100) return null;
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown> | null;
+    if (raw === null || typeof raw !== 'object' || raw.t !== 'next' || !ROOM_GAMES.includes(raw.game as RoomGame)) return null;
+    return { t: 'next', game: raw.game as RoomGame, map: typeof raw.map === 'string' ? raw.map.slice(0, 40) : null };
+  } catch {
+    return null;
+  }
+};
+
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null => {
   if (text.length > HELLO_MAX_BYTES) return null;
@@ -245,9 +258,13 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       const code = path.slice(ROOM_LOOK_PATH.length).toUpperCase();
       if (code.length > 0 && code.length <= ROOM_CODE_LENGTH && /^[A-Z0-9]+$/.test(code)) {
         const m = lobby.rooms.get(code);
+        // A room moving on to its next match is open to join: whoever comes first opens it there.
+        const moved = m ? null : lobby.movedTo(code);
         const look: RoomLook = m
           ? { code, open: true, game: m.game, map: m.map.id, people: m.humans, openSeats: m.openSeats, bots: m.bots, perSide: m.perSide }
-          : { code, open: false };
+          : moved
+            ? { code, open: true, game: moved.game, ...(moved.map ? { map: moved.map } : {}) }
+            : { code, open: false };
         answer(look);
         return;
       }
@@ -366,7 +383,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       }
       if (!isBinary) {
         // Once seated, the only texts a player sends are picks (another hero, or the other team), calls to their team,
-        // emotes and a goodbye.
+        // emotes, what their room plays next, and a goodbye.
         const text = data.toString('utf8');
         if (isBye(text)) {
           // Leaving on purpose: the seat goes to a bot at once, rather than being kept for them.
@@ -386,7 +403,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const emote = parseEmote(text);
-        if (emote) seated.match.emote(seated.player, emote);
+        if (emote) {
+          seated.match.emote(seated.player, emote);
+          return;
+        }
+        const next = parseNext(text);
+        if (next) seated.match.next(seated.player, next);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }
