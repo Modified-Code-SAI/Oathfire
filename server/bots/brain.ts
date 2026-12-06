@@ -275,6 +275,21 @@ const CAT = {
   /** Longest it runs back for: the rest of the form. */
   most: 6,
 } as const;
+/**
+ * Unseen (Nightshroud, Slip Away, a friend's Moonless Hour), a bot does not give itself away with the first knife, as
+ * every bot did: hurt, it walks off unseen toward its healer, friends or home, holding its hand for the whole veil;
+ * whole, it holds its hand until it is upon its enemy or the veil is nearly spent.
+ */
+const VEIL = {
+  /** A bot this clumsy or clumsier strikes at once, as before. */
+  minSkill: 0.25,
+  /** Below this share of its health, shields counting, being unseen is its way out. */
+  hurt: 0.5,
+  /** Whole, it strikes from this much nearer than it likes to stand off... */
+  strike: 1.5,
+  /** ... or once the veil has this many seconds left. */
+  last: 0.4,
+} as const;
 const AWAY = {
   /** The longest it keeps going for, in seconds. */
   most: 3,
@@ -654,6 +669,15 @@ export class Bot {
     let dist = Infinity;
     if (target) dist = Math.hypot(target.pos.x - u.pos.x, target.pos.y - u.pos.y, target.pos.z - u.pos.z);
 
+    // Unseen: how much longer for, and whether to keep it so.
+    let veilLeft = 0;
+    if (skill >= VEIL.minSkill) for (const e of u.effects) if (e.kind === 'stealth' && e.until > tick) veilLeft = Math.max(veilLeft, e.until - tick);
+    const slipping = veilLeft > 0 && whole < u.maxHp * VEIL.hurt;
+    if (slipping) this.awayUntil = Math.max(this.awayUntil, tick + veilLeft);
+    const unseen =
+      veilLeft > 0 &&
+      (slipping || (veilLeft > VEIL.last * TICK_RATE && !(fighting && dist <= Math.max(profile.keepAt, 1) + VEIL.strike)));
+
     if (fighting && target) {
       const toX = target.pos.x - u.pos.x, toZ = target.pos.z - u.pos.z;
       const flat = Math.hypot(toX, toZ) || 1;
@@ -667,6 +691,8 @@ export class Bot {
         sideways = dist > keep + 2 ? 0.15 : 0.5;
       } else if (dist > keep + 4) along = 1;
       else if (dist < keep - 5) along = -0.8;
+      // Unseen: in close for the first blow, where it would otherwise stand off.
+      if (unseen && !slipping && dist > keep) along = 1;
       if (tick >= this.strafeUntil) {
         const was = this.strafe;
         this.strafe = rng() < 0.5 ? -1 : 1;
@@ -830,11 +856,13 @@ export class Bot {
     // ------------------------------------------------------- which ability
     const cool = hero.cooldown ?? {};
     let task = this.task;
+    // A shape or a ride changes what the F does; the rogue's veil leaves it hers.
+    const ownF = !stance || stance === 'veiled';
     if (
       !harm?.urgent &&
       this.escape &&
       !hero.targeting &&
-      !stance &&
+      ownF &&
       cool.f === 0 &&
       task?.use !== ESCAPE_USE &&
       skill >= ESCAPE.minSkill &&
@@ -852,7 +880,7 @@ export class Bot {
       tick >= this.awayUntil &&
       task?.use !== ESCAPE_USE &&
       skill >= ESCAPE.minSkill &&
-      (!this.escape || cool.f !== 0 || stance) &&
+      (!this.escape || cool.f !== 0 || !ownF) &&
       this.cornered(tick, fighting ? target : null, dist, profile, goal)
     ) {
       // Nearly beaten under the blows with nothing to get away with: back off all the same.
@@ -872,7 +900,7 @@ export class Bot {
       harm?.urgent &&
       this.escape &&
       !hero.targeting &&
-      !stance &&
+      ownF &&
       cool.f === 0 &&
       task?.use !== ESCAPE_USE &&
       (!task || !task.pressed) &&
@@ -900,6 +928,8 @@ export class Bot {
         }
         const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
         if (!use) continue;
+        // Unseen, nothing that would give it away on an enemy.
+        if (unseen && (use.when === 'enemy' || use.aim === 'enemy' || use.aim === 'enemyFeet')) continue;
         if (use.chance !== undefined && rng() >= use.chance) continue;
         if (slot === 'ult') this.ultCrowd = use.crowd && use.crowd.around !== 'self' ? use.crowd.radius : 0;
         task = this.task = {
@@ -1042,7 +1072,7 @@ export class Bot {
         } else if (!pointIsEnemy) busy = true; // Looking somewhere else to line it up.
       }
 
-      if (!busy && reacted) {
+      if (!busy && reacted && !unseen) {
         if (this.fireHold > 0) this.fireHold--;
         else if (dist < profile.range && onEnemy && this.triggerFree(tick)) {
           // A main attack that goes off once a click is clicked at a steady pace, not held down.
