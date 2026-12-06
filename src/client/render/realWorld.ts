@@ -18,7 +18,7 @@ import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import type { Mood } from './mood';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
-import { type Site, YARD_SITE, blockedAt, earthOnGround } from './site';
+import { type Site, YARD_SITE, blockedAt, cornerCut, earthOnGround, flooredOver, insideRamps, rampFloor, roofRunsOn } from './site';
 import { makeMotes } from './motes';
 import { CHIP, chipShapesOf, screeOf, stoneShapes } from './scree';
 import { makeSmoke } from './smoke';
@@ -38,6 +38,14 @@ const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => {
   return { x: b.x, y: b.y + coals.y, z: b.z, width, height, bed: coals.radius };
 };
 const UP = V(0, 1, 0);
+/**
+ * How far short of a piece's top its body stops where a cap, a course or a floor of another stone or timber is drawn
+ * over it at that height. Two faces drawn in one plane flicker in stripes as the eye moves, each winning some dots;
+ * a hair's gap between them still does from across a map, where the graphics card cannot tell the two depths apart.
+ */
+const UNDER = 0.05;
+/** How far the stone edge of a river bank stands over the ground behind it. */
+const KERB = 0.03;
 const TAU = Math.PI * 2;
 /** The enemy's gate banners for a player who has chosen yellow for the enemy: a deep gold, as cloth dyed it would be. */
 const FOE_BANNER = 0x9c7414;
@@ -550,7 +558,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     const foot = piece.pos.y - piece.half.y;
     const course = (key: string, len: number, h: number, depth: number, along: number, y: number, shade: Shade): void =>
       solid.add(key, alongX ? box(len, h, depth) : box(depth, h, len), alongX ? V(piece.pos.x + along, y, piece.pos.z) : V(piece.pos.x, y, piece.pos.z + along), shade);
-    course('wall', length, height, thick, 0, foot + height / 2, { gradient: [0.8, 1.02] });
+    // The wall stops inside its top course: ending level with it, the two fought over every dot of the walk along the top.
+    course('wall', length, height - UNDER, thick, 0, foot + (height - UNDER) / 2, { gradient: [0.8, 1.02] });
     // A footing that the damp has darkened, and a dressed course along the walk.
     course('wall', length + 0.06, 0.6, thick + 0.24, 0, foot + 0.3, { tint: 0xcfc8bd, gradient: [0.74, 0.92] });
     course('dressed', length + 0.08, 0.2, thick + 0.26, 0, foot + height - 0.1, { gradient: [0.96, 1.04] });
@@ -701,9 +710,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     scenery.add('char', fuelGeo(coals.radius, 3, Math.round(b.x * 7 + b.z * 13)), V(b.x, b.y + coals.y, b.z), {});
   };
 
+  const filling = insideRamps(map.pieces, yard);
   const dressPiece = (piece: Piece): void => {
-    // Part of the solid shape of something drawn with another piece: nothing of its own to draw.
-    if (piece.style === 'part') return;
+    // Part of the solid shape of something drawn with another piece: nothing of its own to draw. Nor has the solid
+    // ground inside a ramp, which the ramp's own body is drawn over.
+    if (piece.style === 'part' || filling.has(piece)) return;
     if (piece.shape === 'cylinder') {
       const p = V(piece.pos.x, piece.pos.y, piece.pos.z);
       const h = piece.halfHeight * 2;
@@ -728,7 +739,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         }
       } else if (piece.style === 'plinth') {
         // A round stone kerb: a well, or the foot of a statue.
-        solid.add('rubble', new THREE.CylinderGeometry(piece.radius, piece.radius + 0.05, h, 20), p, { gradient: [0.84, 1.02] });
+        solid.add('rubble', new THREE.CylinderGeometry(piece.radius + (0.05 * UNDER) / h, piece.radius + 0.05, h - UNDER, 20), V(p.x, p.y - UNDER / 2, p.z), { gradient: [0.84, 1.02] });
         solid.add('dressed', new THREE.CylinderGeometry(piece.radius + 0.08, piece.radius + 0.08, 0.14, 20), V(p.x, p.y + h / 2 - 0.07, p.z), {});
       } else if (piece.style === 'tree') {
         tree(p.x, p.z, 1.05 + 0.3 * hash2(p.x, p.z), hash2(p.z, p.x) < realm.autumn, 80, p.y - h / 2);
@@ -800,11 +811,12 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       case 'ramp': {
         const r = piece.ramp!;
         const from = V(r.from.x, r.from.y, r.from.z), to = V(r.to.x, r.to.y, r.to.z);
+        const floor = rampFloor(piece, yard);
         if (piece.surface === 'grass') {
           // A bank of earth.
-          solid.add('turf', wedgeGeo(from, to, r.width, Math.min(from.y, to.y) - 0.05), V(0, 0, 0), {});
+          solid.add('turf', wedgeGeo(from, to, r.width, floor!), V(0, 0, 0), {});
         } else if (piece.surface === 'stone') {
-          solid.add(yard ? 'dressed' : 'paving', wedgeGeo(from, to, r.width, yard ? 0 : Math.min(from.y, to.y) - 0.4), V(0, 0, 0), yard ? { tint: 0xdcd5c9, gradient: [0.82, 1] } : {});
+          solid.add(yard ? 'dressed' : 'paving', wedgeGeo(from, to, r.width, floor!), V(0, 0, 0), yard ? { tint: 0xdcd5c9, gradient: [0.82, 1] } : {});
         } else {
           // Boards laid across the climb, on two stringers, with battens for grip.
           const q = quat(piece);
@@ -912,7 +924,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         break;
       }
       case 'archside':
-        solid.add('wall', box(w, h, d), p, { gradient: [0.8, 1.02] });
+        // Under a doorway the map has a sill of no height at all, level with the floor: nothing stands there.
+        if (h < 0.02) break;
+        solid.add('wall', box(w, h - UNDER, d), V(p.x, p.y - UNDER / 2, p.z), { gradient: [0.8, 1.02] });
         solid.add('dressed', box(w + 0.1, 0.3, d + 0.16), V(p.x, top - 0.15, p.z), {});
         break;
       case 'plinth':
@@ -947,7 +961,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         // A field wall of rough stone, with a row of stones stood on edge along its top.
         const alongZ = d > w;
         const length = alongZ ? d : w, thick = alongZ ? w : d;
-        solid.add('rubble', box(w, h - 0.18, d), V(p.x, p.y - 0.09, p.z), { vary: 0.06, gradient: [0.8, 1.02] });
+        // Where it meets another field wall at a corner, one of the two stops at the other's face (see `cornerCut`).
+        const [lo, hi] = cornerCut(map.pieces, piece);
+        solid.add('rubble', alongZ ? box(w, h - 0.18, d - lo - hi) : box(w - lo - hi, h - 0.18, d), alongZ ? V(p.x, p.y - 0.09, p.z + (lo - hi) / 2) : V(p.x + (lo - hi) / 2, p.y - 0.09, p.z), { vary: 0.06, gradient: [0.8, 1.02] });
         const stones = Math.max(1, Math.round(length / 0.42));
         for (let i = 0; i < stones; i++) {
           const t = -length / 2 + ((i + 0.5) * length) / stones;
@@ -972,9 +988,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       case 'barn': {
         // A barn's wall: upright boards between sills.
         const alongZ = d > w;
-        solid.add('plank', box(w, h, d), p, { ...TIMBER, tint: 0xd9cbb8 });
+        // Where a deck is laid across the wall, level with its top, the wall stops under the boards.
+        const sunk = flooredOver(map.pieces, piece) ? UNDER : 0;
+        // The boards stop inside the sills, top and bottom, and at the face of a wall they meet at a corner.
+        const [lo, hi] = cornerCut(map.pieces, piece);
+        const boards = alongZ ? box(w, h - sunk - 2 * UNDER, d - lo - hi) : box(w - lo - hi, h - sunk - 2 * UNDER, d);
+        solid.add('plank', boards, alongZ ? V(p.x, p.y - sunk / 2, p.z + (lo - hi) / 2) : V(p.x + (lo - hi) / 2, p.y - sunk / 2, p.z), { ...TIMBER, tint: 0xd9cbb8 });
         solid.add('beam', alongZ ? box(w + 0.08, 0.24, d + 0.02) : box(w + 0.02, 0.24, d + 0.08), V(p.x, p.y - h / 2 + 0.12, p.z), {});
-        solid.add('beam', alongZ ? box(w + 0.08, 0.22, d + 0.02) : box(w + 0.02, 0.22, d + 0.08), V(p.x, top - 0.11, p.z), {});
+        solid.add('beam', alongZ ? box(w + 0.08, 0.22, d + 0.02) : box(w + 0.02, 0.22, d + 0.08), V(p.x, top - sunk - 0.11, p.z), {});
         break;
       }
       case 'roof': {
@@ -987,11 +1008,17 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         const thatched = roof.thatched;
         solid.add('beam', box(w, h, d), p, {});
         const size = thatched ? THATCH_SIZE : roofSize;
-        wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + 1.3, size, thatched ? THATCH_THICK : ROOF_THICK), V(p.x, top - 0.12, p.z), 0xffffff, turn, [0.88, 1.05]);
+        // The roof stands out past the wall at each end, but not at an end where another piece carries the same roof
+        // on: there the two meet end to end. Each overhanging the other, they lay in one plane and flickered.
+        const [lo, hi] = [roofRunsOn(map.pieces, piece, -1) ? 0 : 1, roofRunsOn(map.pieces, piece, 1) ? 0 : 1];
+        const over = (each: number): number => each * (lo + hi);
+        const shift = (each: number): number => each * (hi - lo);
+        const at = (each: number, y: number): THREE.Vector3 => (alongZ ? V(p.x, y, p.z + shift(each)) : V(p.x + shift(each), y, p.z));
+        wrapped.add(thatched ? 'thatch' : 'tiles', pitchedRoof(width + 1.3, rise, depth + over(0.65), size, thatched ? THATCH_THICK : ROOF_THICK), at(0.325, top - 0.12), 0xffffff, turn, [0.88, 1.05]);
         scenery.add(thatched ? 'plank' : 'plaster', roofGeo(width, rise * (width / (width + 1.3)), depth - 0.05, 0), V(p.x, top, p.z), { gradient: [0.9, 1.03] }, turn);
         // Thatch is finished along its ridge in straw, tile in half-round ridge tiles.
-        if (thatched) wrapped.add('thatch', thatchRidge(width + 1.3, rise, depth + 1.3, THATCH_SIZE), V(p.x, top - 0.12, p.z), 0xffffff, turn, [1, 1]);
-        else wrapped.add('tiles', ridgeRoll(width + 1.3, rise, depth + 1.4, roofSize), V(p.x, top - 0.12, p.z), 0xffffff, turn, [1, 1]);
+        if (thatched) wrapped.add('thatch', thatchRidge(width + 1.3, rise, depth + over(0.65), THATCH_SIZE), at(0.325, top - 0.12), 0xffffff, turn, [1, 1]);
+        else wrapped.add('tiles', ridgeRoll(width + 1.3, rise, depth + over(0.7), roofSize), at(0.35, top - 0.12), 0xffffff, turn, [1, 1]);
         break;
       }
       case 'arcade':
@@ -1001,7 +1028,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         break;
       case 'belltower': {
         // A square tower with a belfry open on four sides and a pointed roof.
-        solid.add('wall', box(w, h, d), p, { gradient: [0.74, 1.03] });
+        solid.add('wall', box(w, h - UNDER, d), V(p.x, p.y - UNDER / 2, p.z), { gradient: [0.74, 1.03] });
         const foot = p.y - h / 2;
         for (const up of [0.3, 0.62, 0.8, 1]) solid.add('dressed', box(w + 0.24, 0.26, d + 0.24), V(p.x, foot + h * up - 0.13, p.z), {});
         for (const [ax, az, turn] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]] as const) {
@@ -1098,7 +1125,9 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
           const out = i === 0 ? 0 : (k - 0.5) * 0.36;
           // Most beds pale, some a little greyer, now and then one stained ochre by the iron in it.
           const bed = k < 0.42 ? 0xfffaf0 : k < 0.78 ? 0xe4dacb : k < 0.9 ? 0xf0d9b2 : 0xd2c5ae;
-          solid.add('quarry', chunkyBox(w + out, tall, d + out, 0.1), V(p.x, y - tall / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.84, 1.04] });
+          // Under a cut floor the top bed stops short of it, inside the floor's own thickness.
+          const under = !land && i === 0 ? Math.min(0.03, tall / 2) : 0;
+          solid.add('quarry', chunkyBox(w + out, tall - under, d + out, 0.1), V(p.x, y - under - (tall - under) / 2, p.z), { tint: bed, vary: 0.03, gradient: [0.84, 1.04] });
           y -= tall;
         }
         if (land) {
@@ -1167,7 +1196,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Laid in runs of 25 m: drawn as one face hundreds of metres long, it showed bright sparks along its top in the sun.
   if (site.water) {
     const runs = 14, run = (2 * BEND_FROM) / runs;
-    for (const s of [-1, 1]) for (let i = 0; i < runs; i++) scenery.add('wall', box(run, 2.6, 0.9), V(-BEND_FROM + (i + 0.5) * run, -1.3, s * (site.water.bank + 0.45)), { gradient: [0.7, 1.0] });
+    // Its top course stands a little proud of the bank: level with the ground laid over it, the two flickered all along the water's edge.
+    for (const s of [-1, 1]) for (let i = 0; i < runs; i++) scenery.add('wall', box(run, 2.6 + KERB, 0.9), V(-BEND_FROM + (i + 0.5) * run, -1.3 + KERB / 2, s * (site.water.bank + 0.45)), { gradient: [0.7, 1.0] });
   }
 
   // Arches under a bridge, from pier to pier: the stone between the street and the water, with the water showing through.

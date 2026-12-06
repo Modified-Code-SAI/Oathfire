@@ -4,7 +4,7 @@
 // A map's solid pieces say what you bump into (`src/sim/map.ts`). Its site says what else the eye
 // finds there. The Proving Yard's site is the one the game began with; each match map has its own.
 
-import type { MapDef, Piece } from '../../sim/map';
+import type { BoxPiece, MapDef, Piece } from '../../sim/map';
 import { BANNER_SPOTS, HOUSES, PATHS, TREE_SPOTS } from './yard';
 import { rng } from '../rng';
 
@@ -344,6 +344,117 @@ export const earthOnGround = (site: Site, piece: Piece): boolean =>
   !piece.ramp &&
   Math.abs(piece.pos.y + piece.half.y) < 0.02 &&
   groundLaid(site, piece.pos.z - piece.half.z, piece.pos.z + piece.half.z, piece.pos.x - piece.half.x, piece.pos.x + piece.half.x);
+
+/**
+ * How far down a ramp's own body is drawn: a stone ramp is a wedge of masonry to a little under its foot (in the yard,
+ * to the ground), an earth one a bank of turf. A timber ramp is boards on stringers, open underneath: null.
+ */
+export const rampFloor = (ramp: BoxPiece, yard: boolean): number | null => {
+  const low = Math.min(ramp.ramp!.from.y, ramp.ramp!.to.y);
+  return ramp.surface === 'grass' ? low - 0.05 : ramp.surface === 'stone' ? (yard ? 0 : low - 0.4) : null;
+};
+
+const upright = (piece: BoxPiece): boolean => Math.abs(piece.rot.w) > 0.99999;
+// As near as two faces come and are still the same face: twins across a map differ by a millimetre or two.
+const FLUSH = 0.005;
+
+/**
+ * The pieces that stand wholly inside the drawn body of a stone or earth ramp: the solid ground put under a ramp in
+ * steps, so that there is no hollow to crawl into (`underSlope` in maps/kit.ts). Their sides lie in the very planes
+ * of the ramp's own sides. Drawn there as well, the two fight over every dot of those faces, and the flank of the
+ * ramp flickers in stripes of one stone and the other as the eye moves. Nothing of them can be seen: they are not drawn.
+ */
+export const insideRamps = (pieces: readonly Piece[], yard: boolean): Set<Piece> => {
+  const hidden = new Set<Piece>();
+  for (const ramp of pieces) {
+    if (ramp.shape !== 'box' || !ramp.ramp || ramp.style !== 'ramp') continue;
+    const floor = rampFloor(ramp, yard);
+    if (floor === null) continue;
+    const { from, to, width } = ramp.ramp;
+    const alongZ = Math.abs(to.z - from.z) > Math.abs(to.x - from.x);
+    // A ramp that climbs askew of the map has no piece laid square under it.
+    if (Math.abs(alongZ ? to.x - from.x : to.z - from.z) > 1e-6) continue;
+    const [foot, head, across] = alongZ ? [from.z, to.z, from.x] : [from.x, to.x, from.z];
+    const heightAt = (s: number): number => from.y + ((to.y - from.y) * (s - foot)) / (head - foot);
+    for (const piece of pieces) {
+      if (piece === ramp || piece.shape !== 'box' || piece.ramp || !upright(piece)) continue;
+      const [mid, half, side, halfSide] = alongZ ? [piece.pos.z, piece.half.z, piece.pos.x, piece.half.x] : [piece.pos.x, piece.half.x, piece.pos.z, piece.half.z];
+      if (mid - half < Math.min(foot, head) - FLUSH || mid + half > Math.max(foot, head) + FLUSH) continue;
+      if (Math.abs(side - across) + halfSide > width / 2 + FLUSH) continue;
+      if (piece.pos.y - piece.half.y < floor - FLUSH) continue;
+      if (piece.pos.y + piece.half.y > Math.min(heightAt(mid - half), heightAt(mid + half)) + FLUSH) continue;
+      hidden.add(piece);
+    }
+  }
+  return hidden;
+};
+
+/**
+ * True where another piece's floor lies over this one at the very height of its own top: a wall with a deck laid across
+ * it, level with it. Drawn to its full height, the wall's top shows through the floor in flickering stripes.
+ */
+export const flooredOver = (pieces: readonly Piece[], piece: BoxPiece): boolean => {
+  const top = piece.pos.y + piece.half.y;
+  return pieces.some(
+    (other) =>
+      other !== piece &&
+      other.shape === 'box' &&
+      !other.ramp &&
+      other.style !== piece.style &&
+      other.style !== 'part' &&
+      Math.abs(other.pos.y + other.half.y - top) < FLUSH &&
+      Math.abs(other.pos.x - piece.pos.x) < other.half.x + piece.half.x - 0.02 &&
+      Math.abs(other.pos.z - piece.pos.z) < other.half.z + piece.half.z - 0.02,
+  );
+};
+
+/**
+ * How far a boarded wall's boards, or a field wall's stones, are cut back at each end of its length (first the end
+ * toward lower X or Z, then the other), where it meets another wall of its kind at a corner. Both drawn to the corner,
+ * the end of the one lay in the face of the other, in another shade, and a strip the wall's thickness wide flickered up the corner.
+ * A wall that ends against the side of one running on past it stops at that wall's face. At a corner where both
+ * end, the wall that runs along Z keeps the corner and the one along X stops at its face.
+ */
+export const cornerCut = (pieces: readonly Piece[], piece: BoxPiece): [number, number] => {
+  const alongZ = piece.half.z > piece.half.x;
+  // A wall's length and its thickness, as [from, to] along each, in the frame of `piece`: `run` along its length.
+  const run = (p: BoxPiece): [number, number] => (alongZ ? [p.pos.z - p.half.z, p.pos.z + p.half.z] : [p.pos.x - p.half.x, p.pos.x + p.half.x]);
+  const thick = (p: BoxPiece): [number, number] => (alongZ ? [p.pos.x - p.half.x, p.pos.x + p.half.x] : [p.pos.z - p.half.z, p.pos.z + p.half.z]);
+  const [from, to] = run(piece), [side1, side2] = thick(piece);
+  const cut: [number, number] = [0, 0];
+  for (const other of pieces) {
+    if (other === piece || other.shape !== 'box' || other.style !== piece.style || other.ramp || !upright(other)) continue;
+    if (other.half.z > other.half.x === alongZ) continue;
+    // The other wall crosses this one's line, and stands at least as low and as high.
+    const [a, b] = run(other), [c, d] = thick(other);
+    if (c > side1 + FLUSH || d < side2 - FLUSH) continue;
+    if (other.pos.y - other.half.y > piece.pos.y - piece.half.y + FLUSH || other.pos.y + other.half.y < piece.pos.y + piece.half.y - FLUSH) continue;
+    // Does the other wall end here too, inside this one's thickness? Then it is a corner, and one of the two keeps it.
+    const corner = (c > side1 - FLUSH && c < side2 + FLUSH) || (d > side1 - FLUSH && d < side2 + FLUSH);
+    if (corner && alongZ) continue;
+    if (from > a - FLUSH && from < b - FLUSH) cut[0] = Math.max(cut[0], b - from);
+    if (to < b + FLUSH && to > a + FLUSH) cut[1] = Math.max(cut[1], to - a);
+  }
+  return cut;
+};
+
+/**
+ * True where another roof carries this one on past its end (-1 toward lower Z, or lower X for a roof that runs along
+ * X; 1 the other end): one long roof given as two pieces. Each drawn with its own overhang there, the two lie in one
+ * plane for the length of both overhangs with their tiles out of step, and that band of the roof flickers.
+ */
+export const roofRunsOn = (pieces: readonly Piece[], piece: BoxPiece, end: -1 | 1): boolean => {
+  const alongZ = piece.half.z >= piece.half.x;
+  const along = (p: BoxPiece): [number, number] => (alongZ ? [p.pos.z, p.half.z] : [p.pos.x, p.half.x]);
+  const across = (p: BoxPiece): [number, number] => (alongZ ? [p.pos.x, p.half.x] : [p.pos.z, p.half.z]);
+  const [mid, half] = along(piece), [side, halfSide] = across(piece);
+  return pieces.some((other) => {
+    if (other === piece || other.shape !== 'box' || other.style !== 'roof' || other.surface !== piece.surface) return false;
+    if (other.half.z >= other.half.x !== alongZ || Math.abs(other.pos.y + other.half.y - piece.pos.y - piece.half.y) > FLUSH) return false;
+    const [otherMid, otherHalf] = along(other), [otherSide, otherHalfSide] = across(other);
+    return Math.abs(otherSide - side) < FLUSH && Math.abs(otherHalfSide - halfSide) < FLUSH && Math.abs(otherMid - end * otherHalf - (mid + end * half)) < FLUSH;
+  });
+};
 
 /** True where a solid piece stands on ground of height `y`, so nothing grows through it. */
 export const blockedAt = (pieces: readonly Piece[], x: number, y: number, z: number): boolean => {
