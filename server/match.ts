@@ -421,7 +421,7 @@ export class Match {
     let nav: NavGrid | null = null;
     this.botSkill = Math.max(0, Math.min(1, options.botSkill ?? 0.5));
     this.level = isBotLevel(options.level) ? options.level : null;
-    const objective = this.rules && map.objective ? botObjective(this.rules.view, map.objective, () => this.sim.units) : undefined;
+    const objective = this.rules && map.objective ? botObjective(this.rules.view, map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
     // Each side's bots play as well as the room sets them to (`fitBots`), but share one map of the ways about it.
     this.botWorlds = Array.from({ length: TEAM_COUNT }, (): BotWorld => ({
       sim: this.sim,
@@ -1402,7 +1402,7 @@ export class Match {
   private rematch(): void {
     if (this.rules) {
       this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
-      const objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units);
+      const objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units, () => this.sim.tick);
       for (const world of this.botWorlds) world.objective = objective;
     }
     this.replies = [];

@@ -390,6 +390,22 @@ const table = {
   'summonEnd.ossuaryGiant': { level: 1.09, echo: 0.5, layers: [s('giant', 0.5, { rate: 0.7 }), s('break_rock', 0.6), s('bone', 0.9), s('rattle', 0.8, { delay: 0.1 }), s('bone', 0.7, { delay: 0.25, rate: 0.7 }), s('body_fall', 0.7, { delay: 0.2 })] },
 
   // ------------------------------------------------------------------ rogue
+  // A foe's shot going past the player's head (`FLYBY` in director.ts). Each swells to its nearest at 0.08 s, played
+  // backwards up to there, and falls away lower, as a thing rushing past does.
+  /** Knives and thorns: a thin, high whistle. */
+  'flyby.blade': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh', 0.5, { until: 0.08, length: 0.08, rate: 1.7 }), s('whoosh', 0.42, { delay: 0.07, rate: 1.25, length: 0.2 }), n({ source: 'white', filter: 'bandpass', q: 5, freq: [[0, 5200], [0.35, 4600], [1, 2200]], attack: 0.07, release: 0.16, gain: 0.5 })] },
+  /** Axes and rings: turning over and over as they go. */
+  'flyby.spin': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh_big', 0.55, { until: 0.08, length: 0.1, rate: 1.1 }), s('whoosh', 0.45, { delay: 0.07, length: 0.12 }), s('whoosh', 0.34, { delay: 0.14, rate: 0.85, length: 0.14 }), n({ filter: 'bandpass', q: 3, freq: [[0, 1600], [1, 700]], attack: 0.07, release: 0.2, gain: 0.5 })] },
+  /** Fire: a roar of flame and crackle. */
+  'flyby.fire': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh_big', 0.5, { until: 0.08, length: 0.1, rate: 1.2 }), s('fire', 0.55, { delay: 0.05, length: 0.3, attack: 0.03, rate: 1.2 }), n({ filter: 'bandpass', q: 1.5, freq: [[0, 2400], [1, 600]], attack: 0.07, release: 0.22, gain: 0.6 }), n({ source: 'crackle', filter: 'highpass', freq: 1800, attack: 0.05, release: 0.2, gain: 0.25 })] },
+  /** Bone and grave-light: a hollow moan. */
+  'flyby.bone': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh', 0.55, { until: 0.08, length: 0.08, rate: 1.3 }), s('shade', 0.25, { delay: 0.05, rate: 1.4, length: 0.25 }), n({ filter: 'bandpass', q: 4, freq: [[0, 1800], [1, 800]], attack: 0.07, release: 0.18, gain: 0.5 })] },
+  /** Holy light: a bright breath with a ring in it. */
+  'flyby.light': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh', 0.45, { until: 0.08, length: 0.08, rate: 1.4 }), shimmer(4200, 1800, 0.3, 0.35), t({ wave: 'sine', freq: [[0, 1560], [1, 1180]], attack: 0.06, release: 0.2, gain: 0.08 })] },
+  /** Lightning: a crackling buzz. */
+  'flyby.arc': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh', 0.35, { until: 0.08, length: 0.08, rate: 1.5 }), s('zap', 0.35, { delay: 0.06, rate: 1.2, length: 0.2 }), n({ source: 'crackle', filter: 'highpass', freq: 2400, attack: 0.07, release: 0.15, gain: 0.35 })] },
+  /** A lobbed flask, sloshing as it tumbles. */
+  'flyby.flask': { level: 0.8, echo: 0.04, gap: 0.06, layers: [s('whoosh', 0.5, { until: 0.08, length: 0.1, rate: 0.95 }), s('bubble', 0.3, { delay: 0.05, rate: 1.3, length: 0.3 }), n({ filter: 'bandpass', q: 2, freq: [[0, 1200], [1, 500]], attack: 0.07, release: 0.2, gain: 0.45 })] },
   'fire.knife': { echo: 0.08, gap: 0.04, layers: [s('whoosh', 0.44, { rate: 1.5, length: 0.2 }), s('draw', 0.22, { rate: 1.3, length: 0.2 })] },
   'impact.knife': { level: 1.4, echo: 0.15, gap: 0.03, layers: [s('knock', 0.45, { rate: 1.5 }), s('hit_wood', 0.2, { rate: 1.7, length: 0.12 }), s('clang', 0.16, { rate: 1.6, length: 0.25 })] },
   // A light blade going in has a dull knock of meat under its edge, or it is only a hiss.
