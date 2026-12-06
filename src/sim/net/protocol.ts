@@ -6,7 +6,7 @@
 
 import { type AbilitySlot, type Body, type HeroId, TICK_RATE } from '../data';
 import type { InputCmd } from '../types';
-import type { RoomGame } from './arena';
+import type { BotLevelId, RoomGame } from './arena';
 import type { CallId } from '../calls';
 import type { EmoteId } from '../emotes';
 import type { CardInfo } from '../card';
@@ -81,6 +81,11 @@ export interface Hello {
   bots?: boolean | null;
   /** Opening a duel: how many heroes on each side, 1 or 2. Left out, one against one. */
   duelSize?: number | null;
+  /**
+   * Opening a room with bots: how well they play (`BOT_LEVELS`). Left out, every bot plays at the server's own skill,
+   * as in rooms opened before there was a choice.
+   */
+  level?: BotLevelId | null;
   /**
    * The form chosen for each of the hero's buttons, by its place in that
    * button's list (0 is the standard one). Left out, or null, for the standard
@@ -279,6 +284,23 @@ export interface Standing {
    * room picked (`by`, their name), or in Quick play the next map in turn. Left out to play on where it is.
    */
   next?: NextPlace | null;
+  /** How well the room's bots play, and who set that, in a room whose opener chose. Left out in a room without bots. */
+  level?: RoomLevel;
+}
+
+/** How well a room's bots play (`BOT_LEVELS`), and the name of whoever in the room changed it, if anyone did. */
+export interface RoomLevel {
+  level: BotLevelId;
+  by?: string;
+}
+
+/**
+ * From a player in a room of friends with bots: how well the bots play from now on. Everyone in the room is told
+ * (`Standing.level`). Quick play rooms keep the setting they were opened with: nobody changes it for strangers.
+ */
+export interface LevelAsk {
+  t: 'level';
+  level: BotLevelId;
 }
 
 /** What a room plays next, and where. */
