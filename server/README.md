@@ -25,7 +25,12 @@ npm run server
 
 That one command starts it. It prints the address the game connects to
 (`ws://localhost:8787/play`) and a status page (`http://localhost:8787/`) that
-shows which rooms are open and how many people are in them. Stop it with Ctrl+C. `npm run server:watch` restarts it
+shows which rooms are open and how many people are in them. Anyone can read it,
+so a private room is listed without its code, which is all that keeps strangers
+out of it; only Quick play's rooms, open to anyone anyway, are named. A game
+that has been given a code asks `/room/CODE` what that room is playing and how
+many are in it, to tell the player before they join. The game's own pages may
+read both from the browser, as they may connect. Stop it with Ctrl+C. `npm run server:watch` restarts it
 whenever the code changes.
 
 There are two ways in without a room code:

@@ -79,6 +79,7 @@ import type { SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting } from './match/session';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
+import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE } from './render/actors';
 import { DummyVisuals } from './render/dummies';
@@ -302,6 +303,21 @@ const start = async (): Promise<void> => {
   menu.setAccount(account?.view ?? null);
   account?.restore();
   if (server) menu.offerOnline(params.get('room') ?? keptSeat?.room ?? '');
+  // Asking the server, while the Online menu is up, whether anyone is in Quick play and what a friend's room is
+  // playing, so that the menu can say. It wakes a server nobody has used for a while, ready for Play.
+  const lookout = server ? new Lookout(server) : null;
+  const lookAround = (): void => {
+    if (!lookout) return;
+    void lookout.lobby().then((look) => menu.setLobbyLook(look));
+    const code = menu.room;
+    if (code.length === 5 && code !== online?.room) void lookout.room(code).then((look) => menu.setRoomLook(look));
+  };
+  // And again every few seconds while the menu is up on it, so that what it says keeps up with the rooms.
+  if (lookout) {
+    setInterval(() => {
+      if (!running && settings.mode === 'online' && document.visibilityState === 'visible') lookAround();
+    }, LOOKOUT.freshMs + 500);
+  }
   if (keptSeat) menu.setFoot(`You were in room ${keptSeat.room} a moment ago. Play takes you back to your seat.`);
   // ---------------------------------------------------------- sound check
   //
@@ -1527,6 +1543,7 @@ const start = async (): Promise<void> => {
   showAction = () => {
     const fresh = choiceChanged();
     if (settings.mode === 'online') {
+      if (!running) lookAround();
       const room = fresh ? roomToChange() : null;
       const ask = room ? changeInRoom(room) : null;
       menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : room && ask ? changeLabel(room, ask) : menu.room.length === 5 ? `Join room ${menu.room}` : menu.quick ? 'Quick play' : 'Open a private room');
