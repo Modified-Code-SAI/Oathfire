@@ -44,7 +44,7 @@ export interface MapShot {
   drunk?: number | number[];
   /** Ember Run's forward camp for this team, standing, as the south team's player sees it. Left out, none. */
   camp?: number;
-  /** The team whose player the gatehouses' veils are coloured for: 0 (the south, as left out) or 1. -1 leaves them out. */
+  /** The team whose player the gatehouses' veils and banners are coloured for: 0 (the south, as left out) or 1. -1 leaves the veils out. */
   wardsFor?: number;
 }
 
@@ -145,6 +145,8 @@ const shoot = async (id: string, shot: MapShot): Promise<{ picture: string; mark
     wards.group.visible = (shot.wardsFor ?? 0) >= 0;
     wards.update(shot.wardsFor ?? 0, shot.time ?? 3);
   }
+  // The gate banners, as a player of that team sees them (team 0's when the veils are hidden).
+  world?.setSide?.(Math.max(0, shot.wardsFor ?? 0));
   // The rope lifts, with nobody on them.
   lifts?.update({ unit: () => undefined } as unknown as WorldView, shot.time ?? 3, 0);
   if (camp) {

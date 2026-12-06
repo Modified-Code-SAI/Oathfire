@@ -73,7 +73,8 @@ describe('a match with an objective', () => {
 
   for (const map of MAPS) {
     it(`Ember Run on ${map}: the bots light the shrine and march the cart`, () => {
-      const { s, news, walkedOff, farthest } = play('emberRun', map, 150);
+      // Five minutes: two even teams can fight over the cold shrine for minutes before either lights it.
+      const { s, news, walkedOff, farthest } = play('emberRun', map, 300);
       expect(news.some((n) => n.type === 'ringTaken')).toBe(true);
       expect(news.some((n) => n.type === 'cartOut')).toBe(true);
       // Somebody pushed it a fair way, whoever won the round.
