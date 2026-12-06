@@ -191,6 +191,7 @@ CC0 or in the public domain.
 | `ambience/river.mp3` | Shallow small river with stony riverbed | stephan (from PDSounds) | https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg | Public domain |
 | `ambience/fire.mp3` | Fireplace Sound loop | PagDev | https://opengameart.org/content/fireplace-sound-loop | CC0 |
 | `ambience/crickets.mp3` | Crickets Ambient Noise - loopable | Wolfgang_ | https://opengameart.org/content/crickets-ambient-noise-loopable | CC0 |
+| `ambience/rolling.mp3` | Bowling ball rolling (a marble ball rolled over wood), cut for the fire cart's wheels on the road | qubodup | https://opengameart.org/content/bowling-ball-rolling | CC0 |
 | `timber` | Tree Creaking | Department64, cleaned up by AntumDeluge | https://opengameart.org/content/tree-creaking | CC0 |
 | `peal` | SevenumBells (the last 16 s, as the ringing dies away) | Geke | https://commons.wikimedia.org/wiki/File:SevenumBells.ogg | Public domain |
 

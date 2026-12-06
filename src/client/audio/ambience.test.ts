@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { MATCH_MAPS } from '../../sim/maps/index';
 import { YARD } from '../../sim/maps/yard';
 import type { V3 } from '../../sim/vec';
-import { Ambience, FIRES, MILL, PLACES, RIVER, placeOf } from './ambience';
+import type { CartView, ObjectiveView, RingView } from '../../sim/modes/types';
+import { Ambience, BLAZE, CART, FIRES, MILL, PLACES, RIVER, placeOf } from './ambience';
 import { RECIPES } from './recipes';
 
 const maps = [...Object.values(MATCH_MAPS), YARD];
@@ -114,6 +115,63 @@ describe('a map\'s own sound', () => {
   });
 
   it('has a sound for every moment it asks for', () => {
-    for (const name of ['ambience.sail', 'ambience.toll', 'ambience.creak'] as const) expect(RECIPES[name]).toBeDefined();
+    for (const name of ['ambience.sail', 'ambience.toll', 'ambience.creak', 'cart.creak'] as const) expect(RECIPES[name]).toBeDefined();
+  });
+});
+
+describe('the objective heard in the world', () => {
+  const ring = (o: Partial<RingView> = {}): RingView => ({ pos: at(0, 8, 0), radius: 6, owner: -1, progress: 0, leader: -1, contested: false, inside: [0, 0], ...o });
+  const cart = (o: Partial<CartView> = {}): CartView => ({ pos: at(0, 8, -12), yaw: 0, pitch: 0, team: 0, along: 10, length: 50, pushers: 1, blocked: false, rolling: 1, ...o });
+  const goal = (o: Partial<ObjectiveView>): ObjectiveView => ({ mode: 'emberRun', phase: 'kindle', score: [0, 0], target: 3, ring: null, cart: null, clock: -1, overtime: false, matchClock: 1000, winner: null, ...o });
+  const vowbridge = (): Ambience => {
+    const ambience = new Ambience(() => 0.5);
+    ambience.enter(MATCH_MAPS.vowbridge!);
+    return ambience;
+  };
+  const blazes = (spots: readonly { id: string }[]): string[] => spots.filter((s) => s.id.startsWith('blaze')).map((s) => s.id);
+
+  it('hears the shrine\'s fire only once it is lit, smouldering as a team lights it', () => {
+    const ambience = vowbridge();
+    const ear = at(0, 9.6, 6);
+    expect(blazes(ambience.around(ear))).toEqual([]);
+    expect(blazes(ambience.around(ear, goal({ ring: ring() })))).toEqual([]);
+    const lighting = ambience.around(ear, goal({ ring: ring({ progress: 0.6, leader: 0 }) })).find((s) => s.id === 'blaze0')!;
+    expect(lighting.gain).toBeCloseTo(BLAZE.gain * 0.3);
+    expect(lighting.at).toMatchObject({ x: 0, z: 0 });
+    const lit = ambience.around(ear, goal({ phase: 'march', cart: cart({ rolling: 0 }) })).filter((s) => s.loop === 'fire' && s.id.startsWith('blaze'));
+    // The cart's fire and the shrine's, both burning full.
+    expect(lit).toHaveLength(2);
+    for (const s of lit) expect(s.gain).toBe(BLAZE.gain);
+  });
+
+  it('hears the fire cart\'s wheels while it rolls, either way, eased silent while it stands', () => {
+    const ambience = vowbridge();
+    const ear = at(0, 9.6, -6);
+    const wheels = (rolling: -1 | 0 | 1) => ambience.around(ear, goal({ phase: 'march', cart: cart({ rolling }) })).find((s) => s.id === 'wheels')!;
+    expect(wheels(1)).toMatchObject({ loop: 'rolling', gain: CART.gain, at: { x: 0, z: -12 } });
+    expect(wheels(-1).gain).toBe(CART.gain);
+    expect(wheels(0).gain).toBe(0);
+    expect(ambience.around(ear, goal({ ring: ring() })).some((s) => s.id === 'wheels')).toBe(false);
+    // And its timbers creak now and then while it rolls, from the cart.
+    const creaks = (rolling: -1 | 0 | 1): number => {
+      let heard = 0;
+      for (let t = 0; t < 30; t += 0.1) heard += ambience.moments(0.1, ear, t, goal({ phase: 'march', cart: cart({ rolling }) })).filter((m) => m.name === 'cart.creak').length;
+      return heard;
+    };
+    expect(creaks(0)).toBe(0);
+    const rolling = creaks(1);
+    expect(rolling).toBeGreaterThanOrEqual(Math.floor(30 / CART.creaks[1]));
+    expect(rolling).toBeLessThanOrEqual(Math.ceil(30 / CART.creaks[0]) + 1);
+  });
+
+  it('hears each signal fire by how high it burns, a fire that is nobody\'s smouldering low, in the shrine where one stands', () => {
+    const ambience = vowbridge();
+    const fires = [ring({ owner: 0, progress: 1 }), ring({ pos: at(0, 8, 30), leader: 1, progress: 0.5 }), ring({ pos: at(0, 8, -30) })];
+    const spots = ambience.around(at(0, 9.6, 0), goal({ mode: 'signalFires', phase: 'hold', fires }));
+    const gains = ['blaze0', 'blaze1', 'blaze2'].map((id) => spots.find((s) => s.id === id)!);
+    expect(gains.map((s) => s.gain)).toEqual([BLAZE.gain, BLAZE.gain * 0.65, BLAZE.gain * 0.3].map((g) => expect.closeTo(g)));
+    // The middle fire burns in the shrine's bowl; the others in cressets hung over their rings.
+    expect(gains[0]!.at!.y).toBeCloseTo(9.8);
+    expect(gains[1]!.at!.y).toBeCloseTo(8 + BLAZE.cresset);
   });
 });

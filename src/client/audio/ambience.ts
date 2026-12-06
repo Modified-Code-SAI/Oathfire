@@ -8,14 +8,15 @@
 // bowls, the windmill, the bell tower, the trees), so a map that moves a piece moves its sound with it.
 
 import type { MapDef } from '../../sim/map';
+import type { ObjectiveView } from '../../sim/modes/types';
 import { BRIDGE_WATER } from '../../sim/maps/bridge';
 import { fireBowlsOf } from '../../sim/maps/shapes';
 import type { V3 } from '../../sim/vec';
 import type { SoundName } from './recipes';
 
 /** The loops, by file name. */
-export type LoopName = 'air' | 'river' | 'fire' | 'crickets';
-export const LOOP_NAMES: readonly LoopName[] = ['air', 'river', 'fire', 'crickets'];
+export type LoopName = 'air' | 'river' | 'fire' | 'crickets' | 'rolling';
+export const LOOP_NAMES: readonly LoopName[] = ['air', 'river', 'fire', 'crickets', 'rolling'];
 
 /** A looped recording kept sounding: the air all round, or one thing in the world. */
 export interface Spot {
@@ -111,6 +112,13 @@ export const RIVER = { gain: 0.8, reach: 10 } as const;
  * bottom of its round pushes a low swish of air; `reach` is how far it carries.
  */
 export const MILL = { turn: 0.5, sails: 4, hub: { x: 3.7, y: 13.4, z: 0 }, reach: 45, gain: 0.8 } as const;
+/**
+ * The objective's great fires: the shrine's once lit, the fire cart's, and Signal Fires' three, each heard from its
+ * flame (`cart` above the cart's feet, `cresset` above its ring's ground where nothing stands to hold it).
+ */
+export const BLAZE = { gain: 1, reach: 3.5, cart: 2.3, cresset: 3.5 } as const;
+/** The fire cart's wheels on the road while it rolls, and its timbers creaking now and then (seconds, least and most). */
+export const CART = { gain: 0.7, reach: 5, wheels: 0.5, creaks: [1.2, 2.8] as const } as const;
 
 /** A sound heard once, now: a toll, a swish, a creak. */
 export interface Moment {
@@ -124,22 +132,47 @@ interface Layout {
   id: string;
   place: Place;
   bowls: V3[];
+  /** The shrine's fire bowl, which burns only while the objective says it is lit. */
+  shrines: V3[];
   mills: V3[];
   bells: V3[];
   trees: V3[];
 }
 
 const layOut = (map: MapDef): Layout => {
-  const bowls: V3[] = [], mills: V3[] = [], bells: V3[] = [], trees: V3[] = [];
+  const bowls: V3[] = [], shrines: V3[] = [], mills: V3[] = [], bells: V3[] = [], trees: V3[] = [];
   for (const piece of map.pieces) {
-    // The shrine's fire burns only while the shrine is held, so it is not heard as a bowl.
-    if (piece.style !== 'shrine') for (const b of fireBowlsOf(piece)) bowls.push({ x: b.x, y: b.y + 0.3, z: b.z });
+    // The shrine's fire burns only while the shrine is lit, so it is heard apart from the bowls (see `blazes`).
+    for (const b of fireBowlsOf(piece)) (piece.style === 'shrine' ? shrines : bowls).push({ x: b.x, y: b.y + 0.3, z: b.z });
     const half = piece.shape === 'cylinder' ? piece.halfHeight : piece.half.y;
     if (piece.style === 'mill') mills.push({ x: piece.pos.x + MILL.hub.x, y: piece.pos.y - half + MILL.hub.y, z: piece.pos.z + MILL.hub.z });
     if (piece.style === 'belltower') bells.push({ x: piece.pos.x, y: piece.pos.y + half - 2, z: piece.pos.z });
     if (piece.style === 'tree') trees.push({ x: piece.pos.x, y: piece.pos.y + half + 2, z: piece.pos.z });
   }
-  return { id: map.id, place: placeOf(map.id), bowls, mills, bells, trees };
+  return { id: map.id, place: placeOf(map.id), bowls, shrines, mills, bells, trees };
+};
+
+/**
+ * How high each of the objective's great fires burns, from 0 (out) to 1, as it is drawn: the shrine in Ember Run
+ * smoulders as a team lights it and burns once it is lit, and stands lit in Stronghold; Signal Fires' fires burn by
+ * how far they are lit, and a fire that is nobody's smoulders low. With no objective the shrine is cold.
+ */
+const blazes = (goal: ObjectiveView | null, shrines: readonly V3[], out: Array<[V3, number]>): void => {
+  out.length = 0;
+  if (!goal) return;
+  const cart = goal.cart;
+  if (cart) out.push([{ x: cart.pos.x, y: cart.pos.y + BLAZE.cart, z: cart.pos.z }, 1]);
+  if (goal.fires) {
+    for (const fire of goal.fires) {
+      // In a shrine standing in its ring, or in a cresset hung over it.
+      const shrine = shrines.find((b) => Math.hypot(b.x - fire.pos.x, b.z - fire.pos.z) < 1.5);
+      const lead = fire.owner >= 0 ? fire.owner : fire.leader;
+      out.push([shrine ?? { x: fire.pos.x, y: fire.pos.y + BLAZE.cresset, z: fire.pos.z }, lead >= 0 ? 0.3 + 0.7 * fire.progress : 0.3]);
+    }
+    return;
+  }
+  const lit = goal.mode === 'emberRun' && goal.phase === 'kindle' ? (goal.ring ? goal.ring.progress * 0.5 : 0) : 1;
+  if (lit > 0) for (const b of shrines) out.push([b, lit]);
 };
 
 const between = ([least, most]: readonly [number, number], roll: number): number => least + (most - least) * roll;
@@ -154,6 +187,8 @@ export class Ambience {
   private bellIn = 0;
   private creakIn = 0;
   private lastSail = -1;
+  private cartCreakIn = 0;
+  private readonly fires: Array<[V3, number]> = [];
   constructor(private readonly roll: () => number = Math.random) {}
 
   /** The place being played, once a map is known. */
@@ -173,8 +208,8 @@ export class Ambience {
     return true;
   }
 
-  /** The loops to keep sounding for an ear at `ear` (the head, not the feet). */
-  around(ear: V3): readonly Spot[] {
+  /** The loops to keep sounding for an ear at `ear` (the head, not the feet), with the objective as it stands. */
+  around(ear: V3, goal: ObjectiveView | null = null): readonly Spot[] {
     const out = this.spots;
     out.length = 0;
     const layout = this.layout;
@@ -205,6 +240,12 @@ export class Ambience {
     });
     near = near.sort((a, b) => a[0] - b[0]).slice(0, FIRES.most);
     for (const [, i] of near) out.push({ id: `fire${i}`, loop: 'fire', at: layout.bowls[i]!, gain: FIRES.gain, reach: FIRES.reach });
+    // The objective's great fires, each by its place in the list, and the cart's wheels while it rolls.
+    blazes(goal, layout.shrines, this.fires);
+    this.fires.forEach(([at, high], i) => out.push({ id: `blaze${i}`, loop: 'fire', at, gain: BLAZE.gain * high, reach: BLAZE.reach }));
+    // Kept going silent while the cart stands, so that it eases in and out as it starts and stops, however often.
+    const cart = goal?.cart;
+    if (cart) out.push({ id: 'wheels', loop: 'rolling', at: { x: cart.pos.x, y: cart.pos.y + CART.wheels, z: cart.pos.z }, gain: cart.rolling !== 0 ? CART.gain : 0, reach: CART.reach });
     return out;
   }
 
@@ -212,7 +253,7 @@ export class Ambience {
    * The sounds due in the `dt` seconds just gone: a sail of a windmill coming round (timed by `clock`, the clock the
    * sails are drawn turning by), a toll of the bell, a creak of a tree near `ear`.
    */
-  moments(dt: number, ear: V3, clock: number): Moment[] {
+  moments(dt: number, ear: V3, clock: number, goal: ObjectiveView | null = null): Moment[] {
     const out: Moment[] = [];
     const layout = this.layout;
     if (!layout || dt <= 0) return out;
@@ -244,6 +285,15 @@ export class Ambience {
         if (from) out.push({ name: 'ambience.creak', at: from, gain: 0.6 + this.roll() * 0.4 });
       }
     }
+    // The fire cart's timbers, under way.
+    const cart = goal?.cart;
+    if (cart && cart.rolling !== 0) {
+      this.cartCreakIn -= dt;
+      if (this.cartCreakIn <= 0) {
+        this.cartCreakIn = between(CART.creaks, this.roll());
+        out.push({ name: 'cart.creak', at: { x: cart.pos.x, y: cart.pos.y + 1, z: cart.pos.z }, gain: 0.7 + this.roll() * 0.3 });
+      }
+    } else this.cartCreakIn = CART.creaks[0] * 0.4;
     return out;
   }
 }

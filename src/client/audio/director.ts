@@ -13,6 +13,7 @@
 
 import { BODY, DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/data';
 import type { WorldView } from '../world';
+import type { ObjectiveView } from '../../sim/modes/types';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck } from './audio';
@@ -37,6 +38,8 @@ export interface SoundContext {
   me: Unit;
   /** Where the player hears from, when it is not their own head: the eye of a team mate watched, or of a replay. */
   ear?: V3 | null;
+  /** The objective as it stands, in a match played for one: its fires and its cart are heard where they are. */
+  goal?: ObjectiveView | null;
 }
 
 /** What each hero wears, which is heard in their steps, their landings and their fall. */
@@ -941,8 +944,9 @@ export class SoundDirector {
     if (map) {
       if (this.ambience.enter(map)) this.audio.room(this.ambience.place!.room);
       const ear = ctx.ear ?? this.head(ctx.me);
-      this.audio.surround(this.ambience.around(ear));
-      for (const m of this.ambience.moments(dt, ear, clock)) this.audio.play(m.name, m.at, { gain: m.gain });
+      const goal = ctx.goal ?? null;
+      this.audio.surround(this.ambience.around(ear, goal));
+      for (const m of this.ambience.moments(dt, ear, clock, goal)) this.audio.play(m.name, m.at, { gain: m.gain });
     }
     // Birds in the trees round about, now and then, each time from somewhere else near by.
     this.birdsIn -= dt;

@@ -62,6 +62,27 @@ const table = {
   'ambience.creak': { level: 0.42, echo: 0.2, minor: true, layers: [s('timber', 1, { vary: 0.08 }), s('creak', 0.25, { rate: 0.7, lowpass: 2600 })] },
   // The abbey's bells rung in the tower, heard across the hilltop.
   'ambience.toll': { level: 0.55, echo: 0.35, layers: [s('peal', 1, { vary: 0.01 })] },
+
+  // -------------------------------------------------------- the objective
+  // News of the objective has sounds of its own, so that it is never taken for an ability: horns and drums, good news
+  // rising and bright, bad news falling and dark, every time the same way so that the ear learns them. The horns are
+  // kept under the announcer's voice (cut above 2.6 kHz), which follows straight after.
+  /** The round begins: a war horn and the drums. */
+  'objective.round': { level: 0.55, echo: 0.45, layers: [s('horn', 0.8, { pick: 0, rate: 0.95, length: 2.2, lowpass: 2600 }), s('drum', 0.8, { rate: 0.8 }), s('drum', 0.7, { rate: 0.8, delay: 0.24 }), s('drum', 0.9, { rate: 0.75, delay: 0.48 }), thud(90, 45, 0.9, 0.3)] },
+  /** Good news: the shrine lit, a fire lit, a forward camp. Two horn notes rising a third, a bright bell, two drum beats. */
+  'objective.ours': { level: 0.57, echo: 0.3, layers: [s('horn', 0.7, { pick: 1, rate: 1, length: 0.7, lowpass: 2600 }), s('horn', 0.75, { pick: 0, rate: 1.05, length: 1.3, lowpass: 2600, delay: 0.2 }), s('bell_big', 0.25, { rate: 1.5, length: 1.4, delay: 0.2 }), s('drum', 0.7), s('drum', 0.8, { delay: 0.2 })] },
+  /** Bad news: the enemy lit the shrine or a fire, has a camp, put a fire out. Two low horn notes falling, a dull toll, slow drums. */
+  'objective.theirs': { level: 0.66, echo: 0.3, layers: [s('horn', 0.7, { pick: 0, rate: 0.84, length: 0.75, lowpass: 1800 }), s('horn', 0.75, { pick: 1, rate: 0.8, length: 1.4, lowpass: 1800, delay: 0.24 }), s('bell_big', 0.3, { rate: 0.75, length: 1.8, delay: 0.24 }), s('drum', 0.8, { rate: 0.6 }), s('drum', 0.9, { rate: 0.55, delay: 0.24 }), thud(70, 40, 0.8, 0.25, 0.24)] },
+  /** A point to the player's team: the cart home or held, all three fires theirs. The good news, with the abbey's bells and voices. */
+  'objective.won': { level: 0.56, echo: 0.45, layers: [s('horn', 0.7, { pick: 1, rate: 1, length: 0.7, lowpass: 2600 }), s('horn', 0.8, { pick: 0, rate: 1.05, length: 2, lowpass: 2600, delay: 0.2 }), s('peal', 0.45, { length: 2.6, attack: 0.05, delay: 0.2 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.15, delay: 0.2 }), s('drum', 0.8), s('drum', 0.9, { delay: 0.2 }), thud(95, 50, 1, 0.3, 0.2)] },
+  /** A point to the enemy: the bad news, with one low toll left ringing. */
+  'objective.lost': { level: 0.61, echo: 0.45, layers: [s('horn', 0.7, { pick: 0, rate: 0.84, length: 0.75, lowpass: 1800 }), s('horn', 0.8, { pick: 1, rate: 0.8, length: 2, lowpass: 1800, delay: 0.24 }), s('bell_big', 0.5, { rate: 0.6, length: 2.8, delay: 0.24 }), s('drum', 0.8, { rate: 0.6 }), s('drum', 1, { rate: 0.5, delay: 0.24 }), thud(65, 35, 1.2, 0.35, 0.24)] },
+  /** Overtime: the drums running on faster and faster, and a short call of the horn. */
+  'objective.overtime': { level: 0.54, echo: 0.3, layers: [s('drum', 0.6, { rate: 0.8 }), s('drum', 0.65, { rate: 0.82, delay: 0.16 }), s('drum', 0.7, { rate: 0.85, delay: 0.29 }), s('drum', 0.75, { rate: 0.88, delay: 0.39 }), s('drum', 0.8, { rate: 0.9, delay: 0.47 }), s('drum', 0.9, { rate: 0.92, delay: 0.54 }), s('horn', 0.7, { pick: 0, rate: 1.12, length: 0.9, lowpass: 2600, delay: 0.6 })] },
+  /** The fire cart's timbers giving as it rolls: a heavy creak low down, and a wheel knocking over a stone. */
+  'cart.creak': { level: 0.5, echo: 0.2, minor: true, layers: [s('timber', 0.9, { rate: 0.62, vary: 0.06, lowpass: 2400 }), s('knock', 0.35, { rate: 0.55, lowpass: 1400, chance: 0.6 })] },
+  /** Stronghold: the ring moves to another place. A bell and a rush of air, neither side's news. */
+  'objective.ring': { level: 1.1, echo: 0.4, layers: [s('bell_big', 0.45, { rate: 1.12, length: 2 }), s('whoosh_big', 0.35, { rate: 0.7 }), shimmer(500, 2400, 1, 0.25)] },
   /** The pointer passing over something in the menu that can be pressed. */
   'ui.hover': { level: 0.5, echo: 0, gap: 0.05, layers: [s('ui_hover', 0.4, { lowpass: 5200 })] },
   /** A button pressed in the menu: a small click with a knock of wood under it. */
