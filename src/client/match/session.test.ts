@@ -1,12 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
-import { DUEL } from '../../sim/net/arena';
+import { DUEL, MATCH_YARD } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
 import { navAhead, navBuilt, navFor } from '../../../server/bots/nav';
 import { MATCH_MAPS } from '../../sim/maps';
-import { MATCH_YARD } from './arena';
 import { FIRST_MAP, SKIRMISH, Session, type SessionConfig, placeOf } from './session';
 
 beforeAll(async () => {

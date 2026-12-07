@@ -1,10 +1,11 @@
 // The things that stand about the Proving Yard: weapon racks, market stalls, a hay cart, a well and
-// two stone knights, and where each one stands. Their solid shapes are made by `sim/maps/props.ts`.
-// The practice yard and the match both wear them.
+// two stone knights, and where each one stands. Their solid shapes are made by `props.ts`.
+// The practice yard and the match both wear them. They are part of the rules, as the match server plays on these
+// yards too, so they live with the rules and not with the player's game.
 
-import type { MapDef } from '../../sim/map';
-import { type PropSpot, propPieces, underProps } from '../../sim/maps/props';
-import { YARD } from '../../sim/maps/yard';
+import type { MapDef } from '../map';
+import { type PropSpot, propPieces, underProps } from './props';
+import { YARD } from './yard';
 
 export type { PropSpot };
 

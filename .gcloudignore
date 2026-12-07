@@ -6,3 +6,5 @@
 !/tsconfig.json
 !/server/
 !/src/
+/src/*
+!/src/sim/

@@ -3,14 +3,14 @@
 // solid as they look. The walls round each team's start stay sealed, and nobody leaves a map over its walls.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { MATCH_YARD } from '../src/client/match/arena';
-import { PRACTICE_YARD } from '../src/client/match/props';
 import type { MapDef } from '../src/sim/map';
 import { MATCH_MAPS } from '../src/sim/maps';
 import { LID } from '../src/sim/maps/kit';
 import { propPieces } from '../src/sim/maps/props';
 import { MERLON_HEIGHT, type PitchedRoof, fireBowlsOf, merlonsOf, partsOf, roofHeightAt, roofOf } from '../src/sim/maps/shapes';
 import { YARD } from '../src/sim/maps/yard';
+import { PRACTICE_YARD } from '../src/sim/maps/yardProps';
+import { MATCH_YARD } from '../src/sim/net/arena';
 import { MapCollision, initPhysics } from '../src/sim/physics';
 import { BTN, type Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';

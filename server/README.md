@@ -124,7 +124,7 @@ A private room for friends can also be (`roomSetup` in `lobby.ts`):
   first to ten defeats wins, or whoever is ahead at ten minutes (`DUEL` in
   `src/sim/net/arena.ts`). A third person is told the room is full.
 - **Free play**: the practice yard online (`FREEPLAY_YARD` in
-  `src/client/match/arena.ts`), with its dummies and props, and each team given
+  `src/sim/net/arena.ts`), with its dummies and props, and each team given
   an end to start from. Practice rules: no score and no clock, ultimates fill
   faster, and a hero, version, form or team is changed at once anywhere. Any
   form can be carried, earned or not, so a signed-in player's save is not
@@ -301,7 +301,11 @@ is the same address with `https://` and no `/play`. `.github/workflows/deploy.ym
 gives the published game that address when it builds.
 
 It is built from the `Dockerfile` at the top of the project; `.gcloudignore`
-sends Google only what that copies. It runs one copy at most, so that every
+sends Google only what that copies. What runs there is Node and the server
+packed into one file of JavaScript (`server/pack.mjs`), with the bots' route
+maps beside it: none of the packages the project is developed with, and no
+TypeScript to turn into JavaScript each time it wakes. `tests/packed.test.ts`
+packs the server and starts it. It runs one copy at most, so that every
 room is in the same place, and sleeps when nobody is playing (the first player
 in a while waits a few seconds for it to wake). It holds up to six rooms
 (`MAX_ROOMS=6`); a room costs about 1.5 ms of each 16.7 ms tick. A Google
@@ -312,9 +316,11 @@ those rules change**, or online players see their game and the server disagree.
 GitHub does this by itself: the `server` job in `.github/workflows/deploy.yml`
 runs after each push to `main`, once the tests have passed. The service carries
 a `commit` label naming the commit it was built from, and the job puts it up
-again only if what the server is built from (`server/`, `src/sim/`,
-`src/client/match/`, the package files, `tsconfig.json`, `Dockerfile`,
-`.gcloudignore`) has changed since that commit. Putting it up again ends the
+again only if what the server is built from (`server/`, `src/sim/`, the package
+files, `tsconfig.json`, `Dockerfile`, `.gcloudignore`) has changed since that
+commit. Nothing of the player's game (`src/client/`) is among them, and a test
+(`server/tests/roots.test.ts`) keeps it so: a change to the game alone leaves
+the server, and the matches on it, as they are. Putting it up again ends the
 matches being played on it within minutes, and meanwhile nobody can join them
 or get back in after a dropped link: a new connection reaches the new copy,
 which does not know the room. So the job first waits until nobody is playing

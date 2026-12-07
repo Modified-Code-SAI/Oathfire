@@ -8,7 +8,7 @@ import { type MapDef, box, cylinder } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import type { V3 } from '../../sim/vec';
 import { DEFAULT_SETTINGS } from '../settings';
-import { MATCH_YARD } from '../match/arena';
+import { MATCH_YARD } from '../../sim/net/arena';
 import { middleFirst } from './overlay';
 import { INTRO_LENGTH, type Plan, SWEEPS, TIMES, type Standing, freshShot, planFor, shotAt } from './shots';
 import { seenSight } from './sight';

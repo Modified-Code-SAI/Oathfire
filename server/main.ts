@@ -19,8 +19,7 @@
 //                     each is worked out while the server runs, which holds up every room for a second or more.
 
 import { readFileSync } from 'node:fs';
-import { MATCH_YARD } from '../src/client/match/arena';
-import { MAPS } from '../src/sim/net/arena';
+import { MAPS, MATCH_YARD } from '../src/sim/net/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';
 import { accounts } from './accounts';
 import { type BakedRoutes, loadRoutes } from './bots/nav';
