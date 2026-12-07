@@ -5,6 +5,7 @@ import { PYROMANCER, TEMPLAR } from '../../../sim/data';
 import type { WorldView } from '../../world';
 import type { Projectile, ProjectileKind, SimEvent } from '../../../sim/types';
 import { FIRE, type Palette, tv } from '../fx';
+import { boltMaterial } from '../lightShapes';
 import type { Brush } from './brush';
 import type { NecromancerFx } from './necromancer';
 import { BLOOD, BONE, BRIGHT_SHOTS, BY_SHOT, DUST, DUST_END, GRAVE, STORM, VENOM, WHITE } from './palettes';
@@ -151,12 +152,11 @@ export class Shots {
     const { fx } = this.b;
     const palette = BY_SHOT[kind];
     const group = new THREE.Group();
+    // A smooth egg lit from within, pale at its heart and soft at its edges, in a glow of its own colour.
     const bolt = (wide: number, long: number, glow: number): void => {
-      const core = new THREE.Mesh(fx.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...palette.paintHot), toneMapped: false }));
-      core.scale.set(wide, wide, long);
-      const shell = new THREE.Mesh(fx.boltGeo, fx.flatMat(palette.paintMid, 0.75, false));
-      shell.scale.set(wide * 1.6, wide * 1.6, long * 1.25);
-      group.add(core, shell, fx.sprite(palette.mid, glow));
+      const body = new THREE.Mesh(fx.glowBoltGeo, boltMaterial(palette.paintMid, palette.paintHot));
+      body.scale.set(wide * 1.6, wide * 1.6, long * 1.25);
+      group.add(body, fx.sprite(palette.mid, glow));
     };
     const thrown = (source: THREE.Object3D | undefined, size: number, glow: number): THREE.Object3D | null => {
       if (!source) return null;
@@ -602,6 +602,7 @@ export class Shots {
           this.b.v2.copy(shot.last).lerp(at, (i + 1) / steps);
           fx.glow.spawn({ pos: this.b.v2, vel: fx.randomDir(this.b.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : quick ? 0.25 : 0.6), life: fx.rand(0.12, bright ? 0.3 : 0.2), size: [bright ? 0.16 : quick ? 0.1 : 0.08, 0.02], color: quick ? palette.hot : palette.mid, colorEnd: palette.cool, drag: 2 });
         }
+        if (palette === FIRE) fx.tongues(at, shot.last, shot.kind === 'lingeringCinder' ? 1 : 0.4, dt);
         if (shot.kind === 'lingeringCinder' && Math.random() < dt * 40) {
           fx.glow.spawn({ pos: at, vel: this.b.v3.set(fx.rand(-0.4, 0.4), -1.2, fx.rand(-0.4, 0.4)), life: fx.rand(0.3, 0.5), size: [0.13, 0.02], color: FIRE.hot, colorEnd: FIRE.cool, gravity: 7 });
         }

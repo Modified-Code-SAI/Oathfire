@@ -11,6 +11,7 @@ import type { V3 } from '../../sim/vec';
 import { BILLOW_FRAG, BILLOW_VERT, type BillowLook, billowBlend, billowMap } from './billow';
 import { blobGeo } from './geo';
 import { crystalGeo, iceMaterial } from './ice';
+import { blastMaterial, boltMaterial } from './lightShapes';
 import { glowMap } from './viewmodel';
 import { SUN_DIR } from './yard';
 import { rng } from '../rng';
@@ -372,6 +373,10 @@ export const FROST: Palette = {
   paintHot: [0.82, 0.96, 1.0], paintMid: [0.25, 0.72, 1.0], paintCool: [0.06, 0.32, 0.85],
   light: 0x6fd0ff,
 };
+/** A tongue of fire: yellow at its heart, orange, red at its tip (as the flames of the world's fires are). */
+export const TONGUE_HEART: [number, number, number] = [1.0, 0.82, 0.3];
+export const TONGUE: [number, number, number] = [1.0, 0.5, 0.07];
+export const TONGUE_TIP: [number, number, number] = [0.86, 0.14, 0.01];
 export const SMOKE: [number, number, number] = [0.2, 0.17, 0.16];
 export const SMOKE_END: [number, number, number] = [0.5, 0.46, 0.43];
 
@@ -595,6 +600,10 @@ export class Effects {
   readonly planeGeo = new THREE.PlaneGeometry(2, 2);
   readonly beamGeo = new THREE.CylinderGeometry(1, 0.1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
+  /** A smooth egg the size of `boltGeo`, long along +z: a shot drawn as light, soft at its edges. */
+  readonly glowBoltGeo = new THREE.SphereGeometry(1, 14, 9).rotateX(Math.PI / 2).scale(0.6, 0.6, 1.6);
+  /** A smooth ball, for a blast of fire or light. */
+  readonly glowBallGeo = new THREE.SphereGeometry(1, 20, 12);
   readonly shardGeo = crystalGeo();
   readonly rockGeo = blobGeo(1, 1, 0.22, 5);
   readonly iceMat = iceMaterial();
@@ -764,11 +773,10 @@ export class Effects {
   /** Starts drawing a bolt from the staff's ember; it eases onto its true path. */
   boltFired(p: Projectile, muzzle: THREE.Vector3, origin: THREE.Vector3): void {
     const group = new THREE.Group();
-    const core = new THREE.Mesh(this.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...FIRE.paintHot), toneMapped: false }));
-    core.scale.setScalar(0.19);
-    const shell = new THREE.Mesh(this.boltGeo, this.flatMat(FIRE.paintMid, 0.8, false));
-    shell.scale.setScalar(0.3);
-    group.add(core, shell, this.sprite(FIRE.mid, 1.1));
+    // An egg of fire lit from within, pale at its heart: no hard edge to it from any side.
+    const body = new THREE.Mesh(this.glowBoltGeo, boltMaterial(FIRE.paintMid, FIRE.paintHot));
+    body.scale.setScalar(0.32);
+    group.add(body, this.sprite(FIRE.mid, 1.1));
     group.scale.setScalar(0.3);
     group.lookAt(p.dir.x, p.dir.y, p.dir.z);
     group.position.copy(muzzle);
@@ -780,6 +788,28 @@ export class Effects {
     // Muzzle puff.
     for (let i = 0; i < 6; i++) {
       this.glow.spawn({ pos: muzzle, vel: this.randomDir(this.scratch, tv(p.dir), 0.6).multiplyScalar(this.rand(1, 4)), life: this.rand(0.1, 0.2), size: [0.07, 0.01], color: FIRE.mid, colorEnd: FIRE.cool, drag: 4 });
+    }
+  }
+
+  /**
+   * Tongues of fire torn off a bolt of fire as it flies, between where it was and where it is, which climb as they
+   * burn out: so it trails flame, not only sparks. None near the eye, where they would only be in the way.
+   */
+  tongues(at: THREE.Vector3, last: THREE.Vector3, size: number, dt: number): void {
+    if (this.eye.distanceToSquared(at) < 6.25) return;
+    for (let n = dt * 60; n > 0; n--) {
+      if (n < 1 && this.random() > n) break;
+      this.licks.spawn({
+        pos: this.scratch2.copy(last).lerp(at, this.random()),
+        vel: this.scratch.set(this.rand(-0.3, 0.3), this.rand(0.5, 1.2), this.rand(-0.3, 0.3)),
+        life: this.rand(0.12, 0.22),
+        size: [0.1 + 0.26 * size, 0.08],
+        color: this.random() < 0.3 ? TONGUE_HEART : TONGUE,
+        colorEnd: TONGUE_TIP,
+        gravity: -2,
+        drag: 2,
+        alpha: 0.9,
+      });
     }
   }
 
@@ -828,26 +858,22 @@ export class Effects {
     } else {
       const ring = new THREE.Mesh(this.planeGeo, wave);
       this.layFlat(ring, pos, normal, 0.06);
-      // A two-tone fireball: a darker shell around a bright heart.
-      const ball = new THREE.Mesh(this.ballGeo, this.flatMat(palette.paintMid, 0.9, false));
-      const heart = new THREE.Mesh(this.ballGeo, this.flatMat(palette.paintHot, 1, false));
+      // A ball of fire, hot at its heart, with lumps boiling out of it, that burns away from its edges as it goes.
+      const blast = blastMaterial(palette.paintMid, palette.paintHot, this.rand(0, 1));
+      const ball = new THREE.Mesh(this.glowBallGeo, blast.material);
       ball.position.copy(pos);
-      heart.position.copy(pos);
       ball.rotation.set(this.rand(0, 6), this.rand(0, 6), 0);
       ball.renderOrder = 12;
-      heart.renderOrder = 13;
       const show = this.seenFrom(pos, radius * 0.4 + 0.6);
-      this.addTransient([flash, ring, ball, heart], 0.4, (t) => {
+      this.addTransient([flash, ring, ball], 0.4, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
         ring.scale.setScalar(0.3 + (radius - 0.3) * out);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
         flash.scale.setScalar(radius * (1.3 + t * 1.2));
         flash.material.opacity = Math.max(0, 0.8 - t * 2.6) * show;
-        const puff = radius * 0.4 * (0.45 + out * 0.55);
-        ball.scale.setScalar(puff);
-        heart.scale.setScalar(puff * 0.66 * Math.max(0.01, 1 - t * 1.5));
-        (ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * Math.max(0, 1 - t * 1.9) * show;
-        (heart.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 2.4) * show;
+        ball.scale.setScalar(radius * 0.4 * (0.45 + out * 0.6));
+        blast.age.value = t;
+        blast.material.opacity = show;
       });
     }
     const sparks = Math.round(14 * power);
@@ -1272,6 +1298,7 @@ export class Effects {
         this.scratch2.copy(view.last).lerp(view.group.position, (i + 1) / steps);
         this.glow.spawn({ pos: this.scratch2, vel: this.randomDir(this.scratch).multiplyScalar(0.7), life: this.rand(0.16, 0.3), size: [0.08 + 0.16 * grow, 0.02], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
       }
+      this.tongues(view.group.position, view.last, grow, dt);
       view.last.copy(view.group.position);
     }
 

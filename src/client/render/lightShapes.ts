@@ -11,7 +11,15 @@
 // now pale at its heart and soft at its sides, with pulses of light running along it the way it pours, and it
 // thins near the eye, so whoever it pours into can still see past it.
 //
-// All three are three's plain coloured material with a few lines added, so each cast can have its own (its colour and
+// Shots in flight and the blasts where they strike were hard shapes of one or two flat colours: a bolt of fire
+// was a spinning orange gem, and where it struck, a faceted orange coin with a paler coin in it. A bolt is now a
+// smooth egg lit from within: pale and hot down its heart, its own colour round that, fading to nothing at its
+// edges, with brighter and darker patches running back along it as it flies. A blast is a ball of fire with lumps
+// boiling out of it, hottest where the eye looks deepest into it, that burns away from its edges and thin places
+// as it ages rather than fading all at once. Both are drawn over what is behind them as well as adding to it, as
+// the flames of fire are, so they keep their colour against a bright sky.
+//
+// All of them are three's plain coloured material with a few lines added, so each cast can have its own (its colour and
 // how much of it shows) while every one of them is drawn with the one program, built once and never again.
 
 import * as THREE from 'three';
@@ -90,6 +98,42 @@ const SHELL_FRAGMENT = /* glsl */ `#include <color_fragment>
 	float shellShimmer = texture2D( billowMap, vLightUv * vec2( 4.0, 2.0 ) + vec2( lightTime * 0.04, - lightTime * 0.1 ) ).g;
 	vec3 shellTint = mix( diffuseColor.rgb, shellEdge, smoothstep( 0.05, 0.5, shellRim ) );
 	diffuseColor.rgb = mix( shellTint, ${PALE}, shellRim * 0.3 ) * ( 0.18 + 1.6 * shellRim ) * ( 0.7 + 0.6 * shellShimmer );`;
+
+const BOLT_FRAGMENT = /* glsl */ `#include <color_fragment>
+	// Looked through at its heart, glancingly at its edges, so it has no outline: a smooth shape lit from within.
+	float boltFacing = abs( dot( normalize( vLightNormal ), normalize( vLightView ) ) );
+	float boltBody = smoothstep( 0.0, 0.85, boltFacing );
+	float boltHeart = pow( boltFacing, 3.0 );
+	// Brighter and darker patches running back along it as it flies.
+	float boltFlicker = texture2D( billowMap, vec2( vLightUv.x * 2.0, vLightUv.y * 1.5 + lightTime * 2.6 ) ).g;
+	vec3 boltColor = mix( diffuseColor.rgb * diffuseColor.rgb, diffuseColor.rgb, smoothstep( 0.0, 0.5, boltBody ) );
+	boltColor = mix( boltColor, boltHot, smoothstep( 0.3, 0.75, boltHeart + boltFlicker * 0.25 ) );
+	boltColor = mix( boltColor, ${PALE}, smoothstep( 0.7, 1.0, boltHeart ) * 0.75 );
+	float boltCover = boltBody * ( 0.7 + 0.6 * boltFlicker ) * diffuseColor.a;
+	diffuseColor = vec4( boltColor * boltCover * 1.5, min( boltCover * 0.75, 1.0 ) );`;
+
+/** Read of the blast's lumps, by where on the ball a point is, so its poles and seam are not pinched. */
+const BLAST_LUMPS = (at: string, scale: string): string =>
+  `( texture2D( billowMap, ${at}.xy * ${scale} + vec2( blastSeed, - blastAge * 0.5 ) ).r + texture2D( billowMap, ${at}.zy * ${scale} + vec2( 0.5, blastSeed - blastAge * 0.5 ) ).r ) * 0.5`;
+
+/** The ball boils: lumps swell out of it, so its outline is never a circle. */
+const BLAST_VERTEX = /* glsl */ `
+	vBlastAt = position;
+	transformed += normal * ( ${BLAST_LUMPS('position', '0.45')} - 0.4 ) * ( 0.35 + 0.4 * blastAge );
+${VERTEX_BODY}`;
+
+const BLAST_FRAGMENT = /* glsl */ `#include <color_fragment>
+	float blastFacing = abs( dot( normalize( vLightNormal ), normalize( vLightView ) ) );
+	// Lumps of fire boiling out of it, which grow as it ages.
+	float blastLumps = ${BLAST_LUMPS('vBlastAt', '0.7')} * 0.7 + texture2D( billowMap, vBlastAt.xz * 1.4 + blastSeed ).g * 0.3;
+	// The deeper the eye looks into it, the more fire it looks through; as it ages, it burns away from its edges
+	// and thin places.
+	float blastHeat = smoothstep( 0.0, 0.9, blastFacing ) * ( 0.2 + 1.4 * blastLumps ) - blastAge * 1.5;
+	float blastCover = smoothstep( 0.0, 0.2, blastHeat ) * diffuseColor.a;
+	vec3 blastColor = mix( diffuseColor.rgb * diffuseColor.rgb * 0.5, diffuseColor.rgb, smoothstep( 0.05, 0.45, blastHeat ) );
+	blastColor = mix( blastColor, blastHot, smoothstep( 0.45, 0.85, blastHeat ) );
+	blastColor = mix( blastColor, ${PALE}, smoothstep( 0.85, 1.2, blastHeat ) * 0.7 );
+	diffuseColor = vec4( blastColor * blastCover * 1.4, min( blastCover * 0.8, 1.0 ) );`;
 
 /** Added as light, from both sides, in one go (see `Effects.flatMat`): the order its faces are drawn in changes nothing. */
 const lightMaterial = (color: RGB, opacity: number): THREE.MeshBasicMaterial =>
@@ -182,4 +226,71 @@ export const shellMaterial = (color: RGB, opacity: number, edge: RGB = color): T
   material.customProgramCacheKey = () => 'light-shell';
   material.name = 'light-shell';
   return material;
+};
+
+/**
+ * Drawn over what is behind it as well as adding to it: its colour comes out already weighed by how much of it there
+ * is, and what is behind shows through the rest. Its front faces only, as two would add up, out of order.
+ */
+const glowMaterial = (color: RGB, opacity: number): THREE.MeshBasicMaterial =>
+  new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color[0], color[1], color[2]),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    toneMapped: false,
+    fog: false,
+  });
+
+/**
+ * A shot in flight, for a smooth egg long along +z (as `Effects.glowBoltGeo` is). `hot` is the colour of its heart;
+ * `opacity` is how much of it shows.
+ */
+export const boltMaterial = (color: RGB, hot: RGB, opacity = 1): THREE.MeshBasicMaterial => {
+  const material = glowMaterial(color, opacity);
+  const boltHot = { value: new THREE.Color(hot[0], hot[1], hot[2]) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.billowMap = { value: billowMap() };
+    shader.uniforms.lightTime = lightTime;
+    shader.uniforms.boltHot = boltHot;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`).replace('#include <project_vertex>', VERTEX_BODY);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}\nuniform vec3 boltHot;`)
+      .replace('#include <color_fragment>', BOLT_FRAGMENT);
+  };
+  material.onBeforeRender = tickLight;
+  material.customProgramCacheKey = () => 'light-bolt';
+  material.name = 'light-bolt';
+  return material;
+};
+
+/** A blast's material, and how far through its life it is (0 to 1), to be set as it burns. */
+export interface Blast {
+  material: THREE.MeshBasicMaterial;
+  age: { value: number };
+}
+
+/** A blast of fire or light where a shot strikes, for a smooth ball (as `Effects.glowBallGeo` is). `hot` is the colour of its heart. */
+export const blastMaterial = (color: RGB, hot: RGB, seed: number): Blast => {
+  const material = glowMaterial(color, 1);
+  const age = { value: 0 };
+  const blastHot = { value: new THREE.Color(hot[0], hot[1], hot[2]) };
+  const blastSeed = { value: seed };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.billowMap = { value: billowMap() };
+    shader.uniforms.blastAge = age;
+    shader.uniforms.blastHot = blastHot;
+    shader.uniforms.blastSeed = blastSeed;
+    const head = 'uniform float blastAge;\nuniform float blastSeed;\nvarying vec3 vBlastAt;';
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nuniform sampler2D billowMap;\n${head}`).replace('#include <project_vertex>', BLAST_VERTEX);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}\n${head}\nuniform vec3 blastHot;`)
+      .replace('#include <color_fragment>', BLAST_FRAGMENT);
+  };
+  material.customProgramCacheKey = () => 'light-blast';
+  material.name = 'light-blast';
+  return { material, age };
 };
