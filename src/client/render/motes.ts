@@ -9,6 +9,7 @@
 // than away from it, and it reads the sun's shadow, so only the motes in a beam of light show.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 import { realGlobals } from './real';
 
 /** The box of air round the eye: its width and depth, in metres, its height, and how far below the eye it starts. */
@@ -91,11 +92,7 @@ export interface Motes {
  * the sun's own light on a white wall. The motes go with the eye, so the points need no other placing.
  */
 export const makeMotes = (sun: THREE.DirectionalLight, sunWay: THREE.Vector3, strength: number, count = MOTE_COUNT, seed = 7): Motes => {
-  let s = seed >>> 0;
-  const rand = (): number => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rand = plainRng(seed);
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < seeds.length; i++) seeds[i] = rand();
   const geo = new THREE.BufferGeometry();

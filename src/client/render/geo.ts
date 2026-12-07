@@ -15,6 +15,12 @@ const hash3 = (x: number, y: number, z: number, seed: number): [number, number, 
   return [h(k), h(k + 19.19), h(k + 47.77)];
 };
 
+/** A number from 0 up to 1 that depends only on its two inputs: where a tree leans, how tall a stone stands. */
+export const hash2 = (x: number, y: number): number => {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
 /** Unshares vertices so every triangle has its own three corners. */
 export const flat = (geo: THREE.BufferGeometry): THREE.BufferGeometry => (geo.index ? geo.toNonIndexed() : geo);
 

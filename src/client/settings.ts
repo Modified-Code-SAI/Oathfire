@@ -16,7 +16,7 @@ import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './key
 import { FOE_COLORS, type FoeColor } from './teamColors';
 import { choiceFrom } from './card/choice';
 import { seasonFrom } from '../sim/season';
-import { gauntletFrom } from '../sim/gauntlet';
+import { type GauntletSave, gauntletFrom, gauntletText, newGauntlet } from '../sim/gauntlet';
 import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
 
@@ -275,6 +275,18 @@ const sound = (settings: Settings): Settings => {
   if (!ASSIST_LEVELS.includes(settings.aimAssist)) settings.aimAssist = DEFAULT_SETTINGS.aimAssist;
   if (typeof settings.rumble !== 'boolean') settings.rumble = DEFAULT_SETTINGS.rumble;
   return settings;
+};
+
+/**
+ * What the player has done in the Gauntlet, as the settings keep it. The first time, a run is drawn and kept, so
+ * that the foes the menu shows are the ones the match then fights.
+ */
+export const keptGauntlet = (settings: Pick<Settings, 'gauntlet'>): GauntletSave => {
+  const kept = gauntletFrom(settings.gauntlet);
+  if (kept) return kept;
+  const made = newGauntlet(Math.floor(Math.random() * 0xffffffff) + 1);
+  settings.gauntlet = gauntletText(made);
+  return made;
 };
 
 /** The settings that follow a signed-in player to any computer, as their account keeps them. */

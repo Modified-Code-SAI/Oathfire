@@ -167,15 +167,7 @@ export class RogueFx implements HeroFx {
     this.b.sparks(a, null, DUSK, 14, 3, 0.16, -2);
     // A streak of dusk along the way, for those watching. Her own eye is at one end of it, where it would be a
     // wedge across the view: she sees the wisps instead.
-    if (!own) {
-      const streak = new THREE.Mesh(fx.beamGeo, fx.flatMat(DUSK.paintMid, 0.55, false));
-      streak.position.copy(a);
-      streak.lookAt(b);
-      fx.addTransient([streak], 0.22, (t) => {
-        streak.scale.set(0.3 * (1 - t), 0.55 * (1 - t), length);
-        (streak.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t);
-      });
-    }
+    if (!own) this.b.streak(a, b, DUSK);
     const feet = tv(to);
     if (back) {
       if (this.door?.unit === unit.id) this.door.closed = true;

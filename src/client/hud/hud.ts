@@ -8,7 +8,7 @@ import type { Mode, Settings } from '../settings';
 import { type Action, firstKey, keysHtml } from '../keys';
 import { CROSS_MARKS } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
-import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf } from './icons';
+import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf, show } from './icons';
 import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, wayGives } from './cues';
 import { type RosterFace, RosterRow } from './roster';
 import type { CardInfo } from '../../sim/card';
@@ -18,11 +18,6 @@ import { esc, whole } from '../text';
 const INK = '#140e0a';
 
 const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
-
-/** Points a picture at a file, leaving it alone if it shows that one already. */
-const show = (image: HTMLImageElement, file: string): void => {
-  if (image.getAttribute('src') !== file) image.src = file;
-};
 
 
 /** A hero's given name: what is shown over their head. */
@@ -126,8 +121,8 @@ export interface Board {
   rows: ResultRow[];
 }
 
-/** The scoreboard's columns: what each is called, over the numbers in `TALLY_KEYS` order. */
-const TALLY_HEADS: Record<keyof Tally, string> = {
+/** What each number of a tally is called: over the scoreboard's columns, and under the summary's tiles. */
+export const TALLY_NAMES: Record<keyof Tally, string> = {
   defeats: 'Defeats',
   assists: 'Assists',
   falls: 'Falls',
@@ -162,7 +157,7 @@ export const teamTables = (rows: readonly ResultRow[]): string => {
   const row = (r: ResultRow): string =>
     `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${rankChip(r.card)}${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
-    `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_HEADS[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
+    `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_NAMES[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
   return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
 };
 

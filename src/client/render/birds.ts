@@ -10,6 +10,7 @@
 // bright sky, softened a little by the haze of distance, less than things on the ground are.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 import { hazeUniforms } from './haze';
 import { realGlobals } from './real';
 
@@ -118,11 +119,7 @@ export interface Birds {
  * from `sunWay` and by the sky's light `sky` (linear, on a white wall).
  */
 export const makeBirds = (count: number, middle: THREE.Vector2, height: number, sun: THREE.DirectionalLight, sunWay: THREE.Vector3, sky: THREE.Color, seed = 17): Birds => {
-  let s = seed >>> 0;
-  const rand = (): number => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rand = plainRng(seed);
   const birds = Math.max(0, Math.round(count));
   const flocks = Math.ceil(birds / FLOCK);
   const places = Array.from({ length: flocks }, (_, f) => {

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, type Build, type HeroId, STANDARD_BUILD, formOf } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
-import { Heft, heftOf } from '../feel/heft';
+import { Heft, chase, heftOf } from '../feel/heft';
 import { BeastHead, type Form } from './beastHead';
 import { FpArms } from './heldArms';
 import { warmShaders } from './keepShaders';
@@ -25,13 +25,7 @@ class Spring {
     private readonly damping: number,
   ) {}
   step(dt: number, target = 0): number {
-    // Two half steps keep it stable when a frame runs long.
-    const h = dt / 2;
-    for (let i = 0; i < 2; i++) {
-      this.v += ((target - this.x) * this.stiffness - this.v * this.damping) * h;
-      this.x += this.v * h;
-    }
-    return this.x;
+    return chase(this, dt, target, this.stiffness, this.damping);
   }
 }
 

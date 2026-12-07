@@ -24,13 +24,13 @@ import { bindSeason, seasonDock, seasonSection } from '../season/view';
 import { seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
 import { bindCardEditor, cardSection } from '../card/editor';
-import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, tallPicture } from '../hud/icons';
+import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, show, tallPicture } from '../hud/icons';
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import type { RoomLook } from '../../sim/net/protocol';
 import { NEXT_GAMES, isObjective } from '../../sim/net/arena';
 import type { NextPlace } from '../../sim/net/protocol';
-import { type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, playable } from '../settings';
+import { type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, keptGauntlet, playable } from '../settings';
 import { hudInset } from '../hud/cues';
 import { type Action, type Keys, keyName, keysHtml, lastPad, padName, sayKeys, shownPad } from '../keys';
 import type { Pad } from '../pad';
@@ -41,7 +41,7 @@ import { TipDeck } from './tips';
 import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 import { ladderFrom, newLadder } from '../ladder/ladder';
 import { ladderCareer, ladderPanel, ladderWhat } from '../ladder/view';
-import { type GauntletSave, gauntletFrom, gauntletText, giveUpRun, newGauntlet } from '../../sim/gauntlet';
+import { type GauntletSave, gauntletFrom, gauntletText, giveUpRun } from '../../sim/gauntlet';
 import { bindGauntlet, gauntletCareer, gauntletPanel, gauntletWhat } from '../gauntlet/view';
 import { matchedFrom, matchedStart, nearestSetting } from '../match/matched';
 import { matchedLine, matchedWhat } from '../matched/view';
@@ -71,11 +71,6 @@ const movesHtml = (keys: Keys): string => {
 
 /** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
 const PAGES: readonly MenuPage[] = ['play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
-
-/** Points a picture at a file, leaving it alone if it shows that one already. */
-const show = (image: HTMLImageElement, file: string): void => {
-  if (image.getAttribute('src') !== file) image.src = file;
-};
 
 export class Menu {
   readonly el: HTMLDivElement;
@@ -1100,16 +1095,9 @@ export class Menu {
     for (const part of this.playPage.children) watch.observe(part);
   }
 
-  /**
-   * What the player has done in the Gauntlet, as the settings keep it. The first time, a run is drawn and kept, so that
-   * the foes shown are the ones fought.
-   */
+  /** What the player has done in the Gauntlet. */
   private get gauntlet(): GauntletSave {
-    const kept = gauntletFrom(this.settings.gauntlet);
-    if (kept) return kept;
-    const made = newGauntlet(Math.floor(Math.random() * 0xffffffff) + 1);
-    this.settings.gauntlet = gauntletText(made);
-    return made;
+    return keptGauntlet(this.settings);
   }
 
   /** True if a casual match against bots is chosen, with bots that match the player. */

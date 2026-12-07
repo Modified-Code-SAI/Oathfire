@@ -13,6 +13,7 @@
 // Nothing is worked out per fire each frame: one mesh draws every fire it is given, in one go, from the clock.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 import { hazeUniforms } from './haze';
 import { realGlobals } from './real';
 
@@ -204,11 +205,7 @@ export class Flames {
 
   /** Every fire at `spots`, burning in `colours`. Spots are in the mesh's own space: move or scale the mesh to move them. */
   constructor(spots: readonly FlameSpot[], colours: Readonly<FlameColours> = FIRE_COLOURS, seed = 7) {
-    let n = seed >>> 0;
-    const rand = (): number => {
-      n = (n * 1664525 + 1013904223) >>> 0;
-      return n / 4294967296;
-    };
+    const rand = plainRng(seed);
     const cards = spots.reduce((sum, s) => sum + TONGUES.length + (s.bed > 0 ? 1 : 0), 0);
     const position = new Float32Array(cards * 12);
     const corner = new Float32Array(cards * 8);

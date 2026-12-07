@@ -78,6 +78,17 @@ export const heldItem = async (file: string, size = 1): Promise<THREE.Object3D> 
   return item;
 };
 
+/**
+ * Hip travel in the clips is for the reference body. This rescales it in `clip` for a body whose hips stand
+ * `stride` times as high, so that its feet cover the ground they seem to.
+ */
+export const scaleHipTravel = (clip: THREE.AnimationClip, stride: number): void => {
+  if (stride === 1) return;
+  for (const track of clip.tracks) {
+    if (/^(pelvis|root)\.position$/.test(track.name)) for (let i = 0; i < track.values.length; i++) track.values[i]! *= stride;
+  }
+};
+
 /** A number a model file carries with it under `key` (its hip height, its run speed), if it has one. */
 export const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
@@ -118,11 +129,7 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
   const actions = new Map<string, THREE.AnimationAction>();
   for (const source of anims.animations) {
     const clip = source.clone();
-    for (const track of clip.tracks) {
-      if (stride !== 1 && /^(pelvis|root)\.position$/.test(track.name)) {
-        for (let i = 0; i < track.values.length; i++) track.values[i]! *= stride;
-      }
-    }
+    scaleHipTravel(clip, stride);
     actions.set(clip.name, mixer.clipAction(clip));
   }
 

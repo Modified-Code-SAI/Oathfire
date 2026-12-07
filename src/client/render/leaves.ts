@@ -10,6 +10,7 @@
 // sun's shadow, so a leaf falling in the shade of its tree stays dim until it drifts into the light.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 import { hazeUniforms } from './haze';
 import { realGlobals } from './real';
 
@@ -145,11 +146,7 @@ export interface Leaves {
  * wall). `amount` is the share of the most leaves a tree can have on the go that are used, 0 to 1.
  */
 export const makeLeaves = (trees: readonly LeafTree[], sun: THREE.DirectionalLight, sunWay: THREE.Vector3, sky: THREE.Color, amount: number, seed = 13): Leaves => {
-  let s = seed >>> 0;
-  const rand = (): number => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rand = plainRng(seed);
   // The leaves are laid out first, second, third of every tree in turn, so drawing only the first part
   // of the list draws fewer leaves from every tree rather than all of them from some trees.
   // Each leaf's place is how far down its own tree's list it is, so a tree with fewer leaves still keeps its share.

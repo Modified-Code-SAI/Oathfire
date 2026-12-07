@@ -121,6 +121,12 @@ export class Frames {
   }
 }
 
+/** What an effect on a hero is known by, from the event that begins it to the one that ends it. */
+const effectKey = (ev: SimEvent): string => {
+  const e = ev as { unit: number; kind: string; ability: string };
+  return `effect ${e.unit} ${e.kind} ${e.ability}`;
+};
+
 /** The events that start something which lasts, keyed by what they start, and the events that end it. */
 const LASTING: Partial<Record<SimEvent['type'], (ev: SimEvent) => string>> = {
   zone: (ev) => `zone ${(ev as { zone: number }).zone}`,
@@ -130,10 +136,7 @@ const LASTING: Partial<Record<SimEvent['type'], (ev: SimEvent) => string>> = {
   stance: (ev) => `stance ${(ev as { unit: number }).unit}`,
   strikeCall: (ev) => `strike ${(ev as { strike: number }).strike}`,
   meteorCall: (ev) => `strike ${(ev as { strike: number }).strike}`,
-  effect: (ev) => {
-    const e = ev as { unit: number; kind: string; ability: string };
-    return `effect ${e.unit} ${e.kind} ${e.ability}`;
-  },
+  effect: effectKey,
 };
 const ENDING: Partial<Record<SimEvent['type'], (ev: SimEvent) => string>> = {
   zoneEnd: (ev) => `zone ${(ev as { zone: number }).zone}`,
@@ -142,10 +145,7 @@ const ENDING: Partial<Record<SimEvent['type'], (ev: SimEvent) => string>> = {
   summonEnd: (ev) => `summon ${(ev as { unit: number }).unit}`,
   strikeLand: (ev) => `strike ${(ev as { strike: number }).strike}`,
   meteorImpact: (ev) => `strike ${(ev as { strike: number }).strike}`,
-  effectEnd: (ev) => {
-    const e = ev as { unit: number; kind: string; ability: string };
-    return `effect ${e.unit} ${e.kind} ${e.ability}`;
-  },
+  effectEnd: effectKey,
 };
 
 /** A stretch of play cut out of the recording, holding everything needed to show it again. */

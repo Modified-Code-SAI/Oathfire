@@ -83,18 +83,26 @@ export const armsOf = (weight: number): ArmsFeel => {
   };
 };
 
+/**
+ * One frame of a value chasing a target on a damped spring: `s.x` is the value, `s.v` how fast it is moving. Gives
+ * the new value.
+ */
+export const chase = (s: { x: number; v: number }, dt: number, target: number, stiffness: number, damping: number): number => {
+  // Two half steps keep it stable when a frame runs long.
+  const h = dt / 2;
+  for (let i = 0; i < 2; i++) {
+    s.v += ((target - s.x) * stiffness - s.v * damping) * h;
+    s.x += s.v * h;
+  }
+  return s.x;
+};
+
 /** A value that chases a target with a damped spring, whose stiffness may change from one step to the next. */
 class Chase {
   x = 0;
   v = 0;
   step(dt: number, target: number, stiffness: number, damping: number): number {
-    // Two half steps keep it stable when a frame runs long.
-    const h = dt / 2;
-    for (let i = 0; i < 2; i++) {
-      this.v += ((target - this.x) * stiffness - this.v * damping) * h;
-      this.x += this.v * h;
-    }
-    return this.x;
+    return chase(this, dt, target, stiffness, damping);
   }
 }
 

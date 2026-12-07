@@ -4,12 +4,12 @@
 
 import { type Body, HERO_DATA, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { masteryOf, titleName, titlesAt } from '../../sim/mastery';
-import { TALLY_KEYS, type Tally } from '../../sim/tally';
+import { TALLY_KEYS } from '../../sim/tally';
 import { levelBadge, wornTitle } from '../builds/mastery';
 import { type Builds, EARNING, type Earned } from '../builds/store';
 import { challengesNews } from '../challenges/view';
 import { gauntletNews } from '../gauntlet/view';
-import { type ResultRow, teamTables } from '../hud/hud';
+import { type ResultRow, TALLY_NAMES, teamTables } from '../hud/hud';
 import { HERO_COLORS, facePicture } from '../hud/icons';
 import { ladderNews } from '../ladder/view';
 import { matchedNews } from '../matched/view';
@@ -18,16 +18,6 @@ import { esc, whole } from '../text';
 import { shortName } from './cards';
 import { playsList, type topPlays } from './plays';
 import type { MatchResult } from './types';
-
-/** The player's own numbers in the summary, each with what to call it. Falls are only told, never praised. */
-const STAT_NAMES: Record<keyof Tally, string> = {
-  defeats: 'Defeats',
-  assists: 'Assists',
-  falls: 'Falls',
-  damage: 'Damage',
-  healing: 'Healing',
-  shielded: 'Shielded',
-};
 
 /**
  * What the player did in a match, as tiles: defeats, assists, falls and damage always; healing and shielding only
@@ -43,7 +33,7 @@ const statTiles = (rows: readonly ResultRow[], bests?: MatchResult['bests'], nam
       const ever = key !== 'falls' && bests?.ever.includes(key);
       const own = key !== 'falls' && !ever && name && bests?.hero.includes(key);
       const label = ever ? 'New personal best' : own ? `Best as ${name}` : top ? 'Best in the match' : '';
-      return `<div class="r-stat${top ? ' top' : ''}${ever || own ? ' pb' : ''}"><b>${whole(me[key])}</b><span>${STAT_NAMES[key]}</span>${label ? `<i>${esc(label)}</i>` : ''}</div>`;
+      return `<div class="r-stat${top ? ' top' : ''}${ever || own ? ' pb' : ''}"><b>${whole(me[key])}</b><span>${TALLY_NAMES[key]}</span>${label ? `<i>${esc(label)}</i>` : ''}</div>`;
     })
     .join('');
 };

@@ -444,12 +444,17 @@ export class Brush {
 
   /** A vanishing step from one place to another, in the stepper's own colour. */
   step(from: V3, to: V3, palette: Palette): void {
-    const { fx } = this;
     const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
     for (const at of [a, b]) {
       this.puff(at, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
       this.sparks(at, null, palette, 14, 3, 0.16, -2);
     }
+    this.streak(a, b, palette);
+  }
+
+  /** A streak of a palette's colour from one place to another, thinning and fading in a fifth of a second. */
+  streak(a: THREE.Vector3, b: THREE.Vector3, palette: Palette): void {
+    const { fx } = this;
     const streak = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.55, false));
     streak.position.copy(a);
     streak.lookAt(b);

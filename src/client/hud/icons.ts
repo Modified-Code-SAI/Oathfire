@@ -35,6 +35,11 @@ export const tallPicture = (hero: HeroId, body: Body): string => `${PORTRAITS}${
 /** The picture of the ability a hero has on one of their five buttons: the standard form, or the one a build puts there. */
 export const abilityPicture = (hero: HeroId, slot: AbilitySlot, build: Readonly<Build> = STANDARD_BUILD): string => pictureOf(formOf(hero, slot, build));
 
+/** Points a picture at a file, leaving it alone if it shows that one already. */
+export const show = (image: HTMLImageElement, file: string): void => {
+  if (image.getAttribute('src') !== file) image.src = file;
+};
+
 /** A small mark for each of the four roles. */
 export const ROLE_MARKS = {
   bulwark: p('M24 5l15 5v12c0 10-6 17-15 21-9-4-15-11-15-21V10z', '#b9c4d6'),

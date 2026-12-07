@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import type { Piece } from '../../sim/map';
-import { flat } from './geo';
+import { flat, hash2 } from './geo';
 
 /** One stone: where its middle is, its size across, up and along, which way it is turned, and which shape it is. */
 export interface Stone {
@@ -36,11 +36,6 @@ export const REACH = 0.85;
 export const ANKLE = 0.15;
 /** How high a stone's top stands over its middle, as a share of its height: the top is pressed flat (see `broken`). */
 const TOP = 0.45;
-
-const hash = (x: number, y: number): number => {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
 
 /** Stone of the quarry's beds: pale, greyer, ochre. */
 const TINTS = [0xfff8ee, 0xece3d5, 0xf3dfc0, 0xdcd0bc];
@@ -88,8 +83,8 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
       size,
       yaw: k * 6.2832 * 7,
       lean: [(k2 - 0.5) * tip, (k - 0.5) * tip],
-      shape: Math.floor(hash(k * 91, k2 * 37) * STONE_SHAPES),
-      tint: TINTS[Math.floor(hash(k2 * 53, k * 11) * TINTS.length)]!,
+      shape: Math.floor(hash2(k * 91, k2 * 37) * STONE_SHAPES),
+      tint: TINTS[Math.floor(hash2(k2 * 53, k * 11) * TINTS.length)]!,
     });
   };
   const n = new THREE.Vector3(), along = new THREE.Vector3(), q = new THREE.Quaternion();
@@ -104,7 +99,7 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
       const out = ax !== 0 ? p.half.x : p.half.z;
       const length = 2 * (ax !== 0 ? p.half.z : p.half.x);
       for (let t = -length / 2 + 0.35; t < length / 2 - 0.35; t += 0.55) {
-        const k = hash(p.pos.x * 3.1 + t * 1.7 + ax * 5.3, p.pos.z * 2.3 - t * 0.9 + az * 7.1);
+        const k = hash2(p.pos.x * 3.1 + t * 1.7 + ax * 5.3, p.pos.z * 2.3 - t * 0.9 + az * 7.1);
         const tt = t + (k - 0.5) * 0.3;
         const fx = p.pos.x + n.x * (out + 0.3) + along.x * tt, fz = p.pos.z + n.z * (out + 0.3) + along.z * tt;
         // The floor in front of the face is its own foot, and the air just over it is open.
@@ -113,9 +108,9 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
         // A face low enough to step over sheds nothing worth the name.
         if (top - bottom < SHED_FROM) continue;
         // Heaped here and there along it, not in a even row.
-        const heap = hash(Math.floor((tt + 50) / 2.2) * 1.3 + p.pos.x, ax * 3 + az * 5 + p.pos.z);
+        const heap = hash2(Math.floor((tt + 50) / 2.2) * 1.3 + p.pos.x, ax * 3 + az * 5 + p.pos.z);
         if (k > 0.35 + 0.5 * heap) continue;
-        const k2 = hash(k * 17.1, tt * 3.3);
+        const k2 = hash2(k * 17.1, tt * 3.3);
         const place = (dist: number, across: number, k3: number, k4: number, lift = 0): void => {
           const ox = p.pos.x + n.x * (out + dist) + along.x * (tt + (k3 - 0.5) * 0.6);
           const oz = p.pos.z + n.z * (out + dist) + along.z * (tt + (k3 - 0.5) * 0.6);
@@ -127,8 +122,8 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
         // the last of a big heap lying on the ones under it.
         const spalls = 1 + Math.floor(k2 * 2.5 + heap * 2.5);
         for (let i = 0; i < spalls; i++) {
-          const a = hash(k2 * 7.3 + i * 5.1, tt * 2.7 + i);
-          const b = hash(a * 19 + i, k2 * 23 - i * 1.3);
+          const a = hash2(k2 * 7.3 + i * 5.1, tt * 2.7 + i);
+          const b = hash2(a * 19 + i, k2 * 23 - i * 1.3);
           place(0.12 + 0.6 * a * a, (0.25 + 0.34 * b) * (0.75 + 0.5 * heap), a, b, spalls > 2 && i === spalls - 1 ? 0.15 : 0);
         }
         // Now and then a great slab of a bed that came away whole.
@@ -136,8 +131,8 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
         // Chips thrown further out.
         const chips = 1 + Math.floor(k * 4);
         for (let i = 0; i < chips; i++) {
-          const a = hash(k2 * 13 + i * 3.7, tt * 1.9 - i);
-          const b = hash(a * 29 + i, k * 41 - i * 2.1);
+          const a = hash2(k2 * 13 + i * 3.7, tt * 1.9 - i);
+          const b = hash2(a * 29 + i, k * 41 - i * 2.1);
           place(0.35 + 1.4 * a * a, 0.08 + 0.14 * b, a, b);
         }
       }
@@ -146,11 +141,11 @@ export const screeOf = (pieces: readonly Piece[]): Stone[] => {
     if (top < -0.05) {
       for (let x = p.pos.x - p.half.x + 0.4; x < p.pos.x + p.half.x - 0.4; x += 1.5) {
         for (let z = p.pos.z - p.half.z + 0.4; z < p.pos.z + p.half.z - 0.4; z += 1.5) {
-          const k = hash(x * 1.3 + 4.1, z * 0.7 - 2.9);
+          const k = hash2(x * 1.3 + 4.1, z * 0.7 - 2.9);
           if (k > 0.3) continue;
-          const k2 = hash(k * 31, x - z);
+          const k2 = hash2(k * 31, x - z);
           const cx = Math.min(p.pos.x + p.half.x - 0.1, Math.max(p.pos.x - p.half.x + 0.1, x + (k2 - 0.5) * 1.3));
-          const cz = Math.min(p.pos.z + p.half.z - 0.1, Math.max(p.pos.z - p.half.z + 0.1, z + (hash(k2 * 7, k * 5) - 0.5) * 1.3));
+          const cz = Math.min(p.pos.z + p.half.z - 0.1, Math.max(p.pos.z - p.half.z + 0.1, z + (hash2(k2 * 7, k * 5) - 0.5) * 1.3));
           if (solidAt(pieces, cx, top + 0.05, cz)) continue;
           add(cx, top, cz, 0.05 + 0.09 * k2, k2, k);
         }
@@ -165,7 +160,7 @@ const broken = (geo: THREE.BufferGeometry, s: number): THREE.BufferGeometry => {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const k = hash(Math.round(x * 500) + s * 13.7, Math.round(y * 500) * 1.3 + Math.round(z * 500) * 0.7);
+    const k = hash2(Math.round(x * 500) + s * 13.7, Math.round(y * 500) * 1.3 + Math.round(z * 500) * 0.7);
     const push = 0.8 + 0.4 * k;
     // Split stone has flattish faces: the top and bottom are pressed flatter than the sides.
     pos.setXYZ(i, x * push, y * push * (y > 0 ? 0.75 : 0.9), z * push);
