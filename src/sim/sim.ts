@@ -1464,6 +1464,25 @@ export class Sim {
     ability: string,
     onHit?: (target: Unit) => void,
   ): number {
+    const hits = this.sweepArc(u, reach, arcDegrees, amount, ability, onHit);
+    this.events.push({ type: 'melee', unit: u.id, ability, hits });
+    return hits;
+  }
+
+  /**
+   * Hurts every enemy whose body is within `reach` of `u`'s chest and inside the arc in front of them: what a
+   * swing does (`meleeArc`), and a gust or a burst of light let loose close in front. A wall of light in the way
+   * takes it once, and shelters whoever is behind it. `onHit` is called for each enemy hurt, once it has been.
+   * Returns how many were hit.
+   */
+  sweepArc(
+    u: Unit,
+    reach: number,
+    arcDegrees: number,
+    amount: number,
+    ability: string,
+    onHit?: (target: Unit) => void,
+  ): number {
     const chest = v3(u.pos.x, u.pos.y + u.height * 0.6, u.pos.z);
     const facing = levelDir(u.yaw);
     const halfArc = (arcDegrees * Math.PI) / 360;
@@ -1488,7 +1507,6 @@ export class Sim {
       onHit?.(t);
       hits++;
     }
-    this.events.push({ type: 'melee', unit: u.id, ability, hits });
     return hits;
   }
 

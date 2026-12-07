@@ -7,7 +7,7 @@
 import { DT, TEMPLAR as T, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Barrier, type BarrierKind, type InputCmd, type Unit } from '../types';
-import { addScaled, clamp, clone, levelDir, v3 } from '../vec';
+import { addScaled, clone, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
   moveDir,
@@ -151,31 +151,15 @@ const rollWall = (sim: Sim, wall: Barrier): void => {
 /** Radiant Rebuff: a burst of holy light that hurts every enemy close in front of her and throws them back. */
 const rebuff = (sim: Sim, u: Unit): void => {
   const R = T.radiantRebuff;
-  const chest = v3(u.pos.x, u.pos.y + u.height * 0.6, u.pos.z);
   const facing = levelDir(u.yaw);
-  const halfArc = (R.arcDegrees * Math.PI) / 360;
-  let soaked: Barrier[] | null = null;
-  for (const t of sim.units) {
-    if (!sim.canBeHit(t) || t.team === u.team) continue;
-    if (sim.distanceToUnit(chest, t) > R.reach) continue;
+  // An enemy wall takes the burst once, and shelters whoever is behind it (`sweepArc`).
+  sim.sweepArc(u, R.reach, R.arcDegrees, R.damage, 'radiantRebuff', (t) => {
+    // Thrown the way the light goes: straight out from her.
     const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
     const flat = Math.hypot(dx, dz);
-    if (flat > 0.3 && Math.acos(clamp((dx * facing.x + dz * facing.z) / flat, -1, 1)) > halfArc) continue;
-    if (!sim.canSee(chest, t)) continue;
-    const guard = sim.barrierBetween(chest, sim.center(t), u.team);
-    if (guard) {
-      // An enemy wall takes the burst once, and shelters whoever is behind it.
-      if (!soaked?.includes(guard)) {
-        (soaked ??= []).push(guard);
-        sim.damageBarrier(guard, R.damage, u, 'radiantRebuff', sim.center(t));
-      }
-      continue;
-    }
-    sim.damage(t, R.damage, u, 'radiantRebuff', sim.center(t));
-    // Thrown the way the light goes: straight out from her.
     const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
     sim.knock(t, v3(out.x * R.knockback, R.knockUp, out.z * R.knockback));
-  }
+  });
   sim.events.push({ type: 'cast', unit: u.id, ability: 'radiantRebuff', pos: clone(u.pos), dir: facing, target: null });
   startCooldown(u, 'f');
 };
