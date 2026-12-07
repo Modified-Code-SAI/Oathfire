@@ -100,8 +100,10 @@ pull request, a robot opens the built game and plays a little of every kind of
 match against bots, as every hero and on every map: an error on the page
 fails the check. A second robot visits the built game twice, with a publish in
 between, and checks the files the browser keeps between visits (below). The
-same workflow puts the match server up again on Google Cloud Run when the
-rules it runs have changed.
+tests, in three parts, and the robots run side by side, each in a job of its
+own (the first robot's sittings are shared between two), so the check takes as
+long as the slowest of them. The same workflow puts the match server up again
+on Google Cloud Run when the rules it runs have changed.
 
 To run the robot yourself (it needs Playwright, which is not among the game's
 own packages):

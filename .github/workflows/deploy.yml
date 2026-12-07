@@ -14,6 +14,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The game is checked by seven jobs side by side (this one, the tests in three parts, the play-test robot in two
+  # halves and the kept-files robot), so the check takes as long as the slowest of them and not as long as all of
+  # them one after another. Building the game takes a second or two, so each job that needs a built game builds
+  # its own.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -25,8 +29,6 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npm run typecheck
-      - name: Rules tests
-        run: npm test
       - name: Build the site
         run: npx vite build
         env:
@@ -38,12 +40,44 @@ jobs:
         with:
           path: dist
 
-  # A robot builds the game the same way, opens it and plays a little of every kind of match against bots, as every
-  # hero and on every map (tools/robots/smoke.cjs). An error on the page fails the check, and the site is not
-  # published. It runs beside the tests, in a job of its own, so that the check takes no longer than the slower of the two.
-  robot:
+  # The tests play whole matches tick by tick, which is most of their time, and one machine runs only so many at
+  # once. So they run in three parts of about the same weight, each on a machine of its own. The last part is
+  # everything the first two do not name, so that a test in a new folder is always in one of them.
+  tests:
+    name: tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: server
+            files: server/
+          - part: whole matches
+            files: src/client/match/
+          - part: the rest
+            files: --exclude 'server/**' --exclude 'src/client/match/**'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rules tests
+        run: npx vitest run ${{ matrix.files }}
+
+  # A robot builds the game the same way, opens it and plays a little of every kind of match against bots, as every
+  # hero and on every map (tools/robots/smoke.cjs). An error on the page fails the check, and the site is not
+  # published. Its sittings are shared between two machines, each playing every second one.
+  robot:
+    name: robot (half ${{ matrix.half }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -59,25 +93,44 @@ jobs:
         run: |
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps --only-shell chromium
-          node tools/robots/smoke.cjs dist --out=robot-pictures
-      # The files the browser keeps between visits stand between every returning player and the game, so they get
-      # a check of their own: two visits with a publish between them (tools/robots/kept.cjs).
-      - name: Robot check of the files kept between visits
-        run: node tools/robots/kept.cjs dist
+          node tools/robots/smoke.cjs dist --out=robot-pictures --part=${{ matrix.half }}/2
       - name: Keep the robot's pictures if the play-test failed
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: robot-pictures
+          name: robot-pictures-${{ matrix.half }}
           path: robot-pictures
           if-no-files-found: ignore
 
+  # The files the browser keeps between visits stand between every returning player and the game, so they get a
+  # check of their own: a second robot visits the built game twice with a publish between the visits
+  # (tools/robots/kept.cjs).
+  kept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the site
+        run: npx vite build
+        env:
+          VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
+      - name: Robot check of the files kept between visits
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps --only-shell chromium
+          node tools/robots/kept.cjs dist
+
   # The site goes up once the server it talks to has been put up (or has nothing to change), so that a newly loaded
   # game never plays its new rules against an older server. It goes up even if putting the server up failed, but
-  # never if the robot's play-test did.
+  # never if a test or either robot's check did.
   publish:
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.robot.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    needs: [build, server, robot]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.tests.result == 'success' && needs.robot.result == 'success' && needs.kept.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: [build, tests, server, robot, kept]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -93,10 +146,10 @@ jobs:
   # GitHub signs in through workload identity federation: no key is stored, and Google only lets in builds of
   # main in this repository. The server is labelled with the commit it was built from, and what changed since
   # that commit decides, so a run cut short by a newer push is made up by the next one. Like the site, it waits for
-  # the robot's play-test, so that new rules never go up on the server while the site stays as it was.
+  # the tests and the robots' checks, so that new rules never go up on the server while the site stays as it was.
   server:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, robot]
+    needs: [build, tests, robot, kept]
     runs-on: ubuntu-latest
     permissions:
       contents: read

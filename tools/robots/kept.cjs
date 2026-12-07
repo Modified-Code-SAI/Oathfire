@@ -20,6 +20,8 @@ const BASE = '/Oathfire/';
 const TYPES = { html: 'text/html; charset=utf-8', js: 'application/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', svg: 'image/svg+xml', wasm: 'application/wasm', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp3: 'audio/mpeg', webm: 'video/webm', glb: 'model/gltf-binary', woff2: 'font/woff2' };
 const ZIPPED = new Set(['html', 'js', 'css', 'json', 'svg', 'wasm', 'glb']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The time of day, before each thing said, so that the check's log shows where its minutes go. */
+const clock = () => new Date().toISOString().slice(11, 19);
 
 /** The time of the last publish, which the host writes into every file's ETag, and what has been sent since the count was last read. */
 let published = 1796600000;
@@ -58,8 +60,11 @@ const serve = () => new Promise((resolve) => {
 (async () => {
   for (const needed of ['index.html', 'sw.js', 'files.json']) if (!fs.existsSync(path.join(root, needed))) { console.error(`${needed} is not in ${root}: build the game first.`); process.exit(1); }
   const server = await serve();
+  console.log(`${clock()} the built game is being served`);
   const site = `http://127.0.0.1:${server.address().port}${BASE}`;
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
+  // The game's picture is drawn in software, and nothing else is (see smoke.cjs): with everything drawn that way,
+  // each file kept and each file compared below took about a second, and this check five minutes more.
+  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const wrong = [];
 
@@ -85,7 +90,7 @@ const serve = () => new Promise((resolve) => {
     await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 120000, polling: 500 }).catch(() => wrong.push(`${name}: no worker took up the game's page`));
     for (let last = -1, quiet = 0, k = 0; k < 240 && quiet < 12; k++) { await sleep(500); if (finished === last) quiet++; else { quiet = 0; last = finished; } }
     const out = { name, files: sent.files, mb: +(sent.bytes / 1048576).toFixed(2), askedFor: asked.size, byWorkerBeforeReady, byWorker };
-    console.log(JSON.stringify(out));
+    console.log(`${clock()} ${JSON.stringify(out)}`);
     await page.close();
     return { asked, ...out };
   };
@@ -111,7 +116,7 @@ const serve = () => new Promise((resolve) => {
     const now = await side.evaluate(async () => { let n = 0; for (const name of await caches.keys()) n += (await (await caches.open(name)).keys()).length; return n; });
     if (now === kept) same++; else { same = 0; kept = now; }
   }
-  console.log(`${kept} files kept after the first visit.`);
+  console.log(`${clock()} ${kept} files kept after the first visit.`);
   if (kept < 50) wrong.push(`first visit: only ${kept} files were kept`);
   await side.close();
 
@@ -145,7 +150,7 @@ const serve = () => new Promise((resolve) => {
     if (sum !== crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')) wrong.push(`${url.slice(site.length)} as handed to the page is not the file in the build (${sum.slice(0, 24)})`);
   }
   if (compared < 50) wrong.push(`only ${compared} files were compared with the build`);
-  console.log(`${compared} files handed to the page compared with the build.`);
+  console.log(`${clock()} ${compared} files handed to the page compared with the build.`);
 
   await browser.close();
   server.close();
