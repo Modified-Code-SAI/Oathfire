@@ -1,4 +1,6 @@
-// Small sums with plain numbers and angles that several parts of the game do the same way.
+// Small sums with plain numbers, angles and places that several parts of the game do the same way.
+
+import type { V3 } from '../sim/vec';
 
 /** The number `t` of the way from `a` to `b`. */
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -13,3 +15,10 @@ export const turnGap = (from: number, to: number): number => {
   if (gap < -Math.PI) gap += Math.PI * 2;
   return gap;
 };
+
+/**
+ * Where something is drawn between two ticks of the rules: `alpha` of the way from where it stood at the last
+ * tick to where it stands at this one, put into `out`.
+ */
+export const drawnAt = <T extends { set(x: number, y: number, z: number): T }>(thing: { prevPos: V3; pos: V3 }, alpha: number, out: T): T =>
+  out.set(lerp(thing.prevPos.x, thing.pos.x, alpha), lerp(thing.prevPos.y, thing.pos.y, alpha), lerp(thing.prevPos.z, thing.pos.z, alpha));

@@ -21,15 +21,8 @@ export interface Signer {
   watch(callback: (who: SignedIn | null) => void): void;
 }
 
-/** Why signing in did not finish, said plainly. `quiet` when the player simply closed the window. */
-export class SignInError extends Error {
-  constructor(
-    message: string,
-    readonly quiet = false,
-  ) {
-    super(message);
-  }
-}
+/** Why signing in did not finish, said plainly. Nothing is said when the player simply closed the window. */
+export class SignInError extends Error {}
 
 const firstName = (displayName: string | null): string => displayName?.trim().split(/\s+/)[0] || 'you';
 
@@ -39,7 +32,7 @@ const plainly = (code: string): SignInError => {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
     case 'auth/user-cancelled':
-      return new SignInError('', true);
+      return new SignInError('');
     case 'auth/popup-blocked':
       return new SignInError('Your browser blocked the Google sign-in window. Allow pop-ups for this page and press Sign in again.');
     case 'auth/network-request-failed':

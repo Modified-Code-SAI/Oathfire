@@ -341,11 +341,6 @@ export class Sim {
     }
   }
 
-  /** Where the team's forward camp is, or null while it has none. */
-  campOf(team: number): readonly SpawnPoint[] | null {
-    return this.camps[team] ?? null;
-  }
-
   private newUnit(
     init: Pick<Unit, 'kind' | 'team' | 'pos' | 'yaw' | 'radius' | 'height' | 'maxHp'> & Partial<Unit>,
   ): Unit {

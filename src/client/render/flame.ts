@@ -292,9 +292,4 @@ export class Flames {
     (u.flameBody!.value as THREE.Color).copy(body);
     (u.flameHeart!.value as THREE.Color).copy(heart);
   }
-
-  dispose(): void {
-    this.mesh.geometry.dispose();
-    this.material.dispose();
-  }
 }

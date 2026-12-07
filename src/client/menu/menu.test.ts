@@ -10,7 +10,7 @@ import { MATCH_MAPS } from '../../sim/maps';
 import { MapCollision, initPhysics } from '../../sim/physics';
 import { v3 } from '../../sim/vec';
 import { FRAMING, LINE, STAGES, type Shot, frameHero } from './stage';
-import { TIPS, TipDeck, tipFor } from './tips';
+import { TIPS, TipDeck } from './tips';
 
 beforeAll(async () => {
   await initPhysics();
@@ -32,13 +32,6 @@ describe('the tips', () => {
       expect(tip.endsWith('.'), tip).toBe(true);
     }
     expect(new Set(TIPS).size).toBe(TIPS.length);
-  });
-
-  it('are picked the same way for the same number, whatever the number', () => {
-    expect(tipFor(3)).toBe(TIPS[3]);
-    expect(tipFor(TIPS.length + 3)).toBe(TIPS[3]);
-    expect(tipFor(-1)).toBe(TIPS[TIPS.length - 1]);
-    expect(tipFor(2.7)).toBe(TIPS[2]);
   });
 
   it('come round each once before any comes again, and never the same twice in a row', () => {

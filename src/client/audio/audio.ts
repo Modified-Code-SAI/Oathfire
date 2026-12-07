@@ -1706,15 +1706,6 @@ export class GameAudio {
   }
 
   /**
-   * "You hit something", as the game played it before it knew where the hit landed or on what.
-   * Kept for callers that only know the damage: it plays the confirm and a blow on a training dummy.
-   */
-  hit(killed: boolean, amount: number): void {
-    if (!this.confirm(killed, amount, 0)) return;
-    this.play('struck.straw', null, { gain: 0.55 + Math.min(0.35, amount / 900) });
-  }
-
-  /**
    * The player's own "that landed". It is felt as much as heard: a short, dry punch with a bright
    * tick on top that climbs with the damage. A hit that a shield soaked up is duller, with a ring
    * of metal, so the player knows without looking. A defeat gets a heavy blow and a two-note chime.
@@ -2029,11 +2020,6 @@ export class GameAudio {
 
   // ---------------------------------------------------------------- movement
 
-  /** The player's own footstep, for callers that know only the ground and the pace. */
-  footstep(surface: Surface, speedShare: number): void {
-    this.step({ ground: surface, speed: speedShare });
-  }
-
   /**
    * One footstep. The ground gives it two recorded layers: the scuff or crunch of the sole, and
    * the knock or swish under it. On top goes whatever the walker wears. The player's own steps
@@ -2129,20 +2115,6 @@ export class GameAudio {
   }
 
   // ---------------------------------------------------------------- interface
-
-  ready(): void {
-    if (!this.live()) return;
-    const out = this.voice(null, 0);
-    this.tone(out, { wave: 'triangle', freq: 990, release: 0.13, gain: 0.1 });
-    this.tone(out, { wave: 'triangle', freq: 1485, release: 0.2, gain: 0.1, delay: 0.05 });
-  }
-
-  click(): void {
-    this.soon(() => {
-      const out = this.voice(null, 0);
-      this.tone(out, { freq: [[0, 720], [1, 940]], release: 0.07, gain: 0.12 });
-    });
-  }
 
   /** A clear three-note chime, for the menu's "Test sound" button. */
   test(): void {

@@ -28,7 +28,6 @@ const FinalShader = {
     tintLights: { value: new THREE.Vector3(1.04, 1.01, 0.95) },
     flashColor: { value: new THREE.Color(1, 0.6, 0.2) },
     flash: { value: 0 },
-    frost: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -50,7 +49,6 @@ const FinalShader = {
     uniform vec3 tintLights;
     uniform vec3 flashColor;
     uniform float flash;
-    uniform float frost;
     varying vec2 vUv;
 
     // One dot of the finished picture before grading: the world with its glow added, tone mapped
@@ -82,9 +80,8 @@ const FinalShader = {
       vec2 q = vUv - 0.5;
       float edge = dot(q, q);
       col *= 1.0 - vignette * smoothstep(0.16, 0.62, edge);
-      // Screen-edge tints for a hit taken, a teleport or being frozen.
+      // A screen-edge tint for a hit taken or a teleport.
       col = mix(col, flashColor, flash * smoothstep(0.05, 0.55, edge));
-      col = mix(col, vec3(0.75, 0.92, 1.0), frost * smoothstep(0.08, 0.5, edge) * 0.8);
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
@@ -338,10 +335,6 @@ export class GameRenderer {
   /** Takes the screen-edge tint away at once: the camera has left the eye it was about. */
   calm(): void {
     this.finalMaterial.uniforms.flash!.value = 0;
-  }
-
-  setFrost(amount: number): void {
-    this.finalMaterial.uniforms.frost!.value = amount;
   }
 
   render(dt: number): void {
