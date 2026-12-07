@@ -138,7 +138,8 @@ export class Lobby {
     for (;;) {
       let code = '';
       for (let i = 0; i < ROOM_CODE_LENGTH; i++) code += CODE_LETTERS[Math.floor(this.rng() * CODE_LETTERS.length)];
-      if (!this.rooms.has(code)) return code;
+      // Not the code of a room on its way to its next match either: its players are coming back to it under that code.
+      if (!this.rooms.has(code) && !this.moved.has(code)) return code;
     }
   }
 

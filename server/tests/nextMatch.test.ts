@@ -172,6 +172,30 @@ describe('a room of friends', () => {
     lobby.dispose();
   });
 
+  it('keeps its code while it moves: a new room is never opened under it', () => {
+    // The dice for room codes come up the same for the first two rooms, and differently after that.
+    const rolls = [...Array<number>(10).fill(0.1), ...Array<number>(5).fill(0.5)];
+    const lobby = new Lobby({ rng: () => rolls.shift() ?? 0.9, match: { idleBots: true, rng: seeded(7) } });
+    const ada = wire();
+    const seated = lobby.enter(ada, hello({ game: 'emberRun', map: 'harrowmill' }))!;
+    const room = seated.match;
+    const code = room.code;
+    room.next(seated.player, { game: 'stronghold', map: 'bellgarth' });
+    endMatch(room);
+    for (let i = 0; i < 3; i++) lobby.step();
+    expect(lobby.movedTo(code)).toEqual({ game: 'stronghold', map: 'bellgarth' });
+
+    // A stranger opens a room of their own before Ada is back: it takes another code.
+    const cy = lobby.enter(wire(), hello({ name: 'Cy', game: 'signalFires', map: 'vowbridge' }))!;
+    expect(cy.match.code).not.toBe(code);
+
+    // So Ada comes back to her own room, where she picked.
+    const back = lobby.enter(wire(), hello({ room: code, key: welcomeOf(ada)!.key, reopen: true, game: 'stronghold', map: 'bellgarth', team: 0 }))!;
+    expect(back.match).not.toBe(cy.match);
+    expect(back.match.map.id).toBe('bellgarth');
+    lobby.dispose();
+  });
+
   it('plays its next match where it is when nobody picked anything', () => {
     const lobby = new Lobby({ rng: seeded(5), match: { idleBots: true } });
     const ada = wire();

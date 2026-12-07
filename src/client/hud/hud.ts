@@ -518,6 +518,8 @@ export class Hud {
     this.hereTheirs = q('.o-here.foe');
     this.firesEl = q('.o-fires');
     this.heraldEl = q('.herald');
+    // Its news is over when it has faded: the fallen panel stands under it only for as long as it shows (hud.css).
+    this.heraldEl.addEventListener('animationend', () => this.heraldEl.classList.remove('show'));
     this.waymark = q('.waymark:not(.next)');
     this.wayText = q('.waymark:not(.next) span');
     this.nextMark = q('.waymark.next');
@@ -873,6 +875,9 @@ export class Hud {
     this.total = this.defeated = 0;
     this.recentHealing.length = 0;
     this.healingTotal = this.shieldTotal = 0;
+    // And the readout is written afresh on the very next frame: it is only written a few times a second, and the
+    // last sitting's numbers stood in the yard for the first fifth of a second of the next.
+    this.statTimer = 0;
     this.practice.classList.remove('mending');
     this.hurt_ = 0;
     for (const arc of this.hurtArcs) {

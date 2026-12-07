@@ -123,6 +123,11 @@ south.push(block(GATE_X - 3.6, GATE_X + 3.6, 4.2, 5, WALL[0], WALL[1], 'stone', 
 for (const [x1, x2, tall] of [[-11.8, GATE_X - 3.4, 2.6], [GATE_X + 3.4, 6, 2.6], [6, 11, 1.3], [20.5, HALF, 2.6]] as const) {
   south.push(ruin(x1, x2, WALL[0], WALL[1], tall));
 }
+// The last stretch carries on over the map's side wall, at its own height, to where the map ends. It used to stop at
+// the side wall's face, and the side wall is a body wide: a hero who came down on top of it there came to rest on
+// the rim of this wall's end, held against the map's edge, and hung in the air half a metre over the side wall.
+// It starts a little down inside the side wall, whose top is drawn as a ragged line of stones with gaps between.
+south.push(ruin(HALF, HALF + 0.8, WALL[0], WALL[1], 1.2, 1.4));
 
 // --------------------------------------------------------------- the priests' house, to the west
 // The stump of their tower stands in the line of the precinct wall, with a lookout on top: a parapet on the

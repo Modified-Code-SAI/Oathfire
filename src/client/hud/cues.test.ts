@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Unit } from '../../sim/types';
 import { Denials, FIRST_BEAT, HARM_FROM, HUD_MIDDLE, HUD_SIZES, HUD_SMALLEST, HUD_WIDE, type HudSize, type HudWidth, LOW_HEALTH, type Readiness, SECOND_BEAT, WAY_AIM, WAY_BOX, bearingTo, countAt, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthGlow, lowHealthRate, paintingFor, recapOf, wayGives } from './cues';
@@ -37,6 +37,23 @@ describe('how big the display is drawn', () => {
         }
       }
     }
+  });
+
+  it('is as wide as what stands along the bottom: the health plate with its portrait, the ultimate, the buttons', () => {
+    // Read from the style sheets, so that this width follows them. The plate grew by the portrait's width when the
+    // oath's medal was put beside it, and the width did not: in a window narrow for its height (half a monitor, say)
+    // the ultimate's dial stood over the end of the health bar and its numbers.
+    const css = ['./hud.css', '../oath/medal.css'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+    const px = (rule: RegExp): number => Number(rule.exec(css)?.[1] ?? Number.NaN);
+    const plate = px(/^\.plate \{[^}]*left: calc\((\d+)px/m) + px(/^\.plate\.sworn \{ padding-left: (\d+)px/m) + px(/^\.plate \{[^}]*width: (\d+)px/m);
+    const dial = px(/^\.ult \{[^}]*width: (\d+)px/m);
+    const buttons = px(/^\.kit \{[^}]*right: calc\((\d+)px/m) + 4 * px(/^\.tile \{\s*[^}]*width: (\d+)px/m) + 3 * px(/^\.kit \{[^}]*gap: (\d+)px/m);
+    expect(plate).toBe(540);
+    expect(dial).toBe(104);
+    expect(buttons).toBe(334);
+    // A little clear between each and the dial in the middle.
+    expect(HUD_WIDE / 2).toBeGreaterThanOrEqual(plate + dial / 2 + 12);
+    expect(HUD_WIDE / 2).toBeGreaterThanOrEqual(buttons + dial / 2 + 12);
   });
 
   it('shrinks to fit a short screen, and goes no larger there whatever is chosen', () => {
