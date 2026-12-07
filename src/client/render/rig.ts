@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
+import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { HeroId } from '../../sim/data';
@@ -288,6 +289,9 @@ export class Biped {
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
     this.root = stand(body, options.light, this.skin, options.hero ? HERO_METAL[options.hero] : undefined);
     this.baseTurn = this.root.quaternion.clone();
+    // A shaft held upright goes in the hand that is drawn, where this body's hand is not where a plain one would be.
+    const palm = options.holdRight ? this.root.getObjectByName('hand_r_attach') : undefined;
+    if (palm) seatHand(this.root, palm);
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
     this.neck = this.root.getObjectByName('neck_01');
