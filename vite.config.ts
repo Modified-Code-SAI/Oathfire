@@ -105,6 +105,8 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5173 },
   preview: { host: '127.0.0.1', port: 4173 },
   // Several tests play out whole matches. They take seconds on a fast machine and longer on a busy shared
-  // one, so they are given room well past Vitest's five seconds. A test that hangs still fails.
-  test: { testTimeout: 30_000 },
+  // one: the slowest took 21 seconds on the machines that check each change, which differ by half as much again
+  // from one run to the next. So every test is given room well past that, and far past Vitest's five seconds.
+  // The limit is only there to end a test that hangs, which it still does.
+  test: { testTimeout: 90_000 },
 });

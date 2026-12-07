@@ -168,18 +168,21 @@ jobs:
         run: |
           # Everything the server is built from (server/tests/roots.test.ts checks that its code reaches no further).
           paths='server/ src/sim/ package.json package-lock.json tsconfig.json Dockerfile .gcloudignore'
+          # Not what runs there: the tests beside that code, and the notes. A change to those alone leaves the
+          # server up, and the matches on it unbroken (the same test checks that its code reaches none of them).
+          apart=(':(exclude)server/tests/' ':(exclude)*.test.ts' ':(exclude)*.md')
           running=$(gcloud run services describe oathfire-match --region us-east1 --project oathfire-516402 --format='value(metadata.labels.commit)' || true)
           echo "The server was built from: ${running:-unknown}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$running" ] || ! git cat-file -e "$running^{commit}" 2>/dev/null; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$running" HEAD -- $paths; then
+          elif git diff --quiet "$running" HEAD -- $paths "${apart[@]}"; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "Nothing the server is built from has changed since."
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-            git diff --stat "$running" HEAD -- $paths
+            git diff --stat "$running" HEAD -- $paths "${apart[@]}"
             # When the server first fell behind: the first change to what it is built from since it was built.
-            echo "behind=$(git log --reverse --format=%ct "$running..HEAD" -- $paths | head -n 1)" >> "$GITHUB_OUTPUT"
+            echo "behind=$(git log --reverse --format=%ct "$running..HEAD" -- $paths "${apart[@]}" | head -n 1)" >> "$GITHUB_OUTPUT"
           fi
       # Putting the server up again ends every match on it within minutes, and nobody can join those rooms or get
       # back into them after a dropped link meanwhile. So it waits until nobody is playing online, or for at most

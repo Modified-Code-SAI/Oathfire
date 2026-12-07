@@ -320,7 +320,9 @@ again only if what the server is built from (`server/`, `src/sim/`, the package
 files, `tsconfig.json`, `Dockerfile`, `.gcloudignore`) has changed since that
 commit. Nothing of the player's game (`src/client/`) is among them, and a test
 (`server/tests/roots.test.ts`) keeps it so: a change to the game alone leaves
-the server, and the matches on it, as they are. Putting it up again ends the
+the server, and the matches on it, as they are. So does a change to the tests
+beside that code or to the notes (`server/tests/`, `*.test.ts`, `*.md`), which
+are not what runs. Putting it up again ends the
 matches being played on it within minutes, and meanwhile nobody can join them
 or get back in after a dropped link: a new connection reaches the new copy,
 which does not know the room. So the job first waits until nobody is playing

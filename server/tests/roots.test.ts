@@ -55,6 +55,16 @@ describe('what the match server is built from', () => {
     expect(files.filter((f) => !ROOTS.some((root) => f.startsWith(root)))).toEqual([]);
   });
 
+  it('is none of the tests or the notes, which is why a change to those alone leaves the server up', () => {
+    expect(files.filter((f) => f.startsWith('server/tests/') || f.endsWith('.test.ts') || f.endsWith('.md'))).toEqual([]);
+    // The workflow leaves out exactly those when it asks what has changed, in each of the three places it asks.
+    const workflow = readFileSync(resolve(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+    const apart = /apart=\(([^)\n]*(?:\)[^)\n]*)*)\)\n/.exec(workflow)?.[1] ?? '';
+    expect([...apart.matchAll(/':\(exclude\)([^']+)'/g)].map((m) => m[1]).sort()).toEqual(['*.md', '*.test.ts', 'server/tests/']);
+    expect(workflow.match(/-- \$paths "\$\{apart\[@\]\}"/g)).toHaveLength(3);
+    expect(workflow.match(/-- \$paths(?! "\$\{apart\[@\]\}")/g)).toBeNull();
+  });
+
   it('is what the server is put up again for, and what its image is given', () => {
     const workflow = readFileSync(resolve(ROOT, '.github/workflows/deploy.yml'), 'utf8');
     const watched = /paths='([^']+)'/.exec(workflow)?.[1]?.split(' ') ?? [];
