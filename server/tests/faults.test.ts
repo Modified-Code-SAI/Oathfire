@@ -5,37 +5,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket as RawSocket } from 'ws';
 import { NetClient } from '../../src/client/net/client';
-import { type Hello, PROTOCOL_VERSION, REFUSALS, SOCKET_PATH, type ServerText } from '../../src/sim/net/protocol';
+import { REFUSALS, SOCKET_PATH } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
 import { type MatchServer, listen } from '../listen';
 import { Lobby } from '../lobby';
-import type { Connection, Match } from '../match';
+import type { Match } from '../match';
+import { hello, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
-
-interface Wire extends Connection {
-  texts: ServerText[];
-  closed: boolean;
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    closed: false,
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {
-      w.closed = true;
-    },
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
 
 /** Breaks a room: from now on its rules fail on every step. */
 const breakRules = (match: Match): void => {

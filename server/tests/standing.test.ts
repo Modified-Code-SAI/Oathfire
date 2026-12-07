@@ -6,30 +6,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { STANDARD_BUILD, TICK_RATE } from '../../src/sim/data';
 import { OnlineSession } from '../../src/client/match/online';
 import { MAPS, MATCH_YARD } from '../../src/sim/net/arena';
-import { PROTOCOL_VERSION, type ServerText, type Standing } from '../../src/sim/net/protocol';
+import { PROTOCOL_VERSION, type Standing } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
-import { type Connection, Match, type Seat } from '../match';
-import { TestNet, seeded } from './harness';
+import { Match, type Seat } from '../match';
+import { TestNet, type Wire, seeded, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
-
-interface Wire extends Connection {
-  texts: ServerText[];
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {},
-  };
-  return w;
-};
 
 const standings = (w: Wire): Standing[] => w.texts.filter((t): t is Standing => t.t === 'standing');
 /** A seat's defeats and falls, out of the tally it is told. */

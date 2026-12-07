@@ -4,31 +4,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CHAT, CHAT_MAX, cleanChat } from '../../src/sim/chat';
 import { initPhysics } from '../../src/sim/physics';
-import { type Hello, PROTOCOL_VERSION, type Said, type ServerText, type Welcome } from '../../src/sim/net/protocol';
+import { type Hello, PROTOCOL_VERSION, type Said, type Welcome } from '../../src/sim/net/protocol';
 import { TICK_RATE } from '../../src/sim/data';
 import { Lobby } from '../lobby';
-import type { Connection } from '../match';
-import { seeded } from './harness';
+import { type Wire, seeded, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
-
-interface Wire extends Connection {
-  texts: ServerText[];
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {},
-  };
-  return w;
-};
 
 const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: 'female', room: null, ...extra });
 const said = (w: Wire): Said[] => w.texts.filter((t): t is Said => t.t === 'said');

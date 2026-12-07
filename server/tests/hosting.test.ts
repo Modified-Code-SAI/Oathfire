@@ -9,34 +9,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { OnlineSession } from '../../src/client/match/online';
 import { DUEL, FREEPLAY_YARD, MATCH_YARD, roomChoice } from '../../src/sim/net/arena';
 import { HERO_IDS } from '../../src/sim/data';
-import { type Hello, PROTOCOL_VERSION, type RosterUpdate, type ServerText, type Welcome } from '../../src/sim/net/protocol';
+import { type Hello, type RosterUpdate } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby, type Seated } from '../lobby';
-import type { Connection, Match } from '../match';
-import { TestNet, seeded } from './harness';
+import type { Match } from '../match';
+import { TestNet, type Wire, hello, seeded, welcomeOf, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
-interface Wire extends Connection {
-  texts: ServerText[];
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {},
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
-const welcomeOf = (w: Wire): Welcome => w.texts.find((t): t is Welcome => t.t === 'welcome')!;
 const lastRoster = (w: Wire): RosterUpdate | undefined => w.texts.filter((t): t is RosterUpdate => t.t === 'roster').at(-1);
 
 const lobbyFor = (): Lobby => new Lobby({ rng: seeded(21), match: { mapId: MATCH_YARD.id } });
@@ -75,8 +57,8 @@ describe('a duel', () => {
     expect(match.endsAt).toBe(DUEL.minutes * 60 * 60);
     // Nobody but Ada is in the match yet: the other seat stands empty.
     expect(heroesIn(match)).toBe(1);
-    expect(welcomeOf(ada.wire)).toMatchObject({ game: 'duel', bots: false, practice: false });
-    expect(welcomeOf(ada.wire).roster.find((s) => s.seat !== ada.player.seat.index)).toMatchObject({ empty: true, bot: true });
+    expect(welcomeOf(ada.wire)!).toMatchObject({ game: 'duel', bots: false, practice: false });
+    expect(welcomeOf(ada.wire)!.roster.find((s) => s.seat !== ada.player.seat.index)).toMatchObject({ empty: true, bot: true });
     lobby.dispose();
   });
 
@@ -122,7 +104,7 @@ describe('a duel', () => {
     const lobby = lobbyFor();
     const ada = enter(lobby, { game: 'duel', quick: true });
     expect(ada.match.quick).toBe(false);
-    expect(welcomeOf(ada.wire).quick).toBe(false);
+    expect(welcomeOf(ada.wire)!.quick).toBe(false);
     // Nor does Quick play put a stranger in it.
     const bo = enter(lobby, { name: 'Bo', game: 'duel', quick: true });
     expect(bo.match).not.toBe(ada.match);
@@ -167,7 +149,7 @@ describe('a duel of two against two', () => {
     const { match } = ada;
     expect(match.bots).toBe(true);
     expect(heroesIn(match)).toBe(4);
-    expect(welcomeOf(ada.wire).roster.filter((s) => s.bot && !s.empty).length).toBe(3);
+    expect(welcomeOf(ada.wire)!.roster.filter((s) => s.bot && !s.empty).length).toBe(3);
     const ben = enter(lobby, { name: 'Ben', room: match.code });
     expect(ben.player.seat.team).toBe(ada.player.seat.team);
     expect(heroesIn(match)).toBe(4);
@@ -184,7 +166,7 @@ describe('a duel of two against two', () => {
       expect(mate.unit.hero?.heroId).toBe(mate.hero);
       expect(mate.unit.alive).toBe(true);
       expect(heroesIn(match)).toBe(4);
-      expect(welcomeOf(w).roster.find((s) => s.unit === mate.unit.id)?.hero).toBe(mate.hero);
+      expect(welcomeOf(w)!.roster.find((s) => s.unit === mate.unit.id)?.hero).toBe(mate.hero);
     }
     lobby.dispose();
   });
@@ -213,7 +195,7 @@ describe('free play', () => {
     expect(match.bots).toBe(false);
     expect(match.sim.units.filter((u) => u.dummy).length).toBe(FREEPLAY_YARD.dummies.length);
     expect(heroesIn(match)).toBe(1);
-    expect(welcomeOf(ada.wire)).toMatchObject({ game: 'freeplay', practice: true, bots: false });
+    expect(welcomeOf(ada.wire)!).toMatchObject({ game: 'freeplay', practice: true, bots: false });
 
     const withBots = enter(lobby, { name: 'Bo', game: 'freeplay', bots: true });
     expect(withBots.match).not.toBe(match);
@@ -300,7 +282,7 @@ describe('a room without bots', () => {
     const ada = enter(lobby, { bots: false });
     const { match } = ada;
     const ben = enter(lobby, { name: 'Ben', room: match.code });
-    const key = welcomeOf(ben.wire).key!;
+    const key = welcomeOf(ben.wire)!.key!;
     const seat = ben.player.seat;
     const unit = seat.unit;
 
@@ -366,7 +348,7 @@ describe('a room without bots', () => {
     const ada = enter(lobby);
     expect(ada.match.bots).toBe(true);
     expect(heroesIn(ada.match)).toBe(10);
-    expect(welcomeOf(ada.wire).bots).toBeUndefined();
+    expect(welcomeOf(ada.wire)!.bots).toBeUndefined();
     lobby.dispose();
   });
 });
