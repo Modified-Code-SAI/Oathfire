@@ -6,7 +6,7 @@
 // Nothing here draws anything. Session (match/session.ts) holds the controls of the yard it plays and calls on
 // what is here; the panel in the pause (panel.ts) changes them.
 
-import type { BotObjective } from '../../../server/bots/objective';
+import type { BotObjective } from '../../sim/bots/objective';
 import type { DummySpawn, Piece } from '../../sim/map';
 import { HERO_IDS, type HeroId } from '../../sim/data';
 import type { Sim } from '../../sim/sim';

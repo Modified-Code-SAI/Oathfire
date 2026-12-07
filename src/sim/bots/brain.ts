@@ -6,14 +6,14 @@
 // enemies it has a clear line of sight to, it takes a moment to notice them,
 // and its aim wanders the way a hand does.
 
-import type { CallId } from '../../src/sim/calls';
-import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE, ticks } from '../../src/sim/data';
-import { liftAt } from '../../src/sim/lifts';
-import { blendAngle } from '../../src/sim/net/interp';
-import type { Sim } from '../../src/sim/sim';
-import { BTN, type InputCmd, type Unit, type ZoneKind } from '../../src/sim/types';
-import { type V3, v3 } from '../../src/sim/vec';
-import { foeWardAt, wardAt } from '../../src/sim/wards';
+import type { CallId } from '../calls';
+import { BODY, type Build, HERO_DATA, type HeroId, LIFT, TICK_RATE, ticks } from '../data';
+import { liftAt } from '../lifts';
+import { blendAngle } from '../net/interp';
+import type { Sim } from '../sim';
+import { BTN, type InputCmd, type Unit, type ZoneKind } from '../types';
+import { type V3, v3 } from '../vec';
+import { foeWardAt, wardAt } from '../wards';
 import type { LiftLink, NavGrid } from './nav';
 import type { BotGoal, BotObjective } from './objective';
 import { type AbilityUse, type BotProfile, type BotSlot, type Escape, escapeFor, profileFor, RIDING } from './profiles';

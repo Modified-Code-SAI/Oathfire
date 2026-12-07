@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../../src/sim/physics';
 import { BOT_LEVELS } from '../../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, type RoomMove, type ServerText, type Standing } from '../../src/sim/net/protocol';
-import { BOT_SKILLS } from '../bots/levels';
+import { BOT_SKILLS } from '../../src/sim/bots/levels';
 import { Lobby } from '../lobby';
 import type { Connection, Match } from '../match';
 import { seeded } from './harness';

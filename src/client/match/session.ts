@@ -2,15 +2,15 @@
 // where every seat but the player's is taken by a bot.
 //
 // The match runs whole in the browser, on the same rules the match server uses.
-// Bots are the server's own (`server/bots`): each tick they produce the same
+// Bots are the ones the match server uses (`src/sim/bots`): each tick they produce the same
 // input a keyboard and mouse would, so nothing here is special to them.
 
-import { type Bot as BotBrain, Bot, type BotWorld } from '../../../server/bots/brain';
-import { type BotLevel, BOT_SKILLS } from '../../../server/bots/levels';
-import { navFor } from '../../../server/bots/nav';
-import { botObjective } from '../../../server/bots/objective';
-import { REPLY_DELAY, callBots } from '../../../server/bots/orders';
-import { botBuild } from '../../../server/bots/profiles';
+import { type Bot as BotBrain, Bot, type BotWorld } from '../../sim/bots/brain';
+import { type BotLevel, BOT_SKILLS } from '../../sim/bots/levels';
+import { navFor } from '../../sim/bots/nav';
+import { botObjective } from '../../sim/bots/objective';
+import { REPLY_DELAY, callBots } from '../../sim/bots/orders';
+import { botBuild } from '../../sim/bots/profiles';
 import type { CallId } from '../../sim/calls';
 import type { CardInfo } from '../../sim/card';
 import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, heroName, ticks } from '../../sim/data';
@@ -282,7 +282,7 @@ export class Session implements Sitting {
 
   /**
    * A call made by someone on a team (the player, here): the bots on that team take it as asked (see
-   * server/bots/orders.ts), and one of them says, a moment later, that it is on its way. See `takeReplies`.
+   * src/sim/bots/orders.ts), and one of them says, a moment later, that it is on its way. See `takeReplies`.
    */
   teamCall(from: Seat, call: CallId, at: { x: number; y: number; z: number } | null = null, unit: number | null = null): void {
     const foe = unit === null ? null : (this.sim.unit(unit) ?? null);

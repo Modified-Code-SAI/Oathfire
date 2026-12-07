@@ -84,7 +84,7 @@ import { ObjectiveTold } from './match/objectiveTold';
 import { OnlineSession } from './match/online';
 import type { NextPlace, RoomLevel, SeatNote } from '../sim/net/protocol';
 import { FIRST_MAP, type HeroAsk, SKIRMISH, type Seat, Session, type SessionConfig, type Sitting, placeOf } from './match/session';
-import { navAhead, navBuilt } from '../../server/bots/nav';
+import { navAhead, navBuilt } from '../sim/bots/nav';
 import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';

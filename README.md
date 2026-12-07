@@ -135,8 +135,8 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
 ## How the code is laid out
 
 - `src/sim/` is the rules of the game: movement, abilities, damage, the modes
-  (`modes/`), the maps (`maps/`) and what the game and the match server say to
-  each other (`net/`). It steps at a fixed 60 times a second and knows nothing
+  (`modes/`), the maps (`maps/`), the bots (`bots/`) and what the game and the
+  match server say to each other (`net/`). It steps at a fixed 60 times a second and knows nothing
   about graphics or the browser, so the same code runs in the browser, in the
   tests and on the match server. Every number and every display name of a hero
   lives in `src/sim/data.ts`.
@@ -151,7 +151,7 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
   takes part in a match keeps that part in its folder's `play.ts`, with tests
   beside it, and `main.ts` only hands it the game as it stands
   (`match/now.ts`) and tells it what happened.
-- `server/` is the match server and the bots (`server/bots/`). Its own
+- `server/` is the match server. Its own
   [README](server/README.md) says how it runs, how it is hosted and what it
   costs.
 - `tests/` checks the rules, `server/tests/` the server and the bots, and the

@@ -2,9 +2,9 @@
 // What each call asks of a bot is in brain.ts (ORDERS); this is shared by the match here in the browser and
 // the match server.
 
-import type { CallId } from '../../src/sim/calls';
-import type { Unit } from '../../src/sim/types';
-import type { V3 } from '../../src/sim/vec';
+import type { CallId } from '../calls';
+import type { Unit } from '../types';
+import type { V3 } from '../vec';
 import type { Bot } from './brain';
 
 /** How many of the bots nearest a spot pinged with "Over here" go there. */

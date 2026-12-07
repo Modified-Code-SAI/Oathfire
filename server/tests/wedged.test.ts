@@ -10,9 +10,9 @@ import type { Unit } from '../../src/sim/types';
 import { v3 } from '../../src/sim/vec';
 import { ARENA } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
-import { Bot, type BotWorld, ORDERS } from '../bots/brain';
-import { NavGrid } from '../bots/nav';
-import { callBots } from '../bots/orders';
+import { Bot, type BotWorld, ORDERS } from '../../src/sim/bots/brain';
+import { NavGrid } from '../../src/sim/bots/nav';
+import { callBots } from '../../src/sim/bots/orders';
 import { seeded } from './harness';
 
 beforeAll(async () => {

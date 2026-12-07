@@ -43,7 +43,7 @@ play relies on, so that a change to the rules carries over by itself.
   works; listing a field only makes it cheaper.
 - `SOLID_STAND_INS` in `src/client/net/predict.ts` says how another player's
   shield or wall is made solid in a player's own run of the rules.
-- `server/bots/profiles.ts` tells the bots how to play each hero.
+- `src/sim/bots/profiles.ts` tells the bots how to play each hero.
 
 ## Private parts of the rules this leans on
 

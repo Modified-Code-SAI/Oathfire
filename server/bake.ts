@@ -2,18 +2,18 @@
 // file, which the server reads when it starts (ROUTES_FILE in server/main.ts). Worked out on the live server
 // instead, each took seconds (5 s for Bellgarth) in which no room's clock moved.
 //
-//   node --import tsx server/bots/bake.ts routes.json
+//   node --import tsx server/bake.ts routes.json
 //
 // MAP is read as server/main.ts reads it, so that the plain fight's yard is among the maps written.
 
 import { writeFileSync } from 'node:fs';
-import { MATCH_YARD } from '../../src/sim/net/arena';
-import { initPhysics } from '../../src/sim/physics';
-import { Lobby } from '../lobby';
-import { bakeRoutes } from './nav';
+import { MATCH_YARD } from '../src/sim/net/arena';
+import { initPhysics } from '../src/sim/physics';
+import { Lobby } from './lobby';
+import { bakeRoutes } from '../src/sim/bots/nav';
 
 const out = process.argv[2];
-if (!out) throw new Error('Say where to write the route maps: node --import tsx server/bots/bake.ts routes.json');
+if (!out) throw new Error('Say where to write the route maps: node --import tsx server/bake.ts routes.json');
 
 await initPhysics();
 const started = performance.now();

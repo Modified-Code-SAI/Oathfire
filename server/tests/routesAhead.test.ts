@@ -7,7 +7,7 @@ import { MAPS, SKIRMISH_YARD } from '../../src/sim/net/arena';
 import { PROTOCOL_VERSION } from '../../src/sim/net/protocol';
 import { MapCollision, initPhysics } from '../../src/sim/physics';
 import { YARD } from '../../src/sim/maps/yard';
-import { type BakedRoutes, NavGrid, bakeRoutes, loadRoutes, mapStamp, navAhead, navBuilt, navFor } from '../bots/nav';
+import { type BakedRoutes, NavGrid, bakeRoutes, loadRoutes, mapStamp, navAhead, navBuilt, navFor } from '../../src/sim/bots/nav';
 import { Lobby } from '../lobby';
 import { Match } from '../match';
 
@@ -117,7 +117,7 @@ describe('route maps worked out when the server is built', () => {
 
   it('are worked out by the Dockerfile into the file the server reads', () => {
     const docker = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
-    const written = /server\/bots\/bake\.ts\s+(\S+)/.exec(docker)?.[1];
+    const written = /server\/bake\.ts\s+(\S+)/.exec(docker)?.[1];
     expect(written).toBeTruthy();
     expect(/ENV ROUTES_FILE=(\S+)/.exec(docker)?.[1]).toBe(written);
   });

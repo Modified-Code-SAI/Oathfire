@@ -4,11 +4,11 @@
 // at the cart, across the cart's road, at one of the signal fires. The fighting, the aiming and the
 // abilities are none of this file's business (see `brain.ts`).
 
-import { HERO_DATA, type HeroId, TICK_RATE } from '../../src/sim/data';
-import type { ObjectiveDef } from '../../src/sim/map';
-import { EMBER_RUN, type ObjectiveView, Road, homeFires } from '../../src/sim/modes';
-import type { Unit } from '../../src/sim/types';
-import type { V3 } from '../../src/sim/vec';
+import { HERO_DATA, type HeroId, TICK_RATE } from '../data';
+import type { ObjectiveDef } from '../map';
+import { EMBER_RUN, type ObjectiveView, Road, homeFires } from '../modes';
+import type { Unit } from '../types';
+import type { V3 } from '../vec';
 
 export interface BotGoal {
   /** The middle of where to be. */

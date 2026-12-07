@@ -17,7 +17,7 @@ import { type Accounts, TOKEN_MAX } from './accounts';
 import { Lobby, type LobbyOptions, type Seated, faultText } from './lobby';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
-import { navAhead } from './bots/nav';
+import { navAhead } from '../src/sim/bots/nav';
 
 export interface ListenOptions extends LobbyOptions {
   port: number;

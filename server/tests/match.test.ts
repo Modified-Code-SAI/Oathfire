@@ -27,11 +27,11 @@ import { ByteWriter } from '../../src/sim/net/wire';
 import { MapCollision, initPhysics } from '../../src/sim/physics';
 import { Sim } from '../../src/sim/sim';
 import { BTN, type InputCmd, type SimEvent } from '../../src/sim/types';
-import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profileFor } from '../bots/profiles';
+import { type BotProfile, type BotSlot, botBuild, hasProfile, knowsForm, profileFor } from '../../src/sim/bots/profiles';
 import { Lobby } from '../lobby';
-import { Bot, type BotWorld } from '../bots/brain';
-import { REPLY_DELAY } from '../bots/orders';
-import { navFor } from '../bots/nav';
+import { Bot, type BotWorld } from '../../src/sim/bots/brain';
+import { REPLY_DELAY } from '../../src/sim/bots/orders';
+import { navFor } from '../../src/sim/bots/nav';
 import { type Connection, HERO_SWITCH, Match, type Player } from '../match';
 import { seeded } from './harness';
 

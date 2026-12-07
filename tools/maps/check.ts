@@ -3,7 +3,7 @@
 //
 //   npx tsx tools/maps/check.ts vowbridge
 
-import { NavGrid } from '../../server/bots/nav';
+import { NavGrid } from '../../src/sim/bots/nav';
 import type { MapDef } from '../../src/sim/map';
 import { MATCH_MAPS } from '../../src/sim/maps';
 import { MapCollision, initPhysics } from '../../src/sim/physics';

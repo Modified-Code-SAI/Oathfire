@@ -62,13 +62,13 @@ import { MapCollision } from '../src/sim/physics';
 import { type Fall, Scorekeeper, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
-import { Bot, type BotEase, type BotWorld } from './bots/brain';
-import { BOT_SKILLS } from './bots/levels';
-import { botName } from './bots/names';
-import { botObjective } from './bots/objective';
-import { botBuild } from './bots/profiles';
-import { type NavGrid, navFor } from './bots/nav';
-import { REPLY_DELAY, callBots } from './bots/orders';
+import { Bot, type BotEase, type BotWorld } from '../src/sim/bots/brain';
+import { BOT_SKILLS } from '../src/sim/bots/levels';
+import { botName } from '../src/sim/bots/names';
+import { botObjective } from '../src/sim/bots/objective';
+import { botBuild } from '../src/sim/bots/profiles';
+import { type NavGrid, navFor } from '../src/sim/bots/nav';
+import { REPLY_DELAY, callBots } from '../src/sim/bots/orders';
 import { ServerSim } from './netsim';
 import { atGate, retireUnit } from '../src/sim/switching';
 
@@ -974,7 +974,7 @@ export class Match {
   /**
    * A player calls to their team (src/sim/calls.ts). It is passed on to the other people on their team, unless
    * they are calling too often. A ping names the foe pointed at only if it is a foe's hero, and a call about the
-   * ultimate carries how full it really is. The bots on the team take it as asked (server/bots/orders.ts), and
+   * ultimate carries how full it really is. The bots on the team take it as asked (src/sim/bots/orders.ts), and
    * one of them says, a moment later, that it is on its way.
    */
   call(player: Player, ask: Omit<CallAsk, 't'>): void {

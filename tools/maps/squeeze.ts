@@ -10,7 +10,7 @@
 // from coming back). A "squeeze" is standing room no more than 30 cm wider than a body, open at both ends. That
 // list is rough and for a map maker's eye: narrow walks along a wall and the insides of corners show up in it too.
 
-import { NavGrid } from '../../server/bots/nav';
+import { NavGrid } from '../../src/sim/bots/nav';
 import { BODY } from '../../src/sim/data';
 import type { MapDef } from '../../src/sim/map';
 import { MATCH_MAPS } from '../../src/sim/maps';

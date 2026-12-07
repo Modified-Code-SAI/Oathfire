@@ -1,7 +1,7 @@
 // How well bots play at each bot setting (BOT_LEVELS in src/sim/net/arena.ts): in a match against bots in the
 // browser (src/client/match/session.ts), and in an online room, whose opener picks the setting too.
 
-import type { BotLevelId } from '../../src/sim/net/arena';
+import type { BotLevelId } from '../net/arena';
 import type { BotEase } from './brain';
 
 /** How well one team's bots play: see BOT_SKILLS. */

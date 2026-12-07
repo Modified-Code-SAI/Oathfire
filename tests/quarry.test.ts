@@ -4,7 +4,7 @@
 // floors, the gallery, the terrace, the stage and the court.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NavGrid } from '../server/bots/nav';
+import { NavGrid } from '../src/sim/bots/nav';
 import { MapCollision, initPhysics } from '../src/sim/physics';
 import { QUARRY } from '../src/sim/maps/quarry';
 import { standsAt } from '../src/sim/modes/heroes';

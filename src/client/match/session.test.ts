@@ -4,7 +4,7 @@ import { DUEL, MATCH_YARD } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
 import { NO_INPUT } from '../../sim/types';
-import { navAhead, navBuilt, navFor } from '../../../server/bots/nav';
+import { navAhead, navBuilt, navFor } from '../../sim/bots/nav';
 import { MATCH_MAPS } from '../../sim/maps';
 import { FIRST_MAP, SKIRMISH, Session, type SessionConfig, placeOf } from './session';
 

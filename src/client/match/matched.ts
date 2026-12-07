@@ -8,8 +8,8 @@
 // stands (`Matcher`). After the match the next
 // one starts from where this one ended, a little sharper for a win and a little easier for a loss (`matchedAfter`).
 
-import type { BotEase } from '../../../server/bots/brain';
-import { type BotLevel, BOT_SKILLS } from '../../../server/bots/levels';
+import type { BotEase } from '../../sim/bots/brain';
+import { type BotLevel, BOT_SKILLS } from '../../sim/bots/levels';
 import { ticks } from '../../sim/data';
 import { BOT_LEVELS, type BotLevelId } from '../../sim/net/arena';
 import { lerp } from '../num';
