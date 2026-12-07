@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botObjective } from '../bots/objective';
+import { botObjective } from '../../src/sim/bots/objective';
 import type { HeroId } from '../../src/sim/data';
 import { MATCH_MAPS } from '../../src/sim/maps';
 import { EMBER_RUN, type CartView, type ObjectiveView, Road } from '../../src/sim/modes';

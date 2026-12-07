@@ -4,6 +4,8 @@
 // The game shows and says them (src/client/calls); the match server passes a player's calls on to their team
 // and keeps anyone from flooding it. This file is what both agree on: which calls there are, and how often.
 
+import { Limiter } from './limiter';
+
 /** Everything that can be called. */
 export const CALL_IDS = ['heal', 'group', 'push', 'hold', 'ult', 'back', 'omw', 'thanks', 'hello', 'enemy', 'here'] as const;
 export type CallId = (typeof CALL_IDS)[number];
@@ -30,17 +32,14 @@ export const CALLS = {
  * the call may go ahead, and then it is counted.
  */
 export class CallLimiter {
-  private tokens: number = CALLS.burst;
-  private at = -Infinity;
+  private readonly calls = new Limiter(CALLS);
   private readonly last = new Map<CallId, number>();
 
   allow(call: CallId, now: number): boolean {
-    if (this.at > -Infinity) this.tokens = Math.min(CALLS.burst, this.tokens + (now - this.at) / CALLS.refill);
-    this.at = now;
-    if (this.tokens < 1) return false;
+    if (this.calls.spent(now)) return false;
     const before = this.last.get(call);
     if (before !== undefined && now - before < CALLS.repeat) return false;
-    this.tokens -= 1;
+    this.calls.take();
     this.last.set(call, now);
     return true;
   }

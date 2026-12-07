@@ -2,7 +2,7 @@
 // played for it, which shows a player every fire and tells them as each one is lit.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { botObjective } from '../bots/objective';
+import { botObjective } from '../../src/sim/bots/objective';
 import type { HeroId } from '../../src/sim/data';
 import { MATCH_MAPS } from '../../src/sim/maps';
 import { type ObjectiveEvent, type ObjectiveView, type RingView, SIGNAL_FIRES, homeFires } from '../../src/sim/modes';

@@ -7,9 +7,9 @@ import { initPhysics } from '../../src/sim/physics';
 import { type V3, v3 } from '../../src/sim/vec';
 import { ARENA } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
-import { Bot, type BotWorld } from '../bots/brain';
-import { NavGrid } from '../bots/nav';
-import type { BotObjective } from '../bots/objective';
+import { Bot, type BotWorld } from '../../src/sim/bots/brain';
+import { NavGrid } from '../../src/sim/bots/nav';
+import type { BotObjective } from '../../src/sim/bots/objective';
 import { seeded } from './harness';
 
 beforeAll(async () => {

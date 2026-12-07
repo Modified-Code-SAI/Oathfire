@@ -8,10 +8,10 @@
 // A rope lift adds one more link, from the ground at its foot to the high
 // ground at its head. Bots then follow the shortest chain of links.
 
-import { BODY, LIFT } from '../../src/sim/data';
-import type { MapDef } from '../../src/sim/map';
-import { MapCollision, type Mover } from '../../src/sim/physics';
-import { type V3, flatLen, v3 } from '../../src/sim/vec';
+import { BODY, LIFT } from '../data';
+import type { MapDef } from '../map';
+import { MapCollision, type Mover } from '../physics';
+import { type V3, flatLen, v3 } from '../vec';
 
 export interface NavNode {
   x: number;
@@ -539,7 +539,7 @@ class MinHeap {
 const built = new Map<string, NavGrid>();
 
 /**
- * A map's route map written down: worked out when the match server is built (`server/bots/bake.ts`) and read
+ * A map's route map written down: worked out when the match server is built (`server/bake.ts`) and read
  * when it starts, so that no room waits for one. On the live server, working one out took 5 s for Bellgarth, in
  * which no room's clock moved.
  */

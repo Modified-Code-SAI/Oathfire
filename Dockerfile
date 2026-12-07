@@ -12,8 +12,8 @@ COPY tsconfig.json ./
 COPY server ./server
 COPY src/sim ./src/sim
 # The bots' route maps, worked out here once rather than by the running server, where each held up every room for
-# seconds (server/bots/bake.ts). The server reads them from ROUTES_FILE when it starts.
-RUN node --import tsx server/bots/bake.ts /app/routes.json
+# seconds (server/bake.ts). The server reads them from ROUTES_FILE when it starts.
+RUN node --import tsx server/bake.ts /app/routes.json
 RUN node server/pack.mjs /app/main.mjs
 
 # What runs is Node, the packed server and the route maps: none of the packages above, and no TypeScript to turn

@@ -29,7 +29,7 @@ import {
   WARRIOR,
   formOf,
   formsOf,
-} from '../../src/sim/data';
+} from '../data';
 
 export type BotSlot = 'alt' | 'q' | 'f' | 'ult';
 

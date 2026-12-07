@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { BotWorld } from '../../../server/bots/brain';
-import { BOT_SKILLS } from '../../../server/bots/levels';
+import type { BotWorld } from '../../sim/bots/brain';
+import { BOT_SKILLS } from '../../sim/bots/levels';
 import { TICK_RATE } from '../../sim/data';
 import { BOT_LEVELS } from '../../sim/net/arena';
 import { initPhysics } from '../../sim/physics';

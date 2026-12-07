@@ -4,6 +4,8 @@
 // The game shows the lines and the box they are typed in (src/client/chat); the match server passes each line on,
 // made plain and short, and keeps anyone from flooding the room. This file is what both agree on.
 
+import { Limiter } from './limiter';
+
 /** The longest line, in characters. Anything longer is cut there. */
 export const CHAT_MAX = 120;
 
@@ -35,18 +37,11 @@ export const cleanChat = (raw: unknown): string | null => {
 };
 
 /**
- * Keeps one player's lines within `CHAT`. Times are in seconds on any clock that only goes forward. True if the
- * line may be said, and then it is counted.
+ * Keeps one player's lines within `CHAT`. Times are in seconds on any clock that only goes forward. `allow` is
+ * true if the line may be said, and then it is counted.
  */
-export class ChatLimiter {
-  private tokens: number = CHAT.burst;
-  private at = -Infinity;
-
-  allow(now: number): boolean {
-    if (this.at > -Infinity) this.tokens = Math.min(CHAT.burst, this.tokens + (now - this.at) / CHAT.refill);
-    this.at = now;
-    if (this.tokens < 1) return false;
-    this.tokens -= 1;
-    return true;
+export class ChatLimiter extends Limiter {
+  constructor() {
+    super(CHAT);
   }
 }

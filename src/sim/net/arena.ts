@@ -126,7 +126,7 @@ export const nextInTurn = (map: string): string => {
 
 /**
  * How well the bots in a room play, easiest first: the same settings as a match against bots in the browser, whose
- * skill is set out in `server/bots/levels.ts`. Whoever opens a room chooses; in a room of friends anyone in it can
+ * skill is set out in `src/sim/bots/levels.ts`. Whoever opens a room chooses; in a room of friends anyone in it can
  * change it as they play. The bots on a side with nobody on it play at the setting; with people on a side, its bots
  * play as team mates do, so that with people on both sides neither has sharper bots.
  */

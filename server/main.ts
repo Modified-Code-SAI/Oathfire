@@ -15,14 +15,14 @@
 //   REST_SECONDS      seconds between one match ending and the next starting (default 15)
 //   ACCOUNTS          set to off to take every player's forms as sent, without checking signed-in players' saves
 //   FIREBASE_PROJECT  the Firebase project whose sign-in and saves are used (default: the game's own, oathfire-a77d7)
-//   ROUTES_FILE       the bots' route maps, worked out when the server was built (server/bots/bake.ts). Without it,
+//   ROUTES_FILE       the bots' route maps, worked out when the server was built (server/bake.ts). Without it,
 //                     each is worked out while the server runs, which holds up every room for a second or more.
 
 import { readFileSync } from 'node:fs';
 import { MAPS, MATCH_YARD } from '../src/sim/net/arena';
 import { DEFAULT_PORT, SOCKET_PATH } from '../src/sim/net/protocol';
 import { accounts } from './accounts';
-import { type BakedRoutes, loadRoutes } from './bots/nav';
+import { type BakedRoutes, loadRoutes } from '../src/sim/bots/nav';
 import { DEFAULT_ORIGINS, listen } from './listen';
 import { faultText } from './lobby';
 import { MATCH_RULES } from './match';

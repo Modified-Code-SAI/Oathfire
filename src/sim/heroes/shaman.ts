@@ -6,8 +6,8 @@
 
 import { SHAMAN as S, ticks } from '../data';
 import type { Sim } from '../sim';
-import { BTN, type Barrier, type InputCmd, type SummonKind, type Unit } from '../types';
-import { type V3, clamp, clone, dist, levelDir, v3 } from '../vec';
+import { BTN, type InputCmd, type SummonKind, type Unit } from '../types';
+import { type V3, clone, dist, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
   groundAim,
@@ -162,31 +162,15 @@ const galeleap = (sim: Sim, u: Unit, cmd: InputCmd): void => {
 /** Squall: no leap. A gust hurts every enemy close in front of him and throws them back. */
 const squall = (sim: Sim, u: Unit): void => {
   const Q = S.squall;
-  const chest = v3(u.pos.x, u.pos.y + u.height * 0.6, u.pos.z);
   const facing = levelDir(u.yaw);
-  const halfArc = (Q.arcDegrees * Math.PI) / 360;
-  let soaked: Barrier[] | null = null;
-  for (const t of sim.units) {
-    if (!sim.canBeHit(t) || t.team === u.team) continue;
-    if (sim.distanceToUnit(chest, t) > Q.reach) continue;
+  // A wall of light takes the gust once, and shelters whoever is behind it (`sweepArc`).
+  sim.sweepArc(u, Q.reach, Q.arcDegrees, Q.damage, 'squall', (t) => {
+    // Thrown the way the gust blows: straight out from him.
     const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
     const flat = Math.hypot(dx, dz);
-    if (flat > 0.3 && Math.acos(clamp((dx * facing.x + dz * facing.z) / flat, -1, 1)) > halfArc) continue;
-    if (!sim.canSee(chest, t)) continue;
-    const guard = sim.barrierBetween(chest, sim.center(t), u.team);
-    if (guard) {
-      // A wall of light takes the gust once, and shelters whoever is behind it.
-      if (!soaked?.includes(guard)) {
-        (soaked ??= []).push(guard);
-        sim.damageBarrier(guard, Q.damage, u, 'squall', sim.center(t));
-      }
-      continue;
-    }
-    sim.damage(t, Q.damage, u, 'squall', sim.center(t));
-    // Thrown the way the gust blows: straight out from him.
     const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
     sim.knock(t, v3(out.x * Q.knockback, Q.knockUp, out.z * Q.knockback));
-  }
+  });
   sim.events.push({ type: 'cast', unit: u.id, ability: 'squall', pos: clone(u.pos), dir: facing, target: null });
   startCooldown(u, 'f');
 };

@@ -2,7 +2,7 @@
 // another stands in its place, that nobody is given the credit for it, and where each one stands on each map.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NavGrid } from '../server/bots/nav';
+import { NavGrid } from '../src/sim/bots/nav';
 import { DRAUGHT, DRAUGHT_ABILITY } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { MATCH_MAPS } from '../src/sim/maps';

@@ -139,7 +139,7 @@ Bots find their way by a route map of each map, which takes seconds to work
 out, and nothing else moves on the server meanwhile: on the live server,
 opening the first Bellgarth room froze it, and every other match, for 5.1
 seconds. So the published server has them worked out while it is being built
-(`server/bots/bake.ts`, run by the `Dockerfile`), and reads them from
+(`server/bake.ts`, run by the `Dockerfile`), and reads them from
 `ROUTES_FILE` when it starts, in about a twentieth of a second. A server run
 without that file, `npm run server` say, works them out a little at a time
 between ticks from when it starts, and a room opened on a map before its turn
@@ -167,7 +167,7 @@ is.
 
 How well a room's bots play is picked by whoever opens it (`Hello.level`), from
 the same six settings as a match against bots in the browser (`BOT_LEVELS`,
-skills in `bots/levels.ts`). The bots on a side with nobody on it play at the
+skills in `src/sim/bots/levels.ts`). The bots on a side with nobody on it play at the
 setting; on a side with people, someone kept away by a dropped link included,
 they play as team mates do, so with people on both sides neither side has
 sharper bots (`Match.fitBots`, every tick). In a room of friends anyone in it
@@ -229,7 +229,7 @@ All optional, set as environment variables before the command:
 | `REST_SECONDS` | Seconds between one match ending and the next starting | 15 |
 | `ACCOUNTS` | Set to `off` to seat everyone with the forms they bring, without checking signed-in players' saves | on |
 | `FIREBASE_PROJECT` | The Firebase project whose sign-in and saves are used | `oathfire-a77d7` |
-| `ROUTES_FILE` | The bots' route maps, worked out by `node --import tsx server/bots/bake.ts FILE` | worked out while running |
+| `ROUTES_FILE` | The bots' route maps, worked out by `node --import tsx server/bake.ts FILE` | worked out while running |
 
 For example: `BOT_SKILL=0.2 npm run server`.
 
@@ -266,15 +266,26 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | `accounts.ts` | Signed-in players: checks their sign-in token and the forms and titles their save says they earned |
 | `listen.ts` | The network side: WebSockets and the status page |
 | `lobby.ts` | Rooms, room codes and Quick play |
-| `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |
+| `match.ts` | One room, on the match core: people coming and going, their inputs, stepping the rules, sending state, the rest and the rematch |
 | `netsim.ts` | The rules world as the server runs it: fair hits, who caused what |
 | `history.ts` | Where everyone was over the last fraction of a second |
 | `loop.ts` | Keeps time at 60 steps a second |
-| `bots/` | The bots: a route map (`nav.ts`, worked out ahead by `bake.ts`), a brain (`brain.ts`) and a plan for each hero (`profiles.ts`) |
+| `bake.ts` | Works the bots' route maps out ahead, while the server is being built |
 | `tests/` | Automatic tests, including whole matches over a pretend internet |
 
-When a hero joins the roster or its kit changes, `bots/profiles.ts` is the only
-bot file that needs touching.
+The bots are not the server's alone: a match against bots in the browser plays
+the same ones. So they live beside the rules, in `src/sim/bots/`: a route map
+(`nav.ts`), a brain (`brain.ts`) and a plan for each hero (`profiles.ts`). When
+a hero joins the roster or its kit changes, `profiles.ts` is the only bot file
+that needs touching.
+
+Running a match is not the server's alone either. What a room's match shares
+with a match played against bots in the browser is the match core,
+`src/sim/matchCore.ts`: the seats and who is credited for what, a hero changed
+for another, the count that decides a plain fight, the objective's rules after
+each tick, the heroes picked for a team, and what the bots are told. `match.ts`
+here and `src/client/match/session.ts` in the game are both built on it, so a
+change to how a match is run is made once.
 
 The messages themselves are packed by code shared with the game, in
 `src/sim/net/`. The player's side of the conversation is `src/client/net/`.

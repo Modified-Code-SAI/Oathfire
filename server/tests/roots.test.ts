@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** What the server starts from, and what works out the bots' routes when its image is built. */
-const ENTRIES = ['server/main.ts', 'server/bots/bake.ts'];
+const ENTRIES = ['server/main.ts', 'server/bake.ts'];
 /** The folders the server's code may come from. */
 const ROOTS = ['server/', 'src/sim/'];
 

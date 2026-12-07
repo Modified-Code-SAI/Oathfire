@@ -3,7 +3,7 @@
 // use (the shrine, the Stronghold rings, the fires) are called what a player expects.
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NavGrid } from '../server/bots/nav';
+import { NavGrid } from '../src/sim/bots/nav';
 import { MATCH_MAPS } from '../src/sim/maps';
 import { MapCollision, initPhysics } from '../src/sim/physics';
 import { type Place, PLACE_REACH, acrossEnds, bothEnds, placeAt, placeTitle, placeWords } from '../src/sim/places';

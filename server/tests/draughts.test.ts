@@ -8,8 +8,8 @@ import { initPhysics } from '../../src/sim/physics';
 import { v3 } from '../../src/sim/vec';
 import { ARENA } from '../../tests/arena';
 import { Match } from '../../tests/helpers';
-import { Bot, type BotWorld } from '../bots/brain';
-import { NavGrid } from '../bots/nav';
+import { Bot, type BotWorld } from '../../src/sim/bots/brain';
+import { NavGrid } from '../../src/sim/bots/nav';
 import { TestNet, seeded } from './harness';
 
 beforeAll(async () => {
