@@ -126,8 +126,10 @@ south.push(block(11.6, 12, DECK, DECK + PARAPET, 0, 5, 'stone', 'parapet'));
 south.push(block(11.6, 12, DECK, DECK + PARAPET, 7.5, SQUARE, 'stone', 'parapet'));
 south.push(block(14, 14.3, DECK, DECK + PARAPET, 5, 7.5, 'stone', 'parapet'));
 // The landing's end is walled as well, like the rest of the deck over the river walk: a hero who ran off it
-// toward the water came down against the walk's rail, pulled up onto it and went over.
-south.push(block(12, 14.3, DECK, DECK + PARAPET, 4.6, 5, 'stone', 'parapet'));
+// toward the water came down against the walk's rail, pulled up onto it and went over. It hangs off the landing's
+// end as the parapet beside it hangs off its side, and reaches a little down the landing's face, so that the two
+// meet along a face and no light shows between them from the walk below.
+south.push(block(12, 14.3, DECK - 0.3, DECK + PARAPET, 4.6, 5, 'stone', 'parapet'));
 
 // ------------------------------------------------------------------------ the houses
 // Their roofs can be stood on, by anyone who gets up there.
