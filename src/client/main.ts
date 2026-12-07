@@ -123,12 +123,13 @@ import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, isQuality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { AutoQuality } from './autoQuality';
 import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
-const QUALITY_NAMES: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+const QUALITY_NAMES: Record<Quality, string> = { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High' };
 
 const SOUND_LINES: Record<SoundState, string> = {
   idle: 'Sound starts when you press Play.',
@@ -154,7 +155,7 @@ const start = async (): Promise<void> => {
   const renewSeconds = Number(params.get('renew'));
   const renewAfter = debug && renewSeconds > 0 ? renewSeconds * 1000 : undefined;
   const forced = params.get('quality');
-  if (forced === 'low' || forced === 'medium' || forced === 'high') {
+  if (isQuality(forced)) {
     settings.quality = forced;
     settings.autoQuality = false;
   }
@@ -664,8 +665,7 @@ const start = async (): Promise<void> => {
   // Frame-rate watch.
   let fpsFrames = 0;
   let fpsTime = 0;
-  let slowTime = 0;
-  let grace = 6;
+  const autoQuality = new AutoQuality();
 
   const v1 = new THREE.Vector3();
   const viewState: ViewState = { speed: 0, grounded: true, velY: 0, lookDx: 0, lookDy: 0, charging: false, charge: 0, targeting: false, ult: 0, guard: false };
@@ -2940,19 +2940,14 @@ const start = async (): Promise<void> => {
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
       hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
-      if (running && settings.autoQuality && settings.quality !== 'low' && !document.hidden) {
-        if (grace > 0) grace -= fpsTime;
-        else {
-          slowTime = fps < 42 ? slowTime + fpsTime : Math.max(0, slowTime - fpsTime * 0.5);
-          if (slowTime >= 3) {
-            settings.quality = settings.quality === 'high' ? 'medium' : 'low';
-            applyQuality(settings.quality);
-            saveSettings(settings);
-            menu.showQuality(settings.quality);
-            hud.notice(`Picture quality set to ${QUALITY_NAMES[settings.quality]} to keep things smooth. You can change it in the menu (Esc).`, 7);
-            slowTime = 0;
-            grace = 5;
-          }
+      if (running && settings.autoQuality && !document.hidden) {
+        const lighter = autoQuality.judge(settings.quality, fps, fpsTime);
+        if (lighter) {
+          settings.quality = lighter;
+          applyQuality(lighter);
+          saveSettings(settings);
+          menu.showQuality(lighter);
+          hud.notice(`Picture quality set to ${QUALITY_NAMES[lighter]} to keep things smooth. You can change it in the menu (Esc).`, 7);
         }
       }
       fpsFrames = 0;

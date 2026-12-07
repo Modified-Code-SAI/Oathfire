@@ -1,7 +1,8 @@
 // The short check every change gets before it can go live. It opens a built copy of the game in a browser with no
 // window, plays a little of every kind of match against bots, as each of the eight heroes and on every map, and
 // then lets the game run by itself for a moment. It fails if the page throws an error, writes one to the console,
-// asks for a file that is not there, stops the match's clock, or draws an empty picture.
+// asks for a file that is not there, stops the match's clock, or draws an empty picture. The last match played is
+// drawn once more at the lightest picture quality, which must draw fewer dots and still a whole picture.
 //
 //   npx vite build && node tools/robots/smoke.cjs dist [--out=folder for pictures] [--only=3] [--part=1/2]
 //
@@ -146,6 +147,28 @@ const clock = () => new Date().toISOString().slice(11, 19);
     if (got.colours < LEAST.colours) wrong.push(`${name}: the picture has only ${got.colours} colours in it, which is an empty screen`);
     if (args.out) await page.screenshot({ path: path.join(args.out, `${number}-${sitting.game ?? sitting.mode}-${sitting.hero}.png`) });
     console.log(`${clock()} ${wrong.length === before ? 'ok  ' : 'FAIL'} ${name}: ${got.ticks} ticks${got.opening ? ` after an opening of ${got.opening}` : ''}, ${got.units} in the match, ${got.shapes} shapes drawn, ${got.colours} colours`);
+  }
+  // The lightest picture quality, on whatever was played last: fewer dots than the page has, and still a picture.
+  if (await page.evaluate(() => window.__oathfire.sim.tick > 0)) {
+    const before = wrong.length;
+    const got = await page.evaluate(() => {
+      const o = window.__oathfire;
+      const canvas = o.gfx.renderer.domElement;
+      o.quality('lowest');
+      o.frames(4, 1 / 60);
+      const small = document.createElement('canvas');
+      small.width = 64; small.height = 36;
+      const pen = small.getContext('2d');
+      pen.drawImage(canvas, 0, 0, 64, 36);
+      const dots = pen.getImageData(0, 0, 64, 36).data;
+      const colours = new Set();
+      for (let i = 0; i < dots.length; i += 4) colours.add(((dots[i] >> 3) << 10) | ((dots[i + 1] >> 3) << 5) | (dots[i + 2] >> 3));
+      return { wide: canvas.width, high: canvas.height, page: canvas.clientWidth, colours: colours.size };
+    });
+    if (!(got.wide < got.page)) wrong.push(`the lightest picture: ${got.wide} dots across a page ${got.page} wide, which is no lighter`);
+    if (got.colours < LEAST.colours) wrong.push(`the lightest picture: only ${got.colours} colours in it, which is an empty screen`);
+    if (args.out) await page.screenshot({ path: path.join(args.out, 'lightest.png') });
+    console.log(`${clock()} ${wrong.length === before ? 'ok  ' : 'FAIL'} the lightest picture: ${got.wide} by ${got.high} dots on a page ${got.page} wide, ${got.colours} colours`);
   }
   await page.close();
 

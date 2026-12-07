@@ -18,7 +18,7 @@ import type { SimEvent } from '../../sim/types';
 import { type Effects, FIRE, type RGB, UP, holyFireMap, tv } from './fx';
 import { keptJetMaterial } from './billow';
 import { keptWallLight } from './lightwall';
-import { beamMaterial, shaftMaterial, shellMaterial } from './lightShapes';
+import { beamMaterial, blastMaterial, boltMaterial, shaftMaterial, shellMaterial } from './lightShapes';
 import { FOE_GLOW } from '../teamColors';
 import { Barriers } from './kit/barriers';
 import { Brush } from './kit/brush';
@@ -453,6 +453,9 @@ export class KitFx {
       // A shaft, a shell and a beam of light: three's own material with lines added, so built once for every cast after.
       samples.push(new THREE.Mesh(this.b.pillarGeo, shaftMaterial(SUN.paintMid, 0).material), new THREE.Mesh(this.b.fx.ballGeo, shellMaterial(SUN.paintMid, 0)));
       samples.push(new THREE.Mesh(this.b.fx.beamGeo, beamMaterial(SUN.paintMid, SUN.paintHot, 0).material));
+      // A shot in flight, and the blast where it strikes.
+      samples.push(new THREE.Mesh(this.b.fx.glowBoltGeo, boltMaterial(SUN.paintMid, SUN.paintHot, 0)));
+      samples.push(new THREE.Mesh(this.b.fx.glowBallGeo, blastMaterial(SUN.paintMid, SUN.paintHot, 0).material));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.b.fx.addTransient(samples, 0.1, () => undefined);
     });
