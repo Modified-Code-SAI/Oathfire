@@ -68,11 +68,6 @@ export class MatchIntro {
     return this.time;
   }
 
-  /** What part it is in: the sweep, the line-up, the dive, or done. */
-  get part(): 'sweep' | 'line' | 'dive' | 'done' {
-    return this.skipped >= 0 ? 'dive' : this.shot.part;
-  }
-
   /** How far the camera has come into the dive, from 0 to 1. */
   get dive(): number {
     return this.skipped >= 0 ? Math.min(1, this.skipped / SKIP_DIVE) : this.shot.dive;

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { PYROMANCER, TEMPLAR } from '../../../sim/data';
 import type { WorldView } from '../../world';
 import type { Projectile, ProjectileKind, SimEvent } from '../../../sim/types';
+import { drawnAt } from '../../num';
 import { FIRE, type Palette, tv } from '../fx';
 import { boltMaterial } from '../lightShapes';
 import type { Brush } from './brush';
@@ -415,11 +416,7 @@ export class Shots {
         l.group.visible = this.b.seen(sim, unit);
         const turn = l.yaw - unit.yaw;
         const yawQ = this.b.q1.setFromAxisAngle(UP_AXIS, -turn);
-        l.group.position.copy(l.off).applyQuaternion(yawQ).add(this.b.v1.set(
-          unit.prevPos.x + (unit.pos.x - unit.prevPos.x) * alpha,
-          unit.prevPos.y + (unit.pos.y - unit.prevPos.y) * alpha,
-          unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha,
-        ));
+        l.group.position.copy(l.off).applyQuaternion(yawQ).add(drawnAt(unit, alpha, this.b.v1));
         l.group.quaternion.copy(yawQ).multiply(l.turn);
       }
       l.group.scale.setScalar(Math.min(1, l.life / 0.15));
@@ -583,11 +580,7 @@ export class Shots {
         }
         shot.age += dt;
         const settle = Math.max(0, 1 - shot.age / 0.12);
-        const at = shot.group.position.set(
-          p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha,
-          p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha,
-          p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha,
-        ).addScaledVector(shot.offset, settle * settle);
+        const at = drawnAt(p, alpha, shot.group.position).addScaledVector(shot.offset, settle * settle);
         const way = this.b.v1.set(p.pos.x - p.prevPos.x, p.pos.y - p.prevPos.y, p.pos.z - p.prevPos.z);
         if (way.lengthSq() < 1e-8) way.set(p.dir.x, p.dir.y, p.dir.z);
         shot.group.lookAt(this.b.v2.copy(at).add(way));

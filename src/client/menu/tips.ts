@@ -36,9 +36,6 @@ export const TIPS: readonly string[] = [
   'Bulwarks hold the front, strikers deal the damage, prowlers come from the side, and menders keep everyone standing.',
 ];
 
-/** A tip, picked by a number that can be anything: the same number always gives the same tip. */
-export const tipFor = (n: number): string => TIPS[((Math.floor(n) % TIPS.length) + TIPS.length) % TIPS.length]!;
-
 /** Takes the tips in a shuffled order, so the same one does not come round twice in a row. */
 export class TipDeck {
   private order: number[] = [];

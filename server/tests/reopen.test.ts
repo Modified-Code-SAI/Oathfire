@@ -7,33 +7,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NetClient } from '../../src/client/net/client';
 import type { Transport } from '../../src/client/net/transport';
 import { initPhysics } from '../../src/sim/physics';
-import { type Hello, PROTOCOL_VERSION, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import { Lobby } from '../lobby';
-import type { Connection } from '../match';
-import { seeded } from './harness';
+import { type Wire, hello, seeded, welcomeOf, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
-interface Wire extends Connection {
-  texts: ServerText[];
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {},
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
-const welcomeOf = (w: Wire): Welcome | undefined => w.texts.find((t): t is Welcome => t.t === 'welcome');
 const refusalOf = (w: Wire): string | undefined => w.texts.find((t) => t.t === 'error')?.code;
 
 describe('a room the server no longer has', () => {

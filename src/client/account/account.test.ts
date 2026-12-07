@@ -168,7 +168,7 @@ describe('signing in', () => {
     expect(t.account.signedIn).toBeNull();
     expect(t.views.at(-1)).toMatchObject({ state: 'guest', warn: true, line: 'Your browser blocked the Google sign-in window.' });
     // Closing the window is not a problem worth a word.
-    t.signer.refuse = new SignInError('', true);
+    t.signer.refuse = new SignInError('');
     await t.account.signIn();
     expect(t.views.at(-1)).toMatchObject({ state: 'guest', warn: false });
   });

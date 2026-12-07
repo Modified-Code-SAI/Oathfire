@@ -6,37 +6,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../../src/sim/physics';
 import { MATCH_MAPS } from '../../src/sim/maps';
 import { nextInTurn } from '../../src/sim/net/arena';
-import { type Hello, PROTOCOL_VERSION, type RoomMove, type ServerText, type Standing, type Welcome } from '../../src/sim/net/protocol';
+import { type RoomMove, type Standing } from '../../src/sim/net/protocol';
 import { Lobby } from '../lobby';
-import { type Connection, type Match, PICK_MOVE_TICKS } from '../match';
-import { seeded } from './harness';
+import { type Match, PICK_MOVE_TICKS } from '../match';
+import { type Wire, hello, seeded, welcomeOf, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
-interface Wire extends Connection {
-  texts: ServerText[];
-  closed: boolean;
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    closed: false,
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {
-      w.closed = true;
-    },
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
-const welcomeOf = (w: Wire): Welcome | undefined => w.texts.find((t): t is Welcome => t.t === 'welcome');
 const lastStanding = (w: Wire): Standing | undefined => w.texts.filter((t): t is Standing => t.t === 'standing').at(-1);
 const moveOf = (w: Wire): RoomMove | undefined => w.texts.find((t): t is RoomMove => t.t === 'move');
 

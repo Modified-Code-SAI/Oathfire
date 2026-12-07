@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import type { Unit } from '../../sim/types';
+import { drawnAt } from '../num';
 import { realGlobals } from './real';
 
 /** How many metres across the trodden ground around the eye is; past half of this, grass is not trodden. */
@@ -101,7 +102,7 @@ export const gatherFeet = (units: readonly Unit[], alpha: number, eye: THREE.Vec
   for (const u of units) {
     if (!u.alive || u.removed || !u.grounded || count >= near.length) continue;
     const slot = near[count]!;
-    slot.at.set(u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha, u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha, u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha);
+    drawnAt(u, alpha, slot.at);
     const dx = u.pos.x - u.prevPos.x, dz = u.pos.z - u.prevPos.z, step = Math.hypot(dx, dz);
     // Still feet tread straight down; moving ones push the grass the way they go.
     if (step > 1e-4) slot.way.set(dx / step, dz / step);

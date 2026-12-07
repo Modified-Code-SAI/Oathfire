@@ -329,11 +329,6 @@ export class Builds {
     return this.kept.get(hero)?.career;
   }
 
-  /** A hero's last few matches, newest first. */
-  recent(hero: HeroId): readonly RecentMatch[] {
-    return this.kept.get(hero)?.recent ?? [];
-  }
-
   /** The last few matches of every hero together, newest first, each with the hero it was played as. */
   allRecent(keep = 20): Array<RecentMatch & { hero: HeroId }> {
     const all = [...this.kept].flatMap(([hero, k]) => k.recent.map((m) => ({ ...m, hero })));

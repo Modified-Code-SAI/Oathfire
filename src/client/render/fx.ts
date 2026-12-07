@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../world';
 import type { Projectile } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
+import { drawnAt } from '../num';
 import { BILLOW_FRAG, BILLOW_VERT, type BillowLook, billowBlend, billowMap } from './billow';
 import { blobGeo } from './geo';
 import { crystalGeo, iceMaterial } from './ice';
@@ -1183,14 +1184,6 @@ export class Effects {
     this.mist.spawn({ pos: this.scratch2.copy(pos).setY(pos.y - 0.15), vel: this.randomDir(this.scratch).setY(0.2).multiplyScalar(0.8), life: 1.2, size: [0.4, 1.2], color: dust, alpha: 0.14 });
   }
 
-  /** A small puff of sparks where a spell touches a body. */
-  hitSpark(pos: V3, frost = false): void {
-    const palette = frost ? FROST : FIRE;
-    for (let i = 0; i < 7; i++) {
-      this.glow.spawn({ pos: tv(pos), vel: this.randomDir(this.scratch).multiplyScalar(this.rand(1.5, 5)), life: this.rand(0.15, 0.35), size: [0.16, 0.01], color: palette.hot, colorEnd: palette.cool, drag: 3 });
-    }
-  }
-
   /**
    * A foe the player has put down: the fire of their oath goes out of them. Embers burst from the chest, a few
    * rise slowly like sparks off a dying fire, and a breath of ash hangs where they stood. `pos` is where they stood.
@@ -1282,11 +1275,7 @@ export class Effects {
       }
       view.age += dt;
       const settle = Math.max(0, 1 - view.age / 0.12);
-      this.scratch.set(
-        p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha,
-        p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha,
-        p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha,
-      );
+      drawnAt(p, alpha, this.scratch);
       const along = Math.max(view.lead, this.scratch.sub(view.origin).dot(view.dir));
       view.group.position.copy(view.origin).addScaledVector(view.dir, along).addScaledVector(view.side, settle * settle);
       view.group.rotation.z += dt * 14;

@@ -287,7 +287,6 @@ export class Cutting {
   done = false;
 
   constructor(
-    readonly from: number,
     readonly to: number,
     readonly clip: Clip,
   ) {}
@@ -530,7 +529,7 @@ export class Tape {
    */
   begin(from: number, to: number, room: Frames): Cutting {
     room.length = 0;
-    const c = new Cutting(from, to, new Clip(room));
+    const c = new Cutting(to, new Clip(room));
     const r = this.ring;
     let seq = this.taken - this.count;
     while (seq < this.taken && r.ticks[seq % r.size]! < from) seq++;

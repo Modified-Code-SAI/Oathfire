@@ -10,6 +10,7 @@ import { BTN, type InputCmd, type SummonKind, type Unit } from '../types';
 import { type V3, clone, dist, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
+  blowBack,
   groundAim,
   moveDir,
   pressedNow,
@@ -161,17 +162,7 @@ const galeleap = (sim: Sim, u: Unit, cmd: InputCmd): void => {
 
 /** Squall: no leap. A gust hurts every enemy close in front of him and throws them back. */
 const squall = (sim: Sim, u: Unit): void => {
-  const Q = S.squall;
-  const facing = levelDir(u.yaw);
-  // A wall of light takes the gust once, and shelters whoever is behind it (`sweepArc`).
-  sim.sweepArc(u, Q.reach, Q.arcDegrees, Q.damage, 'squall', (t) => {
-    // Thrown the way the gust blows: straight out from him.
-    const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
-    const flat = Math.hypot(dx, dz);
-    const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
-    sim.knock(t, v3(out.x * Q.knockback, Q.knockUp, out.z * Q.knockback));
-  });
-  sim.events.push({ type: 'cast', unit: u.id, ability: 'squall', pos: clone(u.pos), dir: facing, target: null });
+  blowBack(sim, u, S.squall, 'squall');
   startCooldown(u, 'f');
 };
 

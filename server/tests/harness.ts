@@ -6,7 +6,7 @@
 import { TICK_RATE } from '../../src/sim/data';
 import type { InputCmd, Unit } from '../../src/sim/types';
 import { NetClient } from '../../src/client/net/client';
-import { type Hello, REFUSALS } from '../../src/sim/net/protocol';
+import { type Hello, PROTOCOL_VERSION, REFUSALS, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import type { Transport } from '../../src/client/net/transport';
 import { type Connection, Match, type MatchOptions, type Player } from '../match';
 
@@ -17,6 +17,36 @@ export const seeded = (seed: number): (() => number) => {
     return s / 4294967296;
   };
 };
+
+/**
+ * One end of a link as the server holds it, for a test that speaks to a room or the lobby by hand rather than
+ * through a whole pretend internet: it keeps every word the server sends down it, and notes when the server hangs up.
+ */
+export interface Wire extends Connection {
+  texts: ServerText[];
+  closed: boolean;
+}
+
+export const wire = (): Wire => {
+  const w: Wire = {
+    texts: [],
+    closed: false,
+    backlog: 0,
+    send: (data) => {
+      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
+    },
+    close: () => {
+      w.closed = true;
+    },
+  };
+  return w;
+};
+
+/** What a player's game says first, with the plainest choices and whatever a test asks for on top. */
+export const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
+
+/** The welcome sent down a wire, if the server let its player in. */
+export const welcomeOf = (w: Wire): Welcome | undefined => w.texts.find((t): t is Welcome => t.t === 'welcome');
 
 export interface LinkOptions {
   /** Round trip in milliseconds. */

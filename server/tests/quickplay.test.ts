@@ -8,39 +8,17 @@
 // under their name. Back with the key from their welcome, they take the same hero again, as it stands.
 
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { type Hello, PROTOCOL_VERSION, type Refusal, type RosterUpdate, type ServerText, type Welcome, writeInputs } from '../../src/sim/net/protocol';
+import { type Hello, type Refusal, type RosterUpdate, writeInputs } from '../../src/sim/net/protocol';
 import { ByteWriter } from '../../src/sim/net/wire';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby, QUICK_PLAY, type Seated } from '../lobby';
-import { type Connection, Match, type Player } from '../match';
-import { TestNet, seeded } from './harness';
+import { Match, type Player } from '../match';
+import { TestNet, type Wire, hello, seeded, welcomeOf, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
-interface Wire extends Connection {
-  texts: ServerText[];
-  closed: boolean;
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    closed: false,
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {
-      w.closed = true;
-    },
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
-const welcomeOf = (w: Wire): Welcome => w.texts.find((t): t is Welcome => t.t === 'welcome')!;
 const lastRoster = (w: Wire): RosterUpdate | undefined => w.texts.filter((t): t is RosterUpdate => t.t === 'roster').at(-1);
 
 const lobbyFor = (extra: ConstructorParameters<typeof Lobby>[0] = {}): Lobby =>
@@ -67,7 +45,7 @@ describe('Quick play', () => {
     const bob = enter(lobby, quick('Bob'));
     expect(bob.match).toBe(ann.match);
     expect(lobby.rooms.size).toBe(1);
-    expect(welcomeOf(ann.wire).quick).toBe(true);
+    expect(welcomeOf(ann.wire)!.quick).toBe(true);
     expect(bob.player.seat.team).not.toBe(ann.player.seat.team);
 
     // The people are spread over both teams as more arrive: never more than one apart.
@@ -80,7 +58,7 @@ describe('Quick play', () => {
   it('never seats strangers in a private room, which only its code opens', () => {
     const lobby = lobbyFor();
     const ann = enter(lobby, { name: 'Ann' });
-    expect(welcomeOf(ann.wire).quick).toBe(false);
+    expect(welcomeOf(ann.wire)!.quick).toBe(false);
     const bob = enter(lobby, quick('Bob'));
     expect(bob.match).not.toBe(ann.match);
     expect(lobby.rooms.size).toBe(2);
@@ -179,7 +157,7 @@ describe('coming back after a dropped link', () => {
     const match = room();
     const w = wire();
     const ada = join(match, { name: 'Ada' }, w);
-    const key = welcomeOf(w).key!;
+    const key = welcomeOf(w)!.key!;
     expect(key.length).toBeGreaterThanOrEqual(16);
     const seat = ada.seat;
     const unit = seat.unit;
@@ -205,8 +183,8 @@ describe('coming back after a dropped link', () => {
     const w2 = wire();
     const back = join(match, { name: 'Ada', hero: 'rogue', key }, w2);
     expect(back.seat).toBe(seat);
-    expect(welcomeOf(w2).seat).toBe(seat.index);
-    expect(welcomeOf(w2).key).toBe(key);
+    expect(welcomeOf(w2)!.seat).toBe(seat.index);
+    expect(welcomeOf(w2)!.key).toBe(key);
     // The hero is the one she had, where it stood, not the one the menu asked for: she is back in the fight.
     expect(seat.unit).toBe(unit);
     expect(seat.hero).toBe('templar');
@@ -221,7 +199,7 @@ describe('coming back after a dropped link', () => {
     const match = room();
     const old = wire();
     const ada = join(match, { name: 'Ada' }, old);
-    const key = welcomeOf(old).key!;
+    const key = welcomeOf(old)!.key!;
     const fresh = wire();
     const back = join(match, { name: 'Ada', key }, fresh);
     expect(back.seat).toBe(ada.seat);
@@ -250,9 +228,9 @@ describe('coming back after a dropped link', () => {
     expect(match.receive(ada, inputs(now + 1, 1, 3))).toBe(true);
     // ...when the fresh one takes the seat over.
     const fresh = wire();
-    const back = join(match, { name: 'Ada', key: welcomeOf(old).key! }, fresh);
+    const back = join(match, { name: 'Ada', key: welcomeOf(old)!.key! }, fresh);
     expect((old.texts.at(-1) as Refusal).code).toBe('replaced');
-    expect(welcomeOf(fresh).seat).toBe(ada.seat.index);
+    expect(welcomeOf(fresh)!.seat).toBe(ada.seat.index);
     expect([...back.waiting.keys()]).toEqual([now + 1, now + 2, now + 3]);
     // Something sent over the old one just before the move arrives after it, and still counts.
     expect(match.receive(ada, inputs(now + 4, 1, 2))).toBe(true);
@@ -268,7 +246,7 @@ describe('coming back after a dropped link', () => {
     const match = room({ rejoinSeconds: 1 });
     const w = wire();
     const ada = join(match, { name: 'Ada' }, w);
-    const key = welcomeOf(w).key!;
+    const key = welcomeOf(w)!.key!;
     const seat = ada.seat;
     const unit = seat.unit;
     match.drop(ada);
@@ -311,7 +289,7 @@ describe('coming back after a dropped link', () => {
   it('knows whether a room keeps a seat for a key', () => {
     const lobby = lobbyFor();
     const ann = enter(lobby, quick('Ann'));
-    const key = welcomeOf(ann.wire).key!;
+    const key = welcomeOf(ann.wire)!.key!;
     expect(lobby.holds(ann.match.code.toLowerCase(), key)).toBe(true);
     expect(lobby.holds(ann.match.code, 'not-the-key')).toBe(false);
     expect(lobby.holds('QQQQQ', key)).toBe(false);

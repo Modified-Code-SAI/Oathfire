@@ -7,9 +7,9 @@
 import { DT, WARRIOR as W, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Barrier, type InputCmd, type Projectile, type Unit } from '../types';
-import { type V3, addScaled, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
+import { type V3, addScaled, clone, levelDir, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
+import { lineStrike, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['avalanche', 'riftcleave', 'unbroken'];
 
@@ -476,18 +476,10 @@ export const warrior: HeroLogic = {
     const owner = sim.unit(s.owner);
     if (!owner || s.kind !== 'riftcleave') return;
     const C = W.riftcleave;
-    const fwd = levelDir(s.yaw);
-    const endX = s.pos.x + fwd.x * s.length, endZ = s.pos.z + fwd.z * s.length;
-    let hits = 0;
-    for (const t of sim.units) {
-      if (!sim.canBeHit(t) || !sim.isEnemy(owner, t)) continue;
-      if (Math.abs(t.pos.y - s.pos.y) > C.heightReach) continue;
-      if (pointSegmentDistance2D(t.pos.x, t.pos.z, s.pos.x, s.pos.z, endX, endZ) > s.radius + t.radius) continue;
+    lineStrike(sim, s, owner, C.heightReach, (t) => {
       sim.damage(t, C.damage, owner, 'riftcleave', sim.center(t));
       sim.applyStun(t, C.stunDuration);
-      hits++;
-    }
-    sim.events.push({ type: 'strikeLand', strike: s.id, kind: s.kind, pos: s.pos, radius: s.radius, yaw: s.yaw, length: s.length, hits });
+    });
   },
 
   onDamageDealt(sim, u, amount, ability, target) {

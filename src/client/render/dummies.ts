@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../world';
 import type { FriendlyDummy } from '../../sim/map';
 import type { Unit } from '../../sim/types';
+import { drawnAt } from '../num';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo } from './geo';
 import { loadFile } from './heroModel';
 import { crystalGeo, iceMaterial } from './ice';
@@ -481,11 +482,7 @@ export class DummyVisuals {
       // Online the match swaps a unit's object for a newer one with each picture, so it is looked up afresh.
       const u = sim.unit(v.unit.id) ?? v.unit;
       v.unit = u;
-      v.root.position.set(
-        u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha,
-        u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha,
-        u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha,
-      );
+      drawnAt(u, alpha, v.root.position);
 
       // Presence: shrink away when defeated, bounce back in on return.
       if (!u.alive) v.presence = Math.max(0, v.presence - dt * 7);

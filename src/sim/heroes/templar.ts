@@ -10,6 +10,7 @@ import { BTN, type Barrier, type BarrierKind, type InputCmd, type Unit } from '.
 import { addScaled, clone, levelDir, v3 } from '../vec';
 import type { HeroLogic } from './index';
 import {
+  blowBack,
   moveDir,
   pressedNow,
   queuePresses,
@@ -150,17 +151,7 @@ const rollWall = (sim: Sim, wall: Barrier): void => {
 
 /** Radiant Rebuff: a burst of holy light that hurts every enemy close in front of her and throws them back. */
 const rebuff = (sim: Sim, u: Unit): void => {
-  const R = T.radiantRebuff;
-  const facing = levelDir(u.yaw);
-  // An enemy wall takes the burst once, and shelters whoever is behind it (`sweepArc`).
-  sim.sweepArc(u, R.reach, R.arcDegrees, R.damage, 'radiantRebuff', (t) => {
-    // Thrown the way the light goes: straight out from her.
-    const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
-    const flat = Math.hypot(dx, dz);
-    const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
-    sim.knock(t, v3(out.x * R.knockback, R.knockUp, out.z * R.knockback));
-  });
-  sim.events.push({ type: 'cast', unit: u.id, ability: 'radiantRebuff', pos: clone(u.pos), dir: facing, target: null });
+  blowBack(sim, u, T.radiantRebuff, 'radiantRebuff');
   startCooldown(u, 'f');
 };
 

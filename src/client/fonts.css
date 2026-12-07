@@ -1,0 +1,32 @@
+/* The game's two typefaces: Cinzel for names and headings, Alegreya Sans for everything else (CREDITS.md).
+   These are the font packages' own descriptions with one thing left out: each also named an older copy of the
+   same letters (.woff) for browsers from before 2016. No browser that can draw the game needs it (boot.ts asks
+   for WebGL 2 first, which came later), so those four files were built and published for nobody. */
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(@fontsource/cinzel/files/cinzel-latin-700-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(@fontsource/alegreya-sans/files/alegreya-sans-latin-700-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 800;
+  src: url(@fontsource/alegreya-sans/files/alegreya-sans-latin-800-normal.woff2) format('woff2');
+}

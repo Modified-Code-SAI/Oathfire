@@ -124,10 +124,6 @@ export class Theatre {
     return this.state_ === 'playing';
   }
 
-  get kind(): Showing['kind'] | null {
-    return this.showing?.kind ?? null;
-  }
-
   /** How far through the clip the picture is, 0 to 1. */
   get progress(): number {
     const s = this.showing;

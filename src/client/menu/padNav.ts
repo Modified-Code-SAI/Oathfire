@@ -89,11 +89,6 @@ export class PadNav {
     });
   }
 
-  /** The thing the ring is on, if it is showing. */
-  get current(): HTMLElement | null {
-    return this.at?.classList.contains('pad-at') ? this.at : null;
-  }
-
   /** Once a frame while the menu is up. */
   frame(dt: number, pad: Pad): void {
     if (!pad.inUse) {

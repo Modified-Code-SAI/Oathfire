@@ -515,11 +515,6 @@ export class Menu {
     return this.view;
   }
 
-  /** The page under the tabs that is up, or was up last. */
-  get currentPage(): MenuPage {
-    return this.page;
-  }
-
   /** True while the hero should stand behind the menu: on the title, the pages and the summary. */
   get staged(): boolean {
     return this.view === 'title' || this.view === 'pages' || this.view === 'summary';

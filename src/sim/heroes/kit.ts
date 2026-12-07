@@ -3,8 +3,8 @@
 
 import { type AbilitySlot, type Build, type HeroId, type HeroNumbers, MOVE, formOf, ticks } from '../data';
 import type { ProjectileSpec, Sim } from '../sim';
-import { BTN, type CooldownSlot, type InputCmd, type ProjectileKind, type Unit } from '../types';
-import { type V3, levelDir, normalize, v3 } from '../vec';
+import { BTN, type CooldownSlot, type InputCmd, type ProjectileKind, type Strike, type Unit } from '../types';
+import { type V3, clone, levelDir, normalize, pointSegmentDistance2D, v3 } from '../vec';
 
 /**
  * The small readers every hero's rules begin with: the hero's own state, the form a build puts on a button (asked of
@@ -124,3 +124,38 @@ export const setStance = (sim: Sim, u: Unit, stance: string): void => {
 
 /** The spot on the ground a hero is pointing at within `range`, or their own feet. */
 export const groundAim = (sim: Sim, u: Unit, range: number): V3 => sim.aimGroundPoint(u, range) ?? v3(u.pos.x, u.pos.y, u.pos.z);
+
+/**
+ * A gust or a burst of light let loose close in front of `u`: every enemy it reaches is hurt and thrown straight
+ * out from them, and the screen is told of the cast. A wall of light in the way takes it once, and shelters
+ * whoever is behind it (`Sim.sweepArc`).
+ */
+export const blowBack = (sim: Sim, u: Unit, gust: { reach: number; arcDegrees: number; damage: number; knockback: number; knockUp: number }, ability: string): void => {
+  const facing = levelDir(u.yaw);
+  sim.sweepArc(u, gust.reach, gust.arcDegrees, gust.damage, ability, (t) => {
+    const dx = t.pos.x - u.pos.x, dz = t.pos.z - u.pos.z;
+    const flat = Math.hypot(dx, dz);
+    // Someone standing right on top of them goes the way they face.
+    const out = flat > 0.3 ? v3(dx / flat, 0, dz / flat) : facing;
+    sim.knock(t, v3(out.x * gust.knockback, gust.knockUp, out.z * gust.knockback));
+  });
+  sim.events.push({ type: 'cast', unit: u.id, ability, pos: clone(u.pos), dir: facing, target: null });
+};
+
+/**
+ * A strike along the ground lands: `each` is given every enemy of `owner` on its line, within the strike's width of
+ * it and within `heightReach` of its level, and the screen is told how many there were.
+ */
+export const lineStrike = (sim: Sim, s: Strike, owner: Unit, heightReach: number, each: (t: Unit) => void): void => {
+  const fwd = levelDir(s.yaw);
+  const endX = s.pos.x + fwd.x * s.length, endZ = s.pos.z + fwd.z * s.length;
+  let hits = 0;
+  for (const t of sim.units) {
+    if (!sim.canBeHit(t) || !sim.isEnemy(owner, t)) continue;
+    if (Math.abs(t.pos.y - s.pos.y) > heightReach) continue;
+    if (pointSegmentDistance2D(t.pos.x, t.pos.z, s.pos.x, s.pos.z, endX, endZ) > s.radius + t.radius) continue;
+    each(t);
+    hits++;
+  }
+  sim.events.push({ type: 'strikeLand', strike: s.id, kind: s.kind, pos: s.pos, radius: s.radius, yaw: s.yaw, length: s.length, hits });
+};

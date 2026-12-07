@@ -10,36 +10,16 @@ import { TICK_RATE } from '../../src/sim/data';
 import { EMBER_RUN, type EmberRun, type ObjectiveEvent, type ObjectiveView, Road, STRONGHOLD } from '../../src/sim/modes';
 import { DEFAULT_MAP, roomChoice } from '../../src/sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../src/sim/net/objective';
-import { type Hello, PROTOCOL_VERSION, type ServerText, type Welcome } from '../../src/sim/net/protocol';
 import type { Plain } from '../../src/sim/net/state';
 import { initPhysics, outOf } from '../../src/sim/physics';
 import { BTN, type Unit } from '../../src/sim/types';
 import { Lobby } from '../lobby';
-import type { Connection, Match } from '../match';
-import { TestNet, seeded } from './harness';
+import type { Match } from '../match';
+import { TestNet, hello, seeded, welcomeOf, wire } from './harness';
 
 beforeAll(async () => {
   await initPhysics();
 });
-
-interface Wire extends Connection {
-  texts: ServerText[];
-}
-
-const wire = (): Wire => {
-  const w: Wire = {
-    texts: [],
-    backlog: 0,
-    send: (data) => {
-      if (typeof data === 'string') w.texts.push(JSON.parse(data) as ServerText);
-    },
-    close: () => {},
-  };
-  return w;
-};
-
-const hello = (extra: Partial<Hello> = {}): Hello => ({ t: 'hello', v: PROTOCOL_VERSION, name: 'Ada', hero: 'templar', body: null, room: null, ...extra });
-const welcomeOf = (w: Wire): Welcome => w.texts.find((t): t is Welcome => t.t === 'welcome')!;
 
 /** The objective as a player's game shows it. */
 const shown = (client: NetClient): ObjectiveView | null => {
@@ -93,12 +73,12 @@ describe('what a room is played for', () => {
     const seated = lobby.enter(ada, hello({ game: 'emberRun', map: 'harrowmill' }))!;
     expect(seated.match.game).toBe('emberRun');
     expect(seated.match.map.id).toBe('harrowmill');
-    expect(welcomeOf(ada)).toMatchObject({ game: 'emberRun', map: 'harrowmill', room: seated.match.code });
+    expect(welcomeOf(ada)!).toMatchObject({ game: 'emberRun', map: 'harrowmill', room: seated.match.code });
 
     const ben = wire();
     const joined = lobby.enter(ben, hello({ name: 'Ben', room: seated.match.code, game: 'stronghold', map: 'bellgarth' }))!;
     expect(joined.match).toBe(seated.match);
-    expect(welcomeOf(ben)).toMatchObject({ game: 'emberRun', map: 'harrowmill' });
+    expect(welcomeOf(ben)!).toMatchObject({ game: 'emberRun', map: 'harrowmill' });
 
     // Someone who asks for nothing gets the plain fight, where the server is set to play it.
     const cy = wire();

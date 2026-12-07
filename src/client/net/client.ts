@@ -212,10 +212,6 @@ export class NetWorld {
     return this.byId.get(id);
   }
 
-  barrier(id: number): Barrier | undefined {
-    return this.barriers.find((b) => b.id === id);
-  }
-
   /** The tick a unit's timers are measured against: the player's own hero runs ahead of everyone else. */
   tickOf(u: Unit): number {
     return u === this.me ? this.myTick : this.tick;
@@ -235,10 +231,6 @@ export class NetWorld {
       if (e.kind === kind && e.until > now && (ability === undefined || e.ability === ability)) return true;
     }
     return false;
-  }
-
-  isImmune(u: Unit): boolean {
-    return this.hasEffect(u, 'immune');
   }
 
   isPhased(u: Unit): boolean {
