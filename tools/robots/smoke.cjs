@@ -64,8 +64,9 @@ const clock = () => new Date().toISOString().slice(11, 19);
   if (args.out) fs.mkdirSync(args.out, { recursive: true });
   const server = await serve();
   const home = `http://127.0.0.1:${server.address().port}`;
-  // No graphics card is needed: the browser draws in software.
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
+  // No graphics card is needed: the browser draws the game's picture in software. It is not told to draw everything
+  // else that way as well (--use-angle=swiftshader), which costs several times the processor for the same picture.
+  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
   const wrong = [];
   const outside = new Set();
 
