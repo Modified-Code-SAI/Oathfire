@@ -3,7 +3,9 @@
 // then lets the game run by itself for a moment. It fails if the page throws an error, writes one to the console,
 // asks for a file that is not there, stops the match's clock, or draws an empty picture.
 //
-//   npx vite build && node tools/robots/smoke.cjs dist [--out=folder for pictures] [--only=3]
+//   npx vite build && node tools/robots/smoke.cjs dist [--out=folder for pictures] [--only=3] [--part=1/2]
+//
+// --part=1/2 plays every second sitting and --part=2/2 the others, so that two machines can share the check.
 //
 // It needs Playwright and its Chromium, which are not among the game's own packages:
 //   npm install --no-save playwright && npx playwright install chromium
@@ -98,8 +100,11 @@ const clock = () => new Date().toISOString().slice(11, 19);
   await page.mouse.click(160, 90);
 
   const only = args.only === undefined ? null : Number(args.only);
+  const [part, parts] = (args.part ?? '1/1').split('/').map(Number);
+  if (!Number.isInteger(part) || !Number.isInteger(parts) || part < 1 || part > parts) throw new Error(`--part=${args.part} is not one part of several, like 1/2.`);
   for (const [number, sitting] of SITTINGS.entries()) {
     if (only !== null && only !== number) continue;
+    if (number % parts !== part - 1) continue;
     const name = `${sitting.game ?? sitting.mode}${sitting.map ? ` on ${sitting.map}` : ''} as the ${sitting.hero}`;
     const before = wrong.length;
     const got = await page.evaluate(async ({ sitting, ticks }) => {
@@ -144,8 +149,8 @@ const clock = () => new Date().toISOString().slice(11, 19);
   }
   await page.close();
 
-  // The game running by itself, as a player has it: its own frames, on its own clock.
-  if (only === null) {
+  // The game running by itself, as a player has it: its own frames, on its own clock. (Once, in the last part.)
+  if (only === null && part === parts) {
     page = await open('debug&mode=practice&hero=pyromancer&quality=low', 'running by itself');
     const from = await page.evaluate(() => window.__oathfire.sim.tick);
     await page.waitForFunction((from) => window.__oathfire.sim.tick >= from + 60, from, { timeout: 180000, polling: 500 })

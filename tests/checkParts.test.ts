@@ -39,6 +39,13 @@ describe('the parts the tests are run in', () => {
     expect(parts.at(-1)!.replace(/--exclude '[^']+\*\*'/g, '').trim()).toBe('');
   });
 
+  it('share the sittings of the play-test robot between machines that together play all of them', () => {
+    const halves = /^ {8}half: \[([\d, ]+)\]$/m.exec(workflow)?.[1]?.split(',').map((n) => Number(n.trim())) ?? [];
+    const of = Number(/smoke\.cjs dist .*--part=\$\{\{ matrix\.half \}\}\/(\d+)/.exec(workflow)?.[1]);
+    expect(halves.length).toBeGreaterThan(0);
+    expect(halves).toEqual(Array.from({ length: of }, (_, i) => i + 1));
+  });
+
   it('do not overlap: no named folder is inside another', () => {
     const named = parts.slice(0, -1).flatMap((folders) => folders.split(' '));
     for (const a of named) for (const b of named) if (a !== b) expect(a.startsWith(b), `${a} is inside ${b}`).toBe(false);

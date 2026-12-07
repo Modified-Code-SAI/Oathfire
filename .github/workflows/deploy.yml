@@ -14,9 +14,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The game is checked by five jobs side by side (this one, the tests in three parts and the two robots), so the
-  # check takes as long as the slowest of them and not as long as all of them one after another. Building the game
-  # takes a second or two, so each job that needs a built game builds its own.
+  # The game is checked by seven jobs side by side (this one, the tests in three parts, the play-test robot in two
+  # halves and the kept-files robot), so the check takes as long as the slowest of them and not as long as all of
+  # them one after another. Building the game takes a second or two, so each job that needs a built game builds
+  # its own.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -68,10 +69,15 @@ jobs:
 
   # A robot builds the game the same way, opens it and plays a little of every kind of match against bots, as every
   # hero and on every map (tools/robots/smoke.cjs). An error on the page fails the check, and the site is not
-  # published.
+  # published. Its sittings are shared between two machines, each playing every second one.
   robot:
+    name: robot (half ${{ matrix.half }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -87,12 +93,12 @@ jobs:
         run: |
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps --only-shell chromium
-          node tools/robots/smoke.cjs dist --out=robot-pictures
+          node tools/robots/smoke.cjs dist --out=robot-pictures --part=${{ matrix.half }}/2
       - name: Keep the robot's pictures if the play-test failed
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: robot-pictures
+          name: robot-pictures-${{ matrix.half }}
           path: robot-pictures
           if-no-files-found: ignore
 
