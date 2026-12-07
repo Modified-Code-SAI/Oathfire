@@ -470,7 +470,9 @@
 
 /* The turns of a match, told across the upper part of the screen. */
 /* Below the objective's panel, three fires and all, which is drawn at the display's size. */
-.herald { position: absolute; left: 50%; top: max(24%, 204px * var(--hud-size, 1) / var(--hud-words, 1) + 55px); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }
+/* Its top: under the objective's panel, which is drawn at the display's size. The fallen panel stands under it while it shows. */
+.hud { --herald-top: max(24%, 204px * var(--hud-size, 1) / var(--hud-words, 1) + 55px); }
+.herald { position: absolute; left: 50%; top: var(--herald-top); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }
 .herald b { font: 700 40px/1.05 var(--display); letter-spacing: 0.12em; color: #fff6e0; text-transform: uppercase; }
 .herald span { font: 700 19px var(--body); color: var(--parchment); letter-spacing: 0.04em; }
 .herald.friend b { color: #bfe6ff; }
@@ -513,8 +515,12 @@
 .feed .friend { color: #bfe6ff; }
 .feed .foe { color: var(--foe-text); }
 
-.fallen { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: none; justify-items: center; gap: 6px; text-align: center; }
+.fallen { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: none; justify-items: center; gap: 6px; text-align: center; transition: top 0.2s ease-out; }
 .fallen.show { display: grid; }
+/* News of the objective while the player is down: the panel gives way and stands under it for as long as it shows
+   (hud.ts takes `show` off the herald when it has faded). On a screen under 1080 pixels high the two stood in the
+   same place, one written through the other. */
+.herald.show ~ .fallen { top: calc(var(--herald-top) + 84px); }
 .fallen b { font: 700 40px var(--display); letter-spacing: 0.12em; color: #ff8f7a; }
 .fallen .by { display: flex; align-items: center; gap: 9px; font: 700 18px var(--body); color: #fff6e0; }
 .fallen .by:not(:empty), .fallen .recap:not(:empty) { padding: 6px 12px; border-radius: 4px; background: var(--panel); }

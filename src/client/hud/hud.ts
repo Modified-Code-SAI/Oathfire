@@ -518,6 +518,8 @@ export class Hud {
     this.hereTheirs = q('.o-here.foe');
     this.firesEl = q('.o-fires');
     this.heraldEl = q('.herald');
+    // Its news is over when it has faded: the fallen panel stands under it only for as long as it shows (hud.css).
+    this.heraldEl.addEventListener('animationend', () => this.heraldEl.classList.remove('show'));
     this.waymark = q('.waymark:not(.next)');
     this.wayText = q('.waymark:not(.next) span');
     this.nextMark = q('.waymark.next');
