@@ -28,8 +28,14 @@ export const hudInset = (width: number, height: number, fit: HudWidth): number =
 export type HudSize = 'small' | 'medium' | 'large' | 'larger';
 export const HUD_SIZES: readonly HudSize[] = ['small', 'medium', 'large', 'larger'];
 const HUD_SIZE_SCALE: Record<HudSize, number> = { small: 0.85, medium: 1, large: 1.15, larger: 1.3 };
-/** Across, at its drawn size: health, the ultimate and the buttons along the bottom, the score beside the list of defeats along the top. */
-export const HUD_WIDE = 1120;
+/**
+ * Across, at its drawn size: health, the ultimate and the buttons along the bottom, the score beside the list of
+ * defeats along the top. The ultimate's dial stands in the middle, so the width is twice what lies to the wider side
+ * of the middle: the health plate 36 in from the edge, 104 for the portrait on its left and 400 of health (hud.css,
+ * oath/medal.css), 16 clear, and half the dial's 104. The buttons on the other side take less. It was 1120 from before
+ * the portrait stood there, and in a window narrow for its height the dial stood over the end of the health bar.
+ */
+export const HUD_WIDE = 1216;
 /**
  * Down from the crosshair, the words in the middle of the screen (the defeat, its run, two lines of subtitles
  * and the ultimate's call) at their drawn size, then the ultimate itself with its room under it at the
