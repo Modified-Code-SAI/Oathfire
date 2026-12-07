@@ -259,7 +259,7 @@ const STAIR = { x: -10, foot: -13, head: -20, top: 3, halfWidth: 1.5 };
 const STONE_STAIR = { ...STAIR, x: 20 };
 /** A bank three metres high and two barrels at its foot, a little more than a body's width out from it, as on Bellgarth. */
 const BANK = { face: 5, barrelX: -10, barrelZ: 6.3, nextX: -11, nextZ: 6.1 };
-/** A barn wall and hay bales stacked a body's width from it, as on Harrowmill. */
+/** A barn wall and hay bales stacked a body's width from it, as they once stood on Harrowmill. */
 const BARN = { wall: 9.6, bales: 10.4, z: 12 };
 const NOOKS: MapDef = {
   ...ARENA,

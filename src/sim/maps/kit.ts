@@ -250,9 +250,10 @@ export type CourtLook = 'armoury' | 'abbey' | 'farm' | 'grove' | 'quarry';
 /**
  * What stands in a team's court behind the gate wall that `gatehouse(g)` builds, for the south half: weapon racks
  * against the back of the screen inside the gate (or the back wall) and against each side wall, goods stacked in the back corners, and
- * what makes the court the map's own (`CourtLook`). All of it stands flush against the walls, or a body's width and
- * more from anything else, with no gap for anyone to wedge into, and well clear of the starting places and of the
- * ways from them to the gate and the doors.
+ * what makes the court the map's own (`CourtLook`). All of it stands flush against the walls, or a good deal more
+ * than a body's width from anything else (a gap of 0.78 to 0.82 m, a body's width to the hair, holds whoever comes
+ * down into it up in the air by the rim of what stands beside it), and well clear of the starting places and of
+ * the ways from them to the gate and the doors.
  */
 export const gateDressing = (g: GatehouseShape, look: CourtLook): { pieces: Piece[]; props: PropSpot[] } => {
   const { front, depth, halfWidth: w, floor } = g;
@@ -261,11 +262,14 @@ export const gateDressing = (g: GatehouseShape, look: CourtLook): { pieces: Piec
   const props: PropSpot[] = [];
   for (const side of [-1, 1]) {
     // Two crates and one on top in the back corner, a keg beside them along the back wall. On a farm, bales of hay.
+    // The one on top stands against the back wall too. It used to straddle the two, a body's width from the wall
+    // to the hair: a hero who jumped in behind it came to rest on its rim with the wall at their back, the feet
+    // not on it and the body too wide to go down past it, and hung there in the air.
     const x1 = side < 0 ? -w : w - 1.2, x2 = side < 0 ? -w + 1.2 : w;
     const [surface, style, high] = look === 'farm' ? ['hay', 'haybale', 0.8] as const : ['wood', 'crate', 1.2] as const;
     pieces.push(block(x1, x2, floor, floor + high, back - 1.2, back, surface, style));
     pieces.push(block(x1, x2, floor, floor + high, back - 2.5, back - 1.3, surface, style));
-    pieces.push(block(x1 + 0.05, x2 - 0.05, floor + high, floor + 2 * high, back - 1.9, back - 0.8, surface, style));
+    pieces.push(block(x1 + 0.05, x2 - 0.05, floor + high, floor + 2 * high, back - 1.1, back, surface, style));
     pieces.push(cylinder(v3(side * (w - 1.75), floor + 0.6, back - 0.5), 0.6, 0.48, 'wood', 'barrel'));
   }
   // Its ground stands within the court, a hand's breadth from the wall: too narrow a gap for anyone.

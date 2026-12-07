@@ -155,9 +155,11 @@ south.push(block(B.x1, B.x2, B.top, B.top + 0.4, B.z1, B.z2, 'wood', 'roof'));
 // The hayloft, its ladder-stair, and hay below.
 south.push(block(15.5, B.x2 - B.wall, LOFT - 0.2, LOFT, B.z1 + B.wall, 22, 'wood', 'deck'));
 south.push(slope(18, BANK, 29.4, 18, LOFT, 22, 2.4, 'wood', 0.3));
-south.push(block(10.4, 12.1, BANK, BANK + 0.8, 18, 19, 'hay', 'haybale'));
-south.push(block(10.4, 12.1, BANK, BANK + 0.8, 19.2, 20.2, 'hay', 'haybale'));
-south.push(block(10.6, 11.9, BANK + 0.8, BANK + 1.6, 18.6, 19.6, 'hay', 'haybale'));
+// The hay stands against the barn's wall. It used to stand a body's width off it, to the hair: a hero who came down
+// between the two came to rest on a bale's rim with the wall at their back, and hung there in the air.
+south.push(block(B.x1 + B.wall, B.x1 + B.wall + 1.7, BANK, BANK + 0.8, 18, 19, 'hay', 'haybale'));
+south.push(block(B.x1 + B.wall, B.x1 + B.wall + 1.7, BANK, BANK + 0.8, 19.2, 20.2, 'hay', 'haybale'));
+south.push(block(B.x1 + B.wall + 0.2, B.x1 + B.wall + 1.5, BANK + 0.8, BANK + 1.6, 18.6, 19.6, 'hay', 'haybale'));
 // The yard south of the barn, with the farm's well and the old orchard's last trees.
 south.push(block(6, 6.8, BANK, BANK + 1.3, 33, 38.5, 'stone', 'drystone'));
 south.push(cylinder(v3(15, BANK + 0.6, 36), 0.6, 1.1, 'stone', 'plinth'));
