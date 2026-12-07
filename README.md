@@ -141,12 +141,14 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
 - `src/client/` is everything you see and hear. The page's first script
   (`boot/`) checks that the game can be played where it was opened, then
   `main.ts` starts it, and `cache/` keeps the game's files in the browser
-  between visits. The painted world is in `render/`, the display in play
-  in `hud/`, the menus in `menu/`, sound in `audio/`, and each feature has a
-  folder of its own (`calls/`, `challenges/`, `career/`, `replay/`, `trials/`
-  and so on). A feature that takes part in a match keeps that part in its
-  folder's `play.ts`, with tests beside it, and `main.ts` only hands it the
-  game as it stands (`match/now.ts`) and tells it what happened.
+  between visits. The painted world is in `render/` (the heroes' ability
+  effects in `render/kit/`, a file for each hero beside the pieces they
+  share), the display in play in `hud/`, the menus in `menu/`, sound in
+  `audio/`, and each feature has a folder of its own (`calls/`,
+  `challenges/`, `career/`, `replay/`, `trials/` and so on). A feature that
+  takes part in a match keeps that part in its folder's `play.ts`, with tests
+  beside it, and `main.ts` only hands it the game as it stands
+  (`match/now.ts`) and tells it what happened.
 - `server/` is the match server and the bots (`server/bots/`). Its own
   [README](server/README.md) says how it runs, how it is hosted and what it
   costs.

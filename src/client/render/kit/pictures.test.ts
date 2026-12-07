@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { edgeLit } from './kitFx';
+import { edgeLit } from './pictures';
 
 const basic = THREE.ShaderLib.basic;
 

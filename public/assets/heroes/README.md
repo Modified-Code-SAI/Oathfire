@@ -477,7 +477,7 @@ at a seat for each beast (`SEATS`: where the joint sits, size, tip, turn, bright
   out (`STEADY`), and each blow adds a short drive forward and down, to one side and then the other.
 - The fur is painted dark, so it is brightened and its edges catch a little light; the green markings glow
   through the fur's own texture as its emissive map, kept to where the texture is green.
-- The blows themselves are drawn by the effects (`rake` in `kitFx.ts`): claw marks torn across the air where
+- The blows themselves are drawn by the effects (`rake` in `render/kit/druid.ts`): claw marks torn across the air where
   the blow lands, three for the cat and four for the bear, from one side and then the other. Everyone else
   still sees the sweep of claws in front of the beast.
 
