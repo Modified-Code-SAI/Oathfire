@@ -90,7 +90,7 @@ export const SETTINGS_MARKUP = `
     <div class="s-col">
       <section class="s-group" data-group="picture">
         <h3>Picture</h3>
-        ${choice('Picture quality', 'quality', [['low', 'Low (fastest)'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Low draws the most frames a second, High the sharpest picture. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
+        ${choice('Picture quality', 'quality', [['lowest', 'Lowest (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Lowest draws the most frames a second, with a softer picture, for a computer that Low is still too much for. High draws the sharpest picture. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
         ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps the menus, health, the buttons and the list of defeats near the middle, where the eye is.')}
         ${choice('Display size', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'How big health, the buttons, the score and the messages are drawn in a match. On a small screen they grow only as far as there is room.')}
         ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}

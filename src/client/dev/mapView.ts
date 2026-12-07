@@ -18,7 +18,7 @@ import { siteFor } from '../render/site';
 import { YardProps } from '../render/props';
 import { buildWorld } from '../render/world';
 import type { WorldVisuals } from '../render/yard';
-import { QUALITY } from '../settings';
+import { QUALITY, isQuality } from '../settings';
 import type { WorldView } from '../world';
 import { DRAUGHT, TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes/types';
@@ -50,7 +50,8 @@ export interface MapShot {
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('shot') as HTMLCanvasElement;
-const quality = QUALITY[(params.get('quality') as 'low' | 'medium' | 'high' | null) ?? 'high'];
+const asked = params.get('quality');
+const quality = QUALITY[isQuality(asked) ? asked : 'high'];
 const gfx = new GameRenderer(canvas, quality);
 const mood = DEFAULT_MOOD;
 gfx.setMood(mood);

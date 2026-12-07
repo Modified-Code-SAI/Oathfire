@@ -20,8 +20,13 @@ import { type GauntletSave, gauntletFrom, gauntletText, newGauntlet } from '../s
 import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
 
-export type Quality = 'low' | 'medium' | 'high';
-const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
+export type Quality = 'lowest' | 'low' | 'medium' | 'high';
+/** The picture qualities, lightest first. */
+export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high'];
+/** True for the name of a picture quality. */
+export const isQuality = (name: unknown): name is Quality => QUALITIES.includes(name as Quality);
+/** The next lighter picture quality, or null from the lightest. */
+export const lighter = (quality: Quality): Quality | null => QUALITIES[QUALITIES.indexOf(quality) - 1] ?? null;
 /** How far to the sides a screen wider than 16:9 sees: all its width allows, or as far as a 21:9 or 16:9 screen would. */
 export type WideView = 'all' | '21:9' | '16:9';
 /** The wide views as the Settings page names them, and the widest shape of screen each shows in full. */
@@ -237,7 +242,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.sensitivity !== 'number' || !(settings.sensitivity >= 1 && settings.sensitivity <= 100)) settings.sensitivity = DEFAULT_SETTINGS.sensitivity;
   if (typeof settings.fov !== 'number' || !(settings.fov >= 80 && settings.fov <= 110)) settings.fov = DEFAULT_SETTINGS.fov;
   if (!share(settings.volume)) settings.volume = DEFAULT_SETTINGS.volume;
-  if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
+  if (!isQuality(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
   if (typeof settings.autoQuality !== 'boolean') settings.autoQuality = DEFAULT_SETTINGS.autoQuality;
   if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
   if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
@@ -388,6 +393,10 @@ export const fittedFov = (vertical: number, aspect: number, widest: number): num
   aspect <= widest ? vertical : (2 * Math.atan(Math.tan((vertical * Math.PI) / 360) * (widest / aspect)) * 180) / Math.PI;
 
 export interface QualityProfile {
+  /**
+   * The most dots drawn to each of the page's own, each way. A screen with finer dots than that has the picture
+   * stretched over it. Under 1, fewer are drawn than even a plain screen has: 0.7 is half as many in all.
+   */
   pixelRatioCap: number;
   msaa: number;
   shadowMap: number;
@@ -397,6 +406,8 @@ export interface QualityProfile {
 }
 
 export const QUALITY: Record<Quality, QualityProfile> = {
+  // For a computer that Low is still too much for: half the dots of Low, and less grass. A softer picture.
+  lowest: { pixelRatioCap: 0.7, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.25 },
   low: { pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4 },
   medium: { pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7 },
   high: { pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1 },
