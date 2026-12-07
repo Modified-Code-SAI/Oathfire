@@ -10,9 +10,9 @@
 import { BODY, DRUID as D, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type InputCmd, type Unit } from '../types';
-import { clamp, clone, levelDir, pointSegmentDistance2D, turned, v3 } from '../vec';
+import { clamp, clone, levelDir, turned, v3 } from '../vec';
 import type { HeroLogic } from './index';
-import { groundAim, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
+import { groundAim, lineStrike, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['elderbear', 'denkeeper', 'redmaw'];
 /** Seconds between the Denkeeper's checks of who is near, and how long each check shelters them. */
@@ -374,18 +374,10 @@ export const druid: HeroLogic = {
     const owner = sim.unit(s.owner);
     if (!owner) return;
     const R = D.snaringRoots;
-    const fwd = levelDir(s.yaw);
-    const endX = s.pos.x + fwd.x * s.length, endZ = s.pos.z + fwd.z * s.length;
-    let hits = 0;
-    for (const t of sim.units) {
-      if (!sim.canBeHit(t) || !sim.isEnemy(owner, t)) continue;
-      if (Math.abs(t.pos.y - s.pos.y) > R.heightReach) continue;
-      if (pointSegmentDistance2D(t.pos.x, t.pos.z, s.pos.x, s.pos.z, endX, endZ) > s.radius + t.radius) continue;
+    lineStrike(sim, s, owner, R.heightReach, (t) => {
       sim.damage(t, R.damage, owner, 'snaringRoots', sim.center(t));
       sim.applyRoot(t, R.rootDuration, 'snaringRoots');
-      hits++;
-    }
-    sim.events.push({ type: 'strikeLand', strike: s.id, kind: s.kind, pos: s.pos, radius: s.radius, yaw: s.yaw, length: s.length, hits });
+    });
   },
 
   onZonePulse(sim, zone) {

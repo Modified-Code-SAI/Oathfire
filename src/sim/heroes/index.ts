@@ -33,8 +33,13 @@ export interface HeroLogic {
   jumpFactor?(u: Unit): number;
   /** How many more times the hero can jump before landing, once already in the air. Nobody can unless their kit says so. */
   airJumps?(u: Unit): number;
-  /** One of the hero's projectiles hit a unit, or stopped on the map or a barrier (`hitUnit` null). */
-  /** `hitBarrier` is the enemy barrier that stopped the shot, already hurt by it, if one did. */
+  /**
+   * One of the hero's projectiles hit a unit, or stopped on the map or a barrier (`hitUnit` null). `hitBarrier` is
+   * the enemy barrier that stopped the shot, already hurt by it, if one did. Each hero tells the screen of it
+   * (`impact`) from in here, and the rules world does not do it for them: online, an event is put down to whoever's
+   * rules were running when it was made (`NetSim.wrap`), so told from outside, a thrall's shot would be put down
+   * to its master.
+   */
   onProjectileHit(sim: Sim, p: Projectile, at: V3, normal: V3, hitUnit: Unit | null, hitBarrier: Barrier | null): void;
   /** One of the hero's projectiles ended without hitting anything: its time ran out, it came home, or it had no home left to fly to. */
   onProjectileEnd?(sim: Sim, p: Projectile, reason: 'expired' | 'caught' | 'lost'): void;
