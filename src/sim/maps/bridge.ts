@@ -125,6 +125,9 @@ south.push(block(14, 16, LOW - 0.5, LOW + PARAPET, ROW_END - 0.4, ROW_END, 'wood
 south.push(block(11.6, 12, DECK, DECK + PARAPET, 0, 5, 'stone', 'parapet'));
 south.push(block(11.6, 12, DECK, DECK + PARAPET, 7.5, SQUARE, 'stone', 'parapet'));
 south.push(block(14, 14.3, DECK, DECK + PARAPET, 5, 7.5, 'stone', 'parapet'));
+// The landing's end is walled as well, like the rest of the deck over the river walk: a hero who ran off it
+// toward the water came down against the walk's rail, pulled up onto it and went over.
+south.push(block(12, 14.3, DECK, DECK + PARAPET, 4.6, 5, 'stone', 'parapet'));
 
 // ------------------------------------------------------------------------ the houses
 // Their roofs can be stood on, by anyone who gets up there.
@@ -262,10 +265,18 @@ south.push(block(6.8, 8, DECK, DECK + 1.2, 34.5, 35.7, 'wood', 'crate'));
 // --------------------------------------------------------------------- the forecourt
 south.push(block(-16, -12, UNDER, DECK, ROW_END, FORE_END, 'stone', 'slab'));
 south.push(block(12, 16, UNDER, DECK, ROW_END, FORE_END, 'stone', 'slab'));
-south.push(block(-16, -15.6, DECK, DECK + PARAPET, ROW_END, FORE_END, 'stone', 'parapet'));
 south.push(block(15.6, 16, DECK, DECK + PARAPET, ROW_END, FORE_END, 'stone', 'parapet'));
+// And across the deck's edge from there to the head of the river walk's stair. Left open, a run across the
+// forecourt went off that edge a metre over the walk's rail, and on over the rail into the river.
+south.push(block(14, 15.6, DECK, DECK + PARAPET, ROW_END, ROW_END + 0.4, 'stone', 'parapet'));
 // The stair from the forecourt up to the wall walk.
 south.push(slope(-14, DECK, 51, -14, HIGH, ROW_END, 3));
+// The parapet on its river side climbs with it in four steps, to the wall walk's own: each stands a parapet's
+// height over the stair at its foot and two feet over it at its head. Left level, the stair rose past its top,
+// and a hero walking up along that edge stepped over it into the river.
+for (const [i, [foot, head]] of ([[FORE_END, 49.25], [49.25, 47.5], [47.5, 45.75], [45.75, ROW_END]] as const).entries()) {
+  south.push(block(-16, -15.6, DECK, DECK + PARAPET + 0.75 * i, head, foot, 'stone', 'parapet'));
+}
 south.push(block(-7.5, -5.5, DECK, DECK + 1.1, 46.6, 47.5, 'stone', 'lowwall'));
 south.push(block(5.5, 7.5, DECK, DECK + 1.1, 46.6, 47.5, 'stone', 'lowwall'));
 
