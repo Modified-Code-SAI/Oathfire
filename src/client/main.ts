@@ -3558,7 +3558,9 @@ const start = async (): Promise<void> => {
   }
 };
 
-start().catch((err: unknown) => {
+/** Kept once the game stands ready behind its title, and broken if it could not start. */
+export const ready: Promise<void> = start();
+ready.catch((err: unknown) => {
   console.error(err);
   // Plain words for the player, with the browser's own account folded away beneath them (boot/notice.ts).
   showNotice(is3dFailure(err) ? 'no3d' : 'failed', { detail: String((err as Error | null)?.stack ?? err) });
