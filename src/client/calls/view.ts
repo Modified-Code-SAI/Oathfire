@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { CallId } from '../../sim/calls';
 import { type Body, type HeroId, given } from '../../sim/data';
 import { facePicture } from '../hud/icons';
-import { RING, labelAt, wedge } from '../hud/wheel';
+import { RING, aimPointer, labelAt, wedge } from '../hud/wheel';
 import { esc } from '../text';
 import { CALL_SHOWN, WHEEL, type WheelCall } from './team';
 
@@ -119,11 +119,7 @@ export class CallsView {
    * pointer's place as a share of the wheel's reach.
    */
   point(call: WheelCall | null, x: number, y: number): void {
-    const far = Math.hypot(x, y);
-    const rim = RING.inner - 6;
-    this.pointer.setAttribute('cx', far > 0.01 ? ((x / far) * rim).toFixed(1) : '0');
-    this.pointer.setAttribute('cy', far > 0.01 ? ((y / far) * rim).toFixed(1) : '0');
-    this.pointer.style.opacity = call ? '1' : far > 0.01 ? '0.45' : '0';
+    aimPointer(this.pointer, call !== null, x, y);
     if (call === this.picked) return;
     this.picked = call;
     const i = call ? WHEEL.indexOf(call) : -1;

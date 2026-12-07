@@ -6,7 +6,7 @@ import './emotes.css';
 import type { Body, HeroId } from '../../sim/data';
 import { EMOTE_IDS, type EmoteId } from '../../sim/emotes';
 import { facePicture } from '../hud/icons';
-import { RING, labelAt, wedge } from '../hud/wheel';
+import { RING, aimPointer, labelAt, wedge } from '../hud/wheel';
 import { emoteName } from './emotes';
 
 /** Each emote's mark, drawn on a 24-unit square, but the hero's own, which is their face. */
@@ -86,11 +86,7 @@ export class EmoteWheel {
 
   /** Lights the emote pointed at; `x` and `y` are the pointer's place as a share of the wheel's reach. */
   point(id: EmoteId | null, x: number, y: number): void {
-    const far = Math.hypot(x, y);
-    const rim = RING.inner - 6;
-    this.pointer.setAttribute('cx', far > 0.01 ? ((x / far) * rim).toFixed(1) : '0');
-    this.pointer.setAttribute('cy', far > 0.01 ? ((y / far) * rim).toFixed(1) : '0');
-    this.pointer.style.opacity = id ? '1' : far > 0.01 ? '0.45' : '0';
+    aimPointer(this.pointer, id !== null, x, y);
     if (id === this.picked) return;
     this.picked = id;
     const i = id ? EMOTE_IDS.indexOf(id) : -1;

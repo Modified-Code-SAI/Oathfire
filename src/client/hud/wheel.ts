@@ -18,3 +18,15 @@ export const labelAt = (i: number, step: number): string => {
   const a = (-90 + i * step) * (Math.PI / 180);
   return `left:${(SIZE / 2 + Math.cos(a) * RING.labels).toFixed(1)}px;top:${(SIZE / 2 + Math.sin(a) * RING.labels).toFixed(1)}px`;
 };
+
+/**
+ * Puts a wheel's pointer on the rim of its middle, the way (`x`, `y`) leans: bright when it points at something
+ * (`lit`), faint when it only leans, and gone in the middle.
+ */
+export const aimPointer = (pointer: Pick<SVGCircleElement, 'setAttribute'> & { style: { opacity: string } }, lit: boolean, x: number, y: number): void => {
+  const far = Math.hypot(x, y);
+  const rim = RING.inner - 6;
+  pointer.setAttribute('cx', far > 0.01 ? ((x / far) * rim).toFixed(1) : '0');
+  pointer.setAttribute('cy', far > 0.01 ? ((y / far) * rim).toFixed(1) : '0');
+  pointer.style.opacity = lit ? '1' : far > 0.01 ? '0.45' : '0';
+};

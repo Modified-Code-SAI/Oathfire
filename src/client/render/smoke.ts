@@ -10,6 +10,7 @@
 // to the eye, so standing beside a chimney on a roof never fills the screen with it.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 import { hazeUniforms } from './haze';
 import { realGlobals } from './real';
 
@@ -121,11 +122,7 @@ export interface Smoke {
  * (linear, on a white wall). `strength` is how thick the smoke is where it is thickest, 0 to 1.
  */
 export const makeSmoke = (tops: readonly THREE.Vector3[], sun: THREE.DirectionalLight, sunWay: THREE.Vector3, sky: THREE.Color, strength: number, puffs = SMOKE_PUFFS, seed = 11): Smoke => {
-  let s = seed >>> 0;
-  const rand = (): number => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const rand = plainRng(seed);
   const count = tops.length * puffs;
   const position = new Float32Array(count * 12);
   const corner = new Float32Array(count * 8);

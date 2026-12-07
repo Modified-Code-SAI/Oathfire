@@ -9,6 +9,7 @@
 // the fine grain over them.
 
 import * as THREE from 'three';
+import { plainRng } from '../rng';
 
 /**
  * How much larger a lumpy puff is drawn than a round dot of the same size, as its lumps eat into its edge. A lick
@@ -23,11 +24,8 @@ const SIZE = 128;
 /** Soft noise that repeats every `cells` cells across the picture, 0 to 1. */
 const layer = (cells: number, seed: number): Float32Array => {
   const lattice = new Float32Array(cells * cells);
-  let s = seed >>> 0;
-  for (let i = 0; i < lattice.length; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    lattice[i] = s / 4294967296;
-  }
+  const rand = plainRng(seed);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rand();
   const at = (i: number, j: number): number => lattice[(j % cells) * cells + (i % cells)]!;
   const out = new Float32Array(SIZE * SIZE);
   for (let y = 0; y < SIZE; y++) {

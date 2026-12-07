@@ -3,12 +3,12 @@
 // played to its end, or given up part way. All four are kept as text in the settings, and so with the account.
 
 import { TICK_RATE } from '../../sim/data';
-import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gauntletFrom, gauntletText, newGauntlet, nextBout, recordBout } from '../../sim/gauntlet';
+import { type BoutOutcome, type GauntletChange, type GauntletSave, facing, gauntletText, nextBout, recordBout } from '../../sim/gauntlet';
 import { SEASON, type SeasonChange, addPoints, matchPoints, newSeasonSave, seasonAt, seasonFrom, seasonText } from '../../sim/season';
 import { WEEKLY } from '../challenges/challenges';
 import type { ChallengeNews } from '../challenges/store';
 import { type LadderChange, type LadderOutcome, ladderFrom, ladderText, newLadder, nextMatch, recordMatch } from '../ladder/ladder';
-import { type Settings, saveSettings } from '../settings';
+import { type Settings, keptGauntlet, saveSettings } from '../settings';
 import { type MatchedChange, matchedAfter, matchedStart, nearestSetting } from './matched';
 import { Session, type SessionConfig, type Sitting } from './session';
 
@@ -148,13 +148,9 @@ export class Books {
 
   // ------------------------------------------------------------- the Gauntlet
 
-  /** What the player has done in the Gauntlet. A run is drawn the first time and kept, as the menu does. */
+  /** What the player has done in the Gauntlet. */
   private gauntlet(): GauntletSave {
-    const kept = gauntletFrom(this.settings.gauntlet);
-    if (kept) return kept;
-    const made = newGauntlet(Math.floor(Math.random() * 0xffffffff) + 1);
-    this.settings.gauntlet = gauntletText(made);
-    return made;
+    return keptGauntlet(this.settings);
   }
 
   /** The Gauntlet's next bout: one against one in the Proving Yard, against its foe and bots. */

@@ -901,6 +901,17 @@ export class Feel {
     return x >= 1 ? 0 : this.mendGlow * (0.5 + 0.5 * Math.cos(x * Math.PI));
   }
 
+  /** Out of hiding: torn away by a blow struck from it (`ambush`), or thinning away as it runs out. */
+  private unveiled(ambush: boolean): void {
+    if (ambush) {
+      this.lens.punch(AMBUSH.lens);
+      this.lift.punch(AMBUSH.lift);
+      this.hooks.flash?.(VEIL, AMBUSH.glow);
+    } else {
+      this.hooks.flash?.(VEIL, VEIL_LIFTS);
+    }
+  }
+
   /** One pulse of something the player holds on: the eye jostled a little, one side then the other. */
   private pulse(pour: { lift: number; roll: number }): void {
     this.side = -this.side;
@@ -1319,13 +1330,7 @@ export class Feel {
         if (ev.unit !== c.me) break;
         // Out of the shroud: torn away by a blow struck from it, or thinning away as it runs out.
         if (this.veiled && ev.stance !== 'veiled') {
-          if (c.tick === this.lastStrike) {
-            this.lens.punch(AMBUSH.lens);
-            this.lift.punch(AMBUSH.lift);
-            this.hooks.flash?.(VEIL, AMBUSH.glow);
-          } else {
-            this.hooks.flash?.(VEIL, VEIL_LIFTS);
-          }
+          this.unveiled(c.tick === this.lastStrike);
         }
         this.veiled = ev.stance === 'veiled';
         // Back on two feet: the eye rises, lighter again.
@@ -1514,13 +1519,7 @@ export class Feel {
         }
         // Out of a friend's Moonless Hour: torn away by a blow struck from it, or thinning away as it runs out.
         if (ev.unit !== c.me || ev.kind !== 'stealth' || ev.ability !== 'moonlessHour' || this.hiddenUntil < 0) break;
-        if (c.tick < this.hiddenUntil - 2) {
-          this.lens.punch(AMBUSH.lens);
-          this.lift.punch(AMBUSH.lift);
-          this.hooks.flash?.(VEIL, AMBUSH.glow);
-        } else {
-          this.hooks.flash?.(VEIL, VEIL_LIFTS);
-        }
+        this.unveiled(c.tick < this.hiddenUntil - 2);
         this.hiddenUntil = -1;
         break;
       case 'damage': {

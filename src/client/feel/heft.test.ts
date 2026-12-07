@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HERO_DATA } from '../../sim/data';
-import { ARMS, HEFT, Heft, armsOf, heftOf } from './heft';
+import { ARMS, HEFT, Heft, armsOf, chase, heftOf } from './heft';
 
 const FRAME = 1 / 120;
 
@@ -95,5 +95,27 @@ describe("the player's own arms", () => {
     expect(push(HEFT.warrior, 9)).toBeGreaterThan(push(1, 9) * 1.2);
     expect(push(HEFT.rogue, 9)).toBeLessThan(push(1, 9) * 0.8);
     expect(push(1, 40)).toBe(ARMS.landMost);
+  });
+});
+
+describe('the spring that the arms and the held weapon both ride on', () => {
+  it('takes each frame in two half steps, as each of them worked it out for itself before it was shared', () => {
+    const cases: Array<[number, number, number]> = [[260, 18, 0], [230, 16, 0], [170, 13, 0], [90, 9.5, 0.4], [40, 30, -2]];
+    for (const [stiffness, damping, target] of cases) {
+      const s = { x: 0.3, v: -1.2 };
+      let x = 0.3, v = -1.2;
+      for (let i = 0; i < 600; i++) {
+        const dt = i % 7 === 0 ? 1 / 20 : 1 / 144;
+        const h = dt / 2;
+        for (let k = 0; k < 2; k++) {
+          v += ((target - x) * stiffness - v * damping) * h;
+          x += v * h;
+        }
+        expect(chase(s, dt, target, stiffness, damping)).toBe(x);
+        expect(s.v).toBe(v);
+      }
+      // And it comes to rest on what it chases.
+      expect(s.x).toBeCloseTo(target, 3);
+    }
   });
 });

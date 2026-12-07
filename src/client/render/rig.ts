@@ -13,7 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
-import { findExtra } from './heroModel';
+import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
@@ -305,11 +305,7 @@ export class Biped {
       const clip = source.clone();
       clip.name = `${source.name}:${tag}`;
       clip.tracks = clip.tracks.filter((track) => keep(track.name));
-      for (const track of clip.tracks) {
-        if (stride !== 1 && /^(pelvis|root)\.position$/.test(track.name)) {
-          for (let i = 0; i < track.values.length; i++) track.values[i]! *= stride;
-        }
-      }
+      scaleHipTravel(clip, stride);
       return this.mixer.clipAction(clip);
     };
     const held = (track: string): boolean => (options.holdRight && ARM_R.test(track)) || (options.holdLeft && ARM_L.test(track));

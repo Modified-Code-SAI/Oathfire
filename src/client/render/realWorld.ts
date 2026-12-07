@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { againByCallback } from '../again';
 import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
-import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, rockGeo, roofGeo, trianglesGeo, wedgeGeo } from './geo';
+import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, hash2, rockGeo, roofGeo, trianglesGeo, wedgeGeo } from './geo';
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { bowlGeo, bowlParts, charMaterial, fuelGeo, setCharHeat } from './braziers';
 import { hazeAir, hazeShine, setHaze } from './haze';
@@ -192,10 +192,6 @@ const panoramaGeo = (radius: number, sunAcross: number, lowest: number): THREE.B
   return geo;
 };
 
-const hash2 = (x: number, y: number): number => {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
 const smoothNoise = (x: number, y: number): number => {
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;
