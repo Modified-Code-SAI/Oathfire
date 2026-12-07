@@ -875,6 +875,9 @@ export class Hud {
     this.total = this.defeated = 0;
     this.recentHealing.length = 0;
     this.healingTotal = this.shieldTotal = 0;
+    // And the readout is written afresh on the very next frame: it is only written a few times a second, and the
+    // last sitting's numbers stood in the yard for the first fifth of a second of the next.
+    this.statTimer = 0;
     this.practice.classList.remove('mending');
     this.hurt_ = 0;
     for (const arc of this.hurtArcs) {
