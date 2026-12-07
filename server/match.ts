@@ -13,14 +13,13 @@
 // whole matches in memory.
 
 import { randomBytes } from 'node:crypto';
-import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, type Role, TICK_RATE, cleanBuild, ticks } from '../src/sim/data';
-import type { MapDef } from '../src/sim/map';
+import { type Body, type Build, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, TICK_RATE, cleanBuild, ticks } from '../src/sim/data';
 import { CallLimiter, PING_CALLS } from '../src/sim/calls';
 import { EmoteLimiter } from '../src/sim/emotes';
 import { ChatLimiter, cleanChat } from '../src/sim/chat';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
-import { type Objective, makeObjective, startHomeRun, stepHomeRun } from '../src/sim/modes';
+import { startHomeRun } from '../src/sim/modes';
 import { type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
@@ -58,19 +57,18 @@ import {
 import { type OutgoingEvent, SnapshotEncoder, SnapshotTables } from '../src/sim/net/snapshot';
 import { entityLists } from '../src/sim/net/state';
 import { ByteReader, ByteWriter } from '../src/sim/net/wire';
+import { MatchCore, pickTeam, playAt } from '../src/sim/matchCore';
 import { MapCollision } from '../src/sim/physics';
-import { type Fall, Scorekeeper, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
+import { type Fall, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
-import { Bot, type BotEase, type BotWorld } from '../src/sim/bots/brain';
-import { BOT_SKILLS } from '../src/sim/bots/levels';
+import { Bot, type BotWorld } from '../src/sim/bots/brain';
+import { type BotLevel, BOT_SKILLS } from '../src/sim/bots/levels';
 import { botName } from '../src/sim/bots/names';
-import { botObjective } from '../src/sim/bots/objective';
 import { botBuild } from '../src/sim/bots/profiles';
 import { type NavGrid, navFor } from '../src/sim/bots/nav';
-import { REPLY_DELAY, callBots } from '../src/sim/bots/orders';
 import { ServerSim } from './netsim';
-import { atGate, retireUnit } from '../src/sim/switching';
+import { atGate } from '../src/sim/switching';
 
 /** Two seats trade what their heroes have done, when a player moves from one to the other and a bot the other way. */
 const swapTallies = (a: Tally, b: Tally): void => {
@@ -310,24 +308,21 @@ export interface Seat extends Tally {
   empty: boolean;
 }
 
-export class Match {
+/**
+ * A room's match. What it shares with a match run in the browser is in `MatchCore` (src/sim/matchCore.ts): the rules
+ * world, the seats, the score and the winner, the objective's rules, and what the bots are told.
+ */
+export class Match extends MatchCore<Seat, ServerSim> {
   readonly code: string;
-  readonly map: MapDef;
   /** What the room is played for. */
   readonly game: RoomGame;
-  readonly sim: ServerSim;
-  readonly seats: Seat[] = [];
   readonly players = new Set<Player>();
   readonly snapshotEvery: number;
   readonly practice: boolean;
-  /** Defeats scored by each team in the match being played, or points in an objective mode. */
-  readonly score: [number, number] = [0, 0];
   /** The first team to this many wins. 0 if this room keeps no score. */
   readonly target: number;
   /** The tick the match clock runs out at. */
   endsAt = 0;
-  /** The winning team once the match is decided: 0 or 1, or -1 for a draw. Null while it is being played. */
-  winner: number | null = null;
   /** The tick the next match starts at, once this one is decided. */
   nextAt: number | null = null;
   /** Matches this room has played to the end. */
@@ -363,19 +358,12 @@ export class Match {
   private fitted = '';
   private readonly botSkill: number;
 
-  private readonly collision: MapCollision;
   /** What each side's bots know of the match, and how well they play: one for each team. */
   private readonly botWorlds: BotWorld[];
   private readonly tables = new SnapshotTables();
-  private readonly listNames = new Set<string>();
-  private readonly byUnit = new Map<number, Seat>();
-  /** Counts each seat's defeats, assists, falls, damage, healing and shielding from the rules' events. */
-  private readonly scorekeeper = new Scorekeeper<Seat>((unit) => this.byUnit.get(unit), (unit) => this.creditTo(unit));
   /** True when a tally has changed since players were last told. Damage and healing change all the time, so they are told at most once a second. */
   private talliesMoved = false;
   private toldAt = -Infinity;
-  /** Bots that took a person's call, waiting a moment to say they are on their way. */
-  private replies: Array<{ seat: Seat; at: number }> = [];
   private readonly inputs = new Map<number, InputCmd>();
   private readonly out = new ByteWriter(4096);
   private readonly now: () => number;
@@ -384,18 +372,21 @@ export class Match {
   private readonly clockTicks: number;
   private readonly restTicks: number;
   private readonly rejoinTicks: number;
-  /** The objective mode's rules, in a room that plays one. Made afresh for each match. */
-  private rules: Objective | null = null;
   private readonly sender = new ObjectiveSender();
   /** The rules' events of the tick being played, for the run out of the gate. */
   private readonly happened: SimEvent[] = [];
 
   constructor(options: MatchOptions) {
+    const map = MAPS[options.mapId ?? DEFAULT_MAP];
+    if (!map) throw new Error(`Unknown map: ${options.mapId}`);
+    const practice = options.practice ?? false;
+    const collision = new MapCollision(map);
+    super(new ServerSim(collision, map, { practice }), map, collision);
     this.idleBots = options.idleBots ?? false;
     this.code = options.code;
     this.now = options.now ?? (() => performance.now());
     this.rng = options.rng ?? Math.random;
-    this.practice = options.practice ?? false;
+    this.practice = practice;
     this.game = options.game ?? 'skirmish';
     this.clockTicks = Math.max(1, ticks((options.minutes ?? MATCH_RULES.minutes) * 60));
     this.restTicks = Math.max(1, ticks(options.restSeconds ?? MATCH_RULES.restSeconds));
@@ -403,12 +394,7 @@ export class Match {
     this.quick = options.quick ?? false;
     this.bots = options.bots ?? true;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
-    const map = MAPS[options.mapId ?? DEFAULT_MAP];
-    if (!map) throw new Error(`Unknown map: ${options.mapId}`);
-    this.map = map;
-    this.collision = new MapCollision(map);
-    this.sim = new ServerSim(this.collision, map, { practice: this.practice });
-    if (isObjective(this.game)) this.rules = makeObjective(this.game, this.sim, map, this.rng() < 0.5 ? 0 : 1);
+    if (isObjective(this.game)) this.openRules(this.game, this.rng() < 0.5 ? 0 : 1);
     // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
     this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
     this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
@@ -421,11 +407,10 @@ export class Match {
         },
       };
     }
-    const { collision } = this;
     let nav: NavGrid | null = null;
     this.botSkill = Math.max(0, Math.min(1, options.botSkill ?? 0.5));
     this.level = isBotLevel(options.level) ? options.level : null;
-    const objective = this.rules && map.objective ? botObjective(this.rules.view, map.objective, () => this.sim.units, () => this.sim.tick) : undefined;
+    const objective = this.botGoal();
     // Each side's bots play as well as the room sets them to (`fitBots`), but share one map of the ways about it.
     this.botWorlds = Array.from({ length: TEAM_COUNT }, (): BotWorld => ({
       sim: this.sim,
@@ -442,14 +427,14 @@ export class Match {
     const taken = new Set<string>();
     const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
     for (let team = 0; team < TEAM_COUNT; team++) {
-      const heroes = this.pickTeam(seatsPerTeam);
+      const heroes = this.pickSide(seatsPerTeam);
       for (let slot = 0; slot < seatsPerTeam; slot++) {
         const hero = heroes[slot % heroes.length]!;
         const body: Body = this.rng() < 0.5 ? 'male' : 'female';
         const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng) });
         const name = botName(taken, this.rng);
         taken.add(name);
-        const seat: Seat = {
+        const seat = this.seat({
           index: this.seats.length,
           team,
           slot,
@@ -464,9 +449,7 @@ export class Match {
           away: null,
           empty: false,
           ...emptyTally(),
-        };
-        this.seats.push(seat);
-        this.byUnit.set(unit.id, seat);
+        });
         // A room of people only starts with every seat empty.
         if (!this.bots) this.vacate(seat);
       }
@@ -476,21 +459,11 @@ export class Match {
   }
 
   /**
-   * Heroes for one team of bots: one of each role, then whoever is left. A side of fewer seats than that, in a duel,
-   * takes any of them, so a lone bot is not always a Bulwark.
+   * Heroes for one team of bots: one of each role, then whoever is left (`pickTeam`). A side of fewer seats than
+   * that, in a duel, takes any of them, so a lone bot is not always a Bulwark.
    */
-  private pickTeam(seats: number): HeroId[] {
-    const left = [...HERO_IDS];
-    const take = (from: HeroId[]): HeroId => {
-      const hero = from[Math.floor(this.rng() * from.length)]!;
-      left.splice(left.indexOf(hero), 1);
-      return hero;
-    };
-    const team: HeroId[] = [];
-    for (const role of ['bulwark', 'striker', 'mender', 'prowler'] satisfies Role[]) {
-      team.push(take(left.filter((h) => HERO_DATA[h].role === role)));
-    }
-    while (team.length < SEATS_PER_TEAM && left.length > 0) team.push(take(left));
+  private pickSide(seats: number): HeroId[] {
+    const team = pickTeam(this.rng);
     if (seats < 4) {
       for (let i = team.length - 1; i > 0; i--) {
         const j = Math.floor(this.rng() * (i + 1));
@@ -585,7 +558,7 @@ export class Match {
   }
 
   /** How well the bots on `team` play now (`fitBots`). */
-  botPlay(team: number): { skill: number; ease?: BotEase } {
+  botPlay(team: number): BotLevel {
     const world = this.botWorlds[team]!;
     return { skill: world.skill, ...(world.ease ? { ease: world.ease } : {}) };
   }
@@ -601,12 +574,7 @@ export class Match {
     const key = `${level ?? this.botSkill}:${peopled.join()}`;
     if (key === this.fitted) return;
     this.fitted = key;
-    this.botWorlds.forEach((world, team) => {
-      const fit = level ? BOT_SKILLS[level][peopled[team] ? 'friends' : 'foes'] : { skill: this.botSkill };
-      world.skill = fit.skill;
-      if ('ease' in fit) world.ease = fit.ease;
-      else delete world.ease;
-    });
+    this.botWorlds.forEach((world, team) => playAt(world, level ? BOT_SKILLS[level][peopled[team] ? 'friends' : 'foes'] : { skill: this.botSkill }));
   }
 
   // ------------------------------------------------------- the next match
@@ -667,7 +635,13 @@ export class Match {
   moveOut(): void {
     const place = this.moving;
     if (!place) return;
-    const text = JSON.stringify({ t: 'move', game: place.game, map: place.map } satisfies ServerText);
+    this.sendOff({ t: 'move', game: place.game, map: place.map });
+    this.collision.dispose();
+  }
+
+  /** Tells everyone in the room one last thing and closes their connections. */
+  private sendOff(last: ServerText): void {
+    const text = JSON.stringify(last);
     for (const p of this.players) {
       p.closed = true;
       try {
@@ -678,7 +652,6 @@ export class Match {
       }
     }
     this.players.clear();
-    this.collision.dispose();
   }
 
   // ------------------------------------------------------- joining and leaving
@@ -698,23 +671,19 @@ export class Match {
     // The newcomer starts fresh at the spawn point with the hero they chose.
     const hero = (HERO_IDS as readonly string[]).includes(hello.hero) ? (hello.hero as HeroId) : seat.hero;
     const body: Body = hello.body === 'female' || hello.body === 'male' ? hello.body : HERO_DEFAULT_BODY[hero];
-    this.retire(seat.unit);
     // Their build comes with them. Anything in it the rules do not know becomes the standard form.
-    seat.unit = this.sim.addHero(hero, seat.team, seat.slot, { body, build: hello.build });
+    this.rehero(seat, seat.slot, hero, body, hello.build);
     seat.empty = false;
     const player = new Player(conn, name, seat.unit.yaw);
     // A player of the room this one moved on from keeps their key; anyone else is given one.
     player.key = hello.key && this.carried.delete(hello.key) ? hello.key : newKey();
     player.seat = seat;
-    seat.hero = hero;
-    seat.body = body;
     seat.name = name;
     // A title belongs to the hero it was earned with, so one sent with a hero the rules do not know is not worn.
     seat.title = hero === hello.hero ? cleanTitle(hello.title) : -1;
     player.card = hello.card ?? null;
     seat.card = player.card;
     seat.player = player;
-    this.byUnit.set(seat.unit.id, seat);
     this.players.add(player);
     this.spareMates(seat);
     this.welcome(player);
@@ -736,13 +705,9 @@ export class Match {
       const free = HERO_IDS.filter((h) => !taken.has(h));
       const hero = free[Math.floor(this.rng() * free.length)]!;
       const body: Body = this.rng() < 0.5 ? 'male' : 'female';
-      this.retire(mate.unit);
-      mate.unit = this.sim.addHero(hero, mate.team, mate.slot, { body, build: botBuild(hero, this.rng) });
-      mate.hero = hero;
-      mate.body = body;
+      this.rehero(mate, mate.slot, hero, body, botBuild(hero, this.rng));
       mate.bot.control(mate.unit);
-      this.byUnit.set(mate.unit.id, mate);
-      this.sim.events.push({ type: 'respawn', unit: mate.unit.id });
+      this.tellBack(mate);
     }
   }
 
@@ -892,23 +857,13 @@ export class Match {
 
   /** True if the seat already plays what is wanted. */
   private plays(seat: Seat, want: Wanted): boolean {
-    const now = seat.unit.hero?.build;
-    return (
-      seat.hero === want.hero &&
-      seat.body === want.body &&
-      seat.team === want.team &&
-      !!now &&
-      ABILITY_SLOTS.every((slot) => now[slot] === want.build[slot])
-    );
+    return seat.team === want.team && this.playsNow(seat, want.hero, want.body, want.build);
   }
 
   /** True if the player's change can be made this moment. */
   private mayChange(player: Player): boolean {
     if (this.sim.tick - player.changedAt < HERO_SWITCH.gapSeconds * TICK_RATE) return false;
-    if (HERO_SWITCH.anywhere || this.practice || this.winner !== null) return true;
-    const { unit } = player.seat;
-    // A fallen hero changes when they come back, at the gate, not before: the wait to come back is not skipped.
-    return unit.alive && atGate(this.map, unit);
+    return this.changeable(player.seat.unit, HERO_SWITCH.anywhere || this.practice);
   }
 
   /** Makes the changes that have been waiting for their players to reach their gates. Run before each tick. */
@@ -951,11 +906,8 @@ export class Match {
         seat = to;
       }
     }
-    this.retire(seat.unit);
-    seat.unit = this.sim.addHero(want.hero, seat.team, seat.slot, { body: want.body, build: want.build });
+    this.rehero(seat, seat.slot, want.hero, want.body, want.build);
     seat.empty = false;
-    seat.hero = want.hero;
-    seat.body = want.body;
     seat.name = player.name;
     seat.title = want.title;
     seat.card = player.card;
@@ -964,9 +916,7 @@ export class Match {
     player.changedAt = this.sim.tick;
     player.lastCmd = { moveX: 0, moveZ: 0, yaw: seat.unit.yaw, pitch: 0, buttons: 0 };
     player.carryButtons = 0;
-    this.byUnit.set(seat.unit.id, seat);
-    // Told as the hero coming back, so that it runs out of the gate as everyone does, and every screen treats it so.
-    this.sim.events.push({ type: 'respawn', unit: seat.unit.id });
+    this.tellBack(seat);
     this.announceRoster(null);
     this.tellSeat(player, note);
   }
@@ -1000,8 +950,7 @@ export class Match {
     if (this.idleBots || !this.bots) return;
     const bots = this.seats.filter((s) => s.player === null && !s.empty);
     const at = heard.at ? v3(heard.at.x, heard.at.y, heard.at.z) : null;
-    const answer = callBots(bots, seat.unit, ask.call, at, foeUnit);
-    if (answer >= 0) this.replies.push({ seat: bots[answer]!, at: this.sim.tick + ticks(REPLY_DELAY) });
+    this.callTo(bots, seat.unit, ask.call, at, foeUnit);
   }
 
   /**
@@ -1035,11 +984,8 @@ export class Match {
   }
 
   /** Bots' answers to calls that are due: each is told to the people on its team, as a call of the bot's own. */
-  private sayReplies(tick: number): void {
-    if (!this.replies.length) return;
-    const due = this.replies.filter((r) => r.at <= tick);
-    this.replies = this.replies.filter((r) => r.at > tick);
-    for (const { seat } of due) {
+  private sayReplies(): void {
+    for (const seat of this.dueAnswers()) {
       // A bot that falls before it answers, or whose seat a person has taken, says nothing.
       if (seat.player || seat.empty || !seat.unit.alive) continue;
       const heard: CallHeard = { t: 'call', seat: seat.index, call: 'omw' };
@@ -1081,14 +1027,19 @@ export class Match {
     // A bot covering for a dropped player does so under their name and title. One taking the seat for good has neither.
     // In a room without bots, the dropped player's hero stands where it is until they are back, and a seat left for good stands empty.
     if (keep && this.rejoinTicks > 0) seat.away = { key: player.key, until: this.sim.tick + this.rejoinTicks };
-    else if (!this.bots) this.vacate(seat);
+    else this.giveUp(seat);
+    if (!seat.empty) seat.bot.control(seat.unit);
+    this.announceRoster(null);
+  }
+
+  /** A seat nobody is coming back to goes to its bot for good, under a bot's name. In a room without bots it stands empty. */
+  private giveUp(seat: Seat): void {
+    if (!this.bots) this.vacate(seat);
     else {
       seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
       seat.title = -1;
       seat.card = null;
     }
-    if (!seat.empty) seat.bot.control(seat.unit);
-    this.announceRoster(null);
   }
 
   /** Takes a seat's hero out of the match, in a room without bots, so that the seat stands empty until a person takes it. */
@@ -1107,20 +1058,10 @@ export class Match {
     for (const seat of this.seats) {
       if (!seat.away || this.sim.tick < seat.away.until) continue;
       seat.away = null;
-      if (!this.bots) this.vacate(seat);
-      else {
-        seat.name = botName(new Set(this.seats.map((s) => s.name)), this.rng);
-        seat.title = -1;
-        seat.card = null;
-      }
+      this.giveUp(seat);
       changed = true;
     }
     if (changed) this.announceRoster(null);
-  }
-
-  /** Takes a hero out of the match for good, along with whatever it had made (src/sim/switching.ts). */
-  private retire(unit: Unit): void {
-    if (retireUnit(this.sim, this.collision, unit, this.listNames)) this.byUnit.delete(unit.id);
   }
 
   private announceRoster(except: Player | null): void {
@@ -1275,7 +1216,7 @@ export class Match {
     sim.step(inputs);
     const events = sim.takeEvents();
     const tick = sim.tick;
-    this.sayReplies(tick);
+    this.sayReplies();
     if (this.moveAt !== null && tick >= this.moveAt) {
       this.moveAt = null;
       this.moving = this.nextPlace;
@@ -1297,13 +1238,6 @@ export class Match {
   }
 
   // ------------------------------------------------------------------ score
-
-  /** The seat to credit for what a unit did: a thrall's work counts for its necromancer. */
-  private creditTo(unitId: number | null): Seat | undefined {
-    if (unitId === null) return undefined;
-    const unit = this.sim.unit(unitId);
-    return this.byUnit.get(unit?.summon ? unit.summon.owner : unitId);
-  }
 
   /** The tick's events that a tally counts, gathered here so as not to make a new list each tick. */
   private readonly counting: SimEvent[] = [];
@@ -1330,19 +1264,15 @@ export class Match {
       if (this.nextAt !== null && tick >= this.nextAt) this.restOver();
       return;
     }
-    let changed = false;
-    for (const { fallen } of this.tally(events, tick)) {
-      this.score[fallen.team === 0 ? 1 : 0]++;
-      changed = true;
-    }
-    const [first, second] = this.score;
-    if (first >= this.target || second >= this.target || tick >= this.endsAt) {
-      this.winner = first === second ? -1 : first > second ? 0 : 1;
-      this.nextAt = tick + this.restTicks;
-      this.matchesPlayed++;
-      changed = true;
-    }
+    const changed = this.countFight(this.tally(events, tick), this.target, tick >= this.endsAt);
+    if (this.winner !== null) this.rest(tick);
     if (changed) this.announceStanding();
+  }
+
+  /** The match has just been decided: the rest before the next one starts. */
+  private rest(tick: number): void {
+    this.nextAt = tick + this.restTicks;
+    this.matchesPlayed++;
   }
 
   /**
@@ -1363,23 +1293,18 @@ export class Match {
       lost.push(fallen.team);
       changed = true;
     }
-    const news = rules.step(lost);
-    // A new round sends everyone home, which the rules tell as each hero coming back.
-    if (this.sim.events.length > 0) for (const e of this.sim.takeEvents()) events.push(e);
-    const view = rules.view;
-    this.happened.length = 0;
-    for (const { ev } of events) this.happened.push(ev as SimEvent);
-    stepHomeRun(this.sim, this.happened, view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
+    const [first, second] = this.score;
+    const news = this.playRules(rules, lost, () => {
+      // A new round sends everyone home, which the rules tell as each hero coming back.
+      if (this.sim.events.length > 0) for (const e of this.sim.takeEvents()) events.push(e);
+      this.happened.length = 0;
+      for (const { ev } of events) this.happened.push(ev as SimEvent);
+      return this.happened;
+    });
     for (const n of news) events.push({ cause: 0, back: 0, ev: { type: NEWS, news: n } satisfies NewsEvent });
-    if (view.score[0] !== this.score[0] || view.score[1] !== this.score[1]) {
-      this.score[0] = view.score[0];
-      this.score[1] = view.score[1];
-      changed = true;
-    }
-    if (view.winner !== null) {
-      this.winner = view.winner;
-      this.nextAt = tick + this.restTicks;
-      this.matchesPlayed++;
+    if (this.score[0] !== first || this.score[1] !== second) changed = true;
+    if (this.winner !== null) {
+      this.rest(tick);
       changed = true;
     }
     if (changed) this.announceStanding();
@@ -1391,19 +1316,16 @@ export class Match {
    */
   private rematch(): void {
     if (this.rules) {
-      this.rules = makeObjective(this.rules.view.mode, this.sim, this.map, this.rng() < 0.5 ? 0 : 1, this.rules);
-      const objective = botObjective(this.rules.view, this.map.objective!, () => this.sim.units, () => this.sim.tick);
-      for (const world of this.botWorlds) world.objective = objective;
+      this.openRules(this.rules.view.mode, this.rng() < 0.5 ? 0 : 1);
+      const objective = this.botGoal();
+      if (objective) for (const world of this.botWorlds) world.objective = objective;
     }
-    this.replies = [];
+    this.dropAnswers();
     for (const seat of this.seats) {
       clearTally(seat);
       if (seat.empty) continue;
       // The hero comes back built as it was: the same form on every button.
-      const build = seat.unit.hero?.build;
-      this.retire(seat.unit);
-      seat.unit = this.sim.addHero(seat.hero, seat.team, seat.slot, { body: seat.body, build });
-      this.byUnit.set(seat.unit.id, seat);
+      this.rehero(seat, seat.slot, seat.hero, seat.body, seat.unit.hero?.build);
       seat.bot.control(seat.unit);
       const player = seat.player;
       if (player) {
@@ -1463,17 +1385,7 @@ export class Match {
    * anything more, since that may be what broke.
    */
   abandon(): void {
-    const text = JSON.stringify({ t: 'error', code: 'room-broke', message: REFUSALS['room-broke'] } satisfies ServerText);
-    for (const p of this.players) {
-      p.closed = true;
-      try {
-        p.conn.send(text);
-        p.conn.close();
-      } catch {
-        // A connection that has already gone.
-      }
-    }
-    this.players.clear();
+    this.sendOff({ t: 'error', code: 'room-broke', message: REFUSALS['room-broke'] });
     try {
       this.collision.dispose();
     } catch {

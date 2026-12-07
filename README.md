@@ -135,7 +135,8 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
 ## How the code is laid out
 
 - `src/sim/` is the rules of the game: movement, abilities, damage, the modes
-  (`modes/`), the maps (`maps/`), the bots (`bots/`) and what the game and the
+  (`modes/`), the maps (`maps/`), the bots (`bots/`), what running a match
+  comes to wherever it is run (`matchCore.ts`) and what the game and the
   match server say to each other (`net/`). It steps at a fixed 60 times a second and knows nothing
   about graphics or the browser, so the same code runs in the browser, in the
   tests and on the match server. Every number and every display name of a hero

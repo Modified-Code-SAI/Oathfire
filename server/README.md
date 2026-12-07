@@ -266,7 +266,7 @@ For example: `BOT_SKILL=0.2 npm run server`.
 | `accounts.ts` | Signed-in players: checks their sign-in token and the forms and titles their save says they earned |
 | `listen.ts` | The network side: WebSockets and the status page |
 | `lobby.ts` | Rooms, room codes and Quick play |
-| `match.ts` | One room: seats, players' inputs, stepping the rules, sending state, the score and the rematch |
+| `match.ts` | One room, on the match core: people coming and going, their inputs, stepping the rules, sending state, the rest and the rematch |
 | `netsim.ts` | The rules world as the server runs it: fair hits, who caused what |
 | `history.ts` | Where everyone was over the last fraction of a second |
 | `loop.ts` | Keeps time at 60 steps a second |
@@ -278,6 +278,14 @@ the same ones. So they live beside the rules, in `src/sim/bots/`: a route map
 (`nav.ts`), a brain (`brain.ts`) and a plan for each hero (`profiles.ts`). When
 a hero joins the roster or its kit changes, `profiles.ts` is the only bot file
 that needs touching.
+
+Running a match is not the server's alone either. What a room's match shares
+with a match played against bots in the browser is the match core,
+`src/sim/matchCore.ts`: the seats and who is credited for what, a hero changed
+for another, the count that decides a plain fight, the objective's rules after
+each tick, the heroes picked for a team, and what the bots are told. `match.ts`
+here and `src/client/match/session.ts` in the game are both built on it, so a
+change to how a match is run is made once.
 
 The messages themselves are packed by code shared with the game, in
 `src/sim/net/`. The player's side of the conversation is `src/client/net/`.
