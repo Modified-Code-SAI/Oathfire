@@ -11,10 +11,7 @@
 // server and hands back a world to draw. Everything from the camera down reads a `Sitting`
 // and a `WorldView`, and does not ask which of the two it has.
 
-import '@fontsource/cinzel/latin-700.css';
-import '@fontsource/alegreya-sans/latin-500.css';
-import '@fontsource/alegreya-sans/latin-700.css';
-import '@fontsource/alegreya-sans/latin-800.css';
+import './fonts.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
 import type { FriendlyDummy, MapDef } from '../sim/map';
