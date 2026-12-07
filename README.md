@@ -144,7 +144,9 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
   between visits. The painted world is in `render/`, the display in play
   in `hud/`, the menus in `menu/`, sound in `audio/`, and each feature has a
   folder of its own (`calls/`, `challenges/`, `career/`, `replay/`, `trials/`
-  and so on).
+  and so on). A feature that takes part in a match keeps that part in its
+  folder's `play.ts`, with tests beside it, and `main.ts` only hands it the
+  game as it stands (`match/now.ts`) and tells it what happened.
 - `server/` is the match server and the bots (`server/bots/`). Its own
   [README](server/README.md) says how it runs, how it is hosted and what it
   costs.
