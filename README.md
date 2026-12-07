@@ -98,8 +98,10 @@ Every push to `main` is type checked, tested, built and published to GitHub
 Pages by `.github/workflows/deploy.yml`. Before it is published, and on every
 pull request, a robot opens the built game and plays a little of every kind of
 match against bots, as every hero and on every map: an error on the page
-fails the check. The same workflow puts the match server up again on Google
-Cloud Run when the rules it runs have changed.
+fails the check. A second robot visits the built game twice, with a publish in
+between, and checks the files the browser keeps between visits (below). The
+same workflow puts the match server up again on Google Cloud Run when the
+rules it runs have changed.
 
 To run the robot yourself (it needs Playwright, which is not among the game's
 own packages):
@@ -107,7 +109,26 @@ own packages):
 ```
 npm install --no-save playwright && npx playwright install chromium
 npx vite build && node tools/robots/smoke.cjs dist
+node tools/robots/kept.cjs dist
 ```
+
+## The files a browser keeps
+
+GitHub Pages stamps every file with the time of the publish, so after any
+update a browser believes the whole game changed and downloads all of it
+again. To spare a returning player that, the build writes `files.json`, a list
+of every file with a mark made from its contents, and `sw.js`, a small worker
+the browser runs beside the game. The worker keeps each file under its mark
+and hands it to the game from the browser's own store for as long as the
+newest list still names that mark; everything else is fetched from the site as
+before. A file is kept only if its contents make the mark the list gives it,
+and whenever anything is in doubt the request goes to the site untouched. The
+worker is started only once the game is ready behind its title, so a first
+visit loads exactly as it did before, and what that visit fetched is kept
+afterwards from the browser's own cache. The code and its reasoning are in
+`src/client/cache/`. Opening the page with
+`?nokeep` sends the worker away and empties its store, should the kept files
+ever be in doubt, and a game being developed (`npm run dev`) never starts it.
 
 ## How the code is laid out
 
@@ -119,7 +140,8 @@ npx vite build && node tools/robots/smoke.cjs dist
   lives in `src/sim/data.ts`.
 - `src/client/` is everything you see and hear. The page's first script
   (`boot/`) checks that the game can be played where it was opened, then
-  `main.ts` starts it. The painted world is in `render/`, the display in play
+  `main.ts` starts it, and `cache/` keeps the game's files in the browser
+  between visits. The painted world is in `render/`, the display in play
   in `hud/`, the menus in `menu/`, sound in `audio/`, and each feature has a
   folder of its own (`calls/`, `challenges/`, `career/`, `replay/`, `trials/`
   and so on).
@@ -131,7 +153,7 @@ npx vite build && node tools/robots/smoke.cjs dist
 - `firebase/` is signing in with Google and saved progress: the database's
   rules, and how it all fits together and was set up.
 - `tools/` is what the game is made with and not shipped: checks that walk the
-  maps (`maps/`), the robot that plays the built game (`robots/`), the filming
+  maps (`maps/`), the robots that try the built game (`robots/`), the filming
   of the ability clips (`clips/`), and the making of the ability pictures and
   hero portraits (`icons/`, `portraits/`).
 

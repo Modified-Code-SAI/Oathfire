@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { type FileList, LIST_NAME, MARK_LENGTH, WORKER_NAME } from './src/client/cache/keep.ts';
 
 /**
  * The physics engine as a file of its own, in the built game only.
@@ -40,11 +45,55 @@ const rapierAsFile = (): Plugin => ({
   },
 });
 
+/**
+ * What the browser needs to keep the game's files from one visit to the next (src/client/cache/keep.ts says why).
+ *
+ * Once the game is built, the worker is packed into sw.js beside the page: a script of its own with nothing of the
+ * game in it, since a browser runs such a worker apart from the page. Then every file of the built game is listed
+ * in files.json with a mark made from its contents. The page, the list and the worker are left out of the list:
+ * those three are always fetched from the site.
+ */
+const keptFiles = (): Plugin => {
+  let out = 'dist';
+  const walk = async (dir: string, under = ''): Promise<string[]> => {
+    const found: string[] = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = under ? `${under}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) found.push(...(await walk(join(dir, entry.name), path)));
+      else found.push(path);
+    }
+    return found;
+  };
+  return {
+    name: 'oathfire:kept-files',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      out = resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      // Nothing to list if the build fell over before it wrote the page.
+      if (!existsSync(join(out, 'index.html'))) return;
+      const { build } = await import('esbuild');
+      await build({ entryPoints: ['src/client/cache/sw.ts'], outfile: join(out, WORKER_NAME), bundle: true, format: 'iife', target: 'es2022', minify: true, logLevel: 'warning' });
+      const list: FileList = { v: 1, files: {} };
+      for (const path of (await walk(out)).sort()) {
+        if (path === 'index.html' || path === LIST_NAME || path === WORKER_NAME) continue;
+        // The worker looks a file up by the address the page asks for, so a name is kept to letters that are
+        // written the same in an address.
+        if (!/^[A-Za-z0-9._/-]+$/.test(path)) this.error(`"${path}" has a letter in its name that is written differently in a web address: see keptFiles in vite.config.ts.`);
+        list.files[path] = createHash('sha256').update(await readFile(join(out, path))).digest('hex').slice(0, MARK_LENGTH);
+      }
+      await writeFile(join(out, LIST_NAME), JSON.stringify(list));
+    },
+  };
+};
+
 // `base: './'` keeps every asset path relative, so the same build works on
 // GitHub Pages under /<repository>/ and from a local preview.
 export default defineConfig({
   base: './',
-  plugins: [rapierAsFile()],
+  plugins: [rapierAsFile(), keptFiles()],
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 4000,

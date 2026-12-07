@@ -60,6 +60,10 @@ jobs:
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps --only-shell chromium
           node tools/robots/smoke.cjs dist --out=robot-pictures
+      # The files the browser keeps between visits stand between every returning player and the game, so they get
+      # a check of their own: two visits with a publish between them (tools/robots/kept.cjs).
+      - name: Robot check of the files kept between visits
+        run: node tools/robots/kept.cjs dist
       - name: Keep the robot's pictures if the play-test failed
         if: failure()
         uses: actions/upload-artifact@v4

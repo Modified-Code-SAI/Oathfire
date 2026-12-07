@@ -4,6 +4,7 @@
 // anything to play with besides a touch screen. A visitor who cannot play is told so in plain words (notice.ts)
 // without downloading the game first. Everyone else gets the game, as before.
 
+import { keepBetweenVisits } from '../cache/register';
 import { bootVerdict, GO_ON_KEY, showNotice } from './notice';
 
 const has3d = (): boolean => {
@@ -41,10 +42,13 @@ const play = (): void => {
     link.href = engine;
     document.head.append(link);
   }
-  import('../main').catch((error: unknown) => {
+  const game = import('../main');
+  game.catch((error: unknown) => {
     console.error(error);
     showNotice('failed', { detail: String((error as Error | null)?.stack ?? error) });
   });
+  // Once the game is ready, the browser is asked to keep its files for the next visit (cache/keep.ts).
+  keepBetweenVisits(() => game.then((main) => main.ready));
 };
 
 const verdict = bootVerdict({
