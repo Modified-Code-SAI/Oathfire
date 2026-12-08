@@ -3,14 +3,17 @@
 
 import { type LobbyLook } from '../net/lookout';
 import type { DuelSize } from '../../sim/net/arena';
-import { PROTOCOL_VERSION, type RoomLook } from '../../sim/net/protocol';
+import { PROTOCOL_VERSION, type RoomLook, sameRules } from '../../sim/net/protocol';
 import type { Game } from '../settings';
 import { duelName, whereText } from './cards';
 
 /** What to say instead of anything else when this copy of the game and the server cannot play together. */
 export const serverLine = (lobby: LobbyLook | null): string | null => {
   const protocol = lobby?.protocol;
-  if (protocol === undefined || protocol === PROTOCOL_VERSION) return null;
+  if (protocol === undefined) return null;
+  // Other rules than this page's: the server is put up again before a new page is published, so it is the page
+  // that is behind.
+  if (protocol === PROTOCOL_VERSION) return sameRules(lobby?.rules) ? null : 'The game has been updated since this page was opened. Reload the page to play online.';
   return protocol > PROTOCOL_VERSION
     ? 'The game has been updated since this page was opened. Reload the page to play online.'
     : 'The game server is being updated to match this new version of the game. Try again in a few minutes.';

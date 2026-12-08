@@ -2,27 +2,33 @@
 // yet, gets its own plain words, and a copy of the game that cannot play with the server says only that.
 
 import { describe, expect, it } from 'vitest';
-import { PROTOCOL_VERSION } from '../../sim/net/protocol';
+import { PROTOCOL_VERSION, RULES_MARK } from '../../sim/net/protocol';
 import { friendLine, hostLine, quickLine, serverLine } from './roomLines';
 
 describe('the line about the server', () => {
   it('says nothing until the server has answered, or while both speak the same protocol', () => {
     expect(serverLine(null)).toBeNull();
-    expect(serverLine({ protocol: PROTOCOL_VERSION, quickPeople: 3 })).toBeNull();
+    expect(serverLine({ protocol: PROTOCOL_VERSION, rules: RULES_MARK, quickPeople: 3 })).toBeNull();
   });
 
   it('asks for a reload when the server is newer, and for patience when it is older', () => {
-    expect(serverLine({ protocol: PROTOCOL_VERSION + 1, quickPeople: 0 })).toMatch(/Reload the page/);
-    expect(serverLine({ protocol: PROTOCOL_VERSION - 1, quickPeople: 0 })).toMatch(/Try again in a few minutes/);
+    expect(serverLine({ protocol: PROTOCOL_VERSION + 1, rules: '', quickPeople: 0 })).toMatch(/Reload the page/);
+    expect(serverLine({ protocol: PROTOCOL_VERSION - 1, rules: '', quickPeople: 0 })).toMatch(/Try again in a few minutes/);
+  });
+
+  it('asks for a reload when the server runs other rules, and says nothing when it did not say which', () => {
+    expect(RULES_MARK).not.toBe('');
+    expect(serverLine({ protocol: PROTOCOL_VERSION, rules: 'f00df00df00d', quickPeople: 0 })).toMatch(/Reload the page/);
+    expect(serverLine({ protocol: PROTOCOL_VERSION, rules: '', quickPeople: 0 })).toBeNull();
   });
 });
 
 describe('the line about Quick play', () => {
   it('counts the people in it once the server has said', () => {
     expect(quickLine(null)).toMatch(/If nobody is on/);
-    expect(quickLine({ protocol: PROTOCOL_VERSION, quickPeople: 0 })).toMatch(/Nobody is in Quick play just now/);
-    expect(quickLine({ protocol: PROTOCOL_VERSION, quickPeople: 1 })).toMatch(/One person is playing Quick play now\.$/);
-    expect(quickLine({ protocol: PROTOCOL_VERSION, quickPeople: 7 })).toMatch(/7 people are playing Quick play now\.$/);
+    expect(quickLine({ protocol: PROTOCOL_VERSION, rules: RULES_MARK, quickPeople: 0 })).toMatch(/Nobody is in Quick play just now/);
+    expect(quickLine({ protocol: PROTOCOL_VERSION, rules: RULES_MARK, quickPeople: 1 })).toMatch(/One person is playing Quick play now\.$/);
+    expect(quickLine({ protocol: PROTOCOL_VERSION, rules: RULES_MARK, quickPeople: 7 })).toMatch(/7 people are playing Quick play now\.$/);
   });
 });
 

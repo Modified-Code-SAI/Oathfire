@@ -30,6 +30,7 @@ import {
   PROTOCOL_VERSION,
   type Pick,
   REFUSALS,
+  RULES_MARK,
   type RefusalCode,
   type RoomLevel,
   type Said,
@@ -43,6 +44,7 @@ import {
   type Welcome,
   quantizeInput,
   readSnapshotHeader,
+  sameRules,
   writeInputs,
   writePing,
 } from '../../sim/net/protocol';
@@ -419,6 +421,7 @@ export class NetClient {
         const hello: Hello = {
           t: 'hello',
           v: PROTOCOL_VERSION,
+          ...(RULES_MARK ? { rules: RULES_MARK } : {}),
           name: options.name,
           hero: options.hero,
           body: options.body ?? null,
@@ -884,7 +887,7 @@ export class NetClient {
     link.onOpen = () => {
       if (this.renewal !== renewal) return;
       // Back to the seat by its key, as after a dropped link, with nothing in it that would seat anyone else.
-      const again: Hello = { t: 'hello', v: hello.v, name: hello.name, hero: hello.hero, body: hello.body, build: hello.build, room: this.room, game: null, map: null, key: this.key };
+      const again: Hello = { t: 'hello', v: hello.v, ...(hello.rules ? { rules: hello.rules } : {}), name: hello.name, hero: hello.hero, body: hello.body, build: hello.build, room: this.room, game: null, map: null, key: this.key };
       link.send(JSON.stringify(again));
       renewal.greeted = true;
     };
@@ -988,7 +991,7 @@ export class NetClient {
     // The first measure of the round trip, so the very first inputs can be timed about right.
     if (this.helloAt >= 0) this.firstRoundTripMs = Math.min(1000, Math.max(0, this.now() - this.helloAt));
     const map = MAPS[w.map];
-    if (w.v !== PROTOCOL_VERSION || !map) {
+    if (w.v !== PROTOCOL_VERSION || !sameRules(w.rules) || !map) {
       this.closed = true;
       this.closeLinks();
       this.onRefused(REFUSALS.version, 'version');

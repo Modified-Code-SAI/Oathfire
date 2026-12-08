@@ -37,7 +37,7 @@ describe('asking the match server before joining', () => {
   it('counts the people in Quick play, leaving out private rooms', async () => {
     const { fetcher } = fake({ 'https://s.example/status': status([room(3, true), room(2, false), room(1, true)]) });
     const look = await new Lookout('wss://s.example/play', fetcher).lobby();
-    expect(look).toEqual({ protocol: PROTOCOL_VERSION, quickPeople: 4 });
+    expect(look).toEqual({ protocol: PROTOCOL_VERSION, rules: '', quickPeople: 4 });
   });
 
   it('tells what a room is playing by its code', async () => {

@@ -16,7 +16,7 @@
 import { TICK_RATE, ticks } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
 import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, FREEPLAY_YARD, HOSTED_GAMES, MAPS, MATCH_YARD, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
-import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode } from '../src/sim/net/protocol';
+import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode, sameRules } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
 export interface LobbyOptions {
@@ -187,7 +187,8 @@ export class Lobby {
       conn.close();
       return null;
     };
-    if (hello.v !== PROTOCOL_VERSION) return refuse('version');
+    // A page built from other rules than the server's would disagree with it about where everyone is.
+    if (hello.v !== PROTOCOL_VERSION || !sameRules(hello.rules)) return refuse('version');
 
     let match: Match | null | undefined;
     // The one who opens a room says what it is played for. The plain fight is played where the server is set to play it.
