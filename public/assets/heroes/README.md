@@ -489,6 +489,23 @@ none, and the arm's ordinary swing at a run is too slow to. Each hero's streak i
 in `actors.ts`); the rogue's two knives each leave one, the warrior's shield none. Nothing is drawn for a weapon
 thrown from the hand, a body that is down, or a druid in a beast's shape.
 
+## Soft shade where a body meets the ground
+
+The sun's shadow of a body falls away from it, long at this hour, and in the shade of a wall there is none at
+all, so a body stood on stone looked laid over the ground rather than on it. `src/client/render/contactShade.ts`
+(`ContactShade`, one instanced square for every patch, a single draw) puts soft dark patches where bodies meet
+the ground, from `HeroActor.shadeGround` in `actors.ts` each frame (`SHADE` there):
+
+- one under each foot (`Feet.soles`) or paw (`BeastLife.soles`), shaped like a foot laid the way the body faces,
+  60 % dark at its middle planted and gone once lifted 30 cm;
+- one broader and fainter (42 %) under the middle of the body, spreading and fading as the body rises, gone 2.2 m up;
+- each lying on the ground found under it (the map's solid shapes, so on steps and ramps too), laid 5 cm above it
+  so it clears cobbles and flagstones drawn standing proud of it,
+  fading out between 30 and 55 m from the eye; as faint as the body is drawn when seen through or sinking away.
+
+Grass blades stand over the ground and hide it, so on lawns it shows only where the grass is trodden flat; it
+shows on stone, earth, wood and the tops of walls.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
