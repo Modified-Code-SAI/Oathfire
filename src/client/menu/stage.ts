@@ -15,6 +15,7 @@ import type { Body, HeroId } from '../../sim/data';
 import { victoryPose } from '../emotes/emotes';
 import { HERO_COLORS } from '../hud/icons';
 import { CARRY, heroHands } from '../render/actors';
+import { LEVEL } from '../render/footIk';
 import { heldItem, loadClips, loadFile } from '../render/heroModel';
 import { warmShaders } from '../render/keepShaders';
 import { Biped } from '../render/rig';
@@ -389,6 +390,8 @@ export class Stage {
       holder.rotation.y = spot.from + TURN + this.spin;
       // On show: the hero looks about now and then, and at times at whoever is looking at them.
       biped.onShow(true, camera.position);
+      // Feet on level ground where the hero stands, so the weight can go from one leg to the other.
+      biped.standOn(LEVEL, true);
       if (!lined) biped.update(dt);
     }
     if (lined) {

@@ -450,6 +450,10 @@ Every body plays the same `idle`. `src/client/render/idleLife.ts` lays small tur
   body runs, casts, emotes or is down.
 - Glances: a body on show (the menus, the line-ups) looks about now and then, and at times at the onlooker.
   A body in a match does not, so its head always shows where it aims.
+- Weight: a body standing at rest stands on one leg, the hip up on that side, the other knee easy and the
+  shoulders leaning a little the other way, and every few seconds shifts onto the other leg (`hip` in
+  `BEARING`, most for the pyromancer, least for the templar). The feet stay where they stand while the body
+  moves over them (see "Feet on steps and slopes"); in the menus the hero stands on level ground for this.
 
 The idle also starts at a different moment and plays at a slightly different pace on each body, so a line-up
 no longer sways as one.

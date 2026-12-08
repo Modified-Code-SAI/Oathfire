@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DROP_MOST, Feet, type Ground } from './footIk';
+import { DROP_MOST, Feet, type Ground, LEVEL } from './footIk';
 
 /**
  * A body's lower half on the shared skeleton's names, standing in a group as a hero's does: hips a metre up, legs a
@@ -24,6 +24,7 @@ const body = (): { group: THREE.Group; root: THREE.Group; bones: THREE.Object3D[
     return b;
   };
   const pelvis = bone('pelvis', 0, 1, 0, root);
+  bone('spine_01', 0, 0.15, 0, pelvis);
   const leg = (s: 'l' | 'r'): Leg => {
     const thigh = bone(`thigh_${s}`, s === 'l' ? 0.1 : -0.1, 0, 0, pelvis);
     const calf = bone(`calf_${s}`, 0, -0.45, 0, thigh);
@@ -31,13 +32,14 @@ const body = (): { group: THREE.Group; root: THREE.Group; bones: THREE.Object3D[
     return { thigh, calf, foot };
   };
   const l = leg('l'), r = leg('r');
-  return { group, root, bones: [l.thigh, l.calf, l.foot, r.thigh, r.calf, r.foot], l, r };
+  return { group, root, bones: [pelvis, l.thigh, l.calf, l.foot, r.thigh, r.calf, r.foot], l, r };
 };
 
 /** What a clip does each frame: puts the legs back in its own pose, a little bent at the knee. */
 const pose = (bones: THREE.Object3D[]): void => {
   for (const b of bones) {
     b.quaternion.identity();
+    b.parent?.getObjectByName('spine_01')?.quaternion.identity();
     if (b.name.startsWith('thigh')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
     if (b.name.startsWith('calf')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3);
     if (b.name.startsWith('foot')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
@@ -66,10 +68,10 @@ const at = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Ve
 const turnOf = (o: THREE.Object3D): THREE.Quaternion => o.getWorldQuaternion(new THREE.Quaternion());
 
 /** Runs the clips and the feet for a second, the clips first each frame as a body does. */
-const settle = (feet: Feet, bones: THREE.Object3D[], seconds = 1): void => {
+const settle = (feet: Feet, bones: THREE.Object3D[], seconds = 1, hip = 0): void => {
   for (let t = 0; t < seconds; t += 1 / 60) {
     pose(bones);
-    feet.update(1 / 60, turnBone);
+    feet.update(1 / 60, turnBone, hip);
   }
 };
 
@@ -178,5 +180,57 @@ describe('feet on the ground', () => {
     settle(feet, bones, 0.05);
     expect(root.position.y).toBeLessThan(-0.01);
     expect(root.position.y).toBeGreaterThan(-0.15);
+  });
+});
+
+describe('resting on one leg', () => {
+  it('moves the body over the right leg and raises its hip, the left knee easing, both feet where they were', () => {
+    const { group, root, bones, feet, clipAnkles, l, r } = bodyOnFeet();
+    group.rotation.y = 0.7;
+    group.updateMatrixWorld(true);
+    pose(bones);
+    const ankles = [at(l.foot), at(r.foot)];
+    const hips = [at(l.thigh), at(r.thigh)];
+    const kneeAngle = (leg: { thigh: THREE.Object3D; calf: THREE.Object3D; foot: THREE.Object3D }): number => {
+      const knee = at(leg.calf);
+      return at(leg.thigh).sub(knee).angleTo(at(leg.foot).sub(knee));
+    };
+    const leftKnee = kneeAngle(l), rightKnee = kneeAngle(r);
+    feet.standOn(LEVEL, true);
+    const roll = 5 * (Math.PI / 180);
+    settle(feet, bones, 1, roll);
+    // Over the right leg: the middle of the hips is nearer the right foot than before.
+    const middle = (a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3 => a.clone().add(b).multiplyScalar(0.5).setY(0);
+    const before = middle(hips[0]!, hips[1]!), after = middle(at(l.thigh), at(r.thigh));
+    expect(after.distanceTo(ankles[1]!.clone().setY(0))).toBeLessThan(before.distanceTo(ankles[1]!.clone().setY(0)) - 0.015);
+    // The right hip is higher than the left.
+    expect(at(r.thigh).y - at(l.thigh).y).toBeGreaterThan(0.012);
+    // Both feet stay where the clip put them.
+    expect(at(l.foot).distanceTo(ankles[0]!)).toBeLessThan(2e-3);
+    expect(at(r.foot).distanceTo(ankles[1]!)).toBeLessThan(2e-3);
+    // The left knee bends more, the right straightens.
+    expect(kneeAngle(l)).toBeLessThan(leftKnee - 0.05);
+    expect(kneeAngle(r)).toBeGreaterThan(rightKnee);
+    void clipAnkles;
+    void root;
+  });
+
+  it('stands square again with the weight on both feet, the body back where it stood', () => {
+    const { root, bones, feet, l } = bodyOnFeet();
+    feet.standOn(LEVEL, true);
+    settle(feet, bones, 0.5, 0.08);
+    settle(feet, bones, 0.1, 0);
+    expect(root.position.x).toBe(0);
+    expect(root.position.z).toBe(0);
+    expect(root.position.y).toBeCloseTo(0, 6);
+    pose(bones);
+    expect(l.thigh.quaternion.angleTo(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15))).toBeLessThan(1e-6);
+  });
+
+  it('does not shift a body whose feet are off the ground', () => {
+    const { root, bones, feet } = bodyOnFeet();
+    settle(feet, bones, 1, 0.08);
+    expect(root.position.x).toBe(0);
+    expect(root.position.y).toBe(0);
   });
 });

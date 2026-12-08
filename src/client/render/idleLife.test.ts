@@ -8,7 +8,7 @@ const seeded = (seed: number): (() => number) => () => ((seed = (seed * 16807) %
 
 /** Steps a body standing (or running) for `seconds`, and gives the turns at each sixtieth. */
 const watch = (life: IdleLife, seconds: number, speed = 0, calm = 1, toward?: (at: THREE.Vector3) => { yaw: number; pitch: number }) => {
-  const out: Array<{ chest: number; shrug: number; headYaw: number; headPitch: number; headTilt: number }> = [];
+  const out: Array<{ chest: number; shrug: number; headYaw: number; headPitch: number; headTilt: number; hip: number }> = [];
   for (let t = 0; t < seconds; t += 1 / 60) out.push({ ...life.step(1 / 60, speed, calm, toward) });
   return out;
 };
@@ -53,7 +53,7 @@ describe('bearing', () => {
   it('has a way of standing for every hero, a few degrees from upright', () => {
     for (const hero of HERO_IDS) {
       const b = BEARING[hero];
-      for (const v of [b.chest, b.head, b.tilt, b.shrug]) expect(Math.abs(v)).toBeLessThanOrEqual(8);
+      for (const v of [b.chest, b.head, b.tilt, b.shrug, b.hip]) expect(Math.abs(v)).toBeLessThanOrEqual(8);
     }
   });
 
@@ -104,5 +104,37 @@ describe('glances', () => {
     life.show(false);
     const after = watch(life, 30).map((t) => Math.abs(t.headYaw));
     expect(after.at(-1)!).toBeLessThan(0.1 * DEG);
+  });
+});
+
+describe('weight', () => {
+  it('rests on one leg and shifts to the other every few seconds, easing across', () => {
+    const life = new IdleLife('pyromancer', seeded(8));
+    // Once it has settled into standing.
+    watch(life, 2);
+    const hip = watch(life, 60).map((t) => t.hip);
+    const most = BEARING.pyromancer.hip * DEG;
+    for (const h of hip) expect(Math.abs(h)).toBeLessThanOrEqual(most + 1e-9);
+    // Crossings from one leg to the other: one every 5 to 10 seconds.
+    const sides = hip.map((h) => Math.sign(h)).filter((s, i, all) => s !== 0 && s !== all[i - 1]);
+    expect(sides.length).toBeGreaterThanOrEqual(6);
+    expect(sides.length).toBeLessThanOrEqual(13);
+    // No jump between two sixtieths: the shift takes a second and a half.
+    for (let i = 1; i < hip.length; i++) expect(Math.abs(hip[i]! - hip[i - 1]!)).toBeLessThan(((2 * most) / 1.5 / 60) * 1.6);
+    // Most of the time the weight is well onto a leg.
+    expect(hip.filter((h) => Math.abs(h) > most * 0.5).length).toBeGreaterThan(hip.length * 0.6);
+  });
+
+  it('stands square while it runs, casts or is down', () => {
+    const life = new IdleLife('rogue', seeded(9));
+    watch(life, 3);
+    expect(Math.abs(watch(life, 2, 5, 0).at(-1)!.hip)).toBeLessThan(0.01 * DEG);
+  });
+
+  it('does not shift in step with the hero beside it', () => {
+    const a = watch(new IdleLife('cleric', seeded(10)), 30).map((t) => Math.sign(t.hip));
+    const b = watch(new IdleLife('cleric', seeded(11)), 30).map((t) => Math.sign(t.hip));
+    const same = a.filter((s, i) => s === b[i]).length;
+    expect(same).toBeLessThan(a.length * 0.9);
   });
 });
