@@ -5,6 +5,7 @@
 // drawn on the ground is a ring of light and not a flat disc.
 
 import * as THREE from 'three';
+import type { Ground as FootGround } from '../audio/ground';
 import type { WorldView } from '../world';
 import type { Projectile } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
@@ -364,6 +365,15 @@ export interface Palette {
   paintCool: RGB;
   light: number;
 }
+/** The dust a foot kicks up from each kind of ground: how much, and its colour in the low sun. */
+export const FOOT_DUST: Readonly<Record<FootGround, { amount: number; color: [number, number, number] }>> = {
+  earth: { amount: 1, color: [0.62, 0.52, 0.4] },
+  stone: { amount: 0.55, color: [0.66, 0.62, 0.55] },
+  hay: { amount: 0.8, color: [0.8, 0.7, 0.46] },
+  grass: { amount: 0.25, color: [0.56, 0.52, 0.4] },
+  wood: { amount: 0.2, color: [0.6, 0.55, 0.47] },
+};
+
 export const FIRE: Palette = {
   hot: [1.6, 0.75, 0.16], mid: [1.3, 0.3, 0.03], cool: [0.6, 0.06, 0.01],
   paintHot: [1.0, 0.72, 0.2], paintMid: [1.0, 0.27, 0.02], paintCool: [0.72, 0.08, 0.01],
@@ -568,6 +578,8 @@ export class Effects {
   readonly mist = new Particles(500, false, 0.5, null, 'smoke');
   /** Bodies of flame that pour and billow: a Kilnbreath's jet, and what it sets alight. */
   readonly fire = new Particles(500, false, 0.3, null, 'flame');
+  /** Dust kicked up by feet: a pool of its own, so a crowd running about never takes the smoke of the spells. */
+  readonly dust = new Particles(320, false, 0.5, null, 'smoke');
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
   private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
@@ -576,7 +588,7 @@ export class Effects {
 
   /** Shows or puts away the sparks, flames and smoke, which lie outside `scene` (a replay is on in their place). */
   setSparksShown(on: boolean): void {
-    for (const p of [this.glow, this.paint, this.licks, this.mist, this.fire]) p.points.visible = on;
+    for (const p of [this.glow, this.paint, this.licks, this.mist, this.fire, this.dust]) p.points.visible = on;
     // The lights go with them, to the replay that borrows them, put out for it and again when they come back.
     this.lent = !on;
     for (const slot of this.lights) {
@@ -630,7 +642,7 @@ export class Effects {
     world.add(this.scene);
     // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
     // number of lights the picture is drawn with costs a stall, so these stay out of the group.
-    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points, this.fire.points);
+    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points, this.fire.points, this.dust.points);
     if (lightsOf) this.lights = lightsOf.lights;
     else for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
@@ -1162,6 +1174,31 @@ export class Effects {
     this.mist.spawn({ pos, vel: this.scratch.set(0, 1, 0), life: 0.6, size: [0.8, 2.2], color: [0.9, 0.82, 0.62], alpha: 0.4 });
   }
 
+  /**
+   * A foot coming down at `pos` (the ground under the sole), `strength` 0 to 1 (a walk to a hard run; more for a
+   * heavy landing, which throws it out in a ring), on `ground`: a low puff of its dust, rolling out along the
+   * ground and thinning. Bare earth gives the most, grass and boards hardly any.
+   */
+  footDust(pos: THREE.Vector3, strength: number, ground: FootGround, landing = false): void {
+    const kind = FOOT_DUST[ground];
+    const s = Math.min(1.6, strength) * kind.amount;
+    if (s < 0.04) return;
+    const n = landing ? 7 : 3;
+    for (let i = 0; i < n; i++) {
+      const out = landing ? this.scratch.set(Math.cos((i / n) * Math.PI * 2), 0, Math.sin((i / n) * Math.PI * 2)) : this.randomDir(this.scratch).setY(0);
+      out.multiplyScalar(this.rand(0.25, 0.6) * (landing ? 1.8 : 1) * (0.5 + s)).setY(this.rand(0.08, 0.22));
+      this.dust.spawn({
+        pos: this.scratch2.set(pos.x + this.rand(-0.06, 0.06), pos.y + 0.05, pos.z + this.rand(-0.06, 0.06)),
+        vel: out,
+        life: this.rand(0.7, 1.1) * (landing ? 1.3 : 1),
+        size: [0.15 + 0.1 * s, (0.5 + 0.4 * s) * (landing ? 1.4 : 1)],
+        color: kind.color,
+        alpha: Math.min(0.42, 0.2 * s + 0.06),
+        drag: 2.4,
+      });
+    }
+  }
+
   /** A pot, crate or keg bursting (breakables.ts): a spray of grit in its own colour and a puff of its dust. The
    * scraps are drawn unlit, so they are kept dark and few, or in shade they shine like embers; the lit pieces
    * themselves carry the burst. */
@@ -1352,5 +1389,6 @@ export class Effects {
     this.licks.update(dt);
     this.mist.update(dt);
     this.fire.update(dt);
+    this.dust.update(dt);
   }
 }
