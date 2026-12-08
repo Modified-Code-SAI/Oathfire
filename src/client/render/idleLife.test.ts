@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { HERO_IDS } from '../../sim/data';
+import { BEARING, IdleLife } from './idleLife';
+
+const DEG = Math.PI / 180;
+const seeded = (seed: number): (() => number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+/** Steps a body standing (or running) for `seconds`, and gives the turns at each sixtieth. */
+const watch = (life: IdleLife, seconds: number, speed = 0, calm = 1, toward?: (at: THREE.Vector3) => { yaw: number; pitch: number }) => {
+  const out: Array<{ chest: number; shrug: number; headYaw: number; headPitch: number; headTilt: number }> = [];
+  for (let t = 0; t < seconds; t += 1 / 60) out.push({ ...life.step(1 / 60, speed, calm, toward) });
+  return out;
+};
+
+/** Breaths a minute, from the chest's rises. */
+const rate = (chest: number[]): number => {
+  let rises = 0;
+  const mid = (Math.max(...chest) + Math.min(...chest)) / 2;
+  for (let i = 1; i < chest.length; i++) if (chest[i - 1]! > mid && chest[i]! <= mid) rises++;
+  return (rises / (chest.length / 60)) * 60;
+};
+
+describe('breath', () => {
+  it('lifts the chest and shoulders slowly at rest', () => {
+    const life = new IdleLife(undefined, seeded(1));
+    const turns = watch(life, 30);
+    const chest = turns.map((t) => t.chest);
+    expect(rate(chest)).toBeGreaterThan(12);
+    expect(rate(chest)).toBeLessThan(16);
+    expect(Math.min(...chest)).toBeCloseTo(-1.1 * DEG, 3);
+    expect(Math.max(...chest)).toBeCloseTo(0, 3);
+    // The shoulders rise as the chest lifts.
+    const deepest = chest.indexOf(Math.min(...chest));
+    expect(turns[deepest]!.shrug).toBeGreaterThan(0.8 * 1.1 * DEG * 0.99);
+  });
+
+  it('comes quicker and deeper after a hard run, and settles again', () => {
+    const life = new IdleLife(undefined, seeded(2));
+    watch(life, 4, 5, 0);
+    expect(life.wind).toBe(1);
+    const winded = watch(life, 4).map((t) => t.chest);
+    expect(rate(winded)).toBeGreaterThan(24);
+    expect(Math.min(...winded)).toBeLessThan(-2 * DEG);
+    watch(life, 10);
+    expect(life.wind).toBe(0);
+    const rested = watch(life, 20).map((t) => t.chest);
+    expect(rate(rested)).toBeLessThan(16);
+  });
+});
+
+describe('bearing', () => {
+  it('has a way of standing for every hero, a few degrees from upright', () => {
+    for (const hero of HERO_IDS) {
+      const b = BEARING[hero];
+      for (const v of [b.chest, b.head, b.tilt, b.shrug]) expect(Math.abs(v)).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it('stands the hero their own way only while they stand at rest', () => {
+    const life = new IdleLife('necromancer', seeded(3));
+    const standing = watch(life, 3).at(-1)!;
+    expect(standing.chest).toBeGreaterThan(BEARING.necromancer.chest * DEG - 1.2 * DEG);
+    expect(standing.headTilt).toBeCloseTo(BEARING.necromancer.tilt * DEG, 3);
+    const running = watch(life, 2, 5, 0).at(-1)!;
+    expect(Math.abs(running.headTilt)).toBeLessThan(0.01 * DEG);
+    expect(running.chest).toBeLessThanOrEqual(0);
+  });
+});
+
+describe('glances', () => {
+  it('never looks about in a match, so the head shows where the hero aims', () => {
+    const life = new IdleLife('rogue', seeded(4));
+    for (const t of watch(life, 40)) expect(t.headYaw).toBe(0);
+  });
+
+  it('looks about now and then while on show, and back ahead between', () => {
+    const life = new IdleLife('rogue', seeded(5));
+    life.show(true);
+    const yaw = watch(life, 40).map((t) => Math.abs(t.headYaw));
+    expect(Math.max(...yaw)).toBeGreaterThan(10 * DEG);
+    expect(Math.max(...yaw)).toBeLessThanOrEqual(34 * DEG + 1e-6);
+    // Some of the time it looks straight ahead.
+    expect(yaw.filter((y) => y < 1 * DEG).length).toBeGreaterThan(yaw.length / 5);
+  });
+
+  it('looks at the onlooker at times', () => {
+    const life = new IdleLife('cleric', seeded(6));
+    const onlooker = new THREE.Vector3(1, 2, 3);
+    let asked: THREE.Vector3 | null = null;
+    life.show(true, onlooker);
+    const yaw = watch(life, 60, 0, 1, (at) => {
+      asked = at;
+      return { yaw: 0.3, pitch: -0.05 };
+    }).map((t) => t.headYaw);
+    expect(asked).toBe(onlooker);
+    expect(yaw.some((y) => Math.abs(y - 0.3) < 0.005)).toBe(true);
+  });
+
+  it('stops looking about once taken off show', () => {
+    const life = new IdleLife('druid', seeded(7));
+    life.show(true);
+    watch(life, 20);
+    life.show(false);
+    const after = watch(life, 30).map((t) => Math.abs(t.headYaw));
+    expect(after.at(-1)!).toBeLessThan(0.1 * DEG);
+  });
+});
