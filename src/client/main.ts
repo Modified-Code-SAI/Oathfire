@@ -35,19 +35,20 @@ import { FIREBASE_CONFIG } from './account/firebase';
 import { firebaseSigner } from './account/signer';
 import { Builds, accountKey, browserKeeper } from './builds/store';
 import { Challenges } from './challenges/store';
-import { CHORUSES, DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
+import { DAWN_RUSH, DRAIN, DRAINED, Feel, HALLOW, HEAT, VEIL, type FeelContext } from './feel/feel';
 import { Bulwark, heldWords } from './feel/guard';
 import { Contact } from './feel/contact';
 import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { is3dFailure, showNotice } from './boot/notice';
 import { UltTally } from './feel/ults';
-import { type FeedHero, Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
 import { rosterFaces } from './hud/roster';
-import { type Blow, Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT, recapOf } from './hud/cues';
+import { Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
 import { GuideCard } from './guide/card';
 import { GuidedMatch } from './guide/play';
+import { BlowsTold, heavy } from './match/blowsTold';
 import { TrialCard } from './trials/card';
 import { TrialPlay } from './trials/play';
 import { MatchIntro } from './intro/intro';
@@ -694,8 +695,6 @@ const start = async (): Promise<void> => {
   /** A Starfall Ride the player is on: where it left the ground, where it comes down, and when in ticks. */
   let ride: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; start: number; ticks: number } | null = null;
   const rideAt = new THREE.Vector3();
-  let quietUntil = 0;
-  const lastBlast = new THREE.Vector3();
 
   // Frame-rate watch.
   let fpsFrames = 0;
@@ -711,7 +710,6 @@ const start = async (): Promise<void> => {
     Object.assign(ran, { frames: 0, seconds: 0, slow: 0, quality: '', chosen: false });
   };
 
-  const v1 = new THREE.Vector3();
   const viewState: ViewState = { speed: 0, grounded: true, velY: 0, lookDx: 0, lookDy: 0, charging: false, charge: 0, targeting: false, ult: 0, guard: false };
   const hudFrame: HudFrame = {
     hp: 1,
@@ -895,13 +893,6 @@ const start = async (): Promise<void> => {
     'fire', 'cast', 'burst', 'melee', 'ray', 'catch', 'arc', 'channelStart', 'channelEnd', 'stance', 'noTarget', 'teleport',
     'chargeStart', 'beam', 'frostRing', 'ultTargetStart', 'ultTargetCancel', 'meteorCall', 'strikeCall',
   ]);
-  /** The foe most lately brought down, and the player's assists as last told, for the word of an assist. */
-  let lastFoeDown = '';
-  let assistsTold = 0;
-  /** The blow that felled each hero, by the unit felled, for the painting in the list of defeats. */
-  const fellBy = new Map<number, string>();
-  // The blows foes landed on the player, for the account of what brought them down. Kept short.
-  const blowsTaken: Blow[] = [];
   /** What the player's own walls of light and dome kept off, told under the crosshair when each is done. */
   const bulwark = new Bulwark();
   /** How many times the player's own Thunderhead struck, told under the crosshair when it is done. */
@@ -1078,10 +1069,7 @@ const start = async (): Promise<void> => {
     input.orbit = null;
     standBack = 0;
     denials.clear();
-    fellBy.clear();
-    blowsTaken.length = 0;
-    lastFoeDown = '';
-    assistsTold = 0;
+    blows.reset();
     pending.length = 0;
     contact.flush();
     replays.begin(next);
@@ -2283,6 +2271,30 @@ const start = async (): Promise<void> => {
   /** The seat to thank or blame for what a unit did. A skeleton's work is its necromancer's. */
   const byMe = (unitId: number | null): boolean => session.creditTo(unitId) === session.me;
 
+  /** What the player is told of the blows of a match as they land (match/blowsTold.ts). */
+  const blows = new BlowsTold(now, {
+    hud,
+    impactHud,
+    fx,
+    replays,
+    guided,
+    get dummies() {
+      return dummies;
+    },
+    get closing() {
+      return closing;
+    },
+    get time() {
+      return time;
+    },
+    byMe,
+    backIn,
+    faceSpawn,
+    rumble: (amount) => {
+      rumbleOwed += amount;
+    },
+  });
+
   /** Hands each thing that happened in the rules to graphics, sound and the display. */
   /** The tick at which a Shielding Vow on the player runs out. */
   let vowUntil = 0;
@@ -2337,110 +2349,15 @@ const start = async (): Promise<void> => {
         else if (!slot) for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
       } else if (ev.type === 'stance') for (const any of ['alt', 'q', 'f', 'ult'] as const) denials.answered(any);
     }
+    blows.handle(ev, mine);
+    jolt(ev, mine);
+  };
+
+  /** The camera's answer to a thing that happened: a shake, a flash at the edges of sight, a kick of the lens. */
+  const jolt = (ev: SimEvent, mine: boolean): void => {
     switch (ev.type) {
-      case 'fire':
-        if (!mine) break;
-        hud.fired();
-        break;
-      case 'impact':
-        lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
-        break;
-      case 'damage': {
-        const target = sim.unit(ev.target);
-        const source = sim.unit(ev.source);
-        const fromBlast = ev.ability === 'cinderBurst' || ev.ability === 'cinderfall' || ev.ability === 'sparkBurst' || ev.ability === 'emberRain' || ev.ability === 'scorchedExit' || ev.ability === 'starfallRide';
-        const from = fromBlast ? lastBlast : source ? v1.set(source.pos.x, source.pos.y, source.pos.z) : v1.set(hero.pos.x, hero.pos.y, hero.pos.z);
-        dummies?.onDamage(ev.target, ev.amount, from.x, from.z);
-        if (ev.killed) fellBy.set(ev.target, ev.ability);
-        if (ev.target === hero.id) {
-          // Where it came from, for the arc that points there while the player turns to face it.
-          hud.hurt(source && source !== hero ? { x: source.pos.x, z: source.pos.z } : null, Math.min(1, ev.amount / 700));
-          const by = session.creditTo(ev.source);
-          if (by && by.team !== session.me.team && ev.amount > 0) {
-            blowsTaken.push({ by: by.index, ability: ev.ability, amount: ev.amount, at: sim.tick / TICK_RATE });
-            if (blowsTaken.length > 80) blowsTaken.shift();
-          }
-          shake(Math.min(0.3, ev.amount / 2600));
-        } else if (byMe(ev.source)) {
-          if (target?.hero && target.team !== hero.team && ev.amount > 0) guided.hitFoe();
-          // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
-          const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
-          hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
-          // A tick in the hands for each blow landed, and a knock for one that fells.
-          rumbleOwed += ev.killed ? 0.3 : 0.04;
-          if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
-        }
-        break;
-      }
-      case 'immune': {
-        // The player's blow reached someone who cannot be hurt just then: told, so it is not taken for a miss.
-        const target = sim.unit(ev.target);
-        if (ev.target === hero.id || !byMe(ev.source)) break;
-        hud.hit(false, 0, 'immune');
-        if (target) hud.immune(ev.target, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
-        break;
-      }
-      case 'barrierHit':
-        // A blow of the player's stopped by a wall: a duller mark, so they know what they are striking.
-        if (byMe(ev.source) && sim.barriers.find((b) => b.id === ev.barrier)?.team !== hero.team) hud.hit(false, ev.amount, 'wall');
-        break;
-      case 'heal': {
-        // Health given back shows as a green number: beside the player's own health when it is theirs, and over
-        // the head of anyone else they (or something of theirs, like a totem) have healed.
-        const target = sim.unit(ev.target);
-        if (target?.dummy) dummies?.onMend(ev.target);
-        if (ev.target === hero.id) hud.healed(ev.amount);
-        else if (byMe(ev.source) && target) {
-          hud.healNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
-          // Healing the player's own hands gave lands at the crosshair, as a hit does. A totem's pulses do not.
-          if (ev.source === hero.id) impactHud.mend(ev.amount);
-        }
-        break;
-      }
-      case 'death': {
-        const unit = sim.unit(ev.unit);
-        // Read below, then forgotten: the next time this hero falls it will be to some other blow.
-        const felled = fellBy.get(ev.unit);
-        fellBy.delete(ev.unit);
-        const fallen = session.seatOf(ev.unit);
-        if (unit?.dummy) {
-          dummies?.onDeath(ev.unit);
-          const at = dummies?.center(ev.unit);
-          if (at) fx.strawBurst(at);
-          if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy', true);
-        } else if (fallen) {
-          const by = session.creditTo(ev.killer);
-          // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
-          if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
-          const team = session.me.team;
-          const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team, card: seat.card ?? null });
-          if (fallen.team !== team) lastFoeDown = fallen.name;
-          hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
-          if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
-          if (fallen === session.me) {
-            hud.setFallen(backIn());
-            const harm = recapOf(blowsTaken, sim.tick / TICK_RATE).flatMap((r) => {
-              const seat = session.seats.find((x) => x.index === r.by);
-              return seat ? [{ who: named(seat), total: r.total, ability: r.ability }] : [];
-            });
-            blowsTaken.length = 0;
-            hud.fallenAccount(by && by !== fallen ? named(by) : null, felled ?? null, harm);
-            replays.fallen(ev, felled ?? null);
-          }
-        }
-        break;
-      }
-      case 'frozen':
-        dummies?.onHeld(ev.unit, ev.ability === 'frostRing');
-        break;
-      case 'respawn':
-        dummies?.onRespawn(ev.unit);
-        if (ev.unit === hero.id) {
-          hud.setFallen(null);
-          faceSpawn();
-          // Back in play: the replay of the fall gives way at once.
-          if (!closing) replays.stop();
-        }
+      case 'damage':
+        if (ev.target === hero.id) shake(Math.min(0.3, ev.amount / 2600));
         break;
       case 'beam':
         if (!mine) break;
@@ -2451,38 +2368,21 @@ const start = async (): Promise<void> => {
         burst(0x9fe2ff, 0.4);
         shake(0.16);
         break;
-      case 'shield': {
+      case 'shield':
         // A shield of holy light on the player themselves is told by a glow at the edge of their sight while it holds.
         if (ev.target === hero.id && ev.ability === 'shieldingVow') vowUntil = sim.tick + ticks(ev.duration);
-        // A shield the player gave someone else rises over them as a pale blue number, as a heal rises green.
-        const target = sim.unit(ev.target);
-        if (ev.target !== hero.id && byMe(ev.source) && target) {
-          hud.shieldNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z));
-          if (target.dummy) dummies?.onMend(ev.target);
-        }
         break;
-      }
       case 'teleport':
         // Reeled back along a Duskstep, the eye is snatched in rather than thrown wide: the feel does that.
         if (!mine || feel.steppedBack) break;
         burst(STEP_FLASH[heroId] ?? 0xffffff, 0.55);
         fovKick = 13;
         break;
-      case 'ultReady':
-        if (mine) hud.ultReady();
-        break;
       case 'meteorImpact':
       case 'burst': {
-        // The player's chorus: how many friends it reached, under the crosshair.
-        const friends = ev.type === 'burst' && mine && CHORUSES.has(ev.ability) ? ev.hits - 1 : 0;
-        if (friends > 0) impactHud.tally(friends === 1 ? '1 ally healed' : `${friends} allies healed`);
-        // The player's own Avalanche: how many it came down on.
-        if (ev.type === 'burst' && mine && ev.ability === 'avalanche' && ev.hits > 0) impactHud.tally(`Avalanche stunned ${ev.hits} ${ev.hits === 1 ? 'foe' : 'foes'}`);
+        if (!heavy(ev)) break;
         // A Vaulting Rush comes down hard enough to feel, though far short of an Avalanche.
         const vault = ev.type === 'burst' && ev.ability === 'vaultingRush';
-        const heavy = ev.type === 'meteorImpact' || ev.ability === 'avalanche' || ev.ability === 'ossuaryGiant' || vault;
-        if (!heavy) break;
-        lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
         const near = Math.max(0, 1 - d / (ev.type === 'meteorImpact' ? 60 : 30));
         const weight = ev.type === 'meteorImpact' ? 1 : vault ? 0.34 : 0.6;
@@ -2509,7 +2409,6 @@ const start = async (): Promise<void> => {
         }
         break;
       case 'strikeLand':
-        lastBlast.set(ev.pos.x, ev.pos.y, ev.pos.z);
         if (ev.kind === 'starfallRide') {
           // It lands like the great meteor, a little lighter.
           const d = Math.hypot(ev.pos.x - hero.pos.x, ev.pos.y - hero.pos.y, ev.pos.z - hero.pos.z);
@@ -2521,12 +2420,6 @@ const start = async (): Promise<void> => {
       case 'stun':
       case 'knock':
         if (mine) shake(0.45);
-        break;
-      case 'noTarget':
-        if (mine && time > quietUntil) {
-          quietUntil = time + 1.5;
-          hud.notice('No one in your sights for that.', 1.4);
-        }
         break;
       default:
         break;
@@ -2601,6 +2494,16 @@ const start = async (): Promise<void> => {
     return seat;
   };
 
+  /**
+   * The working values of a frame that one stage hands to the next (see advance): where the eye stands, how the hero
+   * moves, what the camera shows. Kept from frame to frame, so that none is made each frame.
+   */
+  const cam = { px: 0, feetY: 0, pz: 0, groundSpeed: 0, tread: 0, asleep: false, staged: false, watchedSeat: null as Seat | null, width: 0, height: 0 };
+
+  /**
+   * One frame: the rules stepped on, then the eye, the hands, what happened, the sound and the world, the display,
+   * and the picture drawn, each a stage below.
+   */
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
@@ -2611,6 +2514,20 @@ const start = async (): Promise<void> => {
     if (running) input.padFrame(dt, padHelp(dt));
     else menu.padFrame(dt, pad);
 
+    const alpha = stepRules(dt, rawDt);
+    drawnAlpha = alpha;
+    rumbleFrame();
+    moveEye(dt, alpha);
+    moveHands(dt);
+    tellWhatHappened(dt);
+    const worldDt = hearAndMoveWorld(dt, alpha);
+    showDisplay(dt, worldDt, alpha);
+    drawPicture(dt);
+    watchFrameRate(rawDt);
+  };
+
+  /** The rules stepped on to now: here, a tick at a time; online, by the server's world. Says how far into the next tick the picture is. */
+  const stepRules = (dt: number, rawDt: number): number => {
     let alpha: number;
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
@@ -2648,16 +2565,20 @@ const start = async (): Promise<void> => {
       }
       alpha = acc / DT;
     }
+    return alpha;
+  };
 
-    drawnAlpha = alpha;
-    // The controller shakes with the blows of the frame, if the player wants it to.
+  /** The controller shakes with the blows of the frame, if the player wants it to. */
+  const rumbleFrame = (): void => {
     if (rumbleOwed > 0.02 && settings.rumble && running) {
       const owed = Math.min(1, rumbleOwed);
       pad.rumble(owed * 1.4, 0.15 + owed * 2, 60 + owed * 220);
     }
     rumbleOwed = 0;
+  };
 
-    // ---- camera
+  /** The camera: in the hero's eye, riding a falling star, stood back, over a team mate's shoulder, or on the menu's stage. */
+  const moveEye = (dt: number, alpha: number): void => {
     const px = hero.prevPos.x + (hero.pos.x - hero.prevPos.x) * alpha;
     const feetY = hero.prevPos.y + (hero.pos.y - hero.prevPos.y) * alpha;
     const pz = hero.prevPos.z + (hero.pos.z - hero.prevPos.z) * alpha;
@@ -2769,8 +2690,21 @@ const start = async (): Promise<void> => {
       gfx.fovOffset = debugEye.fov - verticalFov(settings.fov);
     }
     menu.update(dt);
+    cam.px = px;
+    cam.feetY = feetY;
+    cam.pz = pz;
+    cam.groundSpeed = groundSpeed;
+    cam.tread = tread;
+    cam.asleep = asleep;
+    cam.staged = staged;
+    cam.watchedSeat = watchedSeat;
+    cam.width = width;
+    cam.height = height;
+  };
 
-    // ---- hands and weapon
+  /** The hands and weapon in the player's own view. */
+  const moveHands = (dt: number): void => {
+    const { groundSpeed, tread, asleep, staged } = cam;
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
     viewState.pace = paceOf(tread);
@@ -2794,8 +2728,10 @@ const start = async (): Promise<void> => {
     view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
     // A blow that has just landed holds the arms still in it for a moment.
     view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
+  };
 
-    // ---- everything that happened in the rules since the last frame
+  /** Everything that happened in the rules since the last frame, handed out (dispatch), and the ultimate let go. */
+  const tellWhatHappened = (dt: number): void => {
     // The player's own blows at arm's length are told as they land on screen, not as the swing starts, and the
     // foe each lands on is held still with the arms: see feel/contact.ts.
     for (const ev of contact.sort(pending, hero.id, dt)) dispatch(ev);
@@ -2810,7 +2746,11 @@ const start = async (): Promise<void> => {
     }
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
+  };
 
+  /** The sound, the music, the tints at the edges of sight, and the world moved on. Says how far the world moved. */
+  const hearAndMoveWorld = (dt: number, alpha: number): number => {
+    const { feetY, asleep, watchedSeat } = cam;
     sound.goal = session.objective;
     director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
@@ -2858,8 +2798,12 @@ const start = async (): Promise<void> => {
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
+    return worldDt;
+  };
 
-    // ---- on-screen display
+  /** The on-screen display: health and abilities, the score, the objective, the scoreboard, names over heads, the wheels. */
+  const showDisplay = (dt: number, worldDt: number, alpha: number): void => {
+    const { width, height } = cam;
     hudFrame.hp = hero.alive ? hero.hp : 0;
     hudFrame.maxHp = hero.maxHp;
     hudFrame.shield = hero.shield;
@@ -2891,10 +2835,7 @@ const start = async (): Promise<void> => {
     const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
     hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
-    // An assist counted for the player: told under the crosshair with the name of the foe who fell. Online the
-    // count can come a moment after the defeat, so this watches the count rather than the defeat.
-    if (session.me.assists > assistsTold && lastFoeDown) hud.assist(lastFoeDown);
-    assistsTold = session.me.assists;
+    blows.watchAssists();
     for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
     oathsTold.watch(worldDt, alpha);
@@ -2968,7 +2909,11 @@ const start = async (): Promise<void> => {
     if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
     chatView.update(dt);
+  };
 
+  /** The picture drawn: a replay's world over the match's while one is on, then the frame itself. */
+  const drawPicture = (dt: number): void => {
+    const { staged, watchedSeat } = cam;
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
     const replaying = replays.frame(dt, time, gfx.camera, canvas.height);
@@ -2994,8 +2939,10 @@ const start = async (): Promise<void> => {
     if (staged || intro.active || watchedSeat) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
+  };
 
-    // ---- frame rate, and stepping the picture quality down if it is struggling
+  /** The frame rate, counted for the note on how smoothly a match ran, and the picture quality stepped down if it is struggling. */
+  const watchFrameRate = (rawDt: number): void => {
     fpsFrames++;
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
