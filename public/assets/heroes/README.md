@@ -582,7 +582,13 @@ Seen by others, a beast is moved on top of its clips by `src/client/render/beast
   tip) that lags behind the body's turn and passes 85 % of its swing on to the next; at rest it sways a
   little on its own.
 - **Its paws kick dust** where they come down (the same `Stride` that finds a hero's footfalls in
-  `footIk.ts`: a paw lifted 5 cm that stops lowering within 7 cm of its rest), through the heroes' `footDust`.
+  `footIk.ts`: a paw lifted 5 cm that stops lowering within 7 cm of its rest, measured along the body as it
+  lies), through the heroes' `footDust`.
+- **It lies along the ground** (`lie`): the map's solid shapes are probed under its fore paws, its hind paws
+  and to each side (`beastGroundOf` in `actors.ts`, 0.8 m above to 0.9 m below its footing). It tips nose up or
+  down between the two ends (at most 0.5 radians), rolls with 60 % of a slope across it (at most 0.2), and is
+  raised or lowered to meet both ends (at most 35 cm, for steps under the middle of the body), eased in at 10
+  a second. Level in the air.
 
 None of it runs while the beast is down or dead; then the body is set upright again.
 

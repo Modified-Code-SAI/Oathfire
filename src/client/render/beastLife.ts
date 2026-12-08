@@ -6,10 +6,11 @@
 //   - the head, and a little of the neck and shoulders, turn to where the druid looks, up and down as well as about;
 //   - the body banks into a turn at a run, and dips forward as it sets off and back as it pulls up;
 //   - a tail swings as a chain of springs: it lags a turn and swings past, and sways at rest;
-//   - each paw tells where it comes down in a stride, for the dust it kicks up.
+//   - each paw tells where it comes down in a stride, for the dust it kicks up;
+//   - the body lies along the ground under its paws, nose up a ramp or a flight of steps and down the other way.
 
 import * as THREE from 'three';
-import { Stride } from './footIk';
+import { type Ground, Stride } from './footIk';
 
 /** How the beast is moving this frame, in its own terms. */
 export interface BeastMove {
@@ -24,6 +25,8 @@ export interface BeastMove {
   pitch: number;
   /** Whether it is on its feet: in the air or down, the body neither banks nor kicks up dust. */
   grounded: boolean;
+  /** The ground under a point near the beast's own footing, to lie along; without it the beast stands level. */
+  ground?: Ground | null;
 }
 
 /** How far the head turns to look, at most, and how the turn is shared from the shoulders up. */
@@ -41,14 +44,24 @@ const TURN_MOST = 10;
 const SPEEDING_MOST = 40;
 /** A paw has come down once lifted this far since it last came down, and within this of its rest, in metres. */
 const PAW = { rise: 0.05, near: 0.07 };
+/**
+ * Lying along the ground: the most it tips nose up or down and rolls, radians, how much of a slope across it the body
+ * rolls with (an animal keeps its back nearer level than the ground), the most it is raised or lowered to meet a step,
+ * metres, and how quickly it follows, a second.
+ */
+const LIE = { pitchMost: 0.5, rollMost: 0.2, roll: 0.6, liftMost: 0.35, ease: 10 };
 
 const up = new THREE.Vector3(0, 1, 0);
-const side = new THREE.Vector3(), ahead = new THREE.Vector3(), at = new THREE.Vector3();
+const side = new THREE.Vector3(), ahead = new THREE.Vector3(), at = new THREE.Vector3(), mid = new THREE.Vector3(), lifted = new THREE.Vector3();
+const normal = new THREE.Vector3();
 const turnQ = new THREE.Quaternion(), by = new THREE.Quaternion(), tilt = new THREE.Euler(0, 0, 0, 'YXZ');
 
 interface Paw {
   bone: THREE.Object3D;
+  /** How high it stands above the ground at rest, how far ahead of the middle of the body and how far to one side, metres. */
   rest: number;
+  ahead: number;
+  across: number;
   stride: Stride;
 }
 
@@ -66,8 +79,13 @@ export class BeastLife {
   private bank = 0;
   private dip = 0;
   private time = Math.random() * 10;
-  /** How the whole beast stands, untilted. */
+  /** How the whole beast stands, untilted, and where. */
   private readonly baseTurn: THREE.Quaternion;
+  private readonly basePlace: THREE.Vector3;
+  /** How it lies along the ground now: nose up, rolled to its right, raised, in radians and metres. */
+  private climb = 0;
+  private roll = 0;
+  private lift = 0;
 
   /** Finds what it can move on a beast standing as made: a head and neck, a tail, paws. Null if there is nothing. */
   static on(root: THREE.Object3D): BeastLife | null {
@@ -75,11 +93,16 @@ export class BeastLife {
     const bone = (name: string): THREE.Object3D | null => root.getObjectByName(name) ?? null;
     const tail: THREE.Object3D[] = [];
     for (let i = 1; bone(`tail_0${i}`); i++) tail.push(bone(`tail_0${i}`)!);
-    const base = root.getWorldPosition(at).y;
+    const centre = root.getWorldPosition(new THREE.Vector3());
+    root.getWorldQuaternion(turnQ);
+    ahead.set(0, 0, 1).applyQuaternion(turnQ).setY(0).normalize();
+    side.crossVectors(up, ahead).normalize();
     const paws: Paw[] = [];
     for (const name of ['hand_l', 'hand_r', 'foot_l', 'foot_r']) {
       const b = bone(name);
-      if (b) paws.push({ bone: b, rest: Math.max(0, b.getWorldPosition(at).y - base), stride: new Stride(PAW.rise, PAW.near) });
+      if (!b) continue;
+      b.getWorldPosition(at).sub(centre);
+      paws.push({ bone: b, rest: Math.max(0, at.y), ahead: at.dot(ahead), across: Math.abs(at.dot(side)), stride: new Stride(PAW.rise, PAW.near) });
     }
     const head = bone('Head'), neck = bone('neck_01'), spine = bone('spine_02');
     if (!head && !tail.length && !paws.length) return null;
@@ -99,12 +122,24 @@ export class BeastLife {
     this.tail = tail.map((bone, i) => ({ bone, swing: 0, speed: 0, hz: TAIL.hz + ((TAIL.tipHz - TAIL.hz) * i) / Math.max(1, tail.length - 1) }));
     this.fallen = paws.map(() => new THREE.Vector3());
     this.baseTurn = root.quaternion.clone();
+    this.basePlace = root.position.clone();
+    const mean = (list: Paw[], of: (p: Paw) => number): number => list.reduce((sum, p) => sum + of(p), 0) / Math.max(1, list.length);
+    const fore = paws.filter((p) => p.bone.name.startsWith('hand')), hind = paws.filter((p) => p.bone.name.startsWith('foot'));
+    this.fore = fore.length ? mean(fore, (p) => p.ahead) : 0;
+    this.hind = hind.length ? mean(hind, (p) => p.ahead) : 0;
+    this.across = Math.max(0.2, mean(paws, (p) => p.across));
   }
+
+  /** How far ahead of the middle the fore paws stand, behind it the hind paws (negative), and to each side, metres. */
+  private readonly fore: number;
+  private readonly hind: number;
+  private readonly across: number;
 
   /** Stands the beast upright again, for as long as nothing is laid over its clips (down, say). */
   rest(): void {
-    this.bank = this.dip = 0;
+    this.bank = this.dip = this.climb = this.roll = this.lift = 0;
     this.root.quaternion.copy(this.baseTurn);
+    this.root.position.copy(this.basePlace);
     this.footfalls.length = 0;
   }
 
@@ -116,6 +151,11 @@ export class BeastLife {
   /** The bank into a turn now, radians, positive to the left. */
   get banked(): number {
     return this.bank;
+  }
+
+  /** How it lies along the ground now: nose up and rolled to its right in radians, raised in metres (for tests). */
+  get lying(): { climb: number; roll: number; lift: number } {
+    return { climb: this.climb, roll: this.roll, lift: this.lift };
   }
 
   /**
@@ -136,8 +176,11 @@ export class BeastLife {
     const dipTo = move.grounded ? clamp(move.speeding * BANK.dip, BANK.dipMost) : 0;
     this.bank += (bankTo - this.bank) * ease;
     this.dip += (dipTo - this.dip) * ease;
+    this.lie(dt, move);
     // In its own frame: about its side line (x) nose down, about the way it faces (z) to its right; a left bank is a negative turn.
-    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip, 0, -this.bank)));
+    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip - this.climb, 0, this.roll - this.bank)));
+    this.root.position.copy(this.basePlace);
+    this.root.position.y += this.lift;
 
     this.root.updateWorldMatrix(true, true);
     this.root.getWorldQuaternion(turnQ);
@@ -184,12 +227,48 @@ export class BeastLife {
     }
   }
 
-  /** Where each paw comes down, on the ground the beast stands on. */
+  /**
+   * Lies the body along the ground under its paws: tipped from the ground under its hind paws to that under its fore
+   * paws, rolled a little with the ground from side to side, and raised or lowered to meet them (on a flight of steps
+   * the middle of the body can be over a lower step than either end). Level in the air.
+   */
+  private lie(dt: number, move: BeastMove): void {
+    let climbTo = 0, rollTo = 0, liftTo = 0;
+    const ground = move.ground;
+    if (ground && move.grounded && this.fore > this.hind) {
+      // Where it stands and the way it faces, untilted.
+      const parent = this.root.parent;
+      parent?.updateWorldMatrix(true, false);
+      mid.copy(this.basePlace);
+      if (parent) parent.localToWorld(mid);
+      if (parent) parent.getWorldQuaternion(turnQ).multiply(this.baseTurn);
+      else turnQ.copy(this.baseTurn);
+      ahead.set(0, 0, 1).applyQuaternion(turnQ).setY(0).normalize();
+      side.crossVectors(up, ahead).normalize();
+      const under = (along: number, across: number): number =>
+        ground(mid.x + ahead.x * along + side.x * across, mid.z + ahead.z * along + side.z * across, mid.y, normal) ?? mid.y;
+      const fore = under(this.fore, 0), hind = under(this.hind, 0);
+      const span = this.fore - this.hind;
+      climbTo = clamp(Math.atan2(fore - hind, span), LIE.pitchMost);
+      // Left higher than right rolls it to its right.
+      rollTo = clamp(Math.atan2(under(0, this.across) - under(0, -this.across), 2 * this.across) * LIE.roll, LIE.rollMost);
+      // The body's line through both ends, at its middle.
+      const slope = Math.tan(climbTo);
+      liftTo = clamp((fore - this.fore * slope + hind - this.hind * slope) / 2 - mid.y, LIE.liftMost);
+    }
+    const ease = Math.min(1, dt * LIE.ease);
+    this.climb += (climbTo - this.climb) * ease;
+    this.roll += (rollTo - this.roll) * ease;
+    this.lift += (liftTo - this.lift) * ease;
+  }
+
+  /** Where each paw comes down, on the ground the beast stands on: its height measured up from its own belly, tilted as it lies. */
   private stride(move: BeastMove): void {
-    const base = this.root.getWorldPosition(at).y;
+    this.root.getWorldPosition(mid);
+    lifted.set(0, 1, 0).applyQuaternion(this.root.getWorldQuaternion(turnQ));
     this.paws.forEach((paw, i) => {
-      paw.bone.getWorldPosition(at);
-      if (paw.stride.step(at.y - base - paw.rest) && move.grounded) this.footfalls.push(this.fallen[i]!.set(at.x, base, at.z));
+      const high = paw.bone.getWorldPosition(at).sub(mid).dot(lifted) - paw.rest;
+      if (paw.stride.step(high) && move.grounded) this.footfalls.push(this.fallen[i]!.copy(at).add(mid).addScaledVector(lifted, -(high + paw.rest)));
     });
   }
 }
