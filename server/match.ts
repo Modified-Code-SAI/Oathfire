@@ -186,7 +186,25 @@ export const AWAY_TICKS = TICK_RATE * 5;
  * once they are there to play.
  */
 export const AWAY_LET_GO_TICKS = TICK_RATE * 180;
+/**
+ * A player whose game still sends, but who has touched nothing for this long: no key, button, mouse or stick. They
+ * have walked away from a page left open, or sit in its menu. The seat's bot plays the hero for them, as for one
+ * whose page has gone quiet, and hands it back the moment they move. Well past the wait to go back into the fight
+ * after a defeat, its replay and a look at the scoreboard, in which a player may rightly touch nothing.
+ */
+export const IDLE_TICKS = TICK_RATE * 45;
+/**
+ * In Quick play, idle this long, they are let go with a word of why, and their game does not come back by itself:
+ * a seat among strangers is not held for a page nobody is at.
+ */
+export const IDLE_LET_GO_TICKS = TICK_RATE * 180;
+/** What a player let go for standing idle in Quick play is told. */
+export const IDLE_LET_GO_MESSAGE = 'You were away from the keys for three minutes, so your seat went to someone else. Play finds you a new match.';
 const HELD_EVENTS_MAX = 600;
+
+/** Whether an input moves, presses or looks anything that the one before it did not: someone is at the keys. */
+const touched = (cmd: InputCmd, before: InputCmd): boolean =>
+  cmd.buttons !== 0 || cmd.moveX !== 0 || cmd.moveZ !== 0 || Math.abs(cmd.yaw - before.yaw) > 1e-4 || Math.abs(cmd.pitch - before.pitch) > 1e-4;
 
 /** A key that takes a seat back after a dropped link. Long and random, so that nobody can guess another's. */
 const newKey = (): string => randomBytes(15).toString('base64url');
@@ -239,6 +257,11 @@ export class Player {
   heardAt = -1;
   /** True while the seat's bot plays the hero for them, because nothing has come from them for a while. */
   absent = false;
+  /**
+   * The tick on which this player last moved, pressed or looked anything: -1 until their first input. Their game
+   * sends every frame whether or not anyone is at it, so this is what says whether anyone is.
+   */
+  movedAt = -1;
 
   constructor(
     readonly conn: Connection,
@@ -1099,6 +1122,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
     if (data.length === 0 || data.length > MAX_CLIENT_MESSAGE_BYTES) return false;
     // Still on its way over a connection that a newer one has taken over from: it belongs to the newer one.
     player = player.current;
+    // Back after a spell of sending nothing (a tab brought back, a machine woken): someone brought it back.
+    if (player.heardAt >= 0 && this.sim.tick - player.heardAt > AWAY_TICKS) player.movedAt = this.sim.tick;
     player.heardAt = this.sim.tick;
     try {
       const r = new ByteReader(data);
@@ -1147,7 +1172,9 @@ export class Match extends MatchCore<Seat, ServerSim> {
    * again. A player not yet heard from at all is still getting ready to play: their hero waits for them.
    */
   private standIn(seat: Seat, player: Player, tick: number): boolean {
-    const absent = this.bots && !this.idleBots && player.heardAt >= 0 && tick - player.heardAt > AWAY_TICKS;
+    const gone = player.heardAt >= 0 && tick - player.heardAt > AWAY_TICKS;
+    const idle = player.movedAt >= 0 && tick - player.movedAt > IDLE_TICKS;
+    const absent = this.bots && !this.idleBots && (gone || idle);
     if (absent !== player.absent) {
       player.absent = absent;
       if (absent) seat.bot.control(seat.unit);
@@ -1156,9 +1183,19 @@ export class Match extends MatchCore<Seat, ServerSim> {
     return absent;
   }
 
-  /** Lets go of players nothing has come from for `AWAY_LET_GO_TICKS`, keeping their seats for them to come back to. */
+  /**
+   * Lets go of players nothing has come from for `AWAY_LET_GO_TICKS`, keeping their seats for them to come back to;
+   * and in Quick play, of players who have touched nothing for `IDLE_LET_GO_TICKS`, telling them why.
+   */
   private letGoOfAbsent(): void {
     for (const player of [...this.players]) {
+      if (this.quick && player.movedAt >= 0 && this.sim.tick - player.movedAt > IDLE_LET_GO_TICKS) {
+        // Told as a refusal is, which their game takes as the end, and does not come back from by itself.
+        this.sendText(player, { t: 'error', code: 'kicked', message: IDLE_LET_GO_MESSAGE });
+        this.drop(player);
+        player.conn.close();
+        continue;
+      }
       if (player.heardAt < 0 || this.sim.tick - player.heardAt <= AWAY_LET_GO_TICKS) continue;
       this.drop(player);
       player.conn.close();
@@ -1182,6 +1219,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     player.quietTicks = 0;
     player.waiting.delete(tick);
     player.appliedTick = tick;
+    if (player.movedAt < 0 || touched(next.cmd, player.lastCmd)) player.movedAt = tick;
     player.viewTick = next.viewTick;
     player.inputAge = Math.max(0, Math.min(INPUT_AGE_MAX_MS, Math.round(now - next.at)));
     player.lastCmd = next.cmd;
