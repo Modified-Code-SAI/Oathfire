@@ -1,0 +1,172 @@
+name: Proofs
+
+# Two robots that show whether a change altered what the game does (tools/proofs/README.md): one plays online rooms
+# of every kind on the match server's code, the other plays sittings of every kind in a built game and writes down
+# everything the player is told. They never hold a change back; what they find is in each run's summary.
+#
+# - Every night they play main twice, which must come out the same (a game that plays differently from one run to
+#   the next has stopped being predictable, and nothing else would notice), and main as it stood a day before,
+#   which says what the day's changes altered.
+# - On a pull request that changes the rules or the match server, the rooms robot plays the change and the main it
+#   was made on. A change meant to alter nothing, such as moving code between files, should leave every room the same.
+# - By hand (Run workflow), both robots compare any commit or branch with main.
+
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+    inputs:
+      against:
+        description: 'A commit or branch to compare with (leave empty for main a day ago)'
+        required: false
+        default: ''
+  pull_request:
+    paths: ['server/**', 'src/sim/**', 'tools/proofs/**', 'package-lock.json']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Which copies of the game to play: "after" is the change (or main), "before" what it is compared with, and
+  # "again" the change once more, to show the robots come out the same twice.
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      before: ${{ steps.pick.outputs.before }}
+      after: ${{ steps.pick.outputs.after }}
+      copies: ${{ steps.pick.outputs.copies }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          AGAINST: ${{ github.event.inputs.against }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          after=$(git rev-parse HEAD)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            before="$BASE"
+            copies='["before","after"]'
+          else
+            if [ -n "$AGAINST" ]; then
+              git fetch -q origin "$AGAINST" 2>/dev/null || true
+              before=$(git rev-parse --verify "origin/$AGAINST^{commit}" 2>/dev/null || git rev-parse --verify "$AGAINST^{commit}" 2>/dev/null || git rev-parse --verify FETCH_HEAD)
+            else
+              before=$(git rev-list -1 --before="24 hours ago" origin/main)
+            fi
+            copies='["before","after","again"]'
+          fi
+          echo "Comparing $after with $before"
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          echo "after=$after" >> "$GITHUB_OUTPUT"
+          echo "copies=$copies" >> "$GITHUB_OUTPUT"
+
+  # Online rooms of every kind, played on the server's own code in memory (tools/proofs/room-marks.mts), about six
+  # minutes a copy. The robot is this run's own, played on each copy.
+  rooms:
+    name: rooms (${{ matrix.copy }})
+    needs: pick
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: ${{ fromJSON(needs.pick.outputs.copies) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: robot
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.copy == 'before' && needs.pick.outputs.before || needs.pick.outputs.after }}
+          path: copy
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: copy/package-lock.json
+      - run: npm ci
+        working-directory: copy
+      - name: Play the rooms
+        working-directory: copy
+        run: node --import tsx ../robot/tools/proofs/room-marks.mts . ../rooms-${{ matrix.copy }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rooms-${{ matrix.copy }}
+          path: rooms-${{ matrix.copy }}.json
+
+  rooms-compared:
+    name: rooms compared
+    needs: [pick, rooms]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rooms-*
+          merge-multiple: true
+      - name: Played twice, the same to the byte
+        if: contains(needs.pick.outputs.copies, 'again')
+        run: node tools/proofs/marks-diff.cjs rooms-after.json rooms-again.json --title="Main played twice"
+      - name: What the change altered
+        run: node tools/proofs/marks-diff.cjs rooms-before.json rooms-after.json --title="${{ needs.pick.outputs.after }} against ${{ needs.pick.outputs.before }}" || echo "::notice title=Rooms played out differently::See the run's summary. That is expected of a change to the rules, and not of one meant to change nothing."
+
+  # Sittings of every kind in a built game, with everything the player is told written down (tools/proofs/told.cjs),
+  # about ten minutes a copy. Not on pull requests: almost every change alters something the player is told.
+  told:
+    name: told (${{ matrix.copy }})
+    needs: pick
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: ${{ fromJSON(needs.pick.outputs.copies) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: robot
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.copy == 'before' && needs.pick.outputs.before || needs.pick.outputs.after }}
+          path: copy
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: copy/package-lock.json
+      - run: npm ci && npx vite build
+        working-directory: copy
+      # The robot is this run's own, played from the copy's folder so that it finds the browser installed there.
+      - name: Play the sittings
+        working-directory: copy
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --only-shell chromium
+          cp ../robot/tools/proofs/told.cjs proof-told.cjs
+          node proof-told.cjs dist --out=../told-${{ matrix.copy }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: told-${{ matrix.copy }}
+          path: told-${{ matrix.copy }}.json
+
+  told-compared:
+    name: told compared
+    needs: [pick, told]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: told-*
+          merge-multiple: true
+      # Two runs of one build can differ by the machine's doing alone: the change is played twice, and what differs
+      # between those two runs is set aside and named (told-diff takes the twice-played build first and third).
+      - name: What the change altered
+        run: node tools/proofs/told-diff.cjs told-after.json told-before.json told-again.json --title="${{ needs.pick.outputs.after }} (first) against ${{ needs.pick.outputs.before }} (second)" || echo "::notice title=The player is told something different::See the run's summary."
