@@ -15,7 +15,7 @@ export type PanelKey =
   | 'sensitivity' | 'fov' | 'invertY' | 'keys'
   | 'padLook' | 'aimAssist' | 'rumble'
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
-  | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'replays' | 'intro'
+  | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'sendNotes' | 'replays' | 'intro'
   | 'crosshair' | 'crossColor' | 'crossSize'
   | 'shake' | 'flashes' | 'foeColor';
 
@@ -85,6 +85,9 @@ export const SETTINGS_MARKUP = `
         ${ACTIONS.map(([action, name]) => `<div class="k-row"><span>${name}</span><button type="button" class="k-bind" data-action="${action}"></button></div>`).join('')}
         <p class="k-note">Click an action, then press the key or mouse button you want for it. Esc always opens the menu.</p>
         <button type="button" class="k-reset">Put the game's keys back</button>
+      </section>
+      <section class="s-group" data-group="notes">
+        ${tick('Send notes to help fix the game', 'sendNotes', 'When something breaks, and as each match ends, the game sends its server a short note of what went wrong or how smoothly it ran, with the browser, graphics card and picture quality. Never your name or account.')}
       </section>
     </div>
     <div class="s-col">

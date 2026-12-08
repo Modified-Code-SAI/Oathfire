@@ -75,6 +75,8 @@ import { EMOTE_VIEW } from './emotes/view';
 import { EmoteLimiter, type EmoteId } from '../sim/emotes';
 import { Subtitles } from './hud/subtitles';
 import { serverAddress } from './match/address';
+import { Notes } from './notes/notes';
+import { webAddress } from './net/lookout';
 import { Books } from './match/books';
 import type { Now } from './match/now';
 import { ObjectiveTold } from './match/objectiveTold';
@@ -120,7 +122,7 @@ import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, isQuality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, type Settings, isQuality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
 import { AutoQuality } from './autoQuality';
 import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
@@ -144,8 +146,37 @@ const FRIEND_LABELS: Record<FriendlyDummy, string> = { wounded: 'Wounded', struc
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
 const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
 
+/** The settings the page plays with, once read: the notes to the match server say what they were. */
+let played: Settings | null = null;
+
+/**
+ * Notes to the match server of what broke on this page, and of how smoothly its matches ran (notes/notes.ts),
+ * listening from the very start, so that a game that fails to start is heard of too. Never from a robot.
+ */
+const notes = new Notes({
+  server: (() => {
+    const at = serverAddress(new URLSearchParams(location.search));
+    return at ? webAddress(at) : null;
+  })(),
+  allowed: () => played?.sendNotes ?? false,
+  about: () => ({ quality: played?.quality ?? '', mode: played ? `${played.mode}/${played.game}` : '' }),
+  person: !navigator.webdriver,
+});
+notes.listen(window);
+
+/** The graphics card, as the browser names it (some name only their maker, or nothing). */
+const cardName = (gl: WebGLRenderingContext | WebGL2RenderingContext): string => {
+  try {
+    const named = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  } catch {
+    return '';
+  }
+};
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
+  played = settings;
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
   // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
@@ -663,6 +694,15 @@ const start = async (): Promise<void> => {
   let fpsFrames = 0;
   let fpsTime = 0;
   const autoQuality = new AutoQuality();
+  /**
+   * How smoothly the match under way runs, for the note sent as it ends (notes/notes.ts): frames and seconds of play
+   * counted, the seconds that drew under 30 frames, and the picture quality it started at. The practice yard and
+   * time spent in the menu are not counted.
+   */
+  const ran = { frames: 0, seconds: 0, slow: 0, quality: '', chosen: false };
+  const ranFrom = (): void => {
+    Object.assign(ran, { frames: 0, seconds: 0, slow: 0, quality: '', chosen: false });
+  };
 
   const v1 = new THREE.Vector3();
   const viewState: ViewState = { speed: 0, grounded: true, velY: 0, lookDx: 0, lookDy: 0, charging: false, charge: 0, targeting: false, ult: 0, guard: false };
@@ -999,6 +1039,7 @@ const start = async (): Promise<void> => {
   let matchPlayed = 0;
   /** Takes up a new sitting of play, and lets go of the one before it. */
   const enter = (next: Sitting): void => {
+    ranFrom();
     if (intro.active) opening.end(false);
     entered = false;
     matchPlayed = 0;
@@ -1838,6 +1879,20 @@ const start = async (): Promise<void> => {
   const finish = (): void => {
     resultShown = true;
     guided.matchOver();
+    // How smoothly it ran, for a match of a minute or more.
+    if (ran.seconds >= 60) {
+      const gl = gfx.renderer.getContext();
+      notes.ran({
+        minutes: ran.seconds / 60,
+        fps: ran.frames / ran.seconds,
+        slow: ran.slow / ran.seconds,
+        startQuality: ran.quality,
+        chosen: ran.chosen,
+        gpu: cardName(gl),
+        screen: `${screen.width}x${screen.height}@${Math.round(devicePixelRatio * 100) / 100}`,
+      });
+    }
+    ranFrom();
     const mine = session.me.team;
     const rows = tallyRows(true);
     const outcome = session.winner === -1 ? 'draw' : session.winner === mine ? 'won' : 'lost';
@@ -2936,6 +2991,12 @@ const start = async (): Promise<void> => {
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
       const fps = fpsFrames / fpsTime;
+      if (running && !document.hidden && session.config.mode !== 'practice' && !resultShown) {
+        if (ran.seconds === 0) Object.assign(ran, { quality: settings.quality, chosen: !settings.autoQuality });
+        ran.frames += fpsFrames;
+        ran.seconds += fpsTime;
+        if (fps < 30) ran.slow += fpsTime;
+      }
       hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
       if (running && settings.autoQuality && !document.hidden) {
         const lighter = autoQuality.judge(settings.quality, fps, fpsTime);
@@ -2992,6 +3053,7 @@ const start = async (): Promise<void> => {
     } catch (error) {
       if (++faultyFrames === 1) {
         faultySince = now;
+        notes.fault(error, 'frame');
         // Told once for each run of faults, as any uncaught fault is, rather than at every frame.
         setTimeout(() => {
           throw error;
@@ -3130,6 +3192,7 @@ const start = async (): Promise<void> => {
 export const ready: Promise<void> = start();
 ready.catch((err: unknown) => {
   console.error(err);
+  notes.fault(err, 'start');
   // Plain words for the player, with the browser's own account folded away beneath them (boot/notice.ts).
   showNotice(is3dFailure(err) ? 'no3d' : 'failed', { detail: String((err as Error | null)?.stack ?? err) });
 });

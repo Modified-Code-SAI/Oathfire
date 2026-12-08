@@ -1,7 +1,7 @@
 // Puts the lobby on the network: a WebSocket endpoint for the game and a small
 // status page for people.
 
-import { type IncomingMessage, type Server, createServer } from 'node:http';
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
@@ -14,7 +14,9 @@ import { cleanCard } from '../src/sim/card';
 import type { MapDef } from '../src/sim/map';
 import { initPhysics } from '../src/sim/physics';
 import { type Accounts, TOKEN_MAX } from './accounts';
-import { Lobby, type LobbyOptions, type Seated, faultText } from './lobby';
+import { Lobby, type LobbyOptions, type Seated } from './lobby';
+import { NoteAllowance, type Reports, reportsHere } from './reports';
+import { NOTE_MAX_BYTES, NOTE_PATH, cleanNote } from '../src/sim/net/notes';
 import { type Loop, runLoop } from './loop';
 import type { Connection } from './match';
 import { navAhead } from '../src/sim/bots/nav';
@@ -33,6 +35,10 @@ export interface ListenOptions extends LobbyOptions {
    * first needs it, which takes about a second.
    */
   routesAhead?: boolean;
+  /** Where faults and players' notes are reported. Left out, as Google Cloud reads them there, and in the log elsewhere. */
+  reports?: Reports;
+  /** For tests: the time now, in milliseconds, for counting notes. */
+  nowMs?: () => number;
 }
 
 export interface MatchServer {
@@ -204,8 +210,54 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
   await initPhysics();
   const log = options.log ?? (() => {});
   const allowed = options.allowedOrigins ?? DEFAULT_ORIGINS;
-  const lobby = new Lobby(options);
+  const reports = options.reports ?? reportsHere(log);
+  const lobby = new Lobby({ ...options, fault: options.fault ?? ((what, error) => reports.serverFault(what, error)) });
   const startedAt = Date.now();
+  const nowMs = options.nowMs ?? Date.now;
+  const noteAllowance = new NoteAllowance();
+
+  /**
+   * A note from a player's page: what broke there, or how smoothly a match ran (src/sim/net/notes.ts). Only the
+   * game's own pages may send one, a few a minute at most, and only what a note should hold is taken from it.
+   */
+  const takeNote = (req: IncomingMessage, res: ServerResponse, origin: string | undefined): void => {
+    const done = (status: number): void => {
+      res.writeHead(status, { 'cache-control': 'no-store', vary: 'origin', ...(origin && originAllowed(origin, allowed) ? { 'access-control-allow-origin': origin } : {}) }).end();
+    };
+    if (!origin || !originAllowed(origin, allowed)) return done(403);
+    // Behind Google's front door the sender's address is the last one it adds; elsewhere it is the connection's.
+    const forwarded = req.headers['x-forwarded-for'];
+    const address = (typeof forwarded === 'string' ? forwarded.split(',').pop()?.trim() : undefined) || req.socket.remoteAddress || '';
+    if (!noteAllowance.take(address, nowMs())) return done(429);
+    const parts: Buffer[] = [];
+    let size = 0;
+    let refused = false;
+    req.on('data', (chunk: Buffer) => {
+      if (refused) return;
+      size += chunk.length;
+      if (size > NOTE_MAX_BYTES) {
+        refused = true;
+        done(413);
+        req.destroy();
+        return;
+      }
+      parts.push(chunk);
+    });
+    req.on('error', () => {});
+    req.on('end', () => {
+      if (refused) return;
+      let note = null;
+      try {
+        note = cleanNote(JSON.parse(Buffer.concat(parts).toString('utf8')));
+      } catch {
+        note = null;
+      }
+      if (!note) return done(400);
+      if (note.t === 'fault') reports.pageFault(note);
+      else reports.ran(note);
+      done(204);
+    });
+  };
 
   const http: Server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0]!;
@@ -215,6 +267,10 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     }
     // The game's own pages may ask from the browser, as they may connect: anyone else's are not answered there.
     const origin = req.headers.origin;
+    if (path === NOTE_PATH && req.method === 'POST') {
+      takeNote(req, res, origin);
+      return;
+    }
     const shared = origin && originAllowed(origin, allowed) ? { 'access-control-allow-origin': origin } : {};
     const answer = (body: unknown): void => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'origin', ...shared }).end(JSON.stringify(body, null, 2));
@@ -298,7 +354,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
      * on: left alone, a fault here would stop the whole server and close every room with it.
      */
     const fault = (error: unknown): void => {
-      log(`Something broke handling ${seated ? `${seated.player.name} in room ${seated.match.code}` : 'a newcomer'}: ${faultText(error)}`);
+      reports.serverFault(`Something broke handling ${seated ? `${seated.player.name} in room ${seated.match.code}` : 'a newcomer'}`, error);
       ws.close();
     };
 
@@ -456,7 +512,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
     } catch (error) {
       // Each will be built when a room first needs it, as without this.
       ahead = null;
-      log(`Building route maps ahead broke, and was left off: ${faultText(error)}`);
+      reports.serverFault('Building route maps ahead broke, and was left off', error);
     }
   });
 

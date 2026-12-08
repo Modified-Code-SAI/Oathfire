@@ -26,6 +26,7 @@ import { type BakedRoutes, loadRoutes } from '../src/sim/bots/nav';
 import { DEFAULT_ORIGINS, listen } from './listen';
 import { faultText } from './lobby';
 import { MATCH_RULES } from './match';
+import { reportsHere } from './reports';
 
 const env = process.env;
 const number = (value: string | undefined, fallback: number): number => {
@@ -37,6 +38,16 @@ const port = number(env.PORT, DEFAULT_PORT);
 const origins = env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean) ?? DEFAULT_ORIGINS;
 const stamp = (): string => new Date().toISOString().slice(11, 19);
 const log = (line: string): void => console.log(`${stamp()}  ${line}`);
+const reports = reportsHere(log);
+
+// A fault nothing else caught stops the server: Google Cloud starts it again, and every room on it is lost. So it
+// is reported first, where Google Cloud's list of errors emails it, and only then is the server let stop.
+const fatal = (what: string) => (error: unknown): void => {
+  reports.serverFault(what, error);
+  process.exit(1);
+};
+process.on('uncaughtException', fatal('The match server stopped on a fault nothing caught'));
+process.on('unhandledRejection', fatal('The match server stopped on a promise that failed with nothing waiting on it'));
 
 // Route maps worked out when the server was built, so that no room waits while one is worked out here. Any map
 // changed since is left out and worked out as before, ahead of need.
@@ -66,6 +77,7 @@ const server = await listen({
     restSeconds: number(env.REST_SECONDS, MATCH_RULES.restSeconds),
   },
   log,
+  reports,
   routesAhead: true,
   accounts: env.ACCOUNTS === 'off' ? undefined : accounts({ project: env.FIREBASE_PROJECT || undefined, log }),
 });
