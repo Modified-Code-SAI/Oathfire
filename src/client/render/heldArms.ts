@@ -8,11 +8,8 @@
 //
 // This file loads a pair of arms, puts their weapons in their fists and plays their clips. Each arm plays on
 // its own, so a right-hand shot can go over a left-hand spell. Nothing here knows about the rules of the game:
-// the view (viewmodel.ts) says what to play and when.
-//
-// The druid's paws as a cat and a bear (beastPaws.ts) are files of the same kind and are played by this code
-// too: no weapons, a `run` clip in place of `move`, and strikes in place of spells. The view no longer shows
-// them: in a beast's shape the player sees the back of the beast's own head instead (beastHead.ts).
+// the view (viewmodel.ts) says what to play and when. In a beast's shape the druid's arms are put away and the
+// player sees the back of the beast's own head instead (beastHead.ts).
 
 import * as THREE from 'three';
 import { type Body, loadFile, loadModel } from './heroModel';
@@ -35,8 +32,6 @@ export interface ClipFacts {
   /** A thrown weapon is out of the hand from `gone` until `back`, or for good where there is no `back`. */
   gone?: number;
   back?: number;
-  /** On a beast's `run`: the ground speed, in metres a second, at which the clip plays at its own rate. */
-  pace?: number;
 }
 
 interface WeaponFacts {
@@ -51,8 +46,6 @@ export interface ShotOptions {
   fade?: number;
   /** Stop at this moment of the clip and wait there for `release`: an axe held high until a leap lands. */
   pauseAt?: number;
-  /** Play the clip on both arms, whichever it says it moves: a striking paw, and the other dipping out of its way. */
-  both?: boolean;
   /** Keep the weapon in the hand through a clip that throws it: the same move, made as a cut. */
   keep?: boolean;
   /** Start this many seconds into the clip: a weapon already raised is not brought up from the hip again. */
@@ -112,8 +105,6 @@ class Arm {
   private ease = 1;
   private easeTime = 0;
   private lit: THREE.AnimationAction[] = [];
-  /** The name of the clip for going along the ground: `move` for a hero's arms, `run` for a beast's paws. */
-  gait = 'move';
 
   constructor(readonly side: Side) {}
 
@@ -187,7 +178,7 @@ class Arm {
       this.restTime += dt;
       this.light(this.rest, 1, this.restTime % this.rest.length);
     } else {
-      const idle = this.clips.get('idle'), move = this.clips.get(this.gait);
+      const idle = this.clips.get('idle'), move = this.clips.get('move');
       const run = move ? moving : 0;
       if (idle) this.light(idle, 1 - run, idleTime % idle.length);
       if (move && run > 0) this.light(move, run, moveTime * move.length);
@@ -266,7 +257,7 @@ export class FpArms {
   private held: string | null = null;
   /** The last clip that said where its spell starts, for as long as it plays. */
   private aimed: { name: string; side: Side; node: THREE.Object3D; at: THREE.Vector3 | null; fire: number } | null = null;
-  /** True once a weapon has been let go for good (the druid's staff as the paws take over), until `equip`. */
+  /** True once a weapon has been let go for good (the druid's staff as the beast takes over), until `equip`. */
   private stowed = false;
   private idleTime = 0;
   private moveTime = 0;
@@ -338,10 +329,7 @@ export class FpArms {
         if (tracks.length) this.give(side, clip.name, facts, clip.duration, tracks);
       }
     }
-    for (const arm of [this.arms.r, this.arms.l]) {
-      arm.setBones(bones[arm.side]);
-      if (!arm.clips.has('move') && arm.clips.has('run')) arm.gait = 'run';
-    }
+    for (const arm of [this.arms.r, this.arms.l]) arm.setBones(bones[arm.side]);
 
     for (const name of Object.keys(this.facts)) this.measure(name);
     this.reset();
@@ -493,7 +481,7 @@ export class FpArms {
   shot(name: string, opts: ShotOptions = {}): boolean {
     if (!this.has(name)) return false;
     const facts = this.facts[name]!;
-    const arms = this.sides(opts.both ? 'both' : facts.arms);
+    const arms = this.sides(facts.arms);
     for (const arm of arms) arm.begin(name, opts.fade ?? SHOT_IN, opts.pauseAt ?? -1, SHOT_OUT, opts.keep ?? false, opts.from ?? 0);
     this.takeAim(name);
     if (name === 'equip') this.stowed = false;

@@ -11,7 +11,6 @@ Original designs only: no prompt named an existing game, studio or artist.
 | `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `heroes/*/fp_male.glb`, `heroes/*/fp_female.glb` | First-person arms of the sixteen heroes, with finger bones and clips | Each from two new paintings of that hero's hand and forearm, back and palm (Stable Diffusion XL base 1.0, painted over a plain hand built in Blender so that all sixteen share one pose), shape from the first painting (Hunyuan3D-2), then both paintings projected back on, skinned to a finger skeleton and animated in Blender with scripts written for this game. The left arm is the right one mirrored | See "Generated models" below |
 | `heroes/necromancer/thrall.glb`, `giant.glb`, `heroes/druid/cat.glb`, `bear.glb`, `heroes/shaman/totem_*.glb` | The necromancer's two skeletons, the druid's cat and bear forms, the shaman's three totems | Same route as the heroes. The cat's and bear's clips and the totems' team hoops were made for this game in Blender | See "Generated models" below |
-| `heroes/druid/fp_cat.glb`, `fp_bear.glb` | First-person paws of the two beast forms, with their own skeleton and clips | Each from two new paintings of the paw and foreleg, top and underside (Stable Diffusion XL base 1.0, painted over a plain paw built in Blender), shape from the first painting (Hunyuan3D-2), then both paintings projected back on, skinned and animated in Blender with scripts written for this game. The left leg is the right one mirrored | See "Generated models" below |
 
 ### Generated models
 
@@ -61,7 +60,7 @@ all the same.
 | `world/grass/tuft.webp` | Tufts of grass | None: drawn by a script written for this game | |
 | `world/grass/wheat.webp` | Ears of wheat, for the fields of Harrowmill | None: drawn by a script written for this game (`tools/maps/wheat.py`) | |
 | `maps/*.webp` | Small pictures of the match maps, for the menu | None: taken in the game's own renderer (`tools/maps/capture.cjs`) | |
-| `world/detail/leather.webp`, `wood.webp` | Fine grain laid over the glove and staff in the first-person view | The height picture of the texture `leather_white`, and the colour picture of `rough_wood` | Reduced to their fine structure in grey, at 512 pixels |
+| `world/detail/wood.webp` | Fine grain laid over a wooden staff in the first-person view | The colour picture of `rough_wood` | Reduced to its fine structure in grey, at 512 pixels |
 
 ## Sound recordings
 
