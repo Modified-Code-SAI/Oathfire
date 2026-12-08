@@ -134,6 +134,9 @@ export class Feet {
     return new Feet(root, legs, root.getObjectByName('pelvis') ?? legs[0]!.thigh.parent, root.getObjectByName('spine_01') ?? null);
   }
 
+  /** Each foot's bone and how high its ankle stands above the sole as made: where the body meets the ground. */
+  readonly soles: ReadonlyArray<{ bone: THREE.Object3D; rest: number }>;
+
   /** Where the body stands in its parent, as made, and whether it is moved off that over one leg. */
   private readonly baseX: number;
   private readonly baseY: number;
@@ -148,6 +151,7 @@ export class Feet {
     private readonly spine: THREE.Object3D | null,
   ) {
     this.legs = legs;
+    this.soles = legs.map((leg) => ({ bone: leg.foot, rest: leg.rest }));
     this.baseX = root.position.x;
     this.baseY = root.position.y;
     this.baseZ = root.position.z;

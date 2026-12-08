@@ -19,6 +19,7 @@ import { ARMS_WORN } from './heldArms';
 import { type Ground as FootGround, groundUnder } from '../audio/ground';
 import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
+import { ContactShade } from './contactShade';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -200,6 +201,15 @@ const groundsWithin = (reach: { up: number; down: number }): ((collision: WorldV
 const groundOf = groundsWithin(REACH);
 /** The ground under a beast's fore and hind paws. */
 const beastGroundOf = groundsWithin(BEAST_REACH);
+/** The ground under a body, standing or in the air above it: its shade on the ground fades out by `SHADE.fades` up. */
+const shadeGroundOf = groundsWithin({ up: 0.5, down: 3 });
+/**
+ * The shade where a body meets the ground: how dark under a foot or paw on the ground, and under the middle of the body;
+ * how high a foot is lifted before its shade is gone, and the body; its patches' half sizes in metres (a hero's foot,
+ * a hero's middle), and how far from the eye a body still puts any.
+ */
+const SHADE = { foot: 0.6, body: 0.42, footLifts: 0.3, fades: 2.2, footLong: 0.16, footWide: 0.085, toe: 0.05, bodyLong: 0.36, bodyWide: 0.3, far: 55 };
+const shadeAt = new THREE.Vector3(), shadeUp = new THREE.Vector3(), shadeAhead = new THREE.Vector3();
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const SKYWARD = new THREE.Vector3(0, 1, 0);
@@ -704,6 +714,50 @@ class HeroActor {
   }
 
   /**
+   * Puts soft shade on the ground where this body meets it: under each foot or paw, darkest planted and gone as it
+   * lifts, and fainter and broader under its middle, fading as the body rises off the ground. A body seen through, or
+   * sinking away when fallen, shades as faintly as it is drawn.
+   */
+  shadeGround(shade: ContactShade, sim: WorldView, eye?: THREE.Vector3): void {
+    const body = this.body;
+    if (!body || !this.group.visible) return;
+    const g = this.group.position;
+    if (eye && eye.distanceToSquared(g) > SHADE.far * SHADE.far) return;
+    const fade = this.opacity * (this.downFor < 0 ? 1 : Math.max(0, 1 - (this.downFor - 2.4) / 0.6));
+    if (fade <= 0.01) return;
+    const beast = this.beast;
+    const turn = this.group.rotation.y;
+    shadeAhead.set(Math.sin(turn), 0, Math.cos(turn));
+    // Under the middle of the body: the ground below it, however high it is.
+    const ground = shadeGroundOf(sim.collision);
+    const life = beast?.life ?? null;
+    const mid = life ? (life.fore + life.hind) / 2 : 0;
+    const floor = ground(g.x + shadeAhead.x * mid, g.z + shadeAhead.z * mid, g.y, shadeUp);
+    if (floor === null) return;
+    const surface = floor - SOLE_GAP;
+    const high = Math.max(0, g.y - surface);
+    const spread = 1 + 0.4 * high;
+    const long = life ? (life.fore - life.hind) / 2 + 0.3 : SHADE.bodyLong, wide = life ? life.across + 0.15 : SHADE.bodyWide;
+    shadeAt.set(g.x + shadeAhead.x * mid, surface, g.z + shadeAhead.z * mid);
+    shade.put(shadeAt, shadeUp, shadeAhead, long * spread, wide * spread, SHADE.body * fade * Math.max(0, 1 - high / SHADE.fades));
+    // Under each foot or paw: on the ground just under it, in the shape of a foot laid the way the body faces.
+    const soles = life ? life.soles : body.feet?.soles;
+    if (!soles || high > SHADE.footLifts + 0.3) return;
+    const feet = groundOf(sim.collision);
+    const size = life ? Math.min(1, 0.35 * life.across / SHADE.footWide) : 1;
+    for (const sole of soles) {
+      sole.bone.getWorldPosition(shadeAt);
+      const under = feet(shadeAt.x, shadeAt.z, surface + SOLE_GAP, shadeUp);
+      if (under === null) continue;
+      const lifted = Math.max(0, shadeAt.y - (under - SOLE_GAP) - sole.rest);
+      const strength = SHADE.foot * fade * Math.max(0, 1 - lifted / SHADE.footLifts) ** 1.5;
+      if (!life) shadeAt.addScaledVector(shadeAhead, SHADE.toe);
+      shadeAt.y = under - SOLE_GAP;
+      shade.put(shadeAt, shadeUp, shadeAhead, SHADE.footLong * size, SHADE.footWide * size, strength);
+    }
+  }
+
+  /**
    * While the body holds its weapon arm up to the sky, the weapon itself is turned in the hand to point straight
    * up: the clip only throws the arm up, and leaves whatever the hand holds lying on its side.
    */
@@ -893,6 +947,8 @@ export class Actors {
   private ownShown = false;
   /** Done when every hero's body has arrived, or failed to. */
   ready: Promise<void> = Promise.resolve();
+  /** The soft shade where bodies meet the ground. */
+  private readonly shade = new ContactShade();
 
   constructor(
     /** Where the bodies are put: the scene, or a group in it. */
@@ -902,6 +958,7 @@ export class Actors {
     /** Draw the lighter meshes. */
     private readonly light: boolean,
   ) {
+    scene.add(this.shade.mesh);
     this.sync();
   }
 
@@ -987,6 +1044,10 @@ export class Actors {
       own.update(sim, alpha, dt, eye);
       if (!this.ownShown) own.group.visible = false;
     } else if (own) own.group.visible = false;
+    this.shade.begin();
+    for (const actor of this.heroes.values()) actor.shadeGround(this.shade, sim, eye);
+    if (own?.group.visible) own.shadeGround(this.shade, sim, eye);
+    this.shade.end();
     // Summoned units come and go with the rules.
     for (const unit of sim.units) {
       if (!unit.summon || this.summons.has(unit.id)) continue;
@@ -1028,6 +1089,8 @@ export class Actors {
   dispose(): void {
     for (const actor of this.heroes.values()) actor.dispose();
     for (const actor of this.summons.values()) actor.dispose();
+    this.shade.mesh.removeFromParent();
+    this.shade.dispose();
     this.own?.dispose();
     this.own = null;
     this.heroes.clear();

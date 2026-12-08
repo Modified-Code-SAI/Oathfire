@@ -121,6 +121,7 @@ export class BeastLife {
   ) {
     this.tail = tail.map((bone, i) => ({ bone, swing: 0, speed: 0, hz: TAIL.hz + ((TAIL.tipHz - TAIL.hz) * i) / Math.max(1, tail.length - 1) }));
     this.fallen = paws.map(() => new THREE.Vector3());
+    this.soles = paws.map((paw) => ({ bone: paw.bone, rest: paw.rest }));
     this.baseTurn = root.quaternion.clone();
     this.basePlace = root.position.clone();
     const mean = (list: Paw[], of: (p: Paw) => number): number => list.reduce((sum, p) => sum + of(p), 0) / Math.max(1, list.length);
@@ -131,9 +132,11 @@ export class BeastLife {
   }
 
   /** How far ahead of the middle the fore paws stand, behind it the hind paws (negative), and to each side, metres. */
-  private readonly fore: number;
-  private readonly hind: number;
-  private readonly across: number;
+  readonly fore: number;
+  readonly hind: number;
+  readonly across: number;
+  /** Each paw's bone and how high it stands above the ground as made: where the beast meets the ground. */
+  readonly soles: ReadonlyArray<{ bone: THREE.Object3D; rest: number }>;
 
   /** Stands the beast upright again, for as long as nothing is laid over its clips (down, say). */
   rest(): void {
