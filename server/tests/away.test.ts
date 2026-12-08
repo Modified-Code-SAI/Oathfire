@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { OnlineSession } from '../../src/client/match/online';
 import { TICK_RATE } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
-import { AWAY_LET_GO_TICKS, AWAY_TICKS } from '../match';
+import { AWAY_LET_GO_TICKS, AWAY_TICKS, IDLE_LET_GO_MESSAGE, IDLE_LET_GO_TICKS, IDLE_TICKS } from '../match';
 import { TestNet, type TestPlayer } from './harness';
 
 beforeAll(async () => {
@@ -87,6 +87,58 @@ describe('a player who is away', () => {
       expect(absent(net, ann)).toBe(false);
     }
     expect(ann.player.quietTicks).toBeLessThan(AWAY_TICKS);
+  });
+
+  it('has the bot play for a player who touches nothing for long, and hands the hero back the moment they move', async () => {
+    const net = new TestNet({ idleBots: false, minutes: 30 });
+    const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 10 }, 60, 'warrior');
+    ann.input = { ...ann.input, moveZ: 1 };
+    net.run(2);
+    // Walked away from the page: it still sends every frame, saying nothing is pressed or moved.
+    ann.input = { ...ann.input, moveX: 0, moveZ: 0, buttons: 0 };
+    // A long wait after a defeat, its replay and the scoreboard are not idleness.
+    net.run((IDLE_TICKS / TICK_RATE) * 0.9);
+    expect(absent(net, ann)).toBe(false);
+    net.run((IDLE_TICKS / TICK_RATE) * 0.2);
+    expect(absent(net, ann)).toBe(true);
+    const hero = net.unitOf(ann);
+    const from = { ...hero.pos };
+    net.run(8);
+    expect(apart(hero.pos, from)).toBeGreaterThan(1);
+    // A nudge of the mouse, and the hero is theirs again, over the connection it always had.
+    ann.input = { ...ann.input, yaw: ann.input.yaw + 0.3 };
+    net.run(0.25);
+    expect(absent(net, ann)).toBe(false);
+    expect(ann.connections).toBe(1);
+  });
+
+  it('lets a player idle for minutes in Quick play go, telling them why, and their game does not come back by itself', async () => {
+    const net = new TestNet({ idleBots: false, quick: true, minutes: 30 });
+    const ann = await net.join('Ann', { latencyMs: 60, jitterMs: 10 }, 60, 'warrior');
+    let told = '';
+    ann.client.onClose = (message: string) => (told = message);
+    ann.input = { ...ann.input, moveZ: 1 };
+    net.run(1);
+    ann.input = { ...ann.input, moveZ: 0 };
+    net.run(IDLE_LET_GO_TICKS / TICK_RATE - 3);
+    expect(net.match.humans).toBe(1);
+    expect(absent(net, ann)).toBe(true);
+    net.run(5);
+    expect(net.match.humans).toBe(0);
+    expect(told).toBe(IDLE_LET_GO_MESSAGE);
+    expect(ended(ann)).toBe(true);
+    expect(ann.client.dropped).toBe(false);
+    net.run(5);
+    expect(ann.connections).toBe(1);
+  });
+
+  it('keeps an idle player in a room of friends, with the bot playing for them', async () => {
+    const net = new TestNet({ idleBots: false, minutes: 30 });
+    const ann = await net.join('Ann', { latencyMs: 60 }, 60, 'warrior');
+    net.run(IDLE_LET_GO_TICKS / TICK_RATE + 10);
+    expect(net.match.humans).toBe(1);
+    expect(absent(net, ann)).toBe(true);
+    expect(ended(ann)).toBe(false);
   });
 
   it('rides out a stall on a poor link without the bot taking over', async () => {
