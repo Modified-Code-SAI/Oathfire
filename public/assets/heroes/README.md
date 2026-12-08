@@ -479,6 +479,16 @@ earth, less from stone and hay, a wisp from grass and wood (`FOOT_DUST` in `fx.t
 `audio/ground.ts`), more for a heavy hero and for speed. A landing from a fall faster than 3 m/s throws a ring of
 it, beasts too. Heroes out of sight kick up none.
 
+## Streaks behind swung weapons
+
+A weapon in hand leaves a short streak of light where its blade has just been while it sweeps fast about the body:
+a blow, a throw, the big move of an ability (`src/client/render/swingTrail.ts`). The streak runs from part way up
+the haft (from the hand, a little way for a knife) to the tip, brightest along the tip's path, and fades within a
+sixth of a second. Its speed is taken in the body's own frame, so running or turning with a weapon held still leaves
+none, and the arm's ordinary swing at a run is too slow to. Each hero's streak is pale in their own colour (`STREAK`
+in `actors.ts`); the rogue's two knives each leave one, the warrior's shield none. Nothing is drawn for a weapon
+thrown from the hand, a body that is down, or a druid in a beast's shape.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
