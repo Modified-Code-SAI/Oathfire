@@ -13,6 +13,7 @@ heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
 heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the first-person view: finger bones, own texture, every clip
+heroes/<class>/hands_male.glb, hands_female.glb  those arms' hands cut off at the wrist, worn on the body (see "Hands with fingers on the bodies")
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
@@ -393,6 +394,38 @@ for each hammer. Others see the same thing on his body: the right arm of the sha
 moment it is up (`Biped.raise`), with the mace turned in the hand to point at the sky (`pointUp` in
 `actors.ts`), because that clip was made for an empty hand.
 
+## Hands with fingers on the bodies (`hands_male.glb`, `hands_female.glb`)
+
+The bodies have no finger bones: each hand is one lump, open beside a staff or closed through a grip. The
+first-person arms have far better hands, painted from the same hero with fifteen finger bones a hand. A hands
+file is those two hands cut off a few centimetres up the forearm, so the game can wear them on the body.
+
+`tools/hands/extract.mjs` makes them from `fp_<body>.glb` (run it with `@gltf-transform/core`,
+`@gltf-transform/extensions`, `meshoptimizer` and `sharp` installed, then pack each file with
+`gltfpack -c -kn -ke`). It keeps every face whose corners are all at most 4 cm above the wrist, folds the
+forearm's weights into the hand, simplifies each hand to 1,800 triangles and crops the painting to the hand's
+part of it (512 px WebP). Each file is about 100 KB.
+
+| Node | What |
+| --- | --- |
+| `hands` | `extras.poses`: finger turns by bone name: `hold_r`, `hold_l` (each hand as it rests round its weapon, from the `idle` clip), `cast_l` (the left hand open as a spell leaves it, at the `fire` pose of the clip named in `extras.cast_from`). `extras.made_from` names the source file |
+| `hand_r`, `hand_l` | The two wrist bones, at the first-person arms' rest pose |
+| fingers, `hand_r_attach`, `hand_l_attach`, `palm_r`, `palm_l` | As in the first-person file |
+
+There are fourteen: the women templar and necromancer wear the men's arms in first person (`ARMS_WORN` in
+`heldArms.ts`), and their bodies wear the men's hands too.
+
+How the game wears them (`src/client/render/handGraft.ts`, used by `Biped` in `rig.ts`):
+
+- The body's own hand is drawn in to 12% of its size toward the wrist (`knotHands`), inside the new hand's cuff.
+- The new hand hangs from the body's `hand_r` or `hand_l`, wrist on wrist, so it follows every clip.
+- A hand that holds something is turned so its fist closes round the line the weapon already hangs along on
+  the body, then twisted about that line to bend as little from the forearm as it can (`handTurn`). The body's
+  `hand_x_attach` is moved into the fist; its turn is kept, so the weapon points where it always did.
+- Holding hands keep `hold_r` or `hold_l`. A free hand rests in its `hold` pose, its fingers easing a little
+  open and shut, and opens to `cast_l` (mirrored for the right hand) while a cast or shot plays. A hand whose
+  weapon was thrown opens until it is caught.
+
 ## Kit extras
 
 ### The necromancer's skeletons
@@ -501,7 +534,9 @@ The totems were made from one front-view painting each: their backs are plain.
 
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
-- Hands are single blocks: no finger bones. A held weapon passes through a closed fist.
+- The bodies' own hands are single blocks with no finger bones. The game draws them in and wears the
+  first-person hands over them (see "Hands with fingers on the bodies"). Anything else that uses a body file
+  sees the blocks.
 - The first-person arms are files of their own, with their own painting and finger bones. See "First-person
   arms with fingers".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.

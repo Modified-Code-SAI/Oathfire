@@ -13,9 +13,10 @@ import { emoteMove } from '../emotes/emotes';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
 import { CAST_MOVES, castOf } from './castMoves';
-import { heldItem, loadClips, loadFile } from './heroModel';
+import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
 import { warmShaders } from './keepShaders';
-import { Beast, Biped, type Skin } from './rig';
+import { ARMS_WORN } from './heldArms';
+import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
 import { turnGap } from '../num';
@@ -42,6 +43,13 @@ interface Carry {
   /** What the body does as its main attack leaves: a thrust of the staff, an overhand hurl, a knife flicked from either hand. */
   primary: 'thrust' | 'hurl' | 'flick';
 }
+
+/** A hero's hands with fingers for their body (see `BipedOptions.hands`): closed on whatever they carry. Null where they will not load. */
+export const heroHands = async (hero: HeroId, body: Body): Promise<BipedOptions['hands']> => {
+  // The same hands as their own view shows: armoured where the body is armoured to the wrist.
+  const file = await loadHands(hero, ARMS_WORN[hero]?.[body] ?? body);
+  return file ? { file, holds: { r: CARRY[hero].right !== undefined, l: CARRY[hero].left !== undefined } } : null;
+};
 
 /** What each hero carries, and in which hand. */
 export const CARRY: Record<HeroId, Carry> = {
@@ -198,9 +206,9 @@ class HeroActor {
   private async load(light: boolean): Promise<void> {
     const { hero, body } = this.seat;
     const carry = CARRY[hero];
-    const [file, clips] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips()]);
+    const [file, clips, hands] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips(), heroHands(hero, body)]);
     if (this.gone) return;
-    const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero });
+    const biped = new Biped(file, clips, { light, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero, hands });
     this.dress(biped);
     await this.warm(biped);
     if (this.gone) {
@@ -447,7 +455,11 @@ class HeroActor {
       moveDt = dt - held + held * 0.06;
     }
 
-    if (this.rightItem && this.throwsBack) this.rightItem.visible = !sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === u.id);
+    if (this.rightItem && this.throwsBack) {
+      const away = sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === u.id);
+      this.rightItem.visible = !away;
+      body?.emptyHand('r', away);
+    }
 
     // A druid in a beast's shape is drawn as the beast.
     const form = h.stance === 'cat' || h.stance === 'bear' ? h.stance : '';

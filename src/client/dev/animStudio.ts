@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { HERO_IDS, type HeroId } from '../../sim/data';
-import { CARRY } from '../render/actors';
+import { CARRY, heroHands } from '../render/actors';
 import { type Body, loadClips, loadFile } from '../render/heroModel';
 import { Biped } from '../render/rig';
 
@@ -56,7 +56,8 @@ const line = async (who: Array<[HeroId, Body]>, gap = 1.6): Promise<number> => {
     const [hero, body] = who[i]!;
     const carry = CARRY[hero];
     const file = await loadFile(`heroes/${hero}/${body}.glb`);
-    const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero });
+    const hands = (window as unknown as { __noHands?: boolean }).__noHands ? null : await heroHands(hero, body);
+    const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero, hands });
     if (carry.right) await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
     if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`);
     const holder = new THREE.Group();
