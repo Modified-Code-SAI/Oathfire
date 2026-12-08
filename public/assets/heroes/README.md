@@ -454,6 +454,20 @@ Every body plays the same `idle`. `src/client/render/idleLife.ts` lays small tur
 The idle also starts at a different moment and plays at a slightly different pace on each body, so a line-up
 no longer sways as one.
 
+## Shading where a body shuts out the sky
+
+Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
+the chest, an armpit, under the chin, between the legs. `src/client/render/hollows.ts` works it out once for each
+shape, as the body stands in the file: the surface is cut into small patches, and each corner adds up how much of
+its sky the patches near it hide (out to 16 cm). The shape gets an attribute `hollow`, 0 where the sky is open and
+up to 1 where it is shut, and as the body is drawn the light from the sky, the sky the metal mirrors and most of
+the sun's light are cut by it there. It is worked out a few milliseconds at a time between frames (about a tenth of
+a second in all for a body), and shaded as soon as it is known.
+
+The game also makes some of a body's picture shine as metal (`src/client/render/heroMetal.ts`): the templar's
+gilding and the warrior's and necromancer's steel, told apart by colour, and the cleric man's steel plate
+(`BODY_METAL`, by the body's mesh name, since the cleric woman's silver is painted as white as her sleeves).
+
 ## Kit extras
 
 ### The necromancer's skeletons

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { HERO_METAL, shineMetal } from './heroMetal';
+import { BODY_METAL, HERO_METAL, metalOf, shineMetal } from './heroMetal';
 import { Skin } from './rig';
 
 /** Builds a material's shader the way the renderer would, without a graphics card. */
@@ -70,5 +70,18 @@ describe('armour that looks like metal', () => {
     expect(fragment).toContain('totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge');
     expect(fragment).toContain('uniform float heroRelief;');
     expect(built(plain).fragmentShader).not.toContain('metalShare');
+  });
+
+  it("gives a body its own metal where its painting differs from its hero's, its lighter copy too", () => {
+    expect(metalOf('cleric', 'cleric_male')).toBe(BODY_METAL.cleric_male);
+    expect(metalOf('cleric', 'cleric_male_lod1')).toBe(BODY_METAL.cleric_male);
+    // The cleric woman's silver is as white as her sleeves: she has none.
+    expect(metalOf('cleric', 'cleric_female')).toBeUndefined();
+    expect(metalOf('warrior', 'warrior_female')).toBe(HERO_METAL.warrior);
+    expect(metalOf(undefined, 'thrall')).toBeUndefined();
+    for (const name of Object.keys(BODY_METAL)) {
+      const [hero, body] = name.split('_');
+      expect(existsSync(`public/assets/heroes/${hero}/${body}.glb`), name).toBe(true);
+    }
   });
 });

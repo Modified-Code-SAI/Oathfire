@@ -34,6 +34,19 @@ export const HERO_METAL: Partial<Record<string, MetalKey>> = {
   necromancer: { grey: [0.16, 0.1, 0.6], rough: 0.42, lift: 1.6 },
 };
 
+/**
+ * Where the two bodies of a hero differ, by the name of the body's mesh. The cleric man wears steel plate from his
+ * collar to his greaves, painted as grey as the warrior's; the woman's silver is as white as her sleeves.
+ */
+export const BODY_METAL: Partial<Record<string, MetalKey>> = {
+  // Below his white hair and beard, so they stay as they are.
+  cleric_male: { grey: [0.15, 0.14, 0.72], rough: 0.38, lift: 1.5 },
+};
+
+/** How a body's metal is told and shines: its own, if it differs from its hero's. */
+export const metalOf = (hero: string | undefined, mesh: string): MetalKey | undefined =>
+  BODY_METAL[mesh.replace(/_lod1$/, '')] ?? (hero ? HERO_METAL[hero] : undefined);
+
 const FRAGMENT_HEAD = /* glsl */ `
 uniform vec4 metalHue;
 uniform vec4 metalGrey;
