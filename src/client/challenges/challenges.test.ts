@@ -19,12 +19,17 @@ import {
   weekKey,
   weeklyFor,
 } from './challenges';
-import { Challenges } from './store';
+import { Challenges, OLD_KEY } from './store';
+import { challengeSaveFrom } from '../../sim/challengeSave';
+import { mergeProgress } from '../../sim/progress';
 
 const memory = () => {
   const m = new Map<string, string>();
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m };
 };
+
+/** The settings' line for the counts, as the store keeps them. */
+const place = (text = '') => ({ text, read() { return this.text; }, write(t: string) { this.text = t; } });
 
 const match = (over: Partial<MatchRecord> = {}): MatchRecord => ({
   hero: 'warrior', role: 'bulwark', game: 'emberRun', won: true, defeats: 9, assists: 14, damage: 30_000, mended: 4_000, ...over,
@@ -91,7 +96,7 @@ describe('the challenges of a day and a week', () => {
 
 describe('where the player stands', () => {
   it('moves with each match, pays once when a challenge is done, and is remembered', () => {
-    const keeper = memory();
+    const keeper = place();
     let now = new Date(2026, 11, 4, 18);
     const store = new Challenges(keeper, () => now);
     const today = store.board();
@@ -130,20 +135,18 @@ describe('where the player stands', () => {
     // Find a day with "Finish 3 matches".
     let day = new Date(2026, 0, 1);
     while (!dailyFor(dayKey(day)).some((c) => c.id === 'finish3')) day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-    const store = new Challenges(memory(), () => day);
+    const store = new Challenges(place(), () => day);
     const small = match({ defeats: 0, assists: 0, damage: 0, mended: 0, won: false, game: 'skirmish' });
     const paid = [store.matchEnded(small), store.matchEnded(small), store.matchEnded(small)].map((r) => r.news.find((n) => n.challenge.id === 'finish3'));
     expect(paid.map((n) => [n?.to, n?.finished])).toEqual([[1, false], [2, false], [3, true]]);
   });
 
   it('starts afresh from a save it cannot read, or one with counts that cannot be', () => {
-    const keeper = memory();
     const now = () => new Date(2026, 11, 4, 12);
-    keeper.setItem('oathfire.challenges.v1', '{not json');
-    expect(new Challenges(keeper, now).board().daily.every((d) => d.count === 0)).toBe(true);
+    expect(new Challenges(place('{not json'), now).board().daily.every((d) => d.count === 0)).toBe(true);
     const ids = dailyFor('2026-12-04').map((c) => c.id);
-    keeper.setItem('oathfire.challenges.v1', JSON.stringify({ day: '2026-12-04', daily: ids.map((id) => ({ id, count: 1e9, seen: ['nobody', 'cleric'] })), week: 'x', weekly: [] }));
-    for (const d of new Challenges(keeper, now).board().daily) {
+    const odd = JSON.stringify({ day: '2026-12-04', daily: ids.map((id) => ({ id, count: 1e9, seen: ['nobody', 'cleric'] })), week: '', weekly: [] });
+    for (const d of new Challenges(place(odd), now).board().daily) {
       expect(d.count).toBeLessThanOrEqual(d.challenge.goal);
       if (d.challenge.kind === 'heroes') expect(d.count).toBe(1);
     }
@@ -154,5 +157,35 @@ describe('where the player stands', () => {
     const plain = builds.matchEnded('cleric', 180, true);
     const more = new Builds(null).matchEnded('cleric', 180, true, CHALLENGE_REWARD.daily);
     expect(more.mastery.to - more.mastery.from).toBe(plain.mastery.to - plain.mastery.from + CHALLENGE_REWARD.daily);
+  });
+
+  it('takes up the counts this browser kept before they went with the settings, once', () => {
+    const now = () => new Date(2026, 11, 4, 12);
+    const [first] = dailyFor('2026-12-04');
+    const keeper = memory();
+    keeper.setItem(OLD_KEY, JSON.stringify({ day: '2026-12-04', daily: [{ id: first!.id, count: 1, seen: [] }], week: '2026-11-30', weekly: [] }));
+    const kept = place();
+    expect(new Challenges(kept, now, keeper).board().daily[0]?.count).toBe(1);
+    expect(keeper.m.has(OLD_KEY)).toBe(false);
+    expect(challengeSaveFrom(kept.text)?.day).toBe('2026-12-04');
+    // Settings that already hold counts (from the account) are not overwritten by an old browser's.
+    const newer = place(kept.text.replace('"count":1', '"count":0'));
+    keeper.setItem(OLD_KEY, JSON.stringify({ day: '2026-12-04', daily: [{ id: first!.id, count: 1, seen: [] }], week: '', weekly: [] }));
+    expect(new Challenges(newer, now, keeper).board().daily[0]?.count).toBe(0);
+  });
+
+  it('follows the account: counts made on one computer are where another takes up', () => {
+    const now = () => new Date(2026, 11, 4, 12);
+    const laptop = place(), desk = place();
+    new Challenges(laptop, now).matchEnded(match({ defeats: 4, assists: 0, damage: 0, mended: 0 }));
+    // The desk signs in: the account's save (the laptop's) and the desk's own are put together.
+    const merged = mergeProgress({ heroes: {}, settings: { challenges: laptop.text } }, { heroes: {}, settings: { challenges: desk.text } });
+    desk.text = String(merged.settings.challenges);
+    const there = new Challenges(desk, now).board(), here = new Challenges(laptop, now).board();
+    expect(there).toEqual(here);
+    // The desk plays on from there.
+    new Challenges(desk, now).matchEnded(match({ defeats: 4, assists: 0, damage: 0, mended: 0 }));
+    const defeats = new Challenges(desk, now).board().daily.find((d) => d.challenge.kind === 'defeats' || d.challenge.kind === 'finish');
+    if (defeats) expect(defeats.count).toBe(Math.min(defeats.challenge.goal, defeats.challenge.kind === 'finish' ? 2 : 8));
   });
 });

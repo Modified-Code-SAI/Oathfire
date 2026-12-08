@@ -12,6 +12,7 @@ import { titleEarned } from './mastery';
 import { gauntletFrom, gauntletText, mergeGauntlet } from './gauntlet';
 import { mergeSeason, seasonFrom, seasonText } from './season';
 import { isObject, wholeUpTo } from './checks';
+import { challengeSaveFrom, challengeSaveText, emptyChallengeSave, mergeChallengeSaves } from './challengeSave';
 
 /** Points that earn one form. The browser's store counts in the same points. */
 export const FORM_COST = 100;
@@ -68,6 +69,8 @@ export const SYNCED_SETTINGS = [
   'gauntlet',
   // Bots that match the player (src/client/match/matched.ts): whether they are chosen, and where the next match's start.
   'matchBots', 'matched',
+  // Where the player stands on the day's challenges and the week's (src/sim/challengeSave.ts), as a line of text.
+  'challenges',
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -163,6 +166,11 @@ export const mergeProgress = (mine: Progress, theirs: Progress): Progress => {
   // The Gauntlet's longest run from either computer stands, and the run further on.
   const g = gauntletFrom(String(mine.settings.gauntlet ?? '')), h = gauntletFrom(String(theirs.settings.gauntlet ?? ''));
   if (g || h) out.settings.gauntlet = gauntletText(g && h ? mergeGauntlet(g, h) : (g ?? h)!);
+  // The challenges of the same day keep the larger count from either computer; a later day's stand over an earlier's.
+  if (mine.settings.challenges || theirs.settings.challenges) {
+    const c = challengeSaveFrom(mine.settings.challenges) ?? emptyChallengeSave(), d = challengeSaveFrom(theirs.settings.challenges) ?? emptyChallengeSave();
+    out.settings.challenges = challengeSaveText(mergeChallengeSaves(c, d));
+  }
   return out;
 };
 

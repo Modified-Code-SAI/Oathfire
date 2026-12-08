@@ -1,7 +1,7 @@
-// Where the player stands on today's challenges and this week's, kept in the browser like the builds.
+// Where the player stands on today's challenges and this week's, kept with the settings as a line of text
+// (src/sim/challengeSave.ts), so a signed-in player's counts follow them to any computer with the account.
 // A new day brings new daily challenges and a new week a new weekly one; what was done toward the old ones goes.
-// What a finished challenge pays is handed back for the hero's mastery, which the builds keep (and an account
-// with them), so it is never lost, though the count toward a challenge is this computer's alone.
+// What a finished challenge pays is handed back for the hero's mastery, which the builds keep.
 
 import type { Keeper } from '../builds/store';
 import {
@@ -18,6 +18,7 @@ import {
   weeklyFor,
 } from './challenges';
 import { isObject } from '../../sim/checks';
+import { type ChallengeSave, challengeSaveFrom, challengeSaveText, emptyChallengeSave } from '../../sim/challengeSave';
 
 /** A challenge as the player sees it. */
 export interface ChallengeView {
@@ -43,14 +44,20 @@ export interface ChallengeNews {
   finished: boolean;
 }
 
-interface Saved {
-  day: string;
-  daily: ChallengeState[];
-  week: string;
-  weekly: ChallengeState[];
+/** Where the counts are kept: the settings' line for them, which the account carries. */
+export interface ChallengePlace {
+  read(): string;
+  write(text: string): void;
 }
 
-const KEY = 'oathfire.challenges.v1';
+/** Where this browser kept the counts before they went with the settings. Taken up once, then let go. */
+export const OLD_KEY = 'oathfire.challenges.v1';
+
+/** A place of its own, for a store nothing else reads. */
+const placeHere = (): ChallengePlace => {
+  let text = '';
+  return { read: () => text, write: (t) => void (text = t) };
+};
 
 
 /** A saved state for a challenge, if the save has a sound one for it. */
@@ -67,13 +74,16 @@ const stateOf = (c: Challenge, raw: unknown): ChallengeState | null => {
 const fresh = (c: Challenge): ChallengeState => ({ id: c.id, count: 0, seen: [] });
 
 export class Challenges {
-  private saved: Saved;
+  private readonly place: ChallengePlace;
 
+  /** `keeper` is the browser's store, read once for counts kept there before they went with the settings. */
   constructor(
-    private readonly keeper: Keeper | null,
+    place: ChallengePlace | null,
     private readonly now: () => Date = () => new Date(),
+    keeper: Keeper | null = null,
   ) {
-    this.saved = this.load();
+    this.place = place ?? placeHere();
+    this.takeUpOld(keeper);
   }
 
   /** Where the player stands now. */
@@ -108,41 +118,35 @@ export class Challenges {
       }
       return after;
     };
-    this.saved = { day: dayKey(now), daily: daily.map(step), week: weekKey(now), weekly: [step(weekly)] };
-    this.save();
+    this.place.write(challengeSaveText({ day: dayKey(now), daily: daily.map(step), week: weekKey(now), weekly: [step(weekly)] }));
     return { news, reward };
   }
 
   /** The day's and the week's challenges with where they stand, starting afresh where the day or week is new. */
   private current(now: Date): { daily: Array<[Challenge, ChallengeState]>; weekly: [Challenge, ChallengeState] } {
     const day = dayKey(now), week = weekKey(now);
-    const { saved } = this;
+    const saved = this.saved();
     const daily = dailyFor(day).map((c): [Challenge, ChallengeState] => [c, (saved.day === day && stateOf(c, saved.daily)) || fresh(c)]);
     const w = weeklyFor(week);
     return { daily, weekly: [w, (saved.week === week && stateOf(w, saved.weekly)) || fresh(w)] };
   }
 
-  private load(): Saved {
-    const empty: Saved = { day: '', daily: [], week: '', weekly: [] };
-    try {
-      const raw: unknown = JSON.parse(this.keeper?.getItem(KEY) ?? 'null');
-      if (!isObject(raw)) return empty;
-      return {
-        day: typeof raw.day === 'string' ? raw.day : '',
-        daily: Array.isArray(raw.daily) ? (raw.daily as ChallengeState[]) : [],
-        week: typeof raw.week === 'string' ? raw.week : '',
-        weekly: Array.isArray(raw.weekly) ? (raw.weekly as ChallengeState[]) : [],
-      };
-    } catch {
-      return empty;
-    }
+  /** What the settings hold: nothing done, if they hold nothing that can be read. */
+  private saved(): ChallengeSave {
+    return challengeSaveFrom(this.place.read()) ?? emptyChallengeSave();
   }
 
-  private save(): void {
+  /** Counts this browser kept before they went with the settings, taken up if the settings have none yet. */
+  private takeUpOld(keeper: Keeper | null): void {
     try {
-      this.keeper?.setItem(KEY, JSON.stringify(this.saved));
+      const old = keeper?.getItem(OLD_KEY);
+      if (old == null) return;
+      const raw: unknown = JSON.parse(old);
+      const save = isObject(raw) ? challengeSaveFrom(JSON.stringify({ day: raw.day, daily: raw.daily, week: raw.week, weekly: raw.weekly })) : null;
+      if (save && this.place.read() === '') this.place.write(challengeSaveText(save));
+      keeper?.removeItem?.(OLD_KEY);
     } catch {
-      // A full or refused store only means the count is not remembered past this visit.
+      // Nothing there that can be read: the counts start afresh.
     }
   }
 }

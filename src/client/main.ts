@@ -213,8 +213,15 @@ const start = async (): Promise<void> => {
   const keeper = browserKeeper();
   const remembered = FIREBASE_CONFIG ? rememberedAccount(keeper) : null;
   const builds = new Builds(keeper, params.get('unlock') === 'all', remembered ? accountKey(remembered.uid) : undefined);
-  // The day's challenges and the week's, and where the player stands on them in this browser.
-  const challenges = new Challenges(keeper);
+  // The day's challenges and the week's, and where the player stands on them, kept with the settings so that an
+  // account carries them to any computer. Counts this browser kept before that are taken up once.
+  const challenges = new Challenges({
+    read: () => settings.challenges,
+    write: (text) => {
+      settings.challenges = text;
+      saveSettings(settings);
+    },
+  }, undefined, keeper);
 
   const audio = new GameAudio();
   audio.setVolume(settings.volume * settings.effects);
@@ -1917,6 +1924,8 @@ const start = async (): Promise<void> => {
           mended: me.healing + me.shielded,
         })
       : null;
+    // Where the challenges now stand goes to the account with the rest.
+    if (done) account?.settingsChanged('challenges');
     // It goes on the hero's career, which says what personal bests it beat.
     const bests = counts
       ? builds.record(hero, {
