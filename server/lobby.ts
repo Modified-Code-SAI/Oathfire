@@ -26,8 +26,10 @@ export interface LobbyOptions {
   /** Settings every new room starts with. */
   match?: Omit<MatchOptions, 'code'>;
   rng?: () => number;
-  /** Where a room that broke is written up. */
+  /** Where what happens in the rooms is written. */
   log?: (line: string) => void;
+  /** Where a room that broke is reported (server/reports.ts). Left out, it is written in the log. */
+  fault?: (what: string, error: unknown) => void;
 }
 
 /** What went wrong, for the log: where it happened if that is known. */
@@ -257,7 +259,9 @@ export class Lobby {
       try {
         match.step();
       } catch (error) {
-        this.options.log?.(`Room ${code} broke and was closed (${match.game} on ${match.map.id}, ${match.humans} playing): ${faultText(error)}`);
+        const what = `Room ${code} broke and was closed (${match.game} on ${match.map.id}, ${match.humans} playing)`;
+        if (this.options.fault) this.options.fault(what, error);
+        else this.options.log?.(`${what}: ${faultText(error)}`);
         match.abandon();
         this.rooms.delete(code);
         this.emptySince.delete(code);

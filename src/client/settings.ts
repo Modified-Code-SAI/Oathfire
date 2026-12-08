@@ -111,6 +111,11 @@ export interface Settings {
   rumble: boolean;
   showFps: boolean;
   /**
+   * The page sends the match server a short note when something breaks, and of how smoothly each match ran
+   * (notes/notes.ts): never a name or an account. Kept on this computer only.
+   */
+  sendNotes: boolean;
+  /**
    * How far across a screen wider than 16:9 the display spreads: health, buttons and the list of defeats kept
    * to the middle 16:9 or 21:9 of it, or out at the very edges. Kept on this computer only, as it goes with the screen.
    */
@@ -190,6 +195,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aimAssist: 'gentle',
   rumble: true,
   showFps: false,
+  sendNotes: true,
   hudWidth: '16:9',
   hudSize: 'medium',
   wideView: 'all',
@@ -246,6 +252,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.autoQuality !== 'boolean') settings.autoQuality = DEFAULT_SETTINGS.autoQuality;
   if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
   if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
+  if (typeof settings.sendNotes !== 'boolean') settings.sendNotes = DEFAULT_SETTINGS.sendNotes;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
   if (!share(settings.effects)) settings.effects = DEFAULT_SETTINGS.effects;
   if (!share(settings.voices)) settings.voices = DEFAULT_SETTINGS.voices;
