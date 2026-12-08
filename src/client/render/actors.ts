@@ -16,6 +16,7 @@ import { CAST_MOVES, castOf } from './castMoves';
 import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { ARMS_WORN } from './heldArms';
+import { type Ground, REACH } from './footIk';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
@@ -141,6 +142,27 @@ interface Walker {
   skin: Skin;
 }
 
+
+/** The rules keep a standing body this far above the ground it stands on, so its soles are drawn that far up too. */
+const SOLE_GAP = 0.03;
+const DOWN = { x: 0, y: -1, z: 0 };
+const grounds = new WeakMap<WorldView['collision'], Ground>();
+/** The ground under a foot, from the map's own solid shapes: what the rules stand a hero on. */
+const groundOf = (collision: WorldView['collision']): Ground => {
+  let ground = grounds.get(collision);
+  if (!ground) {
+    ground = (x, z, near, normal) => {
+      const top = near + REACH.up + 0.05;
+      const hit = collision.raycast({ x, y: top, z }, DOWN, REACH.up + REACH.down + 0.1);
+      // A ray that starts inside something solid: the foot is against a wall, not over ground.
+      if (!hit || hit.distance < 0.005) return null;
+      normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
+      return top - hit.distance + SOLE_GAP;
+    };
+    grounds.set(collision, ground);
+  }
+  return ground;
+};
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const SKYWARD = new THREE.Vector3(0, 1, 0);
@@ -566,8 +588,12 @@ class HeroActor {
     this.lastAcross = across;
     this.lastYaw = this.yaw;
     if (beast) beast.update(moveDt);
-    else if (body.emoting) body.update(moveDt);
-    else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
+    else {
+      // Feet onto steps and slopes while standing or walking on them; in the air, down or sunk into the ground, as the clips have them.
+      body.standOn(groundOf(sim.collision), this.downFor < 0 && u.alive && u.grounded && this.airTime < 0.05 && this.buried < 0.01);
+      if (body.emoting) body.update(moveDt);
+      else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
+    }
     this.pointUp(dt);
   }
 

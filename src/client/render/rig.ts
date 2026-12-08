@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Cloth } from './clothSwing';
+import { Feet, type Ground } from './footIk';
 import { wearHollows } from './hollows';
 import { HERO_METAL, type MetalKey, metalOf, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
@@ -289,6 +290,8 @@ export class Biped {
   private handOpen = 0;
   /** The swing of what hangs below the belt, for a body with anything loose there. */
   readonly cloth: Cloth | null;
+  /** The feet, set on the ground under them where there is ground to set them on. */
+  readonly feet: Feet | null;
   /** Breath, bearing and glances laid over the clips. */
   private readonly life: IdleLife;
   /** The head, and this body's own pace for the shared `idle`, so that no two stand in step. */
@@ -331,6 +334,7 @@ export class Biped {
     // Found with the body as it stands in the file, before any clip moves it.
     wearHollows(this.root);
     this.cloth = Cloth.on(this.root);
+    this.feet = Feet.on(this.root);
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
     this.neck = this.root.getObjectByName('neck_01');
@@ -769,8 +773,15 @@ export class Biped {
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
+    // The feet onto the ground under them, once the clips and the lean have put them where they would be.
+    this.feet?.update(dt, (bone, turn) => this.live(bone, turn));
     // Last, once every bone is where it will be drawn.
     this.cloth?.update(dt);
+  }
+
+  /** Sets the feet on `ground` while `on` (standing or walking on it), and lifts them off it otherwise. */
+  standOn(ground: Ground | null, on: boolean): void {
+    this.feet?.standOn(ground, on && !this.down);
   }
 
   /** Turns the upper body to where the eyes look, and knocks it back from a blow. */
