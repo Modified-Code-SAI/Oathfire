@@ -18,6 +18,7 @@ import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
+import { IdleLife } from './idleLife';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
 import { type Outline, addOutline } from './xray';
@@ -287,6 +288,18 @@ export class Biped {
   private handOpen = 0;
   /** The swing of what hangs below the belt, for a body with anything loose there. */
   readonly cloth: Cloth | null;
+  /** Breath, bearing and glances laid over the clips. */
+  private readonly life: IdleLife;
+  /** The head, and this body's own pace for the shared `idle`, so that no two stand in step. */
+  private readonly head: THREE.Object3D | undefined;
+  private readonly clavicles: THREE.Object3D[];
+  private readonly idlePace = 0.94 + Math.random() * 0.12;
+  /**
+   * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
+   * clips play again, so a bone no clip is moving now (a held arm's shoulder) does not keep turning further.
+   */
+  private readonly lived = new Map<THREE.Object3D, THREE.Quaternion>();
+  private readonly livedNow = new Set<THREE.Object3D>();
   private readonly baseTurn: THREE.Quaternion;
   private leanAhead = 0;
   private leanSide = 0;
@@ -319,6 +332,9 @@ export class Biped {
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
     this.neck = this.root.getObjectByName('neck_01');
+    this.head = this.root.getObjectByName('Head');
+    this.clavicles = ['clavicle_l', 'clavicle_r'].map((n) => this.root.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+    this.life = new IdleLife(options.hero);
     for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
       const bone = this.root.getObjectByName(name);
       if (bone) this.twisters.push([bone, share]);
@@ -633,8 +649,13 @@ export class Biped {
         continue;
       }
       if (w === 0) {
-        // A loop coming in from nothing starts at its beginning.
-        for (const action of [this.legs.get(name), this.chest.get(name)]) action?.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+        // A loop coming in from nothing starts at its beginning; standing about starts anywhere in it, so that
+        // bodies that came in together do not sway as one.
+        const from = name === 'idle' ? Math.random() : 0;
+        for (const action of [this.legs.get(name), this.chest.get(name)]) {
+          action?.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+          if (action && from > 0) action.time = from * action.getClip().duration;
+        }
       }
       this.weights.set(name, next);
     }
@@ -661,8 +682,9 @@ export class Biped {
       }
     }
     if (base.kind === 'one' && base.name && !(RUNS as readonly string[]).includes(base.name)) {
-      this.legs.get(base.name)?.setEffectiveTimeScale(base.speed);
-      this.chest.get(base.name)?.setEffectiveTimeScale(base.speed);
+      const pace = base.speed * (base.name === 'idle' ? this.idlePace : 1);
+      this.legs.get(base.name)?.setEffectiveTimeScale(pace);
+      this.chest.get(base.name)?.setEffectiveTimeScale(pace);
     }
 
     // What lies over the loops: the overlays' own envelopes, and the casts' and the fall's fades.
@@ -729,6 +751,8 @@ export class Biped {
         if (this.shotTookArms || this.down) hold?.setEffectiveWeight(0);
       }
     }
+    for (const bone of this.livedNow) bone.quaternion.copy(this.lived.get(bone)!);
+    this.livedNow.clear();
     this.mix(dt);
     this.mixer.update(dt);
     if (this.hands) {
@@ -742,6 +766,7 @@ export class Biped {
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
     if (!this.down) this.turnUpper(pitch, twist, dt);
+    this.liveIdle(dt);
     // Last, once every bone is where it will be drawn.
     this.cloth?.update(dt);
   }
@@ -772,6 +797,67 @@ export class Biped {
       if (this.spine) this.turnBone(this.spine, this.by.setFromAxisAngle(tilt, amount * 0.3));
       if (this.neck) this.turnBone(this.neck, this.by.setFromAxisAngle(tilt, amount * 0.35));
     }
+  }
+
+  /**
+   * Lets a body on show (a menu, a line-up) look about now and then, and at times at `onlooker`, a point in the
+   * world. A body in a match keeps its head where it aims.
+   */
+  onShow(on: boolean, onlooker: THREE.Vector3 | null = null): void {
+    this.life.show(on, onlooker);
+  }
+
+  /** Turns a bone for the breath, bearing or glances, keeping how it stood before the first such turn this frame. */
+  private live(bone: THREE.Object3D, turn: THREE.Quaternion): void {
+    if (!this.livedNow.has(bone)) {
+      let was = this.lived.get(bone);
+      if (!was) this.lived.set(bone, (was = new THREE.Quaternion()));
+      was.copy(bone.quaternion);
+      this.livedNow.add(bone);
+    }
+    this.turnBone(bone, turn);
+  }
+
+  /** Breath, bearing and glances, over whatever the clips did: weakest while it runs or casts, none while it is down. */
+  private liveIdle(dt: number): void {
+    const base = this.base;
+    const speed = this.down ? 0 : base.kind === 'run' ? base.speed : 0;
+    const standing = this.down || this.emoteNow || this.shotNow ? 0 : base.kind === 'one' && base.name === 'idle' ? 1 : 0;
+    const t = this.life.step(dt, speed, standing, (at) => this.toward(at));
+    if (this.down) return;
+    this.root.getWorldQuaternion(this.turn);
+    const up = this.axis.set(0, 1, 0);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    // The chest: shared by the two upper spine bones.
+    if (Math.abs(t.chest) > 1e-5) {
+      if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, t.chest * 0.45));
+      if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, t.chest * 0.55));
+    }
+    // Shoulders: the left one up about the way the body faces, the right one the other way.
+    if (Math.abs(t.shrug) > 1e-5) {
+      for (const bone of this.clavicles) this.live(bone, this.by.setFromAxisAngle(ahead, bone.name.endsWith('_l') ? t.shrug : -t.shrug));
+    }
+    // The head: turned, bowed and tilted, a third of it at the neck.
+    if (this.head && (Math.abs(t.headYaw) + Math.abs(t.headPitch) + Math.abs(t.headTilt) > 1e-5)) {
+      for (const [bone, share] of [[this.neck, 0.35], [this.head, 0.65]] as const) {
+        if (!bone) continue;
+        this.live(bone, this.by.setFromAxisAngle(up, t.headYaw * share));
+        this.live(bone, this.by.setFromAxisAngle(side, t.headPitch * share));
+        this.live(bone, this.by.setFromAxisAngle(ahead, t.headTilt * share));
+      }
+    }
+  }
+
+  /** Where a point is from the head, as a turn to the body's left and a bow down, in radians. */
+  private toward(at: THREE.Vector3): { yaw: number; pitch: number } {
+    const head = this.head ?? this.root;
+    const from = head.getWorldPosition(this.tilt);
+    this.root.getWorldQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    const dx = at.x - from.x, dy = at.y - from.y, dz = at.z - from.z;
+    const yaw = Math.atan2(dx, dz) - Math.atan2(ahead.x, ahead.z);
+    return { yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch: -Math.atan2(dy, Math.hypot(dx, dz)) };
   }
 
   /** Opens the hand on `side` while what it holds is out of it (a thrown axe), and closes it again. */

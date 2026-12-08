@@ -387,6 +387,8 @@ export class Stage {
       holder.visible = !lined;
       holder.position.copy(this.feet);
       holder.rotation.y = spot.from + TURN + this.spin;
+      // On show: the hero looks about now and then, and at times at whoever is looking at them.
+      biped.onShow(true, camera.position);
       if (!lined) biped.update(dt);
     }
     if (lined) {

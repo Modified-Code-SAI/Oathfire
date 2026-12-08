@@ -438,6 +438,22 @@ turn, and is pushed off the thighs and shins, but never further than it stood of
 run on the computer (`Cloth`, owned by `Biped`), the shape moves on the graphics card after the bones, and the
 body's shadow moves with it.
 
+## A body standing still
+
+Every body plays the same `idle`. `src/client/render/idleLife.ts` lays small turns of the bones over it, and
+`Biped` puts the bones back before the next frame's clips, so nothing builds up:
+
+- Breath: the chest lifts and the shoulders rise with it, 14 times a minute at rest. A run leaves the body out
+  of breath (quicker and deeper, up to 38 a minute) and it gets its breath back over some seconds.
+- Bearing: each hero stands their own way at rest (`BEARING`): the warrior's head down over a forward chest,
+  the templar upright and proud, the necromancer and rogue hunched, the cleric serene. It fades out while the
+  body runs, casts, emotes or is down.
+- Glances: a body on show (the menus, the line-ups) looks about now and then, and at times at the onlooker.
+  A body in a match does not, so its head always shows where it aims.
+
+The idle also starts at a different moment and plays at a slightly different pace on each body, so a line-up
+no longer sways as one.
+
 ## Kit extras
 
 ### The necromancer's skeletons
