@@ -13,7 +13,8 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Cloth } from './clothSwing';
-import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
+import { wearHollows } from './hollows';
+import { HERO_METAL, type MetalKey, metalOf, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
@@ -132,7 +133,7 @@ export class Skin {
 }
 
 /** Copies a model so it can stand in the world, shows its full or its lighter mesh, and gives it its own skin. */
-const stand = (gltf: GLTF, light: boolean, skin: Skin, metal?: MetalKey): THREE.Group => {
+const stand = (gltf: GLTF, light: boolean, skin: Skin, hero?: HeroId): THREE.Group => {
   const root = cloneSkinned(gltf.scene) as THREE.Group;
   root.traverse((node) => {
     const mesh = node as THREE.SkinnedMesh;
@@ -142,7 +143,7 @@ const stand = (gltf: GLTF, light: boolean, skin: Skin, metal?: MetalKey): THREE.
     mesh.receiveShadow = true;
     // Bones move the mesh well outside its resting bounds, so never cull it by them.
     mesh.frustumCulled = false;
-    mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial, metal);
+    mesh.material = skin.wear(mesh.material as THREE.MeshStandardMaterial, metalOf(hero, mesh.name));
     castAsBody(mesh);
   });
   return root;
@@ -315,7 +316,7 @@ export class Biped {
   private readonly leanAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
-    this.root = stand(body, options.light, this.skin, options.hero ? HERO_METAL[options.hero] : undefined);
+    this.root = stand(body, options.light, this.skin, options.hero);
     this.baseTurn = this.root.quaternion.clone();
     // A shaft held upright goes in the hand that is drawn, where this body's hand is not where a plain one would be.
     const palm = options.holdRight ? this.root.getObjectByName('hand_r_attach') : undefined;
@@ -328,6 +329,7 @@ export class Biped {
       this.hands = new Hands(options.hands.file, this.root, options.hands.holds, (mat) => this.skin.wear(mat, metal));
     }
     // Found with the body as it stands in the file, before any clip moves it.
+    wearHollows(this.root);
     this.cloth = Cloth.on(this.root);
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
@@ -894,6 +896,7 @@ export class Beast {
 
   constructor(body: GLTF, light: boolean) {
     this.root = stand(body, light, this.skin);
+    wearHollows(this.root);
     this.runSpeed = findExtra(body, 'run_speed') ?? 6;
     this.mixer = new THREE.AnimationMixer(this.root);
     for (const clip of body.animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
