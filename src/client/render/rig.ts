@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
+import { Cloth } from './clothSwing';
 import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
@@ -284,6 +285,8 @@ export class Biped {
   /** The hands with fingers, where this body wears them, and seconds left of a free hand held open by a spell. */
   readonly hands: Hands | null = null;
   private handOpen = 0;
+  /** The swing of what hangs below the belt, for a body with anything loose there. */
+  readonly cloth: Cloth | null;
   private readonly baseTurn: THREE.Quaternion;
   private leanAhead = 0;
   private leanSide = 0;
@@ -311,6 +314,8 @@ export class Biped {
       const metal = HERO_METAL[options.hero];
       this.hands = new Hands(options.hands.file, this.root, options.hands.holds, (mat) => this.skin.wear(mat, metal));
     }
+    // Found with the body as it stands in the file, before any clip moves it.
+    this.cloth = Cloth.on(this.root);
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
     this.neck = this.root.getObjectByName('neck_01');
@@ -736,7 +741,13 @@ export class Biped {
     const leanAhead = this.down ? 0 : this.leanAhead, leanSide = this.down ? 0 : this.leanSide;
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
-    if (this.down) return;
+    if (!this.down) this.turnUpper(pitch, twist, dt);
+    // Last, once every bone is where it will be drawn.
+    this.cloth?.update(dt);
+  }
+
+  /** Turns the upper body to where the eyes look, and knocks it back from a blow. */
+  private turnUpper(pitch: number, twist: number, dt: number): void {
     this.root.getWorldQuaternion(this.turn);
     const up = this.axis.set(0, 1, 0);
 
@@ -772,6 +783,7 @@ export class Biped {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
     this.skin.dispose();
+    this.cloth?.dispose();
     disposeSkeletons(this.root);
   }
 }

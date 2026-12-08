@@ -426,6 +426,18 @@ How the game wears them (`src/client/render/handGraft.ts`, used by `Biped` in `r
   open and shut, and opens to `cast_l` (mirrored for the right hand) while a cast or shot plays. A hand whose
   weapon was thrown opens until it is caught.
 
+## Cloth that swings
+
+Nothing in the files marks cloth. `src/client/render/clothSwing.ts` finds it on each body as it is loaded: skin
+held by the hips and spine (not a leg) below the belt hangs free, the more the further down it is (none 14% of
+the way from the hips to the ankles, all of it at the ankles). That is the skirts, tabards, robes, coat tails and
+the lower part of the capes. Its shape gets an attribute `cloth`: how freely each corner swings, and how far it
+stood off the nearest leg. Then, as the body is drawn, it swings as a pendulum hung from the hips (trails behind
+a running body, lags a start, a stop and a turn and swings past, floats up in a fall), twists after a quick
+turn, and is pushed off the thighs and shins, but never further than it stood off them in the file. The springs
+run on the computer (`Cloth`, owned by `Biped`), the shape moves on the graphics card after the bones, and the
+body's shadow moves with it.
+
 ## Kit extras
 
 ### The necromancer's skeletons
@@ -540,7 +552,8 @@ The totems were made from one front-view painting each: their backs are plain.
 - The first-person arms are files of their own, with their own painting and finger bones. See "First-person
   arms with fingers".
 - Long capes, coat tails, tabards and hair are part of the body mesh and follow the pelvis, spine or head.
-  They do not swing, and they can pass through a leg in a wide stride.
+  The game swings what hangs below the belt and pushes it off the legs (see "Cloth that swings"); above the
+  belt, capes and hair move only with the spine and head.
 - Where a hand rested on a hip or a coat in the painting, the two surfaces were fused. The fused faces were
   cut away, which leaves small holes that the arm covers in most poses.
 - Skin weights are automatic. Expect some stretching at the shoulders under big pauldrons.
