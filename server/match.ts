@@ -42,10 +42,12 @@ import {
   type Pick,
   REFUSALS,
   REJOIN_SECONDS,
+  RULES_MARK,
   type RefusalCode,
   type RoomLevel,
   type Said,
   type SayAsk,
+  sameRules,
   type SeatInfo,
   type ServerText,
   type Standing,
@@ -658,7 +660,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
 
   /** Seats a new player, or says why not. A player coming back with their key takes back the seat kept for them. */
   join(conn: Connection, hello: Hello): Player | RefusalCode {
-    if (hello.v !== PROTOCOL_VERSION) return 'version';
+    if (hello.v !== PROTOCOL_VERSION || !sameRules(hello.rules)) return 'version';
     const kept = hello.key ? this.keptFor(hello.key) : null;
     if (kept) return this.rejoin(kept, conn);
     // Strangers seated by Quick play are spread over both teams, so that people play against people.
@@ -752,6 +754,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.sendText(player, {
       t: 'welcome',
       v: PROTOCOL_VERSION,
+      ...(RULES_MARK ? { rules: RULES_MARK } : {}),
       room: this.code,
       game: this.game,
       map: this.map.id,

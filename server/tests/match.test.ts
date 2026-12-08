@@ -155,6 +155,8 @@ describe('seats', () => {
   it('refuses an old game version and a full room', () => {
     const match = newMatch();
     expect(match.join(wire(), hello('Old', 'rogue', { v: PROTOCOL_VERSION + 1 }))).toBe('version');
+    // A page built from other rules than the server's is out of date too, however it numbers its messages.
+    expect(match.join(wire(), hello('Stale', 'rogue', { rules: 'f00df00df00d' }))).toBe('version');
     for (let i = 0; i < TEAM_COUNT * SEATS_PER_TEAM; i++) seat(match, `P${i}`);
     expect(match.join(wire(), hello('Late'))).toBe('room-full');
     const perTeam = [0, 1].map((t) => match.seats.filter((s) => s.team === t && s.player).length);

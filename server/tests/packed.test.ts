@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { rulesMark } from '../rulesMark.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -46,11 +47,11 @@ describe('the match server packed into one file', () => {
     running.stderr?.on('data', (chunk: Buffer) => (said += chunk.toString()));
     const ended = new Promise<never>((_, reject) => running?.once('exit', (code) => reject(new Error(`the packed server stopped (${code}): ${said}`))));
 
-    const answer = async (): Promise<{ game: string; protocol: number; rooms: unknown[] }> => {
+    const answer = async (): Promise<{ game: string; protocol: number; rules?: string; rooms: unknown[] }> => {
       for (;;) {
         try {
           const response = await fetch(`http://127.0.0.1:${port}/`);
-          return (await response.json()) as { game: string; protocol: number; rooms: unknown[] };
+          return (await response.json()) as { game: string; protocol: number; rules?: string; rooms: unknown[] };
         } catch {
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
@@ -59,6 +60,8 @@ describe('the match server packed into one file', () => {
     const status = await Promise.race([answer(), ended]);
     expect(status.game).toBe('Oathfire match server');
     expect(status.rooms).toEqual([]);
+    // Stamped with the mark of the rules it was packed from, which every page's own must match.
+    expect(status.rules).toBe(rulesMark());
     expect(said).toContain('Oathfire match server is up.');
   });
 });

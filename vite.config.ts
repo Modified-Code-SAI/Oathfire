@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { type FileList, LIST_NAME, MARK_LENGTH, WORKER_NAME } from './src/client/cache/keep.ts';
+import { rulesMark } from './server/rulesMark.mjs';
 
 /**
  * The physics engine as a file of its own, in the built game only.
@@ -94,6 +95,9 @@ const keptFiles = (): Plugin => {
 export default defineConfig({
   base: './',
   plugins: [rapierAsFile(), keptFiles()],
+  // The mark of the rules the page is built from, which the match server checks before seating anyone
+  // (server/rulesMark.mjs). The server is packed with the same mark (server/pack.mjs).
+  define: { __OATHFIRE_RULES__: JSON.stringify(rulesMark()) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 4000,

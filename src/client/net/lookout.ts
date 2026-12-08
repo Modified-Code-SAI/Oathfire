@@ -9,6 +9,8 @@ import { ROOM_LOOK_PATH, type RoomLook, type ServerStatus, SOCKET_PATH } from '.
 export interface LobbyLook {
   /** The server's protocol: a different one means this copy of the game is out of date, or the server is. */
   protocol: number;
+  /** The mark of the rules the server runs, or empty if it did not say. */
+  rules: string;
   /** People playing in rooms that Quick play seats strangers in. */
   quickPeople: number;
 }
@@ -44,7 +46,7 @@ export class Lookout {
     if (!status || typeof status.protocol !== 'number' || !Array.isArray(status.rooms)) return null;
     let quickPeople = 0;
     for (const room of status.rooms) if (room.quick) quickPeople += room.people;
-    return { protocol: status.protocol, quickPeople };
+    return { protocol: status.protocol, rules: typeof status.rules === 'string' ? status.rules : '', quickPeople };
   }
 
   /** What the room under `code` is playing, or null if the server could not be asked. */

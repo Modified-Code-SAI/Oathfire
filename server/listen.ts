@@ -4,7 +4,7 @@
 import { type IncomingMessage, type Server, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isObject } from '../src/sim/checks';
 import { isEmoteId } from '../src/sim/emotes';
@@ -177,6 +177,7 @@ const parseHello = (text: string): Hello | null =>
   read(text, HELLO_MAX_BYTES, 'hello', (raw) => ({
     t: 'hello',
     v: typeof raw.v === 'number' ? raw.v : -1,
+    rules: typeof raw.rules === 'string' ? raw.rules.slice(0, 32) : null,
     name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX * 4) : '',
     hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 40) : '',
     body: raw.body === 'female' || raw.body === 'male' ? raw.body : null,
@@ -222,6 +223,7 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
       const status: ServerStatus = {
         game: 'Oathfire match server',
         protocol: PROTOCOL_VERSION,
+        ...(RULES_MARK ? { rules: RULES_MARK } : {}),
         upMinutes: Math.round((Date.now() - startedAt) / 6000) / 10,
         people: lobby.playerCount,
         rooms: [...lobby.rooms.values()].map((m) => ({

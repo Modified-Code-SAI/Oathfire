@@ -20,6 +20,19 @@ import { ByteReader, type ByteWriter } from './wire';
  */
 export const PROTOCOL_VERSION = 3;
 
+declare const __OATHFIRE_RULES__: string | undefined;
+
+/**
+ * The mark of the rules this page or server was built from (server/rulesMark.mjs), put in by the build. The number
+ * above is raised by hand, and only for changes to the messages themselves; the mark changes by itself with any
+ * change to the rules, which a page and a server must share to agree on where everyone is. Empty where no build
+ * put it in (the server run as TypeScript while working on it), and then nothing is compared.
+ */
+export const RULES_MARK: string = typeof __OATHFIRE_RULES__ === 'string' ? __OATHFIRE_RULES__ : '';
+
+/** Whether rules marked `mark` play together with this side's (`ours`): yes when they match, or either is unknown. */
+export const sameRules = (mark: string | null | undefined, ours: string = RULES_MARK): boolean => !mark || !ours || mark === ours;
+
 export const DEFAULT_PORT = 8787;
 export const SOCKET_PATH = '/play';
 
@@ -52,6 +65,8 @@ export interface RoomLook {
 export interface ServerStatus {
   game: string;
   protocol: number;
+  /** The mark of the rules the server runs (`RULES_MARK`), when it knows it. */
+  rules?: string;
   upMinutes: number;
   /** Everyone connected to a room. */
   people: number;
@@ -62,6 +77,8 @@ export interface ServerStatus {
 export interface Hello {
   t: 'hello';
   v: number;
+  /** The mark of the rules the page runs (`RULES_MARK`). A server running other rules refuses it as out of date. */
+  rules?: string | null;
   name: string;
   hero: string;
   /** Which version of the hero to show, or null for that hero's usual one. */
@@ -235,6 +252,8 @@ export interface SeatInfo {
 export interface Welcome {
   t: 'welcome';
   v: number;
+  /** The mark of the rules the server runs (`RULES_MARK`), when it knows it. */
+  rules?: string;
   /** The code a friend types to join this room. */
   room: string;
   /** What the room is played for. The map is `map`. */
