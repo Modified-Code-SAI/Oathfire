@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The game is checked by seven jobs side by side (this one, the tests in three parts, the play-test robot in two
-  # halves and the kept-files robot), so the check takes as long as the slowest of them and not as long as all of
+  # The game is checked by eight jobs side by side (this one, the tests in three parts, the database rules' check,
+  # the play-test robot in two halves and the kept-files robot), so the check takes as long as the slowest of them and not as long as all of
   # them one after another. Building the game takes a second or two, so each job that needs a built game builds
   # its own.
   build:
@@ -127,12 +127,71 @@ jobs:
           npx playwright install --only-shell chromium
           node tools/robots/kept.cjs dist
 
+  # The database's rules (firebase/firestore.rules) and the game's code for reading and writing saves, checked against
+  # Firebase's stand-in database on the machine (firebase/check-rules.mts): every signed-in player's save hangs on
+  # them. The stand-in needs Java, and is kept between runs so it is not fetched every time.
+  rules:
+    name: database rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firestore-stand-in-15.36.0
+      - name: Check the rules against Firebase's stand-in database
+        run: >
+          npx --yes firebase-tools@15.36.0 emulators:exec --config firebase/firebase.json --only firestore
+          --project demo-oathfire "npx tsx firebase/check-rules.mts"
+
+  # Puts the rules live in the Firebase project when firestore.rules differs from what is live, once they have passed
+  # their check (firebase/publish-rules.mts). It signs in as the match server's deploy account, which needs a
+  # one-time grant in the Firebase project (see "Publishing the rules" in firebase/README.md); without it the run
+  # warns and leaves the live rules as they are.
+  database:
+    name: publish database rules
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [build, tests, rules]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: google-github-actions/auth@v2
+        id: google
+        with:
+          workload_identity_provider: projects/550907447942/locations/global/workloadIdentityPools/github/providers/oathfire-repo
+          service_account: github-deploy@oathfire-516402.iam.gserviceaccount.com
+          token_format: access_token
+      - name: Put the database rules live if they changed
+        run: npx tsx firebase/publish-rules.mts
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+
   # The site goes up once the server it talks to has been put up (or has nothing to change), so that a newly loaded
-  # game never plays its new rules against an older server. It goes up even if putting the server up failed, but
-  # never if a test or either robot's check did.
+  # game never plays its new rules against an older server, and once the database's rules are live, so that it never
+  # saves what they would refuse. It goes up even if putting the server or the database's rules up failed, but never
+  # if a test, the database rules' check or either robot's check did.
   publish:
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.tests.result == 'success' && needs.robot.result == 'success' && needs.kept.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-    needs: [build, tests, server, robot, kept]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.tests.result == 'success' && needs.rules.result == 'success' && needs.robot.result == 'success' && needs.kept.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: [build, tests, rules, database, server, robot, kept]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -151,7 +210,7 @@ jobs:
   # the tests and the robots' checks, so that new rules never go up on the server while the site stays as it was.
   server:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, tests, robot, kept]
+    needs: [build, tests, rules, robot, kept]
     runs-on: ubuntu-latest
     permissions:
       contents: read
