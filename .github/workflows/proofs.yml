@@ -166,6 +166,7 @@ jobs:
         with:
           pattern: told-*
           merge-multiple: true
-      # Two runs of one build can differ by the machine's doing alone; those methods are set aside and named.
+      # Two runs of one build can differ by the machine's doing alone: the change is played twice, and what differs
+      # between those two runs is set aside and named (told-diff takes the twice-played build first and third).
       - name: What the change altered
-        run: node tools/proofs/told-diff.cjs told-before.json told-after.json told-again.json --title="${{ needs.pick.outputs.after }} against ${{ needs.pick.outputs.before }}" || echo "::notice title=The player is told something different::See the run's summary."
+        run: node tools/proofs/told-diff.cjs told-after.json told-before.json told-again.json --title="${{ needs.pick.outputs.after }} (first) against ${{ needs.pick.outputs.before }} (second)" || echo "::notice title=The player is told something different::See the run's summary."
