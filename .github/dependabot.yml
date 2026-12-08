@@ -1,0 +1,24 @@
+# Once a week GitHub looks for newer versions of the packages the game is built from, and of the steps its checks
+# run, and opens a pull request for them: small updates together, a new major version on its own. Each goes
+# through every check, and nothing is merged without someone choosing to.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      packages:
+        patterns: ['*']
+        update-types: [minor, patch]
+    open-pull-requests-limit: 1
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      steps:
+        patterns: ['*']
+    open-pull-requests-limit: 1
