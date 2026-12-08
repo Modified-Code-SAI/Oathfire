@@ -16,6 +16,7 @@ import { type Keys, defaultKeys, keysFromText, keysText, soundKeys } from './key
 import { FOE_COLORS, type FoeColor } from './teamColors';
 import { choiceFrom } from './card/choice';
 import { seasonFrom } from '../sim/season';
+import { challengeSaveFrom } from '../sim/challengeSave';
 import { type GauntletSave, gauntletFrom, gauntletText, newGauntlet } from '../sim/gauntlet';
 import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
@@ -156,6 +157,8 @@ export interface Settings {
   gauntletOn: boolean;
   /** What the player has done in the Gauntlet (sim/gauntlet.ts), as a line of text. Empty before it is first chosen. */
   gauntlet: string;
+  /** Where the player stands on the day's challenges and the week's (sim/challengeSave.ts), as a line of text. Empty before the first. */
+  challenges: string;
   /** Online, with no room code typed: Quick play, or a private room for friends. */
   roomKind: RoomKind;
   /** A private room online: true for bots in the seats nobody plays, false for people only. Free play has its own. */
@@ -214,6 +217,7 @@ export const DEFAULT_SETTINGS: Settings = {
   season: '',
   gauntletOn: false,
   gauntlet: '',
+  challenges: '',
   roomKind: 'quick',
   roomBots: true,
   freeBots: false,
@@ -281,6 +285,7 @@ const sound = (settings: Settings): Settings => {
   if (seasonFrom(settings.season) === null) settings.season = DEFAULT_SETTINGS.season;
   if (typeof settings.gauntletOn !== 'boolean') settings.gauntletOn = DEFAULT_SETTINGS.gauntletOn;
   if (typeof settings.gauntlet !== 'string' || (settings.gauntlet !== '' && gauntletFrom(settings.gauntlet) === null)) settings.gauntlet = DEFAULT_SETTINGS.gauntlet;
+  if (challengeSaveFrom(settings.challenges) === null) settings.challenges = DEFAULT_SETTINGS.challenges;
   if (!HUD_WIDTHS.includes(settings.hudWidth)) settings.hudWidth = DEFAULT_SETTINGS.hudWidth;
   if (!HUD_SIZES.includes(settings.hudSize)) settings.hudSize = DEFAULT_SETTINGS.hudSize;
   if (typeof settings.padLook !== 'number' || !(settings.padLook >= 1 && settings.padLook <= 100)) settings.padLook = DEFAULT_SETTINGS.padLook;
@@ -338,6 +343,7 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'card': ok = choiceFrom(value) !== null; break;
       case 'season': ok = seasonFrom(value) !== null; break;
       case 'gauntlet': ok = typeof value === 'string' && gauntletFrom(value) !== null; break;
+      case 'challenges': ok = challengeSaveFrom(value) !== null; break;
       case 'crosshair': ok = (CROSSHAIRS as readonly unknown[]).includes(value); break;
       case 'crossColor': ok = (CROSS_COLORS as readonly unknown[]).includes(value); break;
       case 'foeColor': ok = (FOE_COLORS as readonly unknown[]).includes(value); break;
