@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { DROP_MOST, Feet, type Ground } from './footIk';
+
+/**
+ * A body's lower half on the shared skeleton's names, standing in a group as a hero's does: hips a metre up, legs a
+ * fifth of a metre apart, knees a little bent forward (+z), ankles 0.1 up when the legs are straight.
+ */
+interface Leg {
+  thigh: THREE.Bone;
+  calf: THREE.Bone;
+  foot: THREE.Bone;
+}
+
+const body = (): { group: THREE.Group; root: THREE.Group; bones: THREE.Object3D[]; l: Leg; r: Leg } => {
+  const group = new THREE.Group();
+  const root = new THREE.Group();
+  group.add(root);
+  const bone = (name: string, x: number, y: number, z: number, parent: THREE.Object3D): THREE.Bone => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    parent.add(b);
+    return b;
+  };
+  const pelvis = bone('pelvis', 0, 1, 0, root);
+  const leg = (s: 'l' | 'r'): Leg => {
+    const thigh = bone(`thigh_${s}`, s === 'l' ? 0.1 : -0.1, 0, 0, pelvis);
+    const calf = bone(`calf_${s}`, 0, -0.45, 0, thigh);
+    const foot = bone(`foot_${s}`, 0, -0.45, 0, calf);
+    return { thigh, calf, foot };
+  };
+  const l = leg('l'), r = leg('r');
+  return { group, root, bones: [l.thigh, l.calf, l.foot, r.thigh, r.calf, r.foot], l, r };
+};
+
+/** What a clip does each frame: puts the legs back in its own pose, a little bent at the knee. */
+const pose = (bones: THREE.Object3D[]): void => {
+  for (const b of bones) {
+    b.quaternion.identity();
+    if (b.name.startsWith('thigh')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
+    if (b.name.startsWith('calf')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3);
+    if (b.name.startsWith('foot')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.15);
+  }
+};
+
+/** Turns a bone by a turn about the world's axes, as a body does. */
+const turnBone = (bone: THREE.Object3D, turn: THREE.Quaternion): void => {
+  const parent = bone.parent!.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+};
+
+/** Ground stepping down to the body's left (+x) by `step` past x = 0, flat on either side. */
+const stepped = (step: number): Ground => (x, _z, _near, normal) => {
+  normal.set(0, 1, 0);
+  return x > 0 ? -step : 0;
+};
+
+/** Ground sloping up toward +z at `angle`, through the body's feet. */
+const sloped = (angle: number): Ground => (_x, z, _near, normal) => {
+  normal.set(0, Math.cos(angle), -Math.sin(angle));
+  return z * Math.tan(angle);
+};
+
+const at = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
+const turnOf = (o: THREE.Object3D): THREE.Quaternion => o.getWorldQuaternion(new THREE.Quaternion());
+
+/** Runs the clips and the feet for a second, the clips first each frame as a body does. */
+const settle = (feet: Feet, bones: THREE.Object3D[], seconds = 1): void => {
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    pose(bones);
+    feet.update(1 / 60, turnBone);
+  }
+};
+
+const bodyOnFeet = (): ReturnType<typeof body> & { feet: Feet; clipAnkles: [THREE.Vector3, THREE.Vector3] } => {
+  const b = body();
+  pose(b.bones);
+  b.group.updateMatrixWorld(true);
+  const feet = Feet.on(b.root)!;
+  pose(b.bones);
+  b.group.updateMatrixWorld(true);
+  const clipAnkles: [THREE.Vector3, THREE.Vector3] = [at(b.l.foot), at(b.r.foot)];
+  return { ...b, feet, clipAnkles };
+};
+
+describe('feet on the ground', () => {
+  it('needs both legs', () => {
+    const { root, r } = body();
+    r.foot.removeFromParent();
+    expect(Feet.on(root)).toBeNull();
+  });
+
+  it('leaves a body on flat ground as the clips have it', () => {
+    const { root, bones, feet, clipAnkles, l, r } = bodyOnFeet();
+    feet.standOn(stepped(0), true);
+    settle(feet, bones);
+    expect(root.position.y).toBeCloseTo(0, 6);
+    expect(at(l.foot).distanceTo(clipAnkles[0])).toBeLessThan(1e-4);
+    expect(at(r.foot).distanceTo(clipAnkles[1])).toBeLessThan(1e-4);
+  });
+
+  it('lowers the body onto a step down and bends the upper leg, its foot kept as it was turned', () => {
+    const { root, bones, feet, clipAnkles, l, r } = bodyOnFeet();
+    const footTurn = turnOf(r.foot);
+    feet.standOn(stepped(0.2), true);
+    settle(feet, bones);
+    expect(feet.holding).toBeGreaterThan(0.99);
+    expect(root.position.y).toBeCloseTo(-0.2, 2);
+    // The left foot goes down with the body, onto the lower ground.
+    expect(at(l.foot).y).toBeCloseTo(clipAnkles[0].y - 0.2, 2);
+    // The right stays on the upper ground: its knee bends further, forward.
+    const ankle = at(r.foot);
+    expect(ankle.y).toBeCloseTo(clipAnkles[1].y, 2);
+    expect(Math.hypot(ankle.x - clipAnkles[1].x, ankle.z - clipAnkles[1].z)).toBeLessThan(0.01);
+    expect(at(r.calf).z).toBeGreaterThan(0.1);
+    expect(turnOf(r.foot).angleTo(footTurn)).toBeLessThan(1e-3);
+  });
+
+  it('works the same in a turned and scaled body', () => {
+    const { group, root, bones, feet } = bodyOnFeet();
+    group.rotation.y = 1.1;
+    group.scale.setScalar(2);
+    group.position.set(3, 5, -2);
+    group.updateMatrixWorld(true);
+    feet.standOn((x, z, near, normal) => {
+      normal.set(0, 1, 0);
+      // The step under the body's own left foot, wherever the body is turned.
+      const local = group.worldToLocal(new THREE.Vector3(x, near, z));
+      return near + (local.x > 0 ? -0.2 : 0);
+    }, true);
+    settle(feet, bones);
+    expect(feet.drop).toBeCloseTo(-0.2, 2);
+    expect(root.position.y).toBeCloseTo(-0.1, 2);
+  });
+
+  it('lowers the body only so far, and the foot over a deeper step reaches down', () => {
+    const { root, bones, feet, clipAnkles, l, r } = bodyOnFeet();
+    feet.standOn(stepped(0.4), true);
+    settle(feet, bones);
+    expect(root.position.y).toBeCloseTo(-DROP_MOST, 2);
+    expect(at(l.foot).y).toBeLessThan(clipAnkles[0].y - DROP_MOST - 0.005);
+    expect(at(r.foot).y).toBeCloseTo(clipAnkles[1].y, 2);
+  });
+
+  it('leaves a foot over a drop deeper than a step as it is', () => {
+    const { root, bones, feet, clipAnkles, l } = bodyOnFeet();
+    feet.standOn(stepped(2), true);
+    settle(feet, bones);
+    expect(root.position.y).toBeCloseTo(0, 6);
+    expect(at(l.foot).distanceTo(clipAnkles[0])).toBeLessThan(1e-4);
+  });
+
+  it('lays a planted foot along a slope, no further than it can turn', () => {
+    const { bones, feet, l } = bodyOnFeet();
+    const flat = turnOf(l.foot);
+    feet.standOn(sloped(0.2), true);
+    settle(feet, bones);
+    expect(turnOf(l.foot).angleTo(flat)).toBeCloseTo(0.2, 2);
+    const { bones: steep, feet: steepFeet, l: steepLeft } = bodyOnFeet();
+    steepFeet.standOn(sloped(0.6), true);
+    settle(steepFeet, steep);
+    expect(turnOf(steepLeft.foot).angleTo(flat)).toBeCloseTo((25 * Math.PI) / 180, 2);
+  });
+
+  it('lets go in the air and stands on the ground again on landing, easing both ways', () => {
+    const { root, bones, feet } = bodyOnFeet();
+    feet.standOn(stepped(0.2), true);
+    settle(feet, bones);
+    feet.standOn(stepped(0.2), false);
+    pose(bones);
+    feet.update(1 / 60, turnBone);
+    expect(root.position.y).toBeLessThan(-0.15);
+    settle(feet, bones);
+    expect(feet.holding).toBe(0);
+    expect(root.position.y).toBe(0);
+    feet.standOn(stepped(0.2), true);
+    settle(feet, bones, 0.05);
+    expect(root.position.y).toBeLessThan(-0.01);
+    expect(root.position.y).toBeGreaterThan(-0.15);
+  });
+});

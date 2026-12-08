@@ -454,6 +454,20 @@ Every body plays the same `idle`. `src/client/render/idleLife.ts` lays small tur
 The idle also starts at a different moment and plays at a slightly different pace on each body, so a line-up
 no longer sways as one.
 
+## Feet on steps and slopes
+
+Every clip was made on flat ground, and the rules hold a hero up by the middle, on the highest ground under them.
+`src/client/render/footIk.ts` sets the feet on what is really under them, after the clips and the lean have
+posed the legs: each foot looks down at the map's solid shapes under it (`groundOf` in `actors.ts`, a ray within
+45 cm below and 35 cm above where the hero stands). The body is lowered as far as its lower foot's ground is
+below (25 cm at most, so it is still drawn where it is struck), and each leg bends at the knee to bring its foot
+onto its own ground, the knee kept bending forward the way the clip had it. A planted foot is turned to lie along
+a slope, up to 25°. A foot raised in a stride stays as high above its own ground as the clip had it. A foot over a
+deeper drop, or against a wall, is left as the clip has it.
+
+The feet let go in the air, while down, sunk into the ground or in a beast's shape, and take hold again over about
+a tenth of a second on landing. Menu bodies are not set on any ground.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
