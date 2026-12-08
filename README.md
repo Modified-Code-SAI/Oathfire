@@ -160,7 +160,9 @@ ever be in doubt, and a game being developed (`npm run dev`) never starts it.
 - `firebase/` is signing in with Google and saved progress: the database's
   rules, and how it all fits together and was set up.
 - `tools/` is what the game is made with and not shipped: checks that walk the
-  maps (`maps/`), the robots that try the built game (`robots/`), the filming
+  maps (`maps/`), the robots that try the built game (`robots/`), the robots
+  that show whether a change altered what the game does (`proofs/`, run every
+  night and on changes to the rules and the server), the filming
   of the ability clips (`clips/`), and the making of the ability pictures and
   hero portraits (`icons/`, `portraits/`).
 
