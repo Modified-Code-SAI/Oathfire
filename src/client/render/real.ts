@@ -797,7 +797,7 @@ export interface CloseOptions {
 /**
  * Fine grain for something held at arm's length. A model's own picture is made to read from across a
  * yard, and is a smear of flat colour when it fills a third of the screen. This lays a photographed grain
- * (leather, wood) over it by where each point sat when the model was made, so it stays put on fingers
+ * (old wood) over it by where each point sat when the model was made, so it stays put on fingers
  * that bend, and lets the light catch it.
  */
 export const closeDetail = (mat: THREE.MeshStandardMaterial, opts: CloseOptions): void => {
