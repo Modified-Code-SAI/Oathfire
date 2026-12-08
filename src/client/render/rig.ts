@@ -774,7 +774,7 @@ export class Biped {
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
-    this.feet?.update(dt, (bone, turn) => this.live(bone, turn));
+    this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
     this.cloth?.update(dt);
   }

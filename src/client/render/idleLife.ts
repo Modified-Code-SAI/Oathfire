@@ -6,37 +6,43 @@
 //     settling again over some seconds;
 //   - bearing: each hero stands their own way at rest, the warrior's head down over a forward chest, the templar
 //     upright and proud, the necromancer hunched, the cleric serene (`BEARING`);
-//   - glances: a hero on show (the menus, the line-ups) looks about now and then, and at times at the onlooker.
+//   - glances: a hero on show (the menus, the line-ups) looks about now and then, and at times at the onlooker;
+//   - weight: a hero standing rests on one leg, the hip on that side up and the other knee easy, and every few
+//     seconds shifts onto the other (the feet stay where they stand: see footIk.ts).
 // A hero in a match does not glance, so the head always shows where they aim.
 
 import * as THREE from 'three';
 import type { HeroId } from '../../sim/data';
 
-/** How a hero stands at rest, in degrees: chest leaned forward, head bowed, head tilted to their right, shoulders up. */
+/**
+ * How a hero stands at rest, in degrees: chest leaned forward, head bowed, head tilted to their right, shoulders
+ * up, and how far the hip drops on the side whose leg rests while they stand on the other.
+ */
 export interface Bearing {
   chest: number;
   head: number;
   tilt: number;
   shrug: number;
+  hip: number;
 }
 
 export const BEARING: Readonly<Record<HeroId, Bearing>> = {
   // Heavy and ready: the chest over the feet, the head down under the horns.
-  warrior: { chest: 6, head: 6, tilt: 0, shrug: 3 },
+  warrior: { chest: 6, head: 6, tilt: 0, shrug: 3, hip: 3 },
   // Upright, chest out, chin up.
-  templar: { chest: -4, head: -5, tilt: 0, shrug: 0 },
+  templar: { chest: -4, head: -5, tilt: 0, shrug: 0, hip: 2.5 },
   // At ease with her own fire: the head a little to one side.
-  pyromancer: { chest: -1, head: 1, tilt: 4, shrug: -1 },
+  pyromancer: { chest: -1, head: 1, tilt: 4, shrug: -1, hip: 6 },
   // Bent over the staff, peering out from under the hood.
-  necromancer: { chest: 7, head: 3, tilt: -2, shrug: 2 },
+  necromancer: { chest: 7, head: 3, tilt: -2, shrug: 2, hip: 3.5 },
   // Low and watchful.
-  rogue: { chest: 7, head: 4, tilt: -3, shrug: 1 },
+  rogue: { chest: 7, head: 4, tilt: -3, shrug: 1, hip: 5 },
   // Grounded and listening.
-  druid: { chest: 3, head: 0, tilt: 4, shrug: 0 },
+  druid: { chest: 3, head: 0, tilt: 4, shrug: 0, hip: 5 },
   // Serene, the head lifted.
-  cleric: { chest: -2, head: -4, tilt: 0, shrug: -1 },
+  cleric: { chest: -2, head: -4, tilt: 0, shrug: -1, hip: 4 },
   // Broad and proud.
-  shaman: { chest: -3, head: -1, tilt: 0, shrug: 2 },
+  shaman: { chest: -3, head: -1, tilt: 0, shrug: 2, hip: 3.5 },
 };
 
 const DEG = Math.PI / 180;
@@ -49,6 +55,9 @@ const WIND = { lose: 3, regain: 9 };
 /** Seconds between glances, how long one is held, and how far, in degrees. */
 const GLANCE = { between: [2.5, 6], hold: [0.9, 2.4], yaw: [12, 34], down: 10, up: 4, toOnlooker: 0.45, quick: 9 };
 
+/** Seconds a hero rests on one leg before shifting to the other, and how long the shift takes. */
+const WEIGHT = { hold: [3.5, 8], move: 1.5 };
+
 /** The turns to lay over the clip this frame, in radians. */
 export interface Turns {
   /** The chest leaned forward (the breath lifts it back). */
@@ -59,6 +68,8 @@ export interface Turns {
   headYaw: number;
   headPitch: number;
   headTilt: number;
+  /** The hip raised on the body's right, over the leg it stands on (negative: on the left). */
+  hip: number;
 }
 
 /** One body's breath, bearing and glances. */
@@ -75,13 +86,18 @@ export class IdleLife {
   private goal = { yaw: 0, pitch: 0 };
   private look = { yaw: 0, pitch: 0, yawSpeed: 0, pitchSpeed: 0 };
   private holding = false;
-  readonly turns: Turns = { chest: 0, shrug: 0, headYaw: 0, headPitch: 0, headTilt: 0 };
+  readonly turns: Turns = { chest: 0, shrug: 0, headYaw: 0, headPitch: 0, headTilt: 0, hip: 0 };
+  /** Which leg the weight is on, -1 left to 1 right, shifting from `from` to `to`, `moved` of the way, and when next. */
+  private weight = { from: 0, to: 0, moved: 1, next: 0 };
   private readonly bearing: Bearing;
 
   constructor(hero: HeroId | undefined, private readonly random: () => number = Math.random) {
-    this.bearing = hero ? BEARING[hero] : { chest: 0, head: 0, tilt: 0, shrug: 0 };
+    this.bearing = hero ? BEARING[hero] : { chest: 0, head: 0, tilt: 0, shrug: 0, hip: 0 };
     this.breath = random();
     this.glanceIn = this.between();
+    // Each starts on a leg of its own, and shifts at a moment of its own, so a line-up does not shift as one.
+    this.weight.from = this.weight.to = random() < 0.5 ? -1 : 1;
+    this.weight.next = 1 + random() * (WEIGHT.hold[1]! - 1);
   }
 
   private between(): number {
@@ -122,6 +138,19 @@ export class IdleLife {
     t.shrug = b.shrug * DEG * c + lift * 0.8;
     t.headPitch = b.head * DEG * c + lift * 0.3;
     t.headTilt = b.tilt * DEG * c;
+
+    // The weight onto the other leg every few seconds, eased in and out; back to both feet while it moves.
+    const on = this.weight;
+    on.next -= dt;
+    if (on.moved < 1) on.moved = Math.min(1, on.moved + dt / WEIGHT.move);
+    else if (on.next <= 0) {
+      on.from = on.to;
+      on.to = (on.to > 0 ? -1 : 1) * (0.6 + 0.4 * this.random());
+      on.moved = 0;
+      on.next = WEIGHT.move + WEIGHT.hold[0]! + this.random() * (WEIGHT.hold[1]! - WEIGHT.hold[0]!);
+    }
+    const k = on.moved * on.moved * (3 - 2 * on.moved);
+    t.hip = b.hip * DEG * (on.from + (on.to - on.from) * k) * c;
 
     // Glances, only while on show and standing.
     this.glanceIn -= dt;
