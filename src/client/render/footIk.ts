@@ -64,10 +64,41 @@ interface Leg {
   under: number;
   /** Where the clip put the ankle this frame, in the world, before the body was lowered or moved. */
   clip: THREE.Vector3;
-  /** How high above its rest the clip had the ankle last frame, the highest since it last came down, and whether it is being lowered. */
-  was: number;
-  top: number;
-  lowering: boolean;
+  /** When the clip sets this foot down out of a stride. */
+  stride: Stride;
+}
+
+/**
+ * Tells when a foot comes down out of a stride, from how high above its rest a clip has it frame by frame: where the
+ * clip stops lowering it, low enough and after a lift high enough to be a step, not a shuffle in place. Running
+ * clips never quite set a foot down at its rest.
+ */
+export class Stride {
+  /** How high it was last frame, the highest since it last came down, and whether it is being lowered. */
+  private was = 0;
+  private top = 0;
+  private lowering = false;
+
+  constructor(
+    private readonly rise = STRIDE.rise,
+    private readonly near = STRIDE.near,
+  ) {}
+
+  /** Takes this frame's height above rest, in metres; true when the foot has just come down. */
+  step(high: number): boolean {
+    let down = false;
+    this.top = Math.max(this.top, high);
+    if (high < this.was - STRIDE.still) this.lowering = true;
+    else if (this.lowering) {
+      this.lowering = false;
+      if (high < this.near && this.top - high > this.rise) {
+        this.top = high;
+        down = true;
+      }
+    }
+    this.was = high;
+    return down;
+  }
 }
 
 const v = new THREE.Vector3(), w = new THREE.Vector3(), hipAt = new THREE.Vector3(), knee = new THREE.Vector3(), ankle = new THREE.Vector3();
@@ -98,7 +129,7 @@ export class Feet {
       const [thigh, calf, foot] = ['thigh', 'calf', 'foot'].map((n) => root.getObjectByName(`${n}_${side}`));
       if (!thigh || !calf || !foot) return null;
       const rest = Math.max(0, foot.getWorldPosition(w).y - base);
-      legs.push({ thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, under: 0, clip: new THREE.Vector3(), was: 0, top: 0, lowering: false });
+      legs.push({ thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, under: 0, clip: new THREE.Vector3(), stride: new Stride() });
     }
     return new Feet(root, legs, root.getObjectByName('pelvis') ?? legs[0]!.thigh.parent, root.getObjectByName('spine_01') ?? null);
   }
@@ -205,24 +236,11 @@ export class Feet {
     }
   }
 
-  /**
-   * A foot coming down out of a stride onto the ground under it: where the clip stops lowering it, low enough and
-   * after a lift high enough to be a step, not a shuffle in place. Running clips never quite set the foot at its rest.
-   */
+  /** A foot coming down out of a stride onto the ground under it. */
   private stride(leg: Leg, high: number, base: number): void {
-    leg.top = Math.max(leg.top, high);
-    if (high < leg.was - STRIDE.still) leg.lowering = true;
-    else if (leg.lowering) {
-      leg.lowering = false;
-      if (high < STRIDE.near && leg.top - high > STRIDE.rise) {
-        leg.top = high;
-        if (this.hold > 0.5) {
-          const at = this.fallen[this.footfalls.length]!;
-          this.footfalls.push(at.set(leg.clip.x, leg.found ? leg.under : base, leg.clip.z).addScaledVector(forward, STRIDE.toe));
-        }
-      }
-    }
-    leg.was = high;
+    if (!leg.stride.step(high) || this.hold <= 0.5) return;
+    const at = this.fallen[this.footfalls.length]!;
+    this.footfalls.push(at.set(leg.clip.x, leg.found ? leg.under : base, leg.clip.z).addScaledVector(forward, STRIDE.toe));
   }
 
   /**

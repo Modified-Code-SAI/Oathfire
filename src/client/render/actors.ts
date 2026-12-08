@@ -125,6 +125,13 @@ const CAST_ECHO = 0.15;
 
 const FEET_LAG = 0.95;
 const FEET_TURN = 7;
+/**
+ * A beast's body turns to run the way it goes above this speed, metres a second, unless that is more than `BACK_UP`
+ * radians from where the druid looks, when it backs up instead; it turns this quickly, a second.
+ */
+const BEAST_TURNS = 1.2;
+const BACK_UP = 1.95;
+const BEAST_TURN = 9;
 /** Most a body leans into a turn or a start, in radians. */
 const LEAN_MOST = 0.13;
 
@@ -216,6 +223,11 @@ class HeroActor {
   private lastAhead = 0;
   private lastAcross = 0;
   private lastYaw = 0;
+  /** Which way a beast's body faces: the way it runs, not where the druid looks. Whether it is backing up, and how it turned and ran last frame. */
+  private beastYaw = 0;
+  private backing = false;
+  private lastBeastYaw = 0;
+  private lastSpeed = 0;
   private leanAhead = 0;
   private leanSide = 0;
   private form = '';
@@ -564,7 +576,22 @@ class HeroActor {
     // Barrow Sleep: he goes down into the ground where he stands, and comes back up out of it.
     this.buried += ((u.alive && h.stance === 'barrow' ? 1 : 0) - this.buried) * Math.min(1, dt * 9);
     this.group.position.set(x, y - sink - this.buried * u.height * 0.94, z);
-    this.group.rotation.y = this.feetYaw + Math.PI;
+    // A beast runs the way it goes, as an animal does, and turns its head to where the druid looks. Going
+    // backward, it backs up facing that way.
+    this.backing = false;
+    if (beast) {
+      let want = this.yaw;
+      if (speed > BEAST_TURNS && u.alive && this.downFor < 0) {
+        const way = Math.atan2(-u.vel.x, -u.vel.z);
+        if (Math.abs(turnGap(this.yaw, way)) <= BACK_UP) want = way;
+        else {
+          want = way + Math.PI;
+          this.backing = true;
+        }
+      }
+      this.beastYaw = turnToward(this.beastYaw, want, Math.min(1, dt * BEAST_TURN));
+    } else this.beastYaw = this.feetYaw;
+    this.group.rotation.y = this.beastYaw + Math.PI;
 
     // Hidden heroes: a foe under a shroud cannot be seen at all, a friend is a faint shape.
     const hidden = u.alive && sim.isStealthed(u), ghost = u.alive && sim.isPhased(u);
@@ -593,7 +620,8 @@ class HeroActor {
       this.airTime = u.grounded ? 0 : this.airTime + dt;
       const held = sim.isStunned(u) || sim.isFrozen(u);
       if (beast) {
-        beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? Math.min(1.5, Math.max(0.6, speed / beast.runSpeed)) : 1);
+        const pace = Math.min(1.5, Math.max(0.6, speed / beast.runSpeed));
+        beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? (this.backing ? -pace : pace) : 1);
       } else if (this.airTime > 0.12) {
         body.setLoop('fall');
       } else if (speed < 0.6 || held) {
@@ -625,8 +653,19 @@ class HeroActor {
     this.lastAhead = ahead;
     this.lastAcross = across;
     this.lastYaw = this.yaw;
-    if (beast) beast.update(moveDt);
-    else {
+    if (beast) {
+      // What the beast's head, back, tail and paws make of how it moves (beastLife.ts); down, the clips alone.
+      const step = Math.max(dt, 1 / 240);
+      const move = this.downFor < 0 && u.alive
+        ? { speed, turn: turnGap(this.lastBeastYaw, this.beastYaw) / step, speeding: (speed - this.lastSpeed) / step, look: turnGap(this.beastYaw, this.yaw), pitch: u.pitch, grounded: u.grounded }
+        : undefined;
+      beast.update(moveDt, move);
+      const falls = beast.life?.footfalls;
+      if (kickDust && falls?.length) {
+        const strength = (0.25 + 0.6 * Math.min(1, speed / 7)) * treadOf(u);
+        for (const at of falls) kickDust(at, strength, groundUnder(sim.map, at.x, at.y + 0.2, at.z), false);
+      }
+    } else {
       // Feet onto steps and slopes while standing or walking on them; in the air, down or sunk into the ground, as the clips have them.
       body.standOn(groundOf(sim.collision), this.downFor < 0 && u.alive && u.grounded && this.airTime < 0.05 && this.buried < 0.01);
       if (body.emoting) body.update(moveDt);
@@ -644,6 +683,8 @@ class HeroActor {
       if (kickDust && u.grounded) kickDust(at, (0.6 + this.landedHard) * treadOf(u), groundUnder(sim.map, at.x, at.y + 0.2, at.z), true);
       this.landedHard = 0;
     }
+    this.lastBeastYaw = this.beastYaw;
+    this.lastSpeed = speed;
     this.pointUp(dt);
     // Streaks behind the weapons as they swing, while they are in hand and the body is up.
     const armed = !beast && this.downFor < 0 && u.alive;
