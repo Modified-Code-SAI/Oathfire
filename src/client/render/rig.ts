@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { HERO_METAL, type MetalKey, shineMetal } from './heroMetal';
+import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
@@ -154,7 +155,15 @@ export interface BipedOptions {
   holdLeft: boolean;
   /** Whose body this is, for a hero's: it has the emotes, that hero's own among them. A raised skeleton has none. */
   hero?: HeroId;
+  /**
+   * The hero's hands with fingers (`heroes/<class>/hands_<body>.glb`, see handGraft.ts), put on in place of the
+   * body's own, and which of them hold something. Without them the body keeps its own hands.
+   */
+  hands?: { file: GLTF; holds: Record<Side, boolean> } | null;
 }
+
+/** Moves made with the weapon or a fist, in which a free hand stays closed. Every other move opens it as the spell leaves. */
+const CLOSED_HAND = new Set(['throw_over', 'swing_down', 'swing_back', 'flick_r', 'flick_l', 'cast_ability', 'victory', 'ab_roar', 'ab_slam', 'ab_charge', 'ab_brace', 'ab_leap', 'ab_spring']);
 
 /**
  * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
@@ -272,6 +281,9 @@ export class Biped {
   private emoteNow: { legs: THREE.AnimationAction; chest: THREE.AnimationAction; left: number } | null = null;
 
   private readonly sway = new Sway();
+  /** The hands with fingers, where this body wears them, and seconds left of a free hand held open by a spell. */
+  readonly hands: Hands | null = null;
+  private handOpen = 0;
   private readonly baseTurn: THREE.Quaternion;
   private leanAhead = 0;
   private leanSide = 0;
@@ -292,6 +304,13 @@ export class Biped {
     // A shaft held upright goes in the hand that is drawn, where this body's hand is not where a plain one would be.
     const palm = options.holdRight ? this.root.getObjectByName('hand_r_attach') : undefined;
     if (palm) seatHand(this.root, palm);
+    if (options.hands && options.hero) {
+      this.root.traverse((node) => {
+        if ((node as THREE.SkinnedMesh).isSkinnedMesh) knotHands(node as THREE.SkinnedMesh);
+      });
+      const metal = HERO_METAL[options.hero];
+      this.hands = new Hands(options.hands.file, this.root, options.hands.holds, (mat) => this.skin.wear(mat, metal));
+    }
     this.spine = this.root.getObjectByName('spine_02');
     this.upper = this.root.getObjectByName('spine_03');
     this.neck = this.root.getObjectByName('neck_01');
@@ -398,6 +417,8 @@ export class Biped {
     this.shotFade = Math.max(0.05, Math.min(0.16, length - this.shotLeft));
     this.shotTookArms = arms;
     if (arms) this.holds(false, fade);
+    // A spell leaves the free hand open; a blow or a throw keeps it a fist.
+    this.handOpen = CLOSED_HAND.has(name) ? 0 : Math.max(0.25, this.shotLeft);
   }
 
   private holds(on: boolean, fade: number): void {
@@ -705,6 +726,11 @@ export class Biped {
     }
     this.mix(dt);
     this.mixer.update(dt);
+    if (this.hands) {
+      this.handOpen = Math.max(0, this.handOpen - dt);
+      this.hands.cast('l', this.handOpen > 0 && !this.down ? 1 : 0);
+      this.hands.update(dt);
+    }
 
     // The whole body leans from the feet: into a turn, forward as it sets off, back as it stops.
     const leanAhead = this.down ? 0 : this.leanAhead, leanSide = this.down ? 0 : this.leanSide;
@@ -735,6 +761,11 @@ export class Biped {
       if (this.spine) this.turnBone(this.spine, this.by.setFromAxisAngle(tilt, amount * 0.3));
       if (this.neck) this.turnBone(this.neck, this.by.setFromAxisAngle(tilt, amount * 0.35));
     }
+  }
+
+  /** Opens the hand on `side` while what it holds is out of it (a thrown axe), and closes it again. */
+  emptyHand(side: Side, empty: boolean): void {
+    this.hands?.empty(side, empty);
   }
 
   dispose(): void {

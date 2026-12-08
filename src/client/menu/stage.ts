@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import type { Body, HeroId } from '../../sim/data';
 import { victoryPose } from '../emotes/emotes';
 import { HERO_COLORS } from '../hud/icons';
-import { CARRY } from '../render/actors';
+import { CARRY, heroHands } from '../render/actors';
 import { heldItem, loadClips, loadFile } from '../render/heroModel';
 import { warmShaders } from '../render/keepShaders';
 import { Biped } from '../render/rig';
@@ -324,8 +324,8 @@ export class Stage {
   private async build(hero: HeroId, body: Body): Promise<Standing | null> {
     try {
       const carry = CARRY[hero];
-      const [file, clips] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips()]);
-      const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero });
+      const [file, clips, hands] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips(), heroHands(hero, body)]);
+      const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero, hands });
       const arm = async (hand: THREE.Object3D | undefined, item: string | undefined): Promise<void> => {
         if (hand && item) hand.add(await heldItem(`heroes/${hero}/${item}.glb`));
       };

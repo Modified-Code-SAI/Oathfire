@@ -53,6 +53,16 @@ export const loadFile = (path: string): Promise<GLTF> => {
   return shared(bodies, url, () => loader.loadAsync(url).then(letGo));
 };
 
+/**
+ * A hero's hands with fingers, to wear in place of their body's own (handGraft.ts), or null where they will not
+ * come: the body then keeps its own hands rather than wait or fail.
+ */
+export const loadHands = (classId: string, body: Body): Promise<GLTF | null> =>
+  loadFile(`heroes/${classId}/hands_${body}.glb`).catch((error: unknown) => {
+    console.warn(`Oathfire: the ${classId}'s hands did not load; the body keeps its own.`, error);
+    return null;
+  });
+
 /** The clips every hero shares, loaded once. */
 export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb');
 
