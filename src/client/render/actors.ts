@@ -20,6 +20,7 @@ import { type Ground as FootGround, groundUnder } from '../audio/ground';
 import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
 import { ContactShade } from './contactShade';
+import { Dropped, type Under } from './dropped';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -210,6 +211,36 @@ const shadeGroundOf = groundsWithin({ up: 0.5, down: 3 });
  */
 const SHADE = { foot: 0.6, body: 0.42, footLifts: 0.3, fades: 2.2, footLong: 0.16, footWide: 0.085, toe: 0.05, bodyLong: 0.36, bodyWide: 0.3, far: 55 };
 const shadeAt = new THREE.Vector3(), shadeUp = new THREE.Vector3(), shadeAhead = new THREE.Vector3();
+/**
+ * When a hand lets go of what it holds as the hero falls: as the hand comes down within `low` metres of the feet (the
+ * body striking the ground), or `most` seconds after the fall at the latest.
+ */
+const LET_GO = { low: 0.3, most: 1.6 };
+/**
+ * How it leaves the hand: on with the hand's own motion (at most `fastest` metres a second), knocked out from the body
+ * and up a little (metres a second), and tumbling (radians a second, least and most).
+ */
+const LET_GO_TOSS = { out: 0.6, up: 0.7, fastest: 6, spin: [3, 6] as const };
+const tossAt = new THREE.Vector3(), tossOut = new THREE.Vector3(), tossVel = new THREE.Vector3(), tossSpin = new THREE.Vector3();
+const handAt = new THREE.Vector3();
+/** Something a hand holds that it lets go of as the hero falls, and where it was and how it moved the frame before. */
+type Held = { drop: Dropped; side: 'l' | 'r'; was: THREE.Vector3; moving: THREE.Vector3; seen: boolean };
+const dropNormal = new THREE.Vector3();
+const inHand = (item: THREE.Object3D, side: 'l' | 'r'): Held => ({ drop: new Dropped(item), side, was: new THREE.Vector3(), moving: new THREE.Vector3(), seen: false });
+const dropUnders = new WeakMap<WorldView['collision'], Under>();
+/** The surface of the ground under a weapon let go of: the map's solid shapes. */
+const dropUnder = (collision: WorldView['collision']): Under => {
+  let under = dropUnders.get(collision);
+  if (!under) {
+    const ground = shadeGroundOf(collision);
+    under = (x, z, near) => {
+      const at = ground(x, z, near, dropNormal);
+      return at === null ? null : at - SOLE_GAP;
+    };
+    dropUnders.set(collision, under);
+  }
+  return under;
+};
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const SKYWARD = new THREE.Vector3(0, 1, 0);
@@ -232,6 +263,12 @@ class HeroActor {
   /** The streaks the weapons in hand leave as they swing. */
   private readonly trails: Array<{ trail: SwingTrail; item: THREE.Object3D }> = [];
   private planted = 0;
+  /**
+   * What the hands hold, let go of as the hero falls: the right hand's first. Seconds since the fall while a hand still
+   * holds on, or -1.
+   */
+  private readonly drops: Held[] = [];
+  private fallFor = -1;
   /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
   private feetYaw: number;
@@ -301,6 +338,7 @@ class HeroActor {
       this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1);
       this.rightItem = hand?.children.at(-1) ?? null;
       this.rightHand = hand ?? null;
+      if (this.rightItem) this.drops.push(inHand(this.rightItem, 'r'));
       if (hand) this.handRest.copy(hand.quaternion);
       this.throwsBack = primary === 'returningAxe';
       if (hand && this.tip && this.rightItem) {
@@ -311,6 +349,7 @@ class HeroActor {
       const hand = biped.node('hand_l_attach');
       const tip = await arm(hand, `heroes/${hero}/${carry.left}.glb`);
       this.leftItem = hand?.children.at(-1) ?? null;
+      if (this.leftItem) this.drops.push(inHand(this.leftItem, 'l'));
       if (hand && tip && this.leftItem && carry.left === 'knife') this.trails.push({ trail: new SwingTrail(hand, tip, this.group, STREAK[hero], 0.15), item: this.leftItem });
       if (this.leftItem) this.leftItem.visible = this.planted === 0;
     }
@@ -378,6 +417,60 @@ class HeroActor {
     this.downFor = 0;
     this.body?.fall();
     this.beast?.shot('death');
+    this.fallFor = this.form ? -1 : 0;
+    for (const held of this.drops) held.seen = false;
+  }
+
+  /**
+   * Follows the hands down as the body falls, each letting go of what it holds as it strikes the ground (or at the
+   * latest a little after). What is not in the hand just then (an axe thrown, a shield planted) stays where it is.
+   */
+  private watchFall(dt: number): void {
+    this.fallFor += dt;
+    const feet = this.group.position.y;
+    let holding = false;
+    for (const held of this.drops) {
+      const { drop } = held, hand = drop.item.parent;
+      if (drop.loose || !drop.item.visible || !hand) continue;
+      drop.item.getWorldPosition(tossAt);
+      if (held.seen && dt > 0) held.moving.subVectors(tossAt, held.was).divideScalar(dt);
+      else held.moving.set(0, 0, 0);
+      held.was.copy(tossAt);
+      held.seen = true;
+      hand.getWorldPosition(handAt);
+      if (handAt.y - feet < LET_GO.low || this.fallFor > LET_GO.most) this.letGo(held);
+      else holding = true;
+    }
+    if (!holding) this.fallFor = -1;
+  }
+
+  /** Lets go of what a hand holds: on with the hand's own motion, knocked out from the body and up a little, tumbling. */
+  private letGo(held: Held): void {
+    const into = this.group.parent;
+    if (!into) return;
+    const { drop, side } = held, g = this.group.position;
+    drop.item.getWorldPosition(tossAt);
+    tossOut.set(tossAt.x - g.x, 0, tossAt.z - g.z);
+    if (tossOut.lengthSq() < 1e-4) tossOut.set(side === 'r' ? -1 : 1, 0, 0).applyAxisAngle(SKYWARD, this.group.rotation.y);
+    tossOut.normalize();
+    tossVel.copy(held.moving).clampLength(0, LET_GO_TOSS.fastest).addScaledVector(tossOut, LET_GO_TOSS.out);
+    tossVel.y += LET_GO_TOSS.up;
+    // Tumbling end over end about a level line across the way it is knocked.
+    tossSpin.crossVectors(SKYWARD, tossOut).multiplyScalar(LET_GO_TOSS.spin[0] + Math.random() * (LET_GO_TOSS.spin[1] - LET_GO_TOSS.spin[0]));
+    drop.drop(into, tossVel, tossSpin);
+    this.body?.emptyHand(side, true);
+  }
+
+  /** Puts back in the hands what they let go of. */
+  private takeBack(): void {
+    for (const { drop, side } of this.drops) {
+      if (!drop.loose) continue;
+      drop.restore();
+      // It was in sight in the hand when let go of.
+      drop.item.visible = true;
+      this.body?.emptyHand(side, false);
+    }
+    this.fallFor = -1;
   }
 
   /**
@@ -503,6 +596,7 @@ class HeroActor {
         if (ev.unit !== id) break;
         this.downFor = -1;
         this.channelling = false;
+        this.takeBack();
         body?.rise();
         this.yaw = this.feetYaw = this.seat.unit.yaw;
         this.stepping = false;
@@ -626,6 +720,13 @@ class HeroActor {
     for (const walker of [body, ...this.beasts.values()]) {
       walker.skin.setOpacity(this.opacity);
       walker.skin.setFlash(this.flash);
+    }
+    // What the hands let go of as the hero fell: it flies, lands and lies, then sinks away with the body.
+    if (this.fallFor >= 0 && this.downFor >= 0) this.watchFall(dt);
+    for (const { drop } of this.drops) {
+      if (!drop.loose) continue;
+      drop.update(dt, dropUnder(sim.collision), this.downFor > 2.6 ? 0.7 : 0);
+      drop.item.visible = this.group.visible;
     }
     if (!this.group.visible) {
       // A landing nobody sees throws up no dust later on.
@@ -795,6 +896,7 @@ class HeroActor {
 
   dispose(): void {
     this.gone = true;
+    this.takeBack();
     this.group.removeFromParent();
     this.body?.dispose();
     for (const { trail } of this.trails) trail.dispose();
