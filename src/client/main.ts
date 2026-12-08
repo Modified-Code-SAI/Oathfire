@@ -2494,6 +2494,16 @@ const start = async (): Promise<void> => {
     return seat;
   };
 
+  /**
+   * The working values of a frame that one stage hands to the next (see advance): where the eye stands, how the hero
+   * moves, what the camera shows. Kept from frame to frame, so that none is made each frame.
+   */
+  const cam = { px: 0, feetY: 0, pz: 0, groundSpeed: 0, tread: 0, asleep: false, staged: false, watchedSeat: null as Seat | null, width: 0, height: 0 };
+
+  /**
+   * One frame: the rules stepped on, then the eye, the hands, what happened, the sound and the world, the display,
+   * and the picture drawn, each a stage below.
+   */
   const advance = (rawDt: number): void => {
     const dt = Math.min(0.1, rawDt);
     time += dt;
@@ -2504,6 +2514,20 @@ const start = async (): Promise<void> => {
     if (running) input.padFrame(dt, padHelp(dt));
     else menu.padFrame(dt, pad);
 
+    const alpha = stepRules(dt, rawDt);
+    drawnAlpha = alpha;
+    rumbleFrame();
+    moveEye(dt, alpha);
+    moveHands(dt);
+    tellWhatHappened(dt);
+    const worldDt = hearAndMoveWorld(dt, alpha);
+    showDisplay(dt, worldDt, alpha);
+    drawPicture(dt);
+    watchFrameRate(rawDt);
+  };
+
+  /** The rules stepped on to now: here, a tick at a time; online, by the server's world. Says how far into the next tick the picture is. */
+  const stepRules = (dt: number, rawDt: number): number => {
     let alpha: number;
     if (online) {
       // Given the true time gone by: the server does not wait for a slow frame.
@@ -2541,16 +2565,20 @@ const start = async (): Promise<void> => {
       }
       alpha = acc / DT;
     }
+    return alpha;
+  };
 
-    drawnAlpha = alpha;
-    // The controller shakes with the blows of the frame, if the player wants it to.
+  /** The controller shakes with the blows of the frame, if the player wants it to. */
+  const rumbleFrame = (): void => {
     if (rumbleOwed > 0.02 && settings.rumble && running) {
       const owed = Math.min(1, rumbleOwed);
       pad.rumble(owed * 1.4, 0.15 + owed * 2, 60 + owed * 220);
     }
     rumbleOwed = 0;
+  };
 
-    // ---- camera
+  /** The camera: in the hero's eye, riding a falling star, stood back, over a team mate's shoulder, or on the menu's stage. */
+  const moveEye = (dt: number, alpha: number): void => {
     const px = hero.prevPos.x + (hero.pos.x - hero.prevPos.x) * alpha;
     const feetY = hero.prevPos.y + (hero.pos.y - hero.prevPos.y) * alpha;
     const pz = hero.prevPos.z + (hero.pos.z - hero.prevPos.z) * alpha;
@@ -2662,8 +2690,21 @@ const start = async (): Promise<void> => {
       gfx.fovOffset = debugEye.fov - verticalFov(settings.fov);
     }
     menu.update(dt);
+    cam.px = px;
+    cam.feetY = feetY;
+    cam.pz = pz;
+    cam.groundSpeed = groundSpeed;
+    cam.tread = tread;
+    cam.asleep = asleep;
+    cam.staged = staged;
+    cam.watchedSeat = watchedSeat;
+    cam.width = width;
+    cam.height = height;
+  };
 
-    // ---- hands and weapon
+  /** The hands and weapon in the player's own view. */
+  const moveHands = (dt: number): void => {
+    const { groundSpeed, tread, asleep, staged } = cam;
     const frameScale = running && dt > 0 ? 1 / (dt * 60) : 0;
     viewState.speed = running ? groundSpeed : 0;
     viewState.pace = paceOf(tread);
@@ -2687,8 +2728,10 @@ const start = async (): Promise<void> => {
     view.setCarried(!axeAway, !shieldDown, primaryForm === 'twinHatchets' ? HATCHET_SIZE : 1);
     // A blow that has just landed holds the arms still in it for a moment.
     view.update(feel.armsDt(dt), viewState, gfx.camera.quaternion);
+  };
 
-    // ---- everything that happened in the rules since the last frame
+  /** Everything that happened in the rules since the last frame, handed out (dispatch), and the ultimate let go. */
+  const tellWhatHappened = (dt: number): void => {
     // The player's own blows at arm's length are told as they land on screen, not as the swing starts, and the
     // foe each lands on is held still with the arms: see feel/contact.ts.
     for (const ev of contact.sort(pending, hero.id, dt)) dispatch(ev);
@@ -2703,7 +2746,11 @@ const start = async (): Promise<void> => {
     }
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
+  };
 
+  /** The sound, the music, the tints at the edges of sight, and the world moved on. Says how far the world moved. */
+  const hearAndMoveWorld = (dt: number, alpha: number): number => {
+    const { feetY, asleep, watchedSeat } = cam;
     sound.goal = session.objective;
     director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
@@ -2751,8 +2798,12 @@ const start = async (): Promise<void> => {
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
+    return worldDt;
+  };
 
-    // ---- on-screen display
+  /** The on-screen display: health and abilities, the score, the objective, the scoreboard, names over heads, the wheels. */
+  const showDisplay = (dt: number, worldDt: number, alpha: number): void => {
+    const { width, height } = cam;
     hudFrame.hp = hero.alive ? hero.hp : 0;
     hudFrame.maxHp = hero.maxHp;
     hudFrame.shield = hero.shield;
@@ -2858,7 +2909,11 @@ const start = async (): Promise<void> => {
     if (input.wheel && input.wheelKind === 'emotes') emoteWheel.point(emotePick(input.wheel.x, input.wheel.y), input.wheel.x / WHEEL_REACH, input.wheel.y / WHEEL_REACH);
     callsView.update(worldDt, gfx.camera, width, height, hud.sideInset);
     chatView.update(dt);
+  };
 
+  /** The picture drawn: a replay's world over the match's while one is on, then the frame itself. */
+  const drawPicture = (dt: number): void => {
+    const { staged, watchedSeat } = cam;
     // A replay on screen: its own world drawn over the shoulder of whoever it follows, in place of the match's,
     // which goes on underneath, out of sight, and is heard no more until it is back.
     const replaying = replays.frame(dt, time, gfx.camera, canvas.height);
@@ -2884,8 +2939,10 @@ const start = async (): Promise<void> => {
     if (staged || intro.active || watchedSeat) gfx.calm();
     if (drawing) gfx.render(dt);
     else gfx.fade(dt);
+  };
 
-    // ---- frame rate, and stepping the picture quality down if it is struggling
+  /** The frame rate, counted for the note on how smoothly a match ran, and the picture quality stepped down if it is struggling. */
+  const watchFrameRate = (rawDt: number): void => {
     fpsFrames++;
     fpsTime += rawDt;
     if (fpsTime >= 0.5) {
