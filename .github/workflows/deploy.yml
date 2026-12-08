@@ -89,10 +89,12 @@ jobs:
         run: npx vite build
         env:
           VITE_MATCH_SERVER: wss://oathfire-match-550907447942.us-east1.run.app/play
+      # The browser's system parts are not installed: GitHub's machines already have them, for the Chrome they
+      # carry, and installing them took half a minute on a good day and eight on a bad one.
       - name: Robot play-test of the built game
         run: |
           npm install --no-save playwright@1.63.0
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           node tools/robots/smoke.cjs dist --out=robot-pictures --part=${{ matrix.half }}/2
       - name: Keep the robot's pictures if the play-test failed
         if: failure()
@@ -122,7 +124,7 @@ jobs:
       - name: Robot check of the files kept between visits
         run: |
           npm install --no-save playwright@1.63.0
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           node tools/robots/kept.cjs dist
 
   # The site goes up once the server it talks to has been put up (or has nothing to change), so that a newly loaded

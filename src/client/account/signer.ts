@@ -48,7 +48,9 @@ const plainly = (code: string): SignInError => {
 
 /** Loads Firebase and makes a Signer from it. */
 export const firebaseSigner = async (config: FirebaseConfig): Promise<Signer> => {
-  const [{ initializeApp }, fa] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
+  // Only these two parts of Firebase are installed, not the whole package: the rest went unused, and carried
+  // warnings about code the game never loads.
+  const [{ initializeApp }, fa] = await Promise.all([import('@firebase/app'), import('@firebase/auth')]);
   const app = initializeApp(config);
   const auth = fa.getAuth(app);
   const who = (user: { uid: string; displayName: string | null } | null): SignedIn | null => (user ? { uid: user.uid, name: firstName(user.displayName) } : null);
