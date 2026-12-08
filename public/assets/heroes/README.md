@@ -566,6 +566,26 @@ no strafe and no backward clip (the run plays for every direction); the cat's wh
 generator had built them as thick ribbons); each animal was made from one side-view painting, so the far
 side is its mirror in colour and the bear's face came out paler than in the painting.
 
+#### Running, turning and looking like an animal
+
+Seen by others, a beast is moved on top of its clips by `src/client/render/beastLife.ts` (`BeastLife`, one per
+`Beast` in `rig.ts`), with what it did this frame handed over by `actors.ts`:
+
+- **It runs the way it goes.** Above 1.2 m/s the body turns (9 a second, eased) to face the way it is moving,
+  not where the druid aims. Moving more than 1.95 radians from the aim (backing up) it faces the aim and plays
+  `run` backwards. Below that speed it faces the aim.
+- **Its head follows the aim** the body does not face: up to 1.1 radians to each side, shared over `spine_02`,
+  `neck_01` and `Head` (20/35/45 %), and up or down (0.6 radians at most) over the neck and head.
+- **It leans into turns and dips when it speeds up**, on `root`: 0.018 radians a radian a second of turn, at
+  most 0.22, and 0.012 for each m/s² of speeding up, at most 0.12, eased in at 7 a second.
+- **The cat's tail swings**: each link of `tail_01..04` is a spring (1.7 a second at the root, slower to the
+  tip) that lags behind the body's turn and passes 85 % of its swing on to the next; at rest it sways a
+  little on its own.
+- **Its paws kick dust** where they come down (the same `Stride` that finds a hero's footfalls in
+  `footIk.ts`: a paw lifted 5 cm that stops lowering within 7 cm of its rest), through the heroes' `footDust`.
+
+None of it runs while the beast is down or dead; then the body is set upright again.
+
 #### The first-person view from behind the head
 
 In a beast's shape the player sees the top and back of their own beast's head and neck at the foot of the

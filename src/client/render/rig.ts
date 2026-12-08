@@ -14,6 +14,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
+import { BeastLife, type BeastMove } from './beastLife';
 import { wearHollows } from './hollows';
 import { HERO_METAL, type MetalKey, metalOf, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
@@ -904,6 +905,13 @@ export class Beast {
   private now: THREE.AnimationAction | null = null;
   private shotNow: THREE.AnimationAction | null = null;
   private shotLeft = 0;
+  /** The head that looks, the bank into turns, the tail and the paws (beastLife.ts). */
+  readonly life: BeastLife | null;
+  /** Bones turned over the clips, each as it stood before the first such turn this frame. */
+  private readonly lived = new Map<THREE.Object3D, THREE.Quaternion>();
+  private readonly livedNow = new Set<THREE.Object3D>();
+  private readonly parentQ = new THREE.Quaternion();
+  private readonly q = new THREE.Quaternion();
 
   constructor(body: GLTF, light: boolean) {
     this.root = stand(body, light, this.skin);
@@ -912,6 +920,7 @@ export class Beast {
     this.mixer = new THREE.AnimationMixer(this.root);
     for (const clip of body.animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
     this.setLoop('idle');
+    this.life = BeastLife.on(this.root);
   }
 
   setLoop(name: string, speed = 1, fade = 0.15): void {
@@ -940,7 +949,8 @@ export class Beast {
     this.shotLeft = action.getClip().duration - 0.12;
   }
 
-  update(dt: number): void {
+  /** `move` says how it moves, for what is laid over the clips; without it (down, say) the clips alone pose it. */
+  update(dt: number, move?: BeastMove): void {
     if (this.shotNow) {
       this.shotLeft -= dt;
       if (this.shotLeft <= 0) {
@@ -949,7 +959,23 @@ export class Beast {
         this.now?.reset().setEffectiveWeight(1).fadeIn(0.12).play();
       }
     }
+    for (const bone of this.livedNow) bone.quaternion.copy(this.lived.get(bone)!);
+    this.livedNow.clear();
     this.mixer.update(dt);
+    if (move) this.life?.update(dt, move, (bone, turn) => this.live(bone, turn));
+    else this.life?.rest();
+  }
+
+  /** Turns a bone about the world's axes over the clips, keeping how it stood before the first such turn this frame. */
+  private live(bone: THREE.Object3D, turn: THREE.Quaternion): void {
+    if (!this.livedNow.has(bone)) {
+      let was = this.lived.get(bone);
+      if (!was) this.lived.set(bone, (was = new THREE.Quaternion()));
+      was.copy(bone.quaternion);
+      this.livedNow.add(bone);
+    }
+    bone.parent!.getWorldQuaternion(this.parentQ);
+    bone.quaternion.premultiply(this.q.copy(this.parentQ).invert().multiply(turn).multiply(this.parentQ));
   }
 
   dispose(): void {
