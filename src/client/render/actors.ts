@@ -16,6 +16,8 @@ import { CAST_MOVES, castOf } from './castMoves';
 import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { ARMS_WORN } from './heldArms';
+import { type Ground as FootGround, groundUnder } from '../audio/ground';
+import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -143,6 +145,13 @@ interface Walker {
 }
 
 
+/** Where the dust kicked up by heroes' feet goes (the match's effects), or nowhere. */
+let kickDust: ((at: THREE.Vector3, strength: number, ground: FootGround, landing: boolean) => void) | null = null;
+/** Puts the dust that heroes' feet kick up, as they come down in a stride or land hard, into `to`. */
+export const dustFromFeet = (to: typeof kickDust): void => {
+  kickDust = to;
+};
+
 /** The rules keep a standing body this far above the ground it stands on, so its soles are drawn that far up too. */
 const SOLE_GAP = 0.03;
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -197,6 +206,8 @@ class HeroActor {
   private form = '';
   private airTime = 0;
   private downFor = -1;
+  /** How hard the hero came down from a jump or a fall since the body last moved, 0 to 1, for the dust it throws up. */
+  private landedHard = 0;
   private flash = 0;
   private flinchWait = 0;
   /** Seconds the body is still to be held all but still by a blow of the player's that has just landed on it. */
@@ -420,7 +431,10 @@ class HeroActor {
         break;
       case 'land':
         // A step down a kerb is nothing; a drop from a roof buckles the knees.
-        if (ev.unit === id && ev.speed > 3) body?.land((ev.speed - 3) / 9);
+        if (ev.unit === id && ev.speed > 3) {
+          body?.land((ev.speed - 3) / 9);
+          this.landedHard = Math.min(1, (ev.speed - 3) / 9);
+        }
         break;
       // A shield planted in the ground is off the arm for as long as it stands there.
       case 'barrier':
@@ -549,7 +563,11 @@ class HeroActor {
       walker.skin.setOpacity(this.opacity);
       walker.skin.setFlash(this.flash);
     }
-    if (!this.group.visible) return;
+    if (!this.group.visible) {
+      // A landing nobody sees throws up no dust later on.
+      this.landedHard = 0;
+      return;
+    }
 
     if (this.downFor < 0) {
       this.airTime = u.grounded ? 0 : this.airTime + dt;
@@ -593,6 +611,18 @@ class HeroActor {
       body.standOn(groundOf(sim.collision), this.downFor < 0 && u.alive && u.grounded && this.airTime < 0.05 && this.buried < 0.01);
       if (body.emoting) body.update(moveDt);
       else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
+      // Dust where each foot comes down: more at a run, and for a heavy tread.
+      const falls = body.feet?.footfalls;
+      if (kickDust && falls?.length) {
+        const strength = (0.3 + 0.7 * Math.min(1, speed / 6)) * treadOf(u);
+        for (const at of falls) kickDust(at, strength, groundUnder(sim.map, at.x, at.y + 0.2, at.z), false);
+      }
+    }
+    // A hard landing throws it out all round, in a beast's shape too.
+    if (this.landedHard > 0) {
+      const at = this.group.position;
+      if (kickDust && u.grounded) kickDust(at, (0.6 + this.landedHard) * treadOf(u), groundUnder(sim.map, at.x, at.y + 0.2, at.z), true);
+      this.landedHard = 0;
     }
     this.pointUp(dt);
   }

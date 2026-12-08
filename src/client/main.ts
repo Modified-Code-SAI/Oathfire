@@ -89,7 +89,7 @@ import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
-import { Actors, HATCHET_SIZE } from './render/actors';
+import { Actors, HATCHET_SIZE, dustFromFeet } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
@@ -583,6 +583,8 @@ const start = async (): Promise<void> => {
   // The camera drawn back for the line-up at the end of a match stops short of walls.
   stage.sight = (from, dir, max) => sim.collision.raycast(from, dir, max)?.distance ?? null;
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
+  // Heroes' feet kick up the dust of the ground they come down on.
+  dustFromFeet((at, strength, ground, landing) => fx.footDust(at, strength, ground, landing));
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
   /** The healing draughts on the map's side routes, on maps that have them. */

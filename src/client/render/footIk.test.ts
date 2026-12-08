@@ -234,3 +234,78 @@ describe('resting on one leg', () => {
     expect(root.position.y).toBe(0);
   });
 });
+
+describe('footfalls', () => {
+  const X = new THREE.Vector3(1, 0, 0);
+  /** A clip's stride: the left foot lifted for `up` frames out of `frames`, then set down again. */
+  const stride = (feet: Feet, bones: THREE.Object3D[], left: { thigh: THREE.Object3D; calf: THREE.Object3D }, frames = 40, up = 20): THREE.Vector3[] => {
+    const falls: THREE.Vector3[] = [];
+    for (let i = 0; i < frames; i++) {
+      pose(bones);
+      if (i < up) {
+        left.thigh.quaternion.setFromAxisAngle(X, -0.6);
+        left.calf.quaternion.setFromAxisAngle(X, 1.0);
+      }
+      feet.update(1 / 60, turnBone);
+      falls.push(...feet.footfalls.map((f) => f.clone()));
+    }
+    return falls;
+  };
+
+  it('tells where a foot comes down out of a stride, on its own ground', () => {
+    const { bones, feet, l } = bodyOnFeet();
+    feet.standOn(stepped(0.2), true);
+    settle(feet, bones, 0.5);
+    expect(feet.footfalls).toHaveLength(0);
+    const falls = stride(feet, bones, l);
+    expect(falls).toHaveLength(1);
+    // Down on the lower ground on the left, a little ahead of the ankle, under the foot.
+    expect(falls[0]!.y).toBeCloseTo(-0.2, 2);
+    expect(falls[0]!.x).toBeCloseTo(0.1, 1);
+    expect(falls[0]!.z).toBeGreaterThan(0.03);
+  });
+
+  /**
+   * A running clip: each leg bent `low` (0 stands at rest) to `high` and back every `frames`, the two half a stride
+   * apart, so the foot comes down short of its rest.
+   */
+  const run = (feet: Feet, b: { bones: THREE.Object3D[]; l: Leg; r: Leg }, low: number, high: number, frames = 24, strides = 4): number => {
+    let falls = 0;
+    for (let i = 0; i < frames * strides; i++) {
+      pose(b.bones);
+      [b.l, b.r].forEach((leg, n) => {
+        const k = low + ((high - low) * (1 - Math.cos((2 * Math.PI * (i + n * frames * 0.5)) / frames))) / 2;
+        leg.thigh.quaternion.setFromAxisAngle(X, -0.15 - 0.6 * k);
+        leg.calf.quaternion.setFromAxisAngle(X, 0.3 + k);
+      });
+      feet.update(1 / 60, turnBone);
+      falls += feet.footfalls.length;
+    }
+    return falls;
+  };
+
+  it('tells of each foot coming down in a run, though the clip never sets it at rest', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(stepped(0), true);
+    settle(b.feet, b.bones, 0.5);
+    // Four strides of each leg; the left starts down, so its first is not a coming down.
+    expect(run(b.feet, b, 0.3, 1)).toBe(7);
+  });
+
+  it('tells of none for a shuffle in place', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(stepped(0), true);
+    settle(b.feet, b.bones, 0.5);
+    expect(run(b.feet, b, 0, 0.3)).toBe(0);
+  });
+
+  it('tells of none while the feet stand still, or are off the ground', () => {
+    const { bones, feet, l } = bodyOnFeet();
+    feet.standOn(stepped(0), true);
+    settle(feet, bones, 3, 0.08);
+    expect(feet.footfalls).toHaveLength(0);
+    feet.standOn(stepped(0), false);
+    settle(feet, bones, 1);
+    expect(stride(feet, bones, l)).toHaveLength(0);
+  });
+});

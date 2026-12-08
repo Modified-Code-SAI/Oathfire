@@ -472,6 +472,13 @@ deeper drop, or against a wall, is left as the clip has it.
 The feet let go in the air, while down, sunk into the ground or in a beast's shape, and take hold again over about
 a tenth of a second on landing. Menu bodies are not set on any ground.
 
+The feet also tell where each one comes down in a stride (`Feet.footfalls`): where the clip stops lowering a foot
+that had been lifted at least 7 cm, within 8 cm of its rest, since running clips never quite set a foot down flat.
+There a little dust is kicked up (`fx.footDust`, wired through `dustFromFeet` in `actors.ts`), most from bare
+earth, less from stone and hay, a wisp from grass and wood (`FOOT_DUST` in `fx.ts`, the ground from
+`audio/ground.ts`), more for a heavy hero and for speed. A landing from a fall faster than 3 m/s throws a ring of
+it, beasts too. Heroes out of sight kick up none.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

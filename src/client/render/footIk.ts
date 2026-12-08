@@ -40,6 +40,12 @@ const PLANTED = 0.12;
  * how far the shoulders lean back the other way, as a share of the hip's turn.
  */
 const WEIGHT = { shift: 0.45, settle: 0.06, shoulders: 1.5 };
+/**
+ * A foot comes down in a stride where the clip stops lowering it, once it has been lifted at least `rise` since it
+ * last came down and is within `near` of its rest, in metres; the middle of its sole is then `toe` ahead of the ankle.
+ * `still` is how little a frame's lowering counts as stopped.
+ */
+const STRIDE = { rise: 0.07, near: 0.08, toe: 0.06, still: 0.002 };
 /** Ground steeper than this (the up of its face, 1 flat, 0 a wall) is not lain along: the side of a step. */
 const FLAT_ENOUGH = 0.6;
 const SIDES = ['l', 'r'] as const;
@@ -52,11 +58,16 @@ interface Leg {
   rest: number;
   /** How far the ground under this foot is above where the body stands, eased, in metres. */
   lift: number;
-  /** Which way the ground under the foot faces, and whether it found any this frame. */
+  /** Which way the ground under the foot faces, whether it found any this frame, and how high it is in the world. */
   normal: THREE.Vector3;
   found: boolean;
+  under: number;
   /** Where the clip put the ankle this frame, in the world, before the body was lowered or moved. */
   clip: THREE.Vector3;
+  /** How high above its rest the clip had the ankle last frame, the highest since it last came down, and whether it is being lowered. */
+  was: number;
+  top: number;
+  lowering: boolean;
 }
 
 const v = new THREE.Vector3(), w = new THREE.Vector3(), hipAt = new THREE.Vector3(), knee = new THREE.Vector3(), ankle = new THREE.Vector3();
@@ -74,6 +85,9 @@ export class Feet {
   private holdTo = 0;
   /** How far the whole body is lowered, in metres. */
   drop = 0;
+  /** Where a foot came down on the ground this frame, in the world: none, one or both. */
+  readonly footfalls: THREE.Vector3[] = [];
+  private readonly fallen = [new THREE.Vector3(), new THREE.Vector3()];
 
   /** The legs of a body standing as it was made, or null for a body without them. */
   static on(root: THREE.Object3D): Feet | null {
@@ -84,7 +98,7 @@ export class Feet {
       const [thigh, calf, foot] = ['thigh', 'calf', 'foot'].map((n) => root.getObjectByName(`${n}_${side}`));
       if (!thigh || !calf || !foot) return null;
       const rest = Math.max(0, foot.getWorldPosition(w).y - base);
-      legs.push({ thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, clip: new THREE.Vector3() });
+      legs.push({ thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, under: 0, clip: new THREE.Vector3(), was: 0, top: 0, lowering: false });
     }
     return new Feet(root, legs, root.getObjectByName('pelvis') ?? legs[0]!.thigh.parent, root.getObjectByName('spine_01') ?? null);
   }
@@ -127,6 +141,7 @@ export class Feet {
    */
   update(dt: number, turnBone: (bone: THREE.Object3D, turn: THREE.Quaternion) => void, hip = 0): void {
     const root = this.root;
+    this.footfalls.length = 0;
     this.hold += (this.holdTo - this.hold) * Math.min(1, dt * HOLD);
     if (this.hold < 0.002 && this.holdTo === 0) this.hold = 0;
     const ease = Math.min(1, dt * FOLLOW);
@@ -150,6 +165,7 @@ export class Feet {
         if (y !== null && y - base >= -REACH.down && y - base <= REACH.up) {
           lift = y - base;
           leg.found = true;
+          leg.under = y;
         }
       }
       leg.lift += (lift - leg.lift) * ease;
@@ -172,7 +188,9 @@ export class Feet {
       leg.thigh.getWorldPosition(hipAt);
       leg.foot.getWorldPosition(ankle);
       // How near the clip has this foot to resting on the ground, 1 planted to 0 lifted in a stride.
-      const planted = 1 - Math.min(1, Math.max(0, leg.clip.y - base - leg.rest) / PLANTED);
+      const high = leg.clip.y - base - leg.rest;
+      const planted = 1 - Math.min(1, Math.max(0, high) / PLANTED);
+      this.stride(leg, high, base);
       goal.copy(leg.clip).y += leg.lift * this.hold;
       if (goal.distanceToSquared(ankle) > 1e-8) this.reach(leg, goal, turnBone);
       // A planted foot lies along a slope, as far as it can turn.
@@ -185,6 +203,26 @@ export class Feet {
         }
       }
     }
+  }
+
+  /**
+   * A foot coming down out of a stride onto the ground under it: where the clip stops lowering it, low enough and
+   * after a lift high enough to be a step, not a shuffle in place. Running clips never quite set the foot at its rest.
+   */
+  private stride(leg: Leg, high: number, base: number): void {
+    leg.top = Math.max(leg.top, high);
+    if (high < leg.was - STRIDE.still) leg.lowering = true;
+    else if (leg.lowering) {
+      leg.lowering = false;
+      if (high < STRIDE.near && leg.top - high > STRIDE.rise) {
+        leg.top = high;
+        if (this.hold > 0.5) {
+          const at = this.fallen[this.footfalls.length]!;
+          this.footfalls.push(at.set(leg.clip.x, leg.found ? leg.under : base, leg.clip.z).addScaledVector(forward, STRIDE.toe));
+        }
+      }
+    }
+    leg.was = high;
   }
 
   /**
