@@ -60,11 +60,35 @@ signed in as the project's owner:
 4. Authentication, Settings, Authorized domains: add `modified-code-sai.github.io`,
    so the published game may open Google's sign-in window.
 5. Firestore Database, Create database: location `us-east1`, production mode.
-6. Firestore, Rules: paste `firestore.rules` and Publish. **When that file
-   changes, paste and publish it again.**
+6. Firestore, Rules: paste `firestore.rules` and Publish. (Since 8 December
+   the checks on main publish it; see below.)
 
-Before publishing a change to the rules, check it on this computer against
-Firebase's stand-in database (it needs Java; nothing touches the real project):
+## Publishing the rules
+
+The checks run `check-rules.mts` against Firebase's stand-in database on every
+change (the "database rules" job in `.github/workflows/deploy.yml`). On main, once
+that passes, `publish-rules.mts` compares `firestore.rules` with the rules live in
+`oathfire-a77d7` and, if they differ, publishes the file. The site goes up after
+it, so a new game never saves something the live rules would refuse. The file in
+the repository is what counts: a change made by hand in the console is put back
+by the next run on main.
+
+It signs in the same way as the match server's deploy (no key is stored), as
+`github-deploy@oathfire-516402.iam.gserviceaccount.com`. That account belongs to
+the match server's project, so it needs a one-time grant in the Firebase project,
+made by the project's owner:
+
+1. Open [IAM for oathfire-a77d7](https://console.cloud.google.com/iam-admin/iam?project=oathfire-a77d7)
+   and press Grant access.
+2. New principals: `github-deploy@oathfire-516402.iam.gserviceaccount.com`.
+3. Roles: **Firebase Rules Admin**, and (Add another role) **Service Usage
+   Consumer**, which lets its calls count against the Firebase project. Save.
+
+Until then the job warns ("Database rules not published") and leaves the live
+rules alone; they can still be pasted in the console by hand.
+
+Before changing the rules, check them on this computer against Firebase's
+stand-in database (it needs Java; nothing touches the real project):
 
 ```
 npx --yes firebase-tools@15.36.0 emulators:exec --config firebase/firebase.json \
