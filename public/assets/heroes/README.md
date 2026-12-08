@@ -506,6 +506,20 @@ the ground, from `HeroActor.shadeGround` in `actors.ts` each frame (`SHADE` ther
 Grass blades stand over the ground and hide it, so on lawns it shows only where the grass is trodden flat; it
 shows on stone, earth, wood and the tops of walls.
 
+## Weapons let go of as a body falls
+
+The defeated went down still gripping their weapons, which fell with the hand and sank away with the body.
+`src/client/render/dropped.ts` (`Dropped`, one for each item in a hand) lets go of them instead. After `fall()`,
+`HeroActor.watchFall` follows each hand down and lets go as it strikes the ground (within 30 cm of the feet), or
+1.6 s after the fall at the latest (`LET_GO` in `actors.ts`). `letGo` moves the item into the world (`attach`, so it
+keeps where it is) and sends it on with the hand's own motion, knocked a little out from the body and up and tumbling
+(`LET_GO_TOSS`). It falls, strikes the ground found under it (the map's solid shapes), bounces on a hard strike,
+slides to a stop and tips over onto its thinnest axis, so it lies on its broadest side. After 2.6 s down it sinks
+away with the body, and `takeBack` puts it back in the hand on respawn (and on dispose).
+
+What is not in the hand just then (a thrown axe, a planted shield) is left as it is, and a druid in beast form drops
+nothing.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
