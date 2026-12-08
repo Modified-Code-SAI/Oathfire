@@ -19,6 +19,7 @@ import { ARMS_WORN } from './heldArms';
 import { type Ground as FootGround, groundUnder } from '../audio/ground';
 import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
+import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
@@ -127,6 +128,18 @@ const FEET_TURN = 7;
 /** Most a body leans into a turn or a start, in radians. */
 const LEAN_MOST = 0.13;
 
+/** The light of the streak each hero's weapons leave as they swing: pale, in the hero's own colour. */
+const STREAK: Record<HeroId, THREE.Color> = {
+  warrior: new THREE.Color(0.8, 0.78, 0.76),
+  templar: new THREE.Color(0.95, 0.78, 0.42),
+  pyromancer: new THREE.Color(0.95, 0.55, 0.28),
+  necromancer: new THREE.Color(0.66, 0.5, 0.9),
+  rogue: new THREE.Color(0.78, 0.55, 0.9),
+  druid: new THREE.Color(0.6, 0.85, 0.5),
+  cleric: new THREE.Color(0.95, 0.9, 0.72),
+  shaman: new THREE.Color(0.5, 0.82, 0.95),
+};
+
 /** A hatchet in the hand beside the axe, as the two are drawn in flight. */
 export const HATCHET_SIZE = 0.63;
 
@@ -191,6 +204,8 @@ class HeroActor {
   private throwsBack = false;
   /** What the left hand carries, and the barrier it has become while it stands planted in the ground. */
   private leftItem: THREE.Object3D | null = null;
+  /** The streaks the weapons in hand leave as they swing. */
+  private readonly trails: Array<{ trail: SwingTrail; item: THREE.Object3D }> = [];
   private planted = 0;
   /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
@@ -258,11 +273,15 @@ class HeroActor {
       this.rightHand = hand ?? null;
       if (hand) this.handRest.copy(hand.quaternion);
       this.throwsBack = primary === 'returningAxe';
+      if (hand && this.tip && this.rightItem) {
+        this.trails.push({ trail: new SwingTrail(hand, this.tip, this.group, STREAK[hero], carry.right === 'knife' ? 0.15 : 0.45), item: this.rightItem });
+      }
     }
     if (carry.left) {
       const hand = biped.node('hand_l_attach');
-      await arm(hand, `heroes/${hero}/${carry.left}.glb`);
+      const tip = await arm(hand, `heroes/${hero}/${carry.left}.glb`);
       this.leftItem = hand?.children.at(-1) ?? null;
+      if (hand && tip && this.leftItem && carry.left === 'knife') this.trails.push({ trail: new SwingTrail(hand, tip, this.group, STREAK[hero], 0.15), item: this.leftItem });
       if (this.leftItem) this.leftItem.visible = this.planted === 0;
     }
     if (hero === 'druid') {
@@ -566,6 +585,7 @@ class HeroActor {
     if (!this.group.visible) {
       // A landing nobody sees throws up no dust later on.
       this.landedHard = 0;
+      for (const { trail } of this.trails) trail.update(dt, false);
       return;
     }
 
@@ -625,6 +645,13 @@ class HeroActor {
       this.landedHard = 0;
     }
     this.pointUp(dt);
+    // Streaks behind the weapons as they swing, while they are in hand and the body is up.
+    const armed = !beast && this.downFor < 0 && u.alive;
+    for (const { trail, item } of this.trails) {
+      if (!trail.mesh.parent) this.group.parent?.add(trail.mesh);
+      // A weapon thrown, or put away for a moment, leaves no streak from the empty hand.
+      trail.update(dt, armed && item.visible);
+    }
   }
 
   /**
@@ -667,6 +694,7 @@ class HeroActor {
     this.gone = true;
     this.group.removeFromParent();
     this.body?.dispose();
+    for (const { trail } of this.trails) trail.dispose();
     for (const beast of this.beasts.values()) beast.dispose();
   }
 }
