@@ -175,23 +175,31 @@ export const dustFromFeet = (to: typeof kickDust): void => {
 /** The rules keep a standing body this far above the ground it stands on, so its soles are drawn that far up too. */
 const SOLE_GAP = 0.03;
 const DOWN = { x: 0, y: -1, z: 0 };
-const grounds = new WeakMap<WorldView['collision'], Ground>();
-/** The ground under a foot, from the map's own solid shapes: what the rules stand a hero on. */
-const groundOf = (collision: WorldView['collision']): Ground => {
-  let ground = grounds.get(collision);
-  if (!ground) {
-    ground = (x, z, near, normal) => {
-      const top = near + REACH.up + 0.05;
-      const hit = collision.raycast({ x, y: top, z }, DOWN, REACH.up + REACH.down + 0.1);
-      // A ray that starts inside something solid: the foot is against a wall, not over ground.
-      if (!hit || hit.distance < 0.005) return null;
-      normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
-      return top - hit.distance + SOLE_GAP;
-    };
-    grounds.set(collision, ground);
-  }
-  return ground;
+/** How far above and below a body's own footing the ground is looked for, metres: a foot's step, and a beast's length of ramp or stair. */
+const BEAST_REACH = { up: 0.8, down: 0.9 };
+/** The ground under a point, from the map's own solid shapes (what the rules stand a hero on), within `reach` of `near`. */
+const groundsWithin = (reach: { up: number; down: number }): ((collision: WorldView['collision']) => Ground) => {
+  const grounds = new WeakMap<WorldView['collision'], Ground>();
+  return (collision) => {
+    let ground = grounds.get(collision);
+    if (!ground) {
+      ground = (x, z, near, normal) => {
+        const top = near + reach.up + 0.05;
+        const hit = collision.raycast({ x, y: top, z }, DOWN, reach.up + reach.down + 0.1);
+        // A ray that starts inside something solid: the point is against a wall, not over ground.
+        if (!hit || hit.distance < 0.005) return null;
+        normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
+        return top - hit.distance + SOLE_GAP;
+      };
+      grounds.set(collision, ground);
+    }
+    return ground;
+  };
 };
+/** The ground under a foot. */
+const groundOf = groundsWithin(REACH);
+/** The ground under a beast's fore and hind paws. */
+const beastGroundOf = groundsWithin(BEAST_REACH);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const SKYWARD = new THREE.Vector3(0, 1, 0);
@@ -657,7 +665,7 @@ class HeroActor {
       // What the beast's head, back, tail and paws make of how it moves (beastLife.ts); down, the clips alone.
       const step = Math.max(dt, 1 / 240);
       const move = this.downFor < 0 && u.alive
-        ? { speed, turn: turnGap(this.lastBeastYaw, this.beastYaw) / step, speeding: (speed - this.lastSpeed) / step, look: turnGap(this.beastYaw, this.yaw), pitch: u.pitch, grounded: u.grounded }
+        ? { speed, turn: turnGap(this.lastBeastYaw, this.beastYaw) / step, speeding: (speed - this.lastSpeed) / step, look: turnGap(this.beastYaw, this.yaw), pitch: u.pitch, grounded: u.grounded, ground: beastGroundOf(sim.collision) }
         : undefined;
       beast.update(moveDt, move);
       const falls = beast.life?.footfalls;

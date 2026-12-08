@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { type BeastMove, BeastLife } from './beastLife';
+import type { Ground } from './footIk';
 
 /**
  * A four-legged body on the beasts' bone names, facing +z in its group as a beast does: hips half a metre up, a back
@@ -124,5 +125,51 @@ describe('beast life', () => {
     run(life, root, { ...still, speed: 5 }, 0.3);
     expect(stride({ ...still, speed: 5 })).toBe(1);
     expect(stride({ ...still, speed: 5, grounded: false })).toBe(0);
+  });
+  it('lies along a ramp under its paws, nose up it, and level again in the air', () => {
+    const { root, head } = beast();
+    const life = BeastLife.on(root)!;
+    const level = at(head).y;
+    // Rising ahead of it (+z), 0.3 in 1.
+    const ramp: Ground = (_x, z) => 0.3 * z;
+    run(life, root, { ...still, ground: ramp }, 1);
+    expect(life.lying.climb).toBeCloseTo(Math.atan(0.3), 2);
+    expect(Math.abs(life.lying.lift)).toBeLessThan(0.01);
+    expect(at(head).y - level).toBeGreaterThan(0.1);
+    run(life, root, { ...still, ground: ramp, grounded: false }, 1);
+    expect(Math.abs(life.lying.climb)).toBeLessThan(0.01);
+  });
+
+  it('is raised to ground above its footing, and rolls a little with ground sloping across it', () => {
+    const { root } = beast();
+    const life = BeastLife.on(root)!;
+    run(life, root, { ...still, ground: () => 0.2 }, 1);
+    expect(life.lying.lift).toBeCloseTo(0.2, 2);
+    expect(root.position.y).toBeCloseTo(0.2, 2);
+    // Higher to its left (+x): it rolls to its right, less than the ground does.
+    run(life, root, { ...still, ground: (x) => 0.2 * x }, 1);
+    expect(life.lying.roll).toBeGreaterThan(0.08);
+    expect(life.lying.roll).toBeLessThan(Math.atan(0.2));
+    life.rest();
+    expect(root.position.y).toBe(0);
+    expect(life.lying).toEqual({ climb: 0, roll: 0, lift: 0 });
+  });
+
+  it('tells where a paw comes down on a ramp, on the ramp', () => {
+    const { root, legs, paws } = beast();
+    const life = BeastLife.on(root)!;
+    const ramp: Ground = (_x, z) => 0.3 * z;
+    const move = { ...still, speed: 5, ground: ramp };
+    run(life, root, move, 1);
+    const X = new THREE.Vector3(1, 0, 0);
+    const falls: THREE.Vector3[] = [];
+    for (let i = 0; i < 40; i++) {
+      run(life, root, move, DT, () => {
+        if (i < 20) legs.upperarm_l!.quaternion.setFromAxisAngle(X, -0.9);
+      });
+      falls.push(...life.footfalls.map((f) => f.clone()));
+    }
+    expect(falls).toHaveLength(1);
+    expect(falls[0]!.distanceTo(at(paws.hand_l!).setY(0.3 * at(paws.hand_l!).z))).toBeLessThan(0.03);
   });
 });
