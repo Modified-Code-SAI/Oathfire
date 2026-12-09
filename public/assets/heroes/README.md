@@ -662,6 +662,16 @@ rig.ts, begun in actors.ts `castMove`). The feet stay where they stand (footIk.t
 A hero running puts 55% of it in, as into a swing; one in the air none. Swings and throws use the same player, with
 their own moments (`swingKeys`).
 
+## The necromancer's skeletons
+
+The skeletons got none of the heroes' body work. Every strike flung both arms up over the head like a spell, their feet
+hung off stairs and slopes, and a blow only made them flash. Now (actors.ts `SummonActor`, `SKELETON`):
+- each strike is a swing across the body and back the other way, with the hips and weight going into it, as a
+  hero's swing does (blow.ts); the giant brings its fists down in a heavier, slower blow;
+- once risen out of the ground their feet stand on what is under them (footIk.ts), as a hero's do;
+- a blow rocks them, the chest and the hips (rig.ts `flinch`, stagger.ts), the giant less than the others.
+A rusher still flings its arms up as it bursts.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

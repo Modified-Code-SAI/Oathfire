@@ -108,6 +108,12 @@ const TOTEM_GLOW: Partial<Record<SummonKind, [number, number, number]>> = {
   shudderstoneTotem: [0.95, 0.72, 0.42],
   deepwellTotem: [0.3, 1.1, 1.0],
 };
+/**
+ * How the skeletons strike: how fast a blow is played (a skeleton strikes every 0.8 s; the giant smashes more
+ * slowly), and how heavy they are, for how much of the body goes into a blow and how far a blow rocks them (heft.ts).
+ */
+const SKELETON = { swingPace: 1.1, smashPace: 0.8, heft: 1, giantHeft: 1.6 };
+
 /** The skeletons, which walk. Everything else called up is a totem, which stands. */
 const WALKERS: ReadonlySet<SummonKind> = new Set(['thrall', 'ossuaryGiant', 'rusher', 'boneThane', 'tideThrall']);
 /** How tall each model is as it was made. One that stands in for a taller or shorter thing is drawn to that thing's height. */
@@ -1045,6 +1051,8 @@ class SummonActor {
   private gone = false;
   /** The band round a totem, in its team's colour. */
   private band: THREE.MeshStandardMaterial | null = null;
+  /** Blows struck so far, so that each comes back the other way. */
+  private strokes = 0;
 
   constructor(
     /** The unit as the match holds it now. Online the object is swapped for another with the same id, so it is set again each frame. */
@@ -1118,14 +1126,34 @@ class SummonActor {
   }
 
   handle(ev: SimEvent): void {
-    const id = this.unit.id;
-    if ((ev.type === 'melee' || ev.type === 'burst') && ev.unit === id) this.body?.shot('cast_ult', true, 1.7);
-    else if (ev.type === 'damage' && ev.target === id) this.flash = 1;
-    else if (ev.type === 'summonEnd' && ev.unit === id && ev.reason === 'defeated') this.body?.fall();
+    const id = this.unit.id, body = this.body;
+    if (ev.type === 'melee' && ev.unit === id) {
+      // A skeleton's blows come across one way and back the other, the whole body in them, as a hero's do.
+      const back = this.strokes++ % 2 === 1;
+      body?.shot(back ? 'swing_back' : 'swing_down', true, SKELETON.swingPace);
+      body?.blow(back ? -1 : 1, blowStrength(SKELETON.heft, 0));
+    } else if (ev.type === 'burst' && ev.unit === id) {
+      // The giant brings both fists down on the ground before it; a rusher flings its arms up as it bursts.
+      if (this.unit.summon!.kind === 'ossuaryGiant') {
+        body?.shot('swing_down', true, SKELETON.smashPace);
+        body?.blow(1, blowStrength(SKELETON.giantHeft, 0));
+      } else body?.shot('cast_ult', true, 1.7);
+    } else if (ev.type === 'damage' && ev.target === id) {
+      this.flash = 1;
+      // Knocked away from the blow, the hips too, as a hero is (rig.ts `flinch`, stagger.ts).
+      const u = this.unit;
+      let dx = ev.pos.x - u.pos.x, dz = ev.pos.z - u.pos.z;
+      if (Math.hypot(dx, dz) < 0.05) {
+        dx = -Math.sin(this.yaw);
+        dz = -Math.cos(this.yaw);
+      }
+      const heft = u.summon!.kind === 'ossuaryGiant' ? SKELETON.giantHeft : SKELETON.heft;
+      body?.flinch(dx, dz, ev.amount / Math.max(1, u.maxHp * 0.22), heft);
+    } else if (ev.type === 'summonEnd' && ev.unit === id && ev.reason === 'defeated') body?.fall();
   }
 
-  /** Returns false once it has gone from view and can be thrown away. */
-  update(alpha: number, dt: number, time: number): boolean {
+  /** Returns false once it has gone from view and can be thrown away. `ground` is what its feet stand on. */
+  update(alpha: number, dt: number, time: number, ground: Ground | null = null): boolean {
     const u = this.unit;
     this.age += dt;
     if (this.leftFor >= 0) {
@@ -1151,6 +1179,8 @@ class SummonActor {
       this.group.rotation.y = this.yaw + Math.PI;
       this.body.setLoop(speed > 0.4 ? 'run_fwd' : 'idle', speed > 0.4 ? Math.min(1.4, Math.max(0.6, speed / (u.summon!.kind === 'ossuaryGiant' ? 6.5 : 4.2))) : 1);
       this.body.skin.setFlash(this.flash);
+      // Once risen out of the ground, its feet stand on what is under them, as a hero's do (footIk.ts).
+      this.body.standOn(ground, risen >= 1 && u.alive && u.grounded);
       this.body.update(dt);
     }
     if (this.glow) {
@@ -1292,7 +1322,7 @@ export class Actors {
         if (now?.summon) actor.unit = now;
         else actor.leftFor = 0;
       }
-      if (!actor.update(alpha, dt, time)) {
+      if (!actor.update(alpha, dt, time, groundOf(sim.collision))) {
         actor.dispose();
         this.summons.delete(id);
       }
