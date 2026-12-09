@@ -151,6 +151,12 @@ const FEET_LAG = 0.95;
 const FEET_TURN = 5.5;
 const FEET_CATCH = 3.5;
 /**
+ * Coming to a stop out of a run: having gone (eased over about `ease`⁻¹ seconds) faster than `from` metres a second,
+ * the feet plant and step into the stance one after the other (footIk.ts `Feet.settle`), and the legs go over to
+ * standing in about `fade` seconds instead of gliding across the ground into it.
+ */
+const STOP = { from: 1.5, ease: 8, fade: 0.06 };
+/**
  * A beast's body turns to run the way it goes above this speed, metres a second, unless that is more than `BACK_UP`
  * radians from where the druid looks, when it backs up instead; it turns this quickly, a second.
  */
@@ -324,6 +330,9 @@ class HeroActor {
   private feetYaw: number;
   /** True while the feet are stepping round to catch up with the upper body. */
   private stepping = false;
+  /** How fast the hero has been going of late, metres a second, and whether they stood still last frame. */
+  private going = 0;
+  private wasPlanted = true;
   /** The hero's speed along and across the way they face, a frame ago, and how far the body leans now. */
   private lastAhead = 0;
   private lastAcross = 0;
@@ -779,6 +788,10 @@ class HeroActor {
       else this.feetYaw = this.yaw;
     }
     const planted = this.downFor < 0 && u.grounded && speed < 0.6 && !this.beast;
+    // Coming to a stop out of a run, the feet plant and step into the stance (STOP).
+    const settle = planted && !this.wasPlanted && this.going > STOP.from && u.alive && !body.emoting;
+    this.wasPlanted = planted;
+    this.going += (speed - this.going) * Math.min(1, dt * STOP.ease);
     if (!planted) {
       // Running at an angle to the aim, the hips turn toward the way the hero runs (hips.ts); the chest turns back.
       const hips = this.downFor < 0 && u.alive && !this.beast && !body.emoting ? hipsToward(ahead, across) : 0;
@@ -860,7 +873,7 @@ class HeroActor {
       } else if (speed < 0.6 || held) {
         // Feet stepping round to follow the eyes take small steps on the spot.
         if (this.stepping && !held) body.setLoop('walk', 2.2, 0.12);
-        else body.setLoop(this.channelling || h.targeting ? 'spell_ready' : 'idle');
+        else body.setLoop(this.channelling || h.targeting ? 'spell_ready' : 'idle', 1, settle ? STOP.fade : undefined);
       } else if (h.dash && h.dash.gravity) {
         body.setLoop('sprint', 1.15);
       } else {
@@ -928,6 +941,7 @@ class HeroActor {
       body.wounded(this.downFor < 0 && u.alive ? woundOf(u.hp, u.maxHp) : 0);
       // Turning on the spot, the feet step round, the one on the side of the turn first.
       body.turnOnSpot(this.stepping, turnGap(this.feetYaw, this.yaw) > 0, planted && u.alive && !body.emoting);
+      if (settle) body.settleFeet();
       if (body.emoting) body.update(moveDt);
       else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
       // Dust where each foot comes down: more at a run, and for a heavy tread.

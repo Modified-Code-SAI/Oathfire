@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DROP_MOST, Feet, type Ground, LEVEL, REACH_DOWN, TURN_STEP, TurnSteps } from './footIk';
+import { DROP_MOST, Feet, type Ground, LEVEL, REACH_DOWN, SETTLE, TURN_STEP, TurnSteps } from './footIk';
 
 /**
  * A body's lower half on the shared skeleton's names, standing in a group as a hero's does: hips a metre up, legs a
@@ -433,6 +433,86 @@ describe('stepping round, turning on the spot', () => {
     }
     expect(b.feet.steps.active).toBe(false);
     expect(gap).toBeLessThan(1e-3);
+  });
+});
+
+describe('coming to a stop out of a run', () => {
+  const DT = 1 / 60;
+
+  it('steps the foot it is told first, then the other, then stands', () => {
+    for (const first of [0, 1]) {
+      const steps = new TurnSteps();
+      steps.settle(first);
+      const off: [number, number] = [0.3, 0.3];
+      const landed: number[] = [];
+      for (let t = 0; t < 1 && steps.active; t += DT) {
+        const k = steps.step(DT, false, false, off);
+        expect(steps.liftOf(0) > 0 && steps.liftOf(1) > 0).toBe(false);
+        if (k >= 0) {
+          landed.push(k);
+          off[k] = 0;
+        }
+      }
+      expect(landed).toEqual([first, 1 - first]);
+      expect(steps.active).toBe(false);
+    }
+  });
+
+  /** A run's long stride: the left leg swung forward, the right back, the left foot a little higher. */
+  const stride = (b: ReturnType<typeof bodyOnFeet>): void => {
+    pose(b.bones);
+    b.l.thigh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.6);
+    b.r.thigh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.45);
+  };
+
+  it('holds the feet where the stride left them, within reach, and steps them one by one into the stance', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    for (let t = 0; t < 1; t += DT) {
+      b.feet.turning(false, false, false);
+      stride(b);
+      b.feet.update(DT, turnBone);
+    }
+    // Stopped: the clips go over to standing at once here, the feet stay and step.
+    b.feet.turning(false, false, true);
+    b.feet.settle();
+    let first = -1, heldMoved = 0, held: THREE.Vector3 | null = null;
+    for (let t = 0; t < 1; t += DT) {
+      b.feet.turning(false, false, true);
+      pose(b.bones);
+      b.feet.update(DT, turnBone);
+      const swing = b.feet.steps.swing;
+      if (first < 0 && swing >= 0) first = swing;
+      if (swing === first) {
+        // The other foot stands where it was held until the first comes down, no further out than it can reach.
+        const other = first === 0 ? b.r.foot : b.l.foot;
+        held ??= at(other);
+        heldMoved = Math.max(heldMoved, at(other).distanceTo(held));
+        expect(Math.hypot(held.x, held.z)).toBeLessThan(SETTLE.reach + 0.02);
+      }
+    }
+    expect(first).toBe(0);
+    expect(heldMoved).toBeLessThan(1e-3);
+    expect(b.feet.steps.active).toBe(false);
+    // Both feet then stand where the clip has them.
+    pose(b.bones);
+    b.group.updateMatrixWorld(true);
+    const clipL = at(b.l.foot), clipR = at(b.r.foot);
+    b.feet.update(DT, turnBone);
+    expect(at(b.l.foot).distanceTo(clipL)).toBeLessThan(1e-3);
+    expect(at(b.r.foot).distanceTo(clipR)).toBeLessThan(1e-3);
+  });
+
+  it('is given up if the body moves off again', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    settle(b.feet, b.bones);
+    b.feet.turning(false, false, true);
+    b.feet.settle();
+    b.feet.update(DT, turnBone);
+    b.feet.turning(false, false, false);
+    b.feet.update(DT, turnBone);
+    expect(b.feet.steps.active).toBe(false);
   });
 });
 

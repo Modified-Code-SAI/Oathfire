@@ -69,6 +69,12 @@ const SIDES = ['l', 'r'] as const;
  * when the turn is over. Let go of (the body moves off, jumps, falls), the feet ease back to the clips at `letGo`.
  */
 export const TURN_STEP = { time: 0.15, lift: 0.1, full: 0.12, settle: 0.03, perRadian: 0.12, letGo: 12 };
+/**
+ * Coming to a stop out of a run (`Feet.settle`), the foot that waits for the other to step first is held no further
+ * than `reach` metres across the ground from the body's middle: out of a long stride it comes down that near, where
+ * the leg can still reach the ground.
+ */
+export const SETTLE = { reach: 0.3 };
 
 /**
  * Which foot steps when, turning on the spot: the foot on the side of the turn first (the left, 0, into a turn to
@@ -114,6 +120,17 @@ export class TurnSteps {
     this.t = 0;
     this.size = turning ? 1 : Math.min(1, off[go]! / TURN_STEP.full);
     return -1;
+  }
+
+  /**
+   * Coming to a stop out of a run: each foot is held where it stands, then steps into place, `first` (0 the left, 1
+   * the right) first: the one still in the air out of the stride.
+   */
+  settle(first: number): void {
+    this.active = true;
+    this.next = first;
+    this.swing = -1;
+    this.t = 0;
   }
 
   /** How far foot `k` has gone from where it stood toward where the clip has it, 0 to 1. */
@@ -241,6 +258,8 @@ export class Feet {
   private turnOn = false;
   private turnLeft = false;
   private standing = false;
+  /** Asked to plant the feet and step them into place, coming to a stop out of a run (`settle`). */
+  private settling = false;
   /** How much the feet are still where a turn left them, easing back to the clips after it was given up, 1 to 0. */
   private letGo = 0;
   /** Whether each foot's place last frame is known. */
@@ -346,6 +365,14 @@ export class Feet {
   }
 
   /**
+   * Coming to a stop out of a run: the feet stop where they are instead of gliding from the run's stride into the
+   * stance, and step into it one after the other, the one in the air first (`TurnSteps.settle`).
+   */
+  settle(): void {
+    this.settling = true;
+  }
+
+  /**
    * After the clips have posed the legs: lowers the body and bends each leg to bring its foot to its ground.
    * `turnBone` turns a bone by a turn about the world's axes (the body puts it back before the next clips).
    * `hip` puts the weight on one leg, raising the hip on the body's right by so many radians (negative: its left):
@@ -447,6 +474,22 @@ export class Feet {
       for (const leg of legs) {
         leg.pin.copy(leg.was);
         leg.pinYaw = leg.wasYaw;
+      }
+    }
+    if (this.settling) {
+      this.settling = false;
+      if (!steps.active && this.standing && this.hold >= 0.5 && this.hadLast) {
+        // Stopping out of a run: each foot stays where it was last frame, and the one higher in its stride steps first.
+        for (const leg of legs) {
+          leg.pin.copy(leg.was);
+          leg.pinYaw = leg.wasYaw;
+        }
+        const first = legs[1]!.clip.y > legs[0]!.clip.y ? 1 : 0;
+        // The other comes down and waits its turn where the leg can still reach the ground.
+        const held = legs[1 - first]!.pin, far = Math.hypot(held.x, held.z);
+        if (far > SETTLE.reach) held.multiplyScalar(SETTLE.reach / far);
+        steps.settle(first);
+        this.letGo = 0;
       }
     }
     if (!steps.active && this.turnOn && this.hold >= 0.5) {

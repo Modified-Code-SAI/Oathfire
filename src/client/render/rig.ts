@@ -866,6 +866,11 @@ export class Biped {
     this.feet?.turning(turning, left, standing && !this.down);
   }
 
+  /** Coming to a stop out of a run: the feet plant where they are and step into the stance (footIk.ts `Feet.settle`). */
+  settleFeet(): void {
+    if (!this.down) this.feet?.settle();
+  }
+
   /** How badly hurt the hero is, 0 to 1: badly hurt, it stands bowed and breathes hard (idleLife.ts `HURT`). */
   wounded(share: number): void {
     this.life.wounded(share);

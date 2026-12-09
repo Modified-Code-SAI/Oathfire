@@ -684,6 +684,16 @@ Shots that come quickly kick less (`recoilPace`: full from 0.45 s apart, none at
 the body and the cleric's held beam does not kick at all. Swings and throws carry the whole body instead (blow.ts),
 and the melee forms of the rogue's and druid's main attacks (knifework, whipvine) kick none.
 
+## Stopping out of a run
+
+A hero stops within a tenth of a second of letting go, but the legs went over from the run to standing over half a
+second, the feet gliding across the ground from the stride into the stance: about 0.7 m each. Now (actors.ts `STOP`,
+footIk.ts `Feet.settle`, `TurnSteps.settle`) the feet stop where they are and step into the stance one after the
+other, lifted, as when turning on the spot: the foot still in the air out of the stride first, while the other waits
+where it came down, no further out than the leg can reach the ground (`SETTLE.reach`). The legs and arms go over to
+standing quicker (in about a tenth of a second) so that each step goes where the stance will be. A hero that was only
+walking, or moves off again, is left as before.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
