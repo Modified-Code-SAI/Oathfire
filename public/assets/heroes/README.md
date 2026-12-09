@@ -530,6 +530,16 @@ behind the head. It comes on in about a tenth of a second and wears off over hal
 `Biped.daze` lays it over the clips with the same save-and-restore turns as the breath (`reel` in rig.ts); a beast
 (`BeastMove.daze`) hangs its head, lolls it and sways the same way.
 
+## Flailing when thrown
+
+A knock threw a hero through the air in the pose of a jump of their own: legs tucked, arms easy, as if they had
+leapt. `src/client/render/thrown.ts` (`Thrown`, one for each hero, `THROWN` numbers) throws the body about from the
+`knock` event until it comes down (or 1.6 s at most): the whole body tips from the feet the way it flies, the chest
+arches the same way and the head snaps after it, and the upper arms are flung out wide, trail the other way and wave.
+How it flies is read each frame from the hero's speed along the ground, forward and to the right of the body.
+`Biped.thrown` lays it over the clips (`fling` in rig.ts, the same save-and-restore turns as the breath); a beast
+(`BeastMove.thrown`) tips the same way.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

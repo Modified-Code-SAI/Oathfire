@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import type { DazeTurns } from './daze';
+import type { ThrownTurns } from './thrown';
 import { type Ground, Stride } from './footIk';
 
 /** How the beast is moving this frame, in its own terms. */
@@ -30,6 +31,8 @@ export interface BeastMove {
   ground?: Ground | null;
   /** How a stun has it reel (daze.ts): the head hung and lolling, the body swaying. */
   daze?: DazeTurns | null;
+  /** How a blow has it thrown (thrown.ts): the body tipped the way it flies. */
+  thrown?: ThrownTurns | null;
 }
 
 /** How far the head turns to look, at most, and how the turn is shared from the shoulders up. */
@@ -184,8 +187,9 @@ export class BeastLife {
     this.dip += (dipTo - this.dip) * ease;
     this.lie(dt, move);
     // In its own frame: about its side line (x) nose down, about the way it faces (z) to its right; a left bank is a negative turn.
-    const reel = move.daze && move.daze.amount > 0 ? move.daze : null;
-    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip - this.climb + (reel ? reel.bodyAhead * 0.5 : 0), 0, this.roll - this.bank + (reel?.bodySide ?? 0))));
+    const reel = move.daze && move.daze.amount > 0 ? move.daze : null, fly = move.thrown && move.thrown.amount > 0 ? move.thrown : null;
+    const tipAhead = (reel ? reel.bodyAhead * 0.5 : 0) + (fly?.bodyAhead ?? 0), tipSide = (reel?.bodySide ?? 0) + (fly?.bodySide ?? 0);
+    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip - this.climb + tipAhead, 0, this.roll - this.bank + tipSide)));
     this.root.position.copy(this.basePlace);
     this.root.position.y += this.lift;
 

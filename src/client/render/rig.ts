@@ -22,6 +22,7 @@ import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { DazeTurns } from './daze';
+import type { ThrownTurns } from './thrown';
 import { IdleLife } from './idleLife';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
@@ -303,6 +304,10 @@ export class Biped {
   private readonly foreR: THREE.Object3D | undefined;
   /** How a stun has the body reel this frame (daze.ts), or null. */
   private reeling: DazeTurns | null = null;
+  /** The upper arms, left and right, flung out while thrown. */
+  private readonly upperArms: [THREE.Object3D | undefined, THREE.Object3D | undefined];
+  /** How a blow has the body thrown about this frame (thrown.ts), or null. */
+  private flying: ThrownTurns | null = null;
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -347,6 +352,7 @@ export class Biped {
     this.head = this.root.getObjectByName('Head');
     this.clavicles = ['clavicle_l', 'clavicle_r'].map((n) => this.root.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
     this.foreR = this.root.getObjectByName('lowerarm_r');
+    this.upperArms = [this.root.getObjectByName('upperarm_l'), this.root.getObjectByName('upperarm_r')];
     this.life = new IdleLife(options.hero);
     for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
       const bone = this.root.getObjectByName(name);
@@ -775,13 +781,16 @@ export class Biped {
     }
 
     // The whole body leans from the feet: into a turn, forward as it sets off, back as it stops; and sways, dazed.
-    const reel = this.down ? null : this.reeling;
-    const leanAhead = this.down ? 0 : this.leanAhead + (reel?.bodyAhead ?? 0), leanSide = this.down ? 0 : this.leanSide + (reel?.bodySide ?? 0);
+    // Thrown by a blow, it tips the way it flies.
+    const reel = this.down ? null : this.reeling, fly = this.down ? null : this.flying;
+    const leanAhead = this.down ? 0 : this.leanAhead + (reel?.bodyAhead ?? 0) + (fly?.bodyAhead ?? 0);
+    const leanSide = this.down ? 0 : this.leanSide + (reel?.bodySide ?? 0) + (fly?.bodySide ?? 0);
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
     if (reel && reel.amount > 0) this.reel(reel);
+    if (fly && fly.amount > 0) this.fling(fly);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
@@ -894,6 +903,32 @@ export class Biped {
       this.live(bone, this.by.setFromAxisAngle(ahead, t.headTilt * share));
     }
     if (this.foreR) this.live(this.foreR, this.by.setFromAxisAngle(side, t.sag));
+  }
+
+  /** Thrown about by a blow: `turns` (thrown.ts) for each frame until it is null again. */
+  thrown(turns: ThrownTurns | null): void {
+    this.flying = turns;
+  }
+
+  /** The chest arched and the head snapped the way the body flies, and the arms flung out wide and trailing. */
+  private fling(t: ThrownTurns): void {
+    this.root.getWorldQuaternion(this.turn);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    if (this.neck) this.live(this.neck, this.by.setFromAxisAngle(side, t.headPitch * 0.4));
+    if (this.head) this.live(this.head, this.by.setFromAxisAngle(side, t.headPitch * 0.6));
+    // Out from the side about the way the body faces (the left arm one way, the right the other), then back or forward.
+    const [left, right] = this.upperArms;
+    if (left) {
+      this.live(left, this.by.setFromAxisAngle(ahead, t.outLeft));
+      this.live(left, this.by.setFromAxisAngle(side, t.armsBack));
+    }
+    if (right) {
+      this.live(right, this.by.setFromAxisAngle(ahead, -t.outRight));
+      this.live(right, this.by.setFromAxisAngle(side, t.armsBack));
+    }
   }
 
   /** Where a point is from the head, as a turn to the body's left and a bow down, in radians. */
