@@ -20,6 +20,7 @@ import { type Ground as FootGround, groundUnder } from '../audio/ground';
 import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
 import { ContactShade } from './contactShade';
+import { Daze } from './daze';
 import { Dropped, type Under } from './dropped';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
@@ -269,6 +270,8 @@ class HeroActor {
    */
   private readonly drops: Held[] = [];
   private fallFor = -1;
+  /** How a stun has the body reel. */
+  private readonly dazed = new Daze();
   /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
   private feetYaw: number;
@@ -772,11 +775,13 @@ class HeroActor {
     this.lastAhead = ahead;
     this.lastAcross = across;
     this.lastYaw = this.yaw;
+    // Stunned (and not held in ice), the body reels.
+    const reel = this.dazed.step(moveDt, this.downFor < 0 && u.alive && sim.isStunned(u) && !sim.isFrozen(u));
     if (beast) {
       // What the beast's head, back, tail and paws make of how it moves (beastLife.ts); down, the clips alone.
       const step = Math.max(dt, 1 / 240);
       const move = this.downFor < 0 && u.alive
-        ? { speed, turn: turnGap(this.lastBeastYaw, this.beastYaw) / step, speeding: (speed - this.lastSpeed) / step, look: turnGap(this.beastYaw, this.yaw), pitch: u.pitch, grounded: u.grounded, ground: beastGroundOf(sim.collision) }
+        ? { speed, turn: turnGap(this.lastBeastYaw, this.beastYaw) / step, speeding: (speed - this.lastSpeed) / step, look: turnGap(this.beastYaw, this.yaw), pitch: u.pitch, grounded: u.grounded, ground: beastGroundOf(sim.collision), daze: reel }
         : undefined;
       beast.update(moveDt, move);
       const falls = beast.life?.footfalls;
@@ -787,6 +792,7 @@ class HeroActor {
     } else {
       // Feet onto steps and slopes while standing or walking on them; in the air, down or sunk into the ground, as the clips have them.
       body.standOn(groundOf(sim.collision), this.downFor < 0 && u.alive && u.grounded && this.airTime < 0.05 && this.buried < 0.01);
+      body.daze(reel.amount > 0 ? reel : null);
       if (body.emoting) body.update(moveDt);
       else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
       // Dust where each foot comes down: more at a run, and for a heavy tread.
