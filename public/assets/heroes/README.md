@@ -622,6 +622,19 @@ the spot), so the aim, the weapon and the head are where they were. The runs, th
 the lean into a slope are all taken along the way the hips face. Standing, down, in a beast's shape or in an emote,
 the hips stay to the aim.
 
+## Swings and throws from the ground up
+
+A swing or a throw moved only the arms and the chest: the hips and legs carried on as they were, so the templar's
+mace came down, or the warrior's hatchet left his hand, from a body standing as still as a post. Now (`Blow`, `BLOW`
+in blow.ts, begun with each swing and throw in actors.ts, `Biped.blow` in rig.ts) each one is thrown from the ground
+up. Winding up, the weight rocks back a little and the hips turn away from the blow; as it lands (0.44 of the way
+through the move) the hips drop 7.5 cm, the weight goes 12 cm forward, the hips turn 17° into the blow and the chest
+bends 9° over it; then it all comes back by the end of the move. A blow struck across to the right turns the hips
+the other way, and one that comes before the last is over carries on from it. The feet stay where they stand
+(footIk.ts `Feet.lunge`, each foot turned back as the hips turn), so the knees bend and the back leg stretches. A
+heavy hero puts more of the body into it (the templar all of it, the warrior a little more, the rogue half: heft.ts
+`HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

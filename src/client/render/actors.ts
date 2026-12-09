@@ -24,6 +24,8 @@ import { Daze } from './daze';
 import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Drop } from './drop';
+import { blowStrength } from './blow';
+import { heftOf } from '../feel/heft';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
 import { hipsToward } from './hips';
@@ -451,6 +453,13 @@ class HeroActor {
     return this.beasts.get(this.form) ?? null;
   }
 
+  /** How much of the body this hero puts into a swing or a throw now, by how heavy they are and how fast they run. */
+  private blowStrength(): number {
+    const u = this.seat.unit;
+    const pace = Math.hypot(u.vel.x, u.vel.z) / Math.max(1, HERO_DATA[this.seat.hero].moveSpeed);
+    return blowStrength(heftOf(this.seat.hero, ''), pace);
+  }
+
   /**
    * How fast to play a move `length` seconds long for the main attack: never slower than `least` times, and
    * fast enough to be done before the next one comes, however quickly this hero's attack repeats.
@@ -561,8 +570,10 @@ class HeroActor {
         if (ev.unit !== id || !body) break;
         const primary = CARRY[this.seat.hero].primary;
         if (primary === 'thrust') body.thrust();
-        else if (primary === 'hurl') body.shot('throw_over', true, this.pace(0.64, 1.25));
-        else body.shot(this.strokes++ % 2 ? 'flick_l' : 'flick_r', false, this.pace(0.4, 1.1));
+        else if (primary === 'hurl') {
+          body.shot('throw_over', true, this.pace(0.64, 1.25));
+          body.blow(1, this.blowStrength());
+        } else body.shot(this.strokes++ % 2 ? 'flick_l' : 'flick_r', false, this.pace(0.4, 1.1));
         break;
       }
       case 'beam':
@@ -591,8 +602,12 @@ class HeroActor {
       case 'melee':
         if (ev.unit !== id) break;
         if (beast) beast.shot('attack');
-        // Blow after blow, the weapon comes down across the body and sweeps back the other way.
-        else body?.shot(this.strokes++ % 2 ? 'swing_back' : 'swing_down', true, this.pace(0.56, 1.15));
+        else if (body) {
+          // Blow after blow, the weapon comes down across the body and sweeps back the other way, the whole body in it.
+          const back = this.strokes++ % 2 === 1;
+          body.shot(back ? 'swing_back' : 'swing_down', true, this.pace(0.56, 1.15));
+          body.blow(back ? -1 : 1, this.blowStrength());
+        }
         break;
       case 'channelStart':
         if (ev.unit === id) this.channelling = true;

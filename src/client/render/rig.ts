@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
+import { Blow } from './blow';
 import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
 import { BeastLife, type BeastMove } from './beastLife';
@@ -288,6 +289,8 @@ export class Biped {
   private shotNow: THREE.AnimationAction | null = null;
   private shotLeft = 0;
   private shotFade = 0.16;
+  /** How long the move over the chest that began last takes, in seconds. */
+  private shotLength = 0;
   private shotTookArms = false;
   private rightNow: THREE.AnimationAction | null = null;
   private rightShotLeft = 0;
@@ -324,6 +327,8 @@ export class Biped {
   private climbing: PullUpTurns | null = null;
   /** How a drop from a height poses the body this frame (drop.ts), or null. */
   private dropping: DropTurns | null = null;
+  /** A swing or a throw carried by the whole body (blow.ts). */
+  private readonly blowing = new Blow();
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -473,6 +478,7 @@ export class Biped {
     this.chestShots.add(action);
     // A short, quick move is let go of a little later, so that most of it is seen before it fades.
     const length = action.getClip().duration / speed;
+    this.shotLength = length;
     this.shotLeft = Math.max(0.6 * length, length - 0.16);
     this.shotFade = Math.max(0.05, Math.min(0.16, length - this.shotLeft));
     this.shotTookArms = arms;
@@ -816,6 +822,11 @@ export class Biped {
     const drop = this.down ? null : this.dropping;
     if (drop && drop.amount > 0) this.dropPose(drop);
     this.feet?.reachDown(drop?.reach ?? 0);
+    // A swing or a throw from the ground up: given up once the body is down, thrown, climbing or in an emote.
+    if (this.down || this.emoteNow || (fly && fly.amount > 0) || (climb && climb.amount > 0)) this.blowing.stop();
+    const blow = this.blowing.step(dt);
+    if (this.blowing.active) this.blowPose(blow.chest);
+    this.feet?.lunge(blow.down, blow.ahead, blow.hips);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
@@ -998,6 +1009,24 @@ export class Biped {
       this.live(thigh, this.by.setFromAxisAngle(side, -knee));
       this.live(calf, this.by.setFromAxisAngle(side, knee * 1.4));
     }
+  }
+
+  /**
+   * Puts the whole body into the swing or throw just begun with `shot` (blow.ts): struck across to the left (`side`
+   * 1) or the right (-1), with `strength` of the body in it (`blowStrength`).
+   */
+  blow(side: 1 | -1, strength: number): void {
+    if (this.down || !this.shotNow || strength <= 0) return;
+    this.blowing.start(this.shotLength, side, strength);
+  }
+
+  /** The chest bent over a blow as it lands; the hips and legs go in footIk.ts. */
+  private blowPose(chest: number): void {
+    if (Math.abs(chest) < 1e-4) return;
+    this.root.getWorldQuaternion(this.turn);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, chest * 0.5));
+    if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, chest * 0.5));
   }
 
   /** Drops from a height: `turns` (drop.ts) for each frame until it is null again. */
