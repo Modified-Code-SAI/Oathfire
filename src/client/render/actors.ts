@@ -24,6 +24,7 @@ import { Daze } from './daze';
 import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Dropped, type Under } from './dropped';
+import { woundOf } from './idleLife';
 import { siteFor } from './site';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
@@ -867,6 +868,8 @@ class HeroActor {
       body.daze(reel.amount > 0 ? reel : null);
       body.thrown(fly.amount > 0 ? fly : null);
       body.pullUp(climb.amount > 0 ? climb : null);
+      // Badly hurt, the hero stands bowed and breathes hard.
+      body.wounded(this.downFor < 0 && u.alive ? woundOf(u.hp, u.maxHp) : 0);
       // Turning on the spot, the feet step round, the one on the side of the turn first.
       body.turnOnSpot(this.stepping, turnGap(this.feetYaw, this.yaw) > 0, planted && u.alive && !body.emoting);
       if (body.emoting) body.update(moveDt);

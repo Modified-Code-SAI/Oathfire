@@ -576,6 +576,15 @@ bright one and a broad slow one; all of it bigger the faster the body fell. The 
 water (`SPLASH.sinks`, 1.6 m a second, to 3 m), and a team mate's outline through walls (`Skin.keepOutline`) is gone
 from it in a quarter of a second, so it is not seen glowing under the water.
 
+## Badly hurt
+
+A hero on a sliver of health stood and ran exactly as one at full health: only the bar over their head said they
+were nearly beaten. Now, below 40% health, a hero's wounds show (`woundOf`, `IdleLife.wounded` in idleLife.ts, set
+each frame in actors.ts): coming on over a second, at its worst from 15% down, the hero stands bowed over (`HURT`,
+the chest 13° forward, the head 7° lower, the shoulders dropped), breathes hard however long they have stood still,
+and runs a little hunched (6°). Healed, they straighten again over a second or two. A hero who is down, dead or in a
+beast's shape is left as before.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

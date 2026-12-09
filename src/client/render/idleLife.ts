@@ -8,7 +8,9 @@
 //     upright and proud, the necromancer hunched, the cleric serene (`BEARING`);
 //   - glances: a hero on show (the menus, the line-ups) looks about now and then, and at times at the onlooker;
 //   - weight: a hero standing rests on one leg, the hip on that side up and the other knee easy, and every few
-//     seconds shifts onto the other (the feet stay where they stand: see footIk.ts).
+//     seconds shifts onto the other (the feet stay where they stand: see footIk.ts);
+//   - wounds: a hero badly hurt stands bowed over, shoulders down, head low, breathing hard, and runs a little
+//     hunched (`HURT`), straightening again as they are healed.
 // A hero in a match does not glance, so the head always shows where they aim.
 
 import * as THREE from 'three';
@@ -55,6 +57,19 @@ const WIND = { lose: 3, regain: 9 };
 /** Seconds between glances, how long one is held, and how far, in degrees. */
 const GLANCE = { between: [2.5, 6], hold: [0.9, 2.4], yaw: [12, 34], down: 10, up: 4, toOnlooker: 0.45, quick: 9 };
 
+/**
+ * Badly hurt, in degrees at the worst: the chest bowed standing and running, the head bowed, the shoulders dropped;
+ * how winded the breath is at least; and how quickly (a second) the wound shows, and goes as the hero is healed.
+ */
+export const HURT = { chest: 13, running: 6, head: 7, shrug: -4, wind: 0.65, shows: 2.5, goes: 1.2 };
+
+/** Health, as a share of the most, at which a wound starts to show, and at which it shows the most. */
+const WOUND = { from: 0.4, worst: 0.15 };
+
+/** How badly hurt a hero shows themselves, 0 to 1, from `hp` of `maxHp`: nothing above 40%, the most from 15% down. */
+export const woundOf = (hp: number, maxHp: number): number =>
+  Math.max(0, Math.min(1, (WOUND.from - hp / Math.max(1, maxHp)) / (WOUND.from - WOUND.worst)));
+
 /** Seconds a hero rests on one leg before shifting to the other, and how long the shift takes. */
 const WEIGHT = { hold: [3.5, 8], move: 1.5 };
 
@@ -78,6 +93,9 @@ export class IdleLife {
   wind = 0;
   /** How much it is simply standing, 0 to 1, eased. */
   calm = 0;
+  /** How badly hurt it shows itself, 0 to 1, eased toward `hurtTo`. */
+  hurt = 0;
+  private hurtTo = 0;
   private breath: number;
   /** Glances: whether this body is on show, what it may look at, and where it looks now. */
   private shown = false;
@@ -114,6 +132,11 @@ export class IdleLife {
     if (!on) this.goal.yaw = this.goal.pitch = 0;
   }
 
+  /** How badly hurt the hero is, 0 (not, or only a little) to 1 (near the end). */
+  wounded(share: number): void {
+    this.hurtTo = Math.max(0, Math.min(1, share));
+  }
+
   /**
    * Moves on by `dt` seconds for a body going `speed` metres a second, `calm` of it standing at rest (0 while it
    * runs, casts, emotes or is down). `toward` gives where the onlooker is from the head, as a turn to its left and
@@ -125,7 +148,10 @@ export class IdleLife {
     if (effort > 0.4) this.wind = Math.min(1, this.wind + (dt * effort) / WIND.lose);
     else this.wind = Math.max(0, this.wind - dt / WIND.regain);
     this.calm += (calm - this.calm) * Math.min(1, dt * 4);
-    const wind = this.wind;
+    this.hurt += (this.hurtTo - this.hurt) * Math.min(1, dt * (this.hurtTo > this.hurt ? HURT.shows : HURT.goes));
+    const hurt = this.hurt;
+    // A bad wound leaves the hero short of breath however long they have rested.
+    const wind = Math.max(this.wind, hurt * HURT.wind);
     this.breath = (this.breath + (dt * (BREATH.rest + (BREATH.hard - BREATH.rest) * wind)) / 60) % 1;
     // In through a quicker rise, out through a slower fall.
     const s = Math.sin(this.breath * Math.PI * 2);
@@ -134,9 +160,9 @@ export class IdleLife {
 
     const b = this.bearing, c = this.calm;
     const t = this.turns;
-    t.chest = b.chest * DEG * c - lift;
-    t.shrug = b.shrug * DEG * c + lift * 0.8;
-    t.headPitch = b.head * DEG * c + lift * 0.3;
+    t.chest = b.chest * DEG * c - lift + hurt * (HURT.chest * c + HURT.running * (1 - c)) * DEG;
+    t.shrug = (b.shrug + hurt * HURT.shrug) * DEG * c + lift * 0.8;
+    t.headPitch = (b.head + hurt * HURT.head) * DEG * c + lift * 0.3;
     t.headTilt = b.tilt * DEG * c;
 
     // The weight onto the other leg every few seconds, eased in and out; back to both feet while it moves.
