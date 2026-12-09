@@ -829,7 +829,7 @@ const start = async (): Promise<void> => {
     if (line && announced()) announcer.ask(line, announcedAt);
   };
   /** The team's calls as a match plays them: the player's own from the wheel and pings, and their team mates' (calls/play.ts). */
-  const calls = new TeamCalls(now, { view: callsView, hud, audio, camera: gfx.camera });
+  const calls = new TeamCalls(now, { view: callsView, hud, audio, camera: gfx.camera, gesture: (unit, call) => actors?.gesture(unit, call) });
   input.canWheel = calls.callable;
   input.onWheel = calls.wheel;
   input.onPing = calls.ping;
