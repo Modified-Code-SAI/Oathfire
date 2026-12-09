@@ -24,7 +24,7 @@ import { Daze } from './daze';
 import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Drop } from './drop';
-import { blowStrength } from './blow';
+import { BLOW, blowStrength } from './blow';
 import { heftOf } from '../feel/heft';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
@@ -453,11 +453,14 @@ class HeroActor {
     return this.beasts.get(this.form) ?? null;
   }
 
-  /** How much of the body this hero puts into a swing or a throw now, by how heavy they are and how fast they run. */
-  private blowStrength(): number {
+  /**
+   * How much of the body this hero puts into a swing, a throw or an ability's move now: by how heavy they are (or
+   * as heavy as `heft`), and less the faster they run.
+   */
+  private blowStrength(heft = heftOf(this.seat.hero, '')): number {
     const u = this.seat.unit;
     const pace = Math.hypot(u.vel.x, u.vel.z) / Math.max(1, HERO_DATA[this.seat.hero].moveSpeed);
-    return blowStrength(heftOf(this.seat.hero, ''), pace);
+    return blowStrength(heft, pace);
   }
 
   /**
@@ -689,6 +692,7 @@ class HeroActor {
     if (this.castAge < CAST_ECHO) return;
     this.castAge = 0;
     this.body?.shot(move, true, speed, 0.1);
+    this.body?.castLegs(move, this.blowStrength(BLOW.heft));
   }
 
   /** Holds the body all but still for so many seconds, as a blow of the player's lands on it: the arms that struck it hold as long. */

@@ -54,16 +54,28 @@ const smooth = (x: number): number => {
   return c * c * (3 - 2 * c);
 };
 
+/** A moment of a body's move: how far through it (0 to 1), and the turns it reaches there; any left out are none. */
+export type BlowKey = { at: number } & Partial<BlowTurns>;
+
+const NONE: BlowTurns = { down: 0, ahead: 0, hips: 0, chest: 0 };
+
+/** The moments of a swing or a throw struck across to the left (`side` 1) or the right (-1), at full strength. */
+export const swingKeys = (side: 1 | -1): BlowKey[] => [
+  { at: BLOW.wound, ahead: -BLOW.ahead * BLOW.back, hips: -side * BLOW.hips * BLOW.away, chest: -BLOW.chest * BLOW.back },
+  { at: BLOW.lands, down: BLOW.down, ahead: BLOW.ahead, hips: side * BLOW.hips, chest: BLOW.chest },
+  { at: 1 },
+];
+
 export class Blow {
-  readonly turns: BlowTurns = { down: 0, ahead: 0, hips: 0, chest: 0 };
-  /** Where the last one stood as this one began, so that a blow straight after another carries on from it. */
-  private readonly from: BlowTurns = { down: 0, ahead: 0, hips: 0, chest: 0 };
+  readonly turns: BlowTurns = { ...NONE };
+  /** Where the last one stood as this one began, so that a move straight after another carries on from it. */
+  private readonly from: BlowTurns = { ...NONE };
   private t = 0;
   private length = 0;
-  private side = 1;
+  private keys: readonly BlowKey[] = [];
   private strength = 0;
 
-  /** Whether a blow is under way. */
+  /** Whether a move is under way. */
   get active(): boolean {
     return this.length > 0;
   }
@@ -73,19 +85,27 @@ export class Blow {
    * or to the right (-1), with `strength` of the body in it (`blowStrength`).
    */
   start(length: number, side: 1 | -1, strength: number): void {
+    this.play(length, swingKeys(side), strength);
+  }
+
+  /**
+   * Any move of the hips and legs `length` seconds long, through `keys` (in order, the last at 1) at `strength`
+   * of their size. Before its first moment it eases from wherever the last move left the body.
+   */
+  play(length: number, keys: readonly BlowKey[], strength: number): void {
     Object.assign(this.from, this.turns);
     this.t = 0;
     this.length = Math.max(0.05, length);
-    this.side = side;
+    this.keys = keys;
     this.strength = Math.max(0, strength);
   }
 
-  /** Lets go of the blow under way at once (the body falls, is thrown, leaves the ground). */
+  /** Lets go of the move under way at once (the body falls, is thrown, leaves the ground). */
   stop(): void {
     this.length = 0;
     this.t = 0;
-    Object.assign(this.turns, { down: 0, ahead: 0, hips: 0, chest: 0 });
-    Object.assign(this.from, this.turns);
+    Object.assign(this.turns, NONE);
+    Object.assign(this.from, NONE);
   }
 
   /** Moves on by `dt` seconds. */
@@ -98,28 +118,20 @@ export class Blow {
       this.stop();
       return out;
     }
-    const k = this.strength, side = this.side, from = this.from;
-    // Wound up, landing and back: each of the three eased from the last.
-    const wound = { down: 0, ahead: -BLOW.ahead * BLOW.back * k, hips: -side * BLOW.hips * BLOW.away * k, chest: -BLOW.chest * BLOW.back * k };
-    const lands = { down: BLOW.down * k, ahead: BLOW.ahead * k, hips: side * BLOW.hips * k, chest: BLOW.chest * k };
-    let a: BlowTurns, b: BlowTurns, w: number;
-    if (s < BLOW.wound) {
-      a = from;
-      b = wound;
-      w = smooth(s / BLOW.wound);
-    } else if (s < BLOW.lands) {
-      a = wound;
-      b = lands;
-      w = smooth((s - BLOW.wound) / (BLOW.lands - BLOW.wound));
-    } else {
-      a = lands;
-      b = { down: 0, ahead: 0, hips: 0, chest: 0 };
-      w = smooth((s - BLOW.lands) / (1 - BLOW.lands));
+    // Between the moment last passed (or where it began) and the next, eased.
+    const keys = this.keys, k = this.strength;
+    let i = 0;
+    while (i < keys.length && keys[i]!.at <= s) i++;
+    const next = keys[i] ?? { at: 1 };
+    const last = i > 0 ? keys[i - 1]! : null;
+    const at0 = last ? last.at : 0;
+    const span = next.at - at0;
+    const w = span > 1e-6 ? smooth((s - at0) / span) : 1;
+    for (const name of ['down', 'ahead', 'hips', 'chest'] as const) {
+      const a = last ? (last[name] ?? 0) * k : this.from[name];
+      const b = (next[name] ?? 0) * k;
+      out[name] = a + (b - a) * w;
     }
-    out.down = a.down + (b.down - a.down) * w;
-    out.ahead = a.ahead + (b.ahead - a.ahead) * w;
-    out.hips = a.hips + (b.hips - a.hips) * w;
-    out.chest = a.chest + (b.chest - a.chest) * w;
     return out;
   }
 }
