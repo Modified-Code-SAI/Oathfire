@@ -31,6 +31,7 @@ import type { ThrownTurns } from './thrown';
 import { IdleLife } from './idleLife';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
+import { addBackLight } from './backLight';
 import { type Outline, addOutline } from './xray';
 
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
@@ -93,6 +94,8 @@ export class Skin {
           float rimShare = mix(rimNear.x, 1.0, smoothstep(rimNear.y, rimNear.z, length(vViewPosition)));
           totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge + vec3(1.0, 0.92, 0.8) * hitFlash * (0.1 + 0.6 * rimEdge);`,
         );
+      // The low sun from behind lights a bright edge round the body (backLight.ts).
+      addBackLight(shader);
     };
     mat.userData.heroRim = rimPower;
     mat.customProgramCacheKey = () => 'oathfire-skin';
