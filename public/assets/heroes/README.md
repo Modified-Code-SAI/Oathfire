@@ -520,6 +520,16 @@ away with the body, and `takeBack` puts it back in the hand on respawn (and on d
 What is not in the hand just then (a thrown axe, a planted shield) is left as it is, and a druid in beast form drops
 nothing.
 
+## Reeling while stunned
+
+A stun held a hero stock-still in their stance, stars turning over a head as alert as ever: nothing in the body
+said that they could not act. `src/client/render/daze.ts` (`Daze`, one for each hero, `DAZE` numbers) has the body
+reel while it is stunned (and not held in ice): the head hangs and lolls round in a slow, uneven circle, the chest
+slumps and the shoulders drop, the weapon forearm (`lowerarm_r`) sags, and the whole body sways from the feet a beat
+behind the head. It comes on in about a tenth of a second and wears off over half a second once the stun ends.
+`Biped.daze` lays it over the clips with the same save-and-restore turns as the breath (`reel` in rig.ts); a beast
+(`BeastMove.daze`) hangs its head, lolls it and sways the same way.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

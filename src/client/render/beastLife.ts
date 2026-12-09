@@ -10,6 +10,7 @@
 //   - the body lies along the ground under its paws, nose up a ramp or a flight of steps and down the other way.
 
 import * as THREE from 'three';
+import type { DazeTurns } from './daze';
 import { type Ground, Stride } from './footIk';
 
 /** How the beast is moving this frame, in its own terms. */
@@ -27,6 +28,8 @@ export interface BeastMove {
   grounded: boolean;
   /** The ground under a point near the beast's own footing, to lie along; without it the beast stands level. */
   ground?: Ground | null;
+  /** How a stun has it reel (daze.ts): the head hung and lolling, the body swaying. */
+  daze?: DazeTurns | null;
 }
 
 /** How far the head turns to look, at most, and how the turn is shared from the shoulders up. */
@@ -181,7 +184,8 @@ export class BeastLife {
     this.dip += (dipTo - this.dip) * ease;
     this.lie(dt, move);
     // In its own frame: about its side line (x) nose down, about the way it faces (z) to its right; a left bank is a negative turn.
-    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip - this.climb, 0, this.roll - this.bank)));
+    const reel = move.daze && move.daze.amount > 0 ? move.daze : null;
+    this.root.quaternion.copy(this.baseTurn).multiply(by.setFromEuler(tilt.set(this.dip - this.climb + (reel ? reel.bodyAhead * 0.5 : 0), 0, this.roll - this.bank + (reel?.bodySide ?? 0))));
     this.root.position.copy(this.basePlace);
     this.root.position.y += this.lift;
 
@@ -202,6 +206,16 @@ export class BeastLife {
       side.applyAxisAngle(up, look);
       if (this.neck) turnBone(this.neck, by.setFromAxisAngle(side, -pitch * LOOK.pitchNeck));
       if (this.head) turnBone(this.head, by.setFromAxisAngle(side, -pitch * LOOK.pitchHead));
+    }
+
+    // Dazed: the head hangs and lolls round.
+    if (reel) {
+      side.crossVectors(up, ahead).normalize();
+      for (const [bone, share] of [[this.neck, 0.4], [this.head, 0.6]] as const) {
+        if (!bone) continue;
+        turnBone(bone, by.setFromAxisAngle(side, reel.headPitch * share));
+        turnBone(bone, by.setFromAxisAngle(ahead, reel.headTilt * share));
+      }
     }
 
     this.swingTail(dt, move, turnBone);

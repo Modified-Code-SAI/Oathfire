@@ -21,6 +21,7 @@ import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
+import type { DazeTurns } from './daze';
 import { IdleLife } from './idleLife';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
@@ -298,6 +299,10 @@ export class Biped {
   /** The head, and this body's own pace for the shared `idle`, so that no two stand in step. */
   private readonly head: THREE.Object3D | undefined;
   private readonly clavicles: THREE.Object3D[];
+  /** The forearm that holds the weapon, which sags while dazed. */
+  private readonly foreR: THREE.Object3D | undefined;
+  /** How a stun has the body reel this frame (daze.ts), or null. */
+  private reeling: DazeTurns | null = null;
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -341,6 +346,7 @@ export class Biped {
     this.neck = this.root.getObjectByName('neck_01');
     this.head = this.root.getObjectByName('Head');
     this.clavicles = ['clavicle_l', 'clavicle_r'].map((n) => this.root.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
+    this.foreR = this.root.getObjectByName('lowerarm_r');
     this.life = new IdleLife(options.hero);
     for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
       const bone = this.root.getObjectByName(name);
@@ -768,12 +774,14 @@ export class Biped {
       this.hands.update(dt);
     }
 
-    // The whole body leans from the feet: into a turn, forward as it sets off, back as it stops.
-    const leanAhead = this.down ? 0 : this.leanAhead, leanSide = this.down ? 0 : this.leanSide;
+    // The whole body leans from the feet: into a turn, forward as it sets off, back as it stops; and sways, dazed.
+    const reel = this.down ? null : this.reeling;
+    const leanAhead = this.down ? 0 : this.leanAhead + (reel?.bodyAhead ?? 0), leanSide = this.down ? 0 : this.leanSide + (reel?.bodySide ?? 0);
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
+    if (reel && reel.amount > 0) this.reel(reel);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
@@ -861,6 +869,31 @@ export class Biped {
         this.live(bone, this.by.setFromAxisAngle(ahead, t.headTilt * share));
       }
     }
+  }
+
+  /**
+   * Reels while stunned: `turns` (daze.ts) for each frame until it is null again. A body that is down does not reel.
+   */
+  daze(turns: DazeTurns | null): void {
+    this.reeling = turns;
+  }
+
+  /** The head hung and lolling, the chest slumped, the shoulders dropped and the weapon sagging, over the clips. */
+  private reel(t: DazeTurns): void {
+    this.root.getWorldQuaternion(this.turn);
+    const up = this.axis.set(0, 1, 0);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    for (const bone of this.clavicles) this.live(bone, this.by.setFromAxisAngle(ahead, bone.name.endsWith('_l') ? t.shrug : -t.shrug));
+    for (const [bone, share] of [[this.neck, 0.4], [this.head, 0.6]] as const) {
+      if (!bone) continue;
+      this.live(bone, this.by.setFromAxisAngle(up, t.headYaw * share));
+      this.live(bone, this.by.setFromAxisAngle(side, t.headPitch * share));
+      this.live(bone, this.by.setFromAxisAngle(ahead, t.headTilt * share));
+    }
+    if (this.foreR) this.live(this.foreR, this.by.setFromAxisAngle(side, t.sag));
   }
 
   /** Where a point is from the head, as a turn to the body's left and a bow down, in radians. */
