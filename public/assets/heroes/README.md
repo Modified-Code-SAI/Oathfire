@@ -585,6 +585,19 @@ the chest 13° forward, the head 7° lower, the shoulders dropped), breathes har
 and runs a little hunched (6°). Healed, they straighten again over a second or two. A hero who is down, dead or in a
 beast's shape is left as before.
 
+## Dropping from a height
+
+A hero who stepped off a roof or a wall top fell all the way down in the pose of the jump clip: knees drawn up in
+front, shins folded under, arms easy, as if they had sprung up and hung there. Now, once a fall has taken them more
+than 1.4 m below its highest point (a jump on level ground tops out at 1.3 m, so it never shows), and fully by 2.4 m
+(`Drop`, `DROP` in drop.ts, stepped in actors.ts):
+  - the legs straighten and reach down for the ground, each ankle under its hip and a little ahead
+    (`Feet.reachDown`, `REACH_DOWN` in footIk.ts), already while the feet are still easing off the ground;
+  - the arms come up and out from the sides to balance and wave a little (`Biped.drop`, `dropPose` in rig.ts);
+  - the chest leans back a touch.
+It goes in a few hundredths of a second as they land, where the landing's give takes over. A hero thrown by a blow
+or pulling up onto a ledge has its own pose instead, and a beast is left as it was.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DROP_MOST, Feet, type Ground, LEVEL, TURN_STEP, TurnSteps } from './footIk';
+import { DROP_MOST, Feet, type Ground, LEVEL, REACH_DOWN, TURN_STEP, TurnSteps } from './footIk';
 
 /**
  * A body's lower half on the shared skeleton's names, standing in a group as a hero's does: hips a metre up, legs a
@@ -433,5 +433,59 @@ describe('stepping round, turning on the spot', () => {
     }
     expect(b.feet.steps.active).toBe(false);
     expect(gap).toBeLessThan(1e-3);
+  });
+});
+
+describe('reaching down for the ground in the air', () => {
+  /** What a jump's clip does: the knees drawn up in front, the shins folded back under them. */
+  const tuck = (bones: THREE.Object3D[]): void => {
+    pose(bones);
+    for (const b of bones) {
+      if (b.name.startsWith('thigh')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.0);
+      if (b.name.startsWith('calf')) b.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.8);
+    }
+  };
+  const fly = (feet: Feet, bones: THREE.Object3D[], seconds: number, share: number): void => {
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      tuck(bones);
+      feet.reachDown(share);
+      feet.update(1 / 60, turnBone);
+    }
+  };
+  /** How far each ankle is under its hip, and ahead of it, in metres. */
+  const under = (b: ReturnType<typeof bodyOnFeet>): Array<{ down: number; ahead: number }> =>
+    [b.l, b.r].map((leg) => ({ down: at(leg.thigh).y - at(leg.foot).y, ahead: at(leg.foot).z - at(leg.thigh).z }));
+
+  it('leaves the legs tucked as the clips have them while not reaching', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, false);
+    fly(b.feet, b.bones, 1.5, 0);
+    for (const leg of under(b)) expect(leg.down).toBeLessThan(0.6);
+  });
+
+  it('straightens the legs to reach down under the hips, a little ahead', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, false);
+    fly(b.feet, b.bones, 1.5, 1);
+    expect(b.feet.holding).toBe(0);
+    for (const leg of under(b)) {
+      expect(leg.down).toBeCloseTo(0.9 * REACH_DOWN.straight, 2);
+      expect(leg.ahead).toBeGreaterThan(0.9 * REACH_DOWN.ahead * 0.5);
+      expect(leg.ahead).toBeLessThan(0.9 * REACH_DOWN.ahead * 2);
+    }
+    // Half of it, about half way.
+    fly(b.feet, b.bones, 0.1, 0.5);
+    for (const leg of under(b)) expect(leg.down).toBeGreaterThan(0.55);
+    for (const leg of under(b)) expect(leg.down).toBeLessThan(0.8);
+  });
+
+  it('reaches already while the feet are still easing off the ground', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    settle(b.feet, b.bones);
+    b.feet.standOn(LEVEL, false);
+    fly(b.feet, b.bones, 0.1, 1);
+    expect(b.feet.holding).toBeGreaterThan(0.2);
+    for (const leg of under(b)) expect(leg.down).toBeCloseTo(0.9 * REACH_DOWN.straight, 2);
   });
 });

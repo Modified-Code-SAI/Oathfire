@@ -22,6 +22,7 @@ import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { DazeTurns } from './daze';
+import type { DropTurns } from './drop';
 import type { PullUpTurns } from './pullUp';
 import type { ThrownTurns } from './thrown';
 import { IdleLife } from './idleLife';
@@ -321,6 +322,8 @@ export class Biped {
   private readonly legBones: Array<[THREE.Object3D, THREE.Object3D]>;
   /** How the body climbs onto a ledge this frame (pullUp.ts), or null. */
   private climbing: PullUpTurns | null = null;
+  /** How a drop from a height poses the body this frame (drop.ts), or null. */
+  private dropping: DropTurns | null = null;
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -810,6 +813,9 @@ export class Biped {
     if (fly && fly.amount > 0) this.fling(fly);
     const climb = this.down ? null : this.climbing;
     if (climb && climb.amount > 0) this.climbPose(climb);
+    const drop = this.down ? null : this.dropping;
+    if (drop && drop.amount > 0) this.dropPose(drop);
+    this.feet?.reachDown(drop?.reach ?? 0);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
@@ -991,6 +997,30 @@ export class Biped {
       if (knee < 1e-4) continue;
       this.live(thigh, this.by.setFromAxisAngle(side, -knee));
       this.live(calf, this.by.setFromAxisAngle(side, knee * 1.4));
+    }
+  }
+
+  /** Drops from a height: `turns` (drop.ts) for each frame until it is null again. */
+  drop(turns: DropTurns | null): void {
+    this.dropping = turns;
+  }
+
+  /** The arms up and out to balance and the chest back; the legs reach down in footIk.ts. */
+  private dropPose(t: DropTurns): void {
+    this.root.getWorldQuaternion(this.turn);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    // Turning about the side line by a negative angle swings what hangs forward and up.
+    const [left, right] = this.upperArms;
+    if (left) {
+      this.live(left, this.by.setFromAxisAngle(side, -t.armsUp));
+      this.live(left, this.by.setFromAxisAngle(ahead, t.outLeft));
+    }
+    if (right) {
+      this.live(right, this.by.setFromAxisAngle(side, -t.armsUp));
+      this.live(right, this.by.setFromAxisAngle(ahead, -t.outRight));
     }
   }
 
