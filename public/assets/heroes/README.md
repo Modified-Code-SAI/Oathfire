@@ -45,7 +45,7 @@ Every hero is scaled so the eyes sit at 1.62 m; horns, antlers and helmets rise 
 | pyromancer | female | Sorcha Cinderwrath | 0.943 | 1.83 | 653 KB |
 | necromancer | male | Malrik Gravecall | 0.911 | 1.86 | 714 KB |
 | necromancer | female | Malys Gravecall | 1.021 | 1.94 | 735 KB |
-| rogue | male | Kesh Nightfang | 0.950 | 1.86 | 618 KB |
+| rogue | male | Kesh Nightfang | 0.950 | 1.86 | 623 KB |
 | rogue | female | Kessa Nightfang | 0.945 | 1.84 | 595 KB |
 | druid | male | Ulvar Thornhide | 0.918 | 1.96 | 823 KB |
 | druid | female | Ulva Thornhide | 0.930 | 1.93 | 767 KB |
@@ -519,6 +519,16 @@ front there is nothing to turn.
 There is no turn with no one to face: a hero who brought themselves down, one already down when the match is
 joined, or a killer standing right on the body. A fall into the river turns toward whoever knocked the hero in. A
 druid in beast form keeps the beast's own fall.
+
+## Glare painted into the pictures
+
+The rogue man's hood had a large white patch on top, glare from a light that shone on the cloth when his picture
+was made, so the hood looked bleached from every side. `tools/pictures/glare.py` paints bright, pale pixels on
+coloured cloth back to the colour of the cloth around them, keeping the cloth's own brightness; it changed 2.7% of
+his picture, all of it on the brightest pink cloth. `tools/pictures/swap.py` then puts the cleaned
+picture in place of the old one and keeps every other byte of the file, so the meshes and skeleton are not touched.
+The other heroes' white is meant to be there (the cleric's and templar's white cloth, the necromancer's bone), and
+the rogue woman has next to none.
 
 ## Weapons let go of as a body falls
 
