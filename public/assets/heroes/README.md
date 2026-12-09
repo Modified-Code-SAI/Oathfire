@@ -598,6 +598,17 @@ than 1.4 m below its highest point (a jump on level ground tops out at 1.3 m, so
 It goes in a few hundredths of a second as they land, where the landing's give takes over. A hero thrown by a blow
 or pulling up onto a ledge has its own pose instead, and a beast is left as it was.
 
+## Leaning into slopes and stairs
+
+Heroes ran up ramps and stairs as upright as on the flat, and came down them the same, as if the ground were level
+under them. Now, while a hero runs on the ground at more than 1.2 m a second, the ground is looked at 0.7 m ahead and
+0.7 m behind along the way they run (`gradeAlong` in slope.ts, from the map's own solid shapes), and the whole body
+leans from the feet toward the climb as far as it is steep (`slopeLean`, `SLOPE`: 0.55 radians for each metre the
+ground rises in a metre, at most 0.22, about 12°); going down, it leans back a little (0.2 for each metre it falls),
+holding itself against the slope. It follows over a fifth of a second, adds to the lean into a start, a stop or a
+turn (actors.ts), and leans the way they run, so a hero backing up a slope leans back into it. Beasts are left as
+they were. Stairs are read as the slope they make, whatever step a foot is on.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
