@@ -824,6 +824,11 @@ export class Biped {
     this.feet?.turning(turning, left, standing && !this.down);
   }
 
+  /** How badly hurt the hero is, 0 to 1: badly hurt, it stands bowed and breathes hard (idleLife.ts `HURT`). */
+  wounded(share: number): void {
+    this.life.wounded(share);
+  }
+
   /** Sets the feet on `ground` while `on` (standing or walking on it), and lifts them off it otherwise. */
   standOn(ground: Ground | null, on: boolean): void {
     this.feet?.standOn(ground, on && !this.down);

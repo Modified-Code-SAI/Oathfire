@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { HERO_IDS } from '../../sim/data';
-import { BEARING, IdleLife } from './idleLife';
+import { BEARING, HURT, IdleLife, woundOf } from './idleLife';
 
 const DEG = Math.PI / 180;
 const seeded = (seed: number): (() => number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -136,5 +136,60 @@ describe('weight', () => {
     const b = watch(new IdleLife('cleric', seeded(11)), 30).map((t) => Math.sign(t.hip));
     const same = a.filter((s, i) => s === b[i]).length;
     expect(same).toBeLessThan(a.length * 0.9);
+  });
+});
+
+describe('wounds', () => {
+  /** The middle of each turn over the last `seconds`, so a breath's rise and fall is taken out. */
+  const mean = (turns: ReturnType<typeof watch>, key: 'chest' | 'shrug' | 'headPitch'): number =>
+    turns.reduce((sum, t) => sum + t[key], 0) / turns.length;
+
+  it('shows nothing until the hero is down to 40%, and the most from 15%', () => {
+    expect(woundOf(1000, 1000)).toBe(0);
+    expect(woundOf(400, 1000)).toBe(0);
+    expect(woundOf(275, 1000)).toBeCloseTo(0.5, 5);
+    expect(woundOf(150, 1000)).toBe(1);
+    expect(woundOf(0, 1000)).toBe(1);
+  });
+
+  it('bows a badly hurt hero over, the shoulders down and the head low, breathing hard', () => {
+    const well = new IdleLife('templar', seeded(4));
+    const hurt = new IdleLife('templar', seeded(4));
+    hurt.wounded(1);
+    watch(well, 4);
+    watch(hurt, 4);
+    const a = watch(well, 6), b = watch(hurt, 6);
+    expect(mean(b, 'chest') - mean(a, 'chest')).toBeGreaterThan((HURT.chest - 1) * DEG);
+    expect(mean(b, 'headPitch') - mean(a, 'headPitch')).toBeGreaterThan((HURT.head - 0.5) * DEG);
+    expect(mean(b, 'shrug')).toBeLessThan(mean(a, 'shrug') - 2 * DEG);
+    // Short of breath though resting all along.
+    expect(well.wind).toBe(0);
+    const slow = watch(well, 20).map((t) => t.chest), hard = watch(hurt, 20).map((t) => t.chest);
+    expect(rate(slow)).toBeLessThan(16);
+    expect(rate(hard)).toBeGreaterThan(26);
+  });
+
+  it('runs a little hunched while badly hurt', () => {
+    const well = new IdleLife('pyromancer', seeded(5));
+    const hurt = new IdleLife('pyromancer', seeded(5));
+    hurt.wounded(1);
+    const a = watch(well, 3, 5, 0).slice(-60), b = watch(hurt, 3, 5, 0).slice(-60);
+    expect(mean(b, 'chest') - mean(a, 'chest')).toBeGreaterThan((HURT.running - 1) * DEG);
+    expect(mean(b, 'chest') - mean(a, 'chest')).toBeLessThan((HURT.running + 1) * DEG);
+  });
+
+  it('comes on over a second and straightens again once healed', () => {
+    const life = new IdleLife('warrior', seeded(6));
+    life.wounded(1);
+    watch(life, 0.25);
+    expect(life.hurt).toBeGreaterThan(0.25);
+    expect(life.hurt).toBeLessThan(0.75);
+    watch(life, 2);
+    expect(life.hurt).toBeGreaterThan(0.98);
+    life.wounded(0);
+    watch(life, 0.5);
+    expect(life.hurt).toBeGreaterThan(0.3);
+    watch(life, 4);
+    expect(life.hurt).toBeLessThan(0.01);
   });
 });
