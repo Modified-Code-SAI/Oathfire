@@ -374,6 +374,9 @@ export const FOOT_DUST: Readonly<Record<FootGround, { amount: number; color: [nu
   wood: { amount: 0.2, color: [0.6, 0.55, 0.47] },
 };
 
+/** A splash's colours: its drops, its white water and spray, and the rings that run out over the water. */
+const SPLASH = { drop: [0.74, 0.8, 0.8] as RGB, white: [0.92, 0.95, 0.94] as RGB, ring: [0.85, 0.92, 0.92] as RGB };
+
 export const FIRE: Palette = {
   hot: [1.6, 0.75, 0.16], mid: [1.3, 0.3, 0.03], cool: [0.6, 0.06, 0.01],
   paintHot: [1.0, 0.72, 0.2], paintMid: [1.0, 0.27, 0.02], paintCool: [0.72, 0.08, 0.01],
@@ -1219,6 +1222,61 @@ export class Effects {
     const dust: [number, number, number] = [0.4 + color.r * 0.16, 0.37 + color.g * 0.16, 0.33 + color.b * 0.16];
     this.mist.spawn({ pos, vel: this.scratch.set(0, 0.5, 0), life: 0.9, size: [0.5, 1.5], color: dust, alpha: 0.2 });
     this.mist.spawn({ pos: this.scratch2.copy(pos).setY(pos.y - 0.15), vel: this.randomDir(this.scratch).setY(0.2).multiplyScalar(0.8), life: 1.2, size: [0.4, 1.2], color: dust, alpha: 0.14 });
+  }
+
+  /**
+   * A body falling into water at `pos`, on the water's face, `strength` 0.4 to 1.4 by how fast it came down: a crown
+   * of drops thrown up and out that fall back, white water heaving up in the middle and a breath of spray drifting
+   * off, and rings running out over the face of the water.
+   */
+  splash(pos: THREE.Vector3, strength: number): void {
+    const s = Math.max(0.3, Math.min(1.4, strength));
+    for (let i = 0, n = Math.round(40 * s); i < n; i++) {
+      const a = this.rand(0, Math.PI * 2), r = this.rand(0.15, 0.45), out = this.rand(0.8, 3.2) * s;
+      this.paint.spawn({
+        pos: this.scratch2.set(pos.x + Math.cos(a) * r, pos.y + 0.05, pos.z + Math.sin(a) * r),
+        vel: this.scratch.set(Math.cos(a) * out, this.rand(2.5, 7.5) * s, Math.sin(a) * out),
+        life: this.rand(0.6, 1.1),
+        size: [this.rand(0.05, 0.12), 0.03],
+        color: SPLASH.drop,
+        gravity: 13,
+        drag: 0.5,
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      this.mist.spawn({
+        pos: this.scratch2.set(pos.x + this.rand(-0.3, 0.3), pos.y + 0.15, pos.z + this.rand(-0.3, 0.3)),
+        vel: this.scratch.set(this.rand(-0.4, 0.4), this.rand(2.2, 4.6) * s, this.rand(-0.4, 0.4)),
+        life: this.rand(0.7, 1.05),
+        size: [0.4, 1.1 * s],
+        color: SPLASH.white,
+        alpha: 0.6,
+        gravity: 6,
+        drag: 1.4,
+      });
+    }
+    // Kept small: a puff drawn much wider than this is cut square on some screens.
+    for (let i = 0; i < 2; i++) {
+      this.mist.spawn({
+        pos: this.scratch2.set(pos.x + this.rand(-0.3, 0.3), pos.y + 0.9, pos.z + this.rand(-0.3, 0.3)),
+        vel: this.randomDir(this.scratch).setY(0).multiplyScalar(0.4).setY(0.3),
+        life: 1.4,
+        size: [0.6, 1.4],
+        color: SPLASH.white,
+        alpha: 0.18,
+      });
+    }
+    // Rings over the water: a bright quick one, and a broad slow one after it.
+    for (const [radius, life, opacity] of [[1.6, 0.9, 0.75], [3.4, 1.8, 0.45]] as const) {
+      const mat = this.drawnMat(shockMap(), SPLASH.ring, opacity, false);
+      const mesh = new THREE.Mesh(this.planeGeo, mat);
+      this.layFlat(mesh, pos, UP, 0.03);
+      const most = radius * (0.6 + 0.4 * s);
+      this.addTransient([mesh], life, (t) => {
+        mesh.scale.setScalar(most * (0.15 + 0.85 * (1 - Math.pow(1 - t, 2.4))));
+        mat.opacity = opacity * (1 - t) * (1 - t);
+      });
+    }
   }
 
   /**

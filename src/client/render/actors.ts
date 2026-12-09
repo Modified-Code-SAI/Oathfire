@@ -24,6 +24,7 @@ import { Daze } from './daze';
 import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Dropped, type Under } from './dropped';
+import { siteFor } from './site';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -182,6 +183,26 @@ let kickDust: ((at: THREE.Vector3, strength: number, ground: FootGround, landing
 export const dustFromFeet = (to: typeof kickDust): void => {
   kickDust = to;
 };
+/** Where a body falling into a river throws up its splash (the match's effects), or nowhere. */
+let splashInto: ((at: THREE.Vector3, strength: number) => void) | null = null;
+/** Puts the splash of a hero's body coming down into a river (Vowbridge's, under the bridge) into `to`. */
+export const splashFromFalls = (to: typeof splashInto): void => {
+  splashInto = to;
+};
+
+/**
+ * A body's splash into a river: its strength at the least, and how many metres a second of fall add one more; then
+ * how fast it sinks, metres a second, how deep it goes under, and in how many seconds a friend's outline through
+ * walls is gone from it.
+ */
+const SPLASH = { least: 0.35, perStrength: 12, sinks: 1.6, deep: 3, outlineGoes: 0.25 };
+
+/**
+ * A body that has just gone below `killY`, on a map whose falls end in its river: how hard it hits the water, from
+ * how fast it was falling (`falling`, metres a second downward); null when it has not just gone in.
+ */
+export const riverSplash = (wasY: number, y: number, killY: number, falling: number): number | null =>
+  wasY >= killY && y < killY ? SPLASH.least + Math.max(0, falling) / SPLASH.perStrength : null;
 
 /** The rules keep a standing body this far above the ground it stands on, so its soles are drawn that far up too. */
 const SOLE_GAP = 0.03;
@@ -305,6 +326,11 @@ class HeroActor {
   private downFor = -1;
   /** How hard the hero came down from a jump or a fall since the body last moved, 0 to 1, for the dust it throws up. */
   private landedHard = 0;
+  /** How high the body was drawn last frame, to tell when it comes down through the face of a river. */
+  private wasY = NaN;
+  /** Seconds since the body went into a river, sinking, or -1. */
+  private underwater = -1;
+  private readonly splashAt = new THREE.Vector3();
   private flash = 0;
   private flinchWait = 0;
   /** Seconds the body is still to be held all but still by a blow of the player's that has just landed on it. */
@@ -620,6 +646,8 @@ class HeroActor {
       case 'respawn':
         if (ev.unit !== id) break;
         this.downFor = -1;
+        this.wasY = NaN;
+        this.underwater = -1;
         this.channelling = false;
         this.takeBack();
         body?.rise();
@@ -677,11 +705,24 @@ class HeroActor {
     const x = u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha;
     const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * alpha;
     const z = u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha;
+    // Falling off Vowbridge into the river: the rules hold the body where it goes out of the world, just over the
+    // water. It throws up a splash there, more the faster it fell, and goes on down under the water.
+    const water = sim.map.deadlyFall ? siteFor(sim.map).water : undefined;
+    const hard = water ? riverSplash(this.wasY, y, sim.map.killY, -u.vel.y) : null;
+    if (water && hard !== null) {
+      splashInto?.(this.splashAt.set(x, water.level, z), hard);
+      this.underwater = 0;
+    }
+    this.wasY = y;
     let sink = 0;
     if (this.downFor >= 0) {
       this.downFor += dt;
       // The fallen lie a moment, then sink out of the way.
       sink = Math.max(0, this.downFor - 2.6) * 0.7;
+      if (this.underwater >= 0) {
+        this.underwater += dt;
+        sink = Math.max(sink, Math.min(SPLASH.deep, this.underwater * SPLASH.sinks));
+      }
     } else {
       this.yaw = turnToward(this.yaw, u.yaw, Math.min(1, dt * 16));
     }
@@ -742,9 +783,12 @@ class HeroActor {
     if (Math.abs(want - this.opacity) < 0.01 || inside) this.opacity = want;
     this.group.visible = this.opacity > 0.02;
     this.flash = Math.max(0, this.flash - dt * 7);
+    // Gone under the river, a friend is not outlined through the water.
+    const outlined = this.underwater < 0 ? 1 : Math.max(0, 1 - this.underwater / SPLASH.outlineGoes);
     for (const walker of [body, ...this.beasts.values()]) {
       walker.skin.setOpacity(this.opacity);
       walker.skin.setFlash(this.flash);
+      walker.skin.keepOutline(outlined);
     }
     // What the hands let go of as the hero fell: it flies, lands and lies, then sinks away with the body.
     if (this.fallFor >= 0 && this.downFor >= 0) this.watchFall(dt);

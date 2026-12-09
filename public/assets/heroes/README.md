@@ -564,6 +564,18 @@ more step, lower for a shorter step. Moving off, jumping or going down gives the
 the clips in a tenth of a second. The lower body now goes round at 5.5 radians a second (`FEET_TURN`), or faster for
 a wide turn (`FEET_CATCH` times the gap), so that the steps keep up without the waist staying twisted round for long.
 
+## Falling into the river
+
+A hero thrown or stepping off Vowbridge is out of the match once they are below the map's `killY`, a little over
+the river, and the rules hold the body there (sim.ts `stepFallen`). The body stopped on the face of the water, lay
+there and only sank away seconds later, with no more than the splash's sound. Now, as a body goes below `killY` on a
+map whose falls end in its river (`riverSplash` in actors.ts, the site's `water.level`), it throws up a splash
+(`Effects.splash` in fx.ts, through `splashFromFalls`): a crown of drops thrown up and out that fall back, white water
+heaving up in the middle with a breath of spray drifting off, and two rings running out over the water, a quick
+bright one and a broad slow one; all of it bigger the faster the body fell. The body then goes on down under the
+water (`SPLASH.sinks`, 1.6 m a second, to 3 m), and a team mate's outline through walls (`Skin.keepOutline`) is gone
+from it in a quarter of a second, so it is not seen glowing under the water.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
