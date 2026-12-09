@@ -708,6 +708,19 @@ the hero looks, so a point follows the aim. The warrior keeps his shield up and 
 made in the middle of a shot or an ability's move is said but not shown, since those moves are what foes read. Bots
 gesture with their calls too.
 
+## Lit from behind by the low sun
+
+Matches are played with the sun low over the walls. Seen with the sun behind them, heroes were lit only by the
+sky, a flat shape against a bright yard. `src/client/render/backLight.ts` adds the sun's light along their edges
+then: where the sun shines from behind a hero as the eye sees them, the edges of the body that face it are lit in
+the sun's colour, most at the very edge and fading over a short way in. `BACK_LIGHT` sets how strong it is, how
+thin, how far round past side-on it reaches, and how much of it is lit whatever the colour underneath (`lift`):
+light glancing off an edge catches dark steel and black leather too, and taken only from the painted colour the
+line was lost on the warrior's dark plate. It is added in the body's shader right after the sun's own light, so it
+keeps the sun's shadow: a hero standing in a wall's shadow has none. The edge is found from the body's own shape,
+not from the painted relief, as the team's edge light is. `setBackLight({ strength: 0 })` turns it off, for
+before-and-after pictures.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
