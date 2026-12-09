@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Blow } from './blow';
+import { castLegs } from './castLegs';
 import { Stagger } from './stagger';
 import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
@@ -1026,6 +1027,16 @@ export class Biped {
   blow(side: 1 | -1, strength: number): void {
     if (this.down || !this.shotNow || strength <= 0) return;
     this.blowing.start(this.shotLength, side, strength);
+  }
+
+  /**
+   * Has the hips and legs go with the ability's move `move` just begun with `shot` (castLegs.ts), with `strength`
+   * of it (`blowStrength`).
+   */
+  castLegs(move: string, strength: number): void {
+    if (this.down || !this.shotNow || strength <= 0) return;
+    const keys = castLegs(move);
+    if (keys) this.blowing.play(this.shotLength, keys, strength);
   }
 
   /** The chest bent over a blow as it lands; the hips and legs go in footIk.ts. */

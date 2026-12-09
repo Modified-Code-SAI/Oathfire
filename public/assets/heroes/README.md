@@ -647,6 +647,21 @@ hero's health moves a hero of heft 1 about 9 cm and the templar about 7 cm, as a
 `1 / heft`, heft.ts `HEFT`) and a light one more. A blow under a tenth of a full flinch (about 2% of the hero's
 health) rocks only the chest, as before. Down, thrown or climbing, none.
 
+## Abilities move the legs too
+
+The body moves for abilities (castMoves.ts) were made from the waist up, so the legs carried on as they were: a
+warrior drove his weapon into the ground bent double at the waist on straight legs, and a necromancer reached down to
+the earth to call up the dead without bending a knee. Now each of the 18 moves has the hips and legs go with it
+(`CAST_LEG_KEYS` in castLegs.ts, by the move's own seconds; played by blow.ts `Blow.play` from `Biped.castLegs` in
+rig.ts, begun in actors.ts `castMove`). The feet stay where they stand (footIk.ts `Feet.lunge`):
+- down into a crouch to reach the ground, as the hips drop up to 17 cm in a blow to the ground (`ab_slam`), 15 cm
+  calling up the dead (`ab_summon`) and 13 cm driving something into the ground (`ab_plant`);
+- a gathering crouch before a spring, a leap or a war cry, and a low arrival from a step through the air;
+- forward behind a thrust, a push or a blessing, and back hauling a vine in;
+- the hips turned with a sweep, and away, hunched, under a cloak.
+A hero running puts 55% of it in, as into a swing; one in the air none. Swings and throws use the same player, with
+their own moments (`swingKeys`).
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
