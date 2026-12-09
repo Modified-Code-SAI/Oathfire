@@ -36,7 +36,8 @@ export const HERO_METAL: Partial<Record<string, MetalKey>> = {
 
 /**
  * Where the two bodies of a hero differ, by the name of the body's mesh. The cleric man wears steel plate from his
- * collar to his greaves, painted as grey as the warrior's; the woman's silver is as white as her sleeves.
+ * collar to his greaves, painted as grey as the warrior's. The woman wears silver plate from her shoulders to her
+ * feet; her arms in her own view are white sleeves, so they have none.
  */
 export const BODY_METAL: Partial<Record<string, MetalKey>> = {
   // Below his white hair and beard, so they stay as they are.
@@ -45,6 +46,8 @@ export const BODY_METAL: Partial<Record<string, MetalKey>> = {
   // red hair and beard lie below its hues, his skin and the brown leather below its saturation. The woman's orange
   // is leather, stitched and buckled, as her arms in her own view show close: she has none.
   pyromancer_male: { hue: [0.06, 0.15, 0.5], rough: 0.4, lift: 1.15 },
+  // Her silver plate is darker than her white hair and hood, and greyer than its teal inlays and her teal cape.
+  cleric_female: { grey: [0.14, 0.2, 0.78], rough: 0.36, lift: 1.9 },
 };
 
 /** Copper plate, browner than gilt: the whole of a gauntlet or vambrace painted in it, its dark straps left out. */

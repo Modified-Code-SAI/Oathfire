@@ -757,7 +757,9 @@ a second in all for a body), and shaded as soon as it is known.
 
 The game also makes some of a body's picture shine as metal (`src/client/render/heroMetal.ts`): the templar's
 gilding and the warrior's and necromancer's steel, told apart by colour, and the cleric man's steel plate
-(`BODY_METAL`, by the body's mesh name, since the cleric woman's silver is painted as white as her sleeves).
+(`BODY_METAL`, by the body's mesh name). The cleric woman's silver plate shines too (`BODY_METAL.cleric_female`):
+it is darker than her white hair and hood and greyer than its teal inlays and her cape. Her arms in her own view
+are white sleeves with a thin silver bracelet, so those have none.
 The pyromancer man's gilt and bronze plate shines too (`BODY_METAL.pyromancer_male`, hues from orange to gold).
 His gauntlets and vambraces, in his own view and as his hands with fingers, are a browner copper than his body's
 picture, so those files have their own key (`ARMS_METAL`, by hero and file, `armsMetalOf`), which takes in the

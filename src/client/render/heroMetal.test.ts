@@ -75,8 +75,11 @@ describe('armour that looks like metal', () => {
   it("gives a body its own metal where its painting differs from its hero's, its lighter copy too", () => {
     expect(metalOf('cleric', 'cleric_male')).toBe(BODY_METAL.cleric_male);
     expect(metalOf('cleric', 'cleric_male_lod1')).toBe(BODY_METAL.cleric_male);
-    // The cleric woman's silver is as white as her sleeves: she has none.
-    expect(metalOf('cleric', 'cleric_female')).toBeUndefined();
+    // The cleric woman's silver plate shines on her body; her arms in her own view are white sleeves.
+    expect(metalOf('cleric', 'cleric_female')).toBe(BODY_METAL.cleric_female);
+    expect(metalOf('cleric', 'cleric_female_lod1')).toBe(BODY_METAL.cleric_female);
+    expect(armsMetalOf('cleric', 'fp_female')).toBeUndefined();
+    expect(armsMetalOf('cleric', 'hands_female')).toBeUndefined();
     expect(metalOf('warrior', 'warrior_female')).toBe(HERO_METAL.warrior);
     expect(metalOf(undefined, 'thrall')).toBeUndefined();
     for (const name of Object.keys(BODY_METAL)) {
