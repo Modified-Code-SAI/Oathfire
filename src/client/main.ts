@@ -89,7 +89,7 @@ import { NetClient, type PickAsk, Refused } from './net/client';
 import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
-import { Actors, HATCHET_SIZE, dustFromFeet } from './render/actors';
+import { Actors, HATCHET_SIZE, dustFromFeet, splashFromFalls } from './render/actors';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
@@ -585,6 +585,7 @@ const start = async (): Promise<void> => {
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   // Heroes' feet kick up the dust of the ground they come down on.
   dustFromFeet((at, strength, ground, landing) => fx.footDust(at, strength, ground, landing));
+  splashFromFalls((at, strength) => fx.splash(at, strength));
   /** The ring and the cart of an objective mode, while one is being played. */
   let goalVisuals: ObjectiveVisuals | null = null;
   /** The healing draughts on the map's side routes, on maps that have them. */

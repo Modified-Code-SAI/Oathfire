@@ -58,6 +58,7 @@ export class Skin {
   private opacity = 1;
   /** The body's outline through walls (see xray.ts), at full strength; 0 when it has none. */
   private outlineFull = 0;
+  private outlineShare = 1;
   readonly outline: Outline = { color: { value: new THREE.Color() }, strength: { value: 0 } };
 
   /**
@@ -108,8 +109,15 @@ export class Skin {
   showThroughWalls(root: THREE.Object3D, color: THREE.ColorRepresentation, strength: number): void {
     this.outline.color.value.set(color);
     this.outlineFull = strength;
-    this.outline.strength.value = strength * this.opacity;
+    this.outline.strength.value = strength * this.opacity * this.outlineShare;
     addOutline(root, this.outline);
+  }
+
+  /** How much of its outline through walls a body keeps, 0 to 1: none for one gone under water. */
+  keepOutline(share: number): void {
+    if (share === this.outlineShare) return;
+    this.outlineShare = share;
+    this.outline.strength.value = this.outlineFull * this.opacity * share;
   }
 
   setFlash(amount: number): void {
@@ -121,7 +129,7 @@ export class Skin {
     if (opacity === this.opacity) return;
     const wasSolid = this.opacity >= 1, solid = opacity >= 1;
     this.opacity = opacity;
-    this.outline.strength.value = this.outlineFull * opacity;
+    this.outline.strength.value = this.outlineFull * opacity * this.outlineShare;
     for (const mat of this.materials) {
       mat.opacity = opacity;
       if (wasSolid !== solid) {
