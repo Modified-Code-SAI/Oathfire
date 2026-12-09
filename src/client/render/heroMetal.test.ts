@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BODY_METAL, HERO_METAL, metalOf, shineMetal } from './heroMetal';
+import { ARMS_METAL, BODY_METAL, HERO_METAL, armsMetalOf, metalOf, shineMetal } from './heroMetal';
 import { Skin } from './rig';
 
 /** Builds a material's shader the way the renderer would, without a graphics card. */
@@ -83,5 +83,24 @@ describe('armour that looks like metal', () => {
       const [hero, body] = name.split('_');
       expect(existsSync(`public/assets/heroes/${hero}/${body}.glb`), name).toBe(true);
     }
+  });
+
+  it("gives the pyromancer man's gilt plate and copper arms their shine, and leaves the woman's leather alone", () => {
+    expect(metalOf('pyromancer', 'pyromancer_male')).toBe(BODY_METAL.pyromancer_male);
+    expect(metalOf('pyromancer', 'pyromancer_female')).toBeUndefined();
+    const copper = armsMetalOf('pyromancer', 'fp_male');
+    expect(copper).toBeDefined();
+    expect(armsMetalOf('pyromancer', 'hands_male')).toBe(copper);
+    expect(armsMetalOf('pyromancer', 'fp_female')).toBeUndefined();
+    expect(armsMetalOf('pyromancer', 'hands_female')).toBeUndefined();
+    // Copper is browner than gilt: its hues start lower, so the whole gauntlet shines and not only its brightest spots.
+    expect(copper!.hue![0]).toBeLessThan(BODY_METAL.pyromancer_male!.hue![0]);
+  });
+
+  it("gives arms and hands their hero's metal unless their own file is named", () => {
+    expect(armsMetalOf('templar', 'fp_male')).toBe(HERO_METAL.templar);
+    expect(armsMetalOf('templar', 'hands_male')).toBe(HERO_METAL.templar);
+    expect(armsMetalOf('rogue', 'fp_female')).toBeUndefined();
+    for (const name of Object.keys(ARMS_METAL)) expect(existsSync(`public/assets/heroes/${name}.glb`), name).toBe(true);
   });
 });

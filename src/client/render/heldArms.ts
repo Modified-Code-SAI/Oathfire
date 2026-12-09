@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { type Body, loadFile, loadModel } from './heroModel';
-import { type MetalKey, HERO_METAL, shineMetal } from './heroMetal';
+import { type MetalKey, armsMetalOf, shineMetal } from './heroMetal';
 import { closeDetail } from './real';
 
 export type Side = 'r' | 'l';
@@ -462,7 +462,8 @@ export class FpArms {
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
         const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`${folder}${facts.file}`) })));
         // The hero is named by the folder its arms are kept in: its metal shines as metal.
-        return new FpArms(file.scene, file.animations, weapons, HERO_METAL[path.split('/').at(-2) ?? '']);
+        const [hero = '', name = ''] = path.replace(/\.glb$/, '').split('/').slice(-2);
+        return new FpArms(file.scene, file.animations, weapons, armsMetalOf(hero, name));
       })();
       loaded.set(path, arms);
     }

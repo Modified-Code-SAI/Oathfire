@@ -41,6 +41,29 @@ export const HERO_METAL: Partial<Record<string, MetalKey>> = {
 export const BODY_METAL: Partial<Record<string, MetalKey>> = {
   // Below his white hair and beard, so they stay as they are.
   cleric_male: { grey: [0.15, 0.14, 0.72], rough: 0.38, lift: 1.5 },
+  // The pyromancer man's gilt and bronze plate, from his shoulders to his knees, over dark cloth and leather. His
+  // red hair and beard lie below its hues, his skin and the brown leather below its saturation. The woman's orange
+  // is leather, stitched and buckled, as her arms in her own view show close: she has none.
+  pyromancer_male: { hue: [0.06, 0.15, 0.5], rough: 0.4, lift: 1.15 },
+};
+
+/** Copper plate, browner than gilt: the whole of a gauntlet or vambrace painted in it, its dark straps left out. */
+const COPPER: MetalKey = { hue: [0.03, 0.12, 0.45], rough: 0.42, lift: 1.15 };
+
+/**
+ * Where a hero's arms in their own view (`fp_<body>`) or their hands with fingers (`hands_<body>`) shine
+ * otherwise than their hero's metal, by hero and file; null where they have none.
+ */
+export const ARMS_METAL: Partial<Record<string, MetalKey | null>> = {
+  // The pyromancer man's gauntlets and vambraces are copper from the fingers to the elbow.
+  'pyromancer/fp_male': COPPER,
+  'pyromancer/hands_male': COPPER,
+};
+
+/** How a hero's arms or hands from a file shine: their own, if it differs from their hero's. */
+export const armsMetalOf = (hero: string, file: string): MetalKey | undefined => {
+  const own = ARMS_METAL[`${hero}/${file}`];
+  return own === undefined ? HERO_METAL[hero] : (own ?? undefined);
 };
 
 /** How a body's metal is told and shines: its own, if it differs from its hero's. */

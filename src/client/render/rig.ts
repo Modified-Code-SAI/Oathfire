@@ -19,7 +19,7 @@ import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
 import { BeastLife, type BeastMove } from './beastLife';
 import { wearHollows } from './hollows';
-import { HERO_METAL, type MetalKey, metalOf, shineMetal } from './heroMetal';
+import { type MetalKey, metalOf, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
@@ -182,7 +182,7 @@ export interface BipedOptions {
    * The hero's hands with fingers (`heroes/<class>/hands_<body>.glb`, see handGraft.ts), put on in place of the
    * body's own, and which of them hold something. Without them the body keeps its own hands.
    */
-  hands?: { file: GLTF; holds: Record<Side, boolean> } | null;
+  hands?: { file: GLTF; holds: Record<Side, boolean>; metal?: MetalKey } | null;
 }
 
 /** Moves made with the weapon or a fist, in which a free hand stays closed. Every other move opens it as the spell leaves. */
@@ -369,7 +369,8 @@ export class Biped {
       this.root.traverse((node) => {
         if ((node as THREE.SkinnedMesh).isSkinnedMesh) knotHands(node as THREE.SkinnedMesh);
       });
-      const metal = HERO_METAL[options.hero];
+      // As their own view shows them (heroMetal.ts `armsMetalOf`).
+      const metal = options.hands.metal;
       this.hands = new Hands(options.hands.file, this.root, options.hands.holds, (mat) => this.skin.wear(mat, metal));
     }
     // Found with the body as it stands in the file, before any clip moves it.
