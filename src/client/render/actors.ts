@@ -18,6 +18,7 @@ import { CAST_MOVES, castOf } from './castMoves';
 import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
 import { warmShaders } from './keepShaders';
 import { ARMS_WORN } from './heldArms';
+import { armsMetalOf } from './heroMetal';
 import { type Ground as FootGround, groundUnder } from '../audio/ground';
 import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
@@ -66,8 +67,9 @@ interface Carry {
 /** A hero's hands with fingers for their body (see `BipedOptions.hands`): closed on whatever they carry. Null where they will not load. */
 export const heroHands = async (hero: HeroId, body: Body): Promise<BipedOptions['hands']> => {
   // The same hands as their own view shows: armoured where the body is armoured to the wrist.
-  const file = await loadHands(hero, ARMS_WORN[hero]?.[body] ?? body);
-  return file ? { file, holds: { r: CARRY[hero].right !== undefined, l: CARRY[hero].left !== undefined } } : null;
+  const worn = ARMS_WORN[hero]?.[body] ?? body;
+  const file = await loadHands(hero, worn);
+  return file ? { file, holds: { r: CARRY[hero].right !== undefined, l: CARRY[hero].left !== undefined }, metal: armsMetalOf(hero, `hands_${worn}`) } : null;
 };
 
 /** What each hero carries, and in which hand. */
