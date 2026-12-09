@@ -530,6 +530,16 @@ picture in place of the old one and keeps every other byte of the file, so the m
 The other heroes' white is meant to be there (the cleric's and templar's white cloth, the necromancer's bone), and
 the rogue woman has next to none.
 
+## Blows on the raised shield
+
+A blow on a hero's body knocks the chest away from it (`flinch`), but a blow the warrior's tower shield takes never
+touches his body, so as others saw him he stood stock still behind it however hard it was hit.
+`src/client/render/shieldBlow.ts` gives each blow on the raised shield its own knock: the hero keeps the id of his
+raised tower shield from the `barrier` event (until `barrierEnd`), and on each `barrierHit` on it he flinches away
+from where it struck, by `shieldBlow` (from 0.45 for the lightest blow, plus 1/350 for each point of damage, up to
+0.85; the blow that breaks it 1). The chest swings back and, on a heavy blow, the hips rock (stagger.ts), his weight
+keeping it small. In his own view the shield is already driven back against him (`viewmodel.ts`).
+
 ## Weapons let go of as a body falls
 
 The defeated went down still gripping their weapons, which fell with the hand and sank away with the body.

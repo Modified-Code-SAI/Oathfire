@@ -41,6 +41,7 @@ import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
 import { turnGap } from '../num';
 import { fallFacing, fallTurned } from './fallAway';
+import { shieldBlow } from './shieldBlow';
 import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
@@ -369,6 +370,8 @@ class HeroActor {
   private readonly splashAt = new THREE.Vector3();
   private flash = 0;
   private flinchWait = 0;
+  /** The warrior's tower shield while he holds it up, or 0: blows on it knock him back (shieldBlow.ts). */
+  private raised = 0;
   /** Seconds the body is still to be held all but still by a blow of the player's that has just landed on it. */
   private stopped = 0;
   /** Blows and throws so far, so that each comes from the other hand or the other way from the last. */
@@ -681,11 +684,25 @@ class HeroActor {
         break;
       // A shield planted in the ground is off the arm for as long as it stands there.
       case 'barrier':
+        if (ev.owner === id && ev.kind === 'towerShield') this.raised = ev.barrier;
         if (ev.owner !== id || ev.kind !== 'plantedShield') break;
         this.planted = ev.barrier;
         if (this.leftItem) this.leftItem.visible = false;
         break;
+      case 'barrierHit': {
+        // A blow on the raised shield drives it and the chest behind it back, away from where it struck.
+        if (ev.barrier !== this.raised || this.raised === 0) break;
+        const u = this.seat.unit;
+        let dx = ev.pos.x - u.pos.x, dz = ev.pos.z - u.pos.z;
+        if (Math.hypot(dx, dz) < 0.05) {
+          dx = -Math.sin(this.yaw);
+          dz = -Math.cos(this.yaw);
+        }
+        body?.flinch(dx, dz, shieldBlow(ev.amount, ev.broken), heftOf(this.seat.hero, ''));
+        break;
+      }
       case 'barrierEnd':
+        if (ev.barrier === this.raised) this.raised = 0;
         if (ev.barrier !== this.planted) break;
         this.planted = 0;
         if (this.leftItem) this.leftItem.visible = true;
