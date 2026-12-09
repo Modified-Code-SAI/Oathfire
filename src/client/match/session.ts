@@ -188,7 +188,9 @@ export class Session extends MatchCore<Seat> implements Sitting {
   constructor(config: SessionConfig, seed = (Math.random() * 0xffffffff) >>> 0) {
     const map = placeOf(config);
     const collision = new MapCollision(map);
-    super(new Sim(collision, map, { practice: config.mode === 'practice' }), map, collision);
+    // A duel against bots, or a bout of the Gauntlet, plays the heroes' duel numbers (DUEL_TUNING in sim/data.ts).
+    const duel = config.mode !== 'practice' && config.game === 'duel';
+    super(new Sim(collision, map, { practice: config.mode === 'practice', duel }), map, collision);
     this.config = config;
     this.mode = config.mode;
     // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
@@ -229,7 +231,6 @@ export class Session extends MatchCore<Seat> implements Sitting {
     }));
     this.worlds = worlds;
     // A duel is one against one, or two against two, to its own count and on its own clock.
-    const duel = this.game === 'duel';
     // A bout of the Gauntlet is one against one, against the hero it names, to its own count and on its own clock.
     const bout = duel ? (config.gauntlet ?? null) : null;
     const size = bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;

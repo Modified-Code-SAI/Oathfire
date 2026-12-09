@@ -10,6 +10,7 @@ import {
   DRAUGHT,
   DRAUGHT_ABILITY,
   DT,
+  DUEL_TUNING,
   DUMMY,
   FALLEN,
   FRIEND_DUMMY,
@@ -24,6 +25,8 @@ import {
   type Build,
   type HeroId,
   cleanBuild,
+  duelShare,
+  formOf,
   ticks,
 } from './data';
 import { type HeroLogic, HEROES } from './heroes';
@@ -75,6 +78,8 @@ import {
 export interface SimOptions {
   /** Practice range rules: the ultimate fills several times faster. */
   practice: boolean;
+  /** A duel, one against one or two against two: DUEL_TUNING's shares are laid over the heroes' numbers. */
+  duel?: boolean;
 }
 
 export interface HeroOptions {
@@ -260,7 +265,8 @@ export class Sim {
     const spawn = this.spawnFor(team, spawnIndex);
     const build = cleanBuild(heroId, options.build);
     const waits = logic.cooldownsFor?.(build) ?? logic.cooldowns;
-    const cooldownMax = { alt: ticks(waits.alt), q: ticks(waits.q), f: ticks(waits.f) };
+    const wait = (slot: 'alt' | 'q' | 'f'): number => ticks(waits[slot] * this.duelShare(DUEL_TUNING.cooldown, formOf(heroId, slot, build)));
+    const cooldownMax = { alt: wait('alt'), q: wait('q'), f: wait('f') };
     const chargesMax = { alt: 1, q: 1, f: 1, ...logic.chargesFor?.(build) };
     const hero: HeroState = {
       heroId,
@@ -301,7 +307,7 @@ export class Sim {
         yaw: spawn.yaw,
         radius: BODY.radius,
         height: BODY.height,
-        maxHp: logic.numbers.maxHp,
+        maxHp: Math.round(logic.numbers.maxHp * (this.options.duel ? DUEL_TUNING.health[heroId] : 1)),
         hero,
       }),
     );
@@ -1191,6 +1197,11 @@ export class Sim {
     return slow * haste;
   }
 
+  /** One of DUEL_TUNING's shares in a duel, and 1 in any other match. */
+  duelShare(table: Readonly<Record<string, number>>, key: string): number {
+    return this.options.duel ? duelShare(table, key) : 1;
+  }
+
   /** Damage-taken multiplier from effects. Only the strongest protection applies, and only the worst curse. */
   damageTakenFactor(u: Unit): number {
     let guard = 1, brittle = 1;
@@ -1520,7 +1531,7 @@ export class Sim {
       this.events.push({ type: 'immune', target: target.id, source: source.id, pos: clone(at), ability });
       return 0;
     }
-    let left = Math.round(amount * this.damageTakenFactor(target));
+    let left = Math.round(amount * this.duelShare(DUEL_TUNING.damage, ability) * this.damageTakenFactor(target));
     if (left <= 0) return 0;
     let absorbed = 0;
     /** Whose shields soaked the hit, and how much each, for the scoreboard. */
@@ -1574,7 +1585,7 @@ export class Sim {
    */
   heal(target: Unit, amount: number, source: Unit, ability: string): number {
     if (!target.alive || target.removed || amount <= 0) return 0;
-    let scaled = amount;
+    let scaled = amount * this.duelShare(DUEL_TUNING.heal, ability);
     if (target.hero && this.tick - target.lastDamagedTick < ticks(COMBAT.underFireWindow)) {
       scaled *= COMBAT.underFireHealing;
     }
@@ -1592,7 +1603,8 @@ export class Sim {
    * `seconds`. The same ability from the same source replaces its old shield
    * rather than stacking.
    */
-  addShield(target: Unit, amount: number, seconds: number, source: Unit, ability: string): void {
+  addShield(target: Unit, given: number, seconds: number, source: Unit, ability: string): void {
+    const amount = given * this.duelShare(DUEL_TUNING.shield, ability);
     if (!target.alive || target.removed || amount <= 0) return;
     const old = target.shields.findIndex((s) => s.ability === ability && s.source === source.id);
     if (old >= 0) target.shields.splice(old, 1);
@@ -1865,7 +1877,10 @@ export class Sim {
 
   damageBarrier(b: Barrier, amount: number, source: Unit, ability: string, at: V3): void {
     if (amount <= 0 || !this.barriers.includes(b)) return;
-    const dealt = Math.min(Math.round(amount), Math.ceil(b.hp));
+    // In a duel a barrier's share of its health is had by its taking blows as much harder: the warrior's shield is
+    // put up again and again from what is left of it, so its health is never scaled itself.
+    const hit = (amount * this.duelShare(DUEL_TUNING.damage, ability)) / this.duelShare(DUEL_TUNING.standing, b.kind);
+    const dealt = Math.min(Math.round(hit), Math.ceil(b.hp));
     b.hp -= dealt;
     const broken = b.hp <= 0;
     this.events.push({ type: 'barrierHit', barrier: b.id, source: source.id, amount: dealt, pos: clone(at), ability, broken });
@@ -1884,7 +1899,7 @@ export class Sim {
         yaw,
         radius: spec.radius,
         height: spec.height,
-        maxHp: spec.hp,
+        maxHp: Math.round(spec.hp * this.duelShare(DUEL_TUNING.standing, kind)),
         summon: {
           kind,
           owner: owner.id,
