@@ -429,10 +429,11 @@ How the game wears them (`src/client/render/handGraft.ts`, used by `Biped` in `r
 ## Cloth that swings
 
 Nothing in the files marks cloth. `src/client/render/clothSwing.ts` finds it on each body as it is loaded: skin
-held by the hips and spine (not a leg) below the belt hangs free, the more the further down it is (none 14% of
-the way from the hips to the ankles, all of it at the ankles). That is the skirts, tabards, robes, coat tails and
-the lower part of the capes. Its shape gets an attribute `cloth`: how freely each corner swings, and how far it
-stood off the nearest leg. Then, as the body is drawn, it swings as a pendulum hung from the hips (trails behind
+held by the hips, the spine, the shoulders or the neck (not a leg) below the belt hangs free, the more the further
+down it is (none 14% of the way from the hips to the ankles, all of it at the ankles). That is the skirts, tabards,
+robes, coat tails and the lower part of the capes. Its shape gets an attribute `cloth`: how freely each corner
+swings, how far it stood off the nearest leg, and how much of it hangs from the hips (below). Then, as the body is
+drawn, it swings as a pendulum hung from the hips (trails behind
 a running body, lags a start, a stop and a turn and swings past, floats up in a fall), twists after a quick
 turn, and is pushed off the thighs and shins, but never further than it stood off them in the file. The springs
 run on the computer (`Cloth`, owned by `Biped`), the shape moves on the graphics card after the bones, and the
@@ -548,6 +549,17 @@ rode on it, so a foe on a wall looked at a point half way up the wall rather tha
 third of it (`HEAD_AIM.neck`, 0.35) and the head by the remainder, together never more than 0.6 radians (34 degrees)
 past the chest. The rig turns them in `turnUpper`, after the chest's lean, about the same side-to-side line, through
 `live()` so that a frame's turn is put back before the next one.
+
+## Capes hang from the hips
+
+Some capes and robes are held by the upper back and a shoulder all the way down (the rogue man's, the necromancer
+and druid women's), so the tail followed every lean of the chest and every shrug: it stood out behind them at rest,
+lifted out level behind them as they aimed down, and went through the legs as they aimed up. In `clothSwing.ts`,
+what the upper back, the shoulders or the neck hold (`CHEST`: spine_02, spine_03, the clavicles and neck_01, not
+the waist's spine_01) is held by the hips instead from a little above them down (`hangShare`, from 1.05 to 0.8 of
+the height from the ankles to the hips, the third part of the `cloth` attribute). On the graphics card those
+bones' turns are swapped for the pelvis's (`hangBones`: the pelvis's index and a mask of the chest bones, as each
+mesh numbers them), so the cape bends where it leaves the back and hangs, and swings, from the hips.
 
 ## Weapons let go of as a body falls
 

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Cloth, HANG_FROM, findCloth, segmentDistance } from './clothSwing';
+import { CHEST, Cloth, HANG, HANG_FROM, findCloth, hangBones, hangShare, segmentDistance } from './clothSwing';
 
 /**
  * A small body on the shared skeleton's lower half: hips a metre up, legs a fifth of a metre apart, ankles 0.1
  * up. Its corners: a cape's hem low behind the legs and its middle at the knees, skin at the belt, a thigh, and
  * the thigh's own skin a little off the bone each side.
  */
-const body = (): { root: THREE.Group; mesh: THREE.SkinnedMesh } => {
+const body = (extra: Array<[number, number, number, string]> = []): { root: THREE.Group; mesh: THREE.SkinnedMesh } => {
   const bone = (name: string, x: number, y: number, z: number, parent?: THREE.Bone): THREE.Bone => {
     const b = new THREE.Bone();
     b.name = name;
@@ -18,6 +18,9 @@ const body = (): { root: THREE.Group; mesh: THREE.SkinnedMesh } => {
   const root = bone('root', 0, 0, 0);
   const pelvis = bone('pelvis', 0, 1, 0, root);
   const spine = bone('spine_01', 0, 0.2, 0, pelvis);
+  const chest = bone('spine_02', 0, 0.15, 0, spine);
+  const upper = bone('spine_03', 0, 0.15, 0, chest);
+  const shoulder = bone('clavicle_l', 0.05, 0.15, 0, upper);
   const legs = ['l', 'r'].flatMap((s) => {
     const x = s === 'l' ? 0.1 : -0.1;
     const thigh = bone(`thigh_${s}`, x, -0.05, 0, pelvis);
@@ -25,7 +28,7 @@ const body = (): { root: THREE.Group; mesh: THREE.SkinnedMesh } => {
     const foot = bone(`foot_${s}`, 0, -0.4, 0, calf);
     return [thigh, calf, foot];
   });
-  const bones = [root, pelvis, spine, ...legs];
+  const bones = [root, pelvis, spine, chest, upper, shoulder, ...legs];
   const index = (name: string): number => bones.findIndex((b) => b.name === name);
   // [x, y, z, bone]
   const corners: Array<[number, number, number, string]> = [
@@ -37,6 +40,7 @@ const body = (): { root: THREE.Group; mesh: THREE.SkinnedMesh } => {
     [-0.18, 0.7, 0, 'thigh_r'],
     [0.16, 0.3, 0, 'calf_l'],
     [-0.16, 0.3, 0, 'calf_r'],
+    ...extra,
   ];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, y, z]) => [x, y, z]), 3));
@@ -184,11 +188,70 @@ describe('the swing', () => {
       const lib = mat === material ? THREE.ShaderLib.standard : THREE.ShaderLib.depth;
       const shader = { vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, uniforms: {} as Record<string, unknown> };
       mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
-      expect(shader.vertexShader).toContain('attribute vec2 cloth;');
+      expect(shader.vertexShader).toContain('attribute vec3 cloth;');
       const skinned = shader.vertexShader.indexOf('#include <skinning_vertex>');
       expect(skinned).toBeGreaterThan(0);
       expect(shader.vertexShader.indexOf('clothOff( transformed')).toBeGreaterThan(skinned);
-      expect(Object.keys(shader.uniforms)).toEqual(expect.arrayContaining(['clothSwing', 'clothLift', 'clothTwist', 'clothLeg', 'clothLegs']));
+      expect(Object.keys(shader.uniforms)).toEqual(expect.arrayContaining(['clothSwing', 'clothLift', 'clothTwist', 'clothLeg', 'clothLegs', 'clothHips', 'clothChest']));
+      // Hung from the hips after the bones have placed it, before it swings.
+      expect(shader.vertexShader.indexOf('clothOnChest( skinIndex.x )')).toBeGreaterThan(skinned);
+      expect(shader.vertexShader.indexOf('clothOnChest( skinIndex.x )')).toBeLessThan(shader.vertexShader.indexOf('clothOff( transformed'));
+      // The mesh's own hips and chest bones: pelvis is its second bone; spine_02, spine_03 and clavicle_l its
+      // fourth to sixth (the waist, spine_01, its third, holds its own).
+      const u = shader.uniforms as Record<string, { value: number }>;
+      expect(u.clothHips!.value).toBe(1);
+      expect(u.clothChest!.value).toBe((1 << 3) | (1 << 4) | (1 << 5));
     }
+  });
+});
+
+describe('hanging from the hips', () => {
+  const named = (names: string[]): THREE.Object3D[] => names.map((name) => Object.assign(new THREE.Bone(), { name }));
+
+  it('hangs from the hips what the upper back, the shoulders and the neck held, and nothing the waist, legs or arms held', () => {
+    const names = ['root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'clavicle_l', 'upperarm_l', 'clavicle_r', 'thigh_l', 'calf_l'];
+    const hang = hangBones(named(names))!;
+    expect(hang.hips).toBe(1);
+    names.forEach((name, i) => expect((hang.chest >> i) & 1, name).toBe(CHEST.includes(name) ? 1 : 0));
+    expect(CHEST.filter((n) => names.includes(n)).length).toBe(5);
+    expect(CHEST).not.toContain('spine_01');
+  });
+
+  it('hangs a cape wholly from the hips low down, partly near them, and not at all above them or where the waist holds it', () => {
+    // Hips a metre up, ankles 0.1 up: u = (y - 0.1) / 0.9.
+    const at = (u: number): number => 0.1 + 0.9 * u;
+    const { mesh } = body([
+      [0, at(0.4), -0.25, 'spine_03'], // 8: the cape's tail, held by the upper back
+      [0, at(0.95), -0.2, 'clavicle_l'], // 9: the cape just below the hips, held by a shoulder
+      [0, at(1.3), -0.15, 'spine_03'], // 10: the cape on the back
+      [0, at(0.4), 0.2, 'spine_01'], // 11: a skirt's front held by the waist
+    ]);
+    findCloth(mesh);
+    const cloth = mesh.geometry.attributes.cloth!;
+    expect(cloth.itemSize).toBe(3);
+    expect(cloth.getZ(8)).toBe(1);
+    expect(cloth.getZ(9)).toBeCloseTo(hangShare(0.95), 6);
+    expect(cloth.getZ(9)).toBeGreaterThan(0);
+    expect(cloth.getZ(9)).toBeLessThan(1);
+    expect(cloth.getZ(10)).toBe(0);
+    expect(cloth.getZ(11)).toBe(0);
+    // What hangs from the shoulders swings like the rest, the waist's skirt too.
+    expect(cloth.getX(8)).toBeGreaterThan(0);
+    expect(cloth.getX(11)).toBeGreaterThan(0);
+    // Nothing else hangs from the hips.
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) expect(cloth.getZ(i), `corner ${i}`).toBe(0);
+  });
+
+  it('hangs more the further below the hips, from a little above them to wholly', () => {
+    expect(hangShare(HANG.from + 0.1)).toBe(0);
+    expect(hangShare(HANG.from)).toBe(0);
+    expect(hangShare(1)).toBeGreaterThan(0);
+    expect(hangShare(0.95)).toBeGreaterThan(hangShare(1));
+    expect(hangShare(HANG.full)).toBe(1);
+    expect(hangShare(0)).toBe(1);
+  });
+
+  it('hangs nothing from a skeleton without hips', () => {
+    expect(hangBones(named(['root', 'spine_01']))).toBeNull();
   });
 });
