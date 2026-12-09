@@ -506,6 +506,20 @@ the ground, from `HeroActor.shadeGround` in `actors.ts` each frame (`SHADE` ther
 Grass blades stand over the ground and hide it, so on lawns it shows only where the grass is trodden flat; it
 shows on stone, earth, wood and the tops of walls.
 
+## Falling away from the felling blow
+
+Every hero has one fall, `death`, which goes down onto the back. Felled from behind or from the side, the body still
+fell the way it faced, so it fell back toward whoever felled it, or across their line. `src/client/render/fallAway.ts`
+turns the body to face the felling blow as it goes down, so the fall onto the back goes away from it. On the `death`
+event `HeroActor.fall` keeps the killer's id, and the next frame looks up where they stand (`fallFacing`, the way to
+them across the ground). The body then turns there over the first 0.45 s of the fall (`FALL_AWAY.turn`, eased in and
+out by `fallTurned`), the stagger before the clip's collapse, so it reads as spun round by the blow. Felled from the
+front there is nothing to turn.
+
+There is no turn with no one to face: a hero who brought themselves down, one already down when the match is
+joined, or a killer standing right on the body. A fall into the river turns toward whoever knocked the hero in. A
+druid in beast form keeps the beast's own fall.
+
 ## Weapons let go of as a body falls
 
 The defeated went down still gripping their weapons, which fell with the hand and sank away with the body.

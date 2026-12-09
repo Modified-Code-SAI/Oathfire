@@ -40,6 +40,7 @@ import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
 import { turnGap } from '../num';
+import { fallFacing, fallTurned } from './fallAway';
 import { TEAM_COLORS } from '../teamColors';
 import { orderHero } from './xray';
 
@@ -354,6 +355,11 @@ class HeroActor {
   private form = '';
   private airTime = 0;
   private downFor = -1;
+  /** Felled, the way the body turns to face the blow that felled it as it goes down (fallAway.ts), and the way it faced. */
+  private fallYaw: number | undefined;
+  private fallFrom = 0;
+  /** Who felled the body, till the next frame looks up where they stand. */
+  private fallBy: number | null = null;
   /** How hard the hero came down from a jump or a fall since the body last moved, 0 to 1, for the dust it throws up. */
   private landedHard = 0;
   /** How high the body was drawn last frame, to tell when it comes down through the face of a river. */
@@ -498,8 +504,10 @@ class HeroActor {
     return (HERO_DATA[hero] as unknown as Record<string, Shot | undefined>)[form];
   }
 
-  private fall(): void {
+  private fall(killer: number | null = null): void {
     this.downFor = 0;
+    this.fallBy = killer !== this.seat.unit.id && !this.form ? killer : null;
+    this.fallYaw = undefined;
     this.body?.fall();
     this.beast?.shot('death');
     this.fallFor = this.form ? -1 : 0;
@@ -693,11 +701,13 @@ class HeroActor {
         if (ev.unit === id) this.climb.start(ev.rise, (CLIMB.baseTime + ev.rise * CLIMB.timePerMetre) * CLIMB.upShare);
         break;
       case 'death':
-        if (ev.unit === id) this.fall();
+        if (ev.unit === id) this.fall(ev.killer);
         break;
       case 'respawn':
         if (ev.unit !== id) break;
         this.downFor = -1;
+        this.fallYaw = undefined;
+        this.fallBy = null;
         this.wasY = NaN;
         this.underwater = -1;
         this.channelling = false;
@@ -777,6 +787,13 @@ class HeroActor {
     let sink = 0;
     if (this.downFor >= 0) {
       this.downFor += dt;
+      if (this.fallBy !== null) {
+        // The one fall there is goes onto the back: turned to face the blow, the body falls away from it.
+        this.fallYaw = fallFacing(u.pos, sim.unit(this.fallBy)?.pos);
+        this.fallFrom = this.yaw;
+        this.fallBy = null;
+      }
+      if (this.fallYaw !== undefined) this.yaw = this.fallFrom + turnGap(this.fallFrom, this.fallYaw) * fallTurned(this.downFor);
       // The fallen lie a moment, then sink out of the way.
       sink = Math.max(0, this.downFor - 2.6) * 0.7;
       if (this.underwater >= 0) {
