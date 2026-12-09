@@ -22,6 +22,7 @@ import { seatHand } from './handSeat';
 import { findExtra, scaleHipTravel } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { DazeTurns } from './daze';
+import type { PullUpTurns } from './pullUp';
 import type { ThrownTurns } from './thrown';
 import { IdleLife } from './idleLife';
 import type { HeroId } from '../../sim/data';
@@ -308,6 +309,10 @@ export class Biped {
   private readonly upperArms: [THREE.Object3D | undefined, THREE.Object3D | undefined];
   /** How a blow has the body thrown about this frame (thrown.ts), or null. */
   private flying: ThrownTurns | null = null;
+  /** The thighs and shins, left and right, brought up in a pull-up. */
+  private readonly legBones: Array<[THREE.Object3D, THREE.Object3D]>;
+  /** How the body climbs onto a ledge this frame (pullUp.ts), or null. */
+  private climbing: PullUpTurns | null = null;
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -353,6 +358,10 @@ export class Biped {
     this.clavicles = ['clavicle_l', 'clavicle_r'].map((n) => this.root.getObjectByName(n)).filter((b): b is THREE.Object3D => !!b);
     this.foreR = this.root.getObjectByName('lowerarm_r');
     this.upperArms = [this.root.getObjectByName('upperarm_l'), this.root.getObjectByName('upperarm_r')];
+    this.legBones = (['l', 'r'] as const).flatMap((side) => {
+      const thigh = this.root.getObjectByName(`thigh_${side}`), calf = this.root.getObjectByName(`calf_${side}`);
+      return thigh && calf ? [[thigh, calf] as [THREE.Object3D, THREE.Object3D]] : [];
+    });
     this.life = new IdleLife(options.hero);
     for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
       const bone = this.root.getObjectByName(name);
@@ -791,6 +800,8 @@ export class Biped {
     this.liveIdle(dt);
     if (reel && reel.amount > 0) this.reel(reel);
     if (fly && fly.amount > 0) this.fling(fly);
+    const climb = this.down ? null : this.climbing;
+    if (climb && climb.amount > 0) this.climbPose(climb);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
@@ -928,6 +939,37 @@ export class Biped {
     if (right) {
       this.live(right, this.by.setFromAxisAngle(ahead, -t.outRight));
       this.live(right, this.by.setFromAxisAngle(side, t.armsBack));
+    }
+  }
+
+  /** Climbs onto a ledge: `turns` (pullUp.ts) for each frame until it is null again. */
+  pullUp(turns: PullUpTurns | null): void {
+    this.climbing = turns;
+  }
+
+  /** The arms up over the head and pressing down, the chest in over the top, a knee and then the other brought up. */
+  private climbPose(t: PullUpTurns): void {
+    this.root.getWorldQuaternion(this.turn);
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn);
+    if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    if (this.upper) this.live(this.upper, this.by.setFromAxisAngle(side, t.chest * 0.5));
+    // Turning about the side line by a negative angle swings what hangs forward and up.
+    const [left, right] = this.upperArms;
+    if (left) {
+      this.live(left, this.by.setFromAxisAngle(side, -t.armsUp));
+      this.live(left, this.by.setFromAxisAngle(ahead, t.armsOut));
+    }
+    if (right) {
+      this.live(right, this.by.setFromAxisAngle(side, -t.armsUp));
+      this.live(right, this.by.setFromAxisAngle(ahead, -t.armsOut));
+    }
+    // A knee up: the thigh swung forward and the shin folded back under it.
+    for (const [i, [thigh, calf]] of this.legBones.entries()) {
+      const knee = i === 0 ? t.kneeLeft : t.kneeRight;
+      if (knee < 1e-4) continue;
+      this.live(thigh, this.by.setFromAxisAngle(side, -knee));
+      this.live(calf, this.by.setFromAxisAngle(side, knee * 1.4));
     }
   }
 
