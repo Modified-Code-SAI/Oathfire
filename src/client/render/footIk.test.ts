@@ -533,9 +533,30 @@ describe('putting the body into a blow', () => {
     expect(root.position.y).toBeCloseTo(0, 6);
   });
 
+  it('rocks the hips across the ground and down from a heavy blow, both feet where they stood', () => {
+    const { group, bones, feet, l, r } = bodyOnFeet();
+    group.rotation.y = -1.1;
+    group.updateMatrixWorld(true);
+    pose(bones);
+    const ankles = [at(l.foot), at(r.foot)];
+    const pelvis = group.getObjectByName('pelvis')!;
+    const hipsAt = at(pelvis);
+    feet.standOn(LEVEL, true);
+    settle(feet, bones);
+    feet.rock(0.05, -0.03, 0.02);
+    settle(feet, bones, 0.05);
+    const moved = at(pelvis).sub(hipsAt);
+    expect(moved.x).toBeCloseTo(0.05, 3);
+    expect(moved.z).toBeCloseTo(-0.03, 3);
+    expect(moved.y).toBeCloseTo(-0.02, 3);
+    expect(at(l.foot).distanceTo(ankles[0]!)).toBeLessThan(2e-3);
+    expect(at(r.foot).distanceTo(ankles[1]!)).toBeLessThan(2e-3);
+  });
+
   it('puts nothing into it in the air', () => {
     const { root, bones, feet } = bodyOnFeet();
     feet.lunge(0.07, 0.12, 0.3);
+    feet.rock(0.05, 0.05, 0.02);
     settle(feet, bones);
     expect(root.position.x).toBe(0);
     expect(root.position.y).toBe(0);

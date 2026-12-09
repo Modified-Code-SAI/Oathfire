@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Blow } from './blow';
+import { Stagger } from './stagger';
 import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
 import { BeastLife, type BeastMove } from './beastLife';
@@ -329,6 +330,8 @@ export class Biped {
   private dropping: DropTurns | null = null;
   /** A swing or a throw carried by the whole body (blow.ts). */
   private readonly blowing = new Blow();
+  /** The hips rocked by a heavy blow (stagger.ts). */
+  private readonly staggering = new Stagger();
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -621,12 +624,14 @@ export class Biped {
    * A blow lands from the direction (dx, dz) in the world, pointing from the body toward where the blow came from.
    * The upper body is knocked away from it and springs back; `strength` 0 to 1.
    */
-  flinch(dx: number, dz: number, strength: number): void {
+  flinch(dx: number, dz: number, strength: number, heft = 1): void {
     if (this.down) return;
     const size = Math.hypot(dx, dz);
     if (size < 1e-4) return;
     const s = Math.max(0, Math.min(1, strength));
     this.sway.kick(-dx / size, -dz / size, 2.2 + 5.5 * s);
+    // A heavy one rocks the hips too, a heavy hero less (stagger.ts).
+    this.staggering.kick(-dx / size, -dz / size, s, heft);
   }
 
   /** Leans the whole body: forward (positive) or back as it speeds up or slows, and to its right (positive) or left into a turn. In radians. */
@@ -827,6 +832,9 @@ export class Biped {
     const blow = this.blowing.step(dt);
     if (this.blowing.active) this.blowPose(blow.chest);
     this.feet?.lunge(blow.down, blow.ahead, blow.hips);
+    if (this.down || (fly && fly.amount > 0) || (climb && climb.amount > 0)) this.staggering.stop();
+    const rock = this.staggering.step(dt);
+    this.feet?.rock(rock.x, rock.z, rock.down);
     // The feet onto the ground under them, once the clips and the lean have put them where they would be.
     this.feet?.update(dt, (bone, turn) => this.live(bone, turn), this.life.turns.hip);
     // Last, once every bone is where it will be drawn.
