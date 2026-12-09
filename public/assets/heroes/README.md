@@ -540,6 +540,15 @@ from where it struck, by `shieldBlow` (from 0.45 for the lightest blow, plus 1/3
 0.85; the blow that breaks it 1). The chest swings back and, on a heavy blow, the hips rock (stagger.ts), his weight
 keeping it small. In his own view the shield is already driven back against him (`viewmodel.ts`).
 
+## Heads with the aim
+
+A hero aiming up or down leaned only the chest, a little over half the look (`HEAD_AIM.chest`, 0.55), and the head
+rode on it, so a foe on a wall looked at a point half way up the wall rather than at whoever was below.
+`src/client/render/headAim.ts` gives the neck and head the rest of the look: `headAim(pitch)` turns the neck by a
+third of it (`HEAD_AIM.neck`, 0.35) and the head by the remainder, together never more than 0.6 radians (34 degrees)
+past the chest. The rig turns them in `turnUpper`, after the chest's lean, about the same side-to-side line, through
+`live()` so that a frame's turn is put back before the next one.
+
 ## Weapons let go of as a body falls
 
 The defeated went down still gripping their weapons, which fell with the hand and sank away with the body.
