@@ -27,6 +27,7 @@ import { Drop } from './drop';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
 import { siteFor } from './site';
+import { SLOPE, gradeAlong, slopeLean } from './slope';
 import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
@@ -324,6 +325,9 @@ class HeroActor {
   private lastSpeed = 0;
   private leanAhead = 0;
   private leanSide = 0;
+  /** How far the body leans into the slope it runs on, toward the way it runs, radians (slope.ts), eased. */
+  private slope = 0;
+  private readonly slopeNormal = new THREE.Vector3();
   private form = '';
   private airTime = 0;
   private downFor = -1;
@@ -839,7 +843,16 @@ class HeroActor {
       const ease = Math.min(1, dt * 7);
       this.leanAhead += (wantAhead - this.leanAhead) * ease;
       this.leanSide += (wantSide - this.leanSide) * ease;
-      body.lean(this.leanAhead, this.leanSide);
+      // And into the climb running up a slope or stairs, back a little going down: toward the way it runs.
+      let wantSlope = 0;
+      if (grounded && !beast && speed > SLOPE.least) {
+        const dx = u.vel.x / speed, dz = u.vel.z / speed;
+        const grade = gradeAlong(beastGroundOf(sim.collision), x, y, z, dx, dz, this.slopeNormal);
+        if (grade !== null) wantSlope = slopeLean(grade);
+      }
+      this.slope += (wantSlope - this.slope) * Math.min(1, dt * SLOPE.ease);
+      const toward = speed > 0.1 ? this.slope / speed : 0;
+      body.lean(this.leanAhead + ahead * toward, this.leanSide + across * toward);
     }
     this.lastAhead = ahead;
     this.lastAcross = across;
