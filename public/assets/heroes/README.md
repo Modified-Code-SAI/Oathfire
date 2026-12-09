@@ -633,7 +633,9 @@ bends 9° over it; then it all comes back by the end of the move. A blow struck 
 the other way, and one that comes before the last is over carries on from it. The feet stay where they stand
 (footIk.ts `Feet.lunge`, each foot turned back as the hips turn), so the knees bend and the back leg stretches. A
 heavy hero puts more of the body into it (the templar all of it, the warrior a little more, the rogue half: heft.ts
-`HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none.
+`HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none. A blow
+quicker than 0.42 s puts less of the body in, and one of 0.2 s or less none (`blowPace`): the templar's hammers,
+flung six times a second, are thrown from the arm, where the whole body would bob up and down with every one.
 
 ## Rocked by a heavy blow
 

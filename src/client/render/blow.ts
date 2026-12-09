@@ -16,6 +16,7 @@
  * in metres, and back as it winds up, as a share of that; how far the hips turn into the blow, and away from it
  * winding up as a share of that; how far the chest bends over it, and back winding up. A hero of `heft` 1.3 (heft.ts)
  * puts all of it in, others by their heft from `least` to `most` of it; one running at full pace keeps `running` of it.
+ * A move quicker than `slow` seconds puts less in, and one of `quick` or less none (`blowPace`).
  */
 export const BLOW = {
   wound: 0.15,
@@ -30,6 +31,18 @@ export const BLOW = {
   least: 0.5,
   most: 1.1,
   running: 0.55,
+  quick: 0.2,
+  slow: 0.42,
+};
+
+/**
+ * How much of a blow shows for a move `length` seconds long: all of it for a move of `BLOW.slow` or longer, none for
+ * one of `BLOW.quick` or shorter. A templar flinging hammers six times a second would bob up and down with every one;
+ * blows that quick are thrown from the arm.
+ */
+export const blowPace = (length: number): number => {
+  const c = Math.max(0, Math.min(1, (length - BLOW.quick) / (BLOW.slow - BLOW.quick)));
+  return c * c * (3 - 2 * c);
 };
 
 /** What to lay over the body this frame: metres, and radians signed as the rig's own. */
