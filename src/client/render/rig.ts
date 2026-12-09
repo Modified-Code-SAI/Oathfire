@@ -808,6 +808,14 @@ export class Biped {
     this.cloth?.update(dt);
   }
 
+  /**
+   * Turning on the spot (`turning`, to its own left if `left`): the feet step round instead of sliding round with the
+   * body (footIk.ts `TurnSteps`). Any turn under way is given up once it is no longer `standing` where it is.
+   */
+  turnOnSpot(turning: boolean, left: boolean, standing: boolean): void {
+    this.feet?.turning(turning, left, standing && !this.down);
+  }
+
   /** Sets the feet on `ground` while `on` (standing or walking on it), and lifts them off it otherwise. */
   standOn(ground: Ground | null, on: boolean): void {
     this.feet?.standOn(ground, on && !this.down);

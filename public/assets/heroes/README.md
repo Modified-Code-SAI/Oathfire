@@ -551,6 +551,19 @@ knee comes up as the body rises and the right as it steps in. The way up takes t
 from 1.2 m). It eases away once the hero stands on top, and stops at once for a knock, a fall or a beast form.
 `Biped.pullUp` lays it over the clips (`climbPose` in rig.ts, the same save-and-restore turns as the breath).
 
+## Stepping round, turning on the spot
+
+A hero standing still keeps their feet where they are while only the upper body turns to where they look, up to
+`FEET_LAG` (actors.ts); past that the lower body went round after it, and both feet slid round with it, flat on the
+ground. Now the feet step round (`TurnSteps` and `Feet.turning` in footIk.ts, set by `Biped.turnOnSpot`): each
+foot is held where it stands, relative to the body's middle so that it goes along on a moving cart, and pointing the
+way it did, until it steps; a step lifts it (`TURN_STEP.lift`, 10 cm at the top) and carries it round to where the
+clip has it under the turned body in `TURN_STEP.time` (0.15 s). The foot on the side of the turn goes first, then
+the other, and on in turn for as long as the turn lasts; a foot left out of place when the turn is over takes one
+more step, lower for a shorter step. Moving off, jumping or going down gives the turn up, and the feet ease back to
+the clips in a tenth of a second. The lower body now goes round at 5.5 radians a second (`FEET_TURN`), or faster for
+a wide turn (`FEET_CATCH` times the gap), so that the steps keep up without the waist staying twisted round for long.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
