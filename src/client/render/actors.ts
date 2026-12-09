@@ -23,6 +23,7 @@ import { ContactShade } from './contactShade';
 import { Daze } from './daze';
 import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
+import { Drop } from './drop';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
 import { siteFor } from './site';
@@ -306,6 +307,7 @@ class HeroActor {
   private readonly flung = new Thrown();
   /** How the body climbs onto a ledge. */
   private readonly climb = new PullUp();
+  private readonly dropping = new Drop();
   /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
   private feetYaw: number;
@@ -850,6 +852,8 @@ class HeroActor {
     const fly = this.flung.step(moveDt, flyAhead, flySide, u.grounded, this.downFor < 0 && u.alive);
     if (this.downFor >= 0 || !u.alive || this.form) this.climb.stop();
     const climb = this.climb.step(moveDt, u.grounded);
+    // Dropping from a height, the legs reach down for the ground and the arms come out to balance.
+    const drop = this.dropping.step(moveDt, y, u.grounded, this.downFor < 0 && u.alive && !beast, fly.amount <= 0 && climb.amount <= 0);
     if (beast) {
       // What the beast's head, back, tail and paws make of how it moves (beastLife.ts); down, the clips alone.
       const step = Math.max(dt, 1 / 240);
@@ -868,6 +872,7 @@ class HeroActor {
       body.daze(reel.amount > 0 ? reel : null);
       body.thrown(fly.amount > 0 ? fly : null);
       body.pullUp(climb.amount > 0 ? climb : null);
+      body.drop(drop.amount > 0 ? drop : null);
       // Badly hurt, the hero stands bowed and breathes hard.
       body.wounded(this.downFor < 0 && u.alive ? woundOf(u.hp, u.maxHp) : 0);
       // Turning on the spot, the feet step round, the one on the side of the turn first.

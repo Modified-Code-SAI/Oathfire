@@ -52,6 +52,11 @@ const WEIGHT = { shift: 0.45, settle: 0.06, shoulders: 1.5 };
 const STRIDE = { rise: 0.07, near: 0.08, toe: 0.06, still: 0.002 };
 /** Ground steeper than this (the up of its face, 1 flat, 0 a wall) is not lain along: the side of a step. */
 const FLAT_ENOUGH = 0.6;
+/**
+ * Reaching down for the ground in the air: how far below the hip the ankle goes, as a share of the leg's length; how
+ * far ahead of it, the same way; and how much of the way the clip has the foot out from under the hip it keeps.
+ */
+export const REACH_DOWN = { straight: 0.94, ahead: 0.08, apart: 0.3 };
 const SIDES = ['l', 'r'] as const;
 /**
  * Turning on the spot: a step takes `time` seconds and lifts the foot `lift` metres at the top, for a step of `full`
@@ -199,6 +204,20 @@ const turn = new THREE.Quaternion(), calfTurn = new THREE.Quaternion(), footTurn
 const still = new THREE.Quaternion(), yawTurn = new THREE.Quaternion();
 const off: [number, number] = [0, 0];
 /** The shortest way round from one yaw to another, -π to π. */
+const low = new THREE.Vector3();
+
+/**
+ * Moves `to` `share` of the way to where the ankle goes reaching straight down from the hip (`hipAt`, the leg as
+ * `knee` and `ankle` have it, the body facing `forward`).
+ */
+const reachingDown = (to: THREE.Vector3, share: number): void => {
+  const length = knee.distanceTo(hipAt) + ankle.distanceTo(knee);
+  low.set((ankle.x - hipAt.x) * REACH_DOWN.apart, 0, (ankle.z - hipAt.z) * REACH_DOWN.apart).add(hipAt);
+  low.addScaledVector(forward, REACH_DOWN.ahead * length);
+  low.y = hipAt.y - length * REACH_DOWN.straight;
+  to.lerp(low, share);
+};
+
 const yawGap = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** A body's two legs, set on the ground under them after the clips. */
@@ -222,6 +241,8 @@ export class Feet {
   private letGo = 0;
   /** Whether each foot's place last frame is known. */
   private hadLast = false;
+  /** How far the legs reach down for the ground in the air, 0 to 1 (drop.ts). */
+  private reaching = 0;
 
   /** The legs of a body standing as it was made, or null for a body without them. */
   static on(root: THREE.Object3D): Feet | null {
@@ -267,6 +288,14 @@ export class Feet {
   standOn(ground: Ground | null, on: boolean): void {
     this.ground = ground;
     this.holdTo = ground && on ? 1 : 0;
+  }
+
+  /**
+   * Dropping from a height, the legs reach down for the ground, `share` of the way (0 to 1) from where the clips have
+   * them to straight down under the hips: only while the feet are off the ground.
+   */
+  reachDown(share: number): void {
+    this.reaching = Math.max(0, Math.min(1, share));
   }
 
   /** How much the feet are set on the ground now, 0 to 1. */
@@ -329,7 +358,10 @@ export class Feet {
     // The body goes down as far as the lower foot's ground, never up: the rules already stand it on the highest.
     const drop = Math.max(-DROP_MOST, Math.min(0, lowest)) * this.hold;
     this.drop = drop;
-    if (this.hold === 0) return;
+    if (this.hold === 0) {
+      if (this.reaching > 0) this.reachFor(this.reaching, turnBone);
+      return;
+    }
     // In the parent's own units, in case it is scaled.
     const scale = root.parent ? root.parent.getWorldScale(v).y : 1;
     const roll = hip * this.hold;
@@ -347,6 +379,8 @@ export class Feet {
       const planted = 1 - Math.min(1, Math.max(0, high) / PLANTED);
       this.stride(leg, high, base);
       goal.copy(leg.at).y += leg.lift * this.hold + leg.raise;
+      // Coming off the ground into a drop, the feet still easing off it already reach down.
+      if (this.reaching > 0) reachingDown(goal, this.reaching);
       if (goal.distanceToSquared(ankle) > 1e-8) this.reach(leg, goal, turnBone);
       // A foot standing through a turn keeps pointing the way it did.
       if (Math.abs(leg.twist) > 1e-4) turnBone(leg.foot, yawTurn.setFromAxisAngle(up, leg.twist));
@@ -456,6 +490,23 @@ export class Feet {
     v.crossVectors(w, up);
     if (this.pelvis) turnBone(this.pelvis, footTurn.setFromAxisAngle(v, roll));
     if (this.spine) turnBone(this.spine, footTurn.setFromAxisAngle(v, -roll * WEIGHT.shoulders));
+  }
+
+  /**
+   * Straightens each leg `share` of the way to reaching straight down from its hip, a little ahead, the feet kept a
+   * little of the way the clip has them apart.
+   */
+  private reachFor(share: number, turnBone: (bone: THREE.Object3D, turn: THREE.Quaternion) => void): void {
+    this.root.getWorldQuaternion(turn);
+    forward.set(0, 0, 1).applyQuaternion(turn);
+    for (const leg of this.legs) {
+      leg.calf.getWorldPosition(knee);
+      leg.thigh.getWorldPosition(hipAt);
+      leg.foot.getWorldPosition(ankle);
+      goal.copy(ankle);
+      reachingDown(goal, share);
+      if (goal.distanceToSquared(ankle) > 1e-8) this.reach(leg, goal, turnBone);
+    }
   }
 
   /** Bends a leg at the knee and turns it at the hip to bring its ankle to `to`, keeping the foot turned as it was. */
