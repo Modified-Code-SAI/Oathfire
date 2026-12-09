@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { HERO_IDS, type HeroId } from '../../sim/data';
+import { CALL_MOVES } from './callMoves';
 import { CAST_MOVE_KEYS } from './castMoves';
 import { EMOTE_MOVES } from './emoteMoves';
 
@@ -373,6 +374,7 @@ export const movesFor = (body: GLTF, clips: GLTF, rest: readonly string[], strid
     const wanted = Object.entries(MOVES);
     if (hero) for (const [name, move] of Object.entries(EMOTE_MOVES)) if (emoteOf(name, hero)) wanted.push([name, move]);
     if (hero) wanted.push(...Object.entries(CAST_MOVE_KEYS));
+    if (hero) wanted.push(...Object.entries(CALL_MOVES));
     list = wanted.map(([name, move]) => buildMove(name, move, body, clips, rest, stride, rig));
     byRest.set(key, list);
   }

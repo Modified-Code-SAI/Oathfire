@@ -183,7 +183,7 @@ export interface BipedOptions {
 }
 
 /** Moves made with the weapon or a fist, in which a free hand stays closed. Every other move opens it as the spell leaves. */
-const CLOSED_HAND = new Set(['throw_over', 'swing_down', 'swing_back', 'flick_r', 'flick_l', 'cast_ability', 'victory', 'ab_roar', 'ab_slam', 'ab_charge', 'ab_brace', 'ab_leap', 'ab_spring']);
+const CLOSED_HAND = new Set(['throw_over', 'swing_down', 'swing_back', 'flick_r', 'flick_l', 'cast_ability', 'victory', 'ab_roar', 'ab_slam', 'ab_charge', 'ab_brace', 'ab_leap', 'ab_spring', 'call_rally', 'call_rally_r']);
 
 /**
  * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
@@ -508,6 +508,15 @@ export class Biped {
     this.shotNow = null;
     if (this.shotTookArms) this.holds(true, fade);
     this.shotTookArms = false;
+  }
+
+  /**
+   * Makes a call's gesture (callMoves.ts): the move `name` over the chest and the free arm, or with the weapon arm too.
+   * Not while a shot or an ability's move is under way, an emote is played, or the body is down: those come first.
+   */
+  gesture(name: string, weaponArm: boolean): void {
+    if (this.down || this.shotNow || this.emoteNow || this.up) return;
+    this.shot(name, weaponArm, 1, 0.12);
   }
 
   /**

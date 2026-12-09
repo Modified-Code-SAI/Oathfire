@@ -694,6 +694,20 @@ where it came down, no further out than the leg can reach the ground (`SETTLE.re
 standing quicker (in about a tenth of a second) so that each step goes where the stance will be. A hero that was only
 walking, or moves off again, is left as before.
 
+## Calls made with an arm
+
+A team mate's call was a voice, a word in the calls list and a mark over the head, while the hero who made it stood
+or ran on as if nothing had been said. Now they say it with an arm too, the moment the call is made (callMoves.ts
+`CALL_MOVES`, `callMoveOf`; calls/play.ts `TeamCalls.heard`, rig.ts `Biped.gesture`):
+- a ping, or a call to attack, points along the way they look, at the foe or the spot;
+- a call to group up, to hold or for the ultimate throws a fist up;
+- hello, thanks and "on my way" are a wave; "fall back" sweeps the arm back over the shoulder twice;
+- "need healing" lays a hand on the chest.
+Each is the free arm's from the waist up, so the legs carry on running, and the upper body is already turned where
+the hero looks, so a point follows the aim. The warrior keeps his shield up and makes them with his axe hand. A call
+made in the middle of a shot or an ability's move is said but not shown, since those moves are what foes read. Bots
+gesture with their calls too.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

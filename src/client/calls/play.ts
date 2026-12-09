@@ -32,6 +32,8 @@ export interface CallsHost {
   readonly audio: Pick<GameAudio, 'callTone' | 'speak'>;
   /** The camera the picture is drawn from: where the player's eye is, and which way it looks. */
   readonly camera: Pick<THREE.Camera, 'getWorldPosition' | 'getWorldDirection'>;
+  /** The caller's hero says it with an arm too (render/callMoves.ts), where heroes are drawn. */
+  readonly gesture?: (unit: number, call: CallId) => void;
 }
 
 export class TeamCalls {
@@ -86,6 +88,7 @@ export class TeamCalls {
       host.view.mark(`${seat.index}:${call}`, call, o.at, label, own, CALL_SHOWN[call]);
     }
     if (!own) host.hud.tagCall(seat.unit.id, callIcon(call), call, CALL_SHOWN.head);
+    host.gesture?.(seat.unit.id, call);
     host.audio.callTone(call === 'enemy' ? 'foe' : call === 'here' ? 'spot' : 'word');
     host.audio.speak(seat.unit.id, seat.hero, seat.body, callLine(call, o.charge ?? null), null, { gain: own ? 0.9 : 0.8, delay: 0.06, side: own ? 'own' : 'ally' });
   }

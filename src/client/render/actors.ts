@@ -12,6 +12,8 @@ import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import { emoteMove } from '../emotes/emotes';
 import type { Seat, Sitting } from '../match/session';
 import type { WorldView } from '../world';
+import type { CallId } from '../../sim/calls';
+import { callMoveOf } from './callMoves';
 import { CAST_MOVES, castOf } from './castMoves';
 import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
 import { warmShaders } from './keepShaders';
@@ -717,6 +719,13 @@ class HeroActor {
     this.body?.castLegs(move, this.blowStrength(BLOW.heft));
   }
 
+  /** Makes a call with an arm as well as the voice (callMoves.ts), unless the body is busy with a shot or a move. */
+  gesture(call: CallId): void {
+    if (!this.seat.unit.alive || this.beast) return;
+    const { move, weaponArm } = callMoveOf(this.seat.hero, call);
+    this.body?.gesture(move, weaponArm);
+  }
+
   /** Holds the body all but still for so many seconds, as a blow of the player's lands on it: the arms that struck it hold as long. */
   stop(seconds: number): void {
     this.stopped = Math.max(this.stopped, seconds);
@@ -1309,6 +1318,11 @@ export class Actors {
   /** Draws the player's own hero, or stops: the eye stands back to watch them emote, or comes back. */
   showOwn(on: boolean): void {
     this.ownShown = on;
+  }
+
+  /** A hero makes a team call: they gesture with it (callMoves.ts). */
+  gesture(unit: number, call: CallId): void {
+    this.heroes.get(unit)?.gesture(call);
   }
 
   /** Holds a hero's body all but still for so many seconds: a blow of the player's has just landed on them. */
