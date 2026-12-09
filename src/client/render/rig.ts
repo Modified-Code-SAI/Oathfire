@@ -29,6 +29,7 @@ import type { DropTurns } from './drop';
 import type { PullUpTurns } from './pullUp';
 import type { ThrownTurns } from './thrown';
 import { IdleLife } from './idleLife';
+import { HEAD_AIM, headAim } from './headAim';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
 import { addBackLight } from './backLight';
@@ -903,10 +904,14 @@ export class Biped {
     if (Math.abs(twist) > 0.001) {
       for (const [bone, part] of this.twisters) this.turnBone(bone, this.by.setFromAxisAngle(up, twist * part));
     }
-    // Then leans back or forward to look up or down, about the side-to-side line of where it now faces.
+    // Then leans back or forward to look up or down, about the side-to-side line of where it now faces, and the neck
+    // and head take the rest of the look, so the face is turned to where it aims (headAim.ts).
     if (this.spine && Math.abs(pitch) > 0.01) {
       const side = this.side.set(1, 0, 0).applyQuaternion(this.turn).applyAxisAngle(up, twist);
-      this.turnBone(this.spine, this.by.setFromAxisAngle(side, -pitch * 0.55));
+      this.turnBone(this.spine, this.by.setFromAxisAngle(side, -pitch * HEAD_AIM.chest));
+      const look = headAim(pitch);
+      if (this.neck) this.live(this.neck, this.by.setFromAxisAngle(side, -look.neck));
+      if (this.head) this.live(this.head, this.by.setFromAxisAngle(side, -look.head));
     }
     // A blow knocks the chest away from it, and the head a little more.
     this.sway.step(dt);
