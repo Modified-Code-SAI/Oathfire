@@ -674,6 +674,16 @@ hung off stairs and slopes, and a blow only made them flash. Now (actors.ts `Sum
 - a blow rocks them, the chest and the hips (rig.ts `flinch`, stagger.ts), the giant less than the others.
 A rusher still flings its arms up as it bursts.
 
+## Shots kick back
+
+A caster's shot moved the arm that loosed it and nothing else: a fire bolt, a lance of bone, a fork of lightning all
+left the body standing as still as a target. Now each shot kicks the chest back from where it aims, a few degrees with
+the head going with it, and it springs forward again (recoil.ts `RECOIL`, rig.ts `Biped.recoil`, on the chest's
+spring that a blow knocks). The heavier the shot, the harder: the shaman's lightning most, the rogue's knives least.
+Shots that come quickly kick less (`recoilPace`: full from 0.45 s apart, none at 0.15 s), so a stream does not shake
+the body and the cleric's held beam does not kick at all. Swings and throws carry the whole body instead (blow.ts),
+and the melee forms of the rogue's and druid's main attacks (knifework, whipvine) kick none.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

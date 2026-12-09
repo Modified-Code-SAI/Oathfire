@@ -25,6 +25,7 @@ import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Drop } from './drop';
 import { BLOW, blowStrength } from './blow';
+import { type Shot, recoilOf } from './recoil';
 import { heftOf } from '../feel/heft';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
@@ -474,10 +475,14 @@ class HeroActor {
    * fast enough to be done before the next one comes, however quickly this hero's attack repeats.
    */
   private pace(length: number, least: number): number {
+    return Math.max(least, length / Math.max(0.15, (this.primaryShot()?.interval ?? length) * 0.95));
+  }
+
+  /** The numbers of this hero's main attack, as their build has it. */
+  private primaryShot(): Shot | undefined {
     const hero = this.seat.hero;
     const form = formOf(hero, 'primary', this.seat.unit.hero!.build);
-    const interval = (HERO_DATA[hero] as unknown as Record<string, { interval?: number } | undefined>)[form]?.interval ?? length;
-    return Math.max(least, length / Math.max(0.15, interval * 0.95));
+    return (HERO_DATA[hero] as unknown as Record<string, Shot | undefined>)[form];
   }
 
   private fall(): void {
@@ -578,6 +583,8 @@ class HeroActor {
       case 'fire': {
         if (ev.unit !== id || !body) break;
         const primary = CARRY[this.seat.hero].primary;
+        // A shot kicks the chest back, less for shots that come quickly (recoil.ts).
+        if (primary !== 'hurl') body.recoil(recoilOf(this.seat.hero, this.primaryShot()));
         if (primary === 'thrust') body.thrust();
         else if (primary === 'hurl') {
           body.shot('throw_over', true, this.pace(0.64, 1.25));
