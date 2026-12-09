@@ -26,6 +26,7 @@ import { Thrown } from './thrown';
 import { Drop } from './drop';
 import { Dropped, type Under } from './dropped';
 import { woundOf } from './idleLife';
+import { hipsToward } from './hips';
 import { siteFor } from './site';
 import { SLOPE, gradeAlong, slopeLean } from './slope';
 import { SwingTrail } from './swingTrail';
@@ -747,7 +748,9 @@ class HeroActor {
     }
     const planted = this.downFor < 0 && u.grounded && speed < 0.6 && !this.beast;
     if (!planted) {
-      this.feetYaw = turnToward(this.feetYaw, this.yaw, Math.min(1, dt * 14));
+      // Running at an angle to the aim, the hips turn toward the way the hero runs (hips.ts); the chest turns back.
+      const hips = this.downFor < 0 && u.alive && !this.beast && !body.emoting ? hipsToward(ahead, across) : 0;
+      this.feetYaw = turnToward(this.feetYaw, this.yaw + hips, Math.min(1, dt * 14));
       this.stepping = false;
     } else {
       const gap = turnGap(this.feetYaw, this.yaw);
@@ -758,6 +761,9 @@ class HeroActor {
         if (Math.abs(gap) - step < 0.05) this.stepping = false;
       }
     }
+    // The run as the legs have it: along and across the way the hips face, which running at an angle is not the aim.
+    const hipSin = Math.sin(this.feetYaw), hipCos = Math.cos(this.feetYaw);
+    const legsAhead = -u.vel.x * hipSin - u.vel.z * hipCos, legsAcross = u.vel.x * hipCos - u.vel.z * hipSin;
     // Barrow Sleep: he goes down into the ground where he stands, and comes back up out of it.
     this.buried += ((u.alive && h.stance === 'barrow' ? 1 : 0) - this.buried) * Math.min(1, dt * 9);
     this.group.position.set(x, y - sink - this.buried * u.height * 0.94, z);
@@ -826,7 +832,7 @@ class HeroActor {
       } else if (h.dash && h.dash.gravity) {
         body.setLoop('sprint', 1.15);
       } else {
-        body.run(ahead, across);
+        body.run(legsAhead, legsAcross);
       }
       body.shield(h.stance === 'shield');
 
@@ -835,8 +841,8 @@ class HeroActor {
       const step = Math.max(dt, 1 / 240);
       // The push the body feels, in its own frame: its change of speed along and across, and the pull to the inside
       // of a turn (turning left, which raises the heading, pulls to the left).
-      const spin = turnGap(this.lastYaw, this.yaw) / step;
-      const pushAhead = (ahead - this.lastAhead) / step + spin * across, pushSide = (across - this.lastAcross) / step - spin * ahead;
+      const spin = turnGap(this.lastYaw, this.feetYaw) / step;
+      const pushAhead = (legsAhead - this.lastAhead) / step + spin * legsAcross, pushSide = (legsAcross - this.lastAcross) / step - spin * legsAhead;
       const grounded = u.grounded && !held;
       const wantAhead = grounded ? Math.max(-LEAN_MOST, Math.min(LEAN_MOST, pushAhead * 0.006)) : 0;
       const wantSide = grounded ? Math.max(-LEAN_MOST, Math.min(LEAN_MOST, pushSide * 0.008)) : 0;
@@ -852,11 +858,11 @@ class HeroActor {
       }
       this.slope += (wantSlope - this.slope) * Math.min(1, dt * SLOPE.ease);
       const toward = speed > 0.1 ? this.slope / speed : 0;
-      body.lean(this.leanAhead + ahead * toward, this.leanSide + across * toward);
+      body.lean(this.leanAhead + legsAhead * toward, this.leanSide + legsAcross * toward);
     }
-    this.lastAhead = ahead;
-    this.lastAcross = across;
-    this.lastYaw = this.yaw;
+    this.lastAhead = legsAhead;
+    this.lastAcross = legsAcross;
+    this.lastYaw = this.feetYaw;
     // Stunned (and not held in ice), the body reels.
     const reel = this.dazed.step(moveDt, this.downFor < 0 && u.alive && sim.isStunned(u) && !sim.isFrozen(u));
     // Thrown by a blow, it flails the way it flies until it comes down: how it flies, forward and to its right.

@@ -609,6 +609,19 @@ holding itself against the slope. It follows over a fifth of a second, adds to t
 turn (actors.ts), and leans the way they run, so a hero backing up a slope leans back into it. Beasts are left as
 they were. Stairs are read as the slope they make, whatever step a foot is on.
 
+## Hips toward the way they run
+
+Running at an angle to where they aimed, a hero kept their hips square to the aim and blended the run forward with a
+run sideways, so the legs scissored across each other and the feet slid. Now (`hipsToward`, `HIPS` in hips.ts, set
+in actors.ts), running forward and to one side, the hips turn toward the way they run, up to 40° (`HIPS.most`), and
+the run forward plays nearly straight; backing away at an angle, they turn the other way, so the run backward plays
+nearly straight. A run off the aim by up to 45° turns them all the way, and less and less out to 85°, so a run
+straight to the side stays a sidestep and nothing jumps as the run comes round. They turn from 1.2 m a second and
+fully by 2.4. The chest turns back from the hips to where the eyes look (rig.ts `turnUpper`, as for a hero turning on
+the spot), so the aim, the weapon and the head are where they were. The runs, the lean into a start or a turn and
+the lean into a slope are all taken along the way the hips face. Standing, down, in a beast's shape or in an emote,
+the hips stay to the aim.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
