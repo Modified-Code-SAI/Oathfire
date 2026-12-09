@@ -633,7 +633,9 @@ bends 9° over it; then it all comes back by the end of the move. A blow struck 
 the other way, and one that comes before the last is over carries on from it. The feet stay where they stand
 (footIk.ts `Feet.lunge`, each foot turned back as the hips turn), so the knees bend and the back leg stretches. A
 heavy hero puts more of the body into it (the templar all of it, the warrior a little more, the rogue half: heft.ts
-`HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none.
+`HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none. A blow
+quicker than 0.42 s puts less of the body in, and one of 0.2 s or less none (`blowPace`): the templar's hammers,
+flung six times a second, are thrown from the arm, where the whole body would bob up and down with every one.
 
 ## Rocked by a heavy blow
 
@@ -661,6 +663,16 @@ rig.ts, begun in actors.ts `castMove`). The feet stay where they stand (footIk.t
 - the hips turned with a sweep, and away, hunched, under a cloak.
 A hero running puts 55% of it in, as into a swing; one in the air none. Swings and throws use the same player, with
 their own moments (`swingKeys`).
+
+## The necromancer's skeletons
+
+The skeletons got none of the heroes' body work. Every strike flung both arms up over the head like a spell, their feet
+hung off stairs and slopes, and a blow only made them flash. Now (actors.ts `SummonActor`, `SKELETON`):
+- each strike is a swing across the body and back the other way, with the hips and weight going into it, as a
+  hero's swing does (blow.ts); the giant brings its fists down in a heavier, slower blow;
+- once risen out of the ground their feet stand on what is under them (footIk.ts), as a hero's do;
+- a blow rocks them, the chest and the hips (rig.ts `flinch`, stagger.ts), the giant less than the others.
+A rusher still flings its arms up as it bursts.
 
 ## Shading where a body shuts out the sky
 

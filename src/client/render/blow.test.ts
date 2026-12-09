@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HEFT } from '../feel/heft';
-import { BLOW, Blow, type BlowTurns, blowStrength } from './blow';
+import { BLOW, Blow, type BlowTurns, blowPace, blowStrength } from './blow';
 
 /** Plays a blow `length` seconds long to its end and a little past it: the turns each sixtieth. */
 const play = (blow: Blow, length: number, side: 1 | -1, strength = 1): BlowTurns[] => {
@@ -65,5 +65,17 @@ describe('a blow from the ground up', () => {
     expect(blowStrength(HEFT.templar, 0.5)).toBeGreaterThan(BLOW.running);
     const light = play(new Blow(), 0.5, 1, blowStrength(HEFT.rogue, 0));
     expect(Math.max(...light.map((t) => t.down))).toBeLessThan(0.6 * BLOW.down);
+  });
+});
+
+describe('blows too quick for the body', () => {
+  it('puts the whole body into a swing of half a second, none into a hammer flung six times a second', () => {
+    expect(blowPace(0.49)).toBe(1);
+    expect(blowPace(BLOW.slow)).toBe(1);
+    // The templar's hammers: 0.64 s of move played at 3.96 times, every 0.17 s.
+    expect(blowPace(0.56 / 3.96)).toBe(0);
+    const twin = blowPace(0.56 / 2.25);
+    expect(twin).toBeGreaterThan(0);
+    expect(twin).toBeLessThan(0.5);
   });
 });

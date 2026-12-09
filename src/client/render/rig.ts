@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
-import { Blow } from './blow';
+import { Blow, blowPace } from './blow';
 import { castLegs } from './castLegs';
 import { Stagger } from './stagger';
 import { Cloth } from './clothSwing';
@@ -1025,8 +1025,10 @@ export class Biped {
    * 1) or the right (-1), with `strength` of the body in it (`blowStrength`).
    */
   blow(side: 1 | -1, strength: number): void {
-    if (this.down || !this.shotNow || strength <= 0) return;
-    this.blowing.start(this.shotLength, side, strength);
+    // A blow too quick to throw the body into is thrown from the arm alone (`blowPace`).
+    const share = strength * blowPace(this.shotLength);
+    if (this.down || !this.shotNow || share <= 0) return;
+    this.blowing.start(this.shotLength, side, share);
   }
 
   /**
