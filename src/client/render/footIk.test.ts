@@ -489,3 +489,56 @@ describe('reaching down for the ground in the air', () => {
     for (const leg of under(b)) expect(leg.down).toBeCloseTo(0.9 * REACH_DOWN.straight, 2);
   });
 });
+
+describe('putting the body into a blow', () => {
+  /** Where a foot points, flat: its bone's own +z in the world. */
+  const pointing = (o: THREE.Object3D): THREE.Vector3 => new THREE.Vector3(0, 0, 1).applyQuaternion(turnOf(o)).setY(0).normalize();
+
+  it('lowers the hips, moves them forward and turns them, both feet standing where and as they stood', () => {
+    const { group, bones, feet, l, r } = bodyOnFeet();
+    group.rotation.y = 0.7;
+    group.updateMatrixWorld(true);
+    pose(bones);
+    const ankles = [at(l.foot), at(r.foot)], ways = [pointing(l.foot), pointing(r.foot)];
+    const pelvis = group.getObjectByName('pelvis')!;
+    const hipsAt = at(pelvis), hipsWay = new THREE.Vector3(1, 0, 0).applyQuaternion(turnOf(pelvis));
+    feet.standOn(LEVEL, true);
+    settle(feet, bones);
+    feet.lunge(0.07, 0.12, 0.3);
+    settle(feet, bones, 0.05);
+    const moved = at(pelvis).sub(hipsAt);
+    expect(moved.y).toBeCloseTo(-0.07, 3);
+    // Forward is the way the body faces: +z turned with the group.
+    const ahead = new THREE.Vector3(Math.sin(0.7), 0, Math.cos(0.7));
+    expect(moved.dot(ahead)).toBeCloseTo(0.12, 3);
+    // Turned to the left: about the up line, by the turn asked for.
+    const way = new THREE.Vector3(1, 0, 0).applyQuaternion(turnOf(pelvis));
+    expect(Math.atan2(hipsWay.clone().cross(way).y, hipsWay.dot(way))).toBeCloseTo(0.3, 3);
+    expect(at(l.foot).distanceTo(ankles[0]!)).toBeLessThan(2e-3);
+    expect(at(r.foot).distanceTo(ankles[1]!)).toBeLessThan(2e-3);
+    expect(pointing(l.foot).angleTo(ways[0]!)).toBeLessThan(0.06);
+    expect(pointing(r.foot).angleTo(ways[1]!)).toBeLessThan(0.06);
+  });
+
+  it('stands as it did once the blow is over', () => {
+    const { root, bones, feet } = bodyOnFeet();
+    feet.standOn(LEVEL, true);
+    settle(feet, bones);
+    feet.lunge(0.07, 0.12, -0.3);
+    settle(feet, bones, 0.1);
+    feet.lunge(0, 0, 0);
+    settle(feet, bones, 0.05);
+    expect(root.position.x).toBe(0);
+    expect(root.position.z).toBe(0);
+    expect(root.position.y).toBeCloseTo(0, 6);
+  });
+
+  it('puts nothing into it in the air', () => {
+    const { root, bones, feet } = bodyOnFeet();
+    feet.lunge(0.07, 0.12, 0.3);
+    settle(feet, bones);
+    expect(root.position.x).toBe(0);
+    expect(root.position.y).toBe(0);
+    expect(root.position.z).toBe(0);
+  });
+});

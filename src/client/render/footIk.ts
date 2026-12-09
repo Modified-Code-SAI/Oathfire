@@ -11,6 +11,9 @@
 // Turning on the spot, the body turned round its feet and they slid round with it, flat on the ground. Now each foot
 // stays where it stands until it steps: lifted, carried round to where the clip has it under the turned body, and
 // set down, the foot on the side of the turn first, then the other, and on in turn for as long as the turn lasts.
+//
+// Putting the body into a swing or a throw (blow.ts), the hips drop, go forward and turn while both feet stay where
+// they stand and point the way they did: the legs bend to keep them there.
 
 import * as THREE from 'three';
 
@@ -243,6 +246,10 @@ export class Feet {
   private hadLast = false;
   /** How far the legs reach down for the ground in the air, 0 to 1 (drop.ts). */
   private reaching = 0;
+  /** Putting the body into a swing or a throw (blow.ts): metres the hips drop and go forward, radians they turn left. */
+  private lungeDown = 0;
+  private lungeAhead = 0;
+  private lungeHips = 0;
 
   /** The legs of a body standing as it was made, or null for a body without them. */
   static on(root: THREE.Object3D): Feet | null {
@@ -296,6 +303,16 @@ export class Feet {
    */
   reachDown(share: number): void {
     this.reaching = Math.max(0, Math.min(1, share));
+  }
+
+  /**
+   * Puts the body into a swing or a throw (blow.ts): the hips `down` and `ahead` (metres, negative: back) and turned
+   * `hips` radians to the left (negative: right), while both feet stay where they stand. Only on the ground.
+   */
+  lunge(down: number, ahead: number, hips: number): void {
+    this.lungeDown = down;
+    this.lungeAhead = ahead;
+    this.lungeHips = hips;
   }
 
   /** How much the feet are set on the ground now, 0 to 1. */
@@ -367,6 +384,8 @@ export class Feet {
     const roll = hip * this.hold;
     root.position.y = this.baseY + (drop - Math.abs(roll) * WEIGHT.settle) / scale;
     if (Math.abs(roll) > 1e-5) this.shiftOnto(roll, scale, turnBone);
+    const hips = this.lungeHips * this.hold;
+    if (this.lungeDown !== 0 || this.lungeAhead !== 0 || hips !== 0) this.leanInto(scale, turnBone);
     root.getWorldQuaternion(turn);
     forward.set(0, 0, 1).applyQuaternion(turn);
 
@@ -382,8 +401,9 @@ export class Feet {
       // Coming off the ground into a drop, the feet still easing off it already reach down.
       if (this.reaching > 0) reachingDown(goal, this.reaching);
       if (goal.distanceToSquared(ankle) > 1e-8) this.reach(leg, goal, turnBone);
-      // A foot standing through a turn keeps pointing the way it did.
-      if (Math.abs(leg.twist) > 1e-4) turnBone(leg.foot, yawTurn.setFromAxisAngle(up, leg.twist));
+      // A foot standing through a turn keeps pointing the way it did; so does one under hips turned into a blow.
+      const yaw = leg.twist - hips;
+      if (Math.abs(yaw) > 1e-4) turnBone(leg.foot, yawTurn.setFromAxisAngle(up, yaw));
       // A planted foot lies along a slope, as far as it can turn.
       if (leg.found && planted > 0 && leg.normal.y > FLAT_ENOUGH) {
         tip.setFromUnitVectors(up, leg.normal);
@@ -490,6 +510,25 @@ export class Feet {
     v.crossVectors(w, up);
     if (this.pelvis) turnBone(this.pelvis, footTurn.setFromAxisAngle(v, roll));
     if (this.spine) turnBone(this.spine, footTurn.setFromAxisAngle(v, -roll * WEIGHT.shoulders));
+  }
+
+  /**
+   * Into a swing or a throw (`lunge`): the body lowered and moved forward along the way the hips face, and the hips
+   * turned, from where it stands now. The feet are brought back to where they stood by the legs' reach after.
+   */
+  private leanInto(scale: number, turnBone: (bone: THREE.Object3D, turn: THREE.Quaternion) => void): void {
+    const root = this.root, k = this.hold;
+    root.position.y -= (this.lungeDown * k) / scale;
+    const flat = Math.hypot(forward.x, forward.z);
+    if (this.lungeAhead !== 0 && flat > 1e-4) {
+      if (root.parent) root.parent.getWorldQuaternion(calfTurn).invert();
+      else calfTurn.identity();
+      v.set(forward.x / flat, 0, forward.z / flat).multiplyScalar((this.lungeAhead * k) / scale).applyQuaternion(calfTurn);
+      root.position.x += v.x;
+      root.position.z += v.z;
+      this.shifted = true;
+    }
+    if (this.pelvis && this.lungeHips !== 0) turnBone(this.pelvis, footTurn.setFromAxisAngle(up, this.lungeHips * k));
   }
 
   /**
