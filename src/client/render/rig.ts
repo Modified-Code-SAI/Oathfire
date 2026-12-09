@@ -303,6 +303,8 @@ export class Biped {
   private emoteNow: { legs: THREE.AnimationAction; chest: THREE.AnimationAction; left: number } | null = null;
 
   private readonly sway = new Sway();
+  /** How far the upper body was last turned from the hips toward where the eyes look, in radians. */
+  private twistNow = 0;
   /** The hands with fingers, where this body wears them, and seconds left of a free hand held open by a spell. */
   readonly hands: Hands | null = null;
   private handOpen = 0;
@@ -635,6 +637,19 @@ export class Biped {
     this.staggering.kick(-dx / size, -dz / size, s, heft);
   }
 
+  /**
+   * A shot kicks the chest back from where it aims and it springs forward again (recoil.ts): `kick` in radians a
+   * second on the chest's spring.
+   */
+  recoil(kick: number): void {
+    if (this.down || kick <= 0) return;
+    this.root.getWorldQuaternion(this.turn);
+    const ahead = this.away.set(0, 0, 1).applyQuaternion(this.turn).applyAxisAngle(this.axis.set(0, 1, 0), this.twistNow);
+    const flat = Math.hypot(ahead.x, ahead.z);
+    if (flat < 1e-4) return;
+    this.sway.kick(-ahead.x / flat, -ahead.z / flat, kick);
+  }
+
   /** Leans the whole body: forward (positive) or back as it speeds up or slows, and to its right (positive) or left into a turn. In radians. */
   lean(ahead: number, side: number): void {
     this.leanAhead = ahead;
@@ -819,6 +834,7 @@ export class Biped {
     const leanSide = this.down ? 0 : this.leanSide + (reel?.bodySide ?? 0) + (fly?.bodySide ?? 0);
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
+    this.twistNow = twist;
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
     if (reel && reel.amount > 0) this.reel(reel);
