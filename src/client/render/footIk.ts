@@ -13,7 +13,8 @@
 // set down, the foot on the side of the turn first, then the other, and on in turn for as long as the turn lasts.
 //
 // Putting the body into a swing or a throw (blow.ts), the hips drop, go forward and turn while both feet stay where
-// they stand and point the way they did: the legs bend to keep them there.
+// they stand and point the way they did: the legs bend to keep them there. Rocked by a heavy blow (stagger.ts), the
+// hips are pushed away from it and dip the same way.
 
 import * as THREE from 'three';
 
@@ -250,6 +251,10 @@ export class Feet {
   private lungeDown = 0;
   private lungeAhead = 0;
   private lungeHips = 0;
+  /** Rocked by a heavy blow (stagger.ts): metres the hips are moved across the ground in the world, and down. */
+  private rockX = 0;
+  private rockZ = 0;
+  private rockDown = 0;
 
   /** The legs of a body standing as it was made, or null for a body without them. */
   static on(root: THREE.Object3D): Feet | null {
@@ -313,6 +318,16 @@ export class Feet {
     this.lungeDown = down;
     this.lungeAhead = ahead;
     this.lungeHips = hips;
+  }
+
+  /**
+   * Rocked by a heavy blow (stagger.ts): the hips moved (`x`, `z`) metres across the ground in the world and `down`,
+   * while both feet stay where they stand. Only on the ground.
+   */
+  rock(x: number, z: number, down: number): void {
+    this.rockX = x;
+    this.rockZ = z;
+    this.rockDown = down;
   }
 
   /** How much the feet are set on the ground now, 0 to 1. */
@@ -385,7 +400,8 @@ export class Feet {
     root.position.y = this.baseY + (drop - Math.abs(roll) * WEIGHT.settle) / scale;
     if (Math.abs(roll) > 1e-5) this.shiftOnto(roll, scale, turnBone);
     const hips = this.lungeHips * this.hold;
-    if (this.lungeDown !== 0 || this.lungeAhead !== 0 || hips !== 0) this.leanInto(scale, turnBone);
+    const rocked = this.rockX !== 0 || this.rockZ !== 0 || this.rockDown !== 0;
+    if (this.lungeDown !== 0 || this.lungeAhead !== 0 || hips !== 0 || rocked) this.leanInto(scale, turnBone);
     root.getWorldQuaternion(turn);
     forward.set(0, 0, 1).applyQuaternion(turn);
 
@@ -514,16 +530,19 @@ export class Feet {
 
   /**
    * Into a swing or a throw (`lunge`): the body lowered and moved forward along the way the hips face, and the hips
-   * turned, from where it stands now. The feet are brought back to where they stood by the legs' reach after.
+   * turned, from where it stands now; and rocked by a heavy blow (`rock`). The feet are brought back to where they
+   * stood by the legs' reach after.
    */
   private leanInto(scale: number, turnBone: (bone: THREE.Object3D, turn: THREE.Quaternion) => void): void {
     const root = this.root, k = this.hold;
-    root.position.y -= (this.lungeDown * k) / scale;
+    root.position.y -= ((this.lungeDown + this.rockDown) * k) / scale;
     const flat = Math.hypot(forward.x, forward.z);
-    if (this.lungeAhead !== 0 && flat > 1e-4) {
+    const ahead = flat > 1e-4 ? this.lungeAhead / flat : 0;
+    w.set(forward.x * ahead + this.rockX, 0, forward.z * ahead + this.rockZ);
+    if (w.lengthSq() > 1e-12) {
       if (root.parent) root.parent.getWorldQuaternion(calfTurn).invert();
       else calfTurn.identity();
-      v.set(forward.x / flat, 0, forward.z / flat).multiplyScalar((this.lungeAhead * k) / scale).applyQuaternion(calfTurn);
+      v.copy(w).multiplyScalar(k / scale).applyQuaternion(calfTurn);
       root.position.x += v.x;
       root.position.z += v.z;
       this.shifted = true;

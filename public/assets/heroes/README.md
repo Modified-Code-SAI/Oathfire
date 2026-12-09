@@ -635,6 +635,18 @@ the other way, and one that comes before the last is over carries on from it. Th
 heavy hero puts more of the body into it (the templar all of it, the warrior a little more, the rogue half: heft.ts
 `HEFT`); running at full pace keeps 55% of it; in the air, down, thrown, climbing or in an emote, none.
 
+## Rocked by a heavy blow
+
+A blow knocked the chest away from where it came from and the chest sprang back (rig.ts `Sway`), while the hips and
+legs stood as they were, so a hero hit by a hammer or a fireball swayed from the waist up like a reed. Now (`Stagger`,
+`STAGGER` in stagger.ts, kicked from `Biped.flinch` in rig.ts) a blow of some weight rocks the hips too. They are
+pushed away from it and dip (`STAGGER.dip`, 45% of how far they go), then swing back a little past where they stood
+before they settle, a slower, heavier swing than the chest's (1.7 a second). The feet stay where they stand
+(footIk.ts `Feet.rock`), so the knees give. The harder the blow, the further, up to 10 cm: a blow of a fifth of a
+hero's health moves a hero of heft 1 about 9 cm and the templar about 7 cm, as a heavy hero rocks less (by
+`1 / heft`, heft.ts `HEFT`) and a light one more. A blow under a tenth of a full flinch (about 2% of the hero's
+health) rocks only the chest, as before. Down, thrown or climbing, none.
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and

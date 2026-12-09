@@ -625,7 +625,7 @@ class HeroActor {
           dx = -Math.sin(this.yaw);
           dz = -Math.cos(this.yaw);
         }
-        body?.flinch(dx, dz, ev.amount / Math.max(1, u.maxHp * 0.22));
+        body?.flinch(dx, dz, ev.amount / Math.max(1, u.maxHp * 0.22), heftOf(this.seat.hero, ''));
         if (beast && this.flinchWait <= 0 && ev.amount >= 250) {
           this.flinchWait = 0.7;
           beast.shot('hit');
