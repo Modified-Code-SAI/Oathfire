@@ -8,13 +8,22 @@
 //     and swings past, floats up as the body falls, and is lifted a little at the hem as it swings;
 //   - it twists about the body after a quick turn;
 //   - it is pushed off the legs, so a knee or a shin coming forward carries the cloth in front of it instead of
-//     passing through it. A piece only moves as far as it already stood off the leg in the shape it was made in.
+//     passing through it. A piece only moves as far as it already stood off the leg in the shape it was made in;
+//   - it hangs from the hips, not from the chest or the shoulders: a cape held by the upper back and a shoulder
+//     followed every lean of the chest and every shrug, so it stood out behind a hero at rest, lifted its tail out
+//     level behind one aiming down and went through the legs of one aiming up. From the hips down, what the upper
+//     back, the shoulders or the neck held is held by the hips instead (`HANG`).
 // The springs run here, on each body; the shape is moved on the graphics card, as the bones move it.
 
 import * as THREE from 'three';
 
+/**
+ * The upper back, the shoulders and the neck: skin they hold below the hips can only be a cape or a robe hung from
+ * them, and it hangs from the hips instead. Not the waist (spine_01), which holds the body's own skin at the belt.
+ */
+export const CHEST = ['spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neck_01'];
 /** Bones that hold the body itself, not a leg or an arm: skin held by them below the belt hangs free. */
-const TORSO = new Set(['root', 'pelvis', 'spine_01', 'spine_02', 'spine_03']);
+const TORSO = new Set(['root', 'pelvis', 'spine_01', ...CHEST]);
 const LEGS = ['l', 'r'].flatMap((s) => [`thigh_${s}`, `calf_${s}`, `foot_${s}`]);
 
 /**
@@ -24,6 +33,33 @@ const LEGS = ['l', 'r'].flatMap((s) => [`thigh_${s}`, `calf_${s}`, `foot_${s}`])
 export const HANG_FROM = 0.86;
 /** The most a piece swings, as a share of its own drop below the hips, for the very hem. */
 const MOST = 1.2;
+
+/**
+ * Hanging from the hips, as shares of the height from the ankle to the hips: what the chest held starts to hang from
+ * the hips a little above them (`from`) and hangs wholly from them below `full`, so a cape bends where it leaves the
+ * back rather than folding at a line.
+ */
+export const HANG = { from: 1.05, full: 0.8 };
+
+/** How much of what the chest holds at `u` (a share of the height from the ankle to the hips) hangs from the hips. */
+export const hangShare = (u: number): number => {
+  const t = Math.max(0, Math.min(1, (HANG.from - u) / (HANG.from - HANG.full)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Which bones of a skeleton cloth hangs from: the hips' index, and the chest bones' (`CHEST`) as bits of a mask.
+ * Null for a skeleton without hips.
+ */
+export const hangBones = (bones: readonly THREE.Object3D[]): { hips: number; chest: number } | null => {
+  const hips = bones.findIndex((b) => b.name === 'pelvis');
+  if (hips < 0) return null;
+  let chest = 0;
+  bones.forEach((b, i) => {
+    if (i < 31 && CHEST.includes(b.name)) chest |= 1 << i;
+  });
+  return { hips, chest };
+};
 
 /** Speeds and weights of the swing. */
 const SWING = {
@@ -106,6 +142,7 @@ export const findCloth = (mesh: THREE.SkinnedMesh): ClothShape | null => {
   const segments: Array<[THREE.Vector3, THREE.Vector3]> = [[joints[0]!, joints[1]!], [joints[1]!, joints[2]!], [joints[3]!, joints[4]!], [joints[4]!, joints[5]!]];
   const legBone = [byName.get('thigh_l')!, byName.get('calf_l')!, byName.get('thigh_r')!, byName.get('calf_r')!];
   const torso = new Set([...TORSO].map((n) => byName.get(n)).filter((i): i is number => i !== undefined));
+  const hangers = new Set(CHEST.map((n) => byName.get(n)).filter((i): i is number => i !== undefined));
 
   const position = geometry.attributes.position as THREE.BufferAttribute;
   // Each bone's move from where the shape was bound to where it stands now, into the mesh's own space: as
@@ -113,31 +150,34 @@ export const findCloth = (mesh: THREE.SkinnedMesh): ClothShape | null => {
   const moves = bones.map((bone, i) => new THREE.Matrix4().multiplyMatrices(mesh.bindMatrixInverse, bone.matrixWorld).multiply(mesh.skeleton.boneInverses[i]!).multiply(mesh.bindMatrix));
   const skinIndex = geometry.attributes.skinIndex as THREE.BufferAttribute, skinWeight = geometry.attributes.skinWeight as THREE.BufferAttribute;
   const count = position.count;
-  const cloth = new Float32Array(count * 2);
+  // Each corner: how freely it swings, how far it stood off the nearest leg, and how much of it hangs from the hips.
+  const cloth = new Float32Array(count * 3);
   const spread: number[][] = [[], [], [], []];
   let loose = 0;
   for (let i = 0; i < count; i++) {
     b.fromBufferAttribute(position, i);
     a.set(0, 0, 0);
-    let held = 0;
+    let held = 0, chest = 0;
     const leg = [0, 0, 0, 0];
     for (let k = 0; k < 4; k++) {
       const bone = skinIndex.getComponent(i, k), w = skinWeight.getComponent(i, k);
       if (w === 0) continue;
       a.addScaledVector(c.copy(b).applyMatrix4(moves[bone]!), w);
       if (torso.has(bone)) held += w;
+      if (hangers.has(bone)) chest += w;
       const l = legBone.indexOf(bone);
       if (l >= 0) leg[l] = leg[l]! + w;
     }
     // How far each leg's own skin stands off its bone.
     for (let l = 0; l < 4; l++) if (leg[l]! > 0.6) spread[l]!.push(segmentDistance(a, segments[l]![0], segments[l]![1]));
     const u = (a.dot(up) - ankles) / span;
+    if (chest > 0) cloth[i * 3 + 2] = hangShare(u);
     const free = held * Math.min(MOST, Math.max(0, (HANG_FROM - u) / HANG_FROM));
     if (free <= 0) continue;
     let clear = Infinity;
     for (const [from, to] of segments) clear = Math.min(clear, segmentDistance(a, from, to));
-    cloth[i * 2] = free;
-    cloth[i * 2 + 1] = clear;
+    cloth[i * 3] = free;
+    cloth[i * 3 + 1] = clear;
     loose++;
   }
   // Most of a leg's skin lies within this of its bone: a little armour or a fold further out is let through.
@@ -148,12 +188,12 @@ export const findCloth = (mesh: THREE.SkinnedMesh): ClothShape | null => {
   };
   const shape: ClothShape = { loose, drop: span / metre, legs: new THREE.Vector4(...spread.map(across)) };
   shapes.set(geometry, shape);
-  if (loose > 0) geometry.setAttribute('cloth', new THREE.BufferAttribute(cloth, 2));
+  if (loose > 0) geometry.setAttribute('cloth', new THREE.BufferAttribute(cloth, 3));
   return loose > 0 ? shape : null;
 };
 
 const HEAD = /* glsl */ `
-attribute vec2 cloth;
+attribute vec3 cloth;
 uniform vec3 clothSwing;
 uniform vec3 clothLift;
 uniform float clothTwist;
@@ -161,6 +201,12 @@ uniform vec3 clothAxis;
 uniform vec3 clothUp;
 uniform vec3 clothLeg[6];
 uniform vec4 clothLegs;
+uniform float clothHips;
+uniform int clothChest;
+bool clothOnChest( float i ) {
+	int b = int( i + 0.5 );
+	return b < 31 && ( ( clothChest >> b ) & 1 ) == 1;
+}
 vec3 clothOff( vec3 p, vec3 a, vec3 b, float r ) {
 	vec3 ab = b - a;
 	float t = clamp( dot( p - a, ab ) / max( dot( ab, ab ), 1e-8 ), 0.0, 1.0 );
@@ -170,6 +216,18 @@ vec3 clothOff( vec3 p, vec3 a, vec3 b, float r ) {
 }`;
 
 const MOVE = /* glsl */ `
+#ifdef USE_SKINNING
+	if ( cloth.z > 0.0 ) {
+		// Held by the hips where the upper back, a shoulder or the neck held it.
+		mat4 clothHipsMat = getBoneMatrix( clothHips );
+		vec4 hung = vec4( 0.0 );
+		hung += ( clothOnChest( skinIndex.x ) ? clothHipsMat : boneMatX ) * skinVertex * skinWeight.x;
+		hung += ( clothOnChest( skinIndex.y ) ? clothHipsMat : boneMatY ) * skinVertex * skinWeight.y;
+		hung += ( clothOnChest( skinIndex.z ) ? clothHipsMat : boneMatZ ) * skinVertex * skinWeight.z;
+		hung += ( clothOnChest( skinIndex.w ) ? clothHipsMat : boneMatW ) * skinVertex * skinWeight.w;
+		transformed = mix( transformed, ( bindMatrixInverse * hung ).xyz, cloth.z );
+	}
+#endif
 	if ( cloth.x > 0.0 ) {
 		vec3 arm = transformed - clothAxis;
 		arm -= clothUp * dot( arm, clothUp );
@@ -192,9 +250,12 @@ type Uniforms = {
   clothLeg: { value: THREE.Vector3[] };
   clothLegs: { value: THREE.Vector4 };
 };
+/** The bones one mesh's cloth hangs from (`hangBones`), as its own skeleton numbers them. */
+type HangUniforms = { clothHips: { value: number }; clothChest: { value: number } };
+
 
 /** Gives a material the swing: the cloth on a mesh wearing it moves with `uniforms`. */
-const wearCloth = (mat: THREE.Material, uniforms: Uniforms): void => {
+const wearCloth = (mat: THREE.Material, uniforms: Uniforms & HangUniforms): void => {
   const before = mat.onBeforeCompile;
   const beforeKey = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
@@ -209,8 +270,8 @@ const wearCloth = (mat: THREE.Material, uniforms: Uniforms): void => {
   mat.needsUpdate = true;
 };
 
-/** A body's cast shadow, moved as its cloth is. Shared by the meshes of one body. */
-const clothDepth = (uniforms: Uniforms): THREE.MeshDepthMaterial => {
+/** A mesh's cast shadow, moved as its cloth is. */
+const clothDepth = (uniforms: Uniforms & HangUniforms): THREE.MeshDepthMaterial => {
   const depth = new THREE.MeshDepthMaterial();
   wearCloth(depth, uniforms);
   return depth;
@@ -245,7 +306,7 @@ export class Cloth {
   private readonly pelvis: THREE.Object3D;
   private readonly legs: THREE.Object3D[];
   private readonly drop: number;
-  private readonly depth: THREE.MeshDepthMaterial;
+  private readonly depths: THREE.MeshDepthMaterial[] = [];
   private readonly last = new THREE.Vector3();
   private readonly lastSpeed = new THREE.Vector3();
   private lastYaw = 0;
@@ -280,11 +341,17 @@ export class Cloth {
     this.pelvis = bone('pelvis');
     this.legs = LEGS.map(bone);
     this.uniforms.clothLegs.value.copy(shape.legs);
-    this.depth = clothDepth(this.uniforms);
     for (const [each] of found) {
-      for (const mat of Array.isArray(each.material) ? each.material : [each.material]) wearCloth(mat, this.uniforms);
+      // Each mesh numbers the bones its own way; one with no hips hangs nothing from them.
+      const hang = hangBones(each.skeleton.bones) ?? { hips: 0, chest: 0 };
+      const uniforms = { ...this.uniforms, clothHips: { value: hang.hips }, clothChest: { value: hang.chest } };
+      for (const mat of Array.isArray(each.material) ? each.material : [each.material]) wearCloth(mat, uniforms);
       // Its shadow swings with it, unless three is left to shape the shadow to holes in the picture.
-      if (each.customDepthMaterial) each.customDepthMaterial = this.depth;
+      if (each.customDepthMaterial) {
+        const depth = clothDepth(uniforms);
+        this.depths.push(depth);
+        each.customDepthMaterial = depth;
+      }
     }
   }
 
@@ -382,6 +449,6 @@ export class Cloth {
   }
 
   dispose(): void {
-    this.depth.dispose();
+    for (const depth of this.depths) depth.dispose();
   }
 }
