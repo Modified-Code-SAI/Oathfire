@@ -128,8 +128,14 @@ const ENDS_EMOTE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
 /** Seconds after an ability's move begins in which anything more the same press says does not begin it again. */
 const CAST_ECHO = 0.15;
 
+/**
+ * Standing, how far (radians) the eyes may turn from where the feet point before the feet step round after them, and
+ * how fast they go round: at least `FEET_TURN` radians a second, and faster for a wide turn, `FEET_CATCH` times the
+ * gap a second, so that the waist is never twisted round for long. Each step takes footIk.ts `TURN_STEP.time`.
+ */
 const FEET_LAG = 0.95;
-const FEET_TURN = 7;
+const FEET_TURN = 5.5;
+const FEET_CATCH = 3.5;
 /**
  * A beast's body turns to run the way it goes above this speed, metres a second, unless that is more than `BACK_UP`
  * radians from where the druid looks, when it backs up instead; it turns this quickly, a second.
@@ -699,7 +705,7 @@ class HeroActor {
       const gap = turnGap(this.feetYaw, this.yaw);
       if (Math.abs(gap) > FEET_LAG) this.stepping = true;
       if (this.stepping) {
-        const step = Math.min(Math.abs(gap), FEET_TURN * dt);
+        const step = Math.min(Math.abs(gap), Math.max(FEET_TURN, Math.abs(gap) * FEET_CATCH) * dt);
         this.feetYaw += Math.sign(gap) * step;
         if (Math.abs(gap) - step < 0.05) this.stepping = false;
       }
@@ -817,6 +823,8 @@ class HeroActor {
       body.daze(reel.amount > 0 ? reel : null);
       body.thrown(fly.amount > 0 ? fly : null);
       body.pullUp(climb.amount > 0 ? climb : null);
+      // Turning on the spot, the feet step round, the one on the side of the turn first.
+      body.turnOnSpot(this.stepping, turnGap(this.feetYaw, this.yaw) > 0, planted && u.alive && !body.emoting);
       if (body.emoting) body.update(moveDt);
       else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
       // Dust where each foot comes down: more at a run, and for a heavy tread.

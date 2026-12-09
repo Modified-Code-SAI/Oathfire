@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DROP_MOST, Feet, type Ground, LEVEL } from './footIk';
+import { DROP_MOST, Feet, type Ground, LEVEL, TURN_STEP, TurnSteps } from './footIk';
 
 /**
  * A body's lower half on the shared skeleton's names, standing in a group as a hero's does: hips a metre up, legs a
@@ -307,5 +307,131 @@ describe('footfalls', () => {
     feet.standOn(stepped(0), false);
     settle(feet, bones, 1);
     expect(stride(feet, bones, l)).toHaveLength(0);
+  });
+});
+
+describe('stepping round, turning on the spot', () => {
+  const DT = 1 / 60;
+  const still: [number, number] = [0, 0];
+
+  it('steps with the foot on the side of the turn first, then the other, on in turn while the turn lasts', () => {
+    for (const left of [true, false]) {
+      const steps = new TurnSteps();
+      const order: number[] = [];
+      let highest = 0;
+      for (let t = 0; t < 1; t += DT) {
+        const landed = steps.step(DT, true, left, [0.2, 0.2]);
+        if (landed >= 0) order.push(landed);
+        highest = Math.max(highest, steps.liftOf(0), steps.liftOf(1));
+        // Never both feet in the air.
+        expect(steps.liftOf(0) > 0 && steps.liftOf(1) > 0).toBe(false);
+      }
+      expect(order.slice(0, 4)).toEqual(left ? [0, 1, 0, 1] : [1, 0, 1, 0]);
+      expect(highest).toBeGreaterThan(TURN_STEP.lift * 0.95);
+    }
+  });
+
+  it('once the turn is over, steps each foot still out of place into it, lower for a short step, then stands', () => {
+    const steps = new TurnSteps();
+    steps.step(DT, true, true, still);
+    expect(steps.swing).toBe(0);
+    const off: [number, number] = [0.2, TURN_STEP.full / 2];
+    const landed: number[] = [];
+    let highest = 0;
+    for (let t = 0; t < 1 && steps.active; t += DT) {
+      const k = steps.step(DT, false, true, off);
+      if (steps.swing === 1) highest = Math.max(highest, steps.liftOf(1));
+      if (k >= 0) {
+        landed.push(k);
+        off[k] = 0;
+      }
+    }
+    expect(landed).toEqual([0, 1]);
+    expect(highest).toBeCloseTo(TURN_STEP.lift / 2, 2);
+    expect(steps.active).toBe(false);
+  });
+
+  it('takes no step for a foot already in place', () => {
+    const steps = new TurnSteps();
+    steps.step(DT, true, false, still);
+    for (let t = 0; t < 1 && steps.active; t += DT) steps.step(DT, false, false, still);
+    expect(steps.active).toBe(false);
+    expect(steps.swing).toBe(-1);
+  });
+
+  /** Turns the body by `by` radians at the rate the feet turn, the feet stepping, then lets them stand for `after` seconds. */
+  const turnBody = (b: ReturnType<typeof bodyOnFeet>, by: number, after: number, each?: () => void): void => {
+    const rate = 5.5;
+    let turned = 0;
+    for (let t = 0; t < 2; t += DT) {
+      const turning = turned < Math.abs(by) - 1e-6;
+      if (turning) {
+        const step = Math.min(rate * DT, Math.abs(by) - turned);
+        turned += step;
+        b.group.rotation.y += Math.sign(by) * step;
+      }
+      b.feet.turning(turning, by > 0, true);
+      pose(b.bones);
+      b.feet.update(DT, turnBone);
+      each?.();
+      if (!turning && t > Math.abs(by) / rate + after) break;
+    }
+  };
+
+  it('keeps the trailing foot where it stood while the leading foot steps round, and stands square once done', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    settle(b.feet, b.bones);
+    const rightAt = at(b.r.foot);
+    let rightMoved = 0, leftHighest = 0;
+    turnBody(b, 0.95, 0, () => {
+      // The right foot is still: until the left has come down, it has not moved.
+      if (b.feet.steps.swing === 0) {
+        rightMoved = Math.max(rightMoved, at(b.r.foot).distanceTo(rightAt));
+        leftHighest = Math.max(leftHighest, at(b.l.foot).y - rightAt.y);
+      }
+    });
+    expect(rightMoved).toBeLessThan(1e-3);
+    expect(leftHighest).toBeGreaterThan(TURN_STEP.lift * 0.8);
+    // Both feet then stand where the clip has them under the turned body.
+    turnBody(b, 0, 1);
+    expect(b.feet.steps.active).toBe(false);
+    pose(b.bones);
+    b.group.updateMatrixWorld(true);
+    const clipL = at(b.l.foot), clipR = at(b.r.foot);
+    b.feet.update(DT, turnBone);
+    expect(at(b.l.foot).distanceTo(clipL)).toBeLessThan(1e-3);
+    expect(at(b.r.foot).distanceTo(clipR)).toBeLessThan(1e-3);
+  });
+
+  it('keeps a standing foot pointing the way it did', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    settle(b.feet, b.bones);
+    const was = turnOf(b.r.foot);
+    let most = 0;
+    turnBody(b, 0.95, 0, () => {
+      if (b.feet.steps.swing === 0) most = Math.max(most, turnOf(b.r.foot).angleTo(was));
+    });
+    expect(most).toBeLessThan(1e-3);
+  });
+
+  it('gives the turn up when the body moves off, easing the feet back to the clips', () => {
+    const b = bodyOnFeet();
+    b.feet.standOn(LEVEL, true);
+    settle(b.feet, b.bones);
+    turnBody(b, 0.5, -0.5);
+    expect(b.feet.steps.active).toBe(true);
+    let gap = Infinity;
+    for (let t = 0; t < 0.5; t += DT) {
+      b.feet.turning(false, false, false);
+      pose(b.bones);
+      b.group.updateMatrixWorld(true);
+      const clip = at(b.r.foot);
+      b.feet.update(DT, turnBone);
+      gap = at(b.r.foot).distanceTo(clip);
+    }
+    expect(b.feet.steps.active).toBe(false);
+    expect(gap).toBeLessThan(1e-3);
   });
 });

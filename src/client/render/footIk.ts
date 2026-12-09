@@ -7,6 +7,10 @@
 // bends at the knee to bring its foot onto its own ground (two-bone reach, the knee kept on the side it bends to
 // in the clip). A planted foot is turned to lie along a slope. A foot raised in a stride stays as high above its
 // own ground as the clip had it. In the air, down or with no ground near, the feet are left as the clips have them.
+//
+// Turning on the spot, the body turned round its feet and they slid round with it, flat on the ground. Now each foot
+// stays where it stands until it steps: lifted, carried round to where the clip has it under the turned body, and
+// set down, the foot on the side of the turn first, then the other, and on in turn for as long as the turn lasts.
 
 import * as THREE from 'three';
 
@@ -49,6 +53,79 @@ const STRIDE = { rise: 0.07, near: 0.08, toe: 0.06, still: 0.002 };
 /** Ground steeper than this (the up of its face, 1 flat, 0 a wall) is not lain along: the side of a step. */
 const FLAT_ENOUGH = 0.6;
 const SIDES = ['l', 'r'] as const;
+/**
+ * Turning on the spot: a step takes `time` seconds and lifts the foot `lift` metres at the top, for a step of `full`
+ * metres or more and for every step while the body is still turning. A foot standing more than `settle` metres from
+ * where the clip would have it, counting `perRadian` metres for each radian it is turned from it, steps once more
+ * when the turn is over. Let go of (the body moves off, jumps, falls), the feet ease back to the clips at `letGo`.
+ */
+export const TURN_STEP = { time: 0.15, lift: 0.1, full: 0.12, settle: 0.03, perRadian: 0.12, letGo: 12 };
+
+/**
+ * Which foot steps when, turning on the spot: the foot on the side of the turn first (the left, 0, into a turn to
+ * the left), then the other, and so on while the turn lasts; then each foot still out of place steps into it.
+ */
+export class TurnSteps {
+  /** The foot in the air, 0 the left and 1 the right, or -1 for none; and how far through its step it is, 0 to 1. */
+  swing = -1;
+  t = 0;
+  /** Whether a turn is under way: each foot is held where it stands until it steps. */
+  active = false;
+  private next = 0;
+  /** How high this step lifts the foot, as a share of the most. */
+  private size = 0;
+
+  /**
+   * One frame: `turning` while the body turns on the spot, `left` if to its own left, `off` how far each foot stands
+   * from where the clip would have it (`TURN_STEP.perRadian` for each radian it is turned from it). Returns the foot
+   * that has just come down, 0 or 1, or -1.
+   */
+  step(dt: number, turning: boolean, left: boolean, off: readonly [number, number]): number {
+    if (!this.active) {
+      if (!turning) return -1;
+      this.active = true;
+      this.next = left ? 0 : 1;
+    }
+    if (this.swing >= 0) {
+      this.t += dt / TURN_STEP.time;
+      if (this.t < 1) return -1;
+      const landed = this.swing;
+      this.swing = -1;
+      this.t = 0;
+      this.next = 1 - landed;
+      return landed;
+    }
+    const other = 1 - this.next;
+    const go = turning || off[this.next]! > TURN_STEP.settle ? this.next : off[other]! > TURN_STEP.settle ? other : -1;
+    if (go < 0) {
+      this.active = false;
+      return -1;
+    }
+    this.swing = go;
+    this.t = 0;
+    this.size = turning ? 1 : Math.min(1, off[go]! / TURN_STEP.full);
+    return -1;
+  }
+
+  /** How far foot `k` has gone from where it stood toward where the clip has it, 0 to 1. */
+  shareOf(k: number): number {
+    if (k !== this.swing) return 0;
+    const t = Math.min(1, this.t);
+    return t * t * (3 - 2 * t);
+  }
+
+  /** How high foot `k` is lifted, in metres. */
+  liftOf(k: number): number {
+    return k === this.swing ? TURN_STEP.lift * this.size * Math.sin(Math.PI * Math.min(1, this.t)) : 0;
+  }
+
+  /** Gives the turn up at once: no foot is held or in the air. */
+  cancel(): void {
+    this.active = false;
+    this.swing = -1;
+    this.t = 0;
+  }
+}
 
 interface Leg {
   thigh: THREE.Object3D;
@@ -66,6 +143,20 @@ interface Leg {
   clip: THREE.Vector3;
   /** When the clip sets this foot down out of a stride. */
   stride: Stride;
+  /** Where the foot goes this frame, in the world: where the clip has it, or where it stands or steps in a turn. */
+  at: THREE.Vector3;
+  /** How high a step in a turn lifts it, in metres, and how far it is turned back about the upright, in radians. */
+  raise: number;
+  twist: number;
+  /**
+   * Turning on the spot: where it stands, from the body's middle, and which way it points, as a yaw in the world;
+   * once a turn is given up, where it eases back from.
+   */
+  pin: THREE.Vector3;
+  pinYaw: number;
+  /** Where it was last frame, from the body's middle, and which way it pointed. */
+  was: THREE.Vector3;
+  wasYaw: number;
 }
 
 /**
@@ -105,7 +196,10 @@ const v = new THREE.Vector3(), w = new THREE.Vector3(), hipAt = new THREE.Vector
 const goal = new THREE.Vector3(), along = new THREE.Vector3(), bend = new THREE.Vector3(), kneeTo = new THREE.Vector3();
 const shin = new THREE.Vector3(), shinTo = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), forward = new THREE.Vector3();
 const turn = new THREE.Quaternion(), calfTurn = new THREE.Quaternion(), footTurn = new THREE.Quaternion(), tip = new THREE.Quaternion();
-const still = new THREE.Quaternion();
+const still = new THREE.Quaternion(), yawTurn = new THREE.Quaternion();
+const off: [number, number] = [0, 0];
+/** The shortest way round from one yaw to another, -π to π. */
+const yawGap = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** A body's two legs, set on the ground under them after the clips. */
 export class Feet {
@@ -119,6 +213,15 @@ export class Feet {
   /** Where a foot came down on the ground this frame, in the world: none, one or both. */
   readonly footfalls: THREE.Vector3[] = [];
   private readonly fallen = [new THREE.Vector3(), new THREE.Vector3()];
+  /** Stepping round, turning on the spot; whether the body is turning now, which way, and whether it stands to. */
+  readonly steps = new TurnSteps();
+  private turnOn = false;
+  private turnLeft = false;
+  private standing = false;
+  /** How much the feet are still where a turn left them, easing back to the clips after it was given up, 1 to 0. */
+  private letGo = 0;
+  /** Whether each foot's place last frame is known. */
+  private hadLast = false;
 
   /** The legs of a body standing as it was made, or null for a body without them. */
   static on(root: THREE.Object3D): Feet | null {
@@ -129,7 +232,10 @@ export class Feet {
       const [thigh, calf, foot] = ['thigh', 'calf', 'foot'].map((n) => root.getObjectByName(`${n}_${side}`));
       if (!thigh || !calf || !foot) return null;
       const rest = Math.max(0, foot.getWorldPosition(w).y - base);
-      legs.push({ thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, under: 0, clip: new THREE.Vector3(), stride: new Stride() });
+      legs.push({
+        thigh, calf, foot, rest, lift: 0, normal: new THREE.Vector3(0, 1, 0), found: false, under: 0, clip: new THREE.Vector3(), stride: new Stride(),
+        at: new THREE.Vector3(), raise: 0, twist: 0, pin: new THREE.Vector3(), pinYaw: 0, was: new THREE.Vector3(), wasYaw: 0,
+      });
     }
     return new Feet(root, legs, root.getObjectByName('pelvis') ?? legs[0]!.thigh.parent, root.getObjectByName('spine_01') ?? null);
   }
@@ -169,6 +275,16 @@ export class Feet {
   }
 
   /**
+   * Turning on the spot: `turning` while the body turns faster than its feet keep up, to its own left if `left`;
+   * `standing` while it stays where it is (not moving off, not down), else any turn under way is given up.
+   */
+  turning(turning: boolean, left: boolean, standing: boolean): void {
+    this.turnOn = turning && standing;
+    this.turnLeft = left;
+    this.standing = standing;
+  }
+
+  /**
    * After the clips have posed the legs: lowers the body and bends each leg to bring its foot to its ground.
    * `turnBone` turns a bone by a turn about the world's axes (the body puts it back before the next clips).
    * `hip` puts the weight on one leg, raising the hip on the body's right by so many radians (negative: its left):
@@ -188,14 +304,18 @@ export class Feet {
       this.shifted = false;
     }
     const base = root.getWorldPosition(v).y;
+    const ax = v.x, az = v.z;
+    root.getWorldQuaternion(turn);
+    forward.set(0, 0, 1).applyQuaternion(turn);
+    for (const leg of this.legs) leg.foot.getWorldPosition(leg.clip);
+    this.stepRound(dt, ax, az, Math.atan2(forward.x, forward.z));
     const ground = this.ground;
     let lowest = Infinity;
     for (const leg of this.legs) {
       let lift = 0;
       leg.found = false;
-      leg.foot.getWorldPosition(leg.clip);
       if (ground && this.hold > 0) {
-        const y = ground(leg.clip.x, leg.clip.z, base, leg.normal);
+        const y = ground(leg.at.x, leg.at.z, base, leg.normal);
         // Ground beyond a step's reach either way is no ground for this foot: it is over a drop, or against a wall.
         if (y !== null && y - base >= -REACH.down && y - base <= REACH.up) {
           lift = y - base;
@@ -226,8 +346,10 @@ export class Feet {
       const high = leg.clip.y - base - leg.rest;
       const planted = 1 - Math.min(1, Math.max(0, high) / PLANTED);
       this.stride(leg, high, base);
-      goal.copy(leg.clip).y += leg.lift * this.hold;
+      goal.copy(leg.at).y += leg.lift * this.hold + leg.raise;
       if (goal.distanceToSquared(ankle) > 1e-8) this.reach(leg, goal, turnBone);
+      // A foot standing through a turn keeps pointing the way it did.
+      if (Math.abs(leg.twist) > 1e-4) turnBone(leg.foot, yawTurn.setFromAxisAngle(up, leg.twist));
       // A planted foot lies along a slope, as far as it can turn.
       if (leg.found && planted > 0 && leg.normal.y > FLAT_ENOUGH) {
         tip.setFromUnitVectors(up, leg.normal);
@@ -238,6 +360,69 @@ export class Feet {
         }
       }
     }
+  }
+
+  /**
+   * Where each foot goes this frame (`at`, `raise`, `twist`), turning on the spot: held where it stands, or stepping
+   * round to where the clip has it; otherwise where the clip has it. `ax`, `az` are the body's middle in the world and
+   * `yaw` the way it faces.
+   */
+  private stepRound(dt: number, ax: number, az: number, yaw: number): void {
+    const steps = this.steps;
+    const legs = this.legs;
+    if (steps.active && (!this.standing || this.hold < 0.5)) {
+      // Given up (moving off, in the air, down): ease from where the feet stood back to the clips.
+      steps.cancel();
+      this.letGo = 1;
+      for (const leg of legs) {
+        leg.pin.copy(leg.was);
+        leg.pinYaw = leg.wasYaw;
+      }
+    }
+    if (!steps.active && this.turnOn && this.hold >= 0.5) {
+      // A turn begins: each foot stays where it stood last frame.
+      for (const leg of legs) {
+        if (this.hadLast) leg.pin.copy(leg.was);
+        else leg.pin.set(leg.clip.x - ax, 0, leg.clip.z - az);
+        leg.pinYaw = this.hadLast ? leg.wasYaw : yaw;
+      }
+      this.letGo = 0;
+    }
+    if (steps.active || this.turnOn) {
+      legs.forEach((leg, k) => {
+        off[k] = Math.hypot(leg.clip.x - ax - leg.pin.x, leg.clip.z - az - leg.pin.z) + TURN_STEP.perRadian * Math.abs(yawGap(yaw, leg.pinYaw));
+      });
+      const landed = steps.step(dt, this.turnOn && this.hold >= 0.5, this.turnLeft, off);
+      if (landed >= 0) {
+        const leg = legs[landed]!;
+        leg.pin.set(leg.clip.x - ax, 0, leg.clip.z - az);
+        leg.pinYaw = yaw;
+      }
+    }
+    this.letGo = Math.max(0, this.letGo - dt * TURN_STEP.letGo);
+    legs.forEach((leg, k) => {
+      if (steps.active) {
+        const share = steps.shareOf(k);
+        leg.at.set(ax + leg.pin.x + (leg.clip.x - ax - leg.pin.x) * share, leg.clip.y, az + leg.pin.z + (leg.clip.z - az - leg.pin.z) * share);
+        leg.raise = steps.liftOf(k);
+        leg.twist = yawGap(yaw, leg.pinYaw) * (1 - share);
+      } else if (this.letGo > 0) {
+        // Easing back from where the turn left the foot, which goes along with the body as it moves off.
+        const keep = this.letGo;
+        leg.at.set(leg.clip.x + (ax + leg.pin.x - leg.clip.x) * keep, leg.clip.y, leg.clip.z + (az + leg.pin.z - leg.clip.z) * keep);
+        leg.raise = 0;
+        leg.twist = yawGap(yaw, leg.pinYaw) * keep;
+      } else {
+        leg.at.copy(leg.clip);
+        leg.raise = 0;
+        leg.twist = 0;
+      }
+    });
+    for (const leg of legs) {
+      leg.was.set(leg.at.x - ax, 0, leg.at.z - az);
+      leg.wasYaw = yaw + leg.twist;
+    }
+    this.hadLast = true;
   }
 
   /** A foot coming down out of a stride onto the ground under it. */
