@@ -6,7 +6,7 @@
 // on their edges and foes a red one, so the two can be told apart at a glance.
 
 import * as THREE from 'three';
-import { HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
+import { CLIMB, HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
 import { EMOTES, type EmoteId } from '../../sim/emotes';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import { emoteMove } from '../emotes/emotes';
@@ -21,6 +21,7 @@ import { treadOf } from '../feel/gait';
 import { type Ground, REACH } from './footIk';
 import { ContactShade } from './contactShade';
 import { Daze } from './daze';
+import { PullUp } from './pullUp';
 import { Thrown } from './thrown';
 import { Dropped, type Under } from './dropped';
 import { SwingTrail } from './swingTrail';
@@ -275,6 +276,8 @@ class HeroActor {
   private readonly dazed = new Daze();
   /** How a blow has the body thrown about. */
   private readonly flung = new Thrown();
+  /** How the body climbs onto a ledge. */
+  private readonly climb = new PullUp();
   /** Where the eyes look, eased toward where the hero aims; and where the hips and feet point, which follows. */
   private yaw: number;
   private feetYaw: number;
@@ -596,7 +599,14 @@ class HeroActor {
         if (this.leftItem) this.leftItem.visible = true;
         break;
       case 'knock':
-        if (ev.unit === id) this.flung.throw();
+        if (ev.unit === id) {
+          this.flung.throw();
+          this.climb.stop();
+        }
+        break;
+      case 'climb':
+        // A pull-up onto a ledge: up in the time the rise takes (sim.ts `takeHold`), then in over the top.
+        if (ev.unit === id) this.climb.start(ev.rise, (CLIMB.baseTime + ev.rise * CLIMB.timePerMetre) * CLIMB.upShare);
         break;
       case 'death':
         if (ev.unit === id) this.fall();
@@ -787,6 +797,8 @@ class HeroActor {
     const ry = this.group.rotation.y;
     const flyAhead = u.vel.x * Math.sin(ry) + u.vel.z * Math.cos(ry), flySide = -u.vel.x * Math.cos(ry) + u.vel.z * Math.sin(ry);
     const fly = this.flung.step(moveDt, flyAhead, flySide, u.grounded, this.downFor < 0 && u.alive);
+    if (this.downFor >= 0 || !u.alive || this.form) this.climb.stop();
+    const climb = this.climb.step(moveDt, u.grounded);
     if (beast) {
       // What the beast's head, back, tail and paws make of how it moves (beastLife.ts); down, the clips alone.
       const step = Math.max(dt, 1 / 240);
@@ -804,6 +816,7 @@ class HeroActor {
       body.standOn(groundOf(sim.collision), this.downFor < 0 && u.alive && u.grounded && this.airTime < 0.05 && this.buried < 0.01);
       body.daze(reel.amount > 0 ? reel : null);
       body.thrown(fly.amount > 0 ? fly : null);
+      body.pullUp(climb.amount > 0 ? climb : null);
       if (body.emoting) body.update(moveDt);
       else body.update(moveDt, this.downFor < 0 ? u.pitch : 0, this.downFor < 0 ? turnGap(this.feetYaw, this.yaw) : 0);
       // Dust where each foot comes down: more at a run, and for a heavy tread.

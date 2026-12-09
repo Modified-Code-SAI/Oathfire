@@ -540,6 +540,17 @@ How it flies is read each frame from the hero's speed along the ground, forward 
 `Biped.thrown` lays it over the clips (`fling` in rig.ts, the same save-and-restore turns as the breath); a beast
 (`BeastMove.thrown`) tips the same way.
 
+## Climbing onto a ledge
+
+A pull-up onto a ledge (sim.ts `takeHold`, the `climb` event) carried the body up the face of a wall in the pose of a
+jump: legs tucked, arms easy, as if it floated up. `src/client/render/pullUp.ts` (`PullUp`, one for each hero,
+`PULL_UP` numbers) has the body climb it instead: the arms are thrown up over the head to take hold of the top and come
+down as the body rises past it, pressing back by the sides as it comes over; the chest leans in over the top; the left
+knee comes up as the body rises and the right as it steps in. The way up takes the time the rules give it
+(`CLIMB.baseTime` and `timePerMetre`, `upShare` of it); a low top takes less of the pose than a high one (all of it
+from 1.2 m). It eases away once the hero stands on top, and stops at once for a knock, a fall or a beast form.
+`Biped.pullUp` lays it over the clips (`climbPose` in rig.ts, the same save-and-restore turns as the breath).
+
 ## Shading where a body shuts out the sky
 
 Nothing in the files says where one part of a body hides the sky from another: the gap between a pauldron and
