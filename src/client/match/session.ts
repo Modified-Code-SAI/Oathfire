@@ -6,7 +6,7 @@
 // input a keyboard and mouse would, so nothing here is special to them.
 
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../sim/bots/brain';
-import { type BotLevel, BOT_SKILLS } from '../../sim/bots/levels';
+import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../../sim/bots/levels';
 import { navFor } from '../../sim/bots/nav';
 import { botBuild } from '../../sim/bots/profiles';
 import type { CallId } from '../../sim/calls';
@@ -27,7 +27,7 @@ import { v3 } from '../../sim/vec';
 import { NO_YARD_RULES, PARTNER_SPOT, type YardRules, huntFor, keepReady, startAlong, strafeFor } from '../practice/yard';
 import type { Difficulty, Game, Mode } from '../settings';
 import type { WorldView } from '../world';
-import { Matcher, levelsAt } from './matched';
+import { Matcher, levelOf, levelsAt } from './matched';
 import { rng as seededRng } from '../rng';
 
 export type { Difficulty, Game, Mode };
@@ -171,6 +171,8 @@ export class Session extends MatchCore<Seat> implements Sitting {
   readonly matcher: Matcher | null = null;
   /** What each team's bots know and how well they play, the player's own team first: shared by the team's bots. */
   private worlds: BotWorld[] = [];
+  /** In a duel, each of the other team's bots plays on its own, as well as its hero's bot should (`duelFoeAt`). */
+  private duelFoes: Array<{ world: BotWorld; hero: HeroId }> = [];
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
   private news: ObjectiveEvent[] = [];
 
@@ -248,7 +250,14 @@ export class Session extends MatchCore<Seat> implements Sitting {
         // The same hero on both teams is a man on one and a woman on the other, so no two in a match share a name.
         const twin = this.seats.find((x) => x.team !== team && x.hero === hero);
         const body: Body = twin ? (twin.body === 'male' ? 'female' : 'male') : bout ? bout.body : rng() < 0.5 ? 'male' : 'female';
-        sit(team, slot, hero, body, true, worlds[team]!);
+        // In a duel each bot of the other team plays as tough as any other hero's at the setting, not as its hero makes it.
+        let world = worlds[team]!;
+        if (duel && team !== 0) {
+          world = { ...world };
+          playAt(world, duelFoeAt(hero, this.matcher ? this.matcher.level : levelOf(config.difficulty ?? 'normal')));
+          this.duelFoes.push({ world, hero });
+        }
+        sit(team, slot, hero, body, true, world);
       }
     }
     this.me = me!;
@@ -463,6 +472,7 @@ export class Session extends MatchCore<Seat> implements Sitting {
     if (!matcher || this.over || !matcher.step(this.sim.tick, this.lead(target))) return;
     const { friends, foes } = levelsAt(matcher.level);
     this.worlds.forEach((world, team) => playAt(world, team === this.me.team ? friends : foes));
+    for (const { world, hero } of this.duelFoes) playAt(world, duelFoeAt(hero, matcher.level));
   }
 }
 

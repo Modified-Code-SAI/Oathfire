@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { BOT_SKILLS } from '../../sim/bots/levels';
 import { DUEL_TUNING, HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
 import { DUEL, MATCH_YARD } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
@@ -286,6 +287,33 @@ describe('a duel against bots', () => {
     }
     expect(s.score[s.me.team]).toBe(DUEL.target[1]);
     expect(s.winner).toBe(s.me.team);
+  });
+
+  it('plays each foe bot as tough as its hero\'s bot should be at the setting, and the player\'s team mates as they are', () => {
+    const was = { ...DUEL_TUNING.bots };
+    for (const hero of Object.keys(was)) delete DUEL_TUNING.bots[hero as keyof typeof was];
+    // Only the cleric's bot moved, a whole setting down at Tough.
+    DUEL_TUNING.bots.cleric = { tough: -1 };
+    try {
+      const worldOf = (seat: { bot: unknown }): { skill: number; ease?: unknown } => (seat.bot as { world: { skill: number; ease?: unknown } }).world;
+      const bout = new Session({ mode: 'skirmish', game: 'duel', difficulty: 'tough', hero: 'warrior', body: 'male', gauntlet: { bout: 5, foe: 'cleric', body: 'female' } }, 3);
+      expect(worldOf(bout.seats[1]!)).toMatchObject(BOT_SKILLS.normal.foes);
+      const other = new Session({ mode: 'skirmish', game: 'duel', difficulty: 'tough', hero: 'warrior', body: 'male', gauntlet: { bout: 5, foe: 'druid', body: 'female' } }, 3);
+      expect(worldOf(other.seats[1]!).skill).toBe(BOT_SKILLS.tough.foes.skill);
+      expect(worldOf(other.seats[1]!).ease).toBeUndefined();
+      // Two against two: the player's team mate plays as team mates do, each foe as its own hero's bot.
+      const pair = new Session({ mode: 'skirmish', game: 'duel', duelSize: 2, difficulty: 'tough', hero: 'warrior', body: 'male' }, 4);
+      for (const seat of pair.seats.filter((x) => x.bot)) {
+        const expected = seat.team === pair.me.team ? BOT_SKILLS.tough.friends.skill : seat.hero === 'cleric' ? BOT_SKILLS.normal.foes.skill : BOT_SKILLS.tough.foes.skill;
+        expect(worldOf(seat).skill, seat.hero).toBe(expected);
+      }
+      // A match of teams plays the setting, whoever the hero.
+      const team = new Session({ mode: 'skirmish', difficulty: 'tough', hero: 'warrior', body: 'male' }, 3);
+      for (const seat of team.seats.filter((x) => x.bot && x.team !== team.me.team)) expect(worldOf(seat).skill).toBe(BOT_SKILLS.tough.foes.skill);
+    } finally {
+      delete DUEL_TUNING.bots.cleric;
+      Object.assign(DUEL_TUNING.bots, was);
+    }
   });
 
   it('is a bout of the Gauntlet against the hero it names, to the Gauntlet\'s count and clock', () => {

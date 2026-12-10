@@ -138,7 +138,8 @@ const PICK = {
  * Turning from one enemy to another it already has in view is quicker than noticing someone new, as it is for a player
  * who knows where they all stand: only the turn to them, not the moment it takes to take in someone new. Not for a bot
  * held back to an easier setting (`BotEase`), whose every change of target still takes the whole moment, so that those
- * settings stay as easy as they were measured.
+ * settings stay as easy as they were measured. One held back less than Normal, between it and Tough, takes part of it,
+ * so that the bots' strength has no step there.
  */
 const SWITCH = {
   /** An enemy seen within this many seconds is one it already has in view. */
@@ -146,6 +147,8 @@ const SWITCH = {
   /** Seconds the sharpest bot takes to change to one of those, and how much longer the clumsiest takes. */
   quick: 0.05,
   quickSlow: 0.12,
+  /** The slower reaction (BotEase `react`, Normal's) from which a bot takes the whole moment even for one in view. */
+  held: 0.1,
 } as const;
 /** Ground the other team has set burning, poisoned or strewn with thorns: a bot steps off it. */
 const HARMFUL: ReadonlySet<ZoneKind> = new Set<ZoneKind>([
@@ -1311,12 +1314,17 @@ export class Bot {
     if (best) {
       if (best !== this.target || !this.targetSeen) {
         const slow = this.world.ease?.react ?? 0;
-        if (!this.world.ease && tick - bestSaw <= SWITCH.known * TICK_RATE) {
+        const known = tick - bestSaw <= SWITCH.known * TICK_RATE;
+        const quick = ticks(SWITCH.quick + (1 - skill) * SWITCH.quickSlow);
+        if (known && slow === 0) {
           // One it already has in view: only the turn to them.
-          this.reactTick = Math.max(this.reactTick, tick + ticks(SWITCH.quick + (1 - skill) * SWITCH.quickSlow));
+          this.reactTick = Math.max(this.reactTick, tick + quick);
         } else {
           // Noticing someone takes a moment, longer for a clumsier bot.
-          this.reactTick = tick + ticks(0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5));
+          const fresh = ticks(0.14 + (1 - skill) * 0.35 + slow + rng() * (0.12 + slow * 0.5));
+          // One already in view, for a bot held back less than Normal's: part of the way from the turn to the whole moment.
+          const part = known ? Math.min(1, slow / SWITCH.held) : 1;
+          this.reactTick = part < 1 ? Math.max(this.reactTick, tick + Math.round(quick + (fresh - quick) * part)) : tick + fresh;
         }
       }
       this.target = best;

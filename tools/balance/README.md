@@ -66,6 +66,30 @@ What was learned:
   shares even out the two skills together.
 - `--shares no` plays the team numbers, to see what the shares do.
 
+## Each bot setting
+
+Even on average is not even at each bot setting: with the shares above every hero is near 50% averaged over skills,
+yet at Normal a druid's bot was beaten in about three duels of four where every other hero's was beaten every time,
+and at Extreme the shaman's was the hardest to beat. So in a duel each hero's bot of the other team is moved along
+the settings by `DUEL_TUNING.bots` (`duelFoeAt` in src/sim/bots/levels.ts): `{ cleric: { superEasy: 1 } }` plays
+the cleric's Super easy bot as an Easy one. Hero numbers stay as they are, only how well the bot plays them moves.
+
+    npx tsx tools/balance/duels.ts --levels superEasy,easy,normal,tough,hard,extreme --player 0.5 --seeds 12 --out pl.jsonl
+    python3 tools/balance/levels.py pl.jsonl [--by-player]
+    python3 tools/balance/shifts.py pl25.jsonl pl.jsonl pl85.jsonl [--now bots.json] --out bots.json
+
+`--levels` plays a stand-in for the player (a bot of skill `--player` with the standard build, nothing held back)
+against each setting's bot of each hero, every hero against every hero. `levels.py` shows the stand-in's share of the
+defeats against each foe hero at each setting (lower is a tougher foe), and `shifts.py` suggests the moves that bring
+each setting's heroes to its mean (at Extreme, where bots can only be eased, to its middle hero). Pool stand-ins of a
+few skills (0.25, 0.5, 0.85): the order of the foes held across them and across the stand-in's heroes, so the aim does
+not hang on one guess at how well a player plays. Try a move with `--set DUEL_TUNING.bots.cleric.superEasy=1`.
+
+Below Super easy a bot holds back further (down to one setting below it, `foesAt`), and above Extreme it cannot go,
+so at Extreme the toughest heroes are eased rather than the others sharpened. From Tough up, one setting moves a
+foe's share much less than below it (about 0.7 log-odds a setting at the bottom, 0.2 at the top), so the moves there
+are larger.
+
 ## Reading it
 
 A duel is ten defeats or more, so a small edge in each fight becomes a large one in who wins: a hero who takes 55% of

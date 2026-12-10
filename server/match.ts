@@ -20,7 +20,7 @@ import { ChatLimiter, cleanChat } from '../src/sim/chat';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
 import { startHomeRun } from '../src/sim/modes';
-import { type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
+import { BOT_LEVELS, type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
 import {
   type CallAsk,
@@ -65,7 +65,7 @@ import { type Fall, type Tally, clearTally, emptyTally, packTally } from '../src
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
 import { Bot, type BotWorld } from '../src/sim/bots/brain';
-import { type BotLevel, BOT_SKILLS } from '../src/sim/bots/levels';
+import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../src/sim/bots/levels';
 import { botName } from '../src/sim/bots/names';
 import { botBuild } from '../src/sim/bots/profiles';
 import { type NavGrid, navFor } from '../src/sim/bots/nav';
@@ -385,6 +385,11 @@ export class Match extends MatchCore<Seat, ServerSim> {
 
   /** What each side's bots know of the match, and how well they play: one for each team. */
   private readonly botWorlds: BotWorld[];
+  /**
+   * In a duel each bot plays on its own, by its seat's place in `seats`: on a side with nobody on it as its hero's bot
+   * should at the setting (`duelFoeAt`), so that each hero's is about as tough; on a side with people, as team mates do.
+   */
+  private readonly ownWorlds = new Map<number, BotWorld>();
   private readonly tables = new SnapshotTables();
   /** True when a tally has changed since players were last told. Damage and healing change all the time, so they are told at most once a second. */
   private talliesMoved = false;
@@ -438,7 +443,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.level = isBotLevel(options.level) ? options.level : null;
     const objective = this.botGoal();
     // Each side's bots play as well as the room sets them to (`fitBots`), but share one map of the ways about it.
-    this.botWorlds = Array.from({ length: TEAM_COUNT }, (): BotWorld => ({
+    const newWorld = (): BotWorld => ({
       sim: this.sim,
       // Built when a bot first looks for its way. A room of people only, a duel say, never asks.
       get nav() {
@@ -447,8 +452,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
       rng: this.rng,
       skill: this.botSkill,
       ...(objective ? { objective } : {}),
-    }));
-    this.fitBots();
+    });
+    this.botWorlds = Array.from({ length: TEAM_COUNT }, newWorld);
 
     const taken = new Set<string>();
     const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
@@ -460,6 +465,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
         const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng, this.sim.options.duel) });
         const name = botName(taken, this.rng);
         taken.add(name);
+        const world = this.sim.options.duel ? newWorld() : this.botWorlds[team]!;
+        if (this.sim.options.duel) this.ownWorlds.set(this.seats.length, world);
         const seat = this.seat({
           index: this.seats.length,
           team,
@@ -468,7 +475,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
           body,
           name,
           unit,
-          bot: new Bot(this.botWorlds[team]!, unit),
+          bot: new Bot(world, unit),
           player: null,
           title: -1,
           card: null,
@@ -480,6 +487,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
         if (!this.bots) this.vacate(seat);
       }
     }
+    this.fitBots();
     // Everyone runs out of their gate at the start, as they will each time they come back.
     if (this.rules) startHomeRun(this.sim);
   }
@@ -597,10 +605,22 @@ export class Match extends MatchCore<Seat, ServerSim> {
   private fitBots(): void {
     const level = this.level;
     const peopled = this.botWorlds.map((_, team) => this.seats.some((s) => s.team === team && (s.player !== null || s.away !== null)));
-    const key = `${level ?? this.botSkill}:${peopled.join()}`;
+    // In a duel each bot of a side with nobody on it plays as its hero's should, so a change of hero changes it too.
+    const heroes = this.ownWorlds.size > 0 ? this.seats.map((s) => s.hero).join() : '';
+    const key = `${level ?? this.botSkill}:${peopled.join()}:${heroes}`;
     if (key === this.fitted) return;
     this.fitted = key;
     this.botWorlds.forEach((world, team) => playAt(world, level ? BOT_SKILLS[level][peopled[team] ? 'friends' : 'foes'] : { skill: this.botSkill }));
+    for (const [index, world] of this.ownWorlds) {
+      const seat = this.seats[index]!;
+      playAt(world, level && !peopled[seat.team] ? duelFoeAt(seat.hero, BOT_LEVELS.indexOf(level)) : this.botPlay(seat.team));
+    }
+  }
+
+  /** How well the bot in `seat` plays now: in a duel each on its own (`fitBots`), otherwise as its side's do. */
+  botPlayOf(seat: Seat): BotLevel {
+    const world = this.ownWorlds.get(seat.index) ?? this.botWorlds[seat.team]!;
+    return { skill: world.skill, ...(world.ease ? { ease: world.ease } : {}) };
   }
 
   // ------------------------------------------------------- the next match
@@ -1360,7 +1380,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     if (this.rules) {
       this.openRules(this.rules.view.mode, this.rng() < 0.5 ? 0 : 1);
       const objective = this.botGoal();
-      if (objective) for (const world of this.botWorlds) world.objective = objective;
+      if (objective) for (const world of [...this.botWorlds, ...this.ownWorlds.values()]) world.objective = objective;
     }
     this.dropAnswers();
     for (const seat of this.seats) {

@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../../src/sim/physics';
 import { BOT_LEVELS } from '../../src/sim/net/arena';
 import { type RoomMove, type Standing } from '../../src/sim/net/protocol';
-import { BOT_SKILLS } from '../../src/sim/bots/levels';
+import { BOT_SKILLS, duelFoeAt } from '../../src/sim/bots/levels';
+import { DUEL_TUNING, HERO_IDS } from '../../src/sim/data';
 import { Lobby } from '../lobby';
 import type { Match } from '../match';
 import { type Wire, hello, seeded, wire } from './harness';
@@ -80,6 +81,38 @@ describe('bots in a room play at the setting its opener picked', () => {
     lobby.enter(ada, hello({ game: 'emberRun', map: 'harrowmill', bots: false, level: 'hard' }));
     expect(lastStanding(ada)!.level).toBeUndefined();
     lobby.dispose();
+  });
+});
+
+describe('in a duel with bots', () => {
+  it('each bot across from the people plays as its own hero\'s bot should at the setting, and team mates as team mates', () => {
+    const kept = JSON.parse(JSON.stringify(DUEL_TUNING.bots)) as typeof DUEL_TUNING.bots;
+    // Every hero's bot moved its own way at Tough, so that whoever the bots play, each is seen to play its own.
+    HERO_IDS.forEach((hero, i) => (DUEL_TUNING.bots[hero] = { tough: (i - 3.5) / 4 }));
+    try {
+      const lobby = new Lobby({ rng: seeded(11), match: { idleBots: true } });
+      const ada = wire();
+      const seated = lobby.enter(ada, hello({ game: 'duel', duelSize: 2, bots: true, level: 'tough', team: 0 }))!;
+      const room = seated.match;
+      lobby.step();
+      const mine = seated.player.seat.team;
+      const bots = room.seats.filter((s) => s.player === null);
+      expect(bots).toHaveLength(3);
+      for (const seat of bots) {
+        if (seat.team === mine) expect(room.botPlayOf(seat), seat.hero).toEqual(BOT_SKILLS.tough.friends);
+        else expect(room.botPlayOf(seat), seat.hero).toEqual(duelFoeAt(seat.hero, 3));
+      }
+      const foes = bots.filter((s) => s.team !== mine);
+      expect(room.botPlayOf(foes[0]!)).not.toEqual(room.botPlayOf(foes[1]!));
+      // Someone joining the other side makes its bot a team mate.
+      lobby.enter(wire(), hello({ name: 'Ben', room: room.code, team: 1 - mine }));
+      lobby.step();
+      for (const seat of room.seats.filter((s) => s.player === null && s.team !== mine)) expect(room.botPlayOf(seat)).toEqual(BOT_SKILLS.tough.friends);
+      lobby.dispose();
+    } finally {
+      for (const hero of Object.keys(DUEL_TUNING.bots)) delete DUEL_TUNING.bots[hero as keyof typeof DUEL_TUNING.bots];
+      Object.assign(DUEL_TUNING.bots, kept);
+    }
   });
 });
 

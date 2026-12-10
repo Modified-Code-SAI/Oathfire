@@ -2,7 +2,9 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { BOT_SKILLS, duelFoeAt, foesAt } from '../src/sim/bots/levels';
 import { ABILITY_SLOTS, DUEL_TUNING, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
+import { BOT_LEVELS } from '../src/sim/net/arena';
 import { initPhysics } from '../src/sim/physics';
 import { BTN } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -16,16 +18,16 @@ beforeAll(async () => {
 const kept = JSON.parse(JSON.stringify(DUEL_TUNING)) as typeof DUEL_TUNING;
 afterEach(() => {
   for (const key of Object.keys(kept) as Array<keyof typeof DUEL_TUNING>) {
-    const table = DUEL_TUNING[key] as Record<string, number>;
+    const table = DUEL_TUNING[key] as Record<string, unknown>;
     for (const k of Object.keys(table)) delete table[k];
-    Object.assign(table, kept[key]);
+    Object.assign(table, JSON.parse(JSON.stringify(kept[key])));
   }
 });
 
 /** Every share back to 1, for a test that sets its own. */
 const allOnes = (): void => {
   for (const key of Object.keys(DUEL_TUNING) as Array<keyof typeof DUEL_TUNING>) {
-    const table = DUEL_TUNING[key] as Record<string, number>;
+    const table = DUEL_TUNING[key] as Record<string, unknown>;
     for (const k of Object.keys(table)) {
       if (key === 'health') table[k] = 1;
       else delete table[k];
@@ -104,7 +106,8 @@ describe('duel numbers', () => {
   });
 
   it('keeps every share near the numbers made for teams, and names only things the rules have', () => {
-    const shares = Object.values(DUEL_TUNING).flatMap((table) => Object.entries(table as Record<string, number>));
+    const { bots: _, ...tables } = DUEL_TUNING;
+    const shares = Object.values(tables).flatMap((table) => Object.entries(table as Record<string, number>));
     for (const [name, share] of shares) {
       expect(share, name).toBeGreaterThanOrEqual(0.3);
       expect(share, name).toBeLessThanOrEqual(2);
@@ -123,6 +126,36 @@ describe('duel numbers', () => {
       .join('\n');
     for (const table of [DUEL_TUNING.damage, DUEL_TUNING.heal, DUEL_TUNING.shield, DUEL_TUNING.standing, DUEL_TUNING.effect]) {
       for (const name of Object.keys(table)) expect(rules.includes(`'${name}'`) || forms.has(name), name).toBe(true);
+    }
+  });
+
+  it('moves each hero\'s bot of the other team along the settings, and keeps those moves small', () => {
+    allOnes();
+    // On a setting the bots play as it says; between two, part of the way; a little below Super easy, holding back more.
+    BOT_LEVELS.forEach((level, i) => expect(foesAt(i)).toEqual(BOT_SKILLS[level].foes));
+    expect(foesAt(2.5).skill).toBeCloseTo(0.25);
+    expect(foesAt(2.5).ease).toEqual({ aim: 1.15, react: 0.05, trigger: 0.925, abilities: 0.75 });
+    expect(foesAt(-1)).toEqual({ skill: 0, ease: { aim: 3.3, react: 0.75, trigger: 0.25, abilities: 9 } });
+    expect(foesAt(-3)).toEqual(foesAt(-1));
+    expect(foesAt(7)).toEqual(foesAt(5));
+    // With nothing named, every hero's bot plays its setting; a move names the hero and the setting.
+    expect(duelFoeAt('cleric', 0)).toEqual(BOT_SKILLS.superEasy.foes);
+    DUEL_TUNING.bots.cleric = { superEasy: 1, hard: -0.5 };
+    expect(duelFoeAt('cleric', 0)).toEqual(BOT_SKILLS.easy.foes);
+    expect(duelFoeAt('cleric', 4)).toEqual(foesAt(3.5));
+    expect(duelFoeAt('cleric', 5)).toEqual(BOT_SKILLS.extreme.foes);
+    // Between two settings the move is part of the way from one's to the next's: "Match me" plays there.
+    expect(duelFoeAt('cleric', 0.5)).toEqual(foesAt(1));
+    expect(duelFoeAt('druid', 0)).toEqual(BOT_SKILLS.superEasy.foes);
+  });
+
+  it('names only heroes and settings in the bots\' moves, each within a setting either way', () => {
+    for (const [hero, moves] of Object.entries(DUEL_TUNING.bots)) {
+      expect(HERO_IDS as readonly string[], hero).toContain(hero);
+      for (const [level, move] of Object.entries(moves ?? {})) {
+        expect(BOT_LEVELS as readonly string[], `${hero} ${level}`).toContain(level);
+        expect(Math.abs(move), `${hero} ${level}`).toBeLessThanOrEqual(1.5);
+      }
     }
   });
 });

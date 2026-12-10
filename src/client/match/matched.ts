@@ -8,8 +8,7 @@
 // stands (`Matcher`). After the match the next
 // one starts from where this one ended, a little sharper for a win and a little easier for a loss (`matchedAfter`).
 
-import type { BotEase } from '../../sim/bots/brain';
-import { type BotLevel, BOT_SKILLS } from '../../sim/bots/levels';
+import { type BotLevel, BOT_SKILLS, foesAt } from '../../sim/bots/levels';
 import { ticks } from '../../sim/data';
 import { BOT_LEVELS, type BotLevelId } from '../../sim/net/arena';
 import { lerp } from '../num';
@@ -50,9 +49,6 @@ export const MATCHED = {
   carry: 0.25,
 } as const;
 
-/** The bots' strength between the settings: no holding back. */
-const NO_EASE: Required<BotEase> = { aim: 1, react: 0, trigger: 1, abilities: 0 };
-
 
 /** A level on the line, kept to it: a number from 0 to `MATCHED.top`. */
 export const onLine = (level: number): number => (Number.isFinite(level) ? Math.min(MATCHED.top, Math.max(0, level)) : MATCHED.first);
@@ -71,22 +67,9 @@ export const levelsAt = (level: number): { friends: BotLevel; foes: BotLevel } =
   const at = onLine(level);
   const lo = Math.floor(at);
   const hi = Math.min(MATCHED.top, lo + 1);
-  const t = at - lo;
   const a = BOT_SKILLS[BOT_LEVELS[lo]!];
   const b = BOT_SKILLS[BOT_LEVELS[hi]!];
-  const easeA: Required<BotEase> = { ...NO_EASE, ...('ease' in a.foes ? a.foes.ease : {}) };
-  const easeB: Required<BotEase> = { ...NO_EASE, ...('ease' in b.foes ? b.foes.ease : {}) };
-  const ease: Required<BotEase> = {
-    aim: lerp(easeA.aim, easeB.aim, t),
-    react: lerp(easeA.react, easeB.react, t),
-    trigger: lerp(easeA.trigger, easeB.trigger, t),
-    abilities: lerp(easeA.abilities, easeB.abilities, t),
-  };
-  const holds = ease.aim !== 1 || ease.react !== 0 || ease.trigger !== 1 || ease.abilities !== 0;
-  return {
-    friends: { skill: lerp(a.friends.skill, b.friends.skill, t) },
-    foes: { skill: lerp(a.foes.skill, b.foes.skill, t), ...(holds ? { ease } : {}) },
-  };
+  return { friends: { skill: lerp(a.friends.skill, b.friends.skill, at - lo) }, foes: foesAt(at) };
 };
 
 /** One fall the matcher counts: when, on which side, and whether it was the player's own or by the player. */
