@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BOT_SKILLS, duelFoeAt, foesAt } from '../src/sim/bots/levels';
-import { ABILITY_SLOTS, DUEL_TUNING, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
+import { ABILITY_SLOTS, CLERIC, DUEL_TUNING, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
 import { BOT_LEVELS } from '../src/sim/net/arena';
 import { initPhysics } from '../src/sim/physics';
 import { BTN } from '../src/sim/types';
@@ -68,6 +68,29 @@ describe('duel numbers', () => {
     expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800, ult: 5 });
   });
 
+  it('lay the pair shares over a duel two against two only: health, and the healing and shields a hero gives', () => {
+    allOnes();
+    DUEL_TUNING.pairHealth.cleric = 0.5;
+    DUEL_TUNING.pairMending.cleric = 0.5;
+    const seen = ([[false, false], [true, false], [true, true]] as const).map(([duel, pairs]) => {
+      const m = new Match(undefined, false, duel, pairs);
+      const cleric = m.add('cleric', 0, 0, 0);
+      const mate = m.add('warrior', 0, 2, 0);
+      const druid = m.add('druid', 0, 4, 0);
+      m.ready();
+      for (const u of [cleric, mate]) u.hp = 1;
+      // What she gives her team mate and herself alike; a hero the table leaves out gives as in any duel.
+      const toMate = m.sim.heal(mate, 40, cleric, 'mendingLight');
+      const toSelf = m.sim.heal(cleric, 40, cleric, 'mendingLight');
+      const fromDruid = m.sim.heal(mate, 40, druid, 'rootfast');
+      m.sim.addShield(mate, 40, 4, cleric, 'wingedVow');
+      m.sim.addShield(cleric, 40, 4, cleric, 'wingedVow');
+      return { hp: cleric.maxHp, mateHp: mate.maxHp, toMate, toSelf, fromDruid, mateShield: mate.shield, ownShield: cleric.shield };
+    });
+    const whole = { hp: CLERIC.maxHp, mateHp: WARRIOR.maxHp, toMate: 40, toSelf: 40, fromDruid: 40, mateShield: 40, ownShield: 40 };
+    expect(seen).toEqual([whole, whole, { ...whole, hp: CLERIC.maxHp / 2, toMate: 20, toSelf: 20, mateShield: 20, ownShield: 20 }]);
+  });
+
   it('make lasting effects stronger or weaker by their ability, in a duel only', () => {
     allOnes();
     DUEL_TUNING.effect.ironhide = 0.6;
@@ -113,6 +136,7 @@ describe('duel numbers', () => {
       expect(share, name).toBeLessThanOrEqual(2);
     }
     expect(Object.keys(DUEL_TUNING.health).sort()).toEqual([...HERO_IDS].sort());
+    for (const hero of [...Object.keys(DUEL_TUNING.pairHealth), ...Object.keys(DUEL_TUNING.pairMending)]) expect(HERO_IDS, hero).toContain(hero);
     const forms = new Set(HERO_IDS.flatMap((id) => ABILITY_SLOTS.flatMap((slot) => formsOf(id, slot))));
     // Every button but the primary waits between uses, and an ultimate fills: those are the forms a wait share can name.
     const primaries = new Set(HERO_IDS.flatMap((id) => formsOf(id, 'primary')));

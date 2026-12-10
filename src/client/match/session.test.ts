@@ -261,6 +261,11 @@ describe('a duel against bots', () => {
     expect(s.seats.filter((x) => x.team === s.me.team)).toHaveLength(2);
     expect(s.seats.filter((x) => x.bot).length).toBe(3);
     expect(s.target).toBe(DUEL.target[2]);
+    // Two against two plays the duel's pair shares too; one against one and the Gauntlet do not.
+    expect(s.sim.options).toMatchObject({ duel: true, pairs: true });
+    expect(new Session({ mode: 'skirmish', game: 'duel', hero: 'cleric', body: 'female' }, 4).sim.options).toMatchObject({ duel: true, pairs: false });
+    const bout = new Session({ mode: 'skirmish', game: 'duel', duelSize: 2, hero: 'warrior', body: 'male', gauntlet: { bout: 5, foe: 'cleric', body: 'female' } }, 3);
+    expect(bout.sim.options).toMatchObject({ duel: true, pairs: false });
   });
 
   it('never puts two Menders on one side, and its bots are any heroes', () => {

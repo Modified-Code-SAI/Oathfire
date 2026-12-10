@@ -192,7 +192,9 @@ export class Session extends MatchCore<Seat> implements Sitting {
     const collision = new MapCollision(map);
     // A duel against bots, or a bout of the Gauntlet, plays the heroes' duel numbers (DUEL_TUNING in sim/data.ts).
     const duel = config.mode !== 'practice' && config.game === 'duel';
-    super(new Sim(collision, map, { practice: config.mode === 'practice', duel }), map, collision);
+    // Two against two lays the pair shares over those too; a bout of the Gauntlet is one against one.
+    const pairs = duel && !config.gauntlet && duelSize(config.duelSize) === 2;
+    super(new Sim(collision, map, { practice: config.mode === 'practice', duel, pairs }), map, collision);
     this.config = config;
     this.mode = config.mode;
     // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.

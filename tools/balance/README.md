@@ -90,6 +90,19 @@ so at Extreme the toughest heroes are eased rather than the others sharpened. Fr
 foe's share much less than below it (about 0.7 log-odds a setting at the bottom, 0.2 at the top), so the moves there
 are larger.
 
+## Two against two
+
+`--size 2` plays 2v2 duels to the duel's count for them: each seed draws four heroes, two a side and never two
+Menders together, as a duel against bots picks them, so every hero meets every other as team mate and as foe. Give
+it many seeds (800 at two skills is about 8 minutes). `pairs.py run.jsonl` shows each hero's win rate, the best and
+worst team pairs and how a side with a Mender does against one without.
+
+Two against two has numbers of its own on top of the duel's, `pairHealth` and `pairMending` (the healing and shields
+a hero gives, itself and its team mate alike), so a change there leaves one against one as it is. A Mender's care of
+its team mate is what 2v2 adds: halving only what the Cleric gives her team mate took her side from 94% of the wins
+to 82%, so she gives less to both instead (`--set DUEL_TUNING.pairMending.cleric=0.55` took it to 74%; 0.42, with a
+sturdier Warrior and Druid, to 58%).
+
 ## Reading it
 
 A duel is ten defeats or more, so a small edge in each fight becomes a large one in who wins: a hero who takes 55% of
