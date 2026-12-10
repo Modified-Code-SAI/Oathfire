@@ -2218,7 +2218,7 @@ export const SHAMAN = {
  */
 export const DUEL_TUNING = {
   /** Each hero's health in a duel, as a share of their own. */
-  health: { warrior: 0.535, templar: 0.42, pyromancer: 1.29, necromancer: 0.84, rogue: 1.04, druid: 1.8, cleric: 0.97, shaman: 1.46 } as Record<HeroId, number>,
+  health: { warrior: 0.535, templar: 0.42, pyromancer: 1.276, necromancer: 0.83, rogue: 1.061, druid: 1.823, cleric: 0.985, shaman: 1.46 } as Record<HeroId, number>,
   /** Damage dealt, by the ability that deals it (as the rules name it in their events: `hurledAxe`, `venom`). */
   damage: {
     // warrior
@@ -2231,10 +2231,10 @@ export const DUEL_TUNING = {
     sunhammer: 0.82,
     noonstar: 0.99,
     noonstarBurst: 0.99,
-    scouringLight: 1.44,
+    scouringLight: 1.6,
     // pyromancer
-    cinderBolt: 1.08,
-    cinderBurst: 1.08,
+    cinderBolt: 1.117,
+    cinderBurst: 1.117,
     sparkFan: 1.1,
     sparkBurst: 1.1,
     lingeringCinder: 1.11,
@@ -2246,20 +2246,20 @@ export const DUEL_TUNING = {
     scorchedExit: 0.8,
     cinderfall: 1.3,
     // necromancer
-    marrowLance: 0.86,
-    knucklebones: 1.34,
+    marrowLance: 0.894,
+    knucklebones: 1.474,
     corpseCandle: 0.93,
     witheringGrasp: 1.6,
     boneThane: 1.2,
     // rogue
-    throwingKnives: 1.08,
+    throwingKnives: 1.037,
     barbedKnives: 1.11,
     bleed: 1.11,
     strewnCaltrops: 1.43,
     partingGift: 0.62,
     hundredKnives: 1.25,
     // druid
-    thornVolley: 0.88,
+    thornVolley: 0.845,
     whipvine: 2,
     longthorn: 0.72,
     snaringRoots: 1.25,
@@ -2273,7 +2273,7 @@ export const DUEL_TUNING = {
     reproach: 1.1,
     tithingLight: 0.94,
     arrestingLight: 2,
-    dirgeOfDusk: 1.4,
+    dirgeOfDusk: 1.61,
     // shaman
     skyfork: 0.65,
     skyforkArc: 0.65,
@@ -2386,13 +2386,14 @@ export const DUEL_TUNING = {
     ironhide: 0.6,
     vaultingRush: 1.5,
     // templar
-    scouringLight: 1.3,
+    scouringLight: 1.6,
     // rogue
     strewnCaltrops: 1.4,
     // druid
     rootfast: 1.5,
+    stalkingCat: 0.6,
     // cleric
-    arrestingLight: 1.5,
+    arrestingLight: 2,
   } as Record<string, number>,
 };
 
