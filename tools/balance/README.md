@@ -103,6 +103,11 @@ its team mate is what 2v2 adds: halving only what the Cleric gives her team mate
 to 82%, so she gives less to both instead (`--set DUEL_TUNING.pairMending.cleric=0.55` took it to 74%; 0.42, with a
 sturdier Warrior and Druid, to 58%).
 
+`--size 2 --levels ...` plays a stand-in and a team mate's bot at the setting against two of the setting's bots, the
+four heroes drawn for each seed; `levels2.py` fits each foe hero's toughness with who else was in the duel taken out.
+Measured after pass 6 (800 duels a setting, stand-ins pooled as above): each setting's spread was 2 to 6 points,
+about what luck gives, so 2v2 bots needed no moves of their own.
+
 ## Reading it
 
 A duel is ten defeats or more, so a small edge in each fight becomes a large one in who wins: a hero who takes 55% of
