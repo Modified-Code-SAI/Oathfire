@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
+import { DUEL_TUNING, HERO_DATA, TICK_RATE, heroName } from '../../sim/data';
 import { DUEL, MATCH_YARD } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { initPhysics } from '../../sim/physics';
@@ -230,6 +230,18 @@ describe('changing hero in a match against bots', () => {
 });
 
 describe('a duel against bots', () => {
+  it('plays the heroes\' duel numbers, and a match of teams their own', () => {
+    const duel = new Session({ mode: 'skirmish', game: 'duel', hero: 'warrior', body: 'male' }, 4);
+    const bout = new Session({ mode: 'skirmish', game: 'duel', hero: 'warrior', body: 'male', gauntlet: { bout: 1, foe: 'cleric', body: 'female' } }, 4);
+    const team = new Session({ mode: 'skirmish', hero: 'warrior', body: 'male' }, 4);
+    const yard = new Session({ mode: 'practice', hero: 'warrior', body: 'male' }, 4);
+    const health = Math.round(HERO_DATA.warrior.maxHp * DUEL_TUNING.health.warrior);
+    expect(duel.me.unit.maxHp).toBe(health);
+    expect(bout.me.unit.maxHp).toBe(health);
+    expect(team.me.unit.maxHp).toBe(HERO_DATA.warrior.maxHp);
+    expect(yard.me.unit.maxHp).toBe(HERO_DATA.warrior.maxHp);
+  });
+
   it('is the player against one bot in the yard, played to its own count and clock', () => {
     const s = new Session({ mode: 'skirmish', game: 'duel', hero: 'rogue', body: 'male' }, 4);
     expect(s.game).toBe('duel');

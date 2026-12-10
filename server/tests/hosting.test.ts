@@ -8,7 +8,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { OnlineSession } from '../../src/client/match/online';
 import { DUEL, FREEPLAY_YARD, MATCH_YARD, roomChoice } from '../../src/sim/net/arena';
-import { HERO_IDS } from '../../src/sim/data';
+import { DUEL_TUNING, HERO_DATA, HERO_IDS } from '../../src/sim/data';
 import { type Hello, type RosterUpdate } from '../../src/sim/net/protocol';
 import { initPhysics } from '../../src/sim/physics';
 import { Lobby, type Seated } from '../lobby';
@@ -59,6 +59,15 @@ describe('a duel', () => {
     expect(heroesIn(match)).toBe(1);
     expect(welcomeOf(ada.wire)!).toMatchObject({ game: 'duel', bots: false, practice: false });
     expect(welcomeOf(ada.wire)!.roster.find((s) => s.seat !== ada.player.seat.index)).toMatchObject({ empty: true, bot: true });
+    lobby.dispose();
+  });
+
+  it('plays the heroes\' duel numbers, where a plain fight plays their own', () => {
+    const lobby = lobbyFor();
+    const duel = enter(lobby, { game: 'duel', hero: 'templar' });
+    const fight = enter(lobby, { game: 'skirmish', hero: 'templar' });
+    expect(duel.player.seat.unit.maxHp).toBe(Math.round(HERO_DATA.templar.maxHp * DUEL_TUNING.health.templar));
+    expect(fight.player.seat.unit.maxHp).toBe(HERO_DATA.templar.maxHp);
     lobby.dispose();
   });
 

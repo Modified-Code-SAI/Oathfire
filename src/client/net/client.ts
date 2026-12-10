@@ -1118,7 +1118,7 @@ export class NetClient {
   /** Starts (or restarts) predicting, from the hero exactly as the server sent it. */
   private begin(word: ServerWord): void {
     this.predictor?.dispose();
-    this.predictor = new Predictor(this.world.collision, this.map, { practice: this.practice }, word);
+    this.predictor = new Predictor(this.world.collision, this.map, { practice: this.practice, duel: this.game === 'duel' }, word);
     if (this.cart) this.predictor.followCart(this.cart);
     const real = this.predictor.me;
     // What the renderer sees: the real hero, with a drawing position that can be eased.

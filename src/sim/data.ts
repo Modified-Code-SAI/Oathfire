@@ -2202,6 +2202,53 @@ export const SHAMAN = {
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
+// ------------------------------------------------------------------ duels
+
+/**
+ * The numbers above are made for teams of five, where a Bulwark's deep health is what a team stands behind and a
+ * Mender's healing is for others. One against one those same numbers make some heroes beat others nearly every time.
+ * In a duel (one against one or two against two, the Gauntlet's bouts too) each of these shares is laid over them,
+ * so every hero has an even chance against every other; every other match plays the numbers above as they are.
+ *
+ * Each share is measured, not guessed: tools/balance/duels.ts plays every pair of heroes against each other many
+ * times, bot against bot at the same skill, and these are moved pass by pass until no hero wins much more than half.
+ * Anything not named here is played as it is (a share of 1).
+ */
+export const DUEL_TUNING = {
+  /** Each hero's health in a duel, as a share of their own. */
+  health: { warrior: 0.54, templar: 0.5, pyromancer: 1.4, necromancer: 1, rogue: 1, druid: 1.27, cleric: 1, shaman: 1 } as Record<HeroId, number>,
+  /** Damage dealt, by the ability that deals it (as the rules name it in their events: `hurledAxe`, `venom`). */
+  damage: {
+    sunhammer: 0.78,
+    cinderBolt: 1.3,
+    cinderBurst: 1.3,
+    kilnbreath: 1.3,
+    frostRing: 1.3,
+    cinderfall: 1.3,
+    emberstep: 1.3,
+    marrowLance: 1.08,
+    throwingKnives: 1.2,
+    thornVolley: 1.25,
+    direCat: 1.25,
+    elderbear: 1.25,
+    snaringRoots: 1.25,
+    rebuke: 1.08,
+    skyfork: 0.85,
+    skyforkArc: 0.85,
+  } as Record<string, number>,
+  /** Healing given, by the ability that gives it. */
+  heal: { wellspringTotem: 0.4 } as Record<string, number>,
+  /** Shields given, by the ability that gives them. */
+  shield: {} as Record<string, number>,
+  /** The wait before a button can be used again, by the form on it (`bullRush`, `venomFan`). */
+  cooldown: {} as Record<string, number>,
+  /** How much a barrier (`towerShield`, `lightwall`) or a summoned unit (`thrall`, `wellspringTotem`) can take, by its kind. */
+  standing: {} as Record<string, number>,
+};
+
+/** One of DUEL_TUNING's shares, or 1 for anything it does not name. */
+export const duelShare = (table: Readonly<Record<string, number>>, key: string): number => table[key] ?? 1;
+
 // ------------------------------------------------------------------ look-up
 
 export const HERO_DATA = {

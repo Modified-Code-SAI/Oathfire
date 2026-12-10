@@ -1,0 +1,86 @@
+// Duels play the heroes' numbers with DUEL_TUNING's shares laid over them; every other match plays them as they are.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ABILITY_SLOTS, DUEL_TUNING, HERO_DATA, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
+import { initPhysics } from '../src/sim/physics';
+import { BTN } from '../src/sim/types';
+import { v3 } from '../src/sim/vec';
+import { Match } from './helpers';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+/** The tables as the game has them, put back after each test that changes them. */
+const kept = JSON.parse(JSON.stringify(DUEL_TUNING)) as typeof DUEL_TUNING;
+afterEach(() => {
+  for (const key of Object.keys(kept) as Array<keyof typeof DUEL_TUNING>) {
+    const table = DUEL_TUNING[key] as Record<string, number>;
+    for (const k of Object.keys(table)) delete table[k];
+    Object.assign(table, kept[key]);
+  }
+});
+
+/** Every share back to 1, for a test that sets its own. */
+const allOnes = (): void => {
+  for (const key of Object.keys(DUEL_TUNING) as Array<keyof typeof DUEL_TUNING>) {
+    const table = DUEL_TUNING[key] as Record<string, number>;
+    for (const k of Object.keys(table)) {
+      if (key === 'health') table[k] = 1;
+      else delete table[k];
+    }
+  }
+};
+
+describe('duel numbers', () => {
+  it('scale health, damage, healing, shields, waits and what barriers can take, in a duel only', () => {
+    allOnes();
+    DUEL_TUNING.health.warrior = 0.5;
+    DUEL_TUNING.damage.hurledAxe = 0.5;
+    DUEL_TUNING.heal.mendingLight = 0.5;
+    DUEL_TUNING.shield.shieldingVow = 0.5;
+    DUEL_TUNING.cooldown.bullRush = 0.5;
+    DUEL_TUNING.standing.towerShield = 0.5;
+    const seen = [false, true].map((duel) => {
+      const m = new Match(undefined, false, duel);
+      const warrior = m.add('warrior', 0, 0, 0);
+      const cleric = m.add('cleric', 1, 0, 10);
+      m.ready();
+      const hurt = m.sim.damage(cleric, 400, warrior, 'hurledAxe', v3());
+      const other = m.sim.damage(cleric, 400, warrior, 'bullRush', v3());
+      const healed = m.sim.heal(cleric, 400, cleric, 'mendingLight');
+      m.sim.addShield(cleric, 400, 4, cleric, 'shieldingVow');
+      m.hold(warrior, { buttons: BTN.ALT });
+      m.run(0.2);
+      const shield = m.sim.barriers.find((b) => b.kind === 'towerShield')!;
+      m.sim.damageBarrier(shield, 400, cleric, 'rebuke', v3());
+      return { hp: warrior.maxHp, hurt, other, healed, shield: cleric.shield, wait: warrior.hero!.cooldownMax.f, barrier: shield.maxHp - shield.hp };
+    });
+    const [plain, duel] = seen as [(typeof seen)[0], (typeof seen)[0]];
+    expect(plain).toEqual({ hp: WARRIOR.maxHp, hurt: 400, other: 400, healed: 300, shield: 400, wait: ticks(WARRIOR.bullRush.cooldown), barrier: 400 });
+    // Healing on a hero hurt a moment ago lands at its usual share, on top of the duel's.
+    expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800 });
+  });
+
+  it('keeps every share near the numbers made for teams, and names only things the rules have', () => {
+    const shares = Object.values(DUEL_TUNING).flatMap((table) => Object.entries(table as Record<string, number>));
+    for (const [name, share] of shares) {
+      expect(share, name).toBeGreaterThanOrEqual(0.3);
+      expect(share, name).toBeLessThanOrEqual(2);
+    }
+    expect(Object.keys(DUEL_TUNING.health).sort()).toEqual([...HERO_IDS].sort());
+    const forms = new Set(HERO_IDS.flatMap((id) => ABILITY_SLOTS.flatMap((slot) => formsOf(id, slot))));
+    for (const form of Object.keys(DUEL_TUNING.cooldown)) {
+      expect(forms.has(form), form).toBe(true);
+      expect(HERO_IDS.some((id) => typeof (HERO_DATA[id] as unknown as Record<string, { cooldown?: number }>)[form]?.cooldown === 'number'), `${form} waits`).toBe(true);
+    }
+    // Damage, healing, shields and what stands are named as the rules name them: each name is in the rules' code.
+    const rules = ['src/sim/sim.ts', ...readdirSync('src/sim/heroes').map((f) => `src/sim/heroes/${f}`), 'src/sim/types.ts']
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
+    for (const table of [DUEL_TUNING.damage, DUEL_TUNING.heal, DUEL_TUNING.shield, DUEL_TUNING.standing]) {
+      for (const name of Object.keys(table)) expect(rules.includes(`'${name}'`) || forms.has(name), name).toBe(true);
+    }
+  });
+});
