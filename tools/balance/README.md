@@ -57,6 +57,9 @@ What was learned:
   where it has one, and keep waits for the forms that have none.
 - Moving standard forms (`--target average`) evens the rolled duels but throws the standard builds out (a 53-point
   spread once): keep the standards as they are where the other forms can be moved instead.
+- `effect` moves a form's guard, slow, haste, vanish or root (Ironhide, Rootfast, Arresting Light: about 0.2 per log).
+  Hastes, vanishes and a planted shield's standing (Marching Roar, Moonless Hour, Slip Away, Planted Shield) moved
+  nothing: bots make little of them in a duel, so they are left as they are rather than changed for bots alone.
 - Tolling Mace and Knifework are played so badly by bots that a bot with one lost nearly every duel, so in a duel bots
   never pick them (`botBuild`'s `duel`); they are left out of the fit (`--skip`).
 - Some forms flip with bot skill: Bolt from the Blue is far better than Skyfork at skill 0.5 and far worse at 1. The
@@ -69,6 +72,10 @@ A duel is ten defeats or more, so a small edge in each fight becomes a large one
 the defeats against another wins about three duels in four. Kill share (in brackets in the summary) moves less from
 luck and shows the size of an edge; the win rate is what a player feels. The aim is every hero's overall win rate
 near 50% and no pair far from even, at both bot skills.
+
+Heroes are noisy too: at 48 seeds and two skills each hero's win rate moves about 2.7 points from luck (1.9 at 96), so
+a spread of 8 heroes under about 10 to 15 points is mostly luck. Compare two sets of numbers on the same seeds (a
+copy of `main` in a git worktree plays the live numbers), and check on fresh seeds before trusting a change.
 
 Pairs are noisier than heroes: at 48 seeds a pair's share of defeats moves about 0.06 log-odds from luck, as much as
 most of what is left to fix, so fitting all 28 pairs at once (each number against each pair) chased noise and was

@@ -66,6 +66,43 @@ describe('duel numbers', () => {
     expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800, ult: 5 });
   });
 
+  it('make lasting effects stronger or weaker by their ability, in a duel only', () => {
+    allOnes();
+    DUEL_TUNING.effect.ironhide = 0.6;
+    DUEL_TUNING.effect.marchingRoar = 2;
+    DUEL_TUNING.effect.vaultingRush = 1.5;
+    DUEL_TUNING.effect.moonlessHour = 1.5;
+    DUEL_TUNING.effect.arrestingLight = 0.5;
+    const seen = [false, true].map((duel) => {
+      const m = new Match(undefined, false, duel);
+      const warrior = m.add('warrior', 0, 0, 0);
+      const rogue = m.add('rogue', 0, 0, 3);
+      const cleric = m.add('cleric', 1, 0, 10);
+      m.ready();
+      m.sim.addEffect(warrior, 'guard', warrior, 'ironhide', 3, 0.5);
+      m.sim.addEffect(rogue, 'haste', warrior, 'marchingRoar', 3, 1.3);
+      m.sim.addEffect(cleric, 'slow', warrior, 'vaultingRush', 3, 0.6);
+      m.sim.addEffect(rogue, 'stealth', rogue, 'moonlessHour', 4, 1);
+      m.sim.addEffect(cleric, 'guard', cleric, 'anoint', 3, 0.5);
+      const now = m.sim.tick;
+      m.sim.applyRoot(warrior, 2, 'arrestingLight');
+      const stealth = rogue.effects.find((e) => e.kind === 'stealth')!;
+      return {
+        guard: m.sim.damageTakenFactor(warrior),
+        other: m.sim.damageTakenFactor(cleric),
+        haste: +m.sim.speedFactor(rogue).toFixed(3),
+        slow: +m.sim.speedFactor(cleric).toFixed(3),
+        hidden: stealth.until - now,
+        rooted: warrior.frozenUntil - now,
+      };
+    });
+    const [plain, duel] = seen as [(typeof seen)[0], (typeof seen)[0]];
+    expect(plain).toEqual({ guard: 0.5, other: 0.5, haste: 1.3, slow: 0.6, hidden: ticks(4), rooted: ticks(2) });
+    // Ironhide spares 30% instead of 50%, the roar adds twice the speed, the slow takes off 60% instead of 40%, the
+    // vanish lasts half as long again, the root half as long, and Anoint, with no share, is as it was.
+    expect(duel).toEqual({ guard: 0.7, other: 0.5, haste: 1.6, slow: 0.4, hidden: ticks(6), rooted: ticks(1) });
+  });
+
   it('keeps every share near the numbers made for teams, and names only things the rules have', () => {
     const shares = Object.values(DUEL_TUNING).flatMap((table) => Object.entries(table as Record<string, number>));
     for (const [name, share] of shares) {
@@ -84,7 +121,7 @@ describe('duel numbers', () => {
     const rules = ['src/sim/sim.ts', ...readdirSync('src/sim/heroes').map((f) => `src/sim/heroes/${f}`), 'src/sim/types.ts']
       .map((f) => readFileSync(f, 'utf8'))
       .join('\n');
-    for (const table of [DUEL_TUNING.damage, DUEL_TUNING.heal, DUEL_TUNING.shield, DUEL_TUNING.standing]) {
+    for (const table of [DUEL_TUNING.damage, DUEL_TUNING.heal, DUEL_TUNING.shield, DUEL_TUNING.standing, DUEL_TUNING.effect]) {
       for (const name of Object.keys(table)) expect(rules.includes(`'${name}'`) || forms.has(name), name).toBe(true);
     }
   });

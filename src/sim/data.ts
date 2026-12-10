@@ -2218,7 +2218,7 @@ export const SHAMAN = {
  */
 export const DUEL_TUNING = {
   /** Each hero's health in a duel, as a share of their own. */
-  health: { warrior: 0.51, templar: 0.42, pyromancer: 1.29, necromancer: 0.84, rogue: 1.04, druid: 1.8, cleric: 0.97, shaman: 1.46 } as Record<HeroId, number>,
+  health: { warrior: 0.535, templar: 0.42, pyromancer: 1.29, necromancer: 0.84, rogue: 1.04, druid: 1.8, cleric: 0.97, shaman: 1.46 } as Record<HeroId, number>,
   /** Damage dealt, by the ability that deals it (as the rules name it in their events: `hurledAxe`, `venom`). */
   damage: {
     // warrior
@@ -2235,26 +2235,29 @@ export const DUEL_TUNING = {
     // pyromancer
     cinderBolt: 1.08,
     cinderBurst: 1.08,
-    sparkFan: 1.15,
-    sparkBurst: 1.15,
+    sparkFan: 1.1,
+    sparkBurst: 1.1,
     lingeringCinder: 1.11,
     kilnbreath: 2,
     flameLance: 0.4,
     ricochetLance: 0.4,
     frostRing: 1.3,
     emberstep: 1.3,
+    scorchedExit: 0.8,
     cinderfall: 1.3,
     // necromancer
     marrowLance: 0.86,
     knucklebones: 1.34,
     corpseCandle: 0.93,
     witheringGrasp: 1.6,
+    boneThane: 1.2,
     // rogue
     throwingKnives: 1.08,
     barbedKnives: 1.11,
     bleed: 1.11,
     strewnCaltrops: 1.43,
     partingGift: 0.62,
+    hundredKnives: 1.25,
     // druid
     thornVolley: 0.88,
     whipvine: 2,
@@ -2276,11 +2279,13 @@ export const DUEL_TUNING = {
     skyforkArc: 0.65,
     stormleash: 0.91,
     boltFromTheBlue: 1.53,
+    walkingStorm: 1.2,
   } as Record<string, number>,
   /** Healing given, by the ability that gives it. */
   heal: {
     // necromancer
     witheringGrasp: 1.6,
+    barrowSleep: 0.6,
     // druid
     rootfast: 2,
     // shaman
@@ -2363,7 +2368,32 @@ export const DUEL_TUNING = {
     deepwellTotem: 1.44,
   } as Record<string, number>,
   /** How much a barrier (`towerShield`, `lightwall`) or a summoned unit (`thrall`, `wellspringTotem`) can take, by its kind. */
-  standing: {} as Record<string, number>,
+  standing: {
+    // templar
+    rollingDawn: 1.3,
+    // necromancer
+    boneThane: 1.3,
+    // shaman
+    shudderstoneTotem: 1.3,
+  } as Record<string, number>,
+  /**
+   * How strong a form's lasting effect is, by the ability that lays it (`ironhide`, `moonlessHour`): how much a slow
+   * takes off speed or a haste adds, how much of a blow a guard spares or a curse adds, and how long a vanish or a root
+   * lasts. Damage and mending over time go by `damage` and `heal`.
+   */
+  effect: {
+    // warrior
+    ironhide: 0.6,
+    vaultingRush: 1.5,
+    // templar
+    scouringLight: 1.3,
+    // rogue
+    strewnCaltrops: 1.4,
+    // druid
+    rootfast: 1.5,
+    // cleric
+    arrestingLight: 1.5,
+  } as Record<string, number>,
 };
 
 /** One of DUEL_TUNING's shares, or 1 for anything it does not name. */

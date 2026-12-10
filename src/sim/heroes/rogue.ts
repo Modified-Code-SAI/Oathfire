@@ -4,7 +4,7 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { ROGUE as R, ticks } from '../data';
+import { DUEL_TUNING, ROGUE as R, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type Effect, type InputCmd, type Unit } from '../types';
 import { type V3, addScaled, clone, dist, levelDir, normalize, turned, v3 } from '../vec';
@@ -310,7 +310,11 @@ export const rogue: HeroLogic = {
     if (!k.back) {
       let veil: Effect | undefined;
       for (const e of u.effects) if (e.kind === 'stealth' && e.until > sim.tick && (!veil || e.until > veil.until)) veil = e;
-      if (veil) h.gauge = (veil.until - sim.tick) / ticks(veil.ability === 'slipAway' ? R.slipAway.duration : veil.ability === 'moonlessHour' ? R.moonlessHour.duration : R.nightshroud.duration);
+      if (veil) {
+        const full = veil.ability === 'slipAway' ? R.slipAway.duration : veil.ability === 'moonlessHour' ? R.moonlessHour.duration : R.nightshroud.duration;
+        // A duel can make a vanish last longer or shorter: the meter still starts full.
+        h.gauge = (veil.until - sim.tick) / ticks(full * sim.duelShare(DUEL_TUNING.effect, veil.ability));
+      }
     }
   },
 
