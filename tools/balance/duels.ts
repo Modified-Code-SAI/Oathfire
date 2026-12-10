@@ -7,7 +7,7 @@
 //   npx tsx tools/balance/duels.ts [--seeds 24] [--skill 0.5,1] [--heroes warrior,cleric] [--builds standard|rolled]
 //                                  [--target 10] [--minutes 10] [--workers 4] [--out duels.jsonl] [--set KEY=VALUE ...]
 //                                  [--scale KEY=FACTOR ...] [--with a,b] [--first 1] [--shares no]
-//                                  [--levels superEasy,hard --player 0.5] [--size 2]
+//                                  [--levels superEasy,hard --player 0.5 [--stand-ins 1]] [--size 2]
 //
 // The duel is played as the game plays one, with DUEL_TUNING's shares. `--set` changes a number in the rules for this
 // run only, by its path in data.ts, so a change can be measured before it is made: `--set ROGUE.throwingKnives.damage=170`
@@ -20,6 +20,8 @@
 // the other team's bot at that setting (BOT_SKILLS' foes, holding back as they do) with the forms it rolls. Every
 // ordered pair is played, so each foe meets every hero, to see how tough each hero's bot is at each setting. The foe
 // plays as `duelFoeAt` has it, DUEL_TUNING.bots included: `--set DUEL_TUNING.bots.cleric.superEasy=0.8`.
+// `--stand-ins 1` plays one stand-in hero a seed (each in turn) instead of every one: each seed rolls each foe's forms
+// once, and a foe's forms move its toughness as much as its hero does, so many seeds tell more than many stand-ins.
 //
 // `--size 2` plays two against two instead, to the duel's count for it: each seed draws four heroes, two a side
 // (never two Menders on one side), so `--seeds` is the number of duels at each skill. With `--levels` too, the
@@ -202,12 +204,16 @@ export const jobsFor = (heroes: readonly HeroId[], seeds: number, skills: readon
 };
 
 /** A stand-in against each setting's bots: every ordered pair (the stand-in's hero, the foe's), each setting, each seed. */
-export const levelJobsFor = (heroes: readonly HeroId[], seeds: number, levels: readonly BotLevelId[], player: number, target: number, minutes: number, first = 1): DuelJob[] => {
+export const levelJobsFor = (heroes: readonly HeroId[], seeds: number, levels: readonly BotLevelId[], player: number, target: number, minutes: number, first = 1, standIns = heroes.length): DuelJob[] => {
   const jobs: DuelJob[] = [];
   for (const level of levels)
-    for (const a of heroes)
-      for (const b of heroes)
-        for (let seed = first; seed < first + seeds; seed++) jobs.push({ a, b, seed, skill: player, builds: 'rolled', target, minutes, level, player });
+    for (let seed = first; seed < first + seeds; seed++)
+      // Fewer stand-in heroes a seed, taken in turn, play more seeds for as many duels: each seed rolls each foe's forms
+      // once, and how strong a foe is hangs on its forms as much as on its hero.
+      for (let i = 0; i < Math.min(standIns, heroes.length); i++) {
+        const a = heroes[(seed * standIns + i) % heroes.length]!;
+        for (const b of heroes) jobs.push({ a, b, seed, skill: player, builds: 'rolled', target, minutes, level, player });
+      }
   return jobs;
 };
 
@@ -265,7 +271,7 @@ const main = async (): Promise<void> => {
     : size === 2
     ? pairJobsFor(heroes, Number(opt('seeds', '24')), skills, builds, target, minutes, Number(opt('first', '1')))
     : levels.length > 0
-    ? levelJobsFor(heroes, Number(opt('seeds', '24')), levels, Number(opt('player', '0.5')), target, minutes, Number(opt('first', '1')))
+    ? levelJobsFor(heroes, Number(opt('seeds', '24')), levels, Number(opt('player', '0.5')), target, minutes, Number(opt('first', '1')), Number(opt('stand-ins', String(heroes.length))))
     : jobsFor(heroes, Number(opt('seeds', '24')), skills, builds, target, minutes, opt('mirrors', 'yes') === 'yes', Number(opt('first', '1')));
   // `--with a,b` keeps only the pairs that have one of those heroes in them.
   const withs = opt('with', '').split(',').filter(Boolean);

@@ -90,6 +90,12 @@ so at Extreme the toughest heroes are eased rather than the others sharpened. Fr
 foe's share much less than below it (about 0.7 log-odds a setting at the bottom, 0.2 at the top), so the moves there
 are larger.
 
+Each seed rolls each foe's forms once, and a foe's forms move how tough it is as much as its hero does, so a run's
+luck shrinks with its seeds, not its duels: a hero's bot can look tough on one twelve seeds and even on the next.
+`--stand-ins 1` plays one stand-in hero a seed, each in turn, for many more seeds in as many duels, and `shifts.py`
+counts each run by its seeds. Pass 8 refit from 49,000 such duels (160 seeds in the largest run); the moves changed by
+a sixth of a setting at most, and on 120 fresh seeds each setting's spread stayed about 2.5 to 4 points.
+
 ## Two against two
 
 `--size 2` plays 2v2 duels to the duel's count for them: each seed draws four heroes, two a side and never two
@@ -101,7 +107,7 @@ Two against two has numbers of its own on top of the duel's, `pairHealth` and `p
 a hero gives, itself and its team mate alike), so a change there leaves one against one as it is. A Mender's care of
 its team mate is what 2v2 adds: halving only what the Cleric gives her team mate took her side from 94% of the wins
 to 82%, so she gives less to both instead (`--set DUEL_TUNING.pairMending.cleric=0.55` took it to 74%; 0.42, with a
-sturdier Warrior and Druid, to 58%).
+sturdier Warrior and Druid, to 58%; 0.39 and a sturdier Rogue, to 55%).
 
 `--size 2 --levels ...` plays a stand-in and a team mate's bot at the setting against two of the setting's bots, the
 four heroes drawn for each seed; `levels2.py` fits each foe hero's toughness with who else was in the duel taken out.
