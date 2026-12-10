@@ -196,6 +196,19 @@ const PUT_OUT_WAYS: readonly { x: number; z: number }[] = [
 const SLOTS: readonly CooldownSlot[] = ['alt', 'q', 'f'];
 /** Effects that count as harm: a cleanse removes them, and immunity keeps them off. */
 const HARMFUL: ReadonlySet<EffectKind> = new Set<EffectKind>(['slow', 'dot', 'mark', 'brittle']);
+
+/**
+ * An effect at a duel's share of its strength (DUEL_TUNING.effect): a slow takes off, and a guard spares, that share of
+ * what it did; a haste adds, and a curse adds to a blow, that share of what it did; a vanish lasts that share of its
+ * time. Nothing slows or spares more than nine tenths. Other effects stay as they are.
+ */
+const duelEffect = (kind: EffectKind, seconds: number, value: number, share: number): [number, number] => {
+  if (share === 1) return [seconds, value];
+  if (kind === 'slow' || kind === 'guard') return [seconds, Math.min(1, Math.max(0.1, 1 - (1 - value) * share))];
+  if (kind === 'haste' || kind === 'brittle') return [seconds, Math.max(1, 1 + (value - 1) * share)];
+  if (kind === 'stealth') return [seconds * share, value];
+  return [seconds, value];
+};
 /** The health a friendly dummy starts with, and sinks back to when left alone. */
 export const friendRest = (u: Unit, kind: FriendlyDummy): number => Math.round(u.maxHp * FRIEND_DUMMY[kind].rest);
 
@@ -1687,6 +1700,8 @@ export class Sim {
   ): boolean {
     if (!target.alive || target.removed) return false;
     if (HARMFUL.has(kind) && source.team !== target.team && this.shrugsOff(target)) return false;
+    // A duel can make a form's lasting effect stronger or weaker (DUEL_TUNING.effect).
+    if (this.options.duel) [seconds, value] = duelEffect(kind, seconds, value, duelShare(DUEL_TUNING.effect, ability));
     if (kind === 'slow' && source.team !== target.team && this.isSteady(target)) return false;
     const until = this.tick + ticks(seconds);
     const existing = target.effects.find((e) => e.kind === kind && e.ability === ability && e.source === source.id);
@@ -1758,7 +1773,7 @@ export class Sim {
   /** Roots a unit in place: it can still look, shoot and cast. */
   applyRoot(target: Unit, seconds: number, ability = ''): void {
     if (!target.alive || target.removed || this.holdsFirm(target)) return;
-    const duration = this.diminish(target, seconds);
+    const duration = this.diminish(target, seconds * this.duelShare(DUEL_TUNING.effect, ability));
     target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
     target.rootAbility = ability;
     target.vel = v3();

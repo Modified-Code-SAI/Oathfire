@@ -53,7 +53,7 @@ end = src.index('\n};\n', start)
 body = src[start:end]
 health = ', '.join(f'{h}: {tuning["health"][h]:g}' for h in HEROES)
 body = re.sub(r'  health: \{[^}]*\} as Record<HeroId, number>,', f'  health: {{ {health} }} as Record<HeroId, number>,', body)
-for name in ('damage', 'heal', 'shield', 'cooldown', 'standing'):
+for name in ('damage', 'heal', 'shield', 'cooldown', 'standing', 'effect'):
     body = re.sub(rf'    {name}: \{{[^}}]*\}} as Record<string, number>,|  {name}: \{{[^}}]*\}} as Record<string, number>,',
                   lambda _: table(name, tuning.get(name, {}), '  '), body, count=1)
 open(args.data, 'w').write(src[:start] + body + src[end:])
