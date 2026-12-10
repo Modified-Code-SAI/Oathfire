@@ -22,13 +22,14 @@
 // plays as `duelFoeAt` has it, DUEL_TUNING.bots included: `--set DUEL_TUNING.bots.cleric.superEasy=0.8`.
 //
 // `--size 2` plays two against two instead, to the duel's count for it: each seed draws four heroes, two a side
-// (never two Menders on one side), so `--seeds` is the number of duels at each skill.
+// (never two Menders on one side), so `--seeds` is the number of duels at each skill. With `--levels` too, the
+// stand-in and a team mate's bot at the setting play two of the setting's bots, one duel a seed at each setting.
 
 import { spawn } from 'node:child_process';
 import { createWriteStream, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Bot, type BotWorld } from '../../src/sim/bots/brain';
-import { duelFoeAt } from '../../src/sim/bots/levels';
+import { BOT_SKILLS, type BotLevel, duelFoeAt } from '../../src/sim/bots/levels';
 import { navFor } from '../../src/sim/bots/nav';
 import { botBuild } from '../../src/sim/bots/profiles';
 import * as DATA from '../../src/sim/data';
@@ -122,11 +123,13 @@ export const playDuel = async (job: DuelJob): Promise<DuelResult> => {
   const rng = seededRng(job.seed);
   const forms = seededRng(job.seed ^ 0x5f0f3a17);
   const world: BotWorld = { sim, nav, rng, skill: job.skill };
-  // Against a setting's bots, the stand-in plays at its own skill and the foe as that setting's bot of its hero does.
-  const foe = job.level ? duelFoeAt(job.b, BOT_LEVELS.indexOf(job.level)) : null;
-  const worlds: [BotWorld, BotWorld] = foe
-    ? [{ ...world, skill: job.player ?? job.skill }, { ...world, skill: foe.skill, ...(foe.ease ? { ease: foe.ease } : {}) }]
-    : [world, world];
+  // Against a setting's bots, the stand-in plays at its own skill and each foe as that setting's bot of its hero does;
+  // two against two, the stand-in's team mate plays as a team mate's bot does at the setting.
+  const level = job.level ? BOT_LEVELS.indexOf(job.level) : -1;
+  const playing = (as: BotLevel): BotWorld => ({ ...world, skill: as.skill, ...(as.ease ? { ease: as.ease } : {}) });
+  const foe = job.level ? duelFoeAt(job.b, level) : null;
+  const worlds: [BotWorld, BotWorld] = foe ? [{ ...world, skill: job.player ?? job.skill }, playing(foe)] : [world, world];
+  const mates: [BotWorld, BotWorld] = job.level && job.b2 ? [playing(BOT_SKILLS[job.level].friends), playing(duelFoeAt(job.b2, level))] : worlds;
   // Odd seeds put a at the far end of the yard, so each pair is played from both ends.
   const aTeam = job.seed & 1;
   const rolled = (hero: HeroId): Build => botBuild(hero, forms, job.shares !== false);
@@ -136,10 +139,10 @@ export const playDuel = async (job: DuelJob): Promise<DuelResult> => {
   const ub = sim.addHero(job.b, 1 - aTeam, 0, { body: 'female', build: builds[1] });
   const bots = [new Bot(worlds[0], ua), new Bot(worlds[1], ub)];
   // Two against two: each side's team mate, played as its side is.
-  const builds2: [Build, Build] | undefined = job.a2 && job.b2 ? [pick(job.a2), pick(job.b2)] : undefined;
+  const builds2: [Build, Build] | undefined = job.a2 && job.b2 ? (foe ? [rolled(job.a2), rolled(job.b2)] : [pick(job.a2), pick(job.b2)]) : undefined;
   if (job.a2 && job.b2 && builds2) {
-    bots.push(new Bot(worlds[0], sim.addHero(job.a2, aTeam, 1, { body: 'female', build: builds2[0] })));
-    bots.push(new Bot(worlds[1], sim.addHero(job.b2, 1 - aTeam, 1, { body: 'male', build: builds2[1] })));
+    bots.push(new Bot(mates[0], sim.addHero(job.a2, aTeam, 1, { body: 'female', build: builds2[0] })));
+    bots.push(new Bot(mates[1], sim.addHero(job.b2, 1 - aTeam, 1, { body: 'male', build: builds2[1] })));
   }
   const side = (team: number): 0 | 1 => (team === aTeam ? 0 : 1);
   const score: [number, number] = [0, 0];
@@ -214,22 +217,32 @@ export const levelJobsFor = (heroes: readonly HeroId[], seeds: number, levels: r
  */
 export const pairJobsFor = (heroes: readonly HeroId[], seeds: number, skills: readonly number[], builds: DuelJob['builds'], target: number, minutes: number, first = 1): DuelJob[] => {
   const jobs: DuelJob[] = [];
-  const mends = (h: HeroId): boolean => HERO_DATA[h].role === 'mender';
   for (const skill of skills)
-    for (let seed = first; seed < first + seeds; seed++) {
-      const draw = seededRng(seed ^ 0x2b7e1516);
-      const left = [...heroes];
-      for (let i = left.length - 1; i > 0; i--) {
-        const j = Math.floor(draw() * (i + 1));
-        [left[i], left[j]] = [left[j]!, left[i]!];
-      }
-      const [a, a2, b, b2] = left as [HeroId, HeroId, HeroId, HeroId];
-      // Two Menders on one side: one of them swaps with a hero of the other side that is not one.
-      if (mends(a) && mends(a2)) jobs.push({ a, a2: mends(b) ? b2 : b, b: mends(b) ? b : b2, b2: a2, seed, skill, builds, target, minutes });
-      else if (mends(b) && mends(b2)) jobs.push({ a, a2: b2, b, b2: a2, seed, skill, builds, target, minutes });
-      else jobs.push({ a, a2, b, b2, seed, skill, builds, target, minutes });
-    }
+    for (let seed = first; seed < first + seeds; seed++) jobs.push({ ...pairDraw(heroes, seed), seed, skill, builds, target, minutes });
   return jobs;
+};
+
+/** A stand-in and a team mate's bot against two of a setting's bots: four heroes drawn for each seed, each setting. */
+export const pairLevelJobsFor = (heroes: readonly HeroId[], seeds: number, levels: readonly BotLevelId[], player: number, target: number, minutes: number, first = 1): DuelJob[] => {
+  const jobs: DuelJob[] = [];
+  for (const level of levels)
+    for (let seed = first; seed < first + seeds; seed++) jobs.push({ ...pairDraw(heroes, seed), seed, skill: player, builds: 'rolled', target, minutes, level, player });
+  return jobs;
+};
+
+/** Four heroes for a seed, two a side: a Mender drawn beside another swaps with a hero of the other side who is not one. */
+const pairDraw = (heroes: readonly HeroId[], seed: number): { a: HeroId; a2: HeroId; b: HeroId; b2: HeroId } => {
+  const mends = (h: HeroId): boolean => HERO_DATA[h].role === 'mender';
+  const draw = seededRng(seed ^ 0x2b7e1516);
+  const left = [...heroes];
+  for (let i = left.length - 1; i > 0; i--) {
+    const j = Math.floor(draw() * (i + 1));
+    [left[i], left[j]] = [left[j]!, left[i]!];
+  }
+  const [a, a2, b, b2] = left as [HeroId, HeroId, HeroId, HeroId];
+  if (mends(a) && mends(a2)) return { a, a2: mends(b) ? b2 : b, b: mends(b) ? b : b2, b2: a2 };
+  if (mends(b) && mends(b2)) return { a, a2: b2, b, b2: a2 };
+  return { a, a2, b, b2 };
 };
 
 const worker = async (file: string, part: number, parts: number): Promise<void> => {
@@ -247,7 +260,9 @@ const main = async (): Promise<void> => {
   const minutes = Number(opt('minutes', String(DUEL.minutes)));
   const levels = opt('levels', '').split(',').filter(Boolean) as BotLevelId[];
   for (const l of levels) if (!BOT_LEVELS.includes(l)) throw new Error(`no bot setting ${l}`);
-  const all = size === 2
+  const all = size === 2 && levels.length > 0
+    ? pairLevelJobsFor(heroes, Number(opt('seeds', '24')), levels, Number(opt('player', '0.5')), target, minutes, Number(opt('first', '1')))
+    : size === 2
     ? pairJobsFor(heroes, Number(opt('seeds', '24')), skills, builds, target, minutes, Number(opt('first', '1')))
     : levels.length > 0
     ? levelJobsFor(heroes, Number(opt('seeds', '24')), levels, Number(opt('player', '0.5')), target, minutes, Number(opt('first', '1')))
