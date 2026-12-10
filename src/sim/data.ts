@@ -2395,6 +2395,23 @@ export const DUEL_TUNING = {
     // cleric
     arrestingLight: 2,
   } as Record<string, number>,
+  /**
+   * How much tougher (above 0) or easier (below) the other team's bot of each hero plays than its bot setting, by
+   * setting, in settings along BOT_LEVELS (-0.5 plays halfway to the setting below): `{ cleric: { superEasy: 0.8 } }`.
+   * Hero numbers do not change, only how well the bot plays them, so that at any setting each hero's bot is about as
+   * hard to beat as any other's (see `duelFoeAt` in src/sim/bots/levels.ts). Measured with a stand-in for the player
+   * against each setting's bots (tools/balance/duels.ts `--levels`).
+   */
+  bots: {
+    warrior: { superEasy: -0.31, easy: -0.23, normal: -0.16, tough: 0.07, hard: 0.1 },
+    templar: { superEasy: 0.59, easy: 0.58, normal: 0.37, tough: 0.22, hard: 0.12 },
+    pyromancer: { superEasy: -0.12, easy: -0.11, normal: -0.06, hard: 0.07 },
+    necromancer: { superEasy: -0.82, easy: -0.5, normal: -0.36, tough: -0.11, hard: 0.14 },
+    rogue: { normal: 0.06, tough: 0.34, hard: 0.17 },
+    druid: { superEasy: -1, easy: -0.94, normal: -0.84, tough: -0.23, hard: -0.11, extreme: -0.18 },
+    cleric: { superEasy: 1.26, easy: 1.05, normal: 0.63, tough: 0.27, extreme: -0.3 },
+    shaman: { superEasy: 0.16, easy: 0.09, tough: -0.24, hard: -0.17 },
+  } as Partial<Record<HeroId, Record<string, number>>>,
 };
 
 /** One of DUEL_TUNING's shares, or 1 for anything it does not name. */
