@@ -411,8 +411,10 @@ export class Match extends MatchCore<Seat, ServerSim> {
     if (!map) throw new Error(`Unknown map: ${options.mapId}`);
     const practice = options.practice ?? false;
     const collision = new MapCollision(map);
-    // A duel plays the heroes' duel numbers (DUEL_TUNING in src/sim/data.ts).
-    super(new ServerSim(collision, map, { practice, duel: options.game === 'duel' }), map, collision);
+    // A duel plays the heroes' duel numbers (DUEL_TUNING in src/sim/data.ts), and two against two its pair shares too.
+    const duel = options.game === 'duel';
+    const pairs = duel && Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM) === 2;
+    super(new ServerSim(collision, map, { practice, duel, pairs }), map, collision);
     this.idleBots = options.idleBots ?? false;
     this.code = options.code;
     this.now = options.now ?? (() => performance.now());

@@ -80,6 +80,8 @@ export interface SimOptions {
   practice: boolean;
   /** A duel, one against one or two against two: DUEL_TUNING's shares are laid over the heroes' numbers. */
   duel?: boolean;
+  /** A duel two against two: DUEL_TUNING's pair shares are laid over the duel's too. */
+  pairs?: boolean;
 }
 
 export interface HeroOptions {
@@ -320,7 +322,7 @@ export class Sim {
         yaw: spawn.yaw,
         radius: BODY.radius,
         height: BODY.height,
-        maxHp: Math.round(logic.numbers.maxHp * (this.options.duel ? DUEL_TUNING.health[heroId] : 1)),
+        maxHp: Math.round(logic.numbers.maxHp * (this.options.duel ? DUEL_TUNING.health[heroId] * (this.options.pairs ? (DUEL_TUNING.pairHealth[heroId] ?? 1) : 1) : 1)),
         hero,
       }),
     );
@@ -1215,6 +1217,11 @@ export class Sim {
     return this.options.duel ? duelShare(table, key) : 1;
   }
 
+  /** In a duel two against two, the share of a hero's own number that DUEL_TUNING's pair table gives it; 1 elsewhere. */
+  private pairShare(table: Partial<Record<HeroId, number>>, unit: Unit): number {
+    return this.options.duel && this.options.pairs && unit.hero ? (table[unit.hero.heroId] ?? 1) : 1;
+  }
+
   /** Damage-taken multiplier from effects. Only the strongest protection applies, and only the worst curse. */
   damageTakenFactor(u: Unit): number {
     let guard = 1, brittle = 1;
@@ -1598,7 +1605,7 @@ export class Sim {
    */
   heal(target: Unit, amount: number, source: Unit, ability: string): number {
     if (!target.alive || target.removed || amount <= 0) return 0;
-    let scaled = amount * this.duelShare(DUEL_TUNING.heal, ability);
+    let scaled = amount * this.duelShare(DUEL_TUNING.heal, ability) * this.pairShare(DUEL_TUNING.pairMending, source);
     if (target.hero && this.tick - target.lastDamagedTick < ticks(COMBAT.underFireWindow)) {
       scaled *= COMBAT.underFireHealing;
     }
@@ -1617,7 +1624,7 @@ export class Sim {
    * rather than stacking.
    */
   addShield(target: Unit, given: number, seconds: number, source: Unit, ability: string): void {
-    const amount = given * this.duelShare(DUEL_TUNING.shield, ability);
+    const amount = given * this.duelShare(DUEL_TUNING.shield, ability) * this.pairShare(DUEL_TUNING.pairMending, source);
     if (!target.alive || target.removed || amount <= 0) return;
     const old = target.shields.findIndex((s) => s.ability === ability && s.source === source.id);
     if (old >= 0) target.shields.splice(old, 1);

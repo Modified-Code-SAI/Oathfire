@@ -2395,6 +2395,13 @@ export const DUEL_TUNING = {
     // cleric
     arrestingLight: 2,
   } as Record<string, number>,
+  /** Two against two only: each hero's health, as a share of its duel health above. */
+  pairHealth: { warrior: 1.2, druid: 1.3, shaman: 0.9 } as Partial<Record<HeroId, number>>,
+  /**
+   * Two against two only: the healing and shields each hero gives, to itself and its team mate alike, as a share of its
+   * duel's above. A Mender's care of a team mate decides too much there, and one against one has no team mate to weigh.
+   */
+  pairMending: { cleric: 0.42 } as Partial<Record<HeroId, number>>,
   /**
    * How much tougher (above 0) or easier (below) the other team's bot of each hero plays than its bot setting, by
    * setting, in settings along BOT_LEVELS (-0.5 plays halfway to the setting below): `{ cleric: { superEasy: 0.8 } }`.

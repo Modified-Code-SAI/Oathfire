@@ -95,6 +95,8 @@ describe('in a duel with bots', () => {
       const seated = lobby.enter(ada, hello({ game: 'duel', duelSize: 2, bots: true, level: 'tough', team: 0 }))!;
       const room = seated.match;
       lobby.step();
+      // Two against two plays the duel's pair shares too.
+      expect(room.sim.options).toMatchObject({ duel: true, pairs: true });
       const mine = seated.player.seat.team;
       const bots = room.seats.filter((s) => s.player === null);
       expect(bots).toHaveLength(3);

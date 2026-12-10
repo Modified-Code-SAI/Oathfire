@@ -18,8 +18,8 @@ export class Match {
   private readonly views = new Map<number, { yaw: number; pitch: number }>();
   private readonly held = new Map<number, Cmd>();
 
-  constructor(map: MapDef = ARENA, practice = false, duel = false) {
-    this.sim = new Sim(new MapCollision(map), map, { practice, duel });
+  constructor(map: MapDef = ARENA, practice = false, duel = false, pairs = false) {
+    this.sim = new Sim(new MapCollision(map), map, { practice, duel, pairs });
   }
 
   /**
