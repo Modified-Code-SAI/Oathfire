@@ -848,6 +848,25 @@ describe('bots', () => {
     for (const hero of HERO_IDS) for (const slot of ABILITY_SLOTS) for (const form of formsOf(hero, slot)) expect(seen.has(form), form).toBe(true);
   });
 
+  it('leaves out the two short weapons it plays badly in a duel, and only those', () => {
+    const rng = seeded(5);
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      for (const hero of HERO_IDS) {
+        const build = botBuild(hero, rng, true);
+        for (const slot of ABILITY_SLOTS) seen.add(formOf(hero, slot, build));
+      }
+    }
+    const missing = HERO_IDS.flatMap((hero) => ABILITY_SLOTS.flatMap((slot) => formsOf(hero, slot).filter((form) => !seen.has(form))));
+    expect(missing.sort()).toEqual(['knifework', 'tollingMace']);
+    // One roll for each button either way, so the rest of a seeded duel does not shift.
+    const a = seeded(9);
+    const b = seeded(9);
+    botBuild('templar', a, true);
+    botBuild('templar', b);
+    expect(a()).toBe(b());
+  });
+
   it('can walk from either team\'s start to the other', () => {
     const map = MAPS[DEFAULT_MAP]!;
     const collision = new MapCollision(map);

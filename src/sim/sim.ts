@@ -1960,7 +1960,9 @@ export class Sim {
   addUlt(u: Unit, percent: number): void {
     const h = u.hero;
     if (!h || h.ult >= 100 || h.ultLocked) return;
-    h.ult = Math.min(100, h.ult + percent * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
+    // A duel can make an ultimate fill slower or faster by its form, as it does a button's wait.
+    const wait = this.duelShare(DUEL_TUNING.cooldown, formOf(h.heroId, 'ult', h.build));
+    h.ult = Math.min(100, h.ult + (percent / wait) * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
     if (h.ult >= 100) this.events.push({ type: 'ultReady', unit: u.id });
   }
 

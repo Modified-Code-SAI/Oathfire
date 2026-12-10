@@ -2,7 +2,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ABILITY_SLOTS, DUEL_TUNING, HERO_DATA, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
+import { ABILITY_SLOTS, DUEL_TUNING, HERO_IDS, WARRIOR, formsOf, ticks } from '../src/sim/data';
 import { initPhysics } from '../src/sim/physics';
 import { BTN } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -34,13 +34,14 @@ const allOnes = (): void => {
 };
 
 describe('duel numbers', () => {
-  it('scale health, damage, healing, shields, waits and what barriers can take, in a duel only', () => {
+  it('scale health, damage, healing, shields, waits, ultimates and what barriers can take, in a duel only', () => {
     allOnes();
     DUEL_TUNING.health.warrior = 0.5;
     DUEL_TUNING.damage.hurledAxe = 0.5;
     DUEL_TUNING.heal.mendingLight = 0.5;
     DUEL_TUNING.shield.shieldingVow = 0.5;
     DUEL_TUNING.cooldown.bullRush = 0.5;
+    DUEL_TUNING.cooldown.avalanche = 2;
     DUEL_TUNING.standing.towerShield = 0.5;
     const seen = [false, true].map((duel) => {
       const m = new Match(undefined, false, duel);
@@ -55,12 +56,14 @@ describe('duel numbers', () => {
       m.run(0.2);
       const shield = m.sim.barriers.find((b) => b.kind === 'towerShield')!;
       m.sim.damageBarrier(shield, 400, cleric, 'rebuke', v3());
-      return { hp: warrior.maxHp, hurt, other, healed, shield: cleric.shield, wait: warrior.hero!.cooldownMax.f, barrier: shield.maxHp - shield.hp };
+      warrior.hero!.ult = 0;
+      m.sim.addUlt(warrior, 10);
+      return { hp: warrior.maxHp, hurt, other, healed, shield: cleric.shield, wait: warrior.hero!.cooldownMax.f, barrier: shield.maxHp - shield.hp, ult: warrior.hero!.ult };
     });
     const [plain, duel] = seen as [(typeof seen)[0], (typeof seen)[0]];
-    expect(plain).toEqual({ hp: WARRIOR.maxHp, hurt: 400, other: 400, healed: 300, shield: 400, wait: ticks(WARRIOR.bullRush.cooldown), barrier: 400 });
+    expect(plain).toEqual({ hp: WARRIOR.maxHp, hurt: 400, other: 400, healed: 300, shield: 400, wait: ticks(WARRIOR.bullRush.cooldown), barrier: 400, ult: 10 });
     // Healing on a hero hurt a moment ago lands at its usual share, on top of the duel's.
-    expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800 });
+    expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800, ult: 5 });
   });
 
   it('keeps every share near the numbers made for teams, and names only things the rules have', () => {
@@ -71,9 +74,11 @@ describe('duel numbers', () => {
     }
     expect(Object.keys(DUEL_TUNING.health).sort()).toEqual([...HERO_IDS].sort());
     const forms = new Set(HERO_IDS.flatMap((id) => ABILITY_SLOTS.flatMap((slot) => formsOf(id, slot))));
+    // Every button but the primary waits between uses, and an ultimate fills: those are the forms a wait share can name.
+    const primaries = new Set(HERO_IDS.flatMap((id) => formsOf(id, 'primary')));
     for (const form of Object.keys(DUEL_TUNING.cooldown)) {
       expect(forms.has(form), form).toBe(true);
-      expect(HERO_IDS.some((id) => typeof (HERO_DATA[id] as unknown as Record<string, { cooldown?: number }>)[form]?.cooldown === 'number'), `${form} waits`).toBe(true);
+      expect(primaries.has(form), `${form} is a primary`).toBe(false);
     }
     // Damage, healing, shields and what stands are named as the rules name them: each name is in the rules' code.
     const rules = ['src/sim/sim.ts', ...readdirSync('src/sim/heroes').map((f) => `src/sim/heroes/${f}`), 'src/sim/types.ts']

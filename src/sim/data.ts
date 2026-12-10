@@ -2212,36 +2212,156 @@ export const SHAMAN = {
  *
  * Each share is measured, not guessed: tools/balance/duels.ts plays every pair of heroes against each other many
  * times, bot against bot at the same skill, and these are moved pass by pass until no hero wins much more than half.
+ * Bots roll a form for every button, so the other forms are tuned too (tools/balance/forms.py), each toward the
+ * others of its button, and health so that a hero's standard build and its rolled forms both come out near even.
  * Anything not named here is played as it is (a share of 1).
  */
 export const DUEL_TUNING = {
   /** Each hero's health in a duel, as a share of their own. */
-  health: { warrior: 0.54, templar: 0.5, pyromancer: 1.4, necromancer: 1, rogue: 1, druid: 1.27, cleric: 1, shaman: 1 } as Record<HeroId, number>,
+  health: { warrior: 0.51, templar: 0.42, pyromancer: 1.29, necromancer: 0.84, rogue: 1.04, druid: 1.8, cleric: 0.97, shaman: 1.46 } as Record<HeroId, number>,
   /** Damage dealt, by the ability that deals it (as the rules name it in their events: `hurledAxe`, `venom`). */
   damage: {
-    sunhammer: 0.78,
-    cinderBolt: 1.3,
-    cinderBurst: 1.3,
-    kilnbreath: 1.3,
+    // warrior
+    returningAxe: 0.87,
+    twinHatchets: 1.28,
+    dreadRoar: 1.24,
+    breakthrough: 1.34,
+    vaultingRush: 1.6,
+    // templar
+    sunhammer: 0.82,
+    noonstar: 0.99,
+    noonstarBurst: 0.99,
+    scouringLight: 1.44,
+    // pyromancer
+    cinderBolt: 1.08,
+    cinderBurst: 1.08,
+    sparkFan: 1.15,
+    sparkBurst: 1.15,
+    lingeringCinder: 1.11,
+    kilnbreath: 2,
+    flameLance: 0.4,
+    ricochetLance: 0.4,
     frostRing: 1.3,
-    cinderfall: 1.3,
     emberstep: 1.3,
-    marrowLance: 1.08,
-    throwingKnives: 1.2,
-    thornVolley: 1.25,
-    direCat: 1.25,
-    elderbear: 1.25,
+    cinderfall: 1.3,
+    // necromancer
+    marrowLance: 0.86,
+    knucklebones: 1.34,
+    corpseCandle: 0.93,
+    witheringGrasp: 1.6,
+    // rogue
+    throwingKnives: 1.08,
+    barbedKnives: 1.11,
+    bleed: 1.11,
+    strewnCaltrops: 1.43,
+    partingGift: 0.62,
+    // druid
+    thornVolley: 0.88,
+    whipvine: 2,
+    longthorn: 0.72,
     snaringRoots: 1.25,
-    rebuke: 1.08,
-    skyfork: 0.85,
-    skyforkArc: 0.85,
+    reelingVine: 0.72,
+    direCat: 1.25,
+    stalkingCat: 0.4,
+    boundingCat: 1.35,
+    elderbear: 1.25,
+    // cleric
+    rebuke: 1.02,
+    reproach: 1.1,
+    tithingLight: 0.94,
+    arrestingLight: 2,
+    dirgeOfDusk: 1.4,
+    // shaman
+    skyfork: 0.65,
+    skyforkArc: 0.65,
+    stormleash: 0.91,
+    boltFromTheBlue: 1.53,
   } as Record<string, number>,
   /** Healing given, by the ability that gives it. */
-  heal: { wellspringTotem: 0.4 } as Record<string, number>,
+  heal: {
+    // necromancer
+    witheringGrasp: 1.6,
+    // druid
+    rootfast: 2,
+    // shaman
+    wellspringTotem: 0.4,
+  } as Record<string, number>,
   /** Shields given, by the ability that gives them. */
-  shield: {} as Record<string, number>,
-  /** The wait before a button can be used again, by the form on it (`bullRush`, `venomFan`). */
-  cooldown: {} as Record<string, number>,
+  shield: {
+    // warrior
+    unbroken: 0.65,
+    // necromancer
+    witheringGrasp: 1.6,
+    // druid
+    bristle: 2,
+    denkeeper: 1.8,
+    redmaw: 1.8,
+    // cleric
+    wingedVow: 2,
+    loneWing: 1.7,
+  } as Record<string, number>,
+  /** The wait before a button can be used again, by the form on it (`bullRush`, `venomFan`), and for an ultimate's form (`avalanche`) how long it takes to fill. */
+  cooldown: {
+    // warrior
+    raiseShield: 0.8,
+    ironhide: 1.37,
+    rallyingRoar: 1.15,
+    marchingRoar: 0.87,
+    bullRush: 1.12,
+    vaultingRush: 0.89,
+    unbroken: 1.12,
+    // templar
+    daymantle: 1.44,
+    rollingDawn: 0.83,
+    pilgrimsHalo: 1.18,
+    scouringLight: 0.62,
+    suncrowned: 1.39,
+    // pyromancer
+    flameLance: 1.31,
+    rimewall: 1.74,
+    scorchedExit: 1.5,
+    doubleStep: 1.3,
+    // necromancer
+    witheringGrasp: 0.65,
+    ribcage: 1.75,
+    brittleHex: 1.14,
+    charnelRush: 1.16,
+    boneThane: 0.84,
+    gravewalk: 0.86,
+    barrowSleep: 2,
+    coldPassage: 0.55,
+    // rogue
+    venomFan: 1.17,
+    nightshroud: 0.88,
+    slipAway: 1.94,
+    bloodUp: 0.88,
+    duskstep: 0.88,
+    partingGift: 1.81,
+    moonlessHour: 0.86,
+    // druid
+    brambleHide: 1.6,
+    bristle: 0.77,
+    rootfast: 0.4,
+    snaringRoots: 0.9,
+    reelingVine: 1.17,
+    direCat: 0.86,
+    boundingCat: 0.57,
+    elderbear: 1.12,
+    // cleric
+    carriedVigil: 1.74,
+    arrestingLight: 0.51,
+    shieldingVow: 1.23,
+    wingedVow: 0.85,
+    dirgeOfDusk: 0.76,
+    anoint: 1.25,
+    // shaman
+    wellspringTotem: 1.13,
+    suddenRain: 1.11,
+    twinSprings: 0.79,
+    graniteTotem: 1.14,
+    walkingStorm: 0.75,
+    deepwellTotem: 1.44,
+  } as Record<string, number>,
   /** How much a barrier (`towerShield`, `lightwall`) or a summoned unit (`thrall`, `wellspringTotem`) can take, by its kind. */
   standing: {} as Record<string, number>,
 };
