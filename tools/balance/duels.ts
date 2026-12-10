@@ -6,10 +6,13 @@
 //
 //   npx tsx tools/balance/duels.ts [--seeds 24] [--skill 0.5,1] [--heroes warrior,cleric] [--builds standard|rolled]
 //                                  [--target 10] [--minutes 10] [--workers 4] [--out duels.jsonl] [--set KEY=VALUE ...]
+//                                  [--scale KEY=FACTOR ...] [--with a,b] [--first 1] [--shares no]
 //
 // The duel is played as the game plays one, with DUEL_TUNING's shares. `--set` changes a number in the rules for this
 // run only, by its path in data.ts, so a change can be measured before it is made: `--set ROGUE.throwingKnives.damage=170`
-// or `--set DUEL_TUNING.health.warrior=0.6`.
+// or `--set DUEL_TUNING.health.warrior=0.6`. `--scale PATH=FACTOR` multiplies what is there instead (1 if nothing is),
+// and `--with a,b` plays only the pairs those heroes are in. `--first 101` starts the seeds there, for fresh duels to
+// check a change found on the first ones. `--shares no` leaves DUEL_TUNING out, to compare with the team numbers.
 
 import { spawn } from 'node:child_process';
 import { createWriteStream, readFileSync, writeFileSync } from 'node:fs';
@@ -33,6 +36,8 @@ export interface DuelJob {
   builds: 'standard' | 'rolled';
   target: number;
   minutes: number;
+  /** False to play the heroes' team numbers, without DUEL_TUNING's shares (to see what the shares do). */
+  shares?: boolean;
 }
 
 export interface DuelResult extends DuelJob {
@@ -55,12 +60,14 @@ const opt = (name: string, fallback: string): string => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] !== undefined ? args[i + 1]! : fallback;
 };
-const sets = (): string[] => args.flatMap((a, i) => (a === '--set' && args[i + 1] ? [args[i + 1]!] : []));
+/** Every `--set PATH=VALUE`, and every `--scale PATH=FACTOR` (the number as it stands, or 1 if unnamed, times FACTOR). */
+const sets = (): string[] => args.flatMap((a, i) => ((a === '--set' || a === '--scale') && args[i + 1] ? [`${a === '--scale' ? '*' : ''}${args[i + 1]!}`] : []));
 
 /** Changes numbers in the rules' tables for this process, by path: `ROGUE.abilities.throwingKnives.damage=95`. */
 export const applySets = (list: readonly string[]): void => {
   for (const s of list) {
-    const [path, value] = s.split('=') as [string, string];
+    const scale = s.startsWith('*');
+    const [path, value] = (scale ? s.slice(1) : s).split('=') as [string, string];
     const keys = path.split('.');
     let at: Record<string, unknown> = DATA as unknown as Record<string, unknown>;
     for (const k of keys.slice(0, -1)) {
@@ -72,7 +79,7 @@ export const applySets = (list: readonly string[]): void => {
     // DUEL_TUNING's tables name only what they change, so a new name may be given there.
     if (!(last in at) && keys[0] !== 'DUEL_TUNING') throw new Error(`no ${last} in ${path}`);
     const was = at[last];
-    const now = typeof was === 'number' || was === undefined ? Number(value) : typeof was === 'boolean' ? value === 'true' : value;
+    const now = scale ? (typeof was === 'number' ? was : 1) * Number(value) : typeof was === 'number' || was === undefined ? Number(value) : typeof was === 'boolean' ? value === 'true' : value;
     try {
       at[last] = now;
     } catch {
@@ -91,13 +98,13 @@ export const playDuel = async (job: DuelJob): Promise<DuelResult> => {
   await (ready ??= initPhysics());
   collision ??= new MapCollision(MATCH_YARD);
   nav ??= navFor(MATCH_YARD, collision);
-  const sim = new Sim(collision, MATCH_YARD, { practice: false, duel: true });
+  const sim = new Sim(collision, MATCH_YARD, { practice: false, duel: job.shares !== false });
   const rng = seededRng(job.seed);
   const forms = seededRng(job.seed ^ 0x5f0f3a17);
   const world: BotWorld = { sim, nav, rng, skill: job.skill };
   // Odd seeds put a at the far end of the yard, so each pair is played from both ends.
   const aTeam = job.seed & 1;
-  const pick = (hero: HeroId): Build => (job.builds === 'rolled' ? botBuild(hero, forms) : { ...STANDARD_BUILD });
+  const pick = (hero: HeroId): Build => (job.builds === 'rolled' ? botBuild(hero, forms, job.shares !== false) : { ...STANDARD_BUILD });
   const builds: [Build, Build] = [pick(job.a), pick(job.b)];
   const ua = sim.addHero(job.a, aTeam, 0, { body: 'male', build: builds[0] });
   const ub = sim.addHero(job.b, 1 - aTeam, 0, { body: 'female', build: builds[1] });
@@ -149,12 +156,12 @@ export const playDuel = async (job: DuelJob): Promise<DuelResult> => {
 };
 
 /** Every duel asked for: each unordered pair of the heroes (mirrors too, as a check on noise), each skill, each seed. */
-export const jobsFor = (heroes: readonly HeroId[], seeds: number, skills: readonly number[], builds: DuelJob['builds'], target: number, minutes: number, mirrors = true): DuelJob[] => {
+export const jobsFor = (heroes: readonly HeroId[], seeds: number, skills: readonly number[], builds: DuelJob['builds'], target: number, minutes: number, mirrors = true, first = 1): DuelJob[] => {
   const jobs: DuelJob[] = [];
   for (const skill of skills)
     for (let i = 0; i < heroes.length; i++)
       for (let j = mirrors ? i : i + 1; j < heroes.length; j++)
-        for (let seed = 1; seed <= seeds; seed++) jobs.push({ a: heroes[i]!, b: heroes[j]!, seed, skill, builds, target, minutes });
+        for (let seed = first; seed < first + seeds; seed++) jobs.push({ a: heroes[i]!, b: heroes[j]!, seed, skill, builds, target, minutes });
   return jobs;
 };
 
@@ -168,7 +175,12 @@ const main = async (): Promise<void> => {
   const heroes = (opt('heroes', HERO_IDS.join(',')).split(',') as HeroId[]).filter((h) => HERO_IDS.includes(h));
   const skills = opt('skill', '0.5').split(',').map(Number);
   const builds = opt('builds', 'standard') as DuelJob['builds'];
-  const jobs = jobsFor(heroes, Number(opt('seeds', '24')), skills, builds, Number(opt('target', String(DUEL.target[1]))), Number(opt('minutes', String(DUEL.minutes))), opt('mirrors', 'yes') === 'yes');
+  const all = jobsFor(heroes, Number(opt('seeds', '24')), skills, builds, Number(opt('target', String(DUEL.target[1]))), Number(opt('minutes', String(DUEL.minutes))), opt('mirrors', 'yes') === 'yes', Number(opt('first', '1')));
+  // `--with a,b` keeps only the pairs that have one of those heroes in them.
+  const withs = opt('with', '').split(',').filter(Boolean);
+  const picked = withs.length > 0 ? all.filter((j) => withs.includes(j.a) || withs.includes(j.b)) : all;
+  // `--shares no` plays the team numbers, as duels were before DUEL_TUNING.
+  const jobs = opt('shares', 'yes') === 'no' ? picked.map((j) => ({ ...j, shares: false })) : picked;
   const out = opt('out', 'duels.jsonl');
   const file = `${out}.jobs.json`;
   writeFileSync(file, JSON.stringify(jobs));
@@ -179,7 +191,7 @@ const main = async (): Promise<void> => {
   let done = 0;
   await Promise.all(
     Array.from({ length: parts }, (_, part) => new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', self, '--worker', file, '--part', String(part), '--parts', String(parts), ...sets().flatMap((s) => ['--set', s])], { stdio: ['ignore', 'pipe', 'inherit'] });
+      const child = spawn(process.execPath, ['--import', 'tsx', self, '--worker', file, '--part', String(part), '--parts', String(parts), ...args.flatMap((a, i) => ((a === '--set' || a === '--scale') && args[i + 1] ? [a, args[i + 1]!] : []))], { stdio: ['ignore', 'pipe', 'inherit'] });
       let rest = '';
       child.stdout.on('data', (chunk: Buffer) => {
         const lines = (rest + chunk.toString()).split('\n');

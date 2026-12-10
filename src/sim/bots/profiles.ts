@@ -640,12 +640,16 @@ const CLUMSY_SHARE = 0.25;
  * A build for a bot: for each button, any of the forms the bots know how to
  * play, the standard one included, each as likely as the next. The few it plays
  * badly come up a quarter as often, so they are still met and seldom drag a team down.
+ * In a duel there is no team to carry it, and a bot with one lost nearly every
+ * time, so there it never picks them.
  */
-export const botBuild = (heroId: HeroId, rng: () => number): Build => {
+export const botBuild = (heroId: HeroId, rng: () => number, duel = false): Build => {
   const build: Build = { ...STANDARD_BUILD };
   for (const slot of ABILITY_SLOTS) {
     const forms = formsOf(heroId, slot);
-    const known = forms.map((form, i) => (i === 0 || knowsForm(heroId, form) ? i : -1)).filter((i) => i >= 0);
+    const known = forms
+      .map((form, i) => (i === 0 || (knowsForm(heroId, form) && !(duel && CLUMSY.has(form))) ? i : -1))
+      .filter((i) => i >= 0);
     const weights = known.map((i) => (CLUMSY.has(forms[i]!) ? CLUMSY_SHARE : 1));
     // One roll for each button, whether or not it has a choice, so the rest of a seeded match does not shift when forms are added.
     let left = rng() * weights.reduce((sum, w) => sum + w, 0);

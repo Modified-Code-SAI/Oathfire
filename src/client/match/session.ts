@@ -201,7 +201,7 @@ export class Session extends MatchCore<Seat> implements Sitting {
     this.sparring = seededRng(seed ^ 0x2545f491);
 
     const sit = (team: number, slot: number, hero: HeroId, body: Body, bot: boolean, world: BotWorld | null): Seat => {
-      const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms) : config.build });
+      const unit = this.sim.addHero(hero, team, slot, { body, build: bot ? botBuild(hero, forms, duel) : config.build });
       return this.seat({
         index: this.seats.length,
         team,

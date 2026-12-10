@@ -20,8 +20,48 @@ python3 tools/balance/fit.py /tmp/bal/pass.jsonl       # one strength a hero, an
   24 seeds and two skills is about 25 minutes on four cores.
 - `--set PATH=VALUE` tries a number before it is written down, for one run: `--set DUEL_TUNING.health.warrior=0.6`,
   `--set DUEL_TUNING.damage.sunhammer=0.8`, `--set ROGUE.throwingKnives.damage=170`. Repeat it for more.
+- `--scale PATH=FACTOR` multiplies what is there instead, `--with a,b` plays only the pairs those heroes are in, and
+  `--first 101` starts the seeds there: check a change on seeds it was not found on.
 - `--heroes a,b,c` plays only pairs among those heroes; `--mirrors yes` adds a hero against itself, which should
   come out near even and shows how much is luck.
+
+## Forms
+
+Bots in duels and the Gauntlet roll a form for every button, so most duels against a bot are not the standard build.
+Play with `--builds rolled` (all 28 pairs, 96 seeds and two skills is about 16 minutes) and fit the forms:
+
+```
+npx tsx -e "import {ABILITY_SLOTS,HERO_IDS,formsOf} from './src/sim/data'; console.log(JSON.stringify(Object.fromEntries(HERO_IDS.map((h) => [h, Object.fromEntries(ABILITY_SLOTS.map((s) => [s, formsOf(h, s)]))]))))" > /tmp/bal/forms.json
+npx tsx -e "import {DUEL_TUNING} from './src/sim/data'; console.log(JSON.stringify(DUEL_TUNING))" > /tmp/bal/now.json
+python3 tools/balance/forms.py /tmp/bal/rolled.jsonl --forms /tmp/bal/forms.json --tuning /tmp/bal/now.json > /tmp/bal/fit.txt
+python3 tools/balance/write_tuning.py /tmp/bal/next.json --forms /tmp/bal/forms.json   # next.json: the suggestion's JSON, edited
+```
+
+`forms.py` gives each form's number against its button's standard (log-odds of the share of defeats, with its noise)
+and each hero's standard build against the bots, then suggests shares. Give it a standard-build run beside the rolled
+one (`forms.py rolled.jsonl standard.jsonl ...`): that pins each hero's whole standard build, which the rolled duels
+alone place badly (a build of five standard forms is not the sum of its parts).
+
+Each hero's forms together against its standard build (printed last, "rolled forms against standard") must come out
+about the same for every hero. Otherwise a player's standard build and a bot's rolled forms cannot both be even: health
+moves both alike, so a hero whose other forms are stronger than its standard is either weak with the standard build
+or strong as a rolled bot. `--target standard` moves only the other forms toward their standard (standard duels then
+replay exactly as before); `--target health` sets health so that what is left of that gap falls half on each.
+What worked (pass 2): forms toward their standard by their own damage (`--damage-lever` for forms that deal a little),
+healing or shield, then health on a standard and a rolled run together, each checked on fresh seeds.
+What was learned:
+
+- A primary's damage moves its hero about 0.7 to 1.5 log-odds per log of the share; health about 1; a form dealing a
+  tenth of its hero's damage about 0.25.
+- A wait moves a form little (about 0.2 per log, often lost in the noise). Use a form's own damage, healing or shield
+  where it has one, and keep waits for the forms that have none.
+- Moving standard forms (`--target average`) evens the rolled duels but throws the standard builds out (a 53-point
+  spread once): keep the standards as they are where the other forms can be moved instead.
+- Tolling Mace and Knifework are played so badly by bots that a bot with one lost nearly every duel, so in a duel bots
+  never pick them (`botBuild`'s `duel`); they are left out of the fit (`--skip`).
+- Some forms flip with bot skill: Bolt from the Blue is far better than Skyfork at skill 0.5 and far worse at 1. The
+  shares even out the two skills together.
+- `--shares no` plays the team numbers, to see what the shares do.
 
 ## Reading it
 
@@ -29,6 +69,10 @@ A duel is ten defeats or more, so a small edge in each fight becomes a large one
 the defeats against another wins about three duels in four. Kill share (in brackets in the summary) moves less from
 luck and shows the size of an edge; the win rate is what a player feels. The aim is every hero's overall win rate
 near 50% and no pair far from even, at both bot skills.
+
+Pairs are noisier than heroes: at 48 seeds a pair's share of defeats moves about 0.06 log-odds from luck, as much as
+most of what is left to fix, so fitting all 28 pairs at once (each number against each pair) chased noise and was
+dropped. Fix what stands out on fresh seeds too: templar over druid, rogue over pyromancer, druid over shaman.
 
 Bots play some heroes better than others, so a hero who loses may be badly played rather than weak. Look at which
 abilities do the damage (`by` in each line) before changing a number, and prefer the change that fits what the hero

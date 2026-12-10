@@ -457,7 +457,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
       for (let slot = 0; slot < seatsPerTeam; slot++) {
         const hero = heroes[slot % heroes.length]!;
         const body: Body = this.rng() < 0.5 ? 'male' : 'female';
-        const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng) });
+        const unit = this.sim.addHero(hero, team, slot, { body, build: botBuild(hero, this.rng, this.sim.options.duel) });
         const name = botName(taken, this.rng);
         taken.add(name);
         const seat = this.seat({
@@ -731,7 +731,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
       const free = HERO_IDS.filter((h) => !taken.has(h));
       const hero = free[Math.floor(this.rng() * free.length)]!;
       const body: Body = this.rng() < 0.5 ? 'male' : 'female';
-      this.rehero(mate, mate.slot, hero, body, botBuild(hero, this.rng));
+      this.rehero(mate, mate.slot, hero, body, botBuild(hero, this.rng, this.sim.options.duel));
       mate.bot.control(mate.unit);
       this.tellBack(mate);
     }
