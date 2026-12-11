@@ -227,6 +227,25 @@ thick, sized to the heroes' hands.
 
 Each weapon's crisp, painted side is its front (+Z in its own file); backs are plainer.
 
+### Carried, not fixed to the chest
+
+`hold_staff` and `hold_shield` pose an arm against the chest, so on their own whatever the chest did the
+weapon did with it. At a run the chest leans 23 degrees and turns a long way to each side with every stride:
+every staff, mace and sceptre tipped as far forward, swept across the runner's body and face and out again,
+and stabbed at the ground on a landing. The arm itself never moved.
+
+`src/client/render/carry.ts` and `Biped.carry` mend it each frame, from what the clips are doing. The held
+upper arm is turned back at the shoulder by 0.8 of what the chest leans beyond how it leans standing, and by
+0.7 of what the chest is turned to a side (`CARRY_ARM.upright`, `ahead`), so the shaft stays near upright
+beside the body and the forearm keeps pointing the way the hero goes, while the shoulder still goes forward
+and back with the stride and takes the hand with it. The arm also keeps a share of the swing the clip gives a
+free arm at that moment (`CARRY_ARM.swing` 0.38, the shield arm 0.22), so it pumps a little in step with the
+legs. All of it is weighed by how much of the holding pose shows: a swing, a throw or an emote that takes the
+arm has none, a raised shield stays square to the chest, and a thrust is steadied but does not swing. The
+look up, down or to a side is laid on afterwards, so a staff still points where its bolt will go. A hero
+with free hands (the rogue) is untouched. Per body it is two reads of the chest's turn and a few turns of
+two bones for each held arm.
+
 ### The warrior's shield
 
 The shield goes on the left arm with the same call, on `hand_l_attach`. Its `grip` node sits just behind
