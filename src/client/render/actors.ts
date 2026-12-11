@@ -39,7 +39,7 @@ import { SwingTrail } from './swingTrail';
 import { Beast, Biped, type BipedOptions, type Skin } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
-import { turnGap } from '../num';
+import { eyeInside, turnGap } from '../num';
 import { fallFacing, fallTurned } from './fallAway';
 import { shieldBlow } from './shieldBlow';
 import { TEAM_COLORS } from '../teamColors';
@@ -377,6 +377,11 @@ class HeroActor {
   /** Blows and throws so far, so that each comes from the other hand or the other way from the last. */
   private strokes = 0;
   private opacity = 1;
+  /**
+   * How much of the player's own body is drawn, 0 to 1, over and above `opacity`: less as the eye over their
+   * shoulder is brought in close behind their head by a wall, and none with the eye in it.
+   */
+  seen = 1;
   /** How far into the ground a sleeping necromancer has sunk, from 0 to 1. */
   private buried = 0;
   private channelling = false;
@@ -391,7 +396,10 @@ class HeroActor {
     readonly seat: Seat,
     private readonly friend: boolean,
     light: boolean,
-    /** The player's own hero, seen only from outside while they emote: lit at the edge in their hero's colour, as on the menu's stage. */
+    /**
+     * The player's own hero, seen only from outside: over their shoulder, or while they emote. Lit at the edge in
+     * their hero's colour, as on the menu's stage.
+     */
     private readonly own = false,
   ) {
     this.yaw = this.feetYaw = seat.unit.yaw;
@@ -880,16 +888,17 @@ class HeroActor {
     const gone = ghost && sim.hasEffect(u, 'phased', 'starfallRide');
     // The eye inside a body, rushing through it as mist or cutting through it on a dash, would see the inside of its
     // skin across the whole view: a body the eye is in is not drawn, and comes back once the eye is out of it.
-    const inside = eye !== undefined && Math.hypot(eye.x - x, eye.z - z) < u.radius + 0.3 && eye.y > y - 0.2 && eye.y < y + u.height + 0.3;
+    const inside = eye !== undefined && eyeInside(eye, x, y, z, u.radius, u.height);
     const want = inside || this.downFor > 3.4 || gone ? 0 : hidden ? (this.friend ? 0.32 : 0) : ghost ? 0.4 : 1;
     this.opacity += (want - this.opacity) * Math.min(1, dt * (want < this.opacity ? 9 : 5));
     if (Math.abs(want - this.opacity) < 0.01 || inside) this.opacity = want;
-    this.group.visible = this.opacity > 0.02;
+    const drawn = this.opacity * this.seen;
+    this.group.visible = drawn > 0.02;
     this.flash = Math.max(0, this.flash - dt * 7);
     // Gone under the river, a friend is not outlined through the water.
     const outlined = this.underwater < 0 ? 1 : Math.max(0, 1 - this.underwater / SPLASH.outlineGoes);
     for (const walker of [body, ...this.beasts.values()]) {
-      walker.skin.setOpacity(this.opacity);
+      walker.skin.setOpacity(drawn);
       walker.skin.setFlash(this.flash);
       walker.skin.keepOutline(outlined);
     }
@@ -1024,7 +1033,7 @@ class HeroActor {
     if (!body || !this.group.visible) return;
     const g = this.group.position;
     if (eye && eye.distanceToSquared(g) > SHADE.far * SHADE.far) return;
-    const fade = this.opacity * (this.downFor < 0 ? 1 : Math.max(0, 1 - (this.downFor - 2.4) / 0.6));
+    const fade = this.opacity * this.seen * (this.downFor < 0 ? 1 : Math.max(0, 1 - (this.downFor - 2.4) / 0.6));
     if (fade <= 0.01) return;
     const beast = this.beast;
     const turn = this.group.rotation.y;
@@ -1218,11 +1227,15 @@ class SummonActor {
     } else if (ev.type === 'summonEnd' && ev.unit === id && ev.reason === 'defeated') body?.fall();
   }
 
-  /** Returns false once it has gone from view and can be thrown away. `ground` is what its feet stand on. */
-  update(alpha: number, dt: number, time: number, ground: Ground | null = null): boolean {
+  /**
+   * Returns false once it has gone from view and can be thrown away. `ground` is what its feet stand on, and `eye`
+   * where the player's eye is: a body the eye is in is not drawn.
+   */
+  update(alpha: number, dt: number, time: number, ground: Ground | null = null, eye?: THREE.Vector3): boolean {
     const u = this.unit;
     this.age += dt;
     if (this.leftFor >= 0) {
+      this.group.visible = true;
       this.leftFor += dt;
       this.body?.fall();
       // Skeletons crumble where they stood; a totem sinks back into the ground.
@@ -1237,6 +1250,7 @@ class SummonActor {
     const risen = Math.min(1, this.age / 0.35);
     const height = u.height;
     this.group.position.set(x, y - (1 - risen * risen * (3 - 2 * risen)) * height, z);
+    this.group.visible = eye === undefined || !eyeInside(eye, x, y, z, u.radius, height);
     this.flash = Math.max(0, this.flash - dt * 7);
     if (this.body) {
       const speed = Math.hypot(u.vel.x, u.vel.z);
@@ -1268,7 +1282,7 @@ class SummonActor {
 export class Actors {
   private readonly heroes = new Map<number, HeroActor>();
   private readonly summons = new Map<number, SummonActor>();
-  /** The player's own hero, drawn only while the eye stands back to watch them emote. */
+  /** The player's own hero, drawn only while the eye is outside them: over their shoulder, or stood back to watch them emote. */
   private own: HeroActor | null = null;
   private ownShown = false;
   /** Done when every hero's body has arrived, or failed to. */
@@ -1306,6 +1320,7 @@ export class Actors {
       this.own = new HeroActor(mine, true, this.light, true);
       this.own.group.visible = false;
       scene.add(this.own.group);
+      made.push(this.own.ready);
     }
     for (const seat of session.seats) {
       if (seat === mine) continue;
@@ -1335,30 +1350,36 @@ export class Actors {
 
   /** A hero makes an emote, the player's own among them. False if their body cannot just now. */
   emote(unit: number, id: EmoteId): boolean {
-    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
-    return actor?.emote(id) ?? false;
+    return this.actorOf(unit)?.emote(id) ?? false;
   }
 
   /** Lets go of a hero's emote. */
   endEmote(unit: number): void {
-    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
-    actor?.endEmote();
+    this.actorOf(unit)?.endEmote();
   }
 
   /** True while a hero, the player's own among them, is making an emote. */
   emoting(unit: number): boolean {
-    const actor = this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
-    return actor?.emoting ?? false;
+    return this.actorOf(unit)?.emoting ?? false;
   }
 
-  /** Draws the player's own hero, or stops: the eye stands back to watch them emote, or comes back. */
-  showOwn(on: boolean): void {
+  /**
+   * Draws the player's own hero, or stops: the eye goes out over their shoulder or stands back to watch them emote,
+   * or comes back. `share` is how much of the body is drawn, 0 to 1: less with the eye close behind their head.
+   */
+  showOwn(on: boolean, share = 1): void {
     this.ownShown = on;
+    if (this.own) this.own.seen = share;
+  }
+
+  /** The body of a hero, the player's own among them. */
+  private actorOf(unit: number): HeroActor | undefined {
+    return this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
   }
 
   /** A hero makes a team call: they gesture with it (callMoves.ts). */
   gesture(unit: number, call: CallId): void {
-    this.heroes.get(unit)?.gesture(call);
+    this.actorOf(unit)?.gesture(call);
   }
 
   /** Holds a hero's body all but still for so many seconds: a blow of the player's has just landed on them. */
@@ -1393,16 +1414,16 @@ export class Actors {
         if (now?.summon) actor.unit = now;
         else actor.leftFor = 0;
       }
-      if (!actor.update(alpha, dt, time, groundOf(sim.collision))) {
+      if (!actor.update(alpha, dt, time, groundOf(sim.collision), eye)) {
         actor.dispose();
         this.summons.delete(id);
       }
     }
   }
 
-  /** Where a bolt leaves a hero's weapon. False if that hero has no body in the world yet. */
+  /** Where a bolt leaves a hero's weapon. False if that hero has no body in the world yet, or it is not drawn. */
   muzzle(unitId: number, out: THREE.Vector3): boolean {
-    return this.heroes.get(unitId)?.muzzle(out) ?? false;
+    return this.actorOf(unitId)?.muzzle(out) ?? false;
   }
 
   /** True if the hero can be seen at all (a foe under a shroud cannot). */

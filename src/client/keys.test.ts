@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BTN } from '../sim/types';
-import { ACTIONS, DEFAULT_KEYS, actionOf, bindable, defaultKeys, heldButtons, heldMove, keyName, keysFromText, keysHtml, keysText, rebind, sayKeys, soundKeys } from './keys';
+import { ACTIONS, DEFAULT_KEYS, PAD_KEYS, actionOf, bindable, defaultKeys, heldButtons, heldMove, keyName, keysFromText, keysHtml, keysText, rebind, sayKeys, soundKeys } from './keys';
 import { DEFAULT_SETTINGS, fittedFov, syncedOf, takeSynced, verticalFov } from './settings';
 
 const everyKey = (keys: Record<string, string[]>): string[] => Object.values(keys).flat();
@@ -15,7 +15,7 @@ describe('the keys as the game comes', () => {
 
   it('are a fresh copy each time', () => {
     const keys = defaultKeys();
-    keys.jump.push('KeyV');
+    keys.jump.push('KeyX');
     expect(DEFAULT_KEYS.jump).toEqual(['Space']);
   });
 
@@ -28,6 +28,20 @@ describe('the keys as the game comes', () => {
     expect(heldButtons(keys, new Set(['KeyQ', 'KeyE', 'Space']))).toBe(BTN.Q | BTN.ULT | BTN.JUMP);
     expect(heldButtons(keys, new Set(['Tab', 'KeyW']))).toBe(0);
     expect(actionOf(keys, 'Tab')).toBe('scores');
+  });
+
+  it('changes the view with V, or a press of a controller\'s right stick', () => {
+    const keys = defaultKeys();
+    expect(actionOf(keys, 'KeyV')).toBe('camera');
+    // It presses nothing in the rules: the view is the player's own.
+    expect(heldButtons(keys, new Set(['KeyV']))).toBe(0);
+    expect(PAD_KEYS.camera).toBe('rs');
+    expect(sayKeys('Press {camera}.', keys)).toBe('Press V.');
+    // Keys saved before there was a view key get V for it, unless something else already has V.
+    expect(soundKeys({ jump: ['Space'] }).camera).toEqual(['KeyV']);
+    expect(soundKeys({ jump: ['KeyV'] }).camera).toEqual([]);
+    // And it is told to an account with the rest, and read back.
+    expect(keysFromText(keysText(keys)).camera).toEqual(['KeyV']);
   });
 
   it('holds C for the team calls, and pings with the middle mouse button or G', () => {
@@ -44,10 +58,10 @@ describe('the keys as the game comes', () => {
 describe('putting a key on an action', () => {
   it('moves the key there and frees the one it had', () => {
     const keys = defaultKeys();
-    expect(rebind(keys, 'jump', 'KeyV')).toEqual(['jump']);
-    expect(keys.jump).toEqual(['KeyV']);
+    expect(rebind(keys, 'jump', 'KeyX')).toEqual(['jump']);
+    expect(keys.jump).toEqual(['KeyX']);
     expect(actionOf(keys, 'Space')).toBeNull();
-    expect(heldButtons(keys, new Set(['KeyV']))).toBe(BTN.JUMP);
+    expect(heldButtons(keys, new Set(['KeyX']))).toBe(BTN.JUMP);
   });
 
   it('swaps with an action that had the key, so neither is left with nothing', () => {
@@ -67,8 +81,8 @@ describe('putting a key on an action', () => {
 
   it('keeps the second key that came with the game', () => {
     const keys = defaultKeys();
-    rebind(keys, 'f', 'KeyV');
-    expect(keys.f).toEqual(['KeyV', 'ShiftLeft']);
+    rebind(keys, 'f', 'KeyX');
+    expect(keys.f).toEqual(['KeyX', 'ShiftLeft']);
   });
 
   it('takes mouse buttons as well as keys', () => {

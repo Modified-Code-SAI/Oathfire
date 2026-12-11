@@ -20,6 +20,7 @@ import { challengeSaveFrom } from '../sim/challengeSave';
 import { type GauntletSave, gauntletFrom, gauntletText, newGauntlet } from '../sim/gauntlet';
 import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
+import { type View, isView } from './view/shoulderView';
 
 export type Quality = 'lowest' | 'low' | 'medium' | 'high';
 /** The picture qualities, lightest first. */
@@ -104,6 +105,13 @@ export interface Settings {
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
   invertY: boolean;
+  /**
+   * Where the player sees the match from: their hero's own eyes, or over the hero's shoulder from one of three
+   * distances (view/shoulderView.ts). The mouse wheel changes it in play. Kept on this computer only.
+   */
+  view: View;
+  /** The over-the-shoulder view last used, which the view key goes to from the hero's eyes. */
+  viewOut: View;
   /** How fast a controller's right stick turns the view, 1 to 100: see input.ts padTurnRate. Kept on this computer only, with the controller. */
   padLook: number;
   /** How much a controller's aim is helped (aim.ts). Kept on this computer only. */
@@ -194,6 +202,8 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
   autoQuality: true,
   invertY: false,
+  view: 'eye',
+  viewOut: 'mid',
   padLook: 50,
   aimAssist: 'gentle',
   rumble: true,
@@ -255,6 +265,8 @@ const sound = (settings: Settings): Settings => {
   if (!isQuality(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
   if (typeof settings.autoQuality !== 'boolean') settings.autoQuality = DEFAULT_SETTINGS.autoQuality;
   if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
+  if (!isView(settings.view)) settings.view = DEFAULT_SETTINGS.view;
+  if (!isView(settings.viewOut) || settings.viewOut === 'eye') settings.viewOut = DEFAULT_SETTINGS.viewOut;
   if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
   if (typeof settings.sendNotes !== 'boolean') settings.sendNotes = DEFAULT_SETTINGS.sendNotes;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
