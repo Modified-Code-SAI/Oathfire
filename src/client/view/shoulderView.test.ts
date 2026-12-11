@@ -171,6 +171,45 @@ describe('walls about the eye', () => {
     expect(view.eye.z).toBeCloseTo(S.back.far);
   });
 
+  it('brought in by a wall behind, it keeps more of its place at the hero\'s side, so the hero does not stand on the crosshair', () => {
+    const wall: [V3, V3] = [{ x: -20, y: 0, z: 1.5 }, { x: 20, y: 10, z: 3 }];
+    const view = settled(out('mid'), world([wall]));
+    const share = view.eye.z / S.back.mid;
+    expect(share).toBeLessThan(0.45);
+    // Well over its share of the way to the side, and no farther than in the open.
+    expect(view.eye.x).toBeGreaterThan(S.side * share + 0.2);
+    expect(view.eye.x).toBeLessThanOrEqual(S.side);
+    // The hero's weapon hand, a forearm to the right of their middle, is still to the left of the crosshair's line.
+    expect(view.eye.x).toBeGreaterThan(0.5);
+  });
+
+  it('but not into a wall that stands at that side behind the hero', () => {
+    const boxes: Array<[V3, V3]> = [
+      [{ x: -20, y: 0, z: 1.5 }, { x: 20, y: 10, z: 3 }],
+      // Beside the eye, not beside the hero: the hero's own right is open.
+      [{ x: 0.5, y: 0, z: 0.6 }, { x: 3, y: 10, z: 3 }],
+    ];
+    const view = settled(out('mid'), world(boxes));
+    expect(view.eye.x).toBeLessThan(0.5 - S.clear * 0.6);
+    expect(view.eye.z).toBeLessThan(1.5 - S.gap * 0.9);
+  });
+
+  it('moves to that side gently when a wall brings it in, and gives the place up at once', () => {
+    const wall: [V3, V3] = [{ x: -20, y: 0, z: 1.5 }, { x: 20, y: 10, z: 3 }];
+    const view = settled(out('mid'), world());
+    view.update(dt, head, 0, 0, 1, world([wall]));
+    const first = view.eye.x;
+    // In at once along its line to the hero's head, then aside over a few frames.
+    expect(first).toBeLessThan(S.side * 0.5);
+    for (let t = 0; t < 1; t += dt) view.update(dt, head, 0, 0, 1, world([wall]));
+    const rested = view.eye.x;
+    expect(rested).toBeGreaterThan(first + 0.15);
+    // A wall come up at that side takes the place back in one frame.
+    const side: [V3, V3] = [{ x: 0.5, y: 0, z: 0.6 }, { x: 3, y: 10, z: 3 }];
+    view.update(dt, head, 0, 0, 1, world([wall, side]));
+    expect(view.eye.x).toBeLessThan(0.5 - S.clear * 0.6);
+  });
+
   it('a wall at the hero\'s right moves the eye in over them and up, not out of the picture', () => {
     const wall: [V3, V3] = [{ x: 0.5, y: 0, z: -20 }, { x: 2, y: 10, z: 20 }];
     const view = settled(out('mid'), world([wall]));

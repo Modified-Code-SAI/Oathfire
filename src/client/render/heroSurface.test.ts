@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { heroDarks, heroRelief, heroSurface, raisedDark, setHeroDarks, setHeroRelief } from './heroSurface';
+import { heroDarks, heroRelief, heroSurface, ownSurface, raisedDark, setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD } from './mood';
 import { Skin } from './rig';
 
@@ -65,6 +65,27 @@ describe('the painted relief on the heroes', () => {
     heroSurface(mat);
     const fragment = compile(mat).fragmentShader;
     expect(fragment.split('uniform float heroRelief;').length).toBe(2);
+  });
+
+  it('gives one hero a copy of their own that is dressed the same and kept under the same name', () => {
+    const shared = heroSurface(painted());
+    const own = ownSurface(shared);
+    expect(own).not.toBe(shared);
+    expect(compile(own).fragmentShader).toBe(compile(shared).fragmentShader);
+    expect(own.customProgramCacheKey()).toBe(shared.customProgramCacheKey());
+    expect(own.userData.heroRelief).toBe(shared.userData.heroRelief);
+    // Fading the copy leaves the one every other hero carries as it was, and dressing it again does nothing.
+    own.opacity = 0.3;
+    expect(shared.opacity).toBe(1);
+    expect(compile(heroSurface(own)).fragmentShader.split('uniform float heroRelief;').length).toBe(2);
+  });
+
+  it('copies a plain material as three does', () => {
+    const plain = new THREE.MeshBasicMaterial({ color: 0x336699 });
+    const own = ownSurface(plain);
+    expect(own).not.toBe(plain);
+    expect(own.color.getHex()).toBe(0x336699);
+    expect(own.userData.heroRelief).toBeUndefined();
   });
 
   it('has one depth for every hero, set by the look, and Golden Hour gives a few millimetres', () => {

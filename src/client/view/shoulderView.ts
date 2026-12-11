@@ -41,6 +41,12 @@ export const SHOULDER_VIEW = {
   /** How far short of a wall, a slope or the ground behind it the eye stops, in metres. */
   gap: 0.24,
   /**
+   * Brought in by what is behind, the eye keeps more of its place at the hero's side than of its place behind them:
+   * the share of the way out it has, raised to this power. The hero is larger in the picture the nearer the eye is,
+   * and would otherwise come to stand, weapon and all, on the crosshair. Only as far as there is room at that side.
+   */
+  keep: 0.25,
+  /**
    * A post, a pole or a slim trunk between the hero and the eye is looked past, as anything else in the foreground
    * is: the eye does not jump in front of it and back each time one goes by. Looked past is whatever is less than
    * this deep along the line of sight and has this much room at both its sides, in metres, unless it stands where
@@ -141,6 +147,8 @@ export class ShoulderView {
   /** The share of its way out that what is behind the hero allows the eye, eased back out once it is free; and how long it has been free. */
   private held = 1;
   private freeFor = 0;
+  /** How much farther to the hero's right the eye stands than its share of the way out would have it, in metres (SHOULDER_VIEW.keep). */
+  private aside = 0;
 
   /** True while the eye is out of the hero's head at all: the picture is then not drawn from where shots are loosed. */
   get out(): boolean {
@@ -164,7 +172,7 @@ export class ShoulderView {
     this.back = SHOULDER_VIEW.back[this.view];
     this.held = 1;
     this.freeFor = SHOULDER_VIEW.hold;
-    this.side = this.back > 0 ? -1 : 0;
+    this.side = this.aside = this.back > 0 ? -1 : 0;
   }
 
   /**
@@ -185,7 +193,7 @@ export class ShoulderView {
       this.eye.y = head.y;
       this.eye.z = head.z;
       this.apart = 0;
-      this.side = this.lift = 0;
+      this.side = this.lift = this.aside = 0;
       this.held = 1;
       this.freeFor = S.hold;
       return;
@@ -240,10 +248,29 @@ export class ShoulderView {
         this.freeFor = 0;
       }
     }
-    this.eye.x = head.x + vx * this.held;
-    this.eye.y = head.y + vy * this.held;
-    this.eye.z = head.z + vz * this.held;
-    this.apart = Math.sqrt(vx * vx + vy * vy + vz * vz) * this.held;
+    const bx = head.x + vx * this.held, by = head.y + vy * this.held, bz = head.z + vz * this.held;
+    // Brought in, it keeps more of its place at the hero's side, where there is room: looked for from the top and the
+    // bottom of what the eye needs clear about it. It gives way to a wall there at once and moves back out gently.
+    const more = this.side * (Math.pow(this.held, S.keep) - this.held);
+    let aside = Math.max(0, more);
+    if (aside > 0.005) {
+      ray.x = rx;
+      ray.y = 0;
+      ray.z = rz;
+      for (const b of [-S.pane[1], S.pane[1]]) {
+        past.x = bx + ux * b;
+        past.y = by + uy * b;
+        past.z = bz + uz * b;
+        const wall = solid.raycast(past, ray, more + S.clear);
+        if (wall) aside = Math.min(aside, Math.max(0, wall.distance - S.clear));
+      }
+    }
+    if (this.aside < 0 || aside < this.aside) this.aside = aside;
+    else this.aside += (aside - this.aside) * (1 - Math.exp(-dt * S.ease * 2));
+    this.eye.x = bx + rx * this.aside;
+    this.eye.y = by;
+    this.eye.z = bz + rz * this.aside;
+    this.apart = Math.hypot(this.eye.x - head.x, this.eye.y - head.y, this.eye.z - head.z);
   }
 
   /**
@@ -253,10 +280,10 @@ export class ShoulderView {
   at(head: V3, yaw: number, pitch: number, out: V3): V3 {
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     const ahead = aimDir(yaw, pitch);
-    const far = this.back * this.size, side = Math.max(0, this.side);
-    out.x = head.x + (rx * side - ahead.x * far) * this.held;
+    const far = this.back * this.size, side = Math.max(0, this.side), aside = Math.max(0, this.aside);
+    out.x = head.x + (rx * side - ahead.x * far) * this.held + rx * aside;
     out.y = head.y + (this.lift - ahead.y * far) * this.held;
-    out.z = head.z + (rz * side - ahead.z * far) * this.held;
+    out.z = head.z + (rz * side - ahead.z * far) * this.held + rz * aside;
     return out;
   }
 }

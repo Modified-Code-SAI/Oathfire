@@ -111,3 +111,18 @@ export const heroSurface = (mat: THREE.MeshStandardMaterial): THREE.MeshStandard
   };
   return mat;
 };
+
+/**
+ * A copy of a hero's material for one hero alone, dressed as the one it is made from: three copies neither what a
+ * material does to its shader nor the name that shader is kept under.
+ */
+export const ownSurface = <M extends THREE.Material>(mat: M): M => {
+  const own = mat.clone();
+  own.onBeforeCompile = mat.onBeforeCompile;
+  own.customProgramCacheKey = mat.customProgramCacheKey;
+  if (dressed.has(mat)) {
+    dressed.add(own);
+    own.userData.heroRelief = relief;
+  }
+  return own;
+};

@@ -16,6 +16,7 @@ import type { CallId } from '../../sim/calls';
 import { callMoveOf } from './callMoves';
 import { CAST_MOVES, castOf } from './castMoves';
 import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
+import { ownSurface } from './heroSurface';
 import { warmShaders } from './keepShaders';
 import { ARMS_WORN } from './heldArms';
 import { armsMetalOf } from './heroMetal';
@@ -382,6 +383,9 @@ class HeroActor {
    * shoulder is brought in close behind their head by a wall, and none with the eye in it.
    */
   seen = 1;
+  /** How much of the weapons in the hands is drawn, as `seen`, and the materials made for them so that they can fade alone. */
+  private itemsSeen = 1;
+  private readonly itemMaterials: Array<{ mat: THREE.Material; opacity: number; transparent: boolean; depthWrite: boolean }> = [];
   /** How far into the ground a sleeping necromancer has sunk, from 0 to 1. */
   private buried = 0;
   private channelling = false;
@@ -902,6 +906,7 @@ class HeroActor {
       walker.skin.setFlash(this.flash);
       walker.skin.keepOutline(outlined);
     }
+    this.fadeItems(this.seen);
     // What the hands let go of as the hero fell: it flies, lands and lies, then sinks away with the body.
     if (this.fallFor >= 0 && this.downFor >= 0) this.watchFall(dt);
     for (const { drop } of this.drops) {
@@ -1103,11 +1108,47 @@ class HeroActor {
     for (const beast of this.beasts.values()) this.dress(beast);
   }
 
+  /**
+   * The weapons in the player's own hands fade with their body as the eye over their shoulder comes up to them: a
+   * staff left whole beside a body half gone would stand across the picture alone. Their materials are shared with
+   * every other hero carrying the same weapon, so the first fade gives these their own.
+   */
+  private fadeItems(share: number): void {
+    if (share === this.itemsSeen) return;
+    const wasSolid = this.itemsSeen >= 1, solid = share >= 1;
+    const first = this.itemMaterials.length === 0;
+    this.itemsSeen = share;
+    if (first) {
+      for (const item of [this.rightItem, this.leftItem]) {
+        item?.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const own = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => ownSurface(mat));
+          // A blade's glow is see-through to begin with: each is put back as it was once the weapon is whole again.
+          for (const mat of own) this.itemMaterials.push({ mat, opacity: mat.opacity, transparent: mat.transparent, depthWrite: mat.depthWrite });
+          mesh.material = Array.isArray(mesh.material) ? own : own[0]!;
+        });
+      }
+    }
+    for (const kept of this.itemMaterials) {
+      const { mat } = kept;
+      mat.opacity = kept.opacity * share;
+      if (wasSolid === solid && !first) continue;
+      const transparent = solid ? kept.transparent : true, depthWrite = solid ? kept.depthWrite : false;
+      if (mat.transparent !== transparent || mat.depthWrite !== depthWrite) {
+        mat.transparent = transparent;
+        mat.depthWrite = depthWrite;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
   dispose(): void {
     this.gone = true;
     this.takeBack();
     this.group.removeFromParent();
     this.body?.dispose();
+    for (const { mat } of this.itemMaterials) mat.dispose();
     for (const { trail } of this.trails) trail.dispose();
     for (const beast of this.beasts.values()) beast.dispose();
   }
