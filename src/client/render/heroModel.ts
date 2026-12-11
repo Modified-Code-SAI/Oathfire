@@ -15,6 +15,7 @@ import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
 import { standAllTall } from './posture';
 import { runAllSideways } from './sideRun';
+import { walkAllWays } from './walks';
 
 export type Body = 'male' | 'female';
 
@@ -66,8 +67,12 @@ export const loadHands = (classId: string, body: Body): Promise<GLTF | null> =>
     return null;
   });
 
-/** The clips every hero shares, loaded once, and straightened as they come (posture.ts). */
-export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb').then(standAllTall).then(runAllSideways).then(runAllBackward);
+/**
+ * The clips every hero shares, loaded once, and put right as they come: straightened (posture.ts), the walks to
+ * each side and backward made from the walk ahead (walks.ts), the sideways runs' legs turned along the way they go
+ * (sideRun.ts) and the run backward laid lower (backRun.ts).
+ */
+export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb').then(standAllTall).then(walkAllWays).then(runAllSideways).then(runAllBackward);
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 

@@ -137,6 +137,32 @@ describe('footsteps', () => {
     expect(first.gear).toBe('cloth');
   });
 
+  it('fall closer together when a hero goes slower than a run, as the shorter steps of their legs do', () => {
+    /** Metres of ground to each footstep heard, for the warrior going straight on with `held` held down. */
+    const stride = (held: number): { metres: number; speed: number } => {
+      const session = new Session({ mode: 'practice', hero: 'warrior', body: 'male' }, 1);
+      const { audio, calls } = listener();
+      const director = new SoundDirector(audio), me = session.me.unit;
+      // Up to speed first, then counted over three seconds.
+      play(session, director, 1, () => ({ ...NO_INPUT, yaw: Math.PI / 2, moveZ: 1, buttons: held }));
+      const from = { ...me.pos }, before = calls.filter((c) => c.name === 'step').length;
+      play(session, director, 3, () => ({ ...NO_INPUT, yaw: Math.PI / 2, moveZ: 1, buttons: held }));
+      const gone = Math.hypot(me.pos.x - from.x, me.pos.z - from.z);
+      return { metres: gone / (calls.filter((c) => c.name === 'step').length - before), speed: gone / 3 };
+    };
+    // At his run: a step every two and a half metres or so, as ever (a heavy tread strides a little longer).
+    const run = stride(0);
+    expect(run.speed).toBeGreaterThan(5.5);
+    expect(run.metres).toBeGreaterThan(2.1);
+    expect(run.metres).toBeLessThan(2.9);
+    // Behind his raised shield he jogs, and a step is heard every metre and a half.
+    const slowed = stride(BTN.ALT);
+    expect(slowed.speed).toBeGreaterThan(3);
+    expect(slowed.speed).toBeLessThan(4.5);
+    expect(slowed.metres).toBeGreaterThan(1.3);
+    expect(slowed.metres).toBeLessThan(2);
+  });
+
   it('are heard from every other hero, from where they are, in what they wear', () => {
     const session = new Session({ mode: 'skirmish', hero: 'pyromancer', body: 'female' }, 5);
     const { audio, calls } = listener();

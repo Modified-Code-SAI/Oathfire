@@ -9,8 +9,8 @@
 // a quarter of a metre apart, one a little ahead of the other. Head and chest face the aim, the hips are turned 62
 // degrees and the feet 90, the twist a runner's body has when it looks to one side.
 
-import * as THREE from 'three';
-import { atKeys } from './clipRig';
+import type * as THREE from 'three';
+import { turnUpright } from './clipRig';
 
 /**
  * Degrees each thigh is turned about the upright line in each sideways run, to the body's left as positive: what
@@ -30,27 +30,10 @@ const done = new WeakSet<THREE.AnimationClip>();
  */
 export const runSideways = <T extends THREE.AnimationClip>(clip: T, rig: THREE.Object3D, degrees: number | undefined = SIDE_RUN[clip.name]): T => {
   if (!degrees || done.has(clip)) return clip;
-  const pelvis = rig.getObjectByName('pelvis');
-  if (!pelvis) return clip;
+  if (!rig.getObjectByName('pelvis')) return clip;
   done.add(clip);
-  const about = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(degrees));
-  const key = new THREE.Quaternion();
-  for (const name of THIGHS) {
-    const track = clip.tracks.find((t) => t.name === `${name}.quaternion`);
-    if (!track) continue;
-    // The hips as the clip has them at each of the thigh's keys, in the world: the thigh's key is a turn within them.
-    const hips: THREE.Quaternion[] = [];
-    atKeys(clip, rig, track.times, () => hips.push(pelvis.getWorldQuaternion(new THREE.Quaternion())));
-    const v = track.values;
-    for (let i = 0; i < hips.length; i++) {
-      const carried = hips[i]!;
-      // In the world the thigh is turned by `about`; written back as a turn within the hips.
-      key.fromArray(v, i * 4).premultiply(carried).premultiply(about).premultiply(carried.invert()).normalize();
-      // Neighbouring keys written the same way round, so the mixer turns the short way between them.
-      if (i > 0 && key.x * v[i * 4 - 4]! + key.y * v[i * 4 - 3]! + key.z * v[i * 4 - 2]! + key.w * v[i * 4 - 1]! < 0) key.set(-key.x, -key.y, -key.z, -key.w);
-      key.toArray(v, i * 4);
-    }
-  }
+  // The knee, the shin and the foot go round with each thigh.
+  for (const name of THIGHS) turnUpright(clip, rig, name, degrees);
   return clip;
 };
 
