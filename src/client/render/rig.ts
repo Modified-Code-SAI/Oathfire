@@ -13,6 +13,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { castAsBody } from './bodyShadow';
 import { Blow, blowPace } from './blow';
+import { CARRY_ARM, addSwing, aheadTurn, armSwing, leanOf, sideOf, turnOf, uprightTurn } from './carry';
 import { castLegs } from './castLegs';
 import { Stagger } from './stagger';
 import { Cloth } from './clothSwing';
@@ -193,7 +194,7 @@ const CLOSED_HAND = new Set(['throw_over', 'swing_down', 'swing_back', 'flick_r'
  * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
  * reference body: the distance the planted foot travels while it is down, over the time it is down.
  */
-const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.3, strafe_r: 4.25, sprint: 5.8, walk: 0.8 };
+const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.9, strafe_r: 4.9, sprint: 5.8, walk: 0.8 };
 /** The four runs the legs blend between, by the way the body is going. */
 export const RUNS = ['run_fwd', 'run_back', 'strafe_l', 'strafe_r'] as const;
 /**
@@ -339,6 +340,15 @@ export class Biped {
   private readonly blowing = new Blow();
   /** The hips rocked by a heavy blow (stagger.ts). */
   private readonly staggering = new Stagger();
+  /**
+   * The arms that hold something (carry.ts): the upper arm and forearm, the clips that pose them and what share of a
+   * free arm's swing each keeps; the shared clips by name, for that swing; and the chest's own up and the way it faces
+   * as the body was made.
+   */
+  private readonly held: Array<{ side: Side; upper: THREE.Object3D; fore: THREE.Object3D | undefined; poses: THREE.AnimationAction[]; swing: number }> = [];
+  private readonly sources = new Map<string, THREE.AnimationClip>();
+  private readonly chestUp = new THREE.Vector3(0, 1, 0);
+  private readonly chestAhead = new THREE.Vector3(0, 0, 1);
   private readonly idlePace = 0.94 + Math.random() * 0.12;
   /**
    * The bones the breath, bearing and glances turned last frame, and how each stood before: put back before the
@@ -358,6 +368,9 @@ export class Biped {
   private readonly side = new THREE.Vector3();
   private readonly away = new THREE.Vector3();
   private readonly tilt = new THREE.Vector3();
+  private readonly chestQ = new THREE.Quaternion();
+  private readonly swingBy = new THREE.Vector3();
+  private readonly elbowBy = new THREE.Vector3();
   private readonly leanAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
@@ -390,6 +403,13 @@ export class Biped {
       return thigh && calf ? [[thigh, calf] as [THREE.Object3D, THREE.Object3D]] : [];
     });
     this.life = new IdleLife(options.hero);
+    // Which way is up and which is ahead for the chest, in the chest's own frame, while the body stands as the file has it.
+    if (this.upper) {
+      this.root.getWorldQuaternion(this.turn);
+      this.upper.getWorldQuaternion(this.chestQ).invert();
+      this.chestUp.applyQuaternion(this.turn).applyQuaternion(this.chestQ);
+      this.chestAhead.applyQuaternion(this.turn).applyQuaternion(this.chestQ);
+    }
     for (const [name, share] of [['spine_01', 0.3], ['spine_02', 0.3], ['spine_03', 0.25], ['neck_01', 0.15]] as const) {
       const bone = this.root.getObjectByName(name);
       if (bone) this.twisters.push([bone, share]);
@@ -413,6 +433,7 @@ export class Biped {
         this.arm.set(source.name, part(source, () => true, 'arm'));
         continue;
       }
+      this.sources.set(source.name, source);
       this.legs.set(source.name, part(source, (t) => LEGS.test(t), 'legs'));
       this.chest.set(source.name, part(source, (t) => !LEGS.test(t) && !held(t), 'chest'));
       this.chestAll.set(source.name, part(source, (t) => !LEGS.test(t), 'all'));
@@ -428,6 +449,12 @@ export class Biped {
     }
     if (options.holdRight) this.rightNow = this.begin(this.arm.get('hold_staff'), 0);
     if (options.holdLeft) this.leftNow = this.begin(this.arm.get('hold_shield'), 0);
+    // The arms that hold something are carried (carry.ts). A raised shield is not: it is held square to the chest.
+    for (const [side, on, poses, swing] of [['r', options.holdRight, ['hold_staff', 'staff_fire'], CARRY_ARM.swing], ['l', options.holdLeft, ['hold_shield'], CARRY_ARM.shield]] as const) {
+      const upper = this.root.getObjectByName(`upperarm_${side}`);
+      const found = poses.map((name) => this.arm.get(name)).filter((a): a is THREE.AnimationAction => !!a);
+      if (on && upper && found.length) this.held.push({ side, upper, fore: this.root.getObjectByName(`lowerarm_${side}`), poses: found, swing });
+    }
     this.setLoop('idle', 1, 0);
   }
 
@@ -849,6 +876,7 @@ export class Biped {
     this.root.quaternion.copy(this.baseTurn);
     if (leanAhead !== 0 || leanSide !== 0) this.root.quaternion.multiply(this.q.setFromEuler(this.leanAngles.set(leanAhead, 0, leanSide)));
     this.twistNow = twist;
+    if (!this.down) this.carry();
     if (!this.down) this.turnUpper(pitch, twist, dt);
     this.liveIdle(dt);
     if (reel && reel.amount > 0) this.reel(reel);
@@ -893,6 +921,43 @@ export class Biped {
   /** Sets the feet on `ground` while `on` (standing or walking on it), and lifts them off it otherwise. */
   standOn(ground: Ground | null, on: boolean): void {
     this.feet?.standOn(ground, on && !this.down);
+  }
+
+  /**
+   * Carries what the hands hold (carry.ts): each held arm hangs from its shoulder whatever the chest leans, points
+   * the way the body goes while the shoulders swing, and keeps a share of the swing the clips give a free arm. By how much the holding pose shows: not at all
+   * while a swing or a throw has the arm.
+   */
+  private carry(): void {
+    const chest = this.upper;
+    if (!chest || !this.held.length) return;
+    this.root.getWorldQuaternion(this.turn);
+    chest.getWorldQuaternion(this.chestQ);
+    const back = this.by.copy(this.turn).invert();
+    const upright = uprightTurn(leanOf(this.away.copy(this.chestUp).applyQuaternion(this.chestQ).applyQuaternion(back)));
+    const square = aheadTurn(sideOf(this.away.copy(this.chestAhead).applyQuaternion(this.chestQ).applyQuaternion(back)));
+    const side = this.side.set(1, 0, 0).applyQuaternion(this.turn);
+    const upward = this.axis.set(0, 1, 0).applyQuaternion(this.turn);
+    for (const held of this.held) {
+      let shown = 0;
+      for (const pose of held.poses) shown += pose.getEffectiveWeight();
+      shown = Math.min(1, shown);
+      if (shown < 0.001) continue;
+      const swing = this.swingBy.set(0, 0, 0), elbow = this.elbowBy.set(0, 0, 0);
+      // Only the resting hold swings: a thrust goes where it is sent.
+      const resting = Math.min(1, held.poses[0]!.getEffectiveWeight());
+      for (const [name, share] of this.weights) {
+        const clip = this.sources.get(name), action = this.chest.get(name);
+        if (!clip || !action || resting < 0.001) continue;
+        const atShoulder = armSwing(clip, `upperarm_${held.side}`), atElbow = armSwing(clip, `lowerarm_${held.side}`);
+        if (atShoulder) addSwing(atShoulder, action.time, share * held.swing * resting, swing);
+        if (atElbow) addSwing(atElbow, action.time, share * held.swing * (CARRY_ARM.elbow / CARRY_ARM.swing) * resting, elbow);
+      }
+      this.live(held.upper, this.by.setFromAxisAngle(side, upright * shown));
+      this.live(held.upper, this.by.setFromAxisAngle(upward, square * shown));
+      this.liveOwn(held.upper, turnOf(swing, this.by));
+      if (held.fore) this.liveOwn(held.fore, turnOf(elbow, this.by));
+    }
   }
 
   /** Turns the upper body to where the eyes look, and knocks it back from a blow. */
@@ -944,6 +1009,17 @@ export class Biped {
       this.livedNow.add(bone);
     }
     this.turnBone(bone, turn);
+  }
+
+  /** The same for a turn about the axes of the bone's parent. */
+  private liveOwn(bone: THREE.Object3D, turn: THREE.Quaternion): void {
+    if (!this.livedNow.has(bone)) {
+      let was = this.lived.get(bone);
+      if (!was) this.lived.set(bone, (was = new THREE.Quaternion()));
+      was.copy(bone.quaternion);
+      this.livedNow.add(bone);
+    }
+    bone.quaternion.premultiply(turn);
   }
 
   /** Breath, bearing and glances, over whatever the clips did: weakest while it runs or casts, none while it is down. */

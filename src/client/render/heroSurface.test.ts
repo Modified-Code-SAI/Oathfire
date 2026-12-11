@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { heroRelief, heroSurface, setHeroRelief } from './heroSurface';
+import { heroDarks, heroRelief, heroSurface, raisedDark, setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD } from './mood';
 import { Skin } from './rig';
 
@@ -77,6 +77,57 @@ describe('the painted relief on the heroes', () => {
     expect(golden).toBeGreaterThan(0.001);
     expect(golden).toBeLessThan(0.01);
     setHeroRelief(0);
+  });
+
+  it("raises the darkest paint as the picture's colour is read, before any light falls on it", () => {
+    const fragment = compile(heroSurface(painted())).fragmentShader;
+    const read = fragment.indexOf('#include <map_fragment>');
+    const raise = fragment.indexOf('float heroUp = heroL + heroDarks.x * heroT * heroT * ( heroL / ( heroL + heroDarks.z ) );');
+    expect(read).toBeGreaterThan(0);
+    expect(raise).toBeGreaterThan(read);
+    expect(fragment.indexOf('#include <lights_fragment_begin>')).toBeGreaterThan(raise);
+    // The paint keeps its hue as far as six times its own brightness; the rest comes up as grey.
+    expect(fragment).toContain('float heroK = min( heroUp / max( heroL, 1e-5 ), 6.0 );');
+    expect(fragment.split('uniform vec3 heroDarks;').length).toBe(2);
+  });
+
+  it('has one lift for every hero, set by the look, and the skin carries it too', () => {
+    const one = compile(heroSurface(painted())), two = compile(new Skin().wear(painted()));
+    setHeroDarks(0.1, 0.3, 0.003);
+    for (const shader of [one, two]) expect((shader.uniforms as Record<string, { value: THREE.Vector3 }>).heroDarks!.value.toArray()).toEqual([0.1, 0.3, 0.003]);
+    expect(heroDarks()).toEqual([0.1, 0.3, 0.003]);
+    setHeroDarks(0);
+    expect(heroDarks()[0]).toBe(0);
+  });
+
+  it('in Golden Hour brings black plate up to dark steel, leaves the gaps between plates dark and mid tones alone', () => {
+    const [most, knee, toe] = DEFAULT_MOOD.realm.heroDarks!;
+    const up = (light: number): number => raisedDark(light, most, knee, toe);
+    // Light given back, linear: the warrior's plate is painted at about 0.01, the gaps between plates under 0.001.
+    expect(up(0)).toBe(0);
+    expect(up(0.01)).toBeGreaterThan(0.06);
+    expect(up(0.01)).toBeLessThan(0.11);
+    expect(up(0.0005)).toBeLessThan(up(0.01) / 4);
+    // From the knee up nothing is touched, and just under it next to nothing.
+    for (const light of [knee, 0.5, 1]) expect(up(light)).toBe(light);
+    expect(up(knee * 0.9) - knee * 0.9).toBeLessThan(0.002);
+    // Skin in shade, around 0.15, is raised by less than a tenth of itself.
+    expect(up(0.15) / 0.15).toBeLessThan(1.2);
+  });
+
+  it('never brings darker paint out the lighter, whatever is asked for', () => {
+    for (const [most, knee, toe] of [DEFAULT_MOOD.realm.heroDarks!, [5, 0.3, 0.003], [0.2, 0.25, 0.0001], [1, 0.1, 0.05]] as const) {
+      setHeroDarks(most, knee, toe);
+      const [m, k, t] = heroDarks();
+      let last = -1;
+      for (let light = 0; light <= 1.0001; light += 0.0005) {
+        const up = raisedDark(light, m, k, t);
+        expect(up, `${most} ${knee} ${toe} at ${light}`).toBeGreaterThanOrEqual(last);
+        expect(up).toBeGreaterThanOrEqual(light);
+        last = up;
+      }
+    }
+    setHeroDarks(0);
   });
 
   it('says so if three changes the shader it is built on', () => {

@@ -197,6 +197,35 @@ up off the ground. Falls, jumps, landings, rolls, blows taken and deaths are ben
 they are. It costs nothing while the game runs. Each hero's own bearing ("A body standing still") and the
 look up or down ("Heads with the aim") lie on top of it as before.
 
+### Running to the side
+
+The file's two sideways runs (`strafe_l`, `strafe_r`) are the run forward with the hips turned 62 degrees toward
+the way the hero goes and the chest kept to the front, which is how a person runs sideways. But the legs then ran
+where the hips face, 62 degrees off the aim, while the body travels at 90: measured in the game's own body code at
+a full run, each planted foot was dragged backward 17 to 33 cm over the ground at every step.
+
+`src/client/render/sideRun.ts` turns each thigh a further 28 degrees or so about the body's upright line on every
+key of those two clips (`SIDE_RUN`), as the shared file is loaded. Knee, shin and foot go with the thigh, so the
+leg works as it did, only along the way the body goes: the toes point along the run, the planted foot stays where
+it was put down, and the feet pass a quarter of a metre apart. Head and chest face the aim, the hips are turned 62
+degrees and the feet 90. The step over the ground is now the run forward's own, so the two share its pace
+(`CLIP_SPEED` in rig.ts). `sideRun.test.ts` measures the feet on the file itself.
+
+### Running backward
+
+The file's run backward is the run forward played in reverse. The feet come down and push off where a run
+backward would have them, but a forward runner kicks the heel up behind and drives the knee high, and in reverse
+that reads as a film run the wrong way: the leg flung out level behind the body, the heel at hip height, hanging
+there before it drops, and a quarter of a metre of bounce at every step.
+
+`src/client/render/backRun.ts` lays the swing of each leg lower and shorter in that clip, as the shared file is
+loaded (`BACK_RUN`): the ankle rises 16 cm above where it stands and no more (low lifts are kept, high ones
+flattened toward that), what it travelled back beyond the place it lands is cut to under half, and a third is
+taken out of the bounce of the hips. Thigh and shin are found again for every key from where the hip and the ankle
+now are, the knee bending the way it bent; the foot keeps its own tilt. Each foot is on the ground when and where
+it was, so the pace that keeps a planted foot still is unchanged. Back, arms and the turn of the hips are the
+clip's own.
+
 ## Putting a weapon in a hand
 
 A weapon file holds one mesh and two empty nodes: `grip` (where the hand closes) and `tip` (where a bolt
@@ -226,6 +255,25 @@ thick, sized to the heroes' hands.
 | `shaman/fork.glb` | Two-pronged storm fork | 1.15 m | 135 KB | 5,000 | 0.29 m up | 0.98 m up (between the prongs) |
 
 Each weapon's crisp, painted side is its front (+Z in its own file); backs are plainer.
+
+### Carried, not fixed to the chest
+
+`hold_staff` and `hold_shield` pose an arm against the chest, so on their own whatever the chest did the
+weapon did with it. At a run the chest leans 23 degrees and turns a long way to each side with every stride:
+every staff, mace and sceptre tipped as far forward, swept across the runner's body and face and out again,
+and stabbed at the ground on a landing. The arm itself never moved.
+
+`src/client/render/carry.ts` and `Biped.carry` mend it each frame, from what the clips are doing. The held
+upper arm is turned back at the shoulder by 0.8 of what the chest leans beyond how it leans standing, and by
+0.7 of what the chest is turned to a side (`CARRY_ARM.upright`, `ahead`), so the shaft stays near upright
+beside the body and the forearm keeps pointing the way the hero goes, while the shoulder still goes forward
+and back with the stride and takes the hand with it. The arm also keeps a share of the swing the clip gives a
+free arm at that moment (`CARRY_ARM.swing` 0.38, the shield arm 0.22), so it pumps a little in step with the
+legs. All of it is weighed by how much of the holding pose shows: a swing, a throw or an emote that takes the
+arm has none, a raised shield stays square to the chest, and a thrust is steadied but does not swing. The
+look up, down or to a side is laid on afterwards, so a staff still points where its bolt will go. A hero
+with free hands (the rogue) is untouched. Per body it is two reads of the chest's turn and a few turns of
+two bones for each held arm.
 
 ### The warrior's shield
 
@@ -855,6 +903,25 @@ picture, so those files have their own key (`ARMS_METAL`, by hero and file, `arm
 whole gauntlet rather than only its brightest spots. The pyromancer woman's orange is leather, stitched and
 buckled, as her own view shows close, and is left as it is.
 
+## Dark paint raised
+
+Several bodies are painted very dark: more than half of the warrior's picture gives back under a hundredth of the
+light that falls on it, and the rogue's leather, the necromancer's robe, the druid's furs and most boots are little
+lighter. Real black steel and black leather give back four or five times that. In the game those parts stood as
+black patches with nothing to see in them, however the sun fell.
+
+`src/client/render/heroSurface.ts` raises the darkest paint as the picture's colour is read, before any light
+falls on it (`heroDarks` in the look, mood.ts; `setHeroDarks`): by up to 0.11 of the light for the darkest plate,
+less and less up to paint that gives back 0.3, which is left alone, and hardly at all for the black of the gaps
+between plates (under 0.003), so those stay the darkest thing on a body and the plates keep their edges. The paint
+keeps its hue as far as six times its own brightness; what is raised beyond that comes up as grey, as black steel
+does in the light. Darker paint never comes out the lighter (`raisedDark`, tested). Mid tones, skin in the sun,
+gold and white are untouched. It is one sum in the body's shader and costs nothing that can be measured.
+
+Weapons and shields in a hero's hand (`heldItem` in heroModel.ts) now wear the same surface as the bodies: the
+painted relief read in the light, the picture read sharply at a slant, and their dark paint raised. The arms and
+weapon in a player's own view have their own close-up surface and are as they were.
+
 ## Kit extras
 
 ### The necromancer's skeletons
@@ -1004,6 +1071,8 @@ The totems were made from one front-view painting each: their backs are plain.
   cut away, which leaves small holes that the arm covers in most poses.
 - Skin weights are automatic. Expect some stretching at the shoulders under big pauldrons.
 - Faces are painted in the texture: no eye, jaw or brow movement.
-- The free part of the animation library has no true strafes or backward run; the derived ones are stand-ins.
+- The free part of the animation library has no true strafes or backward run. The file's are made from the run
+  forward, and the game sets their legs right as it loads them ("Running to the side", "Running backward"), but
+  the arms and the back are still the forward run's.
 - The two versions of a class are separate paintings of one design, not one model with two bodies, so their
   armour differs in detail.

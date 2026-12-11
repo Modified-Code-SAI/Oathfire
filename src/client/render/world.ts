@@ -3,7 +3,7 @@
 // Scenery outside the walls (houses, trees, the keep, hills) is decoration only.
 
 import type { MapDef, Piece } from '../../sim/map';
-import { setHeroRelief } from './heroSurface';
+import { setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { YardProps } from './props';
 import { buildRealWorld } from './realWorld';
@@ -19,5 +19,7 @@ const standProps = (map: MapDef, visuals: WorldVisuals): WorldVisuals => {
 /** `site` is what stands around the map to be looked at (see `site.ts`). */
 export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFAULT_MOOD, matchOnly: Piece[] = [], keepClear?: (x: number, z: number) => boolean, site: Site = YARD_SITE): WorldVisuals => {
   setHeroRelief(mood.realm.heroRelief ?? 0);
+  const [most = 0, knee, toe] = mood.realm.heroDarks ?? [];
+  setHeroDarks(most, knee, toe);
   return standProps(map, buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site));
 };
