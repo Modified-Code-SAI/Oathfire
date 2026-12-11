@@ -1217,6 +1217,13 @@ export class Sim {
     return this.options.duel ? duelShare(table, key) : 1;
   }
 
+  /** In a duel, the share of its damage that `source`'s hero (or the hero whose summon it is) deals `target`'s hero. */
+  private matchupShare(target: Unit, source: Unit): number {
+    if (!this.options.duel || !target.hero) return 1;
+    const by = source.hero ?? (source.summon ? this.unit(source.summon.owner)?.hero : undefined);
+    return by ? (DUEL_TUNING.matchups[by.heroId]?.[target.hero.heroId] ?? 1) : 1;
+  }
+
   /** In a duel two against two, the share of a hero's own number that DUEL_TUNING's pair table gives it; 1 elsewhere. */
   private pairShare(table: Partial<Record<HeroId, number>>, unit: Unit): number {
     return this.options.duel && this.options.pairs && unit.hero ? (table[unit.hero.heroId] ?? 1) : 1;
@@ -1551,7 +1558,7 @@ export class Sim {
       this.events.push({ type: 'immune', target: target.id, source: source.id, pos: clone(at), ability });
       return 0;
     }
-    let left = Math.round(amount * this.duelShare(DUEL_TUNING.damage, ability) * this.damageTakenFactor(target));
+    let left = Math.round(amount * this.duelShare(DUEL_TUNING.damage, ability) * this.matchupShare(target, source) * this.damageTakenFactor(target));
     if (left <= 0) return 0;
     let absorbed = 0;
     /** Whose shields soaked the hit, and how much each, for the scoreboard. */
