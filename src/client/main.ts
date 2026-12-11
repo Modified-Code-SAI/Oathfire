@@ -94,6 +94,9 @@ import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
 import { Shoulder } from './replay/shoulder';
+import { nobody } from './replay/tape';
+import { SHOULDER_VIEW, ShoulderView, VIEW_NAMES, type View, shotStop, shoulderCmd, viewStep } from './view/shoulderView';
+import { StopMark } from './view/stopMark';
 import { THEATRE, gateAudio } from './replay/theatre';
 import { WatchTag } from './watch/tag';
 import { type Mate, WATCH, Watch } from './watch/watch';
@@ -598,14 +601,28 @@ const start = async (): Promise<void> => {
   let breakVisuals: Breakables | null = null;
   const breakSpots = new Map<string, BreakSpot[]>();
   const BREAK_SOUND = { pot: 'break.pot', urn: 'break.pot', crate: 'break.crate', keg: 'break.keg' } as const satisfies Record<BreakKind, string>;
+  /** The eye of the picture: in the hero's head, or out over their shoulder as far as the mouse wheel has it (view/shoulderView.ts). */
+  const shoulderView = new ShoulderView();
+  shoulderView.view = settings.view;
+  shoulderView.settle();
+  /**
+   * Who the effects take the player to be while the eye is out over their hero's shoulder: someone of the hero's
+   * team standing where the eye is. So the hero is drawn like any other, with nothing held back or made small to
+   * keep it out of the player's eyes, and what is kept clear of the eye is kept clear of where the eye really is.
+   */
+  const onlooker: Unit = { ...nobody(), alive: true, height: 0 };
+  let lookingOn = false;
+  /** Where the hero's own eyes are, wherever the eye of the picture is: what the player hears is heard from here. */
+  const headNow = { x: 0, y: 0, z: 0 };
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
-      if (unit !== hero.id) return actors.muzzle(unit, out);
+      // From over their shoulder the player's own bolts leave the weapon their body holds, as anyone's do.
+      if (unit !== hero.id || lookingOn) return actors.muzzle(unit, out);
       // Asked at the moment of the spell, so the answer is the hand or weapon its own motion names.
       view.muzzle(gfx.camera, gfx.viewCamera, out);
       return true;
     },
-    me: () => hero,
+    me: () => (lookingOn ? onlooker : hero),
   });
   /** The moments before the player falls, shown again from the shoulder of whoever brought them down, and the moment of the match at its end. */
   const replays = new Replays(
@@ -655,6 +672,10 @@ const start = async (): Promise<void> => {
     }
     if (key === 'replays' && !settings.replays) replays.stop();
     if (key === 'subtitles') subtitles.setSize(settings.subtitles);
+    if (key === 'view') {
+      shoulderView.view = settings.view;
+      if (settings.view !== 'eye') settings.viewOut = settings.view;
+    }
   };
   window.addEventListener('resize', () => gfx.resize());
 
@@ -867,6 +888,29 @@ const start = async (): Promise<void> => {
     }
     emoteWheel.open({ hero: session.me.hero, body: session.me.body });
   };
+  // ------------------------------------------------------------------------------------------------ the view
+  //
+  // The mouse wheel takes the eye out of the hero's head to over their shoulder, a view for each step of it, and
+  // back in; the view key, or a press of a controller's right stick, goes straight from one to the other
+  // (view/shoulderView.ts). The view is kept with the settings, and is on the Settings page too.
+  const setView = (next: View): void => {
+    if (next === settings.view) return;
+    settings.view = next;
+    applySetting('view');
+    saveSettings(settings);
+    menu.showSettings();
+    hud.notice(VIEW_NAMES[next], 1.4);
+  };
+  /** What the crosshair rested on at the last tick with the eye out, and whether it is known; and where a shot of the hero's stops short of it. */
+  const crossRest = { x: 0, y: 0, z: 0 };
+  let crossRested = false;
+  const stopAt = new THREE.Vector3();
+  const stopMark = new StopMark(document.querySelector<HTMLElement>('#ui .hud')!);
+  input.onView = (by) => {
+    // Not while the camera is somewhere else, or on a ride that is drawn one way from inside and another from outside.
+    if (!running || resultShown || ride || replays.showing || intro.active || watched !== null || input.orbit) return;
+    setView(by === 0 ? (settings.view === 'eye' ? settings.viewOut : 'eye') : viewStep(settings.view, by));
+  };
   const standBackAt = new THREE.Vector3();
   const standBackTurn = new THREE.Quaternion();
   const standBackEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -1071,6 +1115,7 @@ const start = async (): Promise<void> => {
     emoteLimiter = new EmoteLimiter();
     input.orbit = null;
     standBack = 0;
+    shoulderView.settle();
     denials.clear();
     blows.reset();
     pending.length = 0;
@@ -1981,12 +2026,19 @@ const start = async (): Promise<void> => {
     if (shown) hud.herald(session.winner === -1 ? 'Draw' : session.winner === mine ? 'Victory' : 'Defeat', 'The moment of the match', session.winner === mine ? 'friend' : session.winner === -1 ? 'plain' : 'foe');
   };
 
+  /** How far out the eye over the hero's shoulder rides for their shape: farther behind a bear. */
+  const viewSize = (): number => (hero.alive && heroState.stance === 'bear' ? SHOULDER_VIEW.bear : 1);
+
   /** The player's input for one tick of the rules. With the menu up, the hero stands still and looks where it was looking. */
   const sample = (): InputCmd => {
     const cmd = { ...input.sample(), ...debugCmd };
     if (debugCmd.yaw !== undefined) input.yaw = cmd.yaw;
     if (debugCmd.pitch !== undefined) input.pitch = cmd.pitch;
-    return running ? cmd : { moveX: 0, moveZ: 0, yaw: cmd.yaw, pitch: cmd.pitch, buttons: 0 };
+    if (!running) return { moveX: 0, moveZ: 0, yaw: cmd.yaw, pitch: cmd.pitch, buttons: 0 };
+    // With the eye over their shoulder, the hero looks at what the crosshair rests on, so that a shot from their own
+    // eyes goes there, and still walks the way the picture has it. The server is sent the input so turned, like any other.
+    crossRested = hero.alive && !ride && shoulderView.out;
+    return crossRested ? shoulderCmd(cmd, shoulderView, sim, hero, viewSize(), crossRest) : cmd;
   };
 
   /** One tick of a sitting played here in the browser. */
@@ -2132,9 +2184,9 @@ const start = async (): Promise<void> => {
     get actors() {
       return actors;
     },
-    // The player sees their own fire from their eyes, unless the eye stands back to watch them emote.
+    // The player sees their own fire from their eyes, unless the eye stands back to watch them emote or rides over their shoulder.
     get ownView() {
-      return !ride && !replays.showing && standBack < 0.03 && watched === null;
+      return !ride && !replays.showing && standBack < 0.03 && watched === null && shoulderView.bodyShown < 0.01;
     },
     announced,
     say,
@@ -2615,9 +2667,14 @@ const start = async (): Promise<void> => {
     // Asleep in the barrow, the view goes down into the earth with him, and comes up when he rises.
     const asleep = hero.alive && heroState.stance === 'barrow';
     sunk += ((asleep ? 1 : 0) - sunk) * Math.min(1, dt * (asleep ? 7 : 10));
-    const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74) * (1 - sunk * 0.8);
+    // What the eye in the hero's head does with their body, the eye over their shoulder watches the body do: it keeps
+    // its height as they fall or sink, and does not bob with their stride.
+    const within = 1 - Math.min(1, shoulderView.apart / 0.5);
+    const eyeHeight = BODY.eyeHeight * (1 - slump * 0.74 * within) * (1 - sunk * 0.8 * within);
 
-    gfx.camera.position.set(px, feetY + eyeHeight + stepOffset + gait.lift, pz);
+    headNow.x = px;
+    headNow.y = feetY + eyeHeight + stepOffset + gait.lift * within;
+    headNow.z = pz;
     // On a Starfall Ride the rules hold her where she stood until she lands. The player sees the ride itself:
     // up and over, and down onto the spot they chose, free to look about on the way.
     let riding = 0;
@@ -2628,11 +2685,18 @@ const start = async (): Promise<void> => {
       } else {
         riding = Math.sin(Math.PI * Math.max(0, gone));
         ridePath(ride.from, ride.to, Math.max(0, gone), rideAt);
-        gfx.camera.position.set(rideAt.x, rideAt.y + eyeHeight, rideAt.z);
+        headNow.x = rideAt.x;
+        headNow.y = rideAt.y + eyeHeight;
+        headNow.z = rideAt.z;
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
-    gfx.camera.rotation.set(input.pitch + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 + (feel.roll + gait.roll) * settings.shake);
+    // The eye: in the hero's head, or behind them over their shoulder, short of whatever is behind them there.
+    // Fallen, the picture from over the shoulder tips down to the hero on the ground, as the one from their own eyes sinks to it.
+    const tipped = Math.max(-1.5, input.pitch - slump * (1 - within) * SHOULDER_VIEW.fallen);
+    shoulderView.update(dt, headNow, input.yaw, tipped, viewSize(), sim.collision);
+    gfx.camera.position.set(shoulderView.eye.x, shoulderView.eye.y, shoulderView.eye.z);
+    gfx.camera.rotation.set(tipped + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 * within + (feel.roll + gait.roll * within) * settings.shake);
     gfx.camera.updateMatrixWorld();
     // Watching the player's own emote: the eye stands back, and comes back the moment the hero moves or acts.
     if (input.orbit && (!actors.emoting(hero.id) || input.moving() || !hero.alive || !running || ride)) {
@@ -2646,7 +2710,10 @@ const start = async (): Promise<void> => {
     standBack += ((input.orbit ? 1 : 0) - standBack) * Math.min(1, dt * (input.orbit ? 3.5 : 8));
     if (standBack < 0.003) standBack = 0;
     // The opening of a match shows the player's own hero among their team, until the camera comes into their eye.
-    actors.showOwn(standBack > 0.03 || (intro.active && intro.dive < 0.55));
+    // From over their shoulder the hero is in the picture all the while, fading as a wall brings the eye up to their head.
+    const whole = standBack > 0.03 || (intro.active && intro.dive < 0.55);
+    actors.showOwn(whole || shoulderView.bodyShown > 0, whole ? 1 : shoulderView.bodyShown);
+    lookingOn = hero.alive && !whole && shoulderView.bodyShown > 0.01;
     document.body.classList.toggle('stood-back', standBack > 0.3);
     if (standBack > 0) placeStoodBack(px, feetY, pz);
 
@@ -2668,7 +2735,7 @@ const start = async (): Promise<void> => {
     const here = whereUnit ? placeAt(session.map.places, whereUnit.pos.x, whereUnit.pos.y, whereUnit.pos.z) : null;
     hud.setPlace(here && !intro.active ? { title: placeTitle(here, session.me.team), side: placeSide(here) } : null);
     // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
-    if (intro.active && running) opening.frame(dt, { x: px, y: feetY + eyeHeight, z: pz });
+    if (intro.active && running) opening.frame(dt, shoulderView.out ? shoulderView.eye : { x: px, y: feetY + eyeHeight, z: pz });
     // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
     const staged = !running && menu.staged;
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
@@ -2693,6 +2760,12 @@ const start = async (): Promise<void> => {
       gfx.fovOffset = debugEye.fov - verticalFov(settings.fov);
     }
     menu.update(dt);
+    // Whoever the effects take to be looking on stands where the picture is drawn from.
+    onlooker.team = hero.team;
+    onlooker.yaw = input.yaw;
+    onlooker.pos.x = gfx.camera.position.x;
+    onlooker.pos.y = gfx.camera.position.y;
+    onlooker.pos.z = gfx.camera.position.z;
     cam.px = px;
     cam.feetY = feetY;
     cam.pz = pz;
@@ -2724,7 +2797,7 @@ const start = async (): Promise<void> => {
     viewState.veiled = hero.alive && heroState.stance === 'veiled';
     input.lookDeltaX = input.lookDeltaY = 0;
     // No arms while the hero is down, rides a falling star or sleeps in the earth. In a beast's shape the hands give way to the back of its head.
-    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03 && !intro.active, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
+    view.setShown(hero.alive && !ride && !asleep && !staged && !debugEye && !replays.showing && standBack < 0.03 && !intro.active && shoulderView.hands, heroState.stance === 'cat' || heroState.stance === 'bear' ? heroState.stance : '');
     // An axe thrown to come back is out of the hand until it is caught, and a planted shield is off the arm.
     const axeAway = primaryForm === 'returningAxe' && sim.projectiles.some((p) => p.kind === 'returningAxe' && p.owner === hero.id);
     const shieldDown = altForm === 'plantedShield' && sim.barriers.some((b) => b.kind === 'plantedShield' && b.owner === hero.id);
@@ -2786,6 +2859,8 @@ const start = async (): Promise<void> => {
     else if (hero.alive && sim.hasEffect(hero, 'steady', 'rootfast')) gfx.flash(0xb8f060, 0.16);
     fx.setTarget(heroState.targeting ? heroState.targetPos : null, targetRadius);
     if (watchedSeat) audio.setEar(watchCam.eye.x, watchCam.eye.y, watchCam.eye.z, watchCam.yaw);
+    // Over the hero's shoulder, the player still hears from the hero's head, turned as the picture is.
+    else if (shoulderView.out && standBack === 0) audio.setEar(headNow.x, ride ? headNow.y : feetY + BODY.eyeHeight, headNow.z, input.yaw);
     else audio.setEar(gfx.camera.position.x, ride ? gfx.camera.position.y : feetY + BODY.eyeHeight, gfx.camera.position.z, input.yaw);
     // The place's own sound is heard from there too (a replay's is held back while it plays).
     sound.ear = watchedSeat ? watchCam.eye : null;
@@ -2794,7 +2869,7 @@ const start = async (): Promise<void> => {
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
     world.update(time);
     for (const body of bodies) body.update(dt);
-    dummies?.update(sim, alpha, worldDt);
+    dummies?.update(sim, alpha, worldDt, gfx.camera.position);
     actors.update(sim, alpha, worldDt, time, gfx.camera.position);
     // Grass parts around everyone walking through it and lies trodden behind them (see render/trample.ts).
     trample(gfx.renderer, sim.units, alpha, gfx.camera.position, worldDt);
@@ -2838,6 +2913,14 @@ const start = async (): Promise<void> => {
     const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
     hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
+    // The eye over the hero's shoulder can see what their own eyes cannot: where a shot of theirs would stop short
+    // of what the crosshair rests on, at a corner or a wall beside them, that place is marked.
+    let stop: { x: number; y: number } | null = null;
+    if (crossRested && lookingOn && running && !intro.active && !replays.showing && shotStop(sim, hero, crossRest, stopAt)) {
+      stopAt.project(gfx.camera);
+      if (stopAt.z > -1 && stopAt.z < 1) stop = { x: (stopAt.x * 0.5 + 0.5) * width, y: (-stopAt.y * 0.5 + 0.5) * height };
+    }
+    stopMark.place(dt, stop, width, height);
     blows.watchAssists();
     for (const slot of denials.update(worldDt)) hud.denied(slot);
     hud.update(worldDt, hudFrame);
@@ -3142,6 +3225,10 @@ const start = async (): Promise<void> => {
       /** Makes an emote, as the emote wheel would. */
       emote(id: EmoteId) { makeEmote(id); },
       get standBack() { return standBack; },
+      /** The eye over the hero's shoulder, and the view changed as the wheel, the key or the Settings page would. */
+      shoulderView,
+      setView(next: View) { setView(next); },
+      turnView(by: number) { input.onView(by); },
     };
     if (!params.has('menu')) play();
   }

@@ -48,6 +48,19 @@ describe('settings read back from the browser', () => {
     expect(withKept({ ...DEFAULT_SETTINGS, duelSize: 3 }).duelSize).toBe(1);
   });
 
+  it('keep the view the player plays from, and the over-the-shoulder view last used, on this computer only', () => {
+    expect(withKept({ ...DEFAULT_SETTINGS, view: 'far', viewOut: 'far' })).toMatchObject({ view: 'far', viewOut: 'far' });
+    expect(withKept({ ...DEFAULT_SETTINGS, view: 'eye', viewOut: 'near' })).toMatchObject({ view: 'eye', viewOut: 'near' });
+    // The view key goes from the hero's eyes to a view over their shoulder, never to the eyes again.
+    expect(withKept({ ...DEFAULT_SETTINGS, viewOut: 'eye' }).viewOut).toBe(DEFAULT_SETTINGS.viewOut);
+    expect(withKept({ ...DEFAULT_SETTINGS, view: 'behind' }).view).toBe('eye');
+    // A new player starts in the hero's own eyes, as the game has always been played.
+    expect(DEFAULT_SETTINGS.view).toBe('eye');
+    // Not kept with an account: a player may like one view at a desk and another on the sofa.
+    expect(Object.keys(syncedOf({ ...DEFAULT_SETTINGS }))).not.toContain('view');
+    expect(Object.keys(syncedOf({ ...DEFAULT_SETTINGS }))).not.toContain('viewOut');
+  });
+
   it('keep bots that match the player, and where they start, only on the line from Super easy to Extreme', () => {
     expect(withKept({ ...DEFAULT_SETTINGS, matchBots: true, matched: 3.25 })).toMatchObject({ matchBots: true, matched: 3.25 });
     for (const matched of [5.5, -0.5, '2', null]) expect(withKept({ ...DEFAULT_SETTINGS, matched }).matched).toBe(-1);

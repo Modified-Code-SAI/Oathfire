@@ -1,7 +1,8 @@
 # Oathfire
 
 An original fantasy hero shooter that runs in a web browser. First person,
-five against five, eight heroes, with a painted golden-hour look. It is played
+or from over your hero's shoulder at a turn of the mouse wheel; five against
+five, eight heroes, with a painted golden-hour look. It is played
 with a keyboard and mouse or a game controller, against bots or online with
 friends and strangers. Nothing to install.
 
@@ -79,6 +80,8 @@ and a game controller works as soon as a button on it is pressed.
 | Middle mouse or G | Ping: mark the enemy or the spot under your crosshair for your team |
 | B (hold) | The emote wheel |
 | Enter | Type to the room, in a room of friends |
+| Mouse wheel | Move the view out from your hero's own eyes to over their shoulder (three distances), and back in |
+| V | Switch straight between your hero's own eyes and over their shoulder |
 | Esc | Free the mouse and open the menu |
 
 ## Running it yourself

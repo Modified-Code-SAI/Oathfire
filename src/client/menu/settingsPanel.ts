@@ -9,10 +9,11 @@ import { CROSSHAIR_NAMES, CROSS_MARKS, CROSS_TONES } from '../hud/crosshair';
 import { ACTIONS, type Action, PAD_KEYS, type PadKind, bindable, defaultKeys, keyName, keysHtml, keysWords, padName, rebind } from '../keys';
 import { type Settings, WIDE_VIEWS } from '../settings';
 import { FOE_TONES } from '../teamColors';
+import { VIEWS, VIEW_NAMES } from '../view/shoulderView';
 
 /** The settings a control on the Settings page can change. */
 export type PanelKey =
-  | 'sensitivity' | 'fov' | 'invertY' | 'keys'
+  | 'sensitivity' | 'fov' | 'invertY' | 'view' | 'keys'
   | 'padLook' | 'aimAssist' | 'rumble'
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'sendNotes' | 'replays' | 'intro'
@@ -58,6 +59,7 @@ export const SETTINGS_MARKUP = `
         ${slider('Mouse speed', 'sensitivity', 1, 100, 'How far the view turns for each move of the mouse.')}
         ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
         ${tick('Flip up / down', 'invertY', 'Pushing the mouse or the right stick forward looks down instead of up.')}
+        ${choice('View', 'view', VIEWS.map((view) => [view, VIEW_NAMES[view]] as const), 'Play from your hero\'s own eyes, or from over their shoulder with your hero in the picture. In a match the mouse wheel moves the view out and back in, and the Change view key, or a press of the right stick, goes straight from one to the other. Your shots go where the crosshair points in either view.')}
       </section>
       <section class="s-group s-pad" data-group="controller">
         <h3>Controller</h3>

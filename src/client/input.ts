@@ -7,6 +7,9 @@
 // turning the view, and letting the key go (or pressing the main attack) makes that call. The emote key opens a
 // wheel of emotes the same way. While the eye stands back to watch the player's own hero emote, looking about
 // turns the eye round the hero (`orbit`) and leaves the hero facing as they were.
+//
+// The mouse wheel moves the view out from the hero's own eyes to over their shoulder and back in, a view for each
+// step of it (view/shoulderView.ts), and the view key or a press of the right stick goes straight from one to the other.
 
 import type { InputCmd } from '../sim/types';
 import { type AimHelp, NO_HELP } from './aim';
@@ -17,6 +20,38 @@ import { type Settings, radiansPerCount } from './settings';
 const MAX_PITCH = 1.55;
 /** How far the pointer on the call wheel can go from the middle, in mouse counts. */
 export const WHEEL_REACH = 120;
+/**
+ * How far the mouse wheel is turned for one step of the view, as the browser counts it (a notch of most wheels is
+ * 100 or more), and the least time between two steps, in seconds: a wheel that turns freely, or a touch pad, sends a
+ * long run of small turns, which would otherwise go through every view at once.
+ */
+export const VIEW_NOTCH = 60;
+const VIEW_WAIT = 0.09;
+/** A turn of the wheel in the browser's finest count, whichever it was told in: dots, lines or pages. */
+export const wheelTurn = (delta: number, mode: number): number => delta * (mode === 1 ? 34 : mode === 2 ? 300 : 1);
+
+/**
+ * Counts turns of the mouse wheel into steps of the view: 1 a step out, -1 a step in, 0 none yet. A turn the other
+ * way starts the count again, and so does a wheel left alone for a moment.
+ */
+export class WheelSteps {
+  private turned = 0;
+  private lastAt = -1e9;
+  private steppedAt = -1e9;
+
+  /** `turn` as `wheelTurn` gives it (away from the player is less than 0), at `now` seconds. */
+  take(turn: number, now: number): number {
+    if (turn === 0) return 0;
+    if (now - this.lastAt > 0.3 || Math.sign(turn) !== Math.sign(this.turned)) this.turned = 0;
+    this.lastAt = now;
+    this.turned += turn;
+    if (Math.abs(this.turned) < VIEW_NOTCH || now - this.steppedAt < VIEW_WAIT) return 0;
+    const step = Math.sign(this.turned);
+    this.turned = 0;
+    this.steppedAt = now;
+    return step;
+  }
+}
 
 /** Degrees a second the view turns at a full lean of the right stick, for a look speed of 1 to 100. */
 export const padTurnRate = (speed: number): number => 70 * Math.pow(480 / 70, (Math.max(1, Math.min(100, speed)) - 1) / 99);
@@ -71,6 +106,12 @@ export class Input {
   orbit: { yaw: number; pitch: number } | null = null;
   /** The chat key was pressed in play (keys.ts). */
   onChat: () => void = () => {};
+  /**
+   * The view was asked to change: 1 for a step of the mouse wheel out from the hero, -1 for a step back in, and 0
+   * for the view key or the press of the right stick, which goes from the hero's eyes to over their shoulder or back.
+   */
+  onView: (by: number) => void = () => {};
+  private readonly wheelSteps = new WheelSteps();
   /**
    * True while the player types a line of chat: keys go to the line, not to the hero, and none is held. The box
    * typed in keeps its keys to itself, so this only stops the key that is let go of the box from counting.
@@ -128,6 +169,19 @@ export class Input {
       if (this.locked && (e.button === 3 || e.button === 4)) e.preventDefault();
       this.release(`Mouse${e.button}`);
     });
+    // The mouse wheel, in play: toward the player moves the view out behind the hero, away from them back in.
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.locked) return;
+        // In play the wheel is the game's: the page does not scroll or zoom with it.
+        e.preventDefault();
+        if (this.typing || this.wheel) return;
+        const step = this.wheelSteps.take(wheelTurn(e.deltaY, e.deltaMode), performance.now() / 1000);
+        if (step !== 0) this.onView(step);
+      },
+      { passive: false },
+    );
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', (e) => {
       if (!this.locked || this.typing) return;
@@ -199,6 +253,7 @@ export class Input {
       if (action === 'calls' || action === 'emotes') {
         if (!this.wheel) this.openWheel(action, true);
       } else if (action === 'ping') this.onPing();
+      else if (action === 'camera') this.onView(0);
       const bit = ACTION_BUTTON[action] ?? 0;
       this.tapped |= bit;
       if (bit) this.onPress(bit);
@@ -248,6 +303,7 @@ export class Input {
       if (!this.wheel) this.openWheel(action, false);
     } else if (action === 'ping') this.onPing();
     else if (action === 'chat') this.onChat();
+    else if (action === 'camera') this.onView(0);
     const bit = this.bitOf(code);
     this.tapped |= bit;
     if (bit) this.onPress(bit);

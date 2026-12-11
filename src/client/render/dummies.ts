@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../world';
 import type { FriendlyDummy } from '../../sim/map';
 import type { Unit } from '../../sim/types';
-import { drawnAt } from '../num';
+import { drawnAt, eyeInside } from '../num';
 import { Batcher, blobGeo, chunkyBox, coneGeo, cylinderGeo } from './geo';
 import { loadFile } from './heroModel';
 import { crystalGeo, iceMaterial } from './ice';
@@ -476,7 +476,8 @@ export class DummyVisuals {
     );
   }
 
-  update(sim: WorldView, alpha: number, dt: number): void {
+  /** `eye` is where the player's eye is: a dummy the eye is in, over a hero's shoulder with their back to it, is not drawn. */
+  update(sim: WorldView, alpha: number, dt: number, eye?: THREE.Vector3): void {
     if (this.warmFrames > 0) this.warmFrames--;
     for (const v of this.views.values()) {
       // Online the match swaps a unit's object for a newer one with each picture, so it is looked up afresh.
@@ -491,7 +492,8 @@ export class DummyVisuals {
         const t = v.popTime;
         v.presence = 1 + Math.sin(t * Math.PI * 2.5) * (1 - t) * 0.28 - Math.pow(1 - t, 3);
       } else v.presence = 1;
-      v.root.visible = v.presence > 0.02;
+      const at = v.root.position;
+      v.root.visible = v.presence > 0.02 && !(eye !== undefined && eyeInside(eye, at.x, at.y, at.z, u.radius, u.height));
       v.body.scale.setScalar(v.base * Math.max(0.001, v.presence));
 
       // A friend under fire flinches a little each time a blow it is taking comes off its health or its shield.
