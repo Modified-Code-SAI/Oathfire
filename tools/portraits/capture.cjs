@@ -29,7 +29,9 @@ const ODD = {
   // Turned the other way, so that the shield on the left arm shows its face and the axe its blade.
   warrior: { turn: -0.25, aim: [-0.12, 1.2, 0], back: 3.9 },
   // Antlers and a tall staff: stand further back.
-  druid: { aim: [-0.04, 1.3, 0], back: 4.0 },
+  druid: { aim: [-0.04, 1.35, 0], back: 4.1 },
+  // A tall trident, held higher since the bodies were given their legs.
+  shaman: { aim: [-0.04, 1.27, 0], back: 3.95 },
 };
 
 /** The tall picture is the whole frame. The face is a square cut around the head, this share of the frame's height. */

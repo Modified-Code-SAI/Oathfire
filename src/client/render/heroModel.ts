@@ -12,6 +12,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { again, shared } from '../again';
 import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
+import { standAllTall } from './posture';
 
 export type Body = 'male' | 'female';
 
@@ -63,8 +64,8 @@ export const loadHands = (classId: string, body: Body): Promise<GLTF | null> =>
     return null;
   });
 
-/** The clips every hero shares, loaded once. */
-export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb');
+/** The clips every hero shares, loaded once, and straightened as they come (posture.ts). */
+export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb').then(standAllTall);
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 

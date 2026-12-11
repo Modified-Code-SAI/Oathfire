@@ -4,3 +4,4 @@ dist
 .DS_Store
 tools/maps/out
 clips-out/
+__pycache__/

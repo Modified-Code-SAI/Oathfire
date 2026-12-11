@@ -121,8 +121,10 @@ const take = async (shot: Shot): Promise<Taken> => {
 
   scene.updateMatrixWorld(true);
   renderer.render(scene, camera);
+  // The head's joint is where the skull sits on the neck; the middle of the face is a hand's breadth above it.
   const head = new THREE.Vector3(ax, 1.62, az);
-  biped.node('head')?.getWorldPosition(head);
+  const skull = biped.node('Head');
+  if (skull) skull.getWorldPosition(head).y += 0.1;
   head.project(camera);
   return { picture: canvas.toDataURL('image/png'), head: [head.x / 2 + 0.5, 0.5 - head.y / 2] };
 };
