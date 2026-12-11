@@ -27,7 +27,7 @@ props/                       world props: two training dummies, weapon rack, sta
 
 | Node | What |
 | --- | --- |
-| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres |
+| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres; `reshaped` once its proportions have been set (see "How the bodies are proportioned") |
 | `<class>_<male or female>` | The full mesh: about 29,500 triangles, skinned, at most 4 weights a vertex |
 | `<class>_<male or female>_lod1` | A lighter copy: 11,000 triangles, same skeleton, same material and texture |
 | `hand_r_attach`, `hand_l_attach` | Empty nodes in the palms, children of the hand bones |
@@ -37,24 +37,67 @@ Every hero is scaled so the eyes sit at 1.62 m; horns, antlers and helmets rise 
 
 | Class | Version | Name | Hip height | Top | File |
 | --- | --- | --- | --- | --- | --- |
-| warrior | male | Ragnor Warbrand | 0.906 | 1.86 | 719 KB |
-| warrior | female | Ragnhild Warbrand | 0.916 | 1.87 | 705 KB |
-| templar | male | Iskren Sunbrand | 0.913 | 1.89 | 784 KB |
-| templar | female | Iskra Sunbrand | 0.971 | 1.80 | 774 KB |
-| pyromancer | male | Sorvan Cinderwrath | 0.881 | 1.78 | 710 KB |
-| pyromancer | female | Sorcha Cinderwrath | 0.943 | 1.83 | 653 KB |
-| necromancer | male | Malrik Gravecall | 0.911 | 1.86 | 714 KB |
-| necromancer | female | Malys Gravecall | 1.021 | 1.94 | 735 KB |
-| rogue | male | Kesh Nightfang | 0.950 | 1.86 | 623 KB |
-| rogue | female | Kessa Nightfang | 0.945 | 1.84 | 595 KB |
-| druid | male | Ulvar Thornhide | 0.918 | 1.96 | 823 KB |
-| druid | female | Ulva Thornhide | 0.930 | 1.93 | 767 KB |
-| cleric | male | Marek Graveward | 0.883 | 1.80 | 722 KB |
-| cleric | female | Maren Graveward | 0.981 | 1.83 | 702 KB |
-| shaman | male | Vokar Stormrend | 0.888 | 1.80 | 658 KB |
-| shaman | female | Vokara Stormrend | 0.923 | 1.89 | 738 KB |
+| warrior | male | Ragnor Warbrand | 0.934 | 1.82 | 719 KB |
+| warrior | female | Ragnhild Warbrand | 0.965 | 1.81 | 705 KB |
+| templar | male | Iskren Sunbrand | 0.932 | 1.85 | 784 KB |
+| templar | female | Iskra Sunbrand | 0.972 | 1.78 | 774 KB |
+| pyromancer | male | Sorvan Cinderwrath | 0.936 | 1.72 | 710 KB |
+| pyromancer | female | Sorcha Cinderwrath | 0.965 | 1.79 | 654 KB |
+| necromancer | male | Malrik Gravecall | 0.936 | 1.82 | 714 KB |
+| necromancer | female | Malys Gravecall | 1.001 | 1.93 | 736 KB |
+| rogue | male | Kesh Nightfang | 0.933 | 1.83 | 623 KB |
+| rogue | female | Kessa Nightfang | 0.963 | 1.79 | 594 KB |
+| druid | male | Ulvar Thornhide | 0.933 | 1.93 | 823 KB |
+| druid | female | Ulva Thornhide | 0.963 | 1.89 | 767 KB |
+| cleric | male | Marek Graveward | 0.936 | 1.75 | 722 KB |
+| cleric | female | Maren Graveward | 0.968 | 1.78 | 702 KB |
+| shaman | male | Vokar Stormrend | 0.936 | 1.77 | 658 KB |
+| shaman | female | Vokara Stormrend | 0.964 | 1.83 | 737 KB |
 
 Read `hip_height` from the file rather than from this table.
+
+## How the bodies are proportioned
+
+The generator knew a figure from one painting, and the bodies came out of it alike in their faults: short legs
+under a long trunk as deep as it was wide, a head set straight on the shoulders with almost no neck and thrust
+forward of the body, arms that ended at the hip, a shin much shorter than the thigh or a forearm much shorter
+than the upper arm, and on several of the women a knee or an elbow some centimetres higher on one side than on
+the other. Every body has been reshaped once, to the same few measures of a well-made figure:
+
+| Measure | Men | Women |
+| --- | --- | --- |
+| Hip joint, as a share of the eyes' height | 0.58 | 0.60 |
+| Neck, from where it leaves the shoulders to where the head turns | 8 to 9 cm | 8.5 to 9.5 cm |
+| Wrist of a hanging arm, below the hip joint | 8.5 cm | 8 cm |
+| Shin, as a share of the thigh | 0.90 to 1.02 | 0.90 to 1.02 |
+| Forearm, as a share of the upper arm | 0.74 to 0.90 | 0.74 to 0.90 |
+| Left and right | every part of an arm and a leg the same length | the same |
+
+On top of those, chests that were as deep as they were wide were made shallower, heads were drawn back over
+the spine and chests brought upright, body by body and judged by eye (`tools/anatomy/specs.py`, `BY_EYE`). A
+leg is only ever made longer, never shorter, and by a fifth at most. The eyes are at 1.62 m as before, so a
+body whose legs grew is a little smaller everywhere else.
+
+Nothing is modelled anew. The reshaping (`tools/anatomy/reshape.py`) gives each bone a stretch about its own
+joint, a turn that the bones it carries share, and a shift; works the joints out again from the hips outward;
+and carries every point of the skin with the bones it is bound to, as a pose would, only that the result is
+written back as the body's resting shape. Each bone keeps the direction it rests in, so the shared clips fit
+as before. Cloth that hangs from the trunk below the hips is drawn down with the legs. Both meshes of a file
+are reshaped alike. The first-person arms and the hand files are other files and are as they were.
+
+`src/client/render/heroBodies.test.ts` reads the measures back from every file's skeleton, so a body put in
+anew cannot quietly bring the old faults back.
+
+To reshape again (after a change to `specs.py`, or for a body made anew), from the top of the repository:
+
+```
+python3 tools/anatomy/all.py <work folder> [class_body ...]
+```
+
+The work folder needs `@gltf-transform/core`, `extensions`, `functions` and `meshoptimizer` installed in it,
+and Python needs numpy. The tool always starts from the bodies as they were made (the commit named in
+`all.py`, or a new file put in the work folder's `made/`) and refuses a file marked `reshaped`: reshaping
+twice would stretch a body twice. `measure.py` prints a folder of bodies' measures.
 
 ## The shared skeleton
 
@@ -138,6 +181,21 @@ mixer.clipAction(holdClip).play();
 
 Without the layer the right arm follows the body clip and a held staff swings about like a club. The
 left hand stays free, so `cast_primary` (a left-hand cast) works together with `hold_staff`.
+
+### Standing tall
+
+The shared clips stoop. Measured against the skeleton at rest (`tools/anatomy/pitch.py`): standing, the chest
+is curled 17 degrees forward and the face looks 13 degrees down; walking, 18 and 15; running, 40 and 21;
+sprinting, 47 and 23. On the library's slight figure that reads as readiness. On the heroes, broad and heavy
+in the shoulder, it read as a hunched back and a hanging head from every side.
+
+`src/client/render/posture.ts` straightens the clips once, as the shared file is loaded (`loadClips`): on
+every key of a named clip, the bones of the back and the head are turned back about their own side-to-side
+line by a fixed angle (`UPRIGHT`). All of a clip's own movement stays: the breath, the twist of a run, a
+cast's reach. Standing comes to 5 degrees at the chest with the face level, a run to 23 degrees with the eyes
+up off the ground. Falls, jumps, landings, rolls, blows taken and deaths are bent on purpose and are left as
+they are. It costs nothing while the game runs. Each hero's own bearing ("A body standing still") and the
+look up or down ("Heads with the aim") lie on top of it as before.
 
 ## Putting a weapon in a hand
 
@@ -929,6 +987,9 @@ The totems were made from one front-view painting each: their backs are plain.
 
 ## Known limits
 
+- The bodies' proportions were set by stretching and turning what the generator made (see "How the bodies
+  are proportioned"). That mends lengths, depths and bearing. It cannot add what is not there: muscle and
+  joints under the armour are as the generator shaped them.
 - Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
   invented by the generator. Third-person views from behind will show it.
 - The bodies' own hands are single blocks with no finger bones. The game draws them in and wears the
