@@ -2218,7 +2218,7 @@ export const SHAMAN = {
  */
 export const DUEL_TUNING = {
   /** Each hero's health in a duel, as a share of their own. */
-  health: { warrior: 0.535, templar: 0.42, pyromancer: 1.276, necromancer: 0.83, rogue: 1.061, druid: 1.823, cleric: 0.985, shaman: 1.46 } as Record<HeroId, number>,
+  health: { warrior: 0.535, templar: 0.42, pyromancer: 1.276, necromancer: 0.83, rogue: 1.061, druid: 1.823, cleric: 1.007, shaman: 1.48 } as Record<HeroId, number>,
   /** Damage dealt, by the ability that deals it (as the rules name it in their events: `hurledAxe`, `venom`). */
   damage: {
     // warrior
@@ -2395,8 +2395,11 @@ export const DUEL_TUNING = {
     // cleric
     arrestingLight: 2,
   } as Record<string, number>,
-  /** Two against two only: each hero's health, as a share of its duel health above. */
-  pairHealth: { warrior: 1.2, rogue: 1.1, druid: 1.3, shaman: 0.9 } as Partial<Record<HeroId, number>>,
+  /**
+   * Two against two only: each hero's health, as a share of its duel health above. The Cleric's and Shaman's keep
+   * their 2v2 health where it was when their duel health was raised to make up for the matchup shares.
+   */
+  pairHealth: { warrior: 1.2, rogue: 1.1, druid: 1.3, cleric: 0.978, shaman: 0.888 } as Partial<Record<HeroId, number>>,
   /**
    * Two against two only: the healing and shields each hero gives, to itself and its team mate alike, as a share of its
    * duel's above. A Mender's care of a team mate decides too much there, and one against one has no team mate to weigh.
