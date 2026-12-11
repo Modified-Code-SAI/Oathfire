@@ -71,6 +71,13 @@ interface Realm {
    */
   heroRelief?: number;
   /**
+   * The heroes' darkest paint raised, so that black steel, black leather and dark cloth show their shape in the
+   * light instead of standing as black patches: the most that is added, the brightness from which paint is left
+   * alone, and the brightness below which less and less is added (the painted gaps between plates stay black). All
+   * as light given back, 0 to 1. Left out, none (see heroSurface.ts).
+   */
+  heroDarks?: [number, number, number];
+  /**
    * Motes of dust and pollen in the air near the eye, glinting where the sun reaches them: how bright a mote
    * side-on to the sun is, against a white wall in full sun. Left out, none (see motes.ts).
    */
@@ -175,6 +182,7 @@ export const DEFAULT_MOOD: Mood = {
     clouds: [0.85, 0.3],
     water: [0.6, 40, 0.08],
     heroRelief: 0.004,
+    heroDarks: [0.11, 0.3, 0.003],
     motes: 0.6,
     smoke: 0.6,
     leaves: 0.5,

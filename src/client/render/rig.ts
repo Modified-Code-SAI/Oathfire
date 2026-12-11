@@ -194,7 +194,7 @@ const CLOSED_HAND = new Set(['throw_over', 'swing_down', 'swing_back', 'flick_r'
  * How fast the ground goes by under each running clip played at its own pace, in metres a second, for the
  * reference body: the distance the planted foot travels while it is down, over the time it is down.
  */
-const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.3, strafe_r: 4.25, sprint: 5.8, walk: 0.8 };
+const CLIP_SPEED: Readonly<Record<string, number>> = { run_fwd: 4.9, run_back: 4.9, strafe_l: 4.9, strafe_r: 4.9, sprint: 5.8, walk: 0.8 };
 /** The four runs the legs blend between, by the way the body is going. */
 export const RUNS = ['run_fwd', 'run_back', 'strafe_l', 'strafe_r'] as const;
 /**
