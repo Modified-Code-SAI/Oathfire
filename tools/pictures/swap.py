@@ -2,12 +2,14 @@
 # meshes, the skeleton and its quantization are not touched (running the file through gltfpack again would bake
 # the quantization into the inverse bind matrices). Knows the meshopt extension's own offsets into the buffer.
 #
-# usage: python3 swap.py <in.glb> <picture index> <new.png> <out.glb> [webp quality, 85]
+# usage: python3 swap.py <in.glb> <picture index> <new.png> <out.glb> [webp quality, 85] [note]
 # The heroes' pictures are WebP at about quality 85: the same size as before.
+# A note says on the file what was done to the picture (the file's `asset.extras.repainted`; tools/anatomy/backs.py).
 import sys, json, struct, io
 from PIL import Image
 src, index, png, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 q = int(sys.argv[5]) if len(sys.argv) > 5 else 85
+note = sys.argv[6] if len(sys.argv) > 6 else None
 b = open(src, 'rb').read()
 assert b[:4] == b'glTF'
 jl = struct.unpack('<I', b[12:16])[0]; js = json.loads(b[20:20 + jl]); off = 20 + jl
@@ -37,6 +39,7 @@ bv['byteLength'] = len(new)
 body = bin_[:start] + new_padded + bin_[next_start:]
 body += b'\0' * ((-len(body)) % 4)
 js['buffers'][0]['byteLength'] = len(body)
+if note: js['asset'].setdefault('extras', {})['repainted'] = note
 j = json.dumps(js, separators=(',', ':')).encode()
 j += b' ' * ((-len(j)) % 4)
 outb = b'glTF' + struct.pack('<II', 2, 12 + 8 + len(j) + 8 + len(body)) + struct.pack('<II', len(j), 0x4E4F534A) + j + struct.pack('<II', len(body), 0x004E4942) + body

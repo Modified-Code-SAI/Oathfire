@@ -7,7 +7,7 @@ Original designs only: no prompt named an existing game, studio or artist.
 
 | Files | What | How it was made | Terms |
 | --- | --- | --- | --- |
-| `heroes/*/male.glb`, `heroes/*/female.glb` | The sixteen heroes: two versions of each of the eight classes | Original concept painting (Stable Diffusion XL base 1.0), shape and first texture from the painting (Hunyuan3D-2), then cleaned, repainted from the painting, rigged and packed with Blender and glTF-Transform | See "Generated models" below |
+| `heroes/*/male.glb`, `heroes/*/female.glb` | The sixteen heroes: two versions of each of the eight classes | Original concept painting (Stable Diffusion XL base 1.0), shape and first texture from the painting (Hunyuan3D-2), then cleaned, repainted from the painting, rigged and packed with Blender and glTF-Transform. Their backs and sides, which the painting does not show, were painted afterwards over flat-lit drawings of each body (DreamShaper 8 with LCM-LoRA, held to the body's shape by the ControlNet 1.1 depth guide, run by `tools/anatomy/backs.py`) | See "Generated models" below |
 | `heroes/*/axe.glb`, `shield.glb`, `mace.glb`, `staff.glb`, `scepter.glb`, `knife.glb`, `fork.glb` | The nine class weapons | Same route; display stands removed, shafts slimmed to fit a hand, the axe's haft shortened | See "Generated models" below |
 | `heroes/*/fp_male.glb`, `heroes/*/fp_female.glb` | First-person arms of the sixteen heroes, with finger bones and clips | Each from two new paintings of that hero's hand and forearm, back and palm (Stable Diffusion XL base 1.0, painted over a plain hand built in Blender so that all sixteen share one pose), shape from the first painting (Hunyuan3D-2), then both paintings projected back on, skinned to a finger skeleton and animated in Blender with scripts written for this game. The left arm is the right one mirrored | See "Generated models" below |
 | `heroes/*/hands_male.glb`, `heroes/*/hands_female.glb` | The first-person hands, cut off at the wrist to be worn on the hero bodies | Cut from that hero's `fp_*.glb` with `tools/hands/extract.mjs` (written for this game): the hands and a short cuff, simplified, painting cropped | Same as the first-person arms |
@@ -17,6 +17,11 @@ Original designs only: no prompt named an existing game, studio or artist.
 
 - **Stable Diffusion XL base 1.0** (Stability AI) is released under the CreativeML Open RAIL++-M licence. It
   places use restrictions on the model and claims no rights in the images made with it.
+- **DreamShaper 8** (Lykon; a Stable Diffusion 1.5 model) is released under the CreativeML OpenRAIL-M licence,
+  **LCM-LoRA for Stable Diffusion 1.5** (Latent Consistency Models) under OpenRAIL++ and the **ControlNet 1.1
+  depth** model (Lvmin Zhang) under OpenRAIL. Like Stable Diffusion XL's licence, they place use restrictions on
+  the models and claim no rights in the images made with them. They painted the backs and sides of the sixteen
+  hero bodies, from prompts that describe each hero's own clothing and name no game, studio or artist.
 - **Hunyuan3D-2** (Tencent) is released under the Tencent Hunyuan 3D 2.0 Community License Agreement. That
   agreement states that it does not apply in the European Union, the United Kingdom and South Korea, limits
   use of the model and of its output to the rest of the world, and asks anyone with more than one million
