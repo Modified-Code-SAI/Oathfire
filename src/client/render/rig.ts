@@ -18,6 +18,8 @@ import { castLegs } from './castLegs';
 import { Stagger } from './stagger';
 import { Cloth } from './clothSwing';
 import { Feet, type Ground } from './footIk';
+import { WALKS, WALK_OF, WALK_STEP } from './walks';
+import { type Legs, runShare, strides } from './walkRun';
 import { BeastLife, type BeastMove } from './beastLife';
 import { wearHollows } from './hollows';
 import { type MetalKey, metalOf, shineMetal } from './heroMetal';
@@ -280,6 +282,11 @@ export class Biped {
   private readonly neck: THREE.Object3D | undefined;
   /** This body's stride against the reference body's: longer legs cover more ground a step. */
   private readonly stride: number;
+  /** For the gait (walkRun.ts): the length of a leg, hip to knee to ankle, in metres; and whether the body has the walks to go slower in. */
+  private readonly leg: number;
+  private readonly walks: boolean;
+  /** How long one cycle of the run lasts as the file has it, in seconds. */
+  private readonly cycle: number;
 
   /** What the legs and chest are playing between casts, and how fast a change of it is blended in, per second. */
   private base: Base = { kind: 'one', name: 'idle', speed: 1 };
@@ -447,6 +454,10 @@ export class Biped {
       // An emote moves the legs and the hips too.
       if (move.tracks.some((t) => LEGS.test(t.name))) this.legs.set(move.name, part(move, (t) => LEGS.test(t), 'legs'));
     }
+    const calf = this.root.getObjectByName('calf_l'), foot = this.root.getObjectByName('foot_l');
+    this.leg = calf && foot ? calf.position.length() + foot.position.length() : 0;
+    this.walks = this.leg > 0 && WALKS.every((name) => this.legs.has(name));
+    this.cycle = this.legs.get('run_fwd')?.getClip().duration ?? 0.93;
     if (options.holdRight) this.rightNow = this.begin(this.arm.get('hold_staff'), 0);
     if (options.holdLeft) this.leftNow = this.begin(this.arm.get('hold_shield'), 0);
     // The arms that hold something are carried (carry.ts). A raised shield is not: it is held square to the chest.
@@ -488,7 +499,8 @@ export class Biped {
 
   /**
    * Runs the way the body is going: `ahead` metres a second along the way it faces and `across` to its right.
-   * The four runs are blended by that direction and played at the pace that keeps the planted foot still on the ground.
+   * The four runs are blended by that direction, each mixed with the walk that goes its way when the body goes
+   * slower than a run (walkRun.ts), and played at the pace that keeps the planted foot still on the ground.
    */
   run(ahead: number, across: number, fade = 0.15): void {
     if (this.down) return;
@@ -737,12 +749,40 @@ export class Biped {
       if (base.name) want.set(base.name, 1);
       return want;
     }
+    // Going slower than a run, each run is mixed with the walk that goes its way (walkRun.ts).
     const shares = runShares(base.ahead, base.across);
-    for (const name of RUNS) if (shares[name] > 0) want.set(name, shares[name]);
+    const run = this.runShare(base, shares);
+    for (const name of RUNS) {
+      if (shares[name] <= 0) continue;
+      if (run > 0) want.set(name, shares[name] * run);
+      if (run < 1) want.set(WALK_OF[name], shares[name] * (1 - run));
+    }
     return want;
   }
 
-  /** Plays the loops by their shares, with the runs kept in step, and lays any cast or overlay over them. */
+  /** This body's legs for a run shared out so between the four ways (walkRun.ts). */
+  private legsFor(shares: Record<(typeof RUNS)[number], number>): Legs {
+    let ground = 0;
+    for (const name of RUNS) ground += shares[name] * (CLIP_SPEED[name] ?? 4.9);
+    return { leg: this.leg, run: ground * this.cycle * this.stride };
+  }
+
+  /** The run's share of the legs, the rest being the walk, at the speed the body is going. */
+  private runShare(base: Extract<Base, { kind: 'run' }>, shares: Record<(typeof RUNS)[number], number>): number {
+    return this.walks ? runShare(base.speed, this.legsFor(shares)) : 1;
+  }
+
+  /** Holds a loop that is playing at the place in its cycle that the shared step has come to, `ahead` of it. */
+  private inStep(name: string, ahead: number): void {
+    if (!this.weights.has(name)) return;
+    for (const action of [this.legs.get(name), this.chest.get(name)]) {
+      if (!action) continue;
+      action.setEffectiveTimeScale(0);
+      action.time = ((this.phase + ahead) % 1) * action.getClip().duration;
+    }
+  }
+
+  /** Plays the loops by their shares, with the runs and walks kept in step, and lays any cast or overlay over them. */
   private mix(dt: number): void {
     const want = this.wanted();
     const share = this.blend === Infinity ? 1 : 1 - Math.exp(-dt * this.blend);
@@ -769,25 +809,23 @@ export class Biped {
 
     // The runs share one step, at the pace that keeps the planted foot still for how fast the body really goes.
     const base = this.base;
-    const cycle = this.legs.get('run_fwd')?.getClip().duration ?? 0.93;
     if (base.kind === 'run') {
+      // The steps are taken as fast as the legs need as they are at this moment, part-way to the mix that is wanted.
       const shares = runShares(base.ahead, base.across);
-      let ground = 0;
-      for (const name of RUNS) ground += shares[name] * (CLIP_SPEED[name] ?? 4.9);
-      const pace = Math.max(0.55, Math.min(1.7, base.speed / (ground * this.stride)));
-      this.phase = (this.phase + (dt * pace) / cycle) % 1;
+      let runs = 0, walks = 0;
+      for (const name of RUNS) {
+        runs += this.weights.get(name) ?? 0;
+        walks += this.weights.get(WALK_OF[name]) ?? 0;
+      }
+      const share = runs + walks > 1e-3 ? runs / (runs + walks) : this.runShare(base, shares);
+      this.phase = (this.phase + dt * strides(base.speed, share, this.legsFor(shares))) % 1;
     } else if ((RUNS as readonly string[]).includes(base.name)) {
       // One run asked for by name, at a pace of its own.
-      this.phase = (this.phase + (dt * base.speed) / cycle) % 1;
+      this.phase = (this.phase + (dt * base.speed) / this.cycle) % 1;
     }
-    for (const name of RUNS) {
-      if (!this.weights.has(name)) continue;
-      for (const action of [this.legs.get(name), this.chest.get(name)]) {
-        if (!action) continue;
-        action.setEffectiveTimeScale(0);
-        action.time = ((this.phase + RUN_STEP[name]!) % 1) * action.getClip().duration;
-      }
-    }
+    for (const name of RUNS) this.inStep(name, RUN_STEP[name]!);
+    // The walks go in step with the runs, but for a walk asked for by name, which goes at a pace of its own.
+    for (const name of WALKS) if (base.kind === 'run' || base.name !== name) this.inStep(name, WALK_STEP[name]);
     if (base.kind === 'one' && base.name && !(RUNS as readonly string[]).includes(base.name)) {
       const pace = base.speed * (base.name === 'idle' ? this.idlePace : 1);
       this.legs.get(base.name)?.setEffectiveTimeScale(pace);

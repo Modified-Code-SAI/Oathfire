@@ -273,6 +273,41 @@ now are, the knee bending the way it bent; the foot keeps its own tilt. Each foo
 it was, so the pace that keeps a planted foot still is unchanged. Back, arms and the turn of the hips are the
 clip's own.
 
+### Going slower than a run
+
+The file has one run, a flying stride of four and a half metres, and heroes are often slower than it: slowed by an
+enemy's ground (0.55 to 0.75 of their speed), advancing behind a raised shield (0.65), charging a lance (0.6), in
+the middle of a great swing (0.25), or with a controller's stick pushed part-way. They used to play that same run
+slowed down. Behind his shield the warrior sprinted in slow motion, five steps in three seconds; and since the
+legs were never slowed below 0.55 of their pace, a hero at a walk's speed slid each planted foot 26 to 37 cm over
+the ground at every step.
+
+Now the legs are a mix of the run and a walk that goes the same way, played in step
+(`src/client/render/walkRun.ts`):
+
+- **The walks.** The file has one walk, straight ahead. `src/client/render/walks.ts` makes three more from it as
+  the shared file is loaded: backward (the walk in reverse) and to each side (the hips turned 62 degrees as the
+  sideways runs have them, the legs the rest of the way so the feet step straight along it, the back turned the
+  other way in three parts so chest, arms and head stay on the aim, and the hips' own sway turned with the legs).
+- **The mix by speed** (`runShare`). Up to a brisk walk (1.5 strides a second, about 1.8 m/s) the walk alone, each
+  foot down half of the stride. From about 2.4 m/s a jog: at least 35% of it the run, taking 1.15 strides a second
+  while more of the run comes into it and the stride grows with the speed. The run alone from about 5.4 m/s,
+  which every hero's own speed is above, so a hero at full speed runs exactly as before. Between walk and jog
+  the mix crosses over quickly, because a mix with only a little of the run in it has feet that neither stand
+  nor leave the ground.
+- **The rate of the steps** (`travel`, `strides`). How far a planted foot travels in a stride was measured for
+  every tenth of the mix on the sixteen bodies, per metre of leg (`TRAVEL`; the bodies agree to within a few parts
+  in a hundred). The legs are played at the rate that covers the hero's real speed with the mix they are in at
+  that moment, so the foot stays put through a change of speed as well.
+- **In step** (`WALK_STEP`). Each walk is set against its run so that the middle of a walking foot's long time
+  on the ground falls on the middle of a running foot's short one.
+
+Measured through the game's own body code, a body really travelling: a planted foot slides 1 to 2 cm a step at
+a jog in each of the four directions (it was 6 to 7 cm at the warrior's shield pace) and about 5 cm at a walk, the
+walk clip's own unevenness (it was 26 to 37 cm). Behind his shield the warrior takes seven steps in three seconds
+in place of five. Footsteps are heard as the feet come down: the sound director spaces them by the same step
+length (`stepLength`). `walkRun.test.ts` measures all of it on the hero files, through the rig as well.
+
 ## Putting a weapon in a hand
 
 A weapon file holds one mesh and two empty nodes: `grip` (where the hand closes) and `tip` (where a bolt

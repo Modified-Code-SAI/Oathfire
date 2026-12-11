@@ -20,6 +20,7 @@ import { CLIMB, type GameAudio, type Struck } from './audio';
 import type { CryKind } from './voices';
 import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { treadOf } from '../feel/gait';
+import { stepLength } from '../render/walkRun';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 import { Ambience, type Cast } from './ambience';
@@ -951,8 +952,10 @@ export class SoundDirector {
     // The player's own footfalls are counted by the eye's stride, when it does (see `footfall`).
     if (this.eyeSteps && u.id === ctx.me.id) return;
     const speed = Math.hypot(u.vel.x, u.vel.z);
-    // Heavy things take longer strides, light things patter.
-    const length = STRIDE * (0.8 + Math.min(1.6, treadOf(u)) * 0.2);
+    // Heavy things take longer strides, light things patter. A hero on two feet going slower than a run takes
+    // shorter steps, as their legs are seen to (walkRun.ts), so each is heard as the foot comes down.
+    const upright = !!u.hero && u.hero.stance !== 'bear' && u.hero.stance !== 'cat';
+    const length = (upright ? stepLength(speed) : STRIDE) * (0.8 + Math.min(1.6, treadOf(u)) * 0.2);
     const gone = (this.strides.get(u.id) ?? 0) + speed * DT;
     if (gone <= length) {
       this.strides.set(u.id, gone);
