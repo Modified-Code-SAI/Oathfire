@@ -114,6 +114,36 @@ four heroes drawn for each seed; `levels2.py` fits each foe hero's toughness wit
 Measured after pass 6 (800 duels a setting, stand-ins pooled as above): each setting's spread was 2 to 6 points,
 about what luck gives, so 2v2 bots needed no moves of their own.
 
+## Single matchups
+
+With every hero even against the field, some pairings still leaned one way at every skill and build: on live numbers
+(96 fresh seeds, two skills) the Druid beat the Shaman in 95% of standard-build duels and the Warrior lost 80% to the
+Druid, and 13 of the 28 standard pairings were outside 30-70%. No number of a hero's own can right one pairing
+without upsetting its others, so `DUEL_TUNING.matchups` gives one hero's damage to one particular other hero a share
+of its own, in duels only (its summons' damage too).
+
+```
+python3 tools/balance/matchups.py s.jsonl r.jsonl [tried.jsonl@matchups.json] --out m.json
+```
+
+fits each pairing's lean (its share of the defeats in log-odds, less the two heroes' standing against the field) in
+each run and skill, averages them by seeds and shrinks what could be luck, then gives the damage shares that take
+four fifths of each lean away, evened out so that no hero's standing against the field moves. Give it standard and
+rolled runs alike: one share serves both, and standard pairings lean about twice as far as rolled ones.
+
+Damage moves a duel further the more of it the hero who takes it heals or shields back, about 1 / (1 - what it
+mends of what it takes): 2.0 for the Cleric, 1.5 for the Druid and Shaman, 1.4 for the Templar, 1.25 for the
+Necromancer. More damage on a big mender moved its duels about twice as far again as that, and less damage on it
+moved them less, so each pairing is evened by the damage dealt to the one of the two who mends less. The Cleric's own
+damage moved her duels about 1.5 times as far as the pull of whoever took it, so her shares are smaller
+(`--deals cleric=1.5`). Measured on fresh seeds (901-996, two skills) against the numbers before: standard pairings'
+mean distance from an even 50% went from 19 to 9 points and those outside 30-70% from 11 to 4 (Druid over Shaman
+91% to 82%, Warrior against Druid 17% to 60%); rolled from 9 to 6.5 points and 1 to 0. Single pairings still move a
+lot from luck, and a small share can mean one hit more or fewer to a defeat, so it can do half or twice what it was
+fitted to: check each change on fresh seeds. Evening a hero's big wins costs it more in wins than evening its big
+losses gives back, so heroes' own win rates move a few points too (the Cleric and Shaman about 3 down): trim those
+afterwards.
+
 ## Reading it
 
 A duel is ten defeats or more, so a small edge in each fight becomes a large one in who wins: a hero who takes 55% of
@@ -126,8 +156,9 @@ a spread of 8 heroes under about 10 to 15 points is mostly luck. Compare two set
 copy of `main` in a git worktree plays the live numbers), and check on fresh seeds before trusting a change.
 
 Pairs are noisier than heroes: at 48 seeds a pair's share of defeats moves about 0.06 log-odds from luck, as much as
-most of what is left to fix, so fitting all 28 pairs at once (each number against each pair) chased noise and was
-dropped. Fix what stands out on fresh seeds too: templar over druid, rogue over pyromancer, druid over shaman.
+most of what is left to fix, so fitting all 28 pairs at once with heroes' own numbers (each number against each
+pair) chased noise and was dropped. Pairings get a share of their own instead (see Single matchups), fitted from
+hundreds of seeds, which is what it takes to tell a pairing's lean from luck.
 
 Bots play some heroes better than others, so a hero who loses may be badly played rather than weak. Look at which
 abilities do the damage (`by` in each line) before changing a number, and prefer the change that fits what the hero

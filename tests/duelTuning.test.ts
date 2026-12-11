@@ -68,6 +68,29 @@ describe('duel numbers', () => {
     expect(duel).toEqual({ hp: WARRIOR.maxHp / 2, hurt: 200, other: 400, healed: 150, shield: 200, wait: ticks(WARRIOR.bullRush.cooldown / 2), barrier: 800, ult: 5 });
   });
 
+  it('scale one hero\'s damage to one particular other hero, its summons\' too, in a duel only', () => {
+    allOnes();
+    DUEL_TUNING.matchups.druid = { warrior: 0.5 };
+    DUEL_TUNING.matchups.necromancer = { warrior: 2 };
+    const seen = [false, true].map((duel) => {
+      const m = new Match(undefined, false, duel);
+      const druid = m.add('druid', 0, 0, 0);
+      const necro = m.add('necromancer', 0, 2, 0);
+      const warrior = m.add('warrior', 1, 0, 10);
+      const templar = m.add('templar', 1, 2, 10);
+      m.ready();
+      const bones = m.sim.addSummon(necro, 'thrall', v3(1, 0.1, 8), 0, { hp: 100, radius: 0.4, height: 1.6, duration: 20 });
+      return [
+        m.sim.damage(warrior, 40, druid, 'thornVolley', v3()),
+        m.sim.damage(templar, 40, druid, 'thornVolley', v3()),
+        m.sim.damage(warrior, 40, bones, 'thrall', v3()),
+        m.sim.damage(druid, 40, warrior, 'hurledAxe', v3()),
+        m.sim.damage(bones, 40, warrior, 'hurledAxe', v3()),
+      ];
+    });
+    expect(seen).toEqual([[40, 40, 40, 40, 40], [20, 40, 80, 40, 40]]);
+  });
+
   it('lay the pair shares over a duel two against two only: health, and the healing and shields a hero gives', () => {
     allOnes();
     DUEL_TUNING.pairHealth.cleric = 0.5;
@@ -129,7 +152,7 @@ describe('duel numbers', () => {
   });
 
   it('keeps every share near the numbers made for teams, and names only things the rules have', () => {
-    const { bots: _, ...tables } = DUEL_TUNING;
+    const { bots: _, matchups: __, ...tables } = DUEL_TUNING;
     const shares = Object.values(tables).flatMap((table) => Object.entries(table as Record<string, number>));
     for (const [name, share] of shares) {
       expect(share, name).toBeGreaterThanOrEqual(0.3);
@@ -137,6 +160,16 @@ describe('duel numbers', () => {
     }
     expect(Object.keys(DUEL_TUNING.health).sort()).toEqual([...HERO_IDS].sort());
     for (const hero of [...Object.keys(DUEL_TUNING.pairHealth), ...Object.keys(DUEL_TUNING.pairMending)]) expect(HERO_IDS, hero).toContain(hero);
+    // A matchup names two different heroes, and nudges their damage to each other only a little.
+    for (const [by, foes] of Object.entries(DUEL_TUNING.matchups)) {
+      expect(HERO_IDS, by).toContain(by);
+      for (const [foe, share] of Object.entries(foes!)) {
+        expect(HERO_IDS, foe).toContain(foe);
+        expect(foe, by).not.toBe(by);
+        expect(share, `${by} to ${foe}`).toBeGreaterThanOrEqual(0.6);
+        expect(share, `${by} to ${foe}`).toBeLessThanOrEqual(1.6);
+      }
+    }
     const forms = new Set(HERO_IDS.flatMap((id) => ABILITY_SLOTS.flatMap((slot) => formsOf(id, slot))));
     // Every button but the primary waits between uses, and an ultimate fills: those are the forms a wait share can name.
     const primaries = new Set(HERO_IDS.flatMap((id) => formsOf(id, 'primary')));

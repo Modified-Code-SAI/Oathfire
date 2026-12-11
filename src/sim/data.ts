@@ -2403,6 +2403,22 @@ export const DUEL_TUNING = {
    */
   pairMending: { cleric: 0.39 } as Partial<Record<HeroId, number>>,
   /**
+   * Damage one hero deals one particular other hero in a duel, as a share, by attacker and then target (its summons'
+   * damage too): `{ druid: { warrior: 0.88 } }`. Some pairings lean one way that no hero's own numbers can right
+   * without upsetting its other pairings. Each is evened by the damage dealt to the one of the two who mends itself
+   * less (more damage on a big mender moves its duels further than it should), and the pairings even out so that each
+   * hero's standing against the field is unchanged. Fitted by tools/balance/matchups.py.
+   */
+  matchups: {
+    warrior: { rogue: 0.982 },
+    templar: { warrior: 1.093, pyromancer: 0.947, necromancer: 1.016, rogue: 1.019 },
+    necromancer: { warrior: 1.054, pyromancer: 1.065, rogue: 0.985 },
+    rogue: { pyromancer: 0.934 },
+    druid: { warrior: 0.881, templar: 1.093, pyromancer: 1.11, necromancer: 1.015, rogue: 0.924, shaman: 0.937 },
+    cleric: { warrior: 1.051, templar: 1.01, pyromancer: 0.969, necromancer: 1.024, rogue: 1.054, druid: 0.977, shaman: 0.945 },
+    shaman: { warrior: 0.9, templar: 0.95, necromancer: 1.016, rogue: 0.95 },
+  } as Partial<Record<HeroId, Partial<Record<HeroId, number>>>>,
+  /**
    * How much tougher (above 0) or easier (below) the other team's bot of each hero plays than its bot setting, by
    * setting, in settings along BOT_LEVELS (-0.5 plays halfway to the setting below): `{ cleric: { superEasy: 0.8 } }`.
    * Hero numbers do not change, only how well the bot plays them, so that at any setting each hero's bot is about as
