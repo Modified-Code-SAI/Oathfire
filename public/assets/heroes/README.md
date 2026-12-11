@@ -27,7 +27,7 @@ props/                       world props: two training dummies, weapon rack, sta
 
 | Node | What |
 | --- | --- |
-| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres; `reshaped` once its proportions have been set (see "How the bodies are proportioned") |
+| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres; `reshaped` once its proportions have been set (see "How the bodies are proportioned"). The file's own `asset.extras.repainted` says its back and sides were painted (see "How the backs were painted") |
 | `<class>_<male or female>` | The full mesh: about 29,500 triangles, skinned, at most 4 weights a vertex |
 | `<class>_<male or female>_lod1` | A lighter copy: 11,000 triangles, same skeleton, same material and texture |
 | `hand_r_attach`, `hand_l_attach` | Empty nodes in the palms, children of the hand bones |
@@ -98,6 +98,53 @@ The work folder needs `@gltf-transform/core`, `extensions`, `functions` and `mes
 and Python needs numpy. The tool always starts from the bodies as they were made (the commit named in
 `all.py`, or a new file put in the work folder's `made/`) and refuses a file marked `reshaped`: reshaping
 twice would stretch a body twice. `measure.py` prints a folder of bodies' measures.
+
+## How the backs were painted
+
+Each body was made from one painting of its front. Its maker had to guess whatever the painting does not show,
+and it guessed plain colour: the cleric's back was a smooth grey shell with no line between hair and armour, the
+rogue woman's a black shape, the shaman's back carried his chest's muscles. Measured as the local contrast of
+the picture's brightness over spans of 17 dots, the backs held 0.18 to 0.44 of what the fronts did, 0.32 for the
+middle body (`plainness` in `tools/anatomy/backs.py`).
+
+`tools/anatomy/backs.py` painted them once. Each body is drawn flat-lit from behind, from above and behind,
+from the two back quarters and from the two sides, at 400 dots a metre. An open painting model run on the
+machine itself (`paint.py`: DreamShaper 8 with LCM-LoRA, eight steps) paints detail over each drawing. It
+starts from the drawing, so the colours stay the body's own; a depth guide made from the body (ControlNet 1.1
+depth) holds it to the body's own shape; and a line of words per body (`LOOKS`) says what the front painting
+shows it wearing. Each painted drawing is laid back on the picture, on the dots it sees squarely, that the
+front painting does not cover and no earlier drawing has painted; a later drawing is made of the body as the
+earlier ones left it, so it carries their work on round the body. What faces the front and is seen from it stays
+as it was painted, and on the head everything round to the ears, so no face was touched.
+
+The model paints a little duller than it is given: over the painted parts a sixth of the colour's strength
+(Oklab chroma) was lost on average, and on some bodies half of it where the colour is strongest (the pyromancer
+woman's red hair came out auburn, the druids' leaves a paler green). So the last step, `own_colours`, gives every painted part its own colouring
+back. The paint's colouring averaged over a few centimetres of the body is moved to what was there before, and
+the detail finer than that stays the paint's. Where the paint made another colour of a part, it is left as
+painted: the templar's helmet and greaves, which the maker had guessed pale blue, stay the steel and gold the
+front shows.
+
+After the painting the backs hold 0.37 to 0.83 of the fronts' local contrast, 0.60 for the middle body, and the
+painted parts 0.81 to 1.05 of the colour's strength they had, 0.94 on average. The least is the shaman man's,
+whose back now has grey hair and fur over what was painted as his chest.
+
+The painted picture goes in place of the old one with `tools/pictures/swap.py`, which keeps every other byte
+of the file: meshes, skeleton and both meshes' reading of the picture are as they were. A painted file says so
+in `asset.extras.repainted`; `backs.py` passes such a file over (painting over paint drifts from the body's own
+colours), `all.py` keeps a painted picture when it reshapes, and `heroBodies.test.ts` fails if a body turns up
+without the note.
+
+To paint a body made anew, from the top of the repository:
+
+```
+python3 tools/anatomy/backs.py <work folder> [class_body ...]
+```
+
+Python needs numpy, scipy, pillow, torch, diffusers, transformers and peft; the three models (about 3 GB) are
+fetched on the first run. A body takes about five minutes on four processor cores, with no graphics card. Add
+the body's line to `LOOKS` first, and look at the drawings the tool leaves in the work folder: the model
+paints what the words say, and a wrong word paints a wrong back.
 
 ## The shared skeleton
 
@@ -1057,8 +1104,9 @@ The totems were made from one front-view painting each: their backs are plain.
 - The bodies' proportions were set by stretching and turning what the generator made (see "How the bodies
   are proportioned"). That mends lengths, depths and bearing. It cannot add what is not there: muscle and
   joints under the armour are as the generator shaped them.
-- Each hero was made from one front-view painting. Fronts are crisp; backs are plainer, softer and partly
-  invented by the generator. Third-person views from behind will show it.
+- Each hero was made from one front-view painting, and its back and sides were painted afterwards over the
+  shape its maker gave it (see "How the backs were painted"). The paint has the front's detail; the shape under it
+  is still the maker's guess, smoother than the front, so hair and plates on a back are painted on a plain surface.
 - The bodies' own hands are single blocks with no finger bones. The game draws them in and wears the
   first-person hands over them (see "Hands with fingers on the bodies"). Anything else that uses a body file
   sees the blocks.

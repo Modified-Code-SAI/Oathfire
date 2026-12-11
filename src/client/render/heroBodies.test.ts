@@ -98,3 +98,42 @@ describe('the heroes as they are built', () => {
     });
   });
 });
+
+/** A body file's one picture: what the file says was done to it since it was made, its kind, and its size in dots. */
+const picture = (hero: string, body: string): { note: unknown; type: string; count: number; width: number; height: number } => {
+  const file = readFileSync(`public/assets/heroes/${hero}/${body}.glb`);
+  const jsonLength = file.readUInt32LE(12);
+  const json = JSON.parse(file.subarray(20, 20 + jsonLength).toString('utf8')) as {
+    asset: { extras?: Record<string, unknown> };
+    images: Array<{ mimeType: string; bufferView: number }>;
+    bufferViews: Array<{ buffer: number; byteOffset?: number; byteLength: number }>;
+  };
+  const image = json.images[0]!;
+  const view = json.bufferViews[image.bufferView]!;
+  expect(view.buffer, `${hero} ${body}`).toBe(0);
+  const start = 20 + jsonLength + 8 + (view.byteOffset ?? 0);
+  const webp = file.subarray(start, start + view.byteLength);
+  expect(webp.toString('latin1', 0, 4) + webp.toString('latin1', 8, 12), `${hero} ${body}`).toBe('RIFFWEBP');
+  // The three ways a .webp says its size.
+  const kind = webp.toString('latin1', 12, 16);
+  let width = 0, height = 0;
+  if (kind === 'VP8 ') { width = webp.readUInt16LE(26) & 0x3fff; height = webp.readUInt16LE(28) & 0x3fff; }
+  else if (kind === 'VP8L') { const bits = webp.readUInt32LE(21); width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1; }
+  else if (kind === 'VP8X') { width = webp.readUIntLE(24, 3) + 1; height = webp.readUIntLE(27, 3) + 1; }
+  return { note: json.asset.extras?.repainted, type: image.mimeType, count: json.images.length, width, height };
+};
+
+describe('the heroes as they are painted', () => {
+  // The bodies were made from one painting of the front each, and their backs came out as plain colour. The backs and
+  // sides were painted once (tools/anatomy/backs.py) and each file says so. A body rebuilt from the file as it was made
+  // would lose that painting without a word: this is the word.
+  it('have their backs and sides painted, on one picture 2048 dots square', () => {
+    for (const hero of HERO_IDS) for (const body of BODIES) {
+      const { note, type, count, width, height } = picture(hero, body);
+      expect(note, `${hero} ${body}`).toBe('backs and sides painted');
+      expect(type, `${hero} ${body}`).toBe('image/webp');
+      expect(count, `${hero} ${body}`).toBe(1);
+      expect([width, height], `${hero} ${body}`).toEqual([2048, 2048]);
+    }
+  });
+});

@@ -116,3 +116,9 @@ def skin_normals(nor, mats, ji, w):
     for k in range(ji.shape[1]):
         out += w[:, k:k + 1] * np.einsum('nij,nj->ni', it[ji[:, k]], nor)
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+
+def note_of(path):
+    """What a hero file says was done to its picture since it was made (backs.py), or None."""
+    with open(path, 'rb') as f:
+        f.seek(12); n = struct.unpack('<I', f.read(4))[0]; f.seek(20)
+        return (json.loads(f.read(n)).get('asset', {}).get('extras') or {}).get('repainted')
