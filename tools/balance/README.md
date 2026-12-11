@@ -142,7 +142,9 @@ mean distance from an even 50% went from 19 to 9 points and those outside 30-70%
 lot from luck, and a small share can mean one hit more or fewer to a defeat, so it can do half or twice what it was
 fitted to: check each change on fresh seeds. Evening a hero's big wins costs it more in wins than evening its big
 losses gives back, so heroes' own win rates move a few points too (the Cleric and Shaman about 3 down): trim those
-afterwards.
+afterwards. Here a little more duel health did it (Cleric 0.985 to 1.007, Shaman 1.46 to 1.48, their `pairHealth`
+holding 2v2 where it was): on fresh seeds 1101-1196 the Cleric went from 46% to 49.5% over both builds, and the spread
+of heroes' win rates from 5.9 to 3.9 points.
 
 ## Reading it
 
