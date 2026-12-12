@@ -10,6 +10,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { again, shared } from '../again';
+import { raiseAllClean } from './armRaise';
 import { runAllBackward } from './backRun';
 import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
@@ -67,7 +68,8 @@ export const loadHands = (classId: string, body: Body): Promise<GLTF | null> =>
   });
 
 /** The clips every hero shares, loaded once, and straightened as they come (posture.ts). */
-export const loadClips = (): Promise<GLTF> => loadFile('heroes/shared/anims.glb').then(standAllTall).then(runAllSideways).then(runAllBackward);
+export const loadClips = (): Promise<GLTF> =>
+  loadFile('heroes/shared/anims.glb').then(standAllTall).then(runAllSideways).then(runAllBackward).then(raiseAllClean);
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
