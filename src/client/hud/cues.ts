@@ -319,3 +319,65 @@ export const formName = (form: string): string => {
   }
   return '';
 };
+
+/**
+ * Advances a dt-driven trailing damage-drain bar toward `current` (0..1).
+ * Healing / shield gain snaps upward immediately so recovery never lags; drops hold briefly then drain smoothly.
+ */
+export const drainStep = (current: number, drain: number, hold: number, dt: number): { drain: number; hold: number } => {
+  const c = Math.max(0, Math.min(1, current));
+  if (c >= drain) return { drain: c, hold: 0 };
+  const step = Math.max(0, dt);
+  if (hold > 0) return { drain, hold: Math.max(0, hold - step) };
+  const next = c + (drain - c) * Math.exp(-step * 5.2);
+  return { drain: next - c < 0.002 ? c : next, hold: 0 };
+};
+
+/** Screen-space direction angle (radians, 0 = right, +pi/2 = down) from screen center to an off-screen edge mark. */
+export const edgeAngle = (x: number, y: number, width: number, height: number): number =>
+  Math.atan2(y - height / 2, x - width / 2);
+
+/** Optional network quality metrics passed into `Hud.setFps` for the M5 telemetry pill. */
+export interface TelemetryNet {
+  lossPct?: number;
+  jitterMs?: number;
+}
+
+export type TelemetryLevel = 'ok' | 'warn' | 'bad';
+
+export interface TelemetryView {
+  show: boolean;
+  level: TelemetryLevel;
+  text: string;
+  fpsText: string;
+  pingText: string;
+  pktText: string;
+}
+
+/**
+ * Computes compact AAA `FPS · MS · PKT` telemetry pill content and warning severity.
+ * Stays visible when `showFps` is enabled (`fps !== null`) OR network warning thresholds trigger.
+ */
+export const telemetryState = (fps: number | null, pingMs: number | null = null, net?: TelemetryNet | null): TelemetryView => {
+  const ping = pingMs !== null && Number.isFinite(pingMs) && pingMs > 0 ? pingMs : 0;
+  const loss = net?.lossPct !== undefined && Number.isFinite(net.lossPct) && net.lossPct > 0 ? net.lossPct : 0;
+  const jitter = net?.jitterMs !== undefined && Number.isFinite(net.jitterMs) && net.jitterMs > 0 ? net.jitterMs : 0;
+
+  let level: TelemetryLevel = 'ok';
+  if (ping >= 180 || loss >= 5 || jitter >= 50) level = 'bad';
+  else if (ping >= 100 || loss >= 2 || jitter >= 25) level = 'warn';
+
+  const validFps = fps !== null && Number.isFinite(fps) && fps >= 0 ? fps : null;
+  const show = validFps !== null || level !== 'ok';
+  if (!show) return { show: false, level, text: '', fpsText: '', pingText: '', pktText: '' };
+
+  const fpsText = validFps !== null ? `${Math.round(validFps)} FPS` : '';
+  const pingText = ping > 0 ? `${Math.round(ping)} MS` : '';
+  const hasNet = net != null && (net.lossPct !== undefined || net.jitterMs !== undefined);
+  const pktText = hasNet
+    ? `${loss >= 0.1 ? `${loss.toFixed(loss >= 10 ? 0 : 1)}%` : '0%'} PKT${jitter >= 25 ? ` · ${Math.round(jitter)}J` : ''}`
+    : '';
+
+  const parts = [fpsText, pingText, pktText].filter(Boolean);
+  return { show: true, level, text: parts.join(' · '), fpsText, pingText, pktText };
+};

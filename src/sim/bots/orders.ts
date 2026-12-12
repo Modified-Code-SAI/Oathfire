@@ -12,7 +12,7 @@ export const HERE_BOTS = 2;
 /** Seconds before a bot that takes a call says it is on its way, as a person would after a moment. */
 export const REPLY_DELAY = 0.9;
 /** Calls a bot that takes them answers aloud. */
-const ANSWERED: ReadonlySet<CallId> = new Set<CallId>(['group', 'push', 'hold', 'back', 'here', 'heal']);
+const ANSWERED: ReadonlySet<CallId> = new Set<CallId>(['group', 'push', 'hold', 'back', 'here', 'heal', 'enemy']);
 
 /** A bot that might hear a call: its brain and the hero it plays. */
 export interface Hearer {

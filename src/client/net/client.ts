@@ -173,6 +173,10 @@ export interface NetStats {
   quietMs: number;
   /** Moves to a fresh connection made without a break, before the host cut the old one. */
   renewals: number;
+  /** Rolling packet / snapshot loss percentage over the recent window (0 to 100). */
+  lossPct: number;
+  /** Rolling RTT / arrival jitter in milliseconds. */
+  jitterMs: number;
 }
 
 /**
@@ -366,18 +370,34 @@ const UNSHOWN_MAX = 512;
 const MAX_PENDING = 150;
 /** The longest gap between frames that is counted in full. Past this the game was away, not stuttering. */
 const MAX_GAP_SECONDS = 30;
-/** A correction this large is not smoothed: the hero was moved, not nudged. */
-const SNAP_DISTANCE = 3;
-/** How quickly a small correction is blended away. About a tenth of a second. */
-const BLEND_PER_TICK = Math.exp(-DT / 0.09);
+/** A non-knocked correction this large (or a respawn/teleport) is hard-snapped rather than smoothed. */
+export const SNAP_DISTANCE = 1.2;
+/** Exponential smoothing time constant (seconds) for minor non-knocked reconciliation corrections (100 ms, within 80-120 ms). */
+export const BLEND_TAU = 0.1;
 /**
  * A knock from someone else is only heard of a round trip after it landed, by when the hero should already
  * be well on their way. They catch up over about a fifth of a second, so that it reads as a shove: caught
  * up in a tenth, it was a jerk three times the speed of the knock, and over 3 m a jump.
  */
-const KNOCK_BLEND_PER_TICK = Math.exp(-DT / 0.22);
+export const KNOCK_BLEND_TAU = 0.22;
 /** A knock is caught up with, not jumped to, unless the hero is this far from where they are drawn. */
-const KNOCK_SNAP_DISTANCE = 8;
+export const KNOCK_SNAP_DISTANCE = 8;
+/** Rolling window (ms) over which packet/snapshot loss percentage is measured. */
+const LOSS_WINDOW_MS = 5000;
+
+/** Decays a visual reconciliation error offset exponentially over `dtSeconds` with time constant `tauSeconds`. */
+export const decayBlend = (blend: V3, dtSeconds: number, tauSeconds: number, grounded: boolean): void => {
+  const dt = Math.max(0, dtSeconds);
+  if (dt > 0 && tauSeconds > 0) {
+    const keep = Math.exp(-dt / tauSeconds);
+    blend.x *= keep;
+    blend.y *= keep;
+    blend.z *= keep;
+  }
+  // Never drawn sunk into the ground the hero stands on, as one still catching up with a knock could be on landing.
+  if (grounded && blend.y < 0) blend.y = 0;
+  if (Math.abs(blend.x) + Math.abs(blend.y) + Math.abs(blend.z) < 0.001) blend.x = blend.y = blend.z = 0;
+};
 
 export class NetClient {
   /** Opens a connection and resolves once the match is ready to draw. */
@@ -501,6 +521,8 @@ export class NetClient {
     stalled: false,
     quietMs: 0,
     renewals: 0,
+    lossPct: 0,
+    jitterMs: 0,
   };
   /** The score, the clock and each seat's tally, once the server has sent them. */
   standing: Standing | null = null;
@@ -533,8 +555,8 @@ export class NetClient {
   private predictor: Predictor | null = null;
   private view: Unit | null = null;
   private readonly blend = { x: 0, y: 0, z: 0 };
-  /** How much of the blend is left after each tick: quicker for a nudge, slower for a knock being caught up with. */
-  private blendRate = BLEND_PER_TICK;
+  /** Exponential smoothing time constant (seconds): quicker for minor nudges, slower for knockbacks. */
+  private blendTau = BLEND_TAU;
   private acc = 0;
   /** The usual time between drawn frames, in milliseconds. */
   private frameMs = TICK_MS;
@@ -555,6 +577,17 @@ export class NetClient {
   private rebase = false;
   /** The last few round trips, newest last. */
   private readonly pings: number[] = [];
+  /** Previous RTT sample (ms) for RTT jitter calculation, or -1 before the first pong. */
+  private lastRtt = -1;
+  /** Smoothed RTT jitter (ms). */
+  private rttJitter = 0;
+  /** Previous snapshot server tick and arrival timestamp (ms) for inter-arrival jitter & gap detection. */
+  private lastSnapTick = -1;
+  private lastSnapAt = -1;
+  /** Smoothed snapshot inter-arrival jitter (ms). */
+  private arrivalJitter = 0;
+  /** Recent packet/snapshot outcomes for rolling `lossPct` over `LOSS_WINDOW_MS`. */
+  private readonly lossLog: { at: number; expected: number; lost: number }[] = [];
   /** The newest count of ids the server has sent for this player's hero. */
   private lastIds = 0;
 
@@ -813,8 +846,13 @@ export class NetClient {
     if (data.length === 0) return;
     if (data[0] === MSG.PONG) {
       if (data.length >= 9) {
-        const rtt = this.now() - new ByteReader(data.subarray(1)).f64();
+        const rtt = Math.max(0, this.now() - new ByteReader(data.subarray(1)).f64());
         this.stats.pingMs = this.stats.pingMs === 0 ? rtt : this.stats.pingMs + (rtt - this.stats.pingMs) * 0.2;
+        if (this.lastRtt >= 0) {
+          const delta = Math.abs(rtt - this.lastRtt);
+          this.rttJitter = this.rttJitter === 0 ? delta : this.rttJitter + (delta - this.rttJitter) * 0.25;
+        }
+        this.lastRtt = rtt;
         this.pings.push(rtt);
         if (this.pings.length > PINGS_KEPT) this.pings.shift();
         this.stats.pingLowMs = Math.min(...this.pings);
@@ -1044,6 +1082,21 @@ export class NetClient {
     this.stats.serverTick = header.tick;
     this.lastIds = header.ids;
 
+    // Track rolling inter-arrival jitter and snapshot sequence gaps.
+    let expected = 1;
+    let missedSnaps = 0;
+    if (!fresh && this.lastSnapTick >= 0 && header.tick > this.lastSnapTick) {
+      const step = Math.max(1, this.welcome?.snapshotEvery ?? 1);
+      const tickDelta = header.tick - this.lastSnapTick;
+      expected = Math.max(1, Math.round(tickDelta / step));
+      missedSnaps = Math.max(0, expected - 1);
+      const arrivalDelta = Math.abs(at - this.lastSnapAt - tickDelta * TICK_MS);
+      this.arrivalJitter += (arrivalDelta - this.arrivalJitter) * (1 / 16);
+    }
+    this.lastSnapTick = header.tick;
+    this.lastSnapAt = at;
+
+    let missedInput = false;
     const me = header.unit;
     const mine = this.remote.latest.items('units').get(me);
     if (mine) {
@@ -1061,16 +1114,21 @@ export class NetClient {
           this.events.push({ ev: e.ev as unknown as SimEvent, predicted: false, early: false, cause: me });
         }
         const result = predictor.reconcile(word);
-        if (result.rolledBack) this.corrected(result.moved);
+        if (result.rolledBack) this.corrected(result.moved, result.teleported === true);
         for (const ev of result.late) this.events.push({ ev, predicted: true, early: false, cause: me });
-        if (result.missed) this.pacer.missed();
-        else if (header.gap === 0) {
+        if (result.missed) {
+          missedInput = true;
+          this.pacer.missed();
+        } else if (header.gap === 0) {
           this.pacer.report(header.inputAge);
           this.synced = true;
         }
       }
     }
     this.lateness(header.tick, header.late);
+    const lateDrop = header.late > 0 && header.late !== LATE_TOO_EARLY ? 1 : 0;
+    const lost = Math.min(expected, missedSnaps + (missedInput || lateDrop > 0 ? 1 : 0));
+    this.lossLog.push({ at, expected, lost });
 
     // Things this player caused, or that happened to them, are worth knowing at once.
     for (const e of events) {
@@ -1149,25 +1207,30 @@ export class NetClient {
     this.acc = 0;
   }
 
-  private corrected(moved: V3): void {
+  private corrected(moved: V3, teleported = false): void {
     this.stats.rollbacks++;
     const size = Math.hypot(moved.x, moved.y, moved.z);
     if (size > 0.01) {
       this.stats.corrections++;
       this.stats.lastCorrection = size;
     }
+    if (teleported) {
+      this.blend.x = this.blend.y = this.blend.z = 0;
+      this.blendTau = BLEND_TAU;
+      return;
+    }
     // Knocked by someone, or felled and thrown: the server's word is the first this game heard of it.
     const me = this.predictor!.me;
     const knocked = !me.alive || this.predictor!.tick < me.knockUntil;
     const snap = knocked ? KNOCK_SNAP_DISTANCE : SNAP_DISTANCE;
-    this.blendRate = knocked ? KNOCK_BLEND_PER_TICK : BLEND_PER_TICK;
-    if (size > snap) this.blend.x = this.blend.y = this.blend.z = 0;
+    this.blendTau = knocked ? KNOCK_BLEND_TAU : BLEND_TAU;
+    if (size >= snap) this.blend.x = this.blend.y = this.blend.z = 0;
     else {
       // Keep drawing the hero where it was, and ease across to where it should be.
       this.blend.x -= moved.x;
       this.blend.y -= moved.y;
       this.blend.z -= moved.z;
-      if (Math.hypot(this.blend.x, this.blend.y, this.blend.z) > snap) {
+      if (Math.hypot(this.blend.x, this.blend.y, this.blend.z) >= snap) {
         this.blend.x = this.blend.y = this.blend.z = 0;
       }
     }
@@ -1196,6 +1259,7 @@ export class NetClient {
     }
     if (this.rebase) this.startOver();
     const predictor = this.predictor;
+    const blendBefore = { x: this.blend.x, y: this.blend.y, z: this.blend.z };
 
     // Inputs can only be made when a frame is drawn, so that is as finely as their timing can be held.
     const usualMs = this.frameMs;
@@ -1239,10 +1303,7 @@ export class NetClient {
     if (unsent > 0) {
       for (const ev of predictor.skip(unsent)) this.events.push({ ev, predicted: true, early: false, cause: predictor.me.id });
       if (due > real) this.clock.advance((due - real) / speed, now - ((this.acc + real * DT) / speed) * 1000);
-      if (real === 0) {
-        this.refresh();
-        this.placeView();
-      }
+      if (real === 0) this.refresh();
     }
     if (leap > 0) this.leapGuard = predictor.tick + 1;
 
@@ -1250,6 +1311,9 @@ export class NetClient {
       // The moment this tick stands for, which is a little before "now" when several run in one frame.
       this.tickOnce(sample(), now - ((this.acc + (real - 1 - i) * DT) / speed) * 1000, speed);
     }
+
+    // Smooth visual reconciliation error per drawn frame (independent of display refresh rate).
+    this.placeView(Math.min(0.1, Math.max(0, dtSeconds)), real > 0 || unsent > 0, blendBefore);
 
     this.publish();
     this.flush();
@@ -1288,7 +1352,6 @@ export class NetClient {
     const caused = predictor.step(cmd);
     for (const ev of caused) this.events.push({ ev, predicted: true, early: false, cause: predictor.me.id });
     this.pacer.ticked();
-    this.placeView();
 
     if (this.outbox.length === 0) this.outboxFirst = predictor.tick;
     this.outbox.push(cmd);
@@ -1359,19 +1422,24 @@ export class NetClient {
   }
 
   /** Sets where the player's own hero is drawn: the true position plus whatever correction is still easing out. */
-  private placeView(): void {
+  private placeView(dtSeconds: number, stepped: boolean, blendBefore: V3): void {
     const real = this.predictor!.me;
     const view = this.view!;
     const b = this.blend;
-    view.prevPos.x = real.prevPos.x + b.x;
-    view.prevPos.y = real.prevPos.y + b.y;
-    view.prevPos.z = real.prevPos.z + b.z;
-    b.x *= this.blendRate;
-    b.y *= this.blendRate;
-    b.z *= this.blendRate;
-    // Never drawn sunk into the ground the hero stands on, as one still catching up with a knock could be on landing.
-    if (real.grounded && b.y < 0) b.y = 0;
-    if (Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.z) < 0.001) b.x = b.y = b.z = 0;
+    decayBlend(b, dtSeconds, this.blendTau, real.grounded);
+    if (stepped) {
+      // At 60 Hz (dt === DT), midK === 1 so prevPos matches the blend right before this tick; on multi-tick frames it aligns to real.prevPos.
+      const midK = dtSeconds > DT ? Math.exp(-(dtSeconds - DT) / this.blendTau) : 1;
+      const py = real.grounded && blendBefore.y * midK < 0 ? 0 : blendBefore.y * midK;
+      view.prevPos.x = real.prevPos.x + blendBefore.x * midK;
+      view.prevPos.y = real.prevPos.y + py;
+      view.prevPos.z = real.prevPos.z + blendBefore.z * midK;
+    } else {
+      // Between simulation ticks (e.g. 120/144 Hz), keep prevPos and pos offset by the decayed blend so lerp glides continuously.
+      view.prevPos.x = real.prevPos.x + b.x;
+      view.prevPos.y = real.prevPos.y + b.y;
+      view.prevPos.z = real.prevPos.z + b.z;
+    }
     view.pos.x = real.pos.x + b.x;
     view.pos.y = real.pos.y + b.y;
     view.pos.z = real.pos.z + b.z;
@@ -1401,6 +1469,16 @@ export class NetClient {
     s.pendingInputs = this.predictor?.pending ?? 0;
     s.quietMs = Math.max(0, now - this.lastHeard);
     s.stalled = s.quietMs > STALL_AFTER_MS;
+    const cutoff = now - LOSS_WINDOW_MS;
+    while (this.lossLog.length > 0 && this.lossLog[0]!.at < cutoff) this.lossLog.shift();
+    let expected = 0;
+    let lost = 0;
+    for (const entry of this.lossLog) {
+      expected += entry.expected;
+      lost += entry.lost;
+    }
+    s.lossPct = expected > 0 ? Math.min(100, Math.round((lost / expected) * 1000) / 10) : 0;
+    s.jitterMs = Math.round(Math.max(this.rttJitter, this.arrivalJitter) * 10) / 10;
     const span = now - this.rateSince;
     if (span >= 1000) {
       s.kilobytesInPerSecond = this.bytesIn / span;

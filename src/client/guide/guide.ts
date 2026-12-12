@@ -56,8 +56,8 @@ export const goalsFor = (game: Game, names: GuideNames, keys: Keys = DEFAULT_KEY
   const moves = (['forward', 'left', 'back', 'right'] as const).map((action) => first(keys, action));
   const goals: Array<[GoalId, string, string, string]> = [
     shownPad()
-      ? ['move', 'Move and look', '', 'Move with the left stick and look round with the right stick.']
-      : ['move', 'Move and look', moves.join(''), `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look round with the mouse.`],
+      ? ['move', 'Move and look', '', "Move with the left stick and look round over your hero's shoulder with the right stick."]
+      : ['move', 'Move and look', moves.join(''), `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look round over your hero's shoulder with the mouse.`],
     ['jump', 'Jump', first(keys, 'jump'), `Jump with ${k('jump')}.`],
   ];
   if (game !== 'skirmish') goals.push(['leave', 'Leave your gate', '', 'Head out toward the fight. You run at double speed until you are near it.']);
@@ -81,6 +81,31 @@ export const goalsFor = (game: Game, names: GuideNames, keys: Keys = DEFAULT_KEY
 
 /** What the card says of the ultimate once it is full, for the first time the player has one to use. */
 export const ultReadyText = (names: GuideNames, keys: Keys = DEFAULT_KEYS): string => `Your ultimate is ready. Press ${keysHtml(keys, 'ult')}: ${names.ult}.`;
+
+/** Gentle camera perspective tip shown after basic combat steps, celebrating Over-the-Shoulder while noting the toggle. */
+export const cameraTipText = (keys: Keys = DEFAULT_KEYS): string =>
+  shownPad()
+    ? `Over-the-Shoulder view: press ${keysHtml(keys, 'camera')} any time to switch to First-Person.`
+    : `Over-the-Shoulder view: press ${keysHtml(keys, 'camera')} or roll the mouse wheel any time to switch views.`;
+
+const COMBAT_GOALS: ReadonlySet<GoalId> = new Set<GoalId>(['hit', 'alt', 'q', 'f']);
+
+/** True once the player has cleared basic movement/combat steps and has not yet finished every goal. */
+export const shouldShowCameraTip = (goals: readonly Goal[]): boolean => {
+  if (goals.length === 0 || goals.every((g) => g.done)) return false;
+  let doneCount = 0;
+  let moved = false;
+  let hit = false;
+  let combatDone = false;
+  for (const g of goals) {
+    if (!g.done) continue;
+    doneCount++;
+    if (g.id === 'move') moved = true;
+    if (g.id === 'hit') hit = true;
+    if (COMBAT_GOALS.has(g.id)) combatDone = true;
+  }
+  return (moved && hit) || (combatDone && doneCount >= 3);
+};
 
 /** The goals about the hero's own buttons, which change with the hero. */
 const SLOT_GOALS: ReadonlySet<GoalId> = new Set<GoalId>(['alt', 'q', 'f', 'ult']);

@@ -19,6 +19,8 @@ export interface BotGoal {
   clear?: number;
   /** Someone of the other side is there too, whether or not they can be seen: the cart is held up, or being pushed. */
   contested?: boolean;
+  /** True while the match is in overtime: every second on the objective counts. */
+  overtime?: boolean;
 }
 
 export interface BotObjective {
@@ -166,9 +168,10 @@ export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () =
     flankChance: (unit) => (fireOf && fireOf(unit) === homeFires(def)[unit.team as 0 | 1] ? 0 : (FLANK_CHANCE[roleOf(unit)] ?? 0.2)),
     goal(unit) {
       if (view.winner !== null) return null;
+      const overtime = view.overtime;
       if (fireOf && view.fires) {
         const fire = view.fires[fireOf(unit)]!;
-        return { pos: fire.pos, radius: Math.max(1.5, fire.radius - 1.2), contested: fire.contested };
+        return { pos: fire.pos, radius: Math.max(1.5, fire.radius - 1.2), contested: fire.contested, overtime };
       }
       const cart = view.cart;
       if (cart && view.phase === 'march') {
@@ -176,23 +179,23 @@ export const botObjective = (view: ObjectiveView, def: ObjectiveDef, units: () =
         if (unit.team === cart.team) {
           // Pushing. A prowler ranges ahead to clear the road, so long as somebody else is at the cart.
           if (role === 'prowler' && cart.pushers > 0 && cart.along + AHEAD < cart.length) {
-            return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
+            return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5, overtime };
           }
-          return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.blocked };
+          return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.blocked, overtime };
         }
         // Stopping it. The sturdy and the strikers stand in its way; the rest hold the road just behind
         // them, unless nobody is stopping the cart, when everyone must.
-        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.pushers > 0 };
-        return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5 };
+        if (role === 'bulwark' || role === 'striker' || !cart.blocked) return { pos: cart.pos, radius: AT_CART, clear: CART_CLEAR, contested: cart.pushers > 0, overtime };
+        return { pos: roads[cart.team as 0 | 1].at(cart.along + AHEAD).pos, radius: 5, overtime };
       }
       const ring = view.ring;
       if (!ring) return null;
       // Stronghold, in the ring's last seconds: a hero not already in it makes for where it goes next, to be there first.
       const next = view.next;
-      if (next && view.phase === 'hold' && !view.overtime && Math.hypot(unit.pos.x - ring.pos.x, unit.pos.z - ring.pos.z) > ring.radius + NEXT_SLACK) {
-        return { pos: next.pos, radius: Math.max(1.5, next.radius - 1.2) };
+      if (next && view.phase === 'hold' && !overtime && Math.hypot(unit.pos.x - ring.pos.x, unit.pos.z - ring.pos.z) > ring.radius + NEXT_SLACK) {
+        return { pos: next.pos, radius: Math.max(1.5, next.radius - 1.2), overtime };
       }
-      return { pos: ring.pos, radius: Math.max(1.5, ring.radius - 1.2) };
+      return { pos: ring.pos, radius: Math.max(1.5, ring.radius - 1.2), overtime };
     },
   };
 };

@@ -12,9 +12,43 @@
 .impact .burst-rays { fill: none; stroke: #ff6a3d; stroke-width: 3.2; stroke-linecap: round; }
 .impact .burst-ring { fill: none; stroke: #ffcf7a; stroke-width: 2; }
 
+.impact .shatter {
+  position: absolute; left: 50%; top: 50%; width: 100px; height: 100px; margin: -50px 0 0 -50px;
+  overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+.impact .shatter-ring { fill: none; stroke: #bfe6ff; stroke-width: 2.2; filter: drop-shadow(0 0 6px rgba(127, 216, 255, 0.85)); }
+.impact .shatter-shards { fill: none; stroke: #ffffff; stroke-width: 2.6; stroke-linecap: round; filter: drop-shadow(0 0 4px #7fd8ff); }
+
 .impact .mendmark {
   position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
   overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+
+.impact .elim-ticker {
+  position: absolute; left: 50%; top: calc(50% + 106px); width: 0; height: 0;
+}
+.impact .elim-line {
+  position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 14px 4px 10px; white-space: nowrap; opacity: 0; will-change: transform, opacity;
+  background: linear-gradient(90deg, rgba(20, 14, 10, 0.88), rgba(46, 32, 22, 0.84) 50%, rgba(20, 14, 10, 0.88));
+  border-radius: 2px;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 230, 163, 0.28), inset 0 -1px 0 rgba(217, 180, 90, 0.45), 0 4px 12px rgba(0, 0, 0, 0.55);
+  font: 700 15px var(--body); color: #fff6e0;
+}
+.impact .elim-line .elim-mark {
+  width: 8px; height: 8px; transform: rotate(45deg); flex: none;
+  background: #ff6a55; box-shadow: 0 0 8px rgba(255, 90, 68, 0.9);
+}
+.impact .elim-line.assist .elim-mark { background: var(--gold-bright); box-shadow: 0 0 8px rgba(255, 215, 110, 0.85); }
+.impact .elim-line.ult .elim-mark { background: var(--fire-hot); box-shadow: 0 0 10px var(--fire); }
+.impact .elim-line b { font: 700 13px var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #ff8f7a; }
+.impact .elim-line.assist b { color: var(--gold-bright); }
+.impact .elim-line.ult b { color: var(--fire-hot); }
+.impact .elim-line span { font: 700 15px var(--display); letter-spacing: 0.05em; color: #fff6e0; }
+.impact .elim-line .elim-share {
+  padding: 0 5px; border-radius: 2px; font: 800 12px/1.3 var(--display); font-style: normal;
+  color: var(--ink); background: linear-gradient(180deg, var(--gold-bright), var(--gold));
 }
 
 .impact .streak {
@@ -46,10 +80,6 @@
 
 /* A smaller screen gets a smaller burst and banner. */
 @media (max-height: 820px) {
-  .impact .mendmark {
-  position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
-  overflow: visible; opacity: 0; will-change: transform, opacity;
-}
-
-.impact .streak { top: calc(50% + 146px); font-size: 22px; }
+  .impact .elim-ticker { top: calc(50% + 98px); }
+  .impact .streak { top: calc(50% + 146px); font-size: 22px; }
 }

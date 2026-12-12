@@ -37,7 +37,7 @@ import { hipsToward } from './hips';
 import { siteFor } from './site';
 import { SLOPE, gradeAlong, slopeLean } from './slope';
 import { SwingTrail } from './swingTrail';
-import { Beast, Biped, type BipedOptions, type Skin } from './rig';
+import { Beast, Biped, type BipedOptions, type Skin, setSkinTime } from './rig';
 import { glowSprite } from './viewmodel';
 import { HERO_COLORS } from '../hud/icons';
 import { eyeInside, turnGap } from '../num';
@@ -54,9 +54,12 @@ const FRIEND_OUTLINE = 0.9;
  * near the eye (see `Skin.setRim`): far off a hero is small and the light is what tells friend from foe, but up
  * close the body is plain to see, and the light at full strength would drown its armour in the team's colour.
  */
-const FRIEND_RIM = 0.4;
-const FOE_RIM = 1.1;
-const RIM_KEPT_NEAR = 0.4;
+const FRIEND_RIM = 0.46;
+const FOE_RIM = 1.25;
+const RIM_KEPT_NEAR = 0.34;
+/** Player's own hero in Over-the-Shoulder: crisp heroic accent without washing out close-up back armor PBR. */
+const OWN_RIM = 0.38;
+const OWN_RIM_NEAR = 0.65;
 
 interface Carry {
   right?: string;
@@ -370,6 +373,8 @@ class HeroActor {
   private underwater = -1;
   private readonly splashAt = new THREE.Vector3();
   private flash = 0;
+  private flashColor = 0xfff4d4;
+  private shieldGlow = 0;
   private flinchWait = 0;
   /** The warrior's tower shield while he holds it up, or 0: blows on it knock him back (shieldBlow.ts). */
   private raised = 0;
@@ -482,7 +487,7 @@ class HeroActor {
 
   private dress(walker: Walker): void {
     if (this.own) {
-      walker.skin.setRim(HERO_COLORS[this.seat.hero][1], 0.45);
+      walker.skin.setRim(HERO_COLORS[this.seat.hero][1], OWN_RIM, OWN_RIM_NEAR);
       return;
     }
     walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? FRIEND_RIM : FOE_RIM, RIM_KEPT_NEAR);
@@ -668,9 +673,13 @@ class HeroActor {
         if (ev.unit === id) this.channelling = false;
         break;
       case 'damage': {
-        if (ev.target !== id || ev.killed) break;
-        this.flash = 1;
+        if (ev.target !== id) break;
         const u = this.seat.unit;
+        const warded = ev.amount > 0 && ev.absorbed >= ev.amount * 0.5;
+        const heavy = ev.killed || ev.amount >= Math.max(120, u.maxHp * 0.14);
+        this.flashColor = warded ? 0xb8f0ff : heavy ? 0xfff7dc : 0xffe9b8;
+        this.flash = Math.max(this.flash, heavy ? 1.25 : 0.95);
+        if (ev.killed) break;
         // The chest is knocked away from where the blow landed; a blow at the very middle comes from in front.
         let dx = ev.pos.x - u.pos.x, dz = ev.pos.z - u.pos.z;
         if (Math.hypot(dx, dz) < 0.05) {
@@ -704,6 +713,8 @@ class HeroActor {
       case 'barrierHit': {
         // A blow on the raised shield drives it and the chest behind it back, away from where it struck.
         if (ev.barrier !== this.raised || this.raised === 0) break;
+        this.flashColor = ev.broken ? 0xfff4d4 : 0xb8f0ff;
+        this.flash = Math.max(this.flash, ev.broken ? 1.15 : 0.55);
         const u = this.seat.unit;
         let dx = ev.pos.x - u.pos.x, dz = ev.pos.z - u.pos.z;
         if (Math.hypot(dx, dz) < 0.05) {
@@ -898,12 +909,18 @@ class HeroActor {
     if (Math.abs(want - this.opacity) < 0.01 || inside) this.opacity = want;
     const drawn = this.opacity * this.seen;
     this.group.visible = drawn > 0.02;
-    this.flash = Math.max(0, this.flash - dt * 7);
+    this.flash = Math.max(0, this.flash - dt * 8.5);
+    const wantShield = u.alive && this.downFor < 0 && u.shield > 0
+      ? Math.min(1, 0.38 + 0.62 * Math.min(1, u.shield / Math.max(1, u.maxHp * 0.35)))
+      : 0;
+    this.shieldGlow += (wantShield - this.shieldGlow) * Math.min(1, dt * (wantShield > this.shieldGlow ? 14 : 9));
+    if (this.shieldGlow < 0.005) this.shieldGlow = 0;
     // Gone under the river, a friend is not outlined through the water.
     const outlined = this.underwater < 0 ? 1 : Math.max(0, 1 - this.underwater / SPLASH.outlineGoes);
     for (const walker of [body, ...this.beasts.values()]) {
       walker.skin.setOpacity(drawn);
-      walker.skin.setFlash(this.flash);
+      walker.skin.setFlash(this.flash, this.flashColor);
+      walker.skin.setShield(this.shieldGlow);
       walker.skin.keepOutline(outlined);
     }
     this.fadeItems(this.seen);
@@ -1425,11 +1442,17 @@ export class Actors {
 
   /** Holds a hero's body all but still for so many seconds: a blow of the player's has just landed on them. */
   stop(unit: number, seconds: number): void {
-    this.heroes.get(unit)?.stop(seconds);
+    this.actorOf(unit)?.stop(seconds);
+  }
+
+  /** Holds the player's own 3rd-person body all but still for `seconds` (local visual hitstop in OTS). */
+  stopOwn(seconds: number): void {
+    if (seconds > 0) this.own?.stop(seconds);
   }
 
   /** `eye` is where the player's eye is, so that a body it is inside is not drawn. */
   update(sim: WorldView, alpha: number, dt: number, time: number, eye?: THREE.Vector3): void {
+    setSkinTime(time);
     for (const actor of this.heroes.values()) actor.update(sim, alpha, dt, eye);
     // The player's own body moves on while it emotes, seen or not, so it is ready the moment the eye stands back.
     const own = this.own;

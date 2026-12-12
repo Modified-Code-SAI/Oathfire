@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../../world';
 import type { SimEvent, Unit } from '../../../sim/types';
 import type { V3 } from '../../../sim/vec';
+import type { DecalKind } from '../decals';
 import { type Effects, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, shockMap, tv } from '../fx';
 import { loadFile } from '../heroModel';
 import { shaftMaterial, shellMaterial, tickLight } from '../lightShapes';
@@ -95,7 +96,7 @@ export class Brush {
 
   sparks(pos: THREE.Vector3, normal: THREE.Vector3 | null, palette: Palette, count: number, speed = 6, size = 0.16, gravity = 11): void {
     const { fx } = this;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
       fx.glow.spawn({
         pos,
         vel: fx.randomDir(this.v1, normal ?? undefined, 0.95).multiplyScalar(fx.rand(speed * 0.35, speed)),
@@ -112,7 +113,7 @@ export class Brush {
   /** Solid scraps that fly and fall: chips of stone, splinters, drops. */
   scraps(pos: THREE.Vector3, normal: THREE.Vector3 | null, color: RGB, count: number, speed = 5, size = 0.12): void {
     const { fx } = this;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
       fx.paint.spawn({
         pos,
         vel: fx.randomDir(this.v1, normal ?? undefined, 0.9).multiplyScalar(fx.rand(speed * 0.3, speed)).setY(Math.abs(this.v1.y) + fx.rand(0.5, 2.5)),
@@ -145,7 +146,7 @@ export class Brush {
 
   puff(pos: THREE.Vector3, color: RGB, colorEnd: RGB, count: number, size: [number, number], alpha = 0.45, spread = 1.2): void {
     const { fx } = this;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
       this.fog({
         pos: this.v2.copy(pos).add(fx.randomDir(this.v1).multiplyScalar(size[0] * 0.5)),
         vel: fx.randomDir(this.v1).multiplyScalar(fx.rand(0.2, spread)).setY(fx.rand(0.3, spread)),
@@ -301,7 +302,7 @@ export class Brush {
     const own = unit === this.host.me();
     const out = own ? [1.5, 2.4] : [unit.radius * 0.6, unit.radius * 1.4];
     if (own) size *= 0.55;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
       const a = fx.rand(0, Math.PI * 2), r = fx.rand(out[0]!, out[1]!);
       fx.glow.spawn({
         pos: this.v2.set(unit.pos.x + Math.cos(a) * r, unit.pos.y + fx.rand(0.1, unit.height * 0.8), unit.pos.z + Math.sin(a) * r),
@@ -355,18 +356,20 @@ export class Brush {
   }
 
   /** A blow that shakes the ground: a blast, a ring, flying earth and a dark mark. */
-  slam(pos: THREE.Vector3, radius: number, palette: Palette, chips: RGB): void {
+  slam(pos: THREE.Vector3, radius: number, palette: Palette, chips: RGB, decalKind: DecalKind = 'scorch'): void {
     const { fx } = this;
     // The blast is kept well inside the circle it strikes: at full size its light would blind everyone it caught.
     fx.burst(pos, UP, Math.min(radius, 7) * 0.4, palette, 3);
-    fx.scorch(pos, UP, radius * 0.55, 6);
+    if (decalKind === 'scorch') fx.scorch(pos, UP, radius * 0.55, 12);
+    else fx.decal(decalKind, pos, UP, radius * 0.8, 12);
     this.wave(pos, radius * 1.25, palette.paintHot, 0.7, 0.8);
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0, n = fx.scaleCount(16); i < n; i++) {
       const a = fx.rand(0, Math.PI * 2);
       fx.paint.spawn({ pos: this.v2.copy(pos).setY(pos.y + 0.3), vel: this.v1.set(Math.cos(a) * fx.rand(2, 8), fx.rand(4, 11), Math.sin(a) * fx.rand(2, 8)), life: fx.rand(0.7, 1.3), size: [fx.rand(0.14, 0.3), 0.08], color: chips, gravity: 20 });
     }
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
+    const dusts = fx.scaleCount(12);
+    for (let i = 0; i < dusts; i++) {
+      const a = (i / dusts) * Math.PI * 2;
       this.fog({ pos: this.v2.set(pos.x + Math.cos(a) * radius * 0.4, pos.y + 0.3, pos.z + Math.sin(a) * radius * 0.4), vel: this.v1.set(Math.cos(a) * radius * 0.9, fx.rand(0.5, 1.5), Math.sin(a) * radius * 0.9), life: fx.rand(0.6, 0.95), size: [0.5, 1.7], color: DUST, colorEnd: DUST_END, alpha: 0.3, drag: 2.2 });
     }
   }

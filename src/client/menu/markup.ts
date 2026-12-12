@@ -24,7 +24,10 @@ export const menuMarkup = (): string => `
           <p>Eight heroes &middot; five against five</p>
         </div>
         <div class="t-foot">
-          <button type="button" class="t-start" disabled>Loading</button>
+          <div class="t-actions">
+            <button type="button" class="t-start" disabled>Loading</button>
+            <button type="button" class="t-quick hidden" disabled>Quick Match</button>
+          </div>
           <div class="t-load"><i></i></div>
           <p class="t-step"></p>
           <p class="t-tip"></p>

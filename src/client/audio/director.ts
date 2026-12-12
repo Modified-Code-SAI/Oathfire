@@ -16,7 +16,7 @@ import type { WorldView } from '../world';
 import type { ObjectiveView } from '../../sim/modes/types';
 import type { ProjectileKind, SimEvent, SummonKind, Unit } from '../../sim/types';
 import type { V3 } from '../../sim/vec';
-import { CLIMB, type GameAudio, type Struck } from './audio';
+import { CLIMB, type GameAudio, type Struck, THREAT } from './audio';
 import type { CryKind } from './voices';
 import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
 import { treadOf } from '../feel/gait';
@@ -31,7 +31,8 @@ export type DirectorAudio = Pick<
   | 'struck' | 'confirm' | 'dummyBreak' | 'dummyReturn' | 'blink' | 'ultReady' | 'lance' | 'frost' | 'targetStart'
   | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room' | 'indoors'
   | 'daze'
->;
+> &
+  Partial<Pick<GameAudio, 'duckForThreat' | 'shieldBreak' | 'healSwell' | 'beginOcclusionFrame' | 'setSlowMo' | 'uiSound'>>;
 
 export interface SoundContext {
   sim: WorldView;
@@ -275,6 +276,8 @@ export class SoundDirector {
   private readonly strikes = new Map<number, { unit: number; target?: number }>();
   /** The player's unbroken run of landed hammers: how many, and the tick of the last. */
   private readonly run = { count: 0, tick: -1 };
+  /** The player's elimination streak within the multikill window (8 s), for ascending defeat chimes. */
+  private readonly killStreak = { count: 0, tick: -1 };
   /** Each hero's ultimate meter last tick, and who they were, to hear the ultimate being used. */
   private readonly ults = new Map<number, { hero: HeroId; ult: number }>();
   /** The tick the player last spoke on a defeat. */
@@ -311,6 +314,8 @@ export class SoundDirector {
     this.strikes.clear();
     this.run.count = 0;
     this.run.tick = -1;
+    this.killStreak.count = 0;
+    this.killStreak.tick = -1;
     this.ults.clear();
     this.boasted = -1e9;
     this.cried.clear();
@@ -464,7 +469,15 @@ export class SoundDirector {
     const foe = sim.isEnemy(me, u);
     const gain = own ? 1 : foe ? SPEECH.foeCall : SPEECH.friendCall;
     const side = own ? 'own' : foe ? 'enemy' : 'ally';
-    this.audio.speak(u.id, h.heroId, h.body, 'ult', at, { form: formOf(h.heroId, 'ult', h.build), gain, great: true, hush: own ? 0.2 : 0.12, side });
+    this.audio.speak(u.id, h.heroId, h.body, 'ult', at, {
+      form: formOf(h.heroId, 'ult', h.build),
+      gain,
+      great: true,
+      hush: own ? 0.2 : 0.12,
+      side,
+      penetrative: foe,
+    });
+    if (foe && !own) this.audio.duckForThreat?.(THREAT.ultDuckHold, THREAT.ultDuckDb);
   }
 
   /** A hero's last words as they fall, and the player's word when they defeat an enemy hero. */
@@ -585,8 +598,22 @@ export class SoundDirector {
             audio.struck(ev.pos, warded > 0.6 ? 'ward' : on, ev.amount, soft, own);
           }
         }
-        if (this.mine(ev.source, ctx) && ev.target !== me.id && audio.confirm(ev.killed, ev.amount, warded, OWN_LANDED[ev.ability] ?? 1) && ev.ability === 'cinderBolt') {
-          audio.play('confirm.cinderBolt', null, { great: true });
+        if (this.mine(ev.source, ctx) && ev.target !== me.id) {
+          let streak: number | undefined;
+          if (ev.killed) {
+            const chained = this.killStreak.tick >= 0 && sim.tick - this.killStreak.tick <= 8 / DT;
+            this.killStreak.count = chained ? this.killStreak.count + 1 : 1;
+            this.killStreak.tick = sim.tick;
+            streak = this.killStreak.count;
+          }
+          const confirmOpts = ev.killed || ev.amount >= 450 ? { crit: ev.amount >= 450, streak } : undefined;
+          if (audio.confirm(ev.killed, ev.amount, warded, OWN_LANDED[ev.ability] ?? 1, confirmOpts) && ev.ability === 'cinderBolt') {
+            audio.play('confirm.cinderBolt', null, { great: true });
+          }
+        }
+        // Personal ward/shield shattered on this blow: ring a crisp crystalline break chime.
+        if (ev.absorbed > 0 && target && target.shield <= 0 && (this.mine(ev.source, ctx) || ev.target === me.id)) {
+          audio.shieldBreak?.(ev.target === me.id ? null : ev.pos, this.mine(ev.source, ctx) || ev.target === me.id);
         }
         // A foe drained dry: the last of them is drunk down in one long draught.
         if (ev.killed && ev.ability === 'witheringGrasp') this.say('drink.witheringGrasp', this.from(sim.unit(ev.source), ctx), { gain: this.mine(ev.source, ctx) ? 1 : 0.8 });
@@ -598,7 +625,11 @@ export class SoundDirector {
         if (ev.ability === 'witheringGrasp') break;
         // Only the player's own mending is told: their being healed, or their healing someone.
         const target = sim.unit(ev.target);
-        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) audio.play('heal', this.from(target, ctx), { own });
+        if (target && (ev.target === me.id || this.mine(ev.source, ctx))) {
+          const at = this.from(target, ctx);
+          audio.play('heal', at, { own });
+          audio.healSwell?.(ev.amount, at, own);
+        }
         break;
       }
       case 'shield': {
@@ -616,6 +647,10 @@ export class SoundDirector {
         const unit = sim.unit(ev.unit);
         this.held.delete(ev.unit);
         this.riders.delete(ev.unit);
+        if (ev.unit === me.id) {
+          this.killStreak.count = 0;
+          this.killStreak.tick = -1;
+        }
         // A fall off Vowbridge into the river ends in a splash, not a body hitting the ground.
         const river = !!sim.map?.deadlyFall && ev.pos.y < sim.map.killY + 0.05;
         if (unit?.dummy) audio.dummyBreak(ev.pos);
@@ -811,6 +846,7 @@ export class SoundDirector {
         if (!barrier) break;
         const at = barrier.owner === me.id && ev.kind === 'towerShield' ? null : barrier.pos;
         this.say(`${ev.reason === 'broken' ? 'barrierBreak' : 'barrierEnd'}.${WALL_AS[ev.kind] ?? ev.kind}`, at, { gain: (ev.reason === 'broken' ? 1 : 0.7) * this.loud(barrier.owner, ctx) });
+        if (ev.reason === 'broken') audio.shieldBreak?.(at, barrier.owner === me.id || own);
         break;
       }
       case 'summon':
@@ -884,6 +920,7 @@ export class SoundDirector {
   // --------------------------------------------------------------------- ticks
 
   tick(ctx: SoundContext): void {
+    this.audio.beginOcclusionFrame?.();
     const { sim } = ctx;
     for (const u of sim.units) {
       if (u.summon) this.summons.set(u.id, { kind: u.summon.kind, owner: u.summon.owner, pos: { x: u.pos.x, y: u.pos.y + u.height * 0.5, z: u.pos.z } });
@@ -980,7 +1017,8 @@ export class SoundDirector {
     const speed = Math.hypot(u.vel.x, u.vel.z);
     const top = u.hero ? HERO_DATA[u.hero.heroId].moveSpeed : 4;
     // Enemies are a little louder than friends, so the player can tell who is coming. Sneaking is nearly silent.
-    let gain = own ? 1 : sim.isEnemy(me, u) ? 0.8 : 0.4;
+    const enemy = !own && sim.isEnemy(me, u);
+    let gain = own ? 1 : enemy ? 0.8 : 0.4;
     if (sim.isStealthed(u)) gain *= own ? 0.5 : 0.22;
     if (u.summon) gain *= 0.7;
     this.audio.step({
@@ -990,6 +1028,8 @@ export class SoundDirector {
       gear: this.gearOf(u),
       weight: treadOf(u),
       gain,
+      side: own ? 'own' : enemy ? 'enemy' : 'ally',
+      key: u.id,
     });
   }
 

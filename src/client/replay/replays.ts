@@ -203,6 +203,9 @@ export class Replays {
     if (this.busy) this.stop();
   }
 
+  /** Optional callback fired when a POTG highlight splash intro card begins (e.g. for audio sting). */
+  onHighlightSplash: (() => void) | null = null;
+
   /**
    * Runs one drawn frame: starts a replay whose time has come, and draws the one on screen. Returns true while a
    * replay holds the screen, after it has put the camera where it looks from.
@@ -219,7 +222,7 @@ export class Replays {
     }
     if (!this.theatre.playing) return false;
     const on = this.theatre.update(dt, time, camera, viewportHeight);
-    if (on) this.overlay.progress(this.theatre.progress, this.theatre.shownFor);
+    if (on) this.overlay.progress(this.theatre.progress, this.theatre.shownFor, this.theatre.slowAmount);
     return on;
   }
 
@@ -242,7 +245,10 @@ export class Replays {
     const side: Billed['side'] = m.mine ? 'own' : who.team === sitting.me.team ? 'friend' : 'foe';
     this.play(
       w.clip, m.unit, m.peak, m.victim, 'highlight',
-      () => this.overlay.show({ kind: 'highlight', who: { name: who.name, hero: who.hero, body: who.body, side }, words: momentWords(m), skip: this.skipKey() }),
+      () => {
+        this.overlay.show({ kind: 'highlight', who: { name: who.name, hero: who.hero, body: who.body, side }, words: momentWords(m), skip: this.skipKey() });
+        this.onHighlightSplash?.();
+      },
       w.done,
     );
   }

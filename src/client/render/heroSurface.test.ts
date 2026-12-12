@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { heroDarks, heroRelief, heroSurface, ownSurface, raisedDark, setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD } from './mood';
-import { Skin } from './rig';
+import { Biped, Skin, setHeroRimScale, setSkinTime } from './rig';
 
 const standard = THREE.ShaderLib.standard;
 
@@ -154,5 +154,82 @@ describe('the painted relief on the heroes', () => {
   it('says so if three changes the shader it is built on', () => {
     const mat = heroSurface(painted());
     expect(() => compile(mat, standard.fragmentShader.replace('#include <normal_fragment_maps>', ''))).toThrow(/heroSurface\.ts/);
+  });
+
+  it('exposes impact rim-flash tint, animated shield Fresnel shimmer, and global rimScale on Skin materials', () => {
+    const skin = new Skin();
+    const shader = compile(skin.wear(painted()));
+    expect(Object.keys(shader.uniforms)).toEqual(expect.arrayContaining(['hitTint', 'shieldGlow', 'rimScale', 'skinTime']));
+    expect(shader.fragmentShader).toContain('shieldGlow');
+    expect(shader.fragmentShader).toContain('hitTint * hitFlash');
+
+    skin.setShield(0.8);
+    expect(shader.uniforms.shieldGlow!.value).toBeCloseTo(0.8, 5);
+    skin.setShield(2.5);
+    expect(shader.uniforms.shieldGlow!.value).toBe(1);
+    skin.setShield(-1);
+    expect(shader.uniforms.shieldGlow!.value).toBe(0);
+
+    skin.setFlash(1.25, 0xfff7dc);
+    expect(shader.uniforms.hitFlash!.value).toBe(1.25);
+    expect((shader.uniforms.hitTint!.value as THREE.Color).getHex()).toBe(0xfff7dc);
+
+    setHeroRimScale(1.15);
+    setSkinTime(3.5);
+    expect(shader.uniforms.rimScale!.value).toBe(1.15);
+    expect(shader.uniforms.skinTime!.value).toBe(3.5);
+    setHeroRimScale(1);
+    setSkinTime(0);
+  });
+
+  it('crossfades re-triggered Biped upper-body shots and held-arm transitions smoothly without dropping weight to 0', () => {
+    const root = new THREE.Group();
+    const chest = new THREE.Bone();
+    chest.name = 'spine_02';
+    const armR = new THREE.Bone();
+    armR.name = 'upperarm_r';
+    chest.add(armR);
+    root.add(chest);
+
+    const track = (name: string) => new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, [0, 0.4], [0, 0, 0, 1, 0, 0.3, 0, 0.95]);
+    const clips = [
+      new THREE.AnimationClip('idle', 0.4, [track('spine_02')]),
+      new THREE.AnimationClip('run_fwd', 0.4, [track('spine_02')]),
+      new THREE.AnimationClip('throw_over', 0.4, [track('spine_02'), track('upperarm_r')]),
+      new THREE.AnimationClip('hold_staff', 0.4, [track('upperarm_r')]),
+      new THREE.AnimationClip('staff_fire', 0.25, [track('upperarm_r')]),
+    ];
+
+    const biped = new Biped({ scene: root, animations: [] } as never, { scene: new THREE.Group(), animations: clips } as never, { light: false, holdRight: true, holdLeft: false });
+    biped.run(5, 0, 0);
+    biped.update(0.05);
+
+    // Trigger upper-body shot and let it reach full weight.
+    biped.shot('throw_over', true, 1, 0.08);
+    for (let i = 0; i < 6; i++) biped.update(0.02);
+
+    // Re-trigger the exact same clip while it is active: ping-pong twin keeps combined chest shot weight near 1!
+    biped.shot('throw_over', true, 1, 0.08);
+    const chestShots = (biped as unknown as { chestShots: Set<THREE.AnimationAction> }).chestShots;
+    for (let i = 0; i < 4; i++) {
+      biped.update(0.02);
+      let sum = 0;
+      for (const a of chestShots) if (a.enabled) sum += a.getEffectiveWeight();
+      expect(sum).toBeGreaterThan(0.95);
+    }
+
+    // Releasing arms mid-transition does not snap held-arm weight back to 0.
+    biped.shot('throw_over', false, 1, 0.08);
+    biped.update(0.04); // hold_staff is halfway faded in (~0.5)
+    const rightNow = (biped as unknown as { rightNow: THREE.AnimationAction }).rightNow;
+    const midWeight = rightNow.getEffectiveWeight();
+    expect(midWeight).toBeGreaterThan(0.2);
+    expect(midWeight).toBeLessThan(0.9);
+    // Calling holds(true, 0.08) again via a fresh non-arm shot must continue upward from midWeight, never snapping to 0.
+    biped.shot('throw_over', false, 1, 0.08);
+    biped.update(0.02);
+    expect(rightNow.getEffectiveWeight()).toBeGreaterThanOrEqual(midWeight);
+
+    biped.dispose();
   });
 });

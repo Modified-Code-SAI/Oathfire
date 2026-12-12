@@ -28,7 +28,7 @@ import type { CallId } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
 import { CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
-import { Music, closing as closingStretch } from './audio/music';
+import { Music, closing as closingStretch, combatIntensity } from './audio/music';
 import { readSave, writeSave } from '../sim/net/firestore';
 import { Account, rememberedAccount } from './account/account';
 import { FIREBASE_CONFIG } from './account/firebase';
@@ -90,19 +90,20 @@ import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE, dustFromFeet, splashFromFalls } from './render/actors';
+import { Decals } from './render/decals';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
 import { Shoulder } from './replay/shoulder';
 import { nobody } from './replay/tape';
-import { SHOULDER_VIEW, ShoulderView, VIEW_NAMES, type View, shotStop, shoulderCmd, viewStep } from './view/shoulderView';
+import { ROLE_FRAME, SHOULDER_VIEW, type ShoulderImpulse, ShoulderView, VIEW_NAMES, type View, shotStop, shoulderCmd, viewStep } from './view/shoulderView';
 import { StopMark } from './view/stopMark';
 import { THEATRE, gateAudio } from './replay/theatre';
 import { WatchTag } from './watch/tag';
 import { type Mate, WATCH, Watch } from './watch/watch';
 import { type HeroModel, loadHero } from './render/heroModel';
 import { KitFx } from './render/kitFx';
-import { DEFAULT_MOOD } from './render/mood';
+import { moodFor } from './render/mood';
 import { DraughtVisuals } from './render/draughts';
 import { type BreakKind, type BreakSpot, Breakables, openBy, placeBreakables } from './render/breakables';
 import { LiftVisuals } from './render/lifts';
@@ -132,7 +133,7 @@ import { MenuPacer } from './pace';
 import { setFoeColor } from './teamColors';
 import type { WorldView } from './world';
 
-const QUALITY_NAMES: Record<Quality, string> = { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High' };
+const QUALITY_NAMES: Record<Quality, string> = { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
 const SOUND_LINES: Record<SoundState, string> = {
   idle: 'Sound starts when you press Play.',
@@ -149,6 +150,11 @@ const FRIEND_LABELS: Record<FriendlyDummy, string> = { wounded: 'Wounded', struc
 
 /** Forms that run on a clock while no pose is taken. The meter under the crosshair shows how long each has left. */
 const CLOCKED: ReadonlySet<string> = new Set(['kilnbreath', 'ironhide', 'doubleStep', 'suncrowned', 'duskstep', 'bloodUp', 'rootfast', 'walkingStorm', 'cloudstride']);
+/** Ultimate ability names across all heroes, for combat music intensity and elimination badges. */
+const ULT_ABILITIES: ReadonlySet<string> = new Set([
+  ...HERO_IDS.flatMap((hero) => formsOf(hero, 'ult')),
+  'thunderheadTotem',
+]);
 
 /** The settings the page plays with, once read: the notes to the match server say what they were. */
 let played: Settings | null = null;
@@ -253,6 +259,7 @@ const start = async (): Promise<void> => {
   let setYard: () => void = () => {};
   let resetYard: () => void = () => {};
   let spin: (by: number) => void = () => {};
+  let previewAbility: (slot: AbilitySlot | number) => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
   // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
@@ -262,6 +269,7 @@ const start = async (): Promise<void> => {
     audio.play('heart.lub', null, { gain, delay: FIRST_BEAT * period });
     audio.play('heart.dub', null, { gain: gain * 0.8, delay: SECOND_BEAT * period });
   };
+  hud.onCue = (kind) => audio.uiSound(kind === 'ult-ready' ? 'ability-ready' : kind);
   // The guided first match's list sits over the display and under the menu.
   const guideCard = new GuideCard(ui);
   // So does a hero trial's.
@@ -275,6 +283,7 @@ const start = async (): Promise<void> => {
     onResume: () => resume(),
     onLeave: () => leave(),
     onSpin: (by) => spin(by),
+    onPreviewAbility: (slot) => previewAbility(slot),
     onSettings: (_s, key) => {
       applySetting(key);
       saveSettings(settings);
@@ -310,7 +319,13 @@ const start = async (): Promise<void> => {
         music.start();
       }
       if (what === 'rank') audio.play('oath.lit', null, { great: true });
-      else audio.play(what === 'hover' ? 'ui.hover' : what === 'pick' ? 'ui.pick' : 'ui.press');
+    },
+    onUiSound: (kind) => {
+      if (kind !== 'hover') {
+        audio.start();
+        music.start();
+      }
+      audio.uiSound(kind);
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
   }, builds, challenges);
@@ -409,9 +424,9 @@ const start = async (): Promise<void> => {
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
   gfx.setWidest(widestOf(settings.wideView));
-  // The look of the world.
-  const mood = DEFAULT_MOOD;
-  gfx.setMood(mood);
+  // The look of the world updates per map in `showWorld` (Sun & Storm moods).
+  const initialMood = moodFor(settings.map);
+  gfx.setMood(initialMood);
   // A game controller, if one is used: it plays as the keys and mouse do, and finds its way round the menus.
   const pad = new Pad();
   const input = new Input(canvas, settings, pad);
@@ -430,7 +445,7 @@ const start = async (): Promise<void> => {
     document.body.classList.toggle('pad-play', inUse && running && !input.locked);
   };
   const view = new ViewModel(gfx.viewScene);
-  view.setMood(mood);
+  view.setMood(initialMood);
 
   // The racks, stalls, cart, well and statues that stand about the Proving Yard, in practice and in a skirmish alike.
   const props = new YardProps(YARD_PROPS);
@@ -439,6 +454,7 @@ const start = async (): Promise<void> => {
   const stage = new Stage(gfx.scene);
   stage.show(settings.hero, settings.body, false);
   spin = (by) => stage.turn(by);
+  previewAbility = (slot) => stage.flourish(slot);
 
   // ------------------------------------------------------------- the world
   //
@@ -472,9 +488,10 @@ const start = async (): Promise<void> => {
     const key = worldKey(map);
     let built = worlds.get(key);
     if (!built) {
+      const mapMood = moodFor(key);
       built = key === 'yard'
-        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mood, MATCH_ONLY, underProp)
-        : buildWorld(map, QUALITY[settings.quality].shadowMap, mood, [], undefined, siteFor(map));
+        ? buildWorld(YARD, QUALITY[settings.quality].shadowMap, mapMood, MATCH_ONLY, underProp)
+        : buildWorld(map, QUALITY[settings.quality].shadowMap, mapMood, [], undefined, siteFor(map));
       worlds.set(key, built);
     }
     return built;
@@ -487,9 +504,13 @@ const start = async (): Promise<void> => {
       gfx.scene.remove(world.group);
       dropShadow(world);
     }
+    const mapMood = moodFor(key);
     const next = raise(map);
     world = next;
     worldShown = key;
+    audio.occlusion.reset();
+    gfx.setMood(mapMood);
+    view.setMood(mapMood);
     gfx.scene.add(world.group);
     props.group.visible = key === 'yard';
     fitShadow();
@@ -517,6 +538,7 @@ const start = async (): Promise<void> => {
   // everything made on it. The renderer sends the world up again by itself; the light from the sky and the river's
   // mirror were pictures made on the card, so they are made again, and the game carries on where it was.
   gfx.canvas.addEventListener('webglcontextrestored', () => {
+    gfx.restore();
     const before = gfx.scene.environment;
     world.dress?.(gfx.renderer, gfx.scene, (sky, strength) => {
       view.lightFromSky(sky, strength);
@@ -543,6 +565,7 @@ const start = async (): Promise<void> => {
   let sim!: WorldView;
   // Sounds from behind walls and cover come to the ear dull and soft, as the map of the match being played has it.
   audio.clear = (from, to) => !sim || sim.collision.lineOfSight(from, to);
+  audio.solid = () => sim?.collision ?? null;
   let hero!: Unit;
   let heroState!: HeroState;
   let heroId: HeroId = settings.hero;
@@ -586,6 +609,10 @@ const start = async (): Promise<void> => {
   // The camera drawn back for the line-up at the end of a match stops short of walls.
   stage.sight = (from, dir, max) => sim.collision.raycast(from, dir, max)?.distance ?? null;
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
+  const initialProfile = QUALITY[settings.quality];
+  fx.setQuality(initialProfile);
+  const decals = new Decals(fx.scene, groundAt, initialProfile.decals);
+  fx.setDecals(decals);
   // Heroes' feet kick up the dust of the ground they come down on.
   dustFromFeet((at, strength, ground, landing) => fx.footDust(at, strength, ground, landing));
   splashFromFalls((at, strength) => fx.splash(at, strength));
@@ -605,6 +632,7 @@ const start = async (): Promise<void> => {
   const shoulderView = new ShoulderView();
   shoulderView.view = settings.view;
   shoulderView.settle();
+  const shoulderImpulse: ShoulderImpulse = { back: 0, side: 0, up: 0, fov: 0 };
   /**
    * Who the effects take the player to be while the eye is out over their hero's shoulder: someone of the hero's
    * team standing where the eye is. So the hero is drawn like any other, with nothing held back or made small to
@@ -641,6 +669,7 @@ const start = async (): Promise<void> => {
     // Down in a match with a team mate standing, skipping the replay of the fall goes on to watching them.
     () => (mates.some((m) => m.alive) ? 'Watch team mate' : 'Skip'),
   );
+  replays.onHighlightSplash = () => audio.play('intro.versus', null);
 
   // ------------------------------------------------------------ settings
 
@@ -649,6 +678,8 @@ const start = async (): Promise<void> => {
     gfx.setQuality(profile);
     fitShadow();
     world.thin?.(profile.grass);
+    fx.setQuality(profile);
+    decals.setCapacity(profile.decals);
   };
   applySetting = (key) => {
     if (key === 'fov') gfx.setFov(settings.fov);
@@ -764,7 +795,18 @@ const start = async (): Promise<void> => {
   };
   /** The player's own blows at arm's length, told when they land on screen: see feel/contact.ts. */
   const contact = new Contact();
-  const feel = new Feel({ shake, flash: burst });
+  const feel = new Feel({
+    shake,
+    flash: burst,
+    hitstop: (seconds) => {
+      actors?.stopOwn(seconds);
+      hud.fired();
+    },
+    shock: (strength) => {
+      const scale = Math.min(settings.flashes, settings.shake);
+      if (scale > 0) gfx.shock(strength * scale);
+    },
+  });
   // A bear's weight lands when its head comes up into the picture, not when the button is pressed.
   view.onBeast = (form) => feel.beastUp(form);
   const impactHud = new ImpactHud(document.querySelector<HTMLElement>('#ui .hud')!);
@@ -1082,12 +1124,17 @@ const start = async (): Promise<void> => {
   /** True once the player has gone into the sitting under way, and seconds of its match played: for the music. */
   let entered = false;
   let matchPlayed = 0;
+  /** Decaying combat heat (0..1) and active ultimate timer (seconds) feeding dynamic match music intensity. */
+  let combatHeat = 0;
+  let ultActiveTimer = 0;
   /** Takes up a new sitting of play, and lets go of the one before it. */
   const enter = (next: Sitting): void => {
     ranFrom();
     if (intro.active) opening.end(false);
     entered = false;
     matchPlayed = 0;
+    combatHeat = 0;
+    ultActiveTimer = 0;
     guided.sittingChanges(next);
     trials.sittingChanges(next);
     if (online && online !== next) online.leave();
@@ -1107,6 +1154,7 @@ const start = async (): Promise<void> => {
     kit.reset();
     fx.reset();
     director.reset();
+    audio.occlusion.reset();
     ride = null;
     hud.clearWorld();
     calls.reset();
@@ -2307,9 +2355,12 @@ const start = async (): Promise<void> => {
       // The next match has begun.
       replays.newMatch();
       oathsTold.reset();
+      audio.occlusion.reset();
       resultShown = false;
       playedOnline = 0;
       matchPlayed = 0;
+      combatHeat = 0;
+      ultActiveTimer = 0;
       menu.summary(null);
       hud.clearWorld();
       hud.setFallen(null);
@@ -2374,11 +2425,33 @@ const start = async (): Promise<void> => {
     director.handle(ev, sound);
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
+      if (ev.type === 'damage') {
+        const victimSeat = session.seatOf(ev.target);
+        const victimUnit = sim.unit(ev.target);
+        const victimName = victimSeat
+          ? victimSeat.name
+          : victimUnit?.dummy && !victimUnit.dummy.friendly
+            ? (victimUnit.dummy.tough ? 'Armoured dummy' : 'Training dummy')
+            : undefined;
+        if (victimName) impactHud.eliminate(victimName, { ult: ULT_ABILITIES.has(ev.ability), streak: feel.streak });
+      }
       say(streakLine(feel.streak));
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
       if (feel.streak >= 2) audio.play('confirm.streak', null, { great: true, delay: 0.14, pitch: CLIMB[Math.min(feel.streak - 2, CLIMB.length - 1)] });
     }
-    if (ev.type === 'death') oathsTold.fell(ev.unit, ev.killer);
+    if (ev.type === 'damage' && ev.amount > 0) {
+      const victim = sim.unit(ev.target);
+      if (victim?.hero) combatHeat = Math.min(1, combatHeat + Math.min(0.35, ev.amount / 1200));
+    } else if (ev.type === 'death') {
+      if (session.seatOf(ev.unit)) combatHeat = Math.min(1, combatHeat + 0.55);
+      oathsTold.fell(ev.unit, ev.killer);
+    } else if (
+      (ev.type === 'cast' && ULT_ABILITIES.has(ev.ability))
+      || ev.type === 'meteorImpact'
+      || ev.type === 'strikeCall'
+    ) {
+      ultActiveTimer = 4;
+    }
     const held = bulwark.handle(ev, hero.id, (target) => {
       const unit = sim.unit(target);
       return unit !== undefined && unit.effects.some((e) => e.kind === 'immune' && e.ability === 'aegis' && e.source === hero.id);
@@ -2416,6 +2489,7 @@ const start = async (): Promise<void> => {
         break;
       case 'beam':
         if (!mine) break;
+        hud.fired(0.6 + ev.charge * 0.4);
         shake(0.22 + ev.charge * 0.3);
         break;
       case 'frostRing':
@@ -2454,7 +2528,10 @@ const start = async (): Promise<void> => {
         }
         break;
       case 'cast':
-        if (mine && slotOf.get(ev.ability) === 'f') fovKick = 9;
+        if (mine) {
+          hud.fired(0.45);
+          if (slotOf.get(ev.ability) === 'f') fovKick = 9;
+        }
         break;
       case 'strikeCall':
         // Going up on a Starfall Ride, the world goes white with fire and the view goes with her.
@@ -2691,12 +2768,30 @@ const start = async (): Promise<void> => {
         gfx.flash(0xff9a4a, 0.22 + riding * 0.14);
       }
     }
+    // Focus / aiming charge is updated ahead of shoulderView so OTS aiming tighten and FOV stay locked in step.
+    fovKick *= Math.exp(-dt * 7);
+    const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
+    focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
+
+    if (intro.active && running) opening.lockView();
+    const dyn = settings.dynamicCamera ? 1 : 0;
+    const roleFrame = ROLE_FRAME[HERO_DATA[heroId].role];
+    const strafeSpeed = running && hero.alive ? hero.vel.x * Math.cos(input.yaw) - hero.vel.z * Math.sin(input.yaw) : 0;
+    const strafeNorm = Math.max(-1, Math.min(1, strafeSpeed / Math.max(1, HERO_DATA[heroId].moveSpeed)));
+    const dashActive = hero.alive && (heroState.dash !== null || heroState.airLock || riding > 0);
+    shoulderImpulse.back = roleFrame.back + dyn * ((dashActive ? 0.45 : 0) + feel.ultZoom * 0.55 - focus * 0.45 + feel.shoulderBack * settings.shake);
+    shoulderImpulse.side = roleFrame.side + dyn * (strafeNorm * 0.16 + focus * 0.08 + feel.shoulderSide * settings.shake);
+    shoulderImpulse.up = roleFrame.up + dyn * (-feel.ultZoom * 0.14 - focus * 0.04 + feel.shoulderUp * settings.shake);
+    shoulderImpulse.fov = dyn * ((dashActive ? 4.0 : 0) + feel.ultZoom * 3.0);
+
     // The eye: in the hero's head, or behind them over their shoulder, short of whatever is behind them there.
     // Fallen, the picture from over the shoulder tips down to the hero on the ground, as the one from their own eyes sinks to it.
     const tipped = Math.max(-1.5, input.pitch - slump * (1 - within) * SHOULDER_VIEW.fallen);
-    shoulderView.update(dt, headNow, input.yaw, tipped, viewSize(), sim.collision);
+    shoulderView.update(dt, headNow, input.yaw, tipped, viewSize(), sim.collision, shoulderImpulse);
+    const outShare = 1 - within;
+    const otsRoll = feel.shoulderRoll * outShare * dyn * settings.shake;
     gfx.camera.position.set(shoulderView.eye.x, shoulderView.eye.y, shoulderView.eye.z);
-    gfx.camera.rotation.set(tipped + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 * within + (feel.roll + gait.roll * within) * settings.shake);
+    gfx.camera.rotation.set(tipped + kick + shakePitch, input.yaw + shakeYaw, shakeRoll + slump * 0.42 * within + (feel.roll + gait.roll * within) * settings.shake + otsRoll);
     gfx.camera.updateMatrixWorld();
     // Watching the player's own emote: the eye stands back, and comes back the moment the hero moves or acts.
     if (input.orbit && (!actors.emoting(hero.id) || input.moving() || !hero.alive || !running || ride)) {
@@ -2717,10 +2812,7 @@ const start = async (): Promise<void> => {
     document.body.classList.toggle('stood-back', standBack > 0.3);
     if (standBack > 0) placeStoodBack(px, feetY, pz);
 
-    fovKick *= Math.exp(-dt * 7);
-    const focusTarget = heroState.charging ? heroState.charge : heroState.targeting ? 0.35 : 0;
-    focus += (focusTarget - focus) * Math.min(1, dt * (focusTarget > focus ? 6 : 14));
-    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake;
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake + shoulderView.fov * outShare;
     // Down in a match, the camera goes over the shoulder of a team mate once the replay of the fall is over. With
     // the menu up the watching waits where it is.
     const watchedSeat = watchFrame(running ? dt : 0);
@@ -2819,6 +2911,7 @@ const start = async (): Promise<void> => {
       feel.ultimate();
       impactHud.ultimate(abilityText(heroId, 'ult', heroState.build).name, deep, light);
       burst(deep, 0.5);
+      ultActiveTimer = 4;
     }
     lastUlt = heroState.ult;
     lastUltOf = hero.id;
@@ -2832,11 +2925,37 @@ const start = async (): Promise<void> => {
     // Music follows the match: see audio/music.ts for when it plays.
     const fight = session.mode !== 'practice';
     if (fight && entered && !session.over && (running || (online !== null && !online.spent))) matchPlayed += dt;
+    combatHeat = Math.max(0, combatHeat - dt * 0.25);
+    ultActiveTimer = Math.max(0, ultActiveTimer - dt);
+    let intensity = 0;
+    if (fight && entered && !session.over) {
+      let nearbyFoes = 0;
+      let anyUltLocked = false;
+      for (const seat of session.seats) {
+        const u = seat.unit;
+        if (!u.alive) continue;
+        if (u.hero?.ultLocked) anyUltLocked = true;
+        if (seat.team !== session.me.team) {
+          const dx = u.pos.x - hero.pos.x;
+          const dz = u.pos.z - hero.pos.z;
+          if (dx * dx + dz * dz <= 26 * 26) nearbyFoes++;
+        }
+      }
+      const obj = session.objective;
+      const contested = !!(obj && (obj.ring?.contested || obj.cart?.blocked || obj.fires?.some((f) => f.contested) || obj.overtime));
+      const goal = Math.max(1, goalOf());
+      const ours = session.score[session.me.team] ?? 0;
+      const theirs = session.score[1 - session.me.team] ?? 0;
+      const lead = Math.max(ours, theirs);
+      const closeness = lead > 0 ? Math.max(0, 1 - Math.abs(ours - theirs) / goal) * Math.min(1, lead / (goal * 0.5)) : 0;
+      intensity = combatIntensity({ nearbyFoes, combatHeat, contested, ultActive: ultActiveTimer > 0 || anyUltLocked, closeness });
+    }
     music.scene({
       menu: !running,
       match: !fight || !entered ? 'none' : session.over ? 'over' : 'on',
       played: matchPlayed,
       closing: fight && closingStretch({ ticksLeft: session.ticksLeft, score: session.score, target: SKIRMISH.target, objective: session.objective }),
+      intensity,
     });
     music.frame(dt);
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
@@ -3014,10 +3133,13 @@ const start = async (): Promise<void> => {
     if (replaying) {
       crowd.visible = false;
       fx.scene.visible = false;
-      gfx.fovOffset = THEATRE.fov - verticalFov(settings.fov);
+      gfx.fovOffset = replays.theatre.fov - verticalFov(settings.fov);
       gfx.calm();
       const at = replays.theatre.cameraAt;
       audio.setEar(at.x, at.y, at.z, replays.theatre.cameraYaw);
+      audio.setSlowMo(replays.theatre.slowAmount);
+    } else {
+      audio.setSlowMo(0);
     }
 
     realEyeMoved(gfx.camera.position, dt);
@@ -3039,7 +3161,12 @@ const start = async (): Promise<void> => {
         ran.seconds += fpsTime;
         if (fps < 30) ran.slow += fpsTime;
       }
-      hud.setFps(settings.showFps ? fps : null, online && !online.spent && online.lost === null ? online.net.stats.pingMs : null);
+      const netStats = online && !online.spent && online.lost === null ? online.net.stats : null;
+      hud.setFps(
+        settings.showFps ? fps : null,
+        netStats ? netStats.pingMs : null,
+        netStats ? { lossPct: netStats.lossPct, jitterMs: netStats.jitterMs } : null,
+      );
       if (running && settings.autoQuality && !document.hidden) {
         const lighter = autoQuality.judge(settings.quality, fps, fpsTime);
         if (lighter) {
@@ -3156,7 +3283,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, menu, stage, fx, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

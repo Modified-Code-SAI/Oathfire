@@ -6,10 +6,10 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, type HeroId, ROLE_NAMES, type Role, STANDARD_BUILD, abilityText, heroName, given } from '../../sim/data';
 import type { Mode, Settings } from '../settings';
 import { type Action, firstKey, keysHtml } from '../keys';
-import { CROSS_MARKS } from './crosshair';
+import { CROSS_MARKS, addCrossBloom, crossLineScale, crossRadius, stepCrossBloom } from './crosshair';
 import { TALLY_KEYS, type Tally } from '../../sim/tally';
 import { HERO_COLORS, ROLE_MARKS, abilityPicture, facePicture, pictureOf, show } from './icons';
-import { type DenySlot, LOW_HEALTH, bearingTo, declutter, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, wayGives } from './cues';
+import { type DenySlot, LOW_HEALTH, type TelemetryNet, bearingTo, declutter, drainStep, edgeAngle, formName, hudInset, hudScale, lowHealthAt, lowHealthRate, paintingFor, telemetryState, wayGives } from './cues';
 import { type RosterFace, RosterRow } from './roster';
 import type { CardInfo } from '../../sim/card';
 import { cardHtml, rankChip } from '../card/card';
@@ -102,8 +102,8 @@ export type HitOn = 'body' | 'ward' | 'wall' | 'immune';
 /** One hero named in the list of who defeated whom. */
 export interface FeedHero {
   name: string;
-  hero: HeroId;
-  body: Body;
+  hero?: HeroId;
+  body?: Body;
   /** True for the player's own team. */
   friend: boolean;
   /** Online, the card of a person (card/card.ts), shown on the defeat screen when they struck the last blow. */
@@ -268,7 +268,12 @@ export class Hud {
   private readonly hpBar: HTMLElement;
   private readonly hpFill: HTMLElement;
   private readonly hpGhost: HTMLElement;
+  private readonly hpWardGhost: HTMLElement;
   private readonly hpWard: HTMLElement;
+  private readonly crossRing: SVGCircleElement | null;
+  private readonly crossRingShadow: SVGCircleElement | null;
+  private readonly crossLines: SVGPathElement | null;
+  private readonly crossLinesShadow: SVGPathElement | null;
   private readonly hpText: HTMLElement;
   private readonly plateName: HTMLElement;
   private readonly plateRole: HTMLElement;
@@ -366,6 +371,16 @@ export class Hud {
   private rosterOn = false;
   private readonly tmp = new THREE.Vector3();
   private firedTimer = 0;
+  /** Dynamic reactive crosshair bloom (0..CROSS_BLOOM.max) and emerald heal-ring flare timer. */
+  private crossBloom = 0;
+  private mendRingTimer = 0;
+  /** dt-driven trailing damage-drain state for HP and shield bars. */
+  private hpDrain = 1;
+  private hpDrainHold = 0;
+  private wardDrain = 0;
+  private wardDrainHold = 0;
+  private hpFrac = 1;
+  private wardFrac = 0;
   /** Seconds since the mark at the crosshair was last popped, whether that was a defeat, and how large it pops. */
   private hitAge = 9;
   private hitKill = false;
@@ -392,6 +407,8 @@ export class Hud {
   private beatAt = 1;
   /** A beat of the low-health warning begins: how low health is (0 at the edge of low, 1 near none), and seconds to the next. */
   onHeartbeat: ((depth: number, period: number) => void) | null = null;
+  /** Optional audio cue hook fired when an ability becomes ready, cooldown is denied, or ultimate reaches 100%. */
+  onCue: ((kind: 'ability-ready' | 'cooldown-denied' | 'ult-ready') => void) | null = null;
   private statTimer = 0;
 
   constructor(
@@ -452,9 +469,10 @@ export class Hud {
           <div class="who outlined"><span class="name"></span><span class="role"></span></div>
           <div class="hp outlined"></div>
           <div class="mend outlined"></div>
-          <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward"></div><div class="ticks"></div></div>
+          <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward-ghost"></div><div class="ward"></div><div class="ticks"></div></div>
         </div>
         <div class="ult">
+          <div class="ult-forge" aria-hidden="true"></div>
           <svg class="dial" viewBox="0 0 104 104">
             <circle class="track" cx="52" cy="52" r="44"/>
             <circle class="gauge-back" cx="52" cy="52" r="44"/>
@@ -475,6 +493,10 @@ export class Hud {
     this.hud = root.querySelector<HTMLDivElement>(':scope > .hud')!;
     const q = <T extends Element>(sel: string): T => this.hud.querySelector(sel) as T;
     this.cross = q('.cross');
+    this.crossRing = this.cross.querySelector('.ring');
+    this.crossRingShadow = this.cross.querySelector('.ring-shadow');
+    this.crossLines = this.cross.querySelector('.lines');
+    this.crossLinesShadow = this.cross.querySelector('.lines-shadow');
     this.hitmark = q('.hitmark');
     this.chargeArc = q('.charge');
     this.hint = q('.hint');
@@ -483,6 +505,7 @@ export class Hud {
     this.hpBar = q('.bar');
     this.hpFill = q('.bar .fill');
     this.hpGhost = q('.bar .ghost');
+    this.hpWardGhost = q('.bar .ward-ghost');
     this.hpWard = q('.bar .ward');
     this.hpText = q('.plate .hp');
     this.mend = q('.plate .mend');
@@ -596,6 +619,9 @@ export class Hud {
     }
     this.ultName = abilityText(hero, 'ult', build).name;
     this.lastHp = this.lastWard = this.lastUlt = -1;
+    this.hpDrain = this.hpFrac = 1;
+    this.wardDrain = this.wardFrac = 0;
+    this.hpDrainHold = this.wardDrainHold = 0;
     for (const t of Object.values(this.tiles)) {
       t.cooling = false;
       t.el.classList.remove('cooling', 'active', 'ready');
@@ -631,7 +657,7 @@ export class Hud {
     this.hereTheirs.innerHTML = o.here ? marks(o.here[1]) : '';
     this.showFires(o.fires ?? null);
     this.objectiveEl.className = `objective ${o.side}${o.contested ? ' contested' : ''}${o.overtime ? ' overtime' : ''}${o.here ? ' counted' : ''}${o.fires ? ' has-fires' : ''}`;
-    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}${this.wayDim ? ' dim' : ''}`;
+    this.waymark.className = `waymark ${o.side}${this.wayShown ? ' show' : ''}${this.wayDim ? ' dim' : ''}${this.wayPoint.edge ? ' edge' : ''}`;
   }
 
   /** The row of flames for the signal fires: each in the colour of whoever holds it, filled as high as it burns. */
@@ -705,11 +731,14 @@ export class Hud {
    * painting of the blow that did it between them. `by` is null for a hero who fell with no one to thank for
    * it. `ability` names the blow, or is null when it is not known.
    */
-  feed(by: FeedHero | null, fallen: FeedHero, ability: string | null, mine: boolean): void {
+  feed(by: FeedHero | null, fallen: FeedHero, ability: string | null, mine: boolean, opts?: { ult?: boolean; heavy?: boolean }): void {
     const el = document.createElement('div');
-    el.className = `line${mine ? ' mine' : ''}`;
-    const who = (h: FeedHero): string =>
-      `<span class="who ${h.friend ? 'friend' : 'foe'}"><img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">${shortName(h.name)}</span>`;
+    el.className = `line${mine ? ' mine' : ''}${opts?.ult ? ' ult' : ''}${opts?.heavy ? ' heavy' : ''}`;
+    const who = (h: FeedHero): string => {
+      const pic = h.hero && h.body ? `<img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">` : '';
+      const label = h.hero ? shortName(h.name) : esc(h.name);
+      return `<span class="who ${h.friend ? 'friend' : 'foe'}">${pic}${label}</span>`;
+    };
     const painting = ability ? paintingFor(ability) : null;
     const how = painting ? `<img class="how" alt="" draggable="false" src="${pictureOf(painting)}">` : `<em>${by ? 'defeated' : 'fell'}</em>`;
     el.innerHTML = by ? `${who(by)}${how}${who(fallen)}` : `${who(fallen)}<em>fell</em>`;
@@ -739,8 +768,11 @@ export class Hud {
    * hurt them most in the moments before, each with the harm they did and the ability that did most of it.
    */
   fallenAccount(killer: FeedHero | null, ability: string | null, harm: ReadonlyArray<{ who: FeedHero; total: number; ability: string }>): void {
-    const who = (h: FeedHero): string =>
-      `<span class="who ${h.friend ? 'friend' : 'foe'}"><img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">${shortName(h.name)}</span>`;
+    const who = (h: FeedHero): string => {
+      const pic = h.hero && h.body ? `<img alt="" draggable="false" src="${facePicture(h.hero, h.body)}">` : '';
+      const label = h.hero ? shortName(h.name) : esc(h.name);
+      return `<span class="who ${h.friend ? 'friend' : 'foe'}">${pic}${label}</span>`;
+    };
     const how = (ability: string | null): string => {
       const painting = ability ? paintingFor(ability) : null;
       return painting ? `<img class="how" alt="" draggable="false" src="${pictureOf(painting)}">` : '';
@@ -762,8 +794,8 @@ export class Hud {
 
   /**
    * The player was hurt, by a blow of `strength` 0 to 1. `from` is where in the world it came from, or null if
-   * that is not known. The arc that points there follows it as the player turns, and a heavier blow draws a
-   * thicker one. A second blow from about the same place renews its arc instead of drawing another.
+   * that is not known. The chevron that points there follows it as the player turns, and a heavier blow draws a
+   * sharper, brighter one. A second blow from about the same place renews its chevron instead of drawing another.
    */
   hurt(from: { x: number; z: number } | null, strength: number): void {
     this.hurt_ = Math.min(1, Math.max(this.hurt_, 0.35 + strength * 0.65));
@@ -774,7 +806,9 @@ export class Hud {
     arc.life = 1;
     arc.x = from.x;
     arc.z = from.z;
-    arc.el.style.borderWidth = `${(8 + 9 * Math.min(1, arc.strength * 1.6)).toFixed(1)}px`;
+    const clamped = Math.min(1, arc.strength * 1.6);
+    arc.el.style.setProperty('--hurt-scale', `${(0.86 + clamped * 0.34).toFixed(3)}`);
+    arc.el.classList.toggle('heavy', arc.strength >= 0.45);
     this.pointArc(arc);
   }
 
@@ -793,6 +827,7 @@ export class Hud {
   /** A button was pressed that could not be used yet: it gives a short shake and a red edge. */
   denied(slot: DenySlot): void {
     this.replay(slot === 'ult' ? this.ult : this.tiles[slot].el, 'denied');
+    this.onCue?.('cooldown-denied');
   }
 
   /** Labels each ability with the key the player has put it on, after the keys change. */
@@ -897,9 +932,26 @@ export class Hud {
     el.classList.add(cls);
   }
 
-  fired(): void {
+  fired(kick?: number): void {
     this.cross.classList.add('fired');
     this.firedTimer = 0.05;
+    this.crossBloom = addCrossBloom(this.crossBloom, kick);
+    this.applyCrossBloom();
+  }
+
+  private applyCrossBloom(): void {
+    const r = crossRadius(this.crossBloom).toFixed(2);
+    if (this.crossRing) this.crossRing.setAttribute('r', r);
+    if (this.crossRingShadow) this.crossRingShadow.setAttribute('r', r);
+    const scale = `scale(${crossLineScale(this.crossBloom).toFixed(3)})`;
+    if (this.crossLines) this.crossLines.style.transform = scale;
+    if (this.crossLinesShadow) this.crossLinesShadow.style.transform = scale;
+  }
+
+  /** Pulses a subtle emerald heal halo on the crosshair when healing lands. */
+  healFlare(): void {
+    this.mendRingTimer = 0.28;
+    this.cross.classList.add('mending');
   }
 
   /**
@@ -907,12 +959,16 @@ export class Hud {
    * `on` says what it landed on: a body, a shield over one (pale blue), a wall (dull gold), or someone who could
    * not be hurt just then (grey, ringed).
    */
-  hit(killed: boolean, amount = 0, on: HitOn = 'body'): void {
+  hit(killed: boolean, amount = 0, on: HitOn = 'body', opts?: { crit?: boolean; shieldBreak?: boolean }): void {
     this.hitmark.classList.toggle('kill', killed);
-    for (const kind of ['ward', 'wall', 'immune'] as const) this.hitmark.classList.toggle(kind, !killed && on === kind);
+    const crit = !killed && on === 'body' && (opts?.crit === true || amount >= 450);
+    const broken = !killed && opts?.shieldBreak === true;
+    this.hitmark.classList.toggle('crit', crit);
+    this.hitmark.classList.toggle('break', broken);
+    for (const kind of ['ward', 'wall', 'immune'] as const) this.hitmark.classList.toggle(kind, !killed && !broken && on === kind);
     this.hitAge = 0;
     this.hitKill = killed;
-    this.hitSize = killed ? 1 : 0.88 + Math.min(0.5, amount / 900);
+    this.hitSize = killed ? 1 : (crit || broken ? 1.12 : 0.88) + Math.min(0.5, amount / 900);
   }
 
   /** The player defeated `what`. Only a dummy counts toward the practice yard's "Dummies defeated". */
@@ -931,6 +987,7 @@ export class Hud {
   ultReady(): void {
     this.callout.textContent = `${this.ultName} is ready`;
     this.replay(this.callout, 'show');
+    this.onCue?.('ult-ready');
   }
 
   /** A short message at the top of the screen. */
@@ -942,11 +999,13 @@ export class Hud {
 
   ready(slot: 'alt' | 'q' | 'f'): void {
     this.replay(this.tiles[slot].el, 'ready');
+    this.onCue?.('ability-ready');
   }
 
   /** Waits wiped at a stroke, as the rogue's are when her marked foe goes down: those buttons flare up ready. */
   renewed(slots: ReadonlyArray<'alt' | 'q' | 'f'>): void {
     for (const slot of slots) this.replay(this.tiles[slot].el, 'renewed');
+    if (slots.length > 0) this.onCue?.('ability-ready');
   }
 
   /** A number that floats up from a hit. Quick hits on one target add together. */
@@ -964,6 +1023,7 @@ export class Hud {
   /** A green number that floats up from someone the player has healed. Quick heals on one target add together. */
   healNumber(target: number, amount: number, pos: THREE.Vector3): void {
     this.mended(amount, 0);
+    this.healFlare();
     const f = this.floater(target, amount, pos, 'heal');
     f.el.textContent = `+${Math.round(f.amount)}`;
     f.el.className = 'dmg outlined heal';
@@ -1002,6 +1062,7 @@ export class Hud {
     this.mendSum = fresh ? this.mendSum + amount : amount;
     this.mendAge = fresh ? Math.min(this.mendAge, 0.06) : 0;
     this.mend.textContent = `+${Math.round(this.mendSum)}`;
+    this.healFlare();
   }
 
   /** The floating number to write on: the one already rising from this target if it is fresh, else the oldest. */
@@ -1057,18 +1118,56 @@ export class Hud {
       this.firedTimer -= dt;
       if (this.firedTimer <= 0) this.cross.classList.remove('fired');
     }
+    if (this.crossBloom > 0) {
+      this.crossBloom = stepCrossBloom(this.crossBloom, dt);
+      this.applyCrossBloom();
+    }
+    if (this.mendRingTimer > 0) {
+      this.mendRingTimer -= dt;
+      if (this.mendRingTimer <= 0) this.cross.classList.remove('mending');
+    }
     this.popHitmark(dt);
 
-    // Health, and any shield over it.
+    // Health, and any shield over it, with dt-driven trailing damage-drain bars.
     if (s.hp !== this.lastHp || s.shield !== this.lastWard) {
+      const prevHp = this.lastHp;
+      const prevWard = this.lastWard;
       this.lastHp = s.hp;
       this.lastWard = s.shield;
-      const frac = Math.max(0, s.hp / s.maxHp);
-      this.hpFill.style.transform = this.hpGhost.style.transform = `scaleX(${frac})`;
-      this.hpWard.style.transform = `scaleX(${Math.min(1, s.shield / s.maxHp)})`;
+      const frac = s.maxHp > 0 ? Math.max(0, Math.min(1, s.hp / s.maxHp)) : 0;
+      const ward = s.maxHp > 0 ? Math.max(0, Math.min(1, s.shield / s.maxHp)) : 0;
+      if (prevHp < 0 || frac >= this.hpDrain) {
+        this.hpDrain = frac;
+        this.hpDrainHold = 0;
+      } else if (frac < this.hpFrac) {
+        this.hpDrainHold = 0.18;
+      }
+      if (prevWard < 0 || ward >= this.wardDrain) {
+        this.wardDrain = ward;
+        this.wardDrainHold = 0;
+      } else if (ward < this.wardFrac) {
+        this.wardDrainHold = 0.16;
+        if (ward <= 0 && prevWard > 0) this.replay(this.hpBar, 'shield-break');
+      }
+      this.hpFrac = frac;
+      this.wardFrac = ward;
+      this.hpFill.style.transform = `scaleX(${frac.toFixed(4)})`;
+      this.hpWard.style.transform = `scaleX(${ward.toFixed(4)})`;
       this.hpBar.classList.toggle('low', frac < LOW_HEALTH);
       this.hpText.innerHTML = `${Math.ceil(s.hp)}${s.shield > 0 ? ` <em>+${Math.ceil(s.shield)}</em>` : ''} <small>/ ${s.maxHp}</small>`;
     }
+    const nextHp = drainStep(this.hpFrac, this.hpDrain, this.hpDrainHold, dt);
+    if (nextHp.drain !== this.hpDrain || nextHp.hold !== this.hpDrainHold) {
+      this.hpDrain = nextHp.drain;
+      this.hpDrainHold = nextHp.hold;
+    }
+    this.hpGhost.style.transform = `scaleX(${this.hpDrain.toFixed(4)})`;
+    const nextWard = drainStep(this.wardFrac, this.wardDrain, this.wardDrainHold, dt);
+    if (nextWard.drain !== this.wardDrain || nextWard.hold !== this.wardDrainHold) {
+      this.wardDrain = nextWard.drain;
+      this.wardDrainHold = nextWard.hold;
+    }
+    this.hpWardGhost.style.transform = `scaleX(${this.wardDrain.toFixed(4)})`;
 
     // Being healed: the green number by the player's health pops, rises and fades.
     if (this.mendAge < 1) {
@@ -1213,10 +1312,16 @@ export class Hud {
     }
   }
 
-  /** The frame rate in the corner, or nothing. Online, the round trip to the server goes beside it. */
-  setFps(fps: number | null, pingMs: number | null = null): void {
-    const text = fps === null ? '' : `${Math.round(fps)} fps${pingMs !== null && pingMs > 0 ? ` \u00b7 ${Math.round(pingMs)} ms` : ''}`;
-    if (this.fpsEl.textContent !== text) this.fpsEl.textContent = text;
+  /**
+   * Compact AAA telemetry pill (`FPS · MS · PKT`) in the top-left corner.
+   * Backward-compatible with 1- and 2-argument callers; stays visible when `showFps` is enabled (`fps !== null`)
+   * OR network warning thresholds trigger (`pingMs >= 100/180`, `lossPct >= 2/5`, `jitterMs >= 25/50`).
+   */
+  setFps(fps: number | null, pingMs: number | null = null, net?: TelemetryNet | null): void {
+    const view = telemetryState(fps, pingMs, net);
+    if (this.fpsEl.textContent !== view.text) this.fpsEl.textContent = view.text;
+    const level = view.show ? view.level : '';
+    if (this.fpsEl.dataset.level !== level) this.fpsEl.dataset.level = level;
   }
 
   /**
@@ -1288,6 +1393,8 @@ export class Hud {
     point.x = (x * 0.5 + 0.5) * width;
     point.y = (y * 0.5 + 0.5) * height;
     point.edge = off;
+    mark.classList.toggle('edge', off);
+    if (off) mark.style.setProperty('--way-ang', `${edgeAngle(point.x, point.y, width, height).toFixed(3)}rad`);
     mark.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px)`;
     const metres = `${label}${Math.round(away)} m`;
     if (text.textContent !== metres) text.textContent = metres;

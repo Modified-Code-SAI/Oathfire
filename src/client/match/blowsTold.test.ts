@@ -7,7 +7,7 @@ import type { Now } from './now';
 const setUp = (over: Partial<BlowsHost> = {}) => {
   const said: string[] = [];
   const note = (name: string) => (...args: unknown[]) => void said.push(`${name} ${JSON.stringify(args)}`);
-  const unit = (id: number, team: number) => ({ id, team, hero: {}, pos: { x: id * 10, y: 0, z: 0 }, height: 1.8 });
+  const unit = (id: number, team: number) => ({ id, team, hero: {}, shield: 0, pos: { x: id * 10, y: 0, z: 0 }, height: 1.8 });
   const units = [unit(1, 0), unit(2, 0), unit(3, 1)];
   const seats = units.map((u, index) => ({ index, unit: u, team: u.team, name: ['Ada', 'Bo', 'Cy'][index], hero: 'warrior', body: 'male', assists: 0 }));
   const me = seats[0]!;
@@ -108,5 +108,33 @@ describe('what the player is told of blows', () => {
     expect(['avalanche', 'ossuaryGiant', 'vaultingRush'].every((a) => heavy(burst(a)))).toBe(true);
     expect(heavy(burst('sparkBurst'))).toBe(false);
     expect(heavy({ type: 'meteorImpact', pos: { x: 0, y: 0, z: 0 } } as unknown as Extract<SimEvent, { type: 'meteorImpact' }>)).toBe(true);
+  });
+
+  it('forwards crit and shield-break metadata, ultimate killfeed badges, and assist ticker entries', () => {
+    const extra: string[] = [];
+    const note = (name: string) => (...args: unknown[]) => void extra.push(`${name} ${JSON.stringify(args)}`);
+    const { told, said, me } = setUp({
+      impactHud: {
+        mend: note('impactHud.mend'),
+        tally: note('impactHud.tally'),
+        eliminate: note('impactHud.eliminate'),
+        shieldBreak: note('impactHud.shieldBreak'),
+      },
+    });
+    // Heavy crit (>= 450) with shield break (absorbed > 0 and target shield <= 0).
+    told.handle({ type: 'damage', source: 1, target: 3, amount: 520, absorbed: 200, killed: false, ability: 'cinderfall' } as unknown as SimEvent, true);
+    expect(said.some((s) => s === 'hud.hit [false,520,"body",{"crit":true,"shieldBreak":true}]')).toBe(true);
+    expect(extra).toContain('impactHud.shieldBreak []');
+
+    // Ultimate kill marks killfeed entry with { ult: true }.
+    said.length = 0;
+    told.handle({ type: 'damage', source: 1, target: 3, amount: 400, absorbed: 0, killed: true, ability: 'cinderfall' } as unknown as SimEvent, true);
+    told.handle({ type: 'death', unit: 3, killer: 1, pos: { x: 0, y: 0, z: 0 } } as unknown as SimEvent, false);
+    expect(said.some((s) => s.includes('"cinderfall",true,{"ult":true}'))).toBe(true);
+
+    // Assist forwards to impactHud.eliminate with { assist: true }.
+    me.assists = 1;
+    told.watchAssists();
+    expect(extra).toContain('impactHud.eliminate ["Cy",{"assist":true}]');
   });
 });

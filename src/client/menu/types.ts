@@ -1,7 +1,7 @@
 // What the menu and the game (main.ts) say to each other: the menu's views and pages, what it asks of the game, and
 // what the game hands it to show about a match, a pause or a map being raised.
 
-import type { Body, HeroId } from '../../sim/data';
+import type { AbilitySlot, Body, HeroId } from '../../sim/data';
 import type { BestStat } from '../../sim/career';
 import type { GauntletChange } from '../../sim/gauntlet';
 import type { SeasonChange } from '../../sim/season';
@@ -14,6 +14,18 @@ import type { Game, Settings } from '../settings';
 
 export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
+
+/** Tactile UI & HUD foley cue kinds (wired to `audio.uiSound` in Wave 2 / M4). */
+export type UiSoundKind =
+  | 'hover'
+  | 'click'
+  | 'tab'
+  | 'hero-select'
+  | 'equip'
+  | 'queue'
+  | 'ability-ready'
+  | 'cooldown-denied'
+  | 'unlock';
 
 export interface MenuCallbacks {
   /** The big button: play what the menu shows, or go back to what is under way if it is the same. */
@@ -30,9 +42,12 @@ export interface MenuCallbacks {
   onTitle?(): void;
   /** In a room of friends: the player asked for the room's next match to be played for `game`, on `map` for an objective mode. */
   onNext?(game: Game, map: string | null): void;
-  /** Something in the menu was pointed at, pressed, or a hero picked, for the menu's small sounds. */
   /** A sound for the menu: pointing at something, pressing it, picking a hero, or a new rank on the ladder. */
   onUi?(what: 'hover' | 'press' | 'pick' | 'rank'): void;
+  /** M4 tactile UI foley hook: hover, click, tab switch, hero select, equip, queue, or unlock. */
+  onUiSound?(kind: UiSoundKind): void;
+  /** The player hovered or focused an ability row/form on the Heroes page: triggers a 3D Stage preview flourish. */
+  onPreviewAbility?(slot: AbilitySlot | number): void;
   /** The player pressed Sign in or Sign out, or is about to ('ready': the pointer came onto the button). */
   onAccount?(what: 'in' | 'out' | 'ready'): void;
   /** The hero behind the menu was dragged round, by this many radians. */

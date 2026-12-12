@@ -91,6 +91,7 @@ export class Menu {
   private readonly foot: HTMLElement;
   private readonly soundState: HTMLElement;
   private readonly startButton: HTMLButtonElement;
+  private readonly quickButton: HTMLButtonElement;
   private readonly loadBar: HTMLElement;
   private readonly loadStepEl: HTMLElement;
   private readonly titleTip: HTMLElement;
@@ -118,6 +119,7 @@ export class Menu {
   /** The duel's size, one against one or two against two, under the ways to play. */
   private readonly duelRow: HTMLElement;
   private rankTimer: ReturnType<typeof setTimeout> | undefined;
+  private summaryRaf = 0;
   private readonly ladderRow: HTMLElement;
   /** In a match against bots, with the Gauntlet chosen: its panel, with the bout to come. */
   private readonly gauntletRow: HTMLElement;
@@ -209,10 +211,14 @@ export class Menu {
         if (this.view !== 'pages') return;
         this.go(PAGES[(PAGES.indexOf(this.page) + step + PAGES.length) % PAGES.length]!);
         this.callbacks.onUi?.('press');
+        this.callbacks.onUiSound?.('tab');
       },
       main: () => this.padMain(),
       start: () => this.padStart(),
-      moved: () => this.callbacks.onUi?.('hover'),
+      moved: () => {
+        this.callbacks.onUi?.('hover');
+        this.callbacks.onUiSound?.('hover');
+      },
     });
     this.el.dataset.view = 'title';
     this.el.innerHTML = menuMarkup();
@@ -223,6 +229,7 @@ export class Menu {
     this.foot = q('.m-dock .foot');
     this.soundState = q('.sound-state');
     this.startButton = q('.t-start');
+    this.quickButton = q('.t-quick');
     this.loadBar = q('.t-load i');
     this.loadStepEl = q('.t-step');
     this.titleTip = q('.t-tip');
@@ -341,8 +348,12 @@ export class Menu {
       onChange: () => {
         this.showChoice();
         this.callbacks.onChoice();
+        this.callbacks.onUiSound?.('equip');
       },
-      onLook: (slot, form) => this.preview.show(this.settings.hero, slot, form),
+      onLook: (slot, form) => {
+        this.preview.show(this.settings.hero, slot, form);
+        this.callbacks.onPreviewAbility?.(slot);
+      },
     });
     this.controls.after(this.buildScreen.el);
     this.masteryCard = new MasteryCard(this.builds, {
@@ -350,6 +361,7 @@ export class Menu {
         this.showChoice();
         this.callbacks.onChoice();
         this.callbacks.onTitle?.();
+        this.callbacks.onUiSound?.('equip');
       },
     });
     this.buildScreen.el.after(this.masteryCard.el);
@@ -363,7 +375,10 @@ export class Menu {
       const at = pressable(event.target);
       if (at === pointedAt) return;
       pointedAt = at;
-      if (at) this.callbacks.onUi?.('hover');
+      if (at) {
+        this.callbacks.onUi?.('hover');
+        this.callbacks.onUiSound?.('hover');
+      }
     });
     const maps = q<HTMLElement>('.maps');
     const mapAt = (event: Event): void => this.showMapLine((event.target as Element).closest<HTMLElement>('[data-map]')?.dataset.map);
@@ -373,11 +388,31 @@ export class Menu {
     maps.addEventListener('focusout', () => this.showMapLine());
     this.el.addEventListener('click', (event) => {
       const at = pressable(event.target);
-      if (at instanceof HTMLButtonElement) this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
+      if (!(at instanceof HTMLButtonElement)) return;
+      this.callbacks.onUi?.(at.dataset.hero ? 'pick' : 'press');
+      if (at.dataset.hero || at.dataset.trialPick) this.callbacks.onUiSound?.('hero-select');
+      else if (at.dataset.page || at.dataset.r) this.callbacks.onUiSound?.('tab');
+      else if (at.classList.contains('play') || at.classList.contains('t-quick') || at.classList.contains('mg-go')) this.callbacks.onUiSound?.('queue');
+      else this.callbacks.onUiSound?.('click');
     });
+
+    // Subtle pointer hover parallax tilt on mode & map cards (disabled for reduced motion).
+    this.bindCardTilt();
 
     this.playButton.addEventListener('click', () => this.callbacks.onPlay());
     this.startButton.addEventListener('click', () => this.begin());
+    const playGuided = (): void => {
+      // The guided match is a match against easy bots, so the Play page is set to show just that.
+      Object.assign(this.settings, { mode: 'skirmish', ...GUIDED });
+      this.showChoice();
+      this.callbacks.onSettings(this.settings, 'difficulty');
+      this.callbacks.onGuide?.('play');
+    };
+    this.quickButton.addEventListener('click', () => {
+      if (!this.ready_) return;
+      if (this.guide === 'banner') playGuided();
+      else this.callbacks.onPlay();
+    });
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
     q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
@@ -386,13 +421,6 @@ export class Menu {
     this.pauseLeave.addEventListener('click', () => this.leavePressed());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
-    const playGuided = (): void => {
-      // The guided match is a match against easy bots, so the Play page is set to show just that.
-      Object.assign(this.settings, { mode: 'skirmish', ...GUIDED });
-      this.showChoice();
-      this.callbacks.onSettings(this.settings, 'difficulty');
-      this.callbacks.onGuide?.('play');
-    };
     q<HTMLButtonElement>('.mg-go').addEventListener('click', playGuided);
     q<HTMLButtonElement>('.mg-again').addEventListener('click', playGuided);
     q<HTMLButtonElement>('.mg-no').addEventListener('click', () => this.callbacks.onGuide?.('skip'));
@@ -604,6 +632,7 @@ export class Menu {
   private begin(): void {
     if (this.view !== 'title' || !this.ready_) return;
     this.callbacks.onUi?.('press');
+    this.callbacks.onUiSound?.('click');
     this.go('play');
   }
 
@@ -692,6 +721,8 @@ export class Menu {
     // Inside an online room it would only take the room's place on the page.
     const inRoom = this.settings.mode === 'online' && this.inRoom !== '';
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner || inRoom);
+    this.quickButton.textContent = this.guide === 'banner' ? 'Play Guided Match' : 'Quick Match';
+    this.quickButton.classList.toggle('guided', this.guide === 'banner');
   }
 
   /**
@@ -768,6 +799,7 @@ export class Menu {
     else if (this.view === 'pages' && this.page !== 'play') this.go('play');
     else return;
     this.callbacks.onUi?.('press');
+    this.callbacks.onUiSound?.('click');
   }
 
   /** The controller's menu button: the main button of what the menu shows. */
@@ -880,10 +912,44 @@ export class Menu {
     }
   }
 
+  /** Adds subtle 3D pointer hover parallax tilt to mode & map cards. */
+  private bindCardTilt(): void {
+    if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const selector = '.modes button:not(:disabled), .maps button:not(:disabled)';
+    let activeCard: HTMLElement | null = null;
+    const reset = (card: HTMLElement | null): void => {
+      if (!card) return;
+      card.style.removeProperty('--tilt-x');
+      card.style.removeProperty('--tilt-y');
+    };
+    this.el.addEventListener('pointermove', (event) => {
+      const card = (event.target as Element | null)?.closest<HTMLElement>(selector) ?? null;
+      if (card !== activeCard) {
+        reset(activeCard);
+        activeCard = card;
+      }
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
+      card.style.setProperty('--tilt-x', `${(-ny * 5.5).toFixed(2)}deg`);
+      card.style.setProperty('--tilt-y', `${(nx * 6.5).toFixed(2)}deg`);
+    });
+    this.el.addEventListener('pointerleave', () => {
+      reset(activeCard);
+      activeCard = null;
+    });
+  }
+
   // ---------------------------------------------------------------- summary
 
   /** Shows how a match went, or clears it away with null. */
   summary(result: MatchResult | null): void {
+    if (this.summaryRaf) {
+      cancelAnimationFrame(this.summaryRaf);
+      this.summaryRaf = 0;
+    }
     if (!result) {
       this.endPlays();
       clearTimeout(this.rankTimer);
@@ -896,7 +962,76 @@ export class Menu {
     this.setView('summary');
     this.watchSummary();
     this.showPlays(plays);
-    if (plays.length === 0) this.cueRank();
+    if (plays.length === 0) {
+      this.animateSummary();
+      this.cueRank();
+    }
+  }
+
+  /**
+   * Animates post-match summary stat counters (0 -> final) and XP/Mastery/Challenge/Season progression bars
+   * (`was -> now`) once the summary card is revealed.
+   */
+  private animateSummary(): void {
+    if (typeof requestAnimationFrame === 'undefined') return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (this.summaryRaf) cancelAnimationFrame(this.summaryRaf);
+
+    const statNodes = [...this.summaryEl.querySelectorAll<HTMLElement>('.r-stat b')];
+    const counters = statNodes
+      .map((el, i) => {
+        const raw = Number((el.textContent ?? '').replace(/,/g, ''));
+        return Number.isFinite(raw) && raw > 0 ? { el, target: raw, delay: i * 55 } : null;
+      })
+      .filter((c): c is { el: HTMLElement; target: number; delay: number } => c !== null);
+
+    const parseScaleX = (el: HTMLElement | null): number => {
+      const m = el?.style.transform.match(/scaleX\(([^)]+)\)/);
+      const v = m ? Number(m[1]) : NaN;
+      return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    };
+    const barNodes = [...this.summaryEl.querySelectorAll<HTMLElement>('.r-forms .b-bar i, .r-mastery .b-bar i, .r-chal .ch-bar i, .r-season .sn-bar i')];
+    const bars = barNodes.map((el, i) => {
+      const to = el.dataset.to !== undefined ? Number(el.dataset.to) : parseScaleX(el);
+      const prevSibling = el.parentElement?.querySelector<HTMLElement>('u') ?? null;
+      const from = el.dataset.from !== undefined ? Number(el.dataset.from) : prevSibling ? parseScaleX(prevSibling) : 0;
+      const clampedFrom = Math.max(0, Math.min(1, Number.isFinite(from) ? from : 0));
+      const clampedTo = Math.max(0, Math.min(1, Number.isFinite(to) ? to : 0));
+      el.style.transform = `scaleX(${clampedFrom.toFixed(3)})`;
+      return { el, from: clampedFrom, to: clampedTo, delay: 140 + i * 90 };
+    });
+
+    if (counters.length === 0 && bars.length === 0) return;
+
+    const start = performance.now();
+    const statDur = 640;
+    const barDur = 760;
+    const easeOut = (t: number): number => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+
+    const tick = (now: number): void => {
+      if (this.view !== 'summary') {
+        this.summaryRaf = 0;
+        return;
+      }
+      const elapsed = now - start;
+      let active = false;
+      for (const c of counters) {
+        const t = (elapsed - c.delay) / statDur;
+        if (t < 1) active = true;
+        const k = t <= 0 ? 0 : easeOut(t);
+        const val = t >= 1 ? c.target : Math.round(c.target * k);
+        c.el.textContent = val.toLocaleString('en-US');
+      }
+      for (const b of bars) {
+        const t = (elapsed - b.delay) / barDur;
+        if (t < 1) active = true;
+        const k = t <= 0 ? 0 : easeOut(t);
+        const val = b.from + (b.to - b.from) * k;
+        b.el.style.transform = `scaleX(${val.toFixed(3)})`;
+      }
+      this.summaryRaf = active ? requestAnimationFrame(tick) : 0;
+    };
+    this.summaryRaf = requestAnimationFrame(tick);
   }
 
   /**
@@ -940,7 +1075,10 @@ export class Menu {
     this.playsEl.innerHTML = playsHtml(plays);
     this.el.dataset.plays = 'on';
     this.playsAt = performance.now();
-    plays.forEach((_, i) => this.playsTimers.push(setTimeout(() => this.callbacks.onUi?.('hover'), (0.25 + i * PLAYS.stagger + 0.2) * 1000)));
+    plays.forEach((_, i) => this.playsTimers.push(setTimeout(() => {
+      this.callbacks.onUi?.('hover');
+      this.callbacks.onUiSound?.('hover');
+    }, (0.25 + i * PLAYS.stagger + 0.2) * 1000)));
     this.playsTimers.push(setTimeout(() => this.endPlays(), (PLAYS.seconds + plays.length * PLAYS.stagger) * 1000));
   }
 
@@ -954,17 +1092,25 @@ export class Menu {
     for (const t of this.playsTimers) clearTimeout(t);
     this.playsTimers.length = 0;
     delete this.el.dataset.plays;
-    if (asked) this.callbacks.onUi?.('press');
+    if (asked) {
+      this.callbacks.onUi?.('press');
+      this.callbacks.onUiSound?.('click');
+    }
+    this.animateSummary();
     this.cueRank();
   }
 
-  /** A new rank on the ladder is sounded as its emblem lands in the summary (ladder.css), once the summary is seen. */
+  /** A new rank, mastery level-up, or form unlock is sounded once the summary is seen. */
   private cueRank(): void {
     clearTimeout(this.rankTimer);
-    if (!this.summaryEl.querySelector('.r-ladder.rank-up')) return;
+    const rankUp = !!this.summaryEl.querySelector('.r-ladder.rank-up');
+    const unlocked = rankUp || !!this.summaryEl.querySelector('.r-mastery.up, .r-forms.r-new');
+    if (!unlocked) return;
     this.rankTimer = setTimeout(() => {
-      if (this.view === 'summary') this.callbacks.onUi?.('rank');
-    }, 1250);
+      if (this.view !== 'summary') return;
+      if (rankUp) this.callbacks.onUi?.('rank');
+      this.callbacks.onUiSound?.('unlock');
+    }, rankUp ? 1250 : 650);
   }
 
   // ------------------------------------------------------------------ choices
@@ -1407,6 +1553,8 @@ export class Menu {
     this.ready_ = true;
     this.startButton.disabled = false;
     this.startButton.textContent = 'Click or press any key';
+    this.quickButton.disabled = false;
+    this.quickButton.classList.remove('hidden');
     this.el.classList.add('ready');
     this.loadStep('', 1);
     this.showAction();

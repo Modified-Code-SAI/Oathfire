@@ -27,6 +27,8 @@ export const THEATRE = {
   ...SHOULDER,
   /** Vertical field of view in degrees. */
   fov: 58,
+  /** Maximum FOV zoom-in punch during decisive slow-mo moments, in degrees. */
+  slowFovPunch: 6.5,
   /** Around the moment that matters the picture slows to this share of its speed, for this many seconds before and after. */
   slow: 0.4,
   slowBefore: 0.32,
@@ -34,6 +36,20 @@ export const THEATRE = {
   /** How far, at most, the camera turns from where the hero looks toward the one they bring down. */
   toVictim: 0.65,
 } as const;
+
+/** Seconds the dramatic "MOMENT OF THE MATCH" splash intro card holds before highlight clip playback begins. */
+export const HIGHLIGHT_SPLASH = 1.4;
+
+/** Maps current replay playback `speed` (THEATRE.slow .. 1) to normalized slow-mo intensity (0..1). */
+export const slowFactor = (speed: number): number => {
+  const span = 1 - THEATRE.slow;
+  if (span <= 0) return 0;
+  return Math.max(0, Math.min(1, (1 - speed) / span));
+};
+
+/** Dynamic vertical FOV during replay slow-mo punch. */
+export const theatreFov = (slowAmount: number): number =>
+  THEATRE.fov - Math.max(0, Math.min(1, slowAmount)) * THEATRE.slowFovPunch;
 
 /** What the replay needs of the game around it. */
 export interface TheatreHost {
@@ -99,6 +115,8 @@ export class Theatre {
   /** Where the picture is, in ticks of the clip (with the share of the next), and the frame last shown. */
   private at = 0;
   private frame = -1;
+  /** Current normalized slow-motion intensity (0 = normal speed, 1 = peak slow-mo). */
+  private slowAmount_ = 0;
   /** Stands in for the player in the replay's effects and sound: no unit, on the side the replay is seen from, where the camera is. */
   private readonly nobody: Unit;
   private readonly ctx: SoundContext;
@@ -122,6 +140,21 @@ export class Theatre {
   /** True while a replay holds the screen. */
   get playing(): boolean {
     return this.state_ === 'playing';
+  }
+
+  /** Current replay kind, or null when idle. */
+  get kind(): 'defeat' | 'highlight' | null {
+    return this.showing?.kind ?? null;
+  }
+
+  /** Current slow-motion intensity, 0 (normal speed) to 1 (peak slow-mo). Consumed by camera FOV, vignette, and M4 audio filter. */
+  get slowAmount(): number {
+    return this.state_ === 'playing' ? this.slowAmount_ : 0;
+  }
+
+  /** Dynamic vertical FOV in degrees, punching inward smoothly during decisive slow-mo moments. */
+  get fov(): number {
+    return theatreFov(this.slowAmount);
   }
 
   /** How far through the clip the picture is, 0 to 1. */
@@ -176,6 +209,7 @@ export class Theatre {
     this.host.scene.add(this.group);
     this.at = s.clip.first;
     this.frame = -1;
+    this.slowAmount_ = 0;
     this.shoulder.fresh = true;
     this.shownFor = 0;
     reel.show(0);
@@ -189,6 +223,7 @@ export class Theatre {
   stop(told = true): void {
     const was = this.state_ !== 'idle';
     this.state_ = 'idle';
+    this.slowAmount_ = 0;
     this.group.removeFromParent();
     this.actors?.dispose();
     this.actors = null;
@@ -234,11 +269,16 @@ export class Theatre {
     const s = this.showing, reel = this.reel, fx = this.fx, kit = this.kit, actors = this.actors;
     if (this.state_ !== 'playing' || !s || !reel || !fx || !kit || !actors) return false;
     this.shownFor += dt;
-    const speed = pace(this.at - s.focus);
-    this.at += dt * TICK_RATE * speed;
-    if (this.at >= s.clip.last + 1) {
-      this.stop();
-      return false;
+    // Highlight POTG holds frame 0 behind the dramatic 1.4s "MOMENT OF THE MATCH" splash card; defeats start immediately.
+    const inSplash = s.kind === 'highlight' && this.shownFor < HIGHLIGHT_SPLASH;
+    const speed = inSplash ? 0 : pace(this.at - s.focus);
+    this.slowAmount_ = inSplash ? 0 : slowFactor(speed);
+    if (!inSplash) {
+      this.at += dt * TICK_RATE * speed;
+      if (this.at >= s.clip.last + 1) {
+        this.stop();
+        return false;
+      }
     }
     // Each tick passed is shown in turn, with what happened in it.
     const whole = Math.floor(this.at);

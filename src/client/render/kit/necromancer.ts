@@ -58,6 +58,7 @@ export class NecromancerFx implements HeroFx {
         this.b.pillar(feet, 1, 8, GRAVE.paintMid, 0.8);
         this.b.wave(feet, NECROMANCER.bonetide.ring + 2, this.b.rim(GRAVE, unit.team), 0.6, 0.9, true);
         this.b.flash(chest, GRAVE.hot, 3, 0.35);
+        fx.decal('blight', feet, UP, 3.2, 11);
         fx.flashLight(chest, GRAVE.light, 60, 0.45);
         break;
       case 'barrowSleep':
@@ -85,7 +86,7 @@ export class NecromancerFx implements HeroFx {
     const { fx } = this.b;
     switch (ev.ability) {
       case 'ossuaryGiant':
-        this.b.slam(p, ev.radius, GRAVE, BONE);
+        this.b.slam(p, ev.radius, GRAVE, BONE, 'blight');
         break;
       case 'charnelRush': {
         // A skeleton going off: bone in every direction.
@@ -95,6 +96,7 @@ export class NecromancerFx implements HeroFx {
         this.b.sparks(middle, null, GRAVE, 12, 8, 0.15, 5);
         this.b.wave(p, ev.radius, unit ? this.b.rim(GRAVE, unit.team) : GRAVE.paintHot, 0.4, 0.9, true);
         this.b.puff(middle, [0.5, 0.55, 0.45], [0.7, 0.72, 0.62], 4, [0.5, 1.6], 0.4, 1.4);
+        fx.decal('blight', p, UP, ev.radius * 0.75, 9);
         fx.flashLight(middle, GRAVE.light, 26, 0.25);
         break;
       }

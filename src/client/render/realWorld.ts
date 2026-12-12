@@ -16,8 +16,10 @@ import { driftWater, mirrorWater, waterMaterial } from './water';
 import { setLeafGlow } from './leafGlow';
 import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
-import type { Mood } from './mood';
+import { setHeroDarks, setHeroRelief } from './heroSurface';
+import { DEFAULT_MOOD, type Mood } from './mood';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
+import { setHeroRimScale } from './rig';
 import { type Site, YARD_SITE, blockedAt, cornerCut, earthOnGround, flooredOver, insideRamps, rampFloor, roofRunsOn } from './site';
 import { makeMotes } from './motes';
 import { CHIP, chipShapesOf, screeOf, stoneShapes } from './scree';
@@ -28,9 +30,160 @@ import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
 import { windowMaterial, windowPane } from './windows';
 import { foeColor } from '../teamColors';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
-import { rng } from '../rng';
+import { plainRng, rng } from '../rng';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/** Maximum grass density multiplier supported (Ultra = 1.25; High = 1.0 preserves historical tuft count). */
+export const MAX_GRASS = 1.25;
+
+/** Re-applies all module-level mood uniforms & hero shading globals for a world (safe on cached world switches). */
+export const applyWorldMoodGlobals = (mood: Mood, sunDir: readonly [number, number, number]): THREE.Color => {
+  const realm = mood.realm;
+  SUN_DIR.set(sunDir[0], sunDir[1], sunDir[2]).normalize();
+  const [hazeHex, hazeStrength, hazeReach] = realm.sunHaze ?? [0x000000, 0, 100];
+  const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
+  setHaze(SUN_DIR, sunGlow, hazeReach);
+  setGrassGlow(...(realm.grassGlow ?? [0, 4]));
+  setGrassShadeLift(realm.shadeGrass ?? 0);
+  setLeafGlow(...(realm.leafGlow ?? [0, 4]));
+  setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
+  realGlobals.gust.value = realm.gusts ?? 0;
+  realGlobals.push.value = realm.trample ?? 0;
+  setHeroRelief(realm.heroRelief ?? 0);
+  const [most = 0, knee, toe] = realm.heroDarks ?? [];
+  setHeroDarks(most, knee, toe);
+  setHeroRimScale(realm.rimBoost ?? 1);
+  return sunGlow;
+};
+
+const EMBER_VERT = /* glsl */ `
+attribute vec4 seed;
+uniform float emberTime;
+uniform float emberPixels;
+uniform float emberStrength;
+varying float vEmberGlow;
+varying float vEmberHue;
+void main() {
+  const vec3 BOX = vec3(32.0, 11.0, 32.0);
+  float turn = seed.w * 6.2832;
+  vec3 drift = vec3(0.45, 0.32, 0.22) * emberTime
+    + vec3(sin(emberTime * 0.7 + turn) * 0.55, sin(emberTime * 0.45 + turn * 1.3) * 0.25, cos(emberTime * 0.62 + turn * 1.9) * 0.55);
+  vec3 low = cameraPosition - vec3(BOX.x * 0.5, 2.5, BOX.z * 0.5);
+  vec3 at = low + fract((seed.xyz * BOX + drift - low) / BOX) * BOX;
+  vec4 mvPosition = viewMatrix * vec4(at, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  float far = -mvPosition.z;
+  vec3 into = (at - low) / BOX;
+  float edge = smoothstep(0.0, 0.16, min(min(into.x, 1.0 - into.x), min(into.z, 1.0 - into.z)))
+    * smoothstep(0.0, 0.12, into.y) * smoothstep(0.0, 0.22, 1.0 - into.y)
+    * smoothstep(0.7, 2.2, far);
+  float dots = 0.032 * (0.65 + 0.75 * fract(seed.w * 11.17)) * emberPixels / max(far, 0.1);
+  gl_PointSize = max(dots, 2.2);
+  float small = min(1.0, dots / 2.2);
+  float pulse = 0.55 + 0.45 * sin(emberTime * (2.6 + seed.w * 3.4) + turn * 3.0);
+  vEmberGlow = edge * small * pulse * emberStrength;
+  vEmberHue = fract(seed.w * 5.73);
+}
+`;
+
+const EMBER_FRAG = /* glsl */ `
+varying float vEmberGlow;
+varying float vEmberHue;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float r = dot(q, q);
+  if (r > 1.0 || vEmberGlow < 0.004) discard;
+  float soft = exp(-4.8 * r) - 0.01;
+  vec3 col = mix(vec3(1.35, 0.42, 0.08), vec3(1.85, 1.05, 0.32), vEmberHue);
+  gl_FragColor = vec4(col * vEmberGlow * soft, 1.0);
+}
+`;
+
+let sharedEmberMat: THREE.ShaderMaterial | null = null;
+const emberMoteMaterial = (): THREE.ShaderMaterial => {
+  if (!sharedEmberMat) {
+    sharedEmberMat = new THREE.ShaderMaterial({
+      vertexShader: EMBER_VERT,
+      fragmentShader: EMBER_FRAG,
+      uniforms: {
+        emberTime: realGlobals.time,
+        emberPixels: { value: 800 },
+        emberStrength: { value: 1 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    sharedEmberMat.name = 'ember-motes';
+  }
+  return sharedEmberMat;
+};
+
+/** Drifting glowing ember/ash motes that remain visible in cool shadows and twilight air (Hewnhollow, Bellgarth). */
+const makeEmberMotes = (strength: number, count = 720, seed = 41): { points: THREE.Points; thin(share: number): void } => {
+  const rand = plainRng(seed);
+  const seeds = new Float32Array(count * 4);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = rand();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
+  const mat = emberMoteMaterial();
+  const points = new THREE.Points(geo, mat);
+  points.name = 'ember-motes';
+  points.frustumCulled = false;
+  points.renderOrder = 19;
+  const size = new THREE.Vector2();
+  points.onBeforeRender = (renderer, _scene, camera) => {
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 70;
+    renderer.getDrawingBufferSize(size);
+    const target = renderer.getRenderTarget();
+    const high = target ? target.height : size.y;
+    mat.uniforms.emberPixels!.value = high / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2));
+    mat.uniforms.emberStrength!.value = strength;
+  };
+  return {
+    points,
+    thin(share) {
+      geo.setDrawRange(0, Math.round(count * Math.min(1, Math.max(0, share))));
+    },
+  };
+};
+
+let sharedBrazierHaloMat: THREE.MeshBasicMaterial | null = null;
+const brazierHaloMaterial = (): THREE.MeshBasicMaterial => {
+  if (!sharedBrazierHaloMat) {
+    let map: THREE.CanvasTexture | null = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        g.addColorStop(0, 'rgba(255, 168, 72, 0.55)');
+        g.addColorStop(0.38, 'rgba(255, 118, 36, 0.24)');
+        g.addColorStop(1, 'rgba(255, 80, 16, 0.0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+        map = new THREE.CanvasTexture(c);
+        map.colorSpace = THREE.SRGBColorSpace;
+      }
+    }
+    sharedBrazierHaloMat = new THREE.MeshBasicMaterial({
+      map,
+      color: 0xffa654,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    sharedBrazierHaloMat.name = 'brazier-bounce';
+  }
+  return sharedBrazierHaloMat;
+};
 
 /** The fire in a fire bowl: its coals a little down inside the bowl's lip (see braziers.ts), and a flame of the size given. */
 const bowlFire = (b: FireBowl, width: number, height: number): FlameSpot => {
@@ -372,14 +525,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const realm = mood.realm;
   const group = new THREE.Group();
   group.name = 'world';
-  SUN_DIR.set(...(site.sunDir ?? mood.sunDir)).normalize();
-  const [hazeHex, hazeStrength, hazeReach] = realm.sunHaze ?? [0x000000, 0, 100];
-  const sunGlow = new THREE.Color(hazeHex).multiplyScalar(hazeStrength);
-  setHaze(SUN_DIR, sunGlow, hazeReach);
-  setGrassGlow(...(realm.grassGlow ?? [0, 4]));
-  setGrassShadeLift(realm.shadeGrass ?? 0);
-  setLeafGlow(...(realm.leafGlow ?? [0, 4]));
-  setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
+  const effectiveSunDir: readonly [number, number, number] = mood === DEFAULT_MOOD && site.sunDir ? site.sunDir : mood.sunDir;
+  const sunGlow = applyWorldMoodGlobals(mood, effectiveSunDir);
   const yard = site === YARD_SITE;
   const random = rng(20261130);
   const rand = (lo: number, hi: number): number => lo + (hi - lo) * random();
@@ -1400,13 +1547,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
     // The stones the healing draughts stand over are kept clear, so the ring round each can be seen filling.
     (map.draughts ?? []).some((d) => Math.abs(d.y - y) < 0.5 && Math.hypot(d.x - x, d.z - z) < 0.85);
   const areaOf = (l: { x1: number; x2: number; z1: number; z2: number }): number => (l.x2 - l.x1) * (l.z2 - l.z1);
-  /** Grows one kind of tuft over the lawns of that kind, as thick as each asks, up to `most` in all. */
+  /** Grows one kind of tuft over the lawns of that kind, as thick as each asks, up to `most` in all (scaled by MAX_GRASS for Ultra). */
   const sow = (kind: 'grass' | 'wheat', picture: string, most: number): { mesh: THREE.InstancedMesh; placed: number } => {
     const lawns = site.lawns.filter((l) => (l.kind ?? 'grass') === kind);
     const asked = lawns.map((l) => areaOf(l) * (l.thick ?? 13));
     const all = asked.reduce((sum, n) => sum + n, 0);
-    // The yard has always had this many.
-    const total = yard ? 34000 : Math.min(most, Math.round(all));
+    // High (1.0) draws the historical tuft count; Ultra (1.25) draws 1.25x.
+    const baseTotal = yard ? 34000 : Math.min(most, Math.round(all));
+    const total = Math.round(baseTotal * MAX_GRASS);
     const mesh = new THREE.InstancedMesh(tuftGeo, grassMaterial(picture, 2.4, kind === 'wheat'), Math.max(1, total));
     let placed = 0;
     lawns.forEach((lawn, i) => {
@@ -1430,7 +1578,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         grown++;
       }
     });
-    mesh.count = placed;
+    mesh.count = Math.round(placed / MAX_GRASS);
     mesh.receiveShadow = true;
     mesh.name = kind;
     group.add(mesh);
@@ -1500,6 +1648,33 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
 
   // Fire in the bowls, every one drawn in one go.
   const bowlFlames = new Flames(bowlFires, FIRE_COLOURS, 3);
+  const bounce = realm.brazierBounce ?? 0;
+  if (bounce > 0) {
+    bowlFlames.material.uniforms.flameStrength!.value = 1 + 0.45 * bounce;
+    bowlFlames.size(1 + 0.12 * bounce, 1 + 0.18 * bounce);
+    // Warm emissive bounce glow around dusk/twilight braziers (Bellgarth, Hewnhollow) without adding dynamic lights.
+    if (bowlFires.length > 0) {
+      const haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const halos = new THREE.InstancedMesh(haloGeo, brazierHaloMaterial(), bowlFires.length);
+      const haloColor = new THREE.Color(1, 0.62, 0.24).multiplyScalar(0.75 + 0.55 * bounce);
+      const hm = new THREE.Matrix4();
+      const hs = new THREE.Vector3();
+      const hq = new THREE.Quaternion();
+      const hp = new THREE.Vector3();
+      bowlFires.forEach((spot, i) => {
+        const radius = (4.2 + spot.width * 2.2) * (0.85 + 0.35 * bounce);
+        hp.set(spot.x, Math.max(0.04, spot.y - 0.52), spot.z);
+        hs.set(radius, 1, radius);
+        hm.compose(hp, hq, hs);
+        halos.setMatrixAt(i, hm);
+        halos.setColorAt(i, haloColor);
+      });
+      halos.count = bowlFires.length;
+      halos.name = 'brazier-bounce';
+      halos.renderOrder = 4;
+      group.add(halos);
+    }
+  }
   group.add(bowlFlames.mesh);
 
   // The shrine's fire is the biggest on the map. A mode can put it out and light it again (see `setShrine`).
@@ -1559,9 +1734,11 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // ------------------------------------------------------------ the sky
   const skyPicture = worldTexture(`sky/${realm.sky}.webp`, true);
   skyPicture.wrapT = THREE.ClampToEdgeWrapping;
+  const [skyR, skyG, skyB] = realm.skyTint ?? [1, 1, 1];
+  const skyColor = new THREE.Color(skyR, skyG, skyB).multiplyScalar(realm.skyBright);
   const sky = new THREE.Mesh(
     panoramaGeo(860, realm.skySun, SKY_LOWEST),
-    new THREE.MeshBasicMaterial({ map: skyPicture, color: new THREE.Color().setScalar(realm.skyBright), side: THREE.DoubleSide, fog: false, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: skyPicture, color: skyColor, side: THREE.DoubleSide, fog: false, depthWrite: false }),
   );
   // The sky leaves its alpha empty and everything drawn in front of it fills it, so the rays of sunlight can
   // tell open sky from the rest (see sunRays.ts).
@@ -1624,15 +1801,14 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   // Dust and pollen in the air near the eye, glinting where the sun reaches it (see motes.ts).
   const motes = realm.motes ? makeMotes(sun, SUN_DIR, realm.motes) : null;
   if (motes) group.add(motes.points);
+  // Drifting warm ember/ash motes on high-altitude or twilight maps (Hewnhollow, Bellgarth).
+  const emberMotes = realm.emberMotes ? makeEmberMotes(realm.emberMotes) : null;
+  if (emberMotes) group.add(emberMotes.points);
   // A wisp of smoke from every chimney, leaning on the breeze (see smoke.ts).
   if (realm.smoke && chimneys.length) group.add(makeSmoke(chimneys, sun, SUN_DIR, LAND_SKY, realm.smoke).mesh);
   // Now and then a leaf comes down from a tree, most of all from those that have turned (see leaves.ts).
   const leaves = realm.leaves && leafTrees.length ? makeLeaves(leafTrees, sun, SUN_DIR, LAND_SKY, realm.leaves) : null;
   if (leaves) group.add(leaves.mesh);
-  // Gusts of wind rolling over the grass and through the trees (see GUST in real.ts).
-  realGlobals.gust.value = realm.gusts ?? 0;
-  // Grass pushed aside by whoever walks through it (see trample.ts).
-  realGlobals.push.value = realm.trample ?? 0;
   // A flock or two of birds wheeling high over the map, above its tallest roof (see birds.ts).
   if (realm.birds) group.add(makeBirds(realm.birds, new THREE.Vector2(sunAim.x, sunAim.z), 38, sun, SUN_DIR, LAND_SKY).mesh);
   // Stands in for the sky's own light until its picture has arrived.
@@ -1657,11 +1833,15 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       else if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
     },
     thin(share) {
-      const k = Math.min(1, Math.max(0, share));
-      grass.mesh.count = Math.round(grass.placed * k);
-      // Wheat is the look of its map, so it is thinned less.
-      if (wheat) wheat.mesh.count = Math.round(wheat.placed * (0.5 + 0.5 * k));
+      const clamped = Math.max(0, share);
+      const kGrass = Math.min(1, clamped / MAX_GRASS);
+      grass.mesh.count = Math.round(grass.placed * kGrass);
+      // Wheat is the look of its map, so it is thinned less below High while scaling cleanly to 1.25x on Ultra.
+      const kWheat = Math.min(1, (clamped > 1 ? clamped : 0.5 + 0.5 * clamped) / MAX_GRASS);
+      if (wheat) wheat.mesh.count = Math.round(wheat.placed * kWheat);
+      const k = Math.min(1, clamped);
       motes?.thin(0.4 + 0.6 * k);
+      emberMotes?.thin(0.4 + 0.6 * k);
       leaves?.thin(0.4 + 0.6 * k);
     },
     setMatch(on) {
@@ -1684,6 +1864,8 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       }
     },
     dress(renderer, scene, lit, again) {
+      // Restore ALL module-level mood uniforms on every map switch, including cached world hits.
+      applyWorldMoodGlobals(mood, effectiveSunDir);
       showWorldShade(wallShade);
       // A reset graphics card has lost the river's mirror with everything else made on it.
       if (again && river?.envMap) {
@@ -1707,14 +1889,19 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
         };
         mirror(80);
       }
-      // The sky lights the world: the whole panorama, with sunlit ground below it, becomes the light
-      // that fills every shadow and shows in every polished surface.
+      // The sky lights the world: the whole panorama, tinted by the map's skyTint with ground bounce below,
+      // becomes the IBL environment filling every shadow and polished surface.
       // Asked for again if it fails to come: without it the world keeps only its fill light until the page is reloaded.
       const lightFrom = (picture: THREE.Texture): void => {
         picture.colorSpace = THREE.SRGBColorSpace;
         const around = new THREE.Scene();
-        const above = new THREE.Mesh(panoramaGeo(60, realm.skySun, 90), new THREE.MeshBasicMaterial({ map: picture, side: THREE.DoubleSide }));
-        const below = new THREE.Mesh(new THREE.CircleGeometry(59, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.2, 0.12) }));
+        const above = new THREE.Mesh(
+          panoramaGeo(60, realm.skySun, 90),
+          new THREE.MeshBasicMaterial({ map: picture, color: new THREE.Color(skyR, skyG, skyB), side: THREE.DoubleSide }),
+        );
+        const groundBounce = new THREE.Color(mood.groundLight).multiplyScalar(0.55);
+        if (bounce > 0) groundBounce.lerp(new THREE.Color(0.52, 0.28, 0.14), Math.min(0.6, 0.45 * bounce));
+        const below = new THREE.Mesh(new THREE.CircleGeometry(59, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: groundBounce }));
         below.position.y = -1.5;
         around.add(above, below);
         const generator = new THREE.PMREMGenerator(renderer);

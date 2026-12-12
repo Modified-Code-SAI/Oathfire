@@ -14,8 +14,9 @@ const play = (auto: AutoQuality, from: Quality, fps: number, seconds: number): Q
 };
 
 describe('the picture qualities', () => {
-  it('run from Lowest to High, each step down lighter than the one above', () => {
-    expect(QUALITIES).toEqual(['lowest', 'low', 'medium', 'high']);
+  it('run from Lowest to Ultra, each step down lighter than the one above', () => {
+    expect(QUALITIES).toEqual(['lowest', 'low', 'medium', 'high', 'ultra']);
+    expect(lighter('ultra')).toBe('high');
     expect(lighter('high')).toBe('medium');
     expect(lighter('medium')).toBe('low');
     expect(lighter('low')).toBe('lowest');
@@ -27,13 +28,17 @@ describe('the picture qualities', () => {
       expect(QUALITY[below].grass).toBeLessThan(QUALITY[quality].grass);
       expect(QUALITY[below].shadowMap).toBeLessThanOrEqual(QUALITY[quality].shadowMap);
       expect(QUALITY[below].msaa).toBeLessThanOrEqual(QUALITY[quality].msaa);
+      expect(QUALITY[below].spellLights).toBeLessThanOrEqual(QUALITY[quality].spellLights);
+      expect(QUALITY[below].decals).toBeLessThanOrEqual(QUALITY[quality].decals);
+      expect(QUALITY[below].particles).toBeLessThan(QUALITY[quality].particles);
     }
   });
 
-  it('leave Low, Medium and High drawing as they always have', () => {
-    expect(QUALITY.low).toEqual({ pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4 });
-    expect(QUALITY.medium).toEqual({ pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7 });
-    expect(QUALITY.high).toEqual({ pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1 });
+  it('leave Low, Medium and High drawing as they always have, and define Ultra showcase profile', () => {
+    expect(QUALITY.low).toEqual({ pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4, spellLights: 0, decals: 0, particles: 0.65, ultraPost: false });
+    expect(QUALITY.medium).toEqual({ pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7, spellLights: 2, decals: 16, particles: 0.85, ultraPost: false });
+    expect(QUALITY.high).toEqual({ pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1, spellLights: 4, decals: 32, particles: 1.0, ultraPost: false });
+    expect(QUALITY.ultra).toEqual({ pixelRatioCap: 2.0, msaa: 4, shadowMap: 4096, bloom: true, grass: 1.25, spellLights: 8, decals: 64, particles: 1.4, ultraPost: true });
   });
 
   it('draw half the dots of Low on Lowest, and no fewer than half', () => {
@@ -46,7 +51,7 @@ describe('the picture qualities', () => {
 
   it('know their own names and no others', () => {
     for (const quality of QUALITIES) expect(isQuality(quality)).toBe(true);
-    for (const other of ['', 'ultra', 'Low', null, undefined, 3]) expect(isQuality(other)).toBe(false);
+    for (const other of ['', 'insane', 'Low', null, undefined, 3]) expect(isQuality(other)).toBe(false);
   });
 });
 
@@ -101,6 +106,13 @@ describe('the picture quality stepping down by itself', () => {
     const auto = new AutoQuality();
     expect(play(auto, 'high', 10, 600)).toEqual(['medium', 'low', 'lowest']);
     expect(play(auto, 'lowest', 1, 600)).toEqual([]);
+  });
+
+  it('comes down from Ultra through High to Lowest smoothly when frames struggle', () => {
+    const auto = new AutoQuality();
+    expect(play(auto, 'ultra', 10, 600)).toEqual(['high', 'medium', 'low', 'lowest']);
+    const capped = new AutoQuality();
+    expect(play(capped, 'ultra', 30, 600)).toEqual(['high', 'medium', 'low']);
   });
 
   it('stops at Low on a computer that draws Low at thirty frames a second', () => {

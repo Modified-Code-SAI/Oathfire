@@ -16,9 +16,12 @@ import { crystalGeo, iceMaterial } from './ice';
 import { blastMaterial, boltMaterial } from './lightShapes';
 import { glowMap } from './viewmodel';
 import { SUN_DIR } from './yard';
+import { FOE_FX, FOE_GLOW } from '../teamColors';
 import { rng } from '../rng';
+import type { DecalKind, Decals } from './decals';
 
 export const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
+  if (typeof document === 'undefined') return new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) as unknown as THREE.CanvasTexture;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   draw(c.getContext('2d')!, size / 2);
@@ -585,9 +588,14 @@ export class Effects {
   readonly dust = new Particles(320, false, 0.5, null, 'smoke');
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
-  private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; turn: number; ride: boolean }>();
+  private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; sweep: GroundSheet | null; turn: number; ride: boolean; enemy: boolean }>();
   /** `holder` is 0 for a flash. A light that something holds lit stays level for `hold` seconds before it fades. */
   private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number; holder: number; hold: number }> = [];
+  private readonly world: THREE.Object3D;
+  private readonly ownsLights: boolean;
+  private readonly lightsHost: Effects | null;
+  private particleScale = 1;
+  private decals: Decals | null = null;
 
   /** Shows or puts away the sparks, flames and smoke, which lie outside `scene` (a replay is on in their place). */
   setSparksShown(on: boolean): void {
@@ -641,21 +649,58 @@ export class Effects {
      */
     lightsOf?: Effects,
   ) {
+    this.world = world;
+    this.ownsLights = !lightsOf;
+    this.lightsHost = lightsOf ?? null;
     this.scene.name = 'effects';
     world.add(this.scene);
     // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
     // number of lights the picture is drawn with costs a stall, so these stay out of the group.
     world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points, this.fire.points, this.dust.points);
     if (lightsOf) this.lights = lightsOf.lights;
-    else for (let i = 0; i < 2; i++) {
-      const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
-      world.add(light);
-      this.lights.push({ light, life: 0, maxLife: 1, peak: 0, holder: 0, hold: 0 });
-    }
+    else this.resizeLights(2);
     // The circle of light shown on the ground while aiming the meteor.
     this.target = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.7));
     this.target.mesh.visible = false;
     this.scene.add(this.target.mesh);
+  }
+
+  /** Mutates `this.lights` in place so shared replay references (`Theatre`) always stay in sync. */
+  private resizeLights(target: number): void {
+    const want = Math.max(0, Math.floor(target));
+    while (this.lights.length > want) {
+      const slot = this.lights.pop()!;
+      slot.light.intensity = 0;
+      this.world.remove(slot.light);
+    }
+    while (this.lights.length < want) {
+      const light = new THREE.PointLight(0xff8a3c, 0, 16, 2);
+      this.world.add(light);
+      this.lights.push({ light, life: 0, maxLife: 1, peak: 0, holder: 0, hold: 0 });
+    }
+  }
+
+  /** Applies quality-tier spell light count and particle density multiplier. Call at startup or in `applyQuality`. */
+  setQuality(profile: { spellLights: number; particles: number }): void {
+    this.particleScale = Math.max(0.1, profile.particles);
+    if (this.ownsLights) this.resizeLights(profile.spellLights);
+  }
+
+  /** Scales a transient particle count by the active quality tier's density multiplier. */
+  scaleCount(n: number, min = 1): number {
+    if (n <= 0) return 0;
+    const s = this.lightsHost ? this.lightsHost.particleScale : this.particleScale;
+    return Math.max(min, Math.round(n * s));
+  }
+
+  /** Connects the persistent battle decals ring-buffer (live match only; replays keep `null`). */
+  setDecals(decals: Decals | null): void {
+    this.decals = decals;
+  }
+
+  /** Spawns a persistent battle decal when enabled on the active quality tier. */
+  decal(kind: DecalKind, pos: V3, normal: V3, radius: number, life?: number): void {
+    this.decals?.spawn(kind, pos, normal, radius, life);
   }
 
   /** The fires embers rise from, when the map being played changes. The list is read each time, so its owner may add to it and take from it. */
@@ -743,13 +788,15 @@ export class Effects {
   }
 
   /** The light with the least left to give. One that is being held lit is taken only when there is no other. */
-  private spareLight(): (typeof this.lights)[number] {
+  private spareLight(): (typeof this.lights)[number] | null {
+    if (this.lights.length === 0) return null;
     return this.lights.reduce((a, b) => (a.life + (a.holder ? 100 : 0) <= b.life + (b.holder ? 100 : 0) ? a : b));
   }
 
   flashLight(pos: THREE.Vector3, color: THREE.ColorRepresentation, peak: number, life: number): void {
-    if (this.lent) return;
+    if (this.lent || this.lights.length === 0) return;
     const slot = this.spareLight();
+    if (!slot) return;
     slot.light.position.copy(pos);
     slot.light.color.set(color);
     slot.life = slot.maxLife = life;
@@ -764,11 +811,12 @@ export class Effects {
    * a flame throb ten times a second, which on pale paving was a flicker.
    */
   glowLight(holder: number, pos: THREE.Vector3, color: THREE.ColorRepresentation, level: number, every: number): void {
-    if (this.lent) return;
+    if (this.lent || this.lights.length === 0) return;
     let slot = this.lights.find((s) => s.holder === holder);
     if (slot) slot.light.position.lerp(pos, 0.5);
     else {
-      slot = this.spareLight();
+      slot = this.spareLight() ?? undefined;
+      if (!slot) return;
       slot.light.position.copy(pos);
       slot.holder = holder;
     }
@@ -776,6 +824,33 @@ export class Effects {
     slot.peak = level;
     slot.life = slot.maxLife = 0.2;
     slot.hold = every * 1.6;
+  }
+
+  /**
+   * Soft travel light for in-flight fireballs, meteors and active spell channels. Always reserves at least half
+   * of the dynamic light pool (minimum 1 slot) for high-impact explosion and ultimate flashes.
+   */
+  ambientLight(holder: number, pos: THREE.Vector3, color: THREE.ColorRepresentation, level: number, every: number): void {
+    if (this.lent || this.lights.length < 2) return;
+    const held = this.lights.find((s) => s.holder === holder);
+    if (held) {
+      this.glowLight(holder, pos, color, level, every);
+      return;
+    }
+    const maxAmbient = Math.max(1, Math.floor(this.lights.length * 0.5));
+    let usedAmbient = 0;
+    let free: (typeof this.lights)[number] | undefined;
+    for (const s of this.lights) {
+      if (s.holder >= 10000) usedAmbient++;
+      else if (!free && s.life <= 0 && !s.holder) free = s;
+    }
+    if (usedAmbient >= maxAmbient || !free) return;
+    free.light.position.copy(pos);
+    free.holder = holder;
+    free.light.color.set(color);
+    free.peak = level;
+    free.life = free.maxLife = 0.2;
+    free.hold = every * 1.6;
   }
 
   /** Orients a flat shape (built facing +Z) to lie on a surface. */
@@ -802,7 +877,7 @@ export class Effects {
     const side = muzzle.clone().sub(origin).addScaledVector(dir, -lead);
     this.bolts.set(p.id, { group, origin: origin.clone(), dir, lead, side, age: 0, last: muzzle.clone() });
     // Muzzle puff.
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0, n = this.scaleCount(6); i < n; i++) {
       this.glow.spawn({ pos: muzzle, vel: this.randomDir(this.scratch, tv(p.dir), 0.6).multiplyScalar(this.rand(1, 4)), life: this.rand(0.1, 0.2), size: [0.07, 0.01], color: FIRE.mid, colorEnd: FIRE.cool, drag: 4 });
     }
   }
@@ -846,19 +921,26 @@ export class Effects {
     const flash = this.sprite(palette.hot, radius * 1.3);
     flash.position.copy(pos).addScaledVector(normal, 0.2);
     const wave = this.drawnMat(shockMap(), palette.paintMid, 0.95, false);
+    const innerWave = this.drawnMat(shockMap(), palette.paintHot, 0.9, true);
     if (power > 2 && normal.y > 0.9) {
       // A big blast on the ground: its ring runs out over the ground, and its fireball is a knot
       // of soft flame that swells and is gone. A hard shell that size would read as a paper dome.
       const ring = new GroundSheet(wave);
       ring.drape(pos, radius, this.ground, 0.06);
-      this.addTransient([flash, ring.mesh], 0.4, (t) => {
+      const inner = new GroundSheet(innerWave);
+      inner.like(ring);
+      inner.mesh.renderOrder = 2;
+      this.addTransient([flash, ring.mesh, inner.mesh], 0.4, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
+        const fast = Math.min(1, t / 0.65);
         ring.picture((0.3 + (radius - 0.3) * out) / radius);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
+        inner.picture(0.1 + 0.52 * (1 - Math.pow(1 - fast, 3)));
+        innerWave.opacity = 0.9 * (1 - fast) * (1 - fast);
         flash.scale.setScalar(radius * (1.3 + t * 1.2));
         flash.material.opacity = Math.max(0, 0.8 - t * 2.6);
       });
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0, n = this.scaleCount(16); i < n; i++) {
         const dir = this.randomDir(this.scratch, normal, 1);
         this.mist.spawn({
           pos: this.scratch2.copy(pos).addScaledVector(dir, radius * 0.1),
@@ -874,6 +956,8 @@ export class Effects {
     } else {
       const ring = new THREE.Mesh(this.planeGeo, wave);
       this.layFlat(ring, pos, normal, 0.06);
+      const inner = new THREE.Mesh(this.planeGeo, innerWave);
+      this.layFlat(inner, pos, normal, 0.075);
       // A ball of fire, hot at its heart, with lumps boiling out of it, that burns away from its edges as it goes.
       const blast = blastMaterial(palette.paintMid, palette.paintHot, this.rand(0, 1));
       const ball = new THREE.Mesh(this.glowBallGeo, blast.material);
@@ -881,10 +965,13 @@ export class Effects {
       ball.rotation.set(this.rand(0, 6), this.rand(0, 6), 0);
       ball.renderOrder = 12;
       const show = this.seenFrom(pos, radius * 0.4 + 0.6);
-      this.addTransient([flash, ring, ball], 0.4, (t) => {
+      this.addTransient([flash, ring, inner, ball], 0.4, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
+        const fast = Math.min(1, t / 0.65);
         ring.scale.setScalar(0.3 + (radius - 0.3) * out);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
+        inner.scale.setScalar(0.16 + radius * 0.56 * (1 - Math.pow(1 - fast, 3)));
+        innerWave.opacity = 0.9 * (1 - fast) * (1 - fast) * show;
         flash.scale.setScalar(radius * (1.3 + t * 1.2));
         flash.material.opacity = Math.max(0, 0.8 - t * 2.6) * show;
         ball.scale.setScalar(radius * 0.4 * (0.45 + out * 0.6));
@@ -892,7 +979,7 @@ export class Effects {
         blast.material.opacity = show;
       });
     }
-    const sparks = Math.round(14 * power);
+    const sparks = this.scaleCount(Math.round(14 * power));
     for (let i = 0; i < sparks; i++) {
       this.glow.spawn({
         pos,
@@ -906,7 +993,7 @@ export class Effects {
       });
     }
     if (palette === FIRE) {
-      for (let i = 0; i < Math.round(4 * power); i++) {
+      for (let i = 0, n = this.scaleCount(Math.round(4 * power)); i < n; i++) {
         this.mist.spawn({
           pos: this.scratch2.copy(pos).addScaledVector(normal, 0.2),
           vel: this.randomDir(this.scratch, normal, 0.8).multiplyScalar(this.rand(0.5, 1.8)).setY(this.rand(0.6, 1.8)),
@@ -918,12 +1005,56 @@ export class Effects {
           drag: 1.5,
         });
       }
+      // Lingering rising embers that drift upward after fire impacts.
+      for (let i = 0, n = this.scaleCount(Math.round(5 * power)); i < n; i++) {
+        this.glow.spawn({
+          pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.1, radius * 0.45))),
+          vel: this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.6, 2.4)).setY(this.rand(1.0, 2.8)),
+          life: this.rand(0.9, 1.7),
+          size: [this.rand(0.06, 0.12), 0.01],
+          color: FIRE.hot,
+          colorEnd: FIRE.cool,
+          gravity: -1.4,
+          drag: 1.1,
+        });
+      }
+    } else if (palette === FROST) {
+      // Shimmering crystalline frost motes suspended after ice impacts.
+      for (let i = 0, n = this.scaleCount(Math.round(6 * power)); i < n; i++) {
+        this.glow.spawn({
+          pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.1, radius * 0.55))),
+          vel: this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.4, 1.8)).setY(this.rand(0.4, 1.5)),
+          life: this.rand(0.8, 1.5),
+          size: [this.rand(0.07, 0.14), 0.01],
+          color: FROST.hot,
+          colorEnd: FROST.cool,
+          gravity: 0.6,
+          drag: 1.4,
+        });
+      }
+    } else if (power >= 1.4) {
+      for (let i = 0, n = this.scaleCount(Math.round(4 * power)); i < n; i++) {
+        this.glow.spawn({
+          pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.1, radius * 0.45))),
+          vel: this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.5, 2.2)).setY(this.rand(0.6, 2.2)),
+          life: this.rand(0.75, 1.35),
+          size: [this.rand(0.06, 0.12), 0.01],
+          color: palette.hot,
+          colorEnd: palette.cool,
+          gravity: -0.6,
+          drag: 1.2,
+        });
+      }
     }
     this.flashLight(this.scratch2.copy(pos).addScaledVector(normal, 0.5), palette.light, 34 * power, 0.22);
   }
 
-  /** A dark scorch that fades from the ground. */
+  /** A dark scorch that fades from the ground or a wall. Routed to persistent Decals when attached. */
   scorch(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, life = 5): void {
+    if (this.decals) {
+      this.decals.spawn('scorch', pos, normal, radius * 1.45, Math.max(life, 12));
+      return;
+    }
     const soot = this.drawnMat(glowMap(), [0.05, 0.035, 0.03], 0.85, false);
     let mark: THREE.Mesh;
     if (radius > 2 && normal.y > 0.9) {
@@ -950,7 +1081,7 @@ export class Effects {
     }
     const p = tv(pos), n = tv(normal);
     this.burst(p, n, burstRadius, FIRE);
-    if (n.y > 0.5) this.scorch(p, n, 0.9);
+    if (this.decals || n.y > 0.5) this.scorch(p, n, 0.95);
   }
 
   // ---------------------------------------------------------- flame lance
@@ -977,12 +1108,14 @@ export class Effects {
       muzzle.material.opacity = Math.max(0, 1 - t * 2.5);
     });
     const dir = this.scratch2.copy(to).sub(from).normalize();
-    const steps = Math.min(60, Math.floor(length / 1.1));
+    const steps = this.scaleCount(Math.min(60, Math.floor(length / 1.1)));
     for (let i = 1; i <= steps; i++) {
       const at = new THREE.Vector3().copy(from).addScaledVector(dir, (i / steps) * length);
       this.glow.spawn({ pos: at, vel: this.randomDir(this.scratch).multiplyScalar(this.rand(0.3, 1.6)), life: this.rand(0.3, 0.7), size: [0.1 + charge * 0.14, 0.01], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
     }
-    this.burst(to.clone(), dir.clone().negate(), 0.9 + charge * 0.8, FIRE, 0.7 + charge);
+    const backNormal = dir.clone().negate();
+    this.burst(to.clone(), backNormal, 0.9 + charge * 0.8, FIRE, 0.7 + charge);
+    this.decal('scorch', to, backNormal, 1.1 + charge * 0.7);
     this.flashLight(from, 0xffa040, 10 + charge * 14, 0.25);
   }
 
@@ -1034,15 +1167,16 @@ export class Effects {
       const sink = Math.min(1, Math.max(0, (t - 0.75) / 0.25));
       for (const s of shards) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * rise * (1 - sink * sink)), s.userData.w);
     });
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0, n = this.scaleCount(46); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
       const speed = radius / 0.22 * this.rand(0.5, 1);
       this.glow.spawn({ pos: this.scratch2.set(p.x, p.y + this.rand(0.1, 0.7), p.z), vel: this.scratch.set(Math.cos(a) * speed, this.rand(0, 2), Math.sin(a) * speed), life: this.rand(0.25, 0.5), size: [0.2, 0.02], color: FROST.hot, colorEnd: FROST.cool, drag: 4 });
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0, n = this.scaleCount(14); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
       this.mist.spawn({ pos: this.scratch2.set(p.x + Math.cos(a) * radius * 0.8, p.y + 0.3, p.z + Math.sin(a) * radius * 0.8), vel: this.scratch.set(Math.cos(a), this.rand(0.6, 1.6), Math.sin(a)), life: this.rand(0.7, 1.2), size: [0.5, 1.6], color: [0.8, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 1.5 });
     }
+    this.decal('frost', p, UP, radius * 1.05, 10);
     this.flashLight(this.scratch2.copy(p).setY(p.y + 1), 0x6fd0ff, 46, 0.35);
   }
 
@@ -1051,7 +1185,7 @@ export class Effects {
   blink(from: V3, to: V3): void {
     const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
     for (const at of [a, b]) {
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0, n = this.scaleCount(26); i < n; i++) {
         this.glow.spawn({ pos: this.scratch2.copy(at).add(this.randomDir(this.scratch).multiplyScalar(this.rand(0, 0.5))), vel: this.randomDir(this.scratch).multiplyScalar(this.rand(0.5, 3.4)).setY(this.rand(0.5, 3)), life: this.rand(0.35, 0.8), size: [this.rand(0.1, 0.22), 0.01], color: FIRE.hot, colorEnd: FIRE.cool, drag: 2.4, gravity: -2 });
       }
     }
@@ -1082,7 +1216,7 @@ export class Effects {
    * A meteor on its way down to `pos`. Given `ride`, it is a hero riding there as fire: it leaves from
    * where she stood and goes up and over. `unseen` is for her own eyes, which are inside it.
    */
-  meteorCalled(strike: number, pos: V3, radius: number, delay: number, ride?: { from: V3; unseen: boolean }): void {
+  meteorCalled(strike: number, pos: V3, radius: number, delay: number, ride?: { from: V3; unseen: boolean }, enemy = false): void {
     const to = tv(pos);
     const from = ride ? tv(ride.from) : to.clone().add(new THREE.Vector3(-17, 62, 21));
     const group = new THREE.Group();
@@ -1092,15 +1226,23 @@ export class Effects {
     group.add(rock, this.sprite(FIRE.hot, ride ? 3 : 4.2), this.sprite(FIRE.mid, ride ? 5.5 : 8));
     group.position.copy(from);
     group.visible = !ride?.unseen;
-    // On the ground: a circle of light at the edge of the blast, and a rim of heat that grows out to meet it.
-    const fill = new GroundSheet(this.drawnMat(heatMap(), FIRE.paintMid, 0.6, false));
-    const sigil = new GroundSheet(this.drawnMat(sigilMap(), FIRE.paintHot, 0.95));
+    // On the ground: a circle of light at the edge of the blast, a rim of heat that grows out to meet it,
+    // and for enemy meteors an animated inward-contracting countdown danger ring in colorblind-safe foe tint.
+    const fill = new GroundSheet(this.drawnMat(heatMap(), enemy ? FOE_FX : FIRE.paintMid, enemy ? 0.68 : 0.6, false));
+    const sigil = new GroundSheet(this.drawnMat(sigilMap(), enemy ? FOE_FX : FIRE.paintHot, 0.95));
     fill.drape(to, radius, this.ground, 0.08);
     sigil.like(fill);
     fill.picture(0);
     sigil.mesh.renderOrder = 1;
+    let sweep: GroundSheet | null = null;
+    if (enemy) {
+      sweep = new GroundSheet(this.drawnMat(shockMap(), FOE_GLOW, 0.95, true));
+      sweep.like(fill);
+      sweep.mesh.renderOrder = 2;
+      this.scene.add(sweep.mesh);
+    }
     this.scene.add(group, fill.mesh, sigil.mesh);
-    this.meteors.set(strike, { group, from, to, t: 0, delay, fill, sigil, turn: 0, ride: !!ride });
+    this.meteors.set(strike, { group, from, to, t: 0, delay, fill, sigil, sweep, turn: 0, ride: !!ride, enemy });
   }
 
   /** Takes a falling meteor and its marks on the ground out of the world. */
@@ -1110,6 +1252,10 @@ export class Effects {
     this.scene.remove(m.group, m.fill.mesh, m.sigil.mesh);
     m.fill.dispose();
     m.sigil.dispose();
+    if (m.sweep) {
+      this.scene.remove(m.sweep.mesh);
+      m.sweep.dispose();
+    }
     m.group.traverse((child) => ((child as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
     this.meteors.delete(strike);
   }
@@ -1118,7 +1264,7 @@ export class Effects {
     this.clearMeteor(strike);
     const p = tv(pos);
     this.burst(p, UP, radius, FIRE, 4.5);
-    this.scorch(p, UP, radius * 0.72, 8);
+    this.scorch(p, UP, radius * 0.72, 14);
     // A second, slower shockwave that runs out over the ground, past the edge of the blast.
     const reach = radius * 1.45;
     const wave = new GroundSheet(this.drawnMat(shockMap(), FIRE.paintHot, 0.9, false));
@@ -1136,7 +1282,7 @@ export class Effects {
       const lean = middle ? 0 : this.rand(1.4, 3.2);
       const climb = middle ? 16 : this.rand(7.5, 12);
       const wide = radius * (middle ? 0.36 : this.rand(0.2, 0.28));
-      const puffs = middle ? 12 : 8;
+      const puffs = this.scaleCount(middle ? 12 : 8, 3);
       for (let k = 0; k < puffs; k++) {
         const f = (k + 1) / puffs;
         this.mist.spawn({
@@ -1151,7 +1297,7 @@ export class Effects {
         });
       }
     }
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0, n = this.scaleCount(18); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
       this.paint.spawn({ pos: this.scratch2.copy(p).setY(p.y + 0.4), vel: this.scratch.set(Math.cos(a) * this.rand(2, 9), this.rand(5, 13), Math.sin(a) * this.rand(2, 9)), life: this.rand(0.8, 1.5), size: [this.rand(0.18, 0.4), 0.1], color: [0.3, 0.2, 0.18], gravity: 20, alpha: 1 });
     }
@@ -1162,7 +1308,7 @@ export class Effects {
 
   /** Straw and cloth scraps when a dummy is defeated. */
   strawBurst(pos: THREE.Vector3): void {
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0, n = this.scaleCount(26); i < n; i++) {
       const hay = this.random() < 0.75;
       this.paint.spawn({
         pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch).multiplyScalar(0.3)),
@@ -1186,7 +1332,7 @@ export class Effects {
     const kind = FOOT_DUST[ground];
     const s = Math.min(1.6, strength) * kind.amount;
     if (s < 0.04) return;
-    const n = landing ? 7 : 3;
+    const n = this.scaleCount(landing ? 7 : 3);
     for (let i = 0; i < n; i++) {
       const out = landing ? this.scratch.set(Math.cos((i / n) * Math.PI * 2), 0, Math.sin((i / n) * Math.PI * 2)) : this.randomDir(this.scratch).setY(0);
       out.multiplyScalar(this.rand(0.25, 0.6) * (landing ? 1.8 : 1) * (0.5 + s)).setY(this.rand(0.08, 0.22));
@@ -1206,7 +1352,7 @@ export class Effects {
    * scraps are drawn unlit, so they are kept dark and few, or in shade they shine like embers; the lit pieces
    * themselves carry the burst. */
   breakDust(pos: THREE.Vector3, color: THREE.Color, power = 1): void {
-    const n = Math.round(6 + 5 * Math.min(power, 1.5));
+    const n = this.scaleCount(Math.round(6 + 5 * Math.min(power, 1.5)));
     for (let i = 0; i < n; i++) {
       const k = this.rand(0.32, 0.48);
       this.paint.spawn({
@@ -1231,7 +1377,7 @@ export class Effects {
    */
   splash(pos: THREE.Vector3, strength: number): void {
     const s = Math.max(0.3, Math.min(1.4, strength));
-    for (let i = 0, n = Math.round(40 * s); i < n; i++) {
+    for (let i = 0, n = this.scaleCount(Math.round(40 * s)); i < n; i++) {
       const a = this.rand(0, Math.PI * 2), r = this.rand(0.15, 0.45), out = this.rand(0.8, 3.2) * s;
       this.paint.spawn({
         pos: this.scratch2.set(pos.x + Math.cos(a) * r, pos.y + 0.05, pos.z + Math.sin(a) * r),
@@ -1285,7 +1431,7 @@ export class Effects {
    */
   heroFall(pos: V3, strong = true): void {
     const chest = this.scratch2.set(pos.x, pos.y + 1.15, pos.z);
-    const n = strong ? 30 : 18;
+    const n = this.scaleCount(strong ? 30 : 18);
     for (let i = 0; i < n; i++) {
       this.glow.spawn({
         pos: chest,
@@ -1298,7 +1444,7 @@ export class Effects {
         drag: 2.6,
       });
     }
-    for (let i = 0; i < (strong ? 14 : 8); i++) {
+    for (let i = 0, m = this.scaleCount(strong ? 14 : 8); i < m; i++) {
       this.glow.spawn({
         pos: this.scratch2.set(pos.x + this.rand(-0.35, 0.35), pos.y + this.rand(0.4, 1.6), pos.z + this.rand(-0.35, 0.35)),
         vel: this.scratch.set(this.rand(-0.3, 0.3), this.rand(1.2, 2.8), this.rand(-0.3, 0.3)),
@@ -1322,6 +1468,7 @@ export class Effects {
     this.transients.length = 0;
     for (const slot of this.lights) slot.life = slot.holder = 0;
     this.setTarget(null, 0);
+    this.decals?.reset();
   }
 
   setViewport(heightPixels: number, verticalFovDegrees: number): void {
@@ -1331,6 +1478,7 @@ export class Effects {
     this.mist.material.uniforms.pixelsPerMetre!.value = k;
     this.licks.material.uniforms.pixelsPerMetre!.value = k;
     this.fire.material.uniforms.pixelsPerMetre!.value = k;
+    this.dust.material.uniforms.pixelsPerMetre!.value = k;
   }
 
   /** Runs effects so that even those out of sight are drawn once, which builds their shaders ahead of need. */
@@ -1352,9 +1500,10 @@ export class Effects {
     this.strawBurst(far);
     this.blink({ x: 0, y: -200, z: 0 }, { x: 0, y: -200, z: 2 });
     // The meteor's rock has a shader of its own. Build it now, not in the middle of the first cast.
-    this.meteorCalled(-1, { x: 0, y: -200, z: 0 }, 1, 0.1);
+    this.meteorCalled(-1, { x: 0, y: -200, z: 0 }, 1, 0.1, undefined, true);
     const warm = this.meteors.get(-1);
-    for (const o of warm ? [warm.group, warm.fill.mesh, warm.sigil.mesh] : []) o.traverse((child) => (child.frustumCulled = false));
+    const warmMeshes = warm ? [warm.group, warm.fill.mesh, warm.sigil.mesh, ...(warm.sweep ? [warm.sweep.mesh] : [])] : [];
+    for (const o of warmMeshes) o.traverse((child) => (child.frustumCulled = false));
     this.warming = false;
   }
 
@@ -1383,6 +1532,7 @@ export class Effects {
         this.glow.spawn({ pos: this.scratch2, vel: this.randomDir(this.scratch).multiplyScalar(0.7), life: this.rand(0.16, 0.3), size: [0.08 + 0.16 * grow, 0.02], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
       }
       this.tongues(view.group.position, view.last, grow, dt);
+      this.ambientLight(10000 + id, view.group.position, FIRE.light, 9, 0.08);
       view.last.copy(view.group.position);
     }
 
@@ -1395,10 +1545,16 @@ export class Effects {
       m.group.rotation.x += dt * 5;
       m.group.rotation.z += dt * 3;
       m.fill.picture(m.t);
-      m.turn += dt * 0.9;
+      m.turn += dt * (0.9 + m.t * 1.4);
       m.sigil.picture(1, m.turn);
+      if (m.sweep) {
+        m.sweep.picture(Math.max(0.06, 1 - m.t));
+        const pulse = m.t > 0.7 ? 0.82 + 0.18 * Math.sin(time * 28) : 1;
+        m.sweep.material.opacity = (0.65 + 0.35 * m.t) * pulse;
+      }
       // Its fire and smoke would fill the eyes of whoever is riding it.
       if (!m.group.visible) continue;
+      this.ambientLight(20000 + Math.abs(strike), m.group.position, FIRE.light, 28, 0.08);
       for (let i = 0; i < 3; i++) {
         this.glow.spawn({ pos: this.scratch2.copy(m.group.position).add(this.randomDir(this.scratch).multiplyScalar(0.8)), vel: this.randomDir(this.scratch).multiplyScalar(2), life: this.rand(0.3, 0.6), size: [1.3, 0.1], color: FIRE.mid, colorEnd: FIRE.cool, drag: 1 });
       }
@@ -1448,5 +1604,6 @@ export class Effects {
     this.mist.update(dt);
     this.fire.update(dt);
     this.dust.update(dt);
+    this.decals?.update(dt);
   }
 }

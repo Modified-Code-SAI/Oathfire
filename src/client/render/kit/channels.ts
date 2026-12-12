@@ -82,6 +82,7 @@ export class Channels {
       channel.knot.position.copy(near);
       channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
       channel.knot.material.opacity = this.b.clear(a);
+      fx.ambientLight(30000 + caster, near, channel.palette.light, 11, 0.08);
       const dir = this.b.v1.copy(b).sub(a).normalize();
       if (channel.outward) dir.negate();
       for (let i = 0; i < 2; i++) {

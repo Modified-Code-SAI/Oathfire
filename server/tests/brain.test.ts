@@ -671,4 +671,77 @@ describe("a bot on a team mate's call", () => {
     for (const call of ['thanks', 'hello', 'omw', 'ult'] as const) expect(callBots(hearers(bot), me, call, null, null)).toBe(-1);
     expect(hearers(bot)[0]!.bot.asked).toBeNull();
   });
+
+  it('acknowledges an enemy ping aloud via callBots', () => {
+    const { m, add, hearers } = bench();
+    const me = add('warrior', 1, -8, -8, false);
+    const foe = add('templar', 0, 5, 16, false);
+    const bot = add('pyromancer', 1, 0, 0);
+    m.ready();
+    expect(callBots(hearers(bot), me, 'enemy', v3(foe.pos.x, 2, foe.pos.z), foe)).toBe(0);
+  });
+});
+
+describe('teamplay bots (normal+)', () => {
+  it('regroups near spawn when 2+ allies recently fell outside overtime, and pushes during overtime', () => {
+    for (const overtime of [false, true]) {
+      const { m, world, add, run } = bench(0.35);
+      // Objective far away from spawn so the bot would walk toward it unless regrouping.
+      world.objective = { goal: () => ({ pos: v3(0, 0, 26), radius: 5, overtime }), flanks: [[], []], flankChance: () => 0 };
+      const me = add('warrior', 1, 0, -22);
+      const deadA = add('rogue', 1, -3, -22, false);
+      const deadB = add('cleric', 1, 3, -22, false);
+      const foe = add('templar', 0, COVER_X + 4, 24, false);
+      m.ready();
+      // Place two teammates on the respawn timer.
+      m.sim.damage(deadA, deadA.maxHp * 3, foe, 'test', deadA.pos);
+      m.sim.damage(deadB, deadB.maxHp * 3, foe, 'test', deadB.pos);
+      expect(deadA.alive).toBe(false);
+      expect(deadB.alive).toBe(false);
+      const startZ = me.pos.z;
+      run(2.5);
+      if (overtime) expect(me.pos.z, 'pushes in overtime').toBeGreaterThan(startZ + 8);
+      else expect(me.pos.z, 'holds staging ground outside overtime').toBeLessThan(startZ + 6);
+    }
+  });
+
+  it('peels an enemy diving an allied Mender over another equally close enemy', () => {
+    const { m, add, run } = bench(0.45);
+    const mender = add('cleric', 1, -8, 4, false);
+    const diver = add('rogue', 0, -6, 8, false);
+    const other = add('warrior', 0, 6, 8, false);
+    add('pyromancer', 1, 0, -4);
+    m.ready();
+    run(1.5);
+    expect(m.damageTo(diver)).toBeGreaterThan(0);
+    expect(m.damageTo(other)).toBe(0);
+    expect(mender.alive).toBe(true);
+  });
+
+  it('prioritizes healing a critical ally (<45% HP) over a lightly hurt teammate who pinged heal', () => {
+    const { m, add, run, hearers } = bench(0.45);
+    const critical = add('warrior', 1, -4, 4, false);
+    const caller = add('rogue', 1, 4, 4, false);
+    const cleric = add('cleric', 1, 0, -4);
+    add('pyromancer', 0, 20, 26, false);
+    m.ready();
+    critical.hp = critical.maxHp * 0.3;
+    caller.hp = caller.maxHp * 0.85;
+    callBots(hearers(cleric), caller, 'heal', null, null);
+    run(2);
+    const healedCritical = m.of('heal').filter((e) => e.target === critical.id).length;
+    expect(healedCritical).toBeGreaterThan(0);
+  });
+
+  it('combos AoE ultimate onto a CC-d (frozen/stunned) enemy at normal+ skill', () => {
+    const { m, add, run } = bench(0.15);
+    const me = add('pyromancer', 1, 0, -6);
+    const foe = add('warrior', 0, 0, 14, false);
+    m.ready();
+    m.charge(me);
+    // Freeze the enemy for 3 seconds: a normal+ bot should immediately combo Cinderfall instead of waiting for 2 enemies.
+    foe.frozenUntil = m.sim.tick + 180;
+    run(3);
+    expect(m.of('meteorCall').length).toBeGreaterThanOrEqual(1);
+  });
 });

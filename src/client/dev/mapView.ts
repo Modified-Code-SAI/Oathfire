@@ -12,7 +12,7 @@ import { CampVisuals } from '../render/camp';
 import { DraughtVisuals } from '../render/draughts';
 import { LiftVisuals } from '../render/lifts';
 import { WardVisuals } from '../render/wards';
-import { DEFAULT_MOOD } from '../render/mood';
+import { DEFAULT_MOOD, moodFor } from '../render/mood';
 import { GameRenderer } from '../render/renderer';
 import { siteFor } from '../render/site';
 import { YardProps } from '../render/props';
@@ -53,7 +53,7 @@ const canvas = document.getElementById('shot') as HTMLCanvasElement;
 const asked = params.get('quality');
 const quality = QUALITY[isQuality(asked) ? asked : 'high'];
 const gfx = new GameRenderer(canvas, quality);
-const mood = DEFAULT_MOOD;
+let mood = DEFAULT_MOOD;
 gfx.setMood(mood);
 
 let world: WorldVisuals | null = null;
@@ -90,6 +90,8 @@ const show = async (id: string): Promise<void> => {
   const yard = id === 'yard' || id === 'yard-match';
   const map = yard ? YARD : MATCH_MAPS[id];
   if (!map) throw new Error(`No map named "${id}"`);
+  mood = moodFor(id);
+  gfx.setMood(mood);
   world = yard ? buildWorld(YARD, quality.shadowMap, mood, MATCH_ONLY, underProp) : buildWorld(map, quality.shadowMap, mood, [], undefined, siteFor(map));
   if (yard) {
     world.group.add(new YardProps(YARD_PROPS).group);

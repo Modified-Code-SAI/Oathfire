@@ -11,7 +11,7 @@
 // back to fit them all in.
 
 import * as THREE from 'three';
-import type { Body, HeroId } from '../../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, type Body, type HeroId } from '../../sim/data';
 import { victoryPose } from '../emotes/emotes';
 import { HERO_COLORS } from '../hud/icons';
 import { CARRY, heroHands } from '../render/actors';
@@ -88,6 +88,51 @@ interface Vec {
 
 /** Seconds before the first hero of a line-up strikes their pose, and between one hero's and the next's. */
 const STRIKE = { first: 0.45, each: 0.22 } as const;
+
+/** Pure drag-rotation inertia step: coasts with momentum on release, then gently centers back to 0. */
+export const stepSpin = (spin: number, spinVel: number, dt: number, dragging: boolean): { spin: number; spinVel: number } => {
+  const step = Math.max(0, dt);
+  if (dragging) return { spin: Math.max(-2.6, Math.min(2.6, spin)), spinVel: spinVel * Math.exp(-step * 10) };
+  const nextVel = Math.abs(spinVel) < 0.01 ? 0 : spinVel * Math.exp(-step * 5.8);
+  const coasted = Math.max(-2.6, Math.min(2.6, spin + nextVel * step));
+  // Ease back toward neutral once angular coasting subsides.
+  const calm = Math.max(0, 1 - Math.abs(nextVel) * 0.45);
+  const settled = coasted * Math.exp(-step * 1.45 * calm);
+  return { spin: Math.abs(settled) < 0.001 && nextVel === 0 ? 0 : settled, spinVel: nextVel };
+};
+
+/** Maps a hero + ability slot (name or index 0..4) to a showcase preview clip. */
+export const flourishClip = (hero: HeroId, slot: AbilitySlot | number): string => {
+  const name: AbilitySlot = typeof slot === 'number' ? (ABILITY_SLOTS[slot] ?? 'primary') : slot;
+  const melee = hero === 'warrior' || hero === 'templar' || hero === 'rogue';
+  if (name === 'ult') return 'cast_ult';
+  if (name === 'primary') return melee ? 'swing_down' : 'cast_primary';
+  if (name === 'alt') return melee ? 'swing_back' : 'throw_over';
+  if (name === 'q') return 'cast_primary';
+  return 'flick_r';
+};
+
+/** Creates a procedural soft radial-gradient canvas texture for the unlit victory floor spotlight (zero dynamic lights). */
+const makeGlowTexture = (): THREE.Texture | null => {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255, 232, 166, 0.95)');
+  g.addColorStop(0.32, 'rgba(255, 178, 74, 0.58)');
+  g.addColorStop(0.68, 'rgba(217, 130, 44, 0.18)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+};
+
+const EMBER_COUNT = 28;
+const BASE_RIM = 0.55;
 
 export interface Shot {
   eye: THREE.Vector3;
@@ -195,8 +240,22 @@ export class Stage {
   private readonly feet = new THREE.Vector3();
   private readonly shot: Shot = { eye: new THREE.Vector3(), yaw: 0, pitch: 0 };
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
-  /** A turn the player gave the hero by dragging, which eases back to nothing. */
+  /** A turn the player gave the hero by dragging, with angular momentum inertia. */
   private spin = 0;
+  private spinVel = 0;
+  /** Hero-switch micro-dolly spring (0..1) and temporary rim-flare boost (0..1). */
+  private dolly = 0;
+  private rimFlare = 0;
+  /** Pooled ember swirl burst energy (0..1) and rate limit for ability flourish previews. */
+  private swirlEnergy = 0;
+  private lastFlourish = -9;
+  private readonly embers: THREE.Points;
+  private readonly emberPos: Float32Array;
+  private readonly emberPhase: Float32Array;
+  private readonly emberMat: THREE.PointsMaterial;
+  /** Unlit emissive radial floor glow under the victory V-lineup (zero dynamic lights!). */
+  private readonly victoryGlow: THREE.Mesh;
+  private readonly victoryGlowMat: THREE.MeshBasicMaterial;
   private time = 0;
   /** How far over the screen the hero is drawn, gliding to where the menu wants them. */
   private across = 0.6;
@@ -228,6 +287,45 @@ export class Stage {
   constructor(scene: THREE.Scene) {
     this.group.visible = false;
     this.group.name = 'menu-stage';
+
+    // Pre-allocated pooled ember swirl around the featured hero (zero per-frame allocations, zero dynamic lights).
+    this.emberPos = new Float32Array(EMBER_COUNT * 3);
+    this.emberPhase = new Float32Array(EMBER_COUNT);
+    for (let i = 0; i < EMBER_COUNT; i++) this.emberPhase[i] = (i / EMBER_COUNT) * Math.PI * 2;
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(this.emberPos, 3));
+    this.emberMat = new THREE.PointsMaterial({
+      color: 0xffd27a,
+      size: 0.085,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.embers = new THREE.Points(emberGeo, this.emberMat);
+    this.embers.frustumCulled = false;
+    this.group.add(this.embers);
+
+    // Unlit additive emissive ground spotlight for the victory V-lineup (zero Three.js lights added/removed).
+    const glowTex = makeGlowTexture();
+    this.victoryGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4a0,
+      ...(glowTex ? { map: glowTex } : {}),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const glowGeo = new THREE.CircleGeometry(4.6, 36);
+    glowGeo.rotateX(-Math.PI / 2);
+    this.victoryGlow = new THREE.Mesh(glowGeo, this.victoryGlowMat);
+    this.victoryGlow.visible = false;
+    this.victoryGlow.renderOrder = 1;
+    this.group.add(this.victoryGlow);
+
     scene.add(this.group);
   }
 
@@ -245,12 +343,32 @@ export class Stage {
       const before = this.standing;
       this.standing = built;
       this.group.add(built.holder);
+      this.emberMat.color.set(HERO_COLORS[hero][1]);
       if (before) {
         this.group.remove(before.holder);
         before.biped.dispose();
+        // Hero-switch choreography: micro-dolly spring, rim-light flare, ember swirl, and entrance flourish.
+        this.dolly = 1;
+        this.rimFlare = 1;
+        this.swirlEnergy = 1;
+        this.spinVel = 0;
         if (pose) built.biped.shot('victory', true, 1.15);
+      } else {
+        this.rimFlare = 0.55;
+        this.swirlEnergy = 0.55;
       }
     });
+  }
+
+  /** Plays a rate-limited showcase flourish animation on the staged hero when previewing an ability slot. */
+  flourish(slot: AbilitySlot | number): void {
+    const s = this.standing;
+    if (!s || this.lined) return;
+    if (this.time - this.lastFlourish < 0.42) return;
+    this.lastFlourish = this.time;
+    s.biped.shot(flourishClip(s.hero, slot), true, 1.08);
+    this.rimFlare = Math.max(this.rimFlare, 0.65);
+    this.swirlEnergy = Math.max(this.swirlEnergy, 0.72);
   }
 
   /** Raises the hero's weapon in triumph, as a match is won. */
@@ -332,7 +450,7 @@ export class Stage {
       };
       await Promise.all([arm(biped.node('hand_r_attach'), carry.right), arm(biped.node('hand_l_attach'), carry.left)]);
       // A light of the hero's own colour on their edge, which lifts them off the world behind.
-      biped.skin.setRim(HERO_COLORS[hero][1], 0.55);
+      biped.skin.setRim(HERO_COLORS[hero][1], BASE_RIM);
       const holder = new THREE.Group();
       holder.add(biped.root);
       await warmShaders(holder);
@@ -361,9 +479,10 @@ export class Stage {
     this.standLine();
   }
 
-  /** Turns the hero by a drag across the screen, in radians. */
+  /** Turns the hero by a drag across the screen, in radians, injecting silky angular inertia. */
   turn(by: number): void {
     this.spin = Math.max(-2.6, Math.min(2.6, this.spin + by));
+    this.spinVel = Math.max(-10, Math.min(10, by * 26));
   }
 
   /**
@@ -377,23 +496,50 @@ export class Stage {
     if (!shown) return null;
     this.time += dt;
     this.across += (across - this.across) * Math.min(1, dt * 5);
-    if (!dragging) this.spin *= Math.exp(-dt * 1.6);
+    const spun = stepSpin(this.spin, this.spinVel, dt, dragging);
+    this.spin = spun.spin;
+    this.spinVel = spun.spinVel;
+    if (this.dolly > 0) this.dolly = Math.max(0, this.dolly - dt * 1.9);
+    if (this.rimFlare > 0) this.rimFlare = Math.max(0, this.rimFlare - dt * 1.65);
+    if (this.swirlEnergy > 0) this.swirlEnergy = Math.max(0, this.swirlEnergy - dt * 0.95);
+
     const spot = this.spot;
     // The camera breathes a little, so the picture is never quite still.
     const sway = Math.sin(this.time * 0.37) * 0.035;
     this.wide += ((lined ? 1 : 0) - this.wide) * Math.min(1, dt * 2.2);
     if (this.wide < 0.002) this.wide = 0;
     if (this.standing) {
-      const { holder, biped } = this.standing;
+      const { holder, biped, hero } = this.standing;
       holder.visible = !lined;
       holder.position.copy(this.feet);
       holder.rotation.y = spot.from + TURN + this.spin;
+      biped.skin.setRim(HERO_COLORS[hero][1], BASE_RIM + this.rimFlare * this.rimFlare * 0.85);
       // On show: the hero looks about now and then, and at times at whoever is looking at them.
       biped.onShow(true, camera.position);
       // Feet on level ground where the hero stands, so the weight can go from one leg to the other.
       biped.standOn(LEVEL, true);
       if (!lined) biped.update(dt);
     }
+
+    // Update pooled ember swirl around the featured hero (hidden during V-lineup).
+    const showEmbers = !lined && this.standing !== null && this.swirlEnergy > 0.01;
+    this.embers.visible = showEmbers;
+    if (showEmbers) {
+      const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const e = this.swirlEnergy;
+      for (let i = 0; i < EMBER_COUNT; i++) {
+        const p = this.emberPhase[i]!;
+        const rise = ((1 - e) * 1.35 + (i / EMBER_COUNT)) % 1;
+        const angle = p + this.time * (2.6 + (i % 4) * 0.35) + rise * 2.4;
+        const radius = 0.55 + Math.sin(rise * Math.PI) * 0.45 + (i % 3) * 0.12;
+        this.emberPos[i * 3] = this.feet.x + Math.cos(angle) * radius;
+        this.emberPos[i * 3 + 1] = this.feet.y + 0.15 + rise * 2.1;
+        this.emberPos[i * 3 + 2] = this.feet.z + Math.sin(angle) * radius;
+      }
+      posAttr.needsUpdate = true;
+      this.emberMat.opacity = Math.min(0.85, e * 1.15);
+    }
+
     if (lined) {
       lined.age += dt;
       // Each strikes their pose in turn, from the point of the V outwards, and holds it.
@@ -410,6 +556,17 @@ export class Stage {
         poser.biped.update(dt);
       });
     }
+
+    // Unlit emissive victory ground spotlight beneath the winning V-lineup.
+    const w = this.wide * this.wide * (3 - 2 * this.wide);
+    this.victoryGlow.visible = lined !== null && w > 0.02;
+    if (this.victoryGlow.visible) {
+      this.victoryGlow.position.set(this.middle.x, this.middle.y + 0.03, this.middle.z);
+      const pulse = 1 + Math.sin(this.time * 1.6) * 0.04;
+      this.victoryGlow.scale.set(pulse, 1, pulse);
+      this.victoryGlowMat.opacity = 0.56 * w;
+    }
+
     // The camera stands back from the one hero to the middle of the line-up, far enough to fit them all in the
     // room right of the summary, and nearer with its view opened wider where something stands behind it.
     const framing = this.framing;
@@ -430,8 +587,8 @@ export class Stage {
       this.lineFov = fit.fov;
       this.lineAcross = fit.across;
     }
-    const w = this.wide * this.wide * (3 - 2 * this.wide);
-    framing.distance = FRAMING.distance + (this.lineFar - FRAMING.distance) * w;
+    const dollyPull = (1 - w) * Math.sin(this.dolly * Math.PI) * -0.34;
+    framing.distance = FRAMING.distance + dollyPull + (this.lineFar - FRAMING.distance) * w;
     framing.eye = FRAMING.eye + (LINE_FRAMING.eye - FRAMING.eye) * w;
     framing.aim = FRAMING.aim + (LINE_FRAMING.aim - FRAMING.aim) * w;
     framing.fov = FRAMING.fov + (this.lineFov - FRAMING.fov) * w;

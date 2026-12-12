@@ -146,7 +146,7 @@ export class ShamanFx implements HeroFx {
     this.b.wave(at, radius, STORM.paintHot, 0.45, 0.95, true);
     this.b.wave(at, radius * 0.55, STORM.paintMid, 0.3, 0.6, true);
     this.b.sparks(above, UP, STORM, 18, 11, 0.15, 8);
-    fx.scorch(at, UP, radius * 0.5, 4);
+    fx.decal('lightning', at, UP, radius * 0.85, 10);
     fx.flashLight(above, STORM.light, 70, 0.3);
   }
 
@@ -206,6 +206,7 @@ export class ShamanFx implements HeroFx {
     this.b.wave(pos, SHAMAN.thunderhead.auraRadius, this.b.rim(STORM, team), 0.6, 0.8, true);
     this.b.wave(pos, 4, [1.2, 1.3, 1.5], 0.35, 0.6, true);
     this.b.scraps(this.b.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.3, 0.24], 14, 7, 0.16);
+    fx.decal('lightning', pos, UP, 2.8, 11);
     fx.flashLight(this.b.v3.set(pos.x, pos.y + 4, pos.z), STORM.light, 120, 0.5);
   }
 

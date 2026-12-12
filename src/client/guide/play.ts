@@ -12,13 +12,23 @@ import type { Sitting } from '../match/session';
 import type { Menu } from '../menu/menu';
 import type { Settings } from '../settings';
 import type { GuideCard } from './card';
-import { Guide, type GuideNames, type GuideSight, type GuideSlot, guideState, keepGuideState, ultReadyText } from './guide';
+import {
+  Guide,
+  type GuideNames,
+  type GuideSight,
+  type GuideSlot,
+  cameraTipText,
+  guideState,
+  keepGuideState,
+  shouldShowCameraTip,
+  ultReadyText,
+} from './guide';
 
 /** What the guided match needs of the game around it. */
 export interface GuidedHost {
   readonly menu: Pick<Menu, 'offerGuide' | 'setGuideOn'>;
-  readonly card: Pick<GuideCard, 'start' | 'stop' | 'ticked' | 'say' | 'fit' | 'update'>;
-  readonly audio: Pick<GameAudio, 'play'>;
+  readonly card: Pick<GuideCard, 'start' | 'stop' | 'ticked' | 'say' | 'fit' | 'update'> & Partial<Pick<GuideCard, 'tip'>>;
+  readonly audio: Pick<GameAudio, 'play'> & { uiSound?(kind: 'unlock'): void };
   readonly settings: Pick<Settings, 'keys' | 'hudWidth' | 'hudSize'>;
   /** The size of the picture, for the card to keep clear of the display. */
   readonly gfx: { readonly width: number; readonly height: number };
@@ -89,6 +99,7 @@ export class GuidedMatch {
     this.forget();
     this.look();
     host.card.start(this.guide.goals);
+    host.card.tip?.(shouldShowCameraTip(this.guide.goals) ? cameraTipText(host.settings.keys) : null);
     host.menu.setGuideOn(true);
   }
 
@@ -194,7 +205,10 @@ export class GuidedMatch {
       if (ticked.length > 0) {
         host.card.ticked(ticked);
         host.audio.play(this.guide.finished ? 'ui.done' : 'ui.tick');
+        if (this.guide.finished) host.audio.uiSound?.('unlock');
       }
+      // Show the gentle Over-the-Shoulder camera toggle tip once basic combat steps are cleared.
+      host.card.tip?.(shouldShowCameraTip(this.guide.goals) ? cameraTipText(host.settings.keys) : null);
       // The first time the ultimate is full, the card says so, in fire.
       const ultGoal = this.guide.goals.find((g) => g.id === 'ult');
       if (ultGoal && !ultGoal.done) host.card.say('ult', hero.alive && heroState.ult >= 100 ? ultReadyText(this.names(), host.settings.keys) : null);

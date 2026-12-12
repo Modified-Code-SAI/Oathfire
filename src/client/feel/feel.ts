@@ -454,6 +454,9 @@ const BRACE = { dip: 0.55, roll: 0.35, shake: 0.06 };
 /** A blow this big is felt in full. */
 const BRACE_FULL = 500;
 const SHIELD_BROKEN = { lens: -2, roll: 1.4, dip: 0.8, shake: 0.22, glow: 0.3 };
+/** Breaking an enemy's barrier or ward: a crisp shatter surge felt in both first-person and over-the-shoulder. */
+export const BARRIER_SHATTER_LIGHT = 0xffe49c;
+const ENEMY_BARRIER_BROKEN = { lens: -1.6, wide: 2.8, back: -0.22, roll: 1.2, hold: 0.045, shake: 0.16, glow: 0.36, shock: 0.5 };
 /** Raising it: the eye settles a little behind it and the view draws in. */
 const RAISED = { dip: 0.3, lens: -0.6 };
 /** The colour of struck iron at the edges of sight. */
@@ -634,6 +637,10 @@ export interface FeelHooks {
   shake(amount: number): void;
   /** Lights the edges of the player's sight in a colour, for a moment. */
   flash?(color: number, amount: number): void;
+  /** Local visual hitstop (seconds) for the player's own 3rd-person body and crosshair punch (zero sim stall). */
+  hitstop?(seconds: number): void;
+  /** Radial impact/shock pulse strength (0..1), consumed by post-FX when available. */
+  shock?(strength: number): void;
 }
 
 /** What the game knows when an event comes in. */
@@ -657,6 +664,16 @@ export class Feel {
   roll = 0;
   /** Extra field of view, in degrees. */
   fov = 0;
+  /** 3rd-person over-the-shoulder recoil/pull distance in metres (+ pulls back, - punches in). */
+  shoulderBack = 0;
+  /** 3rd-person over-the-shoulder lateral kick in metres. */
+  shoulderSide = 0;
+  /** 3rd-person over-the-shoulder vertical kick in metres. */
+  shoulderUp = 0;
+  /** 3rd-person over-the-shoulder roll accent in radians. */
+  shoulderRoll = 0;
+  /** Heroic ultimate camera pull-back driver (0..1+). */
+  ultZoom = 0;
   /** How many foes the player has put down in a row, each within `STREAK_GAP` of the last. */
   streak = 0;
 
@@ -664,6 +681,11 @@ export class Feel {
   private readonly tilt = new Punch(16);
   private readonly lens = new Punch(13);
   private readonly wide = new Punch(6.5);
+  private readonly sBack = new Punch(11);
+  private readonly sSide = new Punch(12);
+  private readonly sUp = new Punch(12);
+  private readonly sRoll = new Punch(15);
+  private readonly sUlt = new Punch(4.5);
   /** Seconds the arms are held still for, on a blow that has just landed. */
   private hold = 0;
   /** A blow struck whose swing has yet to reach its target on screen, and in how many seconds it will. */
@@ -748,8 +770,9 @@ export class Feel {
   constructor(private readonly hooks: FeelHooks) {}
 
   reset(): void {
-    for (const p of [this.lift, this.tilt, this.lens, this.wide]) p.x = p.v = 0;
+    for (const p of [this.lift, this.tilt, this.lens, this.wide, this.sBack, this.sSide, this.sUp, this.sRoll, this.sUlt]) p.x = p.v = 0;
     this.pitch = this.roll = this.fov = 0;
+    this.shoulderBack = this.shoulderSide = this.shoulderUp = this.shoulderRoll = this.ultZoom = 0;
     this.hold = 0;
     this.coming = null;
     this.streak = 0;
@@ -802,6 +825,7 @@ export class Feel {
   }
 
   step(dt: number): void {
+    if (!Number.isFinite(dt) || dt < 0) return;
     this.clock += dt;
     if (this.relief >= 0) {
       this.relief -= dt;
@@ -851,13 +875,28 @@ export class Feel {
     this.pitch = (this.lift.step(dt) - sag) * DEG;
     this.roll = (this.tilt.step(dt) + sway) * DEG;
     this.fov = this.lens.step(dt) + this.wide.step(dt);
+    this.shoulderBack = this.sBack.step(dt);
+    this.shoulderSide = this.sSide.step(dt);
+    this.shoulderUp = this.sUp.step(dt);
+    this.shoulderRoll = this.sRoll.step(dt) * DEG;
+    this.ultZoom = this.sUlt.step(dt);
+  }
+
+  /** Local visual hitstop: holds FPS arms and notifies OTS body + crosshair without stalling the sim. */
+  private freeze(seconds: number): void {
+    if (seconds <= 0) return;
+    this.hold = Math.max(this.hold, seconds);
+    this.hooks.hitstop?.(seconds);
   }
 
   /** The player let their ultimate go. */
   ultimate(): void {
     this.wide.punch(7.5);
     this.lift.punch(-0.8);
+    this.sUlt.punch(1);
+    this.sBack.punch(0.25);
     this.hooks.shake(0.24);
+    this.hooks.shock?.(0.65);
   }
 
   /** The player's held flame gives out: let go, it eases off; burned dry, the staff coughs and kicks up. */
@@ -937,6 +976,10 @@ export class Feel {
         this.side = -this.side;
         this.lift.punch(t.lift);
         this.tilt.punch(t.roll * this.side);
+        const w = Math.min(1, t.lift / 1.5);
+        this.sBack.punch(0.04 + 0.14 * w);
+        this.sSide.punch(0.025 * w * this.side);
+        this.sRoll.punch(t.roll * 0.55 * this.side);
         if (t.shake > 0) this.hooks.shake(t.shake);
         break;
       }
@@ -1016,10 +1059,14 @@ export class Feel {
         if (ev.unit !== c.me) break;
         this.lift.punch(0.6 + ev.charge * 1.6);
         this.lens.punch(-(0.5 + ev.charge * 1.5));
+        this.sBack.punch(0.14 + ev.charge * 0.28);
+        this.sUp.punch(0.03 + ev.charge * 0.05);
         // Through whoever it finds, and lit with its heat when it finds someone.
         if (ev.hits > 0) {
           this.lens.punch(LANCE_HITS.lens * Math.min(ev.hits, 3));
           this.hooks.flash?.(HEAT, LANCE_HITS.glow);
+          if (ev.charge >= 0.4) this.freeze(0.035 + ev.charge * 0.015);
+          this.hooks.shock?.(0.25 + ev.charge * 0.25);
         }
         break;
       case 'melee': {
@@ -1109,9 +1156,14 @@ export class Feel {
           this.side = -this.side;
           this.lift.punch(-RIFT_BREAKS.dip);
           this.tilt.punch(RIFT_BREAKS.roll * this.side);
+          this.sBack.punch(-0.2);
+          this.sUp.punch(-0.08);
+          this.sRoll.punch(0.9 * this.side);
           if (ev.hits <= 0) break;
           this.lens.punch(RIFT_BREAKS.lens);
           this.hooks.flash?.(EARTHLIGHT, RIFT_BREAKS.glow);
+          this.freeze(0.05);
+          this.hooks.shock?.(0.55);
           break;
         }
         if (ev.kind === 'ember') {
@@ -1167,6 +1219,8 @@ export class Feel {
         if (ev.ability === 'avalanche') {
           this.lift.punch(AVALANCHE_UP.lift);
           this.wide.punch(AVALANCHE_UP.wide);
+          this.sBack.punch(0.38);
+          this.sUp.punch(-0.08);
           this.hooks.shake(AVALANCHE_UP.shake);
           break;
         }
@@ -1178,6 +1232,7 @@ export class Feel {
         if (ev.ability === 'suncrowned') {
           this.lift.punch(SUNCROWNED.lift);
           this.wide.punch(SUNCROWNED.wide);
+          this.sUlt.punch(0.7);
           this.hooks.shake(SUNCROWNED.shake);
           this.hooks.flash?.(HALLOW, SUNCROWNED.glow);
           break;
@@ -1190,6 +1245,7 @@ export class Feel {
         if (ev.ability === 'walkingStorm') {
           this.lift.punch(WALKING_STORM.lift);
           this.wide.punch(WALKING_STORM.wide);
+          this.sUlt.punch(0.7);
           this.hooks.shake(WALKING_STORM.shake);
           this.hooks.flash?.(STORMLIGHT, WALKING_STORM.glow);
           break;
@@ -1197,6 +1253,7 @@ export class Feel {
         if (ev.ability === 'bonetide') {
           this.lift.punch(-BONETIDE.dip);
           this.lens.punch(BONETIDE.lens);
+          this.sUlt.punch(0.7);
           this.hooks.shake(BONETIDE.shake);
           this.hooks.flash?.(DRAIN, BONETIDE.glow);
           break;
@@ -1211,6 +1268,8 @@ export class Feel {
           this.leaptAt = this.clock;
           this.lift.punch(GALE.lift);
           this.wide.punch(GALE.wide);
+          this.sBack.punch(0.32);
+          this.sUp.punch(-0.06);
           this.hooks.shake(GALE.shake);
           break;
         }
@@ -1221,6 +1280,12 @@ export class Feel {
         this.tilt.punch(shape.roll * this.side);
         this.wide.punch(shape.wide);
         this.lens.punch(shape.lens);
+        if (shape.wide >= 3) {
+          this.sBack.punch(0.32);
+          this.sRoll.punch(shape.roll * 0.6 * this.side);
+        } else if (shape.lens <= -1.2) {
+          this.sBack.punch(-0.14);
+        }
         if (shape.shake > 0) this.hooks.shake(shape.shake);
         if (shape.glow) this.hooks.flash?.(shape.glow[0], shape.glow[1]);
         break;
@@ -1246,7 +1311,12 @@ export class Feel {
           this.lift.punch(-VAULT_LANDS.dip);
           this.lens.punch(VAULT_LANDS.lens - VAULT_LANDS.more * Math.min(ev.hits, 3));
           this.hooks.shake(VAULT_LANDS.shake + 0.03 * Math.min(ev.hits, 3));
-          if (ev.hits > 0) this.hooks.flash?.(EARTHLIGHT, VAULT_LANDS.glow);
+          if (ev.hits > 0) {
+            this.hooks.flash?.(EARTHLIGHT, VAULT_LANDS.glow);
+            this.freeze(0.04);
+            this.sBack.punch(-0.16);
+            this.hooks.shock?.(0.4);
+          }
           break;
         }
         if (ev.unit === c.me && ev.ability === 'avalanche') {
@@ -1255,7 +1325,12 @@ export class Feel {
           this.lift.punch(-AVALANCHE_DOWN.dip);
           this.lens.punch(AVALANCHE_DOWN.lens);
           this.tilt.punch(AVALANCHE_DOWN.roll * this.side);
+          this.sBack.punch(-0.24);
+          this.sUp.punch(-0.08);
+          this.sRoll.punch(1.1 * this.side);
           this.hooks.flash?.(IRONLIGHT, AVALANCHE_DOWN.glow);
+          this.hooks.shock?.(0.6);
+          if (ev.hits > 0) this.freeze(0.05);
           break;
         }
         if (ev.unit === c.me && ev.ability === 'unbroken') {
@@ -1287,14 +1362,22 @@ export class Feel {
           if (ev.hits <= 0) break;
           this.lens.punch(KNIVES.lens - KNIVES.more * Math.min(4, ev.hits - 1));
           this.hooks.flash?.(VEIL, KNIVES.glow);
+          this.freeze(0.04);
+          this.sRoll.punch(1.2 * this.side);
+          this.hooks.shock?.(0.38);
           break;
         }
         if (ev.unit === c.me && ev.ability === 'dirgeOfDusk') {
           // A toll, heavier for every foe it reaches.
           this.lens.punch(DIRGE.lens - DIRGE.more * Math.min(4, ev.hits));
           this.lift.punch(-DIRGE.dip);
+          this.sBack.punch(-0.18);
           this.hooks.shake(DIRGE.shake);
           this.hooks.flash?.(DUSKFALL, DIRGE.glow);
+          if (ev.hits > 0) {
+            this.freeze(0.045);
+            this.hooks.shock?.(0.45);
+          }
           break;
         }
         if (ev.unit === c.me && ROARS.has(ev.ability)) {
@@ -1318,11 +1401,17 @@ export class Feel {
           this.lens.punch(STEP_BACK.lens);
           this.tilt.punch(STEP_BACK.roll * this.side);
           this.lift.punch(STEP_BACK.lift);
+          this.sBack.punch(-0.28);
+          this.sRoll.punch(1.4 * this.side);
           this.hooks.shake(STEP_BACK.shake);
           this.hooks.flash?.(VEIL, STEP_BACK.glow);
+          this.hooks.shock?.(0.3);
         } else {
           this.lift.punch(STEP_OUT.lift);
+          this.sBack.punch(0.42);
+          this.sUp.punch(-0.04);
           this.hooks.shake(STEP_OUT.shake);
+          this.hooks.shock?.(0.35);
         }
         break;
       }
@@ -1412,12 +1501,27 @@ export class Feel {
         break;
       }
       case 'barrierHit': {
+        // Shattering an enemy's barrier or ward: crisp surge with brief local hitstop.
+        if (ev.broken && c.mine(ev.source) && ev.barrier !== this.shield && !this.walls.has(ev.barrier)) {
+          this.side = -this.side;
+          this.lens.punch(ENEMY_BARRIER_BROKEN.lens);
+          this.wide.punch(ENEMY_BARRIER_BROKEN.wide);
+          this.sBack.punch(ENEMY_BARRIER_BROKEN.back);
+          this.sRoll.punch(ENEMY_BARRIER_BROKEN.roll * this.side);
+          this.freeze(ENEMY_BARRIER_BROKEN.hold);
+          this.hooks.shake(ENEMY_BARRIER_BROKEN.shake);
+          this.hooks.flash?.(BARRIER_SHATTER_LIGHT, ENEMY_BARRIER_BROKEN.glow);
+          this.hooks.shock?.(ENEMY_BARRIER_BROKEN.shock);
+          break;
+        }
         // A blow taken on the player's own shield.
         if (ev.barrier !== this.shield || ev.broken) break;
         const weight = Math.min(1, 0.35 + ev.amount / BRACE_FULL);
         this.side = -this.side;
         this.lift.punch(-BRACE.dip * weight);
         this.tilt.punch(BRACE.roll * weight * this.side);
+        this.sBack.punch(0.08 + 0.14 * weight);
+        this.sRoll.punch(BRACE.roll * 0.8 * weight * this.side);
         this.hooks.shake(BRACE.shake * weight);
         break;
       }
@@ -1429,8 +1533,11 @@ export class Feel {
           this.lens.punch(SHIELD_BROKEN.lens);
           this.tilt.punch(SHIELD_BROKEN.roll * this.side);
           this.lift.punch(-SHIELD_BROKEN.dip);
+          this.sBack.punch(0.3);
+          this.sRoll.punch(1.4 * this.side);
           this.hooks.shake(SHIELD_BROKEN.shake);
           this.hooks.flash?.(IRONLIGHT, SHIELD_BROKEN.glow);
+          this.hooks.shock?.(0.45);
           break;
         }
         const wall = this.walls.get(ev.barrier);
@@ -1439,8 +1546,11 @@ export class Feel {
         this.side = -this.side;
         this.lens.punch(SHATTER.lens);
         this.tilt.punch(SHATTER.roll * this.side);
+        this.sBack.punch(0.3);
+        this.sRoll.punch(1.4 * this.side);
         this.hooks.shake(SHATTER.shake);
         this.hooks.flash?.(wall, SHATTER.glow);
+        this.hooks.shock?.(0.45);
         break;
       case 'heal':
         // Health given back: a breath of the healer's colour.
@@ -1572,6 +1682,7 @@ export class Feel {
         } else if (!ev.killed && ev.amount >= HEAVY_LANDS) {
           // A heavy shot landing far off is felt as a small catch of breath, not a shake.
           this.lens.punch(-Math.min(1.1, 0.35 + ev.amount / 900));
+          this.sBack.punch(-0.08);
         } else if (!ev.killed && LIGHT_LANDS.has(ev.ability) && c.tick - this.lastLight >= LIGHT_LAND.gap) {
           // A light one, a flicker.
           if (ev.ability !== 'lingeringCinder' || ev.amount > CINDER_BURN) {
@@ -1583,9 +1694,14 @@ export class Feel {
           this.streak = this.clock - this.lastKill <= STREAK_GAP ? this.streak + 1 : 1;
           this.lastKill = this.clock;
           const more = Math.min(this.streak - 1, FELLED.most);
-          this.hold = Math.max(this.hold, FELLED.hold + FELLED.holdMore * more);
+          this.freeze(FELLED.hold + FELLED.holdMore * more);
           this.lens.punch(FELLED.lens - FELLED.more * more);
+          this.side = -this.side;
+          this.sBack.punch(-0.18 - 0.05 * more);
+          this.sUp.punch(0.03);
+          this.sRoll.punch((0.7 + 0.25 * more) * this.side);
           this.hooks.shake(FELLED.shake);
+          this.hooks.shock?.(0.38 + 0.12 * more);
           const hero = heroOfAbility(ev.ability) ?? this.hero;
           if (hero) this.hooks.flash?.(HERO_LIGHT[hero], FELLED.glow + FELLED.glowMore * more);
           return true;
@@ -1632,9 +1748,14 @@ export class Feel {
 
   /** A blow that lands: the arms stop in it for a moment and the eye takes the jolt. */
   private land(b: Blow, side: number): void {
-    this.hold = Math.max(this.hold, b.hold);
+    this.freeze(b.hold);
     this.tilt.punch(b.roll * (side || 1));
     this.lift.punch(-b.dip);
+    this.sBack.punch(-Math.min(0.24, 0.08 + b.dip * 0.14));
+    this.sSide.punch(0.04 * (side || 1));
+    this.sUp.punch(-Math.min(0.08, b.dip * 0.05));
+    this.sRoll.punch(b.roll * 0.75 * (side || 1));
     if (b.shake > 0) this.hooks.shake(b.shake);
+    if (b.shake >= 0.18) this.hooks.shock?.(Math.min(0.6, b.shake * 1.6));
   }
 }

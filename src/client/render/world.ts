@@ -7,6 +7,7 @@ import { setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import { YardProps } from './props';
 import { buildRealWorld } from './realWorld';
+import { setHeroRimScale } from './rig';
 import { type Site, YARD_SITE } from './site';
 import type { WorldVisuals } from './yard';
 
@@ -21,5 +22,6 @@ export const buildWorld = (map: MapDef, shadowMapSize: number, mood: Mood = DEFA
   setHeroRelief(mood.realm.heroRelief ?? 0);
   const [most = 0, knee, toe] = mood.realm.heroDarks ?? [];
   setHeroDarks(most, knee, toe);
+  setHeroRimScale(mood.realm.rimBoost ?? 1);
   return standProps(map, buildRealWorld(map, shadowMapSize, mood, matchOnly, keepClear, site));
 };

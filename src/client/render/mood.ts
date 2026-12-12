@@ -1,14 +1,14 @@
 // The look of the world in one place: where the sun sits and what colour it is, the haze, the photographed
-// materials everything is built from, the cloth colours, and the final colour grade. The game has one look,
-// Golden Hour.
+// materials everything is built from, the cloth colours, and the final colour grade. Golden Hour (`DEFAULT_MOOD`)
+// is the foundation, with distinct "Sun & Storm" per-map moods in `MAP_MOODS` and `moodFor(mapId)`.
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 
 /**
  * The world's materials and weather: photographed stone, timber, tile and earth under a real sky, to sit with
  * the hero models.
  */
-interface Realm {
+export interface Realm {
   /** Material folders in assets/world, each with the metres one repeat of its picture covers. */
   wall: [string, number];
   dressed: [string, number];
@@ -25,9 +25,23 @@ interface Realm {
   /** How strongly the sky lights the world, and how bright the sky itself is drawn. */
   skyLight: number;
   skyBright: number;
+  /** Optional linear RGB tint multiplied into the sky dome and PMREM environment map. Left out, neutral [1, 1, 1]. */
+  skyTint?: Rgb;
   /** Share of the trees that have turned for autumn, and how brightly the windows beyond the walls are lit. */
   autumn: number;
   windowGlow: number;
+  /**
+   * Warm torch/brazier glow boost on twilight/dusk maps (0..1+): intensifies brazier flames, adds warm
+   * emissive bounce pools around fire bowls, and warms the ground IBL bounce without adding dynamic lights.
+   */
+  brazierBounce?: number;
+  /**
+   * Drifting glowing ember/ash motes in the air (0..1+): visible even in cool shadows and slate/twilight
+   * atmospheres such as Hewnhollow and Bellgarth.
+   */
+  emberMotes?: number;
+  /** Multiplier on hero silhouette rim lighting for dusk/dramatic lighting readability (defaults to 1). */
+  rimBoost?: number;
   /**
    * The colour the haze gains as it lies toward the sun, how strongly, and over how many metres sunlit air
    * builds up between the eye and what it sees. Left out, the haze is one colour all round.
@@ -191,4 +205,184 @@ export const DEFAULT_MOOD: Mood = {
     trample: 0.5,
   },
   grade: { exposure: 1.04, saturation: 1.08, shadows: [0.95, 0.97, 1.06], lights: [1.05, 1.01, 0.94], contrast: 0.22, vignette: 0.3 },
+};
+
+/** Derives a per-map mood from Golden Hour without mutating `DEFAULT_MOOD`. */
+const deriveMood = (
+  over: Partial<Omit<Mood, 'realm' | 'grade' | 'mountains'>> & {
+    realm?: Partial<Realm>;
+    grade?: Partial<Mood['grade']>;
+    mountains?: Partial<Mood['mountains']>;
+  },
+): Mood => ({
+  ...DEFAULT_MOOD,
+  ...over,
+  mountains: { ...DEFAULT_MOOD.mountains, ...over.mountains },
+  realm: {
+    ...DEFAULT_MOOD.realm,
+    ...over.realm,
+    tint: { ...DEFAULT_MOOD.realm.tint, ...over.realm?.tint },
+    lift: { ...DEFAULT_MOOD.realm.lift, ...over.realm?.lift },
+  },
+  grade: { ...DEFAULT_MOOD.grade, ...over.grade },
+});
+
+/**
+ * Per-map "Sun & Storm" moods: distinct color scripts and weather signatures while keeping
+ * competitive hero silhouette clarity high everywhere. Sun directions match each map's
+ * architectural sightlines from `site.ts`.
+ */
+export const MAP_MOODS: Readonly<Record<string, Mood>> = {
+  // Proving Yard: original Golden Hour baseline.
+  yard: DEFAULT_MOOD,
+
+  // Vowbridge — Golden Hour: signature warm amber bridge over the sunlit river.
+  vowbridge: deriveMood({
+    sunDir: [-0.22, 0.62, 0.75],
+    sunColor: 0xffc98c,
+    sunIntensity: 3.45,
+    skyLight: 0xc9c4d6,
+    groundLight: 0x66583c,
+    fogColor: 0xd9c7b4,
+    fogDensity: 0.0048,
+    realm: {
+      skyTint: [1.02, 0.99, 0.94],
+      skyBright: 1.12,
+      windowGlow: 1.7,
+      sunHaze: [0xffb46a, 0.92, 90],
+      sunRays: [0.38, 0.9],
+      motes: 0.65,
+    },
+    grade: { exposure: 1.04, saturation: 1.09, shadows: [0.95, 0.97, 1.06], lights: [1.06, 1.01, 0.93], contrast: 0.22, vignette: 0.3 },
+  }),
+
+  // Harrowmill — Harvest Afternoon: rich amber-gold sun pouring over swaying autumn wheatfields.
+  harrowmill: deriveMood({
+    sunDir: [-0.52, 0.42, 0.74],
+    sunColor: 0xffbd70,
+    sunIntensity: 3.6,
+    skyLight: 0xd2c9c4,
+    groundLight: 0x735b38,
+    skyLightIntensity: 1.72,
+    fogColor: 0xdec7a4,
+    fogDensity: 0.0045,
+    mountains: { haze: 0xc2a58c, rock: 0x7a6c64, snow: 0xfff0d4 },
+    realm: {
+      skyTint: [1.06, 0.97, 0.86],
+      skyLight: 1.28,
+      skyBright: 1.14,
+      autumn: 0.64,
+      windowGlow: 1.5,
+      sunHaze: [0xffaa52, 1.0, 86],
+      grassGlow: [1.55, 2.8],
+      leafGlow: [1.55, 2.8],
+      sunRays: [0.42, 0.92],
+      motes: 0.75,
+      leaves: 0.68,
+      gusts: 0.62,
+    },
+    grade: { exposure: 1.05, saturation: 1.12, shadows: [0.96, 0.95, 1.02], lights: [1.08, 1.01, 0.90], contrast: 0.22, vignette: 0.29 },
+  }),
+
+  // Fanewood — Misty Morning Glade: cool silver-sage morning mist with dappled pale-gold sunbeams.
+  fanewood: deriveMood({
+    sunDir: [-0.6, 0.4, 0.69],
+    sunColor: 0xffe4b8,
+    sunIntensity: 3.15,
+    skyLight: 0xc2d8dd,
+    groundLight: 0x4b5c46,
+    skyLightIntensity: 1.85,
+    fogColor: 0xc4d5d1,
+    fogDensity: 0.0068,
+    mountains: { haze: 0xaabeb9, rock: 0x62706d, snow: 0xf4faf8 },
+    realm: {
+      tint: { dressed: 0xebebe0, plaster: 0xe9eee6, field: 0x7aa878, roof: 0xcfdad8 },
+      skyTint: [0.88, 1.01, 1.05],
+      skyLight: 1.32,
+      skyBright: 1.08,
+      autumn: 0.18,
+      windowGlow: 1.15,
+      sunHaze: [0xddebd8, 0.95, 72],
+      grassGlow: [1.55, 2.7],
+      shadeGrass: 1.18,
+      leafGlow: [1.6, 2.7],
+      sunRays: [0.55, 0.95],
+      motes: 0.85,
+      leaves: 0.38,
+      gusts: 0.42,
+      birds: 11,
+    },
+    grade: { exposure: 1.05, saturation: 1.06, shadows: [0.92, 0.99, 1.05], lights: [1.03, 1.02, 0.96], contrast: 0.2, vignette: 0.28 },
+  }),
+
+  // Bellgarth — Late-Dusk Violet-Gold: dramatic twilight abbey with glowing windows & warm torch/brazier bounce.
+  bellgarth: deriveMood({
+    sunDir: [-0.38, 0.62, 0.68],
+    sunColor: 0xffa060,
+    sunIntensity: 2.75,
+    skyLight: 0x8e86be,
+    groundLight: 0x5c4138,
+    skyLightIntensity: 1.75,
+    fogColor: 0x766c8e,
+    fogDensity: 0.0058,
+    mountains: { haze: 0x6c6184, rock: 0x4d465e, snow: 0xe6d4dc },
+    realm: {
+      skyTint: [0.76, 0.68, 1.04],
+      skyLight: 0.98,
+      skyBright: 0.84,
+      autumn: 0.5,
+      windowGlow: 2.6,
+      brazierBounce: 1.0,
+      emberMotes: 0.28,
+      rimBoost: 1.18,
+      sunHaze: [0xe88b5a, 0.92, 82],
+      grassGlow: [1.1, 3.2],
+      shadeGrass: 0.85,
+      leafGlow: [1.15, 3.2],
+      sunRays: [0.42, 0.9],
+      heroDarks: [0.14, 0.34, 0.003],
+      motes: 0.45,
+      smoke: 0.78,
+      birds: 7,
+    },
+    grade: { exposure: 1.08, saturation: 1.14, shadows: [0.94, 0.92, 1.12], lights: [1.09, 0.99, 0.90], contrast: 0.24, vignette: 0.34 },
+  }),
+
+  // Hewnhollow — High-Altitude Amber-Slate: crisp mountain quarry with cool slate shadows & drifting embers/dust.
+  hewnhollow: deriveMood({
+    sunDir: [-0.3, 0.66, 0.69],
+    sunColor: 0xffbe78,
+    sunIntensity: 3.5,
+    skyLight: 0x9eb2c4,
+    groundLight: 0x5a5046,
+    skyLightIntensity: 1.65,
+    fogColor: 0x9aa3ad,
+    fogDensity: 0.0048,
+    mountains: { haze: 0x8a95a4, rock: 0x5c6470, snow: 0xf2f4f8 },
+    realm: {
+      tint: { dressed: 0xe8e2d8, plaster: 0xe8e4dc, field: 0x7c9674, roof: 0xcfd6de },
+      skyTint: [0.92, 0.96, 1.06],
+      skyLight: 1.18,
+      skyBright: 1.02,
+      autumn: 0.35,
+      windowGlow: 1.9,
+      brazierBounce: 0.35,
+      emberMotes: 0.9,
+      rimBoost: 1.06,
+      sunHaze: [0xf4a45a, 0.85, 96],
+      sunRays: [0.38, 0.88],
+      motes: 0.72,
+      smoke: 0.7,
+      gusts: 0.7,
+      birds: 8,
+    },
+    grade: { exposure: 1.04, saturation: 1.06, shadows: [0.91, 0.96, 1.08], lights: [1.08, 1.00, 0.92], contrast: 0.25, vignette: 0.3 },
+  }),
+};
+
+/** Returns the mood for a map ID, mapping Proving Yard variants and unknown IDs to `MAP_MOODS.yard` (`DEFAULT_MOOD`). */
+export const moodFor = (mapId: string): Mood => {
+  if (Object.prototype.hasOwnProperty.call(MAP_MOODS, mapId)) return MAP_MOODS[mapId]!;
+  if (mapId === 'yard-match' || mapId.startsWith('proving-yard')) return MAP_MOODS.yard!;
+  return DEFAULT_MOOD;
 };

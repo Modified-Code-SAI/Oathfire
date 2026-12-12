@@ -4,14 +4,23 @@ import * as THREE from 'three';
 import { WARRIOR } from '../../../sim/data';
 import type { WorldView } from '../../world';
 import type { ProjectileKind, SimEvent, Unit } from '../../../sim/types';
-import { GroundSheet, type RGB, UP, sigilMap, tv } from '../fx';
+import { GroundSheet, type RGB, UP, heatMap, shockMap, sigilMap, tv } from '../fx';
 import type { Brush } from './brush';
-import { BY_ABILITY, BY_SHOT, DUST, DUST_END, EARTH, IRON, SPLINTER, STEEL, SUN } from './palettes';
+import { BY_ABILITY, BY_SHOT, DUST, DUST_END, EARTH, FOE_RIM, IRON, SPLINTER, STEEL, SUN } from './palettes';
 import type { HeroFx } from './views';
+
+interface Landing {
+  edge: GroundSheet;
+  fill: GroundSheet | null;
+  sweep: GroundSheet | null;
+  age: number;
+  delay: number;
+  enemy: boolean;
+}
 
 export class WarriorFx implements HeroFx {
   /** Circles shown where a leap will land, by the leaper. */
-  private readonly landings = new Map<number, GroundSheet>();
+  private readonly landings = new Map<number, Landing>();
   /** The player's own tower shield while it is up, and where and when it was last struck. */
   myShield = 0;
   shieldStruck = { tick: -1, x: 0, y: 0, z: 0 };
@@ -45,6 +54,7 @@ export class WarriorFx implements HeroFx {
         this.b.puff(foot, DUST, DUST_END, 6, [0.4, 1.3], 0.5, 1.4);
         this.b.wave(foot, 1.8, EARTH.paintHot, 0.35, 0.7);
         this.b.scraps(foot, UP, [0.42, 0.36, 0.3], 8, 5, 0.12);
+        fx.decal('gouge', foot, UP, 1.3, 10);
         break;
       }
       case 'vaultingRush':
@@ -66,13 +76,28 @@ export class WarriorFx implements HeroFx {
         this.b.flash(chest, SUN.hot, 2.6, 0.3);
         break;
       case 'avalanche': {
-        // A circle shows where the warrior will come down.
+        // A circle shows where the warrior will come down; enemy leaps show an inward countdown danger sweep.
         const at = tv(ev.pos);
-        const sheet = new GroundSheet(fx.drawnMat(sigilMap(), this.b.rim(STEEL, unit.team), 0.85));
-        sheet.drape(at, 6.5, this.b.level, 0.08);
-        fx.scene.add(sheet.mesh);
+        const enemy = !this.b.friendly(unit.team);
+        const edge = new GroundSheet(fx.drawnMat(sigilMap(), this.b.rim(STEEL, unit.team), 0.85));
+        edge.drape(at, 6.5, this.b.level, 0.08);
+        edge.mesh.renderOrder = 1;
+        let fill: GroundSheet | null = null;
+        let sweep: GroundSheet | null = null;
+        if (enemy) {
+          fill = new GroundSheet(fx.drawnMat(heatMap(), FOE_RIM, 0.38, false));
+          fill.like(edge);
+          fill.picture(0);
+          sweep = new GroundSheet(fx.drawnMat(shockMap(), FOE_RIM, 0.95, true));
+          sweep.like(edge);
+          sweep.mesh.renderOrder = 2;
+          fx.scene.add(fill.mesh, sweep.mesh);
+        }
+        fx.scene.add(edge.mesh);
+        const flat = Math.hypot(at.x - feet.x, at.z - feet.z);
+        const delay = WARRIOR.avalanche.leapTimeMin + (WARRIOR.avalanche.leapTimeMax - WARRIOR.avalanche.leapTimeMin) * Math.min(1, flat / WARRIOR.avalanche.range);
         this.dropLanding(ev.unit);
-        this.landings.set(ev.unit, sheet);
+        this.landings.set(ev.unit, { edge, fill, sweep, age: 0, delay: Math.max(0.15, delay), enemy });
         this.b.puff(feet, DUST, DUST_END, 8, [0.6, 2], 0.5, 2);
         this.b.wave(feet, 2.4, EARTH.paintHot, 0.4, 0.8);
         break;
@@ -146,7 +171,7 @@ export class WarriorFx implements HeroFx {
         this.b.wave(p, ev.radius * 0.55, EARTH.paintMid, 0.4, 0.5, true);
         this.b.puff(p, DUST, DUST_END, 9, [0.5, 1.8], 0.45, ev.radius * 0.5);
         this.b.scraps(this.b.v3.set(p.x, p.y + 0.2, p.z), UP, [0.42, 0.36, 0.3], 10, 6, 0.13);
-        fx.scorch(p, UP, ev.radius * 0.4, 4);
+        fx.decal('gouge', p, UP, ev.radius * 0.6, 11);
         // Dust rolls out along the ground from under him, so whoever landed sees it too.
         for (let i = 0; i < 10; i++) {
           const a = (i / 10) * Math.PI * 2;
@@ -155,7 +180,8 @@ export class WarriorFx implements HeroFx {
         break;
       case 'avalanche':
         this.dropLanding(ev.unit);
-        this.b.slam(p, ev.radius, EARTH, [0.42, 0.36, 0.3]);
+        this.b.slam(p, ev.radius, EARTH, [0.42, 0.36, 0.3], 'scorch');
+        fx.decal('gouge', p, UP, ev.radius * 0.7, 12);
         break;
       default:
         return false;
@@ -166,8 +192,34 @@ export class WarriorFx implements HeroFx {
   /** The ground glows along the line a moment before it breaks, with both edges of the danger marked. */
   riftComing(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, delay: number, team: number): void {
     const { fx } = this.b;
+    const enemy = !this.b.friendly(team);
     const tint = this.b.rim(EARTH, team);
     const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+    // Crisp flat danger corridor with inward-closing edge rails so Riftcleave is hyper-readable in 5v5 fights.
+    const corridor = new THREE.Group();
+    corridor.position.set(pos.x, pos.y + 0.08, pos.z);
+    corridor.rotation.y = yaw;
+    const floorMat = fx.flatMat(tint, enemy ? 0.24 : 0.12, true);
+    const floor = new THREE.Mesh(fx.planeGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.scale.set(halfWidth, length * 0.5, 1);
+    floor.position.set(0, 0, -length * 0.5);
+    const railMat = fx.flatMat(tint, enemy ? 0.92 : 0.65, true);
+    const leftRail = new THREE.Mesh(fx.planeGeo, railMat);
+    const rightRail = new THREE.Mesh(fx.planeGeo, railMat);
+    for (const rail of [leftRail, rightRail]) {
+      rail.rotation.x = -Math.PI / 2;
+      rail.scale.set(0.08, length * 0.5, 1);
+      rail.position.set(0, 0.02, -length * 0.5);
+    }
+    corridor.add(floor, leftRail, rightRail);
+    fx.addTransient([corridor], Math.max(0.05, delay), (t) => {
+      const inset = halfWidth - (halfWidth - 0.12) * t;
+      leftRail.position.x = -inset;
+      rightRail.position.x = inset;
+      floorMat.opacity = (enemy ? 0.24 : 0.12) * (0.65 + 0.35 * t);
+      railMat.opacity = (enemy ? 0.92 : 0.65) * (0.7 + 0.3 * t);
+    });
     this.b.along(pos, yaw, length, halfWidth * 0.3, (x, y, z) => {
       fx.glow.spawn({ pos: this.b.v2.set(x, y + 0.08, z), vel: this.b.v1.set(0, fx.rand(0.3, 1), 0), life: delay + 0.1, size: [0.34, 0.08], color: tint, colorEnd: tint });
       this.b.fog({ pos: this.b.v2.set(x, y + 0.1, z), vel: this.b.v1.set(0, fx.rand(0.4, 1.2), 0), life: delay + fx.rand(0.1, 0.3), size: [0.3, 0.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1 });
@@ -216,6 +268,11 @@ export class WarriorFx implements HeroFx {
       const near = Math.min(1, Math.hypot(at.x - me.pos.x, at.z - me.pos.z) / 10);
       this.b.flash(at, EARTH.hot, 1.1 + 1.3 * near, 0.22);
       fx.flashLight(at, EARTH.light, 30, 0.3);
+    }
+    for (const share of [0.25, 0.55, 0.85]) {
+      const gx = pos.x + fwdX * length * share;
+      const gz = pos.z + fwdZ * length * share;
+      fx.decal('gouge', this.b.v3.set(gx, fx.ground(gx, gz, pos.y), gz), UP, Math.max(1.2, halfWidth * 1.1), 12);
     }
   }
 
@@ -319,10 +376,18 @@ export class WarriorFx implements HeroFx {
   }
 
   private dropLanding(unitId: number): void {
-    const sheet = this.landings.get(unitId);
-    if (!sheet) return;
-    this.b.fx.scene.remove(sheet.mesh);
-    sheet.dispose();
+    const entry = this.landings.get(unitId);
+    if (!entry) return;
+    this.b.fx.scene.remove(entry.edge.mesh);
+    entry.edge.dispose();
+    if (entry.fill) {
+      this.b.fx.scene.remove(entry.fill.mesh);
+      entry.fill.dispose();
+    }
+    if (entry.sweep) {
+      this.b.fx.scene.remove(entry.sweep.mesh);
+      entry.sweep.dispose();
+    }
     this.landings.delete(unitId);
   }
 
@@ -350,15 +415,26 @@ export class WarriorFx implements HeroFx {
   }
 
   /** A landing circle turns while the warrior is in the air, and is cleared if the leap never lands. */
-  updateLandings(sim: WorldView, time: number): void {
-    for (const [id, sheet] of this.landings) {
+  updateLandings(sim: WorldView, dt: number, time: number): void {
+    for (const [id, entry] of this.landings) {
       const unit = sim.unit(id);
       if (!unit || !unit.alive || (unit.grounded && !unit.hero?.airLock)) {
         this.dropLanding(id);
         continue;
       }
-      sheet.picture(1, time * 1.5);
-      sheet.material.opacity = 0.7 + Math.sin(time * 10) * 0.15;
+      entry.age += dt;
+      const t = Math.min(1, entry.age / entry.delay);
+      entry.edge.picture(1, time * (entry.enemy ? 2.1 : 1.5));
+      entry.edge.material.opacity = 0.72 + Math.sin(time * 12) * 0.16;
+      if (entry.fill) {
+        entry.fill.picture(t);
+        entry.fill.material.opacity = 0.26 + 0.28 * t;
+      }
+      if (entry.sweep) {
+        entry.sweep.picture(Math.max(0.08, 1 - t));
+        const pulse = t > 0.65 ? 0.8 + 0.2 * Math.sin(time * 26) : 1;
+        entry.sweep.material.opacity = (0.65 + 0.35 * t) * pulse;
+      }
     }
   }
 }

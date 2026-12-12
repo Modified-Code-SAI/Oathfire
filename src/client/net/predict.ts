@@ -268,9 +268,11 @@ export interface Reconciled {
   late: SimEvent[];
   /** An input of this player's reached the server too late to be used. */
   missed: boolean;
+  /** True when the hero respawned or was deliberately relocated and should hard-snap without smoothing. */
+  teleported?: boolean;
 }
 
-const NOTHING: Reconciled = { rolledBack: false, moved: { x: 0, y: 0, z: 0 }, late: [], missed: false };
+const NOTHING: Reconciled = { rolledBack: false, moved: { x: 0, y: 0, z: 0 }, late: [], missed: false, teleported: false };
 const NO_EVENTS: ReadonlyMap<string, number> = new Map();
 /** Two results closer than this are the same. Covers the last digits of sin and cos differing between browsers. */
 const TOLERANCE = 1e-9;
@@ -735,6 +737,7 @@ export class Predictor {
     }
 
     const before = { ...this.me.pos };
+    const wasAlive = this.me.alive;
     restoreState(me, word.hero, KEPT_ON_RESTORE);
     if (frame) restoreCounters(this.sim, frame.counters);
     this.sim.tick = tick;
@@ -789,7 +792,8 @@ export class Predictor {
     }
     this.liveLast = last;
     this.liveOwed = owed;
-    return { rolledBack: true, moved: this.movedFrom(before), late, missed };
+    const teleported = !wasAlive && this.me.alive;
+    return { rolledBack: true, moved: this.movedFrom(before), late, missed, teleported };
   }
 
   /** True if the server's word matches what was predicted for the same tick. */

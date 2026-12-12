@@ -4,7 +4,7 @@
 // blows are main.ts's (`jolt`); this is everything else the display, the dummies and the replays are told.
 
 import * as THREE from 'three';
-import { TICK_RATE } from '../../sim/data';
+import { HERO_IDS, TICK_RATE, formsOf } from '../../sim/data';
 import type { SimEvent } from '../../sim/types';
 import { CHORUSES } from '../feel/feel';
 import type { GuidedMatch } from '../guide/play';
@@ -20,10 +20,16 @@ import type { Seat } from './session';
 /** The abilities whose blows are thrown from where they burst, not from whoever cast them. */
 const BLASTS = new Set(['cinderBurst', 'cinderfall', 'sparkBurst', 'emberRain', 'scorchedExit', 'starfallRide']);
 
+/** Ultimate ability names across all heroes, for killfeed highlighting. */
+const ULT_ABILITIES: ReadonlySet<string> = new Set([
+  ...HERO_IDS.flatMap((hero) => formsOf(hero, 'ult')),
+  'thunderheadTotem',
+]);
+
 /** What the telling of blows needs of the game around it. */
 export interface BlowsHost {
   readonly hud: Pick<Hud, 'fired' | 'hurt' | 'hit' | 'damageNumber' | 'immune' | 'healed' | 'healNumber' | 'shieldNumber' | 'kill' | 'feed' | 'setFallen' | 'fallenAccount' | 'ultReady' | 'notice' | 'assist'>;
-  readonly impactHud: Pick<ImpactHud, 'mend' | 'tally'>;
+  readonly impactHud: Pick<ImpactHud, 'mend' | 'tally'> & Partial<Pick<ImpactHud, 'eliminate' | 'shieldBreak'>>;
   readonly fx: Pick<Effects, 'strawBurst' | 'heroFall'>;
   readonly replays: Pick<Replays, 'fallen' | 'stop'>;
   readonly guided: Pick<GuidedMatch, 'hitFoe'>;
@@ -76,7 +82,10 @@ export class BlowsTold {
    */
   watchAssists(): void {
     const { session } = this.now;
-    if (session.me.assists > this.assistsTold && this.lastFoeDown) this.host.hud.assist(this.lastFoeDown);
+    if (session.me.assists > this.assistsTold && this.lastFoeDown) {
+      this.host.hud.assist(this.lastFoeDown);
+      this.host.impactHud.eliminate?.(this.lastFoeDown, { assist: true });
+    }
     this.assistsTold = session.me.assists;
   }
 
@@ -111,7 +120,11 @@ export class BlowsTold {
           if (target?.hero && target.team !== hero.team && ev.amount > 0) this.host.guided.hitFoe();
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
           const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
-          hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
+          const crit = ev.amount >= 450;
+          const shieldBreak = ev.absorbed > 0 && target !== undefined && target.shield <= 0;
+          if (crit || shieldBreak) hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body', { crit, shieldBreak });
+          else hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
+          if (shieldBreak) impactHud.shieldBreak?.();
           // A tick in the hands for each blow landed, and a knock for one that fells.
           this.host.rumble(ev.killed ? 0.3 : 0.04);
           if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
@@ -128,7 +141,12 @@ export class BlowsTold {
       }
       case 'barrierHit':
         // A blow of the player's stopped by a wall: a duller mark, so they know what they are striking.
-        if (byMe(ev.source) && sim.barriers.find((b) => b.id === ev.barrier)?.team !== hero.team) hud.hit(false, ev.amount, 'wall');
+        if (byMe(ev.source) && sim.barriers.find((b) => b.id === ev.barrier)?.team !== hero.team) {
+          if (ev.broken) {
+            hud.hit(false, ev.amount, 'wall', { shieldBreak: true });
+            impactHud.shieldBreak?.();
+          } else hud.hit(false, ev.amount, 'wall');
+        }
         break;
       case 'heal': {
         // Health given back shows as a green number: beside the player's own health when it is theirs, and over
@@ -203,19 +221,28 @@ export class BlowsTold {
     const felled = this.fellBy.get(ev.unit);
     this.fellBy.delete(ev.unit);
     const fallen = session.seatOf(ev.unit);
+    const team = session.me.team;
+    const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team, card: seat.card ?? null });
+    const ult = felled !== undefined && ULT_ABILITIES.has(felled);
     if (unit?.dummy) {
       dummies?.onDeath(ev.unit);
       const at = dummies?.center(ev.unit);
       if (at) fx.strawBurst(at);
-      if (!unit.dummy.friendly) hud.kill(unit.dummy.tough ? 'Armoured dummy' : 'Training dummy', true);
+      if (!unit.dummy.friendly) {
+        const label = unit.dummy.tough ? 'Armoured dummy' : 'Training dummy';
+        hud.kill(label, true);
+        const by = session.creditTo(ev.killer);
+        const killer = by ? named(by) : null;
+        if (ult) hud.feed(killer, { name: label, friend: false }, felled ?? null, by === session.me, { ult: true });
+        else hud.feed(killer, { name: label, friend: false }, felled ?? null, by === session.me);
+      }
     } else if (fallen) {
       const by = session.creditTo(ev.killer);
       // Every fallen hero gives off a breath of light (kitFx); one the player put down themselves goes out in embers too.
       if (by === session.me && fallen !== session.me) fx.heroFall(ev.pos);
-      const team = session.me.team;
-      const named = (seat: Seat): FeedHero => ({ name: seat.name, hero: seat.hero, body: seat.body, friend: seat.team === team, card: seat.card ?? null });
       if (fallen.team !== team) this.lastFoeDown = fallen.name;
-      hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
+      if (ult) hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me, { ult: true });
+      else hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
       if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
       if (fallen === session.me) {
         hud.setFallen(this.host.backIn());

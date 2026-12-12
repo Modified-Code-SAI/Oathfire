@@ -5,7 +5,9 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
-import { BUSY, DAZE, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import type { Solid } from '../view/shoulderView';
+import { BUSY, DAZE, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, SLOW_MO, THREAT, UI_SOUND_KINDS, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { OCCLUSION } from './occlusion';
 import { bank } from './bank';
 import { PLACES } from './ambience';
 
@@ -666,6 +668,173 @@ describe("the player's own sounds", () => {
     const { audio, chain, wired } = engine();
     audio.play('weight.cinderBolt', null);
     chain.pass(5);
+    expect(wired()).toHaveLength(0);
+  });
+});
+
+describe('threat-priority mix, occlusion, chimes, slow-mo & procedural uiSound', () => {
+  interface ThreatInside extends Inside {
+    enemyBus: Node;
+    enemyPresence: Node;
+    allyBus: Node;
+    ambientBus: Node;
+    slowFilter: Node;
+    slowGain: Node;
+    dazed: { clear: Node; dull: Node };
+    master: Node;
+  }
+
+  it('uses budgeted AudioOcclusion via audio.solid and keeps enemy ultimates semi-penetrative through walls', () => {
+    const { audio, chain, fixed } = engine();
+    let rayCalls = 0;
+    const wall: Solid = {
+      raycast: () => {
+        rayCalls++;
+        return { distance: 4 };
+      },
+    };
+    audio.solid = () => wall;
+    audio.beginOcclusionFrame(1000);
+
+    // Normal sound behind a wall -> 1400 Hz cutoff and occluded gain.
+    expect(audio.play('weight.cinderBolt', { x: 0, y: 0, z: 12 }, { key: 7 })).toBe(true);
+    const firstMade = chain.made.filter((n) => !fixed.has(n));
+    const normalDull = firstMade.find((n) => n.kind === 'filter' && n.type === 'lowpass')!;
+    const normalFade = [...normalDull.to][0]!;
+    expect(normalDull.frequency.value).toBeCloseTo(OCCLUSION.closedCutoff, 3);
+    expect(rayCalls).toBe(2);
+
+    // Same unit key queried in semi-penetrative mode (enemy ult) -> cached (0 extra rays), brighter & louder floor.
+    const beforeUlt = new Set(chain.made);
+    expect(audio.play('weight.cinderBolt', { x: 0, y: 0, z: 12 }, { key: 7, penetrative: true })).toBe(true);
+    const ultMade = chain.made.filter((n) => !beforeUlt.has(n));
+    const ultDull = ultMade.find((n) => n.kind === 'filter' && n.type === 'lowpass')!;
+    const ultFade = [...ultDull.to][0]!;
+    expect(rayCalls).toBe(2);
+    expect(ultDull.frequency.value).toBeCloseTo(OCCLUSION.penetrativeCutoff, 3);
+    expect(ultDull.frequency.value).toBeGreaterThan(normalDull.frequency.value * 2.5);
+    expect(ultFade.gain.value).toBeGreaterThan(normalFade.gain.value);
+  });
+
+  it('separates enemy threat bus from ally/ambient buses and ducks ally & ambient -5 dB for 1.2 s on enemy ults', () => {
+    const { audio, chain, fixed } = engine();
+    const inside = audio as unknown as ThreatInside;
+    const takes = (bank as unknown as { takes: Map<string, unknown[]> }).takes;
+    for (const set of ['step_stone', 'step_grass', 'step_wood', 'leather']) {
+      takes.set(set, [{ buffer: { duration: 0.2 }, lead: 0, length: 0.2 }]);
+    }
+
+    // Enemy footsteps route into enemyPresence (+4 dB highshelf) -> enemyBus with +3 dB lift.
+    expect(inside.enemyPresence.type).toBe('highshelf');
+    expect(inside.enemyPresence.gain.value).toBe(THREAT.enemyPresenceDb);
+    expect(inside.enemyPresence.to.has(inside.enemyBus)).toBe(true);
+    expect(inside.enemyBus.to.has(inside.fight)).toBe(true);
+    expect(inside.allyBus.to.has(inside.fight)).toBe(true);
+
+    const beforeEnemy = new Set(chain.made);
+    audio.step({ ground: 'stone', speed: 1, at: { x: 6, y: 0, z: 0 }, gain: 0.8, side: 'enemy', key: 1 });
+    const enemyPanners = chain.made.filter((n) => !beforeEnemy.has(n) && !fixed.has(n) && n.kind === 'panner');
+    expect(enemyPanners.length).toBeGreaterThan(0);
+    expect(enemyPanners.some((p) => p.to.has(inside.enemyPresence))).toBe(true);
+
+    const beforeAlly = new Set(chain.made);
+    audio.step({ ground: 'stone', speed: 1, at: { x: 6, y: 0, z: 0 }, gain: 0.4, side: 'ally', key: 2 });
+    const allyPanners = chain.made.filter((n) => !beforeAlly.has(n) && !fixed.has(n) && n.kind === 'panner');
+    expect(allyPanners.length).toBeGreaterThan(0);
+    expect(allyPanners.some((p) => p.to.has(inside.allyBus))).toBe(true);
+
+    // Enemy ultimate ducks allyBus & ambientBus by -5 dB for 1.2 s, leaving enemyBus untouched.
+    audio.duckForThreat();
+    const expectedGain = 10 ** (THREAT.ultDuckDb / 20);
+    expect(inside.allyBus.gain.aims[0]![0]).toBeCloseTo(expectedGain, 4);
+    expect(inside.allyBus.gain.aims[1]![0]).toBe(1);
+    expect(inside.allyBus.gain.aims[1]![1]).toBeCloseTo(chain.currentTime + THREAT.ultDuckHold, 4);
+    expect(inside.ambientBus.gain.aims[0]![0]).toBeCloseTo(expectedGain, 4);
+    expect(inside.ambientBus.gain.aims[1]![0]).toBe(1);
+    expect(inside.enemyBus.gain.aims).toHaveLength(0);
+  });
+
+  it('produces distinct light, crit, shield-hit, shield-break, heal-swell, and ascending multikill streak chimes', () => {
+    const { audio, chain, wired } = engine();
+    audio.log = new Map();
+
+    expect(audio.confirm(false, 120, 0, 1)).toBe(true);
+    chain.pass(0.1);
+    expect(audio.confirm(false, 520, 0, 1, { crit: true })).toBe(true);
+    expect(audio.log.get('confirm.crit')).toBe(1);
+
+    chain.pass(0.1);
+    expect(audio.confirm(false, 180, 0.9, 1)).toBe(true);
+    expect(audio.log.get('confirm.shieldHit')).toBe(1);
+
+    expect(audio.shieldBreak({ x: 4, y: 1, z: 0 }, true)).toBe(true);
+    expect(audio.log.get('confirm.shieldBreak')).toBe(1);
+
+    expect(audio.healSwell(240, null, true)).toBe(true);
+    expect(audio.healSwell(240, null, true)).toBe(false); // rate-limited within 90 ms
+    chain.pass(0.15);
+    expect(audio.healSwell(240, null, true)).toBe(true);
+    expect(audio.log.get('confirm.healSwell')).toBe(2);
+
+    // Ascending multikill streaks: Double (2), Triple (3), Quad (4), Penta (5).
+    for (const streak of [2, 3, 4, 5]) {
+      chain.pass(0.5);
+      expect(audio.confirm(true, 400, 0, 1, { streak })).toBe(true);
+      expect(audio.log.get(`confirm.multikill.${streak}`)).toBe(1);
+    }
+
+    chain.pass(5);
+    expect(wired()).toHaveLength(0);
+  });
+
+  it('applies POTG slow-mo filter smoothly and stays cleanly decoupled from daze(on)', () => {
+    const { audio } = engine();
+    const inside = audio as unknown as ThreatInside;
+    expect(inside.slowFilter.frequency.value).toBe(SLOW_MO.openCutoff);
+    expect(inside.slowGain.gain.value).toBe(1);
+
+    audio.setSlowMo(1);
+    expect(audio.slowMo).toBe(1);
+    expect(inside.slowFilter.frequency.aims.at(-1)![0]).toBeCloseTo(SLOW_MO.closedCutoff, 2);
+    expect(inside.slowGain.gain.aims.at(-1)![0]).toBeCloseTo(SLOW_MO.gain, 4);
+    // Daze state is completely unaffected by slow-mo.
+    expect(inside.dazed.clear.gain.aims).toHaveLength(0);
+    expect(inside.dazed.dull.gain.aims).toHaveLength(0);
+
+    // Toggling daze(true/false) does not disturb slow-mo.
+    audio.daze(true);
+    audio.daze(false);
+    expect(audio.slowMo).toBe(1);
+    expect(inside.slowFilter.frequency.aims.at(-1)![0]).toBeCloseTo(SLOW_MO.closedCutoff, 2);
+
+    // Releasing slow-mo returns cutoff & gain smoothly to open.
+    audio.setSlowMo(0);
+    expect(audio.slowMo).toBe(0);
+    expect(inside.slowFilter.frequency.aims.at(-1)![0]).toBeCloseTo(SLOW_MO.openCutoff, 2);
+    expect(inside.slowGain.gain.aims.at(-1)![0]).toBeCloseTo(1, 4);
+  });
+
+  it('synthesizes all procedural zero-asset uiSound kinds cleanly directly into master with full cleanup', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const inside = audio as unknown as ThreatInside;
+    audio.log = new Map();
+
+    // Rate-limit check on rapid hover.
+    expect(audio.uiSound('hover')).toBe(true);
+    expect(audio.uiSound('hover')).toBe(false);
+    chain.pass(0.1);
+
+    for (const kind of UI_SOUND_KINDS) {
+      const before = new Set(chain.made);
+      expect(audio.uiSound(kind), kind).toBe(true);
+      const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n));
+      // Synthesizes at least one source and connects directly into master (bypassing daze/slowMo).
+      expect(made.some((n) => n.kind === 'source'), `${kind} source`).toBe(true);
+      expect(made.some((n) => n.to.has(inside.master)), `${kind} master route`).toBe(true);
+      chain.pass(0.1);
+    }
+
+    chain.pass(3);
     expect(wired()).toHaveLength(0);
   });
 });

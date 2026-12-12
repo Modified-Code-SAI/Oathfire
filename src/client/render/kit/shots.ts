@@ -454,6 +454,7 @@ export class Shots {
         this.b.flash(p, palette.hot, 0.8, 0.14);
         this.b.ring(p, n, PYROMANCER.sparkFan.burstRadius * 0.7, palette.paintMid, 0.22);
         this.b.sparks(p, n, palette, 7, 7, 0.13, 6);
+        if (solid) fx.decal('scorch', p, n, 0.75, 9);
         break;
       case 'thrownRing':
         // The ring it bursts into is drawn when it goes off.
@@ -463,13 +464,17 @@ export class Shots {
         this.b.flash(p, palette.hot, 1.1, 0.18);
         this.b.ring(p, n, 1.1, palette.paintMid, 0.25);
         this.b.sparks(p, n, palette, 12, 6, 0.15, 9);
+        if (solid) fx.decal('scorch', p, n, 1.4, 12);
         fx.flashLight(p, palette.light, 18, 0.2);
         break;
       case 'hatchet':
         this.b.flash(p, palette.hot, 0.6, 0.13);
         this.b.ring(p, n, 0.55, palette.paintHot, 0.22);
         this.b.sparks(p, n, palette, 7, 8, 0.13);
-        if (solid) this.b.scraps(p, n, [0.5, 0.45, 0.4], 3, 4, 0.1);
+        if (solid) {
+          this.b.scraps(p, n, [0.5, 0.45, 0.4], 3, 4, 0.1);
+          fx.decal('gouge', p, n, 0.65, 10);
+        }
         break;
       case 'returningAxe':
       case 'hurledAxe':
@@ -479,6 +484,7 @@ export class Shots {
         if (solid) {
           this.b.scraps(p, n, [0.5, 0.45, 0.4], 6, 5, 0.12);
           this.b.puff(p, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
+          fx.decal('gouge', p, n, 0.95, 12);
         }
         fx.flashLight(p, palette.light, 16, 0.18);
         break;
@@ -487,6 +493,7 @@ export class Shots {
         this.b.scraps(p, n, BONE, solid ? 7 : 3, 5, 0.1);
         this.b.sparks(p, n, palette, 6, 5, 0.13, 3);
         this.b.puff(p, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], 2, [0.25, 0.8], 0.35, 0.8);
+        if (solid) fx.decal('blight', p, n, 0.95, 9);
         if (!solid) this.necromancer.runThrough(ev, sim, p, n);
         break;
       case 'knife':
@@ -502,6 +509,7 @@ export class Shots {
       case 'noonstar':
         // It bursts as a Cinder Bolt does, in gold, out to as far as it burns.
         fx.burst(p, n, TEMPLAR.noonstar.burstRadius, palette, 1.4);
+        fx.decal('consecrate', p, n, TEMPLAR.noonstar.burstRadius * 0.75, 10);
         break;
       case 'knucklebone':
         this.b.scraps(p, n, BONE, solid ? 3 : 2, 4, 0.08);
@@ -555,6 +563,7 @@ export class Shots {
           this.b.lightning(p, this.b.v2.copy(p).add(fx.randomDir(this.b.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.7))).clone(), palette, 0.03, 0.2);
         }
         this.b.sparks(p, n, palette, 12, 10, 0.13, 6);
+        if (solid) fx.decal('lightning', p, n, 1.15, 8);
         fx.flashLight(p, palette.light, 14, 0.14);
         break;
     }
@@ -605,6 +614,9 @@ export class Shots {
         }
         if ((shot.kind === 'venomBlade' || shot.kind === 'giftBlade' || shot.kind === 'hemlockFlask') && Math.random() < dt * 30) {
           fx.paint.spawn({ pos: at, vel: this.b.v3.set(0, -0.5, 0), life: 0.5, size: [0.07, 0.03], color: VENOM.paintMid, gravity: 9 });
+        }
+        if (shot.kind === 'lingeringCinder' || shot.kind === 'noonstar' || shot.kind === 'skyfork') {
+          fx.ambientLight(10000 + id, at, palette.light, 10, 0.08);
         }
         if (shot.arc) this.arcLaid(shot.arc, this.arcTail(sim, shot, at, this.b.a3), at, shot.own ? 0.045 : 0.06, dt, shot.own);
         shot.last.copy(at);

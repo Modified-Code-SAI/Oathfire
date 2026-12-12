@@ -764,3 +764,80 @@ describe('a stunned player', () => {
     expect(dazes()).toEqual([true, false, true, false, true, false]);
   });
 });
+
+describe('threat-priority director cues (M4)', () => {
+  it('ducks ally/ambient buses and marks enemy ultimate calls semi-penetrative, but not ally ultimates', () => {
+    const m = new Match();
+    const me = m.add('warrior', 0, 0, 10);
+    const ally = m.add('cleric', 0, 4, 10);
+    const foe = m.add('pyromancer', 1, 0, -4);
+    m.ready();
+    m.charge(ally);
+    m.charge(foe);
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx: SoundContext = { sim: m.sim, me };
+
+    // Seed ult meter tracking at 100%.
+    director.tick(ctx);
+
+    // Ally uses ult -> speak with side='ally', penetrative=false, NO duckForThreat.
+    ally.hero!.ult = 0;
+    director.tick(ctx);
+    const allyUlt = calls.find((c) => c.name === 'speak' && c.args[0] === ally.id);
+    expect(allyUlt).toBeDefined();
+    expect((allyUlt!.args[5] as { side: string; penetrative: boolean })).toMatchObject({ side: 'ally', penetrative: false });
+    expect(calls.filter((c) => c.name === 'duckForThreat')).toHaveLength(0);
+
+    // Enemy uses ult -> speak with side='enemy', penetrative=true, AND duckForThreat(-5 dB, 1.2 s).
+    foe.hero!.ult = 0;
+    director.tick(ctx);
+    const foeUlt = calls.find((c) => c.name === 'speak' && c.args[0] === foe.id);
+    expect(foeUlt).toBeDefined();
+    expect((foeUlt!.args[5] as { side: string; penetrative: boolean })).toMatchObject({ side: 'enemy', penetrative: true });
+    const ducks = calls.filter((c) => c.name === 'duckForThreat');
+    expect(ducks).toHaveLength(1);
+    expect(ducks[0]!.args).toEqual([1.2, -5]);
+  });
+
+  it('tags footsteps with threat side & unit key while preserving enemy/ally gains, and fires shieldBreak, healSwell, and multikill streaks', () => {
+    const m = new Match();
+    const me = m.add('cleric', 0, 0, 10);
+    const ally = m.add('warrior', 0, 3, 10);
+    const foeA = m.add('rogue', 1, 0, 0);
+    const foeB = m.add('rogue', 1, 2, 0);
+    m.ready();
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx: SoundContext = { sim: m.sim, me };
+
+    // Footsteps carry side and key.
+    stage(m, me, director, 1.5, [
+      [ally, { moveZ: 1 }],
+      [foeA, { moveZ: 1 }],
+    ]);
+    const steps = calls.filter((c) => c.name === 'step').map((c) => c.args[0] as Tread);
+    const enemyStep = steps.find((t) => t.key === foeA.id);
+    const allyStep = steps.find((t) => t.key === ally.id);
+    expect(enemyStep).toMatchObject({ side: 'enemy', gain: 0.8 });
+    expect(allyStep).toMatchObject({ side: 'ally', gain: 0.4 });
+
+    // Personal shield break fires shieldBreak chime.
+    foeA.shield = 0;
+    director.handle({ type: 'damage', source: me.id, target: foeA.id, amount: 250, absorbed: 120, killed: false, ability: 'rebuke', pos: foeA.pos }, ctx);
+    expect(calls.some((c) => c.name === 'shieldBreak')).toBe(true);
+
+    // Healing ally triggers healSwell alongside heal sound.
+    director.handle({ type: 'heal', source: me.id, target: ally.id, amount: 260, ability: 'mendingLight' }, ctx);
+    expect(calls.some((c) => c.name === 'healSwell')).toBe(true);
+
+    // Consecutive player eliminations pass ascending streak counts (1, 2) to confirm().
+    calls.length = 0;
+    director.handle({ type: 'damage', source: me.id, target: foeA.id, amount: 500, absorbed: 0, killed: true, ability: 'rebuke', pos: foeA.pos }, ctx);
+    director.handle({ type: 'damage', source: me.id, target: foeB.id, amount: 500, absorbed: 0, killed: true, ability: 'rebuke', pos: foeB.pos }, ctx);
+    const confirms = calls.filter((c) => c.name === 'confirm');
+    expect(confirms).toHaveLength(2);
+    expect((confirms[0]!.args[4] as { streak: number; crit: boolean })).toEqual({ streak: 1, crit: true });
+    expect((confirms[1]!.args[4] as { streak: number; crit: boolean })).toEqual({ streak: 2, crit: true });
+  });
+});

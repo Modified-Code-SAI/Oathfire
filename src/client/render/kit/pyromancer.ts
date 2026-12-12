@@ -50,6 +50,7 @@ export class PyromancerFx implements HeroFx {
         for (let i = 0; i < 8; i++) {
           this.b.fog({ pos: this.b.v2.set(foot.x + fx.rand(-2, 2), foot.y + 0.3, foot.z + fx.rand(-2, 2)), vel: this.b.v1.set(fx.rand(-0.6, 0.6), fx.rand(0.5, 1.4), fx.rand(-0.6, 0.6)), life: fx.rand(0.7, 1.1), size: [0.5, 1.5], color: [0.8, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 1.5 });
         }
+        fx.decal('frost', foot, UP, PYROMANCER.rimewall.halfWidth * 0.95, 10);
         fx.flashLight(this.b.v3.set(foot.x, foot.y + 1, foot.z), FROST.light, 40, 0.3);
         break;
       }
@@ -185,7 +186,7 @@ export class PyromancerFx implements HeroFx {
     }
     // She is the meteor: it goes up from where she stood and comes down where she chose.
     const from = rider ? { x: rider.pos.x, y: rider.pos.y + rider.height * 0.5, z: rider.pos.z } : ev.pos;
-    fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay, { from, unseen: mine });
+    fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay, { from, unseen: mine }, rider ? !this.b.friendly(rider.team) : false);
     this.riders.add(ev.unit);
   }
 

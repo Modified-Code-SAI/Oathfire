@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../../sim/types';
-import { DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MEND, MENDLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack, HERO_LIGHT, heroOfAbility } from './feel';
+import { BARRIER_SHATTER_LIGHT, DAWN_RUSH, DRAIN, DUSKFALL, EARTHLIGHT, Feel, type FeelContext, FROSTLIGHT, HALLOW, LEAFLIGHT, MEND, MENDLIGHT, MORNLIGHT, HEAT, IRONLIGHT, Punch, STEELLIGHT, SPRINGLIGHT, STORMLIGHT, STREAK_GAP, STRUCK, THROWS, VEIL, WaysBack, HERO_LIGHT, heroOfAbility } from './feel';
 
 const ME = 1, FOE = 2, THRALL = 99;
 const at = { x: 0, y: 0, z: 0 };
@@ -1427,5 +1427,174 @@ describe('health given back to the player', () => {
     expect(run([[0, heal(850, 'suddenRain')]]).flashes).toBe(1);
     for (const ability of ['brambleHide', 'slipAway', 'barrowSleep', 'rootfast']) expect(run([[0, heal(110, ability, ME)]]).flashes, ability).toBe(0);
     expect(run([[0, heal(620, 'mendingLight', ME, FRIEND)]]).flashes).toBe(0);
+  });
+});
+
+describe('3rd-person combat impulses, local visual hitstop and surges', () => {
+  const stepPeak = (feel: Feel, frames = 90) => {
+    let maxBack = 0, minBack = 0, maxSide = 0, maxRoll = 0, maxUlt = 0, maxFov = 0, minFov = 0;
+    for (let i = 0; i < frames; i++) {
+      feel.step(1 / 60);
+      maxBack = Math.max(maxBack, feel.shoulderBack);
+      minBack = Math.min(minBack, feel.shoulderBack);
+      maxSide = Math.max(maxSide, Math.abs(feel.shoulderSide));
+      maxRoll = Math.max(maxRoll, Math.abs(feel.shoulderRoll));
+      maxUlt = Math.max(maxUlt, feel.ultZoom);
+      maxFov = Math.max(maxFov, feel.fov);
+      minFov = Math.min(minFov, feel.fov);
+    }
+    return { maxBack, minBack, maxSide, maxRoll, maxUlt, maxFov, minFov };
+  };
+
+  it('drives shoulderBack, shoulderSide and shoulderRoll for weapon fire, melee contact, teleport and shield block, and resets cleanly', () => {
+    const axe = setup();
+    axe.feel.handle(fire('hurledAxe'), axe.ctx);
+    const axePeak = stepPeak(axe.feel);
+
+    const knife = setup();
+    knife.feel.handle(fire('knife'), knife.ctx);
+    const knifePeak = stepPeak(knife.feel);
+
+    expect(axePeak.maxBack).toBeGreaterThan(knifePeak.maxBack);
+    expect(axePeak.maxSide).toBeGreaterThan(0);
+    expect(axePeak.maxRoll).toBeGreaterThan(0);
+
+    // Melee contact punches shoulderBack inward (< 0).
+    const hitMelee = setup();
+    hitMelee.feel.handle({ type: 'melee', unit: ME, ability: 'elderbear', hits: 1 }, hitMelee.ctx);
+    const meleePeak = stepPeak(hitMelee.feel);
+    expect(meleePeak.minBack).toBeLessThan(-0.08);
+    expect(meleePeak.maxRoll).toBeGreaterThan(0);
+
+    // Teleport pulls back on step-out and punches in on step-back.
+    const tp = setup();
+    tp.feel.handle({ type: 'teleport', unit: ME, from: { x: 0, y: 0, z: 0 }, to: { x: 8, y: 0, z: 0 } }, tp.ctx);
+    expect(stepPeak(tp.feel).maxBack).toBeGreaterThan(0.25);
+
+    // Own tower shield block recoils shoulderBack positively.
+    const block = setup();
+    block.feel.handle({ type: 'barrier', barrier: 42, owner: ME, team: 0, kind: 'towerShield', pos: at, yaw: 0, halfWidth: 1, halfHeight: 1, duration: 5 }, block.ctx);
+    block.feel.handle({ type: 'barrierHit', barrier: 42, source: FOE, pos: at, amount: 350, ability: 'hurledAxe', broken: false }, block.ctx);
+    expect(stepPeak(block.feel).maxBack).toBeGreaterThan(0.1);
+
+    // reset() zeroes every 3rd-person output immediately.
+    block.feel.handle(fire('hurledAxe'), block.ctx);
+    block.feel.step(1 / 60);
+    block.feel.reset();
+    expect(block.feel.shoulderBack).toBe(0);
+    expect(block.feel.shoulderSide).toBe(0);
+    expect(block.feel.shoulderUp).toBe(0);
+    expect(block.feel.shoulderRoll).toBe(0);
+    expect(block.feel.ultZoom).toBe(0);
+  });
+
+  it('drives ultZoom and invokes shock hook on ultimate(), then settles cleanly to 0', () => {
+    const shocks: number[] = [];
+    const feel = new Feel({ shake: () => {}, shock: (s) => shocks.push(s) });
+    feel.ultimate();
+    const peak = stepPeak(feel, 180);
+    expect(peak.maxUlt).toBeGreaterThan(0.7);
+    expect(shocks).toHaveLength(1);
+    expect(shocks[0]).toBeGreaterThan(0.5);
+    expect(Math.abs(feel.ultZoom)).toBeLessThan(0.01);
+  });
+
+  it('fires hooks.hitstop on melee contact, heavy ult impacts, kill confirms and barrier breaks, but not on missed swings', () => {
+    const run = (events: SimEvent[]) => {
+      const stops: number[] = [];
+      const feel = new Feel({ shake: () => {}, hitstop: (s) => stops.push(s) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: (u) => u !== THRALL };
+      for (const ev of events) feel.handle(ev, ctx);
+      for (let i = 0; i < 30; i++) feel.step(1 / 60);
+      return stops;
+    };
+
+    const bearHit = run([{ type: 'melee', unit: ME, ability: 'elderbear', hits: 1 }]);
+    expect(bearHit).toHaveLength(1);
+    expect(bearHit[0]).toBeGreaterThanOrEqual(0.03);
+    expect(bearHit[0]).toBeLessThanOrEqual(0.09);
+
+    const miss = run([{ type: 'melee', unit: ME, ability: 'elderbear', hits: 0 }]);
+    expect(miss).toHaveLength(0);
+
+    const avalancheHit = run([{ type: 'burst', unit: ME, ability: 'avalanche', pos: at, radius: 5, hits: 2 }]);
+    expect(avalancheHit).toHaveLength(1);
+    expect(avalancheHit[0]).toBeGreaterThanOrEqual(0.035);
+    expect(avalancheHit[0]).toBeLessThanOrEqual(0.055);
+
+    const killStop = run([hit(FOE, 500, true, 'flameLance')]);
+    expect(killStop).toHaveLength(1);
+    expect(killStop[0]).toBeGreaterThanOrEqual(0.05);
+    expect(killStop[0]).toBeLessThanOrEqual(0.09);
+  });
+
+  it('fires a crisp barrier-break surge only when the player shatters an enemy barrier', () => {
+    const testBreak = (events: SimEvent[]) => {
+      const stops: number[] = [];
+      const shocks: number[] = [];
+      const flashes: Array<[number, number]> = [];
+      let shaken = 0;
+      const feel = new Feel({
+        shake: (n) => (shaken += n),
+        flash: (c, a) => flashes.push([c, a]),
+        hitstop: (s) => stops.push(s),
+        shock: (s) => shocks.push(s),
+      });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      for (const ev of events) feel.handle(ev, ctx);
+      const peak = stepPeak(feel);
+      return { stops, shocks, flashes, shaken, peak };
+    };
+
+    // Shattering an enemy barrier triggers full surge.
+    const enemyBreak = testBreak([{ type: 'barrierHit', barrier: 77, source: ME, pos: at, amount: 400, ability: 'hurledAxe', broken: true }]);
+    expect(enemyBreak.stops).toEqual([expect.closeTo(0.045, 3)]);
+    expect(enemyBreak.flashes).toEqual([[BARRIER_SHATTER_LIGHT, expect.closeTo(0.36, 2)]]);
+    expect(enemyBreak.shocks[0]).toBeGreaterThan(0.4);
+    expect(enemyBreak.shaken).toBeGreaterThan(0.1);
+    expect(enemyBreak.peak.maxFov).toBeGreaterThan(0.5);
+    expect(enemyBreak.peak.minBack).toBeLessThan(-0.12);
+
+    // Non-breaking hit, enemy's break, or player's own barrier do NOT trigger enemy-barrier-break surge.
+    expect(testBreak([{ type: 'barrierHit', barrier: 77, source: ME, pos: at, amount: 400, ability: 'hurledAxe', broken: false }]).stops).toHaveLength(0);
+    expect(testBreak([{ type: 'barrierHit', barrier: 77, source: FOE, pos: at, amount: 400, ability: 'hurledAxe', broken: true }]).stops).toHaveLength(0);
+    expect(testBreak([
+      { type: 'barrier', barrier: 77, owner: ME, team: 0, kind: 'lightwall', pos: at, yaw: 0, halfWidth: 1.5, halfHeight: 1.5, duration: 5 },
+      { type: 'barrierHit', barrier: 77, source: ME, pos: at, amount: 500, ability: 'hurledAxe', broken: true },
+    ]).stops).toHaveLength(0);
+  });
+
+  it('drives an escalating 3rd-person kill-confirm surge on streaks', () => {
+    const runKills = (count: number) => {
+      const stops: number[] = [];
+      const shocks: number[] = [];
+      const feel = new Feel({ shake: () => {}, hitstop: (s) => stops.push(s), shock: (s) => shocks.push(s) });
+      const ctx: FeelContext = { me: ME, tick: 10, at, mine: (u) => u === ME, counts: () => true };
+      for (let i = 0; i < count; i++) feel.handle(hit(FOE + i, 500, true, 'flameLance'), ctx);
+      const peak = stepPeak(feel);
+      return { stops, shocks, peak };
+    };
+    const one = runKills(1);
+    const three = runKills(3);
+    expect(one.stops).toHaveLength(1);
+    expect(one.shocks[0]).toBeGreaterThan(0.3);
+    expect(one.peak.minBack).toBeLessThan(-0.1);
+    expect(one.peak.maxRoll).toBeGreaterThan(0);
+    expect(three.shocks.at(-1)!).toBeGreaterThan(one.shocks[0]!);
+    expect(three.stops.at(-1)!).toBeGreaterThan(one.stops[0]!);
+    expect(three.peak.minBack).toBeLessThan(one.peak.minBack);
+  });
+
+  it('ignores non-finite and negative dt in step() without poisoning spring state', () => {
+    const { feel, ctx } = setup();
+    feel.handle({ type: 'cast', unit: ME, ability: 'dash', pos: at, dir: { x: 0, y: 0, z: 1 }, target: null }, ctx);
+    feel.step(1 / 60);
+    feel.step(Number.NaN);
+    feel.step(-0.1);
+    feel.step(1 / 60);
+    expect(Number.isFinite(feel.shoulderBack)).toBe(true);
+    expect(Number.isFinite(feel.fov)).toBe(true);
+    expect(Number.isFinite(feel.pitch)).toBe(true);
+    expect(Number.isFinite(feel.roll)).toBe(true);
   });
 });

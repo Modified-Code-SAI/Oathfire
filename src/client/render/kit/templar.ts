@@ -7,13 +7,15 @@ import type { SimEvent, Unit } from '../../../sim/types';
 import { GroundSheet, type Palette, type RGB, UP, holyFireMap, shockMap, tv } from '../fx';
 import { shaftMaterial, tickLight } from '../lightShapes';
 import type { Brush } from './brush';
-import { DUST, DUST_END, SUN } from './palettes';
+import { DUST, DUST_END, FOE_RIM, SUN } from './palettes';
 import type { HeroFx } from './views';
 
 /** A hammer of light on its way down. */
 interface Hammer {
   group: THREE.Group;
   shaft: THREE.Mesh;
+  ring: THREE.Mesh;
+  sweep: THREE.Mesh | null;
   /** The light of the shaft, which grows as the hammer nears. */
   beam: THREE.MeshBasicMaterial;
   mats: THREE.Material[];
@@ -103,6 +105,7 @@ export class TemplarFx implements HeroFx {
         this.b.wave(feet, 3, this.b.rim(SUN, unit.team), 0.5, 0.9, true);
         this.b.flash(chest, SUN.hot, 2.6, 0.3);
         this.crowned(unit, TEMPLAR.suncrowned.duration, SUN);
+        fx.decal('consecrate', feet, UP, 2.4, 10);
         fx.flashLight(chest, SUN.light, 60, 0.45);
         break;
       case 'curtainOfDay': {
@@ -174,11 +177,30 @@ export class TemplarFx implements HeroFx {
     shaft.onBeforeRender = tickLight;
     const target = ev.target ?? sim.strikes.find((s) => s.id === ev.strike)?.target ?? 0;
     const unit = target ? sim.unit(target) : undefined;
-    // On the player themselves it would come down through their own eye: they see the blow, not the hammer.
+    const caster = sim.unit(ev.unit);
+    const enemy = caster ? !this.b.friendly(caster.team) : false;
+    const ringMat = fx.drawnMat(shockMap(), enemy ? FOE_RIM : SUN.paintHot, enemy ? 0.85 : 0.45, true);
+    const ring = new THREE.Mesh(fx.planeGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.scale.setScalar(1.15);
+    ring.renderOrder = 1;
+    let sweep: THREE.Mesh | null = null;
+    const mats: THREE.Material[] = [pale, gold, deep, beam, halo.material, ringMat];
+    if (enemy) {
+      const sweepMat = fx.drawnMat(shockMap(), FOE_RIM, 0.95, true);
+      sweep = new THREE.Mesh(fx.planeGeo, sweepMat);
+      sweep.rotation.x = -Math.PI / 2;
+      sweep.scale.setScalar(1.15);
+      sweep.renderOrder = 2;
+      mats.push(sweepMat);
+      fx.scene.add(sweep);
+    }
+    // On the player themselves it would come down through their own eye: they see the blow, not the hammer;
+    // the ground ring stays visible at their feet so incoming enemy hammers stay readable in OTS.
     const me = this.b.host.me();
     group.visible = shaft.visible = unit !== me;
-    fx.scene.add(group, shaft);
-    const hammer: Hammer = { group, shaft, beam, mats: [pale, gold, deep, beam, halo.material], target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0 };
+    fx.scene.add(group, shaft, ring);
+    const hammer: Hammer = { group, shaft, ring, sweep, beam, mats, target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0 };
     this.hammers.set(ev.strike, hammer);
     this.hammerPlaced(hammer, sim);
     // Broadside to whoever is watching, a little askew.
@@ -199,13 +221,19 @@ export class TemplarFx implements HeroFx {
     // It starts slowly and comes down hard. The head is half its own height above the mark when it lands.
     hammer.group.position.set(hammer.to.x, hammer.to.y + 0.38 + HAMMER_FALL * (1 - t * t), hammer.to.z);
     hammer.shaft.position.set(hammer.to.x, ground, hammer.to.z);
+    hammer.ring.position.set(hammer.to.x, ground + 0.06, hammer.to.z);
+    if (hammer.sweep) {
+      hammer.sweep.position.set(hammer.to.x, ground + 0.075, hammer.to.z);
+      hammer.sweep.scale.setScalar(1.15 * Math.max(0.1, 1 - t));
+    }
     hammer.beam.opacity = 0.3 + 0.3 * t;
   }
 
   private dropHammer(strike: number): void {
     const hammer = this.hammers.get(strike);
     if (!hammer) return;
-    this.b.fx.scene.remove(hammer.group, hammer.shaft);
+    this.b.fx.scene.remove(hammer.group, hammer.shaft, hammer.ring);
+    if (hammer.sweep) this.b.fx.scene.remove(hammer.sweep);
     for (const mat of hammer.mats) mat.dispose();
     this.hammers.delete(strike);
   }
@@ -222,12 +250,18 @@ export class TemplarFx implements HeroFx {
     if (hammer) {
       // It is seen where it struck for a moment, and goes out with the light it came down.
       this.hammers.delete(ev.strike);
-      const { group, shaft, mats } = hammer;
+      const { group, shaft, ring, sweep, mats } = hammer;
       group.position.set(at.x, at.y + height + 0.38, at.z);
       shaft.position.copy(at);
+      ring.position.set(at.x, at.y + 0.06, at.z);
+      const objs: THREE.Object3D[] = [group, shaft, ring];
+      if (sweep) {
+        sweep.visible = false;
+        objs.push(sweep);
+      }
       const full = mats.map((mat) => mat.opacity);
       for (const mat of mats) mat.transparent = true;
-      fx.addTransient([group, shaft], 0.3, (t) => {
+      fx.addTransient(objs, 0.3, (t) => {
         mats.forEach((mat, i) => (mat.opacity = full[i]! * (1 - t) * (1 - t)));
         group.scale.setScalar(1 + t * 0.2);
         shaft.scale.x = shaft.scale.z = HAMMER_SHAFT * (1 + t * 4);
@@ -237,6 +271,7 @@ export class TemplarFx implements HeroFx {
     this.b.wave(at, hit ? 2 : 1.3, SUN.paintHot, 0.4, 0.9, true);
     this.b.sparks(mid, UP, SUN, hit ? 16 : 8, 8, 0.16, 7);
     if (!hit) this.b.puff(at, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
+    fx.decal('consecrate', at, UP, hit ? 1.65 : 1.15, 9);
     fx.flashLight(mid, SUN.light, hit ? 34 : 18, 0.22);
   }
 

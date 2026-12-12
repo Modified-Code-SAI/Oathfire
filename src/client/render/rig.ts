@@ -51,8 +51,20 @@ const ARM_ONLY = new Set(['hold_staff', 'staff_fire', 'hold_shield', 'raise_shie
 const rimPower = { value: 3.4 };
 
 /** Where a body's edge light is weakest up close and where it is at full strength, in metres from the eye. */
-const RIM_NEAR = 3;
-const RIM_FAR = 15;
+const RIM_NEAR = 3.5;
+const RIM_FAR = 18;
+/** Global multiplier on team/hero silhouette rim strength (default 1; dusk maps can boost cleanly in M2). */
+const rimScale = { value: 1 };
+/** Shared shader clock for subtle animated Fresnel shimmers (updated once per frame in Actors.update). */
+const skinTime = { value: 0 };
+
+export const setHeroRimScale = (scale: number): void => {
+  rimScale.value = Math.max(0.5, scale);
+};
+
+export const setSkinTime = (seconds: number): void => {
+  skinTime.value = seconds;
+};
 
 /** The light on a body's edge that tells friend from foe, and its see-through fade. Shared by a body's materials. */
 export class Skin {
@@ -62,6 +74,8 @@ export class Skin {
   /** How much of the edge light is kept on a body near the eye, as a share; then where that is so, and where it is full. */
   private readonly rimNear = { value: new THREE.Vector3(1, RIM_NEAR, RIM_FAR) };
   private readonly flash = { value: 0 };
+  private readonly flashTint = { value: new THREE.Color(0xfff4d4) };
+  private readonly shield = { value: 0 };
   private opacity = 1;
   /** The body's outline through walls (see xray.ts), at full strength; 0 when it has none. */
   private outlineFull = 0;
@@ -82,19 +96,33 @@ export class Skin {
       shader.uniforms.rimStrength = this.rimStrength;
       shader.uniforms.rimNear = this.rimNear;
       shader.uniforms.rimPower = rimPower;
+      shader.uniforms.rimScale = rimScale;
       shader.uniforms.hitFlash = this.flash;
+      shader.uniforms.hitTint = this.flashTint;
+      shader.uniforms.shieldGlow = this.shield;
+      shader.uniforms.skinTime = skinTime;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform vec3 rimNear;\nuniform float rimPower;\nuniform float hitFlash;')
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform vec3 rimNear;\nuniform float rimPower;\nuniform float rimScale;\nuniform float hitFlash;\nuniform vec3 hitTint;\nuniform float shieldGlow;\nuniform float skinTime;',
+        )
         // The edge is found from the body's own shape, before the painted relief and the normal map tip it, so
         // it lights the outline and not every engraved line and plate edge on the armour.
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nvec3 rimNormal = normal;')
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float rimEdge = pow(1.0 - saturate(dot(normalize(rimNormal), normalize(vViewPosition))), rimPower);
+          float rimDot = saturate(dot(normalize(rimNormal), normalize(vViewPosition)));
+          float rimEdge = pow(1.0 - rimDot, rimPower);
+          float rimWide = pow(1.0 - rimDot, 2.0);
           // Weaker near the eye, where the body is plain to see, and full far off, where it is small.
           float rimShare = mix(rimNear.x, 1.0, smoothstep(rimNear.y, rimNear.z, length(vViewPosition)));
-          totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge + vec3(1.0, 0.92, 0.8) * hitFlash * (0.1 + 0.6 * rimEdge);`,
+          totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge * rimScale;
+          totalEmissiveRadiance += hitTint * hitFlash * (0.14 + 0.95 * rimWide + 0.65 * rimEdge);
+          if (shieldGlow > 0.001) {
+            float wardWave = 0.72 + 0.28 * sin(vViewPosition.y * 12.0 - skinTime * 6.5);
+            totalEmissiveRadiance += vec3(0.46, 0.84, 1.0) * shieldGlow * (0.06 + 0.88 * rimWide * wardWave + 0.45 * rimEdge);
+          }`,
         );
       // The low sun from behind lights a bright edge round the body (backLight.ts).
       addBackLight(shader);
@@ -129,8 +157,14 @@ export class Skin {
     this.outline.strength.value = this.outlineFull * this.opacity * share;
   }
 
-  setFlash(amount: number): void {
+  setFlash(amount: number, color?: THREE.ColorRepresentation): void {
     this.flash.value = amount;
+    if (color !== undefined) this.flashTint.value.set(color);
+  }
+
+  /** Active shield / arcane ward Fresnel aura shimmer, 0 to 1. */
+  setShield(amount: number): void {
+    this.shield.value = Math.max(0, Math.min(1, amount));
   }
 
   /** 1 is solid. Below that the body is drawn see-through. */
@@ -292,6 +326,10 @@ export class Biped {
   private readonly chestShots = new Set<THREE.AnimationAction>();
   private readonly legShots = new Set<THREE.AnimationAction>();
   private readonly overlays: Overlay[] = [];
+  /** Secondary ping-pong actions created lazily when a chest/weapon shot re-triggers itself mid-play. */
+  private readonly altAction = new Map<THREE.AnimationAction, THREE.AnimationAction>();
+  /** Smoothstep weight ramps driven from each action's actual current effective weight (fixes Three.js fadeIn/fadeOut snap). */
+  private readonly fades = new Map<THREE.AnimationAction, { from: number; to: number; t: number; dur: number; stopAtZero: boolean }>();
 
   private shotNow: THREE.AnimationAction | null = null;
   private shotLeft = 0;
@@ -458,15 +496,76 @@ export class Biped {
     this.setLoop('idle', 1, 0);
   }
 
+  /** Lazily returns a twin action on a cloned clip so re-triggering the same clip crossfades smoothly instead of snapping. */
+  private twinOf(action: THREE.AnimationAction): THREE.AnimationAction {
+    let alt = this.altAction.get(action);
+    if (!alt) {
+      const clip = action.getClip().clone();
+      clip.name = `${clip.name}:alt`;
+      alt = this.mixer.clipAction(clip);
+      this.altAction.set(action, alt);
+      this.altAction.set(alt, action);
+    }
+    return alt;
+  }
+
+  /** Smoothly fades an action from its current effective weight to `to` over `dur` seconds (no 0/1 snap). */
+  private fadeTo(action: THREE.AnimationAction, to: number, dur: number, stopAtZero = false): void {
+    action.stopFading();
+    const from = action.enabled ? action.getEffectiveWeight() : 0;
+    if (dur <= 0 || Math.abs(to - from) < 1e-4) {
+      this.fades.delete(action);
+      if (to <= 0) {
+        action.setEffectiveWeight(0);
+        action.enabled = false;
+        if (stopAtZero) action.stop();
+      } else {
+        action.enabled = true;
+        action.setEffectiveWeight(to);
+        if (!action.isRunning()) action.play();
+      }
+      return;
+    }
+    action.enabled = true;
+    action.setEffectiveWeight(from);
+    if (!action.isRunning()) action.play();
+    this.fades.set(action, { from, to, t: 0, dur, stopAtZero });
+  }
+
+  /** Advances all active smoothstep weight ramps before `chestOver`/`legOver` are summed in `mix()`. */
+  private stepFades(dt: number): void {
+    for (const [action, f] of this.fades) {
+      f.t += dt;
+      const u = Math.min(1, f.t / f.dur);
+      const s = u * u * (3 - 2 * u);
+      const w = f.from + (f.to - f.from) * s;
+      action.setEffectiveWeight(w);
+      if (u >= 1) {
+        this.fades.delete(action);
+        if (f.to <= 0) {
+          action.enabled = false;
+          if (f.stopAtZero) action.stop();
+        }
+      }
+    }
+  }
+
   private begin(action: THREE.AnimationAction | undefined, fade: number, once = false, speed = 1): THREE.AnimationAction | null {
     if (!action) return null;
+    this.fades.delete(action);
     action.reset();
     action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     action.clampWhenFinished = once;
     action.setEffectiveTimeScale(speed);
-    action.setEffectiveWeight(1);
-    if (fade > 0) action.fadeIn(fade);
-    return action.play();
+    if (fade > 0) {
+      action.setEffectiveWeight(0);
+      action.play();
+      this.fadeTo(action, 1, fade);
+    } else {
+      action.setEffectiveWeight(1);
+      action.play();
+    }
+    return action;
   }
 
   /** Sets what the body comes back to, blending it in over `fade` seconds (at once for 0). */
@@ -509,13 +608,14 @@ export class Biped {
     const action = (arms ? this.chestAll : this.chest).get(name);
     if (!action) return;
     this.endEmote(fade);
-    if (this.shotNow && this.shotNow !== action) this.shotNow.fadeOut(fade);
+    const play = this.shotNow === action ? this.twinOf(action) : action;
+    if (this.shotNow && this.shotNow !== play) this.fadeTo(this.shotNow, 0, fade, true);
     if (this.shotTookArms && !arms) this.holds(true, fade);
     this.up = false;
-    this.shotNow = this.begin(action, fade, true, speed);
-    this.chestShots.add(action);
+    this.shotNow = this.begin(play, fade, true, speed);
+    this.chestShots.add(play);
     // A short, quick move is let go of a little later, so that most of it is seen before it fades.
-    const length = action.getClip().duration / speed;
+    const length = play.getClip().duration / speed;
     this.shotLength = length;
     this.shotLeft = Math.max(0.6 * length, length - 0.16);
     this.shotFade = Math.max(0.05, Math.min(0.16, length - this.shotLeft));
@@ -528,15 +628,15 @@ export class Biped {
   private holds(on: boolean, fade: number): void {
     for (const action of [this.rightNow, this.leftNow]) {
       if (!action) continue;
-      if (on) action.reset().setEffectiveWeight(1).fadeIn(fade).play();
-      else action.fadeOut(fade);
+      // Never reset() held-arm clips or slam weight to 0/1: blend smoothly from current weight.
+      this.fadeTo(action, on ? 1 : 0, fade, false);
     }
   }
 
   private endShot(fade: number): void {
     if (!this.shotNow) return;
     this.up = false;
-    this.shotNow.fadeOut(fade);
+    this.fadeTo(this.shotNow, 0, fade, true);
     this.shotNow = null;
     if (this.shotTookArms) this.holds(true, fade);
     this.shotTookArms = false;
@@ -560,7 +660,7 @@ export class Biped {
     if (this.down || !up) return;
     this.endEmote(0.1);
     const again = this.shotNow === up;
-    if (this.shotNow && !again) this.shotNow.fadeOut(0.1);
+    if (this.shotNow && !again) this.fadeTo(this.shotNow, 0, 0.1, true);
     if (!again) {
       this.shotNow = this.begin(up, 0.1, true, 0.6);
       this.chestShots.add(up);
@@ -599,8 +699,8 @@ export class Biped {
     const now = this.emoteNow;
     if (!now) return;
     this.emoteNow = null;
-    now.legs.fadeOut(fade);
-    now.chest.fadeOut(fade);
+    this.fadeTo(now.legs, 0, fade, true);
+    this.fadeTo(now.chest, 0, fade, true);
     if (!this.down) this.holds(true, fade);
   }
 
@@ -618,9 +718,14 @@ export class Biped {
   thrust(): void {
     const fire = this.arm.get('staff_fire'), hold = this.arm.get('hold_staff');
     if (this.down || !this.options.holdRight || !fire || !hold || this.shotTookArms) return;
-    if (this.rightNow && this.rightNow !== fire) this.rightNow.fadeOut(0.04);
-    this.rightNow = this.begin(fire, 0.04, true);
-    this.rightShotLeft = fire.getClip().duration;
+    const play = this.rightNow === fire ? this.twinOf(fire) : fire;
+    if (play !== fire) {
+      const rightHeld = this.held.find((h) => h.side === 'r');
+      if (rightHeld && !rightHeld.poses.includes(play)) rightHeld.poses.push(play);
+    }
+    if (this.rightNow && this.rightNow !== play) this.fadeTo(this.rightNow, 0, 0.05, false);
+    this.rightNow = this.begin(play, 0.05, true);
+    this.rightShotLeft = play.getClip().duration;
   }
 
   /** Raises or lowers the shield on the left arm. */
@@ -628,9 +733,9 @@ export class Biped {
     if (!this.options.holdLeft) return;
     const next = this.arm.get(up ? 'shield_up' : 'hold_shield');
     if (!next || next === this.leftNow) return;
-    this.leftNow?.fadeOut(0.2);
+    if (this.leftNow) this.fadeTo(this.leftNow, 0, 0.2, false);
     this.leftNow = this.begin(next, 0.2);
-    if (this.shotTookArms || this.down) next.setEffectiveWeight(0);
+    if (this.shotTookArms || this.down) this.fadeTo(next, 0, 0, false);
   }
 
   /** Lays a clip over the legs and chest for a moment, starting `from` seconds into it. */
@@ -714,6 +819,7 @@ export class Biped {
   rise(): void {
     if (!this.down) return;
     this.down = false;
+    this.fades.clear();
     for (const action of [...this.legShots, ...this.chestShots]) action.stop();
     this.legShots.clear();
     this.chestShots.clear();
@@ -744,6 +850,7 @@ export class Biped {
 
   /** Plays the loops by their shares, with the runs kept in step, and lays any cast or overlay over them. */
   private mix(dt: number): void {
+    this.stepFades(dt);
     const want = this.wanted();
     const share = this.blend === Infinity ? 1 : 1 - Math.exp(-dt * this.blend);
     for (const name of want.keys()) if (!this.weights.has(name)) this.weights.set(name, 0);
@@ -853,9 +960,9 @@ export class Biped {
       this.rightShotLeft -= dt;
       if (this.rightShotLeft <= 0) {
         const hold = this.arm.get('hold_staff');
-        this.rightNow?.fadeOut(0.1);
+        if (this.rightNow) this.fadeTo(this.rightNow, 0, 0.1, false);
         this.rightNow = this.begin(hold, 0.1);
-        if (this.shotTookArms || this.down) hold?.setEffectiveWeight(0);
+        if ((this.shotTookArms || this.down) && hold) this.fadeTo(hold, 0, 0, false);
       }
     }
     for (const bone of this.livedNow) bone.quaternion.copy(this.lived.get(bone)!);

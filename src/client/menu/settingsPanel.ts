@@ -18,7 +18,7 @@ export type PanelKey =
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'sendNotes' | 'replays' | 'intro'
   | 'crosshair' | 'crossColor' | 'crossSize'
-  | 'shake' | 'flashes' | 'foeColor';
+  | 'shake' | 'flashes' | 'dynamicCamera' | 'foeColor';
 
 /** Settings kept from 0 to 1 and shown from 0 to 100. */
 const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'announcer', 'shake', 'flashes']);
@@ -95,7 +95,7 @@ export const SETTINGS_MARKUP = `
     <div class="s-col">
       <section class="s-group" data-group="picture">
         <h3>Picture</h3>
-        ${choice('Picture quality', 'quality', [['lowest', 'Lowest (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Lowest draws the most frames a second, with a softer picture, for a computer that Low is still too much for. High draws the sharpest picture. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
+        ${choice('Picture quality', 'quality', [['lowest', 'Lowest (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra (showcase)']], 'Lowest draws the most frames a second, with a softer picture, for a computer that Low is still too much for. High balances crisp visuals and smooth 60 FPS; Ultra adds contact shadows, denser grass, extra spell lights and post-FX. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
         ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps the menus, health, the buttons and the list of defeats near the middle, where the eye is.')}
         ${choice('Display size', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'How big health, the buttons, the score and the messages are drawn in a match. On a small screen they grow only as far as there is room.')}
         ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
@@ -114,6 +114,7 @@ export const SETTINGS_MARKUP = `
         <h3>Comfort and colour</h3>
         ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
         ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
+        ${tick('Dynamic camera', 'dynamicCamera', 'Pulls and shifts the over-the-shoulder view during dashes, leaps, aiming and ultimates. Turn off to keep the camera framing steady.')}
         ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
         <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>
         <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>

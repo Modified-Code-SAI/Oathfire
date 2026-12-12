@@ -74,13 +74,14 @@ const sideOf = (row: ResultRow): 'you' | 'friend' | 'foe' => (row.you ? 'you' : 
 const SIDE_WORDS = { you: 'You', friend: 'Your team', foe: 'Enemy' } as const;
 
 /** One card, coming in after `delay` seconds. */
-const card = (play: TopPlay, delay: number): string => {
+const card = (play: TopPlay, delay: number, mvp = false): string => {
   const { row } = play;
   const hero = row.hero as HeroId, body = (row.body ?? 'male') as Body;
   const side = sideOf(row);
   const words = PLAY_WORDS[play.kind];
   const who = row.name || heroName(hero, body);
-  return `<div class="tp-card ${side}" style="--hero:${HERO_COLORS[hero][0]};--d:${delay.toFixed(2)}s">
+  return `<div class="tp-card ${side}${mvp ? ' mvp' : ''}" style="--hero:${HERO_COLORS[hero][0]};--d:${delay.toFixed(2)}s">
+      ${mvp ? '<span class="tp-mvp">MVP</span>' : ''}
       <p class="tp-what">${words.title}</p>
       <img class="tp-pic" alt="" draggable="false" src="${tallPicture(hero, body)}">
       <div class="tp-foot">
@@ -95,7 +96,7 @@ const card = (play: TopPlay, delay: number): string => {
 export const playsHtml = (plays: readonly TopPlay[]): string => {
   if (plays.length === 0) return '';
   return `<h2 class="tp-head">Top plays</h2>
-    <div class="tp-cards" data-n="${plays.length}">${plays.map((p, i) => card(p, 0.25 + i * PLAYS.stagger)).join('')}</div>
+    <div class="tp-cards" data-n="${plays.length}">${plays.map((p, i) => card(p, 0.25 + i * PLAYS.stagger, i === 0)).join('')}</div>
     <p class="tp-on">Click or press any key to go on</p>`;
 };
 

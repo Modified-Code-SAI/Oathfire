@@ -57,7 +57,9 @@ const earnedLine = (builds: Builds, hero: HeroId, body: Body, earned: Earned | u
     return `<button type="button" class="r-forms r-new"><b>New form earned for ${name}</b><span>Choose it on the Heroes page</span></button>`;
   }
   const plus = earned.points > 0 ? `<em>+${earned.points}</em>` : '';
-  return `<div class="r-forms"><span>Toward ${name}’s next form</span><span class="b-bar"><i style="transform:scaleX(${builds.progress(hero).toFixed(3)})"></i></span><span>${builds.points(hero)} / ${EARNING.cost} ${plus}</span></div>`;
+  const now = builds.progress(hero);
+  const was = Math.max(0, (builds.points(hero) - earned.points) / EARNING.cost);
+  return `<div class="r-forms"><span>Toward ${name}’s next form</span><span class="b-bar"><i data-from="${was.toFixed(3)}" data-to="${now.toFixed(3)}" style="transform:scaleX(${now.toFixed(3)})"></i></span><span>${builds.points(hero)} / ${EARNING.cost} ${plus}</span></div>`;
 };
 
 /**
@@ -81,7 +83,7 @@ const masteryLine = (builds: Builds, hero: HeroId, body: Body, earned: Earned | 
   const earnedTitle = title
     ? `<p class="r-newtitle">New title: <b>${esc(title)}</b>${worn ? ', worn by your name' : '. Wear it on the Heroes page'}</p>`
     : '';
-  return `<div class="r-mastery${up ? ' up' : ''}">${levelBadge(after.level)}<div class="r-m-main">${head}<span class="b-bar"><u style="transform:scaleX(${was.toFixed(3)})"></u><i style="transform:scaleX(${now.toFixed(3)})"></i></span>${earnedTitle}</div><span class="r-m-n">${after.into} / ${after.need} <em>+${to - from}</em></span></div>`;
+  return `<div class="r-mastery${up ? ' up' : ''}">${levelBadge(after.level)}<div class="r-m-main">${head}<span class="b-bar"><u style="transform:scaleX(${was.toFixed(3)})"></u><i data-from="${was.toFixed(3)}" data-to="${now.toFixed(3)}" style="transform:scaleX(${now.toFixed(3)})"></i></span>${earnedTitle}</div><span class="r-m-n">${after.into} / ${after.need} <em>+${to - from}</em></span></div>`;
 };
 
 /**
@@ -95,6 +97,8 @@ export const summaryHtml = (result: MatchResult, builds: Builds, chosen: { hero:
   // Four tiles stand in one row; five or six in two.
   const tiles = (statTiles(result.rows).match(/class="r-stat/g) ?? []).length;
   const short = shortName(heroName(hero, body));
+  const myPlay = plays.find((p) => p.row.you);
+  const mvpBadge = myPlay ? `<span class="r-mvp">${plays[0] === myPlay ? 'Match MVP' : 'Top Play'}</span>` : '';
   return `
     <div class="r-card ${result.outcome}" style="--hero:${colour}">
       <div class="r-banner">
@@ -104,7 +108,7 @@ export const summaryHtml = (result: MatchResult, builds: Builds, chosen: { hero:
       </div>
       <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button>${plays.length > 0 ? '<button type="button" data-r="plays">Top plays</button>' : ''}<button type="button" data-r="all">Both teams</button></div>
       <div class="r-you">
-        <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${builds.mastery(hero) > 0 ? levelBadge(builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(builds, hero) ? `<em class="r-title">${esc(wornTitle(builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div></div>
+        <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${builds.mastery(hero) > 0 ? levelBadge(builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(builds, hero) ? `<em class="r-title">${esc(wornTitle(builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div>${mvpBadge}</div>
         <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>
         ${result.ladder ? ladderNews(result.ladder) : ''}
         ${result.gauntlet ? gauntletNews(result.gauntlet, { hero: chosen.hero, body: chosen.body }) : ''}

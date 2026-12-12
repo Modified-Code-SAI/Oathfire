@@ -6,7 +6,7 @@ import type { WorldView } from '../../world';
 import type { SimEvent, Unit } from '../../../sim/types';
 import { rayCapsule } from '../../../sim/vec';
 import { chorusDelay } from '../../feel/feel';
-import { type Palette, sigilMap, tv } from '../fx';
+import { type Palette, UP, sigilMap, tv } from '../fx';
 import { beamMaterial, shellMaterial, tickLight } from '../lightShapes';
 import type { Brush } from './brush';
 import { DAWN, GLOAM, WHITE } from './palettes';
@@ -248,6 +248,7 @@ export class ClericFx implements HeroFx {
       const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * radius;
       fx.glow.spawn({ pos: this.b.v2.set(at.x + Math.cos(a) * r, at.y + fx.rand(0, 0.6), at.z + Math.sin(a) * r), vel: this.b.v1.set(0, fx.rand(2, 7), 0), life: fx.rand(0.5, 0.9), size: [0.18, 0.02], color: DAWN.hot, colorEnd: DAWN.cool, drag: 1 });
     }
+    fx.decal('consecrate', at, UP, radius * 0.85, 9);
     fx.flashLight(above, DAWN.light, 50, 0.4);
   }
 

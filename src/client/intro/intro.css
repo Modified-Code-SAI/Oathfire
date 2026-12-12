@@ -18,13 +18,18 @@
 /* The mode, the map and what it is for, low on the left while the camera sweeps. */
 .intro-veil .iv-title {
   position: absolute; left: calc(var(--inset) + 6vh); bottom: calc(9vh + 4.5vh); display: grid; gap: 0.6vh; max-width: 62vh;
-  opacity: 0; transform: translateX(-3vh); transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  opacity: 0; transform: translateX(-3.6vh); transition: opacity 0.45s ease, transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85), 0 0 18px rgba(0, 0, 0, 0.45);
 }
 .intro-veil.titled .iv-title { opacity: 1; transform: none; }
 .intro-veil .iv-kind { margin: 0; font: 700 2vh var(--display); letter-spacing: 0.42em; text-transform: uppercase; color: var(--gold); }
 .intro-veil .iv-map { margin: 0; font: 700 7.2vh/1 var(--display); letter-spacing: 0.06em; color: #fff6e0; }
-.intro-veil .iv-map::after { content: ''; display: block; width: 16vh; height: 2px; margin-top: 1.4vh; background: linear-gradient(90deg, var(--gold), rgba(217, 180, 90, 0)); }
+.intro-veil .iv-map::after {
+  content: ''; display: block; width: 18vh; height: 2px; margin-top: 1.4vh; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, var(--gold-bright), var(--gold) 55%, rgba(217, 180, 90, 0));
+  transition: transform 0.65s 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.intro-veil.titled .iv-map::after { transform: scaleX(1); }
 .intro-veil .iv-line { margin: 0.4vh 0 0; font: 600 2.1vh/1.35 var(--body); color: var(--parchment); }
 
 /* Both teams along the bottom, standing up out of the bottom band. */
@@ -36,7 +41,7 @@
 .intro-veil .iv-side.theirs { justify-items: end; }
 .intro-veil .iv-team {
   margin: 0; padding: 0 2vh; font: 700 1.5vh var(--display); letter-spacing: 0.34em; text-transform: uppercase;
-  opacity: 0; transition: opacity 0.4s ease 0.35s; text-shadow: 0 1px 3px #000;
+  opacity: 0; transition: opacity 0.4s ease 0.28s; text-shadow: 0 1px 3px #000;
 }
 .intro-veil .ours .iv-team { color: #bfe6ff; }
 .intro-veil .theirs .iv-team { color: var(--foe-text); }
@@ -48,21 +53,21 @@
   position: relative; width: 12.6vh; height: 19vh; flex: none; margin-left: -2.4vh;
   clip-path: polygon(14% 0, 100% 0, 86% 100%, 0 100%);
   background:
-    radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--hero) 42%, transparent), transparent 70%),
-    linear-gradient(180deg, rgba(20, 14, 10, 0.55), var(--side-wash) 70%, rgba(10, 7, 5, 0.92));
-  opacity: 0; transform: translateY(5vh);
-  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.18, 0.9, 0.24, 1.08);
-  transition-delay: calc(var(--i) * 70ms);
+    radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--hero) 48%, transparent), transparent 72%),
+    linear-gradient(180deg, rgba(20, 14, 10, 0.58), var(--side-wash) 70%, rgba(10, 7, 5, 0.94));
+  opacity: 0; transform: translateY(5vh) scale(0.95);
+  transition: opacity 0.34s ease, transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: calc(var(--i) * 58ms);
 }
 .intro-veil .iv-card:first-child { margin-left: 0; }
 .intro-veil .iv-card.foe { --side: var(--foe); --side-wash: color-mix(in srgb, var(--foe) 34%, transparent); }
-.intro-veil .ours .iv-card { transform: translate(-6vh, 4vh); }
-.intro-veil .theirs .iv-card { transform: translate(6vh, 4vh); }
+.intro-veil .ours .iv-card { transform: translate(-5.5vh, 3.6vh) scale(0.95); }
+.intro-veil .theirs .iv-card { transform: translate(5.5vh, 3.6vh) scale(0.95); }
 .intro-veil.versus .iv-card { opacity: 1; transform: none; }
 .intro-veil .iv-card.you { width: 14.6vh; height: 22vh; }
 /* A hairline of the side's colour along the top edge, and the hero's light along the bottom of the plate. */
-.intro-veil .iv-card::before { content: ''; position: absolute; left: 14%; right: 0; top: 0; height: 0.45vh; background: var(--side); z-index: 2; }
-.intro-veil .iv-card.you::before { background: linear-gradient(90deg, var(--hero), var(--hero-light)); }
+.intro-veil .iv-card::before { content: ''; position: absolute; left: 14%; right: 0; top: 0; height: 0.48vh; background: var(--side); z-index: 2; box-shadow: 0 0 1vh var(--side); }
+.intro-veil .iv-card.you::before { background: linear-gradient(90deg, var(--hero), var(--hero-light)); box-shadow: 0 0 1.4vh var(--hero-light); }
 .intro-veil .iv-card img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 8%; }
 .intro-veil .iv-plate {
   position: absolute; left: 0; right: 0; bottom: 0; padding: 2.6vh 0.8vh 0.9vh 1.4vh; display: grid; gap: 0.2vh;
@@ -82,7 +87,7 @@
 .intro-veil .iv-vs {
   align-self: center; margin-bottom: 4vh; font: 700 4.6vh var(--display); letter-spacing: 0.04em; text-transform: uppercase; color: var(--gold-bright);
   text-shadow: 0 0 2.4vh rgba(255, 190, 90, 0.55), 0 3px 4px #000;
-  opacity: 0; transform: scale(2.6); transition: opacity 0.2s ease 0.38s, transform 0.32s cubic-bezier(0.3, 1.4, 0.5, 1) 0.38s;
+  opacity: 0; transform: scale(2.4); transition: opacity 0.22s ease 0.34s, transform 0.36s cubic-bezier(0.22, 1.25, 0.36, 1) 0.34s;
 }
 .intro-veil.versus .iv-vs { opacity: 1; transform: none; }
 

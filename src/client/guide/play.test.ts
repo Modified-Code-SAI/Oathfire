@@ -239,4 +239,63 @@ describe('the end of a guided match', () => {
     expect(guided.current).toBeNull();
     expect(Object.values(kept)).toEqual(['skipped']);
   });
+
+  it('shows the camera toggle tip after basic combat steps and fires optional unlock audio when every goal is done', () => {
+    const tips: (string | null)[] = [];
+    const uiSounds: string[] = [];
+    const kept: Record<string, string> = {};
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept[key] ?? null, setItem: (key: string, value: string) => void (kept[key] = value) });
+    const game = { session: new Session(MATCH, 7) as Sitting, running: false };
+    const now = {
+      get session() { return game.session; },
+      get hero() { return game.session.me.unit; },
+      get heroState() { return game.session.me.unit.hero!; },
+      get heroId() { return game.session.me.unit.hero!.heroId; },
+      get running() { return game.running; },
+    } as Now;
+    const host: GuidedHost = {
+      menu: { offerGuide: () => {}, setGuideOn: () => {} },
+      card: {
+        start: () => {},
+        stop: () => {},
+        ticked: () => {},
+        say: () => {},
+        tip: (html) => void tips.push(html),
+        fit: () => {},
+        update: () => false,
+      },
+      audio: { play: () => true, uiSound: (kind) => void uiSounds.push(kind) },
+      settings: DEFAULT_SETTINGS,
+      gfx: { width: 1280, height: 720 },
+      playFresh: () => {},
+    };
+    const guided = new GuidedMatch(now, host);
+    guided.asked('play');
+    const next = new Session(MATCH, 7);
+    guided.sittingChanges(next);
+    game.session = next;
+    game.running = true;
+    guided.playBegins();
+
+    // Before combat steps, tip is hidden (null).
+    expect(tips[tips.length - 1]).toBeNull();
+    const hero = game.session.me.unit;
+    hero.alive = true;
+    hero.grounded = true;
+    hero.prevPos = { ...hero.pos };
+    hero.pos = { ...hero.pos, x: hero.pos.x + WALK + 1 };
+    guided.stepped(NO_INPUT, true, false);
+    guided.hitFoe();
+    guided.watch(1 / 60);
+    expect(tips[tips.length - 1]).toContain('<kbd>V</kbd>');
+    expect(uiSounds).toEqual([]);
+
+    // Finish remaining goals: tip clears and optional unlock sound fires.
+    hero.grounded = false;
+    guided.stepped({ ...NO_INPUT, buttons: BTN.JUMP }, true, false);
+    for (const slot of ['alt', 'q', 'f', 'ult'] as const) guided.used(slot);
+    guided.watch(1 / 60);
+    expect(tips[tips.length - 1]).toBeNull();
+    expect(uiSounds).toEqual(['unlock']);
+  });
 });

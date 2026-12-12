@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes/types';
-import { MUSIC, Music, type Scene, closing, wanted } from './music';
+import { MUSIC, Music, type Scene, type TensionInput, closing, combatIntensity, wanted } from './music';
 
 const scene = (over: Partial<Scene> = {}): Scene => ({ menu: false, match: 'on', played: 0, closing: false, ...over });
 
@@ -233,5 +233,81 @@ describe('Music', () => {
     expect(piece('match')!.volume).toBeCloseTo(full * 0.5, 2);
     run(m, scene({ played: 10 }), 1);
     expect(piece('match')!.volume).toBeCloseTo(full, 5);
+  });
+
+  it('swells smoothly mid-match during intense combat with fast attack and gentle regroup release', () => {
+    FakeAudio.made = [];
+    const m = new Music('/m/');
+    m.start();
+    m.setVolume(1, 1);
+    // Past opening minute with zero intensity: stays quiet.
+    run(m, scene({ played: 90, intensity: 0 }), 1);
+    expect(m.levels.match).toBe(0);
+    expect(m.intensity).toBe(0);
+
+    // Teamfight erupts -> fast attack brings intensity & music up quickly.
+    run(m, scene({ played: 95, intensity: 0.95 }), 2);
+    const afterAttack = m.intensity;
+    expect(afterAttack).toBeGreaterThan(0.65);
+    expect(m.levels.match).toBeGreaterThan(0.4);
+    expect(piece('match')!.volume).toBeGreaterThan(0);
+
+    // Fight ends (regroup) -> release is slower than attack (no sudden cutoff), then settles cleanly to silence.
+    run(m, scene({ played: 100, intensity: 0 }), 2);
+    expect(m.intensity).toBeGreaterThan(0.35);
+    expect(afterAttack - m.intensity).toBeLessThan(afterAttack);
+    run(m, scene({ played: 120, intensity: 0 }), 20);
+    expect(m.intensity).toBeLessThan(MUSIC.quietFloor);
+    expect(m.levels.match).toBe(0);
+    expect(piece('match')!.paused).toBe(true);
+  });
+
+  it('ducks cleanly under enemy ultimates during dynamic mid-match swells and recovers smoothly', () => {
+    FakeAudio.made = [];
+    const m = new Music('/m/');
+    m.start();
+    m.setVolume(1, 1);
+    run(m, scene({ played: 120, intensity: 1 }), 16);
+    const swellVol = piece('match')!.volume;
+    expect(swellVol).toBeCloseTo(MUSIC.level.match * MUSIC.swellMax ** 2, 4);
+    m.duck(0.44, 1.2, 0.5);
+    run(m, scene({ played: 120, intensity: 1 }), 0.2);
+    expect(piece('match')!.volume).toBeCloseTo(swellVol * (1 - 0.44), 2);
+    run(m, scene({ played: 120, intensity: 1 }), 2.5);
+    expect(piece('match')!.volume).toBeCloseTo(swellVol, 4);
+  });
+});
+
+describe('combatIntensity & mid-match wanted', () => {
+  const quiet: TensionInput = { nearbyFoes: 0, combatHeat: 0, contested: false, ultActive: false, closeness: 0 };
+
+  it('keeps quiet regrouping below the swell floor even in a tied match', () => {
+    expect(combatIntensity(quiet)).toBe(0);
+    const regroupTied = combatIntensity({ ...quiet, closeness: 1 });
+    expect(regroupTied).toBeGreaterThan(0);
+    expect(regroupTied).toBeLessThan(MUSIC.quietFloor);
+    expect(wanted(scene({ played: 120, intensity: regroupTied })).match).toBe(0);
+  });
+
+  it('scales monotonically with nearby foes, combat heat, objective contest, ult activity, and closeness', () => {
+    const skirmish = combatIntensity({ ...quiet, nearbyFoes: 1, combatHeat: 0.5 });
+    const contest = combatIntensity({ ...quiet, nearbyFoes: 2, combatHeat: 0.6, contested: true });
+    const ultFight = combatIntensity({ nearbyFoes: 3, combatHeat: 0.9, contested: true, ultActive: true, closeness: 0.9 });
+    expect(skirmish).toBeGreaterThan(MUSIC.quietFloor);
+    expect(contest).toBeGreaterThan(skirmish);
+    expect(ultFight).toBeGreaterThan(contest);
+    expect(ultFight).toBeLessThanOrEqual(1);
+
+    const wSkirmish = wanted(scene({ played: 120, intensity: skirmish }));
+    const wMax = wanted(scene({ played: 120, intensity: 1 }));
+    expect(wSkirmish.match).toBeGreaterThanOrEqual(MUSIC.swellMin);
+    expect(wSkirmish.match).toBeLessThan(wMax.match);
+    expect(wMax.match).toBeCloseTo(MUSIC.swellMax, 5);
+    expect(wMax.final).toBe(0);
+  });
+
+  it('sanitizes out-of-range or NaN inputs cleanly', () => {
+    expect(combatIntensity({ nearbyFoes: -5, combatHeat: Number.NaN, contested: false, ultActive: false, closeness: -1 })).toBe(0);
+    expect(combatIntensity({ nearbyFoes: 99, combatHeat: 5, contested: true, ultActive: true, closeness: 5 })).toBe(1);
   });
 });

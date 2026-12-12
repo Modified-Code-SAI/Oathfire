@@ -39,6 +39,15 @@ export const MUSIC = {
   fall: 4,
   /** Seconds the other pieces take to fall silent under the tune of a match's end. */
   clear: 0.7,
+  /** Mid-match intensity below this stays silent for quiet regroup breathing room. */
+  quietFloor: 0.18,
+  /** Minimum mid-match dynamic swell level once combat/objective intensity engages. */
+  swellMin: 0.35,
+  /** Maximum mid-match dynamic swell level (leaves dynamic range for closing/final piece). */
+  swellMax: 0.92,
+  /** Asymmetric intensity smoothing time constants (seconds): fast swell into fights, smooth release on regroup. */
+  intensityRise: 1.5,
+  intensityFall: 5.0,
 };
 
 /** What the game is doing, as far as the music cares. */
@@ -51,7 +60,43 @@ export interface Scene {
   played: number;
   /** True in the match's last stretch, when its own music plays: see `closing`. */
   closing: boolean;
+  /** Dynamic combat & objective tension, 0 (quiet regroup) to 1 (intense teamfight/contest). Defaults to 0. */
+  intensity?: number;
 }
+
+/** Live match signals used to score dynamic combat & objective musical tension (`0..1`). */
+export interface TensionInput {
+  /** Active enemy heroes within combat proximity (e.g. ~26 m) of player or objective. */
+  nearbyFoes: number;
+  /** Recent combat activity (damage/kills over the last few seconds), 0..1. */
+  combatHeat: number;
+  /** Objective is actively contested or under pressure. */
+  contested: boolean;
+  /** An ultimate was recently cast / is active. */
+  ultActive: boolean;
+  /** Match score closeness, 0 (blowout) to 1 (tied / neck-and-neck). */
+  closeness: number;
+}
+
+const clamp01 = (v: number): number => (!Number.isFinite(v) || v <= 0 ? 0 : v >= 1 ? 1 : v);
+
+/**
+ * Pure dynamic tension scorer (`0..1`) from teamfight proximity, recent combat heat, objective contest,
+ * ultimate activity, and score closeness. Leaves quiet regrouping below `MUSIC.quietFloor` so matches
+ * retain breathing room between fights.
+ */
+export const combatIntensity = (input: TensionInput): number => {
+  const foes = Math.min(1, Math.max(0, Number.isFinite(input.nearbyFoes) ? input.nearbyFoes : 0) / 3);
+  const heat = clamp01(input.combatHeat);
+  const close = clamp01(input.closeness);
+  const score =
+    foes * 0.28 +
+    heat * 0.36 +
+    (input.contested ? 0.26 : 0) +
+    (input.ultActive ? 0.24 : 0) +
+    close * 0.14;
+  return clamp01(score);
+};
 
 /** How loud each piece should be for a scene, from 0 to 1. The tune of a match's end is started by `Music.end`. */
 export const wanted = (scene: Scene): Record<Piece, number> => {
@@ -59,6 +104,13 @@ export const wanted = (scene: Scene): Record<Piece, number> => {
   if (scene.match === 'on') {
     if (scene.closing) out.final = 1;
     else if (scene.played < MUSIC.opening) out.match = 1;
+    else {
+      const intensity = clamp01(scene.intensity ?? 0);
+      if (intensity >= MUSIC.quietFloor) {
+        const share = (intensity - MUSIC.quietFloor) / (1 - MUSIC.quietFloor);
+        out.match = MUSIC.swellMin + (MUSIC.swellMax - MUSIC.swellMin) * share;
+      }
+    }
   } else if (scene.menu) out.menu = 1;
   return out;
 };
@@ -103,10 +155,14 @@ export class Music {
   /** The tune of a match's end, while it plays. The menu theme waits for it. */
   private ending: Piece | null = null;
   private endingLeft = 0;
-  /** A dip under a great blow: how deep, seconds still held, and seconds to come back. */
+  /** A dip under a great blow or enemy ultimate: how deep, seconds still held, and seconds to come back. */
   private dip = 0;
   private dipHold = 0;
   private dipBack = 1;
+  /** Raw and asymmetrically smoothed dynamic combat intensity (`0..1`). */
+  private rawIntensity = 0;
+  private smoothIntensity = 0;
+  private lastScene: Scene | null = null;
   /** When each piece was last asked to play, so a browser that says no is not asked sixty times a second. */
   private readonly tried = new Map<Piece, number>();
 
@@ -127,7 +183,18 @@ export class Music {
 
   /** Where the game is now. Called every frame. */
   scene(scene: Scene): void {
-    const next = wanted(scene);
+    this.lastScene = scene;
+    if (scene.match !== 'on') {
+      this.rawIntensity = 0;
+      this.smoothIntensity = 0;
+    } else {
+      this.rawIntensity = clamp01(scene.intensity ?? 0);
+    }
+    const effective =
+      scene.match === 'on' && !scene.closing && scene.played >= MUSIC.opening
+        ? { ...scene, intensity: this.smoothIntensity }
+        : scene;
+    const next = wanted(effective);
     if (this.ending) {
       next.menu = 0;
       next.match = 0;
@@ -144,6 +211,8 @@ export class Music {
 
   /** A new match: its music starts again from the top. */
   restart(): void {
+    this.rawIntensity = 0;
+    this.smoothIntensity = 0;
     const e = this.el.get('match');
     if (e) e.currentTime = 0;
   }
@@ -161,16 +230,26 @@ export class Music {
     this.resume(piece);
   }
 
-  /** Dips the music for a moment under a great blow. `depth` is 0 to 1. */
+  /** Dips the music for a moment under a great blow or enemy ultimate. `depth` is 0 to 1. */
   duck(depth: number, hold: number, back: number): void {
-    if (depth <= this.dip) return;
-    this.dip = Math.min(0.85, depth);
-    this.dipHold = hold;
+    const capped = Math.min(0.85, Math.max(0, depth));
+    if (capped < this.dip - 1e-4) return;
+    this.dip = Math.max(this.dip, capped);
+    this.dipHold = Math.max(this.dipHold, hold);
     this.dipBack = Math.max(0.1, back);
   }
 
   /** Eases every piece toward where it is wanted. */
   frame(dt: number): void {
+    if (dt > 0 && this.lastScene?.match === 'on') {
+      const rate = this.rawIntensity > this.smoothIntensity ? MUSIC.intensityRise : MUSIC.intensityFall;
+      const alpha = 1 - Math.exp(-dt / rate);
+      this.smoothIntensity += (this.rawIntensity - this.smoothIntensity) * alpha;
+      if (this.smoothIntensity < 1e-4 && this.rawIntensity === 0) this.smoothIntensity = 0;
+      if (!this.ending && !this.lastScene.closing && this.lastScene.played >= MUSIC.opening) {
+        this.target.match = wanted({ ...this.lastScene, intensity: this.smoothIntensity }).match;
+      }
+    }
     if (this.dipHold > 0) this.dipHold -= dt;
     else if (this.dip > 0) this.dip = Math.max(0, this.dip - (dt / this.dipBack) * 0.85);
     if (this.ending) {
@@ -200,6 +279,11 @@ export class Music {
   /** How loud each piece is now, from 0 to 1, for tests and for bug reports. */
   get levels(): Readonly<Record<Piece, number>> {
     return this.now;
+  }
+
+  /** Current asymmetrically smoothed combat intensity (`0..1`), for diagnostics and tests. */
+  get intensity(): number {
+    return this.smoothIntensity;
   }
 
   private element(p: Piece): HTMLAudioElement {

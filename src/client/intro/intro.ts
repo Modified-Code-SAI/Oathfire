@@ -28,6 +28,12 @@ export interface Eye {
   fov: number;
 }
 
+/** Smoothstep curve for the final camera dive into OTS (`mid`) or FPS (`eye`) so arrival has zero snap. */
+export const diveEase = (t: number): number => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+};
+
 export class MatchIntro {
   readonly overlay: IntroOverlay;
   private plan: Plan | null = null;
@@ -130,7 +136,7 @@ export class MatchIntro {
       }
       this.skipped += dt;
       const u = Math.min(1, this.skipped / SKIP_DIVE);
-      return this.toward(camera, eye, u * u * (3 - 2 * u), u >= 1);
+      return this.toward(camera, eye, diveEase(u), u >= 1);
     }
     const shot = shotAt(plan, this.time, this.shot);
     this.stageAt(this.time);
@@ -149,7 +155,7 @@ export class MatchIntro {
       this.fromTurn.copy(camera.quaternion);
       this.fromFov = shot.fov;
     }
-    return this.toward(camera, eye, shot.dive, shot.part === 'done');
+    return this.toward(camera, eye, diveEase(shot.dive), shot.part === 'done');
   }
 
   /** Stands the camera at `at` looking at `look`. */

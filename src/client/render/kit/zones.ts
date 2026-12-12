@@ -5,9 +5,9 @@ import { PYROMANCER } from '../../../sim/data';
 import type { WorldView } from '../../world';
 import type { SimEvent, ZoneKind } from '../../../sim/types';
 import { glowMap } from '../viewmodel';
-import { FIRE, GroundSheet, type Palette, UP, heatMap, sigilMap, tv } from '../fx';
+import { FIRE, GroundSheet, type Palette, UP, heatMap, shockMap, sigilMap, tv } from '../fx';
 import type { Brush } from './brush';
-import { BY_ZONE, CARRIED, DUSK, LEAF, SUN, WHITE } from './palettes';
+import { BY_ZONE, CARRIED, DUSK, FOE_RIM, LEAF, SUN, WHITE } from './palettes';
 import { DOME_NEAR, domeMat } from './pictures';
 import { FADE } from './views';
 
@@ -36,6 +36,8 @@ interface ZoneView {
 interface Warning {
   fill: GroundSheet;
   edge: GroundSheet;
+  sweep: GroundSheet | null;
+  enemy: boolean;
   delay: number;
   age: number;
   /** What is falling toward the mark, if anything is. */
@@ -69,12 +71,20 @@ export class Zones {
   warn(strike: number, at: THREE.Vector3, radius: number, delay: number, team: number, falling: THREE.Object3D | null, palette: Palette = FIRE): void {
     this.dropWarning(strike);
     const { fx } = this.b;
-    const fill = new GroundSheet(fx.drawnMat(heatMap(), palette.paintMid, 0.5, false));
+    const enemy = !this.b.friendly(team);
+    const fill = new GroundSheet(fx.drawnMat(heatMap(), enemy ? FOE_RIM : palette.paintMid, enemy ? 0.56 : 0.5, false));
     const edge = new GroundSheet(fx.drawnMat(sigilMap(), this.b.rim(palette, team), 0.9));
     fill.drape(at, radius, this.b.level, 0.07);
     edge.like(fill);
     fill.picture(0);
     edge.mesh.renderOrder = 1;
+    let sweep: GroundSheet | null = null;
+    if (enemy) {
+      sweep = new GroundSheet(fx.drawnMat(shockMap(), FOE_RIM, 0.92, true));
+      sweep.like(fill);
+      sweep.mesh.renderOrder = 2;
+      fx.scene.add(sweep.mesh);
+    }
     fx.scene.add(fill.mesh, edge.mesh);
     // It comes in on a slant, the way the great meteor does.
     const from = at.clone();
@@ -83,7 +93,7 @@ export class Zones {
       falling.position.copy(from);
       fx.scene.add(falling);
     }
-    this.warnings.set(strike, { fill, edge, delay, age: 0, falling, from, to: at.clone() });
+    this.warnings.set(strike, { fill, edge, sweep, enemy, delay, age: 0, falling, from, to: at.clone() });
   }
 
   dropWarning(strike: number): void {
@@ -92,6 +102,10 @@ export class Zones {
     this.b.fx.scene.remove(warning.fill.mesh, warning.edge.mesh);
     warning.fill.dispose();
     warning.edge.dispose();
+    if (warning.sweep) {
+      this.b.fx.scene.remove(warning.sweep.mesh);
+      warning.sweep.dispose();
+    }
     if (warning.falling) {
       this.b.fx.scene.remove(warning.falling);
       warning.falling.traverse((node) => ((node as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
@@ -121,6 +135,7 @@ export class Zones {
     const growth = ev.kind === 'briarPatch' ? this.briars(pos, ev.radius) : [];
     this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, growth, laid: pos.clone(), age: 0, ending: -1, flare: dome ? 1 : 0, rippled: 9 });
     if (ev.kind === 'hemlockCloud') {
+      fx.decal('blight', pos, UP, ev.radius * 0.9, Math.max(ev.duration + 2, 10));
       // The flask's own splash announced it. The cloud is the thing to see, and it is drawn as it hangs there.
       return;
     }
@@ -138,8 +153,14 @@ export class Zones {
       return;
     }
     if (ev.kind === 'aegis') {
+      fx.decal('consecrate', pos, UP, ev.radius * 0.85, Math.max(ev.duration + 2, 10));
       this.domeRaised(pos, ev.radius, palette);
       return;
+    }
+    if (ev.kind === 'sunward' || ev.kind === 'scouringLight') {
+      fx.decal('consecrate', pos, UP, ev.radius * 0.85, Math.max(ev.duration + 2, 10));
+    } else if (ev.kind === 'paleAcre') {
+      fx.decal('blight', pos, UP, ev.radius * 0.9, Math.max(ev.duration + 2, 10));
     }
     this.b.wave(pos, ev.radius, palette.paintHot, 0.4, 0.45, true);
     fx.flashLight(this.b.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 40, 0.35);
@@ -317,6 +338,11 @@ export class Zones {
       warning.fill.picture(t);
       warning.edge.picture(1, time * 0.8);
       warning.edge.material.opacity = 0.75 + Math.sin(time * 14) * 0.2;
+      if (warning.sweep) {
+        warning.sweep.picture(Math.max(0.06, 1 - t));
+        const pulse = t > 0.7 ? 0.8 + 0.2 * Math.sin(time * 26) : 1;
+        warning.sweep.material.opacity = (0.65 + 0.35 * t) * pulse;
+      }
       if (warning.falling) {
         warning.falling.position.lerpVectors(warning.from, warning.to, t * t);
         warning.falling.lookAt(warning.to);

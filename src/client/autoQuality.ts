@@ -1,8 +1,8 @@
 // The picture quality stepping down by itself.
 //
 // Until a player chooses a picture quality themselves, the game watches how many frames a second it is drawing in
-// play, and where they come slowly for a few seconds on end it takes one step down: High to Medium, Medium to Low,
-// and from Low to Lowest, which draws half the dots and stretches them over the screen.
+// play, and where they come slowly for a few seconds on end it takes one step down: Ultra to High, High to Medium,
+// Medium to Low, and from Low to Lowest, which draws half the dots and stretches them over the screen.
 //
 // The last step is taken less readily than the others. The steps above it cost nothing a player would miss in a
 // fight, so they are taken as soon as play is less than smooth. Lowest is a softer picture, so it is taken only
@@ -12,7 +12,7 @@
 import { type Quality, lighter } from './settings';
 
 export const AUTO = {
-  /** Frames a second under which High and Medium are judged to be struggling. */
+  /** Frames a second under which Ultra, High and Medium are judged to be struggling. */
   slow: 42,
   /** Frames a second under which Low is: clear of a screen held to 30. */
   struggling: 25,

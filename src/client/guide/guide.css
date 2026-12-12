@@ -2,21 +2,42 @@
    rest of the display. The goal to do next is lit fire; one just done pops gold and is struck through. */
 
 .guide {
-  position: absolute; left: calc(32px + var(--inset)); top: 50%; width: 296px; padding: 12px 12px 10px;
+  position: absolute; left: calc(32px + var(--inset)); top: 50%; width: 304px; padding: 12px 12px 10px;
   transform: translateY(-50%); background: var(--panel-fill); border-radius: 3px; box-shadow: var(--frame);
-  transition: opacity 0.45s, transform 0.45s;
+  border-top: 1px solid rgba(255, 224, 150, 0.36);
+  transition: opacity 0.45s, transform 0.45s, box-shadow 0.35s;
   --inset: 0px;
 }
 .guide.hidden { opacity: 0; transform: translate(-14px, -50%); }
+.guide.g-flash { animation: g-card-flash 0.55s ease-out; }
+.guide.finished {
+  box-shadow: var(--frame), 0 0 26px rgba(255, 168, 56, 0.38), inset 0 0 18px rgba(255, 214, 128, 0.14);
+}
 
-.g-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 2px 8px; padding-bottom: 7px; border-bottom: 1px solid rgba(217, 180, 90, 0.32); }
+.g-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 2px 6px; }
 .g-head b { font: 700 14px var(--display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-bright); }
 .g-count { font: 800 12px var(--body); letter-spacing: 0.12em; color: var(--gold); white-space: nowrap; }
 
+.g-bar {
+  position: relative; height: 3px; margin: 0 2px 9px; border-radius: 2px; overflow: hidden;
+  background: rgba(217, 180, 90, 0.18); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+}
+.g-fill {
+  display: block; height: 100%; width: 0%; border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--gold-bright) 60%, var(--fire-hot));
+  box-shadow: 0 0 8px rgba(255, 168, 56, 0.65);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .g-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .g-list li {
-  position: relative; display: grid; grid-template-columns: 15px 1fr auto; column-gap: 9px; align-items: center;
+  position: relative; overflow: hidden; display: grid; grid-template-columns: 15px 1fr auto; column-gap: 9px; align-items: center;
   padding: 4px 6px 4px 7px; border-radius: 2px; font: 700 15px/1.2 var(--body); color: var(--parchment-dim);
+}
+.g-burst {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 15%, rgba(255, 232, 168, 0.55) 48%, rgba(255, 146, 54, 0.35) 56%, transparent 82%);
+  transform: translateX(-110%);
 }
 .g-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-box { position: relative; width: 14px; height: 14px; border-radius: 2px; box-shadow: inset 0 0 0 1.5px var(--gold-dim); }
@@ -38,8 +59,9 @@
   border: solid #2a1d0c; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
 }
 .g-list li.done kbd { opacity: 0.45; }
-.g-list li.just { animation: g-pop 0.7s ease-out; }
-.g-list li.just .g-box { animation: g-tick 0.45s ease-out; }
+.g-list li.just { animation: g-pop 0.72s cubic-bezier(0.22, 1, 0.36, 1); }
+.g-list li.just .g-box { animation: g-tick 0.48s cubic-bezier(0.22, 1, 0.36, 1); }
+.g-list li.just .g-burst { animation: g-sweep 0.62s ease-out; }
 
 .guide kbd {
   display: inline-block; min-width: 1.4em; padding: 1px 6px; margin: 0 1px; text-align: center; white-space: nowrap;
@@ -47,11 +69,21 @@
   background: linear-gradient(180deg, #4a3b2e, #2a2019); border-radius: 3px;
   box-shadow: 0 0 0 1px var(--gold-dim), 0 2px 0 1px #0a0705;
 }
-.g-text kbd { font-size: 11.5px; }
+.g-text kbd, .g-tip kbd { font-size: 11.5px; }
 
-.g-end { display: none; margin: 10px 2px 2px; text-align: center; font: 700 15px/1.3 var(--display); letter-spacing: 0.06em; color: var(--gold-bright); text-shadow: 0 0 12px rgba(255, 122, 42, 0.55); }
+.g-tip {
+  margin: 8px 2px 1px; padding: 6px 8px; border-top: 1px solid rgba(217, 180, 90, 0.22);
+  border-radius: 2px; background: rgba(217, 180, 90, 0.07);
+  font: 500 12.5px/1.38 var(--body); color: rgba(242, 229, 204, 0.88);
+  opacity: 0; transform: translateY(4px); transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.g-tip.show { opacity: 1; transform: none; }
+
+.g-end { display: none; margin: 10px 2px 2px; text-align: center; font: 700 15px/1.3 var(--display); letter-spacing: 0.06em; color: var(--gold-bright); text-shadow: 0 0 14px rgba(255, 122, 42, 0.7); }
 .guide.finished .g-end { display: block; animation: g-pop 0.9s ease-out; }
 
 @keyframes g-beat { 50% { box-shadow: inset 0 0 0 1.5px var(--fire-hot), 0 0 14px rgba(255, 122, 42, 0.9); } }
-@keyframes g-pop { 0% { background: rgba(255, 230, 163, 0.5); transform: scale(1.04); } 100% { transform: none; } }
-@keyframes g-tick { 0% { transform: scale(0.3); } 60% { transform: scale(1.35); } 100% { transform: none; } }
+@keyframes g-pop { 0% { background: rgba(255, 230, 163, 0.52); transform: scale(1.04); } 100% { transform: none; } }
+@keyframes g-tick { 0% { transform: scale(0.25); box-shadow: 0 0 0 1px #6a521f, 0 0 16px rgba(255, 212, 118, 0.95); } 60% { transform: scale(1.4); } 100% { transform: none; } }
+@keyframes g-sweep { 0% { opacity: 0.95; transform: translateX(-110%); } 100% { opacity: 0; transform: translateX(120%); } }
+@keyframes g-card-flash { 0% { box-shadow: var(--frame), 0 0 20px rgba(255, 198, 96, 0.45); } 100% { box-shadow: var(--frame); } }

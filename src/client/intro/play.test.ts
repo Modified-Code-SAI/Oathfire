@@ -9,7 +9,7 @@ import { Builds } from '../builds/store';
 import type { Now } from '../match/now';
 import { Session, type SessionConfig, type Sitting } from '../match/session';
 import { DEFAULT_SETTINGS, type Settings } from '../settings';
-import type { Beat } from './intro';
+import { type Beat, diveEase } from './intro';
 import type { IntroInfo } from './overlay';
 import { Opening, type OpeningHost } from './play';
 
@@ -217,5 +217,20 @@ describe('the end of an opening', () => {
     film.active = true;
     for (let i = 0; i < 90; i++) opening.frame(1 / 60, { x: 0, y: 1.6, z: 0 });
     expect(told).toEqual([]);
+  });
+
+  it('exposes lockedLook and lockView() so shoulderView.update stays locked during intro', () => {
+    const { opening, game } = make();
+    opening.start();
+    expect(opening.lockedLook).toEqual({ yaw: 0.4, pitch: -0.1 });
+    game.view = [1.8, 0.5];
+    opening.lockView();
+    expect(game.view).toEqual([0.4, -0.1]);
+    expect(diveEase(0)).toBe(0);
+    expect(diveEase(0.5)).toBeCloseTo(0.5, 5);
+    expect(diveEase(1)).toBe(1);
+    // Smoothstep starts slower than linear at t=0.1 and approaches 1 gently at t=0.9
+    expect(diveEase(0.1)).toBeLessThan(0.1);
+    expect(diveEase(0.9)).toBeGreaterThan(0.9);
   });
 });

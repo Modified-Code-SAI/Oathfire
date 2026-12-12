@@ -22,9 +22,9 @@ import { ladderFrom } from './ladder/ladder';
 import { matchedFrom } from './match/matched';
 import { type View, isView } from './view/shoulderView';
 
-export type Quality = 'lowest' | 'low' | 'medium' | 'high';
+export type Quality = 'lowest' | 'low' | 'medium' | 'high' | 'ultra';
 /** The picture qualities, lightest first. */
-export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high'];
+export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high', 'ultra'];
 /** True for the name of a picture quality. */
 export const isQuality = (name: unknown): name is Quality => QUALITIES.includes(name as Quality);
 /** The next lighter picture quality, or null from the lightest. */
@@ -112,6 +112,8 @@ export interface Settings {
   view: View;
   /** The over-the-shoulder view last used, which the view key goes to from the hero's eyes. */
   viewOut: View;
+  /** Action-driven camera pulls and framing shifts in over-the-shoulder view. Kept on this computer only. */
+  dynamicCamera: boolean;
   /** How fast a controller's right stick turns the view, 1 to 100: see input.ts padTurnRate. Kept on this computer only, with the controller. */
   padLook: number;
   /** How much a controller's aim is helped (aim.ts). Kept on this computer only. */
@@ -202,8 +204,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
   autoQuality: true,
   invertY: false,
-  view: 'eye',
+  view: 'mid',
   viewOut: 'mid',
+  dynamicCamera: true,
   padLook: 50,
   aimAssist: 'gentle',
   rumble: true,
@@ -267,6 +270,7 @@ const sound = (settings: Settings): Settings => {
   if (typeof settings.invertY !== 'boolean') settings.invertY = DEFAULT_SETTINGS.invertY;
   if (!isView(settings.view)) settings.view = DEFAULT_SETTINGS.view;
   if (!isView(settings.viewOut) || settings.viewOut === 'eye') settings.viewOut = DEFAULT_SETTINGS.viewOut;
+  if (typeof settings.dynamicCamera !== 'boolean') settings.dynamicCamera = DEFAULT_SETTINGS.dynamicCamera;
   if (typeof settings.showFps !== 'boolean') settings.showFps = DEFAULT_SETTINGS.showFps;
   if (typeof settings.sendNotes !== 'boolean') settings.sendNotes = DEFAULT_SETTINGS.sendNotes;
   if (!share(settings.music)) settings.music = DEFAULT_SETTINGS.music;
@@ -428,12 +432,21 @@ export interface QualityProfile {
   bloom: boolean;
   /** Share of the grass that is drawn. */
   grass: number;
+  /** Dynamic spell point-lights pre-allocated in the scene (0 disables). */
+  spellLights: number;
+  /** Maximum active persistent battle decals (0 disables). */
+  decals: number;
+  /** Multiplier on transient VFX spark/mote counts. */
+  particles: number;
+  /** Screen-space contact shadow / AO pass & subtle heat/impact post-FX (Ultra). */
+  ultraPost: boolean;
 }
 
 export const QUALITY: Record<Quality, QualityProfile> = {
   // For a computer that Low is still too much for: half the dots of Low, and less grass. A softer picture.
-  lowest: { pixelRatioCap: 0.7, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.25 },
-  low: { pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4 },
-  medium: { pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7 },
-  high: { pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1 },
+  lowest: { pixelRatioCap: 0.7, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.25, spellLights: 0, decals: 0, particles: 0.45, ultraPost: false },
+  low: { pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4, spellLights: 0, decals: 0, particles: 0.65, ultraPost: false },
+  medium: { pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7, spellLights: 2, decals: 16, particles: 0.85, ultraPost: false },
+  high: { pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1, spellLights: 4, decals: 32, particles: 1.0, ultraPost: false },
+  ultra: { pixelRatioCap: 2.0, msaa: 4, shadowMap: 4096, bloom: true, grass: 1.25, spellLights: 8, decals: 64, particles: 1.4, ultraPost: true },
 };

@@ -313,9 +313,11 @@ export class KitFx {
       case 'frostRing':
         fx.frostRing(ev.pos, ev.radius);
         break;
-      case 'meteorCall':
-        fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay);
+      case 'meteorCall': {
+        const caster = sim.unit(ev.unit);
+        fx.meteorCalled(ev.strike, ev.pos, ev.radius, ev.delay, undefined, caster ? !this.b.friendly(caster.team) : false);
         break;
+      }
       case 'meteorImpact':
         fx.meteorLanded(ev.strike, ev.pos, ev.radius);
         break;
@@ -483,7 +485,7 @@ export class KitFx {
     this.cleric.updateSweeps(sim, dt, time);
     this.zones.updateWarnings(dt, time);
     this.rogue.updateMarks(sim, time);
-    this.warrior.updateLandings(sim, time);
+    this.warrior.updateLandings(sim, dt, time);
     this.pyromancer.updateLances(sim, dt);
 
     // What trails from bodies in motion and from lingering spells, a few times a second.

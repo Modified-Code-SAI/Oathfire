@@ -21,7 +21,9 @@ import { ANNOUNCER_IDS, ANNOUNCER_LINES, type AnnouncerLine, announcerPath } fro
 import { fetchBytes } from '../again';
 import { type LoopName, type Room, type Spot, PLACES } from './ambience';
 import type { Body, HeroId } from '../../sim/data';
+import type { Solid } from '../view/shoulderView';
 import { decode } from './decode';
+import { AudioOcclusion } from './occlusion';
 
 /** What a foot can come down on. */
 export type Surface = Ground;
@@ -109,6 +111,10 @@ export interface Tread {
   weight?: number;
   /** Loudness, for making an ally softer than an enemy or a sneak nearly silent. */
   gain?: number;
+  /** Whose footsteps these are, for threat-priority bus routing and enemy presence lift. */
+  side?: Side;
+  /** Optional unit ID for per-unit occlusion caching. */
+  key?: number;
 }
 
 /** What a hit landed on, which decides how it sounds from where it happened. */
@@ -222,6 +228,64 @@ export const HEIGHT = { band: 8000, q: 1.1, lift: 6, dip: -4, steep: 0.7, above:
  * player who cannot act still needs to hear.
  */
 export const DAZE = { cutoff: 650, gain: 0.75, into: 0.03, out: 0.4, ring: { freq: [3520, 3526], gain: 0.022, hold: 0.25, release: 1.5 } } as const;
+
+/**
+ * Threat-priority mix parameters (Overwatch-style readability):
+ * enemy footsteps/flanks receive a +3 to +5 dB presence/loudness lift over allies, while enemy ultimates
+ * duck non-essential ally and ambient layers by -5 dB for 1.2 s with a smooth release.
+ */
+export const THREAT = {
+  /** High-shelf presence boost (dB) on enemy footsteps and flanking cues (+4 dB). */
+  enemyPresenceDb: 4,
+  /** Shelf frequency (Hz) for enemy footstep/flank clarity. */
+  enemyPresenceFreq: 2400,
+  /** Linear gain lift on enemy footsteps (+3 dB) above baseline step level. */
+  enemyFootstepLift: 10 ** (3 / 20),
+  /** Ducking depth (dB) applied to ally & ambient buses when an enemy ultimate triggers (-5 dB). */
+  ultDuckDb: -5,
+  /** Hold duration (seconds) for enemy ultimate ally/ambient ducking. */
+  ultDuckHold: 1.2,
+  /** Release time (seconds) for ally/ambient buses to return smoothly to unity gain. */
+  ultDuckRelease: 0.45,
+} as const;
+
+/**
+ * Slow-motion / POTG audio filter parameters, cleanly decoupled from stun `DAZE`.
+ */
+export const SLOW_MO = {
+  /** Open world low-pass cutoff (Hz) when slow-mo is inactive (`amount = 0`). */
+  openCutoff: 20000,
+  /** Focused dramatic low-pass cutoff (Hz) at full slow-mo (`amount = 1`). */
+  closedCutoff: 2200,
+  /** Subtle warm gain trim at full slow-mo. */
+  gain: 0.88,
+  /** Smoothing time constant (seconds). */
+  ease: 0.06,
+} as const;
+
+/** Procedural zero-asset UI & HUD tactile foley cues. */
+export type UiSoundKind =
+  | 'hover'
+  | 'click'
+  | 'tab'
+  | 'hero-select'
+  | 'equip'
+  | 'queue'
+  | 'ability-ready'
+  | 'cooldown-denied'
+  | 'unlock';
+
+export const UI_SOUND_KINDS: readonly UiSoundKind[] = [
+  'hover',
+  'click',
+  'tab',
+  'hero-select',
+  'equip',
+  'queue',
+  'ability-ready',
+  'cooldown-denied',
+  'unlock',
+] as const;
 /**
  * A room indoors: close walls throw a sound straight back, many times and quickly, so its echo is short, thick and
  * near, where the open air's is long and thin with a gap before the first wall answers. It is built in each place
@@ -393,14 +457,35 @@ export class GameAudio {
   private bed: GainNode | null = null;
   /** Where the sounds of the fight around the player go on their way to the bed, so the player's own hits can push them back (`FOCUS`). */
   private fight: GainNode | null = null;
+  /** Threat-priority bus for enemy cues (footsteps/flanks/threats), never ducked by enemy ultimate ducking. */
+  private enemyBus: GainNode | null = null;
+  /** High-shelf presence filter (+4 dB) feeding `enemyBus` for crisp enemy footsteps & flanks. */
+  private enemyPresence: BiquadFilterNode | null = null;
+  /** Bus for ally fight cues, ducked -5 dB for 1.2 s when an enemy ultimate triggers. */
+  private allyBus: GainNode | null = null;
+  /** Bus for ambient surround loops, ducked -5 dB for 1.2 s when an enemy ultimate triggers. */
+  private ambientBus: GainNode | null = null;
   /** How far the fight is pushed back, and until when. */
   private readonly ducked = { depth: 0, until: -1 };
+  /** Active enemy-ultimate threat ducking window on ally/ambient buses. */
+  private readonly threatDuck = { gain: 1, until: -1 };
   /**
    * Where the bed, the greatest blows and the echoes go on their way to the master: the world, everything but the
    * voices and the announcer. It goes on through `clear`, or, while the player is stunned, through `dull` (`DAZE`).
    */
   private world: GainNode | null = null;
   private dazed: { clear: GainNode; dull: GainNode; on: boolean } | null = null;
+  /** POTG / slow-motion world filter, cleanly decoupled from stun `DAZE`. */
+  private slowFilter: BiquadFilterNode | null = null;
+  private slowGain: GainNode | null = null;
+  private slowMoAmount = 0;
+  /** Rate-limit map for procedural UI foley cues (audio-clock seconds). */
+  private readonly lastUiSound = new Map<UiSoundKind, number>();
+  /** Rate-limit & streak state for warm ascending heal swells. */
+  private lastHealSwell = -1;
+  private healStreak = 0;
+  /** Budgeted per-unit raycast wall occlusion calculator. */
+  readonly occlusion = new AudioOcclusion();
   /** The volume knob, last in line. */
   private level: GainNode | null = null;
   /** Where the heroes' voices go on their way to the mix, with a knob of their own. */
@@ -475,9 +560,16 @@ export class GameAudio {
 
   /**
    * Says whether nothing on the map stands on the straight line between two points. Given by whoever knows the
-   * map; without it, every sound is heard as if in the open.
+   * map; without it, every sound is heard as if in the open. Preserved as fallback when `solid` is not wired.
    */
   clear: ((from: V3, to: V3) => boolean) | null = null;
+
+  /**
+   * Provides the map's `Solid` raycaster (`sim.collision`) for budgeted, cached wall occlusion (`AudioOcclusion`).
+   * When set and returning a non-null `Solid`, supersedes `clear` with smooth 16 kHz -> 1.4 kHz cutoff mapping
+   * and semi-penetrative enemy ultimate handling.
+   */
+  solid: (() => Solid | null) | null = null;
 
   /** Told when a great blow hushes everything else for a moment, so the music can dip with it. */
   onHush: ((depth: number, hold: number, back: number) => void) | null = null;
@@ -622,9 +714,22 @@ export class GameAudio {
     this.master = null;
     this.world = null;
     this.dazed = null;
+    this.slowFilter = null;
+    this.slowGain = null;
+    this.slowMoAmount = 0;
     this.bed = null;
     this.fight = null;
+    this.enemyBus = null;
+    this.enemyPresence = null;
+    this.allyBus = null;
+    this.ambientBus = null;
     this.ducked.until = -1;
+    this.threatDuck.until = -1;
+    this.threatDuck.gain = 1;
+    this.lastUiSound.clear();
+    this.lastHealSwell = -1;
+    this.healStreak = 0;
+    this.occlusion.reset();
     this.level = null;
     this.speech = null;
     this.announcerBus = null;
@@ -690,6 +795,7 @@ export class GameAudio {
     trim.gain.value = 10 ** (MASTER.trim / 20);
     this.master = ctx.createGain();
     // The world goes straight on while the player has their wits; a stun sends it through a low cut instead.
+    // A dedicated slow-mo filter follows `dazed` so POTG slow-mo is cleanly decoupled from `daze(on)`.
     this.world = ctx.createGain();
     const clear = ctx.createGain();
     clear.gain.value = 1;
@@ -698,13 +804,34 @@ export class GameAudio {
     muffle.frequency.value = DAZE.cutoff;
     const dull = ctx.createGain();
     dull.gain.value = 0;
-    this.world.connect(clear).connect(this.master);
-    this.world.connect(muffle).connect(dull).connect(this.master);
+    this.slowFilter = ctx.createBiquadFilter();
+    this.slowFilter.type = 'lowpass';
+    this.slowFilter.frequency.value = SLOW_MO.openCutoff;
+    this.slowGain = ctx.createGain();
+    this.slowGain.gain.value = 1;
+    this.world.connect(clear).connect(this.slowFilter);
+    this.world.connect(muffle).connect(dull).connect(this.slowFilter);
+    this.slowFilter.connect(this.slowGain).connect(this.master);
     this.dazed = { clear, dull, on: false };
     this.bed = ctx.createGain();
     this.bed.connect(this.world);
     this.fight = ctx.createGain();
     this.fight.connect(this.bed);
+    // Threat-priority split: enemy threats stay bright & unducked while ally & ambient layers duck -5 dB under enemy ults.
+    this.enemyBus = ctx.createGain();
+    this.enemyBus.gain.value = 1;
+    this.enemyBus.connect(this.fight);
+    this.enemyPresence = ctx.createBiquadFilter();
+    this.enemyPresence.type = 'highshelf';
+    this.enemyPresence.frequency.value = THREAT.enemyPresenceFreq;
+    this.enemyPresence.gain.value = THREAT.enemyPresenceDb;
+    this.enemyPresence.connect(this.enemyBus);
+    this.allyBus = ctx.createGain();
+    this.allyBus.gain.value = 1;
+    this.allyBus.connect(this.fight);
+    this.ambientBus = ctx.createGain();
+    this.ambientBus.gain.value = 1;
+    this.ambientBus.connect(this.bed);
     this.speech = ctx.createGain();
     this.speech.gain.value = this.voicesLevel;
     this.speech.connect(this.master);
@@ -828,7 +955,7 @@ export class GameAudio {
    */
   speak(
     speaker: number, hero: HeroId, body: Body, kind: LineKind | CallLine, at: V3 | null,
-    o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean; side?: Side } = {},
+    o: { gain?: number; delay?: number; form?: string; hush?: number; great?: boolean; side?: Side; penetrative?: boolean } = {},
   ): boolean {
     if (!this.live() || !this.speech) return false;
     const now = this.now();
@@ -841,7 +968,8 @@ export class GameAudio {
     const line = this.voices.pick(hero, body, kind, o.form);
     if (!line) return false;
     this.hushCry(speaker, start);
-    const out = this.voice(at, 0.12, o.gain ?? 1, true, this.speech);
+    const penetrative = o.penetrative ?? (o.side === 'enemy' && !!o.great);
+    const out = this.voice(at, 0.12, o.gain ?? 1, true, this.speech, 'other', false, { key: speaker, penetrative, side: o.side });
     if (!out) return false;
     const src = this.ctx!.createBufferSource();
     src.buffer = line;
@@ -1065,6 +1193,64 @@ export class GameAudio {
   }
 
   /**
+   * Smoothly engages or releases the POTG / slow-motion low-pass atmosphere (`0..1`),
+   * cleanly decoupled from stun `daze(on)` so replays never collide with stun cleanup.
+   */
+  setSlowMo(amount: number): void {
+    const k = Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0;
+    if (Math.abs(k - this.slowMoAmount) < 0.002) return;
+    this.slowMoAmount = k;
+    if (!this.slowFilter || !this.slowGain || !this.ctx) return;
+    const now = this.now();
+    const cutoff = SLOW_MO.openCutoff * (SLOW_MO.closedCutoff / SLOW_MO.openCutoff) ** k;
+    const gain = 1 - (1 - SLOW_MO.gain) * k;
+    this.slowFilter.frequency.setTargetAtTime(cutoff, now, SLOW_MO.ease);
+    this.slowGain.gain.setTargetAtTime(gain, now, SLOW_MO.ease);
+  }
+
+  /** Current slow-motion filter amount (`0..1`). */
+  get slowMo(): number {
+    return this.slowMoAmount;
+  }
+
+  /**
+   * Threat-priority ducking for enemy ultimates: ducks non-essential ally & ambient layers
+   * by `db` (default `-5 dB`) for `duration` seconds (default `1.2 s`) with smooth release,
+   * while leaving the enemy threat bus, own sounds, voices, and announcer untouched.
+   */
+  duckForThreat(
+    duration = THREAT.ultDuckHold,
+    db = THREAT.ultDuckDb,
+    release = THREAT.ultDuckRelease,
+  ): void {
+    if (!this.ctx || (!this.allyBus && !this.ambientBus)) return;
+    const now = this.now();
+    let target = Math.max(0.1, Math.min(1, 10 ** (db / 20)));
+    let until = now + Math.max(0.05, duration);
+    if (now < this.threatDuck.until) {
+      target = Math.min(target, this.threatDuck.gain);
+      until = Math.max(until, this.threatDuck.until);
+    }
+    this.threatDuck.gain = target;
+    this.threatDuck.until = until;
+    const rel = Math.max(0.05, release);
+    for (const bus of [this.allyBus, this.ambientBus]) {
+      if (!bus) continue;
+      const g = bus.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+      if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(now);
+      else g.cancelScheduledValues(now);
+      g.setTargetAtTime(target, now, 0.025);
+      g.setTargetAtTime(1, until, rel / 3);
+    }
+    if (!this.offline) this.onHush?.(1 - target, Math.max(0.05, duration), rel);
+  }
+
+  /** Resets the per-tick raycast occlusion budget (call once per frame or tick). */
+  beginOcclusionFrame(now?: number): void {
+    this.occlusion.beginFrame(now);
+  }
+
+  /**
    * Keeps the loops of the place sounding: the air all round, a river, the fire bowls near by. Called every frame with
    * the ones that should be heard now; one not asked for again fades out and is let go, and a new one fades in from a
    * point of its recording picked at random, so two fire bowls never sound in step. Each is heard as any sound from
@@ -1130,7 +1316,7 @@ export class GameAudio {
     const out = ctx.createGain();
     out.gain.value = 0;
     const pan = ctx.createStereoPanner();
-    src.connect(dull).connect(out).connect(pan).connect(this.bed!);
+    src.connect(dull).connect(out).connect(pan).connect(this.ambientBus ?? this.bed!);
     src.start(now, Math.random() * buffer.duration);
     const k: Kept = { loop: spot.loop, src, dull, out, pan, shut: 0, looked: -1, placed: -1, wanted: true, fresh: true };
     this.kept.set(spot.id, k);
@@ -1145,16 +1331,28 @@ export class GameAudio {
     if (spot.at) {
       const dx = spot.at.x - this.ear.x, dy = spot.at.y - this.ear.y, dz = spot.at.z - this.ear.z;
       const far = Math.hypot(dx, dy, dz);
-      // Looking for walls between is the costly part, so it is done a few times a second, not every frame.
-      if (now - k.looked > KEEP.look || now < k.looked) {
-        k.shut = this.walled(spot.at, far);
-        k.looked = now;
-      }
+      const solid = this.solid?.() ?? null;
       const back = this.behind(dx, dz);
-      gain *= (1 / (1 + far / spot.reach)) * (1 - (1 - WALLED.gain) * k.shut) * (1 - (1 - REAR.gain) * back);
-      bright = 17000 / (1 + far / (spot.reach * 2.5));
-      bright += (Math.min(bright, REAR.cutoff) - bright) * back;
-      bright += (Math.min(bright, WALLED.cutoff) - bright) * k.shut;
+      if (solid) {
+        const ear = { x: this.ear.x, y: this.ear.y, z: this.ear.z };
+        const occ = this.occlusion.sample(ear, spot.at, solid);
+        k.shut = occ.factor;
+        k.looked = now;
+        gain *= (1 / (1 + far / spot.reach)) * occ.gain * (1 - (1 - REAR.gain) * back);
+        bright = 17000 / (1 + far / (spot.reach * 2.5));
+        bright += (Math.min(bright, REAR.cutoff) - bright) * back;
+        if (occ.factor > 0) bright = Math.min(bright, occ.cutoff);
+      } else {
+        // Looking for walls between is the costly part, so it is done a few times a second, not every frame.
+        if (now - k.looked > KEEP.look || now < k.looked) {
+          k.shut = this.walled(spot.at, far);
+          k.looked = now;
+        }
+        gain *= (1 / (1 + far / spot.reach)) * (1 - (1 - WALLED.gain) * k.shut) * (1 - (1 - REAR.gain) * back);
+        bright = 17000 / (1 + far / (spot.reach * 2.5));
+        bright += (Math.min(bright, REAR.cutoff) - bright) * back;
+        bright += (Math.min(bright, WALLED.cutoff) - bright) * k.shut;
+      }
       // Close up a broad thing like a river is all round more than to one side.
       side = far > 0.5 ? ((dx * this.ear.rightX + dz * this.ear.rightZ) / far) * Math.min(1, far / (spot.reach * 0.6)) : 0;
     }
@@ -1218,7 +1416,16 @@ export class GameAudio {
    * a place in the world: neither it nor anything great or with a way of its own (`into`) is part of the fight around
    * the player, which `FOCUS` keeps in its place.
    */
-  private voice(at: V3 | null | undefined, echo: number, level = 1, great = false, into?: AudioNode, kind = 'other', own = false): GainNode | null {
+  private voice(
+    at: V3 | null | undefined,
+    echo: number,
+    level = 1,
+    great = false,
+    into?: AudioNode,
+    kind = 'other',
+    own = false,
+    opts?: { side?: Side; key?: number; penetrative?: boolean; presence?: boolean },
+  ): GainNode | null {
     const ctx = this.ctx!;
     const from = this.now();
     this.sweep();
@@ -1243,22 +1450,48 @@ export class GameAudio {
     }
     const input = ctx.createGain();
     input.gain.value = fight ? level * roomFor(crowd) : level;
-    // A great blow is not hushed by its own arrival.
-    const mix = into ?? (great ? this.world! : fight ? this.fight! : this.bed!);
+    // Threat-priority bus selection: enemy footsteps/flanks go through enemyPresence -> enemyBus (unducked),
+    // ally sounds go through allyBus (ducked -5 dB by enemy ults), great blows bypass bed.
+    let mix: AudioNode;
+    if (into) {
+      mix = into;
+    } else if (great) {
+      mix = this.world!;
+    } else if (fight) {
+      if (opts?.side === 'enemy') {
+        mix = opts.presence && this.enemyPresence ? this.enemyPresence : (this.enemyBus ?? this.fight!);
+      } else if (opts?.side === 'ally') {
+        mix = this.allyBus ?? this.fight!;
+      } else {
+        mix = this.fight!;
+      }
+    } else {
+      mix = this.bed!;
+    }
     let far = 0;
     const nodes: AudioNode[] = [input];
     if (at) {
       const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z;
       far = Math.hypot(dx, dy, dz);
-      // A sound from behind a wall comes round it dull and soft; from behind low cover, a little so.
-      const shut = this.walled(at, far);
       const dull = ctx.createBiquadFilter();
       dull.type = 'lowpass';
       // And one from behind the head loses its top, so that behind is told from in front.
       const back = this.behind(dx, dz);
       let bright = 17000 / (1 + far / 16);
       bright += (Math.min(bright, REAR.cutoff) - bright) * back;
-      dull.frequency.value = bright + (Math.min(bright, WALLED.cutoff) - bright) * shut;
+      const solid = this.solid?.() ?? null;
+      let occGain: number;
+      if (solid) {
+        const ear = { x: this.ear.x, y: this.ear.y, z: this.ear.z };
+        const occ = this.occlusion.sample(ear, at, solid, { key: opts?.key, penetrative: opts?.penetrative });
+        dull.frequency.value = occ.factor > 0 ? Math.min(bright, occ.cutoff) : bright;
+        occGain = occ.gain;
+      } else {
+        // Fallback for `audio.clear` (preserved for audio.test.ts and map callers without Solid).
+        const shut = this.walled(at, far);
+        dull.frequency.value = bright + (Math.min(bright, WALLED.cutoff) - bright) * shut;
+        occGain = 1 - (1 - WALLED.gain) * shut;
+      }
       // And one from above or well below is coloured as the outer ear colours it.
       const tilt = this.height(dy, far);
       let shaped: AudioNode = dull;
@@ -1273,7 +1506,7 @@ export class GameAudio {
         nodes.push(band);
       }
       const fade = ctx.createGain();
-      fade.gain.value = (1 / (1 + far / 12)) * (1 - (1 - WALLED.gain) * shut) * (1 - (1 - REAR.gain) * back);
+      fade.gain.value = (1 / (1 + far / 12)) * occGain * (1 - (1 - REAR.gain) * back);
       const side = far > 0.5 ? (dx * this.ear.rightX + dz * this.ear.rightZ) / far : 0;
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, side)) * 0.75;
@@ -1601,7 +1834,23 @@ export class GameAudio {
    * far this one pushes the rest down as it starts, from 0 to 1. `own` marks one of the player's own heard from a
    * place in the world, which is not part of the fight around them (`FOCUS`). True if it played.
    */
-  play(name: SoundName, at?: V3 | null, o: { gain?: number; rate?: number; pitch?: number; delay?: number; great?: boolean; hush?: number; own?: boolean } = {}): boolean {
+  play(
+    name: SoundName,
+    at?: V3 | null,
+    o: {
+      gain?: number;
+      rate?: number;
+      pitch?: number;
+      delay?: number;
+      great?: boolean;
+      hush?: number;
+      own?: boolean;
+      side?: Side;
+      key?: number;
+      penetrative?: boolean;
+      presence?: boolean;
+    } = {},
+  ): boolean {
     if (!this.live()) return false;
     const recipe = RECIPES[name];
     const now = this.now();
@@ -1618,7 +1867,11 @@ export class GameAudio {
     // Small sounds give way when a fight is already loud, so the big ones stay clear.
     if (recipe.minor && this.busy() > CROWD) return false;
     if (level <= 0.001) return false;
-    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great, undefined, kindOf(name), o.own);
+    const voiceOpts =
+      o.side !== undefined || o.key !== undefined || o.penetrative !== undefined || o.presence !== undefined
+        ? { side: o.side, key: o.key, penetrative: o.penetrative, presence: o.presence }
+        : undefined;
+    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great, undefined, kindOf(name), o.own, voiceOpts);
     // Left out because too much is sounding already.
     if (!out) return false;
     // Kept by when it will be heard, so that sounds held back by different delays are spaced by those, not dropped.
@@ -1627,11 +1880,13 @@ export class GameAudio {
     if (o.hush) this.hush(o.hush, 0.25, 0.8);
     const held = this.offset;
     this.offset += o.delay ?? 0;
-    const bend = (o.rate ?? 1) * (o.pitch ?? 1);
+    const slowPitch = at && this.slowMoAmount > 0.01 ? 1 - 0.12 * this.slowMoAmount : 1;
+    const tonePitch = (o.pitch ?? 1) * slowPitch;
+    const bend = (o.rate ?? 1) * tonePitch;
     let recorded = 0, missing = 0;
     for (const l of recipe.layers) {
       if (l.kind === 'noise') this.noise(out, l);
-      else if (l.kind === 'tone') this.tone(out, o.pitch ? { ...l, freq: bent(l.freq, o.pitch) } : l);
+      else if (l.kind === 'tone') this.tone(out, tonePitch !== 1 ? { ...l, freq: bent(l.freq, tonePitch) } : l);
       else if (this.sample(out, bend !== 1 ? { ...l, rate: (l.rate ?? 1) * bend } : l)) recorded++;
       else missing++;
     }
@@ -1713,7 +1968,13 @@ export class GameAudio {
    * tick to keep, from 1 down to none, for a blow that has a landed sound of its own. False if it
    * came too soon after the last.
    */
-  confirm(killed: boolean, amount: number, warded = 0, tick = 1): boolean {
+  confirm(
+    killed: boolean,
+    amount: number,
+    warded = 0,
+    tick = 1,
+    opts?: { crit?: boolean; streak?: number },
+  ): boolean {
     if (!this.live()) return false;
     const now = this.now();
     if (!killed && now - this.lastHit < 0.045 && now >= this.lastHit) return false;
@@ -1723,16 +1984,30 @@ export class GameAudio {
     // And the rest of the fight steps back for a moment, so that the hit stands out from it.
     this.focus(killed ? FOCUS.duck.defeat : FOCUS.duck.hit);
     if (killed) {
-      // Several defeats in one moment are counted off one after another, each a note higher than
-      // the last, in place of one chime played three times over at once.
-      const more = now - this.lastKill < 0.4 && now >= this.lastKill ? this.kills + 1 : 0;
-      this.kills = more;
+      // Several defeats in one moment are staggered, and multikill streaks (double/triple/quad/penta)
+      // climb the musical scale with progressively richer harmonic chord intervals.
+      const rapid = now - this.lastKill < 0.4 && now >= this.lastKill ? this.kills + 1 : 0;
+      this.kills = rapid;
       this.lastKill = now;
-      const wait = more * 0.11, up = CLIMB[Math.min(more, CLIMB.length - 1)]!;
-      this.play('confirm.kill', null, { great: true, delay: wait, pitch: up, gain: more ? 0.8 : 1 });
+      const streakStep = opts?.streak && opts.streak >= 1 ? opts.streak - 1 : 0;
+      const tier = Math.min(Math.max(rapid, streakStep), CLIMB.length - 1);
+      const wait = rapid * 0.11;
+      const up = CLIMB[tier]!;
+      this.play('confirm.kill', null, { great: true, delay: wait, pitch: up, gain: rapid ? 0.8 : 1 });
       this.tone(out, { wave: 'triangle', freq: 880 * up, release: 0.2, gain: 0.2, delay: wait });
       this.tone(out, { wave: 'triangle', freq: 1320 * up, release: 0.34, gain: 0.2, delay: wait + 0.075 });
       this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2, delay: wait });
+      // Ascending multikill shimmer: Double (+octave), Triple (+major third), Quad/Penta (+bright upper fifth).
+      if (tier >= 1) {
+        this.tone(out, { wave: 'sine', freq: 1760 * up, attack: 0.006, release: 0.36, gain: 0.12, delay: wait + 0.11 });
+      }
+      if (tier >= 2) {
+        this.tone(out, { wave: 'triangle', freq: 2200 * up, attack: 0.008, release: 0.42, gain: 0.09, delay: wait + 0.15 });
+      }
+      if (tier >= 3) {
+        this.tone(out, { wave: 'sine', freq: 2640 * up, attack: 0.01, release: 0.5, gain: 0.08, delay: wait + 0.19 });
+      }
+      this.log?.set(tier >= 1 ? `confirm.multikill.${tier + 1}` : 'confirm.killChime', (this.log.get(tier >= 1 ? `confirm.multikill.${tier + 1}` : 'confirm.killChime') ?? 0) + 1);
       return true;
     }
     const big = Math.min(1, amount / 900);
@@ -1740,12 +2015,64 @@ export class GameAudio {
     if (warded > 0.6) {
       this.play('confirm.ward', null, { great: true, gain: 0.7 + big * 0.4 });
       this.tone(out, { wave: 'triangle', freq: [[0, 900 * pitch], [1, 700 * pitch]], release: 0.06, gain: 0.1 });
+      this.tone(out, { wave: 'sine', freq: 1350 * pitch, release: 0.09, gain: 0.06 });
+      this.log?.set('confirm.shieldHit', (this.log.get('confirm.shieldHit') ?? 0) + 1);
       return true;
     }
+    const crit = opts?.crit ?? amount >= 450;
     this.play('confirm', null, { great: true, gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
+    if (crit) {
+      // Crisp heavy/crit golden double-harmonic ping.
+      const critGain = Math.max(0.55, tick);
+      this.tone(out, { wave: 'triangle', freq: [[0, 1760 * pitch], [1, 1320 * pitch]], release: 0.11, gain: 0.17 * critGain });
+      this.tone(out, { wave: 'sine', freq: 2640 * pitch, attack: 0.003, release: 0.13, gain: 0.1 * critGain, delay: 0.015 });
+      this.tone(out, { wave: 'sine', freq: 3520 * pitch, attack: 0.004, release: 0.09, gain: 0.055 * critGain, delay: 0.025 });
+      this.log?.set('confirm.crit', (this.log.get('confirm.crit') ?? 0) + 1);
+      return true;
+    }
     if (tick <= 0) return true;
     this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 * tick });
     this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 * tick });
+    return true;
+  }
+
+  /**
+   * Crystalline shield-shatter chime when a target's ward or barrier breaks.
+   * Synthesized procedurally (zero extra audio files).
+   */
+  shieldBreak(at?: V3 | null, own = false): boolean {
+    if (!this.live()) return false;
+    const out = this.voice(at ?? null, 0.25, own ? 1 : 0.75, own, undefined, 'blow', own);
+    if (!out) return false;
+    this.noise(out, { source: 'white', filter: 'highpass', freq: [[0, 4800], [1, 2200]], attack: 0.002, release: 0.16, gain: 0.42 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 1.6, freq: 3600, drive: 2.2, attack: 0.004, hold: 0.05, release: 0.26, gain: 0.34, delay: 0.015 });
+    // Shattering crystalline triad falling slightly as the ward collapses.
+    this.tone(out, { wave: 'triangle', freq: [[0, 1975.5], [1, 1480]], attack: 0.002, release: 0.18, gain: 0.14 });
+    this.tone(out, { wave: 'sine', freq: [[0, 2637], [1, 2093]], attack: 0.003, release: 0.24, gain: 0.1, delay: 0.02 });
+    this.tone(out, { wave: 'sine', freq: 3136, attack: 0.004, release: 0.28, gain: 0.07, delay: 0.045 });
+    this.tone(out, { freq: [[0, 240], [1, 88]], release: 0.16, gain: 0.18 });
+    this.log?.set('confirm.shieldBreak', (this.log.get('confirm.shieldBreak') ?? 0) + 1);
+    return true;
+  }
+
+  /**
+   * Warm ascending harmonic swell on healing (player healing allies or receiving a heal).
+   * Rate-limited and gently ascending across consecutive ticks.
+   */
+  healSwell(amount: number, at?: V3 | null, own = false): boolean {
+    if (!this.live()) return false;
+    const now = this.now();
+    if (now - this.lastHealSwell < 0.09 && now >= this.lastHealSwell) return false;
+    this.healStreak = now - this.lastHealSwell < 1.1 && now >= this.lastHealSwell ? Math.min(this.healStreak + 1, CLIMB.length - 1) : 0;
+    this.lastHealSwell = now;
+    const out = this.voice(at ?? null, 0.22, own ? 0.85 : 0.6, false, undefined, 'heal', own);
+    if (!out) return false;
+    const scale = 0.7 + Math.min(0.6, Math.max(0, amount) / 450);
+    const step = CLIMB[this.healStreak]!;
+    const root = 523.25 * (0.9 + step * 0.15);
+    this.tone(out, { wave: 'sine', freq: [[0, root], [1, root * 1.25]], attack: 0.045, swell: true, release: 0.26, gain: 0.09 * scale });
+    this.tone(out, { wave: 'triangle', freq: [[0, root * 1.5], [1, root * 1.875]], attack: 0.06, swell: true, release: 0.3, gain: 0.06 * scale, delay: 0.035 });
+    this.log?.set('confirm.healSwell', (this.log.get('confirm.healSwell') ?? 0) + 1);
     return true;
   }
 
@@ -2030,7 +2357,9 @@ export class GameAudio {
     const own = !t.at;
     if (own) this.lastGround = t.ground;
     const weight = t.weight ?? 1;
-    const loud = (0.5 + Math.min(1, t.speed) * 0.5) * (t.gain ?? 1) * (0.7 + weight * 0.3);
+    const side: Side | undefined = own ? 'own' : t.side;
+    const threatLift = side === 'enemy' ? THREAT.enemyFootstepLift : 1;
+    const loud = (0.5 + Math.min(1, t.speed) * 0.5) * (t.gain ?? 1) * (0.7 + weight * 0.3) * threatLift;
     const rate = (0.96 + Math.min(1, t.speed) * 0.08) / (0.75 + weight * 0.25);
     let at = t.at;
     if (!at) {
@@ -2041,9 +2370,10 @@ export class GameAudio {
       if (own) this.madeUpStep(t.ground, t.speed, at);
       return;
     }
-    this.play(`step.${t.ground}`, at, { gain: loud, rate, own });
-    if (t.gear) this.play(`gear.${t.gear}`, at, { gain: loud * (own ? 1 : 0.8), delay: 0.02, own });
-    if (weight > 1.3) this.play('step.heavy', at, { gain: loud * (weight - 1), own });
+    const threatOpts = { side, key: t.key, presence: side === 'enemy' };
+    this.play(`step.${t.ground}`, at, { gain: loud, rate, own, ...threatOpts });
+    if (t.gear) this.play(`gear.${t.gear}`, at, { gain: loud * (own ? 1 : 0.8), delay: 0.02, own, ...threatOpts });
+    if (weight > 1.3) this.play('step.heavy', at, { gain: loud * (weight - 1), own, ...threatOpts });
   }
 
   /** The footstep the game made up before it had recordings. It stands in if they cannot be loaded. */
@@ -2115,6 +2445,77 @@ export class GameAudio {
   }
 
   // ---------------------------------------------------------------- interface
+
+  /**
+   * Procedural zero-asset tactile UI & HUD foley (`hover`, `click`, `tab`, `hero-select`,
+   * `equip`, `queue`, `ability-ready`, `cooldown-denied`, `unlock`).
+   * Synthesized cleanly via Web Audio oscillators/noise directly into `master` so UI cues
+   * bypass world `DAZE` / `slowMo` filters and require zero audio files on disk.
+   */
+  uiSound(kind: UiSoundKind): boolean {
+    if (!this.live() || !this.master) return false;
+    const now = this.now();
+    const minGap = kind === 'hover' ? 0.045 : kind === 'cooldown-denied' ? 0.08 : 0.03;
+    const prev = this.lastUiSound.get(kind);
+    if (prev !== undefined && now - prev < minGap && now >= prev) return false;
+    this.lastUiSound.set(kind, now);
+
+    const out = this.voice(null, 0, 1, true, this.master);
+    if (!out) return false;
+
+    switch (kind) {
+      case 'hover':
+        this.noise(out, { source: 'white', filter: 'highpass', freq: 4200, attack: 0.002, release: 0.018, gain: 0.07 });
+        this.tone(out, { wave: 'triangle', freq: [[0, 1380], [1, 1520]], attack: 0.002, release: 0.028, gain: 0.045 });
+        break;
+      case 'click':
+        this.tone(out, { wave: 'sine', freq: [[0, 230], [1, 88]], attack: 0.002, release: 0.055, gain: 0.16 });
+        this.tone(out, { wave: 'triangle', freq: [[0, 1680], [1, 1120]], attack: 0.002, release: 0.04, gain: 0.09 });
+        this.noise(out, { source: 'white', filter: 'bandpass', q: 1.8, freq: 2600, attack: 0.002, release: 0.024, gain: 0.12 });
+        break;
+      case 'tab':
+        this.noise(out, { source: 'pink', filter: 'bandpass', q: 1.4, freq: [[0, 900], [1, 2300]], attack: 0.008, release: 0.065, gain: 0.15 });
+        this.tone(out, { wave: 'triangle', freq: [[0, 740], [1, 987.77]], attack: 0.004, release: 0.085, gain: 0.085 });
+        break;
+      case 'hero-select':
+        this.tone(out, { wave: 'triangle', freq: 220, attack: 0.008, hold: 0.03, release: 0.24, gain: 0.14, soften: 1400 });
+        this.tone(out, { wave: 'triangle', freq: 330, attack: 0.01, hold: 0.04, release: 0.28, gain: 0.11, delay: 0.02 });
+        this.tone(out, { wave: 'sine', freq: 440, attack: 0.012, hold: 0.05, release: 0.34, gain: 0.1, delay: 0.04 });
+        this.tone(out, { wave: 'sine', freq: 1760, attack: 0.003, release: 0.16, gain: 0.055, delay: 0.03 });
+        this.noise(out, { source: 'pink', filter: 'bandpass', q: 1.1, freq: [[0, 600], [1, 1800]], attack: 0.02, release: 0.14, gain: 0.16 });
+        break;
+      case 'equip':
+        this.tone(out, { wave: 'triangle', freq: [[0, 520], [1, 410]], attack: 0.002, release: 0.045, gain: 0.12 });
+        this.tone(out, { wave: 'triangle', freq: 1046.5, attack: 0.003, release: 0.14, gain: 0.11, delay: 0.04 });
+        this.tone(out, { wave: 'sine', freq: 1567.98, attack: 0.003, release: 0.16, gain: 0.065, delay: 0.055 });
+        this.noise(out, { source: 'white', filter: 'bandpass', q: 2.2, freq: 3400, attack: 0.002, release: 0.035, gain: 0.14, delay: 0.035 });
+        break;
+      case 'queue':
+        this.tone(out, { wave: 'sawtooth', freq: 146.83, attack: 0.05, hold: 0.16, release: 0.42, gain: 0.1, soften: 520 });
+        this.tone(out, { wave: 'triangle', freq: 220, attack: 0.06, hold: 0.18, release: 0.46, gain: 0.11, delay: 0.04, soften: 900 });
+        this.tone(out, { wave: 'sine', freq: 293.66, attack: 0.08, hold: 0.16, release: 0.5, gain: 0.09, delay: 0.08 });
+        this.noise(out, { source: 'pink', filter: 'bandpass', q: 1.2, freq: [[0, 420], [1, 1400]], attack: 0.12, swell: true, release: 0.25, gain: 0.18 });
+        break;
+      case 'ability-ready':
+        this.tone(out, { wave: 'triangle', freq: 880, attack: 0.004, release: 0.16, gain: 0.09 });
+        this.tone(out, { wave: 'sine', freq: 1318.51, attack: 0.004, release: 0.22, gain: 0.085, delay: 0.055 });
+        break;
+      case 'cooldown-denied':
+        this.tone(out, { wave: 'square', freq: 185, attack: 0.003, release: 0.055, gain: 0.07, soften: 620 });
+        this.tone(out, { wave: 'square', freq: 140, attack: 0.003, release: 0.075, gain: 0.075, soften: 520, delay: 0.065 });
+        break;
+      case 'unlock':
+        [587.33, 739.99, 880, 1174.66].forEach((freq, i) => {
+          this.tone(out, { wave: 'triangle', freq, attack: 0.005, release: 0.36, gain: 0.11, delay: i * 0.065 });
+        });
+        this.tone(out, { wave: 'sine', freq: 293.66, attack: 0.04, hold: 0.12, release: 0.52, gain: 0.09 });
+        this.noise(out, { source: 'white', filter: 'highpass', freq: 3800, attack: 0.08, swell: true, release: 0.22, gain: 0.09, delay: 0.1 });
+        break;
+    }
+
+    this.log?.set(`uiSound.${kind}`, (this.log.get(`uiSound.${kind}`) ?? 0) + 1);
+    return true;
+  }
 
   /** A clear three-note chime, for the menu's "Test sound" button. */
   test(): void {

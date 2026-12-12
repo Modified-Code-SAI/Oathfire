@@ -28,7 +28,7 @@ describe('settings read back from the browser', () => {
     const chosen: Settings = {
       ...DEFAULT_SETTINGS,
       sensitivity: 12, fov: 90, volume: 0.25, music: 0, effects: 0.5, voices: 0.75, heartbeat: false, replays: false, subtitles: 'large',
-      shake: 0.5, flashes: 0, crossSize: 140, quality: 'low', autoQuality: false, invertY: true, padLook: 80, rumble: false, showFps: true,
+      shake: 0.5, flashes: 0, dynamicCamera: false, crossSize: 140, quality: 'low', autoQuality: false, invertY: true, padLook: 80, rumble: false, showFps: true,
       crosshair: other(CROSSHAIRS, DEFAULT_SETTINGS.crosshair), crossColor: other(CROSS_COLORS, DEFAULT_SETTINGS.crossColor),
       foeColor: other(FOE_COLORS, DEFAULT_SETTINGS.foeColor), aimAssist: other(ASSIST_LEVELS, DEFAULT_SETTINGS.aimAssist),
       hudWidth: other(HUD_WIDTHS, DEFAULT_SETTINGS.hudWidth), hudSize: other(HUD_SIZES, DEFAULT_SETTINGS.hudSize), wideView: '21:9', mode: 'practice',
@@ -53,12 +53,15 @@ describe('settings read back from the browser', () => {
     expect(withKept({ ...DEFAULT_SETTINGS, view: 'eye', viewOut: 'near' })).toMatchObject({ view: 'eye', viewOut: 'near' });
     // The view key goes from the hero's eyes to a view over their shoulder, never to the eyes again.
     expect(withKept({ ...DEFAULT_SETTINGS, viewOut: 'eye' }).viewOut).toBe(DEFAULT_SETTINGS.viewOut);
-    expect(withKept({ ...DEFAULT_SETTINGS, view: 'behind' }).view).toBe('eye');
-    // A new player starts in the hero's own eyes, as the game has always been played.
-    expect(DEFAULT_SETTINGS.view).toBe('eye');
+    expect(withKept({ ...DEFAULT_SETTINGS, view: 'behind' }).view).toBe('mid');
+    // A new player starts in the flagship over-the-shoulder view, and can switch to their hero's eyes anytime.
+    expect(DEFAULT_SETTINGS.view).toBe('mid');
     // Not kept with an account: a player may like one view at a desk and another on the sofa.
     expect(Object.keys(syncedOf({ ...DEFAULT_SETTINGS }))).not.toContain('view');
     expect(Object.keys(syncedOf({ ...DEFAULT_SETTINGS }))).not.toContain('viewOut');
+    expect(DEFAULT_SETTINGS.dynamicCamera).toBe(true);
+    expect(withKept({ ...DEFAULT_SETTINGS, dynamicCamera: false }).dynamicCamera).toBe(false);
+    expect(Object.keys(syncedOf({ ...DEFAULT_SETTINGS }))).not.toContain('dynamicCamera');
   });
 
   it('keep bots that match the player, and where they start, only on the line from Super easy to Extreme', () => {
@@ -71,9 +74,14 @@ describe('settings read back from the browser', () => {
     expect(syncedOf(mine)).toMatchObject({ matchBots: true, matched: 1.5 });
   });
 
+  it('keeps ultra quality while defaulting to high', () => {
+    expect(DEFAULT_SETTINGS.quality).toBe('high');
+    expect(withKept({ ...DEFAULT_SETTINGS, quality: 'ultra' }).quality).toBe('ultra');
+  });
+
   it('are the defaults wherever what was kept is of the wrong kind', () => {
     // Every setting in turn as each kind of thing it should never be.
-    const wrong: unknown[] = ['loud', null, {}, [], -1, 1e9, true, 'ultra'];
+    const wrong: unknown[] = ['loud', null, {}, [], -1, 1e9, true, 'insane'];
     for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
       for (const value of wrong) {
         const got = withKept({ ...DEFAULT_SETTINGS, [key]: value });

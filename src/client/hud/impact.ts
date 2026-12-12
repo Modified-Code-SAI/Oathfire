@@ -5,11 +5,12 @@
 // (and with the play-test robot, whose pictures take seconds each).
 
 import './impact.css';
+import { esc } from '../text';
 
 const INK = '#140e0a';
 
 /** What a run of defeats is called, by how many there have been. */
-const streakName = (n: number): string => (n <= 1 ? '' : n === 2 ? 'Double defeat' : n === 3 ? 'Triple defeat' : n === 4 ? 'Fourfold defeat' : 'Rout');
+export const streakName = (n: number): string => (n <= 1 ? '' : n === 2 ? 'Double defeat' : n === 3 ? 'Triple defeat' : n === 4 ? 'Fourfold defeat' : 'Rout');
 
 /** The rays of the burst: eight of them, long and short in turn. */
 const RAYS = Array.from({ length: 8 }, (_, i) => {
@@ -19,21 +20,107 @@ const RAYS = Array.from({ length: 8 }, (_, i) => {
   return `M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}`;
 }).join('');
 
-const ease = (t: number): number => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+/** Cubic ease-out clamped to [0, 1]. */
+export const easeOutCubic = (t: number): number => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+/** Snappy overshoot ease-out for heroic HUD pop-ins. */
+export const easeOutBack = (t: number): number => {
+  const x = Math.min(1, Math.max(0, t)) - 1;
+  const c = 1.70158;
+  return 1 + (c + 1) * x * x * x + c * x * x;
+};
+
+/** Kind of centered elimination ticker entry. */
+export type ElimKind = 'defeat' | 'assist' | 'ult';
+
+/** Pure state for one entry in the centered dt-driven elimination ticker. */
+export interface ElimEntry {
+  id: number;
+  name: string;
+  kind: ElimKind;
+  /** Damage share percentage (1..100), or 0 when omitted. */
+  share: number;
+  age: number;
+  life: number;
+}
+
+export const TICKER_MAX = 4;
+export const TICKER_LIFE = 2.6;
+const TICKER_ROW_PX = 34;
+
+/** Advances elimination ticker entries by `dt` seconds and trims expired ones. */
+export const stepTicker = (entries: readonly ElimEntry[], dt: number): ElimEntry[] => {
+  const step = Math.max(0, dt);
+  const next: ElimEntry[] = [];
+  for (const e of entries) {
+    const age = e.age + step;
+    if (age < e.life) next.push({ ...e, age });
+  }
+  return next;
+};
+
+/** Pure visual transform/opacity for a ticker entry at stack `index` (0 = newest). */
+export const tickerLayout = (entry: Readonly<ElimEntry>, index: number): { opacity: number; y: number; scale: number } => {
+  const t = entry.age;
+  const remain = entry.life - t;
+  const inK = t < 0.16 ? easeOutBack(t / 0.16) : 1;
+  const opacity = t < 0.07 ? Math.max(0, t / 0.07) : remain < 0.35 ? Math.max(0, remain / 0.35) : 1;
+  const slideIn = t < 0.16 ? (1 - easeOutCubic(t / 0.16)) * 12 : 0;
+  const driftOut = remain < 0.35 ? (1 - Math.max(0, remain) / 0.35) * -10 : 0;
+  const y = index * TICKER_ROW_PX + slideIn + driftOut;
+  const scale = t < 0.16 ? 0.84 + 0.16 * inK : 1;
+  return { opacity, y, scale };
+};
+
+/** Pure frame state for the kill burst SVG around the crosshair. */
+export const burstFrame = (age: number): { opacity: number; scale: number; rotate: number; ringOpacity: number; ringRadius: number } => {
+  const b = age / 0.5;
+  if (b < 0 || b >= 1) return { opacity: 0, scale: 1, rotate: 0, ringOpacity: 0, ringRadius: 42 };
+  const out = easeOutCubic(b * 1.6);
+  return {
+    opacity: b < 0.55 ? 1 : 1 - (b - 0.55) / 0.45,
+    scale: 0.62 + out * 0.6,
+    rotate: b * 22,
+    ringOpacity: Math.max(0, 1 - b * 1.4),
+    ringRadius: 16 + easeOutCubic(b) * 26,
+  };
+};
+
+/** Pure frame state for the ultimate cast banner. */
+export const bannerFrame = (age: number): { opacity: number; scale: number; rise: number; flareScale: number; flareOpacity: number } => {
+  if (age < 0 || age >= 1.25) return { opacity: 0, scale: 1, rise: 0, flareScale: 0, flareOpacity: 0 };
+  const slam = age < 0.11 ? 1.7 - easeOutCubic(age / 0.11) * 0.7 : 1 + Math.max(0, 0.04 - (age - 0.11) * 0.1);
+  const opacity = age < 0.06 ? age / 0.06 : age > 0.85 ? Math.max(0, 1 - (age - 0.85) / 0.4) : 1;
+  const rise = age > 0.85 ? (age - 0.85) * 30 : 0;
+  const flareScale = easeOutCubic(age / 0.35);
+  const flareOpacity = Math.min(1, age / 0.05) * Math.max(0, 1 - Math.max(0, age - 0.4) / 0.6);
+  return { opacity, scale: slam, rise, flareScale, flareOpacity };
+};
+
+interface TickerRow {
+  entry: ElimEntry;
+  el: HTMLDivElement;
+}
 
 export class ImpactHud {
   private readonly burst: SVGSVGElement;
   private readonly ring: SVGCircleElement;
+  private readonly shatter: SVGSVGElement;
+  private readonly shatterRing: SVGCircleElement;
   private readonly mendmark: SVGSVGElement;
   private readonly streakEl: HTMLElement;
+  private readonly tickerEl: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly bannerName: HTMLElement;
   private readonly bannerFlare: HTMLElement;
   private burstAge = 9;
+  private shatterAge = 9;
   private mendAge = 9;
   private mendSize = 1;
   private streakAge = 9;
   private bannerAge = 9;
+  private nextElimId = 1;
+  private readonly tickerRows: TickerRow[] = [];
 
   constructor(parent: HTMLElement) {
     const layer = document.createElement('div');
@@ -44,16 +131,24 @@ export class ImpactHud {
         <path class="burst-ink" d="${RAYS}" stroke="${INK}"/>
         <path class="burst-rays" d="${RAYS}"/>
       </svg>
+      <svg class="shatter" viewBox="-50 -50 100 100" aria-hidden="true">
+        <circle class="shatter-ring" r="18"/>
+        <path class="shatter-shards" d="M-12 -12l-9 -7M12 -12l9 -7M-12 12l-9 7M12 12l9 7M0 -16v-10M0 16v10"/>
+      </svg>
       <svg class="mendmark" viewBox="-20 -20 40 40" aria-hidden="true">
         <path d="M0 -9V9M-9 0H9" stroke="${INK}" stroke-width="7.5" stroke-linecap="round"/>
         <path d="M0 -9V9M-9 0H9" stroke="#7dff8f" stroke-width="3.4" stroke-linecap="round"/>
       </svg>
+      <div class="elim-ticker"></div>
       <div class="streak outlined"></div>
       <div class="ult-banner"><span class="ult-flare"></span><b class="outlined"></b></div>`;
     parent.appendChild(layer);
     this.burst = layer.querySelector('.burst')!;
     this.ring = layer.querySelector('.burst-ring')!;
+    this.shatter = layer.querySelector('.shatter')!;
+    this.shatterRing = layer.querySelector('.shatter-ring')!;
     this.mendmark = layer.querySelector('.mendmark')!;
+    this.tickerEl = layer.querySelector('.elim-ticker')!;
     this.streakEl = layer.querySelector('.streak')!;
     this.banner = layer.querySelector('.ult-banner')!;
     this.bannerName = this.banner.querySelector('b')!;
@@ -72,13 +167,43 @@ export class ImpactHud {
   }
 
   /** The player put a foe down. `streak` is how many in a row that makes. */
-  defeat(streak: number): void {
+  defeat(streak: number, victimName?: string): void {
     this.burstAge = 0;
     const name = streakName(streak);
     if (name) {
       this.streakEl.textContent = name;
       this.streakAge = 0;
     }
+    if (victimName) this.eliminate(victimName, { streak });
+  }
+
+  /** Adds a dt-driven centered elimination/assist ticker line under the crosshair. */
+  eliminate(name: string, opts: { assist?: boolean; share?: number; ult?: boolean; streak?: number } = {}): void {
+    const kind: ElimKind = opts.assist ? 'assist' : opts.ult ? 'ult' : 'defeat';
+    const share = opts.share && opts.share > 0 ? Math.min(100, Math.round(opts.share)) : 0;
+    const entry: ElimEntry = { id: this.nextElimId++, name, kind, share, age: 0, life: TICKER_LIFE };
+    const el = document.createElement('div');
+    el.className = `elim-line ${kind}`;
+    const verb = kind === 'assist' ? 'Assist' : kind === 'ult' ? 'Ultimate Defeat' : 'Eliminated';
+    const badge = share > 0 ? `<em class="elim-share">${share}</em>` : '';
+    el.innerHTML = `<i class="elim-mark" aria-hidden="true"></i><b>${verb}</b><span>${esc(name)}</span>${badge}`;
+    this.tickerEl.prepend(el);
+    this.tickerRows.unshift({ entry, el });
+    while (this.tickerRows.length > TICKER_MAX) {
+      this.tickerRows.pop()!.el.remove();
+    }
+    if (opts.streak && opts.streak >= 2) {
+      const sName = streakName(opts.streak);
+      if (sName) {
+        this.streakEl.textContent = sName;
+        this.streakAge = 0;
+      }
+    }
+  }
+
+  /** An enemy shield or barrier shattered under the player's blow: a crisp cyan shatter ring at the crosshair. */
+  shieldBreak(): void {
+    this.shatterAge = 0;
   }
 
   /** The player's own healing landed on someone else: a green plus at the crosshair, larger for a bigger heal. */
@@ -97,24 +222,37 @@ export class ImpactHud {
   }
 
   reset(): void {
-    this.burstAge = this.streakAge = this.bannerAge = this.mendAge = 9;
+    this.burstAge = this.shatterAge = this.streakAge = this.bannerAge = this.mendAge = 9;
+    for (const row of this.tickerRows) row.el.remove();
+    this.tickerRows.length = 0;
     this.update(0);
   }
 
   update(dt: number): void {
+    const step = Math.max(0, dt);
+
     // The burst: rays thrown out from the crosshair and a ring that rides out past them, both gone in half a second.
-    this.burstAge += dt;
-    const b = this.burstAge / 0.5;
-    if (b < 1) {
-      const out = ease(b * 1.6);
-      this.burst.style.opacity = `${b < 0.55 ? 1 : 1 - (b - 0.55) / 0.45}`;
-      this.burst.style.transform = `scale(${(0.62 + out * 0.6).toFixed(3)}) rotate(${(b * 22).toFixed(1)}deg)`;
-      this.ring.style.opacity = `${Math.max(0, 1 - b * 1.4)}`;
-      this.ring.setAttribute('r', (16 + ease(b) * 26).toFixed(1));
+    this.burstAge += step;
+    const bf = burstFrame(this.burstAge);
+    if (bf.opacity > 0) {
+      this.burst.style.opacity = `${bf.opacity}`;
+      this.burst.style.transform = `scale(${bf.scale.toFixed(3)}) rotate(${bf.rotate.toFixed(1)}deg)`;
+      this.ring.style.opacity = `${bf.ringOpacity}`;
+      this.ring.setAttribute('r', bf.ringRadius.toFixed(1));
     } else this.burst.style.opacity = '0';
 
+    // Shield-break shatter ring at the crosshair.
+    this.shatterAge += step;
+    const sh = this.shatterAge / 0.36;
+    if (sh < 1) {
+      const out = easeOutCubic(sh);
+      this.shatter.style.opacity = `${sh < 0.45 ? 1 : 1 - (sh - 0.45) / 0.55}`;
+      this.shatter.style.transform = `scale(${(0.7 + out * 0.58).toFixed(3)}) rotate(${(-sh * 14).toFixed(1)}deg)`;
+      this.shatterRing.setAttribute('r', (14 + out * 24).toFixed(1));
+    } else this.shatter.style.opacity = '0';
+
     // The green plus pops in large, settles, and fades, like the mark for a hit.
-    this.mendAge += dt;
+    this.mendAge += step;
     const m = this.mendAge / 0.32;
     if (m < 1) {
       const k = m < 0.3 ? 1.5 - (m / 0.3) * 0.5 : 1 - (m - 0.3) * 0.1;
@@ -122,8 +260,24 @@ export class ImpactHud {
       this.mendmark.style.transform = `scale(${(k * this.mendSize).toFixed(3)})`;
     } else this.mendmark.style.opacity = '0';
 
+    // Centered elimination ticker: strictly dt-driven stack with overshoot pop and drift-out.
+    for (let i = this.tickerRows.length - 1; i >= 0; i--) {
+      const row = this.tickerRows[i]!;
+      row.entry.age += step;
+      if (row.entry.age >= row.entry.life) {
+        row.el.remove();
+        this.tickerRows.splice(i, 1);
+      }
+    }
+    for (let i = 0; i < this.tickerRows.length; i++) {
+      const row = this.tickerRows[i]!;
+      const layout = tickerLayout(row.entry, i);
+      row.el.style.opacity = `${layout.opacity.toFixed(3)}`;
+      row.el.style.transform = `translate(-50%, ${layout.y.toFixed(1)}px) scale(${layout.scale.toFixed(3)})`;
+    }
+
     // The name of a run of defeats pops in under the crosshair and fades.
-    this.streakAge += dt;
+    this.streakAge += step;
     const s = this.streakAge;
     if (s < 1.7) {
       const pop = s < 0.12 ? 1.45 - (s / 0.12) * 0.45 : 1;
@@ -133,16 +287,13 @@ export class ImpactHud {
 
     // The ultimate's name slams in large, holds, and lifts away; a flare of light opens behind it. It sits high and
     // goes quickly, so it never hides the ultimate itself.
-    this.bannerAge += dt;
-    const u = this.bannerAge;
-    if (u < 1.25) {
-      const slam = u < 0.11 ? 1.7 - ease(u / 0.11) * 0.7 : 1 + Math.max(0, 0.04 - (u - 0.11) * 0.1);
-      const fade = u < 0.06 ? u / 0.06 : u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.4) : 1;
-      const rise = u > 0.85 ? (u - 0.85) * 30 : 0;
-      this.banner.style.opacity = `${fade}`;
-      this.bannerName.style.transform = `translateY(${(-rise).toFixed(1)}px) scale(${slam.toFixed(3)})`;
-      this.bannerFlare.style.transform = `scaleX(${ease(u / 0.35).toFixed(3)})`;
-      this.bannerFlare.style.opacity = `${Math.min(1, u / 0.05) * Math.max(0, 1 - Math.max(0, u - 0.4) / 0.6)}`;
+    this.bannerAge += step;
+    const uf = bannerFrame(this.bannerAge);
+    if (uf.opacity > 0) {
+      this.banner.style.opacity = `${uf.opacity}`;
+      this.bannerName.style.transform = `translateY(${(-uf.rise).toFixed(1)}px) scale(${uf.scale.toFixed(3)})`;
+      this.bannerFlare.style.transform = `scaleX(${uf.flareScale.toFixed(3)})`;
+      this.bannerFlare.style.opacity = `${uf.flareOpacity}`;
     } else this.banner.style.opacity = '0';
   }
 }

@@ -13,7 +13,7 @@ import type { WorldView } from '../world';
 import { type Credit, Judge, MOMENTS, momentWords } from './moments';
 import { REPLAYS } from './replays';
 import { Frames, Reel, TAPE, Tape } from './tape';
-import { THEATRE, gateAudio, pace, runningTime } from './theatre';
+import { HIGHLIGHT_SPLASH, THEATRE, gateAudio, pace, runningTime, slowFactor, theatreFov } from './theatre';
 
 beforeAll(async () => {
   await initPhysics();
@@ -550,5 +550,15 @@ describe('the showing', () => {
     gated.daze(false);
     gated.daze(true);
     expect(calls).toEqual(['daze true', 'daze false', 'daze false']);
+  });
+
+  it('computes normalized slow-mo intensity and dynamic FOV punch cleanly while keeping splash at 1.4s', () => {
+    expect(HIGHLIGHT_SPLASH).toBe(1.4);
+    expect(slowFactor(1)).toBe(0);
+    expect(slowFactor(THEATRE.slow)).toBe(1);
+    expect(slowFactor((1 + THEATRE.slow) / 2)).toBeCloseTo(0.5, 4);
+    expect(theatreFov(0)).toBe(THEATRE.fov);
+    expect(theatreFov(1)).toBeCloseTo(THEATRE.fov - THEATRE.slowFovPunch, 4);
+    expect(theatreFov(1)).toBeLessThan(THEATRE.fov);
   });
 });

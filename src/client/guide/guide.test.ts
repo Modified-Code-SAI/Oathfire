@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Guide, type GuideSight, type GuideSlot, WALK, goalsFor, guideState, keepGuideState, ultReadyText } from './guide';
+import { Guide, type GuideSight, type GuideSlot, WALK, cameraTipText, goalsFor, guideState, keepGuideState, shouldShowCameraTip, ultReadyText } from './guide';
 
 const NAMES = { primary: 'Cinder Bolt', alt: 'Flame Wave', q: 'Ember Ward', f: 'Blink', ult: 'Cinderfall' };
 
@@ -17,13 +17,28 @@ describe('the goals of a guided match', () => {
   it("name the player's own abilities and the keys they are on", () => {
     const goals = goalsFor('emberRun', NAMES);
     const by = (id: string) => goals.find((g) => g.id === id)!;
+    expect(by('move').text).toContain('shoulder');
     expect(by('alt').label).toBe('Flame Wave');
     expect(by('alt').key).toBe('Right mouse');
     expect(by('q').text).toContain('<kbd>Q</kbd>: Ember Ward');
     expect(by('hit').text).toContain('Cinder Bolt');
     expect(by('ult').text).toContain('Cinderfall');
     expect(ultReadyText(NAMES)).toBe('Your ultimate is ready. Press <kbd>E</kbd>: Cinderfall.');
+    expect(cameraTipText()).toContain('<kbd>V</kbd>');
+    expect(cameraTipText()).toContain('mouse wheel');
     for (const goal of goals) expect(goal.done).toBe(false);
+  });
+
+  it('shows the camera toggle tip after basic combat steps and hides it once finished', () => {
+    const guide = new Guide('skirmish', NAMES);
+    expect(shouldShowCameraTip(guide.goals)).toBe(false);
+    guide.see(still({ moved: WALK }));
+    expect(shouldShowCameraTip(guide.goals)).toBe(false);
+    guide.see(still({ hit: true }));
+    expect(shouldShowCameraTip(guide.goals)).toBe(true);
+    guide.see(still({ jumped: true, used: new Set<GuideSlot>(['alt', 'q', 'f', 'ult']) }));
+    expect(guide.finished).toBe(true);
+    expect(shouldShowCameraTip(guide.goals)).toBe(false);
   });
 });
 

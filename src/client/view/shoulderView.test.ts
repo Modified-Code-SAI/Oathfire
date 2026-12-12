@@ -8,7 +8,7 @@ import { MapCollision, initPhysics } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
 import { BTN, type InputCmd, type Unit } from '../../sim/types';
 import { type V3, aimDir } from '../../sim/vec';
-import { type CrossReach, type CrossWorld, SHOULDER_VIEW, STOPS_SHORT, ShoulderView, type Solid, VIEWS, crossAim, crossReachIn, isView, shotStop, shoulderCmd, turnedMove, viewStep } from './shoulderView';
+import { type CrossReach, type CrossWorld, ROLE_FRAME, SHOULDER_VIEW, STOPS_SHORT, type ShoulderImpulse, ShoulderView, type Solid, VIEWS, crossAim, crossReachIn, isView, shotStop, shoulderCmd, turnedMove, viewStep } from './shoulderView';
 
 const S = SHOULDER_VIEW;
 const dt = 1 / 60;
@@ -563,5 +563,163 @@ describe('a shot in a real match', () => {
       const way = Math.atan2(aim.moveX, aim.moveZ);
       expect(way, hero).toBeCloseTo(aim.yaw - me.yaw, 5);
     }
+  });
+});
+
+describe('dynamic over-the-shoulder framing and corner recovery', () => {
+  it('pulls back, tightens in, drops into heroic low-angle, and drives FOV via critically damped ShoulderImpulse with zero overshoot', () => {
+    const open = world();
+    const view = out('mid');
+    view.settle();
+    view.update(dt, head, 0, 0, 1, open);
+    const baseZ = view.eye.z;
+    const baseY = view.eye.y;
+
+    const dashUlt: ShoulderImpulse = { back: 0.65, side: 0.12, up: -0.14, fov: 5.5 };
+    let peakZ = baseZ;
+    let peakFov = 0;
+    for (let i = 0; i < 120; i++) {
+      view.update(dt, head, 0, 0, 1, open, dashUlt);
+      peakZ = Math.max(peakZ, view.eye.z);
+      peakFov = Math.max(peakFov, view.fov);
+    }
+    // Zero overshoot past target, and settles cleanly on target.
+    expect(peakZ).toBeLessThanOrEqual(baseZ + dashUlt.back + 1e-4);
+    expect(peakFov).toBeLessThanOrEqual(dashUlt.fov + 1e-4);
+    expect(view.eye.z).toBeCloseTo(baseZ + dashUlt.back, 3);
+    expect(view.eye.y).toBeCloseTo(baseY + dashUlt.up, 3);
+    expect(view.fov).toBeCloseTo(dashUlt.fov, 2);
+
+    // Aiming tighten pulls closer in.
+    const aimTight: ShoulderImpulse = { back: -0.45, side: 0.08, up: -0.04, fov: 0 };
+    for (let i = 0; i < 120; i++) view.update(dt, head, 0, 0, 1, open, aimTight);
+    expect(view.eye.z).toBeCloseTo(baseZ + aimTight.back, 3);
+
+    // Returning to zero settles cleanly back to baseline.
+    const zero: ShoulderImpulse = { back: 0, side: 0, up: 0, fov: 0 };
+    for (let i = 0; i < 120; i++) view.update(dt, head, 0, 0, 1, open, zero);
+    expect(view.eye.z).toBeCloseTo(baseZ, 3);
+    expect(view.eye.y).toBeCloseTo(baseY, 3);
+    expect(view.fov).toBeCloseTo(0, 3);
+  });
+
+  it('gives Bulwarks wider clearance and Prowlers tighter framing via ROLE_FRAME', () => {
+    expect(ROLE_FRAME.bulwark.back).toBeGreaterThan(ROLE_FRAME.striker.back);
+    expect(ROLE_FRAME.bulwark.side).toBeGreaterThan(ROLE_FRAME.striker.side);
+    expect(ROLE_FRAME.bulwark.up).toBeGreaterThan(ROLE_FRAME.striker.up);
+    expect(ROLE_FRAME.prowler.back).toBeLessThan(ROLE_FRAME.striker.back);
+    expect(ROLE_FRAME.prowler.side).toBeLessThan(ROLE_FRAME.striker.side);
+    expect(ROLE_FRAME.mender).toEqual(ROLE_FRAME.striker);
+  });
+
+  it('holds briefly on doorway corners to eliminate micro-stutter while snapping inward on walls immediately', () => {
+    const open = world();
+    const wall: [V3, V3] = [{ x: 0.5, y: 0, z: -20 }, { x: 2, y: 10, z: 20 }];
+    const pinched = world([wall]);
+    const view = settled(out('mid'), open);
+
+    // Wall appears at right shoulder: snaps inward in 1 frame.
+    view.update(dt, head, 0, 0, 1, pinched);
+    const snappedX = view.eye.x;
+    expect(snappedX).toBeLessThan(0.5 - S.clear + 0.01);
+
+    // Brief 3-frame doorway gap (< sideHold = 0.08s): holds steady without popping outward.
+    for (let i = 0; i < 3; i++) view.update(dt, head, 0, 0, 1, open);
+    expect(view.eye.x).toBeCloseTo(snappedX, 5);
+
+    // After sustained clearance past sideHold, eases back smoothly to full shoulder width.
+    for (let i = 0; i < 90; i++) view.update(dt, head, 0, 0, 1, open);
+    expect(view.eye.x).toBeCloseTo(S.side, 2);
+  });
+
+  it('snaps downward under a low lintel immediately and eases smoothly back up on exit', () => {
+    const open = world();
+    const lowRoof: [V3, V3] = [{ x: -20, y: head.y + 0.25, z: -20 }, { x: 20, y: head.y + 2, z: 20 }];
+    const under = world([lowRoof]);
+    const view = settled(out('mid'), open);
+    const openY = view.eye.y;
+
+    // Entering under the low lintel snaps downward immediately with zero ceiling clip.
+    view.update(dt, head, 0, 0, 1, under);
+    const duckedY = view.eye.y;
+    expect(duckedY).toBeLessThan(head.y + 0.25 - S.gap * 0.5);
+
+    // Exiting back into open air eases upward smoothly instead of popping in 1 frame.
+    view.update(dt, head, 0, 0, 1, open);
+    expect(view.eye.y).toBeGreaterThan(duckedY);
+    expect(view.eye.y).toBeLessThan(openY - 0.1);
+    for (let i = 0; i < 90; i++) view.update(dt, head, 0, 0, 1, open);
+    expect(view.eye.y).toBeCloseTo(openY, 2);
+  });
+
+  it('keeps at() in exact parity with eye while ShoulderImpulse is transitioning and settled', () => {
+    const open = world();
+    const view = settled(out('mid'), open, 0.55, -0.2);
+    const imp: ShoulderImpulse = { back: 0.5, side: 0.2, up: -0.1, fov: 4 };
+    const outPos: V3 = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 90; i++) {
+      view.update(dt, head, 0.55, -0.2, 1, open, imp);
+      view.at(head, 0.55, -0.2, outPos);
+      expect(outPos.x).toBeCloseTo(view.eye.x, 5);
+      expect(outPos.y).toBeCloseTo(view.eye.y, 5);
+      expect(outPos.z).toBeCloseTo(view.eye.z, 5);
+    }
+  });
+
+  it('ignores ShoulderImpulse completely in first-person eye view', () => {
+    const open = world();
+    const view = new ShoulderView();
+    const imp: ShoulderImpulse = { back: 0.6, side: 0.2, up: -0.15, fov: 6 };
+    for (let i = 0; i < 30; i++) view.update(dt, head, 0.3, -0.1, 1, open, imp);
+    expect(view.eye).toEqual(head);
+    expect(view.fov).toBe(0);
+    expect(view.out).toBe(false);
+  });
+
+  it('stays finite and recovers cleanly when given NaN or negative dt or non-finite impulse components', () => {
+    const open = world();
+    const view = settled(out('mid'), open);
+    const badImpulse: ShoulderImpulse = {
+      back: Number.NaN,
+      side: Number.POSITIVE_INFINITY,
+      up: Number.NEGATIVE_INFINITY,
+      fov: Number.NaN,
+    };
+    view.update(Number.NaN, head, 0, 0, 1, open, badImpulse);
+    view.update(-0.5, head, 0, 0, 1, open, badImpulse);
+    expect(Number.isFinite(view.eye.x)).toBe(true);
+    expect(Number.isFinite(view.eye.y)).toBe(true);
+    expect(Number.isFinite(view.eye.z)).toBe(true);
+    expect(Number.isFinite(view.apart)).toBe(true);
+    expect(Number.isFinite(view.fov)).toBe(true);
+    view.update(dt, head, 0, 0, 1, open);
+    expect(Number.isFinite(view.eye.z)).toBe(true);
+    expect(view.eye.z).toBeGreaterThan(2);
+  });
+
+  it('keeps shoulder tucked past a doorway pillar until the camera arm clears it, without single-tick snaps', () => {
+    // Pillar standing along the hero's right (x in [0.6, 2.4], z in [-1.4, 0.4]), like the Proving Yard west arch.
+    const pillar: [V3, V3] = [{ x: 0.6, y: 0, z: -1.4 }, { x: 2.4, y: 4, z: 0.4 }];
+    const solid = world([pillar]);
+    const view = out('mid');
+    view.settle();
+    const walkHead: V3 = { x: 0, y: BODY.eyeHeight, z: 0 };
+    for (let i = 0; i < 20; i++) view.update(dt, walkHead, 0, 0, 1, solid);
+    let prevX = view.eye.x, prevY = view.eye.y, prevZ = view.eye.z;
+    let maxStep = 0;
+    for (let i = 0; i < 120; i++) {
+      walkHead.z -= 6.4 * dt;
+      view.update(dt, walkHead, 0, 0, 1, solid);
+      // Camera never clips into the pillar face.
+      if (view.eye.z >= -1.4 && view.eye.z <= 0.4) expect(view.eye.x).toBeLessThan(0.6);
+      const step = Math.hypot(view.eye.x - prevX, view.eye.y - prevY, view.eye.z - prevZ);
+      if (step > maxStep) maxStep = step;
+      prevX = view.eye.x;
+      prevY = view.eye.y;
+      prevZ = view.eye.z;
+    }
+    expect(maxStep).toBeLessThan(0.25);
+    // Once well past the pillar, shoulder recovers smoothly to full offset.
+    expect(view.eye.x).toBeCloseTo(S.side, 2);
   });
 });

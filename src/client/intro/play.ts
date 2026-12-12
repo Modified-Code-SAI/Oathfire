@@ -123,18 +123,29 @@ export class Opening {
     host.played();
   }
 
+  /** Locked initial yaw/pitch captured at opening start so shoulderView.update() uses the exact post-dive view. */
+  get lockedLook(): Readonly<{ yaw: number; pitch: number }> {
+    return this.look;
+  }
+
+  /** Locks player input view to the opening's saved look before `shoulderView.update()` runs on each intro frame. */
+  lockView(): void {
+    this.host.input.setView(this.look.yaw, this.look.pitch);
+  }
+
   /**
-   * Each frame of an opening under way: it takes the camera, and gives it back in the player's eye (`eye`, where
-   * it stands in the world) as play begins.
+   * Each frame of an opening under way: it takes the camera, and gives it back in the player's active camera (`eye`,
+   * either `mid` OTS or `eye` FPS) as play begins. `targetFov` defaults to `verticalFov(settings.fov)`.
    */
-  frame(dt: number, eye: { x: number; y: number; z: number }): void {
+  frame(dt: number, eye: { x: number; y: number; z: number }, targetFov?: number): void {
     const { host, look } = this;
     const { intro, gfx, settings } = host;
-    host.input.setView(look.yaw, look.pitch);
+    this.lockView();
     intro.overlay.fit(gfx.width, gfx.height, settings.hudWidth);
-    const eyeFov = verticalFov(settings.fov);
-    const opening = intro.update(dt, gfx.camera, { x: eye.x, y: eye.y, z: eye.z, yaw: look.yaw, pitch: look.pitch, fov: eyeFov });
-    if (opening !== null) gfx.fovOffset = opening - eyeFov;
+    const baseFov = verticalFov(settings.fov);
+    const endFov = targetFov ?? baseFov;
+    const opening = intro.update(dt, gfx.camera, { x: eye.x, y: eye.y, z: eye.z, yaw: look.yaw, pitch: look.pitch, fov: endFov });
+    if (opening !== null) gfx.fovOffset = opening - baseFov;
     else this.end(true);
     for (const g of this.gestures) {
       if (g.done || intro.elapsed < g.at) continue;

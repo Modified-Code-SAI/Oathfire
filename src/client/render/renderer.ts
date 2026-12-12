@@ -12,6 +12,7 @@ import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
 import { keepShaders, setWarmer } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
+import { ContactAO } from './ssao';
 import { SunRays } from './sunRays';
 import { trailMaterials } from './trample';
 
@@ -20,6 +21,10 @@ const FinalShader = {
     tDiffuse: { value: null as THREE.Texture | null },
     tGlow: { value: null as THREE.Texture | null },
     tRays: { value: null as THREE.Texture | null },
+    tAo: { value: null as THREE.Texture | null },
+    tView: { value: null as THREE.Texture | null },
+    aoStrength: { value: 0.78 },
+    viewMix: { value: 0 },
     raysStrength: { value: 0 },
     vignette: { value: 0.3 },
     saturation: { value: 1.14 },
@@ -28,6 +33,10 @@ const FinalShader = {
     tintLights: { value: new THREE.Vector3(1.04, 1.01, 0.95) },
     flashColor: { value: new THREE.Color(1, 0.6, 0.2) },
     flash: { value: 0 },
+    shockPulse: { value: 0 },
+    shockPhase: { value: 0 },
+    shockCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    aspect: { value: 16 / 9 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -41,6 +50,10 @@ const FinalShader = {
     uniform sampler2D tDiffuse;
     uniform sampler2D tGlow;
     uniform sampler2D tRays;
+    uniform sampler2D tAo;
+    uniform sampler2D tView;
+    uniform float aoStrength;
+    uniform float viewMix;
     uniform float raysStrength;
     uniform float vignette;
     uniform float saturation;
@@ -49,21 +62,57 @@ const FinalShader = {
     uniform vec3 tintLights;
     uniform vec3 flashColor;
     uniform float flash;
+    uniform float shockPulse;
+    uniform float shockPhase;
+    uniform vec2 shockCenter;
+    uniform float aspect;
     varying vec2 vUv;
 
-    // One dot of the finished picture before grading: the world with its glow added, tone mapped
-    // and in screen colours. The renderer supplies toneMapping() and linearToOutputTexel().
+    // Smooth filmic ACES-inspired highlight shoulder that preserves Oathfire midtones while rolling off
+    // bright spell cores and golden-hour peaks softly without harsh channel clipping.
+    vec3 filmicShoulder(vec3 x) {
+      vec3 a = max(x, vec3(0.0));
+      vec3 aces = (a * (2.51 * a + 0.03)) / (a * (2.43 * a + 0.59) + 0.14);
+      float peak = max(a.r, max(a.g, a.b));
+      float shoulder = smoothstep(0.65, 1.65, peak);
+      return mix(a, clamp(aces, 0.0, 1.0), shoulder * 0.55);
+    }
+
+    // One dot of the finished picture before grading: the world with Contact AO (Ultra), FPS hands composite,
+    // glow and sun rays added, filmic highlight roll-off, tone mapping and screen output encoding.
     vec3 shown(vec2 uv) {
-      vec3 col = texture2D(tDiffuse, uv).rgb;
+      vec2 sampleUv = uv;
+      if (shockPulse > 0.001) {
+        vec2 d = uv - shockCenter;
+        vec2 da = d * vec2(aspect, 1.0);
+        float dist = length(da);
+        float ring = sin((dist - shockPhase) * 26.0) * exp(-abs(dist - shockPhase) * 7.5);
+        float falloff = smoothstep(0.02, 0.14, dist) * (1.0 - smoothstep(0.55, 1.15, dist));
+        vec2 dir = dist > 1e-4 ? (d / dist) : vec2(0.0);
+        sampleUv = clamp(uv + dir * ring * falloff * shockPulse * 0.015, vec2(0.001), vec2(0.999));
+      }
+
+      vec3 col = texture2D(tDiffuse, sampleUv).rgb;
+      #if ULTRA_POST
+        float ao = texture2D(tAo, sampleUv).r;
+        col *= mix(1.0, ao, aoStrength);
+      #endif
+      #if VIEW_COMP
+        if (viewMix > 0.5) {
+          vec4 vcol = texture2D(tView, uv);
+          col = col * (1.0 - vcol.a) + vcol.rgb;
+        }
+      #endif
       #if GLOW
-        col += texture2D(tGlow, uv).rgb;
+        col += texture2D(tGlow, sampleUv).rgb;
       #endif
       #if RAYS
-        col += texture2D(tRays, uv).rgb * raysStrength;
+        col += texture2D(tRays, sampleUv).rgb * raysStrength;
       #endif
       #ifdef TONE_MAPPING
         col = toneMapping(col);
       #endif
+      col = filmicShoulder(col);
       return linearToOutputTexel(vec4(col, 1.0)).rgb;
     }
 
@@ -85,6 +134,41 @@ const FinalShader = {
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
+};
+
+/** Cached FinalShader materials keyed by defines so toggling quality never leaks retained programs (keepShaders.ts). */
+const finalMaterialCache = new Map<string, THREE.ShaderMaterial>();
+const finalMaterialFor = (glow: boolean, rays: boolean, ultraPost: boolean): THREE.ShaderMaterial => {
+  const g = glow ? 1 : 0;
+  const r = rays ? 1 : 0;
+  const u = ultraPost ? 1 : 0;
+  const key = `${g}-${r}-${u}`;
+  let mat = finalMaterialCache.get(key);
+  if (!mat) {
+    mat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
+      vertexShader: FinalShader.vertexShader,
+      fragmentShader: FinalShader.fragmentShader,
+      defines: { GLOW: g, RAYS: r, ULTRA_POST: u, VIEW_COMP: u },
+      depthTest: false,
+      depthWrite: false,
+    });
+    mat.name = `final-${key}`;
+    finalMaterialCache.set(key, mat);
+  }
+  return mat;
+};
+
+/** Returns true if `root` contains any visible mesh/sprite/points (skips dedicated viewTarget pass in OTS/menu). */
+const hasVisibleRenderable = (root: THREE.Object3D): boolean => {
+  if (!root.visible) return false;
+  for (const child of root.children) {
+    if (!child.visible) continue;
+    const obj = child as THREE.Mesh & { isSprite?: boolean; isPoints?: boolean; isLine?: boolean };
+    if (obj.isMesh || obj.isSprite || obj.isPoints || obj.isLine) return true;
+    if (child.children.length > 0 && hasVisibleRenderable(child)) return true;
+  }
+  return false;
 };
 
 /** The two ways the glow is blurred. */
@@ -155,18 +239,25 @@ export class GameRenderer {
   /** The first-person hands live in their own scene so they never clip into walls. */
   readonly viewScene = new THREE.Scene();
   readonly viewCamera: THREE.PerspectiveCamera;
-  /** The world and the hands are drawn into this, with smoothed edges, in full light (before tone mapping). */
+  /** The world (and on non-Ultra, the hands) are drawn into this, with smoothed edges, in full light (before tone mapping). */
   private target!: THREE.WebGLRenderTarget;
+  /** Dedicated transparent MSAA target for first-person hands on Ultra so world depth is never cleared before SSAO. */
+  private viewTarget: THREE.WebGLRenderTarget | null = null;
   private glow: Glow | null = null;
   private rays: SunRays | null = null;
+  private ssao: ContactAO | null = null;
   private finalMaterial!: THREE.ShaderMaterial;
   private readonly finalQuad = new FullScreenQuad();
+  private readonly oldClear = new THREE.Color();
   private baseFov = 71;
   /** The widest shape of screen (width over height) that sees more to the sides: past it, a screen sees less up and down instead. */
   private widest = Infinity;
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
   private mood: Mood = DEFAULT_MOOD;
+  private shockAmount = 0;
+  private shockPhase = 0;
+  private readonly shockCenter = new THREE.Vector2(0.5, 0.5);
   /** Keeps every shader program once built (see keepShaders.ts). */
   private readonly keep: () => void;
 
@@ -205,7 +296,14 @@ export class GameRenderer {
     // The after-effects, each on a square of its own as they are drawn.
     const square = new THREE.PlaneGeometry(2, 2);
     const passes = new THREE.Scene(), screen = new THREE.Scene();
-    for (const material of [...(this.glow?.materials ?? []), ...(this.rays?.materials ?? []), ...trailMaterials()]) passes.add(new THREE.Mesh(square, material));
+    for (const material of [
+      ...(this.glow?.materials ?? []),
+      ...(this.rays?.materials ?? []),
+      ...(this.ssao?.materials ?? []),
+      ...trailMaterials(),
+    ]) {
+      passes.add(new THREE.Mesh(square, material));
+    }
     screen.add(new THREE.Mesh(square, this.finalMaterial));
     // A shader is made for where it is drawn: the world, the hands and the after-effects into a picture of the
     // game's own, and only the last pass onto the screen.
@@ -239,31 +337,52 @@ export class GameRenderer {
 
   private buildPipeline(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.target = new THREE.WebGLRenderTarget(Math.max(size.x, 1), Math.max(size.y, 1), {
+    const w = Math.max(size.x, 1);
+    const h = Math.max(size.y, 1);
+    const ultra = this.profile.ultraPost;
+    const targetOpts: THREE.RenderTargetOptions = {
       type: THREE.HalfFloatType,
       samples: this.profile.msaa,
-      // Nothing reads the depth afterwards, so only the colours are carried over from the smoothed samples.
-      resolveDepthBuffer: false,
-    });
-    this.glow = this.profile.bloom ? new Glow(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 1.15) : null;
-    this.rays = this.profile.bloom ? new SunRays(size.x, size.y) : null;
-    this.finalMaterial = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms),
-      vertexShader: FinalShader.vertexShader,
-      fragmentShader: FinalShader.fragmentShader,
-      defines: { GLOW: this.glow ? 1 : 0, RAYS: this.rays ? 1 : 0 },
-      depthTest: false,
-      depthWrite: false,
-    });
+      // On Ultra, resolve world depth directly for half-res Contact AO; otherwise skip depth resolve.
+      resolveDepthBuffer: ultra,
+    };
+    if (ultra) {
+      targetOpts.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    }
+    this.target = new THREE.WebGLRenderTarget(w, h, targetOpts);
+    this.viewTarget = ultra
+      ? new THREE.WebGLRenderTarget(w, h, {
+          type: THREE.HalfFloatType,
+          samples: this.profile.msaa,
+          resolveDepthBuffer: false,
+        })
+      : null;
+    this.glow = this.profile.bloom ? new Glow(new THREE.Vector2(w, h), 0.42, 0.55, 1.15) : null;
+    this.rays = this.profile.bloom ? new SunRays(w, h) : null;
+    this.ssao = ultra ? new ContactAO(w, h) : null;
+    this.finalMaterial = finalMaterialFor(!!this.glow, !!this.rays, ultra);
     this.finalQuad.material = this.finalMaterial;
     this.applyGrade();
   }
 
   private disposePipeline(): void {
+    this.target.depthTexture?.dispose();
     this.target.dispose();
+    this.viewTarget?.dispose();
+    this.viewTarget = null;
     this.glow?.dispose();
+    this.glow = null;
     this.rays?.dispose();
-    this.finalMaterial.dispose();
+    this.rays = null;
+    this.ssao?.dispose();
+    this.ssao = null;
+  }
+
+  /** Rebuilds render targets safely after a WebGL context loss/restore. */
+  restore(): void {
+    this.disposePipeline();
+    this.buildPipeline();
+    this.resize();
   }
 
   private applyGrade(): void {
@@ -314,11 +433,16 @@ export class GameRenderer {
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.target.setSize(size.x, size.y);
-    this.glow?.setSize(size.x, size.y);
-    this.rays?.setSize(size.x, size.y);
+    const bw = Math.max(1, size.x);
+    const bh = Math.max(1, size.y);
+    this.target.setSize(bw, bh);
+    this.viewTarget?.setSize(bw, bh);
+    this.glow?.setSize(bw, bh);
+    this.rays?.setSize(bw, bh);
+    this.ssao?.setSize(bw, bh);
     this.camera.aspect = this.viewCamera.aspect = w / h;
     this.viewCamera.updateProjectionMatrix();
+    this.finalMaterial.uniforms.aspect!.value = w / h;
   }
 
   /**
@@ -332,9 +456,26 @@ export class GameRenderer {
     u.flash!.value = amount;
   }
 
-  /** Takes the screen-edge tint away at once: the camera has left the eye it was about. */
+  /**
+   * Triggers a subtle radial shock/heat distortion ripple from `(centerX, centerY)` in screen UV space (0..1).
+   * Callers gate `amount` by `settings.flashes` and `settings.shake`.
+   */
+  shock(amount: number, centerX = 0.5, centerY = 0.5): void {
+    const clamped = Math.max(0, Math.min(1, amount));
+    if (!Number.isFinite(clamped) || clamped <= 0) return;
+    if (clamped >= this.shockAmount * 0.85) {
+      this.shockPhase = 0.04;
+      this.shockCenter.set(centerX, centerY);
+    }
+    this.shockAmount = Math.max(this.shockAmount, clamped);
+  }
+
+  /** Takes the screen-edge tint and shock ripple away at once: the camera has left the eye it was about. */
   calm(): void {
     this.finalMaterial.uniforms.flash!.value = 0;
+    this.shockAmount = 0;
+    this.shockPhase = 0;
+    this.finalMaterial.uniforms.shockPulse!.value = 0;
   }
 
   render(dt: number): void {
@@ -345,27 +486,58 @@ export class GameRenderer {
     const r = this.renderer;
     const autoClear = r.autoClear;
     r.autoClear = false;
+    const u = this.finalMaterial.uniforms;
+
     r.setRenderTarget(this.target);
     r.clear();
     r.render(this.scene, this.camera);
-    r.clearDepth();
-    r.render(this.viewScene, this.viewCamera);
-    const u = this.finalMaterial.uniforms;
+
+    if (this.profile.ultraPost && this.ssao && this.target.depthTexture) {
+      // Three.js 0.187.0 MSAA resolve hazard: resolve `this.target` color + depth immediately by switching to
+      // ContactAO without calling clearDepth() or returning to `this.target`.
+      u.tAo!.value = this.ssao.render(r, this.target.depthTexture, this.camera);
+      if (this.viewTarget && hasVisibleRenderable(this.viewScene)) {
+        r.getClearColor(this.oldClear);
+        const oldAlpha = r.getClearAlpha();
+        r.setRenderTarget(this.viewTarget);
+        r.setClearColor(0x000000, 0);
+        r.clear(true, true, false);
+        r.render(this.viewScene, this.viewCamera);
+        r.setClearColor(this.oldClear, oldAlpha);
+        u.tView!.value = this.viewTarget.texture;
+        u.viewMix!.value = 1;
+      } else {
+        u.viewMix!.value = 0;
+      }
+    } else {
+      r.clearDepth();
+      r.render(this.viewScene, this.viewCamera);
+    }
+
     u.tDiffuse!.value = this.target.texture;
     u.tGlow!.value = this.glow ? this.glow.spread(r, this.target.texture) : null;
     // Rays of sunlight only while the sun is near enough the middle of the view.
     const shine = this.rays ? this.rays.strength(this.camera) : 0;
     u.raysStrength!.value = shine;
     if (shine > 0) u.tRays!.value = this.rays!.shine(r, this.target.texture, this.camera, this.viewScene, this.viewCamera);
+
+    u.shockPulse!.value = this.shockAmount;
+    u.shockPhase!.value = this.shockPhase;
+    (u.shockCenter!.value as THREE.Vector2).copy(this.shockCenter);
+
     r.setRenderTarget(null);
     this.finalQuad.render(r);
     r.autoClear = autoClear;
     this.keep();
   }
 
-  /** Lets the screen-edge tint die away. `render` does this itself; it is for time that passes undrawn. */
+  /** Lets the screen-edge tint and shock pulse die away. `render` does this itself; it is for time that passes undrawn. */
   fade(dt: number): void {
     const flash = this.finalMaterial.uniforms.flash!;
     flash.value = Math.max(0, (flash.value as number) - dt * 2.4);
+    if (this.shockAmount > 0) {
+      this.shockAmount = Math.max(0, this.shockAmount - dt * 2.8);
+      this.shockPhase += dt * 1.9;
+    }
   }
 }

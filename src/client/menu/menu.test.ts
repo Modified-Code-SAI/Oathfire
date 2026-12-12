@@ -9,7 +9,7 @@ import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { MapCollision, initPhysics } from '../../sim/physics';
 import { v3 } from '../../sim/vec';
-import { FRAMING, LINE, STAGES, type Shot, frameHero } from './stage';
+import { FRAMING, LINE, STAGES, type Shot, Stage, flourishClip, frameHero, stepSpin } from './stage';
 import { TIPS, TipDeck } from './tips';
 
 beforeAll(async () => {
@@ -175,4 +175,41 @@ describe('where the hero stands behind the menu', () => {
       }
     });
   }
+});
+
+describe('3D hero stage inertia, ability flourishes and light hygiene', () => {
+  it('coasts on release with inertia and smoothly settles back to neutral', () => {
+    const start = stepSpin(0.4, 3.0, 1 / 60, false);
+    expect(start.spin).toBeGreaterThan(0.4);
+    expect(start.spinVel).toBeLessThan(3.0);
+
+    let spin = start.spin;
+    let vel = start.spinVel;
+    for (let i = 0; i < 360; i++) {
+      const next = stepSpin(spin, vel, 1 / 60, false);
+      spin = next.spin;
+      vel = next.spinVel;
+    }
+    expect(Math.abs(spin)).toBeLessThan(0.02);
+    expect(vel).toBe(0);
+  });
+
+  it('maps both AbilitySlot names and numeric slot indices to showcase clips', () => {
+    expect(flourishClip('warrior', 'primary')).toBe('swing_down');
+    expect(flourishClip('warrior', 0)).toBe('swing_down');
+    expect(flourishClip('pyromancer', 'primary')).toBe('cast_primary');
+    expect(flourishClip('pyromancer', 1)).toBe('throw_over');
+    expect(flourishClip('cleric', 'ult')).toBe('cast_ult');
+    expect(flourishClip('cleric', 4)).toBe('cast_ult');
+  });
+
+  it('adds zero Three.js dynamic lights to the scene (keepShaders/darkLights invariant)', () => {
+    const scene = new THREE.Scene();
+    const stage = new Stage(scene);
+    let lights = 0;
+    stage.group.traverse((obj) => {
+      if ((obj as THREE.Light).isLight) lights++;
+    });
+    expect(lights).toBe(0);
+  });
 });

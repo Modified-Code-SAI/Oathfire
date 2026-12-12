@@ -185,7 +185,28 @@ const ULT_PATIENCE_SKILLED = 14;
 const SPOT_NEAR = 1.2;
 const SPOT_NEAR_CLUMSY = 3;
 /** A bot this sharp or sharper aims an ultimate that lands on an area into the middle of the crowd, not at one enemy. */
-const CROWD_AIM_SKILL = 0.3;
+const CROWD_AIM_SKILL = 0.15;
+/** Teamplay instincts for normal+ bots (`skill >= 0.15`, preserving Easy/Super easy curves). */
+const TEAMPLAY = {
+  /** Minimum skill for teamplay upgrades (Normal foes = 0.15, allied bots >= 0.35; Easy/Super easy stay below). */
+  minSkill: 0.15,
+  /** Fallen teammates awaiting respawn before rallying near safe staging ground (outside overtime). */
+  regroupFallen: 2,
+  /** Radius around staging point within which a regrouping bot holds ground until allies respawn. */
+  regroupHold: 9,
+  /** Max distance from staging point to pull back for a regroup (deep flankers keep playing). */
+  regroupPull: 38,
+  /** Distance within which an enemy near an allied Mender triggers peel focus-fire. */
+  peelRange: 10,
+  /** Score multiplier for enemies diving an allied Mender (lower = higher priority). */
+  peelFactor: 0.55,
+  /** Score multiplier for enemies near a teammate's "Over here" ping. */
+  hereFactor: 0.55,
+  /** HP ratio below which a teammate is treated as critical by Menders. */
+  criticalAlly: 0.45,
+  /** Distance beyond which a Mender proactively moves closer to a critical ally. */
+  criticalReach: 14,
+} as const;
 /**
  * Facing many more enemies than it has friends beside it, a bot gives ground toward its friends, still
  * shooting, rather than stand alone against a crowd. Not inside a place it has been told to hold.
@@ -491,6 +512,8 @@ export class Bot {
   private ultCrowd = 0;
   /** Hurt teammates in plain view at the last look, and how far off each is. */
   private friends: { unit: Unit; d: number }[] = [];
+  /** Most critically hurt teammate (< 45% HP) within ally range, for Mender triage positioning. */
+  private criticalAlly: Unit | null = null;
   /** Teammates close beside it at the last look, and where the nearest of those further off stands. */
   private beside = 0;
   private rally: V3 | null = null;
@@ -546,6 +569,7 @@ export class Bot {
     this.target = null;
     this.targetSeen = false;
     this.ally = null;
+    this.criticalAlly = null;
     this.task = null;
     this.escapeWay = null;
     this.awayUntil = 0;
@@ -803,6 +827,43 @@ export class Bot {
       wantZ = asked.z * asked.share + wantZ * (1 - asked.share);
     }
 
+    // Teamplay regroup awareness (normal+, outside overtime): hold/rally near safe staging ground when 2+ allies fell
+    // instead of trickling 1v4, unless engaged at close range, under fire, holding an objective, or following a team call.
+    const engagedClose = (fighting && dist <= GOAL_FIGHT_NEAR * 2) || tick - u.lastDamagedTick < UNDER_FIRE_TICKS;
+    if (!order && !engagedClose) {
+      const rally = this.regroupAt(goal, tick);
+      if (rally) {
+        const away = Math.hypot(rally.x - u.pos.x, rally.z - u.pos.z);
+        if (away > TEAMPLAY.regroupHold) {
+          const steer = this.follow(rally, tick);
+          wantX = steer.x;
+          wantZ = steer.z;
+        } else {
+          wantX = 0;
+          wantZ = 0;
+        }
+      }
+    }
+
+    // Mender critical-ally triage (normal+): close distance to an ally below 45% HP so heals/shields reach them.
+    if (
+      !order &&
+      skill >= TEAMPLAY.minSkill &&
+      roleOf(u) === 'mender' &&
+      this.criticalAlly &&
+      this.criticalAlly.alive &&
+      this.criticalAlly.hp < this.criticalAlly.maxHp * TEAMPLAY.criticalAlly
+    ) {
+      const ca = this.criticalAlly;
+      const away = Math.hypot(ca.pos.x - u.pos.x, ca.pos.z - u.pos.z);
+      const onOvertimeGoal = goal?.overtime === true && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius;
+      if (!onOvertimeGoal && (away > TEAMPLAY.criticalReach || this.ally !== ca)) {
+        const steer = this.follow(ca.pos, tick);
+        wantX = steer.x;
+        wantZ = steer.z;
+      }
+    }
+
     // Badly hurt, with a healer of its own near: back off to them, still shooting, until mended. Not while pushing, as asked.
     const mender = order?.call === 'push' ? null : this.fallBack(tick, fighting ? target : null, dist, goal);
     if (mender) {
@@ -928,6 +989,13 @@ export class Bot {
     }
     const escaping = task?.use === ESCAPE_USE ? this.escapeWay : null;
     if (!task && !hero.targeting) {
+      const menderTriage =
+        skill >= TEAMPLAY.minSkill &&
+        roleOf(u) === 'mender' &&
+        this.ally !== null &&
+        this.ally.alive &&
+        this.ally.hp < this.ally.maxHp * TEAMPLAY.criticalAlly &&
+        u.hp >= u.maxHp * TEAMPLAY.criticalAlly;
       for (const slot of SLOTS) {
         if (tick < this.nextTry[slot]) continue;
         const ready = slot === 'ult' ? (hero.ult ?? 0) >= 100 && !hero.ultLocked : cool[slot] === 0;
@@ -940,10 +1008,29 @@ export class Bot {
           if (this.readyAt[slot] === 0) this.readyAt[slot] = tick + ticks(rng() * slow);
           if (tick < this.readyAt[slot]) continue;
         }
-        const use = profile.uses[slot]?.find((w) => this.isTimeFor(w, reacted, dist, tick));
+        const uses = profile.uses[slot];
+        const use = menderTriage
+          ? uses?.find((w) => w.when === 'allyHurt' && this.isTimeFor(w, reacted, dist, tick)) ??
+            uses?.find((w) => this.isTimeFor(w, reacted, dist, tick))
+          : uses?.find((w) => this.isTimeFor(w, reacted, dist, tick));
         if (!use) continue;
         // Unseen, nothing that would give it away on an enemy.
         if (unseen && (use.when === 'enemy' || use.aim === 'enemy' || use.aim === 'enemyFeet')) continue;
+        // Normal+ bots avoid wasting a non-crowd offensive ult on a single nearly-dead target while still patient.
+        if (
+          slot === 'ult' &&
+          use.when === 'enemy' &&
+          !use.crowd &&
+          skill >= TEAMPLAY.minSkill &&
+          this.patient(tick) &&
+          !this.lastStand(tick) &&
+          target &&
+          target.hp + target.shield < target.maxHp * FINISH_SHARE &&
+          !this.isControlled(target, tick) &&
+          this.cluster(target.pos, 10).count < 2
+        ) {
+          continue;
+        }
         if (use.chance !== undefined && rng() >= use.chance) continue;
         if (slot === 'ult') this.ultCrowd = use.crowd && use.crowd.around !== 'self' ? use.crowd.radius : 0;
         task = this.task = {
@@ -994,11 +1081,15 @@ export class Bot {
         target.pos.y + (feet ? 0 : target.height * 0.55) + Math.max(0, drop),
         target.pos.z + target.vel.z * lead,
       );
-      // An ultimate that lands on an area goes down in the middle of the enemies standing together there.
+      // An ultimate that lands on an area goes down in the middle of clustered enemies, or onto a CC'd enemy.
       const ultArea = (hero.targeting || task?.slot === 'ult') && feet ? this.ultCrowd : 0;
       if (ultArea > 0 && skill >= CROWD_AIM_SKILL) {
         const crowd = this.cluster(target.pos, ultArea, lead);
         if (crowd.count >= 2) point = v3(crowd.x, target.pos.y, crowd.z);
+        else {
+          const cc = this.controlledNear(target.pos, ultArea, tick);
+          if (cc) point = v3(cc.pos.x, cc.pos.y, cc.pos.z);
+        }
       }
       pointIsEnemy = true;
     }
@@ -1255,12 +1346,23 @@ export class Bot {
     let bestScore = Infinity;
     let hurt: Unit | null = null;
     let hurtShare = 1;
+    let crit: Unit | null = null;
+    let critShare: number = TEAMPLAY.criticalAlly;
     let bestSaw = -Infinity;
     this.seen = [];
     this.friends = [];
     this.beside = 0;
     this.rally = null;
     let rallyD = Infinity;
+    const alliedMenders: Unit[] = [];
+    if (skill >= TEAMPLAY.minSkill) {
+      for (const other of sim.units) {
+        if (other !== u && other.alive && !other.removed && other.hero && other.team === u.team && roleOf(other) === 'mender') {
+          alliedMenders.push(other);
+        }
+      }
+    }
+    const hereOrder = this.order?.call === 'here' && tick < this.order.until ? this.order : null;
     for (const other of sim.units) {
       if (other === u || !other.alive || other.removed || this.world.ignores?.(other)) continue;
       const d = Math.hypot(other.pos.x - u.pos.x, other.pos.y - u.pos.y, other.pos.z - u.pos.z);
@@ -1276,6 +1378,10 @@ export class Bot {
         }
         // A teammate who is hurt: remember them, and which is worst hurt, for heroes who can help.
         const share = other.hp / other.maxHp;
+        if (other.hero && d <= ALLY_RANGE && share < critShare) {
+          crit = other;
+          critShare = share;
+        }
         if (other.hero && d <= ALLY_RANGE && share < 0.9 && sim.collision.lineOfSight(eye, chest)) {
           this.friends.push({ unit: other, d });
           if (share < hurtShare) {
@@ -1298,18 +1404,36 @@ export class Bot {
       if (other.hero && this.sheltered(other)) score *= WARD_SHUN;
       if (other === this.target) score *= 0.7;
       if (other === this.focus && tick < this.focusUntil) score *= ORDERS.focus;
+      if (other.hero && skill >= TEAMPLAY.minSkill) {
+        // Support peel: prioritize enemies diving an allied Mender.
+        for (const m of alliedMenders) {
+          if (Math.hypot(other.pos.x - m.pos.x, other.pos.z - m.pos.z) <= TEAMPLAY.peelRange) {
+            score *= TEAMPLAY.peelFactor;
+            break;
+          }
+        }
+        // Focus-fire enemies near a teammate's "Over here" ping.
+        if (hereOrder && Math.hypot(other.pos.x - hereOrder.at.x, other.pos.z - hereOrder.at.z) <= ORDERS.near * 2) {
+          score *= TEAMPLAY.hereFactor;
+        }
+      }
       if (score < bestScore) {
         bestScore = score;
         best = other;
         bestSaw = saw;
       }
     }
+    this.criticalAlly = crit;
     this.ally = hurt;
-    // Asked for healing: the one who asked, if they are within reach and in sight.
+    // Asked for healing: the one who asked, if they are within reach and in sight (unless another visible ally is critical).
     const o = this.order;
     if (o?.call === 'heal' && tick < o.until && o.from.alive && o.from.hp < o.from.maxHp) {
-      const d = Math.hypot(o.from.pos.x - u.pos.x, o.from.pos.y - u.pos.y, o.from.pos.z - u.pos.z);
-      if (d <= ALLY_RANGE && sim.collision.lineOfSight(eye, v3(o.from.pos.x, o.from.pos.y + o.from.height * 0.6, o.from.pos.z))) this.ally = o.from;
+      const callerCritical = o.from.hp < o.from.maxHp * TEAMPLAY.criticalAlly;
+      const keepCritical = skill >= TEAMPLAY.minSkill && hurt !== null && hurtShare < TEAMPLAY.criticalAlly && !callerCritical;
+      if (!keepCritical) {
+        const d = Math.hypot(o.from.pos.x - u.pos.x, o.from.pos.y - u.pos.y, o.from.pos.z - u.pos.z);
+        if (d <= ALLY_RANGE && sim.collision.lineOfSight(eye, v3(o.from.pos.x, o.from.pos.y + o.from.height * 0.6, o.from.pos.z))) this.ally = o.from;
+      }
     }
     if (best) {
       if (best !== this.target || !this.targetSeen) {
@@ -1640,12 +1764,47 @@ export class Bot {
     return best;
   }
 
-  /** True if an ability made for a crowd would catch one now, or the bot has waited long enough. */
+  /** True if `unit` is currently crowd-controlled (frozen/rooted or stunned). */
+  private isControlled(unit: Unit, tick: number): boolean {
+    return unit.frozenUntil > tick || unit.stunnedUntil > tick;
+  }
+
+  /** First visible crowd-controlled enemy hero within `radius` of `at`, or null. */
+  private controlledNear(at: V3, radius: number, tick: number): Unit | null {
+    for (const e of this.seen) {
+      if (!e.alive || !this.isControlled(e, tick)) continue;
+      if (Math.hypot(e.pos.x - at.x, e.pos.z - at.z) <= radius && Math.abs(e.pos.y - at.y) <= DODGE.height) return e;
+    }
+    return null;
+  }
+
+  /**
+   * Safe staging ground to regroup at when 2+ teammates recently fell (outside overtime), so normal+ bots rally
+   * with respawning allies instead of trickling 1v4. Returns null when regrouping does not apply.
+   */
+  private regroupAt(goal: BotGoal | null, tick: number): V3 | null {
+    if (this.world.skill < TEAMPLAY.minSkill || goal?.overtime) return null;
+    const u = this.unit;
+    if (goal && Math.hypot(goal.pos.x - u.pos.x, goal.pos.z - u.pos.z) < goal.radius + GOAL_FAR) return null;
+    let fallen = 0;
+    for (const o of this.world.sim.units) {
+      if (o !== u && o.team === u.team && o.hero && !o.removed && !o.alive && o.respawnTick >= tick) fallen++;
+    }
+    if (fallen < TEAMPLAY.regroupFallen) return null;
+    const home = this.world.sim.wards.find((w) => w.team === u.team);
+    const stage = home ? home.door : u.hero?.spawn.pos ?? null;
+    if (!stage) return null;
+    return Math.hypot(stage.x - u.pos.x, stage.z - u.pos.z) <= TEAMPLAY.regroupPull ? stage : null;
+  }
+
+  /** True if an ability made for a crowd would catch one now (or a CC'd enemy at normal+), or the bot has waited long enough. */
   private crowded(use: AbilityUse, tick: number): boolean {
     const crowd = use.crowd;
     if (!crowd || !this.patient(tick) || this.lastStand(tick)) return true;
     const around = crowd.around === 'self' ? this.unit.pos : this.target?.pos;
-    return !!around && this.cluster(around, crowd.radius).count >= crowd.count;
+    if (!around) return false;
+    if (this.cluster(around, crowd.radius).count >= crowd.count) return true;
+    return this.world.skill >= TEAMPLAY.minSkill && this.controlledNear(around, crowd.radius, tick) !== null;
   }
 
   /** True if the bot is about to fall: low and still being hit, or worn down fast (`LAST_STAND`). */
