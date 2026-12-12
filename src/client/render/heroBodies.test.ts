@@ -62,7 +62,8 @@ describe('the heroes as they are built', () => {
       // The arms are out to the sides in the file; hung down from the shoulder, the wrist would be here.
       const wrist = at('upperarm_l').y - arm('l');
       expect(wrist, name).toBeLessThan(at('thigh_l').y);
-      expect(wrist, name).toBeGreaterThan(at('thigh_l').y - 0.14);
+      // Stockier builds (e.g. Sorvan) sit slightly lower at the shoulder, up to ~16.5 cm below the hip joint.
+      expect(wrist, name).toBeGreaterThan(at('thigh_l').y - 0.18);
       expect(arm('l'), name).toBeCloseTo(arm('r'), 3);
     });
   });
@@ -99,41 +100,85 @@ describe('the heroes as they are built', () => {
   });
 });
 
-/** A body file's one picture: what the file says was done to it since it was made, its kind, and its size in dots. */
-const picture = (hero: string, body: string): { note: unknown; type: string; count: number; width: number; height: number } => {
-  const file = readFileSync(`public/assets/heroes/${hero}/${body}.glb`);
+interface GlbMaterial {
+  pbrMetallicRoughness?: { baseColorTexture?: { index: number }; metallicRoughnessTexture?: { index: number } };
+  normalTexture?: { index: number };
+  occlusionTexture?: { index: number };
+  emissiveTexture?: { index: number };
+}
+
+interface PictureInfo {
+  images: Array<{ name?: string; type: string; width: number; height: number }>;
+  material: GlbMaterial;
+  clips: string[];
+}
+
+/** Reads every embedded WebP image's dimensions, the primary PBR material bindings, and embedded clip names from a GLB. */
+const inspectGlb = (path: string, label: string): PictureInfo => {
+  const file = readFileSync(path);
   const jsonLength = file.readUInt32LE(12);
   const json = JSON.parse(file.subarray(20, 20 + jsonLength).toString('utf8')) as {
-    asset: { extras?: Record<string, unknown> };
-    images: Array<{ mimeType: string; bufferView: number }>;
+    images: Array<{ name?: string; mimeType: string; bufferView: number }>;
     bufferViews: Array<{ buffer: number; byteOffset?: number; byteLength: number }>;
+    materials: GlbMaterial[];
+    animations?: Array<{ name: string }>;
   };
-  const image = json.images[0]!;
-  const view = json.bufferViews[image.bufferView]!;
-  expect(view.buffer, `${hero} ${body}`).toBe(0);
-  const start = 20 + jsonLength + 8 + (view.byteOffset ?? 0);
-  const webp = file.subarray(start, start + view.byteLength);
-  expect(webp.toString('latin1', 0, 4) + webp.toString('latin1', 8, 12), `${hero} ${body}`).toBe('RIFFWEBP');
-  // The three ways a .webp says its size.
-  const kind = webp.toString('latin1', 12, 16);
-  let width = 0, height = 0;
-  if (kind === 'VP8 ') { width = webp.readUInt16LE(26) & 0x3fff; height = webp.readUInt16LE(28) & 0x3fff; }
-  else if (kind === 'VP8L') { const bits = webp.readUInt32LE(21); width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1; }
-  else if (kind === 'VP8X') { width = webp.readUIntLE(24, 3) + 1; height = webp.readUIntLE(27, 3) + 1; }
-  return { note: json.asset.extras?.repainted, type: image.mimeType, count: json.images.length, width, height };
+  const images = json.images.map((image, idx) => {
+    const view = json.bufferViews[image.bufferView]!;
+    expect(view.buffer, `${label} image[${idx}]`).toBe(0);
+    const start = 20 + jsonLength + 8 + (view.byteOffset ?? 0);
+    const webp = file.subarray(start, start + view.byteLength);
+    expect(webp.toString('latin1', 0, 4) + webp.toString('latin1', 8, 12), `${label} image[${idx}]`).toBe('RIFFWEBP');
+    const kind = webp.toString('latin1', 12, 16);
+    let width = 0, height = 0;
+    if (kind === 'VP8 ') { width = webp.readUInt16LE(26) & 0x3fff; height = webp.readUInt16LE(28) & 0x3fff; }
+    else if (kind === 'VP8L') { const bits = webp.readUInt32LE(21); width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1; }
+    else if (kind === 'VP8X') { width = webp.readUIntLE(24, 3) + 1; height = webp.readUIntLE(27, 3) + 1; }
+    return { name: image.name, type: image.mimeType, width, height };
+  });
+  return { images, material: json.materials[0]!, clips: (json.animations ?? []).map((a) => a.name) };
 };
 
 describe('the heroes as they are painted', () => {
-  // The bodies were made from one painting of the front each, and their backs came out as plain colour. The backs and
-  // sides were painted once (tools/anatomy/backs.py) and each file says so. A body rebuilt from the file as it was made
-  // would lose that painting without a word: this is the word.
-  it('have their backs and sides painted, on one picture 2048 dots square', () => {
+  it('carry full 2048x2048 WebP PBR maps (albedo, normal, ORM) bound on the body material', () => {
     for (const hero of HERO_IDS) for (const body of BODIES) {
-      const { note, type, count, width, height } = picture(hero, body);
-      expect(note, `${hero} ${body}`).toBe('backs and sides painted');
-      expect(type, `${hero} ${body}`).toBe('image/webp');
-      expect(count, `${hero} ${body}`).toBe(1);
-      expect([width, height], `${hero} ${body}`).toEqual([2048, 2048]);
+      const label = `${hero} ${body}`;
+      const { images, material } = inspectGlb(`public/assets/heroes/${hero}/${body}.glb`, label);
+      expect(images.length, label).toBe(3);
+      for (const img of images) {
+        expect(img.type, `${label} ${img.name}`).toBe('image/webp');
+        expect([img.width, img.height], `${label} ${img.name}`).toEqual([2048, 2048]);
+      }
+      expect(material.pbrMetallicRoughness?.baseColorTexture, label).toBeDefined();
+      expect(material.pbrMetallicRoughness?.metallicRoughnessTexture, label).toBeDefined();
+      expect(material.normalTexture, label).toBeDefined();
+      expect(material.occlusionTexture, label).toBeDefined();
+    }
+  });
+});
+
+describe("the druid's beast forms", () => {
+  it('carry 4 PBR+emissive 2048x2048 WebP maps, centered heads, and their embedded clips', () => {
+    for (const [form, requiredClips] of [
+      ['bear', ['idle', 'run', 'attack', 'hit', 'death']],
+      ['cat', ['idle', 'run', 'attack', 'jump', 'hit', 'death']],
+    ] as const) {
+      const label = `druid ${form}`;
+      const { images, material, clips } = inspectGlb(`public/assets/heroes/druid/${form}.glb`, label);
+      expect(images.length, label).toBe(4);
+      for (const img of images) {
+        expect(img.type, `${label} ${img.name}`).toBe('image/webp');
+        expect([img.width, img.height], `${label} ${img.name}`).toEqual([2048, 2048]);
+      }
+      expect(material.pbrMetallicRoughness?.baseColorTexture, label).toBeDefined();
+      expect(material.pbrMetallicRoughness?.metallicRoughnessTexture, label).toBeDefined();
+      expect(material.normalTexture, label).toBeDefined();
+      expect(material.occlusionTexture, label).toBeDefined();
+      expect(material.emissiveTexture, label).toBeDefined();
+      for (const clip of requiredClips) expect(clips, `${label} clip ${clip}`).toContain(clip);
+      const { at, extras } = read('druid', form);
+      expect(Math.abs(at('Head').x), `${label} centered Head`).toBeLessThan(0.01);
+      expect(extras.run_speed, label).toBeGreaterThan(4);
     }
   });
 });

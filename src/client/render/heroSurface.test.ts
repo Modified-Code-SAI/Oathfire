@@ -232,4 +232,73 @@ describe('the painted relief on the heroes', () => {
 
     biped.dispose();
   });
+
+  it('preserves embedded PBR maps in Skin.wear while keeping team rim, flash, shield glow, and skipping legacy HSV metal / fake relief', () => {
+    const pbrSource = new THREE.MeshStandardMaterial({
+      map: new THREE.Texture(),
+      normalMap: new THREE.Texture(),
+      roughnessMap: new THREE.Texture(),
+      metalnessMap: new THREE.Texture(),
+      aoMap: new THREE.Texture(),
+      emissiveMap: new THREE.Texture(),
+      metalness: 1,
+      roughness: 1,
+    });
+    const skin = new Skin();
+    const worn = skin.wear(pbrSource, { grey: [0.2, 0.16, 0.92], rough: 0.36, lift: 1.7 });
+    expect(worn.metalness).toBe(1);
+    expect(worn.roughness).toBe(1);
+    expect(worn.normalMap).toBe(pbrSource.normalMap);
+    expect(worn.metalnessMap).toBe(pbrSource.metalnessMap);
+    expect(worn.roughnessMap).toBe(pbrSource.roughnessMap);
+    expect(worn.aoMap).toBe(pbrSource.aoMap);
+    expect(worn.emissiveMap).toBe(pbrSource.emissiveMap);
+    expect(worn.map!.anisotropy).toBe(16);
+    expect(worn.normalMap!.anisotropy).toBe(16);
+    expect(worn.customProgramCacheKey()).toBe('oathfire-skin-pbr');
+    const shader = compile(worn);
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge');
+    expect(shader.fragmentShader).toContain('hitTint * hitFlash');
+    expect(shader.fragmentShader).not.toContain('uniform float heroRelief;');
+    expect(shader.fragmentShader).not.toContain('metalShare');
+    skin.dispose();
+  });
+
+  it('skips legacy hand grafting and wearHollows vertex AO on PBR bodies with embedded aoMap', async () => {
+    const { wearHollows } = await import('./hollows');
+    const geo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    const count = geo.attributes.position!.count;
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4), 4));
+    const weights = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) weights[i * 4] = 1;
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    const bone = new THREE.Bone();
+    bone.name = 'pelvis';
+    const mat = new THREE.MeshStandardMaterial({
+      map: new THREE.Texture(),
+      normalMap: new THREE.Texture(),
+      aoMap: new THREE.Texture(),
+      metalnessMap: new THREE.Texture(),
+      roughnessMap: new THREE.Texture(),
+    });
+    const mesh = new THREE.SkinnedMesh(geo, mat);
+    mesh.bind(new THREE.Skeleton([bone]));
+    const root = new THREE.Group();
+    root.add(bone);
+    root.add(mesh);
+
+    wearHollows(root);
+    expect(mesh.geometry.attributes.hollow).toBeUndefined();
+    expect(mat.userData.hollows).toBeUndefined();
+
+    // Biped must skip legacy hand grafting when body carries embedded PBR maps (even if options.hands is supplied).
+    const idleClip = new THREE.AnimationClip('idle', 0.5, [new THREE.QuaternionKeyframeTrack('pelvis.quaternion', [0, 0.5], [0, 0, 0, 1, 0, 0, 0, 1])]);
+    const biped = new Biped(
+      { scene: root, animations: [] } as never,
+      { scene: new THREE.Group(), animations: [idleClip] } as never,
+      { light: false, holdRight: false, holdLeft: false, hero: 'warrior', hands: { file: { scene: new THREE.Group() } as never, holds: { r: true, l: true } } },
+    );
+    expect(biped.hands).toBeNull();
+    biped.dispose();
+  });
 });

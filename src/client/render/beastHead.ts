@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { loadFile } from './heroModel';
+import { hasPbrMaps, loadFile, sharpenMaps } from './heroModel';
 
 export type Form = 'cat' | 'bear';
 
@@ -17,10 +17,9 @@ export type Form = 'cat' | 'bear';
  * Where each beast rides under the eye. `head` is where the joint of its head sits in the eye's space (x to
  * the right, y up, z toward the viewer) and `size` draws the body smaller or larger about that joint. `nod`
  * tips the whole body about the same joint, in radians: nose-down shows more of the crown, and nose-up (less
- * than nothing) rears the beast. `turn` swings the body about the same joint, as seen from above: the cat was
- * modelled looking over its left shoulder, so its body is swung until its nose points where the eye looks. The
- * bear carries its head low under a great hump of shoulder, so on all fours the eye would see only the hump.
- * It rides reared up, as a bear stands to fight, and then its head and ears are the highest thing in front of
+ * than nothing) rears the beast. `turn` swings the body about the same joint, as seen from above. The bear
+ * carries its head low under a great hump of shoulder, so on all fours the eye would see only the hump. It
+ * rides reared up, as a bear stands to fight, and then its head and ears are the highest thing in front of
  * the eye. Both sit high enough for the ears to stand clear of the dial in the middle of the foot of the
  * screen, and low enough to leave the crosshair alone. `bright` lifts the fur, which is painted dark to be
  * seen in daylight from across a yard, and `rim` lights its edges so that the shape of the head reads against
@@ -28,7 +27,7 @@ export type Form = 'cat' | 'bear';
  */
 interface Seat { head: [number, number, number]; size: number; nod: number; turn: number; bright: number; rim: number; lunge: number }
 const SEATS: Record<Form, Seat> = {
-  cat: { head: [0.035, -0.3, -0.78], size: 1, nod: 0.05, turn: -0.5, bright: 2.4, rim: 1.1, lunge: 0.5 },
+  cat: { head: [0, -0.3, -0.78], size: 1, nod: 0.05, turn: 0, bright: 2.4, rim: 1.1, lunge: 0.5 },
   bear: { head: [0, -0.36, -1.1], size: 0.62, nod: -0.9, turn: 0, bright: 1.5, rim: 0.7, lunge: 0.5 },
 };
 
@@ -92,21 +91,32 @@ export class BeastHead {
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = false;
       const fur = (mesh.material as THREE.MeshStandardMaterial).clone();
-      fur.metalness = 0;
-      fur.roughness = 0.9;
-      fur.color.setScalar(seat.bright);
-      // The green markings are painted in the fur's own picture. That picture glows, but only where it is green.
-      // The edges of the body, seen side-on, catch a little light of their own.
-      fur.emissiveMap = fur.map;
-      fur.emissive.setScalar(VEINS);
-      fur.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+      if (hasPbrMaps(fur) || fur.emissiveMap) {
+        // Respect embedded PBR maps (albedo, normal, ORM) and the dedicated emissive runic glow map.
+        sharpenMaps(fur);
+        fur.color.setScalar(form === 'cat' ? 1.25 : 1.1);
+        fur.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  totalEmissiveRadiance += diffuseColor.rgb * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5) * ${(seat.rim * 0.45).toFixed(2)};`);
+        };
+        fur.customProgramCacheKey = () => `beast-pbr-${form}`;
+      } else {
+        fur.metalness = 0;
+        fur.roughness = 0.9;
+        fur.color.setScalar(seat.bright);
+        // The green markings are painted in the fur's own picture. That picture glows, but only where it is green.
+        // The edges of the body, seen side-on, catch a little light of their own.
+        fur.emissiveMap = fur.map;
+        fur.emissive.setScalar(VEINS);
+        fur.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
 #ifdef USE_EMISSIVEMAP
   totalEmissiveRadiance *= smoothstep(0.04, 0.22, emissiveColor.g - max(emissiveColor.r, emissiveColor.b));
 #endif
   totalEmissiveRadiance += diffuseColor.rgb * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5) * ${seat.rim.toFixed(2)};`);
-      };
-      fur.customProgramCacheKey = () => `beast-veins-${form}`;
+        };
+        fur.customProgramCacheKey = () => `beast-veins-${form}`;
+      }
       mesh.material = fur;
     });
     this.pace = pace;

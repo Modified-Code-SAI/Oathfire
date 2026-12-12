@@ -12,7 +12,9 @@
 // player sees the back of the beast's own head instead (beastHead.ts).
 
 import * as THREE from 'three';
-import { type Body, loadFile, loadModel } from './heroModel';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { graftPbrBodyArms } from './fpBodyArms';
+import { type Body, hasPbrMaps, loadFile, loadModel, sharpenMaps } from './heroModel';
 import { type MetalKey, armsMetalOf, shineMetal } from './heroMetal';
 import { closeDetail } from './real';
 
@@ -281,9 +283,13 @@ export class FpArms {
         mesh.frustumCulled = false;
         mesh.castShadow = mesh.receiveShadow = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        mat.metalness = 0;
-        mat.roughness = 0.82;
-        if (metal) shineMetal(mat, metal);
+        if (hasPbrMaps(mat)) {
+          sharpenMaps(mat);
+        } else {
+          mat.metalness = 0;
+          mat.roughness = 0.82;
+          if (metal) shineMetal(mat, metal);
+        }
       } else if ((node as THREE.Bone).isBone && node !== root) {
         bones[node.name.endsWith('_l') ? 'l' : 'r'].push(node);
       }
@@ -445,27 +451,38 @@ export class FpArms {
 
   /** Loads a hero's arms and puts their weapons in their fists. The same pair is handed back if asked for again. */
   static load(classId: string, body: Body): Promise<FpArms> {
-    return FpArms.open(`heroes/${classId}/fp_${ARMS_WORN[classId]?.[body] ?? body}.glb`);
+    return FpArms.open(
+      `heroes/${classId}/fp_${ARMS_WORN[classId]?.[body] ?? body}.glb`,
+      `heroes/${classId}/${body}.glb`,
+    );
   }
 
   /**
    * Loads any file of this kind by its place in the assets folder. Weapons it names are fetched from the
-   * folder it is in. The same pair is handed back if the file is asked for again.
+   * folder it is in. When `bodyPath` is given and that hero body carries embedded PBR maps, its sculpted PBR
+   * arms and hands are skinned onto this rig's bones. The same pair is handed back if asked for again.
    */
-  static open(path: string): Promise<FpArms> {
-    let arms = loaded.get(path);
+  static open(path: string, bodyPath?: string): Promise<FpArms> {
+    const key = bodyPath ? `${path}|${bodyPath}` : path;
+    let arms = loaded.get(key);
     if (!arms) {
       arms = (async () => {
-        const file = await loadFile(path);
+        const [file, bodyGltf] = await Promise.all([
+          loadFile(path),
+          bodyPath ? loadFile(bodyPath).catch(() => null) : Promise.resolve(null),
+        ]);
+        // Clone the FP scene when grafting body arms so male and female variants sharing one FP rig never collide.
+        const scene = bodyGltf ? (cloneSkinned(file.scene) as THREE.Group) : file.scene;
+        if (bodyGltf) graftPbrBodyArms(scene, bodyGltf);
         const folder = path.slice(0, path.lastIndexOf('/') + 1);
-        const root = file.scene.getObjectByName('fp_root');
+        const root = scene.getObjectByName('fp_root');
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
         const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`${folder}${facts.file}`) })));
         // The hero is named by the folder its arms are kept in: its metal shines as metal.
         const [hero = '', name = ''] = path.replace(/\.glb$/, '').split('/').slice(-2);
-        return new FpArms(file.scene, file.animations, weapons, armsMetalOf(hero, name));
+        return new FpArms(scene, file.animations, weapons, armsMetalOf(hero, name));
       })();
-      loaded.set(path, arms);
+      loaded.set(key, arms);
     }
     return arms;
   }
@@ -668,8 +685,9 @@ export class FpArms {
       if (!mesh.isMesh) return;
       mesh.geometry.dispose();
       const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.map?.dispose();
+      if (!mesh.userData.sharedTextures) mat.map?.dispose();
       mat.dispose();
+      (mesh as THREE.SkinnedMesh).skeleton?.dispose();
     });
   }
 }

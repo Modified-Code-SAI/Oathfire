@@ -4,7 +4,7 @@ All files are glTF binary, packed for the web: Meshopt compression (geometry and
 The loader needs a Meshopt decoder (`GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` in three.js).
 
 Space: metres, Y up, the model faces +Z, origin on the ground under the pelvis.
-Materials: one base-colour texture per file, metallic 0, roughness 1. No normal or roughness maps.
+Materials: the 16 hero bodies carry full 2048 x 2048 WebP PBR maps (delit BaseColor, tangent-space Normal, and ORM Occlusion/Roughness/Metallic) with sculpted 5-finger hands; the 2 Druid beast forms add a fourth 2048 x 2048 WebP Emissive map (`KHR_materials_emissive_strength`). Weapons, skeletons, totems, and legacy `fp_*` / `hands_*` files still carry a single base-colour texture.
 
 ## Layout
 
@@ -12,8 +12,8 @@ Materials: one base-colour texture per file, metallic 0, roughness 1. No normal 
 heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
 heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
-heroes/<class>/fp_male.glb, fp_female.glb       that hero's two arms for the first-person view: finger bones, own texture, every clip
-heroes/<class>/hands_male.glb, hands_female.glb  those arms' hands cut off at the wrist, worn on the body (see "Hands with fingers on the bodies")
+heroes/<class>/fp_male.glb, fp_female.glb       eye-space first-person arm skeleton and per-class FPS clips (their meshes are replaced at runtime by the hero body's PBR arms/hands via `src/client/render/fpBodyArms.ts`)
+heroes/<class>/hands_male.glb, hands_female.glb  legacy wrist-cut hands (skipped on PBR hero bodies, which carry native sculpted 5-finger hands)
 heroes/shared/anims.glb      24 animation clips for every hero
 heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
@@ -27,32 +27,32 @@ props/                       world props: two training dummies, weapon rack, sta
 
 | Node | What |
 | --- | --- |
-| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres; `reshaped` once its proportions have been set (see "How the bodies are proportioned"). The file's own `asset.extras.repainted` says its back and sides were painted (see "How the backs were painted") |
-| `<class>_<male or female>` | The full mesh: about 29,500 triangles, skinned, at most 4 weights a vertex |
-| `<class>_<male or female>_lod1` | A lighter copy: 11,000 triangles, same skeleton, same material and texture |
+| `<class>_<male or female>_rig` | Holds the skeleton. `extras` (three.js: `userData`): `hip_height`, `height` in metres, `reshaped: true`. |
+| `<class>_<male or female>` | The full mesh: about 29,250 triangles, skinned, at most 4 weights a vertex |
+| `<class>_<male or female>_lod1` | A lighter copy: 10,800 triangles, same skeleton, same PBR material and textures |
 | `hand_r_attach`, `hand_l_attach` | Empty nodes in the palms, children of the hand bones |
 
-Both meshes are in the scene: **show one and hide the other**. The texture is 2048 x 2048.
+Both meshes are in the scene: **show one and hide the other**. Each PBR texture (albedo, normal, ORM) is 2048 x 2048 WebP.
 Every hero is scaled so the eyes sit at 1.62 m; horns, antlers and helmets rise above the 1.8 m capsule.
 
 | Class | Version | Name | Hip height | Top | File |
 | --- | --- | --- | --- | --- | --- |
-| warrior | male | Ragnor Warbrand | 0.934 | 1.82 | 719 KB |
-| warrior | female | Ragnhild Warbrand | 0.965 | 1.81 | 705 KB |
-| templar | male | Iskren Sunbrand | 0.932 | 1.85 | 784 KB |
-| templar | female | Iskra Sunbrand | 0.972 | 1.78 | 774 KB |
-| pyromancer | male | Sorvan Cinderwrath | 0.936 | 1.72 | 710 KB |
-| pyromancer | female | Sorcha Cinderwrath | 0.965 | 1.79 | 654 KB |
-| necromancer | male | Malrik Gravecall | 0.936 | 1.82 | 714 KB |
-| necromancer | female | Malys Gravecall | 1.001 | 1.93 | 736 KB |
-| rogue | male | Kesh Nightfang | 0.933 | 1.83 | 623 KB |
-| rogue | female | Kessa Nightfang | 0.963 | 1.79 | 594 KB |
-| druid | male | Ulvar Thornhide | 0.933 | 1.93 | 823 KB |
-| druid | female | Ulva Thornhide | 0.963 | 1.89 | 767 KB |
-| cleric | male | Marek Graveward | 0.936 | 1.75 | 722 KB |
-| cleric | female | Maren Graveward | 0.968 | 1.78 | 702 KB |
-| shaman | male | Vokar Stormrend | 0.936 | 1.77 | 658 KB |
-| shaman | female | Vokara Stormrend | 0.964 | 1.83 | 737 KB |
+| warrior | male | Ragnor Warbrand | 0.934 | 1.82 | 1,235 KB |
+| warrior | female | Ragnhild Warbrand | 0.965 | 1.81 | 1,303 KB |
+| templar | male | Iskren Sunbrand | 0.932 | 1.85 | 1,399 KB |
+| templar | female | Iskra Sunbrand | 0.972 | 1.78 | 1,450 KB |
+| pyromancer | male | Sorvan Cinderwrath | 0.936 | 1.72 | 1,231 KB |
+| pyromancer | female | Sorcha Cinderwrath | 0.965 | 1.79 | 1,078 KB |
+| necromancer | male | Malrik Gravecall | 0.936 | 1.82 | 1,351 KB |
+| necromancer | female | Malys Gravecall | 1.001 | 1.93 | 1,118 KB |
+| rogue | male | Kesh Nightfang | 0.933 | 1.83 | 804 KB |
+| rogue | female | Kessa Nightfang | 0.963 | 1.79 | 776 KB |
+| druid | male | Ulvar Thornhide | 0.933 | 1.93 | 1,539 KB |
+| druid | female | Ulva Thornhide | 0.963 | 1.89 | 1,010 KB |
+| cleric | male | Marek Graveward | 0.936 | 1.75 | 1,266 KB |
+| cleric | female | Maren Graveward | 0.968 | 1.78 | 1,233 KB |
+| shaman | male | Vokar Stormrend | 0.936 | 1.77 | 1,090 KB |
+| shaman | female | Vokara Stormrend | 0.964 | 1.83 | 1,130 KB |
 
 Read `hip_height` from the file rather than from this table.
 
@@ -994,10 +994,10 @@ rotations. Clips that suit them: `idle`, `run_fwd` for the thrall and `walk` for
 **their own clips inside the file** (`gltf.animations`). Origin on the ground under the middle of the body,
 facing +Z, like a hero, so a form can stand in for the hero's model where it is.
 
-| File | Size of the animal | Triangles (full / `_lod1`) | Texture | File |
+| File | Size of the animal | Triangles (full / `_lod1`) | Textures | File |
 | --- | --- | --- | --- | --- |
-| `cat.glb` | 1.15 m at the shoulder, 1.3 m to the ears, 2.1 m long with the tail | 17,900 / 9,000 | 2048 | 656 KB |
-| `bear.glb` | 2.2 m at the shoulder, 2.3 m at the rump, 3.56 m long, 1.4 m wide | 20,000 / 11,000 | 2048 | 608 KB |
+| `cat.glb` | 1.15 m at the shoulder, 1.3 m to the ears, 2.1 m long with the tail | 17,650 / 8,800 | 4 × 2048 PBR + emissive | 860 KB |
+| `bear.glb` | 2.2 m at the shoulder, 2.3 m at the rump, 3.56 m long, 1.4 m wide | 19,750 / 10,800 | 4 × 2048 PBR + emissive | 1,530 KB |
 
 `extras` on the rig node: `height`, `length`, `shoulder_height` (metres) and `run_speed` (below).
 
