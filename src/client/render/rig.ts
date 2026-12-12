@@ -23,7 +23,7 @@ import { wearHollows } from './hollows';
 import { type MetalKey, metalOf, shineMetal } from './heroMetal';
 import { type Side, Hands, knotHands } from './handGraft';
 import { seatHand } from './handSeat';
-import { findExtra, scaleHipTravel } from './heroModel';
+import { bodyHasPbrMaps, findExtra, hasPbrMaps, scaleHipTravel, sharpenMaps } from './heroModel';
 import { heroSurface } from './heroSurface';
 import type { DazeTurns } from './daze';
 import type { DropTurns } from './drop';
@@ -88,9 +88,15 @@ export class Skin {
    */
   wear(source: THREE.MeshStandardMaterial, metal?: MetalKey): THREE.MeshStandardMaterial {
     const mat = source.clone();
-    // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
-    mat.metalness = 0;
-    mat.roughness = 0.82;
+    const pbr = hasPbrMaps(mat);
+    if (pbr) {
+      // Respect authored PBR maps (delit BaseColor + tangent-space Normal + ORM + optional Emissive).
+      sharpenMaps(mat);
+    } else {
+      // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
+      mat.metalness = 0;
+      mat.roughness = 0.82;
+    }
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.rimColor = this.rimColor;
       shader.uniforms.rimStrength = this.rimStrength;
@@ -128,9 +134,11 @@ export class Skin {
       addBackLight(shader);
     };
     mat.userData.heroRim = rimPower;
-    mat.customProgramCacheKey = () => 'oathfire-skin';
-    heroSurface(mat);
-    if (metal) shineMetal(mat, metal);
+    mat.customProgramCacheKey = () => (pbr ? 'oathfire-skin-pbr' : 'oathfire-skin');
+    if (!pbr) {
+      heroSurface(mat);
+      if (metal) shineMetal(mat, metal);
+    }
     this.materials.push(mat);
     return mat;
   }
@@ -414,10 +422,12 @@ export class Biped {
   constructor(body: GLTF, clips: GLTF, private readonly options: BipedOptions) {
     this.root = stand(body, options.light, this.skin, options.hero);
     this.baseTurn = this.root.quaternion.clone();
+    // PBR hero bodies already carry sculpted 5-finger hands and QA-verified weapon sockets; keep them native.
+    const pbrBody = bodyHasPbrMaps(body.scene);
     // A shaft held upright goes in the hand that is drawn, where this body's hand is not where a plain one would be.
-    const palm = options.holdRight ? this.root.getObjectByName('hand_r_attach') : undefined;
+    const palm = !pbrBody && options.holdRight ? this.root.getObjectByName('hand_r_attach') : undefined;
     if (palm) seatHand(this.root, palm);
-    if (options.hands && options.hero) {
+    if (!pbrBody && options.hands && options.hero) {
       this.root.traverse((node) => {
         if ((node as THREE.SkinnedMesh).isSkinnedMesh) knotHands(node as THREE.SkinnedMesh);
       });

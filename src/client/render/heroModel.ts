@@ -104,6 +104,35 @@ export const scaleHipTravel = (clip: THREE.AnimationClip, stride: number): void 
   }
 };
 
+/** True when a material carries embedded PBR maps (normal, metallic, or roughness) rather than a single painted sheet. */
+export const hasPbrMaps = (mat: THREE.MeshStandardMaterial): boolean =>
+  Boolean(mat.normalMap || mat.metalnessMap || mat.roughnessMap);
+
+/** Raises anisotropic filtering on every texture map a material carries so grazing surfaces stay crisp. */
+export const sharpenMaps = (mat: THREE.MeshStandardMaterial, anisotropy = 16): void => {
+  for (const map of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap]) {
+    if (map) map.anisotropy = anisotropy;
+  }
+};
+
+/** True when any mesh in `root` carries embedded PBR maps. */
+export const bodyHasPbrMaps = (root: THREE.Object3D): boolean => {
+  let found = false;
+  root.traverse((node) => {
+    if (found) return;
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (mat && hasPbrMaps(mat as THREE.MeshStandardMaterial)) {
+        found = true;
+        return;
+      }
+    }
+  });
+  return found;
+};
+
 /** A number a model file carries with it under `key` (its hip height, its run speed), if it has one. */
 export const findExtra = (gltf: GLTF, key: string): number | undefined => {
   let found: number | undefined;
@@ -131,10 +160,14 @@ export const loadHero = async (classId: string, body: Body, detail: 'full' | 'li
     mesh.frustumCulled = false;
     castAsBody(mesh);
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
-    mat.metalness = 0;
-    mat.roughness = 0.82;
-    heroSurface(mat);
+    if (hasPbrMaps(mat)) {
+      sharpenMaps(mat);
+    } else {
+      // The texture carries the whole look. Plain, rough shading lets the world's light do the rest.
+      mat.metalness = 0;
+      mat.roughness = 0.82;
+      heroSurface(mat);
+    }
   });
 
   // Hip travel in the clips is for the reference body; rescale it for this one.

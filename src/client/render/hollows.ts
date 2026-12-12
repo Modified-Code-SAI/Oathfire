@@ -379,7 +379,11 @@ export const wearHollows = (root: THREE.Object3D): void => {
   root.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh || !mesh.visible || !mesh.geometry.attributes.position) return;
+    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).filter(
+      (mat) => !(mat as THREE.MeshStandardMaterial).aoMap,
+    );
+    if (!mats.length) return;
     findHollows(mesh, true);
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) shadeHollows(mat);
+    for (const mat of mats) shadeHollows(mat);
   });
 };
