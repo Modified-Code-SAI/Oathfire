@@ -527,8 +527,8 @@ export class Biped {
       this.fades.delete(action);
       if (to <= 0) {
         action.setEffectiveWeight(0);
-        action.enabled = false;
         if (stopAtZero) action.stop();
+        action.enabled = false;
       } else {
         action.enabled = true;
         action.setEffectiveWeight(to);
@@ -553,8 +553,8 @@ export class Biped {
       if (u >= 1) {
         this.fades.delete(action);
         if (f.to <= 0) {
-          action.enabled = false;
           if (f.stopAtZero) action.stop();
+          action.enabled = false;
         }
       }
     }
@@ -947,12 +947,6 @@ export class Biped {
     }
   }
 
-  /** Turns a bone by `turn`, a turn about the world's axes, whatever pose the clip left it in. */
-  private turnBone(bone: THREE.Object3D, turn: THREE.Quaternion): void {
-    bone.parent!.getWorldQuaternion(this.parentQ);
-    bone.quaternion.premultiply(this.q.copy(this.parentQ).invert().multiply(turn).multiply(this.parentQ));
-  }
-
   /**
    * `pitch` leans the chest back or forward to look up or down, in radians. `twist` turns the upper body to the
    * left (positive) of where the hips face, for a body whose feet have not yet turned to where it looks.
@@ -1084,13 +1078,13 @@ export class Biped {
 
     // The upper body turns to where the eyes look, from the hips up, while the feet stay where they are.
     if (Math.abs(twist) > 0.001) {
-      for (const [bone, part] of this.twisters) this.turnBone(bone, this.by.setFromAxisAngle(up, twist * part));
+      for (const [bone, part] of this.twisters) this.live(bone, this.by.setFromAxisAngle(up, twist * part));
     }
     // Then leans back or forward to look up or down, about the side-to-side line of where it now faces, and the neck
     // and head take the rest of the look, so the face is turned to where it aims (headAim.ts).
     if (this.spine && Math.abs(pitch) > 0.01) {
       const side = this.side.set(1, 0, 0).applyQuaternion(this.turn).applyAxisAngle(up, twist);
-      this.turnBone(this.spine, this.by.setFromAxisAngle(side, -pitch * HEAD_AIM.chest));
+      this.live(this.spine, this.by.setFromAxisAngle(side, -pitch * HEAD_AIM.chest));
       const look = headAim(pitch);
       if (this.neck) this.live(this.neck, this.by.setFromAxisAngle(side, -look.neck));
       if (this.head) this.live(this.head, this.by.setFromAxisAngle(side, -look.head));
@@ -1103,9 +1097,9 @@ export class Biped {
       // Turning about (up x away) tips the top of the body toward `away`.
       const away = this.away.set(sx / amount, 0, sz / amount);
       const tilt = this.tilt.crossVectors(up, away).normalize();
-      this.turnBone(this.upper, this.by.setFromAxisAngle(tilt, amount * 0.7));
-      if (this.spine) this.turnBone(this.spine, this.by.setFromAxisAngle(tilt, amount * 0.3));
-      if (this.neck) this.turnBone(this.neck, this.by.setFromAxisAngle(tilt, amount * 0.35));
+      this.live(this.upper, this.by.setFromAxisAngle(tilt, amount * 0.7));
+      if (this.spine) this.live(this.spine, this.by.setFromAxisAngle(tilt, amount * 0.3));
+      if (this.neck) this.live(this.neck, this.by.setFromAxisAngle(tilt, amount * 0.35));
     }
   }
 
@@ -1117,7 +1111,7 @@ export class Biped {
     this.life.show(on, onlooker);
   }
 
-  /** Turns a bone for the breath, bearing or glances, keeping how it stood before the first such turn this frame. */
+  /** Turns a bone about the world's axes over the clips, keeping how it stood before the first such turn this frame. */
   private live(bone: THREE.Object3D, turn: THREE.Quaternion): void {
     if (!this.livedNow.has(bone)) {
       let was = this.lived.get(bone);
@@ -1125,7 +1119,8 @@ export class Biped {
       was.copy(bone.quaternion);
       this.livedNow.add(bone);
     }
-    this.turnBone(bone, turn);
+    bone.parent!.getWorldQuaternion(this.parentQ);
+    bone.quaternion.premultiply(this.q.copy(this.parentQ).invert().multiply(turn).multiply(this.parentQ));
   }
 
   /** The same for a turn about the axes of the bone's parent. */
