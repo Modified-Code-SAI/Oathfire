@@ -11,6 +11,8 @@ export interface KitFxHost {
   muzzle(unit: number, out: THREE.Vector3): boolean;
   /** The player's own unit. */
   me(): Unit;
+  /** Optional radial screen-space shockwave pulse anchored at `worldPos` (gated by player settings). */
+  shock?(strength: number, worldPos: THREE.Vector3): void;
 }
 
 export const FADE = 0.35;

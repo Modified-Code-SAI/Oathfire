@@ -8,8 +8,18 @@ import type { V3 } from '../../../sim/vec';
 import type { DecalKind } from '../decals';
 import { type Effects, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, shockMap, tv } from '../fx';
 import { loadFile } from '../heroModel';
-import { shaftMaterial, shellMaterial, tickLight } from '../lightShapes';
 import { warmShaders } from '../keepShaders';
+import { shaftMaterial, shellMaterial, tickLight } from '../lightShapes';
+import { LightningArc, jaggedPath } from '../lightning';
+import {
+  createBasaltSlabGeo,
+  createBoneRibGeo,
+  createSlashGeo,
+  energyBeamMaterial,
+  shockRingMaterial,
+  slashMaterial,
+  tickVfx,
+} from '../vfxShaders';
 import { DAWN, DUST, DUST_END, FOE_RIM } from './palettes';
 import { type KitFxHost, nearThin, plantedPaint } from './views';
 
@@ -24,6 +34,12 @@ export class Brush {
   readonly models: { axe?: THREE.Object3D; knife?: THREE.Object3D; shield?: THREE.Object3D } = {};
   readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
+  /** Sculpted sweeping volumetric slash ribbon geometry (used with slashMaterial). */
+  readonly slashGeo = createSlashGeo();
+  /** Curved 3D skeletal rib bone geometry (for Necromancer Ribcage). */
+  readonly boneRibGeo = createBoneRibGeo();
+  /** Jagged fractured basalt rock slab geometry (for Warrior Riftcleave). */
+  readonly basaltSlabGeo = createBasaltSlabGeo();
   /**
    * The ground for a wide circle to lie on: it follows a slope or a low step, and runs straight through
    * a crate or a wall in place of climbing it. Draped over a stack of crates, a glowing sheet is a tent.
@@ -83,6 +99,11 @@ export class Brush {
     return this.friendly(team) ? palette.paintHot : FOE_RIM;
   }
 
+  /** Fires a subtle distance-attenuated radial screen shockwave centered on `worldPos` when supported by the host. */
+  shock(strength: number, worldPos: THREE.Vector3): void {
+    this.host.shock?.(strength, worldPos);
+  }
+
   /** Where a unit's weapon is, or failing that its eye. */
   muzzle(sim: WorldView, unitId: number, out: THREE.Vector3): THREE.Vector3 {
     if (this.host.muzzle(unitId, out)) return out;
@@ -94,14 +115,30 @@ export class Brush {
     return out.set(0, -200, 0);
   }
 
+  /** Velocity-stretched glowing sparks mixed with lingering embers. */
   sparks(pos: THREE.Vector3, normal: THREE.Vector3 | null, palette: Palette, count: number, speed = 6, size = 0.16, gravity = 11): void {
     const { fx } = this;
-    for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
+    const total = fx.scaleCount(count);
+    const streakN = Math.ceil(total * 0.7);
+    for (let i = 0; i < streakN; i++) {
+      fx.streaks.spawn({
+        pos,
+        vel: fx.randomDir(this.v1, normal ?? undefined, 0.95).multiplyScalar(fx.rand(speed * 0.5, speed * 1.25)),
+        life: fx.rand(0.18, 0.44),
+        width: fx.rand(size * 0.28, size * 0.52),
+        stretch: 0.052,
+        color: palette.hot,
+        colorEnd: palette.cool,
+        gravity,
+        drag: 2.0,
+      });
+    }
+    for (let i = streakN; i < total; i++) {
       fx.glow.spawn({
         pos,
-        vel: fx.randomDir(this.v1, normal ?? undefined, 0.95).multiplyScalar(fx.rand(speed * 0.35, speed)),
-        life: fx.rand(0.22, 0.5),
-        size: [fx.rand(size * 0.6, size), 0.01],
+        vel: fx.randomDir(this.v1, normal ?? undefined, 0.95).multiplyScalar(fx.rand(speed * 0.3, speed * 0.85)),
+        life: fx.rand(0.28, 0.62),
+        size: [fx.rand(size * 0.55, size), 0.01],
         color: palette.hot,
         colorEnd: palette.cool,
         gravity,
@@ -110,18 +147,18 @@ export class Brush {
     }
   }
 
-  /** Solid scraps that fly and fall: chips of stone, splinters, drops. */
+  /** Spinning faceted solid scraps that fly and fall: chips of stone, splinters, leaves, feathers, bone. */
   scraps(pos: THREE.Vector3, normal: THREE.Vector3 | null, color: RGB, count: number, speed = 5, size = 0.12): void {
     const { fx } = this;
     for (let i = 0, n = fx.scaleCount(count); i < n; i++) {
-      fx.paint.spawn({
+      fx.shards.spawn({
         pos,
-        vel: fx.randomDir(this.v1, normal ?? undefined, 0.9).multiplyScalar(fx.rand(speed * 0.3, speed)).setY(Math.abs(this.v1.y) + fx.rand(0.5, 2.5)),
-        life: fx.rand(0.45, 0.9),
-        size: [fx.rand(size * 0.6, size), size * 0.4],
+        vel: fx.randomDir(this.v1, normal ?? undefined, 0.9).multiplyScalar(fx.rand(speed * 0.35, speed * 1.05)).setY(Math.abs(this.v1.y) + fx.rand(0.6, 2.8)),
+        life: fx.rand(0.45, 0.95),
+        size: [fx.rand(size * 0.7, size * 1.15), size * 0.35],
         color,
         gravity: 15,
-        drag: 1,
+        drag: 1.1,
       });
     }
   }
@@ -171,14 +208,19 @@ export class Brush {
     });
   }
 
-  /** A small ring that opens on a surface. */
-  ring(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, color: RGB, life = 0.3, additive = true): void {
-    const mat = this.fx.drawnMat(shockMap(), color, 0.95, additive);
-    const mesh = new THREE.Mesh(this.fx.planeGeo, mat);
-    this.fx.layFlat(mesh, pos, normal, 0.05);
+  /** A 3D volumetric shockwave torus ring (replaces flat floating mid-air discs). */
+  ring(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, color: RGB, life = 0.3, _additive = true): void {
+    const show = this.clear(pos);
+    if (show < 0.06) return;
+    const hot: RGB = [Math.min(1.8, color[0] * 1.4 + 0.3), Math.min(1.8, color[1] * 1.4 + 0.3), Math.min(1.8, color[2] * 1.4 + 0.3)];
+    const shock = shockRingMaterial(color, hot, 0.92 * show);
+    const mesh = new THREE.Mesh(this.fx.shockTorusGeo, shock.material);
+    this.fx.layFlat(mesh, pos, normal, 0.04);
+    mesh.renderOrder = 14;
     this.fx.addTransient([mesh], life, (t) => {
-      mesh.scale.setScalar(radius * (0.25 + 0.75 * (1 - Math.pow(1 - t, 3))));
-      mat.opacity = 0.95 * (1 - t) * (1 - t);
+      const s = radius * (0.24 + 0.76 * (1 - Math.pow(1 - t, 3)));
+      mesh.scale.set(s, s, s * (0.45 + 0.35 * (1 - t)));
+      shock.age.value = t;
     });
   }
 
@@ -192,55 +234,57 @@ export class Brush {
     });
   }
 
-  /** A jagged line of lightning between two points. */
+  /** A continuous branching camera-facing ribbon of lightning between two points. */
   lightning(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.05, life = 0.2, taper = false, jag = 1): void {
     const { fx } = this;
     const length = from.distanceTo(to);
     if (length < 0.05) return;
-    const pieces = Math.max(3, Math.min(12, Math.ceil((length * jag) / 1.1)));
-    const core = fx.flatMat([1.5, 1.6, 1.8], 1, false);
-    const sheath = fx.flatMat(palette.paintMid, 0.7, true);
-    const group = new THREE.Group();
-    const inner: THREE.Mesh[] = [], outer: THREE.Mesh[] = [];
-    for (let i = 0; i < pieces; i++) {
-      inner.push(new THREE.Mesh(this.segGeo, core));
-      outer.push(new THREE.Mesh(this.segGeo, sheath));
-    }
-    group.add(...inner, ...outer);
-    const points: THREE.Vector3[] = [];
-    for (let i = 0; i <= pieces; i++) points.push(new THREE.Vector3());
-    const strike = (): void => {
-      const wander = Math.min(0.55, length * 0.07 * jag);
-      for (let i = 0; i <= pieces; i++) {
-        points[i]!.lerpVectors(from, to, i / pieces);
-        if (i > 0 && i < pieces) points[i]!.add(fx.randomDir(this.v1).multiplyScalar(fx.rand(0.3, 1) * wander));
-      }
-      for (let i = 0; i < pieces; i++) {
-        const a = points[i]!, b = points[i + 1]!, span = a.distanceTo(b);
-        const thin = taper ? nearThin(from.distanceTo(a)) : 1;
-        for (const [mesh, w] of [[inner[i]!, width * thin], [outer[i]!, width * 3.2 * thin]] as const) {
-          mesh.position.copy(a);
-          mesh.lookAt(b);
-          mesh.scale.set(w, w, span);
-        }
+    const pieces = Math.max(5, Math.min(16, Math.ceil((length * jag) / 0.85)));
+    const main = new LightningArc(pieces);
+    const branchCount = length > 3 ? (length > 12 ? 3 : 2) : 1;
+    const branches = Array.from({ length: branchCount }, () => new LightningArc(4));
+    const coronaWidth = width * 4.4;
+    const bStart = new THREE.Vector3();
+    const bEnd = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+
+    const strike = (alpha: number): void => {
+      const wander = Math.min(0.65, length * 0.08 * jag);
+      const count = jaggedPath(main, from, to, wander, (a, b) => fx.rand(a, b), (o) => fx.randomDir(o));
+      main.commit(count, coronaWidth, palette.hot, alpha, taper ? (i, n) => nearThin(length * (i / (n - 1))) : undefined);
+      axis.copy(to).sub(from).normalize();
+      for (let b = 0; b < branches.length; b++) {
+        const fork = branches[b]!;
+        const anchor = Math.max(1, Math.min(count - 2, Math.floor(((b + 1) / (branches.length + 1)) * (count - 1))));
+        bStart.copy(main.points[anchor]!);
+        const reach = Math.min(3.5, length * fx.rand(0.16, 0.34));
+        fx.randomDir(this.v1, axis, 0.85);
+        bEnd.copy(bStart).addScaledVector(this.v1, reach);
+        const bc = jaggedPath(fork, bStart, bEnd, reach * 0.22, (a, c) => fx.rand(a, c), (o) => fx.randomDir(o));
+        fork.commit(bc, coronaWidth * 0.55, palette.mid, alpha * 0.78, (i, n) => 1 - (i / (n - 1)) * 0.75);
       }
     };
-    strike();
-    let again = false;
-    fx.addTransient([group], life, (t) => {
-      if (!again && t > 0.4) {
-        again = true;
-        strike();
+    strike(1);
+    let rejags = 0;
+    const meshes = [main.mesh, ...branches.map((b) => b.mesh)];
+    fx.addTransient(meshes, life, (t) => {
+      const a = 1 - t * t;
+      if (t > 0.33 && rejags === 0) {
+        rejags = 1;
+        strike(a);
+      } else if (t > 0.66 && rejags === 1) {
+        rejags = 2;
+        strike(a);
+      } else {
+        main.setAlpha(a);
+        for (const b of branches) b.setAlpha(a * 0.78);
       }
-      core.opacity = 1 - t * t;
-      sheath.opacity = 0.7 * (1 - t);
     });
-    this.flash(to, palette.hot, 0.9 + width * 8, life);
-    this.sparks(to, null, palette, 5, 7, 0.12, 6);
-    fx.flashLight(to, palette.light, 30, life);
+    this.flash(to, palette.hot, 0.95 + width * 8.5, life);
+    this.sparks(to, null, palette, 7, 8, 0.13, 6);
+    fx.flashLight(to, palette.light, 34, life);
   }
 
-  /** A straight ribbon of light between two points that is gone in a moment. */
   /**
    * Keeps the end of a beam out of the player's face. A beam that ends on the player ends at their
    * belt, below what they see, in place of at their eye, where they would be looking down its length.
@@ -270,28 +314,41 @@ export class Brush {
     return to.copy(nearest).setY(me.pos.y + me.height * 0.42);
   }
 
+  /** A helical volumetric beam of light between two points (replaces flat untextured cylinders). */
   link(from: THREE.Vector3, to: THREE.Vector3, palette: Palette, width = 0.07, life = 0.35): void {
     const { fx } = this;
     this.lowered(from);
     this.cut(from, this.lowered(to));
-    const mat = fx.flatMat(palette.paintMid, 0.8, true);
-    const heart = fx.flatMat(palette.paintHot, 0.9, false);
-    const a = new THREE.Mesh(this.segGeo, mat), b = new THREE.Mesh(this.segGeo, heart);
-    const length = from.distanceTo(to);
+    const length = Math.max(0.05, from.distanceTo(to));
+    const outer = energyBeamMaterial(palette.paintMid, palette.paintHot, 0.88, 2.0);
+    const core = energyBeamMaterial(palette.paintHot, [1.5, 1.5, 1.5], 0.95, -3.0);
+    outer.length.value = core.length.value = length;
+    const a = new THREE.Mesh(fx.beamGeo, outer.material);
+    const b = new THREE.Mesh(fx.beamGeo, core.material);
     for (const mesh of [a, b]) {
       mesh.position.copy(from);
       mesh.lookAt(to);
+      mesh.onBeforeRender = tickVfx;
     }
     fx.addTransient([a, b], life, (t) => {
-      const w = width * (1 - t * 0.7);
-      a.scale.set(w * 1.5, w * 1.5, length);
-      b.scale.set(w * 0.6, w * 0.6, length);
-      mat.opacity = 0.8 * (1 - t);
-      heart.opacity = 0.9 * (1 - t);
+      const w = width * (1.25 - t * 0.8);
+      a.scale.set(w * 2.1, w * 2.1, length);
+      b.scale.set(w * 0.85, w * 0.85, length);
+      outer.material.opacity = 0.88 * (1 - t);
+      core.material.opacity = 0.95 * (1 - t);
     });
     const dir = this.v3.copy(to).sub(from).normalize();
-    for (let i = 0; i < 10; i++) {
-      fx.glow.spawn({ pos: this.v2.lerpVectors(from, to, fx.rand(0, 0.8)), vel: this.v1.copy(dir).multiplyScalar(length * fx.rand(1.5, 3)), life: fx.rand(0.15, 0.3), size: [0.12, 0.02], color: palette.hot, colorEnd: palette.mid, drag: 1 });
+    for (let i = 0, n = fx.scaleCount(10); i < n; i++) {
+      fx.streaks.spawn({
+        pos: this.v2.lerpVectors(from, to, fx.rand(0, 0.85)),
+        vel: this.v1.copy(dir).multiplyScalar(Math.min(26, length * fx.rand(1.8, 3.4))),
+        life: fx.rand(0.14, 0.28),
+        width: 0.055,
+        stretch: 0.045,
+        color: palette.hot,
+        colorEnd: palette.mid,
+        drag: 1.4,
+      });
     }
   }
 
@@ -362,10 +419,11 @@ export class Brush {
     fx.burst(pos, UP, Math.min(radius, 7) * 0.4, palette, 3);
     if (decalKind === 'scorch') fx.scorch(pos, UP, radius * 0.55, 12);
     else fx.decal(decalKind, pos, UP, radius * 0.8, 12);
-    this.wave(pos, radius * 1.25, palette.paintHot, 0.7, 0.8);
-    for (let i = 0, n = fx.scaleCount(16); i < n; i++) {
+    this.wave(pos, radius * 1.25, palette.paintHot, 0.7, 0.85);
+    this.shock(0.55, pos);
+    for (let i = 0, n = fx.scaleCount(20); i < n; i++) {
       const a = fx.rand(0, Math.PI * 2);
-      fx.paint.spawn({ pos: this.v2.copy(pos).setY(pos.y + 0.3), vel: this.v1.set(Math.cos(a) * fx.rand(2, 8), fx.rand(4, 11), Math.sin(a) * fx.rand(2, 8)), life: fx.rand(0.7, 1.3), size: [fx.rand(0.14, 0.3), 0.08], color: chips, gravity: 20 });
+      fx.shards.spawn({ pos: this.v2.copy(pos).setY(pos.y + 0.3), vel: this.v1.set(Math.cos(a) * fx.rand(2.5, 9), fx.rand(5, 12), Math.sin(a) * fx.rand(2.5, 9)), life: fx.rand(0.7, 1.3), size: [fx.rand(0.14, 0.28), 0.07], color: chips, gravity: 20 });
     }
     const dusts = fx.scaleCount(12);
     for (let i = 0; i < dusts; i++) {
@@ -417,32 +475,57 @@ export class Brush {
   }
 
   /**
-   * Claws or a blade sweeping across in front of a unit. `soft` thins it in the eyes of whoever swung:
-   * a swing that comes several times a second must not put a band of light across their own view each time.
+   * Claws or a blade sweeping across in front of a unit with a volumetric shader arc and tangential spark streaks.
+   * `soft` thins it in the eyes of whoever swung so fast swings never obscure first-person aim.
    */
   slash(unit: Unit, reach: number, palette: Palette, claws: number, wide: number, soft = false): void {
-    const strength = soft && unit === this.host.me() ? 0.3 : 0.9;
+    const { fx } = this;
+    const strength = soft && unit === this.host.me() ? 0.42 : 0.98;
     const group = new THREE.Group();
     group.position.set(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
     group.rotation.y = unit.yaw;
-    const mats: THREE.MeshBasicMaterial[] = [];
-    const tilt = this.fx.rand(-0.5, 0.5);
+    const effects: ReturnType<typeof slashMaterial>[] = [];
+    const tilt = fx.rand(-0.48, 0.48);
+    const flip = fx.rand(0, 1) < 0.5 ? 1 : -1;
     for (let i = 0; i < claws; i++) {
-      const mat = this.fx.flatMat(i === 0 ? palette.paintHot : palette.paintMid, strength, true);
+      const fxMat = slashMaterial(palette.paintMid, palette.paintHot, strength);
       const lean = new THREE.Group();
       lean.rotation.z = tilt;
-      lean.position.y = (i - (claws - 1) / 2) * 0.24 * wide;
-      const mesh = new THREE.Mesh(this.crescentGeo, mat);
-      mesh.rotation.x = -Math.PI / 2;
+      lean.position.y = (i - (claws - 1) / 2) * 0.22 * wide;
+      const mesh = new THREE.Mesh(this.slashGeo, fxMat.material);
+      mesh.scale.x = flip;
+      mesh.renderOrder = 18;
       lean.add(mesh);
       group.add(lean);
-      mats.push(mat);
+      effects.push(fxMat);
     }
-    this.fx.addTransient([group], 0.2, (t) => {
-      const out = reach * (0.55 + 0.45 * (1 - Math.pow(1 - t, 3)));
-      group.scale.set(out * wide * 0.8, out, out);
-      for (const mat of mats) mat.opacity = strength * (1 - t) * (1 - t);
+    fx.addTransient([group], 0.24, (t) => {
+      const out = reach * (0.58 + 0.44 * (1 - Math.pow(1 - t, 3)));
+      group.scale.set(out * wide * 0.85, out, out);
+      for (const e of effects) e.age.value = t;
     });
+    // Tangential spark streaks flung off the sweeping blade edge.
+    const fwdX = -Math.sin(unit.yaw), fwdZ = -Math.cos(unit.yaw);
+    const rightX = Math.cos(unit.yaw), rightZ = -Math.sin(unit.yaw);
+    for (let i = 0, n = fx.scaleCount(claws * 5); i < n; i++) {
+      const ang = fx.rand(-0.9, 0.9);
+      const r = reach * fx.rand(0.65, 1.0);
+      const sx = fwdX * Math.cos(ang) + rightX * Math.sin(ang);
+      const sz = fwdZ * Math.cos(ang) + rightZ * Math.sin(ang);
+      const tx = (-fwdX * Math.sin(ang) + rightX * Math.cos(ang)) * flip;
+      const tz = (-fwdZ * Math.sin(ang) + rightZ * Math.cos(ang)) * flip;
+      const speed = fx.rand(4, 9);
+      fx.streaks.spawn({
+        pos: this.v2.set(unit.pos.x + sx * r, unit.pos.y + unit.height * 0.55 + fx.rand(-0.2, 0.25), unit.pos.z + sz * r),
+        vel: this.v1.set(tx * speed, fx.rand(-0.5, 2.2), tz * speed),
+        life: fx.rand(0.14, 0.28),
+        width: 0.04,
+        stretch: 0.048,
+        color: palette.hot,
+        colorEnd: palette.cool,
+        drag: 3,
+      });
+    }
   }
 
   /** A vanishing step from one place to another, in the stepper's own colour. */
@@ -450,21 +533,24 @@ export class Brush {
     const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
     for (const at of [a, b]) {
       this.puff(at, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
-      this.sparks(at, null, palette, 14, 3, 0.16, -2);
+      this.sparks(at, null, palette, 14, 3.5, 0.16, -2);
     }
     this.streak(a, b, palette);
   }
 
-  /** A streak of a palette's colour from one place to another, thinning and fading in a fifth of a second. */
+  /** A helical energy streak from one place to another, thinning and fading in a quarter of a second. */
   streak(a: THREE.Vector3, b: THREE.Vector3, palette: Palette): void {
     const { fx } = this;
-    const streak = new THREE.Mesh(fx.beamGeo, fx.flatMat(palette.paintMid, 0.55, false));
+    const length = Math.max(0.05, a.distanceTo(b));
+    const beam = energyBeamMaterial(palette.paintMid, palette.paintHot, 0.72, 2.5);
+    beam.length.value = length;
+    const streak = new THREE.Mesh(fx.beamGeo, beam.material);
     streak.position.copy(a);
     streak.lookAt(b);
-    const length = a.distanceTo(b);
-    fx.addTransient([streak], 0.22, (t) => {
-      streak.scale.set(0.3 * (1 - t), 0.55 * (1 - t), length);
-      (streak.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t);
+    streak.onBeforeRender = tickVfx;
+    fx.addTransient([streak], 0.24, (t) => {
+      streak.scale.set(0.32 * (1 - t * 0.75), 0.52 * (1 - t * 0.75), length);
+      beam.material.opacity = 0.72 * (1 - t) * (1 - t);
     });
   }
 
@@ -480,27 +566,47 @@ export class Brush {
   }
 
   /**
-   * What holds a rooted unit in place: ice about its feet, brambles, a cage of ribs, or bars of light.
+   * What holds a rooted unit in place: ice crystals, gnarled brambles, curved skeletal ribs, or radiant bars of light.
    * `held` says whether it is still held, for a hold that can end before its time.
    */
   hold(unit: Unit, duration: number, ability: string, held?: () => boolean): void {
     const { fx } = this;
     const icy = ability === 'frostRing', ribs = ability === 'ribcage', bars = ability === 'arrestingLight';
-    const light = bars ? fx.flatMat(DAWN.paintMid, 0.8, true) : null;
     const pieces: THREE.Mesh[] = [];
-    const count = bars ? 9 : ribs ? 8 : 7;
+    const shafts: Array<{ mat: THREE.MeshBasicMaterial; height: { value: number } }> = [];
+    const count = bars ? 8 : ribs ? 8 : 7;
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + (bars ? 0 : fx.rand(-0.2, 0.2));
-      const piece = new THREE.Mesh(icy ? fx.shardGeo : bars ? this.pillarGeo : this.rootGeo, icy ? fx.iceMat : light ?? (ribs ? this.boneMat : this.rootMat));
+      const a = (i / count) * Math.PI * 2 + (bars ? 0 : fx.rand(-0.18, 0.18));
+      let piece: THREE.Mesh;
+      if (bars) {
+        const s = shaftMaterial(DAWN.paintHot, 0.85);
+        piece = new THREE.Mesh(this.pillarGeo, s.material);
+        piece.onBeforeRender = tickLight;
+        shafts.push({ mat: s.material, height: s.height });
+      } else {
+        piece = new THREE.Mesh(
+          icy ? fx.shardGeo : ribs ? this.boneRibGeo : this.rootGeo,
+          icy ? fx.iceMat : ribs ? this.boneMat : this.rootMat,
+        );
+      }
       piece.userData.a = a;
-      // Ribs stand as tall as the chest they close on, and bars of light taller than the head.
-      piece.userData.h = bars ? unit.height * 1.15 : ribs ? unit.height * fx.rand(0.72, 0.86) : fx.rand(0.5, 0.95) * (icy ? 1 : 1.25);
-      piece.userData.w = bars ? 0.04 : ribs ? fx.rand(0.55, 0.75) : fx.rand(0.7, 1.1);
-      // Each piece leans in over the feet it holds.
+      // Ribs curve up and inward around the chest; bars of dawn light stand taller than the head.
+      piece.userData.h = bars ? unit.height * 1.25 : ribs ? unit.height * fx.rand(0.78, 0.92) : fx.rand(0.55, 1.0) * (icy ? 1 : 1.25);
+      piece.userData.w = bars ? 0.065 : ribs ? fx.rand(0.85, 1.05) : fx.rand(0.72, 1.12);
       if (icy) piece.rotation.set(-Math.sin(a) * 0.45, fx.rand(0, 6), Math.cos(a) * 0.45);
+      else if (ribs) piece.rotation.set(0, -a, 0);
       else if (!bars) piece.rotation.set(0, -a + Math.PI, 0);
       piece.castShadow = !bars;
       pieces.push(piece);
+    }
+    // For Arresting Light, add a glowing radiant binding ring circling the captive's waist.
+    let haloRing: THREE.Mesh | null = null;
+    let haloMat: ReturnType<typeof shockRingMaterial> | null = null;
+    if (bars) {
+      haloMat = shockRingMaterial(DAWN.paintMid, DAWN.paintHot, 0.85);
+      haloRing = new THREE.Mesh(fx.shockTorusGeo, haloMat.material);
+      haloRing.rotation.x = Math.PI / 2;
+      pieces.push(haloRing);
     }
     const life = Math.max(0.3, duration);
     let over = false;
@@ -509,13 +615,27 @@ export class Brush {
       const rise = Math.min(1, (t * life) / 0.12);
       const sink = Math.min(1, Math.max(0, (t * life - (life - 0.2)) / 0.2));
       const up = rise * (1 - sink * sink);
-      const out = unit.radius + (bars ? 0.3 : 0.22);
-      for (const p of pieces) {
-        p.position.set(unit.pos.x + Math.cos(p.userData.a) * out, unit.pos.y - 0.04, unit.pos.z + Math.sin(p.userData.a) * out);
-        p.scale.set(p.userData.w, Math.max(0.001, p.userData.h * up), p.userData.w);
+      const out = unit.radius + (bars ? 0.32 : ribs ? 0.28 : 0.22);
+      const limit = haloRing ? pieces.length - 1 : pieces.length;
+      for (let i = 0; i < limit; i++) {
+        const p = pieces[i]!;
+        const ang = p.userData.a + (bars ? t * life * 0.65 : 0);
+        p.position.set(unit.pos.x + Math.cos(ang) * out, unit.pos.y - 0.04, unit.pos.z + Math.sin(ang) * out);
+        const h = Math.max(0.001, p.userData.h * up);
+        p.scale.set(p.userData.w, h, p.userData.w);
         p.visible = !over;
+        if (bars) {
+          shafts[i]!.height.value = h;
+          shafts[i]!.mat.opacity = 0.82 * up * (0.82 + Math.sin(t * life * 20 + i) * 0.18);
+        }
       }
-      if (light) light.opacity = 0.8 * (0.8 + Math.sin(t * life * 22) * 0.2);
+      if (haloRing && haloMat) {
+        haloRing.visible = !over;
+        haloRing.position.set(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
+        haloRing.scale.set(out * 1.05, out * 1.05, 0.5);
+        haloRing.rotation.z = t * life * 2.5;
+        haloMat.age.value = Math.max(0, 1 - up) * 0.6;
+      }
     });
   }
 

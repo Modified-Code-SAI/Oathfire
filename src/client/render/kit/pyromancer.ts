@@ -46,12 +46,14 @@ export class PyromancerFx implements HeroFx {
         const foot = tv(ev.pos);
         foot.y -= PYROMANCER.rimewall.halfHeight;
         this.b.wave(foot, PYROMANCER.rimewall.halfWidth, FROST.paintHot, 0.4, 0.8, true);
-        this.b.sparks(foot, UP, FROST, 16, 6, 0.14, 4);
+        this.b.sparks(foot, UP, FROST, 18, 7, 0.14, 4);
+        this.b.scraps(foot, UP, [0.76, 0.92, 1.0], 14, 6.5, 0.14);
         for (let i = 0; i < 8; i++) {
           this.b.fog({ pos: this.b.v2.set(foot.x + fx.rand(-2, 2), foot.y + 0.3, foot.z + fx.rand(-2, 2)), vel: this.b.v1.set(fx.rand(-0.6, 0.6), fx.rand(0.5, 1.4), fx.rand(-0.6, 0.6)), life: fx.rand(0.7, 1.1), size: [0.5, 1.5], color: [0.8, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 1.5 });
         }
         fx.decal('frost', foot, UP, PYROMANCER.rimewall.halfWidth * 0.95, 10);
         fx.flashLight(this.b.v3.set(foot.x, foot.y + 1, foot.z), FROST.light, 40, 0.3);
+        this.b.shock(0.22, foot);
         break;
       }
       default:
@@ -83,14 +85,15 @@ export class PyromancerFx implements HeroFx {
       });
     }
     if (Math.random() < 0.5) {
-      fx.glow.spawn({
+      fx.streaks.spawn({
         pos: this.b.v2.set(unit.pos.x + fx.rand(-out, out), unit.pos.y + fx.rand(0.6, unit.height), unit.pos.z + fx.rand(-out, out)),
-        vel: this.b.v1.set(fx.rand(-0.5, 0.5), fx.rand(1.5, 3), fx.rand(-0.5, 0.5)),
-        life: fx.rand(0.5, 0.9),
-        size: [0.09, 0.01],
+        vel: this.b.v1.set(fx.rand(-0.7, 0.7), fx.rand(2.2, 4.4), fx.rand(-0.7, 0.7)),
+        life: fx.rand(0.4, 0.75),
+        width: 0.05,
+        stretch: 0.07,
         color: FIRE.hot,
         colorEnd: FIRE.cool,
-        drag: 1,
+        drag: 1.2,
       });
     }
   }
@@ -178,11 +181,14 @@ export class PyromancerFx implements HeroFx {
       const feet = tv(rider.pos);
       this.b.pillar(feet, 0.8, 16, FIRE.paintHot, 0.7);
       this.b.wave(feet, 2.2, FIRE.paintHot, 0.4, 0.8, true);
-      this.b.sparks(this.b.v3.set(feet.x, feet.y + 1, feet.z), UP, FIRE, 22, 12, 0.18, -4);
-      fx.flashLight(this.b.v3, FIRE.light, 40, 0.35);
+      this.b.sparks(this.b.v3.set(feet.x, feet.y + 1, feet.z), UP, FIRE, 28, 13, 0.18, -4);
+      this.b.shock(0.35, feet);
+      fx.flashLight(this.b.v3, FIRE.light, 45, 0.35);
     } else if (rider) {
       // Her own going-up is seen from inside it: only the ring she leaves on the ground.
-      this.b.wave(tv(rider.pos), 2.2, FIRE.paintHot, 0.4, 0.8, true);
+      const feet = tv(rider.pos);
+      this.b.wave(feet, 2.2, FIRE.paintHot, 0.4, 0.8, true);
+      this.b.shock(0.35, feet);
     }
     // She is the meteor: it goes up from where she stood and comes down where she chose.
     const from = rider ? { x: rider.pos.x, y: rider.pos.y + rider.height * 0.5, z: rider.pos.z } : ev.pos;
@@ -206,15 +212,17 @@ export class PyromancerFx implements HeroFx {
     this.zones.dropWarning(strike);
     fx.burst(at, UP, radius * (small ? 0.75 : 0.6), FIRE, small ? 2.1 : 2.6);
     fx.scorch(at, UP, radius * 0.55, small ? 4 : 6);
+    this.b.shock(small ? 0.25 : 0.4, at);
     if (!small) {
       this.b.wave(at, radius, FIRE.paintHot, 0.45, 0.8, true);
+      this.b.sparks(this.b.v3.set(at.x, at.y + 0.35, at.z), UP, FIRE, 18, 10, 0.16, 9);
       return;
     }
     // One coal of a rain lands hard enough to throw fire and earth up, and lights the ground round it.
     const up = this.b.v3.set(at.x, at.y + 0.3, at.z);
-    this.b.sparks(up, UP, FIRE, 12, 8, 0.16, 9);
+    this.b.sparks(up, UP, FIRE, 14, 9, 0.16, 9);
     this.b.scraps(up, UP, [0.3, 0.22, 0.16], 6, 6, 0.12);
-    fx.flashLight(this.b.v3.set(at.x, at.y + 1, at.z), FIRE.light, 24, 0.25);
+    fx.flashLight(this.b.v3.set(at.x, at.y + 1, at.z), FIRE.light, 26, 0.25);
   }
 
   /** Takes everything of this out of the world, for a new sitting of play. */
@@ -287,14 +295,30 @@ export class PyromancerFx implements HeroFx {
             drag: DRAG,
           });
         }
+        // Incandescent spark streaks shooting through the jet.
+        if (Math.random() < 0.14) {
+          fx.streaks.spawn({
+            pos: this.b.v2.copy(from),
+            vel: this.b.v1.copy(way).multiplyScalar(speed * 1.12).addScaledVector(off, 1.15),
+            life: whole * open * fx.rand(0.4, 0.8),
+            width: 0.045,
+            stretch: 0.065,
+            color: FIRE.hot,
+            colorEnd: FIRE.cool,
+            drag: DRAG * 1.4,
+          });
+        }
       }
       // Smoke where it gives out.
       if (open >= 1 && Math.random() < dt * 14) {
         fx.mist.spawn({ pos: this.b.v2.copy(to).addScaledVector(way, -0.6), vel: fx.randomDir(this.b.v1).multiplyScalar(1.2).setY(fx.rand(1.5, 3)), life: fx.rand(0.6, 1), size: [0.6, 1.8], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.3, drag: 1 });
       }
-      // Where it meets something solid it splashes and curls back.
+      // Where it meets something solid it splashes and curls back in sparks and flames.
       if (reach < K.range - 0.3 && Math.random() < dt * 60) {
         fx.fire.spawn({ pos: to, vel: fx.randomDir(this.b.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
+        if (Math.random() < 0.5) {
+          fx.streaks.spawn({ pos: to, vel: fx.randomDir(this.b.v1).multiplyScalar(fx.rand(4, 9)).setY(fx.rand(1.5, 6)), life: fx.rand(0.18, 0.38), width: 0.05, stretch: 0.07, color: FIRE.hot, colorEnd: FIRE.cool, gravity: 7, drag: 1.8 });
+        }
       }
     }
   }

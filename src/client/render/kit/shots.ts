@@ -7,6 +7,14 @@ import type { Projectile, ProjectileKind, SimEvent } from '../../../sim/types';
 import { drawnAt } from '../../num';
 import { FIRE, type Palette, tv } from '../fx';
 import { boltMaterial } from '../lightShapes';
+import { LightningArc } from '../lightning';
+import { RibbonTrail } from '../ribbon';
+import {
+  createBoneSpearGeo,
+  createFlaskGeo,
+  createPrismBoltGeo,
+  createThornGeo,
+} from '../vfxShaders';
 import type { Brush } from './brush';
 import type { NecromancerFx } from './necromancer';
 import { BLOOD, BONE, BRIGHT_SHOTS, BY_SHOT, DUST, DUST_END, GRAVE, STORM, VENOM, WHITE } from './palettes';
@@ -46,8 +54,33 @@ const UP_AXIS = new THREE.Vector3(0, 1, 0);
 /** The most blades that can be lodged at once; the oldest goes first. */
 const MOST_LODGED = 24;
 
+/** Ribbon parameters per projectile kind: [maxAge, halfWidth, opacity]. */
+const RIBBON_SPEC: Partial<Record<ProjectileKind, readonly [number, number, number]>> = {
+  hurledAxe: [0.18, 0.14, 0.68],
+  returningAxe: [0.24, 0.16, 0.8],
+  hatchet: [0.15, 0.09, 0.62],
+  sparkFan: [0.16, 0.085, 0.78],
+  thrownRing: [0.22, 0.16, 0.82],
+  lingeringCinder: [0.28, 0.18, 0.88],
+  knife: [0.14, 0.06, 0.58],
+  barbedKnife: [0.16, 0.07, 0.65],
+  venomBlade: [0.16, 0.075, 0.72],
+  giftBlade: [0.16, 0.075, 0.72],
+  noonstar: [0.3, 0.24, 0.9],
+  knucklebone: [0.14, 0.07, 0.6],
+  corpseCandle: [0.28, 0.14, 0.84],
+  hemlockFlask: [0.24, 0.11, 0.72],
+  longthorn: [0.2, 0.085, 0.76],
+  tithe: [0.22, 0.11, 0.82],
+  marrowLance: [0.24, 0.13, 0.86],
+  thorn: [0.15, 0.065, 0.68],
+  rebuke: [0.22, 0.12, 0.84],
+};
+
 interface Shot {
   group: THREE.Group;
+  /** Dynamic 3D mesh ribbon trailing the projectile. */
+  ribbon: RibbonTrail | null;
   /** The part that tumbles, if any. */
   spin: THREE.Object3D | null;
   /** From the true shot to where it left the weapon. It eases away in the first moments. */
@@ -62,15 +95,14 @@ interface Shot {
   owner?: number;
 }
 
-/** A jagged line of lightning that is kept alive and moved from frame to frame. */
+/** A continuous camera-facing lightning ribbon + crackling sub-branch kept alive frame to frame. */
 interface LiveArc {
-  group: THREE.Group;
-  inner: THREE.Mesh[];
-  outer: THREE.Mesh[];
-  core: THREE.MeshBasicMaterial;
-  sheath: THREE.MeshBasicMaterial;
-  /** How far each joint stands off the straight line, as a share of the arc's wander. It is thrown afresh every few frames. */
+  main: LightningArc;
+  branch: LightningArc;
+  palette: Palette;
+  /** How far each joint stands off the straight line, as a share of the arc's wander. Thrown afresh every few frames. */
   kinks: THREE.Vector3[];
+  branchDir: THREE.Vector3;
   /** Seconds until the kinks are thrown again. */
   next: number;
 }
@@ -78,9 +110,29 @@ interface LiveArc {
 /** The longest the shaman's arc of lightning stretches behind its head, in metres. */
 const ARC_REACH = 16;
 
+/** Returns true only when an impact landed on static map geometry (never on a unit or temporary barrier). */
+const isSolidMapHit = (sim: WorldView, pos: { x: number; y: number; z: number }, hitUnit: number | null): boolean => {
+  if (hitUnit !== null) return false;
+  for (const b of sim.barriers) {
+    const dx = pos.x - b.pos.x;
+    const dy = pos.y - b.pos.y;
+    const dz = pos.z - b.pos.z;
+    if (Math.abs(dy) > b.halfHeight + 0.35) continue;
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    const localX = dx * c - dz * s;
+    const localZ = dx * s + dz * c;
+    if (Math.abs(localX) <= b.halfWidth + 0.35 && Math.abs(localZ) <= 0.42) return false;
+  }
+  return true;
+};
+
 export class Shots {
   private readonly shots = new Map<number, Shot>();
   readonly lodged: Lodged[] = [];
+  private readonly boneSpearGeo = createBoneSpearGeo();
+  private readonly thornGeo = createThornGeo();
+  private readonly prismGeo = createPrismBoltGeo();
+  private readonly flaskGeo = createFlaskGeo();
 
   constructor(
     private readonly b: Brush,
@@ -89,53 +141,55 @@ export class Shots {
     private readonly shaman: ShamanFx,
   ) {}
 
-  /** A line of lightning to be kept alive and moved about: see `arcLaid`. */
-  private arcBorn(palette: Palette, pieces = 9): LiveArc {
-    const core = this.b.fx.flatMat([1.5, 1.6, 1.8], 1, false);
-    const sheath = this.b.fx.flatMat(palette.paintMid, 0.7, true);
-    const group = new THREE.Group();
-    const inner: THREE.Mesh[] = [], outer: THREE.Mesh[] = [], kinks: THREE.Vector3[] = [];
-    for (let i = 0; i < pieces; i++) {
-      inner.push(new THREE.Mesh(this.b.segGeo, core));
-      outer.push(new THREE.Mesh(this.b.segGeo, sheath));
-    }
+  /** A continuous camera-facing line of lightning + fork to be kept alive and moved about: see `arcLaid`. */
+  private arcBorn(palette: Palette, pieces = 10): LiveArc {
+    const main = new LightningArc(pieces);
+    const branch = new LightningArc(4);
+    const kinks: THREE.Vector3[] = [];
     for (let i = 0; i <= pieces; i++) kinks.push(new THREE.Vector3());
-    group.add(...inner, ...outer);
-    return { group, inner, outer, core, sheath, kinks, next: 0 };
+    return { main, branch, palette, kinks, branchDir: new THREE.Vector3(0, 1, 0), next: 0 };
   }
 
-  /** Lays a living arc between two points. Its kinks are thrown afresh every few frames, so it writhes as lightning does. */
+  /** Lays a living branching arc between two points. Its kinks are thrown afresh every few frames, so it writhes. */
   private arcLaid(arc: LiveArc, from: THREE.Vector3, to: THREE.Vector3, width: number, dt: number, taper = false): void {
     const length = from.distanceTo(to);
-    arc.group.visible = length > 0.05;
-    if (!arc.group.visible) return;
+    const show = length > 0.05;
+    arc.main.mesh.visible = arc.branch.mesh.visible = show;
+    if (!show) return;
     arc.next -= dt;
     if (arc.next <= 0) {
-      arc.next = 0.045;
+      arc.next = 0.04;
       for (const kink of arc.kinks) this.b.fx.randomDir(kink).multiplyScalar(this.b.fx.rand(0.3, 1));
+      this.b.fx.randomDir(arc.branchDir);
     }
-    const pieces = arc.inner.length;
-    const wander = Math.min(0.5, length * 0.08);
-    const a = this.b.a1, b = this.b.a2;
-    for (let i = 0; i < pieces; i++) {
-      a.lerpVectors(from, to, i / pieces);
-      if (i > 0) a.addScaledVector(arc.kinks[i]!, wander);
-      b.lerpVectors(from, to, (i + 1) / pieces);
-      if (i + 1 < pieces) b.addScaledVector(arc.kinks[i + 1]!, wander);
-      const span = a.distanceTo(b);
-      const thin = taper ? nearThin(from.distanceTo(a)) : 1;
-      for (const [mesh, w] of [[arc.inner[i]!, width * thin], [arc.outer[i]!, width * 3.2 * thin]] as const) {
-        mesh.position.copy(a);
-        mesh.lookAt(b);
-        mesh.scale.set(w, w, span);
-      }
+    const n = arc.main.points.length;
+    const wander = Math.min(0.55, length * 0.085);
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const pt = arc.main.points[i]!;
+      pt.lerpVectors(from, to, u);
+      if (i > 0 && i < n - 1) pt.addScaledVector(arc.kinks[i]!, wander * Math.sin(u * Math.PI));
     }
+    const corona = width * 4.4;
+    arc.main.commit(n, corona, arc.palette.hot, 1, taper ? (i, total) => nearThin(length * (i / (total - 1))) : undefined);
+    // Crackling side-fork leaping off the mid-bolt.
+    const anchorIdx = Math.floor(n * 0.55);
+    const bStart = arc.main.points[anchorIdx]!;
+    const reach = Math.min(2.6, length * 0.25);
+    const bEnd = this.b.a1.copy(bStart).addScaledVector(arc.branchDir, reach);
+    const bn = arc.branch.points.length;
+    for (let i = 0; i < bn; i++) {
+      const u = i / (bn - 1);
+      const pt = arc.branch.points[i]!;
+      pt.lerpVectors(bStart, bEnd, u);
+      if (i > 0 && i < bn - 1) pt.addScaledVector(arc.kinks[(i * 2) % arc.kinks.length]!, reach * 0.22);
+    }
+    arc.branch.commit(bn, corona * 0.55, arc.palette.mid, 0.82, (i, total) => 1 - (i / (total - 1)) * 0.75);
   }
 
   private arcGone(arc: LiveArc): void {
-    this.b.fx.scene.remove(arc.group);
-    arc.core.dispose();
-    arc.sheath.dispose();
+    arc.main.dispose();
+    arc.branch.dispose();
   }
 
   /**
@@ -156,7 +210,7 @@ export class Shots {
     // A smooth egg lit from within, pale at its heart and soft at its edges, in a glow of its own colour.
     const bolt = (wide: number, long: number, glow: number): void => {
       const body = new THREE.Mesh(fx.glowBoltGeo, boltMaterial(palette.paintMid, palette.paintHot));
-      body.scale.set(wide * 1.6, wide * 1.6, long * 1.25);
+      body.scale.set(wide * 1.65, wide * 1.65, long * 1.3);
       group.add(body, fx.sprite(palette.mid, glow));
     };
     const thrown = (source: THREE.Object3D | undefined, size: number, glow: number): THREE.Object3D | null => {
@@ -178,87 +232,124 @@ export class Shots {
     let spin: THREE.Object3D | null = null;
     switch (kind) {
       case 'hurledAxe':
-        spin = thrown(this.b.models.axe, 1.15, 0.7);
+        spin = thrown(this.b.models.axe, 1.15, 0.75);
         if (!spin) bolt(0.3, 0.3, 1);
         break;
       case 'returningAxe':
-        // The same axe, with more light on it: it is in the air for a long time and comes back.
-        spin = thrown(this.b.models.axe, 1.15, 1.1);
+        // The same axe, with brighter forge-gold light on it: it stays in the air and returns.
+        spin = thrown(this.b.models.axe, 1.15, 1.25);
         if (!spin) bolt(0.3, 0.3, 1.2);
         break;
       case 'sparkFan':
-        bolt(0.085, 0.34, 0.7);
+        bolt(0.09, 0.38, 0.78);
         break;
       case 'thrownRing':
-        // A ball of cold, round where a bolt is long.
-        bolt(0.24, 0.1, 1.5);
+        // Crystalline ice core wrapped in a glowing frost halo.
+        bolt(0.24, 0.14, 1.65);
         break;
       case 'lingeringCinder':
-        // A heavy coal of a bolt: fat, slow, and dripping fire all the way.
-        bolt(0.2, 0.3, 1.7);
+        // A heavy incandescent magma coal dripping fire all the way.
+        bolt(0.22, 0.32, 1.85);
         break;
       case 'hatchet':
-        // The same make of axe, well under its size.
-        spin = thrown(this.b.models.axe, 0.72, 0.6);
+        spin = thrown(this.b.models.axe, 0.72, 0.65);
         if (!spin) bolt(0.18, 0.2, 0.6);
         break;
       case 'knife':
       case 'barbedKnife':
       case 'venomBlade':
       case 'giftBlade':
-        spin = thrown(this.b.models.knife, kind === 'barbedKnife' ? 1.75 : 1.5, kind === 'knife' ? 0.45 : 0.6);
+        spin = thrown(this.b.models.knife, kind === 'barbedKnife' ? 1.75 : 1.5, kind === 'knife' ? 0.5 : 0.72);
         // A knife flies point first.
         if (spin) spin.rotation.x = Math.PI / 2;
         else bolt(0.1, 0.28, 0.5);
         spin = null;
         break;
-      case 'noonstar':
-        // A small sun: round, heavy and slow.
-        bolt(0.34, 0.2, 2.4);
+      case 'noonstar': {
+        // A miniature blazing sun: radiant core + tilted spinning solar corona halo.
+        bolt(0.34, 0.22, 2.5);
+        const halo = new THREE.Mesh(fx.shockTorusGeo, fx.flatMat(palette.hot, 0.75, true));
+        halo.scale.setScalar(0.42);
+        halo.rotation.set(0.6, 0.4, 0);
+        spin = new THREE.Group();
+        spin.add(halo);
+        group.add(spin);
         break;
+      }
       case 'knucklebone': {
-        // A bone, end over end.
-        const bone = new THREE.Mesh(fx.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...BONE), toneMapped: false }));
-        bone.scale.set(0.11, 0.11, 0.15);
+        // A sculpted jagged bone shard tumbling end over end.
+        const bone = new THREE.Mesh(this.boneSpearGeo, this.b.boneMat);
+        bone.scale.setScalar(0.5);
         spin = new THREE.Group();
         spin.add(bone);
-        group.add(spin, fx.sprite(palette.mid, 0.34));
+        group.add(spin, fx.sprite(palette.mid, 0.42));
         break;
       }
       case 'corpseCandle':
-        // A pale flame: far more glow than bolt.
-        bolt(0.14, 0.17, 1.7);
+        // A hovering spectral green ghost-flame orb.
+        bolt(0.16, 0.2, 1.85);
         break;
       case 'hemlockFlask': {
-        // A round flask with a stopper, tumbling as it falls.
-        const glass = new THREE.Mesh(fx.ballGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...palette.paintMid), toneMapped: false }));
-        glass.scale.setScalar(0.16);
-        const stopper = new THREE.Mesh(fx.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.78, 0.68, 0.5), toneMapped: false }));
-        stopper.scale.set(0.09, 0.09, 0.09);
-        stopper.position.z = 0.19;
+        // Sculpted 3D translucent emerald potion flask with glowing toxic core and cork stopper.
+        const bottleMat = new THREE.MeshStandardMaterial({
+          color: 0x2d6e22,
+          emissive: new THREE.Color(...VENOM.paintMid),
+          emissiveIntensity: 0.85,
+          roughness: 0.2,
+          metalness: 0.1,
+          transparent: true,
+          opacity: 0.88,
+          flatShading: true,
+        });
+        const bottle = new THREE.Mesh(this.flaskGeo, bottleMat);
+        const stopper = new THREE.Mesh(
+          fx.boltGeo,
+          new THREE.MeshStandardMaterial({ color: 0x8a6d48, roughness: 0.9, flatShading: true }),
+        );
+        stopper.scale.set(0.06, 0.06, 0.05);
+        stopper.rotation.x = Math.PI / 2;
+        stopper.position.y = 0.27;
         spin = new THREE.Group();
-        spin.add(glass, stopper);
-        group.add(spin, fx.sprite(palette.mid, 0.7));
+        spin.add(bottle, stopper);
+        group.add(spin, fx.sprite(palette.hot, 0.85));
         break;
       }
-      case 'longthorn':
-        bolt(0.075, 0.62, 0.6);
+      case 'longthorn': {
+        const spear = new THREE.Mesh(this.thornGeo, new THREE.MeshStandardMaterial({ color: 0x4f3a1e, emissive: new THREE.Color(...palette.paintMid), emissiveIntensity: 0.65, roughness: 0.7, flatShading: true }));
+        spear.scale.set(1.0, 1.0, 1.5);
+        group.add(spear, fx.sprite(palette.hot, 0.7));
         break;
-      case 'tithe':
-        bolt(0.12, 0.28, 0.9);
+      }
+      case 'tithe': {
+        const prism = new THREE.Mesh(this.prismGeo, boltMaterial(palette.paintMid, palette.paintHot));
+        prism.scale.set(0.95, 0.95, 1.3);
+        group.add(prism, fx.sprite(palette.hot, 1.05));
         break;
-      case 'marrowLance':
-        bolt(0.1, 0.5, 0.8);
+      }
+      case 'marrowLance': {
+        // Sculpted barbed bone spear cloaked in necrotic emerald fire.
+        const spear = new THREE.Mesh(this.boneSpearGeo, this.b.boneMat);
+        spear.scale.set(1.15, 1.15, 1.45);
+        const shroud = new THREE.Mesh(fx.glowBoltGeo, boltMaterial(palette.paintMid, palette.paintHot, 0.82));
+        shroud.scale.set(0.18, 0.18, 0.72);
+        group.add(spear, shroud, fx.sprite(palette.hot, 0.95));
         break;
-      case 'thorn':
-        bolt(0.07, 0.3, 0.4);
+      }
+      case 'thorn': {
+        const dart = new THREE.Mesh(this.thornGeo, new THREE.MeshStandardMaterial({ color: 0x563f22, emissive: new THREE.Color(...palette.paintMid), emissiveIntensity: 0.5, roughness: 0.75, flatShading: true }));
+        dart.scale.set(0.75, 0.75, 0.9);
+        group.add(dart, fx.sprite(palette.mid, 0.5));
         break;
-      case 'rebuke':
-        bolt(0.17, 0.26, 1.1);
+      }
+      case 'rebuke': {
+        const prism = new THREE.Mesh(this.prismGeo, boltMaterial(palette.paintMid, palette.paintHot));
+        prism.scale.set(1.2, 1.2, 1.35);
+        group.add(prism, fx.sprite(palette.hot, 1.25));
         break;
+      }
       case 'skyfork':
-        // Only the bright head of it. The arc of lightning that runs back to the fork is drawn as it flies.
-        group.add(fx.sprite(WHITE, 0.55), fx.sprite(palette.mid, 1.5));
+        // Crackling storm head; continuous branching lightning ribbon runs back to the fork.
+        group.add(fx.sprite(WHITE, 0.68), fx.sprite(palette.hot, 1.7));
         break;
       case 'cinderBolt':
         break;
@@ -278,20 +369,34 @@ export class Shots {
     const { group, spin } = this.buildShot(ev.ability);
     group.position.copy(muzzle);
     group.scale.setScalar(ev.unit === this.b.host.me().id ? 0.1 : 0.4);
+    const palette = BY_SHOT[ev.ability];
+    const rSpec = RIBBON_SPEC[ev.ability];
+    const ribbon = rSpec ? new RibbonTrail(rSpec[0], rSpec[1], palette.hot, palette.cool, rSpec[2], 14) : null;
+    if (ribbon) {
+      ribbon.step(muzzle, 0);
+      this.b.fx.scene.add(ribbon.mesh);
+    }
     this.b.fx.scene.add(group);
-    const shot: Shot = { group, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability, own: ev.unit === this.b.host.me().id };
+    const shot: Shot = { group, ribbon, spin, offset: muzzle.clone().sub(origin), age: 0, last: muzzle.clone(), kind: ev.ability, own: ev.unit === this.b.host.me().id };
     this.shots.set(p.id, shot);
     if (ev.ability === 'skyfork') {
-      // The shaman's bolt is an arc of lightning that leaps from the fork and runs out to wherever its head has got to.
       shot.arc = this.arcBorn(STORM);
       shot.owner = ev.unit;
-      this.b.fx.scene.add(shot.arc.group);
-      this.b.flash(muzzle, STORM.hot, shot.own ? 0.35 : 0.9, 0.12);
+      this.b.fx.scene.add(shot.arc.main.mesh, shot.arc.branch.mesh);
+      this.b.flash(muzzle, STORM.hot, shot.own ? 0.42 : 1.0, 0.12);
     }
-    const palette = BY_SHOT[ev.ability];
     const dir = tv(ev.dir);
-    for (let i = 0; i < 4; i++) {
-      this.b.fx.glow.spawn({ pos: muzzle, vel: this.b.fx.randomDir(this.b.v1, dir, 0.6).multiplyScalar(this.b.fx.rand(1, 4)), life: this.b.fx.rand(0.1, 0.2), size: [0.07, 0.01], color: palette.mid, colorEnd: palette.cool, drag: 4 });
+    for (let i = 0, n = this.b.fx.scaleCount(5); i < n; i++) {
+      this.b.fx.streaks.spawn({
+        pos: muzzle,
+        vel: this.b.fx.randomDir(this.b.v1, dir, 0.55).multiplyScalar(this.b.fx.rand(2.5, 6)),
+        life: this.b.fx.rand(0.09, 0.18),
+        width: 0.04,
+        stretch: 0.042,
+        color: palette.hot,
+        colorEnd: palette.cool,
+        drag: 5,
+      });
     }
   }
 
@@ -303,6 +408,7 @@ export class Shots {
       const mat = (node as THREE.Mesh).material as THREE.Material | undefined;
       if (mat && !mat.userData.shared) mat.dispose();
     });
+    shot.ribbon?.dispose();
     if (shot.arc) this.arcGone(shot.arc);
     this.shots.delete(id);
   }
@@ -317,6 +423,7 @@ export class Shots {
     // Not in the player's own body: it would stand in front of their eyes.
     if (!how || !shot || ev.hitUnit === this.b.host.me().id) return;
     const { fx } = this.b;
+    shot.ribbon?.dispose();
     this.shots.delete(ev.projectile);
     const group = shot.group;
     // The way it was going, or straight into the surface if it had not yet moved.
@@ -331,8 +438,6 @@ export class Shots {
       if (!mat.userData.shared) mat.dispose();
     }
     group.scale.setScalar(1);
-    // Where it bites: on a body, the skin under the point it struck (the rules say where the shot's own width first
-    // touched, a hand's breadth out); elsewhere, where it struck.
     const unit = ev.hitUnit === null ? undefined : sim.unit(ev.hitUnit);
     const at = this.b.v2.set(ev.pos.x, ev.pos.y, ev.pos.z);
     const face = this.b.v3.set(ev.normal.x, ev.normal.y, ev.normal.z);
@@ -348,10 +453,6 @@ export class Shots {
     face.normalize();
     const spin = group.children[0];
     if (shot.spin && spin) {
-      // An axe, two-bitted. One bit (its own +X) goes into the target and the other stands out. In a body or a wall
-      // the haft (its own +Y, toward the head) hangs from the head and out, its end toward whoever threw it, leaning
-      // a little to one side so it never hides edge-on behind the sights. In the ground one bit goes down and the
-      // haft rises back toward the thrower.
       const edge = new THREE.Vector3(), haft = new THREE.Vector3();
       if (face.y > 0.6) {
         const ahead = new THREE.Vector3(way.x, 0, way.z);
@@ -370,13 +471,10 @@ export class Shots {
       }
       group.quaternion.identity();
       spin.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(edge, haft, new THREE.Vector3().crossVectors(edge, haft)));
-      // The edge of the bit meets the target: it is out along +X from the haft and a little up it from the middle.
       const size = spin.scale.x;
       const bit = new THREE.Vector3(0.18 * size, 0.155 * size, 0).applyQuaternion(spin.quaternion);
       group.position.copy(at).addScaledVector(edge, how.depth).sub(bit);
     } else {
-      // A knife flies point first, centred on its middle: the point goes in, the rest stands out. In a body its
-      // weight tips the handle down a little, and no two sit quite alike.
       const lie = new THREE.Vector3().copy(way);
       if (unit) lie.y += 0.3;
       lie.add(fx.randomDir(this.b.v1).multiplyScalar(0.2)).normalize();
@@ -412,7 +510,6 @@ export class Shots {
         continue;
       }
       if (unit) {
-        // Hidden with a hidden foe, or it would give them away.
         l.group.visible = this.b.seen(sim, unit);
         const turn = l.yaw - unit.yaw;
         const yawQ = this.b.q1.setFromAxisAngle(UP_AXIS, -turn);
@@ -424,147 +521,141 @@ export class Shots {
   }
 
   shotHit(ev: Extract<SimEvent, { type: 'impact' }>, sim: WorldView): void {
-    // A shot stopped by the shield the player holds up bursts an arm's length from their eye: it is drawn as fire or
-    // sparks thrown off round the shield, with the blow that struck it, not as a burst that fills the view.
     const held = this.warrior.shieldStruck;
     if (ev.hitUnit === null && held.tick === sim.tick && Math.hypot(ev.pos.x - held.x, ev.pos.y - held.y, ev.pos.z - held.z) < 0.6) {
       this.dropShot(ev.projectile);
       return;
     }
+    const solid = isSolidMapHit(sim, ev.pos, ev.hitUnit);
     if (ev.kind === 'cinderBolt') {
-      this.b.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius);
+      this.b.fx.boltImpact(ev.projectile, ev.pos, ev.normal, PYROMANCER.cinderBolt.burstRadius, solid);
       return;
     }
     const { fx } = this.b;
     const p = tv(ev.pos), n = tv(ev.normal);
     if (ev.kind === 'skyfork') {
-      // The arc lands: one last hard stroke from the fork, or from as far back as the arc reached, to where it struck.
       const shot = this.shots.get(ev.projectile);
       if (shot?.arc) this.b.lightning(this.arcTail(sim, shot, p, new THREE.Vector3()), p.clone(), STORM, shot.own ? 0.05 : 0.065, 0.32, shot.own);
     }
-    // A shot that passes through its target flies on. A blade that stops bites in and stays a moment.
     if (!sim.projectiles.some((q) => q.id === ev.projectile)) {
       this.lodge(ev, sim);
       this.dropShot(ev.projectile);
     }
     const palette = BY_SHOT[ev.kind];
-    const solid = ev.hitUnit === null;
     switch (ev.kind) {
       case 'sparkFan':
-        this.b.flash(p, palette.hot, 0.8, 0.14);
-        this.b.ring(p, n, PYROMANCER.sparkFan.burstRadius * 0.7, palette.paintMid, 0.22);
-        this.b.sparks(p, n, palette, 7, 7, 0.13, 6);
-        if (solid) fx.decal('scorch', p, n, 0.75, 9);
+        this.b.flash(p, palette.hot, 0.85, 0.15);
+        this.b.ring(p, n, PYROMANCER.sparkFan.burstRadius * 0.65, palette.paintMid, 0.24);
+        this.b.sparks(p, n, palette, 9, 8, 0.14, 6);
+        if (solid) fx.decal('scorch', p, n, 0.72, 9);
         break;
       case 'thrownRing':
-        // The ring it bursts into is drawn when it goes off.
         break;
       case 'lingeringCinder':
-        // A splash of fire. The burning ground it leaves is drawn as the patch begins.
-        this.b.flash(p, palette.hot, 1.1, 0.18);
-        this.b.ring(p, n, 1.1, palette.paintMid, 0.25);
-        this.b.sparks(p, n, palette, 12, 6, 0.15, 9);
-        if (solid) fx.decal('scorch', p, n, 1.4, 12);
-        fx.flashLight(p, palette.light, 18, 0.2);
+        this.b.flash(p, palette.hot, 1.25, 0.2);
+        this.b.ring(p, n, 1.15, palette.paintMid, 0.26);
+        this.b.sparks(p, n, palette, 14, 7, 0.16, 9);
+        if (solid) fx.decal('scorch', p, n, 1.35, 12);
+        fx.flashLight(p, palette.light, 22, 0.22);
         break;
       case 'hatchet':
-        this.b.flash(p, palette.hot, 0.6, 0.13);
+        this.b.flash(p, palette.hot, 0.65, 0.14);
         this.b.ring(p, n, 0.55, palette.paintHot, 0.22);
-        this.b.sparks(p, n, palette, 7, 8, 0.13);
+        this.b.sparks(p, n, palette, 8, 9, 0.14);
         if (solid) {
-          this.b.scraps(p, n, [0.5, 0.45, 0.4], 3, 4, 0.1);
-          fx.decal('gouge', p, n, 0.65, 10);
+          this.b.scraps(p, n, [0.5, 0.45, 0.4], 4, 5, 0.1);
+          fx.decal('gouge', p, n, 0.62, 10);
         }
         break;
       case 'returningAxe':
       case 'hurledAxe':
-        this.b.flash(p, palette.hot, 0.9, 0.16);
+        this.b.flash(p, palette.hot, 1.0, 0.18);
         this.b.ring(p, n, 0.9, palette.paintHot, 0.28);
-        this.b.sparks(p, n, palette, 12, 9, 0.16);
+        this.b.sparks(p, n, palette, 14, 10, 0.16);
         if (solid) {
-          this.b.scraps(p, n, [0.5, 0.45, 0.4], 6, 5, 0.12);
+          this.b.scraps(p, n, [0.5, 0.45, 0.4], 7, 5.5, 0.12);
           this.b.puff(p, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
-          fx.decal('gouge', p, n, 0.95, 12);
+          fx.decal('gouge', p, n, 0.92, 12);
         }
-        fx.flashLight(p, palette.light, 16, 0.18);
+        fx.flashLight(p, palette.light, 20, 0.2);
         break;
       case 'marrowLance':
-        this.b.flash(p, palette.hot, 0.7, 0.16);
-        this.b.scraps(p, n, BONE, solid ? 7 : 3, 5, 0.1);
-        this.b.sparks(p, n, palette, 6, 5, 0.13, 3);
+        this.b.flash(p, palette.hot, 0.85, 0.18);
+        this.b.ring(p, n, 0.62, palette.paintMid, 0.22);
+        this.b.scraps(p, n, BONE, solid ? 8 : 4, 6, 0.11);
+        this.b.sparks(p, n, palette, 8, 6, 0.14, 3);
         this.b.puff(p, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], 2, [0.25, 0.8], 0.35, 0.8);
-        if (solid) fx.decal('blight', p, n, 0.95, 9);
-        if (!solid) this.necromancer.runThrough(ev, sim, p, n);
+        if (solid) fx.decal('blight', p, n, 0.9, 9);
+        if (!solid && ev.hitUnit !== null) this.necromancer.runThrough(ev, sim, p, n);
         break;
       case 'knife':
-        this.b.flash(p, palette.hot, 0.45, 0.12);
-        this.b.sparks(p, n, palette, 5, 6, 0.1);
+        this.b.flash(p, palette.hot, 0.5, 0.12);
+        this.b.sparks(p, n, palette, 6, 7, 0.11);
         break;
       case 'barbedKnife':
-        // It goes in and stays in: what flies from a body is blood.
-        this.b.flash(p, palette.hot, 0.5, 0.12);
-        this.b.sparks(p, n, palette, 5, 6, 0.1);
-        if (!solid) this.b.scraps(p, n, BLOOD.paintMid, 6, 3.5, 0.08);
+        this.b.flash(p, palette.hot, 0.55, 0.13);
+        this.b.sparks(p, n, palette, 6, 7, 0.11);
+        if (ev.hitUnit !== null) this.b.scraps(p, n, BLOOD.paintMid, 7, 4.5, 0.085);
         break;
       case 'noonstar':
-        // It bursts as a Cinder Bolt does, in gold, out to as far as it burns.
-        fx.burst(p, n, TEMPLAR.noonstar.burstRadius, palette, 1.4);
-        fx.decal('consecrate', p, n, TEMPLAR.noonstar.burstRadius * 0.75, 10);
+        // Radiant solar starburst; consecrate decal ONLY on solid map surfaces (never floating mid-air).
+        fx.burst(p, n, TEMPLAR.noonstar.burstRadius, palette, 1.5);
+        if (solid) fx.decal('consecrate', p, n, TEMPLAR.noonstar.burstRadius * 0.75, 10);
         break;
       case 'knucklebone':
-        this.b.scraps(p, n, BONE, solid ? 3 : 2, 4, 0.08);
-        this.b.sparks(p, n, palette, 2, 4, 0.1, 3);
+        this.b.scraps(p, n, BONE, solid ? 4 : 3, 4.5, 0.085);
+        this.b.sparks(p, n, palette, 3, 5, 0.1, 3);
         break;
       case 'corpseCandle':
-        // It gutters out: sparks that climb, and a breath of pale smoke.
-        this.b.flash(p, palette.hot, 1, 0.2);
-        this.b.sparks(p, n, palette, 10, 4, 0.14, -3);
+        this.b.flash(p, palette.hot, 1.15, 0.22);
+        this.b.ring(p, n, 0.75, palette.paintMid, 0.25);
+        this.b.sparks(p, n, palette, 12, 5, 0.14, -3);
         this.b.puff(p, [0.6, 0.8, 0.62], [0.8, 0.9, 0.8], 3, [0.3, 1], 0.35, 0.8);
         break;
       case 'hemlockFlask':
-        // Glass, and the first breath of the cloud. The cloud itself is drawn as it begins.
-        this.b.flash(p, palette.hot, 0.9, 0.16);
-        this.b.scraps(p, n, [0.75, 0.9, 0.7], 9, 5, 0.09);
+        this.b.flash(p, palette.hot, 1.0, 0.18);
+        this.b.ring(p, n, 0.85, palette.paintMid, 0.24);
+        this.b.scraps(p, n, [0.75, 0.95, 0.7], 12, 6, 0.095);
+        this.b.sparks(p, n, palette, 8, 5, 0.12, 4);
         this.b.puff(p, [0.4, 0.7, 0.2], [0.6, 0.8, 0.4], 5, [0.5, 1.6], 0.45, 1.2);
         break;
       case 'longthorn':
-        this.b.flash(p, palette.hot, 0.6, 0.13);
-        this.b.scraps(p, n, [0.6, 0.42, 0.2], 6, 5, 0.1);
-        this.b.sparks(p, n, palette, 7, 6, 0.12, 6);
+        this.b.flash(p, palette.hot, 0.7, 0.14);
+        this.b.ring(p, n, 0.5, palette.paintMid, 0.2);
+        this.b.scraps(p, n, [0.6, 0.42, 0.2], 7, 6, 0.1);
+        this.b.sparks(p, n, palette, 8, 7, 0.13, 6);
         break;
       case 'tithe':
-        this.b.flash(p, palette.hot, 0.8, 0.18);
-        this.b.ring(p, n, 0.6, palette.paintMid, 0.26);
-        this.b.sparks(p, n, palette, 6, 5, 0.13, 2);
+        this.b.flash(p, palette.hot, 0.88, 0.18);
+        this.b.ring(p, n, 0.65, palette.paintMid, 0.26);
+        this.b.sparks(p, n, palette, 8, 6, 0.13, 2);
         break;
       case 'giftBlade':
       case 'venomBlade':
-        this.b.flash(p, palette.hot, 0.55, 0.14);
-        this.b.scraps(p, n, palette.paintMid, 7, 4, 0.09);
+        this.b.flash(p, palette.hot, 0.6, 0.14);
+        this.b.scraps(p, n, palette.paintMid, 8, 4.5, 0.095);
         this.b.puff(p, [0.3, 0.6, 0.12], [0.5, 0.75, 0.3], 2, [0.25, 0.9], 0.4, 0.7);
         break;
       case 'thorn':
-        this.b.scraps(p, n, [0.6, 0.42, 0.2], 3, 4, 0.08);
-        this.b.sparks(p, n, palette, 4, 4, 0.1, 6);
+        this.b.scraps(p, n, [0.6, 0.42, 0.2], 4, 4.5, 0.085);
+        this.b.sparks(p, n, palette, 5, 5, 0.1, 6);
         break;
       case 'rebuke':
-        this.b.flash(p, palette.hot, 1, 0.2);
-        this.b.ring(p, n, 0.8, palette.paintMid, 0.3);
-        this.b.sparks(p, n, palette, 8, 6, 0.14, 2);
-        fx.flashLight(p, palette.light, 16, 0.2);
+        this.b.flash(p, palette.hot, 1.1, 0.2);
+        this.b.ring(p, n, 0.82, palette.paintMid, 0.3);
+        this.b.sparks(p, n, palette, 10, 7, 0.14, 2);
+        fx.flashLight(p, palette.light, 20, 0.22);
         break;
       case 'skyfork':
         if (ev.hitUnit !== null) this.shaman.shocked(sim, ev.pos);
-        // Where the arc earths itself: a small flash, a ring, and small forks crawling off over whatever it struck.
-        // The flash is kept small and short, or its glare hides the arcs that leap on from here.
-        this.b.flash(p, palette.hot, 0.8, 0.1);
-        this.b.ring(p, n, 0.5, palette.paintMid, 0.22);
-        for (let i = 0; i < 4; i++) {
-          this.b.lightning(p, this.b.v2.copy(p).add(fx.randomDir(this.b.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.7))).clone(), palette, 0.03, 0.2);
+        this.b.flash(p, palette.hot, 0.9, 0.12);
+        this.b.ring(p, n, 0.55, palette.paintMid, 0.22);
+        for (let i = 0; i < 3; i++) {
+          this.b.lightning(p, this.b.v2.copy(p).add(fx.randomDir(this.b.v1, n, 1).multiplyScalar(fx.rand(0.8, 1.8))).clone(), palette, 0.028, 0.2);
         }
-        this.b.sparks(p, n, palette, 12, 10, 0.13, 6);
-        if (solid) fx.decal('lightning', p, n, 1.15, 8);
-        fx.flashLight(p, palette.light, 14, 0.14);
+        this.b.sparks(p, n, palette, 14, 11, 0.14, 6);
+        if (solid) fx.decal('lightning', p, n, 1.1, 8);
+        fx.flashLight(p, palette.light, 18, 0.16);
         break;
     }
   }
@@ -593,30 +684,33 @@ export class Shots {
         const way = this.b.v1.set(p.pos.x - p.prevPos.x, p.pos.y - p.prevPos.y, p.pos.z - p.prevPos.z);
         if (way.lengthSq() < 1e-8) way.set(p.dir.x, p.dir.y, p.dir.z);
         shot.group.lookAt(this.b.v2.copy(at).add(way));
-        shot.group.scale.setScalar(shot.own ? 0.1 + 0.9 * Math.min(1, shot.age / 0.18) : 0.4 + 0.6 * Math.min(1, shot.age / 0.1));
-        if (shot.spin) shot.spin.rotation.x += dt * 17;
+        const grow = shot.own ? 0.1 + 0.9 * Math.min(1, shot.age / 0.18) : 0.4 + 0.6 * Math.min(1, shot.age / 0.1);
+        shot.group.scale.setScalar(grow);
+        shot.ribbon?.step(at, dt, grow);
+        if (shot.spin) {
+          shot.spin.rotation.x += dt * 17;
+          if (shot.kind === 'noonstar') shot.spin.rotation.y += dt * 9;
+        }
         const palette = BY_SHOT[shot.kind];
         const bright = BRIGHT_SHOTS.has(shot.kind);
-        // A hatchet is small and very fast, so it is followed by the line of sparks it leaves. So is a long thorn.
         const quick = shot.kind === 'hatchet' || shot.kind === 'longthorn';
-        const steps = shot.age > 0.03 ? (bright ? 3 : quick ? 4 : 1) : 0;
+        const steps = shot.age > 0.03 ? (bright ? 2 : quick ? 3 : 1) : 0;
         for (let i = 0; i < steps; i++) {
           this.b.v2.copy(shot.last).lerp(at, (i + 1) / steps);
-          fx.glow.spawn({ pos: this.b.v2, vel: fx.randomDir(this.b.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : quick ? 0.25 : 0.6), life: fx.rand(0.12, bright ? 0.3 : 0.2), size: [bright ? 0.16 : quick ? 0.1 : 0.08, 0.02], color: quick ? palette.hot : palette.mid, colorEnd: palette.cool, drag: 2 });
+          fx.glow.spawn({ pos: this.b.v2, vel: fx.randomDir(this.b.v3).multiplyScalar(shot.kind === 'skyfork' ? 2.2 : quick ? 0.25 : 0.6), life: fx.rand(0.12, bright ? 0.28 : 0.18), size: [bright ? 0.15 : quick ? 0.09 : 0.075, 0.02], color: quick ? palette.hot : palette.mid, colorEnd: palette.cool, drag: 2 });
         }
         if (palette === FIRE) fx.tongues(at, shot.last, shot.kind === 'lingeringCinder' ? 1 : 0.4, dt);
         if (shot.kind === 'lingeringCinder' && Math.random() < dt * 40) {
-          fx.glow.spawn({ pos: at, vel: this.b.v3.set(fx.rand(-0.4, 0.4), -1.2, fx.rand(-0.4, 0.4)), life: fx.rand(0.3, 0.5), size: [0.13, 0.02], color: FIRE.hot, colorEnd: FIRE.cool, gravity: 7 });
+          fx.streaks.spawn({ pos: at, vel: this.b.v3.set(fx.rand(-0.6, 0.6), -1.6, fx.rand(-0.6, 0.6)), life: fx.rand(0.28, 0.48), width: 0.05, stretch: 0.045, color: FIRE.hot, colorEnd: FIRE.cool, gravity: 8 });
         }
         if (shot.kind === 'corpseCandle' && Math.random() < dt * 40) {
-          // A flame, so what it sheds climbs.
           fx.glow.spawn({ pos: at, vel: this.b.v3.set(fx.rand(-0.3, 0.3), 1.1, fx.rand(-0.3, 0.3)), life: fx.rand(0.3, 0.5), size: [0.15, 0.02], color: GRAVE.hot, colorEnd: GRAVE.cool, gravity: -3 });
         }
         if ((shot.kind === 'venomBlade' || shot.kind === 'giftBlade' || shot.kind === 'hemlockFlask') && Math.random() < dt * 30) {
-          fx.paint.spawn({ pos: at, vel: this.b.v3.set(0, -0.5, 0), life: 0.5, size: [0.07, 0.03], color: VENOM.paintMid, gravity: 9 });
+          fx.shards.spawn({ pos: at, vel: this.b.v3.set(fx.rand(-0.3, 0.3), -0.5, fx.rand(-0.3, 0.3)), life: 0.48, size: [0.06, 0.02], color: VENOM.paintMid, gravity: 9 });
         }
         if (shot.kind === 'lingeringCinder' || shot.kind === 'noonstar' || shot.kind === 'skyfork') {
-          fx.ambientLight(10000 + id, at, palette.light, 10, 0.08);
+          fx.ambientLight(10000 + id, at, palette.light, 11, 0.08);
         }
         if (shot.arc) this.arcLaid(shot.arc, this.arcTail(sim, shot, at, this.b.a3), at, shot.own ? 0.045 : 0.06, dt, shot.own);
         shot.last.copy(at);

@@ -26,8 +26,15 @@ export class WarriorFx implements HeroFx {
   shieldStruck = { tick: -1, x: 0, y: 0, z: 0 };
   /** Units thrown by a charge, and how long they have been in the air. */
   private readonly flung = new Map<number, number>();
-  /** Broken paving, thrown up by the Riftcleave. It carries a little light of its own, so that no face of it is ever black. */
-  private readonly stoneMat = new THREE.MeshStandardMaterial({ color: 0xa8967c, emissive: 0x3a2c1c, roughness: 0.95, metalness: 0, flatShading: true });
+  /** Broken basalt paving thrown up by the Riftcleave, glowing warm amber along fractured edges. */
+  private readonly stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x9b8970,
+    emissive: 0x523118,
+    emissiveIntensity: 0.9,
+    roughness: 0.88,
+    metalness: 0.08,
+    flatShading: true,
+  });
 
   constructor(private readonly b: Brush) {
     this.stoneMat.userData.shared = true;
@@ -113,55 +120,67 @@ export class WarriorFx implements HeroFx {
     const { fx } = this.b;
     switch (ev.ability) {
       case 'rallyingRoar': {
-        // A shout you can see: two rings that roll out over the ground and a rush of dust.
+        // A shout you can see: ground rings, an expanding 3D acoustic wave around chest height, and rushing dust.
         const tint = unit ? this.b.rim(STEEL, unit.team) : STEEL.paintHot;
         this.b.wave(p, ev.radius, tint, 0.55, 0.9);
         this.b.wave(p, ev.radius * 0.6, STEEL.paintMid, 0.4, 0.4, true);
-        const mouth = this.b.v3.set(p.x, p.y + 1.5, p.z);
+        const mouth = this.b.v3.set(p.x, p.y + 1.45, p.z);
+        this.b.ring(mouth, UP, ev.radius * 0.68, tint, 0.44);
         this.b.flash(mouth, STEEL.hot, 2.2, 0.25);
         for (let i = 0; i < 18; i++) {
           const a = (i / 18) * Math.PI * 2;
           this.b.fog({ pos: this.b.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.b.v1.set(Math.cos(a) * ev.radius * 1.6, 0.6, Math.sin(a) * ev.radius * 1.6), life: fx.rand(0.4, 0.6), size: [0.5, 1.5], color: DUST, colorEnd: DUST_END, alpha: 0.35, drag: 3 });
+          fx.streaks.spawn({ pos: this.b.v2.set(p.x + Math.cos(a) * 0.6, p.y + 1.35, p.z + Math.sin(a) * 0.6), vel: this.b.v1.set(Math.cos(a) * ev.radius * 2.1, fx.rand(-0.3, 0.6), Math.sin(a) * ev.radius * 2.1), life: fx.rand(0.22, 0.36), width: 0.06, stretch: 0.075, color: STEEL.hot, colorEnd: STEEL.cool, drag: 2.8 });
         }
-        fx.flashLight(mouth, STEEL.light, 30, 0.3);
+        fx.flashLight(mouth, STEEL.light, 34, 0.3);
         break;
       }
       case 'dreadRoar': {
-        // A roar with a blow in it: one hard ring, and the dust thrown outward ahead of it.
+        // A roar with a blow in it: hard ground rings, 3D acoustic blast wave, shock distortion, and flying dust.
         const tint = unit ? this.b.rim(EARTH, unit.team) : EARTH.paintHot;
         this.b.wave(p, ev.radius, tint, 0.4, 1, true);
         this.b.wave(p, ev.radius * 0.8, [0.72, 0.1, 0.06], 0.5, 0.85);
         this.b.wave(p, ev.radius * 0.55, [0.3, 0.22, 0.18], 0.55, 0.6);
-        const mouth = this.b.v3.set(p.x, p.y + 1.5, p.z);
+        const mouth = this.b.v3.set(p.x, p.y + 1.45, p.z);
+        this.b.ring(mouth, UP, ev.radius * 0.78, [1.0, 0.34, 0.16], 0.38);
         this.b.flash(mouth, [1, 0.32, 0.16], 2.6, 0.22);
+        this.b.shock(0.35, p);
         for (let i = 0; i < 22; i++) {
           const a = (i / 22) * Math.PI * 2;
           this.b.fog({ pos: this.b.v2.set(p.x + Math.cos(a), p.y + 0.3, p.z + Math.sin(a)), vel: this.b.v1.set(Math.cos(a) * ev.radius * 2.2, 0.8, Math.sin(a) * ev.radius * 2.2), life: fx.rand(0.35, 0.55), size: [0.5, 1.6], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 3 });
+          fx.streaks.spawn({ pos: this.b.v2.set(p.x + Math.cos(a) * 0.6, p.y + 1.35, p.z + Math.sin(a) * 0.6), vel: this.b.v1.set(Math.cos(a) * ev.radius * 2.6, fx.rand(-0.4, 0.8), Math.sin(a) * ev.radius * 2.6), life: fx.rand(0.22, 0.38), width: 0.075, stretch: 0.08, color: EARTH.hot, colorEnd: [0.85, 0.16, 0.06], drag: 2.6 });
         }
-        fx.flashLight(mouth, EARTH.light, 34, 0.28);
+        fx.flashLight(mouth, EARTH.light, 40, 0.28);
         break;
       }
       case 'marchingRoar': {
-        // A shout that pushes forward: bright rings rolling out, and no dust thrown at anyone.
+        // A shout that pushes forward: bright rings and a warm golden 3D acoustic wave.
         const tint = unit ? this.b.rim(SUN, unit.team) : SUN.paintHot;
         this.b.wave(p, ev.radius, tint, 0.6, 0.85, true);
         this.b.wave(p, ev.radius * 0.55, SUN.paintMid, 0.45, 0.5, true);
-        const mouth = this.b.v3.set(p.x, p.y + 1.5, p.z);
+        const mouth = this.b.v3.set(p.x, p.y + 1.45, p.z);
+        this.b.ring(mouth, UP, ev.radius * 0.65, tint, 0.42);
         this.b.flash(mouth, SUN.hot, 2, 0.25);
-        fx.flashLight(mouth, SUN.light, 28, 0.3);
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          fx.streaks.spawn({ pos: this.b.v2.set(p.x + Math.cos(a) * 0.6, p.y + 1.35, p.z + Math.sin(a) * 0.6), vel: this.b.v1.set(Math.cos(a) * ev.radius * 2.0, fx.rand(0, 0.8), Math.sin(a) * ev.radius * 2.0), life: fx.rand(0.24, 0.4), width: 0.065, stretch: 0.075, color: SUN.hot, colorEnd: SUN.cool, drag: 2.6 });
+        }
+        fx.flashLight(mouth, SUN.light, 32, 0.3);
         break;
       }
       case 'unbroken': {
-        // One great ring of gold over the ground, out to everyone it reaches.
+        // One great ring of gold over the ground, rising golden streaks, and a crisp shockwave.
         const tint = unit ? this.b.rim(SUN, unit.team) : SUN.paintHot;
         this.b.wave(p, ev.radius, tint, 0.8, 0.95, true);
         this.b.wave(p, ev.radius * 0.7, SUN.paintMid, 0.6, 0.7, true);
         this.b.wave(p, ev.radius * 0.4, SUN.paintCool, 0.45, 0.6, true);
-        for (let i = 0; i < 26; i++) {
-          const a = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 2.5);
-          fx.glow.spawn({ pos: this.b.v2.set(p.x + Math.cos(a) * r, p.y + fx.rand(0, 1), p.z + Math.sin(a) * r), vel: this.b.v1.set(0, fx.rand(3, 8), 0), life: fx.rand(0.6, 1.1), size: [0.2, 0.02], color: SUN.hot, colorEnd: SUN.cool, drag: 1 });
+        this.b.ring(this.b.v3.set(p.x, p.y + 1.2, p.z), UP, ev.radius * 0.75, SUN.paintHot, 0.5);
+        this.b.shock(0.4, p);
+        for (let i = 0; i < 30; i++) {
+          const a = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 2.8);
+          fx.streaks.spawn({ pos: this.b.v2.set(p.x + Math.cos(a) * r, p.y + fx.rand(0.05, 0.8), p.z + Math.sin(a) * r), vel: this.b.v1.set(Math.cos(a) * 1.2, fx.rand(5, 11), Math.sin(a) * 1.2), life: fx.rand(0.45, 0.85), width: 0.075, stretch: 0.08, color: SUN.hot, colorEnd: SUN.cool, drag: 1.2 });
         }
-        fx.flashLight(this.b.v3.set(p.x, p.y + 1.6, p.z), SUN.light, 70, 0.5);
+        fx.flashLight(this.b.v3.set(p.x, p.y + 1.6, p.z), SUN.light, 75, 0.5);
         break;
       }
       case 'vaultingRush':
@@ -171,6 +190,7 @@ export class WarriorFx implements HeroFx {
         this.b.wave(p, ev.radius * 0.55, EARTH.paintMid, 0.4, 0.5, true);
         this.b.puff(p, DUST, DUST_END, 9, [0.5, 1.8], 0.45, ev.radius * 0.5);
         this.b.scraps(this.b.v3.set(p.x, p.y + 0.2, p.z), UP, [0.42, 0.36, 0.3], 10, 6, 0.13);
+        this.b.shock(0.28, p);
         fx.decal('gouge', p, UP, ev.radius * 0.6, 11);
         // Dust rolls out along the ground from under him, so whoever landed sees it too.
         for (let i = 0; i < 10; i++) {
@@ -189,39 +209,82 @@ export class WarriorFx implements HeroFx {
     return true;
   }
 
-  /** The ground glows along the line a moment before it breaks, with both edges of the danger marked. */
+  /** Builds a terrain-draped strip geometry sampling `fx.ground` along a corridor so telegraphs never float over stairs/ramps. */
+  private drapedStripGeo(origin: THREE.Vector3, fwdX: number, fwdZ: number, rightX: number, rightZ: number, length: number, latA: number, latB: number, lift: number, segs: number): THREE.BufferGeometry {
+    const { fx } = this.b;
+    const pos = new Float32Array((segs + 1) * 2 * 3);
+    const idx: number[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const d = (i / segs) * length;
+      const cx = origin.x + fwdX * d;
+      const cz = origin.z + fwdZ * d;
+      const ax = cx + rightX * latA, az = cz + rightZ * latA;
+      const bx = cx + rightX * latB, bz = cz + rightZ * latB;
+      const ay = fx.ground(ax, az, origin.y) + lift;
+      const by = fx.ground(bx, bz, origin.y) + lift;
+      const o = i * 6;
+      pos[o] = ax; pos[o + 1] = ay; pos[o + 2] = az;
+      pos[o + 3] = bx; pos[o + 4] = by; pos[o + 5] = bz;
+      if (i < segs) {
+        const b = i * 2;
+        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.userData.own = true;
+    return geo;
+  }
+
+  /** Updates a terrain-draped rail strip to a new lateral center offset, snapping every vertex to true ground height. */
+  private updateDrapedStrip(geo: THREE.BufferGeometry, origin: THREE.Vector3, fwdX: number, fwdZ: number, rightX: number, rightZ: number, length: number, latA: number, latB: number, lift: number, segs: number): void {
+    const { fx } = this.b;
+    const attr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let i = 0; i <= segs; i++) {
+      const d = (i / segs) * length;
+      const cx = origin.x + fwdX * d;
+      const cz = origin.z + fwdZ * d;
+      const ax = cx + rightX * latA, az = cz + rightZ * latA;
+      const bx = cx + rightX * latB, bz = cz + rightZ * latB;
+      const o = i * 6;
+      arr[o] = ax; arr[o + 1] = fx.ground(ax, az, origin.y) + lift; arr[o + 2] = az;
+      arr[o + 3] = bx; arr[o + 4] = fx.ground(bx, bz, origin.y) + lift; arr[o + 5] = bz;
+    }
+    attr.needsUpdate = true;
+  }
+
+  /** The ground glows along the line a moment before it breaks, with terrain-draped closing danger rails. */
   riftComing(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, delay: number, team: number): void {
     const { fx } = this.b;
     const enemy = !this.b.friendly(team);
     const tint = this.b.rim(EARTH, team);
     const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
-    // Crisp flat danger corridor with inward-closing edge rails so Riftcleave is hyper-readable in 5v5 fights.
-    const corridor = new THREE.Group();
-    corridor.position.set(pos.x, pos.y + 0.08, pos.z);
-    corridor.rotation.y = yaw;
-    const floorMat = fx.flatMat(tint, enemy ? 0.24 : 0.12, true);
-    const floor = new THREE.Mesh(fx.planeGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.scale.set(halfWidth, length * 0.5, 1);
-    floor.position.set(0, 0, -length * 0.5);
-    const railMat = fx.flatMat(tint, enemy ? 0.92 : 0.65, true);
-    const leftRail = new THREE.Mesh(fx.planeGeo, railMat);
-    const rightRail = new THREE.Mesh(fx.planeGeo, railMat);
-    for (const rail of [leftRail, rightRail]) {
-      rail.rotation.x = -Math.PI / 2;
-      rail.scale.set(0.08, length * 0.5, 1);
-      rail.position.set(0, 0.02, -length * 0.5);
-    }
-    corridor.add(floor, leftRail, rightRail);
-    fx.addTransient([corridor], Math.max(0.05, delay), (t) => {
+    const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
+    const segs = Math.max(8, Math.round(length * 1.4));
+    const origin = pos.clone();
+    // Terrain-draped floor + inward-closing edge rails that conform smoothly to stairs, ramps, and uneven paving.
+    const floorMat = fx.flatMat(tint, enemy ? 0.24 : 0.13, true);
+    floorMat.polygonOffset = true;
+    floorMat.polygonOffsetFactor = -4;
+    const floor = new THREE.Mesh(this.drapedStripGeo(origin, fwdX, fwdZ, rightX, rightZ, length, -halfWidth, halfWidth, 0.06, segs), floorMat);
+    const railMat = fx.flatMat(tint, enemy ? 0.94 : 0.68, true);
+    railMat.polygonOffset = true;
+    railMat.polygonOffsetFactor = -5;
+    const leftGeo = this.drapedStripGeo(origin, fwdX, fwdZ, rightX, rightZ, length, -halfWidth - 0.08, -halfWidth + 0.08, 0.08, segs);
+    const rightGeo = this.drapedStripGeo(origin, fwdX, fwdZ, rightX, rightZ, length, halfWidth - 0.08, halfWidth + 0.08, 0.08, segs);
+    const leftRail = new THREE.Mesh(leftGeo, railMat);
+    const rightRail = new THREE.Mesh(rightGeo, railMat);
+    fx.addTransient([floor, leftRail, rightRail], Math.max(0.05, delay), (t) => {
       const inset = halfWidth - (halfWidth - 0.12) * t;
-      leftRail.position.x = -inset;
-      rightRail.position.x = inset;
-      floorMat.opacity = (enemy ? 0.24 : 0.12) * (0.65 + 0.35 * t);
-      railMat.opacity = (enemy ? 0.92 : 0.65) * (0.7 + 0.3 * t);
+      this.updateDrapedStrip(leftGeo, origin, fwdX, fwdZ, rightX, rightZ, length, -inset - 0.08, -inset + 0.08, 0.08, segs);
+      this.updateDrapedStrip(rightGeo, origin, fwdX, fwdZ, rightX, rightZ, length, inset - 0.08, inset + 0.08, 0.08, segs);
+      floorMat.opacity = (enemy ? 0.24 : 0.13) * (0.65 + 0.35 * t);
+      railMat.opacity = (enemy ? 0.94 : 0.68) * (0.7 + 0.3 * t);
     });
     this.b.along(pos, yaw, length, halfWidth * 0.3, (x, y, z) => {
-      fx.glow.spawn({ pos: this.b.v2.set(x, y + 0.08, z), vel: this.b.v1.set(0, fx.rand(0.3, 1), 0), life: delay + 0.1, size: [0.34, 0.08], color: tint, colorEnd: tint });
+      fx.streaks.spawn({ pos: this.b.v2.set(x, y + 0.08, z), vel: this.b.v1.set(0, fx.rand(1.2, 2.8), 0), life: delay + 0.08, width: 0.06, stretch: 0.07, color: tint, colorEnd: tint });
       this.b.fog({ pos: this.b.v2.set(x, y + 0.1, z), vel: this.b.v1.set(0, fx.rand(0.4, 1.2), 0), life: delay + fx.rand(0.1, 0.3), size: [0.3, 0.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1 });
     }, Math.round(length * 2));
     const marks = Math.max(4, Math.round(length * 1.2));
@@ -234,7 +297,7 @@ export class WarriorFx implements HeroFx {
     }
   }
 
-  /** Stone breaks up out of the ground along a line, stands a moment, and sinks back. */
+  /** Jagged basalt slabs erupt sequentially down the line, stand a moment, and sink back. */
   rift(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number): void {
     const { fx } = this.b;
     const shards: THREE.Mesh[] = [];
@@ -244,21 +307,26 @@ export class WarriorFx implements HeroFx {
       const along = share * length;
       if (along < 1.8) return;
       const grown = 0.45 + 0.55 * Math.min(1, (along - 1.8) / 5);
-      const shard = new THREE.Mesh(this.b.rootGeo, this.stoneMat);
+      const shard = new THREE.Mesh(this.b.basaltSlabGeo, this.stoneMat);
       shard.position.set(x, y - 0.06, z);
-      shard.rotation.set(fx.rand(-0.5, 0.5), fx.rand(0, Math.PI * 2), fx.rand(-0.5, 0.5));
-      shard.userData.h = fx.rand(0.9, 2.3) * grown;
-      shard.userData.w = fx.rand(1.7, 3) * (0.6 + 0.4 * grown);
+      shard.rotation.set(fx.rand(-0.35, 0.35), yaw + fx.rand(-0.7, 0.7), fx.rand(-0.35, 0.35));
+      shard.userData.h = fx.rand(1.0, 2.5) * grown;
+      shard.userData.w = fx.rand(1.4, 2.5) * (0.65 + 0.35 * grown);
+      shard.userData.delay = share * 0.16;
       shard.castShadow = true;
       shards.push(shard);
-      fx.paint.spawn({ pos: this.b.v2.set(x, y + 0.3, z), vel: this.b.v1.set(fx.rand(-3, 3), fx.rand(4, 9), fx.rand(-3, 3)), life: fx.rand(0.7, 1.2), size: [fx.rand(0.12, 0.26), 0.07], color: [0.42, 0.36, 0.3], gravity: 20 });
+      fx.shards.spawn({ pos: this.b.v2.set(x, y + 0.3, z), vel: this.b.v1.set(fx.rand(-3.5, 3.5), fx.rand(4.5, 10), fx.rand(-3.5, 3.5)), life: fx.rand(0.65, 1.15), size: [fx.rand(0.14, 0.28), 0.06], color: [0.46, 0.38, 0.3], gravity: 20, spin: fx.rand(-12, 12) });
+      fx.streaks.spawn({ pos: this.b.v2.set(x, y + 0.25, z), vel: this.b.v1.set(fx.rand(-2.5, 2.5), fx.rand(5, 11), fx.rand(-2.5, 2.5)), life: fx.rand(0.25, 0.5), width: 0.065, stretch: 0.075, color: EARTH.hot, colorEnd: EARTH.cool, gravity: 10, drag: 1.4 });
       if (shards.length % 2 === 0) this.b.fog({ pos: this.b.v2.set(x, y + 0.2, z), vel: this.b.v1.set(fx.rand(-1, 1), 1.4, fx.rand(-1, 1)), life: 0.9, size: [0.6, 1.9], color: DUST, colorEnd: DUST_END, alpha: 0.4, drag: 1.5 });
     }, Math.max(8, Math.round(length * 1.8)));
-    fx.addTransient(shards, 1.3, (t) => {
-      const rise = Math.min(1, t / 0.06);
-      const sink = Math.min(1, Math.max(0, (t - 0.65) / 0.35));
-      const up = (1 - Math.pow(1 - rise, 3)) * (1 - sink * sink);
-      for (const s of shards) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * up), s.userData.w);
+    fx.addTransient(shards, 1.35, (t) => {
+      for (const s of shards) {
+        const local = Math.max(0, t - (s.userData.delay as number));
+        const rise = Math.min(1, local / 0.07);
+        const sink = Math.min(1, Math.max(0, (t - 0.65) / 0.35));
+        const up = (1 - Math.pow(1 - rise, 3)) * (1 - sink * sink);
+        s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * up), s.userData.w);
+      }
     });
     const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
     const me = this.b.host.me();
@@ -267,8 +335,9 @@ export class WarriorFx implements HeroFx {
       // A few strides off, a full flash hides whoever the line has caught: close to the eye it is drawn smaller.
       const near = Math.min(1, Math.hypot(at.x - me.pos.x, at.z - me.pos.z) / 10);
       this.b.flash(at, EARTH.hot, 1.1 + 1.3 * near, 0.22);
-      fx.flashLight(at, EARTH.light, 30, 0.3);
+      fx.flashLight(at, EARTH.light, 36, 0.3);
     }
+    this.b.shock(0.42, this.b.v3.set(pos.x + fwdX * length * 0.4, pos.y + 0.6, pos.z + fwdZ * length * 0.4));
     for (const share of [0.25, 0.55, 0.85]) {
       const gx = pos.x + fwdX * length * share;
       const gz = pos.z + fwdZ * length * share;
@@ -276,10 +345,6 @@ export class WarriorFx implements HeroFx {
     }
   }
 
-  /**
-   * A Thunderhead is brought down out of the sky: a great bolt strikes where it lands, light floods the ground as
-   * far as it reaches, and a column of storm-light stands over it for a moment.
-   */
   /**
    * A blow on the shield the player holds up. It lands an arm's length from the eye, so nothing is drawn there that
    * would fill the view: what it throws off streams out past the shield's rim, and its light falls on the shield and
@@ -302,14 +367,14 @@ export class WarriorFx implements HeroFx {
       const a = fx.rand(0, Math.PI * 2);
       const across = this.b.v1.copy(side).multiplyScalar(Math.cos(a)).setY(Math.sin(a) * 0.8);
       const from = this.b.v2.copy(p).addScaledVector(out, 0.15).addScaledVector(across, fx.rand(0.25, 0.45));
-      fx.glow.spawn({ pos: from, vel: across.multiplyScalar(fx.rand(4, 8)).addScaledVector(out, fx.rand(1, 4)), life: fx.rand(0.18, 0.35), size: [fx.rand(0.035, 0.07), 0.01], color: palette.hot, colorEnd: palette.cool, gravity: 6, drag: 2.5 });
+      fx.streaks.spawn({ pos: from, vel: across.multiplyScalar(fx.rand(5, 10)).addScaledVector(out, fx.rand(1.5, 4.5)), life: fx.rand(0.16, 0.32), width: fx.rand(0.025, 0.05), stretch: 0.06, color: palette.hot, colorEnd: palette.cool, gravity: 6, drag: 2.5 });
     }
     fx.flashLight(this.b.v2.copy(p).addScaledVector(out, -0.3), palette.light, 10 + 14 * weight, 0.16);
     if (!ev.broken) return;
     // Splinters and iron flung out ahead, and dust where it was.
     const ahead = this.b.v2.copy(p).addScaledVector(out, 0.5);
-    for (let i = 0; i < 22; i++) {
-      fx.paint.spawn({ pos: ahead, vel: this.b.v1.copy(out).multiplyScalar(fx.rand(3, 8)).add(new THREE.Vector3(side.x * fx.rand(-4, 4), fx.rand(0.5, 4), side.z * fx.rand(-4, 4))), life: fx.rand(0.5, 0.9), size: [fx.rand(0.05, 0.1), 0.04], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 15, drag: 1 });
+    for (let i = 0; i < 24; i++) {
+      fx.shards.spawn({ pos: ahead, vel: this.b.v1.copy(out).multiplyScalar(fx.rand(3.5, 9)).add(new THREE.Vector3(side.x * fx.rand(-4, 4), fx.rand(0.5, 4.5), side.z * fx.rand(-4, 4))), life: fx.rand(0.5, 0.9), size: [fx.rand(0.06, 0.13), 0.04], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 15, drag: 1, spin: fx.rand(-12, 12) });
     }
     this.b.puff(this.b.v2.copy(p).addScaledVector(out, 1.6), DUST, DUST_END, 5, [0.4, 1.2], 0.35, 0.8);
     fx.flashLight(ahead, STEEL.light, 30, 0.25);
@@ -320,16 +385,17 @@ export class WarriorFx implements HeroFx {
     const { fx } = this.b;
     const across = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const facing = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 32; i++) {
       const at = this.b.v2.copy(pos).addScaledVector(across, fx.rand(-1, 1) * halfWidth).setY(pos.y + fx.rand(-1, 1) * halfHeight);
       const way = fx.rand(0, 1) < 0.5 ? -1 : 1;
-      fx.paint.spawn({ pos: at, vel: this.b.v1.copy(facing).multiplyScalar(way * fx.rand(2, 6)).addScaledVector(across, fx.rand(-2, 2)).setY(fx.rand(1, 4)), life: fx.rand(0.6, 1.1), size: [fx.rand(0.08, 0.18), 0.06], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 14, drag: 0.8 });
+      fx.shards.spawn({ pos: at, vel: this.b.v1.copy(facing).multiplyScalar(way * fx.rand(2.5, 7)).addScaledVector(across, fx.rand(-2.5, 2.5)).setY(fx.rand(1.2, 4.5)), life: fx.rand(0.6, 1.15), size: [fx.rand(0.1, 0.22), 0.05], color: i % 3 === 0 ? IRON : SPLINTER, gravity: 14, drag: 0.8, spin: fx.rand(-14, 14) });
     }
-    this.b.sparks(pos, null, STEEL, 18, 8, 0.16, 9);
+    this.b.sparks(pos, null, STEEL, 20, 9, 0.16, 9);
     this.b.flash(pos, color, 2.2, 0.25);
     const foot = this.b.v3.copy(pos).setY(pos.y - halfHeight + 0.2);
     this.b.puff(foot, DUST, DUST_END, 6, [0.5, 1.5], 0.4, halfWidth);
     fx.flashLight(pos, STEEL.light, 36, 0.3);
+    this.b.shock(0.28, pos);
   }
 
   /**

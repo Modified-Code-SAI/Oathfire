@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { DECAL_KINDS, Decals, decalMaterial } from './decals';
+import { DECAL_KINDS, Decals, createMapSurfaceProbe, decalMaterial } from './decals';
 import { Effects, type Ground } from './fx';
 
 const flatGround: Ground = () => 0;
@@ -227,6 +227,82 @@ describe('persistent battle decals', () => {
     expect(d2.activeCount).toBe(1);
     expect(d2.mesh.material).toBe(mat);
     d2.dispose();
+  });
+
+  it('rejects mid-air and barrier hits, aligns sloped normals, and clamps decal radius at ledges via createMapSurfaceProbe', () => {
+    const scene = new THREE.Group();
+    // Mock map geometry: a 10x10 horizontal ledge at y=2 for x in [-5, 5], z in [-5, 5],
+    // a 30-degree ramp for x in [10, 20], and a narrow 0.15m beam at x in [30, 30.15].
+    const slopeNormal = new THREE.Vector3(-0.5, Math.sqrt(3) / 2, 0).normalize();
+    const raycast = (origin: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, maxDist: number) => {
+      // Check horizontal ledge at y = 2 when ray goes downward.
+      if (dir.y < -0.5) {
+        if (origin.x >= -5 && origin.x <= 5 && origin.z >= -5 && origin.z <= 5 && origin.y >= 2) {
+          const dist = (origin.y - 2) / -dir.y;
+          if (dist >= 0 && dist <= maxDist) return { distance: dist, normal: { x: 0, y: 1, z: 0 } };
+        }
+        // 30-degree ramp at x in [10, 20], y = (x - 10) * tan(30°).
+        if (origin.x >= 10 && origin.x <= 20 && Math.abs(origin.z) <= 5) {
+          const surfY = (origin.x - 10) * Math.tan(Math.PI / 6);
+          const dist = (origin.y - surfY) / -dir.y;
+          if (dist >= 0 && dist <= maxDist) return { distance: dist, normal: { x: slopeNormal.x, y: slopeNormal.y, z: slopeNormal.z } };
+        }
+        // Thin 0.15m rail at x in [30, 30.15], y = 2.
+        if (origin.x >= 30 && origin.x <= 30.15 && Math.abs(origin.z) <= 5 && origin.y >= 2) {
+          const dist = (origin.y - 2) / -dir.y;
+          if (dist >= 0 && dist <= maxDist) return { distance: dist, normal: { x: 0, y: 1, z: 0 } };
+        }
+      }
+      // Also support rays cast along -slopeNormal onto the ramp.
+      if (dir.x > 0.2 && dir.y < -0.5 && origin.x >= 9 && origin.x <= 21 && Math.abs(origin.z) <= 5) {
+        const num = (origin.x - 10) * slopeNormal.x + origin.y * slopeNormal.y;
+        const den = -(dir.x * slopeNormal.x + dir.y * slopeNormal.y);
+        if (den > 1e-4) {
+          const dist = num / den;
+          const hx = origin.x + dir.x * dist;
+          if (dist >= 0 && dist <= maxDist && hx >= 10 && hx <= 20) {
+            return { distance: dist, normal: { x: slopeNormal.x, y: slopeNormal.y, z: slopeNormal.z } };
+          }
+        }
+      }
+      return null;
+    };
+
+    const barriers = [{ pos: { x: 0, y: 3, z: 0 }, yaw: 0, halfWidth: 2, halfHeight: 1.5 }];
+    const probe = createMapSurfaceProbe(raycast, () => barriers);
+    const decals = new Decals(scene, flatGround, 16, probe);
+
+    // 1. Mid-air point with no map surface nearby is rejected completely.
+    decals.spawn('scorch', { x: 0, y: 10, z: 0 }, UP, 1.5);
+    expect(decals.activeCount).toBe(0);
+
+    // 2. Point on an active dynamic barrier is rejected (never leaves mid-air sticker when barrier breaks).
+    decals.spawn('scorch', { x: 0, y: 2.02, z: 0 }, UP, 1.0);
+    expect(decals.activeCount).toBe(0);
+
+    // 3. Point near ledge edge (x=4.5, 0.5m from x=5 drop-off) clamps radius so it never overhangs!
+    decals.spawn('scorch', { x: 4.5, y: 2.0, z: 0 }, UP, 2.2);
+    expect(decals.activeCount).toBe(1);
+    const edgeMat = new THREE.Matrix4();
+    decals.mesh.getMatrixAt(0, edgeMat);
+    const edgeScale = new THREE.Vector3();
+    edgeMat.decompose(new THREE.Vector3(), new THREE.Quaternion(), edgeScale);
+    // Mesh diameter is radius*2 (plane is 2x2? No, PlaneGeometry(1,1) scaled by radius*2 -> radius <= 0.5 => scale.x <= 1.05).
+    expect(edgeScale.x / 2).toBeLessThanOrEqual(0.55);
+    expect(edgeScale.x / 2).toBeGreaterThanOrEqual(0.22);
+
+    // 4. Point on a 30-degree ramp aligns to the true slope normal instead of sticking out horizontally!
+    const rampY = (15 - 10) * Math.tan(Math.PI / 6);
+    decals.spawn('frost', { x: 15, y: rampY, z: 0 }, UP, 1.4);
+    expect(decals.activeCount).toBe(2);
+    const slope = readMatrixPosAndNormal(decals, 1);
+    expect(slope.normal.dot(slopeNormal)).toBeGreaterThan(0.99);
+
+    // 5. Surface narrower than 0.22m radius (0.15m rail) is skipped cleanly.
+    decals.spawn('gouge', { x: 30.07, y: 2.0, z: 0 }, UP, 1.0);
+    expect(decals.activeCount).toBe(2);
+
+    decals.dispose();
   });
 });
 

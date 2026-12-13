@@ -42,11 +42,13 @@ export class NecromancerFx implements HeroFx {
         break;
       }
       case 'brittleHex': {
-        // A thin cold line, and a crack of pale light where it lands.
+        // A thin cold line, crystalline shell flash, and pale splinters where it lands.
         const to = this.b.reach(ev, sim, GRAVE, 0.03, 0.3);
         if (!to) break;
-        this.b.flash(to, [1.3, 1.5, 1.3], 1.3, 0.25);
-        this.b.scraps(to, null, [0.92, 0.95, 0.88], 10, 4, 0.08);
+        const target = ev.target === null ? undefined : sim.unit(ev.target);
+        if (target) this.b.shell(target, [1.2, 1.38, 1.2], 0.5, 0.42);
+        this.b.flash(to, [1.3, 1.5, 1.3], 1.35, 0.25);
+        this.b.scraps(to, null, [0.92, 0.96, 0.88], 14, 5, 0.11);
         break;
       }
       case 'charnelRush':
@@ -58,8 +60,23 @@ export class NecromancerFx implements HeroFx {
         this.b.pillar(feet, 1, 8, GRAVE.paintMid, 0.8);
         this.b.wave(feet, NECROMANCER.bonetide.ring + 2, this.b.rim(GRAVE, unit.team), 0.6, 0.9, true);
         this.b.flash(chest, GRAVE.hot, 3, 0.35);
+        this.b.shock(0.45, feet);
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          const r = NECROMANCER.bonetide.ring * fx.rand(0.5, 1.05);
+          fx.streaks.spawn({
+            pos: this.b.v2.set(feet.x + Math.cos(a) * r, feet.y + 0.15, feet.z + Math.sin(a) * r),
+            vel: this.b.v1.set(-Math.sin(a) * 2.5, fx.rand(4, 9), Math.cos(a) * 2.5),
+            life: fx.rand(0.4, 0.75),
+            width: 0.065,
+            stretch: 0.075,
+            color: GRAVE.hot,
+            colorEnd: GRAVE.cool,
+            drag: 1.4,
+          });
+        }
         fx.decal('blight', feet, UP, 3.2, 11);
-        fx.flashLight(chest, GRAVE.light, 60, 0.45);
+        fx.flashLight(chest, GRAVE.light, 64, 0.45);
         break;
       case 'barrowSleep':
         // The earth closes over him.
@@ -89,15 +106,16 @@ export class NecromancerFx implements HeroFx {
         this.b.slam(p, ev.radius, GRAVE, BONE, 'blight');
         break;
       case 'charnelRush': {
-        // A skeleton going off: bone in every direction.
+        // A skeleton going off: bone shrapnel and grave streaks in every direction.
         const middle = this.b.v3.set(p.x, p.y + 0.8, p.z);
         this.b.flash(middle, GRAVE.hot, 2.2, 0.22);
-        this.b.scraps(middle, null, BONE, 16, 8, 0.14);
-        this.b.sparks(middle, null, GRAVE, 12, 8, 0.15, 5);
+        this.b.scraps(middle, null, BONE, 20, 9, 0.15);
+        this.b.sparks(middle, null, GRAVE, 16, 9, 0.15, 5);
         this.b.wave(p, ev.radius, unit ? this.b.rim(GRAVE, unit.team) : GRAVE.paintHot, 0.4, 0.9, true);
         this.b.puff(middle, [0.5, 0.55, 0.45], [0.7, 0.72, 0.62], 4, [0.5, 1.6], 0.4, 1.4);
+        this.b.shock(0.3, p);
         fx.decal('blight', p, UP, ev.radius * 0.75, 9);
-        fx.flashLight(middle, GRAVE.light, 26, 0.25);
+        fx.flashLight(middle, GRAVE.light, 30, 0.25);
         break;
       }
       default:
@@ -125,18 +143,18 @@ export class NecromancerFx implements HeroFx {
     way.normalize();
     const back = p.clone().addScaledVector(way, (unit?.radius ?? 0.4) * 1.3);
     const skewer = bodies >= 2;
-    for (let i = 0, count = skewer ? 14 : 8; i < count; i++) {
-      fx.paint.spawn({ pos: back, vel: fx.randomDir(this.b.v1, way, 0.45).multiplyScalar(fx.rand(4, skewer ? 13 : 10)), life: fx.rand(0.35, 0.6), size: [fx.rand(0.06, 0.11), 0.04], color: BONE, gravity: 12, drag: 1.2 });
+    for (let i = 0, count = skewer ? 16 : 9; i < count; i++) {
+      fx.shards.spawn({ pos: back, vel: fx.randomDir(this.b.v1, way, 0.45).multiplyScalar(fx.rand(4.5, skewer ? 14 : 11)), life: fx.rand(0.35, 0.65), size: [fx.rand(0.08, 0.15), 0.04], color: BONE, gravity: 12, drag: 1.2, spin: fx.rand(-14, 14) });
     }
-    for (let i = 0, count = skewer ? 10 : 5; i < count; i++) {
-      fx.glow.spawn({ pos: back, vel: fx.randomDir(this.b.v1, way, 0.3).multiplyScalar(fx.rand(9, 16)), life: fx.rand(0.1, 0.2), size: [0.13, 0.01], color: GRAVE.hot, colorEnd: GRAVE.cool, drag: 3 });
+    for (let i = 0, count = skewer ? 12 : 6; i < count; i++) {
+      fx.streaks.spawn({ pos: back, vel: fx.randomDir(this.b.v1, way, 0.3).multiplyScalar(fx.rand(11, 19)), life: fx.rand(0.12, 0.24), width: 0.055, stretch: 0.075, color: GRAVE.hot, colorEnd: GRAVE.cool, drag: 3 });
     }
     this.b.puff(back, [0.3, 0.6, 0.35], [0.5, 0.7, 0.5], skewer ? 3 : 1, [0.3, 0.9], 0.3, 0.6);
     if (!skewer) return;
     const more = Math.min(3, bodies - 2);
     this.b.flash(p, GRAVE.hot, 1.2 + 0.2 * more, 0.2);
-    this.b.ring(p, way, 0.7 + 0.25 * more, GRAVE.paintMid, 0.2);
-    fx.flashLight(p, GRAVE.light, 18, 0.16);
+    this.b.ring(p, way, 0.7 + 0.25 * more, GRAVE.paintMid, 0.22);
+    fx.flashLight(p, GRAVE.light, 20, 0.16);
   }
 
   /** A drain takes hold: a snap of grave-light on its victim, as if a cold hand had closed on them. */
@@ -163,11 +181,11 @@ export class NecromancerFx implements HeroFx {
     const own = caster === me.id;
     const body = sim.unit(victim);
     if (body && body !== me && this.b.seen(sim, body)) {
-      for (let i = 0, count = dry ? 16 : 5; i < count; i++) {
+      for (let i = 0, count = dry ? 18 : 6; i < count; i++) {
         const turn = fx.rand(0, Math.PI * 2), r = body.radius * fx.rand(0.9, 1.5);
         const from = this.b.v2.set(body.pos.x + Math.cos(turn) * r, body.pos.y + fx.rand(0.2, body.height * 0.95), body.pos.z + Math.sin(turn) * r);
         const life = fx.rand(0.14, 0.24);
-        fx.glow.spawn({ pos: from, vel: this.b.v1.copy(channel.a).sub(from).divideScalar(life), life, size: [0.05, dry ? 0.2 : 0.15], color: palette.cool, colorEnd: palette.hot });
+        fx.streaks.spawn({ pos: from, vel: this.b.v1.copy(channel.a).sub(from).divideScalar(life), life, width: dry ? 0.065 : 0.045, stretch: 0.075, color: palette.hot, colorEnd: palette.cool });
       }
       if (dry) {
         this.b.flash(channel.a, palette.paintHot, 1.6, 0.3);
@@ -199,8 +217,8 @@ export class NecromancerFx implements HeroFx {
   }
 
   /**
-   * Pale Acre draws life up out of whoever stands on it and back to the necromancer: motes lift off them, and a
-   * draught of green runs from them to him. Into his own eye it ends low, at his hands.
+   * Pale Acre draws life up out of whoever stands on it and back to the necromancer: motes lift off them, and
+   * racing streaks of green run from them to him. Into his own eye it ends low, at his hands.
    */
   draught(sim: WorldView, owner: number, victim: number): void {
     const body = sim.unit(victim), hand = sim.unit(owner);
@@ -213,8 +231,8 @@ export class NecromancerFx implements HeroFx {
     const to = new THREE.Vector3(hand.pos.x, hand.pos.y + hand.height * (own ? 0.45 : 0.6), hand.pos.z);
     for (let i = 0; i < 4; i++) {
       const from = this.b.v2.set(body.pos.x + fx.rand(-0.3, 0.3), body.pos.y + fx.rand(0.6, body.height * 0.9), body.pos.z + fx.rand(-0.3, 0.3));
-      const life = fx.rand(0.6, 0.85);
-      fx.glow.spawn({ pos: from, vel: this.b.v1.copy(to).sub(from).divideScalar(life), life, size: [own ? 0.17 : 0.24, 0.06], color: GRAVE.hot, colorEnd: GRAVE.mid });
+      const life = fx.rand(0.45, 0.7);
+      fx.streaks.spawn({ pos: from, vel: this.b.v1.copy(to).sub(from).divideScalar(life), life, width: own ? 0.04 : 0.065, stretch: 0.07, color: GRAVE.hot, colorEnd: GRAVE.mid });
     }
   }
 

@@ -6,10 +6,35 @@ import type { WorldView } from '../../world';
 import type { SimEvent, ZoneKind } from '../../../sim/types';
 import { glowMap } from '../viewmodel';
 import { FIRE, GroundSheet, type Palette, UP, heatMap, shockMap, sigilMap, tv } from '../fx';
+import { RibbonTrail } from '../ribbon';
+import {
+  AegisDome,
+  ZONE_STYLE,
+  type ZoneStyle,
+  type ZoneSurface,
+  createCaltropGeo,
+  zoneSurfaceMaterial,
+} from '../vfxShaders';
 import type { Brush } from './brush';
 import { BY_ZONE, CARRIED, DUSK, FOE_RIM, LEAF, SUN, WHITE } from './palettes';
-import { DOME_NEAR, domeMat } from './pictures';
+import { DOME_NEAR } from './pictures';
 import { FADE } from './views';
+
+const STYLE_OF_ZONE: Record<ZoneKind, ZoneStyle> = {
+  sunward: ZONE_STYLE.sacred,
+  aegis: ZONE_STYLE.sacred,
+  vigil: ZONE_STYLE.sacred,
+  pilgrimsHalo: ZONE_STYLE.sacred,
+  scouringLight: ZONE_STYLE.sacred,
+  carriedVigil: ZONE_STYLE.sacred,
+  emberRain: ZONE_STYLE.magma,
+  cinderPatch: ZONE_STYLE.magma,
+  emberTrail: ZONE_STYLE.magma,
+  paleAcre: ZONE_STYLE.necrotic,
+  hemlockCloud: ZONE_STYLE.venom,
+  caltrops: ZONE_STYLE.venom,
+  briarPatch: ZONE_STYLE.nature,
+};
 
 interface ZoneView {
   kind: ZoneKind;
@@ -17,9 +42,11 @@ interface ZoneView {
   pos: THREE.Vector3;
   radius: number;
   fill: GroundSheet;
-  sigil: GroundSheet;
+  surface: ZoneSurface | null;
+  sigil: GroundSheet | null;
   dome: THREE.Mesh | null;
-  /** Solid things that stand in the circle for as long as it lasts: the briars of a Briar Patch. */
+  domeFx: AegisDome | null;
+  /** Solid things that stand in the circle for as long as it lasts: briars or 3D iron caltrops. */
   growth: THREE.Mesh[];
   /** Where the circle was last laid over the ground. A carried one is laid again as it goes. */
   laid: THREE.Vector3;
@@ -42,6 +69,7 @@ interface Warning {
   age: number;
   /** What is falling toward the mark, if anything is. */
   falling: THREE.Object3D | null;
+  ribbon: RibbonTrail | null;
   from: THREE.Vector3;
   to: THREE.Vector3;
 }
@@ -50,12 +78,16 @@ export class Zones {
   private readonly zones = new Map<number, ZoneView>();
   /** What is shown where a strike is on its way, by strike. */
   private readonly warnings = new Map<number, Warning>();
-  readonly domeGeo = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  readonly domeGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
   /** A briar: darker and greener than a root. */
   readonly briarMat = new THREE.MeshStandardMaterial({ color: 0x4f5a26, emissive: 0x1c2410, roughness: 0.95, metalness: 0, flatShading: true });
+  /** Forged iron spikes for Rogue's Strewn Caltrops. */
+  readonly caltropGeo = createCaltropGeo();
+  readonly caltropMat = new THREE.MeshStandardMaterial({ color: 0x626776, emissive: 0x241436, roughness: 0.35, metalness: 0.78, flatShading: true });
 
   constructor(private readonly b: Brush) {
     this.briarMat.userData.shared = true;
+    this.caltropMat.userData.shared = true;
   }
 
   /** A circle has run its time, or was put out: it fades, and a dome over it lifts. */
@@ -88,12 +120,15 @@ export class Zones {
     fx.scene.add(fill.mesh, edge.mesh);
     // It comes in on a slant, the way the great meteor does.
     const from = at.clone();
+    let ribbon: RibbonTrail | null = null;
     if (falling) {
       from.add(this.b.v1.set(-4.5, 17, 5.5));
       falling.position.copy(from);
-      fx.scene.add(falling);
+      ribbon = new RibbonTrail(0.32, 0.28, palette.hot, palette.cool, 0.88, 12);
+      ribbon.step(from, 0);
+      fx.scene.add(falling, ribbon.mesh);
     }
-    this.warnings.set(strike, { fill, edge, sweep, enemy, delay, age: 0, falling, from, to: at.clone() });
+    this.warnings.set(strike, { fill, edge, sweep, enemy, delay, age: 0, falling, ribbon, from, to: at.clone() });
   }
 
   dropWarning(strike: number): void {
@@ -106,6 +141,7 @@ export class Zones {
       this.b.fx.scene.remove(warning.sweep.mesh);
       warning.sweep.dispose();
     }
+    warning.ribbon?.dispose();
     if (warning.falling) {
       this.b.fx.scene.remove(warning.falling);
       warning.falling.traverse((node) => ((node as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
@@ -117,38 +153,48 @@ export class Zones {
     const { fx } = this.b;
     const palette = BY_ZONE[ev.kind];
     const pos = tv(ev.pos);
-    // A trail of fire is a row of small fires that run into each other: a soft pool of heat under each, and no rim.
-    const fill = new GroundSheet(fx.drawnMat(ev.kind === 'emberTrail' ? glowMap() : heatMap(), palette.paintMid, 0.34, true));
-    const sigil = new GroundSheet(fx.drawnMat(sigilMap(), this.b.rim(palette, ev.team), 0.9));
-    fill.drape(pos, ev.radius, this.b.level, 0.06);
-    sigil.like(fill);
-    sigil.mesh.renderOrder = 1;
+    const enemy = !this.b.friendly(ev.team);
+    const rim = this.b.rim(palette, ev.team);
+    let fill: GroundSheet;
+    let surface: ZoneSurface | null = null;
+    let sigil: GroundSheet | null = null;
+
+    if (ev.kind === 'emberTrail') {
+      // A trail of fire is a row of small fires that run into each other: a soft pool of heat under each, no rim.
+      fill = new GroundSheet(fx.drawnMat(glowMap(), palette.paintMid, 0.36, true));
+      fill.drape(pos, ev.radius, this.b.level, 0.06);
+      fx.scene.add(fill.mesh);
+    } else {
+      // Hero-themed animated elemental ground shader with high-readability friend/foe outer boundary.
+      surface = zoneSurfaceMaterial(palette.paintMid, palette.paintHot, rim, STYLE_OF_ZONE[ev.kind], enemy, 0.94);
+      fill = new GroundSheet(surface.material);
+      fill.drape(pos, ev.radius, this.b.level, 0.06);
+      fill.mesh.renderOrder = 1;
+      fx.scene.add(fill.mesh);
+    }
+
     let dome: THREE.Mesh | null = null;
+    let domeFx: AegisDome | null = null;
     if (ev.kind === 'aegis') {
-      dome = new THREE.Mesh(this.domeGeo, domeMat(fx, palette.paintMid));
+      domeFx = new AegisDome(enemy ? FOE_RIM : palette.paintMid, enemy ? [1.6, 0.75, 0.4] : palette.paintHot);
+      dome = new THREE.Mesh(this.domeGeo, domeFx.material);
       dome.position.copy(pos);
       dome.scale.setScalar(ev.radius);
       dome.renderOrder = 2;
       fx.scene.add(dome);
     }
-    fx.scene.add(fill.mesh, sigil.mesh);
-    const growth = ev.kind === 'briarPatch' ? this.briars(pos, ev.radius) : [];
-    this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, sigil, dome, growth, laid: pos.clone(), age: 0, ending: -1, flare: dome ? 1 : 0, rippled: 9 });
+    const growth = ev.kind === 'briarPatch' ? this.briars(pos, ev.radius) : ev.kind === 'caltrops' ? this.caltrops(pos, ev.radius) : [];
+    this.zones.set(ev.zone, { kind: ev.kind, palette, pos, radius: ev.radius, fill, surface, sigil, dome, domeFx, growth, laid: pos.clone(), age: 0, ending: -1, flare: dome ? 1 : 0, rippled: 9 });
     if (ev.kind === 'hemlockCloud') {
       fx.decal('blight', pos, UP, ev.radius * 0.9, Math.max(ev.duration + 2, 10));
-      // The flask's own splash announced it. The cloud is the thing to see, and it is drawn as it hangs there.
       return;
     }
     if (ev.kind === 'cinderPatch') {
-      // Burning ground comes with no ceremony: the bolt's own splash announced it.
       fx.scorch(pos, UP, ev.radius * 0.8, PYROMANCER.lingeringCinder.patchDuration + 3);
       return;
     }
     if (ev.kind === 'emberTrail') {
-      // The trail of an Emberstep is a row of small fires, not a row of circles: no rim, and the ground left black.
-      sigil.mesh.visible = false;
       fx.scorch(pos, UP, ev.radius * 0.9, ev.duration + 3);
-      // It catches all at once: a few tall flames leap from each fire as it is lit.
       for (let i = 0; i < 4; i++) this.b.flame(pos.x + fx.rand(-0.6, 0.6), pos.y, pos.z + fx.rand(-0.6, 0.6), fx.rand(0.9, 1.3), fx.rand(0.3, 0.5), fx.rand(2.5, 4.5));
       return;
     }
@@ -163,31 +209,41 @@ export class Zones {
       fx.decal('blight', pos, UP, ev.radius * 0.9, Math.max(ev.duration + 2, 10));
     }
     this.b.wave(pos, ev.radius, palette.paintHot, 0.4, 0.45, true);
-    fx.flashLight(this.b.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 40, 0.35);
+    fx.flashLight(this.b.v3.set(pos.x, pos.y + 1.2, pos.z), palette.light, 44, 0.36);
   }
 
   /**
    * The Aegis comes down over everyone near the templar: a column of light up from her, a ring of it running out
-   * over the ground to where the dome meets it, and light leaping up all round its edge. The dome itself flares
-   * bright as it closes and settles (in the update).
+   * over the ground to where the dome meets it, and light leaping up all round its edge.
    */
   private domeRaised(pos: THREE.Vector3, radius: number, palette: Palette): void {
     const { fx } = this.b;
-    this.b.pillar(pos, 1.1, 12, palette.paintHot, 0.7, 0.7);
-    this.b.wave(pos, radius, palette.paintHot, 0.5, 0.8, true);
-    this.b.wave(pos, radius * 0.55, [1.4, 1.3, 1.0], 0.35, 0.5, true);
-    const n = 36;
+    this.b.pillar(pos, 1.15, 13, palette.paintHot, 0.75, 0.75);
+    this.b.wave(pos, radius, palette.paintHot, 0.55, 0.85, true);
+    this.b.wave(pos, radius * 0.55, [1.4, 1.3, 1.0], 0.35, 0.55, true);
+    this.b.shock(0.45, pos);
+    const n = fx.scaleCount(36);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + fx.rand(-0.05, 0.05);
       const x = pos.x + Math.cos(a) * radius, z = pos.z + Math.sin(a) * radius;
-      fx.glow.spawn({ pos: this.b.v2.set(x, fx.ground(x, z, pos.y) + 0.1, z), vel: this.b.v1.set(Math.cos(a) * 0.6, fx.rand(3.5, 7), Math.sin(a) * 0.6), life: fx.rand(0.45, 0.8), size: [0.22, 0.02], color: palette.hot, colorEnd: palette.cool, gravity: 3, drag: 1 });
+      fx.streaks.spawn({
+        pos: this.b.v2.set(x, fx.ground(x, z, pos.y) + 0.1, z),
+        vel: this.b.v1.set(Math.cos(a) * 0.6, fx.rand(4.5, 8.5), Math.sin(a) * 0.6),
+        life: fx.rand(0.42, 0.78),
+        width: 0.075,
+        stretch: 0.055,
+        color: palette.hot,
+        colorEnd: palette.cool,
+        gravity: 3,
+        drag: 1.1,
+      });
     }
-    fx.flashLight(this.b.v3.set(pos.x, pos.y + 2.5, pos.z), palette.light, 70, 0.5);
+    fx.flashLight(this.b.v3.set(pos.x, pos.y + 2.5, pos.z), palette.light, 85, 0.5);
   }
 
   /**
-   * A blow turned aside by a dome, seen where it would have come through: a ripple of light over the dome on the
-   * line from whoever it saved toward whoever struck. A blow struck from inside the dome makes none.
+   * A blow turned aside by a dome, seen where it would have come through: triggers a 3D shader ripple across
+   * the AegisDome plus directional sparks.
    */
   domeRipple(sim: WorldView, ev: Extract<SimEvent, { type: 'immune' }>): void {
     const target = sim.unit(ev.target), source = sim.unit(ev.source);
@@ -198,19 +254,18 @@ export class Zones {
       const toward = this.b.a2.set(source.pos.x, source.pos.y + source.height * 0.8, source.pos.z).sub(o);
       if (this.b.a3.set(source.pos.x, source.pos.y, source.pos.z).distanceTo(zone.pos) < zone.radius) return;
       toward.normalize();
-      // Where the line out from the one saved meets the dome.
       const off = this.b.a3.copy(o).sub(zone.pos);
       const b = toward.dot(off), c = off.lengthSq() - zone.radius * zone.radius;
       const along = -b + Math.sqrt(Math.max(0, b * b - c));
       const at = o.addScaledVector(toward, along);
       if (at.y < zone.pos.y + 0.2) at.y = zone.pos.y + 0.2;
-      zone.flare = Math.max(zone.flare, 0.45);
+      zone.flare = Math.max(zone.flare, 0.55);
+      const normal = this.b.a3.copy(at).sub(zone.pos).normalize();
+      zone.domeFx?.struck(normal, 0.9);
       if (zone.rippled < 0.06) return;
       zone.rippled = 0;
-      const normal = this.b.a3.copy(at).sub(zone.pos).normalize();
-      this.b.ring(at, normal, 1.3, zone.palette.paintHot, 0.35);
-      this.b.ring(at, normal, 0.6, [1.5, 1.4, 1.1], 0.2);
-      this.b.sparks(at, normal, SUN, 5, 4, 0.12, 4);
+      this.b.ring(at, normal, 1.2, zone.palette.paintHot, 0.34);
+      this.b.sparks(at, normal, SUN, 7, 5, 0.12, 4);
       return;
     }
   }
@@ -224,7 +279,6 @@ export class Zones {
       const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0.02, 1)) * radius * 0.94;
       const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
       const y = fx.ground(x, z, pos.y);
-      // Nothing grows in mid-air where the ground drops away, or up the side of a crate.
       if (Math.abs(y - pos.y) > 1.3) continue;
       const stem = new THREE.Mesh(this.b.rootGeo, this.briarMat);
       stem.position.set(x, y - 0.05, z);
@@ -239,14 +293,39 @@ export class Zones {
     return stems;
   }
 
+  /** 3D metallic four-spiked iron caltrops scattered over the draped ground for Rogue's Strewn Caltrops. */
+  private caltrops(pos: THREE.Vector3, radius: number): THREE.Mesh[] {
+    const { fx } = this.b;
+    const spikes: THREE.Mesh[] = [];
+    const count = Math.min(28, Math.max(12, Math.round(radius * radius * 1.1)));
+    for (let i = 0; i < count; i++) {
+      const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0.04, 0.95)) * radius;
+      const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
+      const y = fx.ground(x, z, pos.y);
+      if (Math.abs(y - pos.y) > 1.1) continue;
+      const spike = new THREE.Mesh(this.caltropGeo, this.caltropMat);
+      spike.position.set(x, y + 0.04, z);
+      spike.rotation.y = fx.rand(0, Math.PI * 2);
+      spike.userData.h = fx.rand(0.95, 1.35);
+      spike.userData.w = spike.userData.h;
+      spike.scale.setScalar(0.001);
+      spike.castShadow = true;
+      spikes.push(spike);
+      fx.scene.add(spike);
+    }
+    return spikes;
+  }
+
   private dropZone(id: number): void {
     const zone = this.zones.get(id);
     if (!zone) return;
-    // The briars' shape and paint are shared, so only the stems themselves go.
     for (const stem of zone.growth) this.b.fx.scene.remove(stem);
-    this.b.fx.scene.remove(zone.fill.mesh, zone.sigil.mesh);
+    this.b.fx.scene.remove(zone.fill.mesh);
     zone.fill.dispose();
-    zone.sigil.dispose();
+    if (zone.sigil) {
+      this.b.fx.scene.remove(zone.sigil.mesh);
+      zone.sigil.dispose();
+    }
     if (zone.dome) {
       this.b.fx.scene.remove(zone.dome);
       (zone.dome.material as THREE.Material).dispose();
@@ -254,13 +333,22 @@ export class Zones {
     this.zones.delete(id);
   }
 
-  /** A dome whose time is up lets go of its light: motes lift off all over it. */
+  /** A dome whose time is up lets go of its light: motes and streaks lift off all over it. */
   private domeLifts(zone: ZoneView): void {
     const { fx } = this.b;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0, n = fx.scaleCount(40); i < n; i++) {
       const a = fx.rand(0, Math.PI * 2), up = Math.acos(fx.rand(0.05, 1));
       const r = zone.radius;
-      fx.glow.spawn({ pos: this.b.v2.set(zone.pos.x + Math.cos(a) * Math.sin(up) * r, zone.pos.y + Math.cos(up) * r, zone.pos.z + Math.sin(a) * Math.sin(up) * r), vel: this.b.v1.set(0, fx.rand(0.8, 2), 0), life: fx.rand(0.6, 1.1), size: [0.16, 0.02], color: zone.palette.hot, colorEnd: zone.palette.cool, drag: 0.6 });
+      fx.streaks.spawn({
+        pos: this.b.v2.set(zone.pos.x + Math.cos(a) * Math.sin(up) * r, zone.pos.y + Math.cos(up) * r, zone.pos.z + Math.sin(a) * Math.sin(up) * r),
+        vel: this.b.v1.set(0, fx.rand(1.2, 3.2), 0),
+        life: fx.rand(0.55, 1.05),
+        width: 0.055,
+        stretch: 0.05,
+        color: zone.palette.hot,
+        colorEnd: zone.palette.cool,
+        drag: 0.6,
+      });
     }
   }
 
@@ -285,46 +373,53 @@ export class Zones {
         }
       }
       if (CARRIED.has(zone.kind) && zone.ending < 0) {
-        // A circle that is carried goes where its bearer goes. It slides with them, and is laid over the
-        // ground afresh each time they have gone a stride, so it still follows steps and slopes.
         const live = sim.zones.find((z) => z.id === id);
         if (live) {
           zone.pos.set(live.pos.x, live.pos.y, live.pos.z);
           if (zone.pos.distanceToSquared(zone.laid) > 1) {
             zone.fill.drape(zone.pos, zone.radius, this.b.level, 0.06);
-            zone.sigil.like(zone.fill);
+            zone.sigil?.like(zone.fill);
             zone.laid.copy(zone.pos);
           } else {
             zone.fill.mesh.position.copy(zone.pos);
-            zone.sigil.mesh.position.copy(zone.pos);
+            if (zone.sigil) zone.sigil.mesh.position.copy(zone.pos);
           }
         }
       }
       const grow = Math.min(1, zone.age / 0.25);
-      const beat = 0.85 + Math.sin(time * 5 + id) * 0.15;
+      const out = 1 - Math.pow(1 - grow, 3);
+      const beat = 0.88 + Math.sin(time * 5 + id) * 0.12;
       if (zone.growth.length > 0) {
-        // Briars come up fast and go back down as the patch ends.
-        const up = (1 - Math.pow(1 - Math.min(1, zone.age / 0.3), 3)) * fade;
-        for (const stem of zone.growth) stem.scale.set(stem.userData.w, Math.max(0.001, stem.userData.h * up), stem.userData.w);
+        const up = (1 - Math.pow(1 - Math.min(1, zone.age / 0.26), 3)) * fade;
+        const isCaltrop = zone.kind === 'caltrops';
+        for (const stem of zone.growth) {
+          if (isCaltrop) stem.scale.setScalar(Math.max(0.001, stem.userData.w * up));
+          else stem.scale.set(stem.userData.w, Math.max(0.001, stem.userData.h * up), stem.userData.w);
+        }
       }
-      zone.sigil.picture(1 - Math.pow(1 - grow, 3), zone.age * 0.35);
-      zone.fill.picture(1 - Math.pow(1 - grow, 3));
-      // Whoever stands inside a circle sees it by its edge and its sign, not as a glow over everything.
       const away = Math.hypot(me.pos.x - zone.pos.x, me.pos.z - zone.pos.z);
-      const inside = away < zone.radius + 0.5 ? 0.4 : 1;
-      zone.sigil.material.opacity = 0.9 * fade * beat;
-      zone.fill.material.opacity = 0.34 * fade * inside;
-      if (zone.dome) {
-        // The Aegis comes down fast from above her and settles, flaring as it closes; a blow glancing off flares it again.
+      const inside = away < zone.radius + 0.5 ? 0.42 : 1;
+      if (zone.surface) {
+        zone.fill.picture(out, zone.age * 0.14);
+        zone.surface.inside.value = inside;
+        zone.surface.pulse.value = (id * 0.17) % 1;
+        zone.surface.material.opacity = 0.94 * fade * beat;
+      } else {
+        zone.fill.picture(out);
+        zone.fill.material.opacity = 0.36 * fade * inside;
+      }
+      if (zone.sigil) {
+        zone.sigil.picture(out, zone.age * 0.35);
+        zone.sigil.material.opacity = 0.9 * fade * beat;
+      }
+      if (zone.dome && zone.domeFx) {
         zone.rippled += dt;
-        zone.flare = Math.max(0, zone.flare - dt * 2.6);
-        const close = Math.min(1, zone.age / 0.3);
+        zone.flare = Math.max(0, zone.flare - dt * 2.4);
+        const close = Math.min(1, zone.age / 0.28);
         const settle = 1 + Math.sin(close * Math.PI) * 0.06 * (1 - close);
         zone.dome.scale.setScalar(zone.radius * (0.2 + 0.8 * (1 - Math.pow(1 - close, 3))) * settle);
-        // Close beside the dome, its shell fills the view, all of it seen near edge on: it is drawn fainter the
-        // nearer the eye is to it, so whoever stands at its edge, friend or foe, still sees the fight through it.
         const near = inside < 1 ? inside : 0.45 + 0.55 * Math.min(1, (away - zone.radius) / DOME_NEAR);
-        (zone.dome.material as THREE.MeshBasicMaterial).opacity = (0.24 * (0.8 + beat * 0.3) * grow + zone.flare * 0.36) * fade * near;
+        zone.domeFx.frame(time + id * 3, (0.34 * grow + zone.flare * 0.36) * near, zone.flare, fade, dt);
       }
     }
   }
@@ -346,11 +441,21 @@ export class Zones {
       if (warning.falling) {
         warning.falling.position.lerpVectors(warning.from, warning.to, t * t);
         warning.falling.lookAt(warning.to);
-        // A tail of fire behind it, and smoke torn off it.
-        for (let n = Math.floor(dt * 70 + Math.random()); n > 0; n--) fx.glow.spawn({ pos: warning.falling.position, vel: fx.randomDir(this.b.v1).multiplyScalar(0.8), life: fx.rand(0.25, 0.45), size: [0.34, 0.03], color: FIRE.hot, colorEnd: FIRE.cool, drag: 2 });
+        warning.ribbon?.step(warning.falling.position, dt);
+        for (let n = Math.floor(dt * 45 + Math.random()); n > 0; n--) {
+          fx.streaks.spawn({
+            pos: warning.falling.position,
+            vel: fx.randomDir(this.b.v1).multiplyScalar(1.6),
+            life: fx.rand(0.2, 0.4),
+            width: 0.06,
+            stretch: 0.045,
+            color: FIRE.hot,
+            colorEnd: FIRE.cool,
+            drag: 2,
+          });
+        }
         if (Math.random() < dt * 14) this.b.fog({ pos: warning.falling.position, vel: fx.randomDir(this.b.v1).multiplyScalar(0.4), life: fx.rand(0.5, 0.8), size: [0.4, 1.1], color: [0.22, 0.18, 0.16], colorEnd: [0.4, 0.36, 0.33], alpha: 0.35, drag: 1.5 });
       }
-      // A strike that never lands, because whoever called it has left the match, is cleared soon after it was due.
       if (warning.age > warning.delay + 0.5) this.dropWarning(id);
     }
   }
@@ -361,11 +466,8 @@ export class Zones {
     for (const zone of this.zones.values()) {
       if (zone.ending >= 0) continue;
       if (zone.kind === 'cinderPatch' || zone.kind === 'emberTrail') {
-        // A trail is many small fires side by side: each is drawn as flames, painted in the shape of flames so that
-        // the row reads as fire from across the yard, with a few sparks. A wide patch of burning ground glows instead.
         const trail = zone.kind === 'emberTrail';
         if (trail) {
-          // They die down over the last half second, so the fire is seen to be going out before it stops burning.
           const left = PYROMANCER.emberstep.trailDuration - zone.age;
           const strength = Math.min(1, Math.max(0.25, left / 0.5));
           for (let i = 0; i < 2; i++) {
@@ -388,47 +490,45 @@ export class Zones {
         continue;
       }
       if (zone.kind === 'hemlockCloud' || zone.kind === 'paleAcre') {
-        // A cloud that hangs at chest height, or a pale mist that creeps along the ground.
         const cloud = zone.kind === 'hemlockCloud';
-        {
-          const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius * 0.9;
-          const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
-          // Thin enough that whoever stands in it can still be seen and fought.
-          this.b.fog({
-            pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + (cloud ? fx.rand(0.2, 1.2) : 0.25), z),
-            vel: this.b.v1.set(fx.rand(-0.4, 0.4), cloud ? fx.rand(0, 0.3) : 0.05, fx.rand(-0.4, 0.4)),
-            life: fx.rand(0.8, 1.3),
-            size: cloud ? [0.8, 1.7] : [0.8, 1.6],
-            color: cloud ? [0.42, 0.68, 0.2] : [0.62, 0.74, 0.62],
-            colorEnd: cloud ? [0.62, 0.8, 0.42] : [0.82, 0.88, 0.8],
-            alpha: cloud ? 0.24 : 0.2,
-            drag: 1,
-          });
-        }
+        const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius * 0.9;
+        const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
+        this.b.fog({
+          pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + (cloud ? fx.rand(0.2, 1.2) : 0.25), z),
+          vel: this.b.v1.set(fx.rand(-0.4, 0.4), cloud ? fx.rand(0, 0.3) : 0.05, fx.rand(-0.4, 0.4)),
+          life: fx.rand(0.8, 1.3),
+          size: cloud ? [0.8, 1.7] : [0.8, 1.6],
+          color: cloud ? [0.42, 0.68, 0.2] : [0.62, 0.74, 0.62],
+          colorEnd: cloud ? [0.62, 0.8, 0.42] : [0.82, 0.88, 0.8],
+          alpha: cloud ? 0.24 : 0.2,
+          drag: 1,
+        });
         if (cloud) continue;
       }
       if (zone.kind === 'caltrops') {
-        // Iron on the ground: it only glints.
+        // Metallic specular glints off the 3D iron spikes.
         const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius;
         const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
-        fx.glow.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.08, z), vel: this.b.v1.set(0, 0.05, 0), life: fx.rand(0.25, 0.45), size: [0.13, 0.04], color: [1.3, 1.3, 1.5], colorEnd: DUSK.mid });
+        fx.glow.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.14, z), vel: this.b.v1.set(0, 0.08, 0), life: fx.rand(0.22, 0.4), size: [0.14, 0.04], color: [1.4, 1.4, 1.65], colorEnd: DUSK.mid });
         continue;
       }
       if (zone.kind === 'briarPatch') {
-        // The briars are there to be seen. Now and then a leaf comes loose.
-        if (Math.random() < 0.35) {
+        if (Math.random() < 0.45) {
           const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius;
           const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
-          fx.paint.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.5, z), vel: this.b.v1.set(fx.rand(-0.6, 0.6), fx.rand(0.4, 1), fx.rand(-0.6, 0.6)), life: 0.8, size: [0.1, 0.05], color: LEAF.paintMid, gravity: 3, drag: 2 });
+          fx.shards.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.5, z), vel: this.b.v1.set(fx.rand(-0.7, 0.7), fx.rand(0.5, 1.2), fx.rand(-0.7, 0.7)), life: 0.85, size: [0.09, 0.04], color: LEAF.paintMid, gravity: 2.8, drag: 2 });
         }
         continue;
       }
-      // Scouring Light is the one circle of the templar's that only hurts, so it burns faster and whiter.
       const scouring = zone.kind === 'scouringLight';
       for (let i = 0; i < (scouring ? 4 : 2); i++) {
         const a = fx.rand(0, Math.PI * 2), r = Math.sqrt(fx.rand(0, 1)) * zone.radius;
         const x = zone.pos.x + Math.cos(a) * r, z = zone.pos.z + Math.sin(a) * r;
-        fx.glow.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.1, z), vel: this.b.v1.set(0, scouring ? fx.rand(2, 4.5) : fx.rand(0.8, 2), 0), life: scouring ? fx.rand(0.3, 0.55) : fx.rand(0.6, 1.1), size: [0.14, 0.02], color: scouring ? WHITE : zone.palette.hot, colorEnd: zone.palette.cool });
+        if (scouring) {
+          fx.streaks.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.1, z), vel: this.b.v1.set(0, fx.rand(2.5, 5.2), 0), life: fx.rand(0.3, 0.52), width: 0.055, stretch: 0.05, color: WHITE, colorEnd: zone.palette.cool });
+        } else {
+          fx.glow.spawn({ pos: this.b.v3.set(x, fx.ground(x, z, zone.pos.y) + 0.1, z), vel: this.b.v1.set(0, fx.rand(0.9, 2.2), 0), life: fx.rand(0.6, 1.1), size: [0.14, 0.02], color: zone.palette.hot, colorEnd: zone.palette.cool });
+        }
       }
     }
   }
