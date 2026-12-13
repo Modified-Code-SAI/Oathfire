@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { WorldView } from '../../world';
 import { type Palette, tv } from '../fx';
 import { beamMaterial, tickLight } from '../lightShapes';
+import { energyBeamMaterial } from '../vfxShaders';
 import type { Brush } from './brush';
 
 interface Channel {
@@ -11,6 +12,9 @@ interface Channel {
   beam: THREE.Mesh;
   /** How long the beam is drawn now, in metres, so the pulses along it keep their size. */
   length: { value: number };
+  /** Outer twisting helical energy filament around the core channel beam. */
+  helix: THREE.Mesh;
+  helixLength: { value: number };
   knot: THREE.Sprite;
   palette: Palette;
   /** True when it runs out from the caster into its victim, as a leash of lightning does. A drain runs the other way. */
@@ -31,19 +35,35 @@ export class Channels {
   startChannel(unitId: number, target: number, palette: Palette, outward: boolean): void {
     this.endChannel(unitId);
     const { fx } = this.b;
-    const { material, length } = beamMaterial(palette.paintMid, palette.paintHot, 0.6);
+    const { material, length } = beamMaterial(palette.paintMid, palette.paintHot, 0.65);
     const beam = new THREE.Mesh(fx.beamGeo, material);
     beam.onBeforeRender = tickLight;
+    const helixFx = energyBeamMaterial(palette.paintMid, palette.paintHot, 0.58, outward ? 3.4 : -2.6);
+    const helix = new THREE.Mesh(fx.beamGeo, helixFx.material);
     const knot = fx.sprite(palette.hot, 0.9);
-    fx.scene.add(beam, knot);
-    this.channels.set(unitId, { target, beam, length, knot, palette, outward, a: new THREE.Vector3(), b: new THREE.Vector3(), age: 0, swell: 0 });
+    fx.scene.add(beam, helix, knot);
+    this.channels.set(unitId, {
+      target,
+      beam,
+      length,
+      helix,
+      helixLength: helixFx.length,
+      knot,
+      palette,
+      outward,
+      a: new THREE.Vector3(),
+      b: new THREE.Vector3(),
+      age: 0,
+      swell: 0,
+    });
   }
 
   endChannel(unitId: number): void {
     const channel = this.channels.get(unitId);
     if (!channel) return;
-    this.b.fx.scene.remove(channel.beam, channel.knot);
+    this.b.fx.scene.remove(channel.beam, channel.helix, channel.knot);
     (channel.beam.material as THREE.Material).dispose();
+    (channel.helix.material as THREE.Material).dispose();
     channel.knot.material.dispose();
     this.channels.delete(unitId);
   }
@@ -72,21 +92,36 @@ export class Channels {
       const near = channel.outward ? a : this.b.v2.lerpVectors(b, a, reach);
       const length = near.distanceTo(b);
       // A drain is drawn thin at its victim and thick at the hand it feeds. A leash is the other way about.
-      channel.beam.position.copy(channel.outward ? b : near);
-      channel.beam.lookAt(channel.outward ? a : b);
+      const origin = channel.outward ? b : near;
+      const targetPos = channel.outward ? a : b;
+      channel.beam.position.copy(origin);
+      channel.beam.lookAt(targetPos);
       // A leash of lightning is a thin steady line: its bites are drawn as they land. A drain swells with each draught,
       // a little at the caster's own hand, where it is near the eye.
       const throb = (channel.outward ? 0.05 : 0.09) * (1 + Math.sin(time * 26) * 0.25) * (1 + channel.swell * (to === me ? 0.35 : 1.3));
-      channel.beam.scale.set(throb, throb, Math.max(0.01, length));
+      const safeLen = Math.max(0.01, length);
+      channel.beam.scale.set(throb, throb, safeLen);
       channel.length.value = length;
+      channel.helix.position.copy(origin);
+      channel.helix.lookAt(targetPos);
+      channel.helix.scale.set(throb * 1.75, throb * 1.75, safeLen);
+      channel.helixLength.value = length;
       channel.knot.position.copy(near);
-      channel.knot.scale.setScalar(0.8 + Math.sin(time * 19) * 0.15);
+      channel.knot.scale.setScalar(0.85 + Math.sin(time * 19) * 0.16);
       channel.knot.material.opacity = this.b.clear(a);
-      fx.ambientLight(30000 + caster, near, channel.palette.light, 11, 0.08);
+      fx.ambientLight(30000 + caster, near, channel.palette.light, 12, 0.08);
       const dir = this.b.v1.copy(b).sub(a).normalize();
       if (channel.outward) dir.negate();
       for (let i = 0; i < 2; i++) {
-        fx.glow.spawn({ pos: this.b.v2.lerpVectors(a, b, channel.outward ? fx.rand(0.3, 1) : fx.rand(0, 0.7)).add(fx.randomDir(this.b.v3).multiplyScalar(0.12)), vel: this.b.v3.copy(dir).multiplyScalar(fx.rand(6, 12)), life: fx.rand(0.15, 0.3), size: [0.13, 0.02], color: channel.palette.hot, colorEnd: channel.palette.cool });
+        fx.streaks.spawn({
+          pos: this.b.v2.lerpVectors(a, b, channel.outward ? fx.rand(0.25, 0.98) : fx.rand(0.02, 0.75)).add(fx.randomDir(this.b.v3).multiplyScalar(0.14)),
+          vel: this.b.v3.copy(dir).multiplyScalar(fx.rand(8, 15)),
+          life: fx.rand(0.14, 0.28),
+          width: channel.outward ? 0.045 : 0.06,
+          stretch: 0.065,
+          color: channel.palette.hot,
+          colorEnd: channel.palette.cool,
+        });
       }
     }
   }

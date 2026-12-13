@@ -90,7 +90,7 @@ import { LinkWatch } from './net/linkWatch';
 import { LOOKOUT, Lookout } from './net/lookout';
 import { forgetSeat, recallSeat, rememberSeat } from './net/rejoin';
 import { Actors, HATCHET_SIZE, dustFromFeet, splashFromFalls } from './render/actors';
-import { Decals } from './render/decals';
+import { Decals, createMapSurfaceProbe } from './render/decals';
 import { DummyVisuals } from './render/dummies';
 import { Effects, ridePath } from './render/fx';
 import { Replays } from './replay/replays';
@@ -611,7 +611,11 @@ const start = async (): Promise<void> => {
   const fx = new Effects(gfx.scene, world.flamePoints, groundAt);
   const initialProfile = QUALITY[settings.quality];
   fx.setQuality(initialProfile);
-  const decals = new Decals(fx.scene, groundAt, initialProfile.decals);
+  const surfaceProbe = createMapSurfaceProbe(
+    (origin, dir, maxDist) => sim.collision.raycast(origin, dir, maxDist),
+    () => sim.barriers,
+  );
+  const decals = new Decals(fx.scene, groundAt, initialProfile.decals, surfaceProbe);
   fx.setDecals(decals);
   // Heroes' feet kick up the dust of the ground they come down on.
   dustFromFeet((at, strength, ground, landing) => fx.footDust(at, strength, ground, landing));
@@ -642,6 +646,7 @@ const start = async (): Promise<void> => {
   let lookingOn = false;
   /** Where the hero's own eyes are, wherever the eye of the picture is: what the player hears is heard from here. */
   const headNow = { x: 0, y: 0, z: 0 };
+  const shockProj = new THREE.Vector3();
   const kit = new KitFx(fx, {
     muzzle: (unit, out) => {
       // From over their shoulder the player's own bolts leave the weapon their body holds, as anyone's do.
@@ -651,6 +656,19 @@ const start = async (): Promise<void> => {
       return true;
     },
     me: () => (lookingOn ? onlooker : hero),
+    shock: (strength, worldPos) => {
+      const gate = Math.min(settings.flashes, settings.shake);
+      if (gate <= 0 || strength <= 0) return;
+      const dist = gfx.camera.position.distanceTo(worldPos);
+      if (dist > 36) return;
+      const falloff = dist <= 12 ? 1 : 1 - (dist - 12) / 24;
+      shockProj.copy(worldPos).project(gfx.camera);
+      const inFront = shockProj.z >= -1 && shockProj.z <= 1;
+      const uvX = inFront ? THREE.MathUtils.clamp(shockProj.x * 0.5 + 0.5, 0.08, 0.92) : 0.5;
+      const uvY = inFront ? THREE.MathUtils.clamp(shockProj.y * 0.5 + 0.5, 0.08, 0.92) : 0.5;
+      const power = strength * falloff * falloff * gate * (inFront ? 1 : 0.55);
+      gfx.shock(power, uvX, uvY);
+    },
   });
   /** The moments before the player falls, shown again from the shoulder of whoever brought them down, and the moment of the match at its end. */
   const replays = new Replays(

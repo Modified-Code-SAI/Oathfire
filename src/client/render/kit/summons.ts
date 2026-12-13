@@ -4,10 +4,16 @@ import * as THREE from 'three';
 import type { WorldView } from '../../world';
 import type { SimEvent, SummonKind } from '../../../sim/types';
 import { GroundSheet, UP, tv } from '../fx';
+import { ZONE_STYLE, type ZoneStyle, zoneSurfaceMaterial } from '../vfxShaders';
 import type { Brush } from './brush';
 import { BONE, BONES, BY_TOTEM, DUST, DUST_END, GRAVE, STORM } from './palettes';
-import { auraMap } from './pictures';
 import { FADE } from './views';
+
+const totemStyle = (kind: SummonKind): ZoneStyle => {
+  if (kind === 'graniteTotem' || kind === 'shudderstoneTotem') return ZONE_STYLE.magma;
+  if (kind === 'mireTotem') return ZONE_STYLE.venom;
+  return ZONE_STYLE.storm;
+};
 
 interface SummonView {
   kind: SummonKind;
@@ -32,11 +38,12 @@ export class Summons {
     if (BONES.has(view.kind)) {
       const big = view.kind === 'ossuaryGiant';
       this.b.scraps(at, null, BONE, big ? 22 : 9, big ? 7 : 4, big ? 0.22 : 0.12);
+      this.b.sparks(at, UP, GRAVE, big ? 16 : 6, big ? 6 : 4, 0.14, 4);
       this.b.puff(at, [0.5, 0.55, 0.45], [0.7, 0.72, 0.62], big ? 8 : 3, big ? [1, 3] : [0.4, 1.3], 0.4, 1.2);
     } else {
       const palette = BY_TOTEM[view.kind]?.palette ?? STORM;
       this.b.puff(at, DUST, DUST_END, 4, [0.4, 1.3], 0.4, 1);
-      this.b.sparks(at, UP, palette, 10, 5, 0.14, 4);
+      this.b.sparks(at, UP, palette, 12, 6, 0.14, 4);
     }
   }
 
@@ -46,24 +53,40 @@ export class Summons {
     const totem = BY_TOTEM[ev.kind];
     let aura: GroundSheet | null = null;
     if (totem) {
-      aura = new GroundSheet(fx.drawnMat(auraMap(), this.b.rim(totem.palette, ev.team), 0.75, true));
+      const enemy = !this.b.friendly(ev.team);
+      const surface = zoneSurfaceMaterial(
+        totem.palette.paintMid,
+        totem.palette.paintHot,
+        this.b.rim(totem.palette, ev.team),
+        totemStyle(ev.kind),
+        enemy,
+        0.78,
+      );
+      aura = new GroundSheet(surface.material);
       aura.drape(pos, totem.reach, this.b.level, 0.06);
       fx.scene.add(aura.mesh);
       // It is driven into the ground.
       const great = ev.kind === 'deepwellTotem';
       this.b.wave(pos, great ? 4.5 : 2.2, totem.palette.paintHot, great ? 0.55 : 0.4, 0.9, true);
-      if (great) this.b.pillar(pos, 0.9, 9, totem.palette.paintHot, 0.8);
+      if (great) {
+        this.b.pillar(pos, 0.9, 9, totem.palette.paintHot, 0.8);
+        this.b.shock(0.45, pos);
+      }
       this.b.puff(pos, DUST, DUST_END, 5, [0.4, 1.3], 0.45, 1.2);
-      this.b.sparks(this.b.v3.set(pos.x, pos.y + 0.3, pos.z), UP, totem.palette, 12, 6, 0.15, 6);
-      fx.flashLight(this.b.v3.set(pos.x, pos.y + 1, pos.z), totem.palette.light, 30, 0.3);
+      this.b.sparks(this.b.v3.set(pos.x, pos.y + 0.3, pos.z), UP, totem.palette, great ? 22 : 14, great ? 8 : 6, 0.15, 6);
+      fx.flashLight(this.b.v3.set(pos.x, pos.y + 1, pos.z), totem.palette.light, great ? 48 : 30, 0.3);
     } else {
       // The dead claw their way up.
       const big = ev.kind === 'ossuaryGiant';
       this.b.puff(pos, [0.35, 0.3, 0.25], [0.55, 0.5, 0.44], big ? 10 : 4, big ? [0.9, 2.8] : [0.4, 1.3], 0.5, 1.4);
-      this.b.scraps(this.b.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.28, 0.2], big ? 16 : 6, big ? 7 : 4, big ? 0.2 : 0.12);
+      this.b.scraps(this.b.v3.set(pos.x, pos.y + 0.2, pos.z), UP, [0.36, 0.28, 0.2], big ? 18 : 6, big ? 7 : 4, big ? 0.2 : 0.12);
+      this.b.sparks(this.b.v3.set(pos.x, pos.y + 0.4, pos.z), UP, GRAVE, big ? 20 : 8, big ? 7 : 4.5, 0.14, 5);
       this.b.wave(pos, big ? 3.5 : 1.3, GRAVE.paintMid, 0.5, 0.8, true);
       this.b.flash(this.b.v3.set(pos.x, pos.y + 0.5, pos.z), GRAVE.hot, big ? 3.5 : 1.4, 0.3);
-      if (big) fx.flashLight(this.b.v3, GRAVE.light, 60, 0.4);
+      if (big) {
+        fx.flashLight(this.b.v3, GRAVE.light, 60, 0.4);
+        this.b.shock(0.45, pos);
+      }
     }
     this.summons.set(ev.unit, { kind: ev.kind, team: ev.team, pos, aura, age: 0, ending: -1 });
   }

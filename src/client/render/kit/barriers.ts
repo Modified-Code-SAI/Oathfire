@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import type { WorldView } from '../../world';
 import type { BarrierKind, SimEvent } from '../../../sim/types';
 import { glowMap } from '../viewmodel';
-import { type RGB, tv } from '../fx';
+import { FROST, type RGB, tv } from '../fx';
 import { WallLight } from '../lightwall';
+import { type ShieldPane, shieldPaneMaterial } from '../vfxShaders';
 import type { Brush } from './brush';
 import { DUST, DUST_END, FOE_RIM, SHIELDS, SPLINTER, STEEL, SUN, WALLS } from './palettes';
-import { crackMap, paneMap } from './pictures';
+import { crackMap } from './pictures';
 import { plantedPaint } from './views';
 import type { WarriorFx } from './warrior';
 
@@ -29,6 +30,8 @@ interface BarrierView {
   cracks: THREE.Mesh | null;
   /** The light a wall of light is drawn in, if it is one. */
   light: WallLight | null;
+  /** Energy force-pane shader handle for non-wall barriers, so impacts flare the shader directly. */
+  pane: ShieldPane | null;
 }
 
 export class Barriers {
@@ -95,13 +98,35 @@ export class Barriers {
     } else if (ev.reason === 'broken' && SHIELDS.has(view.kind)) {
       this.warrior.shieldShattered(view.mesh.position, view.mesh.rotation.y, view.halfWidth, view.halfHeight, view.color);
       this.dropBarrier(ev.barrier);
+    } else if (ev.reason === 'broken' && view.kind === 'rimewall') {
+      // Ice wall shatters into tumbling crystalline shards and blinding frost streaks.
+      const mesh = view.mesh;
+      const across = this.b.a1.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
+      const facing = this.b.a2.set(Math.sin(mesh.rotation.y), 0, Math.cos(mesh.rotation.y));
+      for (let i = 0; i < 36; i++) {
+        const at = this.b.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-0.9, 0.9) * view.halfHeight);
+        const out = (i % 2 === 0 ? 1 : -1) * fx.rand(1.8, 6.5);
+        const vel = this.b.v1.set(facing.x * out + fx.rand(-1.8, 1.8), fx.rand(1.2, 5.5), facing.z * out + fx.rand(-1.8, 1.8));
+        fx.shards.spawn({ pos: at, vel, life: fx.rand(0.55, 1.15), size: [fx.rand(0.12, 0.28), 0.04], color: [0.76, 0.92, 1.0], gravity: 13, drag: 0.7, spin: fx.rand(-14, 14) });
+      }
+      for (let i = 0; i < 24; i++) {
+        const at = this.b.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-0.9, 0.9) * view.halfHeight);
+        const vel = fx.randomDir(this.b.v1).multiplyScalar(fx.rand(3.5, 9));
+        fx.streaks.spawn({ pos: at, vel, life: fx.rand(0.25, 0.55), width: fx.rand(0.05, 0.11), stretch: 0.075, color: FROST.hot, colorEnd: FROST.cool, gravity: 6, drag: 1.4 });
+      }
+      this.b.puff(mesh.position, [0.76, 0.9, 1.0], [0.95, 0.98, 1.0], 6, [0.8, 2.2], 0.36, 1.8);
+      this.b.flash(mesh.position, FROST.hot, 3.0, 0.3);
+      fx.flashLight(mesh.position, FROST.light, 55, 0.35);
+      this.b.shock(0.28, mesh.position);
+      this.dropBarrier(ev.barrier);
     } else if (ev.reason === 'broken') {
       // It bursts into pieces of light.
       const mesh = view.mesh;
       const across = this.b.v3.set(Math.cos(mesh.rotation.y), 0, -Math.sin(mesh.rotation.y));
       for (let i = 0; i < 26; i++) {
         const at = this.b.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-1, 1) * view.halfHeight);
-        fx.glow.spawn({ pos: at, vel: fx.randomDir(this.b.v1).multiplyScalar(fx.rand(1, 5)), life: fx.rand(0.3, 0.7), size: [fx.rand(0.12, 0.26), 0.02], color: view.color, colorEnd: view.color, gravity: 6, drag: 1.5 });
+        const vel = fx.randomDir(this.b.v1).multiplyScalar(fx.rand(2.5, 7));
+        fx.streaks.spawn({ pos: at, vel, life: fx.rand(0.25, 0.6), width: fx.rand(0.05, 0.1), stretch: 0.07, color: view.color, colorEnd: view.color, gravity: 6, drag: 1.5 });
       }
       this.b.flash(mesh.position, view.color, 2.6, 0.3);
       this.dropBarrier(ev.barrier);
@@ -129,9 +154,9 @@ export class Barriers {
         const out = fx.rand(2.5, 4.5) * side;
         this.b.fog({ pos: this.b.v2.set(x, y + 0.25, z), vel: this.b.v1.set(facing.x * out, fx.rand(0.3, 0.9), facing.z * out), life: fx.rand(0.5, 0.8), size: [0.5, 1.4], color: DUST, colorEnd: DUST_END, alpha: 0.24, drag: 2.8 });
       }
-      // Light leaping up the face.
+      // Velocity-stretched light arcs leaping up the face.
       for (let k = 0; k < (great ? 2 : 3); k++) {
-        fx.glow.spawn({ pos: this.b.v2.set(x + across.x * fx.rand(-0.4, 0.4), y + 0.05, z + across.z * fx.rand(-0.4, 0.4)), vel: this.b.v1.set(fx.rand(-0.3, 0.3), fx.rand(3, 8), fx.rand(-0.3, 0.3)), life: fx.rand(0.3, 0.6), size: [0.2, 0.02], color: SUN.hot, colorEnd: SUN.cool, gravity: 5, drag: 1 });
+        fx.streaks.spawn({ pos: this.b.v2.set(x + across.x * fx.rand(-0.4, 0.4), y + 0.08, z + across.z * fx.rand(-0.4, 0.4)), vel: this.b.v1.set(fx.rand(-0.4, 0.4), fx.rand(4.5, 10), fx.rand(-0.4, 0.4)), life: fx.rand(0.28, 0.55), width: 0.08, stretch: 0.075, color: SUN.hot, colorEnd: SUN.cool, gravity: 5, drag: 1.1 });
       }
     }
     const seamMat = fx.drawnMat(glowMap(), SUN.paintHot, 1, true);
@@ -144,6 +169,7 @@ export class Barriers {
       seamMat.opacity = (1 - t) * (1 - t);
     });
     fx.flashLight(this.b.v3.set(center.x, footY + 1, center.z), SUN.light, great ? 70 : 45, 0.35);
+    this.b.shock(great ? 0.35 : 0.18, this.b.v3);
   }
 
   barrierBegan(ev: Extract<SimEvent, { type: 'barrier' }>): void {
@@ -157,7 +183,8 @@ export class Barriers {
     const wall = WALLS.has(ev.kind);
     const color: RGB = friend ? (wall ? SUN.paintMid : [0.62, 0.8, 1.0]) : wall ? [1.0, 0.42, 0.16] : FOE_RIM;
     const light = wall ? new WallLight(color) : null;
-    const mesh = new THREE.Mesh(fx.planeGeo, light ? light.material : fx.drawnMat(paneMap(), color, 0, true));
+    const pane = light ? null : shieldPaneMaterial(color, 0);
+    const mesh = new THREE.Mesh(fx.planeGeo, light ? light.material : pane!.material);
     mesh.position.set(ev.pos.x, ev.pos.y, ev.pos.z);
     mesh.rotation.y = ev.yaw;
     mesh.scale.set(ev.halfWidth, ev.halfHeight, 1);
@@ -184,7 +211,7 @@ export class Barriers {
       fx.scene.add(cracks);
     }
     // A wall of light flares as it rises.
-    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: wall ? 1 : 0, ending: -1, prop, propPaint, cracks, light });
+    this.barriers.set(ev.barrier, { kind: ev.kind, mesh, color, halfWidth: ev.halfWidth, halfHeight: ev.halfHeight, age: 0, struck: wall ? 1 : 0, ending: -1, prop, propPaint, cracks, light, pane });
     if (wall) this.wallPlanted(mesh.position, ev.yaw, ev.halfWidth, ev.halfHeight, ev.kind === 'curtainOfDay');
   }
 
@@ -239,12 +266,12 @@ export class Barriers {
     const n = Math.round(Math.min(60, 10 + big * 3.2));
     for (let i = 0; i < n; i++) {
       const at = this.b.v2.copy(mesh.position).addScaledVector(across, fx.rand(-1, 1) * view.halfWidth).setY(mesh.position.y + fx.rand(-1, 1) * view.halfHeight);
-      const out = (i % 2 === 0 ? 1 : -1) * fx.rand(1, 5);
-      // Shards: solid flakes of gold that tumble down. Sparks: light that flies and is gone.
+      const out = (i % 2 === 0 ? 1 : -1) * fx.rand(1.5, 6);
+      // Shards: solid flakes of gold that tumble down. Sparks: velocity-stretched light arcs.
       if (i % 3 === 0) {
-        fx.paint.spawn({ pos: at, vel: this.b.v1.set(facing.x * out + fx.rand(-1.5, 1.5), fx.rand(0.5, 4), facing.z * out + fx.rand(-1.5, 1.5)), life: fx.rand(0.6, 1.1), size: [fx.rand(0.08, 0.16), 0.06], color: [1.0, 0.82, 0.42], gravity: 12, drag: 1 });
+        fx.shards.spawn({ pos: at, vel: this.b.v1.set(facing.x * out + fx.rand(-1.5, 1.5), fx.rand(0.5, 4.5), facing.z * out + fx.rand(-1.5, 1.5)), life: fx.rand(0.6, 1.15), size: [fx.rand(0.1, 0.22), 0.05], color: [1.0, 0.84, 0.44], gravity: 12, drag: 1, spin: fx.rand(-12, 12) });
       } else {
-        fx.glow.spawn({ pos: at, vel: this.b.v1.set(facing.x * out + fx.rand(-2, 2), fx.rand(-1, 4), facing.z * out + fx.rand(-2, 2)), life: fx.rand(0.35, 0.8), size: [fx.rand(0.14, 0.28), 0.02], color: view.color, colorEnd: view.color, gravity: 7, drag: 1.4 });
+        fx.streaks.spawn({ pos: at, vel: this.b.v1.set(facing.x * out + fx.rand(-2, 2), fx.rand(-0.5, 4.8), facing.z * out + fx.rand(-2, 2)), life: fx.rand(0.3, 0.7), width: fx.rand(0.05, 0.11), stretch: 0.075, color: view.color, colorEnd: view.color, gravity: 7, drag: 1.4 });
       }
     }
     for (let i = 0; i < 6; i++) {
@@ -253,6 +280,7 @@ export class Barriers {
     }
     this.b.flash(mesh.position, view.color, 3.4, 0.35);
     fx.flashLight(mesh.position, SUN.light, 70, 0.4);
+    this.b.shock(0.42, mesh.position);
   }
 
   /** A row of tall crystals, as wide and as high as the wall they are. All the ice in the game is one material. */
@@ -328,20 +356,20 @@ export class Barriers {
         view.mesh.rotation.y = barrier.yaw;
       }
       view.mesh.scale.set(view.halfWidth, view.halfHeight * Math.max(0.01, up), 1);
-      if (view.kind === 'rollingDawn' && barrier && view.ending < 0 && Math.random() < dt * 22) {
-        // A wall on the move throws light off its foot as it goes.
+      if (view.kind === 'rollingDawn' && barrier && view.ending < 0 && Math.random() < dt * 24) {
+        // A wall on the move throws light streaks off its foot as it goes.
         const across = fx.rand(-1, 1) * view.halfWidth;
-        fx.glow.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(fx.rand(-0.5, 0.5), fx.rand(1, 3), fx.rand(-0.5, 0.5)), life: fx.rand(0.3, 0.6), size: [0.16, 0.02], color: SUN.hot, colorEnd: SUN.cool, drag: 1 });
+        fx.streaks.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(fx.rand(-0.7, 0.7), fx.rand(2.0, 5.0), fx.rand(-0.7, 0.7)), life: fx.rand(0.26, 0.5), width: 0.06, stretch: 0.075, color: SUN.hot, colorEnd: SUN.cool, drag: 1.2 });
       }
-      if (view.kind === 'lightwall' && barrier && view.ending < 0 && Math.random() < dt * 10) {
-        // Motes of its light drift up off its foot, so it is plainly alive.
+      if (view.kind === 'lightwall' && barrier && view.ending < 0 && Math.random() < dt * 12) {
+        // Rising streaks of light drift up off its foot, so it is plainly alive.
         const across = fx.rand(-0.9, 0.9) * view.halfWidth;
-        fx.glow.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(fx.rand(-0.15, 0.15), fx.rand(0.6, 1.4), fx.rand(-0.15, 0.15)), life: fx.rand(0.8, 1.4), size: [0.1, 0.02], color: view.color, colorEnd: view.color, drag: 0.3 });
+        fx.streaks.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.1, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(fx.rand(-0.2, 0.2), fx.rand(1.4, 3.0), fx.rand(-0.2, 0.2)), life: fx.rand(0.55, 0.95), width: 0.045, stretch: 0.065, color: view.color, colorEnd: view.color, drag: 0.4 });
       }
-      if (view.kind === 'curtainOfDay' && barrier && view.ending < 0 && Math.random() < dt * 30) {
+      if (view.kind === 'curtainOfDay' && barrier && view.ending < 0 && Math.random() < dt * 32) {
         // Light climbs off the foot of the Curtain all along it, so its line is plain even from right behind it.
         const across = fx.rand(-1, 1) * view.halfWidth;
-        fx.glow.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.05, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(0, fx.rand(1.2, 2.6), 0), life: fx.rand(0.7, 1.3), size: [0.16, 0.02], color: SUN.hot, colorEnd: SUN.cool, drag: 0.4 });
+        fx.streaks.spawn({ pos: this.b.v2.set(barrier.pos.x + Math.cos(barrier.yaw) * across, barrier.pos.y - view.halfHeight + 0.05, barrier.pos.z - Math.sin(barrier.yaw) * across), vel: this.b.v1.set(0, fx.rand(2.4, 5.2), 0), life: fx.rand(0.55, 1.0), width: 0.06, stretch: 0.075, color: SUN.hot, colorEnd: SUN.cool, drag: 0.5 });
       }
       if (view.prop && view.kind === 'rimewall') {
         // Ice grows up out of the ground, and melts back into it at the end.
@@ -378,6 +406,7 @@ export class Barriers {
         view.light.frame(view.halfWidth * 2, view.mesh.scale.y * 2, Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.25) * flicker), time + id * 7, fade, 1 - Math.min(1, Math.max(0, (away - 3) / 4)));
       } else {
         (view.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (base * (0.45 + 0.55 * health) + view.struck * 0.5) * fade * flicker);
+        if (view.pane) view.pane.struck.value = view.struck;
       }
       if (view.cracks) {
         view.cracks.position.copy(view.mesh.position);

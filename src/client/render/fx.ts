@@ -19,6 +19,16 @@ import { SUN_DIR } from './yard';
 import { FOE_FX, FOE_GLOW } from '../teamColors';
 import { rng } from '../rng';
 import type { DecalKind, Decals } from './decals';
+import { RibbonTrail } from './ribbon';
+import { ShardParticles, StreakParticles } from './streaks';
+import {
+  ZONE_STYLE,
+  createShockTorusGeo,
+  energyBeamMaterial,
+  shockRingMaterial,
+  tickVfx,
+  zoneSurfaceMaterial,
+} from './vfxShaders';
 
 export const canvasMap = (size: number, draw: (g: CanvasRenderingContext2D, mid: number) => void): THREE.CanvasTexture => {
   if (typeof document === 'undefined') return new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) as unknown as THREE.CanvasTexture;
@@ -212,10 +222,14 @@ const PARTICLE_FRAG = /* glsl */ `
 uniform float softness;
 varying vec4 vTint;
 void main() {
-  float d = length(gl_PointCoord - 0.5);
+  vec2 p = gl_PointCoord - 0.5;
+  float d = length(p);
   float a = smoothstep(0.5, 0.5 - softness, d);
   if (a * vTint.a < 0.004) discard;
-  gl_FragColor = vec4(vTint.rgb, vTint.a * a);
+  // Crisp HDR hot center for soft glowing motes/embers so they shimmer softly into bloom.
+  float hot = smoothstep(0.32, 0.48, softness) * exp(-d * d * 24.0);
+  vec3 col = vTint.rgb + vec3(0.45, 0.42, 0.36) * hot;
+  gl_FragColor = vec4(col, vTint.a * a);
 }
 `;
 /** For particles that are each a picture, standing upright on the screen: a lick of flame. */
@@ -405,6 +419,7 @@ interface Transient {
 
 interface BoltView {
   group: THREE.Group;
+  ribbon: RibbonTrail;
   /** Where the true bolt started (the eye) and the way it flies. */
   origin: THREE.Vector3;
   dir: THREE.Vector3;
@@ -578,6 +593,10 @@ export class Effects {
   readonly glow = new Particles(2600, true);
   /** Solid scraps: straw, cloth, chips of rock. */
   readonly paint = new Particles(900, false, 0.2);
+  /** Velocity-stretched glowing sparks, lightning crackles, rain drops, and razor dagger streaks. */
+  readonly streaks = new StreakParticles(1200);
+  /** Spinning sun-lit faceted micro-shards: leaves, feathers, bone chips, stone chunks, ice splinters. */
+  readonly shards = new ShardParticles(500);
   /** Licks of flame that fly free: each is drawn as a flame standing upright, as tall as its size. */
   readonly licks = new Particles(1000, false, 0.2, null, 'lick');
   /** Smoke, dust and cold mist: lumpy, lit by the sun, fraying away as they thin. */
@@ -588,7 +607,7 @@ export class Effects {
   readonly dust = new Particles(320, false, 0.5, null, 'smoke');
   private readonly transients: Transient[] = [];
   private readonly bolts = new Map<number, BoltView>();
-  private readonly meteors = new Map<number, { group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; sweep: GroundSheet | null; turn: number; ride: boolean; enemy: boolean }>();
+  private readonly meteors = new Map<number, { group: THREE.Group; ribbon: RibbonTrail; from: THREE.Vector3; to: THREE.Vector3; t: number; delay: number; fill: GroundSheet; sigil: GroundSheet; sweep: GroundSheet | null; turn: number; ride: boolean; enemy: boolean }>();
   /** `holder` is 0 for a flash. A light that something holds lit stays level for `hold` seconds before it fades. */
   private readonly lights: Array<{ light: THREE.PointLight; life: number; maxLife: number; peak: number; holder: number; hold: number }> = [];
   private readonly world: THREE.Object3D;
@@ -600,6 +619,8 @@ export class Effects {
   /** Shows or puts away the sparks, flames and smoke, which lie outside `scene` (a replay is on in their place). */
   setSparksShown(on: boolean): void {
     for (const p of [this.glow, this.paint, this.licks, this.mist, this.fire, this.dust]) p.points.visible = on;
+    this.streaks.mesh.visible = on;
+    this.shards.mesh.visible = on;
     // The lights go with them, to the replay that borrows them, put out for it and again when they come back.
     this.lent = !on;
     for (const slot of this.lights) {
@@ -628,6 +649,8 @@ export class Effects {
   readonly glowBoltGeo = new THREE.SphereGeometry(1, 14, 9).rotateX(Math.PI / 2).scale(0.6, 0.6, 1.6);
   /** A smooth ball, for a blast of fire or light. */
   readonly glowBallGeo = new THREE.SphereGeometry(1, 20, 12);
+  /** A 3D volumetric shockwave torus, replacing flat floating mid-air rings. */
+  readonly shockTorusGeo = createShockTorusGeo();
   readonly shardGeo = crystalGeo();
   readonly rockGeo = blobGeo(1, 1, 0.22, 5);
   readonly iceMat = iceMaterial();
@@ -656,7 +679,16 @@ export class Effects {
     world.add(this.scene);
     // The sparks and smoke also rise from the world's own fires, and the lights must stay, as a change in the
     // number of lights the picture is drawn with costs a stall, so these stay out of the group.
-    world.add(this.glow.points, this.paint.points, this.licks.points, this.mist.points, this.fire.points, this.dust.points);
+    world.add(
+      this.glow.points,
+      this.paint.points,
+      this.streaks.mesh,
+      this.shards.mesh,
+      this.licks.points,
+      this.mist.points,
+      this.fire.points,
+      this.dust.points,
+    );
     if (lightsOf) this.lights = lightsOf.lights;
     else this.resizeLights(2);
     // The circle of light shown on the ground while aiming the meteor.
@@ -866,19 +898,22 @@ export class Effects {
     const group = new THREE.Group();
     // An egg of fire lit from within, pale at its heart: no hard edge to it from any side.
     const body = new THREE.Mesh(this.glowBoltGeo, boltMaterial(FIRE.paintMid, FIRE.paintHot));
-    body.scale.setScalar(0.32);
-    group.add(body, this.sprite(FIRE.mid, 1.1));
+    body.scale.setScalar(0.34);
+    group.add(body, this.sprite(FIRE.mid, 1.2));
     group.scale.setScalar(0.3);
     group.lookAt(p.dir.x, p.dir.y, p.dir.z);
     group.position.copy(muzzle);
-    this.scene.add(group);
+    const ribbon = new RibbonTrail(0.24, 0.14, FIRE.hot, FIRE.cool, 0.85, 14);
+    ribbon.step(muzzle, 0);
+    this.scene.add(group, ribbon.mesh);
     const dir = tv(p.dir);
     const lead = muzzle.clone().sub(origin).dot(dir);
     const side = muzzle.clone().sub(origin).addScaledVector(dir, -lead);
-    this.bolts.set(p.id, { group, origin: origin.clone(), dir, lead, side, age: 0, last: muzzle.clone() });
-    // Muzzle puff.
-    for (let i = 0, n = this.scaleCount(6); i < n; i++) {
-      this.glow.spawn({ pos: muzzle, vel: this.randomDir(this.scratch, tv(p.dir), 0.6).multiplyScalar(this.rand(1, 4)), life: this.rand(0.1, 0.2), size: [0.07, 0.01], color: FIRE.mid, colorEnd: FIRE.cool, drag: 4 });
+    this.bolts.set(p.id, { group, ribbon, origin: origin.clone(), dir, lead, side, age: 0, last: muzzle.clone() });
+    // Crisp velocity-stretched muzzle sparks.
+    for (let i = 0, n = this.scaleCount(7); i < n; i++) {
+      const vel = this.randomDir(this.scratch, dir, 0.55).multiplyScalar(this.rand(2.5, 6.5));
+      this.streaks.spawn({ pos: muzzle, vel, life: this.rand(0.1, 0.2), width: 0.045, stretch: 0.045, color: FIRE.hot, colorEnd: FIRE.cool, drag: 5 });
     }
   }
 
@@ -918,27 +953,34 @@ export class Effects {
   }
 
   burst(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, palette: Palette, power = 1): void {
-    const flash = this.sprite(palette.hot, radius * 1.3);
+    const flash = this.sprite(palette.hot, radius * 1.35);
     flash.position.copy(pos).addScaledVector(normal, 0.2);
-    const wave = this.drawnMat(shockMap(), palette.paintMid, 0.95, false);
-    const innerWave = this.drawnMat(shockMap(), palette.paintHot, 0.9, true);
     if (power > 2 && normal.y > 0.9) {
-      // A big blast on the ground: its ring runs out over the ground, and its fireball is a knot
-      // of soft flame that swells and is gone. A hard shell that size would read as a paper dome.
+      // A big blast on the ground: terrain-draped shockwaves + a rising 3D volumetric shock torus + billowing fire knot.
+      const wave = this.drawnMat(shockMap(), palette.paintMid, 0.95, false);
+      const innerWave = this.drawnMat(shockMap(), palette.paintHot, 0.9, true);
       const ring = new GroundSheet(wave);
       ring.drape(pos, radius, this.ground, 0.06);
       const inner = new GroundSheet(innerWave);
       inner.like(ring);
       inner.mesh.renderOrder = 2;
-      this.addTransient([flash, ring.mesh, inner.mesh], 0.4, (t) => {
+      const shock = shockRingMaterial(palette.paintMid, palette.paintHot, 0.85);
+      const torus = new THREE.Mesh(this.shockTorusGeo, shock.material);
+      torus.position.copy(pos).setY(pos.y + 0.35);
+      torus.rotation.x = Math.PI / 2;
+      torus.renderOrder = 13;
+      this.addTransient([flash, ring.mesh, inner.mesh, torus], 0.45, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
         const fast = Math.min(1, t / 0.65);
         ring.picture((0.3 + (radius - 0.3) * out) / radius);
         wave.opacity = 0.95 * (1 - t) * (1 - t);
         inner.picture(0.1 + 0.52 * (1 - Math.pow(1 - fast, 3)));
         innerWave.opacity = 0.9 * (1 - fast) * (1 - fast);
-        flash.scale.setScalar(radius * (1.3 + t * 1.2));
-        flash.material.opacity = Math.max(0, 0.8 - t * 2.6);
+        torus.scale.set(radius * (0.25 + 0.85 * out), radius * (0.25 + 0.85 * out), 0.7 + t * 0.9);
+        torus.position.y = pos.y + 0.35 + t * radius * 0.16;
+        shock.age.value = t;
+        flash.scale.setScalar(radius * (1.35 + t * 1.25));
+        flash.material.opacity = Math.max(0, 0.85 - t * 2.5);
       });
       for (let i = 0, n = this.scaleCount(16); i < n; i++) {
         const dir = this.randomDir(this.scratch, normal, 1);
@@ -954,41 +996,56 @@ export class Effects {
         });
       }
     } else {
-      const ring = new THREE.Mesh(this.planeGeo, wave);
-      this.layFlat(ring, pos, normal, 0.06);
-      const inner = new THREE.Mesh(this.planeGeo, innerWave);
-      this.layFlat(inner, pos, normal, 0.075);
-      // A ball of fire, hot at its heart, with lumps boiling out of it, that burns away from its edges as it goes.
+      // Mid-air or wall burst: 3D volumetric shock torus (never a flat cardboard disc) + boiling fireball core.
+      const shock = shockRingMaterial(palette.paintMid, palette.paintHot, 0.9);
+      const torus = new THREE.Mesh(this.shockTorusGeo, shock.material);
+      this.layFlat(torus, pos, normal, 0.05);
+      torus.renderOrder = 13;
       const blast = blastMaterial(palette.paintMid, palette.paintHot, this.rand(0, 1));
       const ball = new THREE.Mesh(this.glowBallGeo, blast.material);
       ball.position.copy(pos);
       ball.rotation.set(this.rand(0, 6), this.rand(0, 6), 0);
       ball.renderOrder = 12;
       const show = this.seenFrom(pos, radius * 0.4 + 0.6);
-      this.addTransient([flash, ring, inner, ball], 0.4, (t) => {
+      this.addTransient([flash, torus, ball], 0.38, (t) => {
         const out = 1 - Math.pow(1 - t, 3);
-        const fast = Math.min(1, t / 0.65);
-        ring.scale.setScalar(0.3 + (radius - 0.3) * out);
-        wave.opacity = 0.95 * (1 - t) * (1 - t);
-        inner.scale.setScalar(0.16 + radius * 0.56 * (1 - Math.pow(1 - fast, 3)));
-        innerWave.opacity = 0.9 * (1 - fast) * (1 - fast) * show;
-        flash.scale.setScalar(radius * (1.3 + t * 1.2));
-        flash.material.opacity = Math.max(0, 0.8 - t * 2.6) * show;
-        ball.scale.setScalar(radius * 0.4 * (0.45 + out * 0.6));
+        const s = 0.22 + (radius * 0.78) * out;
+        torus.scale.set(s, s, s * (0.45 + 0.35 * (1 - t)));
+        shock.age.value = t;
+        shock.material.opacity = 0.9 * show;
+        flash.scale.setScalar(radius * (1.25 + t * 1.15));
+        flash.material.opacity = Math.max(0, 0.82 - t * 2.6) * show;
+        ball.scale.setScalar(radius * 0.44 * (0.45 + out * 0.65));
         blast.age.value = t;
         blast.material.opacity = show;
       });
     }
-    const sparks = this.scaleCount(Math.round(14 * power));
+    // Velocity-stretched sparks for crisp directional impact energy + glowing embers.
+    const streakCount = this.scaleCount(Math.round(11 * power));
+    for (let i = 0; i < streakCount; i++) {
+      const vel = this.randomDir(this.scratch, normal, 0.95).multiplyScalar(this.rand(4.5, 11.5) * Math.sqrt(power));
+      this.streaks.spawn({
+        pos,
+        vel,
+        life: this.rand(0.22, 0.52),
+        width: this.rand(0.045, 0.09),
+        stretch: 0.055,
+        color: palette.hot,
+        colorEnd: palette.cool,
+        gravity: 12,
+        drag: 2.1,
+      });
+    }
+    const sparks = this.scaleCount(Math.round(8 * power));
     for (let i = 0; i < sparks; i++) {
       this.glow.spawn({
         pos,
-        vel: this.randomDir(this.scratch, normal, 0.95).multiplyScalar(this.rand(3, 9) * Math.sqrt(power)),
-        life: this.rand(0.3, 0.7),
-        size: [this.rand(0.1, 0.2), 0.01],
+        vel: this.randomDir(this.scratch, normal, 0.95).multiplyScalar(this.rand(2.5, 7.5) * Math.sqrt(power)),
+        life: this.rand(0.32, 0.72),
+        size: [this.rand(0.09, 0.18), 0.01],
         color: palette.hot,
         colorEnd: palette.cool,
-        gravity: 11,
+        gravity: 10,
         drag: 1.6,
       });
     }
@@ -1019,17 +1076,16 @@ export class Effects {
         });
       }
     } else if (palette === FROST) {
-      // Shimmering crystalline frost motes suspended after ice impacts.
+      // Shimmering crystalline frost shards & motes suspended after ice impacts.
       for (let i = 0, n = this.scaleCount(Math.round(6 * power)); i < n; i++) {
-        this.glow.spawn({
-          pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.1, radius * 0.55))),
-          vel: this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.4, 1.8)).setY(this.rand(0.4, 1.5)),
-          life: this.rand(0.8, 1.5),
-          size: [this.rand(0.07, 0.14), 0.01],
-          color: FROST.hot,
-          colorEnd: FROST.cool,
-          gravity: 0.6,
-          drag: 1.4,
+        this.shards.spawn({
+          pos: this.scratch2.copy(pos).add(this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(0.05, radius * 0.4))),
+          vel: this.randomDir(this.scratch, normal, 0.9).multiplyScalar(this.rand(1.8, 5.2)).setY(this.rand(1.2, 3.8)),
+          life: this.rand(0.5, 0.95),
+          size: [this.rand(0.07, 0.13), 0.02],
+          color: FROST.paintHot,
+          gravity: 11,
+          drag: 1.2,
         });
       }
     } else if (power >= 1.4) {
@@ -1046,7 +1102,7 @@ export class Effects {
         });
       }
     }
-    this.flashLight(this.scratch2.copy(pos).addScaledVector(normal, 0.5), palette.light, 34 * power, 0.22);
+    this.flashLight(this.scratch2.copy(pos).addScaledVector(normal, 0.5), palette.light, 38 * power, 0.24);
   }
 
   /** A dark scorch that fades from the ground or a wall. Routed to persistent Decals when attached. */
@@ -1073,58 +1129,84 @@ export class Effects {
     });
   }
 
-  boltImpact(projectileId: number, pos: V3, normal: V3, burstRadius: number): void {
+  boltImpact(projectileId: number, pos: V3, normal: V3, burstRadius: number, solid = true): void {
     const view = this.bolts.get(projectileId);
     if (view) {
       this.scene.remove(view.group);
+      view.ribbon.dispose();
       this.bolts.delete(projectileId);
     }
     const p = tv(pos), n = tv(normal);
     this.burst(p, n, burstRadius, FIRE);
-    if (this.decals || n.y > 0.5) this.scorch(p, n, 0.95);
+    // Only stamp a scorch crater on solid map surfaces — never float a scorch sticker on an enemy in mid-air.
+    if (solid && (this.decals || n.y > 0.5)) this.scorch(p, n, 0.95);
   }
 
   // ---------------------------------------------------------- flame lance
 
-  beam(from: THREE.Vector3, to: THREE.Vector3, charge: number): void {
-    const length = from.distanceTo(to);
-    const width = 0.07 + charge * 0.13;
-    const core = new THREE.Mesh(this.beamGeo, this.flatMat([1.25, 1.0, 0.45], 1, false));
-    const sheath = new THREE.Mesh(this.beamGeo, this.flatMat(FIRE.paintMid, 0.75, false));
+  beam(from: THREE.Vector3, to: THREE.Vector3, charge: number, hitNormal: THREE.Vector3 | null = null): void {
+    const length = Math.max(0.05, from.distanceTo(to));
+    const width = 0.085 + charge * 0.145;
+    const coreBeam = energyBeamMaterial([1.5, 1.15, 0.5], [1.9, 1.75, 1.3], 1, 2.8);
+    const sheathBeam = energyBeamMaterial(FIRE.paintMid, FIRE.paintHot, 0.85, -1.9);
+    coreBeam.length.value = sheathBeam.length.value = length;
+    const core = new THREE.Mesh(this.beamGeo, coreBeam.material);
+    const sheath = new THREE.Mesh(this.beamGeo, sheathBeam.material);
     sheath.renderOrder = 12;
     core.renderOrder = 13;
-    const muzzle = this.sprite(FIRE.hot, 0.3 + charge * 0.3);
+    const muzzle = this.sprite(FIRE.hot, 0.45 + charge * 0.45);
     muzzle.position.copy(from);
     for (const m of [core, sheath]) {
       m.position.copy(from);
       m.lookAt(to);
+      m.onBeforeRender = tickVfx;
     }
-    this.addTransient([core, sheath, muzzle], 0.34, (t) => {
-      const k = Math.pow(1 - t, 1.6);
+    // Expanding muzzle shock torus around the staff release.
+    const muzzleShock = shockRingMaterial(FIRE.paintMid, FIRE.paintHot, 0.8);
+    const muzzleRing = new THREE.Mesh(this.shockTorusGeo, muzzleShock.material);
+    muzzleRing.position.copy(from);
+    muzzleRing.lookAt(to);
+    muzzleRing.renderOrder = 14;
+    this.addTransient([core, sheath, muzzle, muzzleRing], 0.36, (t) => {
+      const k = Math.pow(1 - t, 1.5);
       core.scale.set(width * k, width * k, length);
-      sheath.scale.set(width * 2.6 * (0.5 + k * 0.5), width * 2.6 * (0.5 + k * 0.5), length);
-      (sheath.material as THREE.MeshBasicMaterial).opacity = 0.75 * k;
-      (core.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * 2);
-      muzzle.material.opacity = Math.max(0, 1 - t * 2.5);
+      sheath.scale.set(width * 2.5 * (0.45 + k * 0.55), width * 2.5 * (0.45 + k * 0.55), length);
+      sheathBeam.material.opacity = 0.85 * k;
+      coreBeam.material.opacity = Math.min(1, k * 1.9);
+      muzzle.material.opacity = Math.max(0, 1 - t * 2.4);
+      const mr = (0.22 + charge * 0.35) * (0.35 + t * 1.5);
+      muzzleRing.scale.set(mr, mr, mr * 0.5);
+      muzzleShock.age.value = Math.min(1, t * 1.8);
     });
     const dir = this.scratch2.copy(to).sub(from).normalize();
-    const steps = this.scaleCount(Math.min(60, Math.floor(length / 1.1)));
+    const steps = this.scaleCount(Math.min(48, Math.floor(length / 1.1)));
     for (let i = 1; i <= steps; i++) {
-      const at = new THREE.Vector3().copy(from).addScaledVector(dir, (i / steps) * length);
-      this.glow.spawn({ pos: at, vel: this.randomDir(this.scratch).multiplyScalar(this.rand(0.3, 1.6)), life: this.rand(0.3, 0.7), size: [0.1 + charge * 0.14, 0.01], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
+      const at = this.scratch.copy(from).addScaledVector(dir, (i / steps) * length).clone();
+      const vel = this.randomDir(this.scratch, dir, 0.65).multiplyScalar(this.rand(1.5, 4.5));
+      this.streaks.spawn({ pos: at, vel, life: this.rand(0.18, 0.42), width: 0.04 + charge * 0.04, stretch: 0.05, color: FIRE.hot, colorEnd: FIRE.cool, drag: 3 });
     }
-    const backNormal = dir.clone().negate();
-    this.burst(to.clone(), backNormal, 0.9 + charge * 0.8, FIRE, 0.7 + charge);
-    this.decal('scorch', to, backNormal, 1.1 + charge * 0.7);
-    this.flashLight(from, 0xffa040, 10 + charge * 14, 0.25);
+    const burstNormal = hitNormal ? hitNormal.clone() : dir.clone().negate();
+    this.burst(to.clone(), burstNormal, 0.95 + charge * 0.85, FIRE, 0.75 + charge);
+    // Only stamp a scorch decal when the lance actually struck static map geometry (never mid-air/enemy).
+    if (hitNormal) this.decal('scorch', to, hitNormal, 1.05 + charge * 0.65);
+    this.flashLight(from, 0xffa040, 14 + charge * 18, 0.26);
   }
 
   /** Embers drawn into the staff while the lance charges. */
   chargeTick(muzzle: THREE.Vector3, charge: number, dt: number): void {
-    if (this.random() > dt * (30 + charge * 60)) return;
-    const offset = this.randomDir(this.scratch).multiplyScalar(this.rand(0.25, 0.5));
+    if (this.random() > dt * (36 + charge * 68)) return;
+    const offset = this.randomDir(this.scratch).multiplyScalar(this.rand(0.28, 0.62));
     const start = this.scratch2.copy(muzzle).add(offset);
-    this.glow.spawn({ pos: start, vel: offset.multiplyScalar(-3.4), life: 0.16, size: [0.03, 0.09 + charge * 0.08], color: FIRE.mid, colorEnd: FIRE.hot });
+    const pull = offset.clone().multiplyScalar(-3.8);
+    this.streaks.spawn({
+      pos: start,
+      vel: pull,
+      life: 0.16,
+      width: 0.025 + charge * 0.03,
+      stretch: 0.04,
+      color: FIRE.hot,
+      colorEnd: [1.9, 1.6, 1.0],
+    });
   }
 
   // ----------------------------------------------------------- frost ring
@@ -1132,7 +1214,8 @@ export class Effects {
   frostRing(pos: V3, radius: number): void {
     const p = tv(pos);
     const ring = new GroundSheet(this.drawnMat(shockMap(), FROST.paintHot, 1, false));
-    const fill = new GroundSheet(this.drawnMat(heatMap(), FROST.paintMid, 0.5));
+    const frostZone = zoneSurfaceMaterial(FROST.paintMid, FROST.paintHot, FROST.paintHot, ZONE_STYLE.frost, false, 0.88);
+    const fill = new GroundSheet(frostZone.material);
     ring.drape(p, radius, this.ground, 0.06);
     fill.like(ring);
     const shards: THREE.Mesh[] = [];
@@ -1160,24 +1243,46 @@ export class Effects {
       const grow = Math.min(1, t / 0.2);
       const out = 1 - Math.pow(1 - grow, 3);
       ring.picture(out);
-      fill.picture(out);
+      fill.picture(out, t * 0.25);
       ring.material.opacity = Math.max(0, 1 - t * 1.6);
-      fill.material.opacity = 0.5 * Math.max(0, 1 - t * 1.6);
+      frostZone.material.opacity = 0.88 * Math.max(0, 1 - t * 1.25);
       const rise = Math.min(1, Math.max(0, (t - 0.12) / 0.1));
       const sink = Math.min(1, Math.max(0, (t - 0.75) / 0.25));
       for (const s of shards) s.scale.set(s.userData.w, Math.max(0.001, s.userData.h * rise * (1 - sink * sink)), s.userData.w);
     });
-    for (let i = 0, n = this.scaleCount(46); i < n; i++) {
+    for (let i = 0, n = this.scaleCount(36); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
-      const speed = radius / 0.22 * this.rand(0.5, 1);
-      this.glow.spawn({ pos: this.scratch2.set(p.x, p.y + this.rand(0.1, 0.7), p.z), vel: this.scratch.set(Math.cos(a) * speed, this.rand(0, 2), Math.sin(a) * speed), life: this.rand(0.25, 0.5), size: [0.2, 0.02], color: FROST.hot, colorEnd: FROST.cool, drag: 4 });
+      const speed = (radius / 0.22) * this.rand(0.5, 1.05);
+      this.streaks.spawn({
+        pos: this.scratch2.set(p.x, p.y + this.rand(0.1, 0.7), p.z),
+        vel: this.scratch.set(Math.cos(a) * speed, this.rand(0.5, 2.8), Math.sin(a) * speed),
+        life: this.rand(0.22, 0.48),
+        width: 0.06,
+        stretch: 0.045,
+        color: FROST.hot,
+        colorEnd: FROST.cool,
+        drag: 4.5,
+      });
+    }
+    for (let i = 0, n = this.scaleCount(18); i < n; i++) {
+      const a = this.rand(0, Math.PI * 2);
+      const out = radius * this.rand(0.55, 1.05);
+      this.shards.spawn({
+        pos: this.scratch2.set(p.x + Math.cos(a) * out, p.y + 0.3, p.z + Math.sin(a) * out),
+        vel: this.scratch.set(Math.cos(a) * this.rand(1.5, 4.5), this.rand(2.5, 6.5), Math.sin(a) * this.rand(1.5, 4.5)),
+        life: this.rand(0.55, 1.0),
+        size: [this.rand(0.08, 0.14), 0.02],
+        color: FROST.paintHot,
+        gravity: 13,
+        drag: 1.2,
+      });
     }
     for (let i = 0, n = this.scaleCount(14); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
       this.mist.spawn({ pos: this.scratch2.set(p.x + Math.cos(a) * radius * 0.8, p.y + 0.3, p.z + Math.sin(a) * radius * 0.8), vel: this.scratch.set(Math.cos(a), this.rand(0.6, 1.6), Math.sin(a)), life: this.rand(0.7, 1.2), size: [0.5, 1.6], color: [0.8, 0.92, 1], colorEnd: [0.95, 0.98, 1], alpha: 0.3, drag: 1.5 });
     }
     this.decal('frost', p, UP, radius * 1.05, 10);
-    this.flashLight(this.scratch2.copy(p).setY(p.y + 1), 0x6fd0ff, 46, 0.35);
+    this.flashLight(this.scratch2.copy(p).setY(p.y + 1), 0x6fd0ff, 54, 0.38);
   }
 
   // ------------------------------------------------------------- emberstep
@@ -1185,18 +1290,37 @@ export class Effects {
   blink(from: V3, to: V3): void {
     const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
     for (const at of [a, b]) {
-      for (let i = 0, n = this.scaleCount(26); i < n; i++) {
-        this.glow.spawn({ pos: this.scratch2.copy(at).add(this.randomDir(this.scratch).multiplyScalar(this.rand(0, 0.5))), vel: this.randomDir(this.scratch).multiplyScalar(this.rand(0.5, 3.4)).setY(this.rand(0.5, 3)), life: this.rand(0.35, 0.8), size: [this.rand(0.1, 0.22), 0.01], color: FIRE.hot, colorEnd: FIRE.cool, drag: 2.4, gravity: -2 });
+      for (let i = 0, n = this.scaleCount(20); i < n; i++) {
+        const ang = (i / n) * Math.PI * 2;
+        const vel = this.scratch.set(-Math.sin(ang) * this.rand(2, 4.5), this.rand(1.2, 4.2), Math.cos(ang) * this.rand(2, 4.5));
+        this.streaks.spawn({
+          pos: this.scratch2.copy(at).add(this.randomDir(new THREE.Vector3()).multiplyScalar(this.rand(0.1, 0.45))),
+          vel,
+          life: this.rand(0.28, 0.62),
+          width: 0.055,
+          stretch: 0.05,
+          color: FIRE.hot,
+          colorEnd: FIRE.cool,
+          drag: 2.8,
+          gravity: -2.2,
+        });
+      }
+      for (let i = 0, n = this.scaleCount(10); i < n; i++) {
+        this.glow.spawn({ pos: this.scratch2.copy(at).add(this.randomDir(this.scratch).multiplyScalar(this.rand(0, 0.45))), vel: this.randomDir(this.scratch).multiplyScalar(this.rand(0.5, 3)).setY(this.rand(0.8, 3.2)), life: this.rand(0.35, 0.8), size: [this.rand(0.09, 0.2), 0.01], color: FIRE.hot, colorEnd: FIRE.cool, drag: 2.2, gravity: -2 });
       }
     }
-    const streak = new THREE.Mesh(this.beamGeo, this.flatMat(FIRE.paintMid, 0.6, false));
+    const length = Math.max(0.05, a.distanceTo(b));
+    const beam = energyBeamMaterial(FIRE.paintMid, FIRE.paintHot, 0.78, 2.4);
+    beam.length.value = length;
+    const streak = new THREE.Mesh(this.beamGeo, beam.material);
     streak.position.copy(a);
     streak.lookAt(b);
-    const length = a.distanceTo(b);
-    this.addTransient([streak], 0.22, (t) => {
-      streak.scale.set(0.34 * (1 - t), 0.6 * (1 - t), length);
-      (streak.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - t);
+    streak.onBeforeRender = tickVfx;
+    this.addTransient([streak], 0.26, (t) => {
+      streak.scale.set(0.32 * (1 - t * 0.7), 0.52 * (1 - t * 0.7), length);
+      beam.material.opacity = 0.78 * (1 - t) * (1 - t);
     });
+    this.flashLight(b, FIRE.light, 28, 0.24);
   }
 
   // ------------------------------------------------------------ cinderfall
@@ -1221,11 +1345,14 @@ export class Effects {
     const from = ride ? tv(ride.from) : to.clone().add(new THREE.Vector3(-17, 62, 21));
     const group = new THREE.Group();
     // A dark rock veined with fire. Its halo is two soft lights behind it, so the rock itself stays in view.
-    const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshStandardMaterial({ color: 0x33241f, roughness: 0.9, emissive: 0xffffff, emissiveMap: crustMap(), emissiveIntensity: 1.7, flatShading: true }));
-    rock.scale.setScalar(ride ? 0.7 : 1.35);
-    group.add(rock, this.sprite(FIRE.hot, ride ? 3 : 4.2), this.sprite(FIRE.mid, ride ? 5.5 : 8));
+    const rock = new THREE.Mesh(this.rockGeo, new THREE.MeshStandardMaterial({ color: 0x33241f, roughness: 0.9, emissive: 0xffffff, emissiveMap: crustMap(), emissiveIntensity: 2.1, flatShading: true }));
+    rock.scale.setScalar(ride ? 0.75 : 1.4);
+    group.add(rock, this.sprite(FIRE.hot, ride ? 3.2 : 4.5), this.sprite(FIRE.mid, ride ? 5.8 : 8.5));
     group.position.copy(from);
     group.visible = !ride?.unseen;
+    const ribbon = new RibbonTrail(0.45, ride ? 0.55 : 1.05, FIRE.hot, FIRE.cool, 0.92, 18);
+    ribbon.mesh.visible = !ride?.unseen;
+    if (!ride?.unseen) ribbon.step(from, 0);
     // On the ground: a circle of light at the edge of the blast, a rim of heat that grows out to meet it,
     // and for enemy meteors an animated inward-contracting countdown danger ring in colorblind-safe foe tint.
     const fill = new GroundSheet(this.drawnMat(heatMap(), enemy ? FOE_FX : FIRE.paintMid, enemy ? 0.68 : 0.6, false));
@@ -1241,8 +1368,8 @@ export class Effects {
       sweep.mesh.renderOrder = 2;
       this.scene.add(sweep.mesh);
     }
-    this.scene.add(group, fill.mesh, sigil.mesh);
-    this.meteors.set(strike, { group, from, to, t: 0, delay, fill, sigil, sweep, turn: 0, ride: !!ride, enemy });
+    this.scene.add(group, ribbon.mesh, fill.mesh, sigil.mesh);
+    this.meteors.set(strike, { group, ribbon, from, to, t: 0, delay, fill, sigil, sweep, turn: 0, ride: !!ride, enemy });
   }
 
   /** Takes a falling meteor and its marks on the ground out of the world. */
@@ -1250,6 +1377,7 @@ export class Effects {
     const m = this.meteors.get(strike);
     if (!m) return;
     this.scene.remove(m.group, m.fill.mesh, m.sigil.mesh);
+    m.ribbon.dispose();
     m.fill.dispose();
     m.sigil.dispose();
     if (m.sweep) {
@@ -1269,10 +1397,26 @@ export class Effects {
     const reach = radius * 1.45;
     const wave = new GroundSheet(this.drawnMat(shockMap(), FIRE.paintHot, 0.9, false));
     wave.drape(p, reach, this.ground, 0.12);
-    this.addTransient([wave.mesh], 0.8, (t) => {
+    this.addTransient([wave.mesh], 0.85, (t) => {
       wave.picture((radius * (0.2 + 1.25 * (1 - Math.pow(1 - t, 2)))) / reach);
       wave.material.opacity = 0.9 * (1 - t);
     });
+    // Incandescent slag streaks blasted high into the air.
+    for (let i = 0, n = this.scaleCount(34); i < n; i++) {
+      const a = this.rand(0, Math.PI * 2);
+      const out = this.rand(3.5, 13);
+      this.streaks.spawn({
+        pos: this.scratch2.copy(p).setY(p.y + 0.5),
+        vel: this.scratch.set(Math.cos(a) * out, this.rand(7, 17), Math.sin(a) * out),
+        life: this.rand(0.5, 1.15),
+        width: this.rand(0.08, 0.15),
+        stretch: 0.06,
+        color: [1.85, 1.15, 0.35],
+        colorEnd: FIRE.cool,
+        gravity: 19,
+        drag: 0.9,
+      });
+    }
     // A crown of fire that opens like a flower: a tall pillar in the middle and lesser ones leaning out
     // around it. Each is a column of soft flame, hottest at its foot, that reddens as it climbs.
     for (let i = 0; i < 8; i++) {
@@ -1297,11 +1441,11 @@ export class Effects {
         });
       }
     }
-    for (let i = 0, n = this.scaleCount(18); i < n; i++) {
+    for (let i = 0, n = this.scaleCount(22); i < n; i++) {
       const a = this.rand(0, Math.PI * 2);
-      this.paint.spawn({ pos: this.scratch2.copy(p).setY(p.y + 0.4), vel: this.scratch.set(Math.cos(a) * this.rand(2, 9), this.rand(5, 13), Math.sin(a) * this.rand(2, 9)), life: this.rand(0.8, 1.5), size: [this.rand(0.18, 0.4), 0.1], color: [0.3, 0.2, 0.18], gravity: 20, alpha: 1 });
+      this.shards.spawn({ pos: this.scratch2.copy(p).setY(p.y + 0.4), vel: this.scratch.set(Math.cos(a) * this.rand(2.5, 10), this.rand(6, 15), Math.sin(a) * this.rand(2.5, 10)), life: this.rand(0.8, 1.5), size: [this.rand(0.16, 0.34), 0.08], color: [0.34, 0.22, 0.18], gravity: 21 });
     }
-    this.flashLight(this.scratch2.copy(p).setY(p.y + 2), 0xff8a3c, 260, 0.6);
+    this.flashLight(this.scratch2.copy(p).setY(p.y + 2), 0xff8a3c, 280, 0.65);
   }
 
   // ----------------------------------------------------------------- misc
@@ -1461,13 +1605,18 @@ export class Effects {
 
   /** Clears away everything in flight or fading, for a new sitting of play. */
   reset(): void {
-    for (const view of this.bolts.values()) this.scene.remove(view.group);
+    for (const view of this.bolts.values()) {
+      this.scene.remove(view.group);
+      view.ribbon.dispose();
+    }
     this.bolts.clear();
     for (const strike of [...this.meteors.keys()]) this.clearMeteor(strike);
     for (const t of this.transients) t.dispose();
     this.transients.length = 0;
     for (const slot of this.lights) slot.life = slot.holder = 0;
     this.setTarget(null, 0);
+    this.streaks.reset();
+    this.shards.reset();
     this.decals?.reset();
   }
 
@@ -1499,10 +1648,10 @@ export class Effects {
     this.frostRing({ x: 0, y: -200, z: 0 }, 1);
     this.strawBurst(far);
     this.blink({ x: 0, y: -200, z: 0 }, { x: 0, y: -200, z: 2 });
-    // The meteor's rock has a shader of its own. Build it now, not in the middle of the first cast.
+    // The meteor's rock and comet ribbon have shaders of their own. Build them now, not on first cast.
     this.meteorCalled(-1, { x: 0, y: -200, z: 0 }, 1, 0.1, undefined, true);
     const warm = this.meteors.get(-1);
-    const warmMeshes = warm ? [warm.group, warm.fill.mesh, warm.sigil.mesh, ...(warm.sweep ? [warm.sweep.mesh] : [])] : [];
+    const warmMeshes = warm ? [warm.group, warm.ribbon.mesh, warm.fill.mesh, warm.sigil.mesh, ...(warm.sweep ? [warm.sweep.mesh] : [])] : [];
     for (const o of warmMeshes) o.traverse((child) => (child.frustumCulled = false));
     this.warming = false;
   }
@@ -1514,6 +1663,7 @@ export class Effects {
       if (!p) {
         // Timed out in the air with no impact.
         this.scene.remove(view.group);
+        view.ribbon.dispose();
         this.bolts.delete(id);
         continue;
       }
@@ -1526,10 +1676,23 @@ export class Effects {
       // Small as it leaves the staff, so it never fills the screen, then full size.
       const grow = Math.min(1, view.age / 0.1);
       view.group.scale.setScalar(0.3 + 0.7 * grow);
-      const steps = view.age > 0.03 ? 3 : 0;
+      view.ribbon.step(view.group.position, dt, grow);
+      const steps = view.age > 0.03 ? 2 : 0;
       for (let i = 0; i < steps; i++) {
         this.scratch2.copy(view.last).lerp(view.group.position, (i + 1) / steps);
         this.glow.spawn({ pos: this.scratch2, vel: this.randomDir(this.scratch).multiplyScalar(0.7), life: this.rand(0.16, 0.3), size: [0.08 + 0.16 * grow, 0.02], color: FIRE.mid, colorEnd: FIRE.cool, drag: 2 });
+      }
+      if (view.age > 0.04 && Math.random() < dt * 28) {
+        this.streaks.spawn({
+          pos: view.group.position,
+          vel: this.randomDir(this.scratch).multiplyScalar(this.rand(1.2, 3.2)).addScaledVector(view.dir, -2),
+          life: this.rand(0.12, 0.24),
+          width: 0.035,
+          stretch: 0.045,
+          color: FIRE.hot,
+          colorEnd: FIRE.cool,
+          drag: 3,
+        });
       }
       this.tongues(view.group.position, view.last, grow, dt);
       this.ambientLight(10000 + id, view.group.position, FIRE.light, 9, 0.08);
@@ -1554,10 +1717,21 @@ export class Effects {
       }
       // Its fire and smoke would fill the eyes of whoever is riding it.
       if (!m.group.visible) continue;
+      m.ribbon.step(m.group.position, dt);
       this.ambientLight(20000 + Math.abs(strike), m.group.position, FIRE.light, 28, 0.08);
       for (let i = 0; i < 3; i++) {
         this.glow.spawn({ pos: this.scratch2.copy(m.group.position).add(this.randomDir(this.scratch).multiplyScalar(0.8)), vel: this.randomDir(this.scratch).multiplyScalar(2), life: this.rand(0.3, 0.6), size: [1.3, 0.1], color: FIRE.mid, colorEnd: FIRE.cool, drag: 1 });
       }
+      this.streaks.spawn({
+        pos: this.scratch2.copy(m.group.position).add(this.randomDir(this.scratch).multiplyScalar(0.7)),
+        vel: this.randomDir(this.scratch).multiplyScalar(4.5),
+        life: this.rand(0.2, 0.4),
+        width: 0.08,
+        stretch: 0.05,
+        color: FIRE.hot,
+        colorEnd: FIRE.cool,
+        drag: 1.5,
+      });
       this.mist.spawn({ pos: m.group.position, vel: this.randomDir(this.scratch).multiplyScalar(1.5), life: 1.1, size: [0.9, 2.4], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.4, drag: 1 });
       // The one `prewarm` makes has no impact to clear it away.
       if (strike < 0 && m.t >= 1) this.clearMeteor(strike);
@@ -1600,6 +1774,8 @@ export class Effects {
     }
     this.glow.update(dt);
     this.paint.update(dt);
+    this.streaks.update(dt);
+    this.shards.update(dt);
     this.licks.update(dt);
     this.mist.update(dt);
     this.fire.update(dt);

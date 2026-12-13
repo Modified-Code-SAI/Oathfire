@@ -6,6 +6,8 @@ import type { WorldView } from '../../world';
 import type { SimEvent, Unit } from '../../../sim/types';
 import { GroundSheet, type Palette, type RGB, UP, holyFireMap, shockMap, tv } from '../fx';
 import { shaftMaterial, tickLight } from '../lightShapes';
+import { RibbonTrail } from '../ribbon';
+import { createHammerHeadGeo } from '../vfxShaders';
 import type { Brush } from './brush';
 import { DUST, DUST_END, FOE_RIM, SUN } from './palettes';
 import type { HeroFx } from './views';
@@ -14,8 +16,11 @@ import type { HeroFx } from './views';
 interface Hammer {
   group: THREE.Group;
   shaft: THREE.Mesh;
-  ring: THREE.Mesh;
-  sweep: THREE.Mesh | null;
+  ring: GroundSheet;
+  sweep: GroundSheet | null;
+  ribbon: RibbonTrail;
+  /** Last ground spot where the sheets were draped, so moving targets re-drape cleanly. */
+  drapedAt: THREE.Vector3;
   /** The light of the shaft, which grows as the hammer nears. */
   beam: THREE.MeshBasicMaterial;
   mats: THREE.Material[];
@@ -46,21 +51,14 @@ const HOLY_GLOW: RGB = [1.3, 0.7, 0.12];
 
 const HOLY_EMBER: RGB = [0.7, 0.22, 0.02];
 
-/** Its golds, kept short of white so that the shape is not lost in its own glare. */
-const HAMMER_GOLD = [1, 0.8, 0.3] as const;
-
-const HAMMER_BAND = [0.78, 0.46, 0.1] as const;
-
-const HAMMER_DEEP = [0.56, 0.3, 0.06] as const;
-
 export class TemplarFx implements HeroFx {
   /** The templar's hammers of light on their way down, by strike. */
   private readonly hammers = new Map<number, Hammer>();
-  /** The head of the templar's hammer of light, lying on its side with the striking faces to left and right, and the haft standing up out of it. */
-  private readonly hammerHeadGeo = new THREE.BoxGeometry(1.5, 0.76, 0.76);
-  private readonly hammerBandGeo = new THREE.BoxGeometry(0.22, 0.9, 0.9);
-  private readonly hammerHaftGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.7, 6).translate(0, 1.23, 0);
-  private readonly hammerCapGeo = new THREE.BoxGeometry(0.3, 0.2, 0.3).translate(0, 2.1, 0);
+  /** Sculpted beveled octagonal double-face warhammer head, glowing rune collars, haft, and faceted pommel. */
+  private readonly hammerHeadGeo = createHammerHeadGeo();
+  private readonly hammerBandGeo = new THREE.CylinderGeometry(0.47, 0.47, 0.18, 8).rotateZ(Math.PI / 2);
+  private readonly hammerHaftGeo = new THREE.CylinderGeometry(0.085, 0.11, 1.85, 8).translate(0, 1.28, 0);
+  private readonly hammerCapGeo = new THREE.OctahedronGeometry(0.22, 0).translate(0, 2.24, 0);
 
   constructor(private readonly b: Brush) {}
 
@@ -104,6 +102,7 @@ export class TemplarFx implements HeroFx {
         this.b.pillar(feet, 1, 9, SUN.paintHot, 0.8);
         this.b.wave(feet, 3, this.b.rim(SUN, unit.team), 0.5, 0.9, true);
         this.b.flash(chest, SUN.hot, 2.6, 0.3);
+        this.b.shock(0.35, feet);
         this.crowned(unit, TEMPLAR.suncrowned.duration, SUN);
         fx.decal('consecrate', feet, UP, 2.4, 10);
         fx.flashLight(chest, SUN.light, 60, 0.45);
@@ -152,23 +151,23 @@ export class TemplarFx implements HeroFx {
     this.b.fx.licks.spawn({ pos: at, vel, life, size: [size, size * 0.35], color: this.b.fx.rand(0, 1) < 0.3 ? HOLY_HEART : HOLY_BODY, colorEnd: HOLY_TIP, gravity: -2.5, drag: 1.4, alpha });
   }
 
-  /** A hammer of light is on its way down out of the sky, onto a spot or onto whoever it was sent at. */
+  /** A sculpted golden warhammer of light falls out of the sky, trailing a radiant ribbon and terrain-draped landing rings. */
   hammerCalled(ev: Extract<SimEvent, { type: 'strikeCall' }>, sim: WorldView): void {
     this.dropHammer(ev.strike);
     const { fx } = this.b;
     const group = new THREE.Group();
-    // Head down and haft up, the way it will land: a pale head banded in deeper gold, so it reads as a hammer and not as a glare.
-    const pale = fx.flatMat(HAMMER_GOLD, 1, false);
-    const gold = fx.flatMat(HAMMER_BAND, 1, false);
-    const deep = fx.flatMat(HAMMER_DEEP, 1, false);
-    const halo = fx.sprite(SUN.cool, 3);
+    // Brushed metallic gold head + HDR radiant rune collars + bronze haft + faceted pommel.
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xffd268, emissive: 0x8a540c, emissiveIntensity: 0.75, metalness: 0.72, roughness: 0.28, flatShading: true });
+    const runeMat = fx.flatMat([1.55, 1.18, 0.42], 1, false);
+    const haftMat = new THREE.MeshStandardMaterial({ color: 0x9b641d, emissive: 0x3b2004, emissiveIntensity: 0.45, metalness: 0.55, roughness: 0.4 });
+    const halo = fx.sprite(SUN.cool, 3.2);
     halo.position.y = 0.3;
-    const bands = [-0.52, 0.52].map((x) => {
-      const band = new THREE.Mesh(this.hammerBandGeo, gold);
+    const bands = [-0.46, 0.46].map((x) => {
+      const band = new THREE.Mesh(this.hammerBandGeo, runeMat);
       band.position.x = x;
       return band;
     });
-    group.add(new THREE.Mesh(this.hammerHeadGeo, pale), ...bands, new THREE.Mesh(this.hammerHaftGeo, gold), new THREE.Mesh(this.hammerCapGeo, deep), halo);
+    group.add(new THREE.Mesh(this.hammerHeadGeo, headMat), ...bands, new THREE.Mesh(this.hammerHaftGeo, haftMat), new THREE.Mesh(this.hammerCapGeo, headMat), halo);
     // The light it comes down: a thin pillar on the spot from the moment it is called, so the eye knows where to look.
     const { material: beam, height: beamHeight } = shaftMaterial(SUN.paintMid, 0.3);
     const shaft = new THREE.Mesh(this.b.pillarGeo, beam);
@@ -179,36 +178,45 @@ export class TemplarFx implements HeroFx {
     const unit = target ? sim.unit(target) : undefined;
     const caster = sim.unit(ev.unit);
     const enemy = caster ? !this.b.friendly(caster.team) : false;
-    const ringMat = fx.drawnMat(shockMap(), enemy ? FOE_RIM : SUN.paintHot, enemy ? 0.85 : 0.45, true);
-    const ring = new THREE.Mesh(fx.planeGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.scale.setScalar(1.15);
-    ring.renderOrder = 1;
-    let sweep: THREE.Mesh | null = null;
-    const mats: THREE.Material[] = [pale, gold, deep, beam, halo.material, ringMat];
+    const ringMat = fx.drawnMat(shockMap(), enemy ? FOE_RIM : SUN.paintHot, enemy ? 0.88 : 0.52, true);
+    const ring = new GroundSheet(ringMat);
+    ring.mesh.renderOrder = 1;
+    let sweep: GroundSheet | null = null;
+    const mats: THREE.Material[] = [headMat, runeMat, haftMat, beam, halo.material];
     if (enemy) {
       const sweepMat = fx.drawnMat(shockMap(), FOE_RIM, 0.95, true);
-      sweep = new THREE.Mesh(fx.planeGeo, sweepMat);
-      sweep.rotation.x = -Math.PI / 2;
-      sweep.scale.setScalar(1.15);
-      sweep.renderOrder = 2;
-      mats.push(sweepMat);
-      fx.scene.add(sweep);
+      sweep = new GroundSheet(sweepMat);
+      sweep.mesh.renderOrder = 2;
+      fx.scene.add(sweep.mesh);
     }
+    const ribbon = new RibbonTrail(0.24, 0.36, SUN.hot, SUN.cool, 0.9, 18);
     // On the player themselves it would come down through their own eye: they see the blow, not the hammer;
     // the ground ring stays visible at their feet so incoming enemy hammers stay readable in OTS.
     const me = this.b.host.me();
-    group.visible = shaft.visible = unit !== me;
-    fx.scene.add(group, shaft, ring);
-    const hammer: Hammer = { group, shaft, ring, sweep, beam, mats, target: unit ? target : 0, to: tv(ev.pos), delay: Math.max(0.05, ev.delay), age: 0 };
+    group.visible = shaft.visible = ribbon.mesh.visible = unit !== me;
+    fx.scene.add(group, shaft, ring.mesh, ribbon.mesh);
+    const hammer: Hammer = {
+      group,
+      shaft,
+      ring,
+      sweep,
+      ribbon,
+      drapedAt: new THREE.Vector3(Infinity, Infinity, Infinity),
+      beam,
+      mats,
+      target: unit ? target : 0,
+      to: tv(ev.pos),
+      delay: Math.max(0.05, ev.delay),
+      age: 0,
+    };
     this.hammers.set(ev.strike, hammer);
-    this.hammerPlaced(hammer, sim);
+    this.hammerPlaced(hammer, sim, 0);
     // Broadside to whoever is watching, a little askew.
     group.rotation.set(0, me ? Math.atan2(me.pos.x - hammer.to.x, me.pos.z - hammer.to.z) : 0, fx.rand(-0.2, 0.2));
   }
 
   /** Puts a falling hammer where it has got to. It follows whoever it was sent at, and ends on the crown of their head. */
-  private hammerPlaced(hammer: Hammer, sim: WorldView): void {
+  private hammerPlaced(hammer: Hammer, sim: WorldView, dt: number): void {
     const unit = hammer.target ? sim.unit(hammer.target) : undefined;
     let ground = hammer.to.y;
     if (unit && unit.alive) {
@@ -219,21 +227,28 @@ export class TemplarFx implements HeroFx {
     }
     const t = Math.min(1, hammer.age / hammer.delay);
     // It starts slowly and comes down hard. The head is half its own height above the mark when it lands.
-    hammer.group.position.set(hammer.to.x, hammer.to.y + 0.38 + HAMMER_FALL * (1 - t * t), hammer.to.z);
+    hammer.group.position.set(hammer.to.x, hammer.to.y + 0.42 + HAMMER_FALL * (1 - t * t), hammer.to.z);
     hammer.shaft.position.set(hammer.to.x, ground, hammer.to.z);
-    hammer.ring.position.set(hammer.to.x, ground + 0.06, hammer.to.z);
-    if (hammer.sweep) {
-      hammer.sweep.position.set(hammer.to.x, ground + 0.075, hammer.to.z);
-      hammer.sweep.scale.setScalar(1.15 * Math.max(0.1, 1 - t));
+    if (hammer.drapedAt.distanceToSquared(hammer.shaft.position) > 0.04) {
+      hammer.drapedAt.copy(hammer.shaft.position);
+      hammer.ring.drape(hammer.shaft.position, 1.2, this.b.level, 0.06);
+      hammer.sweep?.like(hammer.ring);
     }
-    hammer.beam.opacity = 0.3 + 0.3 * t;
+    if (hammer.sweep) hammer.sweep.picture(Math.max(0.1, 1 - t));
+    hammer.beam.opacity = 0.3 + 0.35 * t;
+    if (dt > 0 && hammer.group.visible) hammer.ribbon.step(hammer.group.position, dt);
   }
 
   private dropHammer(strike: number): void {
     const hammer = this.hammers.get(strike);
     if (!hammer) return;
-    this.b.fx.scene.remove(hammer.group, hammer.shaft, hammer.ring);
-    if (hammer.sweep) this.b.fx.scene.remove(hammer.sweep);
+    this.b.fx.scene.remove(hammer.group, hammer.shaft, hammer.ring.mesh, hammer.ribbon.mesh);
+    hammer.ring.dispose();
+    if (hammer.sweep) {
+      this.b.fx.scene.remove(hammer.sweep.mesh);
+      hammer.sweep.dispose();
+    }
+    hammer.ribbon.dispose();
     for (const mat of hammer.mats) mat.dispose();
     this.hammers.delete(strike);
   }
@@ -250,29 +265,34 @@ export class TemplarFx implements HeroFx {
     if (hammer) {
       // It is seen where it struck for a moment, and goes out with the light it came down.
       this.hammers.delete(ev.strike);
-      const { group, shaft, ring, sweep, mats } = hammer;
-      group.position.set(at.x, at.y + height + 0.38, at.z);
+      const { group, shaft, ring, sweep, ribbon, mats } = hammer;
+      group.position.set(at.x, at.y + height + 0.42, at.z);
       shaft.position.copy(at);
-      ring.position.set(at.x, at.y + 0.06, at.z);
-      const objs: THREE.Object3D[] = [group, shaft, ring];
+      ring.drape(at, 1.2, this.b.level, 0.06);
+      const objs: THREE.Object3D[] = [group, shaft, ring.mesh, ribbon.mesh];
       if (sweep) {
-        sweep.visible = false;
-        objs.push(sweep);
+        sweep.mesh.visible = false;
+        objs.push(sweep.mesh);
       }
+      const ringFull = ring.material.opacity;
       const full = mats.map((mat) => mat.opacity);
       for (const mat of mats) mat.transparent = true;
-      fx.addTransient(objs, 0.3, (t) => {
-        mats.forEach((mat, i) => (mat.opacity = full[i]! * (1 - t) * (1 - t)));
-        group.scale.setScalar(1 + t * 0.2);
-        shaft.scale.x = shaft.scale.z = HAMMER_SHAFT * (1 + t * 4);
+      fx.addTransient(objs, 0.3, (t, dt) => {
+        const k = (1 - t) * (1 - t);
+        mats.forEach((mat, i) => (mat.opacity = full[i]! * k));
+        ring.material.opacity = ringFull * k;
+        ribbon.step(null, dt, k);
+        group.scale.setScalar(1 + t * 0.22);
+        shaft.scale.x = shaft.scale.z = HAMMER_SHAFT * (1 + t * 4.2);
       });
     }
-    this.b.flash(mid, SUN.hot, hit ? 2.4 : 1.4, 0.22);
-    this.b.wave(at, hit ? 2 : 1.3, SUN.paintHot, 0.4, 0.9, true);
-    this.b.sparks(mid, UP, SUN, hit ? 16 : 8, 8, 0.16, 7);
+    this.b.flash(mid, SUN.hot, hit ? 2.5 : 1.5, 0.22);
+    this.b.wave(at, hit ? 2.2 : 1.4, SUN.paintHot, 0.4, 0.9, true);
+    this.b.sparks(mid, UP, SUN, hit ? 22 : 12, 9, 0.16, 7);
+    this.b.shock(hit ? 0.45 : 0.25, at);
     if (!hit) this.b.puff(at, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
     fx.decal('consecrate', at, UP, hit ? 1.65 : 1.15, 9);
-    fx.flashLight(mid, SUN.light, hit ? 34 : 18, 0.22);
+    fx.flashLight(mid, SUN.light, hit ? 40 : 22, 0.24);
   }
 
   /** Radiant Rebuff: holy fire bursts out in front of the templar, in the arc it reaches, and throws back whoever it meets. */
@@ -338,17 +358,21 @@ export class TemplarFx implements HeroFx {
         row.flame.opacity = row.full * strength * Math.pow(1 - t, 1.3) * Math.min(1, t * 8);
       }
     });
-    // Licks of the fire thrown forward through the arc, climbing as they go, and embers flung further.
+    // Licks of the fire thrown forward through the arc, climbing as they go, and blazing golden streak embers.
     for (let i = 0; i < 34; i++) {
       const turn = fx.rand(-spread, spread), speed = R.reach / fx.rand(0.3, 0.6);
       const dx = ax * Math.cos(turn) - az * Math.sin(turn), dz = az * Math.cos(turn) + ax * Math.sin(turn);
       const start = fx.rand(1.6, 3.4);
       const at = this.b.v2.set(chest.x + dx * start, feet.y + fx.rand(0.1, 1.3), chest.z + dz * start);
       this.holyLick(at, this.b.v1.set(dx * speed, fx.rand(0.5, 2.5), dz * speed), fx.rand(0.8, 1.5), fx.rand(0.3, 0.55), mine ? 0.75 : 0.9);
-      if (i % 2 === 0) fx.glow.spawn({ pos: at, vel: this.b.v1.set(dx * speed * 1.2, fx.rand(0.5, 3.5), dz * speed * 1.2), life: fx.rand(0.5, 0.95), size: [0.08, 0.01], color: SUN.hot, colorEnd: HOLY_EMBER, gravity: -0.6, drag: 1.6 });
+      if (i % 2 === 0) {
+        fx.streaks.spawn({ pos: at, vel: this.b.v1.set(dx * speed * 1.35, fx.rand(0.8, 3.8), dz * speed * 1.35), life: fx.rand(0.35, 0.75), width: 0.065, stretch: 0.08, color: SUN.hot, colorEnd: HOLY_EMBER, gravity: -0.6, drag: 1.6 });
+      }
     }
     if (!mine) this.b.flash(chest, HOLY_GLOW, 1.8, 0.22);
-    fx.flashLight(this.b.v3.set(chest.x + ax * 2, chest.y, chest.z + az * 2), SUN.light, 40, 0.3);
+    const blastPos = this.b.v3.set(chest.x + ax * 2, chest.y, chest.z + az * 2);
+    fx.flashLight(blastPos, SUN.light, 44, 0.3);
+    this.b.shock(0.28, blastPos);
   }
 
   domeCameDown(ev: Extract<SimEvent, { type: 'zone' }>, sim: WorldView): void {
@@ -358,26 +382,39 @@ export class TemplarFx implements HeroFx {
     }
   }
 
-  /** A ring worn over a head for a while: the crown of the Suncrowned. */
+  /** A ring worn over a head for a while: the crown of the Suncrowned, shedding orbiting golden motes. */
   private crowned(unit: Unit, duration: number, palette: Palette): void {
     // The player cannot see the top of their own head.
     if (unit === this.b.host.me()) return;
-    const shape = new THREE.TorusGeometry(0.3, 0.035, 6, 22).rotateX(Math.PI / 2);
+    const { fx } = this.b;
+    const shape = new THREE.TorusGeometry(0.32, 0.038, 8, 24).rotateX(Math.PI / 2);
     shape.userData.own = true;
-    const mat = this.b.fx.flatMat(palette.paintHot, 0.95, true);
+    const mat = fx.flatMat(palette.paintHot, 0.95, true);
     const band = new THREE.Mesh(shape, mat);
-    const glow = this.b.fx.sprite(palette.mid, 0.9);
+    const glow = fx.sprite(palette.mid, 1.0);
     let fallen = false;
-    this.b.fx.addTransient([band, glow], duration, (t) => {
+    fx.addTransient([band, glow], duration, (t, dt) => {
       fallen = fallen || !unit.alive;
       band.visible = glow.visible = !fallen;
-      const y = unit.pos.y + unit.height + 0.28 + Math.sin(t * duration * 2.4) * 0.03;
+      const y = unit.pos.y + unit.height + 0.3 + Math.sin(t * duration * 2.4) * 0.03;
       band.position.set(unit.pos.x, y, unit.pos.z);
-      band.rotation.y = t * duration * 1.6;
+      band.rotation.y = t * duration * 1.8;
       glow.position.copy(band.position);
       const show = Math.min(1, t * duration * 5, (1 - t) * duration * 4);
       mat.opacity = 0.95 * show;
-      glow.material.opacity = 0.7 * show;
+      glow.material.opacity = 0.75 * show;
+      if (!fallen && Math.random() < dt * 14) {
+        const a = t * duration * 4.5 + fx.rand(0, Math.PI * 2);
+        fx.streaks.spawn({
+          pos: this.b.v2.set(unit.pos.x + Math.cos(a) * 0.36, y, unit.pos.z + Math.sin(a) * 0.36),
+          vel: this.b.v1.set(-Math.sin(a) * 1.4, fx.rand(0.8, 2.0), Math.cos(a) * 1.4),
+          life: 0.32,
+          width: 0.04,
+          stretch: 0.065,
+          color: palette.hot,
+          colorEnd: palette.cool,
+        });
+      }
     });
   }
 
@@ -390,7 +427,7 @@ export class TemplarFx implements HeroFx {
   updateHammers(sim: WorldView, dt: number): void {
     for (const [id, hammer] of this.hammers) {
       hammer.age += dt;
-      this.hammerPlaced(hammer, sim);
+      this.hammerPlaced(hammer, sim, dt);
       // One that never lands, because whoever called it has left the match, is cleared soon after it was due.
       if (hammer.age > hammer.delay + 0.5) this.dropHammer(id);
     }

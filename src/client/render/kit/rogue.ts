@@ -13,8 +13,17 @@ import { BLOOD, DUSK, DUST, DUST_END, SHADE, SHADE_END, STEEL, VENOM } from './p
 import { markMap } from './pictures';
 import type { HeroFx } from './views';
 
+interface MarkView {
+  group: THREE.Group;
+  prism: THREE.Mesh;
+  eye: THREE.Sprite;
+  prismMat: THREE.MeshStandardMaterial;
+  eyeMat: THREE.SpriteMaterial;
+}
+
 export class RogueFx implements HeroFx {
-  private readonly marks = new Map<number, THREE.Sprite>();
+  private readonly marks = new Map<number, MarkView>();
+  private readonly markGeo = new THREE.OctahedronGeometry(0.22, 0);
   /** Steps through space, to know one that goes back the way it came. */
   readonly ways = new WaysBack();
   /** The player's own way back along a Duskstep while it is open: the mark where she left. */
@@ -50,7 +59,7 @@ export class RogueFx implements HeroFx {
       case 'bloodUp':
         // No hiding in this one: she flares red and runs.
         this.b.flash(chest, BLOOD.hot, 1.7, 0.25);
-        this.b.sparks(chest, null, BLOOD, 12, 5, 0.13, -1);
+        this.b.sparks(chest, UP, BLOOD, 18, 7, 0.14, -1);
         this.b.wave(feet, 1.7, BLOOD.paintMid, 0.3, 0.75, true);
         break;
       case 'runThrough':
@@ -72,29 +81,53 @@ export class RogueFx implements HeroFx {
     const { fx } = this.b;
     switch (ev.ability) {
       case 'hundredKnives': {
-        // Steel in every direction at once, out to as far as it reaches. From her own eyes the knives leave her a
-        // stride out and small: thrown from her eye they were great white blots across the view.
+        // Blazing razor-sharp steel streaks exploding outward in a 3D dome, plus crisp shockwave.
         const own = unit === this.b.host.me();
         const middle = this.b.v3.set(p.x, p.y + 1.1, p.z).clone();
         this.b.wave(p, ev.radius, unit ? this.b.rim(DUSK, unit.team) : DUSK.paintHot, 0.3, 0.95, true);
         this.b.wave(p, ev.radius * 0.6, DUSK.paintMid, 0.22, own ? 0.35 : 0.6, true);
+        this.b.ring(middle, UP, ev.radius * 0.74, DUSK.paintHot, 0.28);
         this.b.flash(middle, DUSK.hot, 2.4, 0.2);
-        const out = own ? 1.5 : 0;
-        for (let i = 0; i < 44; i++) {
-          const a = (i / 44) * Math.PI * 2 + fx.rand(-0.05, 0.05), speed = ev.radius / 0.24;
-          const from = this.b.v2.set(middle.x + Math.cos(a) * out, middle.y - (own ? 0.25 : 0), middle.z + Math.sin(a) * out);
-          fx.glow.spawn({ pos: from, vel: this.b.v1.set(Math.cos(a) * speed, fx.rand(-1.5, 2.5), Math.sin(a) * speed), life: fx.rand(0.2, 0.26) * (1 - out / ev.radius), size: own ? [0.09, 0.03] : [0.16, 0.04], color: [1.3, 1.3, 1.5], colorEnd: DUSK.mid, drag: 0.2 });
+        this.b.shock(0.4, p);
+        const out = own ? 1.5 : 0.15;
+        for (let i = 0; i < 52; i++) {
+          const a = (i / 52) * Math.PI * 2 + fx.rand(-0.04, 0.04);
+          const elev = fx.rand(-0.22, 0.38);
+          const speed = ev.radius / 0.22;
+          const dx = Math.cos(a) * Math.cos(elev), dz = Math.sin(a) * Math.cos(elev), dy = Math.sin(elev);
+          const from = this.b.v2.set(middle.x + dx * out, middle.y - (own ? 0.25 : 0) + dy * out, middle.z + dz * out);
+          fx.streaks.spawn({
+            pos: from,
+            vel: this.b.v1.set(dx * speed, dy * speed + fx.rand(-0.8, 1.6), dz * speed),
+            life: fx.rand(0.18, 0.26) * (1 - out / ev.radius),
+            width: own ? 0.04 : 0.065,
+            stretch: 0.095,
+            color: i % 3 === 0 ? [1.55, 1.55, 1.7] : DUSK.hot,
+            colorEnd: DUSK.cool,
+            drag: 0.25,
+          });
         }
-        fx.flashLight(middle, DUSK.light, 50, 0.3);
+        fx.flashLight(middle, DUSK.light, 55, 0.3);
         break;
       }
       case 'moonlessHour': {
-        // Dusk rolls out over everyone it hides.
+        // Dusk rolls out over everyone it hides, with swirling twilight streaks and a pulse wave.
         this.b.wave(p, ev.radius, unit ? this.b.rim(DUSK, unit.team) : DUSK.paintHot, 0.7, 0.85, true);
         this.b.wave(p, ev.radius * 0.6, DUSK.paintCool, 0.55, 0.6, true);
-        for (let i = 0; i < 20; i++) {
-          const a = (i / 20) * Math.PI * 2;
+        this.b.shock(0.35, p);
+        for (let i = 0; i < 22; i++) {
+          const a = (i / 22) * Math.PI * 2;
           this.b.fog({ pos: this.b.v2.set(p.x + Math.cos(a), p.y + 0.6, p.z + Math.sin(a)), vel: this.b.v1.set(Math.cos(a) * ev.radius * 1.3, fx.rand(0.3, 1.2), Math.sin(a) * ev.radius * 1.3), life: fx.rand(0.6, 0.9), size: [0.7, 2.2], color: [0.34, 0.26, 0.48], colorEnd: [0.55, 0.5, 0.66], alpha: 0.42, drag: 2.2 });
+          fx.streaks.spawn({
+            pos: this.b.v2.set(p.x + Math.cos(a) * 1.2, p.y + fx.rand(0.4, 1.6), p.z + Math.sin(a) * 1.2),
+            vel: this.b.v1.set(-Math.sin(a) * 4 + Math.cos(a) * ev.radius * 1.1, fx.rand(0.5, 2.2), Math.cos(a) * 4 + Math.sin(a) * ev.radius * 1.1),
+            life: fx.rand(0.38, 0.65),
+            width: 0.06,
+            stretch: 0.075,
+            color: DUSK.hot,
+            colorEnd: DUSK.cool,
+            drag: 2.2,
+          });
         }
         this.b.flash(this.b.v3.set(p.x, p.y + 1.2, p.z), DUSK.hot, 2.6, 0.35);
         break;
@@ -105,12 +138,20 @@ export class RogueFx implements HeroFx {
     return true;
   }
 
+  private disposeMark(unitId: number): void {
+    const mark = this.marks.get(unitId);
+    if (!mark) return;
+    mark.group.removeFromParent();
+    mark.prismMat.dispose();
+    mark.eyeMat.dispose();
+    this.marks.delete(unitId);
+  }
+
   /** Someone fell: a mark over their head goes with them. */
   fell(ev: Extract<SimEvent, { type: 'death' }>): void {
     // A rogue who falls in her shroud does not come out of it in a burst when she rises again.
     this.veiled.delete(ev.unit);
-    this.marks.get(ev.unit)?.removeFromParent();
-    this.marks.delete(ev.unit);
+    this.disposeMark(ev.unit);
   }
 
   /** A rogue goes into her shroud, or comes out of it in a burst. */
@@ -119,27 +160,45 @@ export class RogueFx implements HeroFx {
     else if (this.veiled.delete(ev.unit) && unit.alive) this.unveiled(unit);
   }
 
-  /** The rogue's mark is set over its victim's head. */
+  /** The rogue's spinning 3D luminous diamond prism mark is set over its victim's head. */
   marked(ev: Extract<SimEvent, { type: 'effect' }>, sim: WorldView): void {
     const { fx } = this.b;
     const unit = sim.unit(ev.unit);
     if (!unit || this.marks.has(ev.unit)) return;
-    const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: markMap(), color: new THREE.Color(...DUSK.paintHot), transparent: true, depthWrite: false, toneMapped: false }));
-    mark.scale.setScalar(0.62);
-    mark.renderOrder = 30;
-    fx.scene.add(mark);
-    this.marks.set(ev.unit, mark);
+    const group = new THREE.Group();
+    const prismMat = new THREE.MeshStandardMaterial({
+      color: 0xc28cff,
+      emissive: 0x8f38ff,
+      emissiveIntensity: 1.4,
+      metalness: 0.5,
+      roughness: 0.22,
+      transparent: true,
+      opacity: 0.88,
+      flatShading: true,
+    });
+    const prism = new THREE.Mesh(this.markGeo, prismMat);
+    prism.scale.set(0.82, 1.55, 0.82);
+    prism.renderOrder = 29;
+    const eyeMat = new THREE.SpriteMaterial({
+      map: markMap(),
+      color: new THREE.Color(...DUSK.paintHot),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const eye = new THREE.Sprite(eyeMat);
+    eye.scale.setScalar(0.68);
+    eye.renderOrder = 30;
+    group.add(prism, eye);
+    fx.scene.add(group);
+    this.marks.set(ev.unit, { group, prism, eye, prismMat, eyeMat });
     this.b.flash(this.b.v3.set(unit.pos.x, unit.pos.y + unit.height * 0.6, unit.pos.z), DUSK.hot, 1.4, 0.3);
   }
 
   /** The rogue's mark is lifted. */
   unmarked(ev: Extract<SimEvent, { type: 'effectEnd' }>): void {
-    const mark = this.marks.get(ev.unit);
-    if (mark) {
-      mark.removeFromParent();
-      mark.material.dispose();
-      this.marks.delete(ev.unit);
-    }
+    this.disposeMark(ev.unit);
   }
 
   /**
@@ -152,7 +211,7 @@ export class RogueFx implements HeroFx {
     const own = unit === this.b.host.me();
     const a = tv(from).setY(from.y + 0.95), b = tv(to).setY(to.y + 0.95);
     const length = a.distanceTo(b);
-    // Her shadow, in wisps, dragged from where she was to where she is.
+    // Her shadow, in wisps and violet streaks, dragged from where she was to where she is.
     if (length > 0.5) {
       const way = new THREE.Vector3().subVectors(b, a).normalize();
       const at = new THREE.Vector3(), vel = new THREE.Vector3();
@@ -161,10 +220,13 @@ export class RogueFx implements HeroFx {
         at.y += fx.rand(-0.7, 0.6);
         vel.copy(way).multiplyScalar(length * fx.rand(1.4, 2.6));
         this.b.fog({ pos: at, vel, life: fx.rand(0.22, 0.42), size: [0.55, 0.15], color: SHADE, colorEnd: SHADE_END, alpha: 0.55, drag: 3.5 });
+        if (i % 2 === 0) {
+          fx.streaks.spawn({ pos: at, vel, life: fx.rand(0.18, 0.34), width: 0.055, stretch: 0.075, color: DUSK.hot, colorEnd: DUSK.cool, drag: 3.0 });
+        }
       }
     }
     this.b.puff(a, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
-    this.b.sparks(a, null, DUSK, 14, 3, 0.16, -2);
+    this.b.sparks(a, null, DUSK, 14, 4, 0.16, -2);
     // A streak of dusk along the way, for those watching. Her own eye is at one end of it, where it would be a
     // wedge across the view: she sees the wisps instead.
     if (!own) this.b.streak(a, b, DUSK);
@@ -173,12 +235,12 @@ export class RogueFx implements HeroFx {
       if (this.door?.unit === unit.id) this.door.closed = true;
       // Dusk rushing in on her from all round, onto her middle, and a ring on the ground closing on her feet.
       const heart = own ? new THREE.Vector3(to.x, to.y + 0.6, to.z) : b;
-      for (let i = 0; i < 22; i++) {
+      for (let i = 0; i < 26; i++) {
         const dir = fx.randomDir(this.b.v1);
         dir.y = Math.abs(dir.y) * 0.6;
-        const reach = fx.rand(1.6, 2.4);
-        const life = fx.rand(0.18, 0.26);
-        fx.glow.spawn({ pos: this.b.v2.copy(heart).addScaledVector(dir, reach), vel: this.b.v3.copy(dir).multiplyScalar(-reach / life), life, size: [0.16, 0.05], color: DUSK.hot, colorEnd: DUSK.mid, drag: 0 });
+        const reach = fx.rand(1.6, 2.6);
+        const life = fx.rand(0.16, 0.24);
+        fx.streaks.spawn({ pos: this.b.v2.copy(heart).addScaledVector(dir, reach), vel: this.b.v3.copy(dir).multiplyScalar(-reach / life), life, width: 0.055, stretch: 0.075, color: DUSK.hot, colorEnd: DUSK.mid, drag: 0 });
       }
       this.closing(feet, 2.6, DUSK.paintMid, 0.28);
       this.b.flash(b, DUSK.hot, 1.8, 0.22);
@@ -192,7 +254,7 @@ export class RogueFx implements HeroFx {
       }
       if (!own) {
         this.b.puff(b, [0.2, 0.14, 0.3], [0.4, 0.34, 0.5], 6, [0.5, 1.5], 0.55, 1.2);
-        this.b.sparks(b, null, DUSK, 12, 3, 0.16, -2);
+        this.b.sparks(b, null, DUSK, 12, 4, 0.16, -2);
       }
       if (own) this.doorway(unit, tv(from));
     }
@@ -210,7 +272,7 @@ export class RogueFx implements HeroFx {
 
   /**
    * The spot the player's rogue stepped out of, while a second press can still take her back there: a ring of dusk
-   * on the ground with a faint column over it and motes rising, seen by her alone. It thins as the time runs out.
+   * on the ground with a faint column over it and swirling streaks rising, seen by her alone.
    */
   private doorway(unit: Unit, feet: THREE.Vector3): void {
     const { fx } = this.b;
@@ -245,7 +307,7 @@ export class RogueFx implements HeroFx {
       while (drift >= 1) {
         drift -= 1;
         const angle = fx.rand(0, Math.PI * 2), r = fx.rand(0.3, 0.85);
-        fx.glow.spawn({ pos: this.b.v2.set(feet.x + Math.cos(angle) * r, feet.y + 0.1, feet.z + Math.sin(angle) * r), vel: this.b.v1.set(0, fx.rand(0.8, 1.8), 0), life: fx.rand(0.6, 1), size: [0.12, 0.02], color: DUSK.hot, colorEnd: DUSK.cool, drag: 0.6 });
+        fx.streaks.spawn({ pos: this.b.v2.set(feet.x + Math.cos(angle) * r, feet.y + 0.1, feet.z + Math.sin(angle) * r), vel: this.b.v1.set(-Math.sin(angle) * 1.1, fx.rand(1.4, 2.8), Math.cos(angle) * 1.1), life: fx.rand(0.45, 0.8), width: 0.045, stretch: 0.07, color: DUSK.hot, colorEnd: DUSK.cool, drag: 0.8 });
       }
     });
   }
@@ -263,7 +325,7 @@ export class RogueFx implements HeroFx {
       dir.y *= 0.5;
       this.b.fog({ pos: this.b.v2.copy(chest).addScaledVector(dir, 0.3), vel: this.b.v3.copy(dir).multiplyScalar(fx.rand(2.5, 4.5)), life: fx.rand(0.3, 0.55), size: [0.5, 1.2], color: SHADE, colorEnd: SHADE_END, alpha: 0.5, drag: 3.5 });
     }
-    this.b.sparks(chest, null, DUSK, 10, 5, 0.14, 2);
+    this.b.sparks(chest, null, DUSK, 12, 5.5, 0.14, 2);
     this.b.flash(chest, DUSK.hot, 1.2, 0.16);
   }
 
@@ -292,20 +354,22 @@ export class RogueFx implements HeroFx {
     if (this.door) this.door.closed = true;
     this.door = null;
     this.veiled.clear();
-    for (const mark of this.marks.values()) {
-      mark.removeFromParent();
-      mark.material.dispose();
-    }
-    this.marks.clear();
+    for (const id of [...this.marks.keys()]) this.disposeMark(id);
   }
 
-  /** The rogue's mark hangs over its victim's head. */
+  /** The rogue's spinning 3D diamond mark hangs over its victim's head. */
   updateMarks(sim: WorldView, time: number): void {
     for (const [id, mark] of this.marks) {
       const unit = sim.unit(id);
-      mark.visible = unit !== undefined && unit.alive && this.b.seen(sim, unit);
-      if (unit) mark.position.set(unit.pos.x, unit.pos.y + unit.height + 0.75 + Math.sin(time * 3) * 0.05, unit.pos.z);
-      mark.material.opacity = 0.8 + Math.sin(time * 7) * 0.2;
+      mark.group.visible = unit !== undefined && unit.alive && this.b.seen(sim, unit);
+      if (unit) {
+        mark.group.position.set(unit.pos.x, unit.pos.y + unit.height + 0.8 + Math.sin(time * 3.4) * 0.06, unit.pos.z);
+      }
+      mark.prism.rotation.y = time * 2.4;
+      mark.prism.rotation.z = Math.sin(time * 2.1) * 0.18;
+      const pulse = 0.8 + Math.sin(time * 7) * 0.2;
+      mark.prismMat.opacity = 0.82 * pulse;
+      mark.eyeMat.opacity = pulse;
     }
   }
 }

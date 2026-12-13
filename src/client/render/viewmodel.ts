@@ -12,7 +12,9 @@ import type { SimEvent } from '../../sim/types';
 import { Heft, chase, heftOf } from '../feel/heft';
 import { BeastHead, type Form } from './beastHead';
 import { FpArms } from './heldArms';
+import { FROST } from './fx';
 import { warmShaders } from './keepShaders';
+import { BY_ABILITY } from './kit/palettes';
 import type { Body } from './heroModel';
 import type { Mood } from './mood';
 
@@ -540,6 +542,12 @@ export class ViewModel {
     this.kickTilt.v += tilt;
   }
 
+  /** Tints the casting palm glow to match the cast ability's element, falling back to the hero's default hue. */
+  private tintPalm(ability?: string): void {
+    const rgb = ability === 'frostRing' ? FROST.hot : (ability ? BY_ABILITY[ability]?.hot : undefined) ?? PALM_GLOW[this.heroId];
+    this.palmGlow.material.color.setRGB(rgb[0], rgb[1], rgb[2]);
+  }
+
   /**
    * Hears everything that happens in the rules and moves the arms for what the player's own hero (`me`) does.
    * Call it before the spell effects hear the same thing, so that `muzzle` already answers for the new clip.
@@ -551,6 +559,7 @@ export class ViewModel {
         // moves that button's hand; every other shot is the main attack.
         // The blades of the Parting Gift are thrown by its own button, F.
         if (ev.unit === me) {
+          this.tintPalm(ev.ability);
           const slot = ev.ability === 'venomBlade' ? 'alt' : ev.ability === 'giftBlade' ? 'f' : (this.slots.get(ev.ability) ?? 'primary');
           if (slot === 'primary' && this.heroId === 'rogue') this.throwKnife();
           else this.cast(slot);
@@ -562,16 +571,26 @@ export class ViewModel {
         this.kick(1.6 + ev.charge * 2.4, 5 + ev.charge * 8);
         break;
       case 'frostRing':
-        if (ev.unit === me) this.cast('q');
+        if (ev.unit === me) {
+          this.tintPalm('frostRing');
+          this.cast('q');
+        }
         break;
       case 'teleport':
-        if (ev.unit === me) this.cast('f');
+        if (ev.unit === me) {
+          this.tintPalm();
+          this.cast('f');
+        }
         break;
       case 'meteorCall':
-        if (ev.unit === me) this.cast('ult');
+        if (ev.unit === me) {
+          this.tintPalm('cinderfall');
+          this.cast('ult');
+        }
         break;
       case 'cast': {
         if (ev.unit !== me) break;
+        this.tintPalm(ev.ability);
         const slot = this.slots.get(ev.ability);
         // The warrior's leap: the axe goes up as they jump, and comes down when they land.
         const fire = ev.ability === 'avalanche' ? this.arms?.facts.ult?.fire : undefined;
@@ -585,6 +604,7 @@ export class ViewModel {
           this.kick(1.5, -6);
         } else if (ev.ability !== 'walkingStorm') {
           // The Walking Storm strikes again and again on its own: only its calling moves the hands.
+          this.tintPalm(ev.ability);
           this.cast(this.slots.get(ev.ability));
         }
         break;
@@ -597,6 +617,7 @@ export class ViewModel {
         break;
       case 'channelStart':
         if (ev.unit !== me) break;
+        this.tintPalm(ev.ability);
         if (this.arms && !this.arms.has('alt_hold')) {
           // No held pose of their own (a beam, a leash, a stand held): the button's own move goes as far as
           // the moment it lets fly, and waits there for as long as it pours.
@@ -625,6 +646,7 @@ export class ViewModel {
       case 'strikeCall':
         // Each small meteor of the Ember Rain is called by the rain, not by a move of the hand.
         if (ev.unit !== me || ev.kind === 'ember') break;
+        this.tintPalm(ev.kind);
         // A hammer of light is called down with the mace held up to the sky.
         if (ev.kind === 'sunhammer' && this.skyCall()) break;
         this.cast(this.slots.get(ev.kind));
@@ -634,7 +656,10 @@ export class ViewModel {
         if (ev.type === 'barrier' && ev.owner === me && ev.kind === 'towerShield') this.shield = ev.barrier;
         // The warrior's own shield is a held pose, raised and lowered with the stance. A patch of burning
         // ground is the work of a bolt already thrown, not a new move of the hand.
-        if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch' && ev.kind !== 'emberTrail') this.cast(this.slots.get(ev.kind));
+        if (ev.owner === me && ev.kind !== 'towerShield' && ev.kind !== 'cinderPatch' && ev.kind !== 'emberTrail') {
+          this.tintPalm(ev.kind);
+          this.cast(this.slots.get(ev.kind));
+        }
         break;
       case 'barrierHit': {
         // A blow on the shield the warrior holds up drives it back against him, a heavy one further.

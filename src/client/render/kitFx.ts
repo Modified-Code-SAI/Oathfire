@@ -19,6 +19,18 @@ import { type Effects, FIRE, type RGB, UP, holyFireMap, tv } from './fx';
 import { keptJetMaterial } from './billow';
 import { keptWallLight } from './lightwall';
 import { beamMaterial, blastMaterial, boltMaterial, shaftMaterial, shellMaterial } from './lightShapes';
+import { lightningMaterial } from './lightning';
+import { ribbonMaterial } from './ribbon';
+import { shardMaterial, streakMaterial } from './streaks';
+import {
+  ZONE_STYLE,
+  energyBeamMaterial,
+  keptAegisDomeMaterial,
+  shieldPaneMaterial,
+  shockRingMaterial,
+  slashMaterial,
+  zoneSurfaceMaterial,
+} from './vfxShaders';
 import { FOE_GLOW } from '../teamColors';
 import { Barriers } from './kit/barriers';
 import { Brush } from './kit/brush';
@@ -38,6 +50,20 @@ import { Trails } from './kit/trails';
 import type { HeroFx, KitFxHost } from './kit/views';
 import { WarriorFx } from './kit/warrior';
 import { Zones } from './kit/zones';
+
+/** Checks if a beam segment terminated on static map geometry; returns the wall/floor normal or null for mid-air/unit hits. */
+const beamHitNormal = (
+  sim: WorldView,
+  start: { x: number; y: number; z: number },
+  end: { x: number; y: number; z: number },
+): THREE.Vector3 | null => {
+  const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 0.05) return null;
+  const hit = sim.collision.raycast(start, { x: dx / len, y: dy / len, z: dz / len }, len + 0.35);
+  if (!hit || Math.abs(hit.distance - len) > 0.38) return null;
+  return new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z);
+};
 
 export class KitFx {
   private readonly b: Brush;
@@ -97,7 +123,8 @@ export class KitFx {
         if (RAMS.has(ev.ability)) this.warrior.rammed(sim, ev);
         if (ev.ability === 'killingMark') {
           this.b.flash(p, DUSK.hot, 1.6, 0.25);
-          this.b.sparks(p, null, DUSK, 14, 9, 0.18, 2);
+          this.b.sparks(p, null, DUSK, 16, 10, 0.18, 2);
+          this.b.shock(0.35, p);
         }
         if (ev.ability === 'dirgeOfDusk') this.cleric.duskFalls(sim, ev.target);
         else if (ev.ability === 'hundredKnives') this.rogue.knivesStrike(sim, ev);
@@ -298,20 +325,26 @@ export class KitFx {
       case 'beam':
         {
           const from = this.b.muzzle(sim, ev.unit, new THREE.Vector3());
+          const endPos = tv(ev.to);
           if (ev.bounce) {
-            // Two legs, with a splash of fire on the wall where it turned.
+            // Two legs, with a splash of fire on the wall where it turned; only scorch endpoints backed by static map walls.
             const turn = tv(ev.bounce);
-            fx.beam(from, this.b.cut(from, turn.clone()), ev.charge);
-            fx.beam(turn.clone(), this.b.cut(turn, tv(ev.to)), ev.charge);
+            const bounceNormal = beamHitNormal(sim, ev.from, ev.bounce);
+            const endNormal = beamHitNormal(sim, ev.bounce, ev.to);
+            fx.beam(from, this.b.cut(from, turn.clone()), ev.charge, bounceNormal);
+            fx.beam(turn.clone(), this.b.cut(turn, endPos.clone()), ev.charge, endNormal);
             this.b.flash(turn, FIRE.hot, 1.4 + ev.charge, 0.22);
-            this.b.sparks(turn, null, FIRE, 14, 8, 0.15, 6);
+            this.b.sparks(turn, bounceNormal, FIRE, 16, 9, 0.15, 6);
           } else {
-            fx.beam(from, this.b.cut(from, tv(ev.to)), ev.charge);
+            const endNormal = beamHitNormal(sim, ev.from, ev.to);
+            fx.beam(from, this.b.cut(from, endPos.clone()), ev.charge, endNormal);
           }
+          this.b.shock(0.22 + ev.charge * 0.32, endPos);
         }
         break;
       case 'frostRing':
         fx.frostRing(ev.pos, ev.radius);
+        this.b.shock(0.26, tv(ev.pos));
         break;
       case 'meteorCall': {
         const caster = sim.unit(ev.unit);
@@ -320,6 +353,7 @@ export class KitFx {
       }
       case 'meteorImpact':
         fx.meteorLanded(ev.strike, ev.pos, ev.radius);
+        this.b.shock(0.65, tv(ev.pos));
         break;
       case 'strikeCall': {
         const team = sim.unit(ev.unit)?.team ?? -1;
@@ -337,8 +371,10 @@ export class KitFx {
         if (ev.kind === 'snaringRoots') this.druid.roots(tv(ev.pos), ev.yaw, ev.length, ev.radius);
         else if (ev.kind === 'riftcleave') this.warrior.rift(tv(ev.pos), ev.yaw, ev.length, ev.radius);
         else if (ev.kind === 'scorchedExit' || ev.kind === 'ember') this.pyromancer.fireLanded(ev.strike, tv(ev.pos), ev.radius, ev.kind === 'ember');
-        else if (ev.kind === 'starfallRide') fx.meteorLanded(ev.strike, ev.pos, ev.radius);
-        else if (ev.kind === 'arrestingLight') this.cleric.lightLanded(ev.strike, tv(ev.pos), ev.radius);
+        else if (ev.kind === 'starfallRide') {
+          fx.meteorLanded(ev.strike, ev.pos, ev.radius);
+          this.b.shock(0.65, tv(ev.pos));
+        } else if (ev.kind === 'arrestingLight') this.cleric.lightLanded(ev.strike, tv(ev.pos), ev.radius);
         else if (ev.kind === 'boltFromTheBlue') this.shaman.boltLanded(ev.strike, tv(ev.pos), ev.radius);
         else if (ev.kind === 'sunhammer') this.templar.hammerLanded(ev, sim);
         break;
@@ -394,6 +430,12 @@ export class KitFx {
     if (!unit) return;
     const feet = tv(unit.pos);
     const chest = new THREE.Vector3(unit.pos.x, unit.pos.y + unit.height * 0.55, unit.pos.z);
+    // Crisp elemental cast-release flare at weapon/hand muzzle for OTS & spectator readability.
+    const palette = BY_ABILITY[ev.ability];
+    if (palette && unit !== this.b.host.me() && this.b.seen(sim, unit)) {
+      const hand = this.b.muzzle(sim, ev.unit, this.b.v3);
+      this.b.sparks(hand, null, palette, 5, 4.2, 0.1, 1);
+    }
     for (const hero of this.heroes) if (hero.cast(ev, sim, unit, feet, chest)) return;
   }
 
@@ -427,8 +469,12 @@ export class KitFx {
     this.b.fx.warm(() => {
       this.druid.roots(new THREE.Vector3(0, -200, 0), 0, 2, 0.5);
       this.b.lightning(new THREE.Vector3(0, -200, 0), new THREE.Vector3(0, -200, 2), STORM);
-      // The bone of a Ribcage and the stems of a Briar Patch.
-      const samples: THREE.Mesh[] = [this.b.boneMat, this.zones.briarMat].map((mat) => new THREE.Mesh(this.b.rootGeo, mat));
+      // The bone of a Ribcage, the stems of a Briar Patch, and forged Caltrops.
+      const samples: THREE.Mesh[] = [
+        new THREE.Mesh(this.b.boneRibGeo, this.b.boneMat),
+        new THREE.Mesh(this.b.rootGeo, this.zones.briarMat),
+        new THREE.Mesh(this.zones.caltropGeo, this.zones.caltropMat),
+      ];
       // The wall of light of a Radiant Rebuff, whose brightness is written into its own corners.
       const lit = new THREE.PlaneGeometry(1, 1);
       lit.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1), 3));
@@ -445,8 +491,9 @@ export class KitFx {
         flame.side = THREE.DoubleSide;
         samples.push(new THREE.Mesh(burning, flame));
       }
-      // The Aegis, brightest at its edge.
+      // The Aegis domes (legacy kept + upgraded 3D impact-ripple dome).
       samples.push(new THREE.Mesh(this.zones.domeGeo, domeMat(this.b.fx, SUN.paintMid)));
+      samples.push(new THREE.Mesh(this.zones.domeGeo, keptAegisDomeMaterial()));
       // The glow inside a Kilnbreath.
       // Both are kept for good once drawn, so their code is never let go between one cast and the next.
       samples.push(new THREE.Mesh(this.b.fx.beamGeo, keptJetMaterial()));
@@ -458,6 +505,27 @@ export class KitFx {
       // A shot in flight, and the blast where it strikes.
       samples.push(new THREE.Mesh(this.b.fx.glowBoltGeo, boltMaterial(SUN.paintMid, SUN.paintHot, 0)));
       samples.push(new THREE.Mesh(this.b.fx.glowBallGeo, blastMaterial(SUN.paintMid, SUN.paintHot, 0).material));
+      // AAA volumetric spell shaders (slash, helical energy beam, 3D shock ring, elemental ground zones, shield force-pane).
+      samples.push(new THREE.Mesh(this.b.slashGeo, slashMaterial(SUN.paintMid, SUN.paintHot, 0).material));
+      samples.push(new THREE.Mesh(this.b.fx.beamGeo, energyBeamMaterial(SUN.paintMid, SUN.paintHot, 0).material));
+      samples.push(new THREE.Mesh(this.b.fx.shockTorusGeo, shockRingMaterial(SUN.paintMid, SUN.paintHot, 0).material));
+      samples.push(new THREE.Mesh(this.b.fx.planeGeo, zoneSurfaceMaterial(SUN.paintMid, SUN.paintHot, SUN.paintHot, ZONE_STYLE.sacred, false, 0).material));
+      samples.push(new THREE.Mesh(this.b.fx.planeGeo, shieldPaneMaterial(SUN.paintMid, 0).material));
+      // Singleton ribbon, lightning, streak, and shard shaders compiled up-front with matching vertex attributes.
+      const ribGeo = new THREE.PlaneGeometry(1, 1);
+      ribGeo.setAttribute('prevPos', new THREE.BufferAttribute(new Float32Array(12).fill(0), 3));
+      ribGeo.setAttribute('nextPos', new THREE.BufferAttribute(new Float32Array(12).fill(0), 3));
+      ribGeo.setAttribute('side', new THREE.BufferAttribute(new Float32Array(4).fill(0), 1));
+      ribGeo.setAttribute('col', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
+      ribGeo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(16).fill(1), 4));
+      ribGeo.setAttribute('aPos', new THREE.BufferAttribute(new Float32Array(12).fill(0), 3));
+      ribGeo.setAttribute('aVel', new THREE.BufferAttribute(new Float32Array(12).fill(0), 3));
+      ribGeo.setAttribute('aParams', new THREE.BufferAttribute(new Float32Array(12).fill(0), 3));
+      ribGeo.userData.own = true;
+      samples.push(new THREE.Mesh(ribGeo, ribbonMaterial()));
+      samples.push(new THREE.Mesh(ribGeo, lightningMaterial()));
+      samples.push(new THREE.Mesh(ribGeo, streakMaterial()));
+      samples.push(new THREE.Mesh(ribGeo, shardMaterial()));
       for (const sample of samples) sample.position.set(0, -200, 0);
       this.b.fx.addTransient(samples, 0.1, () => undefined);
     });
