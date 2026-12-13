@@ -4,7 +4,7 @@
 // Each button has more than one form, and the hero's build says which is in
 // play. The standard forms come first in every section; the others follow.
 
-import { DT, NECROMANCER as N, ticks } from '../data';
+import { DT, MOVE, NECROMANCER as N, ticks } from '../data';
 import type { Sim } from '../sim';
 import { BTN, type InputCmd, type SummonKind, type Unit } from '../types';
 import { type V3, aimDir, clamp, clone, dot, levelDir, normalize, sub, v3, yawOf } from '../vec';
@@ -12,6 +12,26 @@ import type { HeroLogic } from './index';
 import { groundAim, moveDir, pressedNow, queuePresses, setStance, shoot, startCooldown, takeQueued, ultFromDamage, readers } from './kit';
 
 const OWN_ULT = ['ossuaryGiant', 'bonetide', 'paleAcre'];
+
+interface GiantMarch {
+  /** Original heading the giant was summoned along. */
+  marchYaw: number;
+  /** Active heading while detouring around an obstacle. */
+  steerYaw: number;
+  /** Preferred detour turn direction (+1 left, -1 right, 0 undecided) to avoid oscillation. */
+  steerSide: number;
+  /** Tick until which the current detour heading is held unless marchYaw clears sooner. */
+  steerUntil: number;
+  /** Target top-of-obstacle position while smoothly climbing over a low/medium obstacle. */
+  climbTo: V3 | null;
+  climbTicks: number;
+  /** Enemy id the giant has paused to strike, or 0. */
+  engageTarget: number;
+  /** Smashes remaining on the engaged enemy before moving onward. */
+  strikesLeft: number;
+  /** Per-enemy tick until which we skip re-engaging them so the giant advances onward. */
+  ignored: Record<number, number>;
+}
 
 interface NecromancerKit {
   /** Unit id being drained, or 0. */
@@ -24,6 +44,8 @@ interface NecromancerKit {
   asleepUntil: number;
   /** Cold Passage: the enemies this rush has already passed through. */
   passed: number[];
+  /** Per-giant navigation and nearby-enemy engagement state, keyed by giant unit id. */
+  giants: Record<number, GiantMarch>;
 }
 
 const { kitOf, form, cooldownsFor } = readers<NecromancerKit>('necromancer', N);
@@ -386,6 +408,94 @@ const passThrough = (sim: Sim, u: Unit): void => {
 
 // --------------------------------------------------------------------- E
 
+const GIANT_CLIMB_TICKS = 6;
+const GIANT_PROBE_DEGREES = [35, 65, 95, 125] as const;
+
+const giantState = (owner: Unit, giant: Unit): GiantMarch => {
+  const k = kitOf(owner);
+  let g = k.giants[giant.id];
+  if (!g) {
+    g = {
+      marchYaw: giant.yaw,
+      steerYaw: giant.yaw,
+      steerSide: 0,
+      steerUntil: 0,
+      climbTo: null,
+      climbTicks: 0,
+      engageTarget: 0,
+      strikesLeft: 0,
+      ignored: {},
+    };
+    k.giants[giant.id] = g;
+  }
+  return g;
+};
+
+/** Executes one Ossuary Giant ground smash ahead of the giant. */
+const giantSmash = (sim: Sim, giant: Unit, owner: Unit): void => {
+  const G = N.ossuaryGiant;
+  const fwd = levelDir(giant.yaw);
+  giant.summon!.nextActTick = sim.tick + ticks(G.smashInterval);
+  const center = v3(giant.pos.x + fwd.x * G.smashReach, giant.pos.y + 0.6, giant.pos.z + fwd.z * G.smashReach);
+  const hits = sim.radialDamage(
+    owner,
+    center,
+    G.smashRadius,
+    (edge) => G.centerDamage + (G.edgeDamage - G.centerDamage) * edge,
+    'ossuaryGiant',
+  );
+  sim.events.push({ type: 'burst', unit: giant.id, ability: 'ossuaryGiant', pos: v3(center.x, giant.pos.y, center.z), radius: G.smashRadius, hits });
+};
+
+/** Finds the nearest unignored enemy within `engageRange` of the giant's path. Heroes take priority over dummies/summons. */
+const findGiantQuarry = (sim: Sim, giant: Unit, g: GiantMarch): Unit | null => {
+  const G = N.ossuaryGiant;
+  const from = sim.center(giant);
+  let best: Unit | null = null;
+  let bestScore = Infinity;
+  for (const t of sim.units) {
+    if (!sim.isEnemy(giant, t) || !sim.canBeTargeted(t)) continue;
+    if ((g.ignored[t.id] ?? 0) > sim.tick) continue;
+    if (Math.abs(t.pos.y - giant.pos.y) > 2.5) continue;
+    const flat = Math.hypot(t.pos.x - giant.pos.x, t.pos.z - giant.pos.z);
+    const gap = flat - giant.radius - t.radius;
+    if (gap > G.engageRange || !sim.canSee(from, t)) continue;
+    const score = gap + (t.hero ? 0 : 1000);
+    if (score < bestScore) {
+      best = t;
+      bestScore = score;
+    }
+  }
+  return best;
+};
+
+/** Probes candidate detour angles left and right of `marchYaw` and picks the clearest steering yaw. */
+const pickGiantDetour = (sim: Sim, giant: Unit, g: GiantMarch): { yaw: number; side: number } | null => {
+  const mover = giant.summon?.mover;
+  if (!mover) return null;
+  const sides = g.steerSide === -1 ? ([-1, 1] as const) : ([1, -1] as const);
+  let bestYaw: number | null = null;
+  let bestSide = 0;
+  let bestScore = 0.25;
+  for (const deg of GIANT_PROBE_DEGREES) {
+    const rad = (deg * Math.PI) / 180;
+    for (const side of sides) {
+      const yaw = g.marchYaw + side * rad;
+      const dir = levelDir(yaw);
+      const clear = sim.collision.sweep(mover, giant.pos, dir, 3.2);
+      // Prefer generous clearance with minimal deviation from the intended march line, with slight stickiness to current steerSide.
+      const stick = side === g.steerSide ? 0.15 : 0;
+      const score = Math.min(clear, 3.2) - deg * 0.012 + stick;
+      if (clear > 0.45 && score > bestScore) {
+        bestScore = score;
+        bestYaw = yaw;
+        bestSide = side;
+      }
+    }
+  }
+  return bestYaw !== null ? { yaw: bestYaw, side: bestSide } : null;
+};
+
 const summonGiant = (sim: Sim, u: Unit): void => {
   const G = N.ossuaryGiant;
   const fwd = levelDir(u.yaw);
@@ -400,25 +510,119 @@ const summonGiant = (sim: Sim, u: Unit): void => {
     walk: { radius: G.walkRadius, height: G.walkHeight },
   });
   giant.summon!.nextActTick = sim.tick + ticks(G.smashInterval);
+  // Prune expired giant entries before registering this one.
+  const k = kitOf(u);
+  for (const id of Object.keys(k.giants)) if (!sim.unit(Number(id))) delete k.giants[Number(id)];
+  giantState(u, giant);
   u.hero!.ult = 0;
 };
 
 const tickGiant = (sim: Sim, giant: Unit, owner: Unit): void => {
   const G = N.ossuaryGiant;
   const s = giant.summon!;
-  const fwd = levelDir(giant.yaw);
-  sim.moveSummon(giant, fwd.x * G.speed, fwd.z * G.speed);
-  if (giant.removed || sim.tick < s.nextActTick || sim.isFrozen(giant) || sim.isStunned(giant)) return;
-  s.nextActTick = sim.tick + ticks(G.smashInterval);
-  const center = v3(giant.pos.x + fwd.x * G.smashReach, giant.pos.y + 0.6, giant.pos.z + fwd.z * G.smashReach);
-  const hits = sim.radialDamage(
-    owner,
-    center,
-    G.smashRadius,
-    (edge) => G.centerDamage + (G.edgeDamage - G.centerDamage) * edge,
-    'ossuaryGiant',
-  );
-  sim.events.push({ type: 'burst', unit: giant.id, ability: 'ossuaryGiant', pos: v3(center.x, giant.pos.y, center.z), radius: G.smashRadius, hits });
+  const g = giantState(owner, giant);
+  const pinned = sim.isFrozen(giant) || sim.isStunned(giant);
+
+  // 1. Finish any in-progress smooth stride up onto a climbable obstacle.
+  if (g.climbTo) {
+    if (pinned) {
+      giant.vel.x = giant.vel.y = giant.vel.z = 0;
+      return;
+    }
+    g.climbTicks--;
+    const frac = 1 / Math.max(1, g.climbTicks + 1);
+    giant.pos.x += (g.climbTo.x - giant.pos.x) * frac;
+    giant.pos.y += (g.climbTo.y - giant.pos.y) * frac;
+    giant.pos.z += (g.climbTo.z - giant.pos.z) * frac;
+    giant.vel.x = giant.vel.y = giant.vel.z = 0;
+    giant.grounded = true;
+    if (g.climbTicks <= 0) {
+      giant.pos = clone(g.climbTo);
+      g.climbTo = null;
+    }
+    return;
+  }
+
+  // 2. Engage nearby enemies within ~2 m of the giant's line, delivering a few smashes before moving onward.
+  let quarry = g.engageTarget ? sim.unit(g.engageTarget) : undefined;
+  if (quarry) {
+    const gap = Math.hypot(quarry.pos.x - giant.pos.x, quarry.pos.z - giant.pos.z) - giant.radius - quarry.radius;
+    if (!sim.canBeTargeted(quarry) || g.strikesLeft <= 0 || gap > G.engageRange + 2.5 || Math.abs(quarry.pos.y - giant.pos.y) > 2.5) {
+      if (g.strikesLeft <= 0) g.ignored[quarry.id] = sim.tick + ticks(G.engageCooldown);
+      g.engageTarget = 0;
+      quarry = undefined;
+      giant.yaw = g.marchYaw;
+    }
+  }
+  if (!quarry) {
+    const found = findGiantQuarry(sim, giant, g);
+    if (found) {
+      g.engageTarget = found.id;
+      g.strikesLeft = G.engageStrikes;
+      quarry = found;
+    }
+  }
+  if (quarry) {
+    const dx = quarry.pos.x - giant.pos.x, dz = quarry.pos.z - giant.pos.z;
+    const flat = Math.hypot(dx, dz);
+    if (flat > 1e-3) giant.yaw = yawOf(dx, dz);
+    const gap = flat - giant.radius - quarry.radius;
+    if (gap > G.smashReach * 0.75 && flat > 1e-3) sim.moveSummon(giant, (dx / flat) * G.speed, (dz / flat) * G.speed);
+    else sim.moveSummon(giant, 0, 0);
+    if (giant.removed || sim.tick < s.nextActTick || pinned) return;
+    giantSmash(sim, giant, owner);
+    g.strikesLeft--;
+    if (g.strikesLeft <= 0) {
+      g.ignored[quarry.id] = sim.tick + ticks(G.engageCooldown);
+      g.engageTarget = 0;
+      giant.yaw = g.marchYaw;
+    }
+    return;
+  }
+
+  // 3. March forward along marchYaw, climbing over reasonable obstacles or detouring around taller ones.
+  const mover = s.mover;
+  const marchDir = levelDir(g.marchYaw);
+  if (sim.tick < g.steerUntil && mover) {
+    if (sim.collision.sweep(mover, giant.pos, marchDir, 2.2) >= 1.8) {
+      g.steerUntil = 0;
+      g.steerYaw = g.marchYaw;
+    }
+  } else {
+    g.steerYaw = g.marchYaw;
+  }
+  giant.yaw = g.steerYaw;
+  const moveDir = levelDir(giant.yaw);
+  const bx = giant.pos.x, bz = giant.pos.z;
+  sim.moveSummon(giant, moveDir.x * G.speed, moveDir.z * G.speed);
+  if (giant.removed) return;
+
+  if (!pinned && giant.grounded && mover) {
+    const moved = Math.hypot(giant.pos.x - bx, giant.pos.z - bz);
+    if (moved < G.speed * DT * 0.45) {
+      const climb =
+        sim.collision.climbSpot(mover, giant.pos, moveDir.x, moveDir.z, MOVE.stepHeight, G.climbReach, 0.25) ??
+        (g.steerYaw !== g.marchYaw ? sim.collision.climbSpot(mover, giant.pos, marchDir.x, marchDir.z, MOVE.stepHeight, G.climbReach, 0.25) : null);
+      if (climb) {
+        g.climbTo = climb;
+        g.climbTicks = GIANT_CLIMB_TICKS;
+        g.steerUntil = 0;
+        g.steerYaw = g.marchYaw;
+        giant.yaw = g.marchYaw;
+      } else {
+        const detour = pickGiantDetour(sim, giant, g);
+        if (detour) {
+          g.steerYaw = detour.yaw;
+          g.steerSide = detour.side;
+          g.steerUntil = sim.tick + ticks(0.55);
+          giant.yaw = detour.yaw;
+        }
+      }
+    }
+  }
+
+  if (sim.tick < s.nextActTick || pinned) return;
+  giantSmash(sim, giant, owner);
 };
 
 /** Bonetide: six ordinary thralls at once, in a ring around him. */
@@ -449,7 +653,7 @@ export const necromancer: HeroLogic = {
   cooldownsFor,
 
   createKit(): NecromancerKit {
-    return { grasp: 0, graspTicks: 0, candles: [], asleepUntil: 0, passed: [] };
+    return { grasp: 0, graspTicks: 0, candles: [], asleepUntil: 0, passed: [], giants: {} };
   },
 
   moveSpeedFactor(u) {
@@ -568,5 +772,6 @@ export const necromancer: HeroLogic = {
     k.candles = [];
     k.asleepUntil = 0;
     k.passed = [];
+    k.giants = {};
   },
 };

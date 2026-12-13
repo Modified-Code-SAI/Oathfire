@@ -52,14 +52,20 @@ describe('Knifework', () => {
 describe('Barbed Knives', () => {
   const B = R.barbedKnives;
 
-  it('hit as hard far off as close by, and leave a bleed', () => {
+  it('scale with proximity on impact and leave a full bleed even at range', () => {
+    const close = duel({ primary: 2 }, 4);
+    close.m.tap(close.me, BTN.FIRE);
+    close.m.run(0.5);
+    const nearHit = close.m.damageTo(close.foe, 'barbedKnives');
+    expect(nearHit).toBe(Math.round(B.damage * R.distanceScale.nearShare));
+
     const { m, me, foe } = duel({ primary: 2 }, 28);
     m.tap(me, BTN.FIRE);
     m.run(B.bleedDuration + 0.8);
     expect(m.of('fire').map((e) => e.ability)).toEqual(['barbedKnife']);
-    expect(m.damageTo(foe, 'barbedKnives')).toBe(B.damage);
+    expect(m.damageTo(foe, 'barbedKnives')).toBeLessThan(B.damage);
+    expect(m.damageTo(foe, 'barbedKnives')).toBeLessThan(nearHit);
     expect(m.damageTo(foe, 'bleed')).toBe(B.bleedDamage * (B.bleedDuration / B.bleedInterval));
-    expect(28).toBeGreaterThan(R.throwingKnives.fullDamageRange);
   });
 
   it('are thrown less often than her knives, and the bleed does not stack', () => {
@@ -103,11 +109,11 @@ describe('Hemlock Flask', () => {
     expect(m.sim.zones.length).toBe(0);
   });
 
-  it('hurts the one the flask itself strikes', () => {
+  it('hurts the one the flask itself strikes, harder up close', () => {
     const { m, me, foe } = duel({ alt: 1 }, 4);
     m.tap(me, BTN.ALT);
     m.run(0.5);
-    expect(m.damageTo(foe, 'hemlockFlask')).toBe(H.damage);
+    expect(m.damageTo(foe, 'hemlockFlask')).toBe(Math.round(H.damage * R.distanceScale.nearShare));
     expect(m.sim.zones.length).toBe(1);
   });
 });
@@ -246,7 +252,7 @@ describe('Parting Gift', () => {
     expect(m.of('fire').map((e) => e.ability)).toEqual(Array(G.blades).fill('giftBlade'));
     m.run(1.2);
     expect(me.pos.z).toBeGreaterThan(6 + 5);
-    expect(m.damageTo(foe, 'partingGift')).toBe(R.venomFan.damage);
+    expect(m.damageTo(foe, 'partingGift')).toBeGreaterThan(R.venomFan.damage);
     expect(m.damageTo(foe, 'venom')).toBeGreaterThan(0);
     expect(m.damageTo(foe, 'venomFan')).toBe(0);
   });
@@ -304,12 +310,12 @@ describe('Moonless Hour', () => {
 });
 
 describe('Killing Mark', () => {
-  it('is set off by the other forms of her left mouse too', () => {
+  it('is set off by the other forms of her left mouse too, boosted up close', () => {
     const { m, me, foe } = duel({ primary: 1 }, 2.4);
     m.charge(me);
     m.tap(me, BTN.ULT);
     m.tap(me, BTN.FIRE);
-    expect(m.damageTo(foe, 'killingMark')).toBe(R.killingMark.bonusDamage);
+    expect(m.damageTo(foe, 'killingMark')).toBe(Math.round(R.killingMark.bonusDamage * R.distanceScale.nearShare));
   });
 });
 

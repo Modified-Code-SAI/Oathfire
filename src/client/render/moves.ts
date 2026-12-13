@@ -87,24 +87,24 @@ export const MOVES: Readonly<Record<string, Move>> = {
       { at: 0.56, pose: {} },
     ],
   },
-  /** A knife flicked from beside the right ear, quick and short. */
+  /** A knife flicked cleanly at chest/torso height from the right hand. */
   flick_r: {
     keys: [
       { at: 0, pose: {} },
-      { at: 0.05, ease: 'out', pose: { twist: -0.25, armR: [[-0.75, 0.25, -0.2], [-0.25, 0.9, -0.2]], gripR: [0, 1, -0.4] } },
-      { at: 0.1, ease: 'in', pose: { twist: 0.18, bend: 0.1, armR: [[-0.3, 0.3, 0.9], [-0.05, 0.08, 1]], gripR: AHEAD } },
-      { at: 0.17, ease: 'out', pose: { twist: 0.25, bend: 0.12, armR: [[-0.1, 0, 1], [0.25, -0.35, 0.9]], gripR: [0.3, -0.4, 0.85] } },
-      { at: 0.36, pose: {} },
+      { at: 0.05, ease: 'out', pose: { twist: -0.26, bend: 0.05, armR: [[-0.85, -0.05, 0.4], [-0.1, 0.32, 0.94]], gripR: [0, 0.35, 0.94] } },
+      { at: 0.11, ease: 'in', pose: { twist: 0.2, bend: 0.08, armR: [[-0.25, 0.08, 0.96], [-0.04, 0.06, 1]], gripR: AHEAD } },
+      { at: 0.2, ease: 'out', pose: { twist: 0.28, bend: 0.08, armR: [[0.14, 0.02, 0.98], [0.34, -0.04, 0.94]], gripR: [0.25, -0.05, 0.96] } },
+      { at: 0.38, pose: {} },
     ],
   },
-  /** The same from the left hand. */
+  /** The same torso-level flick from the left hand. */
   flick_l: {
     keys: [
       { at: 0, pose: {} },
-      { at: 0.05, ease: 'out', pose: { twist: 0.25, armL: [[0.75, 0.25, -0.2], [0.25, 0.9, -0.2]] } },
-      { at: 0.1, ease: 'in', pose: { twist: -0.18, bend: 0.1, armL: [[0.3, 0.3, 0.9], [0.05, 0.08, 1]] } },
-      { at: 0.17, ease: 'out', pose: { twist: -0.25, bend: 0.12, armL: [[0.1, 0, 1], [-0.25, -0.35, 0.9]] } },
-      { at: 0.36, pose: {} },
+      { at: 0.05, ease: 'out', pose: { twist: 0.26, bend: 0.05, armL: [[0.85, -0.05, 0.4], [0.1, 0.32, 0.94]] } },
+      { at: 0.11, ease: 'in', pose: { twist: -0.2, bend: 0.08, armL: [[0.25, 0.08, 0.96], [0.04, 0.06, 1]] } },
+      { at: 0.2, ease: 'out', pose: { twist: -0.28, bend: 0.08, armL: [[-0.14, 0.02, 0.98], [-0.34, -0.04, 0.94]] } },
+      { at: 0.38, pose: {} },
     ],
   },
   /** A weapon brought down from over the right shoulder, across the body to the left hip. */

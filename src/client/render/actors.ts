@@ -630,7 +630,7 @@ class HeroActor {
         else if (primary === 'hurl') {
           body.shot('throw_over', true, this.pace(0.64, 1.25));
           body.blow(1, this.blowStrength());
-        } else body.shot(this.strokes++ % 2 ? 'flick_l' : 'flick_r', false, this.pace(0.4, 1.1));
+        } else body.shot(this.strokes++ % 2 ? 'flick_l' : 'flick_r', false, this.pace(0.38, 1.05), 0.035);
         break;
       }
       case 'beam':
@@ -694,7 +694,10 @@ class HeroActor {
         break;
       }
       case 'jump':
-        if (ev.unit === id) body?.jump(ev.air === true);
+        if (ev.unit === id) {
+          body?.jump(ev.air === true);
+          beast?.jump();
+        }
         break;
       case 'land':
         // A step down a kerb is nothing; a drop from a roof buckles the knees.
@@ -753,6 +756,7 @@ class HeroActor {
         this.channelling = false;
         this.takeBack();
         body?.rise();
+        for (const b of this.beasts.values()) b.setAirborne(false, 0);
         this.yaw = this.feetYaw = this.seat.unit.yaw;
         this.stepping = false;
         break;
@@ -942,8 +946,13 @@ class HeroActor {
       this.airTime = u.grounded ? 0 : this.airTime + dt;
       const held = sim.isStunned(u) || sim.isFrozen(u);
       if (beast) {
-        const pace = Math.min(1.5, Math.max(0.6, speed / beast.runSpeed));
-        beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? (this.backing ? -pace : pace) : 1);
+        if (!u.grounded && (this.airTime > 0.05 || beast.isAirborne)) {
+          beast.setAirborne(true);
+        } else {
+          if (u.grounded) beast.setAirborne(false);
+          const pace = Math.min(1.5, Math.max(0.6, speed / beast.runSpeed));
+          beast.setLoop(speed > 0.6 ? 'run' : 'idle', speed > 0.6 ? (this.backing ? -pace : pace) : 1);
+        }
       } else if (this.airTime > 0.12) {
         body.setLoop('fall');
       } else if (speed < 0.6 || held) {

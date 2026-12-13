@@ -14,6 +14,7 @@ import { raiseAllClean } from './armRaise';
 import { runAllBackward } from './backRun';
 import { castAsBody } from './bodyShadow';
 import { heroSurface } from './heroSurface';
+import { fixAllJumpLegs } from './jumpLegs';
 import { standAllTall } from './posture';
 import { runAllSideways } from './sideRun';
 
@@ -69,7 +70,7 @@ export const loadHands = (classId: string, body: Body): Promise<GLTF | null> =>
 
 /** The clips every hero shares, loaded once, and straightened as they come (posture.ts). */
 export const loadClips = (): Promise<GLTF> =>
-  loadFile('heroes/shared/anims.glb').then(standAllTall).then(runAllSideways).then(runAllBackward).then(raiseAllClean);
+  loadFile('heroes/shared/anims.glb').then(standAllTall).then(runAllSideways).then(runAllBackward).then(raiseAllClean).then(fixAllJumpLegs);
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
@@ -87,6 +88,9 @@ export const loadWeaponFile = (basePath: string, body?: Body): Promise<GLTF> => 
   return loadFile(gendered).catch(() => loadFile(basePath));
 };
 
+/** Per-weapon visual scale override applied uniformly across third-person, first-person, and studio views. */
+export const weaponScale = (file: string): number => (/heroes\/pyromancer\/staff(?:_(?:male|female))?\.glb$/i.test(file) ? 0.72 : 1);
+
 /**
  * A weapon or shield from its file, ready to hang in a hand: placed so that its grip sits at the hand, `size` times
  * as large, casting a shadow, preserving embedded PBR/emissive maps or falling back to legacy matte hero surface.
@@ -94,8 +98,9 @@ export const loadWeaponFile = (basePath: string, body?: Body): Promise<GLTF> => 
 export const heldItem = async (file: string, size = 1, body?: Body): Promise<THREE.Object3D> => {
   const item = (await loadWeaponFile(file, body)).scene.clone(true);
   const grip = item.getObjectByName('grip');
-  item.scale.multiplyScalar(size);
-  if (grip) item.position.copy(grip.position).multiplyScalar(-size);
+  const scale = size * weaponScale(file);
+  item.scale.multiplyScalar(scale);
+  if (grip) item.position.copy(grip.position).multiplyScalar(-scale);
   item.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;

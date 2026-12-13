@@ -19,10 +19,8 @@ interface PyromancerKit {
   fuel: number;
   /** Kilnbreath: the tick of the next pulse of damage, so that letting go and pressing again burns no faster. */
   nextPulse: number;
-  /** Kilnbreath: the tick from which fuel left unburned starts to come back. */
+  /** Kilnbreath: the tick from which fuel starts to come back after pouring stops. */
   refillAt: number;
-  /** Kilnbreath: true from the moment the fuel runs dry until its rest is over. */
-  dry: boolean;
   /** Double Step: the tick by which the second step must be taken, or 0 when none is owed. */
   stepAgainBy: number;
   /** Starfall Ride: the tick she comes down, or 0 when she is not in the sky. */
@@ -163,8 +161,7 @@ const flamePulse = (sim: Sim, u: Unit): void => {
 };
 
 /**
- * Puts the flame out. Fuel left unburned comes back by itself after a pause. A store burned dry needs its
- * whole rest, which is the button's wait.
+ * Puts the flame out. Fuel always recharges by itself after a brief pause, with no cooldown lock.
  */
 const endFlame = (sim: Sim, u: Unit): void => {
   const K = P.kilnbreath;
@@ -173,28 +170,15 @@ const endFlame = (sim: Sim, u: Unit): void => {
   k.pouring = false;
   const h = u.hero!;
   h.fireTimer = Math.max(h.fireTimer, ticks(0.2));
-  if (k.fuel < PULSE) {
-    k.fuel = 0;
-    k.dry = true;
-    startCooldown(u, 'alt');
-  } else {
-    k.refillAt = sim.tick + ticks(K.refillPause);
-  }
+  if (k.fuel < PULSE) k.fuel = 0;
+  k.refillAt = sim.tick + ticks(K.refillPause);
   sim.events.push({ type: 'channelEnd', unit: u.id, ability: 'kilnbreath' });
 };
 
-/** Kilnbreath's fuel, at rest: it fills over the button's wait after running dry, and by itself otherwise. */
+/** Kilnbreath's fuel, at rest: refills at refillRate after the brief pause. */
 const restFlame = (sim: Sim, u: Unit): void => {
-  const h = u.hero!;
   const k = kitOf(u);
-  if (k.dry) {
-    if (h.cooldown.alt > 0) {
-      k.fuel = h.cooldownMax.alt > 0 ? FULL * (1 - h.cooldown.alt / h.cooldownMax.alt) : 0;
-    } else {
-      k.fuel = FULL;
-      k.dry = false;
-    }
-  } else if (k.fuel < FULL && sim.tick >= k.refillAt) {
+  if (k.fuel < FULL && sim.tick >= k.refillAt) {
     k.fuel = Math.min(FULL, k.fuel + P.kilnbreath.refillRate);
   }
 };
@@ -353,7 +337,7 @@ export const pyromancer: HeroLogic = {
   cooldownsFor,
 
   createKit(): PyromancerKit {
-    return { pouring: false, fuel: FULL, nextPulse: 0, refillAt: 0, dry: false, stepAgainBy: 0, rideUntil: 0 };
+    return { pouring: false, fuel: FULL, nextPulse: 0, refillAt: 0, stepAgainBy: 0, rideUntil: 0 };
   },
 
   moveSpeedFactor(u) {
@@ -421,7 +405,7 @@ export const pyromancer: HeroLogic = {
         } else {
           restFlame(sim, u);
           if (pressed & BTN.ALT && !altUsed) h.buffer.alt = ticks(MOVE.abilityBufferTime);
-          if (h.buffer.alt > 0 && held & BTN.ALT && !k.dry && k.fuel >= PULSE) {
+          if (h.buffer.alt > 0 && held & BTN.ALT && k.fuel >= PULSE) {
             h.buffer.alt = 0;
             k.pouring = true;
             // A flame lit again at once waits for the beat of the last one.
@@ -605,6 +589,5 @@ export const pyromancer: HeroLogic = {
     k.pouring = false;
     k.fuel = FULL;
     k.refillAt = 0;
-    k.dry = false;
   },
 };

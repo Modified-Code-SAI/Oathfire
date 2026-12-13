@@ -1343,6 +1343,7 @@ export class Beast {
   private now: THREE.AnimationAction | null = null;
   private shotNow: THREE.AnimationAction | null = null;
   private shotLeft = 0;
+  private airborne = false;
   /** The head that looks, the bank into turns, the tail and the paws (beastLife.ts). */
   readonly life: BeastLife | null;
   /** Bones turned over the clips, each as it stood before the first such turn this frame. */
@@ -1361,7 +1362,56 @@ export class Beast {
     this.life = BeastLife.on(this.root);
   }
 
+  /** Whether the beast is currently holding a mid-air pose instead of ground locomotion. */
+  get isAirborne(): boolean {
+    return this.airborne;
+  }
+
+  /** Triggered on jump take-off: immediately switches out of running into a still mid-air leap pose. */
+  jump(): void {
+    this.setAirborne(true, 0.08);
+  }
+
+  /**
+   * Stops the legs from cycling a ground run while airborne. Beasts with a `jump` clip (Cat) play into and
+   * clamp its tucked leap pose; beasts without one (Bear) hold a still neutral stance (`idle` paused at 0x)
+   * until landing, then resume normal ground locomotion.
+   */
+  setAirborne(inAir: boolean, fade = 0.1): void {
+    if (inAir === this.airborne) return;
+    this.airborne = inAir;
+    if (inAir) {
+      const leap = this.actions.get('jump');
+      if (leap) {
+        this.loop = 'jump';
+        leap.reset().setLoop(THREE.LoopOnce, 1);
+        leap.clampWhenFinished = true;
+        leap.time = Math.min(0.14, leap.getClip().duration * 0.35);
+        leap.setEffectiveTimeScale(1.3).setEffectiveWeight(1).fadeIn(fade).play();
+        if (this.shotNow) leap.setEffectiveWeight(0);
+        if (this.now && this.now !== leap) this.now.fadeOut(fade);
+        this.now = leap;
+      } else {
+        const still = this.actions.get('idle');
+        if (still) {
+          this.loop = 'air_still';
+          if (this.now !== still) {
+            still.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).fadeIn(fade).play();
+            this.now?.fadeOut(fade);
+            this.now = still;
+          }
+          still.setEffectiveTimeScale(0);
+          if (this.shotNow) still.setEffectiveWeight(0);
+        }
+      }
+      return;
+    }
+    // Landed: allow the immediately following setLoop('run' | 'idle') to resume ground locomotion cleanly.
+    this.loop = '';
+  }
+
   setLoop(name: string, speed = 1, fade = 0.15): void {
+    if (this.airborne) return;
     if (name === this.loop) {
       this.now?.setEffectiveTimeScale(speed);
       return;
@@ -1369,6 +1419,13 @@ export class Beast {
     const next = this.actions.get(name);
     if (!next) return;
     this.loop = name;
+    next.setLoop(THREE.LoopRepeat, Infinity);
+    next.clampWhenFinished = false;
+    if (this.now === next) {
+      next.enabled = true;
+      next.setEffectiveTimeScale(speed).setEffectiveWeight(this.shotNow ? 0 : 1).play();
+      return;
+    }
     next.reset().setEffectiveTimeScale(speed).setEffectiveWeight(1).fadeIn(fade).play();
     if (this.shotNow) next.setEffectiveWeight(0);
     this.now?.fadeOut(fade);
@@ -1394,7 +1451,14 @@ export class Beast {
       if (this.shotLeft <= 0) {
         this.shotNow.fadeOut(0.12);
         this.shotNow = null;
-        this.now?.reset().setEffectiveWeight(1).fadeIn(0.12).play();
+        if (this.now) {
+          if (this.airborne) {
+            this.now.enabled = true;
+            this.now.setEffectiveWeight(1).fadeIn(0.12).play();
+          } else {
+            this.now.reset().setEffectiveWeight(1).fadeIn(0.12).play();
+          }
+        }
       }
     }
     for (const bone of this.livedNow) bone.quaternion.copy(this.lived.get(bone)!);

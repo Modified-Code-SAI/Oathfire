@@ -1217,7 +1217,7 @@ export class Hud {
       const many = s.chargesMax[slot] > 1;
       const cooling = s.cooldown[slot] > 0;
       const left = many ? s.recharge[slot] : s.cooldown[slot];
-      const turning = left > 0;
+      const turning = left > 0 && s.cooldownMax[slot] > 0;
       if (turning) t.el.style.setProperty('--left', `${(left / s.cooldownMax[slot]) * 100}%`);
       if (cooling) {
         const label = left >= 1 ? `${Math.ceil(left)}` : left.toFixed(1);

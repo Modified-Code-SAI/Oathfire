@@ -644,6 +644,8 @@ export class Effects {
   /** A square two units across, for pictures drawn on the ground. */
   readonly planeGeo = new THREE.PlaneGeometry(2, 2);
   readonly beamGeo = new THREE.CylinderGeometry(1, 0.1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  /** Slender life-drain siphon: narrow at the caster's hand (z = 1) so it never obstructs first-person sight, gently tapered at the victim (z = 0). */
+  readonly drainGeo = new THREE.CylinderGeometry(0.28, 0.72, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   readonly boltGeo = new THREE.OctahedronGeometry(1, 1).scale(0.6, 0.6, 1.6);
   /** A smooth egg the size of `boltGeo`, long along +z: a shot drawn as light, soft at its edges. */
   readonly glowBoltGeo = new THREE.SphereGeometry(1, 14, 9).rotateX(Math.PI / 2).scale(0.6, 0.6, 1.6);

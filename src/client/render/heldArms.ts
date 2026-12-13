@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { graftPbrBodyArms } from './fpBodyArms';
-import { type Body, hasPbrMaps, loadFile, loadWeaponFile, sharpenMaps } from './heroModel';
+import { type Body, hasPbrMaps, loadFile, loadWeaponFile, sharpenMaps, weaponScale } from './heroModel';
 import { type MetalKey, armsMetalOf, shineMetal } from './heroMetal';
 import { closeDetail } from './real';
 
@@ -28,6 +28,22 @@ export const bodyFromPaths = (path: string, bodyPath?: string): Body | undefined
   if (/(?:^|[/_])female\.glb$/i.test(source)) return 'female';
   if (/(?:^|[/_])male\.glb$/i.test(source)) return 'male';
   return undefined;
+};
+
+/**
+ * Per-weapon first-person hand seating offset in `attach`-bone local space.
+ * PBR-grafted hands can shift palm thickness slightly relative to the original FP rig's `hand_*_attach` socket;
+ * Rogue's knives need to sit deeper inside the curled palm so the grip never floats outside the fist.
+ */
+export const fpWeaponSeat = (
+  weaponPath: string,
+  body: Body | undefined,
+  side: Side,
+): readonly [number, number, number] | undefined => {
+  if (!/^heroes\/rogue\/knife(?:_[^/.]+)?\.glb$/i.test(weaponPath)) return undefined;
+  const sign = side === 'r' ? 1 : -1;
+  if (body === 'female') return [sign * 0.012, -0.004, -0.005];
+  return [sign * 0.024, 0.004, 0.008];
 };
 
 /** What the art says about one clip (`fp_root.userData.clips`). Times are seconds into the clip. */
@@ -256,6 +272,8 @@ export class FpArms {
   private readonly weapons: Partial<Record<Side, THREE.Object3D>> = {};
   /** Where each weapon sits in its fist at its true size. */
   private readonly seats: Partial<Record<Side, THREE.Vector3>> = {};
+  /** Per-weapon base visual scale (e.g. Pyromancer staff resizing). */
+  private readonly baseScale: Record<Side, number> = { r: 1, l: 1 };
   /** A weapon the game says is out of its hand just now: thrown and not yet caught, or planted in the ground. */
   private readonly away: Record<Side, boolean> = { r: false, l: false };
   /** The size of the weapon in the right hand beside its true one. */
@@ -276,7 +294,12 @@ export class FpArms {
   /** A node over each arm's top bone that `raise` moves, made the first time that arm is raised. */
   private readonly raisers: Partial<Record<Side, THREE.Object3D>> = {};
 
-  private constructor(scene: THREE.Group, clips: THREE.AnimationClip[], weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group }>, metal?: MetalKey) {
+  private constructor(
+    scene: THREE.Group,
+    clips: THREE.AnimationClip[],
+    weapons: Array<{ side: Side; facts: WeaponFacts; model: THREE.Group; scale?: number; seatOffset?: readonly [number, number, number] }>,
+    metal?: MetalKey,
+  ) {
     const root = scene.getObjectByName('fp_root');
     if (!root) throw new Error('first-person arms are missing fp_root');
     this.scene = scene;
@@ -303,7 +326,7 @@ export class FpArms {
       }
     });
 
-    for (const { side, facts, model } of weapons) {
+    for (const { side, facts, model, scale = 1, seatOffset } of weapons) {
       const attach = root.getObjectByName(facts.attach);
       const grip = model.getObjectByName('grip');
       if (!attach || !grip) throw new Error(`${facts.file} cannot be held: no ${attach ? 'grip' : facts.attach}`);
@@ -322,9 +345,12 @@ export class FpArms {
           if (metal) shineMetal(mat, metal);
         }
       });
-      // True size: the fingers are closed to the real thickness of the shaft at the place it is held.
-      model.position.copy(grip.position).multiplyScalar(-1);
-      model.position.y -= facts.choke;
+      this.baseScale[side] = scale;
+      model.scale.setScalar(scale);
+      // True size (or scaled per weapon): the grip and choke stay locked to the fist.
+      model.position.copy(grip.position).multiplyScalar(-scale);
+      model.position.y -= facts.choke * scale;
+      if (seatOffset) model.position.x += seatOffset[0], model.position.y += seatOffset[1], model.position.z += seatOffset[2];
       attach.add(model);
       this.weapons[side] = model;
       this.seats[side] = model.position.clone();
@@ -491,11 +517,16 @@ export class FpArms {
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
         const body = bodyFromPaths(path, bodyPath);
         const weapons = await Promise.all(
-          carried.map(async ([side, facts]) => ({
-            side,
-            facts,
-            model: (await loadWeaponFile(`${folder}${facts.file}`, body)).scene.clone(true) as THREE.Group,
-          })),
+          carried.map(async ([side, facts]) => {
+            const weaponPath = `${folder}${facts.file}`;
+            return {
+              side,
+              facts,
+              model: (await loadWeaponFile(weaponPath, body)).scene.clone(true) as THREE.Group,
+              scale: weaponScale(weaponPath),
+              seatOffset: fpWeaponSeat(weaponPath, body, side),
+            };
+          }),
         );
         // The hero is named by the folder its arms are kept in: its metal shines as metal.
         const [hero = '', name = ''] = path.replace(/\.glb$/, '').split('/').slice(-2);
@@ -625,7 +656,7 @@ export class FpArms {
     this.size = size;
     const weapon = this.weapons.r, seat = this.seats.r;
     if (!weapon || !seat) return;
-    weapon.scale.setScalar(size);
+    weapon.scale.setScalar(this.baseScale.r * size);
     weapon.position.copy(seat).multiplyScalar(size);
   }
 

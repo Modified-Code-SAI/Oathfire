@@ -182,18 +182,18 @@ export class NecromancerFx implements HeroFx {
     const body = sim.unit(victim);
     if (body && body !== me && this.b.seen(sim, body)) {
       for (let i = 0, count = dry ? 18 : 6; i < count; i++) {
-        const turn = fx.rand(0, Math.PI * 2), r = body.radius * fx.rand(0.9, 1.5);
-        const from = this.b.v2.set(body.pos.x + Math.cos(turn) * r, body.pos.y + fx.rand(0.2, body.height * 0.95), body.pos.z + Math.sin(turn) * r);
+        const turn = fx.rand(0, Math.PI * 2), r = body.radius * fx.rand(0.8, 1.35);
+        const from = this.b.v2.set(body.pos.x + Math.cos(turn) * r, body.pos.y + fx.rand(0.25, body.height * 0.9), body.pos.z + Math.sin(turn) * r);
         const life = fx.rand(0.14, 0.24);
-        fx.streaks.spawn({ pos: from, vel: this.b.v1.copy(channel.a).sub(from).divideScalar(life), life, width: dry ? 0.065 : 0.045, stretch: 0.075, color: palette.hot, colorEnd: palette.cool });
+        fx.streaks.spawn({ pos: from, vel: this.b.v1.copy(channel.a).sub(from).divideScalar(life), life, width: dry ? 0.055 : own ? 0.028 : 0.038, stretch: 0.08, color: palette.hot, colorEnd: palette.cool });
       }
       if (dry) {
-        this.b.flash(channel.a, palette.paintHot, 1.6, 0.3);
+        this.b.flash(channel.a, palette.paintHot, 1.4, 0.28);
         this.b.puff(channel.a, [0.25, 0.45, 0.3], [0.4, 0.55, 0.45], 5, [0.4, 1.2], 0.4, 1.2);
       }
     }
-    // The bead is small in the caster's own eye, where it ends at their hand.
-    const bead = fx.sprite(palette.hot, own ? 0.14 : dry ? 0.75 : 0.45);
+    // The siphoned soul-bead stays compact in first-person so it reads as life flowing back without blocking sight.
+    const bead = fx.sprite(palette.hot, own ? 0.11 : dry ? 0.62 : 0.36);
     bead.position.copy(channel.a);
     let home = false;
     fx.addTransient([bead], dry ? 0.26 : 0.2, (t) => {

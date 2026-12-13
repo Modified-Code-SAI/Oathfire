@@ -36,6 +36,13 @@ const unveil = (sim: Sim, u: Unit): void => {
   if (sim.hasEffect(u, 'stealth', 'slipAway')) sim.removeEffects(u, 'slipAway', 'stealth');
 };
 
+/** Overarching Rogue damage multiplier: hits harder up close and weakens steadily with distance. */
+export const rogueDistanceFactor = (distance: number): number => {
+  const D = R.distanceScale;
+  const t = Math.min(1, Math.max(0, (distance - D.nearRange) / (D.farRange - D.nearRange)));
+  return D.nearShare + (D.farShare - D.nearShare) * t;
+};
+
 // ------------------------------------------------------------ left mouse
 
 /** The wait before her next left mouse attack: shorter while her blood is up. */
@@ -322,9 +329,10 @@ export const rogue: HeroLogic = {
     const owner = sim.unit(p.owner);
     if (!owner) return;
     sim.events.push({ type: 'impact', kind: p.kind, pos: at, normal, hitUnit: hitUnit?.id ?? null, projectile: p.id });
+    const scale = rogueDistanceFactor(dist(p.origin, at));
     if (p.kind === 'hemlockFlask') {
       const H = R.hemlockFlask;
-      if (hitUnit) sim.damage(hitUnit, H.damage, owner, 'hemlockFlask', at);
+      if (hitUnit) sim.damage(hitUnit, H.damage * scale, owner, 'hemlockFlask', at);
       // A shield breaks the flask harmlessly. Anywhere else, the cloud rises from the ground under where it broke.
       if (hitBarrier) return;
       const lifted = addScaled(at, normal, 0.15);
@@ -334,16 +342,14 @@ export const rogue: HeroLogic = {
     }
     if (!hitUnit) return;
     if (p.kind === 'knife') {
-      const K = R.throwingKnives;
-      const far = Math.min(1, Math.max(0, (dist(p.origin, at) - K.fullDamageRange) / (K.farRange - K.fullDamageRange)));
-      sim.damage(hitUnit, K.damage * (1 - (1 - K.farShare) * far), owner, 'throwingKnives', at);
+      sim.damage(hitUnit, R.throwingKnives.damage * scale, owner, 'throwingKnives', at);
     } else if (p.kind === 'barbedKnife') {
       const B = R.barbedKnives;
-      sim.damage(hitUnit, B.damage, owner, 'barbedKnives', at);
+      sim.damage(hitUnit, B.damage * scale, owner, 'barbedKnives', at);
       sim.addEffect(hitUnit, 'dot', owner, 'bleed', B.bleedDuration, B.bleedDamage, B.bleedInterval);
     } else {
       const F = R.venomFan;
-      sim.damage(hitUnit, F.damage, owner, p.kind === 'giftBlade' ? 'partingGift' : 'venomFan', at);
+      sim.damage(hitUnit, F.damage * scale, owner, p.kind === 'giftBlade' ? 'partingGift' : 'venomFan', at);
       sim.addEffect(hitUnit, 'dot', owner, 'venom', F.poisonDuration, F.poisonDamage, F.poisonInterval);
     }
   },
@@ -373,11 +379,11 @@ export const rogue: HeroLogic = {
 
   onDamageDealt(sim, u, amount, ability, target) {
     ultFromDamage(sim, u, amount, ability, target, R, OWN_ULT);
-    // Killing Mark: this rogue's next direct hit on the marked enemy lands the bonus.
+    // Killing Mark: this rogue's next direct hit on the marked enemy lands the bonus, stronger up close.
     if (!DIRECT_HITS.includes(ability) || target.hp <= 0) return;
     const mark = target.effects.find((e) => e.kind === 'mark' && e.source === u.id && e.until > sim.tick);
     if (!mark) return;
-    const bonus = mark.value;
+    const bonus = mark.value * rogueDistanceFactor(dist(u.pos, target.pos));
     sim.removeEffects(target, 'killingMark', 'mark');
     sim.damage(target, bonus, u, 'killingMark', sim.center(target));
   },
