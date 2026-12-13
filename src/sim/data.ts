@@ -817,7 +817,7 @@ export const PYROMANCER = {
   /** Right mouse. A gout of flame from the staff, held, for as long as its fuel lasts. */
   kilnbreath: {
     name: 'Kilnbreath',
-    blurb: 'Hold to pour flame over everyone close in front of you while there is charge in the meter. Fuel recharges automatically when you stop.',
+    blurb: 'Hold to pour flame over everyone close ahead while any charge remains; fuel recharges automatically when you stop.',
     /** No cooldown lock: usable whenever there is charge in the recharge meter. */
     cooldown: 0,
     range: 11,
