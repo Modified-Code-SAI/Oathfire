@@ -193,8 +193,9 @@ export class Barriers {
     // A planted shield is the shield itself, stood in the ground, with the pane showing how far its cover reaches.
     let prop: THREE.Object3D | null = null;
     const propPaint: THREE.MeshStandardMaterial[] = [];
-    if (ev.kind === 'plantedShield' && this.b.models.shield) {
-      prop = this.b.models.shield.clone(true);
+    const shieldModel = ev.kind === 'plantedShield' ? this.b.weaponModel('shield', this.b.host.bodyOf?.(ev.owner)) : undefined;
+    if (shieldModel) {
+      prop = shieldModel.clone(true);
       // The model stands on its lower edge, about a man's chest high. Planted, it is the height of the cover it gives.
       prop.scale.setScalar((ev.halfHeight * 2 * 0.86) / 1.35);
       prop.rotation.y = ev.yaw + Math.PI;

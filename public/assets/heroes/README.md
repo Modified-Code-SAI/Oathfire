@@ -4,20 +4,21 @@ All files are glTF binary, packed for the web: Meshopt compression (geometry and
 The loader needs a Meshopt decoder (`GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` in three.js).
 
 Space: metres, Y up, the model faces +Z, origin on the ground under the pelvis.
-Materials: the 16 hero bodies carry full 2048 x 2048 WebP PBR maps (delit BaseColor, tangent-space Normal, and ORM Occlusion/Roughness/Metallic) with sculpted 5-finger hands; the 2 Druid beast forms add a fourth 2048 x 2048 WebP Emissive map (`KHR_materials_emissive_strength`). Weapons, skeletons, totems, and legacy `fp_*` / `hands_*` files still carry a single base-colour texture.
+Materials: the 16 hero bodies carry full 2048 x 2048 WebP PBR maps (delit BaseColor, tangent-space Normal, and ORM Occlusion/Roughness/Metallic) with sculpted 5-finger hands; the 2 Druid beast forms, 18 gendered class weapons (plus 9 fallback `<weapon>.glb` copies), 3 Shaman totems, and 2 Necromancer skeletons add a fourth WebP Emissive map (`KHR_materials_emissive_strength`). Legacy `fp_*` / `hands_*` files carry a single base-colour texture.
 
 ## Layout
 
 ```
 heroes/<class>/male.glb      one hero
 heroes/<class>/female.glb    the same class, other version (same kit, same colour)
-heroes/<class>/<weapon>.glb  weapons, shared by both versions of the class
+heroes/<class>/<weapon>_male.glb, <weapon>_female.glb   gender-specific PBR+emissive class weapons & shields
+heroes/<class>/<weapon>.glb  ungendered fallback copy of the male weapon so legacy paths never 404
 heroes/<class>/fp_male.glb, fp_female.glb       eye-space first-person arm skeleton and per-class FPS clips (their meshes are replaced at runtime by the hero body's PBR arms/hands via `src/client/render/fpBodyArms.ts`)
 heroes/<class>/hands_male.glb, hands_female.glb  legacy wrist-cut hands (skipped on PBR hero bodies, which carry native sculpted 5-finger hands)
-heroes/shared/anims.glb      24 animation clips for every hero
-heroes/necromancer/thrall.glb, giant.glb          the skeletons the necromancer raises
+heroes/shared/anims.glb      24 animation clips for every hero (and both Necromancer skeletons)
+heroes/necromancer/thrall.glb, giant.glb          the PBR+emissive skeletons the necromancer raises (LOD0 + `_lod1`)
 heroes/druid/cat.glb, bear.glb                    the druid's two beast forms, with their own clips
-heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three totems
+heroes/shaman/totem_water.glb, totem_stone.glb, totem_storm.glb   the shaman's three PBR+emissive totems (with runtime-tinted `team_band` and `crown`)
 props/                       world props: two training dummies, weapon rack, stall, cart, well, statue (see props/README.md)
 ```
 

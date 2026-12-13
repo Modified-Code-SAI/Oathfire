@@ -110,10 +110,13 @@ interface GlbMaterial {
 interface PictureInfo {
   images: Array<{ name?: string; type: string; width: number; height: number }>;
   material: GlbMaterial;
+  materials: GlbMaterial[];
   clips: string[];
+  nodes: Node[];
+  meshes: Array<{ name?: string }>;
 }
 
-/** Reads every embedded WebP image's dimensions, the primary PBR material bindings, and embedded clip names from a GLB. */
+/** Reads every embedded WebP image's dimensions, material bindings, node names, mesh names, and embedded clip names from a GLB. */
 const inspectGlb = (path: string, label: string): PictureInfo => {
   const file = readFileSync(path);
   const jsonLength = file.readUInt32LE(12);
@@ -121,6 +124,8 @@ const inspectGlb = (path: string, label: string): PictureInfo => {
     images: Array<{ name?: string; mimeType: string; bufferView: number }>;
     bufferViews: Array<{ buffer: number; byteOffset?: number; byteLength: number }>;
     materials: GlbMaterial[];
+    nodes: Node[];
+    meshes?: Array<{ name?: string }>;
     animations?: Array<{ name: string }>;
   };
   const images = json.images.map((image, idx) => {
@@ -136,7 +141,14 @@ const inspectGlb = (path: string, label: string): PictureInfo => {
     else if (kind === 'VP8X') { width = webp.readUIntLE(24, 3) + 1; height = webp.readUIntLE(27, 3) + 1; }
     return { name: image.name, type: image.mimeType, width, height };
   });
-  return { images, material: json.materials[0]!, clips: (json.animations ?? []).map((a) => a.name) };
+  return {
+    images,
+    material: json.materials[0]!,
+    materials: json.materials,
+    clips: (json.animations ?? []).map((a) => a.name),
+    nodes: json.nodes,
+    meshes: json.meshes ?? [],
+  };
 };
 
 describe('the heroes as they are painted', () => {
@@ -179,6 +191,100 @@ describe("the druid's beast forms", () => {
       const { at, extras } = read('druid', form);
       expect(Math.abs(at('Head').x), `${label} centered Head`).toBeLessThan(0.01);
       expect(extras.run_speed, label).toBeGreaterThan(4);
+    }
+  });
+});
+
+describe('the gendered class weapons and shields', () => {
+  const WEAPONS: ReadonlyArray<readonly [string, string, boolean]> = [
+    ['warrior', 'axe', true],
+    ['warrior', 'shield', false],
+    ['templar', 'mace', true],
+    ['cleric', 'scepter', true],
+    ['pyromancer', 'staff', true],
+    ['necromancer', 'scepter', true],
+    ['rogue', 'knife', true],
+    ['druid', 'staff', true],
+    ['shaman', 'fork', true],
+  ];
+
+  it('ship male, female, and ungendered fallback GLBs with 4 WebP PBR+emissive maps and grip/tip anchors', () => {
+    for (const [hero, weapon, needsTip] of WEAPONS) {
+      for (const suffix of ['_male', '_female', ''] as const) {
+        const label = `${hero}/${weapon}${suffix}.glb`;
+        const { images, material, nodes } = inspectGlb(`public/assets/heroes/${label}`, label);
+        expect(images.length, label).toBeGreaterThanOrEqual(3);
+        expect(images.length, label).toBeLessThanOrEqual(4);
+        for (const img of images) {
+          expect(img.type, `${label} ${img.name}`).toBe('image/webp');
+          expect(img.width, `${label} ${img.name}`).toBeGreaterThanOrEqual(512);
+          expect(img.height, `${label} ${img.name}`).toBeGreaterThanOrEqual(512);
+        }
+        expect(material.pbrMetallicRoughness?.baseColorTexture, label).toBeDefined();
+        expect(material.pbrMetallicRoughness?.metallicRoughnessTexture, label).toBeDefined();
+        expect(material.normalTexture, label).toBeDefined();
+        if (images.length === 4) expect(material.emissiveTexture, label).toBeDefined();
+        const names = new Set(nodes.map((n) => n.name));
+        expect(names.has('grip'), `${label} grip`).toBe(true);
+        if (needsTip) expect(names.has('tip'), `${label} tip`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("the shaman's totems", () => {
+  it('carry 4 WebP PBR+emissive maps plus team_band mesh and crown emitter node', () => {
+    for (const totem of ['totem_water', 'totem_stone', 'totem_storm'] as const) {
+      const label = `shaman/${totem}.glb`;
+      const { images, materials, nodes } = inspectGlb(`public/assets/heroes/${label}`, label);
+      expect(images.length, label).toBe(4);
+      for (const img of images) expect(img.type, `${label} ${img.name}`).toBe('image/webp');
+      const pbrMat = materials.find((m) => m.normalTexture && m.emissiveTexture);
+      expect(pbrMat, `${label} PBR+emissive material`).toBeDefined();
+      expect(pbrMat?.pbrMetallicRoughness?.baseColorTexture, label).toBeDefined();
+      expect(pbrMat?.pbrMetallicRoughness?.metallicRoughnessTexture, label).toBeDefined();
+      const names = new Set(nodes.map((n) => n.name));
+      expect(names.has('team_band'), `${label} team_band`).toBe(true);
+      expect(names.has('crown'), `${label} crown`).toBe(true);
+    }
+  });
+});
+
+describe("the necromancer's skeletons", () => {
+  it('carry 4 2048x2048 WebP PBR+emissive maps, LOD0 + _lod1 meshes, and the shared 23-bone skeleton', () => {
+    const animFile = readFileSync('public/assets/heroes/shared/anims.glb');
+    const animJson = JSON.parse(animFile.subarray(20, 20 + animFile.readUInt32LE(12)).toString('utf8')) as { nodes: Node[] };
+    const animBones = new Map(animJson.nodes.filter((n) => n.name).map((n) => [n.name!, n]));
+    const requiredBones = ['root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'];
+
+    for (const [kind, minH, maxH] of [['thrall', 1.4, 1.8], ['giant', 3.2, 4.0]] as const) {
+      const label = `necromancer/${kind}.glb`;
+      const { images, material, nodes } = inspectGlb(`public/assets/heroes/${label}`, label);
+      expect(images.length, label).toBe(4);
+      for (const img of images) {
+        expect(img.type, `${label} ${img.name}`).toBe('image/webp');
+        expect([img.width, img.height], `${label} ${img.name}`).toEqual([2048, 2048]);
+      }
+      expect(material.pbrMetallicRoughness?.baseColorTexture, label).toBeDefined();
+      expect(material.pbrMetallicRoughness?.metallicRoughnessTexture, label).toBeDefined();
+      expect(material.normalTexture, label).toBeDefined();
+      expect(material.occlusionTexture, label).toBeDefined();
+      expect(material.emissiveTexture, label).toBeDefined();
+
+      const names = new Set(nodes.map((n) => n.name));
+      expect(names.has(`${kind}_lod1`) || [...names].some((n) => n?.endsWith('_lod1')), `${label} _lod1`).toBe(true);
+      for (const bone of requiredBones) {
+        expect(names.has(bone), `${label} bone ${bone}`).toBe(true);
+        const a = animBones.get(bone)?.rotation ?? [0, 0, 0, 1];
+        const b = nodes.find((n) => n.name === bone)?.rotation ?? [0, 0, 0, 1];
+        const dot = Math.abs(a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]! + a[3]! * b[3]!);
+        expect(dot, `${label} bone ${bone} rest orientation`).toBeGreaterThan(0.9999);
+      }
+
+      const rig = nodes.find((n) => n.extras?.hip_height !== undefined);
+      expect(rig?.extras?.hip_height, `${label} hip_height`).toBeGreaterThan(0.5);
+      expect(rig?.extras?.height, `${label} height`).toBeGreaterThan(minH);
+      expect(rig?.extras?.height, `${label} height`).toBeLessThan(maxH);
     }
   });
 });

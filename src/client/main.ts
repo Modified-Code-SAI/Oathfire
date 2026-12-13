@@ -669,6 +669,7 @@ const start = async (): Promise<void> => {
       const power = strength * falloff * falloff * gate * (inFront ? 1 : 0.55);
       gfx.shock(power, uvX, uvY);
     },
+    bodyOf: (unit) => actors.bodyOf(unit),
   });
   /** The moments before the player falls, shown again from the shoulder of whoever brought them down, and the moment of the match at its end. */
   const replays = new Replays(

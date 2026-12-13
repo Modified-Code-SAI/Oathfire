@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { HERO_IDS, type HeroId } from '../../sim/data';
 import { CARRY, heroHands } from '../render/actors';
-import { type Body, loadClips, loadFile } from '../render/heroModel';
+import { type Body, hasPbrMaps, loadClips, loadFile, loadWeaponFile, sharpenMaps } from '../render/heroModel';
 import { Biped } from '../render/rig';
 
 const canvas = document.getElementById('shot') as HTMLCanvasElement;
@@ -36,12 +36,18 @@ const grid = new THREE.GridHelper(200, 200, 0x6b5d48, 0x7d6d55);
 grid.position.y = 0.002;
 scene.add(grid);
 
-const arm = async (hand: THREE.Object3D | undefined, file: string): Promise<void> => {
+const arm = async (hand: THREE.Object3D | undefined, file: string, body: Body): Promise<void> => {
   if (!hand) return;
-  const weapon = (await loadFile(file)).scene.clone(true);
+  const weapon = (await loadWeaponFile(file, body)).scene.clone(true);
   const grip = weapon.getObjectByName('grip');
   if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
-  weapon.traverse((node) => { if ((node as THREE.Mesh).isMesh) node.castShadow = true; });
+  weapon.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (hasPbrMaps(mat)) sharpenMaps(mat);
+  });
   hand.add(weapon);
 };
 
@@ -58,8 +64,8 @@ const line = async (who: Array<[HeroId, Body]>, gap = 1.6): Promise<number> => {
     const file = await loadFile(`heroes/${hero}/${body}.glb`);
     const hands = (window as unknown as { __noHands?: boolean }).__noHands ? null : await heroHands(hero, body);
     const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero, hands });
-    if (carry.right) await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`);
-    if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`);
+    if (carry.right) await arm(biped.node('hand_r_attach'), `heroes/${hero}/${carry.right}.glb`, body);
+    if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${hero}/${carry.left}.glb`, body);
     const holder = new THREE.Group();
     holder.add(biped.root);
     holder.position.x = (i - (who.length - 1) / 2) * gap;

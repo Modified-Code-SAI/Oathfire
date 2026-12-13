@@ -73,12 +73,26 @@ export const loadClips = (): Promise<GLTF> =>
 
 const loadBody = (classId: string, body: Body): Promise<GLTF> => loadFile(`heroes/${classId}/${body}.glb`);
 
+/** Resolves a hero weapon GLB path to its gendered variant (e.g. `axe.glb` -> `axe_female.glb`) when a body is given. */
+export const weaponFile = (basePath: string, body?: Body): string => {
+  if (!body || !basePath.endsWith('.glb')) return basePath;
+  if (basePath.endsWith(`_${body}.glb`)) return basePath;
+  return `${basePath.slice(0, -4)}_${body}.glb`;
+};
+
+/** Loads a gendered weapon GLB when `body` is given, falling back cleanly to the ungendered path if unavailable. */
+export const loadWeaponFile = (basePath: string, body?: Body): Promise<GLTF> => {
+  const gendered = weaponFile(basePath, body);
+  if (gendered === basePath) return loadFile(basePath);
+  return loadFile(gendered).catch(() => loadFile(basePath));
+};
+
 /**
  * A weapon or shield from its file, ready to hang in a hand: placed so that its grip sits at the hand, `size` times
- * as large, casting a shadow, and matt, as the bodies that carry it are.
+ * as large, casting a shadow, preserving embedded PBR/emissive maps or falling back to legacy matte hero surface.
  */
-export const heldItem = async (file: string, size = 1): Promise<THREE.Object3D> => {
-  const item = (await loadFile(file)).scene.clone(true);
+export const heldItem = async (file: string, size = 1, body?: Body): Promise<THREE.Object3D> => {
+  const item = (await loadWeaponFile(file, body)).scene.clone(true);
   const grip = item.getObjectByName('grip');
   item.scale.multiplyScalar(size);
   if (grip) item.position.copy(grip.position).multiplyScalar(-size);
@@ -87,10 +101,14 @@ export const heldItem = async (file: string, size = 1): Promise<THREE.Object3D> 
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    mat.metalness = 0;
-    mat.roughness = 0.7;
-    // The same surface as the body that carries it: its engraving read in the light, its black paint showing its shape.
-    heroSurface(mat);
+    if (hasPbrMaps(mat)) {
+      sharpenMaps(mat);
+    } else {
+      mat.metalness = 0;
+      mat.roughness = 0.7;
+      // The same surface as the body that carries it: its engraving read in the light, its black paint showing its shape.
+      heroSurface(mat);
+    }
   });
   return item;
 };

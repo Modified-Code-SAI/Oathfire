@@ -203,15 +203,15 @@ export class Shots {
     return out;
   }
 
-  private buildShot(kind: ProjectileKind): { group: THREE.Group; spin: THREE.Object3D | null } {
+  private buildShot(kind: ProjectileKind, body?: import('../heroModel').Body): { group: THREE.Group; spin: THREE.Object3D | null } {
     const { fx } = this.b;
     const palette = BY_SHOT[kind];
     const group = new THREE.Group();
     // A smooth egg lit from within, pale at its heart and soft at its edges, in a glow of its own colour.
     const bolt = (wide: number, long: number, glow: number): void => {
-      const body = new THREE.Mesh(fx.glowBoltGeo, boltMaterial(palette.paintMid, palette.paintHot));
-      body.scale.set(wide * 1.65, wide * 1.65, long * 1.3);
-      group.add(body, fx.sprite(palette.mid, glow));
+      const mesh = new THREE.Mesh(fx.glowBoltGeo, boltMaterial(palette.paintMid, palette.paintHot));
+      mesh.scale.set(wide * 1.65, wide * 1.65, long * 1.3);
+      group.add(mesh, fx.sprite(palette.mid, glow));
     };
     const thrown = (source: THREE.Object3D | undefined, size: number, glow: number): THREE.Object3D | null => {
       if (!source) return null;
@@ -232,12 +232,12 @@ export class Shots {
     let spin: THREE.Object3D | null = null;
     switch (kind) {
       case 'hurledAxe':
-        spin = thrown(this.b.models.axe, 1.15, 0.75);
+        spin = thrown(this.b.weaponModel('axe', body), 1.15, 0.75);
         if (!spin) bolt(0.3, 0.3, 1);
         break;
       case 'returningAxe':
         // The same axe, with brighter forge-gold light on it: it stays in the air and returns.
-        spin = thrown(this.b.models.axe, 1.15, 1.25);
+        spin = thrown(this.b.weaponModel('axe', body), 1.15, 1.25);
         if (!spin) bolt(0.3, 0.3, 1.2);
         break;
       case 'sparkFan':
@@ -252,14 +252,15 @@ export class Shots {
         bolt(0.22, 0.32, 1.85);
         break;
       case 'hatchet':
-        spin = thrown(this.b.models.axe, 0.72, 0.65);
+        // The same make of axe, well under its size.
+        spin = thrown(this.b.weaponModel('axe', body), 0.72, 0.65);
         if (!spin) bolt(0.18, 0.2, 0.6);
         break;
       case 'knife':
       case 'barbedKnife':
       case 'venomBlade':
       case 'giftBlade':
-        spin = thrown(this.b.models.knife, kind === 'barbedKnife' ? 1.75 : 1.5, kind === 'knife' ? 0.5 : 0.72);
+        spin = thrown(this.b.weaponModel('knife', body), kind === 'barbedKnife' ? 1.75 : 1.5, kind === 'knife' ? 0.5 : 0.72);
         // A knife flies point first.
         if (spin) spin.rotation.x = Math.PI / 2;
         else bolt(0.1, 0.28, 0.5);
@@ -366,7 +367,7 @@ export class Shots {
       this.b.fx.boltFired(p, muzzle, origin);
       return;
     }
-    const { group, spin } = this.buildShot(ev.ability);
+    const { group, spin } = this.buildShot(ev.ability, this.b.host.bodyOf?.(ev.unit));
     group.position.copy(muzzle);
     group.scale.setScalar(ev.unit === this.b.host.me().id ? 0.1 : 0.4);
     const palette = BY_SHOT[ev.ability];

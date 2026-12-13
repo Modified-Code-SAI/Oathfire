@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { WorldView } from '../../world';
 import type { SimEvent, Unit } from '../../../sim/types';
+import { type Body, hasPbrMaps, sharpenMaps } from '../heroModel';
 
 /** What the effects need to know from the game around them. */
 export interface KitFxHost {
@@ -13,6 +14,8 @@ export interface KitFxHost {
   me(): Unit;
   /** Optional radial screen-space shockwave pulse anchored at `worldPos` (gated by player settings). */
   shock?(strength: number, worldPos: THREE.Vector3): void;
+  /** Which body (male or female) a hero unit wears, if known, so thrown weapons and planted shields match. */
+  bodyOf?(unit: number): Body | undefined;
 }
 
 export const FADE = 0.35;
@@ -25,7 +28,7 @@ export const nearThin = (distance: number): number => Math.min(1, 0.1 + distance
 
 /**
  * Paints a planted shield with a copy of its own paint, so that it can thin when seen from close by, and its
- * shaded back is lifted a little. Returns the copies.
+ * shaded back is lifted a little (unless it already carries embedded PBR/emissive maps). Returns the copies.
  */
 export const plantedPaint = (prop: THREE.Object3D): THREE.MeshStandardMaterial[] => {
   const paints: THREE.MeshStandardMaterial[] = [];
@@ -35,9 +38,13 @@ export const plantedPaint = (prop: THREE.Object3D): THREE.MeshStandardMaterial[]
     part.castShadow = true;
     const paint = (part.material as THREE.MeshStandardMaterial).clone();
     paint.transparent = true;
-    paint.emissive.set(0xffffff);
-    paint.emissiveMap = paint.map;
-    paint.emissiveIntensity = 0.18;
+    if (hasPbrMaps(paint)) {
+      sharpenMaps(paint);
+    } else if (!paint.emissiveMap) {
+      paint.emissive.set(0xffffff);
+      paint.emissiveMap = paint.map;
+      paint.emissiveIntensity = 0.18;
+    }
     part.material = paint;
     paints.push(paint);
   });

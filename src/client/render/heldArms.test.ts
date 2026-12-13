@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { ARMS_WORN, type ClipFacts, FpArms } from './heldArms';
+import { ARMS_WORN, type ClipFacts, FpArms, bodyFromPaths } from './heldArms';
+import { weaponFile } from './heroModel';
+import { plantedPaint } from './kit/views';
 
 /** A pair of bare arms in the shape of the art's files: `fp_root`, and a chain of three bones on each side. */
 const armsOf = (): FpArms => {
@@ -75,5 +77,46 @@ describe('arms worn in place of a body\'s own', () => {
         expect(existsSync(`public/assets/heroes/${hero}/fp_${worn}.glb`), `${hero} wears ${worn}`).toBe(true);
       }
     }
+  });
+
+  it('resolves gendered weapons from bodyPath so ARMS_WORN overrides still equip female weapons', () => {
+    expect(bodyFromPaths('heroes/templar/fp_male.glb', 'heroes/templar/female.glb')).toBe('female');
+    expect(bodyFromPaths('heroes/necromancer/fp_male.glb', 'heroes/necromancer/female.glb')).toBe('female');
+    expect(bodyFromPaths('heroes/warrior/fp_female.glb')).toBe('female');
+    expect(bodyFromPaths('heroes/warrior/fp_male.glb')).toBe('male');
+    expect(weaponFile('heroes/templar/mace.glb', 'female')).toBe('heroes/templar/mace_female.glb');
+    expect(weaponFile('heroes/templar/mace.glb', 'male')).toBe('heroes/templar/mace_male.glb');
+    expect(weaponFile('heroes/templar/mace_female.glb', 'female')).toBe('heroes/templar/mace_female.glb');
+    expect(weaponFile('heroes/templar/mace.glb')).toBe('heroes/templar/mace.glb');
+  });
+});
+
+describe('planted shield PBR preservation', () => {
+  it('keeps embedded PBR and emissive maps intact instead of overwriting emissiveMap with albedo', () => {
+    const albedo = new THREE.Texture();
+    const normal = new THREE.Texture();
+    const emissive = new THREE.Texture();
+    const pbrMat = new THREE.MeshStandardMaterial({
+      map: albedo,
+      normalMap: normal,
+      emissiveMap: emissive,
+      emissive: new THREE.Color(0x00ffff),
+      emissiveIntensity: 1.6,
+      metalness: 0.85,
+      roughness: 0.35,
+    });
+    const pbrShield = new THREE.Mesh(new THREE.BoxGeometry(), pbrMat);
+    const [clonedPbr] = plantedPaint(pbrShield);
+    expect(clonedPbr!.transparent).toBe(true);
+    expect(clonedPbr!.emissiveMap).toBe(emissive);
+    expect(clonedPbr!.emissiveIntensity).toBe(1.6);
+    expect(clonedPbr!.metalness).toBe(0.85);
+    expect(clonedPbr!.normalMap!.anisotropy).toBe(16);
+
+    const legacyMat = new THREE.MeshStandardMaterial({ map: albedo });
+    const legacyShield = new THREE.Mesh(new THREE.BoxGeometry(), legacyMat);
+    const [clonedLegacy] = plantedPaint(legacyShield);
+    expect(clonedLegacy!.emissiveMap).toBe(albedo);
+    expect(clonedLegacy!.emissiveIntensity).toBe(0.18);
   });
 });
