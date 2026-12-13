@@ -817,9 +817,9 @@ export const PYROMANCER = {
   /** Right mouse. A gout of flame from the staff, held, for as long as its fuel lasts. */
   kilnbreath: {
     name: 'Kilnbreath',
-    blurb: 'Hold to pour flame over everyone close in front of you until the fuel runs out. Run it dry and it needs a rest.',
-    /** The rest it needs once it has burned dry, in seconds. */
-    cooldown: 5,
+    blurb: 'Hold to pour flame over everyone close in front of you while there is charge in the meter. Fuel recharges automatically when you stop.',
+    /** No cooldown lock: usable whenever there is charge in the recharge meter. */
+    cooldown: 0,
     range: 11,
     /** How wide the flame is where it leaves the staff, and how much wider it grows for each metre it goes. */
     startRadius: 0.3,
@@ -830,7 +830,7 @@ export const PYROMANCER = {
     interval: 0.1,
     damage: 35,
     moveSpeedWhileFiring: 0.85,
-    /** Let go before it runs dry and the fuel comes back by itself: after this pause, and this many seconds of flame for each second of rest. */
+    /** When you stop pouring, fuel comes back by itself: after this pause, and this many seconds of flame for each second of rest. */
     refillPause: 0.8,
     refillRate: 0.75,
   },
@@ -1104,10 +1104,10 @@ export const NECROMANCER = {
     moveSpeed: 1.5,
   },
 
-  /** E. A giant skeleton that marches forward, smashing as it goes. */
+  /** E. A giant skeleton that marches forward, overcoming obstacles and smashing nearby enemies. */
   ossuaryGiant: {
     name: 'Ossuary Giant',
-    blurb: 'Summon a towering skeleton that marches forward and smashes what it meets.',
+    blurb: 'Summon a towering skeleton that marches forward, overcomes obstacles, and smashes enemies along its path.',
     duration: 8,
     hp: 3500,
     radius: 0.9,
@@ -1123,6 +1123,14 @@ export const NECROMANCER = {
     smashRadius: 4.5,
     centerDamage: 550,
     edgeDamage: 300,
+    /** Maximum obstacle height (metres) the giant can stride up and over when blocked. */
+    climbReach: 1.8,
+    /** Edge-to-edge distance within which the giant pauses to attack nearby enemies along its line. */
+    engageRange: 2.0,
+    /** How many smashes the giant delivers to an engaged nearby enemy before moving onward. */
+    engageStrikes: 2,
+    /** Seconds before re-engaging the same enemy so the giant keeps advancing. */
+    engageCooldown: 2.5,
   },
 
   // ---- other forms. Each is a different way to play its button, built to the same strength.
@@ -1284,7 +1292,7 @@ export const ROGUE = {
   names: HERO_NAMES.rogue,
   archetype: 'Rogue',
   role: 'prowler',
-  tagline: 'In, strike, out.',
+  tagline: 'Close in to strike hard; deadliest up close.',
   difficulty: 'hard',
   maxHp: 1900,
   moveSpeed: 7,
@@ -1299,26 +1307,37 @@ export const ROGUE = {
     ult: ['killingMark', 'hundredKnives', 'moonlessHour'],
   },
 
-  /** Left mouse. Fast knives that hit hardest up close. */
+  /** Overarching Rogue mechanic: the closer to the target, the higher the damage; farther hits fall off sharply. */
+  distanceScale: {
+    /** Maximum close-range bonus applies out to this distance (metres). */
+    nearRange: 5,
+    /** Damage falls smoothly to `farShare` by this distance (metres). */
+    farRange: 30,
+    /** Damage multiplier at point-blank (<= nearRange). */
+    nearShare: 1.3,
+    /** Damage multiplier at long range (>= farRange). */
+    farShare: 0.45,
+  },
+
+  /** Left mouse. Fast knives that scale strongly with proximity. */
   throwingKnives: {
     name: 'Throwing Knives',
-    blurb: 'Fast, accurate knives that hit hardest up close.',
+    blurb: 'Fast, accurate knives that deal bonus damage up close and weaken at range.',
     interval: 0.22,
     speed: 95,
     radius: 0.12,
     lifetime: 0.8,
     damage: 185,
-    /** Full damage out to this distance. */
+    /** Reference distance where proximity scaling equals 1.0x, and long-range floor (mirrors distanceScale). */
     fullDamageRange: 14,
-    /** Damage has dropped to `farShare` by this distance. */
-    farRange: 32,
-    farShare: 0.5,
+    farRange: 30,
+    farShare: 0.45,
   },
 
   /** Right mouse. A spread of poisoned blades. */
   venomFan: {
     name: 'Venom Fan',
-    blurb: 'Throw a spread of poisoned blades.',
+    blurb: 'Throw a spread of poisoned blades that hit hardest up close.',
     cooldown: 7,
     blades: 5,
     /** Angle between neighbouring blades. */
@@ -1351,10 +1370,10 @@ export const ROGUE = {
     returnWindow: 4,
   },
 
-  /** E. Marks an enemy. Your next hit on them lands far harder. */
+  /** E. Marks an enemy. Your next hit on them lands far harder, scaling with proximity. */
   killingMark: {
     name: 'Killing Mark',
-    blurb: 'Mark the enemy you aim at. Your next hit on them deals heavy bonus damage.',
+    blurb: 'Mark the enemy you aim at. Your next hit on them deals heavy bonus damage, stronger up close.',
     range: 45,
     coneDegrees: 9,
     duration: 8,
@@ -1377,10 +1396,10 @@ export const ROGUE = {
     backShare: 1.4,
   },
 
-  /** Left mouse, third form. Slower knives that do not weaken with distance, and bleed. */
+  /** Left mouse, third form. Slower knives that hit hardest up close and leave a bleed. */
   barbedKnives: {
     name: 'Barbed Knives',
-    blurb: 'Slower knives that hit as hard at any range and leave a bleed.',
+    blurb: 'Slower knives that hit hardest up close, weaken at range, and leave a bleed.',
     interval: 0.4,
     speed: 80,
     radius: 0.12,
@@ -1394,7 +1413,7 @@ export const ROGUE = {
   /** Right mouse, second form. A lobbed flask and the cloud it leaves. */
   hemlockFlask: {
     name: 'Hemlock Flask',
-    blurb: 'Lob a flask that breaks into a cloud of poison. Enemies who stay in it keep being poisoned.',
+    blurb: 'Lob a flask that breaks into a cloud of poison. Direct hits hurt more up close.',
     cooldown: 9,
     speed: 26,
     gravity: 16,

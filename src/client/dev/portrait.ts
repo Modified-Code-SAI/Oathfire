@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { HeroId } from '../../sim/data';
 import { CARRY } from '../render/actors';
-import { type Body, hasPbrMaps, loadClips, loadFile, loadWeaponFile, sharpenMaps } from '../render/heroModel';
+import { type Body, hasPbrMaps, loadClips, loadFile, loadWeaponFile, sharpenMaps, weaponScale } from '../render/heroModel';
 import { Biped } from '../render/rig';
 
 export interface Shot {
@@ -58,7 +58,9 @@ const arm = async (hand: THREE.Object3D | undefined, file: string, body: Body): 
   if (!hand) return;
   const weapon = (await loadWeaponFile(file, body)).scene.clone(true);
   const grip = weapon.getObjectByName('grip');
-  if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
+  const scale = weaponScale(file);
+  weapon.scale.multiplyScalar(scale);
+  if (grip) weapon.position.copy(grip.position).multiplyScalar(-scale);
   weapon.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;

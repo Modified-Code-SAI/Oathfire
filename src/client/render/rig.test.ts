@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { LEVEL } from './footIk';
-import { Biped } from './rig';
+import { Beast, Biped } from './rig';
 
 /** A bare hero skeleton facing +z, with legs so foot IK and weight shifting run as in play. */
 const skeleton = (): GLTF => {
@@ -191,3 +191,101 @@ describe('Biped upper-torso stability', () => {
     biped.dispose();
   });
 });
+
+/** Minimal quadruped rig with a moving leg bone (`thigh_l`) for testing Beast airborne pose clamping. */
+const beastFixture = (withJump: boolean): GLTF => {
+  const scene = new THREE.Group();
+  const root = new THREE.Bone();
+  root.name = 'root';
+  scene.add(root);
+  const leg = new THREE.Bone();
+  leg.name = 'thigh_l';
+  root.add(leg);
+
+  const X = new THREE.Vector3(1, 0, 0);
+  const idle = new THREE.AnimationClip('idle', 1, [gentleTrack('thigh_l', X, 0.08)]);
+  const run = new THREE.AnimationClip('run', 0.6, [gentleTrack('thigh_l', X, 0.9)]);
+  const attack = new THREE.AnimationClip('attack', 0.3, [gentleTrack('thigh_l', X, -0.4)]);
+  const animations = [idle, run, attack];
+  if (withJump) {
+    const q0 = new THREE.Quaternion();
+    const qLeap = new THREE.Quaternion().setFromAxisAngle(X, -0.7);
+    animations.push(new THREE.AnimationClip('jump', 0.4, [
+      new THREE.QuaternionKeyframeTrack('thigh_l.quaternion', [0, 0.3, 0.4], [...q0.toArray(), ...qLeap.toArray(), ...qLeap.toArray()]),
+    ]));
+  }
+  return { scene, animations } as unknown as GLTF;
+};
+
+describe('Beast airborne leg animation', () => {
+  it('stops Cat legs in the clamped jump pose while midair and resumes running on landing', () => {
+    const cat = new Beast(beastFixture(true), false);
+    const leg = cat.root.getObjectByName('thigh_l')!;
+
+    // Running on the ground moves the legs continuously.
+    cat.setLoop('run', 1, 0);
+    cat.update(0.15);
+    const runA = leg.quaternion.clone();
+    cat.update(0.15);
+    expect(leg.quaternion.angleTo(runA)).toBeGreaterThan(0.1);
+
+    // Jumping enters airborne state and holds the clamped leap pose still even if setLoop('run') is called.
+    cat.jump();
+    expect(cat.isAirborne).toBe(true);
+    cat.setLoop('run', 1, 0);
+    for (let i = 0; i < 30; i++) cat.update(1 / 60);
+    const heldPose = leg.quaternion.clone();
+    for (let i = 0; i < 30; i++) {
+      cat.update(1 / 60);
+      expect(leg.quaternion.angleTo(heldPose)).toBeLessThan(1e-4);
+    }
+
+    // Landing restores ground locomotion cleanly.
+    cat.setAirborne(false);
+    cat.setLoop('run', 1, 0);
+    cat.update(0.15);
+    const afterLandA = leg.quaternion.clone();
+    cat.update(0.15);
+    expect(leg.quaternion.angleTo(afterLandA)).toBeGreaterThan(0.1);
+    cat.dispose();
+  });
+
+  it('freezes Bear legs still while midair (even after a midair swipe) and resumes running on landing', () => {
+    const bear = new Beast(beastFixture(false), false);
+    const leg = bear.root.getObjectByName('thigh_l')!;
+
+    bear.setLoop('run', 1, 0);
+    bear.update(0.15);
+    const runA = leg.quaternion.clone();
+    bear.update(0.15);
+    expect(leg.quaternion.angleTo(runA)).toBeGreaterThan(0.1);
+
+    // Entering the air stops legs still.
+    bear.setAirborne(true, 0);
+    for (let i = 0; i < 15; i++) bear.update(1 / 60);
+    const stillPose = leg.quaternion.clone();
+    for (let i = 0; i < 30; i++) {
+      bear.update(1 / 60);
+      expect(leg.quaternion.angleTo(stillPose)).toBeLessThan(1e-4);
+    }
+
+    // A midair attack finishes back into the frozen airborne pose rather than restarting run.
+    bear.shot('attack', 0);
+    for (let i = 0; i < 40; i++) bear.update(1 / 60);
+    const afterShot = leg.quaternion.clone();
+    for (let i = 0; i < 20; i++) {
+      bear.update(1 / 60);
+      expect(leg.quaternion.angleTo(afterShot)).toBeLessThan(1e-4);
+    }
+
+    // Landing resumes running immediately.
+    bear.setAirborne(false);
+    bear.setLoop('run', 1, 0);
+    bear.update(0.15);
+    const landedA = leg.quaternion.clone();
+    bear.update(0.15);
+    expect(leg.quaternion.angleTo(landedA)).toBeGreaterThan(0.1);
+    bear.dispose();
+  });
+});
+

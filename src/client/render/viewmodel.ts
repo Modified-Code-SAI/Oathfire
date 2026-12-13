@@ -15,7 +15,7 @@ import { FpArms } from './heldArms';
 import { FROST } from './fx';
 import { warmShaders } from './keepShaders';
 import { BY_ABILITY } from './kit/palettes';
-import type { Body } from './heroModel';
+import { type Body, weaponScale } from './heroModel';
 import type { Mood } from './mood';
 
 /** A value that chases a target with a damped spring. */
@@ -126,7 +126,7 @@ const CLAW_TIME = 0.45;
 /** A beast's head starts up into view this long before the hands have finished dropping away, in seconds. */
 const BEAST_LEAD = 0.12;
 /** How far below the very top of the pyromancer's staff its ember sits, in metres. */
-const EMBER_DROP = 0.1;
+const EMBER_DROP = 0.1 * weaponScale('heroes/pyromancer/staff.glb');
 /** The least time between two flinches, in seconds, so a burning hero's arms do not shake without end. */
 const FLINCH_GAP = 0.7;
 /**

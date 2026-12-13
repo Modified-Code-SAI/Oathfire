@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NECROMANCER as N } from '../../src/sim/data';
 import { initPhysics } from '../../src/sim/physics';
 import { BTN } from '../../src/sim/types';
+import { v3 } from '../../src/sim/vec';
 import { Match } from '../helpers';
 
 beforeAll(async () => {
@@ -211,7 +212,7 @@ describe('Ossuary Giant', () => {
     expect(m.summons('ossuaryGiant').length).toBe(0);
   });
 
-  it('rises ahead, marches forward, and smashes what it meets', () => {
+  it('rises ahead, marches forward, pauses to smash nearby enemies, and moves onward', () => {
     const { m, nec, foe } = duel(14);
     m.charge(nec);
     m.tap(nec, BTN.ULT);
@@ -220,20 +221,74 @@ describe('Ossuary Giant', () => {
     expect(giant).toBeDefined();
     expect(giant!.hp).toBe(G.hp);
     expect(giant!.pos.z).toBeCloseTo(14 - G.spawnAhead, 0);
+    // Give the foe plenty of HP so it survives multiple smashes and we can verify the giant resumes marching past.
+    foe.maxHp = foe.hp = 5000;
     const startZ = giant!.pos.z;
-    m.run(3);
-    expect(startZ - giant!.pos.z).toBeCloseTo(G.speed * 3, 0);
+    m.run(5.5);
+    // It should have struck the nearby enemy at least engageStrikes times and then marched onward past z = 0.
     const dealt = m.damageTo(foe, 'ossuaryGiant');
-    expect(dealt).toBeGreaterThanOrEqual(G.edgeDamage);
-    expect(m.of('burst').filter((e) => e.ability === 'ossuaryGiant').length).toBe(3);
-    // Its damage does not refill the ultimate that made it.
-    expect(nec.hero!.ult).toBeLessThan(2);
-    m.run(G.duration - 3 + 0.2);
+    expect(dealt).toBeGreaterThanOrEqual(G.edgeDamage * G.engageStrikes);
+    expect(giant!.pos.z).toBeLessThan(foe.pos.z - 1);
+    expect(startZ - giant!.pos.z).toBeGreaterThan(G.speed * 3);
+    // Its damage does not refill the ultimate that made it (only ~2.3% passive fill over 5.5 s).
+    expect(nec.hero!.ult).toBeLessThan(3);
+    m.run(G.duration - 5.5 + 0.2);
     expect(m.summons('ossuaryGiant').length).toBe(0);
     expect(m.of('summonEnd').some((e) => e.reason === 'expired')).toBe(true);
   });
 
-  it('stops at walls', () => {
+  it('climbs over medium-height obstacles in its path without getting stuck', () => {
+    const base = new Match().sim.map;
+    const map = {
+      ...base,
+      pieces: [
+        ...base.pieces,
+        // A 1.2 m tall wide low wall across the giant's path at z = 6: too high to auto-step, climbable for a 3.6 m giant.
+        { shape: 'box' as const, pos: v3(0, 0.6, 6), half: v3(6, 0.6, 1.0), rot: { x: 0, y: 0, z: 0, w: 1 }, surface: 'stone' as const, style: 'lowwall' as const },
+      ],
+    };
+    const m = new Match(map);
+    const nec = m.add('necromancer', 0, 0, 14);
+    m.ready();
+    m.face(nec, 0);
+    m.charge(nec);
+    m.tap(nec, BTN.ULT);
+    const [giant] = m.summons('ossuaryGiant');
+    expect(giant).toBeDefined();
+    let maxY = 0;
+    for (let i = 0; i < 240; i++) {
+      m.ticks(1);
+      if (giant!.pos.y > maxY) maxY = giant!.pos.y;
+    }
+    expect(maxY).toBeGreaterThan(1.0);
+    // Should have climbed over and moved well past the obstacle at z = 6.
+    expect(giant!.pos.z).toBeLessThan(3);
+  });
+
+  it('steers around tall pillars/obstacles and resumes marching forward', () => {
+    const base = new Match().sim.map;
+    const map = {
+      ...base,
+      pieces: [
+        ...base.pieces,
+        // A 4.5 m tall pillar directly in the giant's path at z = 6: too tall to climb, must detour around it.
+        { shape: 'box' as const, pos: v3(0, 2.25, 6), half: v3(1.1, 2.25, 1.1), rot: { x: 0, y: 0, z: 0, w: 1 }, surface: 'stone' as const, style: 'pillar' as const },
+      ],
+    };
+    const m = new Match(map);
+    const nec = m.add('necromancer', 0, 0, 14);
+    m.ready();
+    m.face(nec, 0);
+    m.charge(nec);
+    m.tap(nec, BTN.ULT);
+    const [giant] = m.summons('ossuaryGiant');
+    expect(giant).toBeDefined();
+    m.run(5);
+    // Should have navigated around the pillar and advanced past it toward -z.
+    expect(giant!.pos.z).toBeLessThan(2);
+  });
+
+  it('stays inside perimeter walls', () => {
     const m = new Match();
     const nec = m.add('necromancer', 0, 0, -24);
     m.ready();

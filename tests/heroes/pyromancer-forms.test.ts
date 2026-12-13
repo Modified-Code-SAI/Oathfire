@@ -91,28 +91,32 @@ describe('Kilnbreath', () => {
     expect(m.damageTo(foe, 'kilnbreath')).toBe(pulses * K.damage);
     expect(m.of('channelStart').map((e) => e.ability)).toEqual(['kilnbreath']);
     expect(m.of('channelEnd').map((e) => e.ability)).toEqual(['kilnbreath']);
-    // Still holding the button does not light it again.
-    m.run(K.cooldown + 0.5);
+    // Still holding the button after emptying does not stutter-fire until pressed again.
+    m.run(K.refillPause + 1);
     expect(m.of('ray').length).toBe(pulses);
   });
 
-  it('needs its whole rest after running dry, and is full again when the rest is over', () => {
+  it('has no cooldown when run dry and can be used again as soon as charge returns in the meter', () => {
     const { m, me } = duel({}, 6);
     m.hold(me, { buttons: BTN.ALT });
     until(m, 'channelEnd', K.maxDuration + 1);
     m.release(me);
-    expect(me.hero!.cooldown.alt).toBe(seconds(K.cooldown));
+    expect(me.hero!.cooldown.alt).toBe(0);
     expect(me.hero!.gauge).toBeLessThan(0.05);
-    // Half way through the rest the meter is half way back, and the flame will not light.
-    m.run(K.cooldown / 2);
-    expect(me.hero!.gauge).toBeCloseTo(0.5, 1);
+    // Still empty during refillPause, so it cannot light yet.
+    m.run(K.refillPause - 0.1);
+    expect(me.hero!.gauge).toBeLessThan(0.05);
+    // Once charge starts coming back, it can be used immediately without waiting for a full meter.
+    m.run(0.6);
+    expect(me.hero!.gauge).toBeGreaterThan(0.05);
+    expect(me.hero!.gauge).toBeLessThan(0.5);
     m.hold(me, { buttons: BTN.ALT });
     m.run(0.3);
     m.release(me);
-    expect(m.count('channelStart')).toBe(1);
-    m.run(K.cooldown / 2);
+    expect(m.count('channelStart')).toBe(2);
     expect(me.hero!.cooldown.alt).toBe(0);
-    // Full, and the meter is put away.
+    // Letting it refill completely puts the meter away and restores a full store.
+    m.run(K.refillPause + K.maxDuration / K.refillRate + 0.5);
     expect(me.hero!.gauge).toBe(0);
     m.clear();
     m.hold(me, { buttons: BTN.ALT });

@@ -19,25 +19,29 @@ const duel = (distance = 10, foeClass: 'warrior' | 'pyromancer' = 'warrior') => 
   return { m, rog, foe };
 };
 
+import { rogueDistanceFactor } from '../../src/sim/heroes/rogue';
+
 describe('Throwing Knives', () => {
   const K = R.throwingKnives;
+  const D = R.distanceScale;
 
-  it('are quick, and hit in full up close', () => {
-    const { m, rog, foe } = duel(10);
-    m.run(1, [[rog, { buttons: BTN.FIRE }]]);
-    m.run(0.3);
-    expect(m.count('fire')).toBe(5);
-    expect(m.damageTo(foe, 'throwingKnives')).toBe(K.damage * 5);
+  it('are quick, and hit harder up close than at mid or long range', () => {
+    const close = duel(D.nearRange - 1);
+    close.m.run(1, [[close.rog, { buttons: BTN.FIRE }]]);
+    close.m.run(0.3);
+    expect(close.m.count('fire')).toBe(5);
+    expect(close.m.damageTo(close.foe, 'throwingKnives')).toBe(Math.round(K.damage * D.nearShare) * 5);
   });
 
-  it('lose strength with distance, down to a floor', () => {
-    const mid = (K.fullDamageRange + K.farRange) / 2;
-    const { m, rog, foe } = duel(mid);
+  it('lose strength continuously with distance, down to a floor', () => {
+    const midDist = (D.nearRange + D.farRange) / 2;
+    const { m, rog, foe } = duel(midDist);
     m.tap(rog, BTN.FIRE);
     m.run(0.5);
     const share = m.damageTo(foe, 'throwingKnives') / K.damage;
-    expect(share).toBeGreaterThan((1 + K.farShare) / 2 - 0.03);
-    expect(share).toBeLessThan((1 + K.farShare) / 2 + 0.03);
+    const expectedMid = (D.nearShare + D.farShare) / 2;
+    expect(share).toBeGreaterThan(expectedMid - 0.06);
+    expect(share).toBeLessThan(expectedMid + 0.06);
 
     const far = new Match();
     const rog2 = far.add('rogue', 0, 0, 28);
@@ -46,25 +50,27 @@ describe('Throwing Knives', () => {
     far.look(rog2, foe2);
     far.tap(rog2, BTN.FIRE);
     far.run(0.7);
-    expect(far.damageTo(foe2, 'throwingKnives')).toBe(Math.round(K.damage * K.farShare));
+    expect(far.damageTo(foe2, 'throwingKnives')).toBe(Math.round(K.damage * D.farShare));
   });
 });
 
 describe('Venom Fan', () => {
   const F = R.venomFan;
 
-  it('throws a spread of blades: several land up close, one at range', () => {
+  it('throws a spread of blades: several land hard up close, one weaker at range', () => {
     const near = duel(2.5);
     near.m.tap(near.rog, BTN.ALT);
     near.m.run(0.3);
     expect(near.m.count('fire')).toBe(F.blades);
     expect(near.rog.hero!.cooldown.alt).toBeGreaterThan(0);
-    expect(near.m.damageTo(near.foe, 'venomFan')).toBeGreaterThanOrEqual(F.damage * 3);
+    expect(near.m.damageTo(near.foe, 'venomFan')).toBeGreaterThanOrEqual(Math.round(F.damage * R.distanceScale.nearShare) * 3);
 
-    const far = duel(15);
+    const far = duel(18);
     far.m.tap(far.rog, BTN.ALT);
     far.m.run(0.5);
-    expect(far.m.damageTo(far.foe, 'venomFan')).toBe(F.damage);
+    const farHit = far.m.damageTo(far.foe, 'venomFan');
+    expect(farHit).toBeGreaterThan(0);
+    expect(farHit).toBeLessThan(F.damage);
   });
 
   it('poisons: the venom keeps hurting for a while, and does not stack with itself', () => {
@@ -188,7 +194,7 @@ describe('Killing Mark', () => {
     expect(m.sim.hasEffect(foe, 'mark')).toBe(false);
   });
 
-  it('makes the next knife hit far harder, once', () => {
+  it('makes the next knife hit far harder, once, scaling with proximity', () => {
     const { m, rog, foe } = duel(12);
     m.charge(rog);
     m.tap(rog, BTN.ULT);
@@ -196,14 +202,24 @@ describe('Killing Mark', () => {
     expect(m.sim.hasEffect(foe, 'mark')).toBe(true);
     m.tap(rog, BTN.FIRE);
     m.run(0.4);
-    expect(m.damageTo(foe, 'throwingKnives')).toBe(R.throwingKnives.damage);
-    expect(m.damageTo(foe, 'killingMark')).toBe(M.bonusDamage);
+    const expectedMark = Math.round(M.bonusDamage * rogueDistanceFactor(12));
+    expect(m.damageTo(foe, 'throwingKnives')).toBeGreaterThan(R.throwingKnives.damage);
+    expect(m.damageTo(foe, 'killingMark')).toBe(expectedMark);
     expect(m.sim.hasEffect(foe, 'mark')).toBe(false);
     m.tap(rog, BTN.FIRE);
     m.run(0.4);
-    expect(m.damageTo(foe, 'killingMark')).toBe(M.bonusDamage);
+    expect(m.damageTo(foe, 'killingMark')).toBe(expectedMark);
     // The mark's own damage does not refill the ultimate.
-    expect(rog.hero!.ult).toBeLessThan(((R.throwingKnives.damage * 2) / R.ultDamageToFill) * 100 + 1);
+    const twoKnives = m.damageTo(foe, 'throwingKnives');
+    expect(rog.hero!.ult).toBeLessThan((twoKnives / R.ultDamageToFill) * 100 + 1);
+
+    // Up close, the Killing Mark bonus hits harder than at range.
+    const close = duel(4);
+    close.m.charge(close.rog);
+    close.m.tap(close.rog, BTN.ULT);
+    close.m.tap(close.rog, BTN.FIRE);
+    close.m.run(0.3);
+    expect(close.m.damageTo(close.foe, 'killingMark')).toBeGreaterThan(expectedMark);
   });
 
   it('is not used up by poison that was already ticking', () => {
@@ -232,7 +248,7 @@ describe('Killing Mark', () => {
 
   it('gives back Nightshroud and Duskstep if the marked enemy falls', () => {
     const { m, rog, foe } = duel(12, 'pyromancer');
-    m.sim.damage(foe, 900, rog, 'test', foe.pos);
+    m.sim.damage(foe, 1200, rog, 'test', foe.pos);
     m.tap(rog, BTN.Q);
     m.tap(rog, BTN.F, { yaw: Math.PI, pitch: 0 }); // A step back, away from the enemy.
     m.run(0.2);
