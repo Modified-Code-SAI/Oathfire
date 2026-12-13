@@ -15,7 +15,7 @@ import type { WorldView } from '../world';
 import type { CallId } from '../../sim/calls';
 import { callMoveOf } from './callMoves';
 import { CAST_MOVES, castOf } from './castMoves';
-import { type Body, heldItem, loadClips, loadFile, loadHands } from './heroModel';
+import { type Body, hasPbrMaps, heldItem, loadClips, loadFile, loadHands, sharpenMaps } from './heroModel';
 import { ownSurface } from './heroSurface';
 import { warmShaders } from './keepShaders';
 import { ARMS_WORN } from './heldArms';
@@ -192,9 +192,9 @@ const STREAK: Record<HeroId, THREE.Color> = {
 export const HATCHET_SIZE = 0.63;
 
 /** Puts a weapon's grip into a hand, at `size` times its own size. Returns the weapon's tip, where a bolt should leave it. */
-const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1): Promise<THREE.Object3D | null> => {
+const arm = async (hand: THREE.Object3D | undefined, file: string, size = 1, body?: Body): Promise<THREE.Object3D | null> => {
   if (!hand) return null;
-  const weapon = await heldItem(file, size);
+  const weapon = await heldItem(file, size, body);
   await warmShaders(weapon);
   hand.add(weapon);
   return weapon.getObjectByName('tip') ?? weapon;
@@ -432,7 +432,7 @@ class HeroActor {
     if (carry.right) {
       const primary = formOf(hero, 'primary', this.seat.unit.hero!.build);
       const hand = biped.node('hand_r_attach');
-      this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1);
+      this.tip = await arm(hand, `heroes/${hero}/${carry.right}.glb`, primary === 'twinHatchets' ? HATCHET_SIZE : 1, body);
       this.rightItem = hand?.children.at(-1) ?? null;
       this.rightHand = hand ?? null;
       if (this.rightItem) this.drops.push(inHand(this.rightItem, 'r'));
@@ -444,7 +444,7 @@ class HeroActor {
     }
     if (carry.left) {
       const hand = biped.node('hand_l_attach');
-      const tip = await arm(hand, `heroes/${hero}/${carry.left}.glb`);
+      const tip = await arm(hand, `heroes/${hero}/${carry.left}.glb`, 1, body);
       this.leftItem = hand?.children.at(-1) ?? null;
       if (this.leftItem) this.drops.push(inHand(this.leftItem, 'l'));
       if (hand && tip && this.leftItem && carry.left === 'knife') this.trails.push({ trail: new SwingTrail(hand, tip, this.group, STREAK[hero], 0.15), item: this.leftItem });
@@ -1210,7 +1210,7 @@ class SummonActor {
     if (this.walks) {
       const clips = await loadClips();
       if (this.gone) return;
-      const biped = new Biped(file, clips, { light: true, holdRight: false, holdLeft: false });
+      const biped = new Biped(file, clips, { light: kind !== 'ossuaryGiant', holdRight: false, holdLeft: false });
       biped.root.scale.multiplyScalar(size);
       this.body = biped;
       this.repaint();
@@ -1238,6 +1238,9 @@ class SummonActor {
         this.band ??= new THREE.MeshStandardMaterial({ emissiveIntensity: 1.4, roughness: 0.6 });
         mesh.material = this.band;
         this.repaint();
+      } else {
+        const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+        if (mat && hasPbrMaps(mat)) sharpenMaps(mat);
       }
     });
     await warmShaders(totem);
@@ -1433,6 +1436,11 @@ export class Actors {
   /** The body of a hero, the player's own among them. */
   private actorOf(unit: number): HeroActor | undefined {
     return this.own?.seat.unit.id === unit ? this.own : this.heroes.get(unit);
+  }
+
+  /** Which body (male or female) a hero is wearing, or undefined if not a hero. */
+  bodyOf(unit: number): Body | undefined {
+    return this.actorOf(unit)?.seat.body;
   }
 
   /** A hero makes a team call: they gesture with it (callMoves.ts). */

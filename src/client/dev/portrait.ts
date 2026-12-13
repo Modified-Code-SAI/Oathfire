@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { HeroId } from '../../sim/data';
 import { CARRY } from '../render/actors';
-import { type Body, loadClips, loadFile } from '../render/heroModel';
+import { type Body, hasPbrMaps, loadClips, loadFile, loadWeaponFile, sharpenMaps } from '../render/heroModel';
 import { Biped } from '../render/rig';
 
 export interface Shot {
@@ -54,17 +54,21 @@ scene.add(sun, sun.target, sky, back, back.target, cheek, cheek.target);
 
 let standing: { biped: Biped; holder: THREE.Group } | null = null;
 
-const arm = async (hand: THREE.Object3D | undefined, file: string): Promise<void> => {
+const arm = async (hand: THREE.Object3D | undefined, file: string, body: Body): Promise<void> => {
   if (!hand) return;
-  const weapon = (await loadFile(file)).scene.clone(true);
+  const weapon = (await loadWeaponFile(file, body)).scene.clone(true);
   const grip = weapon.getObjectByName('grip');
   if (grip) weapon.position.copy(grip.position).multiplyScalar(-1);
   weapon.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    mat.metalness = 0;
-    mat.roughness = 0.7;
+    if (hasPbrMaps(mat)) {
+      sharpenMaps(mat);
+    } else {
+      mat.metalness = 0;
+      mat.roughness = 0.7;
+    }
   });
   hand.add(weapon);
 };
@@ -86,8 +90,8 @@ const take = async (shot: Shot): Promise<Taken> => {
   const carry = CARRY[shot.hero];
   const [file, clips] = await Promise.all([loadFile(`heroes/${shot.hero}/${shot.body}.glb`), loadClips()]);
   const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft });
-  if (carry.right) await arm(biped.node('hand_r_attach'), `heroes/${shot.hero}/${carry.right}.glb`);
-  if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${shot.hero}/${carry.left}.glb`);
+  if (carry.right) await arm(biped.node('hand_r_attach'), `heroes/${shot.hero}/${carry.right}.glb`, shot.body);
+  if (carry.left) await arm(biped.node('hand_l_attach'), `heroes/${shot.hero}/${carry.left}.glb`, shot.body);
   biped.skin.setRim(shot.rim, shot.rimStrength);
   if (shot.shieldUp) biped.shield(true);
   // In steps, as the game takes them, so that a pose being taken up has time to settle.

@@ -446,7 +446,7 @@ export class Stage {
       const [file, clips, hands] = await Promise.all([loadFile(`heroes/${hero}/${body}.glb`), loadClips(), heroHands(hero, body)]);
       const biped = new Biped(file, clips, { light: false, holdRight: carry.holdRight, holdLeft: carry.holdLeft, hero, hands });
       const arm = async (hand: THREE.Object3D | undefined, item: string | undefined): Promise<void> => {
-        if (hand && item) hand.add(await heldItem(`heroes/${hero}/${item}.glb`));
+        if (hand && item) hand.add(await heldItem(`heroes/${hero}/${item}.glb`, 1, body));
       };
       await Promise.all([arm(biped.node('hand_r_attach'), carry.right), arm(biped.node('hand_l_attach'), carry.left)]);
       // A light of the hero's own colour on their edge, which lifts them off the world behind.

@@ -14,13 +14,21 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { graftPbrBodyArms } from './fpBodyArms';
-import { type Body, hasPbrMaps, loadFile, loadModel, sharpenMaps } from './heroModel';
+import { type Body, hasPbrMaps, loadFile, loadWeaponFile, sharpenMaps } from './heroModel';
 import { type MetalKey, armsMetalOf, shineMetal } from './heroMetal';
 import { closeDetail } from './real';
 
 export type Side = 'r' | 'l';
 /** Where a spell leaves the arms: the head of the weapon in the right hand or in the left, or an open palm. */
 export type From = 'tip' | 'tip_l' | 'palm_l' | 'palm_r';
+
+/** Infers the hero body gender for first-person weapon selection, preferring `bodyPath` over `path` so `ARMS_WORN` overrides still pick the hero's own gendered weapon. */
+export const bodyFromPaths = (path: string, bodyPath?: string): Body | undefined => {
+  const source = bodyPath ?? path;
+  if (/(?:^|[/_])female\.glb$/i.test(source)) return 'female';
+  if (/(?:^|[/_])male\.glb$/i.test(source)) return 'male';
+  return undefined;
+};
 
 /** What the art says about one clip (`fp_root.userData.clips`). Times are seconds into the clip. */
 export interface ClipFacts {
@@ -304,11 +312,15 @@ export class FpArms {
         if (!mesh.isMesh) return;
         mesh.castShadow = mesh.receiveShadow = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        mat.metalness = 0;
-        mat.roughness = 0.7;
-        // A weapon's own picture is made to read from across a yard. Up close it gets the grain of old wood, and its hot seams glow.
-        closeDetail(mat, { grain: 'wood', size: 0.2, strength: 0.5, depth: 2, wear: 0.2, glow: 0.4 });
-        if (metal) shineMetal(mat, metal);
+        if (hasPbrMaps(mat)) {
+          sharpenMaps(mat);
+        } else {
+          mat.metalness = 0;
+          mat.roughness = 0.7;
+          // A weapon's own picture is made to read from across a yard. Up close it gets the grain of old wood, and its hot seams glow.
+          closeDetail(mat, { grain: 'wood', size: 0.2, strength: 0.5, depth: 2, wear: 0.2, glow: 0.4 });
+          if (metal) shineMetal(mat, metal);
+        }
       });
       // True size: the fingers are closed to the real thickness of the shaft at the place it is held.
       model.position.copy(grip.position).multiplyScalar(-1);
@@ -477,7 +489,14 @@ export class FpArms {
         const folder = path.slice(0, path.lastIndexOf('/') + 1);
         const root = scene.getObjectByName('fp_root');
         const carried = Object.entries((root?.userData.weapon ?? {}) as Partial<Record<Side, WeaponFacts>>) as Array<[Side, WeaponFacts]>;
-        const weapons = await Promise.all(carried.map(async ([side, facts]) => ({ side, facts, model: await loadModel(`${folder}${facts.file}`) })));
+        const body = bodyFromPaths(path, bodyPath);
+        const weapons = await Promise.all(
+          carried.map(async ([side, facts]) => ({
+            side,
+            facts,
+            model: (await loadWeaponFile(`${folder}${facts.file}`, body)).scene.clone(true) as THREE.Group,
+          })),
+        );
         // The hero is named by the folder its arms are kept in: its metal shines as metal.
         const [hero = '', name = ''] = path.replace(/\.glb$/, '').split('/').slice(-2);
         return new FpArms(scene, file.animations, weapons, armsMetalOf(hero, name));

@@ -651,6 +651,7 @@ const start = async (): Promise<void> => {
       return true;
     },
     me: () => (lookingOn ? onlooker : hero),
+    bodyOf: (unit) => actors.bodyOf(unit),
   });
   /** The moments before the player falls, shown again from the shoulder of whoever brought them down, and the moment of the match at its end. */
   const replays = new Replays(

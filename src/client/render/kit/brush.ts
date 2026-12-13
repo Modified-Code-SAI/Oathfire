@@ -7,7 +7,7 @@ import type { SimEvent, Unit } from '../../../sim/types';
 import type { V3 } from '../../../sim/vec';
 import type { DecalKind } from '../decals';
 import { type Effects, type Ground, GroundSheet, type Palette, type ParticleSpec, type RGB, UP, shockMap, tv } from '../fx';
-import { loadFile } from '../heroModel';
+import { type Body, hasPbrMaps, loadFile, sharpenMaps } from '../heroModel';
 import { shaftMaterial, shellMaterial, tickLight } from '../lightShapes';
 import { warmShaders } from '../keepShaders';
 import { DAWN, DUST, DUST_END, FOE_RIM } from './palettes';
@@ -20,8 +20,10 @@ const EMBER_BODY: RGB = [1.0, 0.5, 0.07];
 
 const EMBER_TIP: RGB = [0.86, 0.14, 0.01];
 
+type ThrownModelKey = 'axe' | 'axe_male' | 'axe_female' | 'knife' | 'knife_male' | 'knife_female' | 'shield' | 'shield_male' | 'shield_female';
+
 export class Brush {
-  readonly models: { axe?: THREE.Object3D; knife?: THREE.Object3D; shield?: THREE.Object3D } = {};
+  readonly models: Partial<Record<ThrownModelKey, THREE.Object3D>> = {};
   readonly segGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   readonly crescentGeo = new THREE.RingGeometry(0.62, 1, 18, 1, Math.PI / 2 - 0.95, 1.9);
   /**
@@ -58,12 +60,27 @@ export class Brush {
     this.rootGeo = root;
     this.rootMat.userData.shared = true;
     this.boneMat.userData.shared = true;
-    for (const [name, file] of [['axe', 'heroes/warrior/axe.glb'], ['knife', 'heroes/rogue/knife.glb'], ['shield', 'heroes/warrior/shield.glb']] as const) {
+    const files: ReadonlyArray<readonly [ThrownModelKey, string]> = [
+      ['axe', 'heroes/warrior/axe.glb'],
+      ['axe_male', 'heroes/warrior/axe_male.glb'],
+      ['axe_female', 'heroes/warrior/axe_female.glb'],
+      ['knife', 'heroes/rogue/knife.glb'],
+      ['knife_male', 'heroes/rogue/knife_male.glb'],
+      ['knife_female', 'heroes/rogue/knife_female.glb'],
+      ['shield', 'heroes/warrior/shield.glb'],
+      ['shield_male', 'heroes/warrior/shield_male.glb'],
+      ['shield_female', 'heroes/warrior/shield_female.glb'],
+    ];
+    for (const [name, file] of files) {
       loadFile(file)
         .then((gltf) => {
+          gltf.scene.traverse((node) => {
+            const mat = (node as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if ((node as THREE.Mesh).isMesh && mat && hasPbrMaps(mat)) sharpenMaps(mat);
+          });
           this.models[name] = gltf.scene;
           // A planted shield wears paint of its own, whose shader is built now rather than when the first is planted.
-          if (name === 'shield') {
+          if (name === 'shield' || name === 'shield_male' || name === 'shield_female') {
             const sample = gltf.scene.clone(true);
             const paints = plantedPaint(sample);
             void warmShaders(sample).then(() => paints.forEach((paint) => paint.dispose()));
@@ -73,6 +90,15 @@ export class Brush {
           // A thrown weapon that cannot be fetched is drawn as a plain bolt, and a planted shield as its pane alone.
         });
     }
+  }
+
+  /** Picks the gendered thrown-weapon or planted-shield model when loaded, falling back to the shared model. */
+  weaponModel(kind: 'axe' | 'knife' | 'shield', body?: Body): THREE.Object3D | undefined {
+    if (body) {
+      const keyed = this.models[`${kind}_${body}` as ThrownModelKey];
+      if (keyed) return keyed;
+    }
+    return this.models[kind];
   }
 
   friendly(team: number): boolean {

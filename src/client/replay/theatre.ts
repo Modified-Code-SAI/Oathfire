@@ -244,6 +244,7 @@ export class Theatre {
       const kit = new KitFx(fx, {
         muzzle: (unit, out) => this.actors?.muzzle(unit, out) ?? false,
         me: () => this.nobody,
+        bodyOf: (unit) => this.actors?.bodyOf(unit),
       });
       fx.prewarm();
       kit.prewarm();
