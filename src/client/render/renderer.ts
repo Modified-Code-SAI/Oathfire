@@ -12,11 +12,43 @@ import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
 import { keepShaders, setWarmer } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
+import './safeShading';
 import { ContactAO } from './ssao';
 import { SunRays } from './sunRays';
 import { trailMaterials } from './trample';
 
-const FinalShader = {
+/**
+ * NaN / Infinity-safe bloom high-pass fragment shader.
+ * Replaces Three's stock `LuminosityHighPassShader` fragment, where `mix(vec4(0.0), texel, alpha)` evaluates
+ * `0.0 * NaN = NaN` (or passes HalfFloat `+Infinity` through 5 separable X/Y Gaussian blur mips into a large
+ * axis-aligned square that tone mapping turns into `Inf / Inf = NaN` -> solid pitch-black).
+ */
+export const SAFE_HIGH_PASS_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D tDiffuse;
+  uniform vec3 defaultColor;
+  uniform float defaultOpacity;
+  uniform float luminosityThreshold;
+  uniform float smoothWidth;
+  varying vec2 vUv;
+
+  float cleanBloomChannel(float x) {
+    if (isnan(x) || !(x >= 0.0)) return 0.0;
+    if (isinf(x)) return 64.0;
+    return min(x, 64.0);
+  }
+
+  void main() {
+    vec4 raw = texture2D(tDiffuse, vUv);
+    vec3 safeRgb = vec3(cleanBloomChannel(raw.r), cleanBloomChannel(raw.g), cleanBloomChannel(raw.b));
+    float safeA = (isnan(raw.a) || isinf(raw.a)) ? 1.0 : clamp(raw.a, 0.0, 1.0);
+    float v = dot(safeRgb, vec3(0.2125, 0.7154, 0.0721));
+    float alpha = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, v);
+    gl_FragColor = mix(vec4(defaultColor.rgb, defaultOpacity), vec4(safeRgb, safeA), alpha);
+  }
+`;
+
+export const FinalShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     tGlow: { value: null as THREE.Texture | null },
@@ -68,10 +100,20 @@ const FinalShader = {
     uniform float aspect;
     varying vec2 vUv;
 
+    float sanitizeHdrChannel(float x) {
+      if (isnan(x) || !(x >= 0.0)) return 0.0;
+      if (isinf(x)) return 16384.0;
+      return min(x, 16384.0);
+    }
+
+    vec3 sanitizeHdr(vec3 c) {
+      return vec3(sanitizeHdrChannel(c.r), sanitizeHdrChannel(c.g), sanitizeHdrChannel(c.b));
+    }
+
     // Smooth filmic ACES-inspired highlight shoulder that preserves Oathfire midtones while rolling off
     // bright spell cores and golden-hour peaks softly without harsh channel clipping.
     vec3 filmicShoulder(vec3 x) {
-      vec3 a = max(x, vec3(0.0));
+      vec3 a = sanitizeHdr(x);
       vec3 aces = (a * (2.51 * a + 0.03)) / (a * (2.43 * a + 0.59) + 0.14);
       float peak = max(a.r, max(a.g, a.b));
       float shoulder = smoothstep(0.65, 1.65, peak);
@@ -92,22 +134,24 @@ const FinalShader = {
         sampleUv = clamp(uv + dir * ring * falloff * shockPulse * 0.015, vec2(0.001), vec2(0.999));
       }
 
-      vec3 col = texture2D(tDiffuse, sampleUv).rgb;
+      vec3 col = sanitizeHdr(texture2D(tDiffuse, sampleUv).rgb);
       #if ULTRA_POST
-        float ao = texture2D(tAo, sampleUv).r;
+        float rawAo = texture2D(tAo, sampleUv).r;
+        float ao = (isnan(rawAo) || isinf(rawAo)) ? 1.0 : clamp(rawAo, 0.0, 1.0);
         col *= mix(1.0, ao, aoStrength);
       #endif
       #if VIEW_COMP
         if (viewMix > 0.5) {
           vec4 vcol = texture2D(tView, uv);
-          col = col * (1.0 - vcol.a) + vcol.rgb;
+          float va = (isnan(vcol.a) || isinf(vcol.a)) ? 0.0 : clamp(vcol.a, 0.0, 1.0);
+          col = col * (1.0 - va) + sanitizeHdr(vcol.rgb);
         }
       #endif
       #if GLOW
-        col += texture2D(tGlow, sampleUv).rgb;
+        col += sanitizeHdr(texture2D(tGlow, sampleUv).rgb);
       #endif
       #if RAYS
-        col += texture2D(tRays, sampleUv).rgb * raysStrength;
+        col += sanitizeHdr(texture2D(tRays, sampleUv).rgb) * raysStrength;
       #endif
       #ifdef TONE_MAPPING
         col = toneMapping(col);
@@ -182,6 +226,12 @@ const DOWN = new THREE.Vector2(0, 1);
 class Glow extends UnrealBloomPass {
   private readonly quad = new FullScreenQuad();
   private readonly oldClear = new THREE.Color();
+
+  constructor(resolution: THREE.Vector2, strength: number, radius: number, threshold: number) {
+    super(resolution, strength, radius, threshold);
+    this.materialHighPassFilter.fragmentShader = SAFE_HIGH_PASS_FRAG;
+    this.materialHighPassFilter.needsUpdate = true;
+  }
 
   /** Spreads the bright parts of `input` and returns the glow, at half the size of the screen. */
   spread(renderer: THREE.WebGLRenderer, input: THREE.Texture): THREE.Texture {

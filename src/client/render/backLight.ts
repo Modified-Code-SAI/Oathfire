@@ -10,6 +10,7 @@
 // painted relief.
 
 import * as THREE from 'three';
+import './safeShading';
 
 /**
  * How strong the line is, as a share of the sun's light; how quickly it fades in from the edge (higher is
@@ -25,9 +26,9 @@ export const BACK_LIGHT: BackLight = { strength: 1.4, power: 2.5, wrap: 0.3, lif
 const BACK = /* glsl */ `
 #if UNROLLED_LOOP_INDEX == 0
 {
-	vec3 eyeward = normalize( geometryViewDir );
-	vec3 shape = normalize( backNormal );
-	float edge = pow( 1.0 - saturate( dot( shape, eyeward ) ), backLight.y );
+	vec3 eyeward = oathSafeNorm( geometryViewDir, vec3( 0.0, 0.0, 1.0 ) );
+	vec3 shape = oathSafeNorm( backNormal, vec3( 0.0, 0.0, 1.0 ) );
+	float edge = pow( max( 1.0 - saturate( dot( shape, eyeward ) ), 0.0 ), max( backLight.y, 0.01 ) );
 	float behind = saturate( - dot( eyeward, directLight.direction ) );
 	float facing = saturate( ( dot( shape, directLight.direction ) + backLight.z ) / ( 1.0 + backLight.z ) );
 	vec3 tint = mix( material.diffuseColor, vec3( 1.0 ), backLight.w );
