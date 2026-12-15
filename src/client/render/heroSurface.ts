@@ -65,7 +65,7 @@ if ( heroRelief > 0.0 ) {
 	vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
 	vec3 r1 = cross( py, normal ), r2 = cross( normal, px );
 	float det = dot( px, r1 ) * faceDirection;
-	normal = normalize( abs( det ) * normal - sign( det ) * ( hx * r1 + hy * r2 ) );
+	if ( abs( det ) > 1e-10 ) normal = normalize( abs( det ) * normal - sign( det ) * ( hx * r1 + hy * r2 ) );
 }
 #endif
 `;

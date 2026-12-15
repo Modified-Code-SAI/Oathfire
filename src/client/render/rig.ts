@@ -34,6 +34,7 @@ import { HEAD_AIM, headAim } from './headAim';
 import type { HeroId } from '../../sim/data';
 import { movesFor } from './moves';
 import { addBackLight } from './backLight';
+import './safeShading';
 import { type Outline, addOutline } from './xray';
 
 const LEGS = /^(root|pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])\./;
@@ -118,9 +119,10 @@ export class Skin {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float rimDot = saturate(dot(normalize(rimNormal), normalize(vViewPosition)));
-          float rimEdge = pow(1.0 - rimDot, rimPower);
-          float rimWide = pow(1.0 - rimDot, 2.0);
+          float rimDot = dot(vViewPosition, vViewPosition) > 1e-12 ? saturate(dot(normalize(rimNormal), normalize(vViewPosition))) : 1.0;
+          float rimBase = max(1.0 - rimDot, 0.0);
+          float rimEdge = pow(rimBase, max(rimPower, 0.01));
+          float rimWide = rimBase * rimBase;
           // Weaker near the eye, where the body is plain to see, and full far off, where it is small.
           float rimShare = mix(rimNear.x, 1.0, smoothstep(rimNear.y, rimNear.z, length(vViewPosition)));
           totalEmissiveRadiance += rimColor * rimStrength * rimShare * rimEdge * rimScale;

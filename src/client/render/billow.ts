@@ -104,7 +104,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
   // The lumps eat into the edge, so the puff is drawn a little larger to keep the body it had as a dot.
   gl_PointSize = clamp(size * ${BILLOW_GROW[look].toFixed(2)} * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 420.0);
-  vTint = tint;
+  // Fade puffs smoothly as the camera backs into them so oversized point sprites never block the lens as squares.
+  vTint = vec4(tint.rgb, tint.a * smoothstep(0.22, 0.85, -mv.z));
   vSeed = seed;
   vAge = age;
   vSun = normalize((viewMatrix * vec4(sunWay, 0.0)).xyz);
@@ -139,10 +140,10 @@ void main() {
   float n = lumps.r * 0.3 + lumps.g * 0.5 + fine * 0.2;
   // Both kept at or above nothing, as in the world's fires: a negative shape times a negative fade is a bar of fire.
   float c = max(0.0, 1.0 - 16.0 * pow(max(0.0, length(q * vec2(1.55 + q.y * 1.6, 0.75)) - n * max(0.0, q.y + 0.25)), 1.2));
-  float up = (q.y + 0.25) * 0.5;
+  float up = max(0.0, (q.y + 0.25) * 0.5);
   float heat = clamp(n * c * (1.5 - pow(1.25 * up, 4.0)), 0.0, 1.0);
   float a = min(c * max(0.0, 1.0 - pow(up * 1.45, 3.0)), 1.0) * smoothstep(-0.08, 0.04, uv.y) * vTint.a;
-  if (a < 0.004) discard;
+  if (!(a >= 0.004)) discard;
   // Deep and darker where it is thin (its own colour, squared, is the same hue run deeper), its own colour in its
   // body, and brighter than white low in its heart, so the glow pass haloes it.
   vec3 deep = vTint.rgb * vTint.rgb;

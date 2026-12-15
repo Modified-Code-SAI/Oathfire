@@ -215,7 +215,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = clamp(size * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 420.0);
-  vTint = tint;
+  vTint = vec4(tint.rgb, tint.a * smoothstep(0.18, 0.65, -mv.z));
 }
 `;
 const PARTICLE_FRAG = /* glsl */ `

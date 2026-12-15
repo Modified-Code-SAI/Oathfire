@@ -54,7 +54,8 @@ const OPEN_SKY = /* glsl */ `
   uniform vec3 tint;
   varying vec2 vUv;
   float open(vec2 at) {
-    return 1.0 - texture2D(tDiffuse, at).a;
+    float a = texture2D(tDiffuse, at).a;
+    return (isnan(a) || isinf(a)) ? 0.0 : 1.0 - clamp(a, 0.0, 1.0);
   }
   void main() {
     float sky = open(vUv + texel * vec2(-1.0, -1.0)) + open(vUv + texel * vec2(1.0, -1.0))
