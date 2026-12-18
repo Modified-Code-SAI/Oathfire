@@ -4,7 +4,8 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
-import { type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { isBoonId } from '../src/sim/boons';
+import { type BoonPick, type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isObject } from '../src/sim/checks';
 import { isEmoteId } from '../src/sim/emotes';
@@ -47,7 +48,7 @@ export interface MatchServer {
   close(): Promise<void>;
 }
 
-const HELLO_TIMEOUT_MS = 5000;
+const HELLO_TIMEOUT_MS = 15000;
 /** A hello is small, but a signed-in player's carries their sign-in token, about a kilobyte. */
 // A card (src/sim/card.ts) takes about 140 of these.
 const HELLO_MAX_BYTES = 800 + TOKEN_MAX;
@@ -165,6 +166,10 @@ const parseLevel = (text: string): LevelAsk | null => read(text, 100, 'level', (
 /** A seated player's line of chat. Null for anything else; whether the room has chat is the match's to say. */
 const parseSay = (text: string): SayAsk | null =>
   read(text, MAX_CLIENT_MESSAGE_BYTES, 'say', (raw) => (typeof raw.text === 'string' ? { t: 'say', text: raw.text, all: raw.all === true } : null));
+
+/** A seated player's Raid Boon selection during a Boon Draft. Null for anything else. */
+const parseBoonPick = (text: string): BoonPick | null =>
+  read(text, 100, 'boonPick', (raw) => (typeof raw.boon === 'string' && isBoonId(raw.boon) ? { t: 'boonPick', boon: raw.boon } : null));
 
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null =>
@@ -462,7 +467,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const say = parseSay(text);
-        if (say) seated.match.say(seated.player, say);
+        if (say) {
+          seated.match.say(seated.player, say);
+          return;
+        }
+        const boonPick = parseBoonPick(text);
+        if (boonPick) seated.match.boonPick(seated.player, boonPick.boon);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }

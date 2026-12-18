@@ -13,13 +13,15 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+let playwright;
+try { playwright = require('playwright'); } catch { playwright = require('playwright-core'); }
+const { chromium } = playwright;
 
 const [folder = 'dist', ...rest] = process.argv.slice(2);
 const args = Object.fromEntries(rest.map((a) => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, '1'] : [s.slice(0, i), s.slice(i + 1)]; }));
 const root = path.resolve(folder);
 
-/** Every hero once, every map once, every kind of match against bots once, and both bodies. */
+/** Every hero once, every map once, every kind of match against bots once (including Ashen Crown Raid), and both bodies. */
 const SITTINGS = [
   { mode: 'practice', hero: 'pyromancer', body: 'male' },
   { mode: 'skirmish', game: 'skirmish', hero: 'rogue', body: 'female' },
@@ -29,12 +31,35 @@ const SITTINGS = [
   { mode: 'skirmish', game: 'emberRun', map: 'harrowmill', hero: 'templar', body: 'female' },
   { mode: 'skirmish', game: 'stronghold', map: 'bellgarth', hero: 'necromancer', body: 'male' },
   { mode: 'skirmish', game: 'duel', hero: 'cleric', body: 'female' },
+  { mode: 'skirmish', game: 'raid', map: 'crucible', hero: 'templar', body: 'male' },
 ];
 /** How long each is played for, in ticks of the match's clock (60 to a second), and the least it must show. */
 const TICKS = 900;
 const LEAST = { units: 2, shapes: 40, colours: 24 };
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.glb': 'model/gltf-binary', '.webm': 'video/webm', '.mp4': 'video/mp4', '.ktx2': 'image/ktx2' };
+
+const LAUNCH_ARGS = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'];
+
+/** Launches Playwright Chromium, falling back to system Chrome/Chromium when bundled binaries are absent. */
+const launchBrowser = async () => {
+  const envChrome = process.env.CHROME_PATH;
+  if (envChrome && fs.existsSync(envChrome)) return chromium.launch({ executablePath: envChrome, args: LAUNCH_ARGS });
+  try {
+    return await chromium.launch({ args: LAUNCH_ARGS });
+  } catch (err) {
+    for (const exe of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+      if (fs.existsSync(exe)) return chromium.launch({ executablePath: exe, args: LAUNCH_ARGS });
+    }
+    throw err;
+  }
+};
+
+/** True when a 404 is an expected pending Colab Raid GLB (procedural PBR fallback active). */
+const isPendingColabGlb = (urlPath) => {
+  const m = /^\/assets\/raid\/([a-z0-9_]+\.glb)(?:\?.*)?$/i.exec(urlPath);
+  return Boolean(m && !fs.existsSync(path.join(root, 'assets', 'raid', m[1])));
+};
 
 /** The built game, served from this machine on a port of its own. */
 const serve = () => new Promise((resolve) => {
@@ -69,27 +94,39 @@ const clock = () => new Date().toISOString().slice(11, 19);
   const home = `http://127.0.0.1:${server.address().port}`;
   // No graphics card is needed: the browser draws the game's picture in software. It is not told to draw everything
   // else that way as well (--use-angle=swiftshader), which costs several times the processor for the same picture.
-  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await launchBrowser();
   const wrong = [];
   const outside = new Set();
 
-  /** A page of the game that notes everything that goes wrong on it. Nothing outside this machine is fetched. */
-  const open = async (query, what) => {
-    const page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+  /** Attaches network/console error guards to a page. Nothing outside this machine is fetched. */
+  const watchPage = async (page, what) => {
     await page.route((url) => !url.href.startsWith(home), (route) => { outside.add(new URL(route.request().url()).host); return route.abort(); });
     page.on('pageerror', (e) => wrong.push(`${what}: the page threw an error: ${String(e.stack ?? e).split('\n').slice(0, 4).join(' | ')}`));
-    page.on('response', (r) => { if (r.status() >= 400) wrong.push(`${what}: ${r.status()} for ${r.url().slice(home.length)}`); });
+    page.on('response', (r) => {
+      if (r.status() < 400) return;
+      const rel = r.url().slice(home.length);
+      if (r.status() === 404 && isPendingColabGlb(rel)) return;
+      wrong.push(`${what}: ${r.status()} for ${rel}`);
+    });
     page.on('requestfailed', (r) => {
       const why = r.failure()?.errorText ?? '';
-      if (r.url().startsWith(home) && !/ERR_ABORTED/.test(why)) wrong.push(`${what}: ${r.url().slice(home.length)} did not arrive (${why})`);
+      const rel = r.url().slice(home.length);
+      if (r.url().startsWith(home) && !/ERR_ABORTED/.test(why) && !isPendingColabGlb(rel)) wrong.push(`${what}: ${rel} did not arrive (${why})`);
     });
     page.on('console', (m) => {
       if (m.type() !== 'error') return;
       const from = m.location().url ?? '';
       // What is kept from being fetched outside this machine complains in the console, and is no fault of the game's.
       if (from && !from.startsWith(home)) return;
+      if (from && isPendingColabGlb(from.slice(home.length)) && /404/.test(m.text())) return;
       wrong.push(`${what}: an error in the console: ${m.text().slice(0, 300)}`);
     });
+  };
+
+  /** A page of the game that notes everything that goes wrong on it. Nothing outside this machine is fetched. */
+  const open = async (query, what) => {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+    await watchPage(page, what);
     await page.goto(`${home}/?${query}`, { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__oathfire, null, { timeout: 300000 });
     return page;
@@ -137,10 +174,22 @@ const clock = () => new Date().toISOString().slice(11, 19);
       for (let i = 0; i < dots.length; i += 4) colours.add(((dots[i] >> 3) << 10) | ((dots[i + 1] >> 3) << 5) | (dots[i + 2] >> 3));
       let shapes = 0;
       o.gfx.scene.traverseVisible((thing) => { if (thing.isMesh) shapes++; });
-      return { ticks: o.sim.tick - from, opening, stillOpening: o.intro.active, units: o.sim.units.length, shapes, colours: colours.size, hero: o.session?.me?.hero ?? null };
+      return {
+        ticks: o.sim.tick - from,
+        opening,
+        stillOpening: o.intro.active,
+        units: o.sim.units.length,
+        shapes,
+        colours: colours.size,
+        hero: o.session?.me?.hero ?? null,
+        mapId: o.sim?.map?.id ?? null,
+        hasRaid: Boolean(o.session?.raidView?.()),
+      };
     }, { sitting, ticks: TICKS });
     if (got.ticks < TICKS) wrong.push(`${name}: the match's clock moved ${got.ticks} ticks where it was played for ${TICKS}`);
     if (got.hero !== sitting.hero) wrong.push(`${name}: the hero played is ${got.hero}`);
+    if (sitting.map && got.mapId !== sitting.map) wrong.push(`${name}: expected map ${sitting.map}, got ${got.mapId}`);
+    if (sitting.game === 'raid' && !got.hasRaid) wrong.push(`${name}: raidView() was null in a Raid sitting`);
     if (got.units < LEAST.units) wrong.push(`${name}: only ${got.units} in the match`);
     if (got.stillOpening) wrong.push(`${name}: the match's opening never ended`);
     if (got.shapes < LEAST.shapes) wrong.push(`${name}: only ${got.shapes} shapes in the world`);
@@ -172,7 +221,7 @@ const clock = () => new Date().toISOString().slice(11, 19);
   }
   await page.close();
 
-  // The game running by itself, as a player has it: its own frames, on its own clock. (Once, in the last part.)
+  // The game running by itself + tablet touch-device boot check (once, in the last part).
   if (only === null && part === parts) {
     page = await open('debug&mode=practice&hero=pyromancer&quality=low', 'running by itself');
     const from = await page.evaluate(() => window.__oathfire.sim.tick);
@@ -182,6 +231,21 @@ const clock = () => new Date().toISOString().slice(11, 19);
     // A picture only if something went wrong: with the game running on its own clock, taking one is slow.
     if (args.out && wrong.length) await page.screenshot({ path: path.join(args.out, 'by-itself.png'), timeout: 20000 }).catch(() => {});
     await page.close();
+
+    // Tablet touch-device boot check: WebGL2 touch devices must boot straight into play without a touch blocker.
+    const touchCtx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const touchPage = await touchCtx.newPage();
+    await watchPage(touchPage, 'tablet touch boot');
+    await touchPage.goto(`${home}/?debug&manual&menu&mode=practice&hero=pyromancer&quality=low`, { waitUntil: 'commit' });
+    await touchPage.waitForFunction(() => window.__oathfire, null, { timeout: 180000 });
+    const touchOk = await touchPage.evaluate(() => ({
+      blocked: document.querySelector('.ofn') !== null,
+      ready: Boolean(window.__oathfire),
+    }));
+    if (touchOk.blocked) wrong.push('tablet touch boot: blocking .ofn screen appeared on a WebGL2 touch device');
+    else console.log(`${clock()} ok   tablet touch boot: booted directly with zero touch blocker`);
+    if (args.out) await touchPage.screenshot({ path: path.join(args.out, 'tablet-touch-boot.png') });
+    await touchCtx.close();
   }
 
   await browser.close();

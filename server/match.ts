@@ -20,8 +20,8 @@ import { ChatLimiter, cleanChat } from '../src/sim/chat';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
 import { startHomeRun } from '../src/sim/modes';
-import { BOT_LEVELS, type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, nextInTurn, roomChoice } from '../src/sim/net/arena';
-import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender } from '../src/sim/net/objective';
+import { BOT_LEVELS, type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, isRaidGame, nextInTurn, roomChoice } from '../src/sim/net/arena';
+import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender, RAID_NEWS, type RaidNewsEvent } from '../src/sim/net/objective';
 import {
   type CallAsk,
   type CallHeard,
@@ -56,11 +56,13 @@ import {
   writePing,
   writeSnapshotHeader,
 } from '../src/sim/net/protocol';
+import type { RaidWireFrame, RaidWireHeroExtra, RaidWireShrine } from '../src/sim/net/raidWire';
 import { type OutgoingEvent, SnapshotEncoder, SnapshotTables } from '../src/sim/net/snapshot';
 import { entityLists } from '../src/sim/net/state';
 import { ByteReader, ByteWriter } from '../src/sim/net/wire';
 import { MatchCore, pickTeam, playAt } from '../src/sim/matchCore';
 import { MapCollision } from '../src/sim/physics';
+import type { RaidEvent } from '../src/sim/raid/types';
 import { type Fall, type Tally, clearTally, emptyTally, packTally } from '../src/sim/tally';
 import type { InputCmd, SimEvent, Unit } from '../src/sim/types';
 import { v3 } from '../src/sim/vec';
@@ -69,6 +71,8 @@ import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../src/sim/bots/levels';
 import { botName } from '../src/sim/bots/names';
 import { botBuild } from '../src/sim/bots/profiles';
 import { type NavGrid, navFor } from '../src/sim/bots/nav';
+import type { BotObjective } from '../src/sim/bots/objective';
+import { chooseRaidTarget } from '../src/sim/bots/raidBrain';
 import { ServerSim } from './netsim';
 import { atGate } from '../src/sim/switching';
 
@@ -104,8 +108,10 @@ export interface MatchOptions {
   level?: BotLevelId | null;
   /** False for a room of people only: a seat nobody plays stands empty rather than being played by a bot. */
   bots?: boolean;
-  /** Seats on each team. Five unless set otherwise; one for a duel. */
+  /** Seats on each team. Five unless set otherwise; one for a duel; 3 for Crownfall; 5 on team 0 for Co-op Raid. */
   seatsPerTeam?: number;
+  /** True for single-team Co-op Raid rooms (`game === 'raid'`), seating all heroes on team 0. */
+  coop?: boolean;
   /** Bots stand where they spawn and do nothing. For testing and for a quiet room. */
   idleBots?: boolean;
   /** Send a snapshot every this many ticks. 1 is the smoothest. */
@@ -360,6 +366,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
   readonly quick: boolean;
   /** False for a room of people only, where a seat nobody plays stands empty. */
   readonly bots: boolean;
+  /** True for single-team Co-op Raid rooms (`game === 'raid'`), seating all heroes on team 0. */
+  readonly coop: boolean;
   /**
    * Set once the room is to move on to its next match somewhere else (`nextPlace`), when the rest after a match ends,
    * or in a room that keeps no score a few seconds after the pick. The lobby moves it (`moveOut`), and it plays no more.
@@ -421,6 +429,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.rng = options.rng ?? Math.random;
     this.practice = practice;
     this.game = options.game ?? 'skirmish';
+    this.coop = options.coop ?? this.game === 'raid';
     this.clockTicks = Math.max(1, ticks((options.minutes ?? MATCH_RULES.minutes) * 60));
     this.restTicks = Math.max(1, ticks(options.restSeconds ?? MATCH_RULES.restSeconds));
     this.rejoinTicks = Math.max(0, ticks(options.rejoinSeconds ?? REJOIN_SECONDS));
@@ -428,9 +437,18 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.bots = options.bots ?? true;
     this.snapshotEvery = Math.max(1, Math.round(options.snapshotEvery ?? 1));
     if (isObjective(this.game)) this.openRules(this.game, this.rng() < 0.5 ? 0 : 1);
+    const defaultSeats = this.game === 'raidPvPvE' ? 3 : SEATS_PER_TEAM;
+    const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? defaultSeats)));
+    const teamCount = this.coop ? 1 : TEAM_COUNT;
+    if (isRaidGame(this.game)) {
+      this.openRaid(this.game === 'raid' ? 'coop' : 'pvpve', this.game === 'raid' ? seatsPerTeam : seatsPerTeam * 2, {
+        seatCount: seatsPerTeam * teamCount,
+        seed: Math.max(1, Math.floor(this.rng() * 0x7fffffff)),
+      });
+    }
     // An objective mode keeps its own score and clock. The plain fight counts defeats against the room's settings.
-    this.target = this.rules ? this.rules.view.target : this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
-    this.endsAt = this.rules ? this.rules.view.matchClock : this.clockTicks;
+    this.target = this.rules ? this.rules.view.target : this.raid || this.practice ? 0 : Math.max(0, Math.round(options.target ?? MATCH_RULES.target));
+    this.endsAt = this.rules ? this.rules.view.matchClock : this.raid ? this.raid.getView().clockTicks : this.clockTicks;
     this.sim.maxRewindTicks = ticks((options.maxRewindMs ?? 300) / 1000);
     if (options.lagCompensation !== false) {
       this.sim.views = {
@@ -443,7 +461,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     let nav: NavGrid | null = null;
     this.botSkill = Math.max(0, Math.min(1, options.botSkill ?? 0.5));
     this.level = isBotLevel(options.level) ? options.level : null;
-    const objective = this.botGoal();
+    const objective = this.raid ? this.raidBotObjective() : this.botGoal();
     // Each side's bots play as well as the room sets them to (`fitBots`), but share one map of the ways about it.
     const newWorld = (): BotWorld => ({
       sim: this.sim,
@@ -458,8 +476,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.botWorlds = Array.from({ length: TEAM_COUNT }, newWorld);
 
     const taken = new Set<string>();
-    const seatsPerTeam = Math.max(1, Math.min(SEATS_PER_TEAM, Math.round(options.seatsPerTeam ?? SEATS_PER_TEAM)));
-    for (let team = 0; team < TEAM_COUNT; team++) {
+    for (let team = 0; team < teamCount; team++) {
       const heroes = this.pickSide(seatsPerTeam);
       for (let slot = 0; slot < seatsPerTeam; slot++) {
         const hero = heroes[slot % heroes.length]!;
@@ -494,6 +511,23 @@ export class Match extends MatchCore<Seat, ServerSim> {
     if (this.rules) startHomeRun(this.sim);
   }
 
+  /** Bot objective adapter feeding `chooseRaidTarget` (`src/sim/bots/raidBrain.ts`) to Raid ally/PvPvE bots. */
+  private raidBotObjective(): BotObjective {
+    const flanks = this.map.objective?.flanks ?? [[], []];
+    return {
+      flanks,
+      flankChance: () => 0.25,
+      goal: (unit) => {
+        if (!this.raid) return null;
+        const view = this.raid.getView();
+        const decision = chooseRaidTarget(unit.pos, unit.team, view);
+        if (!decision) return null;
+        const radius = decision.kind === 'seal' || decision.kind === 'extraction' ? 3.5 : 5.0;
+        return { pos: decision.pos, radius };
+      },
+    };
+  }
+
   /**
    * Heroes for one team of bots: one of each role, then whoever is left (`pickTeam`). A side of fewer seats than
    * that, in a duel, takes any of them, so a lone bot is not always a Bulwark.
@@ -513,9 +547,9 @@ export class Match extends MatchCore<Seat, ServerSim> {
     return this.sim.tick;
   }
 
-  /** Heroes on each side: five, or in a duel one or two. */
+  /** Heroes on each side: five, three in Crownfall, five on team 0 in Co-op Raid, or one/two in a duel. */
   get perSide(): number {
-    return this.seats.length / TEAM_COUNT;
+    return this.coop ? this.seats.length : this.seats.length / TEAM_COUNT;
   }
 
   get humans(): number {
@@ -816,8 +850,19 @@ export class Match extends MatchCore<Seat, ServerSim> {
       emotes: true,
       next: true,
       ...(this.quick ? {} : { chat: true }),
+      ...(this.coop ? { coop: true } : {}),
     });
     this.sendText(player, this.standing());
+    if (this.raid) {
+      const rv = this.raid.getView();
+      if (rv.stage === 'boonDraft' && rv.boonChoices.length > 0 && rv.pickedBoons[player.seat.index] === undefined) {
+        this.sendText(player, {
+          t: 'boonOffer',
+          choices: rv.boonChoices,
+          deadlineSec: Math.max(1, Math.ceil(rv.boonDraftTicks / TICK_RATE)),
+        });
+      }
+    }
   }
 
   /**
@@ -1254,6 +1299,73 @@ export class Match extends MatchCore<Seat, ServerSim> {
 
   // ------------------------------------------------------------------- step
 
+  /**
+   * Authoritatively handles a `BoonPick` message from a seated Raid player during `boonDraft`.
+   * Applies the chosen Oath Boon to the player's hero and lets bot seats auto-draft once all
+   * connected humans have chosen so the squad moves straight into the Sovereign encounter.
+   */
+  boonPick(player: Player, boonId: string): boolean {
+    player = player.current;
+    if (player.closed || !this.players.has(player) || !this.raid) return false;
+    const accepted = this.pickRaidBoon(player.seat.index, boonId);
+    if (accepted) this.autoPickBotBoons();
+    return accepted;
+  }
+
+  /** Lets remaining bot seats pick deterministic boons once all connected human players have chosen. */
+  private autoPickBotBoons(): void {
+    if (!this.raid) return;
+    const rv = this.raid.getView();
+    if (rv.stage !== 'boonDraft' || rv.boonChoices.length === 0) return;
+    for (const p of this.players) {
+      if (rv.pickedBoons[p.seat.index] === undefined) return;
+    }
+    for (const seat of this.seats) {
+      if (seat.empty || seat.player || seat.away) continue;
+      if (rv.pickedBoons[seat.index] !== undefined) continue;
+      const choice = rv.boonChoices[seat.index % rv.boonChoices.length];
+      if (choice) this.pickRaidBoon(seat.index, choice);
+    }
+  }
+
+  /** Builds the compact Protocol v4 binary Raid/Hazard/Oath section for this tick, or null outside Raid rooms. */
+  buildRaidWireFrame(): RaidWireFrame | null {
+    if (!this.raid) return null;
+    const raid = this.raid.getView();
+    const hSnap = this.sim.getHazardSnapshot();
+    const anyHazardActive = hSnap.telegraphs.some((t) => t.active);
+    const hazardMask =
+      (hSnap.floodActive ? 1 : 0) |
+      (hSnap.galeSurgeActive ? 2 : 0) |
+      (anyHazardActive ? 4 : 0) |
+      ((hSnap.waveCount & 0xf) << 4);
+
+    const shrine: RaidWireShrine = {
+      active: hSnap.shrine.status === 'open',
+      status: hSnap.shrine.status,
+      owner: hSnap.shrine.capturedByTeam ?? hSnap.shrine.capturingTeam ?? -1,
+      progress: hSnap.shrine.progress,
+      contested: hSnap.shrine.contested,
+      pos: hSnap.shrine.pos,
+      boonId: hSnap.shrine.grantedBoon,
+    };
+
+    const heroes: RaidWireHeroExtra[] = [];
+    for (const seat of this.seats) {
+      if (seat.empty) continue;
+      const u = seat.unit;
+      heroes.push({
+        unitId: u.id,
+        oathMeter: u.oathMeter ?? 0,
+        oathLit: u.oathLit === true,
+        primer: u.primer?.kind ?? null,
+        boons: [...this.sim.getBoons(u.id)],
+      });
+    }
+
+    return { raid, hazardMask, shrine, heroes };
+  }
+
   /** Advances the match by one tick and tells every player what changed. */
   step(): void {
     // Moving on: the lobby is to send everyone to where the next match is played, and this one plays no more.
@@ -1285,7 +1397,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
       this.moveAt = null;
       this.moving = this.nextPlace;
     }
-    if (this.rules) this.playObjective(events, tick);
+    if (this.raid) this.playRaid(events, tick);
+    else if (this.rules) this.playObjective(events, tick);
     else if (this.target > 0) this.keepScore(events, tick);
     // Defeats are told at once. Damage and healing move all the time, so the board is brought up to date once a second.
     if (this.talliesMoved && this.winner === null && tick - this.toldAt >= TICK_RATE) this.announceStanding();
@@ -1294,8 +1407,9 @@ export class Match extends MatchCore<Seat, ServerSim> {
       this.tables.beginTick();
       const lists = entityLists(sim, this.listNames);
       if (this.rules) lists.push({ name: OBJECTIVE_LIST, list: this.sender.entries(this.rules.view) });
+      const raidFrame = this.buildRaidWireFrame();
       const sendNow = tick % this.snapshotEvery === 0;
-      for (const player of this.players) this.update(player, lists, events, tick, sendNow);
+      for (const player of this.players) this.update(player, lists, events, tick, sendNow, raidFrame);
     }
     const cost = this.now() - started;
     this.tickCostMs += (cost - this.tickCostMs) * 0.05;
@@ -1340,6 +1454,58 @@ export class Match extends MatchCore<Seat, ServerSim> {
   }
 
   /**
+   * Steps the authoritative RaidMode controller for the tick just stepped, relays BoonDraft offers
+   * and major RaidNews events to connected players, and updates scores/victory state.
+   */
+  private playRaid(events: OutgoingEvent[], tick: number): void {
+    if (!this.raid) return;
+    if (this.winner !== null) {
+      if (this.nextAt !== null && tick >= this.nextAt) this.restOver();
+      return;
+    }
+    let changed = this.tally(events, tick).length > 0;
+    const [first, second] = this.score;
+    const raidEvents = this.stepRaid();
+    if (this.sim.events.length > 0) {
+      for (const e of this.sim.takeEvents()) events.push(e);
+    }
+
+    const majorTypes = new Set<RaidEvent['type']>([
+      'stageChange',
+      'sealCompleted',
+      'bossPhaseChange',
+      'bossStaggerBreak',
+      'bossAegisBroken',
+      'bossDefeated',
+      'extractionStart',
+      'extractionHolder',
+      'raidEnded',
+    ]);
+
+    for (const re of raidEvents) {
+      events.push({ cause: 0, back: 0, ev: { type: RAID_NEWS, news: re } satisfies RaidNewsEvent });
+      if (re.type === 'boonDraftStart') {
+        const deadlineSec = Math.max(1, Math.round(re.durationTicks / TICK_RATE));
+        for (const p of this.players) {
+          this.sendText(p, { t: 'boonOffer', choices: re.choices, deadlineSec });
+        }
+      }
+      if (majorTypes.has(re.type)) {
+        for (const p of this.players) {
+          this.sendText(p, { t: 'raidNews', event: re });
+        }
+      }
+    }
+
+    if (this.score[0] !== first || this.score[1] !== second) changed = true;
+    if (this.winner !== null) {
+      this.rest(tick);
+      changed = true;
+    }
+    if (changed) this.announceStanding();
+  }
+
+  /**
    * Plays the objective's rules for the tick just stepped. Tallies who fell and tells the rules, gives the
    * heroes who came back their run out of the gate, passes on what the rules announce, and takes the score
    * and the result from them. Nothing counts during the rest between matches.
@@ -1379,7 +1545,14 @@ export class Match extends MatchCore<Seat, ServerSim> {
    * and gets that hero afresh at its own end of the map, with the score and the clock set back.
    */
   private rematch(): void {
-    if (this.rules) {
+    if (isRaidGame(this.game)) {
+      this.openRaid(this.game === 'raid' ? 'coop' : 'pvpve', this.game === 'raid' ? Math.max(1, this.seats.length) : this.seats.length, {
+        seatCount: this.seats.length,
+        seed: Math.max(1, Math.floor(this.rng() * 0x7fffffff)),
+      });
+      const objective = this.raidBotObjective();
+      for (const world of [...this.botWorlds, ...this.ownWorlds.values()]) world.objective = objective;
+    } else if (this.rules) {
       this.openRules(this.rules.view.mode, this.rng() < 0.5 ? 0 : 1);
       const objective = this.botGoal();
       if (objective) for (const world of [...this.botWorlds, ...this.ownWorlds.values()]) world.objective = objective;
@@ -1401,7 +1574,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.score[0] = this.score[1] = 0;
     this.winner = null;
     this.nextAt = null;
-    this.endsAt = this.sim.tick + (this.rules ? this.rules.view.matchClock : this.clockTicks);
+    this.endsAt = this.sim.tick + (this.rules ? this.rules.view.matchClock : this.raid ? this.raid.getView().clockTicks : this.clockTicks);
     if (this.rules) startHomeRun(this.sim);
     this.announceRoster(null);
     this.announceStanding();
@@ -1413,6 +1586,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     events: readonly OutgoingEvent[],
     tick: number,
     sendNow: boolean,
+    raidFrame: RaidWireFrame | null = null,
   ): void {
     for (const e of events) player.held.push({ tick, cause: e.cause, ev: e.ev });
     if (player.conn.backlog > BACKLOG_PAUSE_BYTES) {
@@ -1440,6 +1614,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     const outgoing: OutgoingEvent[] = player.held.map((h) => ({ cause: h.cause, back: tick - h.tick, ev: h.ev }));
     player.held.length = 0;
     player.encoder.writeEvents(w, outgoing);
+    if (raidFrame) player.encoder.writeRaid(w, raidFrame);
     this.bytesOut += w.length;
     player.conn.send(w.finish());
   }

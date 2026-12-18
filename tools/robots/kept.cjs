@@ -13,7 +13,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
-const { chromium } = require('playwright');
+let playwright;
+try { playwright = require('playwright'); } catch { playwright = require('playwright-core'); }
+const { chromium } = playwright;
 
 const root = path.resolve(process.argv[2] ?? 'dist');
 const BASE = '/Oathfire/';
@@ -64,7 +66,17 @@ const serve = () => new Promise((resolve) => {
   const site = `http://127.0.0.1:${server.address().port}${BASE}`;
   // The game's picture is drawn in software, and nothing else is (see smoke.cjs): with everything drawn that way,
   // each file kept and each file compared below took about a second, and this check five minutes more.
-  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'] });
+  const launchArgs = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--autoplay-policy=no-user-gesture-required'];
+  const browser = await (async () => {
+    const envChrome = process.env.CHROME_PATH;
+    if (envChrome && fs.existsSync(envChrome)) return chromium.launch({ executablePath: envChrome, args: launchArgs });
+    try { return await chromium.launch({ args: launchArgs }); } catch (err) {
+      for (const exe of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+        if (fs.existsSync(exe)) return chromium.launch({ executablePath: exe, args: launchArgs });
+      }
+      throw err;
+    }
+  })();
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const wrong = [];
 

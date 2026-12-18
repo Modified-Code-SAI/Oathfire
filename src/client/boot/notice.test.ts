@@ -12,11 +12,12 @@ describe('what a visitor gets when the page opens', () => {
     expect(bootVerdict({ ...computer, touch: true })).toBe('play');
   });
 
-  it('a phone is told the game needs a keyboard and mouse or a controller', () => {
-    expect(bootVerdict({ ...computer, touch: true, finePointer: false })).toBe('touch');
+  it('a touch phone or tablet with WebGL 2 boots straight into play with dual-stick touch controls', () => {
+    expect(bootVerdict({ ...computer, touch: true, finePointer: false })).toBe('play');
+    expect(bootVerdict({ ...computer, touch: true, finePointer: false, saidGoOn: false })).toBe('play');
   });
 
-  it('a phone whose owner said to open it anyway is not asked again', () => {
+  it('a phone whose owner said to open it anyway also plays directly', () => {
     expect(bootVerdict({ ...computer, touch: true, finePointer: false, saidGoOn: true })).toBe('play');
   });
 

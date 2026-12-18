@@ -13,6 +13,7 @@
 
 import type { MapDef, SpawnPoint } from '../map';
 import { MATCH_MAPS } from '../maps';
+import { CRUCIBLE } from '../maps/crucible';
 import { MATCH_ONLY } from '../maps/matchYard';
 import { YARD } from '../maps/yard';
 import { PRACTICE_YARD, PROP_PIECES, YARD_PROPS } from '../maps/yardProps';
@@ -60,22 +61,41 @@ export const MAPS: Record<string, MapDef> = {
   [YARD.id]: YARD,
   [SKIRMISH_YARD.id]: SKIRMISH_YARD,
   ...MATCH_MAPS,
+  [CRUCIBLE.id]: CRUCIBLE,
   [MATCH_YARD.id]: MATCH_YARD,
   [FREEPLAY_YARD.id]: FREEPLAY_YARD,
 };
 
 export const DEFAULT_MAP = SKIRMISH_YARD.id;
+/** The sanctuary map Raid rooms play on by default. */
+export const DEFAULT_RAID_MAP = CRUCIBLE.id;
+
+/** Raid room modes: Siege of the Ashen Crown (1-5P Co-op) and Crownfall (3v3vBoss PvPvE). */
+export type RaidGame = 'raid' | 'raidPvPvE';
+export const RAID_GAMES: readonly RaidGame[] = ['raid', 'raidPvPvE'];
 
 /**
  * What a room is played for: an objective mode, `skirmish` for a plain count of defeats, `duel` for one against
- * one or two against two, or `freeplay` for the practice yard with friends.
+ * one or two against two, `freeplay` for the practice yard with friends, or a Raid (`raid` / `raidPvPvE`).
  */
-export type RoomGame = ObjectiveMode | 'skirmish' | 'duel' | 'freeplay';
-export const ROOM_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'duel', 'freeplay'];
+export type RoomGame = ObjectiveMode | 'skirmish' | 'duel' | 'freeplay' | RaidGame;
+export const ROOM_GAMES: readonly RoomGame[] = [
+  'emberRun',
+  'stronghold',
+  'signalFires',
+  'skirmish',
+  'duel',
+  'freeplay',
+  'raid',
+  'raidPvPvE',
+];
 /** What only a room of one's own is played for, with friends who are given its code. Quick play never opens one. */
 export const HOSTED_GAMES: readonly RoomGame[] = ['duel', 'freeplay'];
+/** True for a Raid mode (`raid` Co-op 1-5 or `raidPvPvE` 3v3vBoss Crownfall). */
+export const isRaidGame = (game: RoomGame): game is RaidGame => game === 'raid' || game === 'raidPvPvE';
 /** True for an objective mode, played on a map built for it, which whoever opens the room picks. */
-export const isObjective = (game: RoomGame): game is ObjectiveMode => game !== 'skirmish' && !HOSTED_GAMES.includes(game);
+export const isObjective = (game: RoomGame): game is ObjectiveMode =>
+  game !== 'skirmish' && !HOSTED_GAMES.includes(game) && !isRaidGame(game);
 
 /** How many heroes each side of a duel has: one against one, or two against two. */
 export type DuelSize = 1 | 2;
@@ -95,12 +115,23 @@ export const DUEL = {
 /** The map an objective room is played on when its opener did not say, or named one that is not known. */
 export const FIRST_MATCH_MAP = 'vowbridge';
 
+export interface RoomChoice {
+  game: RoomGame;
+  map: string | null;
+  /** Raid seat count per team (5 for Co-op raid on team 0; 3 per side for 3v3vBoss PvPvE). */
+  perSide?: number;
+  /** True for single-team Co-op Raid (`raid`). */
+  coop?: boolean;
+}
+
 /**
- * What a new room is played for, and on which of the maps built for the objective modes, from what its
+ * What a new room is played for, and on which of the maps built for the objective or raid modes, from what its
  * opener asked. Anything not known becomes the plain fight. The plain fight, a duel and free play have no map to choose.
  */
-export const roomChoice = (game: unknown, map: unknown): { game: RoomGame; map: string | null } => {
+export const roomChoice = (game: unknown, map: unknown): RoomChoice => {
   const chosen = ROOM_GAMES.includes(game as RoomGame) ? (game as RoomGame) : 'skirmish';
+  if (chosen === 'raid') return { game: 'raid', map: DEFAULT_RAID_MAP, perSide: 5, coop: true };
+  if (chosen === 'raidPvPvE') return { game: 'raidPvPvE', map: DEFAULT_RAID_MAP, perSide: 3, coop: false };
   // The plain fight, a duel and free play are each played in their own yard.
   if (!isObjective(chosen)) return { game: chosen, map: null };
   const known = typeof map === 'string' && Object.hasOwn(MATCH_MAPS, map) && MATCH_MAPS[map]!.objective !== undefined;
@@ -108,10 +139,18 @@ export const roomChoice = (game: unknown, map: unknown): { game: RoomGame; map: 
 };
 
 /**
- * What a room of friends can move on to for its next match: anything a room of five a side is played for. A duel is
- * not among them, having seats for only one or two a side; a duel room can move on to any of these.
+ * What a room of friends can move on to for its next match: anything a room of five a side is played for, plus Raids.
+ * A duel is not among them, having seats for only one or two a side; a duel room can move on to any of these.
  */
-export const NEXT_GAMES: readonly RoomGame[] = ['emberRun', 'stronghold', 'signalFires', 'skirmish', 'freeplay'];
+export const NEXT_GAMES: readonly RoomGame[] = [
+  'emberRun',
+  'stronghold',
+  'signalFires',
+  'skirmish',
+  'freeplay',
+  'raid',
+  'raidPvPvE',
+];
 
 /** The objective maps in the order Quick play takes them in turn. */
 const MAP_TURN: readonly string[] = Object.values(MATCH_MAPS)

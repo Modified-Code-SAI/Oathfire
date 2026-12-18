@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { V3 } from '../../sim/vec';
 import type { Solid } from '../view/shoulderView';
-import { BUSY, DAZE, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, SLOW_MO, THREAT, UI_SOUND_KINDS, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { BOSS_CUE_KINDS, BUSY, DAZE, DETONATION_KINDS, FOCUS, FULL, GameAudio, HEIGHT, INSIDE, MASTER, MOST, REAR, SLOW_MO, THREAT, UI_SOUND_KINDS, WALLED, WIDE, crowded, keeping, kindOf, roomFor } from './audio';
+import { MIX_BUS } from './mixBus';
 import { OCCLUSION } from './occlusion';
 import { bank } from './bank';
 import { PLACES } from './ambience';
@@ -814,9 +815,12 @@ describe('threat-priority mix, occlusion, chimes, slow-mo & procedural uiSound',
     expect(inside.slowGain.gain.aims.at(-1)![0]).toBeCloseTo(1, 4);
   });
 
-  it('synthesizes all procedural zero-asset uiSound kinds cleanly directly into master with full cleanup', () => {
+  it('synthesizes all procedural zero-asset uiSound kinds cleanly through dry uiTactical into master with full cleanup', () => {
     const { audio, chain, fixed, wired } = engine();
     const inside = audio as unknown as ThreatInside;
+    const mixBus = audio.getMixBus()!;
+    const uiBus = mixBus.uiTactical as unknown as Node;
+    expect(uiBus.to.has(inside.master)).toBe(true);
     audio.log = new Map();
 
     // Rate-limit check on rapid hover.
@@ -828,9 +832,9 @@ describe('threat-priority mix, occlusion, chimes, slow-mo & procedural uiSound',
       const before = new Set(chain.made);
       expect(audio.uiSound(kind), kind).toBe(true);
       const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n));
-      // Synthesizes at least one source and connects directly into master (bypassing daze/slowMo).
+      // Synthesizes at least one source and connects directly into dry uiTactical -> master (bypassing daze/slowMo).
       expect(made.some((n) => n.kind === 'source'), `${kind} source`).toBe(true);
-      expect(made.some((n) => n.to.has(inside.master)), `${kind} master route`).toBe(true);
+      expect(made.some((n) => n.to.has(uiBus)), `${kind} uiTactical route`).toBe(true);
       chain.pass(0.1);
     }
 
@@ -838,3 +842,117 @@ describe('threat-priority mix, occlusion, chimes, slow-mo & procedural uiSound',
     expect(wired()).toHaveLength(0);
   });
 });
+
+describe('Wave 2 MixBusGraph, Detonations, Oathstep, Stagger Break, Boss Cues & Doppler Whiz-By', () => {
+  it('routes uiTactical dry with zero echo for Oathstep, Stagger Break, and hit confirms', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const mixBus = audio.getMixBus()!;
+    const uiBus = mixBus.uiTactical as unknown as Node;
+    const echoNode = (audio as unknown as { echo: Node }).echo;
+    audio.log = new Map();
+
+    // Oathstep routes strictly to dry uiTactical with zero echo send.
+    const beforeOath = new Set(chain.made);
+    expect(audio.playOathstep()).toBe(true);
+    const oathMade = chain.made.filter((n) => !beforeOath.has(n) && !fixed.has(n));
+    expect(oathMade.some((n) => n.to.has(uiBus))).toBe(true);
+    expect(oathMade.some((n) => n.to.has(echoNode))).toBe(false);
+
+    // Stagger Break sends dry shatter crest into uiTactical alongside spatial punch.
+    const beforeStagger = new Set(chain.made);
+    expect(audio.playStaggerBreak(near)).toBe(true);
+    const staggerMade = chain.made.filter((n) => !beforeStagger.has(n) && !fixed.has(n));
+    expect(staggerMade.some((n) => n.to.has(uiBus))).toBe(true);
+    expect(audio.log.get('stagger.break')).toBe(1);
+
+    // Hit confirm routes directly into dry uiTactical with zero echo.
+    const beforeConfirm = new Set(chain.made);
+    expect(audio.confirm(false, 520, 0, 1, { crit: true })).toBe(true);
+    const confirmMade = chain.made.filter((n) => !beforeConfirm.has(n) && !fixed.has(n));
+    expect(confirmMade.some((n) => n.to.has(uiBus))).toBe(true);
+    expect(confirmMade.some((n) => n.to.has(echoNode))).toBe(false);
+
+    chain.pass(4);
+    expect(wired()).toHaveLength(0);
+  });
+
+  it('plays all 4 Oath Detonations with escalating uiTactical harmonic chimes and clean teardown', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const mixBus = audio.getMixBus()!;
+    const uiBus = mixBus.uiTactical as unknown as Node;
+    audio.log = new Map();
+
+    for (let i = 0; i < DETONATION_KINDS.length; i++) {
+      const kind = DETONATION_KINDS[i]!;
+      const before = new Set(chain.made);
+      expect(audio.playDetonation(kind, near, i), kind).toBe(true);
+      const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n));
+      expect(made.some((n) => n.kind === 'source'), `${kind} sources`).toBe(true);
+      expect(made.some((n) => n.to.has(uiBus)), `${kind} harmonic chime on uiTactical`).toBe(true);
+      expect(audio.log.get(`detonation.${kind}`)).toBe(1);
+      chain.pass(0.2);
+    }
+
+    chain.pass(4);
+    expect(wired()).toHaveLength(0);
+  });
+
+  it('routes all 7 Boss Cues through threatBoss and triggers -4.5 dB sidechain ducking on worldSpatial & musicAmbience', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const mixBus = audio.getMixBus()!;
+    const threatBus = mixBus.threatBoss as unknown as Node;
+    audio.log = new Map();
+
+    for (const kind of BOSS_CUE_KINDS) {
+      const before = new Set(chain.made);
+      expect(audio.playBossCue(kind, near), kind).toBe(true);
+      const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n));
+      expect(made.some((n) => n.to.has(threatBus)), `${kind} threatBoss route`).toBe(true);
+      expect(audio.log.get(`boss.${kind}`)).toBe(1);
+
+      const duckState = mixBus.getThreatDuckState(chain.currentTime + 0.1);
+      expect(duckState.active).toBe(true);
+      expect(duckState.gain).toBeCloseTo(MIX_BUS.threatDuckGain, 4);
+      chain.pass(0.35);
+    }
+
+    chain.pass(6);
+    expect(wired()).toHaveLength(0);
+    expect(mixBus.getThreatDuckState(chain.currentTime).active).toBe(false);
+  });
+
+  it('routes playDopplerWhizby cleanly into worldSpatial with stereo panner and full cleanup', () => {
+    const { audio, chain, fixed, wired } = engine();
+    const mixBus = audio.getMixBus()!;
+    const worldBus = mixBus.worldSpatial as unknown as Node;
+    audio.log = new Map();
+
+    const before = new Set(chain.made);
+    expect(
+      audio.playDopplerWhizby({
+        projectileId: 99,
+        distance: 1.2,
+        speed: 42,
+        pan: 0.8,
+        startPan: 0.3,
+        endPan: 0.4,
+        startRate: 1.14,
+        endRate: 0.89,
+        gain: 0.75,
+        duration: 0.24,
+        frontness: 0.4,
+        closestPos: { x: 1.2, y: 1.6, z: -0.3 },
+        kind: 'blade',
+      }),
+    ).toBe(true);
+
+    const made = chain.made.filter((n) => !before.has(n) && !fixed.has(n));
+    expect(made.some((n) => n.kind === 'panner')).toBe(true);
+    expect(made.some((n) => n.to.has(worldBus))).toBe(true);
+    expect(audio.log.get('doppler.whizby')).toBe(1);
+
+    chain.pass(1.0);
+    expect(wired()).toHaveLength(0);
+  });
+});
+

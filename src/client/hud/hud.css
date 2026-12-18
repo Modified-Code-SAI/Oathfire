@@ -689,3 +689,90 @@ body.pad-play, body.pad-play * { cursor: none !important; }
 .fallen .by.carded .pcard { --pc: 14px; }
 .fallen .by.carded > em { padding: 2px 10px; border-radius: 4px; background: var(--panel); }
 .fallen .by .with { display: inline-flex; align-items: center; gap: 9px; padding: 4px 12px; border-radius: 4px; background: var(--panel); }
+
+/* --------------------------------- chamfered Oathfire gauge & Bounty markers */
+
+.plate .who { position: relative; }
+.plate .oath-bounty {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  position: absolute;
+  left: 0;
+  bottom: 42px;
+  padding: 2px 8px 2px 5px;
+  border-radius: 2px;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  background: linear-gradient(90deg, rgba(112, 52, 16, 0.9), rgba(44, 20, 10, 0.92));
+  box-shadow: 0 0 0 1px var(--gold-bright), 0 0 12px rgba(255, 160, 56, 0.55);
+  font: 700 11px/1.1 var(--display);
+  letter-spacing: 0.14em;
+  color: #fff4cf;
+  white-space: nowrap;
+}
+.plate .oath-bounty em { font-style: normal; }
+.plate .oath-bounty.on { display: inline-flex; }
+
+/* Compact 5px chamfered Oathfire sub-gauge tucked flush beneath the health bar. */
+.plate .oath-bar {
+  position: relative;
+  height: 5px;
+  margin-top: 4px;
+  width: 78%;
+  background: rgba(10, 7, 5, 0.86);
+  box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.48), 0 0 0 2px rgba(0, 0, 0, 0.72);
+  transform: skewX(-8deg);
+  overflow: hidden;
+}
+.plate .oath-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #b85c18, var(--fire) 55%, var(--gold-bright));
+  will-change: transform;
+}
+.plate.oath-lit .oath-bar {
+  box-shadow: 0 0 0 1px var(--gold-bright), 0 0 12px rgba(255, 178, 66, 0.72);
+}
+.plate.oath-lit .oath-fill {
+  background: linear-gradient(90deg, var(--fire-hot), #fff4cf 52%, var(--fire-hot));
+}
+
+/* Shape-differentiated colorblind markers beside world-projected hero/boss tags. */
+.mark .tag-shape {
+  position: absolute;
+  left: -58px;
+  top: -4px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.9));
+}
+.mark .tag-shape:empty { display: none; }
+.mark.far .tag-shape { left: -54px; }
+:root[data-shape-markers='off'] .mark .tag-shape { display: none; }
+
+/* Lit Oath Bounty ring halo on lit enemy tags (distinct crowned-hex + golden-crimson ring). */
+.mark.bounty .tag {
+  box-shadow:
+    0 0 0 1.5px var(--gold-bright),
+    0 0 0 3px rgba(16, 10, 6, 0.85),
+    0 0 12px 1px rgba(255, 168, 56, 0.78);
+}
+.mark.bounty .tag-shape {
+  filter: drop-shadow(0 0 6px rgba(255, 192, 82, 0.95));
+}
+
+/* Explicit Reduced Motion toggle dampens HUD animations safely. */
+:root[data-reduced-motion='on'] .hud *,
+:root[data-reduced-motion='on'] .hud *::before,
+:root[data-reduced-motion='on'] .hud *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+

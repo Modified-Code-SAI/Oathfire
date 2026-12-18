@@ -8,21 +8,34 @@
 // credited for what, the count that decides a match, the objective's rules played after each tick, a hero changed
 // for another, the heroes picked for a team, and what the bots are told.
 
+import { type BoonId, isBoonId } from './boons';
 import type { BotWorld } from './bots/brain';
 import type { BotLevel } from './bots/levels';
 import { type BotObjective, botObjective } from './bots/objective';
 import { type Hearer, REPLY_DELAY, callBots } from './bots/orders';
 import type { CallId } from './calls';
-import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, ticks } from './data';
+import { ABILITY_SLOTS, type Body, type Build, HERO_DATA, HERO_IDS, type HeroId, type Role, TICK_RATE, ticks } from './data';
 import type { MapDef } from './map';
-import { type Objective, type ObjectiveEvent, type ObjectiveMode, makeObjective, stepHomeRun } from './modes';
+import {
+  type Objective,
+  type ObjectiveEvent,
+  type ObjectiveMode,
+  type RaidEvent,
+  type RaidHeroInput,
+  RaidMode,
+  type RaidModeOptions,
+  type RaidSnapshot,
+  type RaidVariant,
+  makeObjective,
+  stepHomeRun,
+} from './modes';
 import { SEATS_PER_TEAM } from './net/arena';
 import type { MapCollision } from './physics';
 import type { Sim } from './sim';
 import { atGate, retireUnit } from './switching';
 import { type Counted, type Fall, Scorekeeper } from './tally';
 import type { SimEvent, Unit } from './types';
-import type { V3 } from './vec';
+import { type V3, clone } from './vec';
 
 /** One place in a match, as far as running it goes: a hero, whose it is to count for, and what they have done. */
 export interface CoreSeat extends Counted {
@@ -69,6 +82,8 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
   readonly score: [number, number] = [0, 0];
   /** The winning team once the match is decided: 0 or 1, or -1 for a draw. Null while it is being played. */
   winner: number | null = null;
+  /** Active Siege of the Ashen Crown (Co-op) or Crownfall (PvPvE) raid controller, if running a raid. */
+  raid: RaidMode | null = null;
   /** The objective mode's rules, in a match that has one. Made afresh for each match (`openRules`). */
   protected rules: Objective | null = null;
   /** The lists of things in the rules world, as `entityLists` finds them. */
@@ -78,6 +93,8 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
   protected readonly scorekeeper = new Scorekeeper<S>((unit) => this.byUnit.get(unit), (unit) => this.creditTo(unit));
   /** Bots that took a call, waiting a moment to say that they are on their way. See `callTo`. */
   private answers: Array<{ seat: S; at: number }> = [];
+  /** Tracks which seat indices have already had their Raid Boon applied to `sim`. */
+  private readonly appliedRaidBoons = new Set<number>();
 
   constructor(
     readonly sim: W,
@@ -170,7 +187,106 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
 
   /** Sets up an objective mode's rules for a new match on this world. `coin` is 0 or 1: which side goes first. */
   protected openRules(mode: ObjectiveMode, coin: number): Objective {
+    this.raid = null;
     return (this.rules = makeObjective(mode, this.sim, this.map, coin, this.rules ?? undefined));
+  }
+
+  /** Enables or disables dynamic arena hazards & Ember Surge Shrines on this match's `Sim`. */
+  enableHazards(enabled = true): void {
+    this.sim.setHazardsEnabled(enabled);
+  }
+
+  /**
+   * Opens a Siege of the Ashen Crown (`'coop'`) or Crownfall (`'pvpve'`) Raid
+   * session on this match core and activates Crucible arena hazards.
+   */
+  openRaid(
+    variant: RaidVariant,
+    humanCount = variant === 'pvpve' ? 6 : Math.max(1, this.seats.length),
+    options: Omit<RaidModeOptions, 'variant' | 'humanCount'> = {},
+  ): RaidMode {
+    this.rules = null;
+    this.winner = null;
+    this.score[0] = 0;
+    this.score[1] = 0;
+    this.appliedRaidBoons.clear();
+    this.raid = new RaidMode({
+      variant,
+      humanCount,
+      seatCount: options.seatCount ?? (this.seats.length > 0 ? this.seats.length : undefined),
+      ...options,
+    });
+    this.sim.setHazardsEnabled(true);
+    return this.raid;
+  }
+
+  /** Records a Raid Boon pick for `seatIndex` and applies the boon immediately to that seat's hero in `Sim`. */
+  pickRaidBoon(seatIndex: number, boonId: string): boolean {
+    if (!this.raid) return false;
+    const accepted = this.raid.pickBoon(seatIndex, boonId);
+    if (accepted && isBoonId(boonId)) {
+      this.applySeatRaidBoon(seatIndex, boonId);
+    }
+    return accepted;
+  }
+
+  /** Returns the current serializable Raid snapshot, or `null` when not in a Raid. */
+  raidView(): RaidSnapshot | null {
+    return this.raid ? this.raid.getView() : null;
+  }
+
+  /**
+   * Advances the active Raid controller for the current `sim.tick`, applies Boss/Mob hits
+   * and auto-drafted Boons onto `sim` units, and updates match score/winner state.
+   */
+  stepRaid(): RaidEvent[] {
+    if (!this.raid) return [];
+    const heroes: RaidHeroInput[] = this.seats.map((s) => ({
+      id: s.unit.id,
+      seatIndex: s.index,
+      team: s.team,
+      pos: s.unit.pos,
+      alive: s.unit.alive,
+      role: HERO_DATA[s.hero].role,
+      grounded: s.unit.grounded,
+    }));
+
+    const events = this.raid.step(heroes, this.sim.tick);
+    for (const ev of events) {
+      if (ev.type === 'boonPicked' && isBoonId(ev.boonId)) {
+        this.applySeatRaidBoon(ev.seatIndex, ev.boonId);
+      } else if (ev.type === 'heroHit') {
+        const target = this.sim.unit(ev.unitId);
+        if (target && target.alive && !target.removed) {
+          this.sim.applyExternalDamage(target, ev.damage, ev.attack, this.sim.center(target), ev.knockback);
+        }
+      } else if (ev.type === 'bossStaggerBreak') {
+        const boss = this.raid.getBoss();
+        this.sim.events.push({
+          type: 'staggerBreak',
+          unit: boss.id,
+          source: 0,
+          pos: clone(boss.pos),
+          duration: ev.durationTicks / TICK_RATE,
+        });
+      }
+    }
+
+    const view = this.raid.getView();
+    if (this.raid.variant === 'pvpve') {
+      this.score[0] = view.teamScore[0];
+      this.score[1] = view.teamScore[1];
+    }
+    if (view.winner !== null) this.winner = view.winner;
+    return events;
+  }
+
+  private applySeatRaidBoon(seatIndex: number, boonId: BoonId): void {
+    if (this.appliedRaidBoons.has(seatIndex)) return;
+    const seat = this.seats.find((s) => s.index === seatIndex);
+    if (!seat) return;
+    this.appliedRaidBoons.add(seatIndex);
+    this.sim.applyBoon(seat.unit.id, boonId);
   }
 
   /**
@@ -186,6 +302,8 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
     stepHomeRun(this.sim, happened(), view.cart ? view.cart.pos : view.ring ? view.ring.pos : null);
     this.score[0] = view.score[0];
     this.score[1] = view.score[1];
+    const atMatchPoint = view.winner === null && (view.score[0] >= view.target - 1 || view.score[1] >= view.target - 1);
+    this.sim.setMatchPoint(atMatchPoint);
     if (view.winner !== null) this.winner = view.winner;
     return news;
   }

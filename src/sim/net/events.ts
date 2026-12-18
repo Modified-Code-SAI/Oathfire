@@ -28,6 +28,14 @@ export const SERVER_DECIDES: ReadonlySet<string> = new Set([
   'ultReady',
   'barrierHit',
   'summonEnd',
+  'detonation',
+  'oathstep',
+  'staggerBreak',
+  'oathLit',
+  'oathBounty',
+  'hazardPulse',
+  'shrineSurge',
+  'boonPick',
 ]);
 
 export const isServerDecided = (type: unknown): boolean => typeof type === 'string' && SERVER_DECIDES.has(type);

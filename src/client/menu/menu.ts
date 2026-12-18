@@ -12,7 +12,7 @@
 // draw: `staged` says when, and `across` says where.
 
 import './menu.css';
-import { type AbilitySlot, type Body, HERO_DATA, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { type AbilitySlot, type Body, HERO_DATA, HERO_IDS, HERO_NAMES, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import type { AccountView } from '../account/account';
 import { MasteryCard, levelBadge, wornTitle } from '../builds/mastery';
 import { AbilityPreview } from '../builds/preview';
@@ -20,6 +20,8 @@ import { BuildScreen } from '../builds/screen';
 import { Builds, type Earned } from '../builds/store';
 import { Challenges } from '../challenges/store';
 import { challengesDock, challengesPage } from '../challenges/view';
+import { CodexView } from '../codex/codex';
+import type { CodexProgress, CodexTabId } from '../codex/lore';
 import { bindSeason, seasonDock, seasonSection } from '../season/view';
 import { seasonFrom } from '../../sim/season';
 import { careerPage } from '../career/view';
@@ -28,7 +30,7 @@ import { HERO_COLORS, ROLE_MARKS, facePicture, pictureOf, show, tallPicture } fr
 import { type TeamLine, tidyRoom } from '../match/online';
 import { type LobbyLook, inviteLink } from '../net/lookout';
 import type { RoomLook } from '../../sim/net/protocol';
-import { NEXT_GAMES, isObjective } from '../../sim/net/arena';
+import { DEFAULT_RAID_MAP, NEXT_GAMES, isObjective, isRaidGame } from '../../sim/net/arena';
 import type { NextPlace } from '../../sim/net/protocol';
 import { type Difficulty, type Game, HOSTED, type Mode, ONLINE_ONLY, type Quality, type Settings, keptGauntlet, playable } from '../settings';
 import { hudInset } from '../hud/cues';
@@ -113,7 +115,13 @@ export class Menu {
   private readonly mapLine: HTMLElement;
   private readonly playPage: HTMLElement;
   private readonly mapsRow: HTMLElement;
+  private readonly raidRow: HTMLElement;
   private readonly levelsRow: HTMLElement;
+  /** Zero-interruption menu-only Codex drawer. */
+  readonly codex: CodexView;
+  private readonly codexBadgeEl: HTMLElement;
+  private readonly codexDotEl: HTMLElement;
+  private codexRaidStats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'> = {};
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
   /** The duel's size, one against one or two against two, under the ways to play. */
@@ -250,7 +258,16 @@ export class Menu {
     this.mapLine = q('.mp-line');
     this.playPage = q('.m-page[data-page="play"]');
     this.mapsRow = q('.maps-block');
+    this.raidRow = q('.raid-block');
     this.levelsRow = q('.levels-block');
+    this.codexBadgeEl = q('.m-codex-badge');
+    this.codexDotEl = q('.blade-codex-dot');
+    this.codex = new CodexView(this.el, {
+      progress: this.buildCodexProgress(),
+      onBadgeChange: (count) => this.showCodexBadge(count),
+      onClose: () => this.callbacks.onCodex?.(false),
+    });
+    this.showCodexBadge(this.codex.unreadBadgeCount());
     this.rankRow = q('.rank-block');
     this.duelRow = q('.duel-size');
     this.ladderRow = q('.ladder-block');
@@ -484,11 +501,77 @@ export class Menu {
         this.callbacks.onChoice();
       });
     }
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-codex-open]')) {
+      button.addEventListener('click', () => this.openCodex());
+    }
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-raid-variant]')) {
+      button.addEventListener('click', () => {
+        const variant = button.dataset.raidVariant === 'raidPvPvE' ? 'raidPvPvE' : 'raid';
+        this.settings.game = variant;
+        this.settings.map = DEFAULT_RAID_MAP;
+        this.settings.ranked = false;
+        this.settings.gauntletOn = false;
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-blade]')) {
+      button.addEventListener('click', () => {
+        const s = this.settings;
+        const target = button.dataset.blade;
+        if (target === 'heroes') {
+          this.go('heroes');
+          return;
+        }
+        if (target === 'settings') {
+          this.go('settings');
+          return;
+        }
+        if (target === 'codex') {
+          this.openCodex();
+          return;
+        }
+        if (target === 'pvp5v5') {
+          if (s.mode === 'practice') s.mode = 'skirmish';
+          s.ranked = false;
+          s.gauntletOn = false;
+          if (!isObjective(s.game) && s.game !== 'skirmish') s.game = 'emberRun';
+          if (s.map === DEFAULT_RAID_MAP) s.map = 'vowbridge';
+        } else if (target === 'raid') {
+          if (s.mode === 'practice') s.mode = 'skirmish';
+          s.ranked = false;
+          s.gauntletOn = false;
+          if (!isRaidGame(s.game)) s.game = 'raid';
+          s.map = DEFAULT_RAID_MAP;
+        } else if (target === 'gauntlet') {
+          s.mode = 'skirmish';
+          s.ranked = false;
+          s.gauntletOn = true;
+        } else if (target === 'private') {
+          const onlineCard = this.el.querySelector<HTMLButtonElement>('[data-mode="online"]');
+          if (onlineCard && !onlineCard.disabled) {
+            s.mode = 'online';
+            s.roomKind = 'private';
+            this.showChoice();
+            this.callbacks.onChoice();
+            this.roomBox.focus();
+            return;
+          }
+          this.setFoot('Online private rooms open when the match server is connected.');
+        }
+        this.showChoice();
+        this.callbacks.onChoice();
+      });
+    }
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
       button.addEventListener('click', () => {
         const s = this.settings;
         if (button.dataset.mode) s.mode = button.dataset.mode as Mode;
-        if (button.dataset.game) s.game = button.dataset.game as Game;
+        if (button.dataset.game) {
+          s.game = button.dataset.game as Game;
+          if (isRaidGame(s.game)) s.map = DEFAULT_RAID_MAP;
+          else if (isObjective(s.game) && s.map === DEFAULT_RAID_MAP) s.map = 'vowbridge';
+        }
         // A duel and free play are hosted for friends in a private room online. A duel is also played against bots.
         if (HOSTED.includes(s.game) && s.mode === 'online' && button.dataset.game) s.roomKind = 'private';
         if (!playable(s.game, s)) s.game = 'skirmish';
@@ -533,7 +616,7 @@ export class Menu {
     // Fitted at once, so the title is in its place while the game loads; the game fits it again each frame after.
     this.fit(window.innerWidth, window.innerHeight);
     this.showChoice();
-    if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Oathfire needs a mouse and a keyboard.', true);
+    if (!window.matchMedia('(pointer: fine)').matches) this.setFoot('Dual-stick touch controls ready.');
   }
 
   // ------------------------------------------------------------------ views
@@ -765,8 +848,39 @@ export class Menu {
     this.q('.p-guide').classList.toggle('hidden', !on);
   }
 
+  /** Opens the zero-interruption menu-only Codex drawer (ignored if menu is closed mid-match). */
+  openCodex(tab?: CodexTabId, entryId?: string): void {
+    if (this.view === 'closed' || this.view === 'loading') return;
+    this.codex.setProgress(this.buildCodexProgress());
+    this.codex.open(tab, entryId);
+    this.callbacks.onCodex?.(true);
+  }
+
+  /** Closes the Codex drawer cleanly. */
+  closeCodex(): void {
+    this.codex.close();
+  }
+
+  /** Feeds Raid clear & highest Boss phase progress into the Codex Chronicle Seal badges. */
+  setCodexProgress(stats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'>): void {
+    this.codexRaidStats = { ...this.codexRaidStats, ...stats };
+    this.codex.setProgress(this.buildCodexProgress());
+  }
+
+  private buildCodexProgress(): CodexProgress {
+    const heroMasteryPoints: Partial<Record<HeroId, number>> = {};
+    for (const id of HERO_IDS) heroMasteryPoints[id] = this.builds.mastery(id);
+    return { heroMasteryPoints, ...this.codexRaidStats };
+  }
+
+  private showCodexBadge(count: number): void {
+    this.codexBadgeEl.textContent = count > 0 ? String(count) : '';
+    this.codexDotEl.classList.toggle('hidden', count <= 0);
+  }
+
   /** Takes the menu away: play goes on. */
   close(): void {
+    this.codex.close();
     this.setView('closed');
     this.loadingEl.classList.remove('on');
   }
@@ -794,7 +908,9 @@ export class Menu {
 
   /** The controller's right face button: out of where the menu is, as Esc does, and from the pause back into play. */
   private padBack(): void {
-    if (this.view === 'pause') this.callbacks.onResume();
+    if (this.codex.isOpen) {
+      this.codex.close();
+    } else if (this.view === 'pause') this.callbacks.onResume();
     else if (this.view === 'pages' && this.inMatch) this.backToPause();
     else if (this.view === 'pages' && this.page !== 'play') this.go('play');
     else return;
@@ -819,6 +935,7 @@ export class Menu {
   }
 
   private key(event: KeyboardEvent): void {
+    if (this.codex.isOpen) return;
     // Any key moves on from the top plays to the summary, but not one held down from the fight.
     if (this.playing) {
       if (!event.repeat) this.endPlays(true);
@@ -1157,7 +1274,20 @@ export class Menu {
     // A duel is one against one, or two against two.
     this.duelRow.classList.toggle('hidden', !choose || picking || game !== 'duel');
     mark('[data-duel]', (b) => Number(b.dataset.duel) === this.settings.duelSize);
+    this.raidRow.classList.toggle('hidden', !choose || !isRaidGame(game));
+    mark('[data-raid-variant]', (b) => b.dataset.raidVariant === game);
     this.mapsRow.classList.toggle('hidden', !choose || !isObjective(game));
+    const activeBlade =
+      mode === 'online' && this.settings.roomKind === 'private'
+        ? 'private'
+        : gauntlet
+          ? 'gauntlet'
+          : isRaidGame(game)
+            ? 'raid'
+            : mode !== 'practice' && !ranked
+              ? 'pvp5v5'
+              : '';
+    mark('[data-blade]', (b) => b.dataset.blade === activeBlade);
     // Online, the bot settings are for a room about to be opened with bots (Quick play's too), and in a room of friends.
     const opening = mode === 'online' && this.room === '' && (this.quick || this.roomBots);
     this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked && !gauntlet) || opening || roomLevel !== null));
@@ -1177,6 +1307,7 @@ export class Menu {
       : matching ? matchedLine(start, matchedFrom(this.settings.matched) === null) : LEVELS[level].line;
     this.showMapLine();
     this.showRoom();
+    this.codex.setProgress(this.buildCodexProgress());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-hero]')) {
       const which = button.dataset.hero as HeroId;
       // Every hero's face follows the version picked, so the row shows who you would be playing.
@@ -1457,7 +1588,7 @@ export class Menu {
     if (!place?.picks) return null;
     const { game, map } = this.settings;
     if (!NEXT_GAMES.includes(game)) return null;
-    const ask: NextPlace = { game, map: isObjective(game) ? map : null };
+    const ask: NextPlace = { game, map: isRaidGame(game) ? DEFAULT_RAID_MAP : isObjective(game) ? map : null };
     const same = (p: NextPlace | null): boolean => p !== null && p.game === ask.game && (p.map ?? null) === ask.map;
     // Asking for what it plays now calls off another pick, so that is offered only while there is one.
     if (same(place.now)) return place.next ? ask : null;

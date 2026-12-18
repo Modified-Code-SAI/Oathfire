@@ -56,6 +56,12 @@ export const hostLine = (game: Game, duelSize: DuelSize, bots: boolean): string 
   if (game === 'freeplay') {
     return `Opens the practice yard for you and friends${bots ? ', with bots' : ''}: dummies to hit, no score, and any hero or form at once, anywhere. Give friends its code to join. Once in, move to the other team here to fight each other.`;
   }
+  if (game === 'raid') {
+    return `Opens a Siege of the Ashen Crown (1–5P Co-op) raid in The Ashen Crucible${bots ? ', with ally bots filling empty seats' : ', for people only'}. Give friends its code to join.`;
+  }
+  if (game === 'raidPvPvE') {
+    return `Opens a Crownfall (3v3vBoss) raid in The Ashen Crucible${bots ? ', with bots filling empty seats' : ', for up to six players'}. Give friends its code to join.`;
+  }
   return bots
     ? 'Opens a room of what you picked above just for you, with bots in every other seat. Give friends its code to join.'
     : 'Opens a room of what you picked above just for you, with no bots: friends who join with its code fill the seats. Newcomers are spread over both teams.';

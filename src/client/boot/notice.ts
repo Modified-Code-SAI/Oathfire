@@ -28,11 +28,12 @@ export const GO_ON_KEY = 'oathfire.touch-ok.v1';
 
 /**
  * Whether to start the game, or which notice to show in its place. No 3D graphics comes first: nothing the
- * visitor can attach will make the game draw. A touch screen beside a mouse or trackpad is a laptop, and plays.
+ * visitor can attach will make the game draw. Touch tablets and phones with WebGL 2 boot straight into play
+ * with dual-stick touch controls; only missing WebGL 2 blocks start.
  */
 export const bootVerdict = (device: Device): 'play' | 'no3d' | 'touch' => {
   if (!device.webgl2) return 'no3d';
-  return device.touch && !device.finePointer && !device.saidGoOn ? 'touch' : 'play';
+  return 'play';
 };
 
 /** Whether an error from the game's start is the browser refusing a 3D drawing context (as three.js words it). */

@@ -308,11 +308,14 @@ uniform sampler2D realColor3;
 uniform float realScale2;
 uniform float realScale3;
 uniform vec3 realFieldTint;
+#if GROUND_SEGMENTS > 0
 uniform vec4 groundSegments[GROUND_SEGMENTS];
 uniform float groundWidths[GROUND_SEGMENTS];
+#endif
 float gRealPath = 0.0;
 float groundPathDistance(vec2 p) {
   float best = 1e5;
+#if GROUND_SEGMENTS > 0
   for (int i = 0; i < GROUND_SEGMENTS; i++) {
     vec2 a = groundSegments[i].xy;
     vec2 b = groundSegments[i].zw;
@@ -321,6 +324,7 @@ float groundPathDistance(vec2 p) {
     float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
     best = min(best, length(pa - ba * h) - groundWidths[i]);
   }
+#endif
   return best;
 }
 #endif

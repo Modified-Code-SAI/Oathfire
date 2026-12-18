@@ -13,7 +13,9 @@ import { type DenySlot, LOW_HEALTH, type TelemetryNet, bearingTo, declutter, dra
 import { type RosterFace, RosterRow } from './roster';
 import type { CardInfo } from '../../sim/card';
 import { cardHtml, rankChip } from '../card/card';
+import { setShapeMarkers as applyShapeMarkers } from '../teamColors';
 import { esc, whole } from '../text';
+import { type MarkerShapeKind, renderMarkerSvg } from './raidHud';
 
 const INK = '#140e0a';
 
@@ -49,6 +51,10 @@ export interface HudFrame {
   rope?: boolean;
   /** Standing in a team's gatehouse (`GATE_WARD`): one's own, where heroes mend, or the other team's, which burns. */
   ward?: 'own' | 'foe' | null;
+  /** Oathfire heat meter (0..100), optional for bottom-left chamfered Oathfire sub-gauge. */
+  oathMeter?: number;
+  /** True while this player's Oath is lit (+12% cooldown haste & active Bounty ring). */
+  oathLit?: boolean;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -70,7 +76,22 @@ export interface TagFrame {
   count?: string;
   /** True while the hero's oath burns (oath/oath.ts): a small flame before their name. */
   burning?: boolean;
+  /** True when the unit is a raid boss (crowned hex boss marker). */
+  boss?: boolean;
+  /** True when the unit carries an active Lit Oath Bounty (crowned hex + bounty ring). */
+  bounty?: boolean;
 }
+
+/** Pure helper choosing the colorblind-safe silhouette marker for a world-projected target tag. */
+export const tagMarkerKind = (
+  frame: Pick<TagFrame, 'side' | 'boss' | 'bounty' | 'burning'>,
+): MarkerShapeKind | null => {
+  if (frame.boss) return 'boss';
+  if (frame.bounty || (frame.side === 'foe' && frame.burning)) return 'bounty';
+  if (frame.side === 'foe') return 'foe';
+  if (frame.side === 'friend') return 'ally';
+  return null;
+};
 
 /** One hero's line on the scoreboard, and in the table shown when a match ends. */
 export interface ResultRow extends Tally {
@@ -238,6 +259,11 @@ interface Tag {
   said: { el: HTMLElement; life: number } | null;
   /** True while a flame is shown before the name. */
   burning: boolean;
+  /** Colorblind-safe silhouette badge element beside the target bar/name. */
+  shapeEl: HTMLElement | null;
+  shapeKind: MarkerShapeKind | null;
+  /** True while this target carries a visible Lit Oath Bounty halo. */
+  bounty: boolean;
 }
 
 /** Where a tag goes this frame, before it is lifted clear of the others. */
@@ -270,6 +296,8 @@ export class Hud {
   private readonly hpGhost: HTMLElement;
   private readonly hpWardGhost: HTMLElement;
   private readonly hpWard: HTMLElement;
+  private readonly oathFill: HTMLElement;
+  private readonly oathBountyEl: HTMLElement;
   private readonly crossRing: SVGCircleElement | null;
   private readonly crossRingShadow: SVGCircleElement | null;
   private readonly crossLines: SVGPathElement | null;
@@ -466,10 +494,11 @@ export class Hud {
         <div class="board tally hidden"></div>
         <div class="fallen"><b class="outlined">You have fallen</b><div class="by"></div><div class="recap"></div><span class="back outlined"></span></div>
         <div class="plate">
-          <div class="who outlined"><span class="name"></span><span class="role"></span></div>
+          <div class="who outlined"><span class="name"></span><span class="role"></span><span class="oath-bounty" aria-label="Oath lit bounty active">${renderMarkerSvg('bounty', { size: 15 })}<em>OATH LIT</em></span></div>
           <div class="hp outlined"></div>
           <div class="mend outlined"></div>
           <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward-ghost"></div><div class="ward"></div><div class="ticks"></div></div>
+          <div class="oath-bar"><i class="oath-fill"></i></div>
         </div>
         <div class="ult">
           <div class="ult-forge" aria-hidden="true"></div>
@@ -507,6 +536,8 @@ export class Hud {
     this.hpGhost = q('.bar .ghost');
     this.hpWardGhost = q('.bar .ward-ghost');
     this.hpWard = q('.bar .ward');
+    this.oathFill = q('.oath-bar .oath-fill');
+    this.oathBountyEl = q('.oath-bounty');
     this.hpText = q('.plate .hp');
     this.mend = q('.plate .mend');
     this.plateName = q('.plate .name');
@@ -569,6 +600,8 @@ export class Hud {
     };
     this.tiles = { alt: tile('alt'), q: tile('q'), f: tile('f') };
     this.showKeys();
+    this.setShapeMarkers(this.settings.shapeMarkers);
+    this.setReducedMotion(this.settings.reducedMotion);
 
     for (let i = 0; i < 14; i++) {
       const el = document.createElement('div');
@@ -583,6 +616,26 @@ export class Hud {
       hurtDir.appendChild(el);
       this.hurtArcs.push({ el, life: 0, x: 0, z: 0, strength: 0 });
     }
+  }
+
+  /** Enables or disables shape-differentiated colorblind markers across HUD tags and overlays. */
+  setShapeMarkers(on: boolean): void {
+    applyShapeMarkers(on);
+  }
+
+  /** Applies explicit Reduced Motion mode across HUD and menu animations. */
+  setReducedMotion(on: boolean): void {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.reducedMotion = on ? 'on' : 'off';
+    }
+  }
+
+  /** Updates the chamfered Oathfire sub-gauge and Lit Oath Bounty ring indicator on the player plate. */
+  setOathState(meter: number, lit: boolean): void {
+    const share = Math.max(0, Math.min(1, Number.isFinite(meter) ? meter / 100 : 0));
+    this.oathFill.style.transform = `scaleX(${share.toFixed(4)})`;
+    this.plate.classList.toggle('oath-lit', lit);
+    this.oathBountyEl.classList.toggle('on', lit);
   }
 
   /** Pixels kept clear at each side of a screen wider than the display's chosen width. */
@@ -1208,6 +1261,9 @@ export class Hud {
       this.lowEl.style.opacity = `${shown}`;
     }
     this.plate.classList.toggle('low', share > 0 && share < LOW_HEALTH);
+    if (s.oathMeter !== undefined || s.oathLit !== undefined) {
+      this.setOathState(s.oathMeter ?? (s.oathLit ? 100 : 0), Boolean(s.oathLit));
+    }
 
     // Cooldowns.
     for (const slot of ['alt', 'q', 'f'] as const) {
@@ -1457,7 +1513,9 @@ export class Hud {
         const el = document.createElement('div');
         el.className = `mark${frame.side ? ` ${frame.side}` : ''}${frame.count !== undefined ? ' counted' : ''}`;
         const shown = frame.label !== undefined ? esc(frame.label) : frame.name ? shortName(frame.name) : '';
-        el.innerHTML = `${shown ? `<span class="outlined">${shown}</span>` : ''}<div class="tag${frame.tough ? ' tough' : ''}"><u></u><i></i><b></b></div>${frame.count !== undefined ? '<em class="outlined"></em>' : ''}`;
+        const initialKind = tagMarkerKind(frame);
+        const shapeHtml = `<i class="tag-shape" aria-hidden="true">${initialKind ? renderMarkerSvg(initialKind, { size: 14 }) : ''}</i>`;
+        el.innerHTML = `${shown ? `<span class="outlined">${shown}</span>` : ''}${shapeHtml}<div class="tag${frame.tough ? ' tough' : ''}"><u></u><i></i><b></b></div>${frame.count !== undefined ? '<em class="outlined"></em>' : ''}`;
         el.style.display = 'none';
         this.tagLayer.appendChild(el);
         const bar = el.querySelector('.tag') as HTMLElement;
@@ -1465,7 +1523,23 @@ export class Hud {
         const barHalf = frame.side ? 43 : frame.tough ? 48 : 37;
         const half = shown ? Math.max(barHalf, (frame.label ?? shortName(frame.name ?? '')).length * 4.75) : barHalf;
         const count = el.querySelector('em');
-        tag = { el, ghost: bar.children[0] as HTMLElement, fill: bar.children[1] as HTMLElement, ward: bar.children[2] as HTMLElement, shown: false, half, named: !!shown, lift: 0, count, said: null, burning: false };
+        const shapeEl = el.querySelector<HTMLElement>('.tag-shape');
+        tag = {
+          el,
+          ghost: bar.children[0] as HTMLElement,
+          fill: bar.children[1] as HTMLElement,
+          ward: bar.children[2] as HTMLElement,
+          shown: false,
+          half,
+          named: !!shown,
+          lift: 0,
+          count,
+          said: null,
+          burning: false,
+          shapeEl,
+          shapeKind: initialKind,
+          bounty: false,
+        };
         this.tags.set(frame.id, tag);
       }
       if (tag.said) {
@@ -1497,6 +1571,16 @@ export class Hud {
       if (burning !== tag.burning) {
         tag.burning = burning;
         tag.el.classList.toggle('burning', burning);
+      }
+      const bounty = frame.bounty === true || (frame.side === 'foe' && burning);
+      if (bounty !== tag.bounty) {
+        tag.bounty = bounty;
+        tag.el.classList.toggle('bounty', bounty);
+      }
+      const wantShape = tagMarkerKind(frame);
+      if (wantShape !== tag.shapeKind) {
+        tag.shapeKind = wantShape;
+        if (tag.shapeEl) tag.shapeEl.innerHTML = wantShape ? renderMarkerSvg(wantShape, { size: 14 }) : '';
       }
     }
     placing.sort((a, b) => (a.aimed === b.aimed ? a.depth - b.depth : a.aimed ? -1 : 1));

@@ -1,6 +1,7 @@
 // The game rules. A fixed 60-per-second step with no graphics, sound or clock
 // access, so the same code runs in the browser, in tests and on the match server.
 
+import { type BoonId, type BoonMods, DEFAULT_BOON_MODS, aggregateBoonMods, isBoonId } from './boons';
 import {
   BODIES,
   BODY,
@@ -29,11 +30,48 @@ import {
   formOf,
   ticks,
 } from './data';
+import {
+  type HazardLayoutOverride,
+  type HazardSnapshot,
+  HazardSim,
+  WATER_SPEED_MULT,
+  WATER_STORM_DAMAGE_MULT,
+} from './hazards';
 import { type HeroLogic, HEROES } from './heroes';
 import { liftAt } from './lifts';
+import { CRUCIBLE_LAYOUT } from './maps/crucible';
+import { OATH_LIT_COOLDOWN_HASTE, type OathPackedSnapshot, OathTracker } from './oathRules';
 import { wardAt } from './wards';
 import type { FriendlyDummy, MapDef, SpawnPoint, Ward } from './map';
-import { type MapCollision, type Mover, type Platform, type Pose, type RayHit, type SolidPart, into, outOf } from './physics';
+import {
+  type MapCollision,
+  type Mover,
+  type Platform,
+  type Pose,
+  type RayHit,
+  type SolidPart,
+  applyKnockbackMomentum,
+  applyUpdraftLift,
+  applyWaterDrag,
+  into,
+  outOf,
+} from './physics';
+import {
+  type DetonationResult,
+  type OathstepWindow,
+  type SynergyState,
+  activePrimer,
+  applyOathstepStagger,
+  checkOathstep,
+  consumeOathstepWindow,
+  createSynergyState,
+  isOathstepAbility,
+  openOathstepWindow,
+  primerOfAbility,
+  pruneSynergyState,
+  refundCooldownTicks,
+  resolveSynergyHit,
+} from './synergy';
 import {
   BTN,
   type Barrier,
@@ -82,6 +120,10 @@ export interface SimOptions {
   duel?: boolean;
   /** A duel two against two: DUEL_TUNING's pair shares are laid over the duel's too. */
   pairs?: boolean;
+  /** Enables dynamic arena hazards, thermal/gale updrafts, shallow-water drag, and Ember Surge Shrines. */
+  hazards?: boolean;
+  /** Deterministic seed for hazard waves and Ember Surge Boon selection. */
+  hazardSeed?: number;
 }
 
 export interface HeroOptions {
@@ -240,12 +282,50 @@ export class Sim {
   private readonly platforms: Platform[] = [];
   /** Each team's forward camp, while it has one (`setCamp`). */
   private readonly camps: Array<readonly SpawnPoint[] | null> = [null, null];
+  /** Authoritative elemental Primer & Oath Detonation state. */
+  readonly synergy: SynergyState = createSynergyState();
+  /** Authoritative server/sim Oath heat, Lit Oath haste, and Bounty tracker. */
+  readonly oath = new OathTracker();
+  /** Deterministic arena hazard & Ember Surge Shrine controller. */
+  readonly hazards: HazardSim;
+  /** True while dynamic map hazards, updrafts, and shallow-water modifiers are active. */
+  hazardsEnabled: boolean;
+  private matchPoint = false;
+  private inDetonation = false;
+  private readonly unitBoons = new Map<number, BoonId[]>();
+  private readonly unitBoonMods = new Map<number, BoonMods>();
+  private readonly teamTempBoons = new Map<number, BoonId>();
+  private readonly cdCarry = new Map<number, number>();
+  private readonly oathstepWindows = new Map<number, OathstepWindow>();
+  private readonly oathstepCounterUntil = new Map<number, number>();
 
   constructor(
     readonly collision: MapCollision,
     readonly map: MapDef,
     readonly options: SimOptions = { practice: false },
   ) {
+    const layoutOverride: HazardLayoutOverride | undefined =
+      map.id === 'crucible'
+        ? {
+            shrinePos: CRUCIBLE_LAYOUT.boonDais,
+            updrafts: CRUCIBLE_LAYOUT.updrafts.map((pos, i) => ({
+              id: `crucible_updraft_${i}`,
+              pos: clone(pos),
+              radius: CRUCIBLE_LAYOUT.updraftRadius,
+              height: CRUCIBLE_LAYOUT.updraftHeight,
+              liftVel: 15.5,
+              active: true,
+            })),
+            ventPositions: CRUCIBLE_LAYOUT.lavaVents,
+          }
+        : undefined;
+    this.hazards = new HazardSim(map.id, {
+      seed: options.hazardSeed,
+      periodicWaves: true,
+      layoutOverride,
+    });
+    this.hazardsEnabled = options.hazards ?? map.id === 'crucible';
+
     (map.draughts ?? []).forEach((pos, i) => this.draughts.push({ id: i + 1, pos: clone(pos), back: 0 }));
     this.wards.push(...(map.wards ?? []));
     for (const spawn of map.dummies) {
@@ -266,6 +346,224 @@ export class Sim {
       );
       // A friend starts hurt, so that there is something to heal from the first moment.
       if (friendly) unit.hp = friendRest(unit, friendly);
+    }
+  }
+
+  // ------------------------------------------------ synergy, oath, boons & hazards
+
+  /** Enables or disables dynamic arena hazard stepping, updrafts, and shallow-water drag. */
+  setHazardsEnabled(enabled: boolean): void {
+    this.hazardsEnabled = enabled;
+  }
+
+  /** Marks whether either team is at match point so Ember Surge Shrine escalation can open. */
+  setMatchPoint(matchPoint: boolean): void {
+    this.matchPoint = matchPoint;
+  }
+
+  /** Applies an Oath Boon to `unitId`, updating aggregated modifiers and maxHp cleanly. */
+  applyBoon(unitId: number, boonId: BoonId): boolean {
+    if (!isBoonId(boonId)) return false;
+    const u = this.unit(unitId);
+    if (!u || u.removed) return false;
+    const list = this.unitBoons.get(unitId) ?? [];
+    list.push(boonId);
+    this.unitBoons.set(unitId, list);
+    this.refreshUnitBoons(u);
+    this.events.push({ type: 'boonPick', unit: unitId, boon: boonId });
+    return true;
+  }
+
+  /** Returns the active Oath Boons on `unitId` (including any active team Ember Surge Boon). */
+  getBoons(unitId: number): readonly BoonId[] {
+    const u = this.unit(unitId);
+    const own = this.unitBoons.get(unitId) ?? [];
+    const teamBoon = u ? this.teamTempBoons.get(u.team) : undefined;
+    return teamBoon ? [...own, teamBoon] : [...own];
+  }
+
+  /** Returns the aggregated boon modifiers currently active on `unitId`. */
+  getBoonMods(unitId: number): Readonly<BoonMods> {
+    return this.unitBoonMods.get(unitId) ?? DEFAULT_BOON_MODS;
+  }
+
+  /** Returns a serializable snapshot of current arena hazards, telegraphs, and Ember Surge Shrine. */
+  getHazardSnapshot(): HazardSnapshot {
+    return this.hazards.snapshot();
+  }
+
+  /** Returns a compact wire-friendly snapshot of every hero's authoritative Oath state. */
+  getOathSnapshot(): OathPackedSnapshot {
+    return this.oath.packSnapshot();
+  }
+
+  /** Opens an Ember Surge Shrine immediately at the current tick (enabling arena hazards). */
+  triggerShrineSurge(): boolean {
+    this.hazardsEnabled = true;
+    const opened = this.hazards.triggerMatchPointShrine(this.tick);
+    if (opened) {
+      const shrine = this.hazards.getShrine();
+      this.events.push({ type: 'shrineSurge', active: true, pos: clone(shrine.pos), owner: -1 });
+    }
+    return opened;
+  }
+
+  /** Opens a 0.22s Perfect-Dodge / Guard Oathstep counter window on `unitId`. */
+  triggerOathstep(unitId: number, ability: string): boolean {
+    const u = this.unit(unitId);
+    if (!u?.hero || !u.alive || u.removed) return false;
+    const win = openOathstepWindow(this.tick, ability);
+    this.oathstepWindows.set(unitId, win);
+    u.oathstepUntil = win.untilTick;
+    u.hero.oathstepUntil = win.untilTick;
+    return true;
+  }
+
+  /**
+   * Adds stagger to a unit with a stagger gauge (`staggerMax > 0`), applying the
+   * attacker's boon stagger multiplier and active Oathstep counter bonus.
+   */
+  addStagger(target: Unit, amount: number, source: Unit): boolean {
+    if (!target.alive || target.removed || amount <= 0) return false;
+    if (!target.staggerMax || target.staggerMax <= 0) return false;
+    if (target.staggeredUntil !== undefined && this.tick < target.staggeredUntil) return false;
+    const attacker = source.summon ? (this.unit(source.summon.owner) ?? source) : source;
+    const mods = this.getBoonMods(attacker.id);
+    const counterUntil = this.oathstepCounterUntil.get(attacker.id) ?? 0;
+    const scaled = applyOathstepStagger(amount * mods.staggerMult, this.tick, counterUntil);
+    target.stagger = Math.min(target.staggerMax, (target.stagger ?? 0) + scaled);
+    if (target.stagger >= target.staggerMax) {
+      target.stagger = 0;
+      const duration = 4.0;
+      target.staggeredUntil = this.tick + ticks(duration);
+      this.events.push({ type: 'staggerBreak', unit: target.id, source: attacker.id, pos: clone(target.pos), duration });
+      return true;
+    }
+    return false;
+  }
+
+  /** Applies heavy boss or map-hazard knockback momentum to a living hero. */
+  applyBossKnockback(target: Unit, impulse: V3): void {
+    if (!target.hero || target.removed) return;
+    const vel = applyKnockbackMomentum(target.vel, impulse);
+    this.knock(target, vel);
+  }
+
+  /**
+   * Applies damage from a non-Unit source (Raid Boss, Crucible Mob, or arena hazard),
+   * respecting Oathstep counter windows, immunity/phasing, shield absorption, and defeat credit.
+   */
+  applyExternalDamage(target: Unit, amount: number, ability: string, at: V3, knockback?: V3): number {
+    if (!target.alive || target.removed || target.hp <= 0) return 0;
+    if (this.isPhased(target)) return 0;
+    if (this.isImmune(target)) {
+      this.events.push({ type: 'immune', target: target.id, source: target.id, pos: clone(at), ability });
+      return 0;
+    }
+
+    if (target.hero) {
+      const win = this.oathstepWindows.get(target.id) ?? null;
+      const stepRes = checkOathstep(win, this.tick);
+      if (stepRes.triggered && win) {
+        this.oathstepWindows.set(target.id, consumeOathstepWindow(win));
+        this.oathstepCounterUntil.set(target.id, stepRes.counterUntilTick);
+        target.oathstepUntil = 0;
+        target.hero.oathstepUntil = 0;
+        target.oathstepBuffed = true;
+        target.hero.oathstepBuffed = true;
+        this.refundHeroCooldowns(target, stepRes.cooldownRefund);
+        const stepShield = this.getBoonMods(target.id).shieldOnOathstep;
+        if (stepShield > 0) this.addShield(target, stepShield, 3, target, 'oathstep');
+        this.events.push({ type: 'oathstep', unit: target.id, ability: win.ability, pos: clone(target.pos) });
+      }
+    }
+
+    if (knockback && (knockback.x !== 0 || knockback.y !== 0 || knockback.z !== 0)) {
+      this.applyBossKnockback(target, knockback);
+    }
+
+    let left = Math.round(amount * this.damageTakenFactor(target));
+    if (left <= 0) return 0;
+    let absorbed = 0;
+    let soaked: { source: number; amount: number }[] | undefined;
+    if (target.shields.length > 0) {
+      while (left > 0 && target.shields.length > 0) {
+        const s = target.shields[0]!;
+        const take = Math.min(left, s.amount);
+        s.amount -= take;
+        left -= take;
+        absorbed += take;
+        if (take > 0) {
+          soaked ??= [];
+          const same = soaked.find((x) => x.source === s.source);
+          if (same) same.amount += take;
+          else soaked.push({ source: s.source, amount: take });
+        }
+        if (s.amount <= 0) target.shields.shift();
+      }
+      this.sumShields(target);
+    }
+
+    const lost = Math.min(left, target.hp);
+    target.hp -= lost;
+    const total = absorbed + lost;
+    target.lastDamagedTick = this.tick;
+    const killed = target.hp <= 0;
+    this.events.push({
+      type: 'damage',
+      target: target.id,
+      source: target.id,
+      amount: total,
+      absorbed,
+      ...(soaked ? { soaked } : {}),
+      pos: clone(at),
+      ability,
+      killed,
+    });
+    if (soaked) {
+      for (const s of soaked) {
+        const provider = this.unit(s.source);
+        if (provider?.hero) this.oath.recordShield(provider.id, s.amount);
+      }
+    }
+    if (killed && target.alive) this.defeat(target, this.pusherOf(target));
+    return total;
+  }
+
+  private refreshUnitBoons(u: Unit): void {
+    const prevBonus = this.unitBoonMods.get(u.id)?.maxHpBonus ?? 0;
+    const all = this.getBoons(u.id);
+    const mods = all.length > 0 ? aggregateBoonMods(all) : { ...DEFAULT_BOON_MODS };
+    if (all.length > 0) this.unitBoonMods.set(u.id, mods);
+    else this.unitBoonMods.delete(u.id);
+
+    const hpDelta = mods.maxHpBonus - prevBonus;
+    if (hpDelta !== 0) {
+      u.maxHp = Math.max(1, u.maxHp + hpDelta);
+      if (u.alive) u.hp = clamp(u.hp + (hpDelta > 0 ? hpDelta : 0), 1, u.maxHp);
+    }
+
+    const copy = [...all];
+    u.boons = copy.length > 0 ? copy : undefined;
+    if (u.hero) u.hero.boons = copy.length > 0 ? copy : undefined;
+  }
+
+  private refundHeroCooldowns(u: Unit, share: number): void {
+    const h = u.hero;
+    if (!h || share <= 0) return;
+    for (const slot of SLOTS) {
+      if (h.chargesMax[slot] > 1) {
+        if (h.recharge[slot] > 0) {
+          h.recharge[slot] = refundCooldownTicks(h.recharge[slot], share);
+          if (h.recharge[slot] === 0 && h.charges[slot] < h.chargesMax[slot]) {
+            h.charges[slot]++;
+            if (h.charges[slot] < h.chargesMax[slot]) h.recharge[slot] = h.cooldownMax[slot];
+          }
+          h.cooldown[slot] = h.charges[slot] > 0 ? 0 : h.recharge[slot];
+        }
+      } else if (h.cooldown[slot] > 0) {
+        h.cooldown[slot] = refundCooldownTicks(h.cooldown[slot], share);
+      }
     }
   }
 
@@ -430,7 +728,7 @@ export class Sim {
       if (u.removed) continue;
       if (!u.alive) {
         if (u.hero) {
-          this.tickHeroTimers(u.hero);
+          this.tickHeroTimers(u.hero, u.id);
           this.stepFallen(u);
         }
         if (u.respawnTick >= 0 && this.tick >= u.respawnTick) this.respawn(u);
@@ -449,7 +747,112 @@ export class Sim {
     this.stepZones();
     this.stepProjectiles();
     this.stepStrikes();
+    this.stepOathAndHazards();
     this.sweepRemoved();
+  }
+
+  /** Steps authoritative Oath heat/cooling, prunes expired primers, and advances dynamic map hazards when enabled. */
+  private stepOathAndHazards(): void {
+    const oathEvents = this.oath.stepTick(DT);
+    for (const ev of oathEvents) {
+      if (ev.type === 'lit') {
+        this.events.push({ type: 'oathLit', unit: ev.unitId, lit: true });
+      } else if (ev.type === 'out') {
+        this.events.push({ type: 'oathLit', unit: ev.unitId, lit: false });
+      }
+    }
+
+    if (this.tick % TICK_RATE === 0) pruneSynergyState(this.synergy, this.tick);
+
+    for (const u of this.units) {
+      if (u.removed) continue;
+      if (u.primer && this.tick > u.primer.until) {
+        u.primer = null;
+      }
+      if (u.hero) {
+        const st = this.oath.stateOf(u.id);
+        if (st.meter > 0 || st.lit || u.oathMeter !== undefined || u.oathLit !== undefined) {
+          u.oathMeter = st.meter;
+          u.oathLit = st.lit;
+          u.hero.oathMeter = st.meter;
+          u.hero.oathLit = st.lit;
+        }
+        const win = this.oathstepWindows.get(u.id);
+        const until = win && !win.consumed && this.tick <= win.untilTick ? win.untilTick : 0;
+        const buffed = (this.oathstepCounterUntil.get(u.id) ?? 0) >= this.tick;
+        if (until > 0 || u.oathstepUntil !== undefined) {
+          u.oathstepUntil = until;
+          u.hero.oathstepUntil = until;
+        }
+        if (buffed || u.oathstepBuffed !== undefined) {
+          u.oathstepBuffed = buffed;
+          u.hero.oathstepBuffed = buffed;
+        }
+      }
+    }
+
+    if (!this.hazardsEnabled) return;
+
+    const heroViews = this.units.filter((u) => u.hero && !u.removed);
+    const stepRes = this.hazards.step(this.tick, heroViews, { matchPoint: this.matchPoint });
+    for (const ev of stepRes.events) {
+      if (ev.type === 'shrineSpawn') {
+        this.events.push({ type: 'shrineSurge', active: true, pos: clone(ev.pos), owner: -1 });
+      } else if (ev.type === 'shrineCapture') {
+        this.teamTempBoons.set(ev.team, ev.boonId);
+        for (const u of this.units) {
+          if (u.hero && !u.removed && u.team === ev.team) {
+            this.refreshUnitBoons(u);
+            this.events.push({ type: 'boonPick', unit: u.id, boon: ev.boonId });
+          }
+        }
+        this.events.push({ type: 'shrineSurge', active: false, pos: clone(stepRes.shrine.pos), owner: ev.team });
+      } else if (ev.type === 'shrineExpire') {
+        this.events.push({ type: 'shrineSurge', active: false, pos: clone(stepRes.shrine.pos), owner: -1 });
+      } else if (ev.type === 'emberBoonEnd') {
+        if (this.teamTempBoons.get(ev.team) === ev.boonId) {
+          this.teamTempBoons.delete(ev.team);
+          for (const u of this.units) {
+            if (u.hero && !u.removed && u.team === ev.team) this.refreshUnitBoons(u);
+          }
+        }
+      } else if (ev.type === 'hazardImpact') {
+        this.events.push({
+          type: 'hazardPulse',
+          mapId: this.map.id,
+          kind: ev.kind,
+          pos: clone(ev.pos),
+          radius: ev.radius,
+        });
+      }
+    }
+
+    for (const eff of stepRes.effects) {
+      const target = this.unit(eff.unitId);
+      if (!target || !target.alive || target.removed) continue;
+      if (eff.impulse.x !== 0 || eff.impulse.y !== 0 || eff.impulse.z !== 0) {
+        this.applyBossKnockback(target, eff.impulse);
+      }
+      if (eff.damage > 0 && !this.isImmune(target) && !this.isPhased(target)) {
+        const lost = Math.min(Math.round(eff.damage * this.damageTakenFactor(target)), target.hp);
+        target.hp -= lost;
+        target.lastDamagedTick = this.tick;
+        this.events.push({
+          type: 'damage',
+          target: target.id,
+          source: target.id,
+          amount: lost,
+          absorbed: 0,
+          pos: clone(this.center(target)),
+          ability: eff.sourceHazard,
+          killed: target.hp <= 0,
+        });
+        if (target.hp <= 0 && target.alive) this.defeat(target, this.pusherOf(target));
+      }
+      if (eff.burn && target.alive) {
+        this.addEffect(target, 'dot', target, eff.sourceHazard, 3.0, 15, 0.5);
+      }
+    }
   }
 
   /**
@@ -502,18 +905,35 @@ export class Sim {
     }
   }
 
-  private tickHeroTimers(h: HeroState): void {
-    for (const slot of SLOTS) {
-      if (h.chargesMax[slot] > 1) {
-        // Charges come back one at a time, each after the full wait. The button is ready while any is in hand.
-        if (h.recharge[slot] > 0 && --h.recharge[slot] === 0) {
-          h.charges[slot]++;
-          if (h.charges[slot] < h.chargesMax[slot]) h.recharge[slot] = h.cooldownMax[slot];
+  private tickHeroTimers(h: HeroState, unitId?: number): void {
+    const unit = unitId !== undefined ? this.unit(unitId) : this.units.find((u) => u.hero === h);
+    const id = unit?.id;
+    const isLit = unit ? (unit.oathLit ?? this.oath.isLit(unit.id)) : false;
+    const oathRate = isLit ? OATH_LIT_COOLDOWN_HASTE : 1;
+    const rate = id !== undefined ? oathRate * this.getBoonMods(id).cooldownRate : 1;
+    let steps = 1;
+    if (id !== undefined && rate > 1) {
+      const total = (this.cdCarry.get(id) ?? 0) + rate;
+      steps = Math.floor(total);
+      this.cdCarry.set(id, total - steps);
+    } else if (id !== undefined) {
+      this.cdCarry.delete(id);
+    }
+    for (let step = 0; step < steps; step++) {
+      for (const slot of SLOTS) {
+        if (h.chargesMax[slot] > 1) {
+          // Charges come back one at a time, each after the full wait. The button is ready while any is in hand.
+          if (h.recharge[slot] > 0 && --h.recharge[slot] === 0) {
+            h.charges[slot]++;
+            if (h.charges[slot] < h.chargesMax[slot]) h.recharge[slot] = h.cooldownMax[slot];
+          }
+          h.cooldown[slot] = h.charges[slot] > 0 ? 0 : h.recharge[slot];
+        } else if (h.cooldown[slot] > 0) {
+          h.cooldown[slot]--;
         }
-        h.cooldown[slot] = h.charges[slot] > 0 ? 0 : h.recharge[slot];
-      } else if (h.cooldown[slot] > 0) {
-        h.cooldown[slot]--;
       }
+    }
+    for (const slot of SLOTS) {
       if (h.buffer[slot] > 0) h.buffer[slot]--;
     }
     if (h.fireTimer > 0) h.fireTimer--;
@@ -529,10 +949,22 @@ export class Sim {
     const cmd: InputCmd = stunned ? { moveX: 0, moveZ: 0, yaw: raw.yaw, pitch: raw.pitch, buttons: 0 } : raw;
 
     // Abilities first, so a teleport or a slow applies to this tick's movement.
-    this.tickHeroTimers(h);
+    this.tickHeroTimers(h, u.id);
+    const prevButtons = h.lastButtons;
+    const fReady = h.cooldown.f === 0 && h.charges.f > 0;
+    const altReady = h.cooldown.alt === 0 && h.charges.alt > 0;
     // A leap that starts this tick is not yet a place to jump from: only a hero already in the air can jump again.
     const wasInAir = !u.grounded;
     logic.tick(this, u, cmd);
+    if (!stunned) {
+      if (fReady && (cmd.buttons & BTN.F) !== 0 && (prevButtons & BTN.F) === 0) {
+        const fAbility = formOf(h.heroId, 'f', h.build);
+        if (isOathstepAbility(fAbility)) this.triggerOathstep(u.id, fAbility);
+      } else if (altReady && (cmd.buttons & BTN.ALT) !== 0 && (prevButtons & BTN.ALT) === 0) {
+        const altAbility = formOf(h.heroId, 'alt', h.build);
+        if (isOathstepAbility(altAbility)) this.triggerOathstep(u.id, altAbility);
+      }
+    }
     this.gainUltPassive(u, logic);
 
     const pinned = this.isFrozen(u) || stunned;
@@ -561,7 +993,12 @@ export class Sim {
       wishX /= wishLen;
       wishZ /= wishLen;
     }
-    const speed = logic.numbers.moveSpeed * logic.moveSpeedFactor(u) * this.speedFactor(u);
+    const inWater = this.hazardsEnabled && this.hazards.isInWater(u.pos);
+    const speed = applyWaterDrag(
+      logic.numbers.moveSpeed * logic.moveSpeedFactor(u) * this.speedFactor(u),
+      inWater,
+      WATER_SPEED_MULT,
+    );
     const sinYaw = Math.sin(u.yaw), cosYaw = Math.cos(u.yaw);
     const targetX = (wishX * cosYaw - wishZ * sinYaw) * speed;
     const targetZ = (-wishX * sinYaw - wishZ * cosYaw) * speed;
@@ -629,7 +1066,17 @@ export class Sim {
       this.events.push({ type: 'jump', unit: u.id, air: true });
     }
 
-    if (!h.dash || h.dash.gravity) u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
+    let lifted = false;
+    if (this.hazardsEnabled && !h.dash && !pinned) {
+      const updraft = this.hazards.queryUpdraft(u.pos);
+      if (updraft && applyUpdraftLift(u.vel, updraft.liftVel, DT)) {
+        lifted = true;
+        h.coyote = 0;
+        u.grounded = false;
+      }
+    }
+
+    if (!lifted && (!h.dash || h.dash.gravity)) u.vel.y = Math.max(u.vel.y - MOVE.gravity * DT, -MOVE.terminalFallSpeed);
 
     const wasGrounded = u.grounded;
     const fallSpeed = -u.vel.y;
@@ -638,7 +1085,7 @@ export class Sim {
     if (!h.dash) this.keepClear(u, delta);
     // Where the keys point, while they steer: a hero pushing at a ledge they have all but cleared is put up on it.
     const steering = !h.dash && wishLen > 0.001 ? v3(targetX, 0, targetZ) : undefined;
-    const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && !jumped && u.vel.y <= 0, steering);
+    const result = this.collision.move(h.mover, u.pos, delta, wasGrounded && !jumped && !lifted && u.vel.y <= 0, steering);
     const moved = sub(result.pos, u.pos);
     u.pos = result.pos;
     u.grounded = result.grounded && u.vel.y <= 0;
@@ -1209,7 +1656,7 @@ export class Sim {
       if (e.kind === 'slow') slow = Math.min(slow, e.value);
       else if (e.kind === 'haste') haste = Math.max(haste, e.value);
     }
-    return slow * haste;
+    return slow * haste * this.getBoonMods(u.id).moveSpeedMult;
   }
 
   /** One of DUEL_TUNING's shares in a duel, and 1 in any other match. */
@@ -1237,7 +1684,8 @@ export class Sim {
       if (e.kind === 'guard') guard = Math.min(guard, e.value);
       else if (e.kind === 'brittle') brittle = Math.max(brittle, e.value);
     }
-    return guard * brittle;
+    const staggerMult = u.staggeredUntil !== undefined && this.tick < u.staggeredUntil ? 1.65 : 1;
+    return guard * brittle * staggerMult;
   }
 
   /** Distance along a ray to a unit's body, widened by `pad`, or -1. */
@@ -1558,7 +2006,40 @@ export class Sim {
       this.events.push({ type: 'immune', target: target.id, source: source.id, pos: clone(at), ability });
       return 0;
     }
-    let left = Math.round(amount * this.duelShare(DUEL_TUNING.damage, ability) * this.matchupShare(target, source) * this.damageTakenFactor(target));
+
+    const attacker = source.summon ? (this.unit(source.summon.owner) ?? source) : source;
+
+    // Oathstep perfect-counter check (0.22s window on guard/dodge abilities).
+    if (!this.inDetonation && target.hero) {
+      const win = this.oathstepWindows.get(target.id) ?? null;
+      const stepRes = checkOathstep(win, this.tick);
+      if (stepRes.triggered && win) {
+        this.oathstepWindows.set(target.id, consumeOathstepWindow(win));
+        this.oathstepCounterUntil.set(target.id, stepRes.counterUntilTick);
+        target.oathstepUntil = 0;
+        target.hero.oathstepUntil = 0;
+        target.oathstepBuffed = true;
+        target.hero.oathstepBuffed = true;
+        this.refundHeroCooldowns(target, stepRes.cooldownRefund);
+        const stepShield = this.getBoonMods(target.id).shieldOnOathstep;
+        if (stepShield > 0) this.addShield(target, stepShield, 3, target, 'oathstep');
+        this.events.push({ type: 'oathstep', unit: target.id, ability: win.ability, pos: clone(target.pos) });
+      }
+    }
+
+    const inWater = this.hazardsEnabled && this.hazards.isInWater(target.pos);
+    const stormWaterMult = inWater && primerOfAbility(ability) === 'storm' ? WATER_STORM_DAMAGE_MULT : 1;
+    const attackerMods = this.getBoonMods(attacker.id);
+    const boonDamageMult = this.inDetonation ? 1 : attackerMods.damageMult;
+
+    let left = Math.round(
+      amount *
+        boonDamageMult *
+        stormWaterMult *
+        this.duelShare(DUEL_TUNING.damage, ability) *
+        this.matchupShare(target, source) *
+        this.damageTakenFactor(target),
+    );
     if (left <= 0) return 0;
     let absorbed = 0;
     /** Whose shields soaked the hit, and how much each, for the scoreboard. */
@@ -1600,10 +2081,116 @@ export class Sim {
       ability,
       killed,
     });
+
+    // Authoritative Oath heat for hero combat and shield soak.
+    if (attacker.hero && target.hero) {
+      this.oath.recordDamage(attacker.id, total);
+      const st = this.oath.stateOf(attacker.id);
+      attacker.oathMeter = st.meter;
+      attacker.oathLit = st.lit;
+      attacker.hero.oathMeter = st.meter;
+      attacker.hero.oathLit = st.lit;
+    }
+    if (soaked) {
+      for (const s of soaked) {
+        const provider = this.unit(s.source);
+        if (provider?.hero) this.oath.recordShield(provider.id, s.amount);
+      }
+    }
+
+    // Boon lifesteal recovery on direct hits.
+    if (!this.inDetonation && attacker.hero && attacker.alive && attackerMods.lifesteal > 0) {
+      const leech = Math.round(total * attackerMods.lifesteal);
+      if (leech > 0) this.heal(attacker, leech, attacker, 'vowLeech');
+    }
+
     if (source.hero) this.logicFor(source.hero.heroId).onDamageDealt(this, source, total, ability, target);
-    // The hook above can land a follow-up blow, so look again before calling it a defeat.
-    if (killed && target.alive) this.defeat(target, source);
+
+    // Elemental Primer & Oath Detonation resolution.
+    if (!this.inDetonation && !killed && target.alive) {
+      const syn = resolveSynergyHit(this.synergy, {
+        targetId: target.id,
+        targetTeam: target.team,
+        sourceId: attacker.id,
+        sourceTeam: source.team,
+        ability,
+        tick: this.tick,
+        inWater,
+      });
+      const currentPrimer = activePrimer(this.synergy, target.id, this.tick);
+      target.primer = currentPrimer ? { kind: currentPrimer.kind, source: currentPrimer.source, until: currentPrimer.untilTick } : null;
+      if (syn.detonation) {
+        this.applyDetonation(syn.detonation, target, attacker, at);
+      }
+    }
+
+    // The hooks above can land a follow-up blow, so look again before calling it a defeat.
+    if ((killed || target.hp <= 0) && target.alive) this.defeat(target, source);
     return total;
+  }
+
+  private applyDetonation(det: DetonationResult, target: Unit, attacker: Unit, at: V3): void {
+    this.inDetonation = true;
+    try {
+      const spec = det.spec;
+      const mods = this.getBoonMods(attacker.id);
+      let radius = 0;
+      let damage = 0;
+
+      if (spec.kind === 'solarOverload') {
+        radius = spec.radius;
+        damage = spec.damage;
+        const blastCenter = v3(at.x, Math.max(at.y, target.pos.y + target.height * 0.5), at.z);
+        this.events.push({ type: 'detonation', kind: det.kind, target: target.id, source: attacker.id, pos: clone(blastCenter), radius, damage });
+        this.radialDamage(attacker, blastCenter, spec.radius, () => spec.damage, 'solarOverload', null, (hit) => {
+          this.addStagger(hit, Math.round(spec.damage * spec.staggerMult), attacker);
+        });
+      } else if (spec.kind === 'shatterWard') {
+        radius = 2.5;
+        let stripLeft = spec.shieldStrip;
+        let stripped = 0;
+        while (stripLeft > 0 && target.shields.length > 0) {
+          const s = target.shields[0]!;
+          const take = Math.min(stripLeft, s.amount);
+          s.amount -= take;
+          stripLeft -= take;
+          stripped += take;
+          if (s.amount <= 0) target.shields.shift();
+        }
+        if (stripped > 0) this.sumShields(target);
+        damage = stripped;
+        this.addEffect(target, 'brittle', attacker, 'shatterWard', spec.brittleDuration, spec.brittleMult);
+        this.events.push({ type: 'detonation', kind: det.kind, target: target.id, source: attacker.id, pos: clone(at), radius, damage });
+      } else if (spec.kind === 'soulRend') {
+        radius = spec.healRadius;
+        damage = spec.damage;
+        this.events.push({ type: 'detonation', kind: det.kind, target: target.id, source: attacker.id, pos: clone(at), radius, damage });
+        this.damage(target, spec.damage, attacker, 'soulRend', at);
+        this.refundHeroCooldowns(attacker, spec.cooldownRefund);
+        for (const ally of this.units) {
+          if (!ally.hero || !ally.alive || ally.removed || ally.team !== attacker.team) continue;
+          if (Math.hypot(ally.pos.x - attacker.pos.x, ally.pos.z - attacker.pos.z) <= spec.healRadius) {
+            this.heal(ally, spec.healPulse, attacker, 'soulRend');
+          }
+        }
+      } else if (spec.kind === 'cinderBloom') {
+        radius = spec.radius;
+        damage = spec.dotTotalDamage;
+        this.events.push({ type: 'detonation', kind: det.kind, target: target.id, source: attacker.id, pos: clone(at), radius, damage });
+        for (const enemy of this.units) {
+          if (!enemy.alive || enemy.removed || enemy.team === attacker.team) continue;
+          if (this.distanceToUnit(at, enemy) <= spec.radius) {
+            this.addEffect(enemy, 'dot', attacker, 'cinderBloom', spec.dotDuration, spec.dotPulseDamage, spec.dotInterval);
+          }
+        }
+      }
+
+      if (mods.detonationRefund > 0) {
+        this.refundHeroCooldowns(attacker, mods.detonationRefund);
+      }
+    } finally {
+      this.inDetonation = false;
+    }
   }
 
   /**
@@ -1621,6 +2208,9 @@ export class Sim {
     target.hp += healed;
     if (target.dummy) target.dummy.lastMendTick = this.tick;
     this.events.push({ type: 'heal', target: target.id, source: source.id, amount: healed, ability });
+    if (source.hero && target.hero && target !== source) {
+      this.oath.recordHeal(source.id, healed);
+    }
     if (source.hero) this.logicFor(source.hero.heroId).onHealDone?.(this, source, healed, ability, target);
     return healed;
   }
@@ -1672,8 +2262,25 @@ export class Sim {
     target.effects.length = 0;
     target.shields.length = 0;
     target.shield = 0;
+    target.primer = null;
+    this.synergy.primers.delete(target.id);
     this.events.push({ type: 'death', unit: target.id, pos: clone(target.pos), killer: killer ? killer.id : null });
     if (target.hero) {
+      const killerHero = killer?.summon ? this.unit(killer.summon.owner) : killer?.hero ? killer : undefined;
+      const bounty = this.oath.recordFall(target.id, killerHero && killerHero !== target ? killerHero.id : null);
+      if (bounty && killerHero?.hero) {
+        this.addUlt(killerHero, bounty.ultCharge);
+        this.events.push({ type: 'oathBounty', killer: bounty.killerId, victim: bounty.victimId, ultBonus: bounty.ultCharge });
+      }
+      if (killerHero?.hero && killerHero !== target && killerHero.team !== target.team) {
+        this.oath.recordDefeat(killerHero.id);
+      }
+      const st = this.oath.stateOf(target.id);
+      target.oathMeter = st.meter;
+      target.oathLit = st.lit;
+      target.hero.oathMeter = st.meter;
+      target.hero.oathLit = st.lit;
+
       // The felling blow throws the body back from whoever dealt it, on top of the speed it had.
       const dx = target.pos.x - (killer?.pos.x ?? target.pos.x), dz = target.pos.z - (killer?.pos.z ?? target.pos.z);
       const flat = Math.hypot(dx, dz);

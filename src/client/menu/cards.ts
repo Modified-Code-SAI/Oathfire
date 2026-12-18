@@ -2,29 +2,54 @@
 // a match is played for, the sizes of duel, the bot settings and the three ways to play.
 
 import { given } from '../../sim/data';
-import { DUEL, type DuelSize, isObjective } from '../../sim/net/arena';
+import { DUEL, type DuelSize, isObjective, isRaidGame } from '../../sim/net/arena';
 import type { Difficulty, Game, Mode } from '../settings';
 import { esc } from '../text';
 
 /** A small mark, drawn in a box 48 by 48. */
 export const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
 
-/** The maps an objective match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
-export const MAP_CARDS: ReadonlyArray<{ id: string; name: string; line: string }> = [
+/** Inline painted SVG art for The Ashen Crucible so map cards and loading screens render crisply with zero 404s. */
+const CRUCIBLE_ART_SVG =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 160'%3E" +
+  "%3Cdefs%3E%3ClinearGradient id='sky' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%231c0d14'/%3E%3Cstop offset='.55' stop-color='%23591f16'/%3E%3Cstop offset='1' stop-color='%23ff7a2a'/%3E%3C/linearGradient%3E" +
+  "%3CradialGradient id='glow' cx='50%25' cy='85%25' r='55%25'%3E%3Cstop offset='0' stop-color='%23ffe082' stop-opacity='.95'/%3E%3Cstop offset='.5' stop-color='%23ff6a22' stop-opacity='.55'/%3E%3Cstop offset='1' stop-color='%23140a08' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E" +
+  "%3Crect width='320' height='160' fill='url(%23sky)'/%3E%3Crect width='320' height='160' fill='url(%23glow)'/%3E" +
+  "%3Cpath d='M0 160V92l34-18 18 12V46l24-14 14 16v42l22-6V32l48-20 48 20v52l22 6V48l14-16 24 14v40l18-12 34 18v68z' fill='%23160f0d'/%3E" +
+  "%3Cpath d='M138 118l22-56 22 56z' fill='%23ff9e42' opacity='.72'/%3E%3Crect y='136' width='320' height='24' fill='%23ff6a22' opacity='.82'/%3E%3Cpath d='M0 144q40-6 80 0t80 0 80 0 80 0v16H0z' fill='%23ffe082' opacity='.55'/%3E%3C/svg%3E";
+
+export interface MapCard {
+  id: string;
+  name: string;
+  line: string;
+  /** True for raid-only sanctuary maps (The Ashen Crucible). */
+  raid?: boolean;
+}
+
+/** The maps an objective or raid match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
+export const MAP_CARDS: ReadonlyArray<MapCard> = [
   { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
   { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
   { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
   { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
   { id: 'hewnhollow', name: 'Hewnhollow', line: 'A stone quarry cut deep into the land.' },
+  { id: 'crucible', name: 'The Ashen Crucible', line: 'A volcanic sanctuary ringed by magma, seat of the Ashen Sovereign.', raid: true },
 ];
-/** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel". */
-export const whereText = (game: Game, map: string): string =>
-  !GAME_CARDS[game] ? GAME_CARDS.skirmish.name : !isObjective(game) ? GAME_CARDS[game].name : `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
-export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
+/** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel", "Siege of the Ashen Crown · The Ashen Crucible". */
+export const whereText = (game: Game, map: string): string => {
+  if (!GAME_CARDS[game]) return GAME_CARDS.skirmish.name;
+  if (isRaidGame(game)) {
+    const place = MAP_CARDS.find((m) => m.id === (map || 'crucible'))?.name ?? 'The Ashen Crucible';
+    return `${GAME_CARDS[game].name} · ${place}`;
+  }
+  if (!isObjective(game)) return GAME_CARDS[game].name;
+  return `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
+};
+export const mapPicture = (id: string): string => (id === 'crucible' ? CRUCIBLE_ART_SVG : `${import.meta.env.BASE_URL}assets/maps/${id}.webp`);
 /** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
-export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
+export const loadingPicture = (id: string): string => (id === 'crucible' ? CRUCIBLE_ART_SVG : `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`);
 
-/** What can be played for in a match against bots, as the menu names and tells them. */
+/** What can be played for in a match against bots or online, as the menu names and tells them. */
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
   emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
   stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
@@ -32,6 +57,8 @@ export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> 
   skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
   duel: { name: 'Duel', line: `One against one, or two against two, in the Proving Yard. First to ${DUEL.target[1]} defeats, or ${DUEL.target[2]} two against two.` },
   freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
+  raid: { name: 'Siege of the Ashen Crown', line: '1–5P Co-op Raid in The Ashen Crucible. Break two seals, draft Oath Boons, and topple Malrik.' },
+  raidPvPvE: { name: 'Crownfall (3v3vBoss)', line: 'Two 3-hero squads race Crucible seals for Crown Relics, contest Malrik, and hold Extraction.' },
 };
 
 /** A duel by its size, as the menu names it: "1v1 Duel", "2v2 Duel". */

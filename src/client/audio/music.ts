@@ -15,11 +15,29 @@
 
 import { TICK_RATE } from '../../sim/data';
 import type { ObjectiveView } from '../../sim/modes/types';
+import {
+  AdaptiveStems,
+  type HazardLevels,
+  type HazardName,
+  type StemState,
+  type StemTargets,
+  sanitizeHazardLevels,
+  stemTargets,
+} from './stems';
 
 export type Piece = 'menu' | 'match' | 'final' | 'win' | 'loss';
 const PIECES: readonly Piece[] = ['menu', 'match', 'final', 'win', 'loss'];
 /** The pieces that go round again until they are faded out. */
 const LOOPED: readonly Piece[] = ['menu', 'match', 'final'];
+
+/** Reactive encounter & arena hazard state fed into `Music.setAdaptiveState`. */
+export interface AdaptiveMusicState {
+  emberSurge?: boolean;
+  bossPhase?: number;
+  overtime?: boolean;
+  downed?: boolean;
+  hazards?: Partial<Record<HazardName, number>>;
+}
 
 export const MUSIC = {
   /**
@@ -143,7 +161,9 @@ export const closing = (s: Standing): boolean => {
 
 /**
  * Plays the music. `start` must be called from a click or a key press before any music can sound;
- * `scene` and `frame` are called every drawn frame.
+ * `scene` and `frame` are called every drawn frame. Optionally attaches a Web Audio `AdaptiveStems`
+ * + `HazardAmbienceController` synth engine via `attachAudio(ctx, destination)` for bar-quantized
+ * multi-stem and hazard reactivity.
  */
 export class Music {
   private readonly el = new Map<Piece, HTMLAudioElement>();
@@ -165,20 +185,90 @@ export class Music {
   private lastScene: Scene | null = null;
   /** When each piece was last asked to play, so a browser that says no is not asked sixty times a second. */
   private readonly tried = new Map<Piece, number>();
+  /** Optional Web Audio procedural adaptive stem & hazard ambience controller. */
+  private stems: AdaptiveStems | null = null;
+  private adaptive: {
+    emberSurge: boolean;
+    bossPhase: number;
+    overtime: boolean;
+    downed: boolean;
+    hazards: HazardLevels;
+  } = {
+    emberSurge: false,
+    bossPhase: 0,
+    overtime: false,
+    downed: false,
+    hazards: { lavaRumble: 0, galeWind: 0, tidalFlood: 0 },
+  };
+  private lastStemTargets: StemTargets = stemTargets({ combatIntensity: 0 });
 
   constructor(private readonly base = `${import.meta.env.BASE_URL}assets/music/`) {}
+
+  /**
+   * Attaches the bar-quantized Web Audio `AdaptiveStems` + `HazardAmbienceController` engine
+   * onto a shared `AudioContext` and destination bus (e.g. `audio.musicBus`).
+   */
+  attachAudio(ctx: BaseAudioContext, destination?: AudioNode): AdaptiveStems {
+    this.stems?.stop();
+    const stems = new AdaptiveStems(ctx, destination, { volume: this.adaptiveVolume() });
+    this.stems = stems;
+    if (this.allowed && this.shouldRunAdaptive()) {
+      stems.start();
+      stems.update(this.buildStemState(), 0);
+    }
+    return stems;
+  }
+
+  /** Stops the attached `AdaptiveStems` and hazard ambience beds cleanly. */
+  stopAdaptive(): void {
+    this.stems?.stop();
+  }
+
+  /**
+   * Updates phase-reactive encounter and arena hazard telemetry for `AdaptiveStems` and
+   * `HazardAmbienceController` without breaking existing `Music` callers.
+   */
+  setAdaptiveState(state: AdaptiveMusicState): StemTargets {
+    if (state.emberSurge !== undefined) this.adaptive.emberSurge = Boolean(state.emberSurge);
+    if (state.bossPhase !== undefined) {
+      const p = Number.isFinite(state.bossPhase) ? Math.floor(state.bossPhase) : 0;
+      this.adaptive.bossPhase = p < 0 ? 0 : p > 3 ? 3 : p;
+    }
+    if (state.overtime !== undefined) this.adaptive.overtime = Boolean(state.overtime);
+    if (state.downed !== undefined) this.adaptive.downed = Boolean(state.downed);
+    if (state.hazards !== undefined) this.adaptive.hazards = sanitizeHazardLevels(state.hazards);
+
+    const stemState = this.buildStemState();
+    this.lastStemTargets = stemTargets(stemState);
+    if (this.stems) {
+      if (this.allowed && this.shouldRunAdaptive()) {
+        if (!this.stems.running) this.stems.start();
+        this.stems.setVolume(this.adaptiveVolume());
+        this.stems.update(stemState, 0);
+      } else if (this.stems.running) {
+        this.stems.stop();
+      }
+    }
+    return { ...this.lastStemTargets };
+  }
 
   /** Browsers only let music start after a click or a key press, so call this from one. */
   start(): void {
     this.allowed = true;
     this.tried.clear();
     for (const p of PIECES) if (this.target[p] > 0) this.resume(p);
+    if (this.stems && this.shouldRunAdaptive() && !this.stems.running) {
+      this.stems.start();
+      this.stems.setVolume(this.adaptiveVolume());
+      this.stems.update(this.buildStemState(), 0);
+    }
   }
 
   /** The player's Volume slider, and their Music slider, each 0 to 1. */
   setVolume(volume: number, music: number): void {
     this.volume = volume;
     this.own = music;
+    this.stems?.setVolume(this.adaptiveVolume());
   }
 
   /** Where the game is now. Called every frame. */
@@ -219,6 +309,7 @@ export class Music {
 
   /** A match has ended: its tune plays once, and the menu theme comes in after it. A draw has no tune. */
   end(outcome: 'won' | 'lost' | 'draw'): void {
+    this.stems?.stop();
     if (outcome === 'draw') return;
     const piece: Piece = outcome === 'won' ? 'win' : 'loss';
     this.ending = piece;
@@ -239,7 +330,7 @@ export class Music {
     this.dipBack = Math.max(0.1, back);
   }
 
-  /** Eases every piece toward where it is wanted. */
+  /** Eases every piece toward where it is wanted and advances attached adaptive stems. */
   frame(dt: number): void {
     if (dt > 0 && this.lastScene?.match === 'on') {
       const rate = this.rawIntensity > this.smoothIntensity ? MUSIC.intensityRise : MUSIC.intensityFall;
@@ -274,6 +365,18 @@ export class Music {
         this.resume(p);
       } else if (e && !e.paused) e.pause();
     }
+
+    const stemState = this.buildStemState();
+    this.lastStemTargets = stemTargets(stemState);
+    if (this.stems) {
+      if (this.allowed && this.shouldRunAdaptive()) {
+        if (!this.stems.running) this.stems.start();
+        this.stems.setVolume(this.adaptiveVolume());
+        this.stems.update(stemState, dt);
+      } else if (this.stems.running) {
+        this.stems.stop();
+      }
+    }
   }
 
   /** How loud each piece is now, from 0 to 1, for tests and for bug reports. */
@@ -284,6 +387,52 @@ export class Music {
   /** Current asymmetrically smoothed combat intensity (`0..1`), for diagnostics and tests. */
   get intensity(): number {
     return this.smoothIntensity;
+  }
+
+  /** Latest computed multi-stem targets (`base`, `combat`, `surge`, `eclipse`, `muffleCutoffHz`). */
+  get adaptiveTargets(): Readonly<StemTargets> {
+    return { ...this.lastStemTargets };
+  }
+
+  /** Current adaptive encounter and hazard overlay state. */
+  get adaptiveState(): Readonly<AdaptiveMusicState> {
+    return { ...this.adaptive, hazards: { ...this.adaptive.hazards } };
+  }
+
+  /** Attached Web Audio `AdaptiveStems` engine, if `attachAudio` has been called. */
+  get adaptiveStems(): AdaptiveStems | null {
+    return this.stems;
+  }
+
+  private hasActiveHazards(): boolean {
+    const h = this.adaptive.hazards;
+    return h.lavaRumble > 0.001 || h.galeWind > 0.001 || h.tidalFlood > 0.001;
+  }
+
+  private shouldRunAdaptive(): boolean {
+    if (this.ending) return false;
+    return (
+      this.lastScene?.match === 'on' ||
+      this.adaptive.bossPhase > 0 ||
+      this.adaptive.emberSurge ||
+      this.adaptive.overtime ||
+      this.hasActiveHazards()
+    );
+  }
+
+  private adaptiveVolume(): number {
+    return Math.max(0, Math.min(1, this.volume * this.own * MUSIC.level.match * (1 - this.dip)));
+  }
+
+  private buildStemState(): StemState {
+    return {
+      combatIntensity: Math.max(this.smoothIntensity, this.rawIntensity),
+      emberSurge: this.adaptive.emberSurge,
+      bossPhase: this.adaptive.bossPhase,
+      overtime: this.adaptive.overtime,
+      downed: this.adaptive.downed,
+      hazards: this.adaptive.hazards,
+    };
   }
 
   private element(p: Piece): HTMLAudioElement {

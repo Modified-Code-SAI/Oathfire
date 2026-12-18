@@ -9,6 +9,9 @@ import type { MapDef } from '../../sim/map';
 import { MATCH_MAPS } from '../../sim/maps';
 import { MapCollision, initPhysics } from '../../sim/physics';
 import { v3 } from '../../sim/vec';
+import { GAME_CARDS, MAP_CARDS, mapPicture, whereText } from './cards';
+import { menuMarkup } from './markup';
+import { SETTINGS_MARKUP } from './settingsPanel';
 import { FRAMING, LINE, STAGES, type Shot, Stage, flourishClip, frameHero, stepSpin } from './stage';
 import { TIPS, TipDeck } from './tips';
 
@@ -211,5 +214,33 @@ describe('3D hero stage inertia, ability flourishes and light hygiene', () => {
       if ((obj as THREE.Light).isLight) lights++;
     });
     expect(lights).toBe(0);
+  });
+});
+
+describe('Left-Blade quick navigation, Raid cards, Codex trigger, and accessibility settings', () => {
+  it('registers raid, raidPvPvE, and crucible cards cleanly with inline crucible artwork', () => {
+    expect(GAME_CARDS.raid.name).toBe('Siege of the Ashen Crown');
+    expect(GAME_CARDS.raidPvPvE.name).toContain('Crownfall');
+    const crucible = MAP_CARDS.find((m) => m.id === 'crucible');
+    expect(crucible).toBeDefined();
+    expect(crucible!.name).toBe('The Ashen Crucible');
+    expect(mapPicture('crucible')).toMatch(/^data:image\/svg\+xml/);
+    expect(whereText('raid', 'crucible')).toBe('Siege of the Ashen Crown · The Ashen Crucible');
+    expect(whereText('raidPvPvE', 'crucible')).toBe('Crownfall (3v3vBoss) · The Ashen Crucible');
+  });
+
+  it('includes 1-click Left-Blade navigation, Raid variant selectors, Codex trigger, and 4 accessibility toggles', () => {
+    const html = menuMarkup();
+    for (const blade of ['pvp5v5', 'raid', 'gauntlet', 'private', 'heroes', 'codex', 'settings']) {
+      expect(html, blade).toContain(`data-blade="${blade}"`);
+    }
+    expect(html).toContain('data-codex-open="true"');
+    expect(html).toContain('data-raid-variant="raid"');
+    expect(html).toContain('data-raid-variant="raidPvPvE"');
+    expect(html).toContain('BOONS');
+
+    for (const key of ['fogRelief', 'reducedMotion', 'shapeMarkers', 'touchAimAssist']) {
+      expect(SETTINGS_MARKUP, key).toContain(`data-set="${key}"`);
+    }
   });
 });

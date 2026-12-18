@@ -49,3 +49,35 @@ export const setFoeColor = (color: FoeColor): void => {
   FOE_GLOW.splice(0, 3, ...tone.glow);
   if (typeof document !== 'undefined') document.documentElement.dataset.foe = foeColor;
 };
+
+/** Role/threat classes differentiated by silhouette shape so world reticles, pings, and HUD tags never rely on colour alone. */
+export type MarkerRole = 'ally' | 'foe' | 'boss' | 'bounty' | 'hazard';
+
+/** Canonical colorblind-safe silhouette shapes paired with team/threat colours. */
+export type MarkerGlyphShape = 'chevron' | 'diamond' | 'crownHex' | 'stripedTri';
+
+export interface MarkerShapeMeta {
+  shape: MarkerGlyphShape;
+  label: string;
+  colorToken: string;
+}
+
+/** Shape-differentiated colorblind marker metadata shared by HUD tags, pings, and world reticles. */
+export const MARKER_SHAPES: Readonly<Record<MarkerRole, MarkerShapeMeta>> = {
+  ally: { shape: 'chevron', label: 'Ally chevron', colorToken: '#6db8ff' },
+  foe: { shape: 'diamond', label: 'Enemy diamond', colorToken: 'var(--foe, #ff5a44)' },
+  boss: { shape: 'crownHex', label: 'Boss crowned hex', colorToken: '#ffe6a3' },
+  bounty: { shape: 'crownHex', label: 'Bounty crowned hex', colorToken: 'var(--foe-top, #ff8d78)' },
+  hazard: { shape: 'stripedTri', label: 'Hazard striped triangle', colorToken: 'var(--foe, #ff5a44)' },
+};
+
+/** Whether shape-differentiated markers are currently shown on world tags and HUD overlays. */
+export let shapeMarkersEnabled = true;
+
+/** Enables or disables shape-differentiated colorblind markers on the document root immediately. */
+export const setShapeMarkers = (enabled: boolean): void => {
+  shapeMarkersEnabled = Boolean(enabled);
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.shapeMarkers = shapeMarkersEnabled ? 'on' : 'off';
+  }
+};

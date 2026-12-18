@@ -14,11 +14,12 @@
   --frame: calc(100vw - 2 * var(--inset));
   /* Where the menu's own left edge sits, in from the screen's. */
   --edge: calc(var(--pad) + var(--inset));
-  --panel: 41em;
-  --dock: 25em;
+  /* Asymmetric Left-Blade keeps >= 62% of the live 3D hero stage unobstructed on desktop. */
+  --panel: min(37.5em, calc(var(--frame) * 0.37));
+  --dock: 24em;
   --top: 4.6em;
   --line: rgba(217, 180, 90, 0.32);
-  --card: linear-gradient(180deg, rgba(58, 45, 34, 0.78), rgba(28, 21, 16, 0.82));
+  --card: linear-gradient(180deg, rgba(54, 41, 31, 0.78), rgba(22, 16, 12, 0.84));
   --card-on: linear-gradient(180deg, rgba(122, 76, 38, 0.92), rgba(62, 38, 22, 0.92));
 }
 .menu.hidden { opacity: 0; pointer-events: none; }
@@ -770,3 +771,204 @@
 .s-pad { gap: 0.35em; }
 .pad-layout { display: grid; gap: 0.3em; margin-top: 0.3em; }
 .pad-btn { text-align: center; }
+
+/* ------------------------------------------- Live-3D Asymmetric Left-Blade */
+
+.m-codex-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+.m-codex-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.32em;
+  border-radius: 999px;
+  font: 800 0.68em/1 var(--body);
+  font-style: normal;
+  letter-spacing: 0;
+  color: #140e0a;
+  background: linear-gradient(180deg, #ffe6a3, #d9902a);
+}
+.m-codex-badge:empty { display: none; }
+
+.m-blade {
+  display: grid;
+  gap: 0.45em;
+  margin-bottom: 1em;
+  padding: 0.72em;
+  border-radius: 4px;
+  background: linear-gradient(165deg, rgba(28, 20, 14, 0.9), rgba(10, 7, 5, 0.94));
+  border: 1px solid rgba(217, 180, 90, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 180, 0.18), 0 10px 26px rgba(0, 0, 0, 0.56);
+}
+
+.blade-btn,
+.blade-mini {
+  position: relative;
+  display: grid;
+  gap: 0.12em;
+  padding: 0.52em 0.85em 0.56em 0.95em;
+  text-align: left;
+  cursor: pointer;
+  color: var(--parchment);
+  background: linear-gradient(180deg, rgba(56, 42, 31, 0.72), rgba(22, 16, 12, 0.84));
+  border: 1px solid rgba(143, 115, 53, 0.65);
+  border-radius: 3px;
+  transition: filter 0.14s, border-color 0.14s, box-shadow 0.16s, transform 0.14s ease-out;
+}
+.blade-btn:hover,
+.blade-mini:hover {
+  filter: brightness(1.2);
+  border-color: rgba(255, 224, 146, 0.9);
+  transform: translateX(2px);
+}
+.blade-btn.on,
+.blade-mini.on {
+  background: var(--card-on);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.22), 0 0 1.2em rgba(255, 122, 42, 0.28);
+}
+.blade-btn.on::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 16%;
+  bottom: 16%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--fire-hot);
+  box-shadow: 0 0 10px var(--fire);
+}
+.blade-btn b {
+  font: 700 1.05em/1.15 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff6e0;
+  padding-right: 4.2em;
+}
+.blade-btn span {
+  font: 500 0.88em/1.25 var(--body);
+  color: var(--parchment-dim);
+}
+.blade-raid {
+  background:
+    radial-gradient(ellipse 90% 90% at 100% 50%, rgba(255, 92, 38, 0.22), transparent 68%),
+    linear-gradient(180deg, rgba(68, 36, 24, 0.8), rgba(24, 13, 10, 0.9));
+  border-color: rgba(255, 168, 86, 0.65);
+}
+.blade-pill {
+  position: absolute;
+  right: 0.72em;
+  top: 0.62em;
+  padding: 0.16em 0.5em;
+  border-radius: 2px;
+  font: 800 0.68em/1.1 var(--display);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  color: #140e0a;
+  background: linear-gradient(180deg, #ffcf7a, #ff7a2a);
+}
+.blade-pill.boon {
+  background: linear-gradient(180deg, #fff3c4, #d9b45a);
+}
+.blade-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.42em;
+}
+.blade-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42em;
+  padding: 0.44em 0.55em;
+  text-align: center;
+}
+.blade-mini b {
+  font: 700 0.84em/1.1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+.blade-codex-dot {
+  width: 0.48em;
+  height: 0.48em;
+  transform: rotate(45deg);
+  background: var(--fire-hot);
+  box-shadow: 0 0 8px rgba(255, 160, 64, 0.85);
+}
+.blade-codex-dot.hidden { display: none; }
+
+/* The Ashen Crucible Raid variant panel. */
+.raid-card {
+  display: grid;
+  grid-template-columns: 8.2em minmax(0, 1fr);
+  gap: 0.65em;
+  padding: 0.55em;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(46, 26, 20, 0.76), rgba(16, 10, 8, 0.88));
+  border: 1px solid rgba(255, 168, 86, 0.5);
+}
+.raid-card img {
+  width: 100%;
+  height: 100%;
+  min-height: 5.2em;
+  object-fit: cover;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.45);
+}
+.raid-variants {
+  display: grid;
+  gap: 0.42em;
+}
+.raid-variants button {
+  display: grid;
+  gap: 0.08em;
+  padding: 0.44em 0.68em;
+  text-align: left;
+  cursor: pointer;
+  color: var(--parchment);
+  background: var(--card);
+  border: 1px solid rgba(143, 115, 53, 0.75);
+  border-radius: 3px;
+  transition: filter 0.14s, border-color 0.14s;
+}
+.raid-variants button:hover { filter: brightness(1.2); }
+.raid-variants button.on {
+  background: var(--card-on);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 1px rgba(255, 230, 163, 0.25);
+}
+.raid-variants button b {
+  font: 700 0.92em/1.15 var(--display);
+  letter-spacing: 0.06em;
+  color: #fff6e0;
+}
+.raid-variants button i {
+  font: 500 0.84em/1.2 var(--body);
+  font-style: normal;
+  color: var(--parchment-dim);
+}
+
+.m-page.tight .m-blade { gap: 0.3em; padding: 0.5em; margin-bottom: 0.55em; }
+.m-page.tight .blade-btn { padding: 0.36em 0.7em; }
+.m-page.tighter .blade-btn span { display: none; }
+
+/* Explicit Reduced Motion toggle mirrors prefers-reduced-motion across all menus. */
+:root[data-reduced-motion='on'] .menu *,
+:root[data-reduced-motion='on'] .menu *::before,
+:root[data-reduced-motion='on'] .menu *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+:root[data-reduced-motion='on'] .modes button:hover,
+:root[data-reduced-motion='on'] .maps button:hover,
+:root[data-reduced-motion='on'] .blade-btn:hover,
+:root[data-reduced-motion='on'] .blade-mini:hover {
+  transform: none;
+}
+

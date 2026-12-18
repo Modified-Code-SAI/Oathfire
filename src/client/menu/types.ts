@@ -62,6 +62,8 @@ export interface MenuCallbacks {
    * 'stay' in the practice yard once it is done, or see 'list' of every trial.
    */
   onTrial?(what: 'start' | 'again' | 'stay' | 'list', hero: HeroId): void;
+  /** The menu-only Codex drawer opened or closed. */
+  onCodex?(open: boolean): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */

@@ -12,16 +12,24 @@
 
 import type { CartView, ObjectiveEvent, ObjectiveView } from '../modes/types';
 import type { Pose } from '../physics';
+import type { RaidEvent } from '../raid/types';
 import type { Plain } from './state';
 
 /** The name of the list the objective travels in. */
 export const OBJECTIVE_LIST = 'objectives';
 /** The type of the event that carries one of the objective's announcements. */
 export const NEWS = 'objective';
+/** The type of the snapshot event that carries a Raid announcement (phase shift, seal broken, stagger break, extraction). */
+export const RAID_NEWS = 'raid';
 
 export interface NewsEvent {
   type: typeof NEWS;
   news: ObjectiveEvent;
+}
+
+export interface RaidNewsEvent {
+  type: typeof RAID_NEWS;
+  news: RaidEvent;
 }
 
 const VIEW_ID = 1;

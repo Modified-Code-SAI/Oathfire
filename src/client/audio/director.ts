@@ -15,7 +15,7 @@ import { BODY, DT, HERO_DATA, type HeroId, PYROMANCER, formOf } from '../../sim/
 import type { WorldView } from '../world';
 import type { ObjectiveView } from '../../sim/modes/types';
 import type { ProjectileKind, SimEvent, SummonKind, Unit } from '../../sim/types';
-import type { V3 } from '../../sim/vec';
+import { type V3, aimDir } from '../../sim/vec';
 import { CLIMB, type GameAudio, type Struck, THREAT } from './audio';
 import type { CryKind } from './voices';
 import { CHORUSES, WaysBack, chorusDelay } from '../feel/feel';
@@ -23,6 +23,7 @@ import { treadOf } from '../feel/gait';
 import { groundAt, groundUnder } from './ground';
 import { type Gear, isSound } from './recipes';
 import { Ambience, type Cast } from './ambience';
+import { DopplerTracker, type TrackedProjectile } from './doppler';
 
 /** The calls the director makes on the sound engine: the engine itself, or something standing in front of it. */
 export type DirectorAudio = Pick<
@@ -32,7 +33,22 @@ export type DirectorAudio = Pick<
   | 'targetCancel' | 'meteorCall' | 'meteorImpact' | 'hammerFall' | 'jump' | 'land' | 'surround' | 'room' | 'indoors'
   | 'daze'
 > &
-  Partial<Pick<GameAudio, 'duckForThreat' | 'shieldBreak' | 'healSwell' | 'beginOcclusionFrame' | 'setSlowMo' | 'uiSound'>>;
+  Partial<
+    Pick<
+      GameAudio,
+      | 'duckForThreat'
+      | 'shieldBreak'
+      | 'healSwell'
+      | 'beginOcclusionFrame'
+      | 'setSlowMo'
+      | 'uiSound'
+      | 'playDopplerWhizby'
+      | 'playDetonation'
+      | 'playOathstep'
+      | 'playStaggerBreak'
+      | 'playBossCue'
+    >
+  >;
 
 export interface SoundContext {
   sim: WorldView;
@@ -293,6 +309,9 @@ export class SoundDirector {
   /** The map's own sound: its air, river, fire bowls, mill, bell and echo. */
   private readonly ambience = new Ambience();
   private readonly eyes = { x: 0, y: 0, z: 0 };
+  /** Hostile projectile near-miss HRTF stereo Doppler whiz-by tracker. */
+  private readonly doppler = new DopplerTracker();
+  private dopplerClock = 0;
 
   constructor(private readonly audio: DirectorAudio) {}
 
@@ -305,6 +324,8 @@ export class SoundDirector {
     this.summons.clear();
     this.shots.clear();
     this.passed.clear();
+    this.doppler.reset();
+    this.dopplerClock = 0;
     if (this.dazed) this.audio.daze(false);
     this.dazed = false;
     this.pierced.clear();
@@ -885,6 +906,54 @@ export class SoundDirector {
         if (unit) audio.land(ev.speed, this.from(unit, ctx), groundUnder(sim.map, unit.pos.x, unit.pos.y, unit.pos.z), this.gearOf(unit), treadOf(unit));
         break;
       }
+      case 'detonation': {
+        const at = this.mine(ev.source, ctx) ? this.near(ev.pos, ctx, OWN_REACH.cinderfall) : ev.pos;
+        if (audio.playDetonation) audio.playDetonation(ev.kind, at);
+        else audio.play(`detonation.${ev.kind}`, at, { great: true });
+        break;
+      }
+      case 'oathstep': {
+        if (ev.unit === me.id) {
+          if (audio.playOathstep) audio.playOathstep();
+          else audio.play('oathstep.dodge', null, { great: true });
+        } else {
+          audio.play('oathstep.dodge', ev.pos, { gain: 0.65 });
+        }
+        break;
+      }
+      case 'staggerBreak': {
+        const at = this.mine(ev.source, ctx) ? null : ev.pos;
+        if (audio.playStaggerBreak) audio.playStaggerBreak(at);
+        else audio.play('stagger.break', at, { great: true });
+        break;
+      }
+      case 'oathLit': {
+        if (ev.lit && ev.unit === me.id) audio.ultReady();
+        else if (ev.lit) {
+          const unit = sim.unit(ev.unit);
+          if (unit) audio.play('boss.shrineSurge', this.from(unit, ctx), { gain: 0.45 });
+        }
+        break;
+      }
+      case 'oathBounty': {
+        if (ev.killer === me.id) audio.ultReady();
+        break;
+      }
+      case 'hazardPulse': {
+        audio.play('boss.slam', ev.pos, { gain: 0.55 });
+        break;
+      }
+      case 'shrineSurge': {
+        if (ev.active) {
+          if (audio.playBossCue) audio.playBossCue('shrineSurge', ev.pos);
+          else audio.play('boss.shrineSurge', ev.pos, { great: true });
+        }
+        break;
+      }
+      case 'boonPick': {
+        if (ev.unit === me.id) audio.uiSound?.('equip');
+        break;
+      }
     }
   }
 
@@ -1056,6 +1125,7 @@ export class SoundDirector {
     const hero = ctx.me.hero;
     if (running && hero?.charging) this.audio.chargeSet(hero.charge);
     else this.audio.chargeStop();
+    if (running) this.trackDoppler(ctx, dt);
     // The map's own sound, from where the player is.
     const map = ctx.sim.map;
     if (map) {
@@ -1075,6 +1145,39 @@ export class SoundDirector {
       const far = BIRDS.far[0] + Math.random() * (BIRDS.far[1] - BIRDS.far[0]);
       const p = ctx.me.pos;
       this.audio.play('ambience.birds', { x: p.x + Math.cos(turn) * far, y: p.y + BIRDS.up, z: p.z + Math.sin(turn) * far }, { gain: 0.7 + Math.random() * 0.3 });
+    }
+  }
+
+  /** Tracks fast hostile projectiles frame-over-frame for stereo HRTF Doppler whiz-bys. */
+  private trackDoppler(ctx: SoundContext, dt: number): void {
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.dopplerClock += safeDt;
+    const { sim, me } = ctx;
+    if (ctx.ear || !me.alive) {
+      if (this.doppler.trackedCount > 0) this.doppler.reset();
+      return;
+    }
+    if (sim.projectiles.length === 0 && this.doppler.trackedCount === 0) return;
+
+    const earPos: V3 = { x: me.pos.x, y: me.pos.y + BODY.eyeHeight, z: me.pos.z };
+    const earForward = aimDir(me.yaw, me.pitch);
+    const earRight: V3 = { x: Math.cos(me.yaw), y: 0, z: -Math.sin(me.yaw) };
+    const tracked: TrackedProjectile[] = sim.projectiles.map((p) => ({
+      id: p.id,
+      pos: p.pos,
+      vel: { x: p.dir.x * p.speed, y: p.dir.y * p.speed, z: p.dir.z * p.speed },
+      team: p.team,
+      kind: FLYBY_AS[p.kind] ?? 'blade',
+    }));
+
+    const cue = this.doppler.update(
+      { earPos, earForward, earRight, team: me.team },
+      tracked,
+      safeDt,
+      this.dopplerClock,
+    );
+    if (cue) {
+      this.audio.playDopplerWhizby?.(cue);
     }
   }
 }

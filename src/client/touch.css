@@ -1,0 +1,351 @@
+/* Tablet & mobile dual-stick touch control overlay.
+   Smoked obsidian glass, hairline gold rings, crisp inline SVG glyphs only (zero text clutter).
+   Auto-hidden on desktop keyboard/mouse; auto-shown on coarse pointer or touchstart. */
+
+.touch-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 24;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease-out, visibility 0s 0.18s;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  --touch-safe-l: max(16px, env(safe-area-inset-left, 0px));
+  --touch-safe-r: max(16px, env(safe-area-inset-right, 0px));
+  --touch-safe-t: max(14px, env(safe-area-inset-top, 0px));
+  --touch-safe-b: max(16px, env(safe-area-inset-bottom, 0px));
+}
+
+.touch-ui.active {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.18s ease-out, visibility 0s;
+}
+
+.touch-ui.suspended {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.touch-ui.suspended * {
+  pointer-events: none !important;
+}
+
+/* Split-screen gesture capture zones (left = floating move stick, right = drag-look). */
+.touch-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-zone-move {
+  left: 0;
+  width: 50%;
+}
+
+.touch-zone-look {
+  right: 0;
+  width: 50%;
+}
+
+/* ----------------------------------------------------- floating left thumbstick */
+
+.touch-stick {
+  position: absolute;
+  left: calc(var(--touch-safe-l) + 92px);
+  bottom: calc(var(--touch-safe-b) + 138px);
+  width: 128px;
+  height: 128px;
+  margin-left: -64px;
+  margin-bottom: -64px;
+  pointer-events: none;
+  opacity: 0.42;
+  transition: opacity 0.15s ease-out;
+}
+
+.touch-stick.engaged {
+  opacity: 0.96;
+  bottom: auto;
+  margin-bottom: 0;
+  margin-top: -64px;
+  transition: none;
+}
+
+.touch-stick-base {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 14, 10, 0.36) 0%, rgba(20, 14, 10, 0.76) 72%, rgba(52, 40, 30, 0.84) 100%);
+  border: 1.5px solid rgba(217, 180, 90, 0.52);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 230, 163, 0.22);
+}
+
+/* Outer sprint threshold halo that ignites when pushed into sprint zone. */
+.touch-stick-sprint {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2px dashed rgba(217, 180, 90, 0.28);
+  opacity: 0.55;
+  transition: border-color 0.12s, opacity 0.12s, box-shadow 0.12s;
+}
+
+.touch-stick.sprinting .touch-stick-sprint {
+  border-style: solid;
+  border-color: var(--fire-hot, #ffcf7a);
+  opacity: 1;
+  box-shadow: 0 0 18px rgba(255, 122, 42, 0.65), inset 0 0 12px rgba(255, 178, 86, 0.28);
+}
+
+.touch-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 236, 180, 0.36), rgba(52, 40, 30, 0.92) 48%, rgba(16, 11, 8, 0.96) 100%);
+  border: 2px solid var(--gold, #d9b45a);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.72), 0 6px 14px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+
+.touch-stick.sprinting .touch-stick-knob {
+  border-color: var(--fire-hot, #ffcf7a);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.75), 0 0 16px rgba(255, 122, 42, 0.7);
+}
+
+/* ------------------------------------------- ergonomic right-thumb radial arc */
+
+.touch-arc {
+  position: absolute;
+  right: calc(var(--touch-safe-r) + 12px);
+  bottom: calc(var(--touch-safe-b) + 96px);
+  width: 248px;
+  height: 248px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.touch-btn {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  color: var(--parchment, #efe3c8);
+  background: linear-gradient(180deg, rgba(52, 40, 30, 0.88), rgba(18, 12, 9, 0.9));
+  border: 1.5px solid rgba(217, 180, 90, 0.64);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.74), inset 0 1px 0 rgba(255, 230, 163, 0.2), 0 6px 18px rgba(0, 0, 0, 0.52);
+  transition: transform 0.08s ease-out, border-color 0.12s, box-shadow 0.12s, filter 0.12s;
+  min-inline-size: 48px;
+  min-block-size: 48px;
+}
+
+.touch-btn svg {
+  width: 56%;
+  height: 56%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.touch-btn:focus-visible {
+  outline: 3px solid var(--gold-bright, #ffe6a3);
+  outline-offset: 3px;
+}
+
+.touch-btn.pressed {
+  transform: scale(0.92);
+  border-color: var(--gold-bright, #ffe6a3);
+  filter: brightness(1.22);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 0 18px rgba(255, 168, 72, 0.55);
+}
+
+.touch-btn.cooling {
+  opacity: 0.52;
+  filter: saturate(0.4);
+}
+
+/* Primary Fire: anchor of the right-thumb arc. */
+.touch-btn[data-btn='fire'] {
+  right: 8px;
+  bottom: 10px;
+  width: 82px;
+  height: 82px;
+  border-width: 2px;
+  border-color: var(--fire-hot, #ffcf7a);
+  background: radial-gradient(circle at 42% 32%, rgba(255, 152, 66, 0.58), rgba(128, 48, 20, 0.88) 65%, rgba(28, 14, 10, 0.94));
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 236, 180, 0.35), 0 0 22px rgba(255, 122, 42, 0.36);
+}
+
+.touch-btn[data-btn='fire'].pressed {
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.82), 0 0 28px rgba(255, 140, 52, 0.78);
+}
+
+/* Radial arc around Primary Fire for natural thumb sweep (inner-left -> top-right). */
+.touch-btn[data-btn='alt'] {
+  right: 106px;
+  bottom: 12px;
+  width: 58px;
+  height: 58px;
+}
+
+.touch-btn[data-btn='q'] {
+  right: 158px;
+  bottom: 66px;
+  width: 56px;
+  height: 56px;
+}
+
+.touch-btn[data-btn='f'] {
+  right: 126px;
+  bottom: 132px;
+  width: 56px;
+  height: 56px;
+}
+
+.touch-btn[data-btn='jump'] {
+  right: 54px;
+  bottom: 162px;
+  width: 56px;
+  height: 56px;
+}
+
+/* Ult button: sits high on the outer arc with radial progress ring, glows when 100%. */
+.touch-btn[data-btn='ult'] {
+  right: 0;
+  bottom: 112px;
+  width: 62px;
+  height: 62px;
+  border-color: rgba(217, 180, 90, 0.45);
+}
+
+.touch-ult-ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.touch-ult-track {
+  fill: none;
+  stroke: rgba(20, 14, 10, 0.72);
+  stroke-width: 4;
+}
+
+.touch-ult-fill {
+  fill: none;
+  stroke: var(--gold, #d9b45a);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.14s linear, stroke 0.18s;
+}
+
+.touch-btn[data-btn='ult'].ready {
+  border-color: var(--gold-bright, #ffe6a3);
+  background: radial-gradient(circle at 45% 35%, rgba(255, 224, 132, 0.56), rgba(196, 86, 26, 0.9) 68%, rgba(44, 20, 10, 0.95));
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 0 24px 4px rgba(255, 178, 66, 0.78);
+}
+
+.touch-btn[data-btn='ult'].ready .touch-ult-fill {
+  stroke: #ffe699;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .touch-btn[data-btn='ult'].ready {
+    animation: touch-ult-glow 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes touch-ult-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 0 18px 2px rgba(255, 178, 66, 0.65);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 0 30px 6px rgba(255, 204, 102, 0.92);
+  }
+}
+
+/* ------------------------------------------- compact top-right utility cluster */
+
+.touch-util {
+  position: absolute;
+  right: var(--touch-safe-r);
+  top: var(--touch-safe-t);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.touch-util-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  color: var(--gold-bright, #ffe6a3);
+  background: linear-gradient(180deg, rgba(52, 40, 30, 0.84), rgba(20, 14, 10, 0.86));
+  border: 1px solid rgba(217, 180, 90, 0.58);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 230, 163, 0.16);
+  transition: transform 0.08s ease-out, border-color 0.12s, filter 0.12s;
+}
+
+.touch-util-btn svg {
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.touch-util-btn:focus-visible {
+  outline: 3px solid var(--gold-bright, #ffe6a3);
+  outline-offset: 2px;
+}
+
+.touch-util-btn:active,
+.touch-util-btn[aria-pressed='true'] {
+  border-color: var(--fire-hot, #ffcf7a);
+  filter: brightness(1.16);
+}
+
+/* Compact phone landscape tuning so arc never crowds center viewport. */
+@media (max-height: 520px), (max-width: 740px) {
+  .touch-stick {
+    width: 112px;
+    height: 112px;
+    margin-left: -56px;
+    margin-bottom: -56px;
+  }
+  .touch-stick.engaged {
+    margin-top: -56px;
+  }
+  .touch-stick-knob {
+    width: 46px;
+    height: 46px;
+    margin: -23px 0 0 -23px;
+  }
+  .touch-arc {
+    transform: scale(0.86);
+    transform-origin: right bottom;
+  }
+}

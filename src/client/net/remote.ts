@@ -187,6 +187,7 @@ export class RemoteWorld {
     if (fresh) this.latest.restart();
     this.latest.readLists(r);
     const events = this.latest.readEvents(r);
+    this.latest.readRaid(r);
     this.newestTick = tick;
     this.waiting.push({ tick, data, offset, fresh });
     for (const [name, list] of this.latest.lists) {
@@ -225,6 +226,7 @@ export class RemoteWorld {
         const at = next.tick - event.back;
         if (tick - at <= STALE_EVENT_TICKS) due.push({ tick: at, event });
       }
+      this.shown.readRaid(r);
       this.shownTick = next.tick;
     }
     return due;

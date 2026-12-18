@@ -6,10 +6,26 @@ import * as THREE from 'three';
 import type { BoxPiece, CylinderPiece, MapDef, Piece } from '../../sim/map';
 import { againByCallback } from '../again';
 import { type FireBowl, fireBowlsOf, merlonsOf, roofOf } from '../../sim/maps/shapes';
+import { CRUCIBLE_LAYOUT } from '../../sim/maps/crucible';
+import type { EmberSurgeShrine } from '../../sim/hazards';
+import type { RaidSnapshot } from '../../sim/raid/types';
 import { Batcher, type Shade, blobGeo, chunkyBox, cragGeo, hash2, rockGeo, roofGeo, trianglesGeo, wedgeGeo } from './geo';
 import { FIRE_COLOURS, type FlameSpot, Flames } from './flame';
 import { bowlGeo, bowlParts, charMaterial, fuelGeo, setCharHeat } from './braziers';
 import { hazeAir, hazeShine, setHaze } from './haze';
+import {
+  type DetonationShockwaveMesh,
+  type DetonationVisualKind,
+  type TelegraphShape,
+  createDetonationShockwaveMesh,
+  createLavaSurfaceMaterial,
+  createTelegraphDecalMesh,
+  createUpdraftRibbonMesh,
+  updateDetonationShockwave,
+  updateLavaSurfaceMaterial,
+  updateTelegraphDecal,
+  updateUpdraftRibbonMaterial,
+} from './hazardShaders';
 import { setGrassGlow, setGrassShadeLift } from './grassLight';
 import { ROCK_BY, ROCK_FROM, SNOW_BY, SNOW_FROM, driftClouds, farLandMaterial, withoutClouds } from './farLand';
 import { driftWater, mirrorWater, waterMaterial } from './water';
@@ -18,6 +34,13 @@ import { setSunRays } from './sunRays';
 import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import { setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
+import {
+  RaidActors,
+  type RaidSceneState,
+  type RaidSealRenderState,
+  type RaidShrineRenderState,
+  type Vec3Like,
+} from './raidActors';
 import { grassMaterial, leafMaterial, realGlobals, realGround, realMaterial, worldTexture, wrappedMaterial } from './real';
 import { setHeroRimScale } from './rig';
 import { type Site, YARD_SITE, blockedAt, cornerCut, earthOnGround, flooredOver, insideRamps, rampFloor, roofRunsOn } from './site';
@@ -28,11 +51,510 @@ import { type LeafTree, makeLeaves } from './leaves';
 import { makeBirds } from './birds';
 import { pitchedRoof, ridgeRoll, thatchCourses, thatchRidge } from './roofs';
 import { windowMaterial, windowPane } from './windows';
-import { foeColor } from '../teamColors';
+import { type FoeColor, foeColor } from '../teamColors';
 import { SUN_DIR, type WorldVisuals, blockedForGrass, distanceToPaths } from './yard';
 import { plainRng, rng } from '../rng';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/** Elevation of the animated volcanic magma moat surface rendered inside The Ashen Crucible. */
+export const CRUCIBLE_MOAT_LAVA_Y = -2.2;
+
+/** Bespoke site framing for The Ashen Crucible (~205 m volcanic-cathedral sanctuary). */
+const CRUCIBLE_SITE: Site = {
+  paths: [
+    [0, 86, 0, 145, 4.2],
+    [0, -86, 0, -145, 4.2],
+  ],
+  banners: [
+    [-10, 86, Math.PI, 1, 6.2, 0],
+    [-4.5, 86, Math.PI, 1, 6.2, 0],
+    [4.5, 86, Math.PI, 1, 6.2, 0],
+    [10, 86, Math.PI, 1, 6.2, 0],
+    [-10, -86, 0, 0, 6.2, 1],
+    [-4.5, -86, 0, 0, 6.2, 1],
+    [4.5, -86, 0, 0, 6.2, 1],
+    [10, -86, 0, 0, 6.2, 1],
+  ],
+  houses: [],
+  trees: [],
+  keep: false,
+  spawnRing: false,
+  wood: (x, z) => Math.abs(x) > 54 || Math.abs(z) > 116,
+  woodRing: { from: 118, to: 165, count: 36 },
+  lawns: [],
+  bare: [],
+  hollow: { x: 40, z: 106 },
+  earthFace: 'wall',
+  sunDir: [-0.34, 0.56, 0.75],
+  shadow: { halfX: 52, halfZ: 108 },
+};
+
+/** Ground telegraph input accepted by `RaidOverlay.sync()` (accepts both Raid `Telegraph` and `HazardTelegraph`). */
+export interface RaidTelegraphInput {
+  readonly id: string | number;
+  readonly shape: TelegraphShape | 'column';
+  readonly pos: Vec3Like;
+  readonly yaw?: number;
+  /** Outer radius for circle/cone/ring, or length for line. */
+  readonly radius: number;
+  readonly innerRadius?: number;
+  /** Full cone span in radians (e.g. 140 deg). */
+  readonly angle?: number;
+  /** Full line width in metres (for `line` shape). */
+  readonly width?: number;
+  /** Normalized fill progress in `0..1`. */
+  readonly progress: number;
+  readonly severity?: 'medium' | 'high';
+}
+
+/** Dynamic thermal/gale updraft volume input accepted by `RaidOverlay.sync()`. */
+export interface RaidUpdraftInput {
+  readonly id: string | number;
+  readonly pos: Vec3Like;
+  readonly radius: number;
+  readonly height: number;
+  readonly active: boolean;
+}
+
+/** New Oath Detonation burst event spawned into `RaidOverlay.sync()`. */
+export interface RaidDetonationInput {
+  readonly id?: string | number;
+  readonly kind: DetonationVisualKind;
+  readonly pos: Vec3Like;
+  readonly radius?: number;
+  readonly duration?: number;
+}
+
+/** Per-frame input bundle for `RealWorldVisuals.syncRaidVisuals()`. */
+export interface RaidVisualsFrame {
+  readonly raid?: RaidSceneState | RaidSnapshot | null;
+  readonly shrines?: readonly (RaidShrineRenderState | EmberSurgeShrine)[];
+  readonly telegraphs?: readonly RaidTelegraphInput[];
+  readonly updrafts?: readonly RaidUpdraftInput[];
+  readonly detonations?: readonly RaidDetonationInput[];
+  readonly foeColor?: FoeColor;
+  readonly friendTeam?: number;
+  readonly alpha?: number;
+  readonly dt: number;
+}
+
+interface ActiveTelegraphEntry {
+  shape: TelegraphShape;
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+}
+
+interface ActiveUpdraftEntry {
+  radius: number;
+  height: number;
+  mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
+}
+
+interface ActiveDetonationEntry {
+  mesh: DetonationShockwaveMesh;
+  age: number;
+  duration: number;
+  maxRadius: number;
+}
+
+const isEmberSurgeShrine = (s: RaidShrineRenderState | EmberSurgeShrine): s is EmberSurgeShrine =>
+  'status' in s && 'spawnIndex' in s;
+
+const toRaidSceneState = (
+  raid: RaidSceneState | RaidSnapshot | null | undefined,
+  extraShrines: readonly (RaidShrineRenderState | EmberSurgeShrine)[] | undefined,
+  friendTeam: number,
+): RaidSceneState | null => {
+  const shrines: RaidShrineRenderState[] = [];
+  if (extraShrines) {
+    for (const s of extraShrines) {
+      if (isEmberSurgeShrine(s)) {
+        if (s.status === 'dormant' || s.status === 'expired') continue;
+        shrines.push({
+          id: `ember_shrine_${s.spawnIndex}`,
+          pos: s.pos,
+          active: s.status === 'open',
+          captured: s.status === 'captured',
+          progress: s.progress,
+          ownerTeam: s.capturedByTeam ?? s.capturingTeam,
+          radius: s.radius,
+        });
+      } else {
+        shrines.push(s);
+      }
+    }
+  }
+  if (!raid) {
+    return shrines.length > 0 ? { shrines, friendTeam } : null;
+  }
+  if ('seals' in raid && Array.isArray(raid.seals) && raid.seals.length > 0 && 'completed' in raid.seals[0]!) {
+    const snap = raid as RaidSnapshot;
+    const seals: RaidSealRenderState[] = snap.seals.map((seal) => ({
+      id: seal.id,
+      pos: seal.pos,
+      radius: seal.radius,
+      progress: seal.progress,
+      broken: seal.completed,
+      captured: seal.completed,
+      contested: seal.contested,
+      ownerTeam: seal.owner >= 0 ? seal.owner : seal.leader >= 0 ? seal.leader : null,
+    }));
+    const showBoss = snap.stage === 'boss' || snap.stage === 'extraction' || snap.stage === 'victory' || snap.stage === 'defeat';
+    return {
+      boss: showBoss ? snap.boss : null,
+      mobs: snap.mobs,
+      shrines,
+      seals,
+      friendTeam,
+    };
+  }
+  const sceneState = raid as RaidSceneState;
+  return {
+    ...sceneState,
+    shrines: shrines.length > 0 ? [...(sceneState.shrines ?? []), ...shrines] : sceneState.shrines,
+    friendTeam: sceneState.friendTeam ?? friendTeam,
+  };
+};
+
+/**
+ * Mode-lazy Raid & Hazard visual overlay owned by `RealWorldVisuals`.
+ * Allocates zero Raid actors, Draco loaders, or telegraph shaders until `sync()` is actually
+ * called with live Raid / telegraph / updraft / detonation inputs.
+ */
+export class RaidOverlay {
+  readonly root = new THREE.Group();
+  private actors: RaidActors | null = null;
+  private readonly telegraphs = new Map<string, ActiveTelegraphEntry>();
+  private readonly updrafts = new Map<string, ActiveUpdraftEntry>();
+  private readonly detonations: ActiveDetonationEntry[] = [];
+  private clock = 0;
+  private disposed = false;
+
+  constructor() {
+    this.root.name = 'raid_overlay';
+  }
+
+  private ensureActors(): RaidActors {
+    if (!this.actors) {
+      this.actors = new RaidActors();
+      this.root.add(this.actors.root);
+    }
+    return this.actors;
+  }
+
+  /** Explicitly warms lazy Raid 3D assets when entering Raid / Crownfall mode. */
+  async warmAssets(): Promise<void> {
+    if (this.disposed) return;
+    await this.ensureActors().warm();
+  }
+
+  /** Spawns an expanding elemental Oath Detonation shockwave at `det.pos`. */
+  spawnDetonation(det: RaidDetonationInput): void {
+    if (this.disposed) return;
+    const mesh = createDetonationShockwaveMesh(det.kind);
+    mesh.position.set(det.pos.x, det.pos.y + 0.15, det.pos.z);
+    const maxRadius = det.radius ?? 5.5;
+    const duration = Math.max(0.15, det.duration ?? 0.55);
+    updateDetonationShockwave(mesh, 0, maxRadius, this.clock);
+    this.root.add(mesh);
+    this.detonations.push({ mesh, age: 0, duration, maxRadius });
+  }
+
+  /** Synchronizes Raid actors, colorblind-safe ground telegraphs, updraft ribbons, and detonation shockwaves. */
+  sync(frame: RaidVisualsFrame): void {
+    if (this.disposed) return;
+    const dt = Number.isFinite(frame.dt) && frame.dt >= 0 ? frame.dt : 0;
+    this.clock += dt;
+    const activeFoeColor: FoeColor = frame.foeColor ?? foeColor;
+    const friendTeam = frame.friendTeam ?? 0;
+
+    // 1. Raid Actors (Boss, up to 16 Mobs, Shrines, Seals) — strictly lazy!
+    const sceneState = toRaidSceneState(frame.raid, frame.shrines, friendTeam);
+    if (sceneState) {
+      this.ensureActors().sync(sceneState, frame.alpha ?? 1, dt);
+    } else if (this.actors) {
+      this.actors.sync({ boss: null, mobs: [], shrines: [], seals: [], friendTeam }, frame.alpha ?? 1, dt);
+    }
+
+    // 2. Ground Telegraph Decals (respecting foeColor + diagonal hazard stripes)
+    const incomingTelegraphs = frame.telegraphs ?? (frame.raid && 'telegraphs' in frame.raid ? frame.raid.telegraphs : undefined) ?? [];
+    const seenTelegraphs = new Set<string>();
+    for (const tg of incomingTelegraphs) {
+      const key = String(tg.id);
+      seenTelegraphs.add(key);
+      const shape: TelegraphShape = tg.shape === 'column' ? 'circle' : tg.shape;
+      let entry = this.telegraphs.get(key);
+      if (entry && entry.shape !== shape) {
+        entry.mesh.geometry.dispose();
+        entry.mesh.material.dispose();
+        entry.mesh.removeFromParent();
+        this.telegraphs.delete(key);
+        entry = undefined;
+      }
+      if (!entry) {
+        const mesh = createTelegraphDecalMesh(shape, activeFoeColor);
+        this.root.add(mesh);
+        entry = { shape, mesh };
+        this.telegraphs.set(key, entry);
+      }
+
+      const mesh = entry.mesh;
+      const mat = mesh.material;
+      const yaw = tg.yaw ?? 0;
+      const radius = Math.max(0.25, tg.radius);
+      mesh.rotation.set(0, yaw, 0);
+
+      if (shape === 'line') {
+        const width = Math.max(0.5, tg.width ?? 2.4);
+        mesh.scale.set(width * 0.5, 1, radius * 0.5);
+        // Line UV fills from vUv.y = 0 (+Z) to vUv.y = 1 (-Z); offset forward along aimDir(yaw, 0).
+        mesh.position.set(
+          tg.pos.x - Math.sin(yaw) * (radius * 0.5),
+          tg.pos.y + 0.08,
+          tg.pos.z - Math.cos(yaw) * (radius * 0.5),
+        );
+      } else {
+        mesh.scale.set(radius, 1, radius);
+        mesh.position.set(tg.pos.x, tg.pos.y + 0.08, tg.pos.z);
+      }
+
+      if (shape === 'cone' && mat.uniforms.uConeHalfAngle) {
+        mat.uniforms.uConeHalfAngle.value = (tg.angle ?? (140 * Math.PI) / 180) * 0.5;
+      }
+      if (shape === 'ring' && mat.uniforms.uRingInner) {
+        const innerNorm = tg.innerRadius !== undefined ? Math.max(0.05, Math.min(0.88, tg.innerRadius / radius)) : 0.42;
+        mat.uniforms.uRingInner.value = innerNorm;
+      }
+
+      const colorArg: FoeColor | number =
+        tg.severity === 'medium' && activeFoeColor === 'red' ? 0xf5a623 : activeFoeColor;
+      updateTelegraphDecal(mat, tg.progress, this.clock, colorArg);
+    }
+    for (const [key, entry] of this.telegraphs) {
+      if (!seenTelegraphs.has(key)) {
+        entry.mesh.geometry.dispose();
+        entry.mesh.material.dispose();
+        entry.mesh.removeFromParent();
+        this.telegraphs.delete(key);
+      }
+    }
+
+    // 3. Dynamic Updraft Wind Ribbons (e.g., Harrowmill Gale Updrafts or dynamic Surge updrafts)
+    const seenUpdrafts = new Set<string>();
+    for (const up of frame.updrafts ?? []) {
+      const key = String(up.id);
+      seenUpdrafts.add(key);
+      let entry = this.updrafts.get(key);
+      if (entry && (Math.abs(entry.radius - up.radius) > 0.25 || Math.abs(entry.height - up.height) > 0.25)) {
+        entry.mesh.geometry.dispose();
+        entry.mesh.material.dispose();
+        entry.mesh.removeFromParent();
+        this.updrafts.delete(key);
+        entry = undefined;
+      }
+      if (!entry) {
+        const mesh = createUpdraftRibbonMesh(Math.max(0.5, up.radius), Math.max(1, up.height));
+        this.root.add(mesh);
+        entry = { radius: up.radius, height: up.height, mesh };
+        this.updrafts.set(key, entry);
+      }
+      entry.mesh.position.set(up.pos.x, up.pos.y, up.pos.z);
+      entry.mesh.visible = up.active;
+      updateUpdraftRibbonMaterial(entry.mesh.material, this.clock, up.active ? 0.8 : 0);
+    }
+    for (const [key, entry] of this.updrafts) {
+      if (!seenUpdrafts.has(key)) {
+        entry.mesh.geometry.dispose();
+        entry.mesh.material.dispose();
+        entry.mesh.removeFromParent();
+        this.updrafts.delete(key);
+      }
+    }
+
+    // 4. Expanding Oath Detonation Shockwave Bursts
+    if (frame.detonations) {
+      for (const det of frame.detonations) this.spawnDetonation(det);
+    }
+    for (let i = this.detonations.length - 1; i >= 0; i--) {
+      const item = this.detonations[i]!;
+      item.age += dt;
+      const progress = item.age / item.duration;
+      if (progress >= 1) {
+        item.mesh.removeFromParent();
+        item.mesh.dispose();
+        this.detonations.splice(i, 1);
+      } else {
+        updateDetonationShockwave(item.mesh, progress, item.maxRadius, this.clock);
+      }
+    }
+  }
+
+  hitFlash(entityId: number, amount = 1.0, color = 0xfff4d4): void {
+    this.actors?.hitFlash(entityId, amount, color);
+  }
+
+  getBossWeakpointWorldPos(out = new THREE.Vector3()): THREE.Vector3 | null {
+    return this.actors ? this.actors.getBossWeakpointWorldPos(out) : null;
+  }
+
+  get counts(): {
+    boss: number;
+    mobs: number;
+    shrines: number;
+    seals: number;
+    telegraphs: number;
+    updrafts: number;
+    detonations: number;
+  } {
+    const c = this.actors?.counts ?? { boss: 0, mobs: 0, shrines: 0, seals: 0 };
+    return {
+      ...c,
+      telegraphs: this.telegraphs.size,
+      updrafts: this.updrafts.size,
+      detonations: this.detonations.length,
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.actors?.dispose();
+    this.actors = null;
+    for (const entry of this.telegraphs.values()) {
+      entry.mesh.geometry.dispose();
+      entry.mesh.material.dispose();
+      entry.mesh.removeFromParent();
+    }
+    this.telegraphs.clear();
+    for (const entry of this.updrafts.values()) {
+      entry.mesh.geometry.dispose();
+      entry.mesh.material.dispose();
+      entry.mesh.removeFromParent();
+    }
+    this.updrafts.clear();
+    for (const item of this.detonations) {
+      item.mesh.removeFromParent();
+      item.mesh.dispose();
+    }
+    this.detonations.length = 0;
+    this.root.removeFromParent();
+  }
+}
+
+/**
+ * Builds The Ashen Crucible's animated volcanic lava moat (`y = -2.2`), glowing gilded-ember
+ * shrine/seal/throne/vent anchors, and four thermal updraft wind ribbons.
+ */
+export const buildCrucibleHazards = (): {
+  group: THREE.Group;
+  lavaMaterial: THREE.ShaderMaterial;
+  update(time: number): void;
+  dispose(): void;
+} => {
+  const group = new THREE.Group();
+  group.name = 'crucible_hazards';
+
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+  const updraftMats: THREE.ShaderMaterial[] = [];
+  const anchorMats: THREE.MeshBasicMaterial[] = [];
+
+  const lavaMaterial = createLavaSurfaceMaterial({
+    crustScale: 0.08,
+    flowSpeed: 0.055,
+    shoreWidth: 0.12,
+    emissiveBoost: 1.4,
+  });
+  const lavaGeo = new THREE.PlaneGeometry(96, 108, 1, 1).rotateX(-Math.PI / 2);
+  ownedGeos.push(lavaGeo);
+  ownedMats.push(lavaMaterial);
+  const lavaMesh = new THREE.Mesh(lavaGeo, lavaMaterial);
+  lavaMesh.name = 'crucible_lava_moat';
+  lavaMesh.position.set(0, CRUCIBLE_MOAT_LAVA_Y, 0);
+  lavaMesh.receiveShadow = false;
+  group.add(lavaMesh);
+
+  const addAnchorRing = (
+    name: string,
+    pos: Vec3Like,
+    innerR: number,
+    outerR: number,
+    colorHex: number,
+    opacity: number,
+  ): void => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const geo = new THREE.RingGeometry(innerR, outerR, 40).rotateX(-Math.PI / 2);
+    ownedGeos.push(geo);
+    ownedMats.push(mat);
+    anchorMats.push(mat);
+    const ring = new THREE.Mesh(geo, mat);
+    ring.name = name;
+    ring.position.set(pos.x, pos.y + 0.05, pos.z);
+    ring.renderOrder = 3;
+    group.add(ring);
+  };
+
+  addAnchorRing('crucible_anchor_seal_west', CRUCIBLE_LAYOUT.sealWest, 3.6, 4.1, 0xffa63d, 0.55);
+  addAnchorRing('crucible_anchor_seal_east', CRUCIBLE_LAYOUT.sealEast, 3.6, 4.1, 0xffa63d, 0.55);
+  addAnchorRing('crucible_anchor_boon_dais', CRUCIBLE_LAYOUT.boonDais, 2.5, 2.95, 0xffd268, 0.62);
+  addAnchorRing('crucible_anchor_boss_throne', CRUCIBLE_LAYOUT.bossThrone, 4.6, 5.2, 0xff5a1f, 0.48);
+  CRUCIBLE_LAYOUT.lavaVents.forEach((vent, idx) => {
+    addAnchorRing(`crucible_anchor_vent_${idx}`, vent, 1.35, CRUCIBLE_LAYOUT.lavaVentRadius, 0xff4a18, 0.42);
+  });
+
+  CRUCIBLE_LAYOUT.updrafts.forEach((spot, idx) => {
+    const ribbon = createUpdraftRibbonMesh(CRUCIBLE_LAYOUT.updraftRadius, CRUCIBLE_LAYOUT.updraftHeight, {
+      tint: 0xffd699,
+      hot: 0xfff5dc,
+      speed: 1.55,
+      intensity: 0.78,
+    });
+    ribbon.name = `crucible_updraft_${idx}`;
+    ribbon.position.set(spot.x, spot.y, spot.z);
+    ownedGeos.push(ribbon.geometry);
+    ownedMats.push(ribbon.material);
+    updraftMats.push(ribbon.material);
+    group.add(ribbon);
+  });
+
+  return {
+    group,
+    lavaMaterial,
+    update(time: number) {
+      updateLavaSurfaceMaterial(lavaMaterial, time);
+      for (let i = 0; i < updraftMats.length; i++) {
+        updateUpdraftRibbonMaterial(updraftMats[i]!, time + i * 0.65);
+      }
+      const pulse = 0.85 + 0.15 * Math.sin(time * 2.6);
+      for (let i = 0; i < anchorMats.length; i++) {
+        anchorMats[i]!.opacity = (i < 3 ? 0.55 : 0.44) * pulse;
+      }
+    },
+    dispose() {
+      for (const g of ownedGeos) g.dispose();
+      for (const m of ownedMats) m.dispose();
+      group.removeFromParent();
+    },
+  };
+};
+
+/** Extended world visuals returned by `buildRealWorld`, exposing live Raid/Hazard sync hooks. */
+export interface RealWorldVisuals extends WorldVisuals {
+  readonly raidOverlay: RaidOverlay;
+  /** Live animated volcanic magma surface material on `'crucible'`, or `null` on non-lava maps. */
+  readonly lavaMaterial: THREE.ShaderMaterial | null;
+  /** Syncs Raid actors (Boss, 16-mob pool, Shrines, Seals), ground telegraphs, updrafts, and detonations. */
+  syncRaidVisuals(frame: RaidVisualsFrame): void;
+  /** Disposes Raid overlay visuals cleanly when leaving a Raid or hazard match. */
+  disposeRaidVisuals(): void;
+}
 
 /** Maximum grass density multiplier supported (Ultra = 1.25; High = 1.0 preserves historical tuft count). */
 export const MAX_GRASS = 1.25;
@@ -521,7 +1043,15 @@ const TIMBER: Shade = { vary: 0.1, hueVary: 0.01, gradient: [0.88, 1.03] };
  * `matchOnly` are pieces that are only stood up for a match. `keepClear` says where something else stands
  * (a prop's model, say), so that no grass or flowers are grown through it.
  */
-export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, matchOnly: Piece[] = [], keepClear: (x: number, z: number) => boolean = () => false, site: Site = YARD_SITE): WorldVisuals => {
+export const buildRealWorld = (
+  map: MapDef,
+  shadowMapSize: number,
+  mood: Mood,
+  matchOnly: Piece[] = [],
+  keepClear: (x: number, z: number) => boolean = () => false,
+  siteArg: Site = YARD_SITE,
+): RealWorldVisuals => {
+  const site = map.id === 'crucible' && siteArg === YARD_SITE ? CRUCIBLE_SITE : siteArg;
   const realm = mood.realm;
   const group = new THREE.Group();
   group.name = 'world';
@@ -1815,10 +2345,27 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
   const fill = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.skyLightIntensity);
   group.add(fill);
 
+  // ----------------------------------------- The Ashen Crucible hazard surfaces & anchors
+  const crucibleHazards = map.id === 'crucible' ? buildCrucibleHazards() : null;
+  if (crucibleHazards) group.add(crucibleHazards.group);
+  const lavaMaterial = crucibleHazards?.lavaMaterial ?? null;
+
+  // Mode-lazy Raid / Hazard overlay (0 allocations & 0 GLB fetches until syncRaidVisuals is called).
+  const raidOverlay = new RaidOverlay();
+  group.add(raidOverlay.root);
+
   return {
     group,
     sun,
     flamePoints,
+    raidOverlay,
+    lavaMaterial,
+    syncRaidVisuals(frame) {
+      raidOverlay.sync(frame);
+    },
+    disposeRaidVisuals() {
+      raidOverlay.dispose();
+    },
     update(time) {
       realGlobals.time.value = time;
       // The flames flicker by themselves; the shrine's burns as high as the mode has it lit.
@@ -1831,6 +2378,7 @@ export const buildRealWorld = (map: MapDef, shadowMapSize: number, mood: Mood, m
       driftClouds(land.material, time);
       if (river) driftWater(river, time);
       else if (ripples) ripples.offset.set(time * 0.012, time * 0.002);
+      crucibleHazards?.update(time);
     },
     thin(share) {
       const clamped = Math.max(0, share);

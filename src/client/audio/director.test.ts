@@ -183,6 +183,11 @@ describe('a match', () => {
         // Mending, wards and shrugged-off hits are told only when they are the player's own business.
         const mine = (id: number): boolean => id === session.me.unit.id || session.sim.unit(id)?.summon?.owner === session.me.unit.id;
         if ((ev.type === 'heal' || ev.type === 'shield' || ev.type === 'immune') && ev.target !== session.me.unit.id && !mine(ev.source)) return;
+        // Cooling off an oath, non-player bounties/boons, and ending a shrine surge need no sound of their own.
+        if (ev.type === 'oathLit' && !ev.lit) return;
+        if (ev.type === 'oathBounty' && ev.killer !== session.me.unit.id) return;
+        if (ev.type === 'shrineSurge' && !ev.active) return;
+        if (ev.type === 'boonPick' && ev.unit !== session.me.unit.id) return;
         quiet.set(key, (quiet.get(key) ?? 0) + 1);
       }, calls);
       for (const c of calls) heard.add(c.name === 'play' ? String(c.args[0]) : c.name);
@@ -840,4 +845,62 @@ describe('threat-priority director cues (M4)', () => {
     expect((confirms[0]!.args[4] as { streak: number; crit: boolean })).toEqual({ streak: 1, crit: true });
     expect((confirms[1]!.args[4] as { streak: number; crit: boolean })).toEqual({ streak: 2, crit: true });
   });
+
+  it('dispatches stereo HRTF playDopplerWhizby from SoundDirector.frame when a fast hostile projectile passes the ear', () => {
+    const m = new Match();
+    const me = m.add('warrior', 0, 0, 0);
+    const foe = m.add('rogue', 1, 1.4, -10);
+    m.ready();
+    me.yaw = 0;
+    me.pitch = 0;
+    const { audio, calls } = listener();
+    const director = new SoundDirector(audio);
+    const ctx: SoundContext = { sim: m.sim, me };
+    const earY = me.pos.y + BODY.eyeHeight;
+
+    const proj: Projectile = {
+      id: 777,
+      kind: 'knife',
+      owner: foe.id,
+      team: foe.team,
+      pos: { x: 1.4, y: earY, z: -2.0 },
+      prevPos: { x: 1.4, y: earY, z: -4.0 },
+      dir: { x: 0, y: 0, z: 1 },
+      speed: 40,
+      radius: 0.15,
+      dieTick: 9999,
+      origin: { x: 1.4, y: earY, z: -10 },
+      gravity: 0,
+      pierce: false,
+      struck: [],
+      power: 0,
+      seek: 0,
+    };
+    m.sim.projectiles.push(proj);
+
+    // Frame 1 seeds tracking while approaching.
+    director.frame(ctx, 0.05, true);
+    expect(calls.filter((c) => c.name === 'playDopplerWhizby')).toHaveLength(0);
+
+    // Frame 2 crosses z = 0 (at 40 m/s, 1.4 m to the right of the player's ear).
+    proj.prevPos = { ...proj.pos };
+    proj.pos = { x: 1.4, y: earY, z: 1.0 };
+    director.frame(ctx, 0.05, true);
+
+    const whiz = calls.filter((c) => c.name === 'playDopplerWhizby');
+    expect(whiz).toHaveLength(1);
+    const cue = whiz[0]!.args[0] as { pan: number; startRate: number; endRate: number; distance: number; gain: number };
+    expect(cue.pan).toBeCloseTo(1, 3);
+    expect(cue.distance).toBeCloseTo(1.4, 3);
+    expect(cue.startRate).toBeGreaterThan(1.05);
+    expect(cue.endRate).toBeLessThan(0.95);
+    expect(cue.gain).toBeGreaterThan(0.3);
+
+    // Receding frame does not re-trigger the same projectile.
+    proj.prevPos = { ...proj.pos };
+    proj.pos = { x: 1.4, y: earY, z: 4.0 };
+    director.frame(ctx, 0.05, true);
+    expect(calls.filter((c) => c.name === 'playDopplerWhizby')).toHaveLength(1);
+  });
 });
+

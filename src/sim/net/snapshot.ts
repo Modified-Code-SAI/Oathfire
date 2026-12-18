@@ -20,8 +20,12 @@ import {
   isVec3,
   statesEqual,
 } from './state';
+import { type RaidWireFrame, RaidWireDecoder, RaidWireEncoder } from './raidWire';
 import { ABSENT, TAG, ValueReader, ValueWriter } from './value';
 import { type ByteReader, ByteWriter, MAX_ZIGZAG } from './wire';
+
+/** Magic byte introducing an optional trailing Raid/Hazard/Oath binary section in Protocol v4 snapshots. */
+export const RAID_SECTION_MAGIC = 0x52;
 
 /** Numbers every value path inside the entries of one list. */
 export class PathTable {
@@ -379,6 +383,18 @@ export class SnapshotEncoder {
       this.values.value(w, e.ev, true);
     }
   }
+
+  private readonly raidEncoder = new RaidWireEncoder();
+
+  /**
+   * Appends the optional Protocol v4 binary Raid/Hazard/Oath section after snapshot events.
+   * Writes zero bytes when `frame` is null or omitted so 5v5 snapshots keep their exact byte size.
+   */
+  writeRaid(w: ByteWriter, frame: RaidWireFrame | null | undefined): void {
+    if (!frame) return;
+    w.u8(RAID_SECTION_MAGIC);
+    this.raidEncoder.write(w, frame);
+  }
 }
 
 export interface IncomingEvent {
@@ -401,7 +417,10 @@ export interface DecodeHooks {
 /** Rebuilds entries from what a `SnapshotEncoder` wrote. */
 export class SnapshotDecoder {
   readonly lists = new Map<string, DecodedList>();
+  /** Latest decoded Protocol v4 Raid/Hazard/Oath binary section, or null when absent. */
+  raid: RaidWireFrame | null = null;
   private values = new ValueReader();
+  private readonly raidDecoder = new RaidWireDecoder();
   /** True from `restart` until the next message has been read. */
   private restarting = false;
 
@@ -412,6 +431,8 @@ export class SnapshotDecoder {
    */
   restart(): void {
     this.values = new ValueReader();
+    this.raidDecoder.reset();
+    this.raid = null;
     for (const [name, l] of this.lists) {
       l.table = new PathTable(name);
       l.rounded.clear();
@@ -562,6 +583,24 @@ export class SnapshotDecoder {
       out[i] = { cause, back, ev: this.values.value(r) as Plain };
     }
     return out;
+  }
+
+  /**
+   * Reads the optional trailing Protocol v4 binary Raid/Hazard/Oath section if present.
+   * Returns null cleanly on standard 5v5 snapshots that omit the section.
+   */
+  readRaid(r: ByteReader): RaidWireFrame | null {
+    if (r.remaining <= 0) {
+      this.raid = null;
+      return null;
+    }
+    const magic = r.u8();
+    if (magic !== RAID_SECTION_MAGIC) {
+      throw new RangeError(`Unknown snapshot extension byte: ${magic}`);
+    }
+    const frame = this.raidDecoder.read(r);
+    this.raid = frame;
+    return frame;
   }
 }
 

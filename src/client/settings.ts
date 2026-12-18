@@ -29,6 +29,19 @@ export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high',
 export const isQuality = (name: unknown): name is Quality => QUALITIES.includes(name as Quality);
 /** The next lighter picture quality, or null from the lightest. */
 export const lighter = (quality: Quality): Quality | null => QUALITIES[QUALITIES.indexOf(quality) - 1] ?? null;
+
+/**
+ * Smart default picture quality for the visitor's device:
+ * - Desktop (`!isTouch`): keeps `'high'` (or `'ultra'` on >= 1440p displays).
+ * - Tablet (`isTouch && minDim >= 700`): defaults to `'medium'`.
+ * - Small phone (`isTouch && minDim < 700`): defaults to `'low'`.
+ */
+export const defaultQualityForDevice = (isTouch: boolean, minDim: number): Quality => {
+  const safeMin = Number.isFinite(minDim) && minDim > 0 ? minDim : 0;
+  if (!isTouch) return safeMin >= 1440 ? 'ultra' : 'high';
+  return safeMin >= 700 ? 'medium' : 'low';
+};
+
 /** How far to the sides a screen wider than 16:9 sees: all its width allows, or as far as a 21:9 or 16:9 screen would. */
 export type WideView = 'all' | '21:9' | '16:9';
 /** The wide views as the Settings page names them, and the widest shape of screen each shows in full. */
@@ -101,6 +114,14 @@ export interface Settings {
   crossSize: number;
   /** The colour the enemy is shown in. Friends are always blue. */
   foeColor: FoeColor;
+  /** Fog / Darkness Relief: caps fog density and lifts ambient & dark-armor visibility in Eclipse/twilight. */
+  fogRelief: boolean;
+  /** Reduced Motion: suppresses screen shockwave distortion and dampens UI animations. */
+  reducedMotion: boolean;
+  /** Shape-Differentiated Markers: shows ally chevron, foe diamond, boss/bounty crowned hex, and hazard striped triangle. */
+  shapeMarkers: boolean;
+  /** Gentle touch drag-look aim assist on tablets and phones. */
+  touchAimAssist: boolean;
   quality: Quality;
   /** True until the player picks a quality themselves; lets the game step down if frames are slow. */
   autoQuality: boolean;
@@ -201,6 +222,10 @@ export const DEFAULT_SETTINGS: Settings = {
   crossColor: 'cream',
   crossSize: 100,
   foeColor: 'red',
+  fogRelief: false,
+  reducedMotion: false,
+  shapeMarkers: true,
+  touchAimAssist: true,
   quality: 'high',
   autoQuality: true,
   invertY: false,
@@ -284,6 +309,10 @@ const sound = (settings: Settings): Settings => {
   if (!CROSS_COLORS.includes(settings.crossColor)) settings.crossColor = DEFAULT_SETTINGS.crossColor;
   if (typeof settings.crossSize !== 'number' || !(settings.crossSize >= 50 && settings.crossSize <= 150)) settings.crossSize = DEFAULT_SETTINGS.crossSize;
   if (!FOE_COLORS.includes(settings.foeColor)) settings.foeColor = DEFAULT_SETTINGS.foeColor;
+  if (typeof settings.fogRelief !== 'boolean') settings.fogRelief = DEFAULT_SETTINGS.fogRelief;
+  if (typeof settings.reducedMotion !== 'boolean') settings.reducedMotion = DEFAULT_SETTINGS.reducedMotion;
+  if (typeof settings.shapeMarkers !== 'boolean') settings.shapeMarkers = DEFAULT_SETTINGS.shapeMarkers;
+  if (typeof settings.touchAimAssist !== 'boolean') settings.touchAimAssist = DEFAULT_SETTINGS.touchAimAssist;
   if (typeof settings.heartbeat !== 'boolean') settings.heartbeat = DEFAULT_SETTINGS.heartbeat;
   if (typeof settings.replays !== 'boolean') settings.replays = DEFAULT_SETTINGS.replays;
   if (typeof settings.intro !== 'boolean') settings.intro = DEFAULT_SETTINGS.intro;
@@ -351,7 +380,10 @@ export const takeSynced = (settings: Settings, synced: SyncedSettings): SyncedSe
       case 'fov': ok = within(value, 80, 110); break;
       case 'volume': case 'music': case 'effects': case 'voices': case 'announcer': case 'shake': case 'flashes': ok = within(value, 0, 1); break;
       case 'crossSize': ok = within(value, 50, 150); break;
-      case 'invertY': case 'showFps': case 'heartbeat': case 'matchBots': ok = typeof value === 'boolean'; break;
+      case 'invertY': case 'showFps': case 'heartbeat': case 'matchBots':
+      case 'fogRelief': case 'reducedMotion': case 'shapeMarkers':
+        ok = typeof value === 'boolean';
+        break;
       case 'matched': ok = value === -1 || matchedFrom(value) !== null; break;
       case 'difficulty': ok = (DIFFICULTIES as readonly unknown[]).includes(value); break;
       case 'name': ok = typeof value === 'string' && value.length <= 16; break;
