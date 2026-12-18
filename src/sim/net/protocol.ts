@@ -10,6 +10,7 @@ import type { BotLevelId, RoomGame } from './arena';
 import type { CallId } from '../calls';
 import type { EmoteId } from '../emotes';
 import type { CardInfo } from '../card';
+import type { RaidEvent } from '../raid/types';
 import { ByteReader, type ByteWriter } from './wire';
 
 /**
@@ -17,8 +18,10 @@ import { ByteReader, type ByteWriter } from './wire';
  * in a room (`Pick`, `SeatNote`, `Hello.team`), and Quick play and getting a seat back after a dropped link
  * (`Hello.quick`, `Hello.key`, `Welcome.key`, `Bye`), came later without a bump: an end that does not know them
  * leaves them be. 3: Signal Fires, a mode an older game would be seated in by Quick play and could not show.
+ * 4: Raid (`raid` 1-5P Co-op Siege of the Ashen Crown & `raidPvPvE` 3v3vBoss Crownfall), binary Raid/Boss/Mob/
+ * Telegraph/Hazard/Oath/Boon snapshot sections, `BoonPick`, `BoonOffer`, and `RaidNews` messages.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 declare const __OATHFIRE_RULES__: string | undefined;
 
@@ -219,7 +222,13 @@ export interface SayAsk {
   all?: boolean;
 }
 
-export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk | LevelAsk | SayAsk;
+/** From a seated player during a Raid Boon Draft: select one of the offered Oath Boons. */
+export interface BoonPick {
+  t: 'boonPick';
+  boon: string;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk | LevelAsk | SayAsk | BoonPick;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {
@@ -279,6 +288,8 @@ export interface Welcome {
   next?: boolean;
   /** True if people in the room can chat (`SayAsk`): a room of friends. Left out in Quick play, and by older servers. */
   chat?: boolean;
+  /** True for single-team Co-op Raid rooms (`game === 'raid'`). Left out for two-team modes. */
+  coop?: boolean;
 }
 
 export interface RosterUpdate {
@@ -414,7 +425,31 @@ export interface Said {
   all: boolean;
 }
 
-export type ServerText = Welcome | RosterUpdate | Standing | SeatNote | Refusal | CallHeard | EmoteSeen | RoomMove | Said;
+/** Offered during a Raid Boon Draft (and re-sent to a rejoining player while the draft is still open). */
+export interface BoonOffer {
+  t: 'boonOffer';
+  choices: string[];
+  deadlineSec: number;
+}
+
+/** High-level Raid event announcement sent to seated players. */
+export interface RaidNews {
+  t: 'raidNews';
+  event: RaidEvent;
+}
+
+export type ServerText =
+  | Welcome
+  | RosterUpdate
+  | Standing
+  | SeatNote
+  | Refusal
+  | CallHeard
+  | EmoteSeen
+  | RoomMove
+  | Said
+  | BoonOffer
+  | RaidNews;
 
 export const REFUSALS: Record<RefusalCode, string> = {
   version: 'This page is out of date. Refresh it to get the latest version.',

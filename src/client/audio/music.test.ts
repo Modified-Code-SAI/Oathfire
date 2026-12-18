@@ -311,3 +311,117 @@ describe('combatIntensity & mid-match wanted', () => {
     expect(combatIntensity({ nearbyFoes: 99, combatHeat: 5, contested: true, ultActive: true, closeness: 5 })).toBe(1);
   });
 });
+
+describe('Music Wave 2 AdaptiveStems & HazardAmbienceController integration', () => {
+  const had = (globalThis as { Audio?: unknown }).Audio;
+  beforeAll(() => {
+    FakeAudio.made = [];
+    (globalThis as { Audio?: unknown }).Audio = FakeAudio;
+  });
+  afterAll(() => {
+    (globalThis as { Audio?: unknown }).Audio = had;
+  });
+
+  class StubParam {
+    value = 0;
+    readonly ops: { op: string; value?: number; time: number }[] = [];
+    setValueAtTime(value: number, time: number): this {
+      this.ops.push({ op: 'set', value, time });
+      return this;
+    }
+    linearRampToValueAtTime(value: number, time: number): this {
+      this.ops.push({ op: 'linear', value, time });
+      return this;
+    }
+    exponentialRampToValueAtTime(value: number, time: number): this {
+      this.ops.push({ op: 'exp', value, time });
+      return this;
+    }
+    setTargetAtTime(value: number, time: number): this {
+      this.ops.push({ op: 'target', value, time });
+      return this;
+    }
+    cancelScheduledValues(time: number): this {
+      this.ops.push({ op: 'cancel', time });
+      return this;
+    }
+  }
+
+  class StubNode {
+    readonly to = new Set<unknown>();
+    readonly gain = new StubParam();
+    readonly frequency = new StubParam();
+    readonly Q = new StubParam();
+    type = '';
+    loop = false;
+    buffer: unknown = null;
+    onended: (() => void) | null = null;
+    connect<T>(dest: T): T {
+      this.to.add(dest);
+      return dest;
+    }
+    disconnect(): void {
+      this.to.clear();
+    }
+    start(): void {}
+    stop(): void {}
+  }
+
+  class StubCtx {
+    currentTime = 0;
+    readonly sampleRate = 16000;
+    readonly destination = new StubNode();
+    createGain = (): StubNode => new StubNode();
+    createBiquadFilter = (): StubNode => new StubNode();
+    createOscillator = (): StubNode => new StubNode();
+    createBufferSource = (): StubNode => new StubNode();
+    createBuffer(channels: number, length: number, rate: number): {
+      duration: number;
+      numberOfChannels: number;
+      getChannelData: (c: number) => Float32Array;
+    } {
+      const bufs = Array.from({ length: channels }, () => new Float32Array(length));
+      return { duration: length / rate, numberOfChannels: channels, getChannelData: (c) => bufs[c]! };
+    }
+  }
+
+  it('tracks setAdaptiveState targets, drives attached AdaptiveStems & hazard beds, and stops cleanly on match end', () => {
+    const ctx = new StubCtx();
+    const musicBus = ctx.createGain();
+    const m = new Music('/m/');
+    const stems = m.attachAudio(ctx as unknown as BaseAudioContext, musicBus as unknown as AudioNode);
+    expect(m.adaptiveStems).toBe(stems);
+
+    m.start();
+    m.setVolume(0.8, 0.75);
+    m.scene(scene({ played: 90, intensity: 0.7 }));
+    const targets = m.setAdaptiveState({
+      emberSurge: true,
+      bossPhase: 3,
+      overtime: false,
+      downed: true,
+      hazards: { lavaRumble: 0.85, galeWind: 0.3, tidalFlood: 0.5 },
+    });
+
+    expect(targets.combat).toBeGreaterThan(0.6);
+    expect(targets.surge).toBeGreaterThanOrEqual(0.85);
+    expect(targets.eclipse).toBeGreaterThanOrEqual(0.85);
+    expect(targets.muffleCutoffHz).toBe(900);
+    expect(stems.running).toBe(true);
+    expect(stems.muffleCutoff).toBe(900);
+    expect(stems.hazardLevels).toEqual({ lavaRumble: 0.85, galeWind: 0.3, tidalFlood: 0.5 });
+
+    // Reviving restores 20000 Hz cutoff and ducking lowers AdaptiveStems volume smoothly.
+    m.setAdaptiveState({ downed: false });
+    m.duck(0.5, 0.5, 0.5);
+    ctx.currentTime += 0.25;
+    m.frame(0.25);
+    expect(stems.muffleCutoff).toBe(20000);
+    expect(stems.volume).toBeCloseTo(0.8 * 0.75 * MUSIC.level.match * 0.5, 4);
+
+    // Match end stops AdaptiveStems cleanly so victory/defeat fanfare plays solo.
+    m.end('won');
+    expect(stems.running).toBe(false);
+  });
+});
+

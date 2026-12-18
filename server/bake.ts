@@ -7,7 +7,7 @@
 // MAP is read as server/main.ts reads it, so that the plain fight's yard is among the maps written.
 
 import { writeFileSync } from 'node:fs';
-import { MATCH_YARD } from '../src/sim/net/arena';
+import { DEFAULT_RAID_MAP, MAPS, MATCH_YARD } from '../src/sim/net/arena';
 import { initPhysics } from '../src/sim/physics';
 import { Lobby } from './lobby';
 import { bakeRoutes } from '../src/sim/bots/nav';
@@ -17,7 +17,9 @@ if (!out) throw new Error('Say where to write the route maps: node --import tsx 
 
 await initPhysics();
 const started = performance.now();
-const maps = new Lobby({ match: { mapId: process.env.MAP || MATCH_YARD.id } }).botMaps;
+const botMaps = new Lobby({ match: { mapId: process.env.MAP || MATCH_YARD.id } }).botMaps;
+const crucible = MAPS[DEFAULT_RAID_MAP];
+const maps = crucible && !botMaps.some((m) => m.id === crucible.id) ? [...botMaps, crucible] : botMaps;
 const baked = bakeRoutes(maps);
 const text = JSON.stringify(baked);
 writeFileSync(out, text);

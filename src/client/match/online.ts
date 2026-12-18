@@ -4,18 +4,21 @@
 // The server runs the match. This keeps track of who is in which seat and how the match stands,
 // in the same shape the screen reads from a match played here in the browser (`Sitting`).
 
+import { type BoonId, isBoonId } from '../../sim/boons';
 import type { CardInfo } from '../../sim/card';
 import type { Body, HeroId } from '../../sim/data';
+import { EMBER_SHRINE, type HazardSnapshot } from '../../sim/hazards';
 import type { MapDef } from '../../sim/map';
-import type { ObjectiveEvent, ObjectiveView } from '../../sim/modes';
+import type { ObjectiveEvent, ObjectiveView, RaidEvent, RaidSnapshot } from '../../sim/modes';
 import { type BotLevelId, type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import type { CallHeard, EmoteSeen, NextPlace, RoomLevel, Said, SeatInfo, SeatNote, Standing } from '../../sim/net/protocol';
 import type { Plain } from '../../sim/net/state';
 import { unpackTally } from '../../sim/tally';
 import type { Unit } from '../../sim/types';
+import { clone, v3 } from '../../sim/vec';
 import type { NetClient, NetWorld, PickAsk } from '../net/client';
-import type { Seat, SessionConfig, Sitting } from './session';
+import type { BoonOfferView, OathStateView, Seat, SessionConfig, Sitting } from './session';
 
 /** A room code as it is typed: five letters and digits, in capitals. */
 export const tidyRoom = (typed: string): string => typed.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -150,14 +153,19 @@ export class OnlineSession implements Sitting {
     return this.net.game;
   }
 
+  /** True for Co-op Raid rooms where all players share team 0 against The Ashen Sovereign. */
+  get coop(): boolean {
+    return this.net.coop;
+  }
+
   /** False for a room of people only, where seats nobody plays stand empty. */
   get bots(): boolean {
     return this.net.bots;
   }
 
-  /** How many seats each side has, the empty ones too: one or two in a duel, five in any other room. */
+  /** How many seats each side has, the empty ones too: 5 in Co-op/5v5, 3 in Crownfall, 1-2 in a duel. */
   get perSide(): number {
-    return Math.max(1, Math.round(this.roster.length / TEAM_COUNT));
+    return this.net.coop ? Math.max(1, this.roster.length) : Math.max(1, Math.round(this.roster.length / TEAM_COUNT));
   }
 
   /** True for free play: the practice yard with friends, where no score is kept and any form can be tried. */
@@ -168,6 +176,62 @@ export class OnlineSession implements Sitting {
   /** What the objective's rules have announced since this was last asked, oldest first, in step with the picture. */
   takeNews(): ObjectiveEvent[] {
     return this.net.drainNews();
+  }
+
+  /** High-level Raid announcements received since this was last asked, oldest first. */
+  takeRaidNews(): RaidEvent[] {
+    return this.net.drainRaidNews();
+  }
+
+  raidView(): RaidSnapshot | null {
+    return this.net.raidWire?.raid ?? null;
+  }
+
+  hazardSnapshot(): HazardSnapshot | null {
+    const wire = this.net.raidWire;
+    if (!wire) return null;
+    const s = wire.shrine;
+    const grantedBoon = s?.boonId && isBoonId(s.boonId) ? s.boonId : null;
+    return {
+      mapId: this.map.id,
+      tick: this.world.tick,
+      waveCount: (wire.hazardMask >> 4) & 0xf,
+      floodActive: (wire.hazardMask & 1) !== 0,
+      galeSurgeActive: (wire.hazardMask & 2) !== 0,
+      telegraphs: [],
+      shrine: {
+        status: s ? s.status : 'dormant',
+        pos: s ? clone(s.pos) : v3(),
+        radius: EMBER_SHRINE.defaultRadius,
+        openTick: 0,
+        expireTick: 0,
+        capturingTeam: s && s.status === 'open' && s.owner >= 0 ? s.owner : null,
+        progress: s ? s.progress : 0,
+        contested: s ? s.contested : false,
+        capturedByTeam: s && s.status === 'captured' && s.owner >= 0 ? s.owner : null,
+        grantedBoon,
+        spawnIndex: 0,
+      },
+      activeBoon:
+        s && s.status === 'captured' && s.owner >= 0 && grantedBoon
+          ? { team: s.owner, boonId: grantedBoon, startTick: 0, untilTick: this.world.tick + 1 }
+          : null,
+    };
+  }
+
+  oathState(unitId: number): OathStateView {
+    const extra = this.net.heroExtra(unitId);
+    if (extra) return { meter: extra.oathMeter, lit: extra.oathLit };
+    const u = this.world.unit(unitId);
+    return { meter: u?.oathMeter ?? 0, lit: u?.oathLit === true };
+  }
+
+  boonOffer(): BoonOfferView | null {
+    return this.net.getBoonOffer();
+  }
+
+  pickBoon(boonId: BoonId): void {
+    this.net.sendBoonPick(boonId);
   }
 
   /** Takes the objective from the picture of the match. The cart is shown where the player's own game stands it. */

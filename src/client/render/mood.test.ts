@@ -155,3 +155,127 @@ describe('ContactAO half-res pass (ssao.ts)', () => {
     expect(Number.isFinite(mock.shockAmount)).toBe(true);
   });
 });
+
+describe('Wave 2 Crucible mood, Ultra quality scaling, Reduced Motion, and live setPhaseMood', () => {
+  it('defines a volcanic-cathedral golden-ember dusk mood for crucible with rimBoost 1.25', () => {
+    const crucible = moodFor('crucible');
+    expect(MAP_MOODS.crucible).toBeDefined();
+    expect(crucible).toBe(MAP_MOODS.crucible);
+    expect(crucible.realm.rimBoost).toBe(1.25);
+    expect(crucible.realm.brazierBounce).toBeGreaterThan(1.0);
+    expect(crucible.realm.emberMotes).toBeGreaterThan(1.0);
+    expect(crucible.sunIntensity).toBeGreaterThanOrEqual(2.5);
+    expect(crucible.grade.exposure).toBeGreaterThanOrEqual(1.0);
+
+    // Distinct fog color from the 5 PvP arenas
+    const pvpFogs = new Set(['vowbridge', 'harrowmill', 'fanewood', 'bellgarth', 'hewnhollow'].map((id) => moodFor(id).fogColor));
+    expect(pvpFogs.has(crucible.fogColor)).toBe(false);
+  });
+
+  it('upgrades Desktop Ultra shadow maps cleanly while preserving dynamic DPR scaling on lower tiers', async () => {
+    const { ULTRA_SHADOW_MAP_SIZE, effectivePixelRatio, effectiveShadowMapSize } = await import('./renderer');
+    expect(effectiveShadowMapSize(QUALITY.ultra, 16384)).toBe(ULTRA_SHADOW_MAP_SIZE);
+    expect(effectiveShadowMapSize(QUALITY.ultra, 4096)).toBe(4096);
+    expect(effectiveShadowMapSize(QUALITY.high, 16384)).toBe(QUALITY.high.shadowMap);
+    expect(effectiveShadowMapSize(QUALITY.medium, 16384)).toBe(QUALITY.medium.shadowMap);
+    expect(effectiveShadowMapSize(QUALITY.low, 16384)).toBe(QUALITY.low.shadowMap);
+
+    // Dynamic DPR scales cleanly within [0.65, 1.0] without breaking cap or floor
+    expect(effectivePixelRatio(2, QUALITY.ultra, 1)).toBe(2);
+    expect(effectivePixelRatio(2, QUALITY.medium, 0.8)).toBeCloseTo(1.25 * 0.8, 5);
+    expect(effectivePixelRatio(2, QUALITY.medium, 0.2)).toBeCloseTo(1.25 * 0.65, 5);
+    expect(effectivePixelRatio(1, QUALITY.lowest, 0.65)).toBe(0.5);
+  });
+
+  it('suppresses shockPulse distortion and softens flash pulses under setReducedMotion(true)', async () => {
+    const { FinalShader, GameRenderer, REDUCED_MOTION_FLASH_CAP } = await import('./renderer');
+    const mock = {
+      reducedMotion: false,
+      shockAmount: 0.75,
+      shockPhase: 0.2,
+      shockCenter: new THREE.Vector2(0.5, 0.5),
+      finalMaterial: { uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms) },
+    };
+    mock.finalMaterial.uniforms.shockPulse!.value = 0.75;
+    mock.finalMaterial.uniforms.flash!.value = 0.9;
+
+    GameRenderer.prototype.setReducedMotion.call(mock, true);
+    expect(mock.reducedMotion).toBe(true);
+    expect(mock.shockAmount).toBe(0);
+    expect(mock.finalMaterial.uniforms.shockPulse!.value).toBe(0);
+    expect(mock.finalMaterial.uniforms.flash!.value).toBeLessThanOrEqual(REDUCED_MOTION_FLASH_CAP);
+
+    // Subsequent shock() calls are suppressed completely
+    GameRenderer.prototype.shock.call(mock, 0.9, 0.4, 0.4);
+    expect(mock.shockAmount).toBe(0);
+
+    // Subsequent flash() calls are softened and capped
+    mock.finalMaterial.uniforms.flash!.value = 0;
+    GameRenderer.prototype.flash.call(mock, 0xff4400, 1.0);
+    expect(mock.finalMaterial.uniforms.flash!.value).toBeGreaterThan(0);
+    expect(mock.finalMaterial.uniforms.flash!.value).toBeLessThanOrEqual(REDUCED_MOTION_FLASH_CAP);
+  });
+
+  it('dynamically updates sky tint, sun light, fog, and hero rim via setPhaseMood and honors fogRelief', async () => {
+    const { FinalShader, GameRenderer } = await import('./renderer');
+    const { FOG_RELIEF_DENSITY_CAP } = await import('./phaseMood');
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(DEFAULT_MOOD.fogColor, DEFAULT_MOOD.fogDensity);
+    const sun = new THREE.DirectionalLight(DEFAULT_MOOD.sunColor, DEFAULT_MOOD.sunIntensity);
+    sun.position.set(-70, 40, 40);
+    const fill = new THREE.HemisphereLight(DEFAULT_MOOD.skyLight, DEFAULT_MOOD.groundLight, 0);
+    const skyMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), skyMat);
+    sky.name = 'sky';
+    scene.add(sun, sun.target, fill, sky);
+    scene.environment = new THREE.Texture();
+
+    const skin = new Skin();
+    const mat = skin.wear(new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+    const shader = {
+      vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+      uniforms: {},
+    } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    mat.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+
+    const base = moodFor('crucible');
+    const mock = {
+      scene,
+      renderer: { toneMappingExposure: 1 },
+      mood: base,
+      baseMood: base,
+      phaseName: 'base' as const,
+      phaseBlend: 0,
+      fogRelief: false,
+      finalMaterial: { uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms) },
+      applyGrade: GameRenderer.prototype['applyGrade'],
+    };
+
+    // Transition into full Ember Eclipse without fog relief
+    const eclipse = GameRenderer.prototype.setPhaseMood.call(mock, 'emberEclipse', 1, false);
+    const fog = scene.fog as THREE.FogExp2;
+    expect(fog.color.getHex()).toBe(eclipse.fogColor);
+    expect(fog.density).toBeCloseTo(eclipse.fogDensity, 6);
+    expect(sun.color.getHex()).toBe(eclipse.sunColor);
+    expect(sun.intensity).toBeCloseTo(eclipse.sunIntensity, 5);
+    expect(shader.uniforms.rimScale!.value).toBeCloseTo(1.65, 5);
+    expect(skyMat.color.r).toBeLessThan(0.5);
+    expect(fill.intensity).toBe(0);
+
+    // Enable Fog/Darkness Relief during Ember Eclipse: caps fog density <= 0.45 * base and lifts ambient floor
+    const relieved = GameRenderer.prototype.setPhaseMood.call(mock, 'emberEclipse', 1, true);
+    expect(fog.density).toBeLessThanOrEqual(base.fogDensity * FOG_RELIEF_DENSITY_CAP + 1e-6);
+    expect(relieved.realm.heroDarks![0]).toBeGreaterThan(base.realm.heroDarks![0]);
+    expect(fill.intensity).toBeGreaterThanOrEqual(0.35);
+    expect(scene.environmentIntensity).toBeGreaterThanOrEqual(1.18);
+
+    // Reset globals back to DEFAULT_MOOD so other tests stay clean
+    applyWorldMoodGlobals(DEFAULT_MOOD, DEFAULT_MOOD.sunDir);
+    skin.dispose();
+    sky.geometry.dispose();
+    skyMat.dispose();
+    scene.environment.dispose();
+  });
+});

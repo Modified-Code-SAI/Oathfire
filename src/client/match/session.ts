@@ -5,19 +5,23 @@
 // Bots are the ones the match server uses (`src/sim/bots`): each tick they produce the same
 // input a keyboard and mouse would, so nothing here is special to them.
 
+import { type BoonId, isBoonId } from '../../sim/boons';
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../sim/bots/brain';
 import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../../sim/bots/levels';
 import { navFor } from '../../sim/bots/nav';
+import type { BotObjective } from '../../sim/bots/objective';
 import { botBuild } from '../../sim/bots/profiles';
+import { chooseRaidTarget, evadeTelegraphDir } from '../../sim/bots/raidBrain';
 import type { CallId } from '../../sim/calls';
 import type { CardInfo } from '../../sim/card';
 import { type Body, type Build, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, TICK_RATE, heroName } from '../../sim/data';
+import type { HazardSnapshot } from '../../sim/hazards';
 import type { MapDef } from '../../sim/map';
-import { MATCH_MAPS } from '../../sim/maps';
+import { CRUCIBLE, MATCH_MAPS } from '../../sim/maps';
 import { PRACTICE_YARD } from '../../sim/maps/yardProps';
 import { MatchCore, pickTeam, playAt } from '../../sim/matchCore';
-import { type ObjectiveEvent, type ObjectiveView, startHomeRun } from '../../sim/modes';
-import { DUEL, type DuelSize, MATCH_YARD, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective } from '../../sim/net/arena';
+import { type ObjectiveEvent, type ObjectiveView, type RaidEvent, type RaidSnapshot, startHomeRun } from '../../sim/modes';
+import { DUEL, type DuelSize, MATCH_YARD, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective, isRaidGame } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { MapCollision } from '../../sim/physics';
 import { Sim } from '../../sim/sim';
@@ -44,6 +48,18 @@ export interface HeroAsk {
 
 /** How a change of hero asked for stands: made at once, waiting for the gate, or nothing to change. */
 export type HeroSwitch = 'now' | 'waiting' | 'same';
+
+/** Active Boon Draft offer shown to the local player. */
+export interface BoonOfferView {
+  choices: BoonId[];
+  deadlineSec: number;
+}
+
+/** Authoritative Oath heat & Lit state for one unit. */
+export interface OathStateView {
+  meter: number;
+  lit: boolean;
+}
 
 /** How a match against bots is won. */
 export const SKIRMISH = {
@@ -85,6 +101,8 @@ export interface SessionConfig {
    * one against one, to the Gauntlet's own count and clock.
    */
   gauntlet?: { bout: number; foe: HeroId; body: Body };
+  /** Active Roguelite Gauntlet Oath Boons applied to the player's hero at match start. */
+  gauntletBoons?: BoonId[];
   /**
    * Against bots: bots that match the player (matched.ts). Where on the line from Super easy (0) to Extreme (5) the
    * bots start, to be eased or sharpened as the match goes. Left out, they play `difficulty` all match.
@@ -139,14 +157,25 @@ export interface Sitting {
   seatOf(unitId: number): Seat | undefined;
   /** The seat that should be credited for something a unit did: a thrall's work counts for its necromancer. */
   creditTo(unitId: number | null): Seat | undefined;
+  /** Live Raid state (boss, mobs, seals, stage, embers, extraction, PvPvE scores, telegraphs), or null outside Raid. */
+  raidView(): RaidSnapshot | null;
+  /** Live arena hazard & Ember Surge Shrine snapshot, or null when hazards are inactive. */
+  hazardSnapshot(): HazardSnapshot | null;
+  /** Authoritative Oath heat meter (`0..100`) and Lit status for `unitId`. */
+  oathState(unitId: number): OathStateView;
+  /** Pending Oath Boon Draft offer awaiting selection by the local player, or null. */
+  boonOffer(): BoonOfferView | null;
+  /** Selects an offered Oath Boon for the local player. */
+  pickBoon(boonId: BoonId): void;
 }
 
 /**
- * The map a sitting of `config` is played on here in the browser: the practice yard's own, an objective mode's map,
- * or the Proving Yard for a skirmish or a duel.
+ * The map a sitting of `config` is played on here in the browser: the practice yard's own, The Ashen Crucible
+ * for Raid/Crownfall, an objective mode's map, or the Proving Yard for a skirmish or a duel.
  */
 export const placeOf = (config: Pick<SessionConfig, 'mode' | 'game' | 'map'>): MapDef => {
   if (config.mode === 'practice') return PRACTICE_YARD;
+  if (config.game && isRaidGame(config.game)) return CRUCIBLE;
   return config.game && isObjective(config.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : MATCH_YARD;
 };
 
@@ -175,6 +204,8 @@ export class Session extends MatchCore<Seat> implements Sitting {
   private duelFoes: Array<{ world: BotWorld; hero: HeroId }> = [];
   /** What the objective mode has announced and the screen has not yet been told. See `takeNews`. */
   private news: ObjectiveEvent[] = [];
+  /** What the Raid controller has announced since `takeRaidNews` was last called. */
+  private raidNews: RaidEvent[] = [];
 
   /** A change of hero the player has asked for, waiting for them to reach their gate. */
   private wanted_: HeroAsk | null = null;
@@ -194,11 +225,17 @@ export class Session extends MatchCore<Seat> implements Sitting {
     const duel = config.mode !== 'practice' && config.game === 'duel';
     // Two against two lays the pair shares over those too; a bout of the Gauntlet is one against one.
     const pairs = duel && !config.gauntlet && duelSize(config.duelSize) === 2;
-    super(new Sim(collision, map, { practice: config.mode === 'practice', duel, pairs }), map, collision);
+    const hazards = config.mode !== 'practice';
+    super(new Sim(collision, map, { practice: config.mode === 'practice', duel, pairs, hazards, hazardSeed: seed }), map, collision);
     this.config = config;
     this.mode = config.mode;
-    // Free play is only played online: asked for here, it is a skirmish. A duel is played here against bots.
-    this.game = config.mode === 'practice' ? null : config.game && (isObjective(config.game) || config.game === 'duel') ? config.game : 'skirmish';
+    // Free play is only played online: asked for here, it is a skirmish. Raid, Crownfall, Objective, and Duel run locally.
+    this.game =
+      config.mode === 'practice'
+        ? null
+        : config.game && (isObjective(config.game) || isRaidGame(config.game) || config.game === 'duel')
+          ? config.game
+          : 'skirmish';
     const rng = seededRng(seed);
     // The bots' builds are rolled apart from everything else, so the teams of a seeded match stay as they were.
     const forms = seededRng(seed ^ 0x5f0f3a17);
@@ -219,30 +256,57 @@ export class Session extends MatchCore<Seat> implements Sitting {
     };
 
     if (config.mode === 'practice') {
+      this.enableHazards(false);
       this.me = sit(0, 0, config.hero, config.body, false, null);
+      if (config.gauntletBoons?.length) {
+        for (const boon of config.gauntletBoons) this.sim.applyBoon(this.me.unit.id, boon);
+      }
       return;
     }
 
+    this.enableHazards(true);
     const nav = navFor(this.map, collision);
     // Bots that match the player start where their last matches left them, and move as this one goes.
     const matched = config.matched !== undefined && Number.isFinite(config.matched) ? config.matched : null;
     if (matched !== null) this.matcher = new Matcher(matched);
     const levels: { friends: BotLevel; foes: BotLevel } = matched !== null ? levelsAt(matched) : SKIRMISH.levels[config.difficulty ?? 'normal'];
-    if (this.game !== null && isObjective(this.game)) this.openRules(this.game, seed & 1);
-    const objective = this.botGoal();
+    const raidGame = this.game !== null && isRaidGame(this.game);
+    const coopRaid = this.game === 'raid';
+
+    if (this.game !== null && isObjective(this.game)) {
+      this.openRules(this.game, seed & 1);
+    } else if (raidGame) {
+      this.openRaid(coopRaid ? 'coop' : 'pvpve', coopRaid ? 1 : 6, {
+        seatCount: coopRaid ? SEATS_PER_TEAM : 6,
+        seed: seed || 1,
+      });
+    }
+
+    const objective = raidGame ? this.raidBotObjective() : this.botGoal();
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
     }));
     this.worlds = worlds;
     // A duel is one against one, or two against two, to its own count and on its own clock.
     // A bout of the Gauntlet is one against one, against the hero it names, to its own count and on its own clock.
+    // Co-op Raid seats 5 heroes on team 0; Crownfall seats 3 heroes per team.
     const bout = duel ? (config.gauntlet ?? null) : null;
-    const size = bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
+    const teamCount = coopRaid ? 1 : TEAM_COUNT;
+    const size = raidGame ? (coopRaid ? SEATS_PER_TEAM : 3) : bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
     if (duel) this.target = bout ? GAUNTLET.target : DUEL.target[size as DuelSize];
-    this.ticksLeft = this.rules ? this.rules.view.matchClock : (bout ? GAUNTLET.minutes : duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
+    this.ticksLeft = this.raid
+      ? this.raid.getView().clockTicks
+      : this.rules
+        ? this.rules.view.matchClock
+        : (bout ? GAUNTLET.minutes : duel ? DUEL.minutes : SKIRMISH.minutes) * 60 * TICK_RATE;
     let me: Seat | null = null;
-    for (let team = 0; team < TEAM_COUNT; team++) {
-      const heroes = bout && team === 1 ? [bout.foe] : duel ? pickSide(rng, team === 0 ? config.hero : null) : pickTeam(rng, team === 0 ? config.hero : null);
+    for (let team = 0; team < teamCount; team++) {
+      const heroes =
+        bout && team === 1
+          ? [bout.foe]
+          : duel
+            ? pickSide(rng, team === 0 ? config.hero : null)
+            : pickTeam(rng, team === 0 ? config.hero : null);
       for (let slot = 0; slot < size; slot++) {
         const hero = heroes[slot % heroes.length]!;
         if (team === 0 && slot === 0) {
@@ -263,12 +327,78 @@ export class Session extends MatchCore<Seat> implements Sitting {
       }
     }
     this.me = me!;
+    if (config.gauntletBoons?.length) {
+      for (const boon of config.gauntletBoons) this.sim.applyBoon(this.me.unit.id, boon);
+    }
     // Everyone runs out of their gate at the start, as they will each time they come back.
     if (this.rules) startHomeRun(this.sim);
   }
 
+  private raidBotObjective(): BotObjective {
+    const flanks = this.map.objective?.flanks ?? [[], []];
+    return {
+      flanks,
+      flankChance: () => 0.25,
+      goal: (unit) => {
+        if (!this.raid) return null;
+        const view = this.raid.getView();
+        const decision = chooseRaidTarget(unit.pos, unit.team, view);
+        if (!decision) return null;
+        const radius = decision.kind === 'seal' || decision.kind === 'extraction' ? 3.5 : 5.0;
+        return { pos: decision.pos, radius };
+      },
+    };
+  }
+
   get objective(): ObjectiveView | null {
     return this.rules ? this.rules.view : null;
+  }
+
+  override raidView(): RaidSnapshot | null {
+    return super.raidView();
+  }
+
+  hazardSnapshot(): HazardSnapshot | null {
+    return this.sim.hazardsEnabled ? this.sim.getHazardSnapshot() : null;
+  }
+
+  oathState(unitId: number): OathStateView {
+    const st = this.sim.oath.stateOf(unitId);
+    return { meter: st.meter, lit: st.lit };
+  }
+
+  boonOffer(): BoonOfferView | null {
+    if (!this.raid) return null;
+    const view = this.raid.getView();
+    if (view.stage !== 'boonDraft' || view.pickedBoons[this.me.index] !== undefined) return null;
+    const choices = view.boonChoices.filter(isBoonId);
+    if (choices.length === 0) return null;
+    return { choices, deadlineSec: Math.max(0, view.boonDraftTicks / TICK_RATE) };
+  }
+
+  pickBoon(boonId: BoonId): void {
+    if (!isBoonId(boonId)) return;
+    if (this.raid) {
+      if (!this.pickRaidBoon(this.me.index, boonId)) return;
+      // Auto-draft for bot seats once the local player selects a boon so Raid advances immediately to the Sovereign.
+      const rv = this.raid.getView();
+      if (rv.stage === 'boonDraft' && rv.boonChoices.length > 0) {
+        for (const s of this.seats) {
+          if (s === this.me || rv.pickedBoons[s.index] !== undefined) continue;
+          const pick = rv.boonChoices[s.index % rv.boonChoices.length];
+          if (pick) this.pickRaidBoon(s.index, pick);
+        }
+      }
+      return;
+    }
+    this.sim.applyBoon(this.me.unit.id, boonId);
+  }
+
+  /** What the Raid controller has announced since this was last asked, oldest first. */
+  takeRaidNews(): RaidEvent[] {
+    const out = this.raidNews;
+    if (out.length > 0) this.raidNews = [];
+    return out;
   }
 
   /**
@@ -421,7 +551,23 @@ export class Session extends MatchCore<Seat> implements Sitting {
     if (this.over) return [];
     // A change of hero waiting for the gate is made as the player reaches it, or comes back there from a defeat.
     if (this.wanted_ && this.mayChange()) this.change();
-    for (const s of this.seats) this.inputs.set(s.unit.id, s.bot ? s.bot.think() : s === this.me ? cmd : NO_INPUT);
+    const raidTelegraphs = this.raid ? this.raid.getTelegraphs() : null;
+    for (const s of this.seats) {
+      let next = s.bot ? s.bot.think() : s === this.me ? cmd : NO_INPUT;
+      if (s.bot && raidTelegraphs && raidTelegraphs.length > 0 && s.unit.alive) {
+        const evade = evadeTelegraphDir(s.unit.pos, raidTelegraphs);
+        if (evade) {
+          const sinYaw = Math.sin(next.yaw);
+          const cosYaw = Math.cos(next.yaw);
+          next = {
+            ...next,
+            moveX: evade.x * cosYaw - evade.z * sinYaw,
+            moveZ: -evade.x * sinYaw - evade.z * cosYaw,
+          };
+        }
+      }
+      this.inputs.set(s.unit.id, next);
+    }
     this.sim.step(this.inputs);
     const events = this.sim.events;
     this.sim.events = [];
@@ -439,6 +585,16 @@ export class Session extends MatchCore<Seat> implements Sitting {
       this.matcher?.fell(this.sim.tick, fallen.team === this.me.team, fallen === this.me, by === this.me);
     }
     this.ticksPlayed++;
+    if (this.raid) {
+      const raidEvents = this.stepRaid();
+      if (this.sim.events.length > 0) {
+        events.push(...this.sim.events);
+        this.sim.events = [];
+      }
+      if (raidEvents.length > 0) this.raidNews.push(...raidEvents);
+      this.ticksLeft = this.raid.getView().clockTicks;
+      return events;
+    }
     if (rules) {
       const news = this.playRules(rules, lost, () => {
         // A new round sends everyone home, which the rules tell as each hero coming back.

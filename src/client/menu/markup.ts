@@ -15,13 +15,20 @@ const heroButton = (id: HeroId): string => {
 const modeButton = (mode: Mode, name: string, line: string, soon = false): string =>
   `<button type="button" data-mode="${mode}"${soon ? ' class="soon" disabled' : ''}>${MODE_MARKS[mode]}<b>${name}</b><span>${line}</span>${soon ? '<i>Soon</i>' : ''}</button>`;
 
+const PVP_MAPS = MAP_CARDS.filter((m) => !m.raid);
+const CRUCIBLE_CARD = MAP_CARDS.find((m) => m.id === 'crucible') ?? {
+  id: 'crucible',
+  name: 'The Ashen Crucible',
+  line: 'A volcanic sanctuary ringed by magma, seat of the Ashen Sovereign.',
+};
+
 export const menuMarkup = (): string => `
       <img class="m-backdrop" alt="" draggable="false">
       <div class="m-veil"></div>
       <section class="m-title">
         <div class="t-mark">
           <h1>Oathfire</h1>
-          <p>Eight heroes &middot; five against five</p>
+          <p>Eight heroes &middot; 5v5 arenas &middot; Ashen Crown raids</p>
         </div>
         <div class="t-foot">
           <div class="t-actions">
@@ -42,6 +49,7 @@ export const menuMarkup = (): string => `
           <button type="button" data-page="trials">Trials</button>
           <button type="button" data-page="challenges">Season</button>
           <button type="button" data-page="career">Career</button>
+          <button type="button" class="m-codex-btn" data-codex-open="true">Codex<em class="m-codex-badge" aria-hidden="true"></em></button>
           <button type="button" data-page="settings">Settings</button>
         </nav>
         <div class="account hidden">
@@ -54,15 +62,26 @@ export const menuMarkup = (): string => `
           <p><b>New to Oathfire?</b> Play a guided first match: Ember Run on Vowbridge against easy bots, with a list of things to try, from your first steps to your ultimate.</p>
           <div><button type="button" class="mg-go">Play the guided match</button><button type="button" class="mg-no">No thanks</button></div>
         </div>
+        <div class="m-blade" role="navigation" aria-label="Quick launch">
+          <button type="button" class="blade-btn" data-blade="pvp5v5"><b>Play 5v5</b><span>Ember Run &middot; Stronghold &middot; Signal Fires &middot; Skirmish</span></button>
+          <button type="button" class="blade-btn blade-raid" data-blade="raid"><b>Siege of the Ashen Crown</b><span>1&ndash;5P Co-op Raid &amp; 3v3vBoss Crownfall &middot; Ashen Crucible</span><em class="blade-pill">RAID</em></button>
+          <button type="button" class="blade-btn" data-blade="gauntlet"><b>Gauntlet</b><span>Endless 1v1 bouts with mid-run Oath Boon drafts</span><em class="blade-pill boon">BOONS</em></button>
+          <button type="button" class="blade-btn" data-blade="private"><b>Private Room / Code</b><span>Host friends or join by 5-character room code</span></button>
+          <div class="blade-row">
+            <button type="button" class="blade-mini" data-blade="heroes"><b>Heroes &amp; Loadout</b></button>
+            <button type="button" class="blade-mini" data-blade="codex"><b>Codex</b><em class="blade-codex-dot"></em></button>
+            <button type="button" class="blade-mini" data-blade="settings"><b>Settings</b></button>
+          </div>
+        </div>
         <h2 class="m-h">Choose how to play</h2>
         <div class="modes">
-          ${modeButton('skirmish', 'Match against bots', 'Five against five, or a duel of one or two a side, with a bot in every seat but yours.')}
-          ${modeButton('online', 'Online match', 'Five against five with real players. Opens when the game server is switched on.', true)}
+          ${modeButton('skirmish', 'Match against bots', '5v5 arenas, Ashen Crown Raid, Gauntlet, or Duels with smart bots.')}
+          ${modeButton('online', 'Online match', '5v5, Co-op Raid, or Crownfall with real players. Opens when the match server is on.', true)}
           ${modeButton('practice', 'Practice yard', 'Dummies to hit and hurt friends to heal, with no one shooting back.')}
         </div>
         <button type="button" class="mg-again hidden">Play the guided first match &rsaquo;</button>
         <div class="m-sub rank-block">
-          <div class="rank-kind"><button type="button" data-ranked="off"><b>Casual</b><i>Objective, map and bots</i></button><button type="button" data-ranked="on"><b>Ranked ladder</b><i>Bronze to Champion</i></button><button type="button" data-ranked="gauntlet"><b>Gauntlet</b><i>Beat bot after bot</i></button></div>
+          <div class="rank-kind"><button type="button" data-ranked="off"><b>Casual</b><i>Objective, raid &amp; bots</i></button><button type="button" data-ranked="on"><b>Ranked ladder</b><i>Bronze to Champion</i></button><button type="button" data-ranked="gauntlet"><b>Gauntlet</b><i>Roguelite Boons</i></button></div>
         </div>
         <div class="m-sub ladder-block hidden"></div>
         <div class="m-sub gauntlet-block hidden"></div>
@@ -72,9 +91,19 @@ export const menuMarkup = (): string => `
           <div class="duel-size hidden">${([1, 2] as const).map((n) => `<button type="button" data-duel="${n}"><b>${DUEL_CARDS[n].name}</b><i>${DUEL_CARDS[n].line}</i></button>`).join('')}</div>
           <p class="g-line"></p>
         </div>
+        <div class="m-sub raid-block hidden">
+          <h3>The Ashen Crucible<em class="mp-line">${CRUCIBLE_CARD.line}</em></h3>
+          <div class="raid-card">
+            <img alt="" draggable="false" src="${mapPicture(CRUCIBLE_CARD.id)}">
+            <div class="raid-variants">
+              <button type="button" data-raid-variant="raid"><b>1&ndash;5P Co-op Siege</b><i>Break 2 Seals &middot; Draft Boons &middot; Topple Malrik</i></button>
+              <button type="button" data-raid-variant="raidPvPvE"><b>3v3vBoss Crownfall</b><i>Race Seals for Relics &middot; Contest Malrik &middot; Extract</i></button>
+            </div>
+          </div>
+        </div>
         <div class="m-sub maps-block">
           <h3>Map<em class="mp-line"></em></h3>
-          <div class="maps" style="--maps:${MAP_CARDS.length}">${MAP_CARDS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
+          <div class="maps" style="--maps:${PVP_MAPS.length}">${PVP_MAPS.map((m) => `<button type="button" data-map="${m.id}"><img alt="" draggable="false" src="${mapPicture(m.id)}"><b>${m.name}</b></button>`).join('')}</div>
         </div>
         <div class="m-sub levels-block">
           <h3><span class="l-head">Bots</span><button type="button" class="l-match" aria-pressed="false"${hintAttrs('Bots that ease off or sharpen as you play, so matches stay close', false)}><i></i>Match me</button></h3>
@@ -82,7 +111,7 @@ export const menuMarkup = (): string => `
           <p class="l-line"></p>
         </div>
         <div class="m-sub online hidden">
-          <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Host friends: a match, a duel or free play</i></button></div>
+          <div class="o-kind"><button type="button" data-kind="quick"><b>Quick play</b><i>Play with whoever is online</i></button><button type="button" data-kind="private"><b>Private room</b><i>Host friends: 5v5, Raid, Duel or Free play</i></button></div>
           <div class="o-bots"><span>Bots</span><button type="button" data-bots="on"><b>Fill empty seats</b><i>Bots play every seat nobody does</i></button><button type="button" data-bots="off"><b>No bots</b><i>Only the people in the room</i></button></div>
           <label>Your name<input type="text" class="o-name" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false"></label>
           <label>Room code<input type="text" class="o-room" maxlength="5" placeholder="New room" autocomplete="off" spellcheck="false"></label>

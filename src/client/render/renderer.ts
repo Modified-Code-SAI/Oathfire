@@ -10,12 +10,121 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { type QualityProfile, fittedFov, verticalFov } from '../settings';
 import './darkLights';
+import { setHaze } from './haze';
+import { setHeroDarks, setHeroRelief } from './heroSurface';
 import { keepShaders, setWarmer } from './keepShaders';
 import { DEFAULT_MOOD, type Mood } from './mood';
+import { type PhasePresetName, blendMood } from './phaseMood';
+import { setHeroRimScale } from './rig';
 import './safeShading';
 import { ContactAO } from './ssao';
-import { SunRays } from './sunRays';
+import { SunRays, setSunRays } from './sunRays';
 import { trailMaterials } from './trample';
+import { SUN_DIR } from './yard';
+
+export type RendererPhaseMood = 'base' | PhasePresetName;
+
+/** Desktop Ultra shadow map resolution target (clamped to WebGL `MAX_TEXTURE_SIZE`). */
+export const ULTRA_SHADOW_MAP_SIZE = 8192;
+/** Dynamic DPR resolution scale bounds for lower quality tiers & tablets. */
+export const DYNAMIC_DPR_BOUNDS = { min: 0.65, max: 1.0 } as const;
+/** Flash softening factors applied when Reduced Motion accessibility mode is active. */
+export const REDUCED_MOTION_FLASH_SCALE = 0.35;
+export const REDUCED_MOTION_FLASH_CAP = 0.25;
+
+/**
+ * Resolves the effective directional shadow map size for `profile`:
+ * Desktop Ultra (`ultraPost: true`) upgrades to up to 8192px (clamped to GPU `maxTextureSize`),
+ * while lower tiers keep their budget-friendly map sizes.
+ */
+export const effectiveShadowMapSize = (profile: QualityProfile, maxTextureSize = ULTRA_SHADOW_MAP_SIZE): number => {
+  const cap = Number.isFinite(maxTextureSize) && maxTextureSize >= 512 ? maxTextureSize : ULTRA_SHADOW_MAP_SIZE;
+  const target = profile.ultraPost ? Math.max(profile.shadowMap, ULTRA_SHADOW_MAP_SIZE) : profile.shadowMap;
+  return Math.min(cap, Math.max(512, target));
+};
+
+/**
+ * Resolves effective pixel ratio with dynamic DPR scaling support for lower tiers & tablets
+ * while keeping crisp native/capped DPR on Desktop High/Ultra.
+ */
+export const effectivePixelRatio = (
+  devicePixelRatio: number,
+  profile: QualityProfile,
+  dynamicScale = 1,
+): number => {
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const clampedScale = Number.isFinite(dynamicScale)
+    ? Math.max(DYNAMIC_DPR_BOUNDS.min, Math.min(DYNAMIC_DPR_BOUNDS.max, dynamicScale))
+    : 1;
+  const base = Math.min(dpr, profile.pixelRatioCap);
+  return Math.max(0.5, base * clampedScale);
+};
+
+const phaseSunGlow = new THREE.Color();
+const phaseSunOffset = new THREE.Vector3();
+
+/** Applies an effective blended `Mood` directly to live scene lights, sky tint, fog, and hero shading globals. */
+export const applyScenePhaseMood = (
+  scene: THREE.Scene,
+  mood: Mood,
+  fogRelief = false,
+): void => {
+  const realm = mood.realm;
+  if (scene.fog instanceof THREE.FogExp2) {
+    scene.fog.color.setHex(mood.fogColor);
+    scene.fog.density = mood.fogDensity;
+  } else {
+    scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
+  }
+
+  SUN_DIR.set(mood.sunDir[0], mood.sunDir[1], mood.sunDir[2]).normalize();
+  const [hazeHex, hazeStrength, hazeReach] = realm.sunHaze ?? [0x000000, 0, 100];
+  phaseSunGlow.setHex(hazeHex).multiplyScalar(hazeStrength);
+  setHaze(SUN_DIR, phaseSunGlow, hazeReach);
+  setSunRays(SUN_DIR, ...(realm.sunRays ?? [0, 0]), hazeHex);
+  setHeroRelief(realm.heroRelief ?? 0);
+  const [most = 0, knee, toe] = realm.heroDarks ?? [];
+  setHeroDarks(most, knee, toe);
+  setHeroRimScale(realm.rimBoost ?? 1);
+
+  if (scene.environment) {
+    scene.environmentIntensity = realm.skyLight;
+  }
+
+  const [skyR, skyG, skyB] = realm.skyTint ?? [1, 1, 1];
+  const skyBright = realm.skyBright;
+
+  scene.traverse((node) => {
+    if ((node as THREE.DirectionalLight).isDirectionalLight) {
+      const sun = node as THREE.DirectionalLight;
+      sun.color.setHex(mood.sunColor);
+      sun.intensity = mood.sunIntensity;
+      const dist = phaseSunOffset.subVectors(sun.position, sun.target.position).length();
+      if (dist > 1) {
+        sun.position.copy(SUN_DIR).multiplyScalar(dist).add(sun.target.position);
+      }
+      return;
+    }
+    if ((node as THREE.HemisphereLight).isHemisphereLight) {
+      const fill = node as THREE.HemisphereLight;
+      fill.color.setHex(mood.skyLight);
+      fill.groundColor.setHex(mood.groundLight);
+      // Once IBL environment lighting is active, keep fill at 0 normally, or raise a soft floor under Fog Relief.
+      fill.intensity = scene.environment
+        ? fogRelief
+          ? Math.max(0.35, mood.skyLightIntensity * 0.25)
+          : 0
+        : mood.skyLightIntensity;
+      return;
+    }
+    if (node.name === 'sky' && (node as THREE.Mesh).isMesh) {
+      const mat = (node as THREE.Mesh).material;
+      if (mat instanceof THREE.MeshBasicMaterial) {
+        mat.color.setRGB(skyR * skyBright, skyG * skyBright, skyB * skyBright);
+      }
+    }
+  });
+};
 
 /**
  * NaN / Infinity-safe bloom high-pass fragment shader.
@@ -305,6 +414,12 @@ export class GameRenderer {
   /** Extra degrees of field of view, for teleport kicks and charge focus. */
   fovOffset = 0;
   private mood: Mood = DEFAULT_MOOD;
+  private baseMood: Mood = DEFAULT_MOOD;
+  private phaseName: RendererPhaseMood = 'base';
+  private phaseBlend = 0;
+  private fogRelief = false;
+  private reducedMotion = false;
+  private dynamicDprScale = 1;
   private shockAmount = 0;
   private shockPhase = 0;
   private readonly shockCenter = new THREE.Vector2(0.5, 0.5);
@@ -444,18 +559,125 @@ export class GameRenderer {
     (u.tintLights!.value as THREE.Vector3).set(...g.lights);
   }
 
-  /** Sets the haze, exposure and colour grade that go with a mood. */
+  /** Sets the base arena mood (haze, exposure, colour grade), preserving active phase / Fog Relief state. */
   setMood(mood: Mood): void {
-    this.mood = mood;
-    this.scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
-    this.renderer.toneMappingExposure = mood.grade.exposure;
+    this.baseMood = mood;
+    if (this.phaseName === 'base' && !this.fogRelief) {
+      this.mood = mood;
+      this.scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
+      this.renderer.toneMappingExposure = mood.grade.exposure;
+      this.applyGrade();
+      return;
+    }
+    this.setPhaseMood(this.phaseName, this.phaseBlend, this.fogRelief);
+  }
+
+  /**
+   * Blends the active scene mood in real time toward `'emberSurge'` or `'emberEclipse'`
+   * (or back to `'base'`), dynamically updating sky tint, sun light, fog density/color,
+   * colour grade, and hero silhouette rim boost. When `fogRelief === true`, clamps fog
+   * density and raises the ambient floor & hero darks lift for crisp visibility.
+   */
+  setPhaseMood(phase: RendererPhaseMood, blend: number, fogRelief: boolean): Mood {
+    this.phaseName = phase;
+    this.phaseBlend = Number.isFinite(blend) ? Math.max(0, Math.min(1, blend)) : 0;
+    this.fogRelief = Boolean(fogRelief);
+    const effective = blendMood(
+      this.baseMood,
+      this.phaseName === 'base' ? null : this.phaseName,
+      this.phaseName === 'base' ? 0 : this.phaseBlend,
+      this.fogRelief,
+    );
+    this.mood = effective;
+    applyScenePhaseMood(this.scene, effective, this.fogRelief);
+    this.renderer.toneMappingExposure = effective.grade.exposure;
     this.applyGrade();
+    return effective;
+  }
+
+  /** Returns the currently active blended mood (base + phase + Fog Relief). */
+  getEffectiveMood(): Mood {
+    return this.mood;
+  }
+
+  /** Returns the current phase mood parameters for diagnostics & tests. */
+  getPhaseState(): { phase: RendererPhaseMood; blend: number; fogRelief: boolean } {
+    return { phase: this.phaseName, blend: this.phaseBlend, fogRelief: this.fogRelief };
+  }
+
+  /**
+   * Enables or disables Reduced Motion accessibility mode:
+   * suppresses screen-space `shockPulse` distortion completely and softens impact flash pulses.
+   */
+  setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = Boolean(reduced);
+    if (this.reducedMotion) {
+      this.shockAmount = 0;
+      this.shockPhase = 0;
+      if (this.finalMaterial?.uniforms?.shockPulse) {
+        this.finalMaterial.uniforms.shockPulse.value = 0;
+      }
+      if (this.finalMaterial?.uniforms?.flash) {
+        const cur = this.finalMaterial.uniforms.flash.value as number;
+        this.finalMaterial.uniforms.flash.value = Math.min(cur, REDUCED_MOTION_FLASH_CAP);
+      }
+    }
+  }
+
+  get isReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+
+  /** Effective directional shadow map resolution (upgrades Desktop Ultra cleanly up to GPU max texture size). */
+  getShadowMapSize(): number {
+    const maxTex = this.renderer?.capabilities?.maxTextureSize ?? ULTRA_SHADOW_MAP_SIZE;
+    return effectiveShadowMapSize(this.profile, maxTex);
+  }
+
+  /** Applies the active shadow map resolution to a directional light (or every directional light in the scene). */
+  applyShadowQuality(sun?: THREE.DirectionalLight): void {
+    const size = this.getShadowMapSize();
+    const updateLight = (light: THREE.DirectionalLight): void => {
+      if (light.shadow.mapSize.x === size && light.shadow.mapSize.y === size) return;
+      light.shadow.mapSize.set(size, size);
+      light.shadow.map?.dispose();
+      light.shadow.map = null;
+    };
+    if (sun) {
+      updateLight(sun);
+      return;
+    }
+    this.scene.traverse((node) => {
+      if ((node as THREE.DirectionalLight).isDirectionalLight) {
+        updateLight(node as THREE.DirectionalLight);
+      }
+    });
+  }
+
+  /**
+   * Sets a dynamic resolution multiplier (`0.65..1.0`) for frame-paced DPR scaling on tablets
+   * and lower-tier GPUs without reallocating render targets when changes are negligible.
+   */
+  setDynamicDprScale(scale: number): void {
+    const clamped = Number.isFinite(scale)
+      ? Math.max(DYNAMIC_DPR_BOUNDS.min, Math.min(DYNAMIC_DPR_BOUNDS.max, scale))
+      : 1;
+    if (Math.abs(clamped - this.dynamicDprScale) < 0.01) return;
+    this.dynamicDprScale = clamped;
+    this.resize();
+  }
+
+  /** Returns the current effective pixel ratio after quality cap and dynamic DPR scale. */
+  getEffectivePixelRatio(): number {
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return effectivePixelRatio(dpr, this.profile, this.dynamicDprScale);
   }
 
   setQuality(profile: QualityProfile): void {
     this.profile = profile;
     this.disposePipeline();
     this.buildPipeline();
+    this.applyShadowQuality();
     this.resize();
   }
 
@@ -479,7 +701,7 @@ export class GameRenderer {
   resize(): void {
     const w = (this.width = Math.max(1, this.canvas.clientWidth || window.innerWidth));
     const h = (this.height = Math.max(1, this.canvas.clientHeight || window.innerHeight));
-    const ratio = Math.min(window.devicePixelRatio || 1, this.profile.pixelRatioCap);
+    const ratio = this.getEffectivePixelRatio();
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -497,20 +719,24 @@ export class GameRenderer {
 
   /**
    * Screen-edge tint, 0 to 1. Fades on its own in `render`. A weaker tint leaves a stronger one still fading as it
-   * is, in its own colour, and shows once that one has faded below it.
+   * is, in its own colour, and shows once that one has faded below it. Softened when Reduced Motion is active.
    */
   flash(color: THREE.ColorRepresentation, amount: number): void {
+    const scaled = this.reducedMotion
+      ? Math.min(REDUCED_MOTION_FLASH_CAP, Math.max(0, amount) * REDUCED_MOTION_FLASH_SCALE)
+      : amount;
     const u = this.finalMaterial.uniforms;
-    if (amount < (u.flash!.value as number)) return;
+    if (scaled < (u.flash!.value as number)) return;
     (u.flashColor!.value as THREE.Color).set(color);
-    u.flash!.value = amount;
+    u.flash!.value = scaled;
   }
 
   /**
    * Triggers a subtle radial shock/heat distortion ripple from `(centerX, centerY)` in screen UV space (0..1).
-   * Callers gate `amount` by `settings.flashes` and `settings.shake`.
+   * Suppressed completely when Reduced Motion is active.
    */
   shock(amount: number, centerX = 0.5, centerY = 0.5): void {
+    if (this.reducedMotion) return;
     const clamped = Math.max(0, Math.min(1, amount));
     if (!Number.isFinite(clamped) || clamped <= 0) return;
     if (clamped >= this.shockAmount * 0.85) {
@@ -571,7 +797,7 @@ export class GameRenderer {
     u.raysStrength!.value = shine;
     if (shine > 0) u.tRays!.value = this.rays!.shine(r, this.target.texture, this.camera, this.viewScene, this.viewCamera);
 
-    u.shockPulse!.value = this.shockAmount;
+    u.shockPulse!.value = this.reducedMotion ? 0 : this.shockAmount;
     u.shockPhase!.value = this.shockPhase;
     (u.shockCenter!.value as THREE.Vector2).copy(this.shockCenter);
 

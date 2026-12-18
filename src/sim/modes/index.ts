@@ -13,6 +13,26 @@ export { Road } from './road';
 export { SIGNAL_FIRES, SignalFires, homeFires } from './signalFires';
 export { STRONGHOLD, Stronghold } from './stronghold';
 export type { CartView, Objective, ObjectiveEvent, ObjectiveMode, ObjectiveView, Phase, RingView } from './types';
+export { RAID_BOON_POOL, RAID_TUNING, RaidMode, type RaidModeOptions, pickDeterministicBoons } from '../raid/raidMode';
+export type {
+  BossAttackKind,
+  BossPhase,
+  BossState,
+  MobKind,
+  MobState,
+  RaidDamageInput,
+  RaidDamageResult,
+  RaidEvent,
+  RaidExtractionState,
+  RaidHeroInput,
+  RaidSeal,
+  RaidSnapshot,
+  RaidStage,
+  RaidVariant,
+  Telegraph,
+  TelegraphSeverity,
+  TelegraphShape,
+} from '../raid/types';
 
 /**
  * The mode's rules for a match on `sim`. The map must be one built for objectives. `coin` is 0 or 1, for anything

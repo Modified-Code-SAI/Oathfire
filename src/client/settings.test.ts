@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ASSIST_LEVELS } from './aim';
 import { CROSS_COLORS, CROSSHAIRS } from './hud/crosshair';
 import { HUD_SIZES, HUD_WIDTHS } from './hud/cues';
-import { DEFAULT_SETTINGS, type Settings, loadSettings, syncedOf, takeSynced } from './settings';
-import { FOE_COLORS } from './teamColors';
+import { DEFAULT_SETTINGS, type Settings, defaultQualityForDevice, loadSettings, syncedOf, takeSynced } from './settings';
+import { FOE_COLORS, MARKER_SHAPES } from './teamColors';
 
 /** A choice other than the default one, so that the default coming back would show. */
 const other = <T>(choices: readonly T[], usual: T): T => choices.find((c) => c !== usual)!;
@@ -77,6 +77,60 @@ describe('settings read back from the browser', () => {
   it('keeps ultra quality while defaulting to high', () => {
     expect(DEFAULT_SETTINGS.quality).toBe('high');
     expect(withKept({ ...DEFAULT_SETTINGS, quality: 'ultra' }).quality).toBe('ultra');
+  });
+
+  it('persists and syncs comfort, accessibility, and touch aim-assist settings cleanly', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({
+      fogRelief: false,
+      reducedMotion: false,
+      shapeMarkers: true,
+      touchAimAssist: true,
+    });
+    const custom = withKept({
+      ...DEFAULT_SETTINGS,
+      fogRelief: true,
+      reducedMotion: true,
+      shapeMarkers: false,
+      touchAimAssist: false,
+    });
+    expect(custom).toMatchObject({
+      fogRelief: true,
+      reducedMotion: true,
+      shapeMarkers: false,
+      touchAimAssist: false,
+    });
+
+    // fogRelief, reducedMotion, and shapeMarkers sync across accounts; touchAimAssist stays device-local.
+    const mine = { ...DEFAULT_SETTINGS };
+    expect(takeSynced(mine, { fogRelief: true, reducedMotion: true, shapeMarkers: false })).toEqual([
+      'fogRelief',
+      'reducedMotion',
+      'shapeMarkers',
+    ]);
+    expect(mine).toMatchObject({ fogRelief: true, reducedMotion: true, shapeMarkers: false });
+    expect(syncedOf(mine)).toMatchObject({ fogRelief: true, reducedMotion: true, shapeMarkers: false });
+    expect(Object.keys(syncedOf(mine))).not.toContain('touchAimAssist');
+
+    // Non-boolean synced values are rejected safely.
+    expect(takeSynced(mine, { fogRelief: 'yes', reducedMotion: 1, shapeMarkers: 0 })).toEqual([]);
+  });
+
+  it('chooses smart default picture quality per device class (desktop, tablet, small phone)', () => {
+    expect(defaultQualityForDevice(false, 1080)).toBe('high');
+    expect(defaultQualityForDevice(false, 1440)).toBe('ultra');
+    expect(defaultQualityForDevice(true, 768)).toBe('medium');
+    expect(defaultQualityForDevice(true, 700)).toBe('medium');
+    expect(defaultQualityForDevice(true, 390)).toBe('low');
+    expect(defaultQualityForDevice(true, 0)).toBe('low');
+  });
+
+  it('keeps Siege of the Ashen Crown (raid) and Crownfall (raidPvPvE) playable in bots and online rooms', () => {
+    expect(withKept({ ...DEFAULT_SETTINGS, mode: 'skirmish', game: 'raid', map: 'crucible' }).game).toBe('raid');
+    expect(withKept({ ...DEFAULT_SETTINGS, mode: 'online', roomKind: 'quick', game: 'raidPvPvE', map: 'crucible' }).game).toBe('raidPvPvE');
+    expect(MARKER_SHAPES.ally.shape).toBe('chevron');
+    expect(MARKER_SHAPES.foe.shape).toBe('diamond');
+    expect(MARKER_SHAPES.boss.shape).toBe('crownHex');
+    expect(MARKER_SHAPES.hazard.shape).toBe('stripedTri');
   });
 
   it('are the defaults wherever what was kept is of the wrong kind', () => {

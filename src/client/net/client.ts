@@ -2,17 +2,20 @@
 // game talks to for online play: see README.md in this folder for how to wire
 // it to the screen.
 
+import { type BoonId, isBoonId } from '../../sim/boons';
 import { BODY, type Body, DT, TICK_RATE } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
-import type { ObjectiveEvent } from '../../sim/modes';
+import type { ObjectiveEvent, RaidEvent } from '../../sim/modes';
 import { type BotLevelId, MAPS, type RoomGame, TEAM_COUNT } from '../../sim/net/arena';
-import { NEWS, type NewsEvent, OBJECTIVE_LIST, cartOnRoad } from '../../sim/net/objective';
+import { NEWS, type NewsEvent, OBJECTIVE_LIST, RAID_NEWS, type RaidNewsEvent, cartOnRoad } from '../../sim/net/objective';
 import { isServerDecided } from '../../sim/net/events';
 import { type CallId, isCallId } from '../../sim/calls';
 import { type EmoteId, isEmoteId } from '../../sim/emotes';
 import { cleanChat } from '../../sim/chat';
 import type { CardInfo } from '../../sim/card';
 import {
+  type BoonOffer,
+  type BoonPick,
   type CallAsk,
   type CallHeard,
   type EmoteAsk,
@@ -29,6 +32,7 @@ import {
   MSG,
   PROTOCOL_VERSION,
   type Pick,
+  type RaidNews,
   REFUSALS,
   RULES_MARK,
   type RefusalCode,
@@ -48,6 +52,7 @@ import {
   writeInputs,
   writePing,
 } from '../../sim/net/protocol';
+import type { RaidWireFrame, RaidWireHeroExtra } from '../../sim/net/raidWire';
 import type { IncomingEvent } from '../../sim/net/snapshot';
 import { ByteReader, ByteWriter } from '../../sim/net/wire';
 import { MapCollision, type Pose, type RayHit, initPhysics } from '../../sim/physics';
@@ -416,7 +421,7 @@ export class NetClient {
     client.reopen = reopen ? () => open(reopen()) : options.transport ? null : () => open();
     client.renewAfterMs = options.renewAfterMs ?? RENEW_AFTER_MS;
     return new Promise<NetClient>((resolve, reject) => {
-      const waitMs = options.timeoutMs ?? 8000;
+      const waitMs = options.timeoutMs ?? 15000;
       const giveUp = (): void => {
         client.close();
         reject(new Error('Could not reach the match server.'));
@@ -426,7 +431,7 @@ export class NetClient {
       // the map, which a slow machine can take a while over: the wait starts again, and is longer.
       client.onWelcome = () => {
         clearTimeout(timer);
-        timer = setTimeout(giveUp, Math.max(waitMs, 15000));
+        timer = setTimeout(giveUp, Math.max(waitMs, 30000));
       };
       client.onReady = () => {
         clearTimeout(timer);
@@ -496,6 +501,8 @@ export class NetClient {
   game: RoomGame = 'skirmish';
   /** False for a room of people only, where seats nobody plays stand empty. */
   bots = true;
+  /** True for Co-op Raid rooms where all seated heroes share team 0. */
+  coop = false;
   /** True for a room with practice rules: free play, where no score is kept and any form can be tried. */
   practice = false;
   roster: SeatInfo[] = [];
@@ -540,6 +547,10 @@ export class NetClient {
   onSaid: (said: Said) => void = () => {};
   /** Called when someone else in the match makes an emote (src/sim/emotes.ts). */
   onEmote: (emote: EmoteSeen) => void = () => {};
+  /** Called when the server offers Oath Boons during a Raid Boon Draft. */
+  onBoonOffer: (offer: BoonOffer) => void = () => {};
+  /** Called when the server sends a high-level Raid announcement (`RaidNews`). */
+  onRaidNews: (news: RaidNews) => void = () => {};
 
   private onReady: () => void = () => {};
   private onWelcome: () => void = () => {};
@@ -595,6 +606,10 @@ export class NetClient {
   private readonly feedback: SimEvent[] = [];
   /** What the objective's rules have announced, in step with the picture, and not yet handed out. */
   private readonly news: ObjectiveEvent[] = [];
+  /** Raid events received via snapshots (`RAID_NEWS`) or server text (`raidNews`), oldest first. */
+  private readonly raidNewsQueue: RaidEvent[] = [];
+  /** Most recent server `boonOffer` message for this seat while a draft is open. */
+  private boonOfferState: { choices: BoonId[]; expiresAtMs: number } | null = null;
   /** Where the server has the fire cart, in a room that plays for one. */
   private cart: CartTrack | null = null;
   private readonly outbox: InputCmd[] = [];
@@ -739,6 +754,16 @@ export class NetClient {
     this.link.send(json);
   }
 
+  /** Selects an offered Oath Boon during a Raid Boon Draft (`BoonPick`). */
+  sendBoonPick(boon: BoonId): void {
+    if (this.closed || !this.ready || !isBoonId(boon)) return;
+    const text: BoonPick = { t: 'boonPick', boon };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
+    this.boonOfferState = null;
+    this.link.send(json);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -815,6 +840,19 @@ export class NetClient {
         if (this.ready && isEmoteId(text.emote) && Number.isInteger(text.seat)) this.onEmote(text);
       } else if (text.t === 'said') {
         if (this.ready && typeof text.text === 'string' && typeof text.name === 'string' && Number.isInteger(text.seat)) this.onSaid(text);
+      } else if (text.t === 'boonOffer') {
+        const choices = Array.isArray(text.choices) ? text.choices.filter(isBoonId) : [];
+        const deadlineSec = typeof text.deadlineSec === 'number' && Number.isFinite(text.deadlineSec) ? Math.max(0, text.deadlineSec) : 0;
+        this.boonOfferState = choices.length > 0 ? { choices, expiresAtMs: this.now() + deadlineSec * 1000 } : null;
+        if (this.ready) this.onBoonOffer(text);
+      } else if (text.t === 'raidNews') {
+        if (text.event && typeof text.event === 'object' && typeof text.event.type === 'string') {
+          if (text.event.type === 'stageChange' && text.event.to !== 'boonDraft') {
+            this.boonOfferState = null;
+          }
+          if (this.raidNewsQueue.length < UNSHOWN_MAX) this.raidNewsQueue.push(text.event);
+          if (this.ready) this.onRaidNews(text);
+        }
       } else if (text.t === 'move') {
         // The room has moved on to its next match somewhere else. The server closes this connection next: the game
         // comes back to the room there, rather than taking this for a dropped link.
@@ -1020,7 +1058,7 @@ export class NetClient {
     // Whoever has just come into the drawn world is stood in it, as a frame would stand them: the next frame may
     // be one in which no tick falls due, and it must still find everyone whole (where they are, and were a step ago).
     this.remote.pose(Math.max(0, this.clock.tick));
-    for (const unshown of [this.events, this.feedback, this.news]) {
+    for (const unshown of [this.events, this.feedback, this.news, this.raidNewsQueue]) {
       if (unshown.length > UNSHOWN_MAX) unshown.splice(0, unshown.length - UNSHOWN_MAX);
     }
   }
@@ -1041,6 +1079,9 @@ export class NetClient {
     this.quick = w.quick === true;
     this.game = w.game;
     this.bots = w.bots !== false;
+    this.coop = w.coop === true;
+    this.boonOfferState = null;
+    this.raidNewsQueue.length = 0;
     this.roster = w.roster;
     this.seat = w.seat;
     this.practice = w.practice;
@@ -1372,6 +1413,14 @@ export class NetClient {
         this.news.push((event.ev as unknown as NewsEvent).news);
         continue;
       }
+      if (event.ev.type === RAID_NEWS) {
+        const re = (event.ev as unknown as RaidNewsEvent).news;
+        if (re) {
+          if (re.type === 'stageChange' && re.to !== 'boonDraft') this.boonOfferState = null;
+          if (this.raidNewsQueue.length < UNSHOWN_MAX) this.raidNewsQueue.push(re);
+        }
+        continue;
+      }
       // What this player's own hero did was dealt with the moment the server's word arrived.
       if (event.cause === me && !isServerDecided(event.ev.type)) continue;
       this.events.push({
@@ -1490,6 +1539,45 @@ export class NetClient {
 
   // ----------------------------------------------------------------- reading
 
+  /** Latest decoded Protocol v4 Raid/Hazard/Oath binary frame, or null outside Raid rooms. */
+  get raidWire(): RaidWireFrame | null {
+    return this.remote.shown.raid ?? this.remote.latest.raid ?? null;
+  }
+
+  /** Per-hero Oath/Primer/Boon extras decoded from the latest Protocol v4 snapshot, if present. */
+  heroExtra(unitId: number): RaidWireHeroExtra | null {
+    const wire = this.raidWire;
+    if (!wire) return null;
+    for (const h of wire.heroes) {
+      if (h.unitId === unitId) return h;
+    }
+    return null;
+  }
+
+  /** Active Raid Boon Draft offer for this seat, or null when no pick is pending. */
+  getBoonOffer(): { choices: BoonId[]; deadlineSec: number } | null {
+    const raid = this.raidWire?.raid ?? null;
+    if (raid && raid.pickedBoons[this.seat] !== undefined) {
+      this.boonOfferState = null;
+      return null;
+    }
+    if (raid && raid.stage === 'boonDraft') {
+      const choices = raid.boonChoices.filter(isBoonId);
+      if (choices.length > 0) {
+        return { choices, deadlineSec: Math.max(0, raid.boonDraftTicks / TICK_RATE) };
+      }
+    }
+    if (this.boonOfferState) {
+      const remainingSec = Math.max(0, (this.boonOfferState.expiresAtMs - this.now()) / 1000);
+      if (remainingSec <= 0) {
+        this.boonOfferState = null;
+        return null;
+      }
+      return { choices: [...this.boonOfferState.choices], deadlineSec: remainingSec };
+    }
+    return null;
+  }
+
   /**
    * Everything that happened since the last call, to drive graphics and sound.
    * It arrives in step with what is drawn: this player's own actions at once,
@@ -1505,6 +1593,13 @@ export class NetClient {
   drainNews(): ObjectiveEvent[] {
     const out = this.news.slice();
     this.news.length = 0;
+    return out;
+  }
+
+  /** High-level Raid announcements received since the last call, oldest first. */
+  drainRaidNews(): RaidEvent[] {
+    const out = this.raidNewsQueue.slice();
+    this.raidNewsQueue.length = 0;
     return out;
   }
 

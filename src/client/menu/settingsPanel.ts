@@ -18,7 +18,8 @@ export type PanelKey =
   | 'volume' | 'music' | 'effects' | 'voices' | 'announcer' | 'subtitles' | 'heartbeat'
   | 'quality' | 'hudWidth' | 'hudSize' | 'wideView' | 'showFps' | 'sendNotes' | 'replays' | 'intro'
   | 'crosshair' | 'crossColor' | 'crossSize'
-  | 'shake' | 'flashes' | 'dynamicCamera' | 'foeColor';
+  | 'shake' | 'flashes' | 'dynamicCamera' | 'foeColor'
+  | 'fogRelief' | 'reducedMotion' | 'shapeMarkers' | 'touchAimAssist';
 
 /** Settings kept from 0 to 1 and shown from 0 to 100. */
 const SHARES: ReadonlySet<PanelKey> = new Set<PanelKey>(['volume', 'music', 'effects', 'voices', 'announcer', 'shake', 'flashes']);
@@ -115,8 +116,12 @@ export const SETTINGS_MARKUP = `
         ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
         ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
         ${tick('Dynamic camera', 'dynamicCamera', 'Pulls and shifts the over-the-shoulder view during dashes, leaps, aiming and ultimates. Turn off to keep the camera framing steady.')}
+        ${tick('Fog / Darkness Relief', 'fogRelief', 'Caps atmospheric fog density and lifts ambient & dark-armor brightness so enemies stay razor-clear in Ember Eclipse and twilight realms.')}
+        ${tick('Reduced Motion / No Shockwaves', 'reducedMotion', 'Suppresses screen-space shockwave distortion pulses and dampens menu & HUD motion.')}
+        ${tick('Shape-Differentiated Markers', 'shapeMarkers', 'Pairs colour with distinct silhouettes (ally chevron, enemy diamond, boss/bounty crowned hex, hazard striped triangle) for colorblind clarity.')}
+        ${tick('Touch Aim Assist', 'touchAimAssist', 'Gently slows right-thumb drag-look over visible enemies when playing on a tablet or phone.')}
         ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
-        <p class="s-note"><i class="chip friend"></i>Friends <i class="chip foe"></i>Enemies</p>
+        <p class="s-note"><i class="chip friend"></i>Friends (Chevron) <i class="chip foe"></i>Enemies (Diamond)</p>
         <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>
       </section>
     </div>

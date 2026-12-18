@@ -14,19 +14,21 @@
 import './fonts.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
+import { BOONS, type BoonId } from '../sim/boons';
+import { gauntletBoutBoonDefs, gauntletText, pickGauntletBoon } from '../sim/gauntlet';
 import type { FriendlyDummy, MapDef } from '../sim/map';
-import { MATCH_MAPS } from '../sim/maps';
+import { CRUCIBLE, MATCH_MAPS, RAID_MAPS } from '../sim/maps';
 import { liftAt } from '../sim/lifts';
 import { wardAt } from '../sim/wards';
 import { titleName } from '../sim/mastery';
 import { sameCard } from '../sim/card';
 import { YARD } from '../sim/maps/yard';
 import { type Place, placeAt, placeTitle } from '../sim/places';
-import { running as homeRunning } from '../sim/modes';
+import { type RaidEvent, type RaidSnapshot, running as homeRunning } from '../sim/modes';
 import { initPhysics } from '../sim/physics';
 import type { CallId } from '../sim/calls';
 import { BTN, type HeroState, type InputCmd, type SimEvent, type Unit } from '../sim/types';
-import { CLIMB, GameAudio, type SoundState } from './audio/audio';
+import { type BossCueKind, CLIMB, GameAudio, type SoundState } from './audio/audio';
 import { type SoundContext, SoundDirector } from './audio/director';
 import { Music, closing as closingStretch, combatIntensity } from './audio/music';
 import { readSave, writeSave } from '../sim/net/firestore';
@@ -42,7 +44,9 @@ import { Gait, paceOf, treadOf } from './feel/gait';
 import { StormTally, stormWords } from './feel/storm';
 import { is3dFailure, showNotice } from './boot/notice';
 import { UltTally } from './feel/ults';
+import { BoonDraftView, type BoonCard } from './hud/boonDraft';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { RaidHud, type RaidBossHudState, type RaidHudFrame } from './hud/raidHud';
 import { rosterFaces } from './hud/roster';
 import { Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT } from './hud/cues';
 import { showCrosshair } from './hud/crosshair';
@@ -62,7 +66,7 @@ import { Stage } from './menu/stage';
 import { HERO_COLORS } from './hud/icons';
 import { ImpactHud } from './hud/impact';
 import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
-import { Input, WHEEL_REACH } from './input';
+import { Input, WHEEL_REACH, shouldUseDragLookFallback } from './input';
 import { firstKey, padName, showPadKeys } from './keys';
 import { YardPanel, YardTag } from './practice/panel';
 import { Announcer, type AnnouncerLine, MatchWatch, streakLine } from './audio/announcer';
@@ -110,7 +114,8 @@ import { LiftVisuals } from './render/lifts';
 import { WardVisuals } from './render/wards';
 import { ObjectiveVisuals } from './render/objective';
 import { realEyeMoved } from './render/real';
-import { GameRenderer } from './render/renderer';
+import type { RaidDetonationInput, RaidTelegraphInput, RealWorldVisuals } from './render/realWorld';
+import { GameRenderer, type RendererPhaseMood } from './render/renderer';
 import { ViewModel, type ViewState } from './render/viewmodel';
 import { OathFlames } from './oath/flames';
 import { OathMedal } from './oath/medal';
@@ -120,17 +125,18 @@ import { boutTitle } from './gauntlet/view';
 import { levelWords } from './matched/view';
 import { cardInfo, myCard } from './card/choice';
 import { MATCH_ONLY } from '../sim/maps/matchYard';
-import { duelSize, isObjective } from '../sim/net/arena';
+import { DEFAULT_RAID_MAP, duelSize, isObjective, isRaidGame } from '../sim/net/arena';
 import { YARD_PROPS, underProp } from '../sim/maps/yardProps';
 import { YardProps } from './render/props';
 import { siteFor } from './render/site';
 import { trample } from './render/trample';
 import { buildWorld } from './render/world';
 import type { WorldVisuals } from './render/yard';
-import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, type Settings, isQuality, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
+import { GAMES, type Game, HOSTED, type Mode, QUALITY, type Quality, type Settings, defaultQualityForDevice, isQuality, keptGauntlet, loadSettings, playable, saveSettings, verticalFov, widestOf } from './settings';
 import { AutoQuality } from './autoQuality';
 import { MenuPacer } from './pace';
-import { setFoeColor } from './teamColors';
+import { setFoeColor, setShapeMarkers } from './teamColors';
+import { TouchControls, isCoarsePointerEnv } from './touch';
 import type { WorldView } from './world';
 
 const QUALITY_NAMES: Record<Quality, string> = { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
@@ -184,11 +190,16 @@ const cardName = (gl: WebGLRenderingContext | WebGL2RenderingContext): string =>
   }
 };
 
+const ALL_ARENA_MAPS: Record<string, MapDef> = { ...MATCH_MAPS, ...RAID_MAPS };
+const CRUCIBLE_STAGE_SPOT = { at: [0, 0, 74] as [number, number, number], from: 0 };
+
 const start = async (): Promise<void> => {
   const settings = loadSettings();
   played = settings;
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
+  const isTouchDevice = isCoarsePointerEnv();
+  const minViewportDim = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
   // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
   const renewSeconds = Number(params.get('renew'));
   const renewAfter = debug && renewSeconds > 0 ? renewSeconds * 1000 : undefined;
@@ -196,6 +207,8 @@ const start = async (): Promise<void> => {
   if (isQuality(forced)) {
     settings.quality = forced;
     settings.autoQuality = false;
+  } else if (settings.autoQuality && isTouchDevice && settings.quality === 'high') {
+    settings.quality = defaultQualityForDevice(true, minViewportDim);
   }
   // What to play can be set in the address, which the play-test robot uses.
   // Where the match server is, if this copy of the game knows of one. Without one, online play stays shut.
@@ -207,8 +220,9 @@ const start = async (): Promise<void> => {
   // A duel and free play are hosted for friends in a private room online. A duel is also played against bots; free play is not.
   if (HOSTED.includes(settings.game) && settings.mode === 'online') settings.roomKind = 'private';
   if (!playable(settings.game, settings)) settings.game = 'skirmish';
-  if (askedMap && MATCH_MAPS[askedMap]) settings.map = askedMap;
-  if (!MATCH_MAPS[settings.map]) settings.map = FIRST_MAP;
+  if (askedMap && ALL_ARENA_MAPS[askedMap]) settings.map = askedMap;
+  if (isRaidGame(settings.game)) settings.map = DEFAULT_RAID_MAP;
+  else if (!ALL_ARENA_MAPS[settings.map]) settings.map = FIRST_MAP;
   // A link from a friend carries their room code, and opens the menu ready to join them.
   if (server && params.get('room')) settings.mode = 'online';
   // A page reloaded or reopened mid-match opens ready to go back to the seat, which the server keeps a while.
@@ -237,14 +251,20 @@ const start = async (): Promise<void> => {
   audio.setVolume(settings.volume * settings.effects);
   audio.setVoices(settings.voices);
   audio.setAnnouncer(settings.announcer);
-  // The crosshair and the enemy's colour as the player has them, before anything is drawn.
+  // The crosshair, colourblind shape markers, and enemy's colour as the player has them, before anything is drawn.
   showCrosshair(settings);
   setFoeColor(settings.foeColor);
+  setShapeMarkers(settings.shapeMarkers);
   /** False while a replay is on: the match's own sounds are held back, and the replay's heard instead. */
   const heard = { match: true };
   const director = new SoundDirector(gateAudio(audio, () => heard.match));
   const music = new Music();
   music.setVolume(settings.volume, settings.music);
+  // Share the unlocked Web Audio context & musicAmbience bus with AdaptiveStems for synchronized 4-stem + hazard ambience.
+  const syncMusicAudio = (): void => {
+    const ctx = audio.getContext();
+    if (ctx && !music.adaptiveStems) music.attachAudio(ctx, audio.musicBus ?? undefined);
+  };
   // The music dips with everything else under the greatest blows.
   audio.onHush = (depth, hold, back) => music.duck(depth, hold, back);
 
@@ -262,6 +282,10 @@ const start = async (): Promise<void> => {
   let previewAbility: (slot: AbilitySlot | number) => void = () => {};
   const ui = document.getElementById('ui')!;
   const hud = new Hud(ui, settings);
+  const hudRoot = ui.querySelector<HTMLElement>(':scope > .hud')!;
+  const raidHud = new RaidHud(hudRoot);
+  const raidTopEl = raidHud.el.querySelector<HTMLElement>('.raid-top');
+  const boonDraft = new BoonDraftView(ui);
   // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
   hud.onHeartbeat = (depth, period) => {
     if (!settings.heartbeat) return;
@@ -401,6 +425,7 @@ const start = async (): Promise<void> => {
   let soundWasOff = false;
   audio.onState = (state) => {
     showSound();
+    if (state === 'on') syncMusicAudio();
     const off = state === 'blocked' || state === 'stuck' || state === 'none';
     if (running && state === 'blocked') hud.notice('Your browser is holding the sound back. Click or press a key to turn it on.', 8);
     else if (running && off) hud.notice('Sound is not reaching your speakers. Press Esc, then Settings, for the sound check.', 8);
@@ -411,6 +436,7 @@ const start = async (): Promise<void> => {
   for (const type of ['pointerdown', 'mousedown', 'keydown'] as const) {
     window.addEventListener(type, () => {
       audio.wake();
+      syncMusicAudio();
       music.start();
     }, { capture: true, passive: true });
   }
@@ -424,12 +450,28 @@ const start = async (): Promise<void> => {
   const gfx = new GameRenderer(canvas, QUALITY[settings.quality]);
   gfx.setFov(settings.fov);
   gfx.setWidest(widestOf(settings.wideView));
+  gfx.setReducedMotion(settings.reducedMotion);
+  if (isTouchDevice) {
+    gfx.setDynamicDprScale(minViewportDim < 700 ? 0.75 : 0.9);
+  }
   // The look of the world updates per map in `showWorld` (Sun & Storm moods).
   const initialMood = moodFor(settings.map);
   gfx.setMood(initialMood);
+  gfx.setPhaseMood('base', 0, settings.fogRelief);
   // A game controller, if one is used: it plays as the keys and mouse do, and finds its way round the menus.
   const pad = new Pad();
   const input = new Input(canvas, settings, pad);
+  if (shouldUseDragLookFallback(location.search)) input.enableDragLookFallback(true);
+  let toMenuRef: () => void = () => {};
+  const touch = new TouchControls(
+    ui,
+    { invertY: settings.invertY },
+    {
+      onCameraToggle: () => input.onView(0),
+      onPause: () => toMenuRef(),
+    },
+  );
+  touch.setSuspended(true);
   const aimAssist = new AimAssist();
   /** The enemies the aim assist may help with, as they were drawn last frame. Kept to be filled again each frame. */
   const aimTargets: AimTarget[] = [];
@@ -459,14 +501,20 @@ const start = async (): Promise<void> => {
   // ------------------------------------------------------------- the world
   //
   // The practice yard and a skirmish are played on the same ground, the Proving Yard. Each map built for the
-  // objective modes is a world of its own. A world is built the first time it is played on and kept.
+  // objective or raid modes is a world of its own. A world is built the first time it is played on and kept.
   const worlds = new Map<string, WorldVisuals>();
   /** Which world a map is drawn as: its own, or the yard's. */
-  const worldKey = (map: MapDef): string => (MATCH_MAPS[map.id] ? map.id : 'yard');
+  const worldKey = (map: MapDef): string => (ALL_ARENA_MAPS[map.id] ? map.id : 'yard');
   /** The map a choice in the menu would be played on, so its world can be the first one built. */
-  const mapOf = (mode: string, game: Game, id: string): MapDef => (mode === 'skirmish' && isObjective(game) ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!) : YARD);
+  const mapOf = (mode: string, game: Game, id: string): MapDef =>
+    mode !== 'practice' && isRaidGame(game)
+      ? CRUCIBLE
+      : mode === 'skirmish' && isObjective(game)
+        ? (MATCH_MAPS[id] ?? MATCH_MAPS[FIRST_MAP]!)
+        : YARD;
   let world!: WorldVisuals;
   let worldShown = '';
+  let raidVisualsActive = false;
   /**
    * Lets go of a world's shadow picture. It is drawn afresh every frame, so nothing is lost, and it is the largest
    * single thing a world holds on the graphics card: about 128 MB at High. A world that is kept but not shown has no use for one.
@@ -501,6 +549,8 @@ const start = async (): Promise<void> => {
     const key = worldKey(map);
     if (key === worldShown) return false;
     if (world) {
+      (world as RealWorldVisuals).disposeRaidVisuals?.();
+      raidVisualsActive = false;
       gfx.scene.remove(world.group);
       dropShadow(world);
     }
@@ -510,6 +560,7 @@ const start = async (): Promise<void> => {
     worldShown = key;
     audio.occlusion.reset();
     gfx.setMood(mapMood);
+    gfx.setPhaseMood('base', 0, settings.fogRelief);
     view.setMood(mapMood);
     gfx.scene.add(world.group);
     props.group.visible = key === 'yard';
@@ -530,7 +581,7 @@ const start = async (): Promise<void> => {
   let worldLit: Promise<void> = Promise.resolve();
   // The first world takes a moment to raise: the title says so before it starts.
   const firstMap = mapOf(settings.mode, settings.game, settings.map);
-  menu.loadStep(`Raising ${MATCH_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
+  menu.loadStep(`Raising ${ALL_ARENA_MAPS[firstMap.id] ? firstMap.name : 'the Proving Yard'}`, 0.42);
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   showWorld(firstMap);
   menu.loadStep('Bringing in the heroes', 0.72);
@@ -720,6 +771,25 @@ const start = async (): Promise<void> => {
       setFoeColor(settings.foeColor);
       actors?.repaint();
     }
+    if (key === 'fogRelief') {
+      const cur = gfx.getPhaseState();
+      gfx.setPhaseMood(cur.phase, cur.blend, settings.fogRelief);
+      lastFogRelief = settings.fogRelief;
+    }
+    if (key === 'reducedMotion') {
+      gfx.setReducedMotion(settings.reducedMotion);
+      hud.setReducedMotion(settings.reducedMotion);
+    }
+    if (key === 'shapeMarkers') {
+      setShapeMarkers(settings.shapeMarkers);
+      hud.setShapeMarkers(settings.shapeMarkers);
+    }
+    if (key === 'touchAimAssist') {
+      touch.setAimAssistMultiplier(1);
+    }
+    if (key === 'invertY') {
+      touch.setConfig({ invertY: settings.invertY });
+    }
     if (key === 'replays' && !settings.replays) replays.stop();
     if (key === 'subtitles') subtitles.setSize(settings.subtitles);
     if (key === 'view') {
@@ -728,6 +798,106 @@ const start = async (): Promise<void> => {
     }
   };
   window.addEventListener('resize', () => gfx.resize());
+
+  // ----------------------------------------- Raid, Phase Mood, Boon & Codex state
+
+  let lastPhaseTarget: RendererPhaseMood = 'base';
+  let phaseMoodBlend = 0;
+  let lastFogRelief = settings.fogRelief;
+  const pendingDetonations: RaidDetonationInput[] = [];
+  let activeBoonOfferKey = '';
+  const codexRaidStats: { raidCoopClears: number; raidPvpveClears: number; highestBossPhase: 0 | 1 | 2 | 3 } = {
+    raidCoopClears: 0,
+    raidPvpveClears: 0,
+    highestBossPhase: 0,
+  };
+
+  const BOSS_ATTACK_LABEL: Readonly<Record<string, string>> = {
+    cleave: 'ASHEN CLEAVE',
+    craterSlam: 'CRATER SLAM',
+    cinderBarrage: 'CINDER BARRAGE',
+    solarBeam: 'SOLAR BEAM',
+    aegisShield: 'AEGIS WARD',
+    cataclysmNova: 'CATACLYSM NOVA',
+  };
+  const BOSS_ATTACK_CUE: Readonly<Record<string, BossCueKind>> = {
+    cleave: 'cleave',
+    craterSlam: 'slam',
+    cinderBarrage: 'roar',
+    solarBeam: 'beam',
+    aegisShield: 'roar',
+    cataclysmNova: 'cataclysm',
+  };
+
+  const toBoonCards = (ids: readonly string[]): BoonCard[] =>
+    ids.slice(0, 3).map((id) => {
+      const def = BOONS[id as BoonId];
+      return def
+        ? { id: def.id, title: def.name, effect: def.blurb, tag: def.category }
+        : { id, title: id, effect: 'Empowers your hero for this run.' };
+    });
+
+  const buildRaidHudFrame = (raid: RaidSnapshot, surgeSec: number | null): RaidHudFrame => {
+    const mine = session.me.team;
+    const boss = raid.boss;
+    const bossState: RaidBossHudState = {
+      name: 'ASHEN SOVEREIGN',
+      hp: boss.hp,
+      maxHp: boss.maxHp,
+      shield: boss.shield,
+      stagger: boss.stagger,
+      staggerMax: boss.staggerMax,
+      staggered: boss.staggeredTicks > 0,
+      staggerRemainingSec: boss.staggeredTicks > 0 ? boss.staggeredTicks / TICK_RATE : 0,
+      phase: boss.phase,
+      alive: boss.alive,
+      invuln: boss.invulnTicks > 0,
+      castingLabel: boss.attack !== 'idle' ? (BOSS_ATTACK_LABEL[boss.attack] ?? null) : null,
+    };
+    return {
+      variant: raid.variant,
+      stage: raid.stage,
+      seals: raid.seals.map((s) => ({ progress: s.progress, broken: s.completed })),
+      respawnEmbers: raid.respawnEmbers,
+      maxRespawnEmbers: raid.respawnEmbersMax,
+      squadScore:
+        raid.variant === 'pvpve'
+          ? {
+              ours: raid.teamScore[mine] ?? 0,
+              theirs: raid.teamScore[1 - mine] ?? 0,
+              bossPct: boss.maxHp > 0 ? Math.round((Math.max(0, boss.hp) / boss.maxHp) * 100) : 0,
+            }
+          : undefined,
+      emberSurgeSec: surgeSec,
+      boss: bossState,
+    };
+  };
+
+  const handleRaidNews = (events: readonly RaidEvent[], raid: RaidSnapshot | null): void => {
+    for (const ev of events) {
+      if (ev.type === 'bossPhaseChange') {
+        audio.playBossCue('phaseShift', raid?.boss.pos ?? null);
+        if (ev.phase > codexRaidStats.highestBossPhase) {
+          codexRaidStats.highestBossPhase = ev.phase;
+          menu.setCodexProgress(codexRaidStats);
+        }
+      } else if (ev.type === 'bossAttackStart') {
+        const cue = BOSS_ATTACK_CUE[ev.attack];
+        if (cue) audio.playBossCue(cue, ev.pos);
+      } else if (ev.type === 'bossStaggerBreak') {
+        audio.playStaggerBreak(raid?.boss.pos ?? null);
+        shake(0.35);
+      } else if (ev.type === 'stageChange' && ev.to === 'boss') {
+        audio.playBossCue('roar', raid?.boss.pos ?? null);
+      } else if (ev.type === 'bossAegisBroken') {
+        raidHud.showCue('shatterWard');
+      } else if (ev.type === 'raidEnded' && ev.outcome === 'victory') {
+        if (raid?.variant === 'pvpve') codexRaidStats.raidPvpveClears++;
+        else codexRaidStats.raidCoopClears++;
+        menu.setCodexProgress(codexRaidStats);
+      }
+    }
+  };
 
   // ------------------------------------------------------------ the frame
 
@@ -1014,22 +1184,27 @@ const start = async (): Promise<void> => {
   /** What forms the menu's choice may carry: free play online lets anything be tried, as the practice yard does. */
   const formsMode = (): Mode => (menu.triesAnything ? 'practice' : settings.mode);
   /** What the menu says to play. */
-  const chosen = (): SessionConfig => ({
-    mode: settings.mode,
-    // Free play is only ever played online. A duel is played against bots too.
-    game: settings.mode !== 'online' && settings.game === 'freeplay' ? 'skirmish' : settings.game,
-    duelSize: settings.duelSize,
-    map: settings.map,
-    hero: settings.hero,
-    body: settings.body,
-    difficulty: settings.difficulty,
-    build: builds.buildFor(settings.hero, formsMode()),
-    name: settings.name,
-    room: menu.room,
-    team: menu.team,
-    // The ranked ladder says what is played, where, and against which bots, and so does the Gauntlet.
-    ...books.nextMatch(),
-  });
+  const chosen = (): SessionConfig => {
+    const nextFromBooks = books.nextMatch();
+    const gauntletBoons = books.gauntletChosen() ? keptGauntlet(settings).run?.boons : undefined;
+    return {
+      mode: settings.mode,
+      // Free play is only ever played online. A duel is played against bots too.
+      game: settings.mode !== 'online' && settings.game === 'freeplay' ? 'skirmish' : settings.game,
+      duelSize: settings.duelSize,
+      map: isRaidGame(settings.game) ? DEFAULT_RAID_MAP : settings.map,
+      hero: settings.hero,
+      body: settings.body,
+      difficulty: settings.difficulty,
+      build: builds.buildFor(settings.hero, formsMode()),
+      name: settings.name,
+      room: menu.room,
+      team: menu.team,
+      // The ranked ladder says what is played, where, and against which bots, and so does the Gauntlet.
+      ...nextFromBooks,
+      ...(gauntletBoons && gauntletBoons.length > 0 ? { gauntletBoons } : {}),
+    };
+  };
   /** The ranked ladder, the Gauntlet's run, bots that match the player and the season's track (match/books.ts). */
   const books = new Books(settings, {
     get session() {
@@ -1157,6 +1332,15 @@ const start = async (): Promise<void> => {
     guided.sittingChanges(next);
     trials.sittingChanges(next);
     if (online && online !== next) online.leave();
+    (world as RealWorldVisuals)?.disposeRaidVisuals?.();
+    raidVisualsActive = false;
+    pendingDetonations.length = 0;
+    activeBoonOfferKey = '';
+    boonDraft.close();
+    raidHud.reset();
+    lastPhaseTarget = 'base';
+    phaseMoodBlend = 0;
+    lastFogRelief = settings.fogRelief;
     dummies?.dispose();
     dummies = null;
     actors?.dispose();
@@ -1198,6 +1382,7 @@ const start = async (): Promise<void> => {
     online = next instanceof OnlineSession ? next : null;
     medal.setCounting(announced());
     if (showWorld(next.map)) fx.setFlamePoints(world.flamePoints);
+    else gfx.setPhaseMood('base', 0, settings.fogRelief);
     sim = session.world;
     hero = session.me.unit;
     heroState = hero.hero!;
@@ -1423,6 +1608,8 @@ const start = async (): Promise<void> => {
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
+    const game = online ? online.game : (session.config.game ?? 'skirmish');
+    if (isRaidGame(game)) return `${GAME_CARDS[game].name} · ${session.map.name}`;
     if (online?.game === 'duel') return `${duelName(online.perSide)} in ${where}`;
     if (!online && session.config.gauntlet) return boutTitle(session.config.gauntlet);
     if (!online && session.config.game === 'duel') return `${duelName(duelSize(session.config.duelSize))} in ${where}`;
@@ -1474,7 +1661,7 @@ const start = async (): Promise<void> => {
   /** What an online room plays now and next, and whether the player can pick what it plays next, for the menu. */
   const roomPlace = (room: OnlineSession): { picks: boolean; now: NextPlace; next: NextPlace | null } => ({
     picks: room.picksNext,
-    now: { game: room.game, map: isObjective(room.game) ? room.map.id : null },
+    now: { game: room.game, map: isRaidGame(room.game) ? DEFAULT_RAID_MAP : isObjective(room.game) ? room.map.id : null },
     next: room.next,
   });
   /** A next place in a few letters, to see when it changes. */
@@ -1518,6 +1705,7 @@ const start = async (): Promise<void> => {
   const playedFor = (room: OnlineSession): string => {
     if (room.game === 'duel') return `a ${duelName(room.perSide)}${room.bots ? ', with bots' : ''}`;
     if (room.freePlay) return room.bots ? 'free play, with bots' : 'free play';
+    if (isRaidGame(room.game)) return `${GAME_CARDS[room.game].name} in ${room.map.name}${room.bots ? '' : ', with no bots'}`;
     const what = room.game === 'skirmish' ? 'a skirmish' : `${GAME_CARDS[room.game].name} on ${room.map.name}`;
     return room.bots ? what : `${what}, with no bots`;
   };
@@ -1669,13 +1857,14 @@ const start = async (): Promise<void> => {
     if (on) everPlayed = true;
     if (on) entered = true;
     if (on) guided.playBegins();
-    // A match against bots opens with its sweep over the map and its teams before play begins. The menu put up
-    // over the opening ends it, and the match is waiting at its start when the player comes back.
-    if (fresh && opening.wanted()) opening.start();
+    const gameNow = online ? online.game : (session.config.game ?? 'skirmish');
+    // A match against bots opens with its sweep over the map and its teams before play begins. Raid uses direct entry.
+    if (fresh && opening.wanted() && !isRaidGame(gameNow)) opening.start();
     else if (!on && intro.active) opening.end(false);
-    // With the opening turned off, a skirmish against bots is told as play begins instead.
+    // With the opening turned off, a skirmish or raid against bots is told as play begins instead.
     else if (fresh && online === null && session instanceof Session && session.mode === 'skirmish' && !session.objective && session.ticksPlayed === 0) skirmishBegins();
     hud.setShown(on && !intro.active);
+    touch.setSuspended(!on || intro.active || boonDraft.isOpen);
     // The menu put up over a line being typed takes it away.
     if (!on) chatView.shut();
     guideCard.setShown(on && !intro.active);
@@ -1698,19 +1887,22 @@ const start = async (): Promise<void> => {
     else menu.setAction(!fresh ? (entered ? 'Resume' : 'Play') : !everPlayed ? 'Play' : settings.mode === 'skirmish' ? 'Start a new match' : 'Go to the practice yard');
   };
   /**
-   * Into the game: the mouse is captured, and the menu goes when the browser says it has been. With a controller
-   * in hand nothing is captured, and play goes on straight away.
+   * Into the game: the mouse is captured, and the menu goes when the browser says it has been. With a controller,
+   * touch screen, or drag-look fallback active, nothing is captured and play goes on straight away.
    */
   const go = (): void => {
-    if (debug || pad.inUse) setRunning(true);
+    if (debug || pad.inUse || touch.isActive || input.usingDragFallback) setRunning(true);
     else input.lock();
   };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     const game = config.game ?? 'skirmish';
-    const map = config.mode !== 'practice' && isObjective(game) ? MAP_CARDS.find((m) => m.id === config.map) : undefined;
+    const map =
+      config.mode !== 'practice' && (isObjective(game) || isRaidGame(game))
+        ? MAP_CARDS.find((m) => m.id === (isRaidGame(game) ? DEFAULT_RAID_MAP : config.map))
+        : undefined;
     const duel = duelName(duelSize(config.duelSize));
-    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? `Online ${duel}` : game === 'freeplay' ? 'Free play online' : 'Online match') : config.gauntlet ? `Gauntlet, bout ${config.gauntlet.bout}` : game === 'duel' ? duel : GAME_CARDS[game].name;
+    const kind = config.mode === 'practice' ? 'Practice' : config.mode === 'online' ? (game === 'duel' ? `Online ${duel}` : game === 'freeplay' ? 'Free play online' : isRaidGame(game) ? GAME_CARDS[game].name : 'Online match') : config.gauntlet ? `Gauntlet, bout ${config.gauntlet.bout}` : game === 'duel' ? duel : GAME_CARDS[game].name;
     if (config.mode === 'online' && config.room) return { map: '', name: `Room ${config.room}`, kind, step };
     return { map: map?.id ?? '', name: map?.name ?? 'The Proving Yard', kind, step };
   };
@@ -1731,6 +1923,7 @@ const start = async (): Promise<void> => {
   };
   play = () => {
     audio.start();
+    syncMusicAudio();
     music.start();
     // On its way back to the room by itself, to its next match or after a dropped link: Play goes in once it is
     // there, rather than joining a second time. A different room asked for in the menu goes ahead as usual.
@@ -1763,7 +1956,14 @@ const start = async (): Promise<void> => {
       });
     };
     // A new room on a map not played yet: raise it first, so that the match is not kept waiting while it is.
-    const fresh = !config.room && config.game && isObjective(config.game) ? MATCH_MAPS[config.map ?? FIRST_MAP] : undefined;
+    const fresh =
+      !config.room && config.game
+        ? isRaidGame(config.game)
+          ? CRUCIBLE
+          : isObjective(config.game)
+            ? MATCH_MAPS[config.map ?? FIRST_MAP]
+            : undefined
+        : undefined;
     if (!fresh || worlds.has(worldKey(fresh))) return joinNow();
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
@@ -1775,6 +1975,7 @@ const start = async (): Promise<void> => {
   };
   resume = () => {
     audio.start();
+    syncMusicAudio();
     music.start();
     go();
   };
@@ -1787,22 +1988,35 @@ const start = async (): Promise<void> => {
     const was = session.config;
     const map = session.map.id;
     const played = online ? online.game : (was.game ?? 'skirmish');
-    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel against bots stays one.
-    const game = isObjective(played) || (!online && played === 'duel') ? played : 'skirmish';
+    // Behind the menu, an online duel's yard becomes a skirmish's, and free play's the practice yard. A duel or raid stays one.
+    const game = isObjective(played) || isRaidGame(played) || (!online && played === 'duel') ? played : 'skirmish';
     const mode = was.mode === 'practice' || online?.freePlay ? 'practice' : 'skirmish';
     online?.leave();
     menu.leftMatch();
     resultShown = false;
-    begin({ ...was, mode, game, map: MATCH_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null, ranked: false });
+    begin({ ...was, mode, game, map: ALL_ARENA_MAPS[map] ? map : (was.map ?? settings.map), room: '', team: null, ranked: false });
     menu.summary(null);
     menu.go('play');
     showTeams();
     showAction();
   };
-  input.onLockChange = (locked) => setRunning(locked);
+  input.onLockChange = (locked) => {
+    // Do not pop the Pause menu when unlocking pointer specifically for the mid-run Oath Boon Draft modal.
+    if (!locked && boonDraft.isOpen) return;
+    if (!locked && (input.usingDragFallback || touch.isActive)) return;
+    setRunning(locked);
+  };
+  input.onFallbackChange = (usingFallback) => {
+    if (usingFallback && !running && menu.current !== 'title' && menu.current !== 'summary' && entered) {
+      setRunning(true);
+    }
+  };
   document.addEventListener('pointerlockerror', () => {
     menu.loading(null);
-    menu.setFoot(online && !session.spent ? 'You are in. Click Play to start playing.' : 'The browser was not ready to capture the mouse. Click Play once more.', true);
+    // Graceful non-blocking drag-look fallback when Pointer Lock is declined or unavailable: never trap in a pause loop.
+    input.enableDragLookFallback(true);
+    setRunning(true);
+    hud.notice('Drag-look active · Hold drag or arrows to turn · Esc for menu.', 4.5);
   });
 
   /** Back to the menu, with the mouse set free. */
@@ -1811,14 +2025,15 @@ const start = async (): Promise<void> => {
     else if (document.pointerLockElement) document.exitPointerLock();
     else setRunning(false);
   };
+  toMenuRef = toMenu;
 
   // Played with a controller, the mouse is free, so what would have let it go stops play instead: the controller's
   // menu button, Esc, another window, or the controller unplugged. A click on the match takes the mouse up again.
-  /** True while a match is played with the mouse free: with a controller. */
+  /** True while a match is played with the mouse free (controller, touch, or drag-look fallback). */
   const freePlay = (): boolean => running && !input.locked && !debug;
   input.onPadMenu = () => toMenu();
   pad.onLost = () => {
-    if (freePlay()) toMenu();
+    if (freePlay() && !touch.isActive && !input.usingDragFallback) toMenu();
   };
   pad.onStrange = () => {
     const words = 'This browser does not know that controller\'s buttons, so it cannot be used here. The ones it knows, such as Xbox and PlayStation controllers, work.';
@@ -1826,13 +2041,13 @@ const start = async (): Promise<void> => {
     else menu.setFoot(words, true);
   };
   window.addEventListener('blur', () => {
-    if (freePlay()) toMenu();
+    if (freePlay() && !input.usingDragFallback && !touch.isActive) toMenu();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.code === 'Escape' && freePlay()) toMenu();
+    if (event.code === 'Escape' && freePlay() && !boonDraft.isOpen) toMenu();
   });
   canvas.addEventListener('mousedown', () => {
-    if (freePlay()) input.lock();
+    if (freePlay() && !input.usingDragFallback && !touch.isActive && !boonDraft.isOpen) input.lock();
   });
 
   /** The connection has gone for good. Say why, in the menu, where Play will join again. */
@@ -1885,7 +2100,7 @@ const start = async (): Promise<void> => {
     let reopen = moved !== null;
     const where = moved ? whereText(moved.game, moved.map ?? '') : '';
     // The map the room moves to is raised first, so that the new match is not held up by it once joined.
-    const fresh = moved?.map ? MATCH_MAPS[moved.map] : undefined;
+    const fresh = moved?.map ? ALL_ARENA_MAPS[moved.map] : undefined;
     const raising = fresh && !worlds.has(worldKey(fresh)) ? fresh : null;
     if (raising) {
       hud.notice(`On to the next match: ${where}\u2026`, 6);
@@ -2015,6 +2230,11 @@ const start = async (): Promise<void> => {
     // The day's and the week's challenges count it too, and what those it finishes pay goes with the match.
     const hero = session.config.hero, me = session.me;
     const game = online ? online.game : ((session as Session).game ?? 'skirmish');
+    if (counts && outcome === 'won' && isRaidGame(game)) {
+      if (game === 'raidPvPvE') codexRaidStats.raidPvpveClears++;
+      else codexRaidStats.raidCoopClears++;
+      menu.setCodexProgress(codexRaidStats);
+    }
     const done = counts
       ? challenges.matchEnded({
           hero,
@@ -2035,7 +2255,7 @@ const start = async (): Promise<void> => {
           at: Date.now(),
           outcome,
           game,
-          map: isObjective(game) ? session.map.id : '',
+          map: isObjective(game) || isRaidGame(game) ? session.map.id : '',
           online: !!online,
           seconds: Math.round(seconds),
           stats: { defeats: me.defeats, assists: me.assists, falls: me.falls, damage: me.damage, healing: me.healing, shielded: me.shielded },
@@ -2075,6 +2295,26 @@ const start = async (): Promise<void> => {
       .sort((a, b) => Number(b === me) - Number(a === me) || b.defeats - a.defeats || b.damage + b.healing + b.shielded - (a.damage + a.healing + a.shielded));
     stage.lineUp(lined.map((s) => ({ hero: s.hero, body: s.body })));
     toMenu();
+    // Gauntlet Roguelite Boon Draft between won bouts.
+    if (bout && outcome === 'won' && !bout.ended) {
+      const save = keptGauntlet(settings);
+      if (save.run) {
+        const defs = gauntletBoutBoonDefs(save.run);
+        if (defs.length > 0) {
+          boonDraft.open(
+            defs.map((d) => ({ id: d.id, title: d.name, effect: d.blurb, tag: d.category })),
+            (boonId) => {
+              const updated = pickGauntletBoon(keptGauntlet(settings), boonId as BoonId);
+              settings.gauntlet = gauntletText(updated);
+              saveSettings(settings);
+              account?.settingsChanged('gauntlet');
+              menu.showSettings();
+            },
+            { heading: `Gauntlet Bout ${save.run.won + 1} · Choose an Oath Boon`, kicker: 'ROGUELITE BOON DRAFT' },
+          );
+        }
+      }
+    }
   };
 
   /** True from the end of a match until its summary is up, while the moment of the match is shown. */
@@ -2130,6 +2370,7 @@ const start = async (): Promise<void> => {
     director.tick(sound);
     calls.stepped(events);
     for (const news of (session as Session).takeNews()) told.announce(news);
+    handleRaidNews((session as Session).takeRaidNews(), session.raidView());
     told.soundNews();
     tellRun();
     if (session.over) closeMatch();
@@ -2260,12 +2501,20 @@ const start = async (): Promise<void> => {
     burst,
     byMe: (unit) => byMe(unit),
   });
-  /** A skirmish or a duel against bots begins: its line across the screen, and the announcer's. */
+  /** A skirmish, raid, or duel against bots begins: its line across the screen, and the announcer's. */
   const skirmishBegins = (): void => {
     const bout = session.config.gauntlet;
     if (session instanceof Session && bout) {
       hud.herald(`Gauntlet \u00b7 Bout ${bout.bout}`, `${heroName(bout.foe, bout.body)} \u00b7 first to ${session.target} defeats`);
       say('open.duel');
+      return;
+    }
+    if (session instanceof Session && session.game !== null && isRaidGame(session.game)) {
+      hud.herald(
+        GAME_CARDS[session.game].name,
+        session.game === 'raidPvPvE' ? 'Race Seals · Contest Malrik · Hold Extraction' : 'Break Two Seals · Topple the Ashen Sovereign',
+      );
+      audio.playBossCue('roar', null);
       return;
     }
     if (session instanceof Session && session.game === 'duel') {
@@ -2366,6 +2615,7 @@ const start = async (): Promise<void> => {
       if (seat && seat !== room.me) actors.emote(seat.unit.id, e.emote);
     }
     for (const news of room.takeNews()) told.announce(news);
+    handleRaidNews(room.takeRaidNews(), room.raidView());
     told.soundNews();
     tellRun();
     if (running && !room.over) playedOnline += dt;
@@ -2380,6 +2630,9 @@ const start = async (): Promise<void> => {
       matchPlayed = 0;
       combatHeat = 0;
       ultActiveTimer = 0;
+      activeBoonOfferKey = '';
+      boonDraft.close();
+      raidHud.reset();
       menu.summary(null);
       hud.clearWorld();
       hud.setFallen(null);
@@ -2442,6 +2695,25 @@ const start = async (): Promise<void> => {
     liftVisuals?.handle(ev);
     breakVisuals?.handle(ev, sim, hero.id);
     director.handle(ev, sound);
+    // Wave 3 diegetic combat synergy, Oathstep, Stagger Break & Bounty cues + detonation shockwaves.
+    if (ev.type === 'detonation') {
+      pendingDetonations.push({ kind: ev.kind, pos: ev.pos, radius: ev.radius });
+      if (byMe(ev.source) || ev.target === hero.id) {
+        raidHud.showCue(ev.kind);
+        raidHud.dismissPrompt('detonate');
+        shake(0.26);
+      }
+    } else if (ev.type === 'oathstep' && ev.unit === hero.id) {
+      raidHud.showCue('oathstep');
+      raidHud.dismissPrompt('dodge');
+      burst(0xffe6a3, 0.25);
+    } else if (ev.type === 'staggerBreak') {
+      shake(0.32);
+    } else if (ev.type === 'oathLit' && ev.lit && ev.unit === hero.id) {
+      raidHud.showCue('bountyLit');
+    } else if (ev.type === 'oathBounty' && byMe(ev.killer)) {
+      raidHud.showCue('bountyLit');
+    }
     if (feel.handle(ev, feelContext)) {
       impactHud.defeat(feel.streak);
       if (ev.type === 'damage') {
@@ -2660,10 +2932,26 @@ const start = async (): Promise<void> => {
     time += dt;
     // A replay is only for someone watching the match: the menu put up over it takes it away.
     if (!running && replays.busy) replays.stop();
-    // The controller: in play it moves, looks and presses; with the menu up, it finds its way round the menu.
+    touch.setSuspended(!running || intro.active || boonDraft.isOpen || menu.codex.isOpen);
+    // The controller: in play it moves, looks and presses; with the menu or Boon Draft up, it navigates cards.
     pad.poll();
-    if (running) input.padFrame(dt, padHelp(dt));
-    else menu.padFrame(dt, pad);
+    if (boonDraft.isOpen) {
+      boonDraft.update(dt);
+      boonDraft.stepGamepad({
+        left: pad.pressed.has('left') || pad.move.x < -0.6,
+        right: pad.pressed.has('right') || pad.move.x > 0.6,
+        confirm: pad.pressed.has('a'),
+      });
+    } else if (running) {
+      input.padFrame(dt, padHelp(dt));
+      if (touch.isActive) {
+        touch.setAimAssistMultiplier(settings.touchAimAssist ? padHelp(dt).slow : 1);
+        input.applyTouch(touch.sample());
+      }
+      input.stepFallbackLook(dt);
+    } else {
+      menu.padFrame(dt, pad);
+    }
 
     const alpha = stepRules(dt, rawDt);
     drawnAlpha = alpha;
@@ -2856,7 +3144,7 @@ const start = async (): Promise<void> => {
     fx.scene.visible = !staged;
     if (staged) {
       stage.show(settings.hero, settings.body);
-      stage.place(worldShown, groundAt);
+      stage.place(worldShown, groundAt, worldShown === 'crucible' ? CRUCIBLE_STAGE_SPOT : undefined);
     }
     // The line-up of the match's winners stands only while its summary is up.
     if (menu.current !== 'summary') stage.lineUp(null);
@@ -2939,6 +3227,8 @@ const start = async (): Promise<void> => {
   /** The sound, the music, the tints at the edges of sight, and the world moved on. Says how far the world moved. */
   const hearAndMoveWorld = (dt: number, alpha: number): number => {
     const { feetY, asleep, watchedSeat } = cam;
+    const raidView = session.raidView();
+    const hazards = session.hazardSnapshot();
     sound.goal = session.objective;
     director.frame(sound, dt, running, time);
     // Music follows the match: see audio/music.ts for when it plays.
@@ -2969,6 +3259,18 @@ const start = async (): Promise<void> => {
       const closeness = lead > 0 ? Math.max(0, 1 - Math.abs(ours - theirs) / goal) * Math.min(1, lead / (goal * 0.5)) : 0;
       intensity = combatIntensity({ nearbyFoes, combatHeat, contested, ultActive: ultActiveTimer > 0 || anyUltLocked, closeness });
     }
+    const bossPhase = raidView?.boss?.alive ? raidView.boss.phase : 0;
+    const emberSurgeActive = hazards?.shrine?.status === 'open';
+    const lavaRumble = session.map.id === 'crucible' ? 0.65 : session.map.id === 'hewnhollow' ? 0.28 : 0;
+    const galeWind = hazards?.galeSurgeActive ? 0.8 : session.map.id === 'harrowmill' ? 0.22 : 0;
+    const tidalFlood = hazards?.floodActive ? 0.55 : 0;
+    music.setAdaptiveState({
+      emberSurge: emberSurgeActive,
+      bossPhase,
+      overtime: Boolean(session.objective?.overtime),
+      downed: !hero.alive,
+      hazards: { lavaRumble, galeWind, tidalFlood },
+    });
     music.scene({
       menu: !running,
       match: !fight || !entered ? 'none' : session.over ? 'over' : 'on',
@@ -2977,6 +3279,29 @@ const start = async (): Promise<void> => {
       intensity,
     });
     music.frame(dt);
+
+    // Phase-reactive mood lighting (Golden Dusk -> Ember Surge -> Ember Eclipse) with Fog/Darkness Relief support.
+    const wantPhase: RendererPhaseMood =
+      bossPhase === 3
+        ? 'emberEclipse'
+        : bossPhase === 2 || emberSurgeActive || Boolean(session.objective?.overtime)
+          ? 'emberSurge'
+          : 'base';
+    const wantBlend = wantPhase === 'base' ? 0 : 1;
+    if (wantPhase !== lastPhaseTarget) {
+      lastPhaseTarget = wantPhase;
+      phaseMoodBlend = wantPhase === 'base' ? phaseMoodBlend : 0;
+    }
+    const prevBlend = phaseMoodBlend;
+    if (phaseMoodBlend !== wantBlend) {
+      const step = dt * 0.55;
+      phaseMoodBlend = wantBlend > phaseMoodBlend ? Math.min(wantBlend, phaseMoodBlend + step) : Math.max(wantBlend, phaseMoodBlend - step);
+    }
+    if (phaseMoodBlend !== prevBlend || settings.fogRelief !== lastFogRelief) {
+      lastFogRelief = settings.fogRelief;
+      gfx.setPhaseMood(wantPhase, phaseMoodBlend, settings.fogRelief);
+    }
+
     // Two states the player is in, more than sees: walking as mist, and hidden in the shroud.
     if (hero.alive && heroState.stance === 'mist') gfx.flash(0x8fe0b4, 0.42);
     else if (asleep) gfx.flash(0xc9a56a, 0.4);
@@ -3006,6 +3331,40 @@ const start = async (): Promise<void> => {
     // A match on a server goes on with the menu up, and is drawn going on behind it.
     const worldDt = running || (online !== null && !online.spent) ? dt : 0;
     world.update(time);
+    // Mode-lazy Raid / Hazard / Telegraph / Detonation 3D overlay (0 allocations & 0 GLB fetches outside Raid/active hazards).
+    const hasActiveHazards =
+      hazards !== null && (hazards.shrine.status === 'open' || hazards.telegraphs.length > 0);
+    if (!cam.staged && (raidView !== null || hasActiveHazards || pendingDetonations.length > 0 || raidVisualsActive)) {
+      const telegraphs: RaidTelegraphInput[] = [];
+      if (raidView) {
+        for (const t of raidView.telegraphs) telegraphs.push(t);
+      }
+      if (hazards) {
+        for (const t of hazards.telegraphs) {
+          const span = Math.max(1, t.impactTick - t.startTick);
+          const progress = t.active ? 1 : Math.max(0, Math.min(1, (hazards.tick - t.startTick) / span));
+          telegraphs.push({
+            id: t.id,
+            shape: t.shape,
+            pos: t.pos,
+            radius: t.radius,
+            progress,
+            severity: t.active ? 'high' : 'medium',
+          });
+        }
+      }
+      (world as RealWorldVisuals).syncRaidVisuals?.({
+        raid: raidView,
+        shrines: hazards && hazards.shrine.status === 'open' ? [hazards.shrine] : undefined,
+        telegraphs,
+        detonations: pendingDetonations.length > 0 ? pendingDetonations.splice(0) : undefined,
+        foeColor: settings.foeColor,
+        friendTeam: session.me.team,
+        alpha,
+        dt: worldDt,
+      });
+      raidVisualsActive = raidView !== null || hasActiveHazards;
+    }
     for (const body of bodies) body.update(dt);
     dummies?.update(sim, alpha, worldDt, gfx.camera.position);
     actors.update(sim, alpha, worldDt, time, gfx.camera.position);
@@ -3020,9 +3379,14 @@ const start = async (): Promise<void> => {
   /** The on-screen display: health and abilities, the score, the objective, the scoreboard, names over heads, the wheels. */
   const showDisplay = (dt: number, worldDt: number, alpha: number): void => {
     const { width, height } = cam;
+    const raidView = session.raidView();
+    const hazards = session.hazardSnapshot();
+    const myOath = session.oathState(hero.id);
     hudFrame.hp = hero.alive ? hero.hp : 0;
     hudFrame.maxHp = hero.maxHp;
     hudFrame.shield = hero.shield;
+    hudFrame.oathMeter = myOath.meter;
+    hudFrame.oathLit = myOath.lit || oaths.lit(session.me.index);
     for (const slot of ['alt', 'q', 'f'] as const) {
       hudFrame.cooldown[slot] = heroState.cooldown[slot] / TICK_RATE;
       hudFrame.cooldownMax[slot] = heroState.cooldownMax[slot] / TICK_RATE;
@@ -3066,6 +3430,62 @@ const start = async (): Promise<void> => {
     impactHud.update(worldDt);
     guided.watch(worldDt);
     trials.watch(worldDt);
+
+    // Raid HUD, diegetic 2-word cues, first-60s contextual prompts, Boon Draft, and Touch HUD state.
+    if (raidView) {
+      raidTopEl?.classList.remove('hidden');
+      const surgeSec =
+        hazards && hazards.shrine.status === 'open'
+          ? Math.max(0, (hazards.shrine.expireTick - hazards.tick) / TICK_RATE)
+          : null;
+      raidHud.setFrame(buildRaidHudFrame(raidView, surgeSec));
+    } else {
+      raidTopEl?.classList.add('hidden');
+      raidHud.setVisible(running && !intro.active);
+    }
+    if (running && !intro.active && !resultShown && session.mode !== 'practice' && matchPlayed > 2.5 && matchPlayed <= 60) {
+      if (matchPlayed > 3 && !hero.grounded) raidHud.dismissPrompt('jump');
+      else if (matchPlayed > 3 && matchPlayed < 10) raidHud.showPrompt('jump', matchPlayed, firstKey(settings.keys, 'jump') || 'SPACE');
+      const hasTelegraph = (raidView?.telegraphs.length ?? 0) > 0 || (hazards?.telegraphs.length ?? 0) > 0;
+      if (hasTelegraph || (matchPlayed > 14 && matchPlayed < 22)) {
+        raidHud.showPrompt('dodge', matchPlayed, firstKey(settings.keys, 'f') || 'F');
+      }
+      const hasPrimedFoe = sim.units.some((u) => u.alive && u.primer != null && sim.isEnemy(hero, u));
+      if (hasPrimedFoe || (matchPlayed > 26 && matchPlayed < 34)) {
+        raidHud.showPrompt('detonate', matchPlayed, firstKey(settings.keys, 'q') || 'Q');
+      }
+    }
+    raidHud.update(worldDt, matchPlayed);
+
+    const boonOffer = running && !resultShown ? session.boonOffer() : null;
+    if (boonOffer && boonOffer.choices.length > 0) {
+      const offerKey = boonOffer.choices.join(',');
+      if (offerKey !== activeBoonOfferKey) {
+        activeBoonOfferKey = offerKey;
+        boonDraft.open(
+          toBoonCards(boonOffer.choices),
+          (pickedId) => {
+            session.pickBoon(pickedId as BoonId);
+            activeBoonOfferKey = '';
+            if (running && !debug && !pad.inUse && !touch.isActive && !input.usingDragFallback) input.lock();
+          },
+          { timeoutSec: boonOffer.deadlineSec },
+        );
+        if (document.pointerLockElement) document.exitPointerLock();
+      }
+    } else if (activeBoonOfferKey !== '' && !boonOffer && boonDraft.isOpen && !resultShown) {
+      activeBoonOfferKey = '';
+      boonDraft.close();
+    }
+    if (touch.isActive) {
+      touch.updateHud({
+        ultPct: heroState.ult,
+        ultReady: heroState.ult >= 100,
+        cooldowns: hudFrame.cooldown,
+        isFirstPerson: settings.view === 'eye',
+      });
+    }
+
     // On the frame's own clock, so that the result is still said with the menu up after the match.
     watchAnnouncer(dt);
     const yardNow = yardHere();
@@ -3105,7 +3525,9 @@ const start = async (): Promise<void> => {
       // A dummy is looked up by its id for the same reason, in free play online.
       const unit = seat ? seat.unit : (sim.unit(held.id) ?? held);
       tag.frozen = sim.isFrozen(unit);
-      tag.burning = seat !== null && oaths.lit(seat.index);
+      const seatOathLit = seat !== null && (oaths.lit(seat.index) || session.oathState(unit.id).lit);
+      tag.burning = seatOathLit;
+      tag.bounty = tag.side === 'foe' && seatOathLit;
       tag.fraction = unit.hp / unit.maxHp;
       tag.shield = unit.shield / unit.maxHp;
       tag.show = false;
@@ -3164,7 +3586,7 @@ const start = async (): Promise<void> => {
     realEyeMoved(gfx.camera.position, dt);
     // The tints at the edges of sight are about the player's own eye, which the camera has left.
     if (staged || intro.active || watchedSeat) gfx.calm();
-    if (drawing) gfx.render(dt);
+    if (drawing && !joining) gfx.render(dt);
     else gfx.fade(dt);
   };
 
@@ -3302,7 +3724,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, raidHud, boonDraft, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
@@ -3318,7 +3740,15 @@ const start = async (): Promise<void> => {
       /** Starts a new sitting, and waits for every hero's body to arrive. */
       async begin(config: SessionConfig) {
         const { build } = config;
-        Object.assign(settings, { mode: config.mode, hero: config.hero, body: config.body, difficulty: config.difficulty ?? settings.difficulty, game: config.game ?? 'skirmish', map: config.map ?? settings.map });
+        const game = config.game ?? 'skirmish';
+        Object.assign(settings, {
+          mode: config.mode,
+          hero: config.hero,
+          body: config.body,
+          difficulty: config.difficulty ?? settings.difficulty,
+          game,
+          map: isRaidGame(game) ? DEFAULT_RAID_MAP : (config.map ?? settings.map),
+        });
         // A build asked for here becomes the player's own choice, so that Play carries on with it. In a match
         // the forms must be earned, or the page opened with ?unlock=all.
         for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');

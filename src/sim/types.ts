@@ -1,9 +1,11 @@
 // Shared shapes for the game rules. Everything here is plain data, so a match
 // can be copied, sent over the network or compared between two runs.
 
+import type { BoonId } from './boons';
 import type { Body, Build, HeroId } from './data';
 import type { DummySpawn, FriendlyDummy, SpawnPoint } from './map';
 import type { Mover } from './physics';
+import type { DetonationKind, PrimerKind } from './synergy';
 import type { V3 } from './vec';
 
 /** Button bits in an input command. */
@@ -166,6 +168,16 @@ export interface HeroState {
   kit: object;
   mover: Mover;
   spawn: SpawnPoint;
+  /** Last tick of an active Oathstep perfect-counter window (0 when inactive). */
+  oathstepUntil?: number;
+  /** True while an Oathstep counter-stagger window is active. */
+  oathstepBuffed?: boolean;
+  /** Authoritative Oath heat meter (`0..100`). */
+  oathMeter?: number;
+  /** True while the hero's Oath is Lit (+12% cooldown haste + active Bounty). */
+  oathLit?: boolean;
+  /** Active Oath Boons on this hero. */
+  boons?: BoonId[];
 }
 
 interface DummyState {
@@ -256,6 +268,24 @@ export interface Unit {
   lastControlTick: number;
   controlChain: number;
   lastDamagedTick: number;
+  /** Active elemental Primer sitting on this unit for Oath Detonations. */
+  primer?: { kind: PrimerKind; source: number; until: number } | null;
+  /** Authoritative Oath heat meter (`0..100`). */
+  oathMeter?: number;
+  /** True while the unit's Oath is Lit (+12% cooldown haste + active Bounty). */
+  oathLit?: boolean;
+  /** Last tick of an active Oathstep perfect-counter window. */
+  oathstepUntil?: number;
+  /** True while an Oathstep counter-stagger window is active. */
+  oathstepBuffed?: boolean;
+  /** Active Oath Boons applied to this unit. */
+  boons?: BoonId[];
+  /** Current stagger progress toward a Stagger Break. */
+  stagger?: number;
+  /** Stagger bar capacity (undefined / 0 for normal units without a stagger gauge). */
+  staggerMax?: number;
+  /** Tick until which this unit is Stagger Broken (takes 1.65x damage). */
+  staggeredUntil?: number;
   hero?: HeroState;
   dummy?: DummyState;
   summon?: SummonState;
@@ -520,4 +550,13 @@ export type SimEvent =
   | { type: 'jump'; unit: number; /** True for a second jump made in the air. */ air?: true }
   | { type: 'climb'; unit: number; /** How far up the pull-up goes, in metres. */ rise: number }
   | { type: 'lift'; unit: number; /** Which of the map's rope lifts. */ lift: number; /** How far up the ride goes, in metres. */ rise: number }
-  | { type: 'land'; unit: number; speed: number };
+  | { type: 'land'; unit: number; speed: number }
+  // Oathfire Wave 1-2 combat synergy, Oath rules, hazards, and boons.
+  | { type: 'detonation'; kind: DetonationKind; target: number; source: number; pos: V3; radius: number; damage: number }
+  | { type: 'oathstep'; unit: number; ability: string; pos: V3 }
+  | { type: 'staggerBreak'; unit: number; source: number; pos: V3; duration: number }
+  | { type: 'oathLit'; unit: number; lit: boolean }
+  | { type: 'oathBounty'; killer: number; victim: number; ultBonus: number }
+  | { type: 'hazardPulse'; mapId: string; kind: string; pos: V3; radius: number }
+  | { type: 'shrineSurge'; active: boolean; pos: V3; owner: number }
+  | { type: 'boonPick'; unit: number; boon: BoonId };

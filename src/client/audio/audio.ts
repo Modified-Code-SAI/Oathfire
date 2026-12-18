@@ -24,6 +24,8 @@ import type { Body, HeroId } from '../../sim/data';
 import type { Solid } from '../view/shoulderView';
 import { decode } from './decode';
 import { AudioOcclusion } from './occlusion';
+import { type AntiFatigueImpact, MIX_BUS, type MixBusName, MixBusGraph, antiFatigueImpact } from './mixBus';
+import { type DopplerCue, type WhizbyHandle, playWhizby } from './doppler';
 
 /** What a foot can come down on. */
 export type Surface = Ground;
@@ -286,6 +288,39 @@ export const UI_SOUND_KINDS: readonly UiSoundKind[] = [
   'cooldown-denied',
   'unlock',
 ] as const;
+
+/** Elemental Oath Detonation synergy audio archetypes. */
+export type DetonationKind = 'solarOverload' | 'shatterWard' | 'soulRend' | 'cinderBloom';
+
+export const DETONATION_KINDS: readonly DetonationKind[] = [
+  'solarOverload',
+  'shatterWard',
+  'soulRend',
+  'cinderBloom',
+] as const;
+
+/** Priority boss telegraph and encounter phase cue kinds routed through `threatBoss`. */
+export type BossCueKind = 'roar' | 'cleave' | 'slam' | 'beam' | 'cataclysm' | 'phaseShift' | 'shrineSurge';
+
+export const BOSS_CUE_KINDS: readonly BossCueKind[] = [
+  'roar',
+  'cleave',
+  'slam',
+  'beam',
+  'cataclysm',
+  'phaseShift',
+  'shrineSurge',
+] as const;
+
+const BOSS_CUE_DUCK: Record<BossCueKind, number> = {
+  roar: 1.0,
+  cleave: MIX_BUS.threatDuckDefaultDuration,
+  slam: 0.9,
+  beam: 1.0,
+  cataclysm: 1.4,
+  phaseShift: 1.2,
+  shrineSurge: 0.9,
+};
 /**
  * A room indoors: close walls throw a sound straight back, many times and quickly, so its echo is short, thick and
  * near, where the open air's is long and thin with a gap before the first wall answers. It is built in each place
@@ -451,8 +486,16 @@ export interface SaidLine {
 
 export class GameAudio {
   private ctx: BaseAudioContext | null = null;
-  /** Where every sound is mixed together. */
+  /** Strict 4-bus priority mixer (`uiTactical`, `threatBoss`, `worldSpatial`, `musicAmbience`). */
+  private mixBus: MixBusGraph | null = null;
+  /** Where every sound is mixed together (`mixBus.master`). */
   private master: GainNode | null = null;
+  /** Deterministic counter & rolling combo tracker for `antiFatigueImpact`. */
+  private impactSeq = 0;
+  private comboCount = 0;
+  private lastComboAt = -1;
+  /** Active Doppler whiz-by handles so `drop()` cleanly tears them down. */
+  private readonly activeWhizbys = new Set<WhizbyHandle>();
   /** Where every ordinary sound goes on its way there, so that the greatest blows can hush the rest for a moment. */
   private bed: GainNode | null = null;
   /** Where the sounds of the fight around the player go on their way to the bed, so the player's own hits can push them back (`FOCUS`). */
@@ -710,6 +753,13 @@ export class GameAudio {
 
   private drop(): void {
     const old = this.ctx as AudioContext | null;
+    for (const h of this.activeWhizbys) h.stop();
+    this.activeWhizbys.clear();
+    this.mixBus?.dispose();
+    this.mixBus = null;
+    this.impactSeq = 0;
+    this.comboCount = 0;
+    this.lastComboAt = -1;
     this.ctx = null;
     this.master = null;
     this.world = null;
@@ -759,6 +809,21 @@ export class GameAudio {
     }
   }
 
+  /** Returns the active 4-bus MixBusGraph once attached, or null before audio starts. */
+  getMixBus(): MixBusGraph | null {
+    return this.mixBus;
+  }
+
+  /** Returns the active Web Audio context (for sharing with `Music.attachAudio`). */
+  getContext(): BaseAudioContext | null {
+    return this.ctx;
+  }
+
+  /** Returns the `musicAmbience` bus input node so dynamic music stems share sidechain ducking. */
+  get musicBus(): GainNode | null {
+    return this.mixBus?.musicAmbience ?? null;
+  }
+
   private rebuild(): void {
     this.drop();
     this.start();
@@ -793,7 +858,17 @@ export class GameAudio {
     const ceiling = compressor(ctx, MASTER.ceiling);
     const trim = ctx.createGain();
     trim.gain.value = 10 ** (MASTER.trim / 20);
-    this.master = ctx.createGain();
+    this.level = ctx.createGain();
+    this.level.gain.value = this.volume;
+    // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
+    this.tap = ctx.createAnalyser();
+    this.tap.fftSize = 256;
+    this.heard = new Float32Array(this.tap.fftSize);
+    glue.connect(ceiling).connect(trim).connect(this.tap).connect(this.level).connect(ctx.destination);
+
+    // Strict 4-bus priority architecture feeding the master glue/limiter chain.
+    this.mixBus = new MixBusGraph(ctx, { destination: glue });
+    this.master = this.mixBus.master;
     // The world goes straight on while the player has their wits; a stun sends it through a low cut instead.
     // A dedicated slow-mo filter follows `dazed` so POTG slow-mo is cleanly decoupled from `daze(on)`.
     this.world = ctx.createGain();
@@ -811,13 +886,13 @@ export class GameAudio {
     this.slowGain.gain.value = 1;
     this.world.connect(clear).connect(this.slowFilter);
     this.world.connect(muffle).connect(dull).connect(this.slowFilter);
-    this.slowFilter.connect(this.slowGain).connect(this.master);
+    this.slowFilter.connect(this.slowGain).connect(this.mixBus.worldSpatial);
     this.dazed = { clear, dull, on: false };
     this.bed = ctx.createGain();
     this.bed.connect(this.world);
     this.fight = ctx.createGain();
     this.fight.connect(this.bed);
-    // Threat-priority split: enemy threats stay bright & unducked while ally & ambient layers duck -5 dB under enemy ults.
+    // Threat-priority split: enemy threats stay bright & unducked while ally & ambient layers duck under enemy ults.
     this.enemyBus = ctx.createGain();
     this.enemyBus.gain.value = 1;
     this.enemyBus.connect(this.fight);
@@ -831,20 +906,13 @@ export class GameAudio {
     this.allyBus.connect(this.fight);
     this.ambientBus = ctx.createGain();
     this.ambientBus.gain.value = 1;
-    this.ambientBus.connect(this.bed);
+    this.ambientBus.connect(this.mixBus.musicAmbience);
     this.speech = ctx.createGain();
     this.speech.gain.value = this.voicesLevel;
     this.speech.connect(this.master);
     this.announcerBus = ctx.createGain();
     this.announcerBus.gain.value = this.announcerLevel;
     this.announcerBus.connect(this.master);
-    this.level = ctx.createGain();
-    this.level.gain.value = this.volume;
-    // The tap sits in line, ahead of the volume knob, so it hears the game even at volume zero.
-    this.tap = ctx.createAnalyser();
-    this.tap.fftSize = 256;
-    this.heard = new Float32Array(this.tap.fftSize);
-    this.master.connect(glue).connect(ceiling).connect(trim).connect(this.tap).connect(this.level).connect(ctx.destination);
 
     this.buffers = { white: this.makeWhite(ctx), pink: this.makePink(ctx), brown: this.makeBrown(ctx), crackle: this.makeCrackle(ctx) };
 
@@ -1242,6 +1310,7 @@ export class GameAudio {
       g.setTargetAtTime(target, now, 0.025);
       g.setTargetAtTime(1, until, rel / 3);
     }
+    this.mixBus?.triggerThreatDuck(now, Math.max(0.05, duration));
     if (!this.offline) this.onHush?.(1 - target, Math.max(0.05, duration), rel);
   }
 
@@ -1517,7 +1586,8 @@ export class GameAudio {
       input.connect(mix);
       if (!into && WIDE.kinds.includes(kind)) this.widths.set(input, { side: this.spin() < 0.5 ? -1 : 1 });
     }
-    if (echo > 0 && this.echo) {
+    const allowEcho = echo > 0 && !!this.echo && !(this.mixBus && into === this.mixBus.uiTactical);
+    if (allowEcho && this.echo) {
       // The echo fades more slowly with distance than the sound itself, so far things sound far.
       const send = ctx.createGain();
       send.gain.value = echo / (1 + far / 34);
@@ -1826,6 +1896,19 @@ export class GameAudio {
     bed.gain.setTargetAtTime(1, now + hold, back / 3);
   }
 
+  /** Computes next anti-fatigue impact variation and rolling combo escalation. */
+  private nextAntiFatigue(now: number, explicitCombo?: number): AntiFatigueImpact {
+    let combo: number;
+    if (explicitCombo !== undefined) {
+      combo = explicitCombo;
+    } else {
+      this.comboCount = now - this.lastComboAt < 2.2 && now >= this.lastComboAt ? Math.min(this.comboCount + 1, 8) : 0;
+      this.lastComboAt = now;
+      combo = this.comboCount;
+    }
+    return antiFatigueImpact(++this.impactSeq + now, combo);
+  }
+
   /**
    * Plays a sound from the book of recipes. With a place, it comes from that place; without,
    * it belongs to the player. `gain` makes it louder or softer, `rate` plays its recordings higher
@@ -1849,6 +1932,9 @@ export class GameAudio {
       key?: number;
       penetrative?: boolean;
       presence?: boolean;
+      bus?: MixBusName;
+      antiFatigue?: boolean;
+      combo?: number;
     } = {},
   ): boolean {
     if (!this.live()) return false;
@@ -1871,7 +1957,17 @@ export class GameAudio {
       o.side !== undefined || o.key !== undefined || o.penetrative !== undefined || o.presence !== undefined
         ? { side: o.side, key: o.key, penetrative: o.penetrative, presence: o.presence }
         : undefined;
-    const out = this.voice(at, recipe.echo ?? 0.15, level, o.great, undefined, kindOf(name), o.own, voiceOpts);
+    let into: AudioNode | undefined;
+    if (o.bus && this.mixBus) {
+      into = this.mixBus.getBus(o.bus);
+    } else if (this.mixBus && (name.startsWith('ui.') || name.startsWith('confirm') || name === 'oathstep.dodge')) {
+      into = this.mixBus.uiTactical;
+    } else if (this.mixBus && (name.startsWith('boss.') || (o.penetrative && o.side === 'enemy'))) {
+      into = this.mixBus.threatBoss;
+    }
+    const kind = kindOf(name);
+    const echo = into && this.mixBus && into === this.mixBus.uiTactical ? 0 : (recipe.echo ?? 0.15);
+    const out = this.voice(at, echo, level, o.great, into, kind, o.own, voiceOpts);
     // Left out because too much is sounding already.
     if (!out) return false;
     // Kept by when it will be heard, so that sounds held back by different delays are spaced by those, not dropped.
@@ -1880,15 +1976,31 @@ export class GameAudio {
     if (o.hush) this.hush(o.hush, 0.25, 0.8);
     const held = this.offset;
     this.offset += o.delay ?? 0;
+    const useAntiFatigue =
+      o.antiFatigue ?? (kind === 'blow' || name.startsWith('melee.') || name.startsWith('detonation.'));
+    const af = useAntiFatigue ? this.nextAntiFatigue(now, o.combo) : null;
     const slowPitch = at && this.slowMoAmount > 0.01 ? 1 - 0.12 * this.slowMoAmount : 1;
-    const tonePitch = (o.pitch ?? 1) * slowPitch;
+    const tonePitch = (o.pitch ?? 1) * slowPitch * (af ? af.pitchRate : 1);
     const bend = (o.rate ?? 1) * tonePitch;
     let recorded = 0, missing = 0;
     for (const l of recipe.layers) {
-      if (l.kind === 'noise') this.noise(out, l);
-      else if (l.kind === 'tone') this.tone(out, tonePitch !== 1 ? { ...l, freq: bent(l.freq, tonePitch) } : l);
-      else if (this.sample(out, bend !== 1 ? { ...l, rate: (l.rate ?? 1) * bend } : l)) recorded++;
-      else missing++;
+      if (l.kind === 'noise') {
+        if (af && l.filter === 'bandpass') {
+          this.noise(out, {
+            ...l,
+            freq: bent(l.freq, af.bandpassFreqMultiplier),
+            q: Math.max(0.3, (l.q ?? 0.8) * af.bandpassQMultiplier),
+          });
+        } else {
+          this.noise(out, l);
+        }
+      } else if (l.kind === 'tone') {
+        this.tone(out, tonePitch !== 1 ? { ...l, freq: bent(l.freq, tonePitch) } : l);
+      } else if (this.sample(out, bend !== 1 ? { ...l, rate: (l.rate ?? 1) * bend } : l)) {
+        recorded++;
+      } else {
+        missing++;
+      }
     }
     // With no recordings to hand, a soft knock stands in, so nothing important passes in silence.
     if (missing && !recorded && !recipe.layers.some((l) => l.kind !== 'sample')) {
@@ -1947,17 +2059,18 @@ export class GameAudio {
    */
   boltImpact(at: V3, on?: Surface | 'body', gain = 1, own = false): void {
     if (!this.live()) return;
-    this.play('weight.cinderBolt', at, { gain, own });
+    const af = this.nextAntiFatigue(this.now());
+    this.play('weight.cinderBolt', at, { gain, own, antiFatigue: true });
     if (on && on !== 'body') this.play(`ground.${on}`, at, { gain: 0.7 * gain, delay: 0.02, own });
     const out = this.voice(at, 0.32, gain, false, undefined, 'blow', own);
-    const k = this.vary(0.1);
-    this.noise(out, { source: 'white', filter: 'highpass', freq: 3000, release: 0.07, gain: 0.35 });
-    this.tone(out, { freq: [[0, 125 * k], [1, 42]], drive: 1.5, release: 0.42, gain: 0.5 });
+    const k = af.pitchRate;
+    this.noise(out, { source: 'white', filter: 'highpass', freq: 3000 * af.bandpassFreqMultiplier, release: 0.07, gain: 0.35 });
+    this.tone(out, { freq: [[0, 125 * k], [1, 42 * k]], drive: 1.5, release: 0.42, gain: 0.5 });
     this.noise(out, { filter: 'lowpass', freq: [[0, 2600], [1, 220]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.5 });
     this.noise(out, { filter: 'lowpass', freq: [[0, 4200], [1, 240]], drive: 2.5, attack: 0.003, release: 0.6, gain: 0.42 });
-    this.noise(out, { filter: 'bandpass', q: 0.7, freq: [[0, 750 * k], [1, 280]], attack: 0.004, release: 0.4, gain: 1.6 });
-    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 1100, drive: 2, attack: 0.03, hold: 0.1, release: 0.5, gain: 0.11, delay: 0.04 });
-    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2600, drive: 3, attack: 0.02, hold: 0.12, release: 0.8, gain: 0.28, delay: 0.03 });
+    this.noise(out, { filter: 'bandpass', q: Math.max(0.4, 0.7 * af.bandpassQMultiplier), freq: [[0, 750 * af.bandpassFreqMultiplier], [1, 280]], attack: 0.004, release: 0.4, gain: 1.6 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 1100 * af.bandpassFreqMultiplier, drive: 2, attack: 0.03, hold: 0.1, release: 0.5, gain: 0.11, delay: 0.04 });
+    this.noise(out, { source: 'crackle', filter: 'bandpass', q: 0.7, freq: 2600 * af.bandpassFreqMultiplier, drive: 3, attack: 0.02, hold: 0.12, release: 0.8, gain: 0.28, delay: 0.03 });
   }
 
   /**
@@ -1979,8 +2092,8 @@ export class GameAudio {
     const now = this.now();
     if (!killed && now - this.lastHit < 0.045 && now >= this.lastHit) return false;
     this.lastHit = now;
-    // The player's own hits are never hushed, not even by their own meteor landing.
-    const out = this.voice(null, 0, 1, true);
+    // Routed directly to crisp dry `uiTactical` (zero reverb, highest priority, never ducked).
+    const out = this.voice(null, 0, 1, true, this.mixBus?.uiTactical ?? this.master ?? undefined);
     // And the rest of the fight steps back for a moment, so that the hit stands out from it.
     this.focus(killed ? FOCUS.duck.defeat : FOCUS.duck.hit);
     if (killed) {
@@ -1993,7 +2106,7 @@ export class GameAudio {
       const tier = Math.min(Math.max(rapid, streakStep), CLIMB.length - 1);
       const wait = rapid * 0.11;
       const up = CLIMB[tier]!;
-      this.play('confirm.kill', null, { great: true, delay: wait, pitch: up, gain: rapid ? 0.8 : 1 });
+      this.play('confirm.kill', null, { great: true, bus: 'uiTactical', delay: wait, pitch: up, gain: rapid ? 0.8 : 1 });
       this.tone(out, { wave: 'triangle', freq: 880 * up, release: 0.2, gain: 0.2, delay: wait });
       this.tone(out, { wave: 'triangle', freq: 1320 * up, release: 0.34, gain: 0.2, delay: wait + 0.075 });
       this.tone(out, { freq: [[0, 230], [1, 90]], release: 0.2, gain: 0.2, delay: wait });
@@ -2013,26 +2126,28 @@ export class GameAudio {
     const big = Math.min(1, amount / 900);
     const pitch = 1 + Math.min(0.35, amount / 2600);
     if (warded > 0.6) {
-      this.play('confirm.ward', null, { great: true, gain: 0.7 + big * 0.4 });
+      this.play('confirm.ward', null, { great: true, bus: 'uiTactical', gain: 0.7 + big * 0.4 });
       this.tone(out, { wave: 'triangle', freq: [[0, 900 * pitch], [1, 700 * pitch]], release: 0.06, gain: 0.1 });
       this.tone(out, { wave: 'sine', freq: 1350 * pitch, release: 0.09, gain: 0.06 });
       this.log?.set('confirm.shieldHit', (this.log.get('confirm.shieldHit') ?? 0) + 1);
       return true;
     }
     const crit = opts?.crit ?? amount >= 450;
-    this.play('confirm', null, { great: true, gain: 0.6 + big * 0.5, rate: 1.1 - big * 0.2 });
+    const af = this.nextAntiFatigue(now);
+    this.play('confirm', null, { great: true, bus: 'uiTactical', gain: 0.6 + big * 0.5, rate: (1.1 - big * 0.2) * af.pitchRate });
     if (crit) {
-      // Crisp heavy/crit golden double-harmonic ping.
+      // Crisp heavy/crit golden double-harmonic ping with escalating anti-fatigue harmonic chime.
       const critGain = Math.max(0.55, tick);
-      this.tone(out, { wave: 'triangle', freq: [[0, 1760 * pitch], [1, 1320 * pitch]], release: 0.11, gain: 0.17 * critGain });
-      this.tone(out, { wave: 'sine', freq: 2640 * pitch, attack: 0.003, release: 0.13, gain: 0.1 * critGain, delay: 0.015 });
-      this.tone(out, { wave: 'sine', freq: 3520 * pitch, attack: 0.004, release: 0.09, gain: 0.055 * critGain, delay: 0.025 });
+      const chimeBoost = 0.04 + af.harmonicChimeGain * 0.06;
+      this.tone(out, { wave: 'triangle', freq: [[0, 1760 * pitch * af.pitchRate], [1, 1320 * pitch * af.pitchRate]], release: 0.11, gain: 0.17 * critGain });
+      this.tone(out, { wave: 'sine', freq: 2640 * pitch * af.pitchRate, attack: 0.003, release: 0.13, gain: 0.1 * critGain, delay: 0.015 });
+      this.tone(out, { wave: 'sine', freq: 1760 * af.harmonicIntervalRatio, attack: 0.004, release: 0.11, gain: chimeBoost * critGain, delay: 0.025 });
       this.log?.set('confirm.crit', (this.log.get('confirm.crit') ?? 0) + 1);
       return true;
     }
     if (tick <= 0) return true;
-    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch], [1, 1080 * pitch]], release: 0.08, gain: 0.16 * tick });
-    this.tone(out, { freq: 2300 * pitch, release: 0.045, gain: 0.05 * tick });
+    this.tone(out, { wave: 'triangle', freq: [[0, 1480 * pitch * af.pitchRate], [1, 1080 * pitch * af.pitchRate]], release: 0.08, gain: 0.16 * tick });
+    this.tone(out, { freq: 2300 * pitch * af.pitchRate, release: 0.045, gain: 0.05 * tick });
     return true;
   }
 
@@ -2082,7 +2197,7 @@ export class GameAudio {
    */
   struck(at: V3, on: Struck, amount: number, gain = 1, own = false): void {
     const big = Math.min(1, amount / 900);
-    this.play(`struck.${on}`, at, { gain: (0.6 + big * 0.5) * gain, rate: 1.08 - big * 0.16, own });
+    this.play(`struck.${on}`, at, { gain: (0.6 + big * 0.5) * gain, rate: 1.08 - big * 0.16, own, antiFatigue: true });
   }
 
   /** The player being hit: close, dull and inside the head. A shield taking it rings instead. */
@@ -2444,13 +2559,112 @@ export class GameAudio {
     this.noise(out, { filter: 'bandpass', q: 1.5, freq: [[0, 900], [1, 2400]], release: 0.15, gain: 0.5 });
   }
 
+  // ---------------------------------------------------------------- combat & raid cues
+
+  /**
+   * Plays an elemental Oath Detonation (`solarOverload`, `shatterWard`, `soulRend`, `cinderBloom`)
+   * with anti-fatigue micro-pitch/filter variation and an escalating dry harmonic chime on `uiTactical`.
+   */
+  playDetonation(kind: DetonationKind, at?: V3 | null, comboIndex?: number): boolean {
+    if (!this.live()) return false;
+    const now = this.now();
+    const af = this.nextAntiFatigue(now, comboIndex);
+    const played = this.play(`detonation.${kind}`, at ?? null, {
+      great: true,
+      own: !at,
+      antiFatigue: true,
+      combo: af.comboIndex,
+    });
+    if (!played) return false;
+    // Escalating dry harmonic confirmation chime on `uiTactical` so consecutive detonations climb musically.
+    const chimeOut = this.voice(null, 0, 1, true, this.mixBus?.uiTactical ?? this.master ?? undefined);
+    if (chimeOut) {
+      const root = 587.33 * af.harmonicIntervalRatio;
+      const chimeGain = 0.06 + af.harmonicChimeGain * 0.12;
+      this.tone(chimeOut, { wave: 'triangle', freq: root, attack: 0.004, release: 0.24, gain: chimeGain });
+      this.tone(chimeOut, { wave: 'sine', freq: root * 1.5, attack: 0.005, release: 0.28, gain: chimeGain * 0.65, delay: 0.03 });
+    }
+    return true;
+  }
+
+  /**
+   * Crisp dry high-priority Oathstep chime routed exclusively into `uiTactical` (zero reverb,
+   * never ducked, bypasses world `DAZE` / `slowMo`).
+   */
+  playOathstep(): boolean {
+    if (!this.live()) return false;
+    return this.play('oathstep.dodge', null, { great: true, bus: 'uiTactical' });
+  }
+
+  /**
+   * Unmistakable Stagger Break metallic shatter + heavy sub-bass punch.
+   * Sends a crisp dry shatter crest straight into `uiTactical` alongside spatialized shatter weight.
+   */
+  playStaggerBreak(at?: V3 | null): boolean {
+    if (!this.live()) return false;
+    const played = this.play('stagger.break', at ?? null, {
+      great: true,
+      own: !at,
+      bus: at ? undefined : 'uiTactical',
+    });
+    if (!played) return false;
+    if (at && this.mixBus) {
+      const crest = this.voice(null, 0, 0.9, true, this.mixBus.uiTactical);
+      if (crest) {
+        this.noise(crest, { source: 'white', filter: 'highpass', freq: [[0, 4400], [1, 2000]], attack: 0.002, release: 0.14, gain: 0.3 });
+        this.tone(crest, { wave: 'triangle', freq: [[0, 1760], [1, 1174.66]], attack: 0.002, release: 0.22, gain: 0.14 });
+        this.tone(crest, { wave: 'sine', freq: 2349.32, attack: 0.003, release: 0.26, gain: 0.09, delay: 0.025 });
+      }
+    }
+    return true;
+  }
+
+  /**
+   * High-priority Boss Telegraph / Ember Surge cue routed through `threatBoss` and automatically
+   * sidechain-ducking `worldSpatial` and `musicAmbience` by -4.5 dB (35 ms attack, 350 ms release).
+   */
+  playBossCue(kind: BossCueKind, at?: V3 | null, duckDuration?: number): boolean {
+    if (!this.live()) return false;
+    const now = this.now();
+    const played = this.play(`boss.${kind}`, at ?? null, {
+      great: true,
+      bus: 'threatBoss',
+      side: 'enemy',
+      penetrative: true,
+    });
+    if (!played) return false;
+    const hold = duckDuration ?? BOSS_CUE_DUCK[kind];
+    this.mixBus?.triggerThreatDuck(now, hold);
+    if (!this.offline) {
+      this.onHush?.(1 - MIX_BUS.threatDuckGain, hold, MIX_BUS.threatDuckRelease);
+    }
+    return true;
+  }
+
+  /**
+   * Synthesizes a stereo HRTF Doppler near-miss whiz-by cue routed into `worldSpatial`.
+   */
+  playDopplerWhizby(cue: DopplerCue): boolean {
+    const ctx = this.ctx;
+    const dest = this.mixBus?.worldSpatial ?? this.world ?? this.master;
+    if (!ctx || !dest || !this.live()) return false;
+    const now = this.now();
+    for (const active of this.activeWhizbys) {
+      if (active.endTime + 0.05 < now) this.activeWhizbys.delete(active);
+    }
+    const handle = playWhizby(ctx, dest, cue, { when: now });
+    this.activeWhizbys.add(handle);
+    this.log?.set('doppler.whizby', (this.log.get('doppler.whizby') ?? 0) + 1);
+    return true;
+  }
+
   // ---------------------------------------------------------------- interface
 
   /**
    * Procedural zero-asset tactile UI & HUD foley (`hover`, `click`, `tab`, `hero-select`,
    * `equip`, `queue`, `ability-ready`, `cooldown-denied`, `unlock`).
-   * Synthesized cleanly via Web Audio oscillators/noise directly into `master` so UI cues
-   * bypass world `DAZE` / `slowMo` filters and require zero audio files on disk.
+   * Synthesized cleanly via Web Audio oscillators/noise directly into dry `uiTactical` so UI cues
+   * have zero reverb, bypass world `DAZE` / `slowMo` filters, and require zero audio files on disk.
    */
   uiSound(kind: UiSoundKind): boolean {
     if (!this.live() || !this.master) return false;
@@ -2460,7 +2674,7 @@ export class GameAudio {
     if (prev !== undefined && now - prev < minGap && now >= prev) return false;
     this.lastUiSound.set(kind, now);
 
-    const out = this.voice(null, 0, 1, true, this.master);
+    const out = this.voice(null, 0, 1, true, this.mixBus?.uiTactical ?? this.master);
     if (!out) return false;
 
     switch (kind) {

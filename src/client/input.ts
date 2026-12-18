@@ -71,10 +71,59 @@ export const stickTurn = (look: { x: number; y: number }, speed: number, boost: 
   return { yaw: -look.x * lean * rate * (1 + PAD_BOOST * boost * boost), pitch: look.y * lean * rate * PAD_UPRIGHT };
 };
 
+/** Normalized dual-stick & radial-button sample from `TouchControls.sample()`. */
+export interface TouchInputSample {
+  moveX: number;
+  moveZ: number;
+  buttons: number;
+  lookDeltaX: number;
+  lookDeltaY: number;
+}
+
+/**
+ * True when Pointer Lock should gracefully yield to non-blocking drag-look fallback:
+ * either `?agent=1` is present in the URL or the environment lacks Pointer Lock.
+ */
+export const shouldUseDragLookFallback = (
+  search = typeof location !== 'undefined' ? location.search : '',
+  hasPointerLock = typeof HTMLElement !== 'undefined' && 'requestPointerLock' in HTMLElement.prototype,
+): boolean => {
+  if (!hasPointerLock) return true;
+  if (!search) return false;
+  try {
+    return new URLSearchParams(search).get('agent') === '1';
+  } catch {
+    return /(?:^\?|&)agent=1(?:&|$)/.test(search);
+  }
+};
+
+/** Pure camera look update from mouse/drag/touch pixel counts, clamped to `[-MAX_PITCH, MAX_PITCH]`. */
+export const applyLookCounts = (
+  yaw: number,
+  pitch: number,
+  dx: number,
+  dy: number,
+  sensitivity: number,
+  invertY: boolean,
+): { yaw: number; pitch: number } => {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { yaw, pitch };
+  const k = radiansPerCount(sensitivity);
+  return {
+    yaw: yaw - dx * k,
+    pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch - dy * k * (invertY ? -1 : 1))),
+  };
+};
+
+/** Radians/sec turned by arrow keys when operating in drag-look fallback mode. */
+const FALLBACK_ARROW_YAW_RATE = 2.1;
+const FALLBACK_ARROW_PITCH_RATE = 1.35;
+
 export class Input {
   yaw = 0;
   pitch = 0;
   locked = false;
+  /** True when operating in graceful non-blocking drag-look fallback (e.g. Pointer Lock declined or `?agent=1`). */
+  usingDragFallback = false;
   /** Mouse travel since the last frame, for weapon sway. Cleared by the reader. */
   lookDeltaX = 0;
   lookDeltaY = 0;
@@ -83,6 +132,19 @@ export class Input {
   /** Buttons pressed since the last sample, so a quick tap between ticks is never lost. */
   private tapped = 0;
   onLockChange: (locked: boolean) => void = () => {};
+  /** Called whenever drag-look fallback turns on or off. */
+  onFallbackChange: (usingFallback: boolean) => void = () => {};
+  /** Active mouse drag-look pointer tracking in fallback mode. */
+  private dragPointerId: number | null = null;
+  private dragLastX = 0;
+  private dragLastY = 0;
+  /** Latest dual-stick & radial-button state supplied by `applyTouch()`. */
+  private touchMoveX = 0;
+  private touchMoveZ = 0;
+  private touchButtons = 0;
+  private lastTouchButtons = 0;
+  /** Held arrow keys used to turn camera smoothly during drag-look fallback. */
+  private readonly fallbackArrows = new Set<string>();
   /** A button of play went down (one of the BTN bits), told the moment it happens. */
   onPress: (bit: number) => void = () => {};
   /** While the call wheel is held open: where its pointer is, from the middle, in mouse counts. Null while shut. */
@@ -131,49 +193,70 @@ export class Input {
     private readonly settings: Settings,
     private readonly pad: Pad | null = null,
   ) {
+    const hasLock = typeof this.canvas?.requestPointerLock === 'function';
+    if (shouldUseDragLookFallback(typeof location !== 'undefined' ? location.search : '', hasLock)) {
+      this.usingDragFallback = true;
+    }
+
+    if (typeof document === 'undefined') return;
+
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.releaseAll();
+      if (this.locked) {
+        this.dragPointerId = null;
+      } else if (!this.usingDragFallback) {
+        this.releaseAll();
+      }
       this.onLockChange(this.locked);
+    });
+    document.addEventListener('pointerlockerror', () => {
+      if (!this.locked) this.enableDragLookFallback(true);
     });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      if (this.wheel) {
-        const x = this.wheel.x + e.movementX, y = this.wheel.y + e.movementY;
-        const far = Math.hypot(x, y);
-        const k = far > WHEEL_REACH ? WHEEL_REACH / far : 1;
-        this.wheel.x = x * k;
-        this.wheel.y = y * k;
-        return;
-      }
-      const k = radiansPerCount(this.settings.sensitivity);
-      if (this.orbit) {
-        this.orbit.yaw -= e.movementX * k;
-        this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch + e.movementY * k * (this.settings.invertY ? -1 : 1)));
-        return;
-      }
-      this.yaw -= e.movementX * k;
-      this.pitch -= e.movementY * k * (this.settings.invertY ? -1 : 1);
-      this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch));
-      this.lookDeltaX += e.movementX;
-      this.lookDeltaY += e.movementY;
+      this.turnByCounts(e.movementX, e.movementY);
     });
+    // Graceful drag-look fallback on the canvas when Pointer Lock is declined/unavailable or ?agent=1 is active.
+    this.canvas.addEventListener?.('pointerdown', (e) => {
+      if (this.locked || !this.usingDragFallback || e.pointerType !== 'mouse') return;
+      if (e.button !== 0 && e.button !== 2) return;
+      this.dragPointerId = e.pointerId;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.canvas.setPointerCapture?.(e.pointerId);
+    });
+    this.canvas.addEventListener?.('pointermove', (e) => {
+      if (this.locked || !this.usingDragFallback || e.pointerId !== this.dragPointerId) return;
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.turnByCounts(dx, dy);
+    });
+    const endDrag = (e: PointerEvent): void => {
+      if (e.pointerId === this.dragPointerId) this.dragPointerId = null;
+    };
+    this.canvas.addEventListener?.('pointerup', endDrag);
+    this.canvas.addEventListener?.('pointercancel', endDrag);
+
     document.addEventListener('mousedown', (e) => {
-      if (!this.locked) return;
+      if (!this.locked && !(this.usingDragFallback && e.target === this.canvas)) return;
       // The middle button would start the browser scrolling.
       if (e.button === 1) e.preventDefault();
+      // In drag-look fallback, right-mouse drag orbits/looks without also triggering Alt fire.
+      if (!this.locked && this.usingDragFallback && e.button === 2) return;
       this.press(`Mouse${e.button}`, false);
     });
     document.addEventListener('mouseup', (e) => {
       // The side buttons would take the browser back a page.
-      if (this.locked && (e.button === 3 || e.button === 4)) e.preventDefault();
+      if (this.capturing && (e.button === 3 || e.button === 4)) e.preventDefault();
       this.release(`Mouse${e.button}`);
     });
     // The mouse wheel, in play: toward the player moves the view out behind the hero, away from them back in.
     document.addEventListener(
       'wheel',
       (e) => {
-        if (!this.locked) return;
+        if (!this.capturing) return;
         // In play the wheel is the game's: the page does not scroll or zoom with it.
         e.preventDefault();
         if (this.typing || this.wheel) return;
@@ -184,29 +267,111 @@ export class Input {
     );
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', (e) => {
-      if (!this.locked || this.typing) return;
+      if (!this.capturing || this.typing) return;
       // A key put to play does only that: Space does not scroll, Tab does not move about, F5 does not reload.
-      if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || actionOf(this.settings.keys, e.code)) e.preventDefault();
+      const bound = actionOf(this.settings.keys, e.code);
+      if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || bound) e.preventDefault();
+      if (this.usingDragFallback && !this.locked && !bound && e.code.startsWith('Arrow')) {
+        this.fallbackArrows.add(e.code);
+        return;
+      }
       this.press(e.code, e.repeat);
     });
-    document.addEventListener('keyup', (e) => this.release(e.code));
-    window.addEventListener('blur', () => this.releaseAll());
+    document.addEventListener('keyup', (e) => {
+      this.fallbackArrows.delete(e.code);
+      this.release(e.code);
+    });
+    if (typeof window !== 'undefined') window.addEventListener('blur', () => this.releaseAll());
   }
 
-  /** Asks the browser to capture the mouse. Must be called from a click. */
+  /** True while keyboard/mouse play input is active via Pointer Lock OR non-blocking drag-look fallback. */
+  private get capturing(): boolean {
+    return this.locked || this.usingDragFallback;
+  }
+
+  /** Enables or disables graceful non-blocking drag-look fallback without trapping the user in a pause loop. */
+  enableDragLookFallback(on: boolean): void {
+    const next = Boolean(on);
+    if (this.usingDragFallback === next) return;
+    this.usingDragFallback = next;
+    if (!next) {
+      this.dragPointerId = null;
+      this.fallbackArrows.clear();
+    }
+    this.onFallbackChange(next);
+  }
+
+  /** Turns camera (or open wheel / emote orbit) from raw pixel counts `(dx, dy)`. */
+  private turnByCounts(dx: number, dy: number): void {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return;
+    if (this.wheel) {
+      const x = this.wheel.x + dx;
+      const y = this.wheel.y + dy;
+      const far = Math.hypot(x, y);
+      const k = far > WHEEL_REACH ? WHEEL_REACH / far : 1;
+      this.wheel.x = x * k;
+      this.wheel.y = y * k;
+      return;
+    }
+    const k = radiansPerCount(this.settings.sensitivity);
+    if (this.orbit) {
+      this.orbit.yaw -= dx * k;
+      this.orbit.pitch = Math.max(-0.5, Math.min(1.0, this.orbit.pitch + dy * k * (this.settings.invertY ? -1 : 1)));
+      return;
+    }
+    const next = applyLookCounts(this.yaw, this.pitch, dx, dy, this.settings.sensitivity, this.settings.invertY);
+    this.yaw = next.yaw;
+    this.pitch = next.pitch;
+    this.lookDeltaX += dx;
+    this.lookDeltaY += dy;
+  }
+
+  /** Applies smooth arrow-key look rotation while operating in drag-look fallback mode. */
+  stepFallbackLook(dt: number): void {
+    if (!this.usingDragFallback || this.locked || this.fallbackArrows.size === 0 || dt <= 0) return;
+    const yawDir = (this.fallbackArrows.has('ArrowLeft') ? 1 : 0) - (this.fallbackArrows.has('ArrowRight') ? 1 : 0);
+    const pitchDir = (this.fallbackArrows.has('ArrowUp') ? 1 : 0) - (this.fallbackArrows.has('ArrowDown') ? 1 : 0);
+    if (yawDir === 0 && pitchDir === 0) return;
+    const dyaw = yawDir * FALLBACK_ARROW_YAW_RATE * dt;
+    const dpitch = pitchDir * FALLBACK_ARROW_PITCH_RATE * (this.settings.invertY ? -1 : 1) * dt;
+    this.yaw += dyaw;
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch + dpitch));
+  }
+
+  /**
+   * Asks the browser to capture the mouse. Must be called from a click.
+   * Gracefully falls back to non-blocking drag-look if Pointer Lock is unavailable, declined, or `?agent=1` is set.
+   */
   lock(): void {
+    const request = this.canvas?.requestPointerLock as ((options?: { unadjustedMovement?: boolean }) => Promise<void> | void) | undefined;
+    if (this.usingDragFallback || typeof request !== 'function') {
+      this.enableDragLookFallback(true);
+      return;
+    }
     // Raw input skips the operating system's mouse acceleration where the browser allows it.
-    const request = this.canvas.requestPointerLock as (options?: { unadjustedMovement?: boolean }) => Promise<void> | void;
     try {
       const result = request.call(this.canvas, { unadjustedMovement: true });
       if (result && typeof result.catch === 'function') {
         result.catch(() => {
-          const retry = request.call(this.canvas);
-          if (retry && typeof retry.catch === 'function') retry.catch(() => {});
+          try {
+            const retry = request.call(this.canvas);
+            if (retry && typeof retry.catch === 'function') {
+              retry.catch(() => this.enableDragLookFallback(true));
+            }
+          } catch {
+            this.enableDragLookFallback(true);
+          }
         });
       }
     } catch {
-      this.canvas.requestPointerLock();
+      try {
+        const retry = request.call(this.canvas);
+        if (retry && typeof retry.catch === 'function') {
+          retry.catch(() => this.enableDragLookFallback(true));
+        }
+      } catch {
+        this.enableDragLookFallback(true);
+      }
     }
   }
 
@@ -333,11 +498,38 @@ export class Input {
     else this.onEmoteWheel(false, choose ? at : null);
   }
 
-  /** True while the player walks: a key held to move, or the left stick leant over. */
+  /**
+   * Feeds one frame's dual-stick movement, BTN bitmask, and drag-look delta from `TouchControls.sample()`
+   * directly into `Input`, working cleanly alongside keyboard/mouse and gamepad inputs.
+   */
+  applyTouch(sample: TouchInputSample): void {
+    this.touchMoveX = Number.isFinite(sample.moveX) ? Math.max(-1, Math.min(1, sample.moveX)) : 0;
+    this.touchMoveZ = Number.isFinite(sample.moveZ) ? Math.max(-1, Math.min(1, sample.moveZ)) : 0;
+    const nextButtons = Number.isFinite(sample.buttons) ? sample.buttons | 0 : 0;
+    const rising = nextButtons & ~this.lastTouchButtons;
+    this.touchButtons = nextButtons;
+    this.lastTouchButtons = nextButtons;
+    if (rising !== 0) {
+      this.tapped |= rising;
+      for (let bit = 1; bit <= 32; bit <<= 1) {
+        if ((rising & bit) !== 0) this.onPress(bit);
+      }
+    }
+    if (sample.lookDeltaX !== 0 || sample.lookDeltaY !== 0) {
+      this.turnByCounts(sample.lookDeltaX, sample.lookDeltaY);
+    }
+  }
+
+  /** True while the player walks: a key held to move, the left stick leant over, or the virtual touch stick deflected. */
   moving(): boolean {
     const move = heldMove(this.settings.keys, this.down);
     const stick = this.pad?.move ?? { x: 0, y: 0 };
-    return move.x !== 0 || move.z !== 0 || Math.hypot(stick.x, stick.y) > 0.2;
+    return (
+      move.x !== 0 ||
+      move.z !== 0 ||
+      Math.hypot(stick.x, stick.y) > 0.2 ||
+      Math.hypot(this.touchMoveX, this.touchMoveZ) > 0.15
+    );
   }
 
   /** The button of play a key presses in the rules, as the player has the keys, or 0. */
@@ -358,8 +550,14 @@ export class Input {
 
   private releaseAll(): void {
     this.down.clear();
+    this.fallbackArrows.clear();
     this.tapped = 0;
     this.padWheel = false;
+    this.dragPointerId = null;
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+    this.touchButtons = 0;
+    this.lastTouchButtons = 0;
     this.shutWheel(false);
   }
 
@@ -375,14 +573,14 @@ export class Input {
 
   /** Builds this tick's input command. */
   sample(): InputCmd {
-    const buttons = this.tapped | heldButtons(this.settings.keys, this.down) | this.padButtons();
+    const buttons = this.tapped | heldButtons(this.settings.keys, this.down) | this.padButtons() | this.touchButtons;
     this.tapped = 0;
     const move = heldMove(this.settings.keys, this.down);
-    // The left stick walks as far as it leans, on top of any keys held.
+    // The left stick and virtual touch stick walk as far as they lean, on top of any keys held.
     const stick = this.pad?.move ?? { x: 0, y: 0 };
     return {
-      moveX: Math.max(-1, Math.min(1, move.x + stick.x)),
-      moveZ: Math.max(-1, Math.min(1, move.z + stick.y)),
+      moveX: Math.max(-1, Math.min(1, move.x + stick.x + this.touchMoveX)),
+      moveZ: Math.max(-1, Math.min(1, move.z + stick.y + this.touchMoveZ)),
       yaw: this.yaw,
       pitch: this.pitch,
       buttons,

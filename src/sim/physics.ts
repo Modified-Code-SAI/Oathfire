@@ -1125,3 +1125,36 @@ export class MapCollision {
     this.world.free();
   }
 }
+
+/**
+ * Smoothly accelerates a moving body's vertical velocity upward inside a thermal
+ * or gale updraft volume. Returns true when upward lift was applied.
+ */
+export const applyUpdraftLift = (vel: V3, liftVel: number, dt: number): boolean => {
+  if (liftVel <= 0 || dt <= 0) return false;
+  if (vel.y >= liftVel) return false;
+  // Reach full updraft launch speed smoothly within ~0.18 s without snapping.
+  const accel = Math.max(MOVE.gravity * 2.8, liftVel * 5.5);
+  vel.y = Math.min(liftVel, vel.y + accel * dt);
+  return true;
+};
+
+/** Applies shallow-water movement speed drag (default 0.84x) when standing in water. */
+export const applyWaterDrag = (speed: number, inWater: boolean, waterSpeedMult = 0.84): number =>
+  inWater ? speed * waterSpeedMult : speed;
+
+/**
+ * Applies a directional boss or map-hazard knockback impulse while preserving
+ * existing horizontal momentum and clamping extreme speeds so movers cannot tunnel.
+ */
+export const applyKnockbackMomentum = (vel: V3, impulse: V3, maxHorizontalSpeed = 34, maxVerticalSpeed = 24): V3 => {
+  let vx = vel.x * 0.35 + impulse.x;
+  let vz = vel.z * 0.35 + impulse.z;
+  const flat = Math.hypot(vx, vz);
+  if (flat > maxHorizontalSpeed && flat > 1e-6) {
+    vx *= maxHorizontalSpeed / flat;
+    vz *= maxHorizontalSpeed / flat;
+  }
+  const vy = Math.min(maxVerticalSpeed, Math.max(vel.y * 0.25 + impulse.y, impulse.y));
+  return v3(vx, vy, vz);
+};

@@ -15,7 +15,21 @@
 
 import { TICK_RATE, ticks } from '../src/sim/data';
 import type { MapDef } from '../src/sim/map';
-import { type BotLevelId, DEFAULT_MAP, DUEL, FIRST_MATCH_MAP, FREEPLAY_YARD, HOSTED_GAMES, MAPS, MATCH_YARD, type RoomGame, duelSize, roomChoice } from '../src/sim/net/arena';
+import {
+  type BotLevelId,
+  DEFAULT_MAP,
+  DEFAULT_RAID_MAP,
+  DUEL,
+  FIRST_MATCH_MAP,
+  FREEPLAY_YARD,
+  HOSTED_GAMES,
+  MAPS,
+  MATCH_YARD,
+  type RoomGame,
+  duelSize,
+  isRaidGame,
+  roomChoice,
+} from '../src/sim/net/arena';
 import { type Hello, PROTOCOL_VERSION, REFUSALS, ROOM_CODE_LENGTH, type RefusalCode, sameRules } from '../src/sim/net/protocol';
 import { type Connection, Match, type MatchOptions, type Player } from './match';
 
@@ -51,8 +65,10 @@ export const QUICK_PLAY = {
 /**
  * How a new room is set up beyond what every room has, from what its opener asked for. A duel is one against one, or
  * two against two if `size` asks for it, in the yard with a screen before each end, with bots only if asked for. Free play is the practice yard with its dummies, keeping
- * no score, where heroes change at once anywhere: it has bots only if asked for. Any other room has bots in every
- * seat nobody plays, unless its opener asked for none; a room opened by Quick play always has them.
+ * no score, where heroes change at once anywhere: it has bots only if asked for. Raid modes play on The Ashen Crucible:
+ * Co-op Raid (`raid`) seats up to 5 heroes on team 0 with bot backfill, and Crownfall (`raidPvPvE`) seats 3 per side
+ * with bot backfill. Any other room has bots in every seat nobody plays, unless its opener asked for none; a room
+ * opened by Quick play always has them.
  */
 const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: boolean, size?: unknown): Partial<MatchOptions> => {
   if (game === 'duel') {
@@ -60,6 +76,12 @@ const roomSetup = (game: RoomGame, bots: boolean | null | undefined, quick: bool
     return { mapId: MATCH_YARD.id, seatsPerTeam: each, bots: bots === true, practice: false, target: DUEL.target[each], minutes: DUEL.minutes };
   }
   if (game === 'freeplay') return { mapId: FREEPLAY_YARD.id, practice: true, bots: bots === true };
+  if (game === 'raid') {
+    return { mapId: DEFAULT_RAID_MAP, seatsPerTeam: 5, coop: true, bots: quick || bots !== false, practice: false, target: 0, minutes: 12 };
+  }
+  if (game === 'raidPvPvE') {
+    return { mapId: DEFAULT_RAID_MAP, seatsPerTeam: 3, coop: false, bots: quick || bots !== false, practice: false, target: 0, minutes: 12 };
+  }
   return { bots: quick || bots !== false };
 };
 
@@ -132,7 +154,7 @@ export class Lobby {
    */
   get botMaps(): MapDef[] {
     const objective = Object.values(MAPS).filter((m) => m.objective !== undefined).map((m) => m.id);
-    const ids = new Set([this.options.match?.mapId ?? DEFAULT_MAP, FIRST_MATCH_MAP, ...objective, FREEPLAY_YARD.id]);
+    const ids = new Set([this.options.match?.mapId ?? DEFAULT_MAP, FIRST_MATCH_MAP, ...objective, DEFAULT_RAID_MAP, FREEPLAY_YARD.id]);
     return [...ids].map((id) => MAPS[id]).filter((m): m is MapDef => m !== undefined);
   }
 
@@ -164,13 +186,17 @@ export class Lobby {
   /**
    * The open room Quick play seats a player in, who asked for `game` on `map`, or null if none will do and a new
    * one is to be opened. Rooms playing what was asked come first (unless any will do), then rooms with more people,
-   * then the map asked for.
+   * then the map asked for. Raid queues match only the same Raid variant so Raid and PvP rooms never mix.
    */
   quickRoom(game: RoomGame, map: string | null, leaving: string | null = null): Match | null {
+    const wantRaid = isRaidGame(game);
     let best: Match | null = null;
     let bestRank = -1;
     for (const room of this.rooms.values()) {
       if (!room.quick || room.code === leaving || room.humans === 0 || room.openSeats === 0) continue;
+      if (wantRaid || isRaidGame(room.game)) {
+        if (room.game !== game) continue;
+      }
       const same = room.game === game;
       if (QUICK_PLAY.match === 'same' && !same) continue;
       const rank = (QUICK_PLAY.match === 'prefer' && same ? 1000 : 0) + room.humans * 10 + (same ? 2 : 0) + (map && room.map.id === map ? 1 : 0);

@@ -6,11 +6,15 @@
 // What the player has done in the Gauntlet is kept with the settings as a short line of text, so that an account
 // carries it to any computer. Shared by the game and the server, which puts two copies of a save together.
 
+import { type BoonDef, type BoonId, draftBoons, isBoonId } from './boons';
 import { HERO_IDS, type Body, type HeroId } from './data';
 import { objectFrom, wholeUpTo } from './checks';
 
 /** The bots' levels as the game names them (src/client/settings.ts DIFFICULTIES). */
 export type GauntletLevel = 'superEasy' | 'easy' | 'normal' | 'tough' | 'hard' | 'extreme';
+
+/** Special boss encounters at milestone Gauntlet bouts. */
+export type GauntletBossKind = 'warden' | 'sovereign' | null;
 
 export const GAUNTLET = {
   /** The first to defeat the other this many times wins the bout. */
@@ -27,6 +31,10 @@ export const GAUNTLET = {
 export interface GauntletRun {
   seed: number;
   won: number;
+  /** Oath Boons collected during the current roguelite run. */
+  boons?: BoonId[];
+  /** Pending draft choices awaiting selection between bouts. */
+  pendingChoices?: BoonId[];
 }
 
 /** What the player has done in the Gauntlet. */
@@ -71,6 +79,38 @@ export const foeOrder = (seed: number): HeroId[] => {
 
 /** The bots' level of a bout, by its number from 1. */
 export const levelOf = (bout: number): GauntletLevel => GAUNTLET.levels[Math.min(Math.max(1, bout), GAUNTLET.levels.length) - 1]!;
+
+/** Special boss encounter kind for a Gauntlet bout number (`warden` at bout 4, `sovereign` at bout 8). */
+export const gauntletBossKind = (bout: number): GauntletBossKind => {
+  if (bout === 4) return 'warden';
+  if (bout === 8) return 'sovereign';
+  return null;
+};
+
+/** Three deterministic Oath Boon definitions offered for the current run's next draft. */
+export const gauntletBoutBoonDefs = (run: Readonly<GauntletRun>): BoonDef[] => {
+  const draftSeed = ((run.seed >>> 0) ^ Math.imul((run.won + 1) >>> 0, 2654435761)) >>> 0 || 1;
+  return draftBoons(draftSeed, 3, run.boons ?? []);
+};
+
+/** Three deterministic Oath Boon IDs offered for the current run's next draft. */
+export const gauntletBoutChoices = (run: Readonly<GauntletRun>): BoonId[] =>
+  gauntletBoutBoonDefs(run).map((b) => b.id);
+
+/** Applies a chosen Oath Boon to the current Gauntlet run and clears pending choices. */
+export const pickGauntletBoon = (save: GauntletSave, boonId: BoonId): GauntletSave => {
+  if (!isBoonId(boonId)) return save;
+  const choices = save.run.pendingChoices ?? gauntletBoutChoices(save.run);
+  if (choices.length > 0 && !choices.includes(boonId)) return save;
+  const existing = save.run.boons ?? [];
+  const nextBoons = existing.includes(boonId) ? [...existing] : [...existing, boonId];
+  const nextRun: GauntletRun = {
+    seed: save.run.seed,
+    won: save.run.won,
+    boons: nextBoons,
+  };
+  return { ...save, run: nextRun };
+};
 
 /** The `n`th bout of a run, from 1. Each foe is a man or a woman by the seed, and the other the next time round. */
 export const boutOf = (run: GauntletRun, n: number): Bout => {
@@ -122,6 +162,13 @@ export interface GauntletChange {
   cleared: boolean;
 }
 
+const cloneRun = (run: Readonly<GauntletRun>): GauntletRun => ({
+  seed: run.seed,
+  won: run.won,
+  ...(run.boons && run.boons.length > 0 ? { boons: [...run.boons] } : {}),
+  ...(run.pendingChoices && run.pendingChoices.length > 0 ? { pendingChoices: [...run.pendingChoices] } : {}),
+});
+
 /**
  * Puts a bout on the Gauntlet. A win moves the run on to the next bout, a draw has it fought again, and a loss ends
  * the run: the next one starts from the first bout, against foes in a new order.
@@ -129,7 +176,7 @@ export interface GauntletChange {
 export const recordBout = (save: GauntletSave, outcome: BoutOutcome, hero: HeroId, left = false): GauntletChange => {
   const bout = nextBout(save);
   const lost = outcome === 'lost' || left;
-  const after: GauntletSave = { ...save, run: { ...save.run } };
+  const after: GauntletSave = { ...save, run: cloneRun(save.run) };
   let best = false, cleared = false;
   if (lost) {
     after.runs = save.runs + 1;
@@ -155,9 +202,19 @@ export const giveUpRun = (save: GauntletSave): GauntletSave =>
 
 const whole = (x: unknown, most = 1e6): number => wholeUpTo(x, most);
 
+const cleanBoonList = (raw: unknown): BoonId[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: BoonId[] = [];
+  for (const item of raw) {
+    if (isBoonId(item) && !out.includes(item)) out.push(item);
+    if (out.length >= 12) break;
+  }
+  return out;
+};
+
 /** Reads the Gauntlet from its line of text, or null for anything that is not one. */
 export const gauntletFrom = (text: string): GauntletSave | null => {
-  if (!text || text.length > 400) return null;
+  if (!text || text.length > 1200) return null;
   const r = objectFrom(text);
   if (!r) return null;
   const seed = whole(r.s, 0xffffffff);
@@ -165,12 +222,29 @@ export const gauntletFrom = (text: string): GauntletSave | null => {
   const won = whole(r.w);
   const best = Math.max(won, whole(r.b));
   const hero = HERO_IDS.includes(r.h as HeroId) ? (r.h as HeroId) : null;
-  return { run: { seed, won }, best, bestHero: best > 0 ? hero : null, runs: whole(r.n), cleared: whole(r.c) };
+  const boons = cleanBoonList(r.bn);
+  const pendingChoices = cleanBoonList(r.pc);
+  const run: GauntletRun = {
+    seed,
+    won,
+    ...(boons.length > 0 ? { boons } : {}),
+    ...(pendingChoices.length > 0 ? { pendingChoices } : {}),
+  };
+  return { run, best, bestHero: best > 0 ? hero : null, runs: whole(r.n), cleared: whole(r.c) };
 };
 
 /** The Gauntlet as a line of text, as the settings keep it. */
 export const gauntletText = (save: GauntletSave): string =>
-  JSON.stringify({ s: save.run.seed, w: save.run.won, b: save.best, ...(save.bestHero ? { h: save.bestHero } : {}), n: save.runs, c: save.cleared });
+  JSON.stringify({
+    s: save.run.seed,
+    w: save.run.won,
+    b: save.best,
+    ...(save.bestHero ? { h: save.bestHero } : {}),
+    n: save.runs,
+    c: save.cleared,
+    ...(save.run.boons && save.run.boons.length > 0 ? { bn: save.run.boons } : {}),
+    ...(save.run.pendingChoices && save.run.pendingChoices.length > 0 ? { pc: save.run.pendingChoices } : {}),
+  });
 
 /**
  * Puts two copies of the Gauntlet together, from two computers: the longest run and the most runs and clears stand.
@@ -180,7 +254,7 @@ export const mergeGauntlet = (mine: GauntletSave, theirs: GauntletSave): Gauntle
   const later = theirs.runs > mine.runs || (theirs.runs === mine.runs && theirs.run.won > mine.run.won) ? theirs : mine;
   const bestOf = theirs.best > mine.best ? theirs : mine;
   return {
-    run: { ...later.run },
+    run: cloneRun(later.run),
     best: bestOf.best,
     bestHero: bestOf.bestHero,
     runs: Math.max(mine.runs, theirs.runs),

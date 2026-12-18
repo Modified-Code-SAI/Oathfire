@@ -652,6 +652,203 @@ const table = {
   /** His part in planting the great well. The totem's arrival has the water. */
   'cast.deepwellTotem': { level: 1.2, echo: 0.3, layers: [s('rattle', 0.5), s('drum', 0.6, { rate: 0.85 }), s('whoosh_big', 0.44, { rate: 0.85 }), s('splash', 0.3, { length: 0.8 })] },
   'summon.deepwellTotem': { level: 1.25, echo: 0.6, layers: [s('hit_wood', 0.9, { rate: 0.6 }), s('quake', 0.4, { length: 1.2 }), s('splash', 0.9), s('splash', 0.7, { delay: 0.2, rate: 0.8 }), s('bubble', 0.6, { delay: 0.3, length: 2.4, rate: 0.7 }), s('drum', 0.7, { rate: 0.75 }), s('chime', 0.36, { pick: 0, delay: 0.15 }), s('choir', 0.3, { pick: 1, length: 2, attack: 0.2, delay: 0.1 }), thud(76, 34, 1, 0.3)] },
+
+  // -------------------------------------------- Oath Detonations, Oathstep & Stagger Break
+  /** Solar Overload: blinding golden arc-fire detonation with electric crackle and rising solar triad. */
+  'detonation.solarOverload': {
+    level: 1.12,
+    echo: 0.42,
+    gap: 0.06,
+    layers: [
+      s('blast', 0.85, { rate: 1.05 }),
+      s('zap', 0.72, { rate: 1.12 }),
+      s('thunder', 0.48, { rate: 1.2, length: 1.0, delay: 0.02 }),
+      n({ source: 'crackle', filter: 'bandpass', q: 1.4, freq: [[0, 3200], [1, 1400]], drive: 2.2, attack: 0.004, hold: 0.08, release: 0.32, gain: 0.48 }),
+      ...ring([440, 659.25, 880, 1318.51], 0.55, 0.11, 0.01),
+      thud(132, 42, 0.42, 0.38),
+    ],
+  },
+  /** Shatter Ward: crystalline glacial armor break with glass fracture and bright anvil ring. */
+  'detonation.shatterWard': {
+    level: 1.1,
+    echo: 0.38,
+    gap: 0.06,
+    layers: [
+      s('ice', 0.88, { rate: 1.08 }),
+      s('glass', 0.82, { rate: 1.15, delay: 0.01 }),
+      s('anvil_ring', 0.42, { rate: 1.35, length: 0.75 }),
+      s('blast', 0.55, { rate: 1.2, length: 0.45 }),
+      n({ source: 'white', filter: 'bandpass', q: 2.2, freq: [[0, 4800], [1, 1900]], attack: 0.002, release: 0.26, gain: 0.55 }),
+      ...ring([1046.5, 1318.51, 1567.98], 0.48, 0.09, 0.015),
+      thud(145, 48, 0.34, 0.32),
+    ],
+  },
+  /** Soul Rend: spectral necrotic tear with dark choir breath and hollow sub-implosion. */
+  'detonation.soulRend': {
+    level: 1.1,
+    echo: 0.48,
+    gap: 0.06,
+    layers: [
+      s('shade', 0.85, { rate: 0.92 }),
+      s('choir', 0.48, { pick: 0, rate: 0.78, length: 1.1, attack: 0.02 }),
+      s('boom', 0.65, { rate: 0.88, length: 0.7 }),
+      n({ source: 'pink', filter: 'bandpass', q: 2.1, freq: [[0, 1800], [0.4, 720], [1, 340]], drive: 1.8, attack: 0.01, release: 0.5, gain: 0.62 }),
+      t({ wave: 'sawtooth', freq: [[0, 311.13], [1, 146.83]], soften: 1100, attack: 0.008, release: 0.42, gain: 0.14 }),
+      thud(104, 34, 0.52, 0.4),
+    ],
+  },
+  /** Cinder Bloom: pyroclastic blossom eruption with roaring flame, blast weight, and spark shower. */
+  'detonation.cinderBloom': {
+    level: 1.14,
+    echo: 0.42,
+    gap: 0.06,
+    layers: [
+      s('fireball', 0.85, { rate: 1.02, length: 0.95 }),
+      s('flame', 0.72, { rate: 0.95, delay: 0.03 }),
+      s('blast', 0.75, { rate: 0.92 }),
+      s('debris', 0.44, { delay: 0.08, length: 0.75 }),
+      n({ source: 'pink', filter: 'bandpass', q: 1.1, freq: [[0, 1400], [0.35, 2400], [1, 460]], drive: 2.0, attack: 0.008, release: 0.48, gain: 0.68 }),
+      n({ source: 'crackle', filter: 'highpass', freq: 2100, drive: 2.4, attack: 0.015, hold: 0.08, release: 0.42, gain: 0.34, delay: 0.03 }),
+      thud(118, 38, 0.46, 0.42),
+    ],
+  },
+  /** Oathstep: crisp dry zero-reverb perfect-dodge harmonic blade chime. */
+  'oathstep.dodge': {
+    level: 0.95,
+    echo: 0,
+    gap: 0.08,
+    layers: [
+      s('chime', 0.46, { pick: 0, rate: 1.65, length: 0.45 }),
+      n({ source: 'white', filter: 'highpass', freq: [[0, 5400], [1, 2800]], attack: 0.002, release: 0.09, gain: 0.24 }),
+      t({ wave: 'triangle', freq: [[0, 880], [1, 1318.51]], attack: 0.002, release: 0.16, gain: 0.16 }),
+      t({ wave: 'sine', freq: 1760, attack: 0.004, release: 0.24, gain: 0.12, delay: 0.025 }),
+      t({ wave: 'sine', freq: 2637.02, attack: 0.004, release: 0.2, gain: 0.06, delay: 0.045 }),
+    ],
+  },
+  /** Stagger Break: unmistakable metallic armor shatter + heavy sub-bass stagger punch. */
+  'stagger.break': {
+    level: 1.18,
+    echo: 0.3,
+    gap: 0.12,
+    layers: [
+      s('anvil_ring', 0.85, { rate: 1.05, length: 1.3 }),
+      s('clang', 0.82, { rate: 0.92 }),
+      s('glass', 0.68, { rate: 1.1, delay: 0.015 }),
+      s('slam', 0.85, { rate: 0.85 }),
+      s('boom', 0.65, { rate: 0.82, length: 0.85 }),
+      n({ source: 'white', filter: 'bandpass', q: 1.8, freq: [[0, 4200], [1, 1600]], attack: 0.002, release: 0.28, gain: 0.52 }),
+      ...ring([587.33, 880, 1174.66, 1760], 0.62, 0.11, 0.01),
+      thud(128, 36, 0.56, 0.46),
+    ],
+  },
+
+  // -------------------------------------------- Ashen Sovereign Boss Telegraphs & Cues
+  /** Boss windup roar: volcanic titan bellow that clears headroom via threatBoss sidechain. */
+  'boss.roar': {
+    level: 1.18,
+    echo: 0.45,
+    gap: 0.2,
+    layers: [
+      s('giant', 0.92, { rate: 0.72 }),
+      s('bear', 0.68, { rate: 0.65, delay: 0.04 }),
+      s('horn', 0.52, { pick: 0, rate: 0.68, length: 1.6, lowpass: 1900 }),
+      s('quake', 0.55, { length: 1.3 }),
+      n({ source: 'brown', filter: 'bandpass', q: 1.2, freq: [[0, 320], [0.45, 680], [1, 190]], drive: 2.4, attack: 0.06, hold: 0.35, release: 0.75, gain: 0.72 }),
+      t({ wave: 'sawtooth', freq: [[0, 98], [0.5, 82], [1, 55]], soften: 420, attack: 0.05, hold: 0.3, release: 0.75, gain: 0.24 }),
+      thud(92, 34, 0.95, 0.42),
+    ],
+  },
+  /** Boss cleave telegraph: sweeping molten greataxe arc with steel resonance. */
+  'boss.cleave': {
+    level: 1.12,
+    echo: 0.35,
+    gap: 0.14,
+    layers: [
+      s('whoosh_big', 0.95, { rate: 0.68 }),
+      s('clang', 0.68, { rate: 0.8, delay: 0.04 }),
+      s('fire', 0.62, { rate: 0.88, length: 0.85 }),
+      n({ source: 'pink', filter: 'bandpass', q: 1.5, freq: [[0, 460], [0.45, 2200], [1, 520]], drive: 1.8, attack: 0.04, release: 0.48, gain: 0.7 }),
+      t({ wave: 'sawtooth', freq: [[0, 293.66], [1, 110]], soften: 1400, attack: 0.02, release: 0.4, gain: 0.15 }),
+      thud(110, 44, 0.36, 0.32),
+    ],
+  },
+  /** Boss crater slam: tectonic ground impact with fracturing basalt and shockwave. */
+  'boss.slam': {
+    level: 1.2,
+    echo: 0.5,
+    gap: 0.16,
+    layers: [
+      s('slam', 0.95, { rate: 0.78 }),
+      s('quake', 0.85, { length: 1.4 }),
+      s('break_rock', 0.75, { rate: 0.85, delay: 0.02 }),
+      s('blast_big', 0.68, { rate: 0.82, length: 1.1 }),
+      s('debris', 0.55, { delay: 0.1, length: 0.9 }),
+      n({ source: 'brown', filter: 'lowpass', freq: [[0, 1400], [1, 140]], drive: 2.6, attack: 0.004, release: 0.85, gain: 0.75 }),
+      thud(116, 30, 0.82, 0.5),
+    ],
+  },
+  /** Boss solar beam: focused radiant lance sweep with crackling plasma hum. */
+  'boss.beam': {
+    level: 1.15,
+    echo: 0.4,
+    gap: 0.18,
+    layers: [
+      s('zap', 0.82, { rate: 0.86 }),
+      s('fire', 0.7, { rate: 1.05, length: 1.2 }),
+      s('thunder', 0.58, { rate: 1.1, length: 1.2 }),
+      s('choir', 0.36, { pick: 1, rate: 1.08, length: 1.3, attack: 0.06 }),
+      n({ source: 'white', filter: 'bandpass', q: 2.6, freq: [[0, 900], [0.4, 3400], [1, 1600]], drive: 2.1, attack: 0.05, hold: 0.45, release: 0.65, gain: 0.64 }),
+      t({ wave: 'sawtooth', freq: [[0, 220], [0.5, 440], [1, 330]], soften: 1800, attack: 0.04, hold: 0.45, release: 0.6, gain: 0.18 }),
+      thud(96, 46, 0.65, 0.34),
+    ],
+  },
+  /** Boss Cataclysm Nova: Phase 3 Ember Eclipse apocalyptic charge and detonation warning. */
+  'boss.cataclysm': {
+    level: 1.22,
+    echo: 0.55,
+    gap: 0.25,
+    layers: [
+      s('horn', 0.85, { pick: 1, rate: 0.62, length: 2.1, lowpass: 2100 }),
+      s('bell_big', 0.78, { rate: 0.58, length: 2.2 }),
+      s('quake', 0.85, { length: 1.8 }),
+      s('blast_big', 0.75, { rate: 0.72, delay: 0.08 }),
+      s('choir', 0.55, { pick: 0, rate: 0.7, length: 1.9, attack: 0.08 }),
+      shimmer(420, 3200, 1.1, 0.38),
+      t({ wave: 'sawtooth', freq: [[0, 73.42], [0.6, 77.78], [1, 55]], soften: 620, attack: 0.08, hold: 0.65, release: 1.1, gain: 0.24 }),
+      thud(84, 28, 1.35, 0.5),
+    ],
+  },
+  /** Boss Phase Shift: commanding mythic brass & cathedral bell herald of Phase 2 / Phase 3. */
+  'boss.phaseShift': {
+    level: 1.16,
+    echo: 0.5,
+    gap: 0.25,
+    layers: [
+      s('horn', 0.82, { pick: 0, rate: 0.82, length: 1.9, lowpass: 2400 }),
+      s('bell_big', 0.68, { rate: 0.72, length: 2.0, delay: 0.04 }),
+      s('peal', 0.42, { rate: 0.85, length: 2.0, attack: 0.08, delay: 0.06 }),
+      s('drum', 0.85, { rate: 0.7 }),
+      s('drum', 0.9, { rate: 0.64, delay: 0.22 }),
+      s('quake', 0.62, { length: 1.4, delay: 0.05 }),
+      ...ring([146.83, 220, 293.66, 349.23], 1.4, 0.1, 0.06),
+      thud(90, 34, 1.1, 0.42),
+    ],
+  },
+  /** Ember Surge Shrine activation horn: heroic rallying war-horn + fire crackle. */
+  'boss.shrineSurge': {
+    level: 1.14,
+    echo: 0.45,
+    gap: 0.2,
+    layers: [
+      s('horn', 0.88, { pick: 1, rate: 1.04, length: 1.7, lowpass: 2600 }),
+      s('drum', 0.82, { rate: 0.88 }),
+      s('drum', 0.86, { rate: 0.96, delay: 0.18 }),
+      s('fire', 0.55, { rate: 1.08, length: 1.1, delay: 0.05 }),
+      s('chime', 0.42, { pick: 0, rate: 1.25, length: 1.0, delay: 0.12 }),
+      ...ring([293.66, 440, 587.33], 1.1, 0.1, 0.08),
+      thud(96, 44, 0.78, 0.36),
+    ],
+  },
 } satisfies Record<string, Recipe>;
 
 export type SoundName = keyof typeof table;
