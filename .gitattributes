@@ -1,0 +1,17 @@
+# Enforce LF line endings for all text files so server/rulesMark.mjs hashes
+# (src/sim/), shell scripts, and test assertions match Linux CI on Windows.
+* text=auto eol=lf
+
+# Explicitly mark binary assets.
+*.glb binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.webp binary
+*.webm binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.wasm binary
+*.woff2 binary

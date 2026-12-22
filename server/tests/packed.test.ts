@@ -29,9 +29,13 @@ describe('the match server packed into one file', () => {
   const packed = join(folder, 'main.mjs');
   let running: ChildProcess | null = null;
 
-  afterAll(() => {
-    running?.kill();
-    rmSync(folder, { recursive: true, force: true });
+  afterAll(async () => {
+    if (running && running.exitCode === null && running.signalCode === null) {
+      const closed = new Promise<void>((resolve) => running?.once('close', () => resolve()));
+      running.kill();
+      await closed;
+    }
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   it('starts by itself and answers', async () => {

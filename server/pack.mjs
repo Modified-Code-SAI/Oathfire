@@ -6,6 +6,7 @@
 // time the server woke it turned some eighty files into JavaScript before it could listen. Packed, the image is
 // Node and this one file, which starts as it is. The `Dockerfile` runs this; `npm run server` still runs the
 // TypeScript, for working on it.
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { rulesMark } from './rulesMark.mjs';
 
@@ -13,7 +14,7 @@ const out = process.argv[2];
 if (!out) throw new Error('Say where to write the packed server:  node server/pack.mjs OUT.mjs');
 
 await build({
-  entryPoints: [new URL('./main.ts', import.meta.url).pathname],
+  entryPoints: [fileURLToPath(new URL('./main.ts', import.meta.url))],
   outfile: out,
   bundle: true,
   platform: 'node',
