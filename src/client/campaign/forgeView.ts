@@ -113,8 +113,44 @@ let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
 let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' | 'trophy' = 'all';
 let justTemperedUid: string | null = null;
+let lastPowerDelta: { delta: number; seq: number } = { delta: 0, seq: 0 };
+let pendingForgeBurst: { uid: string; color: string; count: number } | null = null;
 let attuneOpenUid: string | null = null;
 let inscribeOpenUid: string | null = null;
+
+/** Spawns a pure CSS GPU-composited radial anvil spark burst from an element (skipped under Reduced Motion). */
+const spawnAnvilSparks = (anchor: HTMLElement | null, color: string, count = 16): void => {
+  if (!anchor || typeof document === 'undefined') return;
+  if (
+    document.documentElement.dataset.reducedMotion === 'on' ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return;
+  }
+  const layer = document.createElement('span');
+  layer.className = 'forge-spark-layer';
+  layer.setAttribute('aria-hidden', 'true');
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const sp = document.createElement('i');
+    sp.className = 'forge-spark';
+    const ang = ((i + ((i % 3) - 1) * 0.16) / count) * Math.PI * 2;
+    const dist = 34 + (i % 5) * 18;
+    const dx = Math.cos(ang) * dist;
+    const dy = Math.sin(ang) * dist - 12;
+    const size = 3 + (i % 3) * 1.4;
+    sp.style.setProperty('--sx', `${dx.toFixed(1)}px`);
+    sp.style.setProperty('--sy', `${dy.toFixed(1)}px`);
+    sp.style.setProperty('--sc', color);
+    sp.style.setProperty('--sd', `${(i % 4) * 28}ms`);
+    sp.style.width = `${size}px`;
+    sp.style.height = `${size}px`;
+    frag.appendChild(sp);
+  }
+  layer.appendChild(frag);
+  anchor.appendChild(layer);
+  window.setTimeout(() => layer.remove(), 760);
+};
 const expandedChronicles = new Set<string>();
 let forgeKeyState: { container: HTMLElement; store: CampaignStore; cb: ForgeCallbacks } | null = null;
 let forgeKeyBound = false;
@@ -309,6 +345,10 @@ export const renderForgePage = (
             const nextPreview = cost
               ? formatRelicStats({ ...item, upgradeLevel: item.upgradeLevel + 1 })
               : null;
+            const curScore = relicScoreOf(item);
+            const nextScoreDelta = cost
+              ? Math.max(1, relicScoreOf({ ...item, upgradeLevel: item.upgradeLevel + 1 }) - curScore)
+              : 0;
             const canReforge =
               save.shards >= REFORGE_ORDER_COST.shards &&
               save.ore >= REFORGE_ORDER_COST.ore &&
@@ -324,24 +364,27 @@ export const renderForgePage = (
             const maxPlan = canAfford ? temperRelicMax(save, item.uid) : null;
             const nextRar = nextRelicRarity(item.rarity);
             const ascCost = ascendRelicCost(item);
+            const ascScoreDelta = nextRar
+              ? Math.max(1, relicScoreOf({ ...item, rarity: nextRar }) - curScore)
+              : 0;
             const canAscend =
               ascCost !== null &&
               save.shards >= ascCost.shards &&
               save.ore >= ascCost.ore &&
               save.seals >= ascCost.seals;
-            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isMasterwork ? ' masterwork' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
+            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isMasterwork ? ' masterwork' : ''}" data-eq-uid="${esc(item.uid)}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
                 <div class="relic-name">${isMasterwork ? '<span class="mw-star" title="Masterwork Relic">&#9733;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}${runeDef ? ` <em class="rune-tag" style="--rn-c:${runeDef.accent}" title="${esc(runeDef.name)}: ${esc(runeDef.summary)}">&#5855; ${esc(runeDef.shortName)}</em>` : ''}</div>
                 <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isMasterwork ? ' &middot; MASTERWORK' : ''}</div>
                 <div class="relic-stats">${esc(formatRelicStats(item))}</div>
-                ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
+                ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)} <b class="forge-gain">+${nextScoreDelta} PWR</b></div>` : ''}
               </div>
               <div class="relic-btns">
                 <button type="button" class="mini-btn ghost${inscribeOpen ? ' on' : ''}" data-inscribe-toggle="${esc(item.uid)}" title="Etch a Hearth Rune Inscription onto this Relic (${INSCRIBE_RELIC_COST.shards}S/${INSCRIBE_RELIC_COST.ore}O/${INSCRIBE_RELIC_COST.seals}C)">${runeDef ? 'Rune' : 'Inscribe'}</button>
                 <button type="button" class="mini-btn ghost${attuneOpen ? ' on' : ''}" data-attune-toggle="${esc(item.uid)}" title="Reforge this Relic's Sacred Order set affinity (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C)">Attune</button>
                 ${
                   nextRar && ascCost
-                    ? `<button type="button" class="mini-btn ascend-btn" style="--asc-c:${RARITY_SPECS[nextRar].color}" data-ascend="${esc(item.uid)}"${canAscend ? '' : ' disabled'} title="Transmute Rarity to ${esc(RARITY_SPECS[nextRar].label)} (${ascCost.shards}S/${ascCost.ore}O${ascCost.seals ? `/${ascCost.seals}C` : ''}) — preserves Temper, Order & Rune!">&#9650; ${esc(RARITY_SPECS[nextRar].label)}</button>`
+                    ? `<button type="button" class="mini-btn ascend-btn" style="--asc-c:${RARITY_SPECS[nextRar].color}" data-ascend="${esc(item.uid)}"${canAscend ? '' : ' disabled'} title="Transmute Rarity to ${esc(RARITY_SPECS[nextRar].label)} (+${ascScoreDelta} PWR · Cost: ${ascCost.shards}S/${ascCost.ore}O${ascCost.seals ? `/${ascCost.seals}C` : ''}) — preserves Temper, Order & Rune!">&#9650; ${esc(RARITY_SPECS[nextRar].label)} <small>(+${ascScoreDelta})</small></button>`
                     : ''
                 }
                 ${
@@ -761,7 +804,7 @@ export const renderForgePage = (
       <div class="cmp-lv-wrap">
         <div class="cmp-lv-seal${lv.maxLevel ? ' ascended' : ''}" title="${lv.maxLevel ? `Sovereign Ascension ★${lv.ascensionRank}` : 'Campaign Level'}">${lv.maxLevel && lv.ascensionRank > 0 ? `★${lv.ascensionRank}` : lv.level}</div>
         <div class="cmp-xp-col">
-          <div class="cmp-xp-row"><span>Hearth Forge${lv.maxLevel && lv.ascensionRank > 0 ? ` · Asc ★${lv.ascensionRank}` : ''}</span><em>Power ${power.powerScore}</em></div>
+          <div class="cmp-xp-row"><span>Hearth Forge${lv.maxLevel && lv.ascensionRank > 0 ? ` · Asc ★${lv.ascensionRank}` : ''}</span><em>Power ${power.powerScore.toLocaleString()}${lastPowerDelta.delta !== 0 ? ` <b class="forge-pwr-delta ${lastPowerDelta.delta > 0 ? 'up' : 'down'}" data-delta-seq="${lastPowerDelta.seq}">${lastPowerDelta.delta > 0 ? `+${lastPowerDelta.delta}` : lastPowerDelta.delta} PWR</b>` : ''}</em></div>
           <div class="cmp-xp-track${lv.maxLevel ? ' ascended' : ''}"><i style="width:${Math.round((lv.maxLevel ? lv.ascensionFraction : lv.fraction) * 100)}%"></i></div>
         </div>
       </div>
@@ -789,6 +832,19 @@ export const renderForgePage = (
     </div>
 
     ${activeSubTab === 'forge' ? renderForgeTab() : activeSubTab === 'talents' ? renderTalentsTab() : renderChronicleTab()}`;
+
+  if (pendingForgeBurst) {
+    const burst = pendingForgeBurst;
+    pendingForgeBurst = null;
+    const targetRow = container.querySelector<HTMLElement>(`[data-eq-uid="${CSS.escape(burst.uid)}"]`);
+    spawnAnvilSparks(targetRow, burst.color, burst.count);
+  }
+  const rerenderWithPowerDelta = (beforePower: number): void => {
+    const afterPower = store.power().powerScore;
+    const diff = afterPower - beforePower;
+    lastPowerDelta = diff !== 0 ? { delta: diff, seq: lastPowerDelta.seq + 1 } : { delta: 0, seq: lastPowerDelta.seq };
+    renderForgePage(container, store, cb);
+  };
 
   container.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -902,9 +958,10 @@ export const renderForgePage = (
 
   container.querySelectorAll<HTMLButtonElement>('[data-loadout-apply]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const before = store.power().powerScore;
       if (store.applyLoadout(Number(btn.dataset.loadoutApply))) {
         cb.onForgeSound?.('equip');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
       }
     });
   });
@@ -919,9 +976,15 @@ export const renderForgePage = (
 
   container.querySelectorAll<HTMLButtonElement>('[data-equip]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.equip(btn.dataset.equip!);
+      const before = store.power().powerScore;
+      const uid = btn.dataset.equip!;
+      store.equip(uid);
       cb.onForgeSound?.('equip');
-      renderForgePage(container, store, cb);
+      const item = store.get().inventory.find((i) => i.uid === uid);
+      if (item && store.power().powerScore > before) {
+        pendingForgeBurst = { uid, color: RARITY_SPECS[item.rarity].color, count: 14 };
+      }
+      rerenderWithPowerDelta(before);
     });
   });
 
@@ -947,11 +1010,13 @@ export const renderForgePage = (
     btn.addEventListener('click', () => {
       const uid = btn.dataset.inscribeUid!;
       const runeId = btn.dataset.inscribeRune as RelicInscriptionId;
+      const before = store.power().powerScore;
       if (store.inscribeRune(uid, runeId)) {
         justTemperedUid = uid;
         inscribeOpenUid = null;
+        pendingForgeBurst = { uid, color: RELIC_INSCRIPTIONS[runeId].accent, count: 18 };
         cb.onForgeSound?.('inscribe');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
         justTemperedUid = null;
       }
     });
@@ -961,11 +1026,13 @@ export const renderForgePage = (
     btn.addEventListener('click', () => {
       const uid = btn.dataset.reforgeUid!;
       const setId = btn.dataset.reforgeSet as RelicSetId;
+      const before = store.power().powerScore;
       if (store.reforgeOrder(uid, setId)) {
         justTemperedUid = uid;
         attuneOpenUid = null;
+        pendingForgeBurst = { uid, color: RELIC_SETS[setId].accent, count: 18 };
         cb.onForgeSound?.('attune');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
         justTemperedUid = null;
       }
     });
@@ -974,10 +1041,13 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-ascend]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const uid = btn.dataset.ascend!;
+      const before = store.power().powerScore;
       if (store.ascendRelic(uid)) {
         justTemperedUid = uid;
+        const updated = store.get().inventory.find((i) => i.uid === uid);
+        pendingForgeBurst = { uid, color: updated ? RARITY_SPECS[updated.rarity].color : '#ff5268', count: 24 };
         cb.onForgeSound?.('ascend');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
         justTemperedUid = null;
       }
     });
@@ -986,11 +1056,14 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-temper]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const uid = btn.dataset.temper!;
+      const before = store.power().powerScore;
       if (store.temper(uid)) {
         justTemperedUid = uid;
         const updated = store.get().inventory.find((i) => i.uid === uid);
-        cb.onForgeSound?.(updated && forgeUpgradeCost(updated) === null ? 'masterwork' : 'temper');
-        renderForgePage(container, store, cb);
+        const isMw = Boolean(updated && forgeUpgradeCost(updated) === null);
+        pendingForgeBurst = { uid, color: isMw ? '#ffe894' : '#ffae44', count: isMw ? 24 : 14 };
+        cb.onForgeSound?.(isMw ? 'masterwork' : 'temper');
+        rerenderWithPowerDelta(before);
         justTemperedUid = null;
       }
     });
@@ -999,11 +1072,14 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-temper-max]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const uid = btn.dataset.temperMax!;
+      const before = store.power().powerScore;
       if (store.temperMax(uid).steps > 0) {
         justTemperedUid = uid;
         const updated = store.get().inventory.find((i) => i.uid === uid);
-        cb.onForgeSound?.(updated && forgeUpgradeCost(updated) === null ? 'masterwork' : 'temper');
-        renderForgePage(container, store, cb);
+        const isMw = Boolean(updated && forgeUpgradeCost(updated) === null);
+        pendingForgeBurst = { uid, color: isMw ? '#ffe894' : '#ffae44', count: isMw ? 24 : 18 };
+        cb.onForgeSound?.(isMw ? 'masterwork' : 'temper');
+        rerenderWithPowerDelta(before);
         justTemperedUid = null;
       }
     });
@@ -1029,27 +1105,30 @@ export const renderForgePage = (
 
   container.querySelectorAll<HTMLButtonElement>('[data-talent]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const before = store.power().powerScore;
       if (store.invest(btn.dataset.talent as TalentId)) {
         cb.onForgeSound?.('talent');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
       }
     });
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-talent-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const before = store.power().powerScore;
       const presetId = btn.dataset.talentPreset as TalentPresetId;
       if (store.applyTalentPreset(presetId) > 0) {
         cb.onForgeSound?.('mastery');
-        renderForgePage(container, store, cb);
+        rerenderWithPowerDelta(before);
       }
     });
   });
 
   container.querySelector<HTMLButtonElement>('[data-respec]')?.addEventListener('click', () => {
+    const before = store.power().powerScore;
     store.respec();
     cb.onForgeSound?.('salvage');
-    renderForgePage(container, store, cb);
+    rerenderWithPowerDelta(before);
   });
 
   container.querySelector<HTMLButtonElement>('[data-forge-chests]')?.addEventListener('click', () => {
@@ -1057,9 +1136,10 @@ export const renderForgePage = (
   });
 
   container.querySelector<HTMLButtonElement>('[data-auto-equip]')?.addEventListener('click', () => {
+    const before = store.power().powerScore;
     if (store.autoEquipBest() > 0) {
       cb.onForgeSound?.('equip');
-      renderForgePage(container, store, cb);
+      rerenderWithPowerDelta(before);
     }
   });
 

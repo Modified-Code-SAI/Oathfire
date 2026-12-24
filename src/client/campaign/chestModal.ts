@@ -291,6 +291,23 @@ export class ReliquaryChestModal {
     this.el.innerHTML = `
       <div class="chest-stage${isHaul ? ' haul' : ''}${isHighRarity ? ` rar-${res.highestRarity}` : ''}" style="--tier-glow:${topSpec.color};border-color:${topSpec.color}">
         ${isHighRarity ? '<div class="chest-burst" aria-hidden="true"></div>' : ''}
+        ${
+          isHighRarity &&
+          document.documentElement.dataset.reducedMotion !== 'on' &&
+          !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+            ? (() => {
+                const n = res.highestRarity === 'mythic' ? 24 : 18;
+                return `<span class="forge-spark-layer chest-sparks" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
+                  const ang = ((i + ((i % 3) - 1) * 0.14) / n) * Math.PI * 2;
+                  const dist = 120 + (i % 5) * 38;
+                  const dx = (Math.cos(ang) * dist).toFixed(1);
+                  const dy = (Math.sin(ang) * dist * 0.72 - 22).toFixed(1);
+                  const sz = (3.4 + (i % 3) * 1.6).toFixed(1);
+                  return `<i class="forge-spark" style="--sx:${dx}px;--sy:${dy}px;--sc:${topSpec.color};--sd:${(i % 5) * 30}ms;width:${sz}px;height:${sz}px"></i>`;
+                }).join('')}</span>`;
+              })()
+            : ''
+        }
         <p class="war-act" style="color:${topSpec.color}">${esc(topSpec.label.toUpperCase())} DISCOVERY &middot; ${esc(label)}</p>
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill">Ember Shards <b>+${res.bonusShards}</b></span>

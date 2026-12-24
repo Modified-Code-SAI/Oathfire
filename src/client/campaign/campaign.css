@@ -619,6 +619,7 @@
 }
 
 .relic-row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -628,6 +629,76 @@
   background: rgba(18, 14, 22, 0.9);
   border: 1px solid color-mix(in srgb, var(--rar, #cfc5b4) 55%, rgba(255, 255, 255, 0.08));
   border-left: 3px solid var(--rar, #cfc5b4);
+}
+.forge-gain {
+  display: inline-block;
+  margin-left: 0.4em;
+  padding: 0.05em 0.42em;
+  border-radius: 99px;
+  font-size: 0.9em;
+  font-weight: 800;
+  color: #8cf7b6;
+  background: rgba(88, 214, 124, 0.14);
+  border: 1px solid rgba(88, 214, 124, 0.42);
+}
+.forge-pwr-delta {
+  display: inline-block;
+  margin-left: 0.42em;
+  padding: 0.06em 0.48em;
+  border-radius: 99px;
+  font-style: normal;
+  font-size: 0.84em;
+  font-weight: 800;
+  animation: forge-pwr-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.forge-pwr-delta.up {
+  color: #9bf7be;
+  background: rgba(88, 214, 124, 0.18);
+  border: 1px solid rgba(88, 214, 124, 0.55);
+  box-shadow: 0 0 12px rgba(88, 214, 124, 0.32);
+}
+.forge-pwr-delta.down {
+  color: #ff9eaa;
+  background: rgba(255, 82, 104, 0.16);
+  border: 1px solid rgba(255, 82, 104, 0.48);
+}
+@keyframes forge-pwr-pop {
+  0% { transform: translateY(5px) scale(0.84); opacity: 0; }
+  65% { transform: translateY(-2px) scale(1.08); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+.forge-spark-layer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.forge-spark-layer.chest-sparks {
+  top: 26%;
+}
+.forge-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fff4c8 35%, var(--sc, #ffae44) 72%, transparent 100%);
+  box-shadow: 0 0 8px #fff4c8, 0 0 18px var(--sc, #ffae44);
+  opacity: 0;
+  animation: forge-spark-fly 0.85s cubic-bezier(0.14, 0.84, 0.28, 1) var(--sd, 0ms) forwards;
+}
+@keyframes forge-spark-fly {
+  0% { transform: translate(-50%, -50%) scale(0.55); opacity: 1; }
+  30% { transform: translate(calc(-50% + var(--sx, 0px) * 0.45), calc(-50% + var(--sy, 0px) * 0.45)) scale(1.25); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--sx, 0px)), calc(-50% + var(--sy, 0px))) scale(0.2); opacity: 0; }
+}
+:root[data-reduced-motion='on'] .forge-pwr-delta {
+  animation: none !important;
+}
+:root[data-reduced-motion='on'] .forge-spark-layer {
+  display: none !important;
 }
 
 .relic-name {
