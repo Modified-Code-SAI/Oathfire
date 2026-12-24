@@ -4221,7 +4221,8 @@ const start = async (): Promise<void> => {
         // Diegetic 3D-to-2D Waypoint Compass Beacons for unbroken Oath Seals or active Boss
         const markers: CampaignWaypointMarker[] = [];
         const padX = Math.max(76, width * 0.06);
-        const padY = Math.max(88, height * 0.11);
+        const padYTop = Math.max(128, height * 0.17);
+        const padYBot = Math.max(88, height * 0.11);
         const projectWaypoint = (id: string, label: string, pos: { x: number; y: number; z: number }, kind: 'seal' | 'boss'): void => {
           const distM = Math.hypot(pos.x - hero.pos.x, pos.z - hero.pos.z);
           wpProj.set(pos.x, pos.y + (kind === 'boss' ? 5.4 : 2.8), pos.z);
@@ -4231,13 +4232,13 @@ const start = async (): Promise<void> => {
           let sy = (-wpProj.y * 0.5 + 0.5) * height;
           if (behind) {
             sx = width - sx;
-            sy = height - padY;
+            sy = height - padYBot;
           }
-          const offscreen = behind || sx < padX || sx > width - padX || sy < padY || sy > height - padY;
-          // Suppress close-range on-screen boss diamond so the boss's face & crown silhouette stay unobstructed
-          if (kind === 'boss' && !offscreen && distM < 24) return;
+          const offscreen = behind || sx < padX || sx > width - padX || sy < padYTop || sy > height - padYBot;
+          // Suppress on-screen Boss diamond when the Boss is clearly visible in frame (prevents Boss HP bar clutter)
+          if (kind === 'boss' && !behind && sx > padX && sx < width - padX && sy > 0 && sy < height) return;
           sx = Math.max(padX, Math.min(width - padX, sx));
-          sy = Math.max(padY, Math.min(height - padY, sy));
+          sy = Math.max(padYTop, Math.min(height - padYBot, sy));
           markers.push({ id, label, distM, x: sx, y: sy, kind, offscreen });
         };
         if (raidView.stage === 'seals') {
