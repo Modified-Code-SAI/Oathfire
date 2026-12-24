@@ -7,6 +7,7 @@
 import './codex.css';
 import { HERO_DEFAULT_BODY } from '../../sim/data';
 import { facePicture } from '../hud/icons';
+import { mapPicture } from '../menu/cards';
 import { esc } from '../text';
 import {
   CODEX_TABS,
@@ -46,9 +47,13 @@ export const renderCodexArticleHtml = (entry: CodexEntry, chronicleUnlocked: boo
   const faceHtml = entry.heroId
     ? `<img class="codex-hero-face" src="${facePicture(entry.heroId, HERO_DEFAULT_BODY[entry.heroId])}" alt="" draggable="false">`
     : '';
+  const bannerHtml = entry.realmId
+    ? `<figure class="codex-realm-banner"><img src="${mapPicture(entry.realmId)}" alt="" draggable="false"></figure>`
+    : '';
 
   return (
     `<article class="codex-article"${accentStyle}>` +
+    bannerHtml +
     `<header class="codex-article-head${entry.heroId ? ' with-face' : ''}">` +
     faceHtml +
     `<div><span class="codex-article-sub">${esc(entry.subtitle)}</span>` +

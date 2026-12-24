@@ -367,6 +367,32 @@ dialog.codex-drawer[open] {
   max-width: 64ch;
 }
 
+.codex-realm-banner {
+  position: relative;
+  margin: 0;
+  height: 146px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--item-accent, #d9b45a) 55%, rgba(217, 180, 90, 0.35));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.codex-realm-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: saturate(1.06) contrast(1.04);
+}
+
+.codex-realm-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 42%, rgba(13, 10, 18, 0.72) 100%);
+  pointer-events: none;
+}
+
 .codex-article-head {
   display: grid;
   gap: 4px;

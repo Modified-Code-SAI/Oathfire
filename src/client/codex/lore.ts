@@ -54,6 +54,7 @@ export interface CodexEntry {
   subtitle: string;
   accent?: string;
   heroId?: HeroId;
+  realmId?: 'vowbridge' | 'bellgarth' | 'harrowmill' | 'fanewood' | 'hewnhollow' | 'crucible';
   role?: Role;
   summary: string;
   body: readonly string[];
@@ -250,6 +251,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-vowbridge',
     tab: 'realms',
+    realmId: 'vowbridge',
     title: 'Vowbridge',
     subtitle: 'Golden Hour · Great Stone Span',
     accent: '#ffc98c',
@@ -273,6 +275,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-bellgarth',
     tab: 'realms',
+    realmId: 'bellgarth',
     title: 'Bellgarth',
     subtitle: 'Late-Dusk Violet-Gold · Vine-Hill Abbey',
     accent: '#a996e8',
@@ -296,6 +299,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-harrowmill',
     tab: 'realms',
+    realmId: 'harrowmill',
     title: 'Harrowmill',
     subtitle: 'Harvest Afternoon · Sunlit Mill & Wheatfields',
     accent: '#ffbd70',
@@ -319,6 +323,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-fanewood',
     tab: 'realms',
+    realmId: 'fanewood',
     title: 'Fanewood',
     subtitle: 'Misty Morning Glade · Beech-Wood Temple',
     accent: '#8cd4be',
@@ -342,6 +347,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-hewnhollow',
     tab: 'realms',
+    realmId: 'hewnhollow',
     title: 'Hewnhollow',
     subtitle: 'High-Altitude Amber-Slate · Deep Stone Quarry',
     accent: '#9eb2c4',
@@ -365,6 +371,7 @@ const REALM_ENTRIES: readonly CodexEntry[] = [
   {
     id: 'realm-crucible',
     tab: 'realms',
+    realmId: 'crucible',
     title: 'The Ashen Crucible',
     subtitle: 'Volcanic Cathedral · Seat of the Ashen Crown',
     accent: '#ff5a36',
@@ -459,6 +466,55 @@ const ASHEN_CROWN_ENTRIES: readonly CodexEntry[] = [
       text: 'In Crownfall (3v3vBoss), teams that coordinate one Primer hero, one Detonator, and one Mender take the Sovereign’s Extraction Beacon twice as fast as solo skirmishers.',
       requirementLabel: 'Win a Crownfall (PvPvE) Raid',
       rule: { kind: 'raidClear', variant: 'pvpve', count: 1 },
+    },
+  },
+  {
+    id: 'crown-hearth-forge',
+    tab: 'ashenCrown',
+    title: 'Hearth Forge, Runes & Oath Tree',
+    subtitle: 'Chronicles Campaign Buildcraft · 5 Relic Slots & 12-Star Constellation',
+    accent: '#ffb844',
+    summary: 'Forge Relics from Common to Mythic Masterwork +10, awaken 4-piece Sacred Orders, etch permanent Hearth Runes, and swap 3 Buildcraft Loadouts.',
+    body: [
+      'Relic Tempering & Rarity Ascension: spend Ember Shards, Sunfire Ore, and Crown Seals to Temper Relics up to +10 Masterwork (+90% base power) or Ascend any cherished drop all the way to Mythic while preserving its Temper level, Sacred Order, and etched Rune.',
+      'Sacred Orders & Hearth Runes: attune Relics to Sunsworn, Cinderbound, Nightfang, or Sovereign for potent 2-piece & 4-piece aura bonuses, and etch 1 of 6 Hearth Runes (Sunfire, Iron Vow, Sundering, Gale, Siphoning, Fortune) for custom stat breakpoints.',
+      'Oath Talent Constellation: earn +1 Oath Point every Campaign Level (up to Lv 50) across Flame, Stone, and Wind paths—or click Pyre Slayer, Bastion Immortal, or Tempest Weaver to test a full Capstone build in one stroke.',
+    ],
+    meta: [
+      { label: 'Forge Ceiling', value: 'Mythic +10 Masterwork · 6 Hearth Runes' },
+      { label: 'Sacred Orders', value: 'Sunsworn · Cinderbound · Nightfang · Sovereign' },
+      { label: 'Oath Tree', value: '12 Stars · 3 Paths · 1-Click Quick Builds & Free Respec' },
+    ],
+    chronicle: {
+      title: 'Runemaster’s Margin Note',
+      text: 'Every 5 Reliquary opens climbs softly toward guaranteed Legendary (cap 10) and Mythic (cap 20) pity—lock your favorite Boss Trophies before batch-salvaging.',
+      requirementLabel: 'Clear any Chronicles Campaign chapter or Raid',
+      rule: { kind: 'raidClear', count: 1 },
+    },
+  },
+  {
+    id: 'crown-mythic-vault',
+    tab: 'ashenCrown',
+    realmId: 'crucible',
+    title: 'Mythic+ Keys & Sovereign Vault',
+    subtitle: 'Infinite Endgame Ladder · +1..+20 Affixes, Weekly Vault & Boss Rush',
+    accent: '#ff5268',
+    summary: 'Climb Mythic+ Keystones across all 12 chapters, build Daily Pact Streaks, race All-12 Boss Rush splits, and unseal Monday Sovereign Vaults.',
+    body: [
+      'Mythic+ Keystones (+1 to +20): raise your Keystone level on Mythic difficulty to activate escalating Sovereign Affixes and build per-chapter Mythic Rating toward Eternal Oathbound.',
+      'Sovereign Weekly Vault & Daily Pact Streaks: clear 3, 6, and 10 chapters each Monday-rolling week to claim 3 escalating Vault Reliquaries—pushing M+5 and M+10 upgrades Seal I & II straight to Sovereign and Mythic tiers. Chain 3+ consecutive Daily Pact Contracts to guarantee Mythic bonus drops.',
+      'Infinite Ascension & Boss Rush: overflow XP past Campaign Level 50 fuels Sovereign Ascension Ranks (★1+) for permanent Power, Max HP, and Shard Luck, while Boss Rush skips seals for instant head-to-head Story Boss PB speedruns.',
+    ],
+    meta: [
+      { label: 'Mythic+ Cap', value: 'Key +20 · Aggregate Eternal Oathbound Rating' },
+      { label: 'Weekly Vault', value: '3 / 6 / 10 Runs · M+5/M+10 Reliquary Upgrades' },
+      { label: 'Endgame Loops', value: 'Ascension ★1+ · Daily Streak · All-12 Boss Rush' },
+    ],
+    chronicle: {
+      title: 'Eternal Oathbound Ledger',
+      text: 'Clearing all 12 Story Bosses in Boss Rush unlocks your combined All-12 Speedrun Split in both the Chronicle Bestiary and Career Banner.',
+      requirementLabel: 'Reach Phase 3 against Malrik, The Ashen Sovereign',
+      rule: { kind: 'bossPhase', phase: 3 },
     },
   },
 ];
