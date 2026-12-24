@@ -80,6 +80,7 @@ export class CampaignHudOverlay {
   private readonly questPrimaryEl: HTMLElement;
   private readonly questCacheEl: HTMLElement;
   private readonly questBountyEl: HTMLElement;
+  private readonly questAffixEl: HTMLElement;
   private readonly styleGlowEl: HTMLElement;
   private readonly waypointsEl: HTMLElement;
   private readonly buffsEl: HTMLElement;
@@ -139,6 +140,7 @@ export class CampaignHudOverlay {
       </div>
       <aside class="cmp-quest hidden" aria-label="Campaign Objective Tracker">
         <div class="cq-head"></div>
+        <div class="cq-affixes hidden"></div>
         <div class="cq-line cq-main"></div>
         <div class="cq-line cq-cache"></div>
         <div class="cq-line cq-bounty"></div>
@@ -177,6 +179,7 @@ export class CampaignHudOverlay {
     this.questPrimaryEl = this.questEl.querySelector('.cq-main')!;
     this.questCacheEl = this.questEl.querySelector('.cq-cache')!;
     this.questBountyEl = this.questEl.querySelector('.cq-bounty')!;
+    this.questAffixEl = this.questEl.querySelector('.cq-affixes')!;
     this.styleGlowEl = this.el.querySelector('.cmp-style-glow')!;
     this.waypointsEl = this.el.querySelector('.cmp-waypoints')!;
     this.buffsEl = this.el.querySelector('.cmp-buffs')!;
@@ -236,7 +239,7 @@ export class CampaignHudOverlay {
     this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;
   }
 
-  /** Updates the compact top-right diegetic Campaign Objective, Hidden Cache & Bounty Tracker. */
+  /** Updates the compact top-right diegetic Campaign Objective, Hidden Cache, Mythic+ Affixes & Bounty Tracker. */
   setObjective(
     info: {
       header: string;
@@ -246,6 +249,7 @@ export class CampaignHudOverlay {
       cachesTotal: number;
       bountyText?: string;
       bountyReady?: boolean;
+      affixes?: ReadonlyArray<{ name: string; accent: string }>;
     } | null,
   ): void {
     if (!info) {
@@ -255,11 +259,22 @@ export class CampaignHudOverlay {
       }
       return;
     }
-    const key = `${info.header}|${info.primary}|${info.primaryDone ? 1 : 0}|${info.cachesFound}/${info.cachesTotal}|${info.bountyText ?? ''}|${info.bountyReady ? 1 : 0}`;
+    const affixKey = (info.affixes ?? []).map((a) => a.name).join(',');
+    const key = `${info.header}|${info.primary}|${info.primaryDone ? 1 : 0}|${info.cachesFound}/${info.cachesTotal}|${info.bountyText ?? ''}|${info.bountyReady ? 1 : 0}|${affixKey}`;
     if (key === this.lastQuestKey) return;
     this.lastQuestKey = key;
     this.questEl.classList.remove('hidden');
+    this.questEl.classList.toggle('mythic', Boolean(info.affixes && info.affixes.length > 0));
     this.questHeadEl.textContent = info.header;
+    if (info.affixes && info.affixes.length > 0) {
+      this.questAffixEl.innerHTML = info.affixes
+        .map((a) => `<span class="cq-affix" style="--af-c:${esc(a.accent)}">&#9889; ${esc(a.name)}</span>`)
+        .join('');
+      this.questAffixEl.classList.remove('hidden');
+    } else {
+      this.questAffixEl.innerHTML = '';
+      this.questAffixEl.classList.add('hidden');
+    }
     this.questPrimaryEl.textContent = `${info.primaryDone ? '✓' : '◆'} ${info.primary}`;
     this.questPrimaryEl.classList.toggle('done', Boolean(info.primaryDone));
     if (info.cachesTotal > 0) {

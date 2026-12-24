@@ -23,6 +23,7 @@ import {
   type RelicRarity,
   campaignLayoutFor,
   chapterById,
+  mythicEscalationFor,
   totalCampaignStars,
 } from '../sim/campaign';
 import { DopamineAudio } from './audio/dopamine';
@@ -4045,6 +4046,10 @@ const start = async (): Promise<void> => {
           }) ?? saveNow.bounties[0];
         const bTpl = focusBounty ? BOUNTY_BY_ID[focusBounty.templateId] : undefined;
         const bReady = Boolean(focusBounty && bTpl && focusBounty.progress >= bTpl.target);
+        const activeAffixes =
+          cmp.difficulty === 'mythic' && (cmp.mythicKey ?? 0) > 0
+            ? mythicEscalationFor(cmp.mythicKey ?? 0, ch.index).affixes.map((a) => ({ name: a.name, accent: a.accent }))
+            : undefined;
         campaignHud.setObjective({
           header: `CH ${ch.index} · ${diffLbl}${cmp.bossRush ? ' · BOSS RUSH' : ''}`,
           primary,
@@ -4057,6 +4062,7 @@ const start = async (): Promise<void> => {
               : `${bTpl.title} (${focusBounty!.progress}/${bTpl.target})`
             : undefined,
           bountyReady: bReady,
+          affixes: activeAffixes,
         });
 
         // Active Campaign RPG Buff Strip above bottom-left Hero Bar (Phoenix Vow, Sacred Order Sets, Mythic+ tier)

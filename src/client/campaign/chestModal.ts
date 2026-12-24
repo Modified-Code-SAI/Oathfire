@@ -13,6 +13,7 @@ import {
   type RelicRarity,
   type RelicSlot,
   equippedRelicMap,
+  rarityIndex,
   relicScoreOf,
   relicStatsAtLevel,
   salvageYield,
@@ -116,9 +117,17 @@ export class ReliquaryChestModal {
     this.el.setAttribute('aria-label', 'Reliquary Unsealing');
     root.appendChild(this.el);
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.open) {
+      if (!this.open) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         this.close();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        const primary = this.el.querySelector<HTMLButtonElement>('[data-unseal]:not(:disabled), [data-next-chest]:not(:disabled)');
+        if (primary) {
+          e.preventDefault();
+          e.stopPropagation();
+          primary.click();
+        }
       }
     });
   }
@@ -166,11 +175,13 @@ export class ReliquaryChestModal {
         ${this.renderPityStrip()}
         <div class="cmp-victory-actions">
           <button type="button" class="war-launch" style="width:auto;padding:0.55em 2.2em" data-unseal="true">Unseal Reliquary</button>
+          ${remaining >= 2 ? `<button type="button" class="mini-btn cmp-claim-all" data-unseal-all="true">Unseal All (${remaining})</button>` : ''}
           <button type="button" class="mini-btn ghost" data-close="true">Close</button>
         </div>
       </div>`;
 
     this.el.querySelector<HTMLButtonElement>('[data-close]')?.addEventListener('click', () => this.close());
+    this.el.querySelector<HTMLButtonElement>('[data-unseal-all]')?.addEventListener('click', () => this.openAllRemaining());
     this.el.querySelector<HTMLButtonElement>('[data-unseal]')?.addEventListener('click', () => {
       const crest = this.el.querySelector<HTMLElement>('[data-crest]');
       const btn = this.el.querySelector<HTMLButtonElement>('[data-unseal]');
@@ -192,6 +203,41 @@ export class ReliquaryChestModal {
     });
   }
 
+  /** Rapid-fire unseals every queued Reliquary Chest in one sweeping dopamine burst! */
+  private openAllRemaining(): void {
+    const queue = [...this.store.get().unopenedChests];
+    if (queue.length === 0) return this.close();
+    const allItems: RelicItem[] = [];
+    let bonusShards = 0;
+    let bonusOre = 0;
+    let highestRarity: RelicRarity = 'common';
+    let opened = 0;
+    for (const c of queue) {
+      const r = this.store.openChest(c.id);
+      if (!r) continue;
+      opened++;
+      bonusShards += r.bonusShards;
+      bonusOre += r.bonusOre;
+      allItems.push(...r.items);
+      if (rarityIndex(r.highestRarity) > rarityIndex(highestRarity)) highestRarity = r.highestRarity;
+    }
+    if (opened === 0) return this.close();
+    allItems.sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity) || relicScoreOf(b) - relicScoreOf(a));
+    const shown = allItems.slice(0, 6);
+    const overflow = Math.max(0, allItems.length - shown.length);
+    this.cb.onSound?.('chest-open', highestRarity);
+    this.renderRevealed(
+      `${opened} Reliquar${opened === 1 ? 'y' : 'ies'} Unsealed${overflow > 0 ? ` (+${overflow} sent to Vault)` : ''}`,
+      {
+        items: shown,
+        bonusShards,
+        bonusOre,
+        highestRarity,
+        nextUidCounter: this.store.get().nextUid,
+      },
+    );
+  }
+
   private renderRevealed(label: string, res: ChestOpenResult): void {
     const save = this.store.get();
     const eqMap = equippedRelicMap(save);
@@ -203,7 +249,7 @@ export class ReliquaryChestModal {
     });
 
     this.el.innerHTML = `
-      <div class="chest-stage" style="border-color:${topSpec.color}">
+      <div class="chest-stage${res.items.length > 3 ? ' haul' : ''}" style="border-color:${topSpec.color}">
         <p class="war-act" style="color:${topSpec.color}">${esc(topSpec.label.toUpperCase())} DISCOVERY &middot; ${esc(label)}</p>
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill">Ember Shards <b>+${res.bonusShards}</b></span>
@@ -256,7 +302,8 @@ export class ReliquaryChestModal {
         <div class="cmp-victory-actions">
           ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true">Equip All Upgrades (${upgrades.length})</button>` : ''}
           ${more > 0 ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.8em" data-next-chest="true">Unseal Next (${more})</button>` : ''}
-          <button type="button" class="mini-btn" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>
+          ${more >= 2 ? `<button type="button" class="mini-btn" data-unseal-all="true">Unseal All (${more})</button>` : ''}
+          <button type="button" class="mini-btn ghost" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>
         </div>
       </div>`;
 
@@ -305,6 +352,7 @@ export class ReliquaryChestModal {
     });
 
     this.el.querySelector<HTMLButtonElement>('[data-next-chest]')?.addEventListener('click', () => this.show());
+    this.el.querySelector<HTMLButtonElement>('[data-unseal-all]')?.addEventListener('click', () => this.openAllRemaining());
     this.el.querySelector<HTMLButtonElement>('[data-close]')?.addEventListener('click', () => this.close());
   }
 }
