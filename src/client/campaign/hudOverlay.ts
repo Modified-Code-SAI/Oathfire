@@ -62,6 +62,7 @@ export class CampaignHudOverlay {
   private readonly comboRankEl: HTMLElement;
   private readonly comboSubEl: HTMLElement;
   private readonly comboBarEl: HTMLElement;
+  private readonly xpWrapEl: HTMLElement;
   private readonly xpLevelEl: HTMLElement;
   private readonly xpPowerEl: HTMLElement;
   private readonly xpBarEl: HTMLElement;
@@ -165,6 +166,7 @@ export class CampaignHudOverlay {
     this.comboRankEl = this.el.querySelector('.cmp-combo-rank')!;
     this.comboSubEl = this.el.querySelector('.cmp-combo-sub')!;
     this.comboBarEl = this.el.querySelector('.cmp-combo-bar i')!;
+    this.xpWrapEl = this.el.querySelector('.cmp-hud-xp')!;
     this.xpLevelEl = this.el.querySelector('.cx-lv')!;
     this.xpPowerEl = this.el.querySelector('.cx-pow')!;
     this.xpBarEl = this.el.querySelector('.cmp-hud-xp-bar i')!;
@@ -244,6 +246,7 @@ export class CampaignHudOverlay {
   }
 
   setProgress(level: number, xpFraction: number, powerScore: number, ascensionRank = 0): void {
+    this.xpWrapEl.classList.toggle('ascended', ascensionRank > 0);
     this.xpLevelEl.textContent = ascensionRank > 0 ? `LV ${level} · ASC ★${ascensionRank}` : `LV ${level}`;
     this.xpPowerEl.textContent = `PWR ${powerScore}`;
     this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;

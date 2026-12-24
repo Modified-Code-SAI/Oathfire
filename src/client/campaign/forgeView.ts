@@ -67,6 +67,34 @@ let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
 let justTemperedUid: string | null = null;
 let attuneOpenUid: string | null = null;
 const expandedChronicles = new Set<string>();
+let forgeKeyState: { container: HTMLElement; store: CampaignStore; cb: ForgeCallbacks } | null = null;
+let forgeKeyBound = false;
+
+const ensureForgeKeyListener = (): void => {
+  if (forgeKeyBound || typeof window === 'undefined') return;
+  forgeKeyBound = true;
+  window.addEventListener('keydown', (e) => {
+    const st = forgeKeyState;
+    if (!st || !st.container.classList.contains('on')) return;
+    const menuEl = st.container.closest('.menu');
+    if (menuEl && menuEl.getAttribute('data-view') !== 'pages') return;
+    if (document.querySelector('.chest-modal:not(.hidden), .cmp-victory:not(.hidden), .codex.open')) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === '1' || e.key === '2' || e.key === '3') {
+      const nextTab = e.key === '1' ? 'forge' : e.key === '2' ? 'talents' : 'chronicle';
+      if (nextTab !== activeSubTab) {
+        e.preventDefault();
+        activeSubTab = nextTab;
+        renderForgePage(st.container, st.store, st.cb);
+      }
+    } else if (e.key === 'Escape' && attuneOpenUid !== null) {
+      e.preventDefault();
+      attuneOpenUid = null;
+      renderForgePage(st.container, st.store, st.cb);
+    }
+  });
+};
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   warlord: 'Siege Warlord',
@@ -84,6 +112,8 @@ export const renderForgePage = (
   store: CampaignStore,
   cb: ForgeCallbacks,
 ): void => {
+  forgeKeyState = { container, store, cb };
+  ensureForgeKeyListener();
   const save = store.get();
   const lv = store.level();
   const power = store.power();

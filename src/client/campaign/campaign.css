@@ -85,6 +85,18 @@
   background: linear-gradient(90deg, #ff4874, #ffbe4e, #fff4c6);
   box-shadow: 0 0 12px rgba(255, 114, 152, 0.72);
 }
+.cmp-hud-xp.ascended {
+  border-color: rgba(255, 148, 178, 0.65);
+  box-shadow: 0 0 16px rgba(255, 92, 138, 0.25), 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+.cmp-hud-xp.ascended .cx-lv {
+  color: #ffe28a;
+  text-shadow: 0 0 10px rgba(255, 114, 152, 0.65);
+}
+.cmp-hud-xp.ascended .cmp-hud-xp-bar i {
+  background: linear-gradient(90deg, #ff4874, #ffbe4e, #fff4c6);
+  box-shadow: 0 0 10px rgba(255, 114, 152, 0.75);
+}
 
 .cmp-xp-col {
   display: grid;

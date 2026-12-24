@@ -123,6 +123,22 @@ const ensureWarKeyListener = (): void => {
         st.cb.onWarSound?.('select');
         renderWarMapPage(st.container, st.store, st.cb);
       }
+    } else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const rec = save.chapters[save.lastChapterId];
+      if (rec?.unlocked) {
+        e.preventDefault();
+        st.cb.onWarSound?.('rush');
+        st.cb.onLaunchChapter(save.lastChapterId, save.lastDifficulty, true);
+      }
+    } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      st.cb.onOpenForge();
+    } else if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
+      const rec = save.chapters[save.lastChapterId];
+      if (rec?.unlocked) {
+        e.preventDefault();
+        st.cb.onLaunchChapter(save.lastChapterId, save.lastDifficulty, false);
+      }
     }
   });
 };
@@ -217,7 +233,7 @@ export const renderWarMapPage = (
       <div class="war-map-card">
         <div class="war-map-title">
           <h2>Chronicles of the Ashen Crown${saga.sovereignSlain ? ` <em class="saga-crown">&#9733; Sovereign Victor</em>` : ''}</h2>
-          <span>Saga ${saga.percent}% &middot; ${clearedChapters}/12 Ch &middot; ${completedDeeds}/12 Deeds &middot; &larr;/&rarr;</span>
+          <span title="Keyboard shortcuts: ←/→ chapter · 1/2/3 difficulty · F Forge · B Boss Rush">Saga ${saga.percent}% &middot; ${clearedChapters}/12 Ch &middot; ${completedDeeds}/12 Deeds</span>
         </div>
         <div class="war-acts" aria-label="Campaign Act Progress">
           ${ACTS.map(
