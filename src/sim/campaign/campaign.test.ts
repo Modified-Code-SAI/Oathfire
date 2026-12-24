@@ -23,7 +23,9 @@ import {
   canInvestTalent,
   claimHeroMasteryMilestone,
   claimStarMilestone,
+  claimWeeklyVaultSeal,
   claimableHeroMasteryOf,
+  claimableWeeklyVaultCount,
   cleanCampaignSave,
   clearBuildLoadout,
   computeCampaignPower,
@@ -55,6 +57,8 @@ import {
   totalCampaignStars,
   totalXpForLevel,
   unsealPendingChest,
+  vaultWeekForDay,
+  weeklyVaultOf,
   xpForLevel,
 } from './index';
 
@@ -566,5 +570,56 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     expect(streakSave.unopenedChests[streakSave.unopenedChests.length - 1]?.tier).toBe('mythic');
     const rtStreak = cleanCampaignSave(JSON.parse(JSON.stringify(streakSave)));
     expect(rtStreak.contractStreak).toBe(3);
+
+    // Sovereign Weekly Vault (3 / 6 / 10 weekly clears, Mythic+ tier upgrades, claim scaling & Monday rollover)
+    let vSave = defaultCampaignSave();
+    vSave.mythicKeyUnlocked = 12;
+    vSave.selectedMythicKey = 10;
+    const wkDay = 20510;
+    const wk = vaultWeekForDay(wkDay);
+    for (let run = 1; run <= 6; run++) {
+      const res = settleChapterVictory(vSave, {
+        chapterId: 'ch01_vowbridge_span',
+        difficulty: run === 1 ? 'mythic' : 'story',
+        elapsedSec: 120,
+        falls: 0,
+        kills: 15,
+        peakComboRank: 'S',
+        peakComboCount: 20,
+        seed: 900 + run,
+        dayIndex: wkDay,
+      });
+      vSave = res.save;
+      if (run === 3 || run === 6) expect(res.outcome.weeklyVaultSealReady).toBe(true);
+    }
+    const vView = weeklyVaultOf(vSave, wk);
+    expect(vView.runs).toBe(6);
+    expect(vView.bestKey).toBe(10);
+    expect(vView.keyBonusPct).toBe(100);
+    expect(vView.readyCount).toBe(2);
+    // Seal I upgraded Gilded -> Sovereign (M+5+), Seal II upgraded Sovereign -> Mythic (M+10+)
+    expect(vView.seals[0]!.effectiveTier).toBe('sovereign');
+    expect(vView.seals[0]!.upgraded).toBe(true);
+    expect(vView.seals[1]!.effectiveTier).toBe('mythic');
+    expect(vView.seals[1]!.upgraded).toBe(true);
+    expect(claimableWeeklyVaultCount(vSave, wk)).toBe(2);
+
+    const shardsPre = vSave.shards;
+    const chestsPre = vSave.unopenedChests.length;
+    const cVault = claimWeeklyVaultSeal(vSave, 1, wk);
+    expect(cVault.claimed).toBe(true);
+    expect(cVault.tier).toBe('mythic');
+    vSave = cVault.save;
+    expect(vSave.shards).toBe(shardsPre + 1500);
+    expect(vSave.unopenedChests.length).toBe(chestsPre + 1);
+    expect(vSave.unopenedChests[vSave.unopenedChests.length - 1]?.tier).toBe('mythic');
+    expect(claimWeeklyVaultSeal(vSave, 1, wk).claimed).toBe(false);
+    const rtVault = cleanCampaignSave(JSON.parse(JSON.stringify(vSave)));
+    expect(rtVault.weeklyVaultRuns).toBe(6);
+    expect(rtVault.weeklyVaultBestKey).toBe(10);
+    expect(rtVault.claimedVaultSeals).toEqual([1]);
+    const nextWkView = weeklyVaultOf(rtVault, wk + 1);
+    expect(nextWkView.runs).toBe(0);
+    expect(nextWkView.readyCount).toBe(0);
   });
 });

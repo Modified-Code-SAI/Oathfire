@@ -3223,6 +3223,129 @@
   font-size: 9.5px;
   padding: 0.14em 0.46em;
 }
+.wls-hint {
+  font: 600 0.78em var(--body);
+  color: #d8ccb8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.vault-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36em;
+  padding: 0.48em 0.62em;
+  border-radius: 5px;
+  background: linear-gradient(155deg, rgba(32, 22, 34, 0.86), rgba(14, 10, 18, 0.94));
+  border: 1px solid rgba(217, 180, 90, 0.32);
+}
+.vault-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  flex-wrap: wrap;
+}
+.vault-head b {
+  font: 700 0.78em var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffe29a;
+}
+.vault-head span {
+  font: 600 0.74em var(--body);
+  color: #cfc1aa;
+  font-variant-numeric: tabular-nums;
+}
+.vault-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.42em;
+}
+.vault-seal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24em;
+  padding: 0.42em 0.54em;
+  border-radius: 4px;
+  text-align: left;
+  font-family: inherit;
+  background: rgba(16, 12, 22, 0.88);
+  border: 1px solid rgba(217, 180, 90, 0.22);
+  color: #ebe0cc;
+  cursor: default;
+  transition: border-color 0.16s, box-shadow 0.16s, transform 0.14s;
+}
+.vault-seal.upgraded {
+  border-color: rgba(255, 134, 178, 0.48);
+}
+.vault-seal.ready {
+  cursor: pointer;
+  border-color: #ffd866;
+  background: linear-gradient(160deg, rgba(132, 74, 24, 0.78), rgba(24, 14, 24, 0.94));
+  box-shadow: 0 0 14px rgba(255, 198, 72, 0.32);
+}
+.vault-seal.ready:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 20px rgba(255, 210, 92, 0.5);
+}
+.vault-seal.claimed {
+  opacity: 0.62;
+  border-color: rgba(122, 214, 152, 0.35);
+}
+.vs-top, .vs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+.vs-top b {
+  font: 700 0.74em var(--display);
+  letter-spacing: 0.05em;
+  color: #fff2d4;
+}
+.vs-top em {
+  font: 800 0.66em var(--body);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  padding: 0.12em 0.38em;
+  border-radius: 3px;
+  background: rgba(255, 194, 78, 0.14);
+  color: #ffd97a;
+}
+.vault-seal.upgraded .vs-top em {
+  background: rgba(255, 92, 138, 0.22);
+  color: #ffb8ce;
+}
+.vs-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(8, 6, 12, 0.9);
+  overflow: hidden;
+}
+.vs-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a2a, #ffe28a);
+}
+.vault-seal.claimed .vs-bar i {
+  background: linear-gradient(90deg, #4cc986, #96f2c4);
+}
+.vs-foot span {
+  font: 600 0.7em var(--body);
+  color: #c2b49d;
+}
+.vs-foot strong {
+  font: 700 0.71em var(--body);
+  color: #ffe28a;
+  white-space: nowrap;
+}
+.vault-seal.claimed .vs-foot strong {
+  color: #9bf2c2;
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {

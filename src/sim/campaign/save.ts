@@ -122,6 +122,10 @@ export interface CampaignSave {
   bountiesCompleted: number;
   lastContractDay: number;
   contractStreak: number;
+  vaultWeek: number;
+  weeklyVaultRuns: number;
+  weeklyVaultBestKey: number;
+  claimedVaultSeals: number[];
   mythicKeyUnlocked: number;
   selectedMythicKey: number;
   heroMastery: Record<string, HeroMasteryRecord>;
@@ -172,6 +176,50 @@ export const HERO_MASTERY_MILESTONES: readonly HeroMasteryMilestone[] = Object.f
 export const heroMasteryMilestoneKey = (heroId: string, rankRequired: 5 | 10): string =>
   `${heroId}:${rankRequired}`;
 
+export interface WeeklyVaultSealDef {
+  readonly index: 0 | 1 | 2;
+  readonly numeral: 'I' | 'II' | 'III';
+  readonly runsRequired: number;
+  readonly title: string;
+  readonly baseTier: ChestTier;
+  readonly upgradeKeyAt: number | null;
+  readonly upgradedTier: ChestTier | null;
+  readonly shards: number;
+  readonly ore: number;
+  readonly seals: number;
+}
+
+export const WEEKLY_VAULT_SEALS: readonly WeeklyVaultSealDef[] = Object.freeze([
+  { index: 0, numeral: 'I', runsRequired: 3, title: 'First Reckoning', baseTier: 'gilded', upgradeKeyAt: 5, upgradedTier: 'sovereign', shards: 400, ore: 45, seals: 2 },
+  { index: 1, numeral: 'II', runsRequired: 6, title: 'Oathbound Tithe', baseTier: 'sovereign', upgradeKeyAt: 10, upgradedTier: 'mythic', shards: 750, ore: 90, seals: 4 },
+  { index: 2, numeral: 'III', runsRequired: 10, title: 'Sovereign Vault', baseTier: 'mythic', upgradeKeyAt: null, upgradedTier: null, shards: 1400, ore: 180, seals: 8 },
+]);
+
+/** Deterministic Monday-aligned UTC week index from dayIndex (or current timestamp). */
+export const vaultWeekForDay = (dayIndex: number): number => Math.floor((Math.max(0, Math.floor(dayIndex)) + 3) / 7);
+export const vaultWeekForMs = (nowMs = Date.now()): number => vaultWeekForDay(Math.floor(nowMs / 86_400_000));
+
+export interface WeeklyVaultSealStatus {
+  readonly def: WeeklyVaultSealDef;
+  readonly unlocked: boolean;
+  readonly claimed: boolean;
+  readonly ready: boolean;
+  readonly effectiveTier: ChestTier;
+  readonly upgraded: boolean;
+  readonly shards: number;
+  readonly ore: number;
+  readonly seals: number;
+}
+
+export interface WeeklyVaultView {
+  readonly week: number;
+  readonly runs: number;
+  readonly bestKey: number;
+  readonly keyBonusPct: number;
+  readonly seals: readonly WeeklyVaultSealStatus[];
+  readonly readyCount: number;
+}
+
 export const defaultCampaignSave = (): CampaignSave => {
   const chapters: Record<string, ChapterRecord> = {};
   for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
@@ -209,6 +257,10 @@ export const defaultCampaignSave = (): CampaignSave => {
     bountiesCompleted: 0,
     lastContractDay: 0,
     contractStreak: 0,
+    vaultWeek: 0,
+    weeklyVaultRuns: 0,
+    weeklyVaultBestKey: 0,
+    claimedVaultSeals: [],
     mythicKeyUnlocked: 1,
     selectedMythicKey: 0,
     heroMastery: {},
@@ -256,6 +308,7 @@ export interface ChapterClearOutcome {
   readonly newBossRushPb: boolean;
   readonly dailyContractCompleted: boolean;
   readonly contractStreakAfter: number;
+  readonly weeklyVaultSealReady: boolean;
   readonly xpAward: ReturnType<typeof awardCampaignXp>;
   readonly shardsGained: number;
   readonly oreGained: number;
@@ -400,6 +453,23 @@ export const settleChapterVictory = (
     });
   }
 
+  let weeklyVaultSealReady = false;
+  if (opts.dayIndex !== undefined && opts.dayIndex > 0) {
+    const week = vaultWeekForDay(opts.dayIndex);
+    if (next.vaultWeek !== week) {
+      next.vaultWeek = week;
+      next.weeklyVaultRuns = 0;
+      next.weeklyVaultBestKey = 0;
+      next.claimedVaultSeals = [];
+    }
+    const prevRuns = next.weeklyVaultRuns;
+    next.weeklyVaultRuns = Math.min(999, prevRuns + 1);
+    if (mythicKey > next.weeklyVaultBestKey) next.weeklyVaultBestKey = mythicKey;
+    weeklyVaultSealReady = WEEKLY_VAULT_SEALS.some(
+      (s) => prevRuns < s.runsRequired && next.weeklyVaultRuns >= s.runsRequired && !next.claimedVaultSeals.includes(s.index),
+    );
+  }
+
   return {
     save: next,
     outcome: {
@@ -413,6 +483,7 @@ export const settleChapterVictory = (
       newBossRushPb,
       dailyContractCompleted,
       contractStreakAfter: next.contractStreak,
+      weeklyVaultSealReady,
       xpAward,
       shardsGained,
       oreGained,
@@ -687,6 +758,78 @@ export const claimStarMilestone = (save: CampaignSave, milestoneId: string): { s
   return { save: next, claimed: true };
 };
 
+/** Evaluates current week's Sovereign Weekly Vault progress & Mythic+ tier escalations (pure, rollover-safe). */
+export const weeklyVaultOf = (save: CampaignSave, weekIndex = vaultWeekForMs()): WeeklyVaultView => {
+  const sameWeek = save.vaultWeek === weekIndex;
+  const runs = sameWeek ? Math.max(0, save.weeklyVaultRuns) : 0;
+  const bestKey = sameWeek ? Math.max(0, Math.min(MAX_MYTHIC_KEY, save.weeklyVaultBestKey)) : 0;
+  const claimedSet = new Set(sameWeek ? save.claimedVaultSeals : []);
+  const keyBonusPct = Math.min(10, bestKey) * 10;
+  const mult = 1 + keyBonusPct / 100;
+
+  const seals: WeeklyVaultSealStatus[] = WEEKLY_VAULT_SEALS.map((def) => {
+    const unlocked = runs >= def.runsRequired;
+    const claimed = claimedSet.has(def.index);
+    const upgraded = Boolean(def.upgradeKeyAt !== null && def.upgradedTier && bestKey >= def.upgradeKeyAt);
+    const effectiveTier: ChestTier = upgraded && def.upgradedTier ? def.upgradedTier : def.baseTier;
+    return {
+      def,
+      unlocked,
+      claimed,
+      ready: unlocked && !claimed,
+      effectiveTier,
+      upgraded,
+      shards: Math.round(def.shards * mult),
+      ore: Math.round(def.ore * mult),
+      seals: def.seals,
+    };
+  });
+
+  return {
+    week: weekIndex,
+    runs,
+    bestKey,
+    keyBonusPct,
+    seals,
+    readyCount: seals.filter((s) => s.ready).length,
+  };
+};
+
+export const claimableWeeklyVaultCount = (save: CampaignSave, weekIndex = vaultWeekForMs()): number =>
+  weeklyVaultOf(save, weekIndex).readyCount;
+
+/** Claims an unlocked Weekly Sovereign Vault Seal (0 | 1 | 2), granting Mythic-scaled materials & escalated Reliquary. */
+export const claimWeeklyVaultSeal = (
+  save: CampaignSave,
+  sealIndex: number,
+  weekIndex = vaultWeekForMs(),
+): { save: CampaignSave; claimed: boolean; tier: ChestTier | null } => {
+  if (!Number.isInteger(sealIndex) || sealIndex < 0 || sealIndex > 2) {
+    return { save, claimed: false, tier: null };
+  }
+  const view = weeklyVaultOf(save, weekIndex);
+  const seal = view.seals[sealIndex];
+  if (!seal || !seal.ready) return { save, claimed: false, tier: null };
+  const next = cleanCampaignSave(save);
+  if (next.vaultWeek !== weekIndex) {
+    next.vaultWeek = weekIndex;
+    next.weeklyVaultRuns = view.runs;
+    next.weeklyVaultBestKey = view.bestKey;
+    next.claimedVaultSeals = [];
+  }
+  next.claimedVaultSeals.push(seal.def.index);
+  next.shards += seal.shards;
+  next.ore += seal.ore;
+  next.seals += seal.seals;
+  next.unopenedChests.push({
+    id: `chest_${++next.nextUid}`,
+    tier: seal.effectiveTier,
+    label: `Weekly Vault ${seal.def.numeral} ${seal.effectiveTier[0]!.toUpperCase()}${seal.effectiveTier.slice(1)} Reliquary`,
+    seed: ((weekIndex * 1315423911) ^ (seal.def.runsRequired * 2654435761) ^ (next.nextUid * 104729)) >>> 0,
+  });
+  return { save: next, claimed: true, tier: seal.effectiveTier };
+};
+
 /** Claims a completed Oath Deed / Triumph reward (Shards, Ore, Seals, and optional Reliquary Chest). */
 export const claimOathDeed = (save: CampaignSave, deedId: string): { save: CampaignSave; claimed: boolean } => {
   const next = cleanCampaignSave(save);
@@ -959,6 +1102,16 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
   out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);
   out.lastContractDay = wholeUpTo(raw.lastContractDay, 1e7);
   out.contractStreak = wholeUpTo(raw.contractStreak, 999);
+  out.vaultWeek = wholeUpTo(raw.vaultWeek, 1e6);
+  out.weeklyVaultRuns = wholeUpTo(raw.weeklyVaultRuns, 999);
+  out.weeklyVaultBestKey = wholeUpTo(raw.weeklyVaultBestKey, MAX_MYTHIC_KEY);
+  if (Array.isArray(raw.claimedVaultSeals)) {
+    out.claimedVaultSeals = [
+      ...new Set(
+        raw.claimedVaultSeals.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 2),
+      ),
+    ];
+  }
   out.mythicKeyUnlocked = Math.max(1, Math.min(MAX_MYTHIC_KEY, wholeUpTo(raw.mythicKeyUnlocked, MAX_MYTHIC_KEY) || 1));
   out.selectedMythicKey = Math.min(out.mythicKeyUnlocked, wholeUpTo(raw.selectedMythicKey, MAX_MYTHIC_KEY));
 

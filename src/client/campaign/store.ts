@@ -19,6 +19,7 @@ import {
   type RelicSetId,
   STAR_MILESTONES,
   type TalentId,
+  type WeeklyVaultView,
   applyBuildLoadout,
   ascendRelicRarity,
   bestRelicInSlot,
@@ -26,7 +27,9 @@ import {
   claimOathBounty,
   claimOathDeed,
   claimStarMilestone,
+  claimWeeklyVaultSeal,
   claimableHeroMasteryOf,
+  claimableWeeklyVaultCount,
   cleanCampaignSave,
   clearBuildLoadout,
   craftChestAtForge,
@@ -54,6 +57,7 @@ import {
   totalCampaignStars,
   totalTalentPointsForLevel,
   unsealPendingChest,
+  weeklyVaultOf,
 } from '../../sim/campaign';
 import type { ComboRank } from '../../sim/campaign/combo';
 
@@ -358,6 +362,16 @@ export class CampaignStore {
     return claimed;
   }
 
+  weeklyVault(): WeeklyVaultView {
+    return weeklyVaultOf(this.state);
+  }
+
+  claimWeeklyVault(sealIndex: number): boolean {
+    const { save, claimed } = claimWeeklyVaultSeal(this.state, sealIndex);
+    if (claimed) this.commit(save);
+    return claimed;
+  }
+
   deeds(): OathDeedStatus[] {
     return evaluateOathDeeds(this.state);
   }
@@ -404,12 +418,13 @@ export class CampaignStore {
     return count;
   }
 
-  /** Claims every ready Oath Bounty and ready Star Milestone in a single dopamine sweep. */
-  claimAllReady(): { bounties: number; milestones: number; leveledUp: boolean; newLevel: number } {
+  /** Claims every ready Oath Bounty, Star Milestone, and Weekly Vault Seal in a single dopamine sweep. */
+  claimAllReady(): { bounties: number; milestones: number; vaultSeals: number; leveledUp: boolean; newLevel: number } {
     let cur = this.state;
     const beforeLv = levelFromXp(cur.xp).level;
     let bounties = 0;
     let milestones = 0;
+    let vaultSeals = 0;
 
     for (const b of [...cur.bounties]) {
       const tpl = BOUNTY_BY_ID[b.templateId];
@@ -433,9 +448,20 @@ export class CampaignStore {
       }
     }
 
-    if (bounties > 0 || milestones > 0) this.commit(cur);
+    const vault = weeklyVaultOf(cur);
+    for (const seal of vault.seals) {
+      if (seal.ready) {
+        const res = claimWeeklyVaultSeal(cur, seal.def.index, vault.week);
+        if (res.claimed) {
+          cur = res.save;
+          vaultSeals++;
+        }
+      }
+    }
+
+    if (bounties > 0 || milestones > 0 || vaultSeals > 0) this.commit(cur);
     const afterLv = levelFromXp(cur.xp).level;
-    return { bounties, milestones, leveledUp: afterLv > beforeLv, newLevel: afterLv };
+    return { bounties, milestones, vaultSeals, leveledUp: afterLv > beforeLv, newLevel: afterLv };
   }
 
   /** Equips the strongest Relic across all 5 gear slots in a single click; returns number of slots upgraded. */
@@ -488,7 +514,8 @@ export class CampaignStore {
     const readyMilestones = STAR_MILESTONES.filter(
       (ms) => stars >= ms.starsRequired && !s.claimedMilestones.includes(ms.id),
     ).length;
-    const campaign = s.unopenedChests.length + readyBounties + readyMilestones;
+    const readyVault = claimableWeeklyVaultCount(s);
+    const campaign = s.unopenedChests.length + readyBounties + readyMilestones + readyVault;
 
     const lv = levelFromXp(s.xp).level;
     const freeTalents = Math.max(0, totalTalentPointsForLevel(lv) - spentTalentPoints(s.talents));

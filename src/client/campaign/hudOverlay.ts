@@ -593,6 +593,9 @@ export class CampaignHudOverlay {
         `<span class="v-badge gold">&#10022; Daily Pact Complete${outcome.contractStreakAfter > 1 ? ` · Streak ${outcome.contractStreakAfter}` : ''} &middot; Bonus ${outcome.contractStreakAfter >= 3 ? 'MYTHIC ' : ''}Reliquary!</span>`,
       );
     }
+    if (outcome.weeklyVaultSealReady) {
+      milestones.push('<span class="v-badge mythic">&#9813; Sovereign Weekly Vault Seal Ready!</span>');
+    }
     if (outcome.firstClear) milestones.push('<span class="v-badge gold">&#9733; First Clear Bonus &middot; Guaranteed Boss Trophy</span>');
     if (outcome.unlockedNextChapterId) {
       const unlockedCh = chapterById(outcome.unlockedNextChapterId);

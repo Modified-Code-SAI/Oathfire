@@ -155,6 +155,7 @@ export const renderWarMapPage = (
   const saga = store.saga();
   const mRating = store.mythicRating();
   const daily = store.dailyContract();
+  const vault = store.weeklyVault();
   const clearedChapters = saga.chaptersCleared;
   const completedDeeds = saga.deedsCompleted;
   const lv = store.level();
@@ -175,7 +176,7 @@ export const renderWarMapPage = (
   const readyMilestones = STAR_MILESTONES.filter(
     (ms) => stars >= ms.starsRequired && !save.claimedMilestones.includes(ms.id),
   ).length;
-  const readyTotal = readyBounties + readyMilestones;
+  const readyTotal = readyBounties + readyMilestones + vault.readyCount;
 
   const ACTS = [1, 2, 3, 4, 5, 6].map((act) => {
     const chs = CAMPAIGN_CHAPTERS.filter((c) => c.act === act);
@@ -337,6 +338,24 @@ export const renderWarMapPage = (
           ${!daily.completed && selected.id !== daily.chapter.id ? `<button type="button" class="mini-btn cmp-claim-all" data-ch="${esc(daily.chapter.id)}">Select Ch ${daily.chapter.index} &rsaquo;</button>` : !daily.completed ? `<span class="cmp-pill mw-pill">Selected &#10003;</span>` : ''}
         </div>
 
+        <div class="vault-strip" aria-label="Weekly Sovereign Vault">
+          <div class="vault-head">
+            <b>&#9813; Sovereign Weekly Vault</b>
+            <span>${vault.runs}/10 Weekly Runs${vault.bestKey > 0 ? ` &middot; Best M+${vault.bestKey} (+${vault.keyBonusPct}% Mats)` : ' &middot; Clear M+5/M+10 to upgrade Reliquaries'}</span>
+          </div>
+          <div class="vault-grid">
+            ${vault.seals
+              .map(
+                (s) => `<button type="button" class="vault-seal${s.ready ? ' ready' : s.claimed ? ' claimed' : ''}${s.upgraded ? ' upgraded' : ''}" data-vault-claim="${s.def.index}"${s.ready ? '' : ' disabled'} title="${esc(s.def.title)} (${s.def.runsRequired} Weekly Runs): +${s.shards} Shards, +${s.ore} Ore, +${s.seals} Seals &amp; ${s.effectiveTier.toUpperCase()} Reliquary${s.upgraded ? ' (Upgraded via Weekly Mythic+!)' : s.def.upgradeKeyAt ? ` · Clear M+${s.def.upgradeKeyAt} this week to upgrade to ${s.def.upgradedTier?.toUpperCase()}` : ''}">
+                <div class="vs-top"><b>Seal ${s.def.numeral} &middot; ${Math.min(vault.runs, s.def.runsRequired)}/${s.def.runsRequired}</b><em>${s.effectiveTier.toUpperCase()}${s.upgraded ? ' ▲' : ''}</em></div>
+                <div class="vs-bar"><i style="width:${Math.min(100, Math.round((vault.runs / s.def.runsRequired) * 100))}%"></i></div>
+                <div class="vs-foot"><span>+${s.shards}S &middot; +${s.ore}O</span><strong>${s.claimed ? 'Claimed ✓' : s.ready ? 'Claim Vault!' : esc(s.def.title)}</strong></div>
+              </button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+
         <div class="bounty-strip" aria-label="Active Oath Bounties">
           ${save.bounties
             .map((b) => {
@@ -374,7 +393,7 @@ export const renderWarMapPage = (
             </div>
             <div class="war-rec-group">
               <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>
-              <span class="cmp-pill war-ready ${readiness.cls}" title="${esc(readiness.tip)}">${esc(readiness.label)} <b>${recPower} PWR</b></span>
+              <span class="cmp-pill war-ready ${readiness.cls}" title="${esc(readiness.tip)}">${esc(readiness.label)} <b>Rec ${recPower}</b></span>
             </div>
           </div>
 
@@ -470,7 +489,9 @@ export const renderWarMapPage = (
                               : '',
                           )
                           .join('')}`
-                      : ''
+                      : topSetDef && topSet
+                        ? `<span class="wls-lbl">Order</span><span class="wls-hint">${esc(topSet.fourPiece ? topSetDef.fourPieceLabel : topSetDef.twoPieceLabel)}</span>`
+                        : ''
                   }
                   ${
                     topSetDef && topSet
@@ -551,11 +572,21 @@ export const renderWarMapPage = (
 
   container.querySelector<HTMLButtonElement>('[data-war-claim-all]')?.addEventListener('click', () => {
     const res = store.claimAllReady();
-    if (res.bounties > 0 || res.milestones > 0) {
+    if (res.bounties > 0 || res.milestones > 0 || res.vaultSeals > 0) {
       cb.onWarSound?.('claim');
       cb.onMilestoneClaimed?.();
       renderWarMapPage(container, store, cb);
     }
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-vault-claim]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.claimWeeklyVault(Number(btn.dataset.vaultClaim))) {
+        cb.onWarSound?.('claim');
+        cb.onMilestoneClaimed?.();
+        renderWarMapPage(container, store, cb);
+      }
+    });
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-hero-step]').forEach((btn) => {

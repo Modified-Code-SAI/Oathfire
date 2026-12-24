@@ -218,7 +218,10 @@ class BossActor {
   private readonly eclipseCrownFlames: THREE.Group;
   private readonly eclipseFlameMat: THREE.ShaderMaterial;
   private readonly solarBeamMesh: THREE.Mesh;
+  private readonly solarBeamCore: THREE.Mesh;
+  private readonly solarOriginOrb: THREE.Mesh;
   private readonly solarBeamMat: THREE.ShaderMaterial;
+  private readonly solarOriginMat: THREE.MeshBasicMaterial;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -384,16 +387,22 @@ class BossActor {
     }
     this.group.add(this.eclipseCrownFlames);
 
-    // Sweeping 360-degree volumetric Solar Beam lance anchored at the chest furnace
-    const beamGeo = new THREE.CylinderGeometry(0.26, 0.62, 26, 16, 1, true);
+    // Sweeping 360-degree dual-core volumetric Solar Beam lance erupting seamlessly from the chest furnace
+    const beamGeo = new THREE.CylinderGeometry(0.24, 0.68, 25, 16, 1, true);
     beamGeo.rotateX(Math.PI / 2);
-    beamGeo.translate(0, 0, 13.5);
+    beamGeo.translate(0, 0, 12.5);
     this.ownedGeometries.push(beamGeo);
+    const coreGeo = new THREE.CylinderGeometry(0.11, 0.24, 25, 12, 1, true);
+    coreGeo.rotateX(Math.PI / 2);
+    coreGeo.translate(0, 0, 12.5);
+    this.ownedGeometries.push(coreGeo);
+    const orbGeo = new THREE.SphereGeometry(0.44, 14, 12);
+    this.ownedGeometries.push(orbGeo);
     this.solarBeamMat = new THREE.ShaderMaterial({
       name: 'boss_solar_beam_glsl',
       uniforms: {
         uTime: { value: 0 },
-        uOpacity: { value: 0.85 },
+        uOpacity: { value: 0.9 },
         uColor: { value: new THREE.Color(0xff6114) },
       },
       vertexShader: /* glsl */ `
@@ -417,13 +426,13 @@ class BossActor {
         varying vec3 vViewPos;
         void main() {
           float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
-          float core = pow(ndv, 1.4);
-          float plasma = 0.72 + 0.28 * sin(vUv.y * 28.0 - uTime * 22.0 + sin(vUv.x * 12.56) * 1.5);
-          float endFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
-          vec3 col = mix(uColor, vec3(1.0, 0.96, 0.82), pow(ndv, 2.2));
-          float alpha = clamp(core * plasma * endFade * uOpacity, 0.0, 0.95);
+          float core = pow(ndv, 1.15);
+          float helix = 0.72 + 0.28 * sin(vUv.y * 34.0 - uTime * 26.0 + vUv.x * 18.85);
+          float endFade = smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
+          vec3 col = mix(uColor, vec3(1.0, 0.97, 0.86), pow(ndv, 1.85));
+          float alpha = clamp(core * helix * endFade * uOpacity, 0.0, 0.96);
           if (alpha < 0.005) discard;
-          gl_FragColor = vec4(col * (1.1 + core * 0.5) * alpha, alpha);
+          gl_FragColor = vec4(col * (1.35 + core * 0.75) * alpha, alpha);
         }
       `,
       transparent: true,
@@ -433,10 +442,25 @@ class BossActor {
       toneMapped: false,
     });
     this.ownedMaterials.push(this.solarBeamMat);
+    this.solarOriginMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5d6,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.ownedMaterials.push(this.solarOriginMat);
     this.solarBeamMesh = new THREE.Mesh(beamGeo, this.solarBeamMat);
     this.solarBeamMesh.name = 'boss_solar_beam';
-    this.solarBeamMesh.position.set(0, 2.75, 0.55);
+    this.solarBeamMesh.position.set(0, 2.72, 0.52);
     this.solarBeamMesh.visible = false;
+    this.solarBeamCore = new THREE.Mesh(coreGeo, this.solarOriginMat);
+    this.solarBeamCore.name = 'boss_solar_beam_core';
+    this.solarBeamMesh.add(this.solarBeamCore);
+    this.solarOriginOrb = new THREE.Mesh(orbGeo, this.solarOriginMat);
+    this.solarOriginOrb.name = 'boss_solar_origin_orb';
+    this.solarBeamMesh.add(this.solarOriginOrb);
     this.group.add(this.solarBeamMesh);
 
     if (!cached) {
@@ -613,15 +637,19 @@ class BossActor {
       this.eclipseCrownFlames.scale.setScalar(s);
     }
 
-    // Solar Beam volumetric lance active during Phase 2 sweeping beam
+    // Solar Beam volumetric lance active during Phase 2/3 sweeping beam
     const beamActive = state.alive && !isStaggered && state.attack === 'solarBeam';
     this.solarBeamMesh.visible = beamActive;
     if (beamActive) {
-      const widthPulse = 0.88 + 0.22 * Math.sin(this.clock * 28);
+      const widthPulse = 0.92 + 0.2 * Math.sin(this.clock * 28);
       this.solarBeamMesh.scale.set(widthPulse, widthPulse, 1);
+      const orbPulse = 0.95 + 0.22 * Math.sin(this.clock * 22);
+      this.solarOriginOrb.scale.setScalar(orbPulse);
       this.solarBeamMat.uniforms.uTime!.value = this.clock;
-      this.solarBeamMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 20);
-      (this.solarBeamMat.uniforms.uColor!.value as THREE.Color).setHex(bossStyle?.accentHex ?? 0xff6114);
+      this.solarBeamMat.uniforms.uOpacity!.value = 0.82 + 0.16 * Math.sin(this.clock * 20);
+      const accentHex = bossStyle?.accentHex ?? 0xff6114;
+      (this.solarBeamMat.uniforms.uColor!.value as THREE.Color).setHex(accentHex);
+      this.solarOriginMat.color.setHex(accentHex).lerp(tmpColorB.setHex(0xffffff), 0.72);
     }
 
     // Death collapse & fade

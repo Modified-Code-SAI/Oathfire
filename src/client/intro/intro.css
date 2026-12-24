@@ -5,6 +5,7 @@
 
 .intro-veil { position: absolute; inset: 0; pointer-events: none; z-index: 7; visibility: hidden; --inset: 0px; }
 .intro-veil.show { visibility: visible; }
+body:has(.menu:not(.hidden)) .intro-veil { display: none; }
 
 .intro-veil .iv-band {
   position: absolute; left: 0; right: 0; height: 9vh; background: linear-gradient(180deg, rgba(8, 5, 3, 0.95), rgba(8, 5, 3, 0.88));
