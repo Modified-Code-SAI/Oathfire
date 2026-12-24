@@ -559,19 +559,18 @@ class BossActor {
     const isStaggered = state.alive && state.staggeredTicks > 0;
     this.staggerBlend += ((isStaggered ? 1 : 0) - this.staggerBlend) * Math.min(1, dt * 8);
 
-    // Hit flash & Aegis shield shimmer
+    // Hit flash & Aegis shield shimmer (keep Stagger outline sculptural so dark obsidian armor stays crisp under bloom)
     this.flash = Math.max(0, this.flash - dt * 3.8);
-    const staggerFlash = this.staggerBlend > 0.05 ? this.staggerBlend * (0.28 + 0.25 * Math.sin(this.clock * 14)) : 0;
-    this.rig.skin.setFlash(Math.max(this.flash, staggerFlash), staggerFlash > this.flash ? 0xffd66b : this.flashColor);
+    this.rig.skin.setFlash(this.flash, this.flashColor);
     const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.46 : 0;
     this.rig.skin.setShield(shieldLevel);
-    // Radiant golden rim glow while staggered so the 1.65× burst window is unmistakable in 3D space!
-    const rimHex = this.staggerBlend > 0.25 ? 0xffd95c : TEAM_COLORS.foe;
-    this.rig.skin.setRim(rimHex, phaseStyle.rimStrength + this.staggerBlend * 0.95, 0.38);
+    // Warm burnished-gold rim highlight while staggered so the 1.65× burst window reads cleanly without HDR washout
+    const rimHex = this.staggerBlend > 0.25 ? 0xe09624 : TEAM_COLORS.foe;
+    const targetRim = this.staggerBlend > 0.25 ? 1.18 + 0.14 * Math.sin(this.clock * 10) : phaseStyle.rimStrength;
+    this.rig.skin.setRim(rimHex, targetRim, 0.38);
 
     // Phase-reactive emissive color & intensity on furnace core + armor runes (tinted to Campaign Boss identity when active)
     const pulse = 0.85 + 0.15 * Math.sin(this.clock * (3.2 + state.phase * 1.4));
-    const staggerPulse = 1 + this.staggerBlend * (0.95 + 0.55 * Math.sin(this.clock * 16));
     tmpColorA.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.coreHex);
     tmpColorB.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.runeHex);
     if (bossStyle) {
@@ -584,10 +583,12 @@ class BossActor {
       const mat = this.rig.parts.emissiveMaterials[i]!;
       const isCore = i === 0;
       mat.emissive.copy(isCore ? tmpColorA : tmpColorB);
-      if (this.staggerBlend > 0.25 && isCore) {
-        mat.emissive.lerp(tmpColorB.setHex(0xffe07d), this.staggerBlend * 0.65);
+      if (this.staggerBlend > 0.25) {
+        mat.emissive.lerp(tmpColorB.setHex(isCore ? 0xffb832 : 0xd98620), this.staggerBlend * 0.55);
       }
-      mat.emissiveIntensity = (isCore ? phaseStyle.coreIntensity : phaseStyle.runeIntensity) * pulse * staggerPulse;
+      const baseIntensity = isCore ? phaseStyle.coreIntensity : phaseStyle.runeIntensity;
+      const staggeredIntensity = this.staggerBlend > 0.25 ? Math.min(baseIntensity, isCore ? 2.55 : 1.75) : baseIntensity;
+      mat.emissiveIntensity = staggeredIntensity * pulse;
     }
 
     // Flowing Sovereign War-Cape wind sway (capped strictly below shoulder-inversion angle per v02-04)
