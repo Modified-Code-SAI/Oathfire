@@ -32,6 +32,7 @@ const OWN_BACKDROPS = [
   { id: 'harrowmill', name: 'Harrowmill', rank: -1 },
   { id: 'fanewood', name: 'Fanewood', rank: -1 },
   { id: 'hewnhollow', name: 'Hewnhollow', rank: -1 },
+  { id: 'crucible', name: 'Ashen Crucible', rank: -1 },
   { id: 'colours', name: 'Hero colours', rank: -1 },
   { id: 'gilded', name: 'Gilded', rank: 6 },
   { id: 'starlit', name: 'Starlit', rank: 12 },

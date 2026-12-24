@@ -36,6 +36,23 @@ describe('RaidHud boss health, shield, stagger break, and viewport discipline', 
     expect(p1.staggerRatio).toBeCloseTo(0.45, 5);
     expect(p1.hpPct).toBe(65);
     expect(p1.isStaggered).toBe(false);
+    expect(p1.isExecuteZone).toBe(false);
+    expect(p1.isStaggerHot).toBe(false);
+
+    // Near-break stagger (>= 78%) & Execute Range (<= 35%) flags activate crisply.
+    const execHot = computeBossBarMetrics({
+      hp: 3200,
+      maxHp: 10000,
+      shield: 0,
+      stagger: 84,
+      staggerMax: 100,
+      staggered: false,
+      phase: 2,
+      alive: true,
+    });
+    expect(execHot.isExecuteZone).toBe(true);
+    expect(execHot.isStaggerHot).toBe(true);
+    expect(execHot.isStaggered).toBe(false);
 
     // During staggered 4s window, stagger bar pins full and flags isStaggered.
     const staggered = computeBossBarMetrics({

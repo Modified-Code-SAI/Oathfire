@@ -555,8 +555,10 @@ class BossActor {
     this.phaseBlend += (targetPhase - this.phaseBlend) * Math.min(1, dt * 3.5);
     const phaseStyle = BOSS_PHASE_STYLE[state.phase];
 
-    // Stagger state blend (kneel + rapid golden weakpoint pulse)
+    // Stagger state blend (kneel + rapid golden weakpoint pulse) & Execute-Range (< 35% HP) heartbeat overdrive
     const isStaggered = state.alive && state.staggeredTicks > 0;
+    const isExecute = state.alive && !isStaggered && state.maxHp > 0 && state.hp / state.maxHp <= 0.35;
+    const execBeat = isExecute ? Math.pow(0.5 + 0.5 * Math.sin(this.clock * 11.8), 2) : 0;
     this.staggerBlend += ((isStaggered ? 1 : 0) - this.staggerBlend) * Math.min(1, dt * 8);
 
     // Hit flash & Aegis shield shimmer (keep Stagger outline sculptural so dark obsidian armor stays crisp under bloom)
@@ -564,9 +566,14 @@ class BossActor {
     this.rig.skin.setFlash(this.flash, this.flashColor);
     const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.46 : 0;
     this.rig.skin.setShield(shieldLevel);
-    // Warm burnished-gold rim highlight while staggered so the 1.65× burst window reads cleanly without HDR washout
-    const rimHex = this.staggerBlend > 0.25 ? 0xe09624 : TEAM_COLORS.foe;
-    const targetRim = this.staggerBlend > 0.25 ? 1.18 + 0.14 * Math.sin(this.clock * 10) : phaseStyle.rimStrength;
+    // Warm burnished-gold rim highlight while staggered; molten crimson-ember pulse in < 35% Execute Range
+    const rimHex = this.staggerBlend > 0.25 ? 0xe09624 : isExecute ? 0xff3d26 : TEAM_COLORS.foe;
+    const targetRim =
+      this.staggerBlend > 0.25
+        ? 1.18 + 0.14 * Math.sin(this.clock * 10)
+        : isExecute
+          ? phaseStyle.rimStrength + 0.28 * execBeat
+          : phaseStyle.rimStrength;
     this.rig.skin.setRim(rimHex, targetRim, 0.38);
 
     // Phase-reactive emissive color & intensity on furnace core + armor runes (tinted to Campaign Boss identity when active)
@@ -598,15 +605,15 @@ class BossActor {
       this.rig.parts.tailPivot.rotation.z = Math.sin(this.clock * 1.9) * 0.06;
     }
 
-    // Weakpoint core & halo pulse scale
+    // Weakpoint core & halo pulse scale (with Execute-Range < 35% HP heartbeat overdrive)
     if (this.rig.parts.weakpointCore) {
-      const wpScale = 1 + this.staggerBlend * (0.24 + 0.14 * Math.sin(this.clock * 16));
+      const wpScale = 1 + this.staggerBlend * (0.24 + 0.14 * Math.sin(this.clock * 16)) + execBeat * 0.16;
       this.rig.parts.weakpointCore.scale.set(0.95 * wpScale, 1.25 * wpScale, 0.55 * wpScale);
     }
     if (this.rig.parts.weakpointHalo) {
-      const haloScale = 1 + (state.phase - 1) * 0.12 + this.staggerBlend * 0.35;
+      const haloScale = 1 + (state.phase - 1) * 0.12 + this.staggerBlend * 0.35 + execBeat * 0.12;
       this.rig.parts.weakpointHalo.scale.setScalar(haloScale);
-      this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0);
+      this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0 + (isExecute ? 2.2 : 0));
     }
 
     // Phase 2/3 & Stagger Break artisanal GLSL ground runic energy aura

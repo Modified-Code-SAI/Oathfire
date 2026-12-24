@@ -175,6 +175,8 @@ export interface BossBarMetrics {
   staggerPct: number;
   phase: 1 | 2 | 3;
   isStaggered: boolean;
+  isExecuteZone: boolean;
+  isStaggerHot: boolean;
 }
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
@@ -194,6 +196,8 @@ export const computeBossBarMetrics = (boss: RaidBossHudState): BossBarMetrics =>
     staggerPct: Math.round(staggerRatio * 100),
     phase: boss.phase,
     isStaggered: boss.staggered,
+    isExecuteZone: hpRatio > 0 && hpRatio <= 0.35,
+    isStaggerHot: !boss.staggered && staggerRatio >= 0.78,
   };
 };
 
@@ -371,6 +375,7 @@ export class RaidHud {
       '<div class="raid-boss-fill"></div>' +
       '<div class="raid-boss-shield"></div>' +
       '<span class="raid-notch raid-notch-65" aria-hidden="true"></span>' +
+      '<span class="raid-notch raid-notch-exec" aria-hidden="true"></span>' +
       '<span class="raid-notch raid-notch-30" aria-hidden="true"></span>' +
       '</div></div>' +
       '<div class="raid-stagger-row">' +
@@ -464,13 +469,14 @@ export class RaidHud {
     if (showBoss && boss) {
       const m = computeBossBarMetrics(boss);
       this.bossNameEl.textContent = (boss.name ?? 'ASHEN SOVEREIGN').toUpperCase();
-      const executeZone = m.hpRatio > 0 && m.hpRatio <= 0.35;
-      this.bossHpPctEl.textContent = executeZone ? `EXECUTE ${m.hpPct}%` : `${m.hpPct}%`;
-      this.bossHpPctEl.classList.toggle('execute', executeZone);
+      this.bossHpPctEl.textContent = m.isExecuteZone ? `EXECUTE ${m.hpPct}%` : `${m.hpPct}%`;
+      this.bossHpPctEl.classList.toggle('execute', m.isExecuteZone);
       this.bossPhaseEl.textContent = m.phase === 1 ? 'PHASE I' : m.phase === 2 ? 'PHASE II' : 'PHASE III';
       this.bossCastEl.textContent = boss.castingLabel ? boss.castingLabel.toUpperCase() : '';
       this.bossWrap.classList.toggle('invuln', Boolean(boss.invuln));
       this.bossWrap.classList.toggle('staggered', m.isStaggered);
+      this.bossWrap.classList.toggle('execute', m.isExecuteZone);
+      this.bossWrap.classList.toggle('stagger-hot', m.isStaggerHot);
 
       if (m.hpRatio > this.ghostHp) this.ghostHp = m.hpRatio;
       this.bossFillEl.style.transform = `scaleX(${m.hpRatio.toFixed(4)})`;
