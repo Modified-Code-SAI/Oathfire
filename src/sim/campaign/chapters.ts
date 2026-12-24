@@ -21,6 +21,7 @@ export type BossVisualArchetype =
   | 'inquisitor'
   | 'forgemaster'
   | 'blightstalker'
+  | 'revenant'
   | 'sentinel'
   | 'sovereign';
 
@@ -538,10 +539,10 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapter[] = Object.freeze([
       id: 'revenant_caelum',
       name: 'Sylvan Revenant Caelum',
       title: 'First Keeper of the Weeping Roots',
-      archetype: 'blightstalker',
+      archetype: 'revenant',
       accentHex: 0x3fcdb8,
-      armorHex: 0x1d2b2e,
-      scale: 1.02,
+      armorHex: 0x2f4844,
+      scale: 1.04,
       hpMult: 1.24,
       damageMult: 1.05,
       staggerMult: 1.05,

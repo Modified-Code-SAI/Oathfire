@@ -3180,6 +3180,24 @@ const start = async (): Promise<void> => {
           burst(0xffd268, 0.14);
           if (session.config.campaign || session.raidView()) {
             dopamineAudio.playCritPing(Boolean(ev.weakpoint));
+            const victim = sim.unit(ev.target);
+            const rv = session.raidView();
+            const isBossTarget = Boolean(victim?.raidProxy?.kind === 'boss') || !victim;
+            const pos = isBossTarget && rv?.boss.alive ? rv.boss.pos : victim?.pos ?? null;
+            if (pos) {
+              wpProj.set(pos.x, pos.y + (isBossTarget ? 3.8 : 2.1), pos.z).project(gfx.camera);
+              if (wpProj.z <= 1) {
+                const sx = (wpProj.x * 0.5 + 0.5) * gfx.width;
+                const sy = (-wpProj.y * 0.5 + 0.5) * gfx.height;
+                const dmg = Math.round(ev.amount);
+                campaignHud.spawnHitPopup(
+                  sx,
+                  sy,
+                  ev.weakpoint ? `WEAKPOINT ${dmg}!` : `CRIT ${dmg}!`,
+                  ev.weakpoint ? 'weakpoint' : 'crit',
+                );
+              }
+            }
           }
         }
       } else if (ev.target === hero.id && ev.amount > 80) {
@@ -4361,6 +4379,7 @@ const start = async (): Promise<void> => {
     } else {
       stage.setRelicOrder(null, false);
     }
+    menu.refreshHeroCampaign();
     const ch = chapterById(s.lastChapterId);
     const stars = totalCampaignStars(s);
     const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);
@@ -4385,6 +4404,20 @@ const start = async (): Promise<void> => {
     }
   };
   campaignStore.onChange(syncCampaignBadges);
+  menu.setHeroCampaignProvider((heroId) => {
+    const m = campaignStore.heroMastery(heroId);
+    const pw = campaignStore.power();
+    const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
+    const def = topSet ? RELIC_SETS[topSet.setId] : null;
+    return {
+      rank: m.rank,
+      title: m.title,
+      clears: m.clears,
+      fraction: m.fraction,
+      orderLabel: def && topSet ? `${def.name} ${topSet.count}/4` : null,
+      orderAccent: def?.accent ?? null,
+    };
+  });
   const startSave = campaignStore.get();
   const startLv = campaignStore.level();
   const lastCh = chapterById(startSave.lastChapterId);

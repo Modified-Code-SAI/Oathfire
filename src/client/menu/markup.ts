@@ -139,6 +139,7 @@ export const menuMarkup = (): string => `
           <div><p class="h-role"></p><h2 class="h-name"></h2><p class="h-title"></p></div>
           <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
         </div>
+        <div class="h-cmp-strip hidden" aria-label="Campaign Hero Mastery"></div>
         <p class="h-line"></p>
         <div class="controls"></div>
         <p class="moves"></p>

@@ -710,6 +710,131 @@ const buildSentinelRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   };
 };
 
+// ---------------------------------------------------------------------------
+// 7. REVENANT — Towering Ancient Elder Root-Warden with Stag-Antler Crown, Heartwood Core & Spirit Greatstaff
+// ---------------------------------------------------------------------------
+const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigParts => {
+  const p = makePalette(ctx, opts?.armorHex ?? 0x2f4844, opts?.accentHex ?? 0x3fcdb8, 0x24342d, 0x9bc88d);
+  p.armor.metalness = 0.22;
+  p.armor.roughness = 0.46;
+  p.trim.metalness = 0.34;
+  p.trim.roughness = 0.4;
+  const root = new THREE.Group();
+  root.name = 'boss_revenant';
+  const contactShadow = makeContactShadow(ctx, 1.58, 1.58, 0.58);
+  root.add(contactShadow);
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.name = 'body_pivot';
+  bodyPivot.position.set(0, 1.88, 0);
+  root.add(bodyPivot);
+
+  // Grounded Root-Greave Legs with sculpted ironbark plates
+  const makeRootLeg = (side: -1 | 1): THREE.Group => {
+    const leg = new THREE.Group();
+    leg.name = side < 0 ? 'leg_left' : 'leg_right';
+    leg.position.set(side * 0.42, -0.1, 0);
+    bodyPivot.add(leg);
+    part(ctx, leg, new THREE.CylinderGeometry(0.24, 0.19, 0.86, 12), p.armor, 'bark_thigh', [0, -0.44, 0]);
+    part(ctx, leg, new THREE.SphereGeometry(0.22, 10, 8), p.trim, 'knot_knee', [0, -0.9, 0.08]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.19, 0.26, 0.82, 12), p.dark, 'root_greave', [0, -1.34, 0]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.26, 0.34, 0.18, 10), p.armor, 'root_base', [0, -1.78, 0.08]);
+    return leg;
+  };
+  const legLeft = makeRootLeg(-1);
+  const legRight = makeRootLeg(1);
+
+  // Sculpted Heartwood Ribcage Torso framing a radiant Living Heartwood Spirit Core
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.76, 0.48, 1.38, 12), p.armor, 'heartwood_torso', [0, 0.62, 0]);
+  for (const side of [-1, 1] as const) {
+    part(ctx, bodyPivot, new THREE.TorusGeometry(0.46, 0.07, 8, 18, Math.PI * 0.88), p.trim, `bark_rib_hi_${side}`, [side * 0.24, 0.96, 0.34], [0.22, side * 0.45, side * -0.4]);
+    part(ctx, bodyPivot, new THREE.TorusGeometry(0.42, 0.06, 8, 18, Math.PI * 0.85), p.trim, `bark_rib_lo_${side}`, [side * 0.22, 0.56, 0.32], [0.18, side * 0.42, side * -0.35]);
+  }
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.36, 1), p.core, 'living_heartwood', [0, 0.78, 0.48], [0, 0, 0], [0.9, 1.35, 0.72], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.044, 10, 24), p.rune, 'spirit_vine_halo', [0, 0.78, 0.56], [0, 0, 0], [1, 1, 1], true);
+
+  // Flowing Weeping-Moss & Root Spectral Cloak Tendrils on tailPivot
+  const tailPivot = new THREE.Group();
+  tailPivot.name = 'tail_pivot';
+  tailPivot.position.set(0, 1.06, -0.44);
+  bodyPivot.add(tailPivot);
+  for (const offset of [-0.52, -0.18, 0.18, 0.52]) {
+    part(ctx, tailPivot, new THREE.ConeGeometry(0.14, 1.85, 8), p.dark, `moss_frond_${offset}`, [offset, -0.82, -0.14], [Math.PI + 0.14, 0, offset * 0.18]);
+  }
+  for (const side of [-1, 1] as const) {
+    part(ctx, tailPivot, new THREE.ConeGeometry(0.11, 1.35, 8), p.trim, `back_bough_${side}`, [side * 0.62, 0.52, -0.18], [-0.28, 0, side * -0.42]);
+    part(ctx, tailPivot, new THREE.OctahedronGeometry(0.12, 0), p.core, `bough_wisp_${side}`, [side * 1.02, 1.18, -0.36], [0, 0, 0], [1, 1.3, 1], true);
+  }
+  // Glowing dorsal Heartwood spirit sigil so Caelum's silhouette reads vividly from all 360° angles
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.04, 8, 20), p.core, 'dorsal_spirit_ring', [0, 0.86, -0.58], [0, 0, 0], [1, 1.2, 1], true);
+  part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.16, 0), p.rune, 'dorsal_spirit_gem', [0, 0.86, -0.62], [0, 0, 0], [0.85, 1.3, 0.6], true);
+
+  // Hooded Hollow-Bark Spectral Cowl Helm + Towering 6-Tine Stag-Antler Spirit Crown
+  const headPivot = new THREE.Group();
+  headPivot.name = 'head_pivot';
+  headPivot.position.set(0, 1.44, 0.06);
+  bodyPivot.add(headPivot);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.32, 14, 12), p.dark, 'cowl_hood', [0, 0.28, -0.02], [0, 0, 0], [1.05, 1.2, 1.05]);
+  part(ctx, headPivot, new THREE.ConeGeometry(0.34, 0.62, 12), p.armor, 'cowl_peak', [0, 0.58, -0.08], [-0.24, 0, 0]);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.22, 0.18, 0.42, 10), p.trim, 'bark_visage', [0, 0.26, 0.16]);
+  for (const s of [-1, 1] as const) {
+    part(ctx, headPivot, new THREE.SphereGeometry(0.055, 10, 8), p.core, `spirit_eye_${s}`, [s * 0.11, 0.3, 0.33], [0, 0, 0], [1.35, 0.65, 0.6], true);
+  }
+
+  const crownPivot = new THREE.Group();
+  crownPivot.name = 'crown_pivot';
+  crownPivot.position.set(0, 0.52, 0);
+  headPivot.add(crownPivot);
+  for (const side of [-1, 1] as const) {
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.085, 1.32, 8), p.trim, `stag_beam_${side}`, [side * 0.42, 0.56, -0.04], [-0.14, 0, side * -0.44]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.055, 0.68, 8), p.trim, `stag_tine_hi_${side}`, [side * 0.86, 0.96, 0.06], [0.12, 0, side * -0.18]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, 0.56, 8), p.trim, `stag_tine_mid_${side}`, [side * 0.62, 0.52, 0.14], [0.35, 0, side * -0.58]);
+    part(ctx, crownPivot, new THREE.OctahedronGeometry(0.11, 0), p.core, `antler_wisp_${side}`, [side * 0.96, 1.32, 0.1], [0, 0, 0], [0.85, 1.35, 0.85], true);
+  }
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.46, 0.036, 8, 22), p.core, 'crown_spirit_ring', [0, 0.86, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+
+  // Gnarled Ironbark Arms + Left Bark-Aegis Shield & Right Elder-Bough Spirit Greatstaff
+  const makeRootArm = (side: -1 | 1): THREE.Group => {
+    const arm = new THREE.Group();
+    arm.name = side < 0 ? 'arm_left' : 'arm_right';
+    arm.position.set(side * 1.06, 1.18, 0.04);
+    bodyPivot.add(arm);
+    part(ctx, arm, new THREE.SphereGeometry(0.4, 12, 10), p.armor, 'bark_pauldron', [side * 0.1, 0.14, 0], [0, 0, 0], [1.15, 0.95, 1.1]);
+    part(ctx, arm, new THREE.ConeGeometry(0.12, 0.58, 8), p.trim, 'pauldron_branch', [side * 0.34, 0.42, -0.06], [-0.15, 0, side * -0.42]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.2, 0.16, 0.76, 10), p.dark, 'upper_arm', [side * 0.14, -0.4, 0.02]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.17, 0.21, 0.78, 10), p.armor, 'forearm', [side * 0.16, -1.12, 0.12], [-0.18, 0, 0]);
+    return arm;
+  };
+  const armLeft = makeRootArm(-1);
+  const armRight = makeRootArm(1);
+
+  const shieldPivot = new THREE.Group();
+  shieldPivot.name = 'shield_pivot';
+  shieldPivot.position.set(-0.34, -0.96, 0.28);
+  shieldPivot.rotation.set(0.08, -0.28, 0.08);
+  armLeft.add(shieldPivot);
+  part(ctx, shieldPivot, shieldPlate(1.06, 1.88, 0.14), p.armor, 'weeping_bark_shield', [0, 0, 0]);
+  part(ctx, shieldPivot, new THREE.TorusGeometry(0.36, 0.048, 8, 20), p.core, 'shield_heart_sigil', [0, 0.12, 0.13], [0, 0, 0], [1, 1.25, 1], true);
+
+  const weaponPivot = new THREE.Group();
+  weaponPivot.name = 'weapon_pivot';
+  weaponPivot.position.set(0.2, -1.36, 0.24);
+  weaponPivot.rotation.set(Math.PI * 0.2, 0, -0.22);
+  armRight.add(weaponPivot);
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.075, 0.09, 3.65, 10), p.dark, 'elder_staff_shaft', [0, 1.1, 0]);
+  // Forked Crescent Wooden Lantern cradling a radiant floating emerald Spirit Orb
+  for (const s of [-1, 1] as const) {
+    part(ctx, weaponPivot, new THREE.ConeGeometry(0.09, 0.92, 8), p.trim, `staff_fork_${s}`, [s * 0.34, 3.06, 0], [0, 0, s * -0.42]);
+  }
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.052, 8, 22), p.trim, 'staff_crescent_ring', [0, 3.16, 0]);
+  part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.28, 1), p.core, 'staff_spirit_orb', [0, 3.16, 0], [0, 0, 0], [1, 1.28, 1], true);
+
+  return {
+    root, bodyPivot, headPivot, crownPivot, armLeft, armRight, weaponPivot, shieldPivot, legLeft, legRight, tailPivot,
+    weakpointCore, weakpointHalo, auraNodes: ctx.auraNodes, emissiveMaterials: ctx.emissiveMaterials, contactShadow, skin: ctx.skin,
+  };
+};
+
 /**
  * Instantiates a signature sculpted PBR 3D Boss rig matching the Campaign Boss's archetype.
  * `'sovereign'` delegates directly to Malrik's cathedral colossus rig in `raidAssets.ts`.
@@ -752,6 +877,10 @@ export const createCampaignBossRig = (
     case 'blightstalker':
       parts = buildBlightstalkerRig(ctx, options);
       height = 3.8;
+      break;
+    case 'revenant':
+      parts = buildRevenantRig(ctx, options);
+      height = 4.45;
       break;
     case 'sentinel':
       parts = buildSentinelRig(ctx, options);

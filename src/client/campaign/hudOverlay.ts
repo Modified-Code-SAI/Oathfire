@@ -83,7 +83,10 @@ export class CampaignHudOverlay {
   private readonly styleGlowEl: HTMLElement;
   private readonly waypointsEl: HTMLElement;
   private readonly buffsEl: HTMLElement;
+  private readonly popupsEl: HTMLElement;
   private readonly waypointNodes = new Map<string, HTMLDivElement>();
+  private readonly popups: Array<{ el: HTMLElement; age: number }> = [];
+  private popupSeq = 0;
   private lastQuestKey = '';
   private lastBuffsKey = '';
 
@@ -103,6 +106,7 @@ export class CampaignHudOverlay {
     this.el.innerHTML = `
       <div class="cmp-style-glow" aria-hidden="true"></div>
       <div class="cmp-waypoints" aria-hidden="true"></div>
+      <div class="cmp-popups" aria-hidden="true"></div>
       <div class="cmp-radio" aria-live="polite">
         <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
         <p class="cmp-radio-body"></p>
@@ -176,6 +180,7 @@ export class CampaignHudOverlay {
     this.styleGlowEl = this.el.querySelector('.cmp-style-glow')!;
     this.waypointsEl = this.el.querySelector('.cmp-waypoints')!;
     this.buffsEl = this.el.querySelector('.cmp-buffs')!;
+    this.popupsEl = this.el.querySelector('.cmp-popups')!;
   }
 
   setVisible(on: boolean): void {
@@ -205,7 +210,24 @@ export class CampaignHudOverlay {
     this.lastBuffsKey = '';
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
+    for (const p of this.popups) p.el.remove();
+    this.popups.length = 0;
     this.hideVictory();
+  }
+
+  /** Spawns a lightweight 3D-projected floating combat impact callout (PRD Crit, Weakpoint, Stagger Break). */
+  spawnHitPopup(x: number, y: number, text: string, kind: 'crit' | 'weakpoint' | 'stagger' = 'crit'): void {
+    const el = document.createElement('div');
+    el.className = `cmp-pop ${kind}`;
+    const jitterX = (((this.popupSeq++ * 37) % 5) - 2) * 14;
+    el.style.left = `${Math.round(x + jitterX)}px`;
+    el.style.top = `${Math.round(y)}px`;
+    el.textContent = text;
+    this.popupsEl.appendChild(el);
+    this.popups.push({ el, age: 0 });
+    while (this.popups.length > 8) {
+      this.popups.shift()?.el.remove();
+    }
   }
 
   setProgress(level: number, xpFraction: number, powerScore: number): void {
@@ -434,6 +456,15 @@ export class CampaignHudOverlay {
         this.toasts.splice(i, 1);
       }
     }
+
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const p = this.popups[i]!;
+      p.age += safeDt;
+      if (p.age >= 0.88) {
+        p.el.remove();
+        this.popups.splice(i, 1);
+      }
+    }
   }
 
   showVictory(
@@ -517,6 +548,7 @@ export class CampaignHudOverlay {
       inquisitor: 'Save an Elemental Detonation for the Oath Aegis shield, then focus the choir weakpoint.',
       forgemaster: 'Break Stagger during Cataclysm Nova wind-up to interrupt the arena blast and expose the furnace core.',
       blightstalker: 'Sidestep straight-line lunges and stack Cinderbound or Sunsworn 2pc bonuses at the Hearth Forge.',
+      revenant: 'Focus the glowing Heartwood spirit core between Caelum’s bark ribs and interrupt Eclipse casts with Stagger bursts.',
       sentinel: 'Break the floating Automaton’s solar core during Crater Slam wind-up and flank its orbiting aegis shield.',
       sovereign: 'Duck behind Sanctum pillars during Solar Beam and save Detonations to crack the Ashen Aegis.',
     };

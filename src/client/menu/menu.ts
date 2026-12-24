@@ -180,6 +180,17 @@ export class Menu {
   /** The clip of the ability looked at on the Heroes page. */
   private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
+  private readonly heroCmpStrip: HTMLElement;
+  private heroCampaignProvider:
+    | ((heroId: HeroId) => {
+        rank: number;
+        title: string;
+        clears: number;
+        fraction: number;
+        orderLabel: string | null;
+        orderAccent: string | null;
+      })
+    | null = null;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
 
@@ -250,6 +261,7 @@ export class Menu {
     this.heroTitle = q('.h-title');
     this.heroRole = q('.h-role');
     this.heroLine = q('.h-line');
+    this.heroCmpStrip = q('.h-cmp-strip');
     this.controls = q('.controls');
     this.dockFace = q('.m-who img');
     this.dockName = q('.m-who b');
@@ -923,6 +935,38 @@ export class Menu {
     this.titleJourney.classList.remove('hidden');
   }
 
+  /** Connects Campaign Hero Mastery & Active Sacred Relic Order readout to the Heroes showcase page. */
+  setHeroCampaignProvider(
+    fn: (heroId: HeroId) => {
+      rank: number;
+      title: string;
+      clears: number;
+      fraction: number;
+      orderLabel: string | null;
+      orderAccent: string | null;
+    },
+  ): void {
+    this.heroCampaignProvider = fn;
+    this.refreshHeroCampaign();
+  }
+
+  /** Re-renders the selected Hero's live Campaign Mastery & Sacred Order banner on the Heroes page. */
+  refreshHeroCampaign(): void {
+    const fn = this.heroCampaignProvider;
+    if (!fn) {
+      this.heroCmpStrip.classList.add('hidden');
+      return;
+    }
+    const info = fn(this.settings.hero);
+    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const pct = Math.round(Math.max(0, Math.min(1, info.fraction)) * 100);
+    const orderHtml = info.orderLabel
+      ? `<span class="h-cmp-order" style="--hc-c:${esc(info.orderAccent ?? '#f2b632')}">&#9733; ${esc(info.orderLabel)}</span>`
+      : '';
+    this.heroCmpStrip.innerHTML = `<span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span><em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}`;
+    this.heroCmpStrip.classList.remove('hidden');
+  }
+
   /** Takes the menu away: play goes on. */
   close(): void {
     this.codex.close();
@@ -1386,6 +1430,7 @@ export class Menu {
     // In free play online, as in the practice yard, any form can be carried, earned or not.
     this.buildScreen.show(hero, shortName(name), this.triesAnything ? 'practice' : mode);
     this.masteryCard.show(hero, shortName(name));
+    this.refreshHeroCampaign();
     this.fitPlay(true);
   }
 
