@@ -41,6 +41,71 @@ export const RARITY_SPECS: Readonly<Record<RelicRarity, RaritySpec>> = Object.fr
 export const RELIC_SET_IDS = ['sunsworn', 'cinderbound', 'nightfang', 'sovereign'] as const;
 export type RelicSetId = (typeof RELIC_SET_IDS)[number];
 
+export const RELIC_INSCRIPTION_IDS = ['sunfire', 'ironvow', 'sunder', 'gale', 'siphon', 'plunder'] as const;
+export type RelicInscriptionId = (typeof RELIC_INSCRIPTION_IDS)[number];
+
+export interface RelicInscriptionDef {
+  readonly id: RelicInscriptionId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly accent: string;
+  readonly summary: string;
+  readonly stats: Partial<RelicBaseStats>;
+}
+
+export const RELIC_INSCRIPTIONS: Readonly<Record<RelicInscriptionId, RelicInscriptionDef>> = Object.freeze({
+  sunfire: {
+    id: 'sunfire',
+    name: 'Rune of Sunfire',
+    shortName: 'Sunfire',
+    accent: '#ffb844',
+    summary: '+6% Power · +4% Crit',
+    stats: { power: 0.06, critChance: 0.04 },
+  },
+  ironvow: {
+    id: 'ironvow',
+    name: 'Rune of the Iron Vow',
+    shortName: 'Iron Vow',
+    accent: '#6bc4ff',
+    summary: '+160 HP · +18 Armor',
+    stats: { maxHp: 160, armor: 18 },
+  },
+  sunder: {
+    id: 'sunder',
+    name: 'Rune of Sundering',
+    shortName: 'Sundering',
+    accent: '#ff6b6b',
+    summary: '+18% Stagger · +10% Crit Dmg',
+    stats: { stagger: 0.18, critMult: 0.1 },
+  },
+  gale: {
+    id: 'gale',
+    name: 'Rune of the Gale',
+    shortName: 'Gale',
+    accent: '#56e8b8',
+    summary: '+8% Haste · +4% Speed',
+    stats: { cooldownRate: 0.08, moveSpeed: 0.04 },
+  },
+  siphon: {
+    id: 'siphon',
+    name: 'Rune of Siphoning',
+    shortName: 'Siphoning',
+    accent: '#c784ff',
+    summary: '+4% Leech · +90 HP',
+    stats: { lifesteal: 0.04, maxHp: 90 },
+  },
+  plunder: {
+    id: 'plunder',
+    name: 'Rune of Fortune',
+    shortName: 'Fortune',
+    accent: '#ffd466',
+    summary: '+18% Shards · +4% Power',
+    stats: { shardBonus: 0.18, power: 0.04 },
+  },
+});
+
+export const INSCRIBE_RELIC_COST = Object.freeze({ shards: 180, ore: 25, seals: 1 });
+
 export interface RelicSetDef {
   readonly id: RelicSetId;
   readonly name: string;
@@ -121,6 +186,7 @@ export interface RelicItem {
   readonly slot: RelicSlot;
   readonly rarity: RelicRarity;
   readonly setId?: RelicSetId;
+  readonly inscription?: RelicInscriptionId;
   readonly upgradeLevel: number;
   readonly locked?: boolean;
   readonly lore: string;
@@ -180,21 +246,22 @@ export const RELIC_TEMPLATE_BY_ID: Readonly<Record<string, RelicTemplate>> = Obj
 
 export const rarityIndex = (r: RelicRarity): number => RELIC_RARITIES.indexOf(r);
 
-/** Scales a Relic's stats cleanly by its Hearth Forge upgrade level (+0 to +10 = +0% to +90%). */
+/** Scales a Relic's stats cleanly by its Hearth Forge upgrade level (+0 to +10 = +0% to +90%) plus etched Rune Inscription. */
 export const relicStatsAtLevel = (item: RelicItem): RelicBaseStats => {
   const mult = 1 + Math.max(0, Math.min(10, Math.floor(item.upgradeLevel))) * 0.09;
   const b = item.baseStats;
+  const r = item.inscription ? RELIC_INSCRIPTIONS[item.inscription]?.stats : undefined;
   return {
-    power: b.power * mult,
-    maxHp: Math.round(b.maxHp * mult),
-    armor: Math.round(b.armor * mult),
-    stagger: b.stagger * mult,
-    critChance: b.critChance * (1 + Math.min(10, item.upgradeLevel) * 0.04),
-    critMult: b.critMult * mult,
-    cooldownRate: b.cooldownRate * (1 + Math.min(10, item.upgradeLevel) * 0.05),
-    moveSpeed: b.moveSpeed * (1 + Math.min(10, item.upgradeLevel) * 0.03),
-    lifesteal: b.lifesteal * (1 + Math.min(10, item.upgradeLevel) * 0.05),
-    shardBonus: b.shardBonus * mult,
+    power: b.power * mult + (r?.power ?? 0),
+    maxHp: Math.round(b.maxHp * mult) + (r?.maxHp ?? 0),
+    armor: Math.round(b.armor * mult) + (r?.armor ?? 0),
+    stagger: b.stagger * mult + (r?.stagger ?? 0),
+    critChance: b.critChance * (1 + Math.min(10, item.upgradeLevel) * 0.04) + (r?.critChance ?? 0),
+    critMult: b.critMult * mult + (r?.critMult ?? 0),
+    cooldownRate: b.cooldownRate * (1 + Math.min(10, item.upgradeLevel) * 0.05) + (r?.cooldownRate ?? 0),
+    moveSpeed: b.moveSpeed * (1 + Math.min(10, item.upgradeLevel) * 0.03) + (r?.moveSpeed ?? 0),
+    lifesteal: b.lifesteal * (1 + Math.min(10, item.upgradeLevel) * 0.05) + (r?.lifesteal ?? 0),
+    shardBonus: b.shardBonus * mult + (r?.shardBonus ?? 0),
   };
 };
 

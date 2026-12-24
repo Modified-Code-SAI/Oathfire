@@ -7,6 +7,7 @@ import {
   type CampaignDifficulty,
   type CampaignPowerProfile,
   RARITY_SPECS,
+  RELIC_INSCRIPTIONS,
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_SLOT_LABELS,
@@ -114,9 +115,10 @@ export class CampaignPausePanel {
         return `<div class="cpp-relic empty"><span>${esc(slotLbl)}</span><em>Empty</em></div>`;
       }
       const rSpec = RARITY_SPECS[item.rarity];
+      const runeDef = item.inscription ? RELIC_INSCRIPTIONS[item.inscription] : null;
       return `<div class="cpp-relic" style="--rar:${rSpec.color}">
         <span>${esc(slotLbl)}</span>
-        <b>${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</b>
+        <b>${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${runeDef ? ` <i style="color:${runeDef.accent};font-style:normal">&middot; &#5855; ${esc(runeDef.shortName)}</i>` : ''}</b>
         ${item.passiveName ? `<em>${esc(item.passiveName)}</em>` : ''}
       </div>`;
     }).join('');

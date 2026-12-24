@@ -44,6 +44,9 @@ const distinctHeroesWithClear = (save: CampaignSave): number =>
 const equippedMythicCount = (save: CampaignSave): number =>
   Object.values(equippedRelicMap(save)).filter((item) => item?.rarity === 'mythic').length;
 
+const equippedInscribedCount = (save: CampaignSave): number =>
+  Object.values(equippedRelicMap(save)).filter((item) => Boolean(item?.inscription)).length;
+
 const bossRushChaptersCleared = (save: CampaignSave): number =>
   CAMPAIGN_CHAPTERS.filter((c) => save.chapters[c.id]?.bestBossRushSec !== null && save.chapters[c.id]?.bestBossRushSec !== undefined).length;
 
@@ -252,6 +255,19 @@ export const OATH_DEEDS: readonly OathDeedDef[] = Object.freeze([
     seals: 8,
     chestTier: 'mythic',
     measure: (s) => levelFromXp(s.xp).ascensionRank,
+  },
+  {
+    id: 'deed_runemaster',
+    title: 'Hearth Runemaster',
+    description: 'Etch Hearth Rune Inscriptions onto 3 Equipped Relics simultaneously.',
+    category: 'forge',
+    accent: '#56e8b8',
+    target: 3,
+    shards: 900,
+    ore: 140,
+    seals: 5,
+    chestTier: 'sovereign',
+    measure: (s) => equippedInscribedCount(s),
   },
 ]);
 

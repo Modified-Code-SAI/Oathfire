@@ -7,9 +7,11 @@ import {
   COMBO_RANKS,
   ComboTracker,
   HERO_MASTERY_MILESTONES,
+  INSCRIBE_RELIC_COST,
   MAX_CAMPAIGN_LEVEL,
   PITY_RULES,
   REFORGE_ORDER_COST,
+  RELIC_INSCRIPTIONS,
   RELIC_TEMPLATE_BY_ID,
   RELIC_TEMPLATES,
   STAR_MILESTONES,
@@ -38,6 +40,7 @@ import {
   evaluateParMedal,
   forgeUpgradeCost,
   heroMasteryOf,
+  inscribeRelicRune,
   instantiateRelic,
   investTalent,
   levelFromXp,
@@ -633,5 +636,28 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     expect(rushSum.rushedCount).toBe(12);
     expect(rushSum.allComplete).toBe(true);
     expect(rushSum.totalSec).toBe(12 * 35 + (11 * 12) / 2);
+
+    // Hearth Forge Runic Inscriptions (etching, stat scaling, preservation across Ascension & JSON round-trip)
+    let rSave = defaultCampaignSave();
+    rSave.shards = 2500;
+    rSave.ore = 400;
+    rSave.seals = 20;
+    const targetUid = rSave.inventory[0]!.uid;
+    const pwrPre = powerProfileOf(rSave).powerScore;
+    const etched = inscribeRelicRune(rSave, targetUid, 'sunfire');
+    expect(etched.ok).toBe(true);
+    rSave = etched.save;
+    expect(rSave.shards).toBe(2500 - INSCRIBE_RELIC_COST.shards);
+    expect(rSave.inventory[0]!.inscription).toBe('sunfire');
+    expect(powerProfileOf(rSave).powerScore).toBeGreaterThan(pwrPre);
+    // Re-etching identical rune rejected cleanly
+    expect(inscribeRelicRune(rSave, targetUid, 'sunfire').ok).toBe(false);
+    // Ascending rarity preserves etched Rune cleanly!
+    const ascEtched = ascendRelicRarity(rSave, targetUid);
+    expect(ascEtched.ok).toBe(true);
+    expect(ascEtched.save.inventory[0]!.inscription).toBe('sunfire');
+    const rtRune = cleanCampaignSave(JSON.parse(JSON.stringify(ascEtched.save)));
+    expect(rtRune.inventory[0]!.inscription).toBe('sunfire');
+    expect(Object.keys(RELIC_INSCRIPTIONS)).toHaveLength(6);
   });
 });

@@ -17,6 +17,7 @@ import {
   type OathDeedStatus,
   type PendingChest,
   RELIC_SLOTS,
+  type RelicInscriptionId,
   type RelicSetId,
   STAR_MILESTONES,
   type TalentId,
@@ -40,6 +41,7 @@ import {
   equipRelic,
   evaluateOathDeeds,
   heroMasteryOf,
+  inscribeRelicRune,
   investTalent,
   levelFromXp,
   mythicRatingOf,
@@ -324,6 +326,15 @@ export class CampaignStore {
 
   reforgeOrder(uid: string, targetSetId: RelicSetId): boolean {
     const { save, ok } = reforgeRelicOrder(this.state, uid, targetSetId);
+    if (ok) {
+      const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', 1);
+      this.commit(withBounty);
+    }
+    return ok;
+  }
+
+  inscribeRune(uid: string, runeId: RelicInscriptionId): boolean {
+    const { save, ok } = inscribeRelicRune(this.state, uid, runeId);
     if (ok) {
       const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', 1);
       this.commit(withBounty);

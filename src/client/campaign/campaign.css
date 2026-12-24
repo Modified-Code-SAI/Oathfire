@@ -3346,6 +3346,37 @@
 .vault-seal.claimed .vs-foot strong {
   color: #9bf2c2;
 }
+.rune-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.08em 0.44em;
+  margin-left: 0.25em;
+  border-radius: 99px;
+  font: 800 0.72em var(--body);
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: var(--rn-c, #ffd466);
+  background: color-mix(in srgb, var(--rn-c, #ffd466) 15%, rgba(16, 12, 22, 0.92));
+  border: 1px solid color-mix(in srgb, var(--rn-c, #ffd466) 55%, transparent);
+}
+.rune-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.34em;
+  align-items: center;
+}
+.rune-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34em;
+  padding: 0.26em 0.56em !important;
+}
+.rune-chip small {
+  font-weight: 500;
+  color: #d6c8b2;
+  opacity: 0.92;
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {

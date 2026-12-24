@@ -7,14 +7,18 @@ import {
   CRAFT_CHEST_COSTS,
   type ChestTier,
   HERO_MASTERY_MILESTONES,
+  INSCRIBE_RELIC_COST,
   PITY_RULES,
   RARITY_SPECS,
   REFORGE_ORDER_COST,
+  RELIC_INSCRIPTION_IDS,
+  RELIC_INSCRIPTIONS,
   RELIC_SET_IDS,
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_SLOT_LABELS,
   RELIC_TEMPLATE_BY_ID,
+  type RelicInscriptionId,
   type RelicItem,
   type RelicSetId,
   type RelicSlot,
@@ -101,6 +105,7 @@ let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
 let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' = 'all';
 let justTemperedUid: string | null = null;
 let attuneOpenUid: string | null = null;
+let inscribeOpenUid: string | null = null;
 const expandedChronicles = new Set<string>();
 let forgeKeyState: { container: HTMLElement; store: CampaignStore; cb: ForgeCallbacks } | null = null;
 let forgeKeyBound = false;
@@ -123,9 +128,10 @@ const ensureForgeKeyListener = (): void => {
         activeSubTab = nextTab;
         renderForgePage(st.container, st.store, st.cb);
       }
-    } else if (e.key === 'Escape' && attuneOpenUid !== null) {
+    } else if (e.key === 'Escape' && (attuneOpenUid !== null || inscribeOpenUid !== null)) {
       e.preventDefault();
       attuneOpenUid = null;
+      inscribeOpenUid = null;
       renderForgePage(st.container, st.store, st.cb);
     }
   });
@@ -281,6 +287,12 @@ export const renderForgePage = (
               save.ore >= REFORGE_ORDER_COST.ore &&
               save.seals >= REFORGE_ORDER_COST.seals;
             const attuneOpen = attuneOpenUid === item.uid;
+            const inscribeOpen = inscribeOpenUid === item.uid;
+            const runeDef = item.inscription ? RELIC_INSCRIPTIONS[item.inscription] : null;
+            const canInscribe =
+              save.shards >= INSCRIBE_RELIC_COST.shards &&
+              save.ore >= INSCRIBE_RELIC_COST.ore &&
+              save.seals >= INSCRIBE_RELIC_COST.seals;
             const isMasterwork = cost === null;
             const maxPlan = canAfford ? temperRelicMax(save, item.uid) : null;
             const nextRar = nextRelicRarity(item.rarity);
@@ -292,16 +304,17 @@ export const renderForgePage = (
               save.seals >= ascCost.seals;
             return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isMasterwork ? ' masterwork' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
-                <div class="relic-name">${isMasterwork ? '<span class="mw-star" title="Masterwork Relic">&#9733;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
+                <div class="relic-name">${isMasterwork ? '<span class="mw-star" title="Masterwork Relic">&#9733;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}${runeDef ? ` <em class="rune-tag" style="--rn-c:${runeDef.accent}" title="${esc(runeDef.name)}: ${esc(runeDef.summary)}">&#5855; ${esc(runeDef.shortName)}</em>` : ''}</div>
                 <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isMasterwork ? ' &middot; MASTERWORK' : ''}</div>
                 <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                 ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
               </div>
               <div class="relic-btns">
+                <button type="button" class="mini-btn ghost${inscribeOpen ? ' on' : ''}" data-inscribe-toggle="${esc(item.uid)}" title="Etch a Hearth Rune Inscription onto this Relic (${INSCRIBE_RELIC_COST.shards}S/${INSCRIBE_RELIC_COST.ore}O/${INSCRIBE_RELIC_COST.seals}C)">${runeDef ? 'Rune' : 'Inscribe'}</button>
                 <button type="button" class="mini-btn ghost${attuneOpen ? ' on' : ''}" data-attune-toggle="${esc(item.uid)}" title="Reforge this Relic's Sacred Order set affinity (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C)">Attune</button>
                 ${
                   nextRar && ascCost
-                    ? `<button type="button" class="mini-btn ascend-btn" style="--asc-c:${RARITY_SPECS[nextRar].color}" data-ascend="${esc(item.uid)}"${canAscend ? '' : ' disabled'} title="Transmute Rarity to ${esc(RARITY_SPECS[nextRar].label)} (${ascCost.shards}S/${ascCost.ore}O${ascCost.seals ? `/${ascCost.seals}C` : ''}) — preserves Temper & Order!">&#9650; ${esc(RARITY_SPECS[nextRar].label)}</button>`
+                    ? `<button type="button" class="mini-btn ascend-btn" style="--asc-c:${RARITY_SPECS[nextRar].color}" data-ascend="${esc(item.uid)}"${canAscend ? '' : ' disabled'} title="Transmute Rarity to ${esc(RARITY_SPECS[nextRar].label)} (${ascCost.shards}S/${ascCost.ore}O${ascCost.seals ? `/${ascCost.seals}C` : ''}) — preserves Temper, Order & Rune!">&#9650; ${esc(RARITY_SPECS[nextRar].label)}</button>`
                     : ''
                 }
                 ${
@@ -314,6 +327,18 @@ export const renderForgePage = (
                     : `<span class="cmp-pill mw-pill">&#9733; Masterwork +${item.upgradeLevel}</span>`
                 }
               </div>
+              ${
+                inscribeOpen
+                  ? `<div class="attune-bar rune-bar" role="group" aria-label="Etch Hearth Rune Inscription">
+                      <span class="attune-lbl">Hearth Rune (${INSCRIBE_RELIC_COST.shards}S/${INSCRIBE_RELIC_COST.ore}O/${INSCRIBE_RELIC_COST.seals}C):</span>
+                      ${RELIC_INSCRIPTION_IDS.map((rid) => {
+                        const rdef = RELIC_INSCRIPTIONS[rid];
+                        const isCur = item.inscription === rid;
+                        return `<button type="button" class="attune-chip rune-chip${isCur ? ' on' : ''}" style="--at-c:${rdef.accent}" data-inscribe-uid="${esc(item.uid)}" data-inscribe-rune="${rid}"${isCur || !canInscribe ? ' disabled' : ''} title="${esc(rdef.name)}: ${esc(rdef.summary)}">${isCur ? '✓ ' : '&#5855; '}<b>${esc(rdef.shortName)}</b> <small>${esc(rdef.summary)}</small></button>`;
+                      }).join('')}
+                    </div>`
+                  : ''
+              }
               ${
                 attuneOpen
                   ? `<div class="attune-bar" role="group" aria-label="Attune Sacred Order">
@@ -384,9 +409,10 @@ export const renderForgePage = (
                       }
                     }
                     const diffStatsHtml = !isEq && curInSlot ? formatRelicDiffHtml(item, curInSlot) : '';
+                    const vRune = item.inscription ? RELIC_INSCRIPTIONS[item.inscription] : null;
                     return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isLocked ? ' locked' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
                       <div>
-                        <div class="relic-name">${isLocked ? '<span class="lock-mark" title="Protected from Salvage">&#128274;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''} ${deltaHtml}</div>
+                        <div class="relic-name">${isLocked ? '<span class="lock-mark" title="Protected from Salvage">&#128274;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}${vRune ? ` <em class="rune-tag" style="--rn-c:${vRune.accent}" title="${esc(vRune.name)}: ${esc(vRune.summary)}">&#5855; ${esc(vRune.shortName)}</em>` : ''} ${deltaHtml}</div>
                         <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : isLocked ? ' &middot; PROTECTED' : ''}</div>
                         <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                         ${diffStatsHtml}
@@ -808,8 +834,32 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-attune-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const uid = btn.dataset.attuneToggle!;
+      inscribeOpenUid = null;
       attuneOpenUid = attuneOpenUid === uid ? null : uid;
       renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-inscribe-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.inscribeToggle!;
+      attuneOpenUid = null;
+      inscribeOpenUid = inscribeOpenUid === uid ? null : uid;
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-inscribe-uid]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.inscribeUid!;
+      const runeId = btn.dataset.inscribeRune as RelicInscriptionId;
+      if (store.inscribeRune(uid, runeId)) {
+        justTemperedUid = uid;
+        inscribeOpenUid = null;
+        cb.onForgeSound?.('attune');
+        renderForgePage(container, store, cb);
+        justTemperedUid = null;
+      }
     });
   });
 

@@ -35,12 +35,15 @@ import {
 import {
   CRAFT_CHEST_COSTS,
   type ChestOpenResult,
+  INSCRIBE_RELIC_COST,
   type PityState,
+  RELIC_INSCRIPTION_IDS,
   RELIC_RARITIES,
   RELIC_SET_IDS,
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_TEMPLATE_BY_ID,
+  type RelicInscriptionId,
   type RelicItem,
   type RelicRarity,
   type RelicSetId,
@@ -575,6 +578,32 @@ export const reforgeRelicOrder = (
   return { save: next, ok: true };
 };
 
+/** Etches a permanent Hearth Rune Inscription onto any Relic, granting bonus orthogonal combat stats. */
+export const inscribeRelicRune = (
+  save: CampaignSave,
+  uid: string,
+  inscription: RelicInscriptionId,
+): { save: CampaignSave; ok: boolean } => {
+  if (!(RELIC_INSCRIPTION_IDS as readonly string[]).includes(inscription)) return { save, ok: false };
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, ok: false };
+  const item = next.inventory[idx]!;
+  if (item.inscription === inscription) return { save: next, ok: false };
+  if (
+    next.shards < INSCRIBE_RELIC_COST.shards ||
+    next.ore < INSCRIBE_RELIC_COST.ore ||
+    next.seals < INSCRIBE_RELIC_COST.seals
+  ) {
+    return { save: next, ok: false };
+  }
+  next.shards -= INSCRIBE_RELIC_COST.shards;
+  next.ore -= INSCRIBE_RELIC_COST.ore;
+  next.seals -= INSCRIBE_RELIC_COST.seals;
+  next.inventory[idx] = { ...item, inscription };
+  return { save: next, ok: true };
+};
+
 export const temperRelic = (save: CampaignSave, uid: string): { save: CampaignSave; ok: boolean } => {
   const next = cleanCampaignSave(save);
   const idx = next.inventory.findIndex((i) => i.uid === uid);
@@ -630,6 +659,7 @@ export const ascendRelicRarity = (
   next.inventory[idx] = {
     ...ascended,
     ...(item.setId ? { setId: item.setId } : {}),
+    ...(item.inscription ? { inscription: item.inscription } : {}),
     upgradeLevel: item.upgradeLevel,
     ...(item.locked ? { locked: true } : {}),
   };
@@ -1026,9 +1056,14 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
         typeof entry.setId === 'string' && (RELIC_SET_IDS as readonly string[]).includes(entry.setId)
           ? (entry.setId as RelicSetId)
           : base.setId;
+      const customRune =
+        typeof entry.inscription === 'string' && (RELIC_INSCRIPTION_IDS as readonly string[]).includes(entry.inscription)
+          ? (entry.inscription as RelicInscriptionId)
+          : undefined;
       cleanItems.push({
         ...base,
         ...(customSet ? { setId: customSet } : {}),
+        ...(customRune ? { inscription: customRune } : {}),
         upgradeLevel,
         ...(entry.locked === true ? { locked: true } : {}),
       });
