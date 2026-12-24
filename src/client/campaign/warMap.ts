@@ -331,8 +331,8 @@ export const renderWarMapPage = (
 
         <div class="daily-contract-bar${daily.completed ? ' done' : ''}" aria-label="Daily Sovereign Pact Contract">
           <div class="dc-copy">
-            <b>${daily.completed ? '&#10003; Daily Pact Contract Complete' : `&#10022; Daily Pact Contract · Ch ${daily.chapter.index}: ${esc(daily.chapter.title)}`}</b>
-            <span>${daily.completed ? 'Bonus Reliquary claimed — next Pact rotates tomorrow.' : `+40% XP &middot; +50% Shards &middot; Bonus ${daily.contract.bonusChestTier.toUpperCase()} Reliquary`}</span>
+            <b>${daily.completed ? `&#10003; Daily Pact Contract Complete${daily.streak > 0 ? ` &middot; Streak ${daily.streak}` : ''}` : `&#10022; Daily Pact Contract · Ch ${daily.chapter.index}: ${esc(daily.chapter.title)}${daily.streak > 0 ? ` · Streak ${daily.streak} &rarr; ${daily.nextStreakIfCleared}` : ''}`}</b>
+            <span>${daily.completed ? `Bonus Reliquary claimed — return tomorrow to extend Streak ${daily.streak + 1} (+${Math.min(60, daily.streak * 10)}% Shards &amp; Ore${daily.streak >= 2 ? ' + MYTHIC Chest' : ''})!` : `+40% XP &middot; +${50 + Math.min(60, daily.streak * 10)}% Shards &middot; Bonus ${daily.effectiveChestTier.toUpperCase()} Reliquary${daily.nextStreakIfCleared >= 3 ? ' (Streak Upgrade!)' : ''}`}</span>
           </div>
           ${!daily.completed && selected.id !== daily.chapter.id ? `<button type="button" class="mini-btn cmp-claim-all" data-ch="${esc(daily.chapter.id)}">Select Ch ${daily.chapter.index} &rsaquo;</button>` : !daily.completed ? `<span class="cmp-pill mw-pill">Selected &#10003;</span>` : ''}
         </div>

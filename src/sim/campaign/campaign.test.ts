@@ -538,5 +538,33 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     expect(relicScoreOf(mythicStarter)).toBeGreaterThan(scoreBefore);
     expect(ascendRelicCost(mythicStarter)).toBeNull();
     expect(ascendRelicRarity(save, starter.uid).ok).toBe(false);
+
+    // Daily Rotating Sovereign Pact Contract consecutive streak escalation (Streak 3 -> MYTHIC Bonus Reliquary!)
+    let streakSave = defaultCampaignSave();
+    for (const c of CAMPAIGN_CHAPTERS) streakSave.chapters[c.id]!.unlocked = true;
+    const baseDay = 20500;
+    for (let d = 0; d < 3; d++) {
+      const dayIdx = baseDay + d;
+      const pact = dailyPactContractForDay(dayIdx, CAMPAIGN_CHAPTERS.length);
+      const targetCh = CAMPAIGN_CHAPTERS[pact.chapterIndex - 1]!;
+      const res = settleChapterVictory(streakSave, {
+        chapterId: targetCh.id,
+        difficulty: 'story',
+        elapsedSec: 180,
+        falls: 0,
+        kills: 15,
+        peakComboRank: 'S',
+        peakComboCount: 20,
+        seed: 500 + d,
+        dayIndex: dayIdx,
+      });
+      streakSave = res.save;
+      expect(res.outcome.dailyContractCompleted).toBe(true);
+      expect(res.outcome.contractStreakAfter).toBe(d + 1);
+    }
+    expect(streakSave.contractStreak).toBe(3);
+    expect(streakSave.unopenedChests[streakSave.unopenedChests.length - 1]?.tier).toBe('mythic');
+    const rtStreak = cleanCampaignSave(JSON.parse(JSON.stringify(streakSave)));
+    expect(rtStreak.contractStreak).toBe(3);
   });
 });

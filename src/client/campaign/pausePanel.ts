@@ -2,6 +2,7 @@
 // Lets players inspect their active Chapter Boss, Mythic+ Affixes, Equipped Relics, Set Bonuses,
 // Live Combat Stats, and Quick-Restart the chapter in 1 click without returning to the War Table.
 
+import { BOONS, type BoonId } from '../../sim/boons';
 import {
   type CampaignDifficulty,
   type CampaignPowerProfile,
@@ -27,6 +28,7 @@ export interface CampaignPauseSnapshot {
   readonly sealsTotal: number;
   readonly peakComboRank: string;
   readonly phoenixUsed: boolean;
+  readonly draftedBoons?: readonly BoonId[];
   readonly power: CampaignPowerProfile;
   readonly save: CampaignSave;
 }
@@ -82,8 +84,15 @@ export class CampaignPausePanel {
         : 'Locked';
 
     const setsHtml =
-      snap.power.activeSets.length > 0
-        ? `<div class="cpp-sets">${snap.power.activeSets
+      snap.power.activeSets.length > 0 || (snap.draftedBoons && snap.draftedBoons.length > 0)
+        ? `<div class="cpp-sets">${(snap.draftedBoons ?? [])
+            .map((bid) => {
+              const b = BOONS[bid];
+              return b
+                ? `<span class="cpp-set-pill" style="--set-c:#d292ff" title="${esc(b.blurb)}"><b>&#10022; ${esc(b.name)}</b> ${esc(b.blurb)}</span>`
+                : '';
+            })
+            .join('')}${snap.power.activeSets
             .map((s) => {
               const def = RELIC_SETS[s.setId];
               return `<span class="cpp-set-pill" style="--set-c:${def.accent}"><b>${esc(def.name)} (${Math.min(4, s.count)}/4)</b> ${esc(s.fourPiece ? def.fourPieceLabel : def.twoPieceLabel)}</span>`;

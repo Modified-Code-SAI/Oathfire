@@ -153,10 +153,20 @@ export class CampaignStore {
     const unlockedCount = Math.max(1, CAMPAIGN_CHAPTERS.filter((c) => this.state.chapters[c.id]?.unlocked).length);
     const contract = dailyPactContractForDay(dayIndex, unlockedCount);
     const chapter = CAMPAIGN_CHAPTERS[contract.chapterIndex - 1] ?? CAMPAIGN_CHAPTERS[0]!;
+    const completed = this.state.lastContractDay >= dayIndex;
+    const activeStreak =
+      completed || (this.state.lastContractDay > 0 && dayIndex === this.state.lastContractDay + 1)
+        ? this.state.contractStreak
+        : 0;
+    const nextStreakIfCleared = completed ? activeStreak : activeStreak + 1;
+    const effectiveChestTier = nextStreakIfCleared >= 3 ? 'mythic' : contract.bonusChestTier;
     return {
       contract,
       chapter,
-      completed: this.state.lastContractDay >= dayIndex,
+      completed,
+      streak: activeStreak,
+      nextStreakIfCleared,
+      effectiveChestTier,
     };
   }
 

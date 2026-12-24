@@ -948,6 +948,7 @@ const start = async (): Promise<void> => {
   let lastFogRelief = settings.fogRelief;
   const pendingDetonations: RaidDetonationInput[] = [];
   let activeBoonOfferKey = '';
+  let campaignDraftedBoons: BoonId[] = [];
   const codexRaidStats: { raidCoopClears: number; raidPvpveClears: number; highestBossPhase: 0 | 1 | 2 | 3 } = {
     raidCoopClears: 0,
     raidPvpveClears: 0,
@@ -1650,6 +1651,7 @@ const start = async (): Promise<void> => {
     raidVisualsActive = false;
     pendingDetonations.length = 0;
     activeBoonOfferKey = '';
+    campaignDraftedBoons = [];
     boonDraft.close();
     raidHud.reset();
     campaignHud.reset();
@@ -2223,6 +2225,7 @@ const start = async (): Promise<void> => {
         sealsTotal: total,
         peakComboRank: combo.snapshot().peakRank,
         phoenixUsed: campaignPhoenixUsed,
+        draftedBoons: campaignDraftedBoons,
         power: cmp.power,
         save: campaignStore.get(),
       });
@@ -3172,6 +3175,7 @@ const start = async (): Promise<void> => {
       combatHeat = 0;
       ultActiveTimer = 0;
       activeBoonOfferKey = '';
+      campaignDraftedBoons = [];
       boonDraft.close();
       raidHud.reset();
       menu.summary(null);
@@ -3279,6 +3283,11 @@ const start = async (): Promise<void> => {
       }
     } else if (ev.type === 'staggerBreak') {
       shake(0.32);
+      view.pulseRelicAura(2.0);
+      const rvNow = session.raidView();
+      if (rvNow?.boss.alive) {
+        lootDrops.spawnBossAscensionPillar(rvNow.boss.pos, 0xffd254, 0.48);
+      }
     } else if (ev.type === 'phoenixVow' && ev.unit === hero.id) {
       campaignPhoenixUsed = true;
       burst(0xffcf5c, 0.72);
@@ -4213,6 +4222,10 @@ const start = async (): Promise<void> => {
             accent: def.accent,
           });
         }
+        for (const bid of campaignDraftedBoons) {
+          const bDef = BOONS[bid];
+          if (bDef) buffPills.push({ label: `✦ ${bDef.name}`, accent: '#d292ff' });
+        }
         if (cmp.difficulty === 'mythic' && (cmp.mythicKey ?? 0) > 0) {
           buffPills.push({ label: `Mythic +${cmp.mythicKey}`, accent: '#ff5268' });
         }
@@ -4271,6 +4284,9 @@ const start = async (): Promise<void> => {
           (pickedId) => {
             session.pickBoon(pickedId as BoonId);
             activeBoonOfferKey = '';
+            if (!campaignDraftedBoons.includes(pickedId as BoonId)) {
+              campaignDraftedBoons.push(pickedId as BoonId);
+            }
             const pickedCard = draftCards.find((c) => c.id === pickedId);
             if (session.config.campaign) {
               dopamineAudio.playComboRankUp(5);

@@ -121,6 +121,7 @@ export interface CampaignSave {
   bounties: ActiveBounty[];
   bountiesCompleted: number;
   lastContractDay: number;
+  contractStreak: number;
   mythicKeyUnlocked: number;
   selectedMythicKey: number;
   heroMastery: Record<string, HeroMasteryRecord>;
@@ -207,6 +208,7 @@ export const defaultCampaignSave = (): CampaignSave => {
     bounties: defaultActiveBounties(),
     bountiesCompleted: 0,
     lastContractDay: 0,
+    contractStreak: 0,
     mythicKeyUnlocked: 1,
     selectedMythicKey: 0,
     heroMastery: {},
@@ -253,6 +255,7 @@ export interface ChapterClearOutcome {
   readonly newChapterMythicRecord: number | null;
   readonly newBossRushPb: boolean;
   readonly dailyContractCompleted: boolean;
+  readonly contractStreakAfter: number;
   readonly xpAward: ReturnType<typeof awardCampaignXp>;
   readonly shardsGained: number;
   readonly oreGained: number;
@@ -331,12 +334,18 @@ export const settleChapterVictory = (
   }
 
   const xpMultContract = dailyContractCompleted && contract ? contract.xpBonusMult : 1;
-  const shardMultContract = dailyContractCompleted && contract ? contract.shardBonusMult : 1;
+  const nextStreak = dailyContractCompleted && opts.dayIndex
+    ? next.lastContractDay > 0 && opts.dayIndex === next.lastContractDay + 1
+      ? Math.min(999, next.contractStreak + 1)
+      : 1
+    : next.contractStreak;
+  const streakBonusMult = dailyContractCompleted ? 1 + Math.min(6, Math.max(0, nextStreak - 1)) * 0.1 : 1;
+  const shardMultContract = dailyContractCompleted && contract ? contract.shardBonusMult * streakBonusMult : 1;
   const xpGained = Math.round(ch.rewards.xp * diff.xpMult * mythicEsc.rewardMult * comboBonus * starBonus * firstBonus * xpMultContract);
   const shardsGained = Math.round(
     ch.rewards.shards * diff.shardMult * mythicEsc.rewardMult * comboBonus * (1 + power.shardBonus) * shardMultContract,
   );
-  const oreGained = Math.round(ch.rewards.ore * diff.oreMult * mythicEsc.rewardMult * starBonus);
+  const oreGained = Math.round(ch.rewards.ore * diff.oreMult * mythicEsc.rewardMult * starBonus * streakBonusMult);
   const sealsGained =
     (firstClear ? ch.rewards.seals : Math.max(1, Math.floor(ch.rewards.seals / 2))) +
     diff.sealBonus +
@@ -381,10 +390,12 @@ export const settleChapterVictory = (
   next.unopenedChests.push(chestAwarded);
   if (dailyContractCompleted && contract && opts.dayIndex) {
     next.lastContractDay = opts.dayIndex;
+    next.contractStreak = nextStreak;
+    const bonusTier: ChestTier = nextStreak >= 3 ? 'mythic' : contract.bonusChestTier;
     next.unopenedChests.push({
       id: `chest_${++next.nextUid}`,
-      tier: contract.bonusChestTier,
-      label: `Daily Pact ${contract.bonusChestTier[0]!.toUpperCase()}${contract.bonusChestTier.slice(1)} Reliquary`,
+      tier: bonusTier,
+      label: `Daily Pact ${bonusTier[0]!.toUpperCase()}${bonusTier.slice(1)} Reliquary${nextStreak >= 3 ? ` (Streak ${nextStreak})` : ''}`,
       seed: ((opts.seed ^ (opts.dayIndex * 2246822519)) >>> 0) || 37,
     });
   }
@@ -401,6 +412,7 @@ export const settleChapterVictory = (
       newChapterMythicRecord,
       newBossRushPb,
       dailyContractCompleted,
+      contractStreakAfter: next.contractStreak,
       xpAward,
       shardsGained,
       oreGained,
@@ -946,6 +958,7 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
 
   out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);
   out.lastContractDay = wholeUpTo(raw.lastContractDay, 1e7);
+  out.contractStreak = wholeUpTo(raw.contractStreak, 999);
   out.mythicKeyUnlocked = Math.max(1, Math.min(MAX_MYTHIC_KEY, wholeUpTo(raw.mythicKeyUnlocked, MAX_MYTHIC_KEY) || 1));
   out.selectedMythicKey = Math.min(out.mythicKeyUnlocked, wholeUpTo(raw.selectedMythicKey, MAX_MYTHIC_KEY));
 
