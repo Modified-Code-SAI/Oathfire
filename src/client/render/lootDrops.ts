@@ -131,6 +131,7 @@ interface AscensionPillar {
   readonly ring: THREE.Mesh;
   readonly beamMat: THREE.ShaderMaterial;
   readonly ringMat: THREE.ShaderMaterial;
+  readonly scale: number;
   age: number;
   readonly duration: number;
 }
@@ -325,7 +326,7 @@ export class LootDropVisuals {
    * Erupts a towering 26 m volumetric Golden Ascension Pillar & expanding runic shockwave ring
    * at a slain Story Boss's throne (dissolves smoothly over 2.8s with clean GPU disposal).
    */
-  spawnBossAscensionPillar(pos: V3, accentHex = 0xffcf5c): void {
+  spawnBossAscensionPillar(pos: V3, accentHex = 0xffcf5c, scale = 1): void {
     const col = new THREE.Color(accentHex).lerp(new THREE.Color(0xffdf7a), 0.45);
     const g = new THREE.Group();
     g.name = 'boss_ascension_pillar';
@@ -347,7 +348,7 @@ export class LootDropVisuals {
       toneMapped: false,
     });
     const beam = new THREE.Mesh(this.beamGeo, beamMat);
-    beam.scale.set(4.4, 26, 4.4);
+    beam.scale.set(4.4 * scale, 26 * scale, 4.4 * scale);
     beam.renderOrder = 6;
 
     const ringMat = new THREE.ShaderMaterial({
@@ -374,7 +375,7 @@ export class LootDropVisuals {
 
     g.add(beam, ring);
     this.group.add(g);
-    this.pillars.push({ group: g, beam, ring, beamMat, ringMat, age: 0, duration: 2.8 });
+    this.pillars.push({ group: g, beam, ring, beamMat, ringMat, scale, age: 0, duration: scale < 0.8 ? 1.65 : 2.8 });
   }
 
   /**
@@ -455,11 +456,11 @@ export class LootDropVisuals {
       const fade = u < 0.2 ? swell : Math.pow(Math.max(0, 1 - (u - 0.2) / 0.8), 1.4);
       p.beamMat.uniforms.uTime!.value = this.clock * 1.8;
       p.beamMat.uniforms.uAlpha!.value = fade * 0.92;
-      const width = 4.6 * (0.4 + 0.6 * swell) * (1 - u * 0.32);
-      p.beam.scale.set(width, 26 * (0.35 + 0.65 * swell), width);
+      const width = 4.6 * p.scale * (0.4 + 0.6 * swell) * (1 - u * 0.32);
+      p.beam.scale.set(width, 26 * p.scale * (0.35 + 0.65 * swell), width);
       p.ringMat.uniforms.uTime!.value = this.clock * 2.2;
       p.ringMat.uniforms.uAlpha!.value = fade * 0.95;
-      p.ring.scale.setScalar(1.4 + u * 8.5);
+      p.ring.scale.setScalar((1.4 + u * 8.5) * p.scale);
       p.ring.rotation.y = this.clock * 1.4;
       if (u >= 1) {
         p.beamMat.dispose();

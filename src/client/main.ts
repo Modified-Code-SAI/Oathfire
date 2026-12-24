@@ -1004,9 +1004,22 @@ const start = async (): Promise<void> => {
           }
         }
         const sealObj = raid?.seals.find((s) => s.id === ev.sealId);
+        const totalSeals = Math.max(1, raid?.seals.length ?? 2);
+        dopamineAudio.playCacheFound();
+        shake(0.24);
+        gfx.shock(0.32);
+        burst(0xffcf5c, 0.28);
+        campaignHud.showStaggerBreak(
+          'Oath Seal Shattered!',
+          campaignSealsBroken >= totalSeals
+            ? 'All Wards Broken · Draft Your Oath Boon!'
+            : `Seal ${campaignSealsBroken} of ${totalSeals} Cleansed · Press Forward`,
+          0xffcf5c,
+        );
         if (sealObj) {
-          lootDrops.spawn({ kind: 'ore', rarity: 'rare', label: '+25 Sunfire Ore', amount: 25, pos: { x: sealObj.pos.x - 0.8, y: sealObj.pos.y, z: sealObj.pos.z } });
-          lootDrops.spawn({ kind: 'shard', rarity: 'epic', label: '+65 Ember Shards', amount: 65, pos: { x: sealObj.pos.x + 0.8, y: sealObj.pos.y, z: sealObj.pos.z } });
+          lootDrops.spawnBossAscensionPillar(sealObj.pos, 0xffcf5c, 0.56);
+          lootDrops.spawn({ kind: 'ore', rarity: 'rare', label: '+25 Sunfire Ore', amount: 25, origin: sealObj.pos, pos: { x: sealObj.pos.x - 1.1, y: sealObj.pos.y, z: sealObj.pos.z } });
+          lootDrops.spawn({ kind: 'shard', rarity: 'epic', label: '+65 Ember Shards', amount: 65, origin: sealObj.pos, pos: { x: sealObj.pos.x + 1.1, y: sealObj.pos.y, z: sealObj.pos.z } });
         }
         if (activeChapter && campaignSealsBroken === 1) {
           campaignHud.queueTransmission(activeChapter.transmissions.onSealMid);

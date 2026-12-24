@@ -150,6 +150,7 @@ export const renderForgePage = (
                   ${preset ? `<b>${preset.savedPower}</b>` : ''}
                 </button>
                 <button type="button" class="armory-save" data-loadout-save="${idx}" title="Save current Equipped Relics & Talents into Loadout ${roman}">Save</button>
+                ${preset ? `<button type="button" class="armory-clear" data-loadout-clear="${idx}" title="Clear Loadout ${roman}" aria-label="Clear Loadout ${roman}">&times;</button>` : ''}
               </div>`;
             })
             .join('')}
@@ -336,14 +337,31 @@ export const renderForgePage = (
       { id: 'wind', title: 'Path of Wind', subtitle: 'Haste, PRD Crit & Relic Luck', color: '#56c2ff', icon: '&#10022;' },
     ];
     const tierRomans = ['I', 'II', 'III', 'CAPSTONE'] as const;
+    const r = (id: TalentId): number => Math.floor(save.talents[id] ?? 0);
+    const tPwr = r('emberstrike') * 7 + r('chainIgnition') * 5;
+    const tStag = r('sunderingEdge') * 14;
+    const tCrit = r('sovereignSlayer') * 5 + r('keenEye') * 6;
+    const tHp = r('temperedPlate') * 180 + r('hearthMending') * 120 + r('unbrokenVow') * 200;
+    const tArm = r('temperedPlate') * 16 + r('steadfastOathstep') * 10;
+    const tHaste = r('galeCadence') * 7;
+    const tVow = r('unbrokenVow') > 0 ? 20 + r('unbrokenVow') * 15 : 0;
+    const summaryPills: string[] = [];
+    if (tPwr > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#ff8c42">Power <b>+${tPwr}%</b></span>`);
+    if (tStag > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#ff8c42">Stagger <b>+${tStag}%</b></span>`);
+    if (tHp > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#f2c160">HP <b>+${tHp}</b></span>`);
+    if (tArm > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#f2c160">Armor <b>+${tArm}</b></span>`);
+    if (tVow > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#f2c160">Phoenix Vow <b>${tVow}% HP</b></span>`);
+    if (tHaste > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#56c2ff">Haste <b>+${tHaste}%</b></span>`);
+    if (tCrit > 0) summaryPills.push(`<span class="cmp-pill" style="border-color:#56c2ff">Crit <b>+${tCrit}%</b></span>`);
     return `
-      <div class="cmp-head" style="margin-bottom:0.75em">
+      <div class="cmp-head" style="margin-bottom:0.6em">
         <div class="cmp-currencies">
           <span class="cmp-pill power">Available Oath Points: <b>${availPts}</b> (Spent ${spentPts}/${totalPts})</span>
           <span class="relic-meta">Invest in lower tiers to ignite each Path&rsquo;s Capstone Star. Earn +1 Oath Point every Campaign Level.</span>
         </div>
         <button type="button" class="mini-btn ghost" data-respec="true"${spentPts === 0 ? ' disabled' : ''}>Free Respec</button>
       </div>
+      ${summaryPills.length > 0 ? `<div class="talent-summary-strip" aria-label="Active Talent Bonuses">${summaryPills.join('')}</div>` : ''}
       <div class="talent-grid">
         ${paths
           .map((p) => {
@@ -575,6 +593,14 @@ export const renderForgePage = (
         cb.onForgeSound?.('equip');
         renderForgePage(container, store, cb);
       }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-loadout-clear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.clearLoadout(Number(btn.dataset.loadoutClear));
+      cb.onForgeSound?.('salvage');
+      renderForgePage(container, store, cb);
     });
   });
 
